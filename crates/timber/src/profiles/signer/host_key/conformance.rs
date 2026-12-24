@@ -90,6 +90,7 @@ impl HostKeyRig {
             ],
             checks: vec![],
             root: None,
+            installations: None,
         }
     }
 }

@@ -12,10 +12,10 @@ use timber::profiles::policy::file::PolicyFile;
 use timber_conformance::seams::policy::{self, Declares, PolicyRig};
 use timber_conformance::{run, Rig};
 use timber_seams::{
-    AppliedBy, Approvers, Audience, ChannelId, ChannelName, ClaimKind, ComponentName,
-    DeclaredChannel, Digest, HeldChannel, InstallationName, NamedSigner, Policy, PolicyDigests,
-    PromotionPolicy, Required, Revision, Root, RootFile, Seam, SeamError, SignerId, SoakTime,
-    Source,
+    ActionCommit, AppliedBy, Approvers, Audience, ChannelId, ChannelName, ChannelPattern,
+    ClaimKind, ComponentName, DeclaredChannel, Digest, HeldChannel, InstallationName, NamedSigner,
+    Policy, PolicyDigests, PromotionPolicy, Required, Revision, Root, RootFile, Seam, SeamError,
+    SignerId, SoakTime, Source, UnknownKey,
 };
 
 /// Where the repository commits the root named `name`.
@@ -42,8 +42,8 @@ fn trusted_root(name: &str) -> Root {
     }
 }
 
-/// The given channels as timber ships them, beside the profile.
-const GIVENS: &str = include_str!("../../src/profiles/policy/file/givens.toml");
+/// The given channels as timber ships them, beside the file's reader.
+const GIVENS: &str = include_str!("../../../timber-verify/src/policy/givens.toml");
 
 /// A scratch repository and the policy file over it.
 struct PolicyFileRig {
@@ -62,6 +62,30 @@ impl PolicyFileRig {
 /// `text` as a TOML string.
 fn quoted(text: &str) -> String {
     toml::Value::from(text).to_string()
+}
+
+/// `value`, settings the suite declares, as TOML writes it. A number is
+/// read by its value: a dependency turns on serde_json's
+/// `arbitrary_precision`, under which a number serializes into TOML as a
+/// table of serde_json's own.
+fn toml_of(value: &serde_json::Value) -> toml::Value {
+    use serde_json::Value;
+    match value {
+        Value::Null => panic!("TOML writes no null"),
+        Value::Bool(value) => (*value).into(),
+        Value::Number(number) => match number.as_i64() {
+            Some(whole) => whole.into(),
+            None => number.as_f64().expect("a number TOML holds").into(),
+        },
+        Value::String(text) => text.as_str().into(),
+        Value::Array(items) => toml::Value::Array(items.iter().map(toml_of).collect()),
+        Value::Object(fields) => toml::Value::Table(
+            fields
+                .iter()
+                .map(|(key, value)| (key.clone(), toml_of(value)))
+                .collect(),
+        ),
+    }
 }
 
 fn list<'a>(items: impl IntoIterator<Item = &'a str>) -> String {
@@ -118,7 +142,7 @@ fn policy_file(policies: &[(Audience, Required)]) -> (String, Vec<Root>) {
         let verifier = if named.root.is_some() {
             "passkey"
         } else {
-            "key"
+            "ssh"
         };
         text.push_str(&format!(
             "[signers.{id}]\n{verifier} = {}\nkinds = {}\nchecks = {}\n\n",
@@ -282,8 +306,7 @@ fn installations_file(installations: &[Declares], given: &[DeclaredChannel]) -> 
             }
         }
         if let Some(target) = &installation.target {
-            let settings = toml::Value::try_from(&target.settings)
-                .expect("the settings the suite declares are TOML's");
+            let settings = toml_of(&target.settings);
             text.push_str(&format!("target.{} = {settings}\n", target.profile));
         }
         if let Some(applied_by) = &installation.applied_by {
@@ -402,6 +425,31 @@ impl PolicyRig for PolicyFileRig {
         Revision::new(repo.commit("chore: the policy"))
     }
 
+    /// A policy file whose `[channels.edge]` names `aprovers`, committed.
+    fn unknown_key(&self) -> (Revision, UnknownKey) {
+        let repo = &self.scratch.repo;
+        repo.write(
+            POLICY_FILE,
+            "[channels.edge]\nrequire = []\npolicy = \"manual\"\naprovers = [\"@release\"]\n",
+        );
+        let at = Revision::new(repo.commit("chore: a misspelled key"));
+        let key = UnknownKey {
+            revision: at.clone(),
+            table: Some("[channels.edge]".into()),
+            key: "aprovers".into(),
+            instead: Some("approvers".into()),
+        };
+        (at, key)
+    }
+
+    /// A commit whose tree holds no policy file.
+    fn no_policy(&self) -> Revision {
+        let repo = &self.scratch.repo;
+        let _ = fs::remove_file(repo.path.join(POLICY_FILE));
+        repo.write("README.md", "No policy.\n");
+        Revision::new(repo.commit("chore: no policy"))
+    }
+
     /// The policy file declaring `components` and `channels`, committed.
     fn declaring(&self, components: &[ComponentName], channels: &[DeclaredChannel]) -> Revision {
         let repo = &self.scratch.repo;
@@ -461,6 +509,27 @@ impl PolicyRig for PolicyFileRig {
         }
         repo.write(POLICY_FILE, &text);
         Revision::new(repo.commit("chore: the installations its followers see"))
+    }
+
+    /// The policy file declaring `pattern`, `installation` and
+    /// `action`, written in the working tree and not committed.
+    fn checkout_declares(
+        &self,
+        pattern: &ChannelPattern,
+        installation: &Declares,
+        action: &ActionCommit,
+    ) {
+        let installations =
+            installations_file(std::slice::from_ref(installation), &self.given(&[]));
+        self.scratch.repo.write(
+            POLICY_FILE,
+            &format!(
+                "[channels.{}]\nbranches = {}\n\n[workflow]\naction = {}\n\n{installations}",
+                quoted(&pattern.name),
+                quoted(pattern.branches.as_str()),
+                quoted(action.as_str()),
+            ),
+        );
     }
 
     /// The policy file writing `declarations`, committed.
@@ -550,7 +619,7 @@ impl PolicyRig for PolicyFileRig {
     }
 
     /// A policy file naming each of `reporters` by its key, claiming a
-    /// report alone, `first` following the given `stable`, and `second`
+    /// report alone, each of the installations it names, `first` following the given `stable`, and `second`
     /// after `first` naming `soak_time`, committed
     /// (a-canary-waits-for-the-first-installations-smoke-check-and-soak).
     fn soaking(
@@ -563,10 +632,15 @@ impl PolicyRig for PolicyFileRig {
         let mut text = String::new();
         for reporter in reporters {
             text.push_str(&format!(
-                "[signers.{}]\nkey = {}\nkinds = [\"report\"]\nchecks = []\n\n",
+                "[signers.{}]\nssh = {}\nkinds = [\"report\"]\nchecks = []\n",
                 reporter.id,
                 quoted(&reporter.verified_by),
             ));
+            if let Some(installations) = &reporter.installations {
+                let listed: Vec<String> = installations.iter().map(|i| quoted(i)).collect();
+                text.push_str(&format!("installations = [{}]\n", listed.join(", ")));
+            }
+            text.push('\n');
         }
         text.push_str(&format!(
             "[installations.{first}]\nchannel = \"stable\"\n\n\
@@ -595,6 +669,7 @@ impl PolicyFileRig {
                 kinds: vec![*kind],
                 checks: vec![],
                 root: None,
+                installations: None,
             })
             .collect();
         (at, named)
@@ -608,7 +683,7 @@ fn signers_file(signers: &[(&str, ClaimKind)]) -> String {
         .iter()
         .map(|(id, kind)| {
             format!(
-                "[signers.{id}]\nkey = {}\nkinds = [{}]\nchecks = []\n\n",
+                "[signers.{id}]\nssh = {}\nkinds = [{}]\nchecks = []\n\n",
                 quoted(&format!("{id}'s key")),
                 quoted(kind.name()),
             )

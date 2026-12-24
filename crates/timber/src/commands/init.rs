@@ -1,17 +1,20 @@
-//! `timber init` alone sets up each installation of the policy
-//! ([`setup`]). `timber init actions` writes the workflow `.github/workflows/timber.yml`,
-//! under the checkout's root from the policy at the branch's
-//! landed head, as the core makes it
+//! `timber init` alone sets up each installation of the policy at the
+//! branch's landed head ([`setup`]). `timber init actions` writes the
+//! workflow `.github/workflows/timber.yml`, under the checkout's root from
+//! the policy in that checkout, committed or not, as the core makes it, so
+//! a new repository lands its policy and its workflow in one merge
 //! (every-merge-and-each-deploy-runs-one-timber-workflow,
-//! the-policy-is-read-from-a-landed-revision). A file already there is
+//! the-policy-is-read-from-a-landed-revision). `--branch` names the
+//! branch whose pushes the workflow runs on, and not where the policy is
+//! read. A file already there is
 //! read against what timber writes by its bytes ([`reading`]): one as
 //! timber writes it is left; one that differs, a step of the repository's
 //! own among it, is left naming its first line that differs, and
 //! `--force` writes timber's file in its place. Where it writes the file
 //! or leaves it as timber writes it, it names each installation applied
 //! in CI with each key its own place holds
-//! (timber-gets-each-credential-through-secretspec), and no value. It is bound to the landing, the policy and the
-//! targets alone, opens no store and no credential, signs nothing, and
+//! (timber-gets-each-credential-through-secretspec), and no value. It asks
+//! the policy and the targets alone, and the landing nothing, opens no store and no credential, signs nothing, and
 //! writes nothing but the workflow (timber-keeps-no-credential).
 
 mod reading;
@@ -24,7 +27,7 @@ use clap::{Args, Subcommand};
 use serde::Serialize;
 use serde_json::{json, Value};
 use timber_core::{actions, answer_json, ActionsAsk, WorkflowInstallation, WORKFLOW};
-use timber_seams::{Branch, Revision, Seam, SeamError, SeamResult, Source, Why};
+use timber_seams::{Branch, Seam, SeamError, SeamResult, Source, Why};
 
 use crate::{render, Binding};
 use reading::{Differs, Reading};
@@ -41,8 +44,8 @@ pub struct InitArgs {
 
 #[derive(Debug, Subcommand)]
 pub enum InitCommand {
-    /// Write `.github/workflows/timber.yml` from the policy at the
-    /// branch's landed head: one job whose one step is timber's action.
+    /// Write `.github/workflows/timber.yml` from the policy in this
+    /// checkout, committed or not: one job whose one step is timber's action.
     Actions(ActionsArgs),
 }
 
@@ -56,7 +59,7 @@ impl InitArgs {
 
 #[derive(Debug, Args)]
 pub struct ActionsArgs {
-    /// The branch whose landed head holds the policy.
+    /// The branch whose pushes the workflow runs on.
     #[arg(long, default_value = "main")]
     pub branch: String,
     /// Write timber's file over one that differs.
@@ -68,15 +71,14 @@ pub struct ActionsArgs {
 }
 
 /// The workflow as the command left it: its path under the checkout's
-/// root, whether it was written or left as timber writes it, the policy's
-/// branch and revision it is made from, and each installation applied in
+/// root, whether it was written or left as timber writes it, the branch
+/// whose pushes it runs on, and each installation applied in
 /// CI with the keys its own place holds.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Initialized {
     pub path: String,
     pub written: bool,
     pub branch: Branch,
-    pub revision: Revision,
     pub installations: Vec<WorkflowInstallation>,
 }
 
@@ -125,17 +127,16 @@ fn run_actions(
 
 fn ask(args: &ActionsArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResult<Done> {
     let binding = binding.as_ref().map_err(SeamError::clone)?;
-    let history = binding.history(at)?;
+    let root = binding
+        .history(at)?
+        .workdir()
+        .ok_or_else(|| SeamError::absent(&checkout(), "working tree to write the workflow in"))?;
     let workflow = actions(
         &binding.seams,
-        &history,
         &ActionsAsk {
             branch: Branch::new(&args.branch),
         },
     )?;
-    let root = history
-        .workdir()
-        .ok_or_else(|| SeamError::absent(&checkout(), "working tree to write the workflow in"))?;
     let path = root.join(WORKFLOW);
     let had = match std::fs::read(&path) {
         Ok(bytes) => Some(bytes),
@@ -161,7 +162,6 @@ fn ask(args: &ActionsArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResu
         path: WORKFLOW.into(),
         written,
         branch: workflow.branch,
-        revision: workflow.revision,
         installations: workflow.installations,
     }))
 }
@@ -218,7 +218,7 @@ fn installation_words(installation: &WorkflowInstallation) -> String {
 }
 
 /// What the command did, as a person reads it: the file written or left
-/// as timber writes it, the policy's revision, and each installation
+/// as timber writes it, from the policy in the checkout, and each installation
 /// applied in CI with the keys its place holds; a file
 /// left because it differs, naming its line; or the answer that was not
 /// one, with the source's own words.
@@ -230,11 +230,7 @@ fn text(out: &mut dyn Write, done: &SeamResult<Done>) -> io::Result<()> {
             } else {
                 format!("{} is as timber writes it, left as it is", made.path)
             };
-            writeln!(
-                out,
-                "{did}: from the policy at {}'s landed head, {}",
-                made.branch, made.revision
-            )?;
+            writeln!(out, "{did}: from the policy in this checkout")?;
             for installation in &made.installations {
                 writeln!(out, "  {}", installation_words(installation))?;
             }

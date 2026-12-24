@@ -1,0 +1,6 @@
+# An output setting whose default names another setting.
+apply = [["tar", "-xzf", "{{files}}/{{archive}}", "-C", "{{folder}}"]]
+
+[settings]
+folder = {}
+archive = { type = "output", default = "{{folder}}.tar.gz" }

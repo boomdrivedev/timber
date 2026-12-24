@@ -35,6 +35,7 @@ use super::job::stand_ins::{standing_in_at, token_endpoint_of};
 use super::live::{encoded, read_of, Keeping, Reading};
 use super::open::{SyncBy, HOST_TOML, LOCAL};
 use crate::clock::MOMENT;
+use crate::commands::serve::drive_store::head;
 use crate::profiles::loopback::Loopback;
 
 const GATE: &str = "gate";
@@ -48,7 +49,12 @@ fn acme(name: &str) -> RepositoryName {
 
 /// The `n`th promotion of `channel`: to version `0.<n>.0`, from the one
 /// before, after the `n - 1`th promotion, at `at`, signed as the gate.
-fn moved(channel: &ChannelId, to: u32, predecessor: Option<Digest>, at: u64) -> Envelope {
+pub(crate) fn moved(
+    channel: &ChannelId,
+    to: u32,
+    predecessor: Option<Digest>,
+    at: u64,
+) -> Envelope {
     let index = |n: u32| Moved {
         version: Version::new(format!("0.{n}.0")),
         index: Digest::of(format!("0.{n}.0's index").as_bytes()),
@@ -78,7 +84,7 @@ fn moved(channel: &ChannelId, to: u32, predecessor: Option<Digest>, at: u64) -> 
         .unwrap()
 }
 
-pub(super) fn nth(channel: &ChannelId, n: u32) -> Envelope {
+pub(crate) fn nth(channel: &ChannelId, n: u32) -> Envelope {
     let predecessor = (n > 1).then(|| nth(channel, n - 1).digest());
     moved(channel, n, predecessor, 1_767_225_600 + u64::from(n))
 }
@@ -696,4 +702,48 @@ fn a_second_jobs_copy_still_behind_past_its_wait_is_unreadable_and_never_absent(
         other => panic!("a copy behind its object answered {other:?}"),
     }
     cloud.let_pulls_go("apply");
+}
+
+/// A copy whose pull has no answer yet holds none of the object's events,
+/// so its head stays before the number of a move that another copy brought
+/// to the object, and reaches it once the pull is answered.
+#[test]
+fn a_copys_head_reaches_an_event_only_once_its_pull_brings_it() {
+    let cloud = Cloud::start();
+    cloud.hold_pulls_of("apply");
+    let (runner, endpoint) = (TempDir::new().unwrap(), token_endpoint_of("apply"));
+    let drive = DriveId::new("d1").unwrap();
+    let second = Alone::open(
+        runner.path(),
+        &drive,
+        Some(SyncBy::Job(standing_in_at(&endpoint, cloud.address()))),
+        Keeping::new(&acme("App"), &[]),
+        Reading::new(runner.path(), &drive, false),
+    )
+    .unwrap();
+    // The second copy's sync runs until `done`, or for as long as a test
+    // waits for a sync.
+    let until = |done: &dyn Fn() -> bool| {
+        let end = Instant::now() + SYNCING;
+        while !done() {
+            assert!(
+                Instant::now() < end,
+                "the second copy's sync went no further"
+            );
+            second.block_on(async { tokio::time::sleep(Duration::from_millis(10)).await });
+        }
+    };
+    until(&|| cloud.pulls_of("apply") > 0);
+    followed(&cloud);
+    let number = u64::try_from(cloud.log().len()).unwrap();
+    for _ in 0..20 {
+        second.block_on(async { tokio::time::sleep(Duration::from_millis(10)).await });
+        assert!(
+            head(second.store()) < number,
+            "a copy with no pull answered holds event {number}"
+        );
+    }
+    cloud.let_pulls_go("apply");
+    until(&|| head(second.store()) >= number);
+    assert_eq!(head(second.store()), number);
 }

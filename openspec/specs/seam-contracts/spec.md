@@ -2255,6 +2255,113 @@ sign-in for the answer.
 - **WHEN** no setup ran for `site/live` where the apply runs
 - **THEN** the answer is none
 
+### Requirement: Landed names the revision whose gate judged the landing
+
+With a yes, landed SHALL also answer the judging revision: the revision
+that the landed commit names as the one whose gate judged its landing,
+on its first-parent line, or none where it names none. A no SHALL name
+none (77, `the-policy-is-read-from-a-landed-revision@8d7c35e05ae1`). The
+answer's JSON SHALL carry the revision as `judging`, and SHALL leave the
+key out where it names none, so an answer without it reads back as one
+that names none.
+
+#### Scenario: A landing that names its judging revision
+
+- **WHEN** landed answers yes for a revision whose landing commit names `4f2a9c1` as its judging revision, and the answer is read back from its JSON
+- **THEN** it reads back landed, naming `4f2a9c1` as its judging revision
+
+#### Scenario: An answer that names none
+
+- **WHEN** an answer of landed whose JSON holds no `judging` key is read
+- **THEN** it reads as one that names no judging revision
+
+### Requirement: The declarations name the policy file a revision lacks
+
+The policy seam's declarations SHALL say, for a revision that holds no
+policy file, which file the revision lacks, as the policy profile names
+it, beside the one component that such a revision declares; and SHALL
+name no file for a revision that holds one
+(`the-policy-seam-answers-the-repositorys-declarations`). The answer's
+JSON SHALL leave the key out where it names none.
+
+#### Scenario: A revision with no policy file
+
+- **WHEN** the policy file profile is asked the declarations of a revision whose tree holds no `.config/timber.toml`
+- **THEN** it answers the one component `repository`, saying the revision lacks `.config/timber.toml`
+
+#### Scenario: A revision with a policy file
+
+- **WHEN** the policy file profile is asked the declarations of a revision whose tree holds `.config/timber.toml`
+- **THEN** its answer names no file the revision lacks
+
+### Requirement: A policy's landing is a kind of claim
+
+`policy_landing` SHALL be a kind of claim, written under timber's
+predicate type for it. Its subject SHALL be the digest of the policy
+file, or of no bytes where the revision holds no file. It SHALL name the
+landed revision and no build. Its body SHALL name each root file by name,
+path and digest, in order by name, and the digest of the envelope of the
+record before it, or none for the repository's first
+(`a-policys-landing-is-recorded-by-the-workflow-run-that-landed-it`).
+
+#### Scenario: A record written and read back
+
+- **WHEN** a `policy_landing` claim about a policy file's digest at revision `4f2a9c1`, naming the root `acme` with its path and digest and a predecessor, is written in its machine-readable form and read back
+- **THEN** it is the same claim, its predicate type timber's for `policy_landing`
+
+#### Scenario: The first record
+
+- **WHEN** a `policy_landing` claim names no predecessor
+- **THEN** its body holds no predecessor, and it reads back naming none
+
+#### Scenario: Read as no member's signature
+
+- **WHEN** a `policy_landing` claim is read as a `policy_change`, or a `policy_change` as a `policy_landing`
+- **THEN** it is none
+
+### Requirement: The policy answers what it declares for timber's workflow
+
+The policy SHALL answer, for the checkout and not for a revision, what
+it declares for `.github/workflows/timber.yml`: its channel patterns, its
+installations, the commit of `boomdrivedev/timber-action` it names while
+timber's release is stuck, and its `[secrets]`, each none where it names
+none. The answer SHALL carry no signer, claim or gate
+(`the-policy-is-read-from-a-landed-revision`,
+`a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build`).
+
+#### Scenario: A commit named
+
+- **WHEN** the checkout's policy names timber's action's commit `ac1f56638787cfcb935fb41984584ae95ca201f5`
+- **THEN** the answer carries that commit
+
+#### Scenario: No commit named
+
+- **WHEN** the checkout's policy names no commit of timber's action
+- **THEN** the answer carries none
+
+#### Scenario: A checkout with no policy
+
+- **WHEN** the checkout holds no policy, and the workflow's policy is asked
+- **THEN** the answer carries no pattern, no installation, no commit and no store, and is not absent
+
+### Requirement: A signer's listing carries the installations its reports count for
+
+A signer as a policy names it SHALL carry the installations its reports
+count for, each as the policy writes it, or none where the policy names
+none, which is every installation
+(`a-report-signer-that-names-installations-counts-only-for-them`). A
+listing with none SHALL be written with the bytes it had before.
+
+#### Scenario: Written and read back
+
+- **WHEN** a listing that names `control-plane.staging` is written as JSON and read back
+- **THEN** it is the same listing, naming `control-plane.staging`
+
+#### Scenario: A listing with no list
+
+- **WHEN** a listing that names no installations is written as JSON
+- **THEN** it holds no `installations` member, and JSON written before the member reads as that listing
+
 ### Requirement: A target is handed the credentials it answered
 
 current, apply and report SHALL each be handed the credentials that the
@@ -2267,3 +2374,98 @@ of that operation alone, and SHALL keep none after it. desired and
 
 - **WHEN** the core asks an apply of an installation whose target answered `CF_PRODUCTION`
 - **THEN** the target is handed the value of `CF_PRODUCTION` and no other credential, and its debug form holds no value
+
+### Requirement: A target answers which of its settings name outputs
+
+A target SHALL answer, for an installation, each setting it reads whose
+value names an output or a list of outputs: its key, whether the table
+must give it, and the outputs named, its default's where the table gives
+none, in order by key. It SHALL read its own settings alone, run nothing
+and open no credential, answer none where no setting names an output, and
+answer unreadable naming the key, as desired does, where it cannot read
+its settings.
+
+#### Scenario: The files of a GitHub release
+
+- **WHEN** the GitHub release target is asked of an installation whose table names the files `app-arm64.tar.gz` and `app-x64.tar.gz` to attach
+- **THEN** it answers that one setting, required, with both outputs, and `gh` is not run
+
+#### Scenario: Dash0's dashboards
+
+- **WHEN** the Dash0 target is asked of an installation whose table names `dashboards = ["overview"]`
+- **THEN** it answers `dashboards`, required, with `overview`
+
+#### Scenario: The Nix cache's list
+
+- **WHEN** the Nix cache target is asked of an installation whose table names `list = "set-x86_64-linux"`
+- **THEN** it answers `list`, required, with `set-x86_64-linux`
+
+#### Scenario: A clan machine's closure
+
+- **WHEN** the clan target is asked of an installation whose table names `machine = "srv"` and `closure = "srv-closure"`
+- **THEN** it answers `closure`, required, with `srv-closure`
+
+#### Scenario: An archive left to its default
+
+- **WHEN** the `cloudflare_workers` target is asked of an installation of `site` whose table names no `archive`
+- **THEN** it answers `archive`, not required, with `site.tar.gz`
+
+#### Scenario: An adapter of no output
+
+- **WHEN** the `alchemy` target is asked of an installation
+- **THEN** it answers no setting
+
+### Requirement: The policy answers the signers it names
+
+The policy SHALL answer, for a revision, each signer its policy names,
+with its verifier and what it may claim, once each, in the order the
+policy names them, as every other answer of that revision carries the
+signer. A revision that holds no policy, or whose policy names no
+signer, SHALL answer an empty list, never absent
+(`a-claim-counts-only-through-a-signer-the-policy-names`).
+
+#### Scenario: The signers at two revisions
+
+- **WHEN** one revision's policy names `laptop` and `main`, and a later one's names `main` alone under another key
+- **THEN** the first answers `laptop` and `main`, and the later answers `main` with its new key
+
+#### Scenario: A revision with no policy
+
+- **WHEN** the signers are asked at a revision that holds no policy
+- **THEN** the answer is an empty list
+
+### Requirement: The policy answers for an older revision
+
+The policy SHALL give every answer that it gives of a revision also as one
+of an older revision, which leaves out each key that the policy does not
+know. Asked in the plain way, it SHALL answer unreadable where the revision
+holds such a key. For a revision that holds none, the two ways SHALL give
+the same answers.
+
+#### Scenario: A revision with an unknown key
+
+- **WHEN** a revision's policy holds an unknown key, and the channels are asked in each way
+- **THEN** the plain answer is unreadable, and the answer as of an older revision lists the channels
+
+#### Scenario: A revision with none
+
+- **WHEN** a revision's policy holds no unknown key
+- **THEN** each answer is the same in both ways
+
+### Requirement: The policy answers the keys that it leaves out
+
+The policy SHALL answer, for a revision, each unknown key that its policy
+holds: the revision, its table, the key, and the closest known key where
+one is close. A key at the top level SHALL name no table. Where the
+revision holds none, or no policy, the answer SHALL be an empty list, never
+absent.
+
+#### Scenario: One key left out
+
+- **WHEN** the unknown keys are asked of a revision whose policy holds one
+- **THEN** the answer is that one key with the revision, its table and its closest key
+
+#### Scenario: No policy
+
+- **WHEN** the unknown keys are asked of a revision that holds no policy
+- **THEN** the answer is an empty list

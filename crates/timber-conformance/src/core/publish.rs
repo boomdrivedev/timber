@@ -36,19 +36,26 @@
 //! version requires and then its own, and the teams it names as its
 //! approvers, and
 //! a gate's policy that cannot be read stopping no component
-//! (a-stores-gate-records-use-the-gates-words).
+//! (a-stores-gate-records-use-the-gates-words); and the declarations at
+//! the revision whose gate judged the landing: a landing that adds a
+//! component versioned without it, a judging revision with no policy file
+//! publishing no component, and a judging revision whose declarations
+//! cannot be read publishing none, the landing's own policy recorded first
+//! in each
+//! (a-publish-records-its-landings-policy-after-its-root-and-before-its-components).
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use timber_core::{
-    answer_json, layout_policy_body, publish, Provenance, Publish, Published, CACHE, NOTES,
+    answer_json, layout_policy_body, publish, Declares, Provenance, Publish, Published, CACHE,
+    NOTES,
 };
 use timber_fakes::{FakeBuild, FakeStore, Fault, PolicyOp, Recording, Times, PROFILE};
 use timber_seams::{
-    AgentRules, AppliedBy, Check, ComponentName, DeclaredInstallation, DeclaredPolicy,
-    InstallationName, PolicyChannel, PolicyClaim, PolicyInstallation, PromotionPolicy, SignerId,
-    Team, REPOSITORY_COMPONENT,
+    AgentRules, AppliedBy, Check, ComponentName, Declarations, DeclaredInstallation,
+    DeclaredPolicy, InstallationName, PolicyChannel, PolicyClaim, PolicyInstallation,
+    PromotionPolicy, SignerId, Team, REPOSITORY_COMPONENT,
 };
 use timber_seams::{
     Approvers, Artifact, AskedOf, Audience, BuildId, ChannelId, ChannelName, Claim, ClaimKind,
@@ -58,8 +65,8 @@ use timber_seams::{
     SeamError, SeamResult, Source, Store, Upstream, Verdict, Version, Why,
 };
 
-use crate::fixture::DATE;
-use crate::world::{build_of, FakeWorld, Write, FILE, IMAGE, LANDING};
+use crate::fixture::{DATE, POLICY_FILE};
+use crate::world::{build_of, two_components_declared, FakeWorld, Write, FILE, IMAGE, LANDING};
 use crate::{ok, Scenario};
 
 pub const GROUP: &str = "publish";
@@ -223,12 +230,34 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             cites: GATE_CITES,
             run: a_gates_policy_that_cannot_be_read,
         },
+        Scenario {
+            name: "a landing that adds a component",
+            plays: None,
+            cites: JUDGED_CITES,
+            run: a_landing_that_adds_a_component,
+        },
+        Scenario {
+            name: "a judging revision with no policy file",
+            plays: None,
+            cites: JUDGED_CITES,
+            run: a_judging_revision_with_no_policy_file,
+        },
+        Scenario {
+            name: "a judging revision whose declarations cannot be read",
+            plays: None,
+            cites: JUDGED_CITES,
+            run: a_judging_revision_whose_declarations_cannot_be_read,
+        },
     ]
 }
 
 /// The clauses each scenario of a channel's gate in the policy recorded
 /// cites.
 const GATE_CITES: &[u16] = &[61, 65, 136];
+
+/// The clauses each scenario of the declarations at the judging revision
+/// cites.
+const JUDGED_CITES: &[u16] = &[57, 58, 65, 77];
 
 /// The clauses each scenario of the publish's link cites.
 const LINK_CITES: &[u16] = &[7, 11, 78, 144];
@@ -397,6 +426,7 @@ fn a_landed_revision_published(world: &FakeWorld) {
             kinds: vec![ClaimKind::Provenance],
             checks: vec![],
             root: None,
+            installations: None,
         }],
         asked_of: AskedOf::Every,
     }];
@@ -1932,6 +1962,7 @@ fn keyed(id: &str, kind: ClaimKind) -> NamedSigner {
         kinds: vec![kind],
         checks: vec![],
         root: None,
+        installations: None,
     }
 }
 
@@ -2207,4 +2238,110 @@ fn the_same_revision_linked_once(world: &FakeWorld) {
         "the two answers name other links"
     );
     assert_eq!(link_of(&second).envelope, links[0].0.digest());
+}
+
+/// `world`'s head landed declaring `srv`, its landing naming the start as
+/// the revision whose gate judged it, published whole.
+fn judged_at_the_start(world: &FakeWorld) -> Publish {
+    world.fakes.policy.declares_at(&world.head, srv());
+    world
+        .fakes
+        .landing
+        .land_judged(&world.main, &world.head, &world.start);
+    ok(world.publish(&world.ask(&world.head)), "the publish")
+}
+
+/// The drive store holds the policy of the landing's own revision and no
+/// other, and the publish answers it.
+fn own_policy_recorded(world: &FakeWorld, publish: &Publish) {
+    let policies = world.fakes.drive_store.policies_recorded();
+    assert_eq!(policies.len(), 1, "{policies:?}");
+    assert_eq!(
+        policies[0].revision, world.head,
+        "the policy recorded is another revision's"
+    );
+    assert_eq!(publish.policy.as_ref(), Ok(&policies[0]));
+}
+
+/// A landing whose own revision declares `lib` and `app`, and its judging
+/// revision `lib` alone, both changed since their last release: `lib` is
+/// versioned alone, under the declarations at the judging revision, after
+/// the landing's own policy is recorded. It runs over a world of two
+/// components of its own.
+fn a_landing_that_adds_a_component(_: &FakeWorld) {
+    let mut world = FakeWorld::two_components();
+    world.head = world.repo().commit(
+        &[("app/app.txt", "the app grows")],
+        "feat: the app is declared",
+    );
+    world.repo().push();
+    world.outputs(
+        &world.head,
+        &[("library", Outcome::Pass), ("server", Outcome::Pass)],
+    );
+    let mut lib_alone = two_components_declared();
+    lib_alone.components.truncate(1);
+    world
+        .fakes
+        .policy
+        .declares_at_revision(&world.start, lib_alone);
+
+    let publish = judged_at_the_start(&world);
+    assert!(
+        matches!(
+            &publish.components[..],
+            [(lib, Ok(Published::Version { .. }))] if lib.as_str() == "lib"
+        ),
+        "lib was not versioned alone: {publish:?}"
+    );
+    let declarations = ok(publish.declarations.clone(), "the declarations");
+    assert_eq!(declarations.revision, world.start);
+    assert!(declarations.named, "{declarations:?}");
+    own_policy_recorded(&world, &publish);
+    assert_eq!(world.records_given(), ["policy", "publish"]);
+}
+
+/// A landing whose judging revision holds no policy file: no component is
+/// published, the declarations name the revision and the file it lacks,
+/// and the landing's own policy is recorded.
+fn a_judging_revision_with_no_policy_file(world: &FakeWorld) {
+    world.fakes.policy.declares_at_revision(
+        &world.start,
+        Declarations {
+            lacks: Some(POLICY_FILE.into()),
+            ..Declarations::one_component()
+        },
+    );
+    let publish = judged_at_the_start(world);
+    assert_eq!(publish.components, [], "a component was published");
+    let declarations = ok(publish.declarations.clone(), "the declarations");
+    assert_eq!(declarations.revision, world.start);
+    assert_eq!(declarations.declares, Declares::Lacks(POLICY_FILE.into()));
+    own_policy_recorded(world, &publish);
+    nothing_offered(world, "a judging revision with no policy file");
+}
+
+/// A landing whose judging revision's declarations are unreadable with
+/// `bad file`: no component is published, those words are answered, no
+/// refusal is recorded, and the landing's own policy is.
+fn a_judging_revision_whose_declarations_cannot_be_read(world: &FakeWorld) {
+    world.fakes.policy.fault(
+        PolicyOp::Declarations,
+        Fault::Unreadable("bad file".into()),
+        Times::UntilHealed,
+    );
+    let publish = judged_at_the_start(world);
+    assert_eq!(publish.components, [], "a component was published");
+    match &publish.declarations {
+        Err(SeamError::Unreadable(u)) => {
+            assert_eq!(u.said.as_deref(), Some("bad file"), "{u:?}");
+        }
+        other => panic!("the declarations answered {other:?}"),
+    }
+    assert_eq!(world.fakes.drive_store.refusals_recorded(), []);
+    own_policy_recorded(world, &publish);
+    nothing_offered(
+        world,
+        "a judging revision whose declarations cannot be read",
+    );
 }

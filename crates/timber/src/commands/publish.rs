@@ -20,19 +20,31 @@
 //! or the history it carried from the root the repository left, as the
 //! core's answer carries it; then the policy it handed the drive store, by its
 //! revision and how many installations and channels it declares, or why
-//! it handed none (timbers-records-are-events-of-its-store-for-each-drive).
-//! The exit is the worst of the components' answers and the policy's.
+//! it handed none (timbers-records-are-events-of-its-store-for-each-drive);
+//! then, where the landing named the revision whose gate judged it, that
+//! revision, whose declarations the landing is published under, or the
+//! policy file it lacks, or why the declarations were not read
+//! (a-publish-records-its-landings-policy-after-its-root-and-before-its-components).
+//! Beneath each version's line it says whether the version holds a change
+//! of its own and each version it took, and, where one could not be read
+//! or the index names no cause, why and what follows
+//! (each-version-carries-the-path-of-what-caused-it).
+//! The exit is the worst of the components' answers, the policy's and the
+//! declarations'; a revision that declares no component fails nothing.
 
 use std::io::{self, Write};
 use std::path::Path;
 
 use clap::Args;
+use ssh_key::rand_core::{OsRng, RngCore as _};
 use timber_core::carry::{ChannelCarried, Rooted, VersionCarried};
-use timber_core::{answer_json, publish, Ask, Publish, Published, LOCAL};
-use timber_seams::{Branch, ComponentName, SeamError, SeamResult, Source};
+use timber_core::{
+    answer_json, publish, Ask, DeclaredAt, Declares, Publish, Published, Said, Unsaid, LOCAL,
+};
+use timber_seams::{Branch, ComponentName, Mark, Seam, SeamError, SeamResult, Source};
 
 use crate::commands::now;
-use crate::{render, unsigned, Binding};
+use crate::{render, unsigned, visibility, Binding};
 
 #[derive(Debug, Args)]
 pub struct PublishArgs {
@@ -70,8 +82,8 @@ pub fn run(
     exit(&answer)
 }
 
-/// The exit of a publish: the worst of its components' answers and its
-/// policy's, or its whole refusal's.
+/// The exit of a publish: the worst of its components' answers, its
+/// policy's and its declarations', or its whole refusal's.
 fn exit(answer: &SeamResult<Publish>) -> i32 {
     match answer {
         Ok(publish) => render::worst(
@@ -79,7 +91,10 @@ fn exit(answer: &SeamResult<Publish>) -> i32 {
                 .components
                 .iter()
                 .map(|(_, a)| render::exit(a))
-                .chain(std::iter::once(render::exit(&publish.policy))),
+                .chain([
+                    render::exit(&publish.policy),
+                    render::exit(&publish.declarations),
+                ]),
         ),
         Err(not) => render::code(not),
     }
@@ -98,8 +113,11 @@ fn ask(args: &PublishArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResu
             ),
         )
     })?;
+    let branch = Branch::new(&args.branch);
     let ask = Ask {
-        branch: Branch::new(&args.branch),
+        visibility: visibility::read(&history, &branch),
+        fresh_mark: fresh_mark()?,
+        branch,
         revision: history.resolve(&args.revision)?,
         component: args.component.as_ref().map(ComponentName::new),
         signer,
@@ -108,6 +126,20 @@ fn ask(args: &PublishArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResu
         at: now(),
     };
     publish(&binding.seams, &history, &ask)
+}
+
+/// Digits of the system's random source, which the mark of a component
+/// with none is made from.
+fn fresh_mark() -> SeamResult<Mark> {
+    let mut digits = [0; 16];
+    OsRng.try_fill_bytes(&mut digits).map_err(|not| {
+        SeamError::unreadable(
+            &Source::new(Seam::Host, "random source"),
+            "random digits for a component's mark",
+            Some(not.to_string()),
+        )
+    })?;
+    Ok(Mark::of(digits))
 }
 
 /// The answer as one JSON document: the publish's, in the core's one
@@ -163,6 +195,74 @@ fn root(out: &mut dyn Write, rooted: &Rooted) -> io::Result<()> {
     Ok(())
 }
 
+/// The declarations a landing was published under: one line where its
+/// landing named the revision whose gate judged it, none where it named
+/// none, or why they were not read.
+fn declarations(out: &mut dyn Write, answer: &SeamResult<DeclaredAt>) -> io::Result<()> {
+    match answer {
+        Ok(DeclaredAt {
+            revision,
+            declares: Declares::Lacks(file),
+            ..
+        }) => writeln!(out, "{revision} holds no {file}: no component declared"),
+        Ok(at) if at.named => writeln!(
+            out,
+            "declarations at {}, whose gate judged {}",
+            at.revision, at.landed
+        ),
+        Ok(_) => Ok(()),
+        Err(not) => {
+            writeln!(out, "declarations:")?;
+            render::not(out, "  ", not)
+        }
+    }
+}
+
+/// What follows for a version whose causes are not known.
+const NEW_TO_ALL: &str = "so this version counts as new to every repository that uses it";
+
+/// What caused a version, beneath its line: whether it holds a change of
+/// its own, each version it took, and why a cause is not named and what
+/// follows (each-version-carries-the-path-of-what-caused-it).
+fn caused(out: &mut dyn Write, said: &Said) -> io::Result<()> {
+    match said.own {
+        Some(true) => writeln!(out, "  holds a change of its own")?,
+        Some(false) => writeln!(out, "  holds no change of its own")?,
+        None => writeln!(out, "  names no cause, {NEW_TO_ALL}")?,
+    }
+    for taken in &said.takes {
+        let (name, repository) = (&taken.takes.name, &taken.takes.repository);
+        write!(out, "  took {name} of {repository}")?;
+        match &taken.unread {
+            None => writeln!(out)?,
+            Some(not) => {
+                writeln!(out, ", but what caused it is not known, {NEW_TO_ALL}:")?;
+                render::not(out, "    ", not)?;
+            }
+        }
+    }
+    for merge in &said.unmerged {
+        writeln!(
+            out,
+            "  counts the merge {} as a change of its own, since git could not make it again:",
+            merge.revision
+        )?;
+        render::not(out, "    ", &merge.why)?;
+    }
+    match &said.unsaid {
+        None => {}
+        Some(Unsaid::Visibility(not)) => {
+            writeln!(
+                out,
+                "  names no cause, since it is not known whether anyone can read this repository, {NEW_TO_ALL}:"
+            )?;
+            render::not(out, "    ", not)?;
+        }
+        Some(unsaid) => writeln!(out, "  names no cause, since {unsaid}, {NEW_TO_ALL}")?,
+    }
+    Ok(())
+}
+
 fn text(out: &mut dyn Write, answer: &SeamResult<Publish>) -> io::Result<()> {
     let publish = match answer {
         Ok(publish) => publish,
@@ -184,7 +284,12 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Publish>) -> io::Result<()> {
             render::not(out, "  ", not)?;
         }
     }
-    if publish.components.is_empty() {
+    declarations(out, &publish.declarations)?;
+    let declared = matches!(
+        &publish.declarations,
+        Ok(at) if matches!(at.declares, Declares::Components(_))
+    );
+    if declared && publish.components.is_empty() {
         writeln!(out, "no component was touched since its last release")?;
     }
     for (component, answer) in &publish.components {
@@ -197,12 +302,14 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Publish>) -> io::Result<()> {
                 link,
                 artifacts,
                 notes,
+                caused: said,
                 ..
             }) => {
                 writeln!(
                     out,
                     "{component} {version} ({tag}) from {revision}: index {index}"
                 )?;
+                caused(out, said)?;
                 // The link to its landing beside the index, before its
                 // artifacts (every-publish-signs-a-link-to-its-landing).
                 writeln!(out, "  link by {}, envelope {}", link.signer, link.envelope)?;
@@ -249,15 +356,16 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Publish>) -> io::Result<()> {
             }
         }
     }
-    Ok(())
+    render::left_out(out, "", &publish.unknown_keys)
 }
 
 #[cfg(test)]
 mod tests {
     use timber_core::carry::{Carried, CarriedChannel, CarriedVersion, Marked};
+    use timber_core::{Taken, Unmerged};
     use timber_seams::{
         ChannelId, ChannelName, DeclaredPolicy, Digest, InstallationName, Name, PolicyChannel,
-        PolicyInstallation, RepositoryName, Revision, Seam,
+        PolicyInstallation, RepositoryName, Revision, Takes, Version,
     };
 
     use super::*;
@@ -279,6 +387,34 @@ mod tests {
         }
     }
 
+    /// The declarations of `lib` that `4f2a9c1` is published under: at
+    /// `1b2c3d4`, where its landing `named` it as the revision whose gate
+    /// judged it, or at itself.
+    fn declared_at(named: bool) -> DeclaredAt {
+        DeclaredAt {
+            revision: Revision::new(if named { "1b2c3d4" } else { "4f2a9c1" }),
+            named,
+            landed: Revision::new("4f2a9c1"),
+            declares: Declares::Components(vec![ComponentName::new("lib")]),
+        }
+    }
+
+    /// A publish of `4f2a9c1` under `declarations`, `lib` unchanged where
+    /// they declare it.
+    fn under(declarations: SeamResult<DeclaredAt>) -> Publish {
+        let declared = matches!(
+            &declarations,
+            Ok(at) if matches!(at.declares, Declares::Components(_))
+        );
+        Publish {
+            rooted: None,
+            policy: Ok(nothing()),
+            components: if declared { vec![unchanged()] } else { vec![] },
+            declarations,
+            unknown_keys: vec![],
+        }
+    }
+
     fn written(publish: Publish) -> String {
         let mut out = Vec::new();
         text(&mut out, &Ok(publish)).unwrap();
@@ -289,6 +425,8 @@ mod tests {
         written(Publish {
             rooted: Some(rooted),
             policy: Ok(nothing()),
+            declarations: Ok(declared_at(false)),
+            unknown_keys: vec![],
             components: vec![],
         })
     }
@@ -340,10 +478,16 @@ mod tests {
             artifacts: vec![artifact.clone()],
             notes: None,
             store: Source::new(Seam::Store, "layout, /srv/timber"),
+            caused: Said {
+                own: Some(true),
+                ..Said::default()
+            },
         };
         let publish = Publish {
             rooted: None,
             policy: Ok(nothing()),
+            declarations: Ok(declared_at(false)),
+            unknown_keys: vec![],
             components: vec![(ComponentName::new("lib"), Ok(published))],
         };
         let lines: Vec<String> = written(publish.clone())
@@ -351,9 +495,10 @@ mod tests {
             .map(str::to_string)
             .collect();
         assert_eq!(
-            lines[1..4],
+            lines[1..5],
             [
                 format!("lib 0.2.0 (lib-v0.2.0) from 4f2a9c1: index {index}"),
+                "  holds a change of its own".to_string(),
                 format!("  link by main, envelope {}", link.envelope),
                 format!(
                     "  cargo lib {}, named artifact/cargo/lib@0.2.0, from lib-pack by build b7e1",
@@ -372,6 +517,92 @@ mod tests {
             json["value"]["components"][0]["value"]["link"]["kind"], "link",
             "{json}"
         );
+    }
+
+    fn beneath(said: &Said) -> String {
+        let mut out = Vec::new();
+        caused(&mut out, said).unwrap();
+        String::from_utf8(out).unwrap()
+    }
+
+    /// `lint`'s `0.2.0` of `acme/tools` taken, and why it was not read.
+    fn lint(unread: Option<SeamError>) -> Taken {
+        Taken {
+            takes: Takes {
+                registry: "registry.example.com/acme".into(),
+                repository: root("acme", "tools"),
+                name: Name::new("lint:lint-v0.2.0"),
+                index: Digest::of(b"lint 0.2.0's index"),
+                after: Version::new("0.1.0"),
+            },
+            unread,
+        }
+    }
+
+    #[test]
+    fn the_text_says_what_a_version_took_and_whether_it_holds_a_change_of_its_own() {
+        let mut said = Said {
+            own: Some(false),
+            takes: vec![lint(None)],
+            ..Said::default()
+        };
+        assert_eq!(
+            beneath(&said),
+            "  holds no change of its own\n  took lint:lint-v0.2.0 of acme/tools\n"
+        );
+        said.own = Some(true);
+        assert!(beneath(&said).starts_with("  holds a change of its own\n"));
+        assert_eq!(
+            beneath(&Said::default()),
+            "  names no cause, so this version counts as new to every repository that uses it\n"
+        );
+    }
+
+    #[test]
+    fn the_text_says_why_a_version_taken_was_not_read_and_what_follows() {
+        let store = Source::new(Seam::Store, "registry registry.example.com/acme");
+        let not = SeamError::unreadable(&store, "lint", Some("connection refused".into()));
+        let said = Said {
+            own: Some(true),
+            takes: vec![lint(Some(not))],
+            ..Said::default()
+        };
+        assert_eq!(
+            beneath(&said),
+            "  holds a change of its own\n\
+             \x20 took lint:lint-v0.2.0 of acme/tools, but what caused it is not known, \
+             so this version counts as new to every repository that uses it:\n\
+             \x20   the store (registry registry.example.com/acme) could not read lint\n\
+             connection refused\n"
+        );
+
+        let origin = Source::history("origin");
+        let not = |said: &str| SeamError::unreadable(&origin, "it", Some(said.into()));
+        let said = Said {
+            own: Some(true),
+            unmerged: vec![Unmerged {
+                revision: Revision::new("4f2a9c1"),
+                why: not("unknown option"),
+            }],
+            unsaid: Some(Unsaid::Visibility(not("answered 503"))),
+            ..Said::default()
+        };
+        let text = beneath(&said);
+        for words in [
+            "merge 4f2a9c1",
+            "unknown option",
+            "names no cause",
+            "answered 503",
+        ] {
+            assert!(text.contains(words), "no {words} in {text}");
+        }
+        let many = beneath(&Said {
+            own: Some(true),
+            unsaid: Some(Unsaid::TooMany),
+            ..Said::default()
+        });
+        assert!(many.contains("too many to name"), "{many}");
+        assert!(!many.contains("32") && !many.contains("256"), "{many}");
     }
 
     #[test]
@@ -402,6 +633,8 @@ mod tests {
                 root: root("acme", "site"),
             }),
             policy: Ok(policy.clone()),
+            declarations: Ok(declared_at(false)),
+            unknown_keys: vec![],
             components: vec![unchanged()],
         };
         assert_eq!(
@@ -415,6 +648,46 @@ mod tests {
         assert_eq!(exit(&Ok(publish)), render::exit::<()>(&Ok(())));
     }
 
+    // Requirement: An older policy is read without the keys that timber does
+    // not know
+
+    /// A publish under an older policy read without `aprovers` names it in
+    /// its text and in its JSON; one of a clean policy says nothing of keys.
+    #[test]
+    fn unknown_key_answer_of_a_publish_names_the_key_or_says_nothing() {
+        let publish = |unknown_keys| Publish {
+            unknown_keys,
+            ..under(Ok(declared_at(false)))
+        };
+        let named = publish(vec![timber_seams::UnknownKey {
+            revision: Revision::new("4f2a9c1"),
+            table: Some("[channels.stable]".into()),
+            key: "aprovers".into(),
+            instead: Some("approvers".into()),
+        }]);
+        let clean = publish(vec![]);
+        assert_eq!(
+            written(named.clone()),
+            format!(
+                "{}left out of the policy at 4f2a9c1: [channels.stable] aprovers, which timber \
+                 does not know (approvers is the closest)\n",
+                written(clean.clone())
+            )
+        );
+        assert_eq!(exit(&Ok(named.clone())), render::OK);
+        assert_eq!(
+            answer_json(&Ok(named))["value"]["unknown_keys"],
+            serde_json::json!([{
+                "revision": "4f2a9c1",
+                "table": "[channels.stable]",
+                "key": "aprovers",
+                "instead": "approvers",
+            }])
+        );
+        let json = answer_json(&Ok(clean));
+        assert_eq!(json["value"].get("unknown_keys"), None, "{json}");
+    }
+
     #[test]
     fn a_policy_that_cannot_be_read_prints_its_words_and_exits_unreadable() {
         let unreadable = SeamError::unreadable(
@@ -425,6 +698,8 @@ mod tests {
         let publish = Publish {
             rooted: None,
             policy: Err(unreadable.clone()),
+            declarations: Ok(declared_at(false)),
+            unknown_keys: vec![],
             components: vec![unchanged()],
         };
         let text = written(publish.clone());
@@ -489,5 +764,101 @@ mod tests {
                  no component was touched since its last release\n"
             )
         );
+    }
+
+    #[test]
+    fn the_declarations_of_a_judging_revision_are_named_after_the_policy() {
+        let publish = under(Ok(declared_at(true)));
+        insta::assert_snapshot!(written(publish.clone()), @r"
+        policy at 4f2a9c1: 0 installations, 0 channels
+        declarations at 1b2c3d4, whose gate judged 4f2a9c1
+        lib unchanged since lib-v0.1.0
+        ");
+        let json = answer_json(&Ok(publish.clone()));
+        assert_eq!(
+            json["value"]["declarations"],
+            serde_json::json!({
+                "answer": "ok",
+                "value": { "revision": "1b2c3d4", "named": true, "components": ["lib"] },
+            }),
+            "{json}"
+        );
+        assert_eq!(exit(&Ok(publish)), 0);
+    }
+
+    #[test]
+    fn a_judging_revision_that_declares_no_component_is_named_with_its_file_and_exits_0() {
+        let publish = under(Ok(DeclaredAt {
+            declares: Declares::Lacks(".config/timber.toml".into()),
+            ..declared_at(true)
+        }));
+        insta::assert_snapshot!(written(publish.clone()), @r"
+        policy at 4f2a9c1: 0 installations, 0 channels
+        1b2c3d4 holds no .config/timber.toml: no component declared
+        ");
+        let json = answer_json(&Ok(publish.clone()));
+        assert_eq!(
+            json["value"]["declarations"]["value"],
+            serde_json::json!({
+                "revision": "1b2c3d4",
+                "named": true,
+                "lacks": ".config/timber.toml",
+            }),
+            "{json}"
+        );
+        assert_eq!(json["value"]["components"], serde_json::json!([]));
+        assert_eq!(exit(&Ok(publish)), 0);
+    }
+
+    #[test]
+    fn a_landing_that_names_no_judging_revision_prints_no_line_of_its_declarations() {
+        let publish = under(Ok(declared_at(false)));
+        insta::assert_snapshot!(written(publish.clone()), @r"
+        policy at 4f2a9c1: 0 installations, 0 channels
+        lib unchanged since lib-v0.1.0
+        ");
+        let json = answer_json(&Ok(publish));
+        assert_eq!(
+            json["value"]["declarations"]["value"],
+            serde_json::json!({ "revision": "4f2a9c1", "named": false, "components": ["lib"] }),
+            "{json}"
+        );
+    }
+
+    #[test]
+    fn declarations_that_cannot_be_read_print_their_words_and_exit_unreadable() {
+        let unreadable = SeamError::unreadable(
+            &Source::new(Seam::Policy, "file"),
+            "the declarations at 1b2c3d4",
+            Some("bad file".into()),
+        );
+        let publish = under(Err(unreadable.clone()));
+        insta::assert_snapshot!(written(publish.clone()), @r"
+        policy at 4f2a9c1: 0 installations, 0 channels
+        declarations:
+          the policy (file) could not read the declarations at 1b2c3d4
+        bad file
+        ");
+        assert_eq!(exit(&Ok(publish)), render::code(&unreadable));
+    }
+
+    #[test]
+    fn declarations_refused_print_both_components_and_exit_refused() {
+        let refused = SeamError::refused(
+            &Source::new(Seam::Policy, "file"),
+            timber_seams::Why::DeclaredTwice {
+                first: ComponentName::new("lib"),
+                second: ComponentName::new("web"),
+                what: "prefix `v`".into(),
+            },
+            None,
+        );
+        let publish = under(Err(refused.clone()));
+        insta::assert_snapshot!(written(publish.clone()), @r"
+        policy at 4f2a9c1: 0 installations, 0 channels
+        declarations:
+          the policy (file) refused: the components lib and web declare one prefix `v`
+        ");
+        assert_eq!(exit(&Ok(publish)), render::code(&refused));
     }
 }

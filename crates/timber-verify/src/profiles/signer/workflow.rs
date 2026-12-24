@@ -332,6 +332,14 @@ fn certified(bundle: &Bundle) -> Option<String> {
     info.identity.map(|identity| identity.as_str().to_string())
 }
 
+/// The identity that the certificate of `attestation`'s one signature
+/// names, none where it carries none: what the envelope says of its
+/// maker, which nothing has verified, and so a name to tell it by and
+/// never an answer.
+pub fn named_identity(attestation: &Envelope) -> Option<String> {
+    certified(&told(attestation, attestation.sole()?).ok()?)
+}
+
 /// The run the verified certificate names: its source ref, cut to a
 /// branch where it is `refs/heads/<branch>`, and its source digest, the
 /// revision; none where it names no revision (13,

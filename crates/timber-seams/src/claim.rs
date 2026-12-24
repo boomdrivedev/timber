@@ -10,7 +10,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
-    canonical, BuildId, Checksum, Digest, Ecosystem, EcosystemName, Revision, Upstream, Version,
+    canonical, BuildId, Checksum, ComponentName, Digest, Ecosystem, EcosystemName,
+    InstallationName, Revision, Upstream, Version, REPOSITORY_COMPONENT,
 };
 
 /// The payload type of an envelope holding an in-toto statement.
@@ -94,10 +95,16 @@ pub enum ClaimKind {
     /// (timber-reads-public-packages-through-a-pull-through-cache,
     /// timber-signs-under-the-public-catalogue-of-claim-kinds).
     Fetch,
+    /// The timber workflow's record that a policy landed, about the policy
+    /// file's digest, which the workflow alone signs and no member: in
+    /// timber's own form since the public catalogue holds no kind for it
+    /// (a-policys-landing-is-recorded-by-the-workflow-run-that-landed-it,
+    /// timber-signs-under-the-public-catalogue-of-claim-kinds).
+    PolicyLanding,
 }
 
 impl ClaimKind {
-    const ALL: [ClaimKind; 13] = [
+    const ALL: [ClaimKind; 14] = [
         ClaimKind::Provenance,
         ClaimKind::Verdict,
         ClaimKind::Test,
@@ -111,6 +118,7 @@ impl ClaimKind {
         ClaimKind::Link,
         ClaimKind::PolicyChange,
         ClaimKind::Fetch,
+        ClaimKind::PolicyLanding,
     ];
 
     pub fn name(self) -> &'static str {
@@ -128,6 +136,7 @@ impl ClaimKind {
             ClaimKind::Link => "link",
             ClaimKind::PolicyChange => "policy_change",
             ClaimKind::Fetch => "fetch",
+            ClaimKind::PolicyLanding => "policy_landing",
         }
     }
 
@@ -480,6 +489,47 @@ impl PolicyChange {
     }
 }
 
+/// The body of the record of a policy's landing: each root file the
+/// policy names, in order by name, and the digest of the envelope of the
+/// record before it, left out of the repository's first record. Its claim
+/// is about the policy file's digest at the landed revision, the digest of
+/// no bytes where the revision holds no policy file, and the timber
+/// workflow signs it
+/// (a-policys-landing-is-recorded-by-the-workflow-run-that-landed-it).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PolicyLanding {
+    pub roots: Vec<RootFile>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub predecessor: Option<Digest>,
+}
+
+impl PolicyLanding {
+    /// The claim about `policy`, the policy file's digest at `revision`,
+    /// of the kind `policy_landing`, with no build identity, whose body
+    /// names each root file and the record before it
+    /// (every-claim-names-its-revision-and-its-build).
+    pub fn claim(&self, policy: Digest, revision: Revision) -> Claim {
+        Claim {
+            subject: policy,
+            kind: ClaimKind::PolicyLanding,
+            revision,
+            build: None,
+            body: serde_json::to_value(self).expect("a policy's landing is plain data"),
+        }
+    }
+
+    /// The body `claim` holds, or `None` for a claim of another kind, a
+    /// member's `policy_change` among them, one whose body is not a policy
+    /// landing's, or one naming a build.
+    pub fn of(claim: &Claim) -> Option<PolicyLanding> {
+        if claim.kind != ClaimKind::PolicyLanding || claim.build.is_some() {
+            return None;
+        }
+        serde_json::from_value(claim.body.clone()).ok()
+    }
+}
+
 /// A payload signed, in DSSE's shape: the payload's type, the payload,
 /// and the signatures over them
 /// (an-attestation-is-kept-only-beside-its-digest,
@@ -551,11 +601,13 @@ impl Envelope {
 /// A signer as a policy names it: its identity, what verifies it (a text
 /// its signer profile reads, a public key or a key's name), the kinds of
 /// claim, and for a verdict the checks, it may claim
-/// (a-claim-counts-only-through-a-signer-the-policy-names), and, for a
-/// member, the root the member is certified under (143).
+/// (a-claim-counts-only-through-a-signer-the-policy-names), for a
+/// member, the root the member is certified under (143), and for a signer
+/// that may claim a report, the installations its reports count for
+/// (a-report-signer-that-names-installations-counts-only-for-them).
 ///
-/// A listing with no root writes no `root`, so a key's or a workflow
-/// identity's listing keeps the bytes it had before.
+/// A listing with no root writes no `root`, and one with no installations
+/// writes no `installations`, so each keeps the bytes it had before.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NamedSigner {
     pub id: SignerId,
@@ -564,9 +616,32 @@ pub struct NamedSigner {
     pub checks: Vec<Check>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub root: Option<Root>,
+    /// The installations its reports count for, each as the policy writes
+    /// it, `<name>` or `<component>.<name>`; none, every installation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub installations: Option<Vec<String>>,
 }
 
 impl NamedSigner {
+    /// Whether the policy lets it claim a report of `installation` of
+    /// `component`: its kinds hold `report`, and it names no installations
+    /// or names this one, as `<component>.<name>`, or as `<name>` where the
+    /// policy declares no component
+    /// (a-report-signer-that-names-installations-counts-only-for-them).
+    pub fn may_report(&self, component: &ComponentName, installation: &InstallationName) -> bool {
+        if !self.kinds.contains(&ClaimKind::Report) {
+            return false;
+        }
+        let Some(named) = &self.installations else {
+            return true;
+        };
+        let whole = format!("{component}.{installation}");
+        named.iter().any(|entry| {
+            *entry == whole
+                || (component.as_str() == REPOSITORY_COMPONENT && entry == installation.as_str())
+        })
+    }
+
     /// The member id the root's certificate authority certifies for a
     /// member, the text of its listing before `@` and its root's name, so
     /// `mbr_7Q2@acme` under `acme` is `mbr_7Q2`; none for a signer listed
@@ -850,6 +925,80 @@ mod tests {
         crate::round_trip(acme());
     }
 
+    fn landed(predecessor: Option<Digest>) -> PolicyLanding {
+        PolicyLanding {
+            roots: acme().roots,
+            predecessor,
+        }
+    }
+
+    /// The record of a policy's landing is written under timber's
+    /// predicate type for `policy_landing`, about the policy file's digest
+    /// at its revision, naming each root file and the record before it, and
+    /// reads back the same claim
+    /// (a-policys-landing-is-recorded-by-the-workflow-run-that-landed-it).
+    #[test]
+    fn a_policy_landing_is_written_and_read_back_as_its_own_kind() {
+        let policy = Digest::of(b"[signers.chuck]");
+        let record = landed(Some(Digest::of(b"the record before")));
+        let made = record.claim(policy.clone(), Revision::new("4f2a9c1"));
+        let statement: Value = serde_json::from_slice(&made.payload()).unwrap();
+        assert_eq!(
+            statement["predicateType"],
+            "https://agentplot.github.io/timber/claim/policy_landing/v1"
+        );
+        assert_eq!(
+            statement["subject"],
+            json!([{"digest": {"sha256": policy.hex()}}])
+        );
+        assert_eq!(statement["predicate"]["revision"], "4f2a9c1");
+        assert!(statement["predicate"].get("build").is_none());
+        assert_eq!(
+            statement["predicate"]["body"],
+            json!({
+                "roots": [{
+                    "name": "acme",
+                    "path": ".config/timber/roots/acme.json",
+                    "digest": Digest::of(b"acme's root").to_string(),
+                }],
+                "predecessor": Digest::of(b"the record before").to_string(),
+            })
+        );
+        let back = Claim::from_envelope(&sealed(&made, "timber")).unwrap();
+        assert_eq!(back, made);
+        assert_eq!(PolicyLanding::of(&back), Some(record.clone()));
+        assert_eq!(
+            PolicyLanding::of(&Claim {
+                build: Some(BuildId::new("b7e1")),
+                ..back
+            }),
+            None
+        );
+        crate::round_trip(record);
+    }
+
+    /// The repository's first record names no predecessor: its body holds
+    /// none, and it reads back naming none.
+    #[test]
+    fn a_first_policy_landing_writes_no_predecessor() {
+        let made = landed(None).claim(Digest::of(b""), Revision::new("4f2a9c1"));
+        assert!(made.body.get("predecessor").is_none(), "{}", made.body);
+        let back = Claim::from_envelope(&sealed(&made, "timber")).unwrap();
+        assert_eq!(PolicyLanding::of(&back), Some(landed(None)));
+    }
+
+    /// The workflow's witness of a landing and a member's signature over a
+    /// policy count for different things, so neither reads as the other,
+    /// though their bodies are alike.
+    #[test]
+    fn a_policy_landing_reads_as_no_members_signature_nor_one_as_it() {
+        let (policy, revision) = (Digest::of(b"[signers.chuck]"), Revision::new("4f2a9c1"));
+        let landing = landed(None).claim(policy.clone(), revision.clone());
+        assert_eq!(PolicyChange::of(&landing), None);
+        let signed = acme().claim(policy, revision);
+        assert_eq!(PolicyLanding::of(&signed), None);
+    }
+
     /// A fetch's claim is written under timber's predicate type for
     /// `fetch`, about the kept artifact's digest, naming no revision and
     /// no build identity, and reads back from its signed envelope as the
@@ -977,6 +1126,7 @@ mod tests {
                 name: "acme".into(),
                 bytes: b"{}".to_vec(),
             }),
+            installations: None,
         };
         assert_eq!(member.member_id(), Some(MemberId::new("mbr_7Q2")));
         let host = NamedSigner {
@@ -986,6 +1136,75 @@ mod tests {
             ..member
         };
         assert_eq!(host.member_id(), None);
+    }
+
+    /// `job`, listed by a key, with `kinds` and `installations`.
+    fn listed(kinds: &[ClaimKind], installations: Option<&[&str]>) -> NamedSigner {
+        NamedSigner {
+            id: SignerId::new("job"),
+            verified_by: "ssh-ed25519 AAAAC3Nza".into(),
+            kinds: kinds.to_vec(),
+            checks: vec![],
+            root: None,
+            installations: installations.map(|i| i.iter().map(ToString::to_string).collect()),
+        }
+    }
+
+    #[test]
+    fn a_report_signers_installations_are_written_and_read_back() {
+        let named = listed(&[ClaimKind::Report], Some(&["control-plane.staging"]));
+        let written = serde_json::to_value(&named).unwrap();
+        assert_eq!(written["installations"], json!(["control-plane.staging"]));
+        assert_eq!(
+            serde_json::from_value::<NamedSigner>(written).unwrap(),
+            named
+        );
+
+        let none = listed(&[ClaimKind::Report], None);
+        let before =
+            r#"{"id":"job","verified_by":"ssh-ed25519 AAAAC3Nza","kinds":["report"],"checks":[]}"#;
+        assert_eq!(serde_json::to_string(&none).unwrap(), before);
+        assert_eq!(serde_json::from_str::<NamedSigner>(before).unwrap(), none);
+    }
+
+    #[test]
+    fn a_report_signers_installations_are_all_it_may_report() {
+        let may = |signer: &NamedSigner, component: &str, installation: &str| {
+            signer.may_report(
+                &ComponentName::new(component),
+                &InstallationName::new(installation),
+            )
+        };
+        let every = listed(&[ClaimKind::Report], None);
+        assert!(may(&every, "web", "staging"));
+        assert!(may(&every, REPOSITORY_COMPONENT, "staging"));
+
+        let web = listed(&[ClaimKind::Report], Some(&["web.staging"]));
+        assert!(may(&web, "web", "staging"));
+        assert!(!may(&web, "web", "production"));
+        assert!(!may(&web, "api", "staging"));
+
+        // An entry with no component is of a file that declares none.
+        let bare = listed(&[ClaimKind::Report], Some(&["staging"]));
+        assert!(may(&bare, REPOSITORY_COMPONENT, "staging"));
+        assert!(!may(&bare, REPOSITORY_COMPONENT, "production"));
+        assert!(!may(&bare, "web", "staging"));
+
+        assert!(!may(
+            &listed(&[ClaimKind::Report], Some(&[])),
+            "web",
+            "staging"
+        ));
+        assert!(!may(
+            &listed(&[ClaimKind::Provenance], None),
+            "web",
+            "staging"
+        ));
+        assert!(!may(
+            &listed(&[ClaimKind::Provenance], Some(&["web.staging"])),
+            "web",
+            "staging"
+        ));
     }
 
     #[test]
