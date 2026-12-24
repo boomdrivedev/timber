@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use timber_fakes::FakeStore;
 use timber_seams::{
     Artifact, ArtifactMeta, ChannelId, ChannelName, ComponentName, Ecosystem, EcosystemName, Given,
-    IndexMeta, InstallationName, Manifest, Revision, Secret, Version,
+    IndexMeta, InstallationName, Manifest, OutputName, Revision, Secret, Version,
 };
 
 use super::code::{Applied, Code, Handed};
@@ -645,6 +645,11 @@ mod group {
             (installation, "token".into())
         }
 
+        /// None: the scripted adapter's one setting is a string.
+        fn output_settings(&self) -> (Installation, Vec<OutputSetting>) {
+            (self.next(None), vec![])
+        }
+
         fn given(&self, _installation: &Installation) -> Given {
             match self.target.definition().credentials {
                 Some(_) => handing(&NAMED.map(|(_, name)| (name, name))),
@@ -1176,6 +1181,74 @@ fn an_output_the_version_holds_no_file_of_is_refused() {
         )
         .unwrap();
     assert_eq!(tool.calls().len(), 1);
+}
+
+#[test]
+fn one_output_the_version_holds_no_file_of_is_refused() {
+    let tool = StandIn::quiet("tool");
+    let world = World::new(
+        "apply = [[\"tool\", \"unpack\", \"{{files}}/{{archive}}\"]]\n\
+         [settings]\narchive = { type = \"output\", default = \"{{component}}.tar.gz\" }\n",
+    );
+    let version = world.publish(None, &[("worker", "the worker")], &[]);
+    let said = refused(
+        world
+            .target
+            .apply(&installation(json!({})), &version, &Given::none()),
+    );
+    assert_eq!(
+        said,
+        "version 1.2.0 of web names no file artifact of the output web.tar.gz, so it carries no \
+         file of it"
+    );
+    assert!(tool.calls().is_empty(), "a program was run");
+    world
+        .target
+        .apply(
+            &installation(json!({ "archive": "worker" })),
+            &version,
+            &Given::none(),
+        )
+        .unwrap();
+    let ran = tool.calls().remove(0).args_text();
+    assert!(ran[1].ends_with("/worker"), "{ran:?}");
+}
+
+// Requirement: A target answers which of its settings name outputs
+
+#[test]
+fn the_settings_of_both_output_kinds_are_answered_in_order_by_key() {
+    let tool = StandIn::quiet("tool");
+    let world = World::new(
+        "apply = [[\"tool\", \"deploy\", \"{{state}}\"]]\n\
+         [settings]\nstate = {}\nassets = { type = \"outputs\" }\n\
+         archive = { type = \"output\", default = \"{{component}}.tar.gz\" }\n\
+         draft = { type = \"boolean\", default = false }\n\
+         zips = { type = \"outputs\", default = [] }\n",
+    );
+    let setting = |key: &str, required: bool, names: &[&str]| OutputSetting {
+        key: key.into(),
+        required,
+        names: names.iter().map(|n| OutputName::new(*n)).collect(),
+    };
+    assert_eq!(
+        world
+            .target
+            .outputs(&installation(json!({ "state": "s", "assets": ["b", "a"] }))),
+        Ok(vec![
+            setting("archive", false, &["web.tar.gz"]),
+            setting("assets", true, &["b", "a"]),
+            setting("zips", false, &[]),
+        ])
+    );
+    assert_eq!(World::new(READS).target.outputs(&production()), Ok(vec![]));
+    let (what, _) = unread(
+        world
+            .target
+            .outputs(&installation(json!({ "state": "s", "assets": "a" }))),
+    );
+    assert_eq!(what, "setting assets of installation production of web");
+    assert!(tool.calls().is_empty(), "a program was run");
 }
 
 // Requirement: The checkout's repository is given to every run

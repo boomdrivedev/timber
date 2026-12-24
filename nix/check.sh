@@ -12,7 +12,8 @@
 # (a-tools-flake-takes-each-git-dependency-from-its-lock). Its
 # configuration, caches and state are a scratch folder's,
 # never the host's or the home's. The test also runs the activation's
-# cases, nix/tests/activate.sh, by sh in scratch folders. Each failure is
+# cases, nix/tests/activate.sh, and those of the scripts beside
+# `libraries`, nix/tests/libraries.sh, by sh in scratch folders. Each failure is
 # one line, nix: <case>: <what>. boomdrivedev/sluice's nix/check.sh at
 # 7ce112b4, for timber's inputs, nix and store; the tree names no version
 # of timber's, which timber's publish names
@@ -53,13 +54,35 @@ XDG_STATE_HOME="$scratch/state"
 export NIX_CONF_DIR NIX_USER_CONF_FILES XDG_CACHE_HOME XDG_CONFIG_HOME \
   XDG_DATA_HOME XDG_STATE_HOME
 
+# Two copies of what the package is evaluated from, for
+# nix/tests/libraries.nix: `code` differs from this tree in one line of a
+# crate, and `lock` in one of Cargo.lock.
+if [ "$check" = test ]; then
+  for tree in code lock; do
+    mkdir "$scratch/$tree"
+    cp -R flake.nix nix .prototools Cargo.toml Cargo.lock "$scratch/$tree"
+    for crate in crates/*; do
+      mkdir -p "$scratch/$tree/$crate"
+      cp -R "$crate/Cargo.toml" "$crate/src" "$scratch/$tree/$crate"
+      if [ -f "$crate/build.rs" ]; then
+        cp "$crate/build.rs" "$scratch/$tree/$crate"
+      fi
+    done
+  done
+  echo '// One line more.' >>"$scratch/code/crates/timber/src/lib.rs"
+  echo '# One line more.' >>"$scratch/lock/Cargo.lock"
+  TIMBER_TREES=$(printf '{"code": "%s", "lock": "%s"}' "$scratch/code" "$scratch/lock")
+  export TIMBER_TREES
+fi
+
 failures=$("$TIMBER_FLAKE_NIX" eval --raw --offline --read-only --impure \
   --store 'dummy://?store=/timber-check/store' \
   --extra-experimental-features nix-command \
   --file nix/tests "$check")
 if [ "$check" = test ]; then
   activation=$(sh nix/tests/activate.sh)
-  failures=$(printf '%s\n%s\n' "$failures" "$activation" | sed '/^$/d')
+  libraries=$(sh nix/tests/libraries.sh)
+  failures=$(printf '%s\n%s\n%s\n' "$failures" "$activation" "$libraries" | sed '/^$/d')
 fi
 
 if [ -n "$failures" ]; then

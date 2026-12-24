@@ -1991,3 +1991,41 @@ fn published_unrendered_carries_one_answer_and_never_an_absent_one() {
         assert_eq!(u.said, Some(not.to_string()));
     }
 }
+
+// Requirement: An older policy is read without the keys that timber does
+// not know
+
+/// `srv` one version behind `stable`: the notes of the version between are
+/// rendered under that version's own policy, read without its unknown key,
+/// and status names the key once.
+#[test]
+fn unknown_key_version_between_shows_its_notes_and_is_named() {
+    let world = World::new();
+    let revisions = released(&world, &["0.2.0", "0.3.0", "0.4.0"]);
+    let keys = world::misspelled(&world.fakes.policy, &revisions[1]);
+    let answer = behind(&world, &["0.2.0", "0.4.0"], "0.2.0");
+    let between = between_of(&answer);
+    assert_eq!(between.versions.len(), 2, "{between:?}");
+    for version in &between.versions {
+        assert!(version.notes.is_ok(), "{version:?}");
+    }
+    assert_eq!(answer.unknown_keys, keys);
+    let json = serde_json::to_value(&answer).unwrap();
+    assert_eq!(json["unknown_keys"][0]["key"], "aprovers", "{json}");
+}
+
+/// A head whose policy holds such a key leaves the channels and the
+/// installations unreadable, and names no key it was read without.
+#[test]
+fn unknown_key_version_at_the_head_leaves_the_channels_unreadable() {
+    let world = World::new();
+    declare(&world, &stable(), None);
+    world::misspelled(&world.fakes.policy, &world.head);
+    let answer = asked(&world, &ask(&world));
+    assert!(matches!(answer.channels, Err(SeamError::Unreadable(_))));
+    assert!(matches!(
+        answer.installations,
+        Err(SeamError::Unreadable(_))
+    ));
+    assert_eq!(answer.unknown_keys, []);
+}

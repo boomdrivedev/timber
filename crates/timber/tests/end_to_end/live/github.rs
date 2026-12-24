@@ -271,10 +271,22 @@ impl GitHub {
             .unwrap_or_else(|why| panic!("gh api {path}: {why}"))
     }
 
-    /// The built binary run in the clone, its home and its configuration,
-    /// state, cache and data folders in the test's directory, and its
-    /// landing the clone's own branches; its exit code and what it printed.
+    /// The token itself, for a run that takes it in a variable.
+    pub(crate) fn token(&self) -> &str {
+        &self.token
+    }
+
+    /// The built binary run in the clone, as [`GitHub::timber_with`] runs
+    /// it with no variable beside.
     pub(crate) fn timber(&self, args: &[&str]) -> (i32, String) {
+        self.timber_with(args, &[])
+    }
+
+    /// The built binary run in the clone, its home and its configuration,
+    /// state, cache and data folders in the test's directory, its landing
+    /// the clone's own branches, and each of `env` set; its exit code and
+    /// what it printed.
+    pub(crate) fn timber_with(&self, args: &[&str], env: &[(&str, String)]) -> (i32, String) {
         let file = self.dir.path().join("config/timber/config.toml");
         fs::create_dir_all(file.parent().unwrap()).unwrap();
         fs::write(&file, "[landing]\nbranch = {}\n").unwrap();
@@ -288,6 +300,7 @@ impl GitHub {
         let out = command
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_NOSYSTEM", "1")
+            .envs(env.iter().map(|(name, value)| (name, value)))
             .stdin(Stdio::null())
             .output()
             .expect("the binary runs");

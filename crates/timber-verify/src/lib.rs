@@ -23,6 +23,7 @@
 pub mod check;
 pub mod checking;
 pub mod crypto;
+pub mod entries;
 // timber's store's events, as `weir schema gen
 // "$TIMBER_PUBLISHED_SCHEMAS/stores/timber" --rust
 // crates/timber-verify/src/events` writes them, here as in Boom's judge so

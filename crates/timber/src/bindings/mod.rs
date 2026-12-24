@@ -63,7 +63,7 @@
 //! a consumer reads through them every claim its policy file names no
 //! signer for, and every claim where it has no policy file, what each may
 //! claim being the reader's to say. The file names no credential: an apply
-//! gets each through SecretSpec from the installation's own store, so a
+//! gets each through SecretSpec from the installation's own place, so a
 //! `[credentials]` table is unreadable, naming it and none of its text
 //! (timber-gets-each-credential-through-secretspec,
 //! timber-keeps-no-credential). This
@@ -224,10 +224,14 @@ use timber_seams::{
     SignerId, Source, Store, Stores, Target, TargetProfile, Upstream, Verdicts, Version, Why,
 };
 
+use crate::credentials::job;
 use crate::credentials::secretspec::SecretSpec;
+use crate::credentials::sign_in::SignIns;
 use crate::profiles::drive_store::drive::client::{self, Client, Starter};
 use crate::profiles::drive_store::drive::job::{JobRegistry, JobSync};
 use crate::profiles::drive_store::drive::open::Accounts;
+use crate::profiles::setup::host::{OwnStore, ThisHost};
+use crate::profiles::setup::kept::Kept;
 use crate::profiles::signer::{Signing, Sigstore};
 use crate::profiles::target::adapter::definition::{self, Definition};
 use crate::profiles::target::Reaching;
@@ -718,10 +722,11 @@ pub enum For {
     /// writes
     /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     Prune,
-    /// `init actions`, which writes the workflow from the policy in the
-    /// checkout, never at a landed revision, and the targets' credentials,
-    /// for the pushes of the branch that `--branch` names, and opens no
-    /// store and no credential.
+    /// `init`, which sets up each installation from the policy at the
+    /// branch's landed head, and `init actions`, which writes the workflow
+    /// from the policy in the checkout, never at a landed revision, for the
+    /// pushes of the branch that `--branch` names; each reads the names of
+    /// the targets' credentials, and opens no store and no credential.
     Init,
 }
 
@@ -895,13 +900,28 @@ impl Adapters for NoAdapters {
 /// (timber-gets-each-credential-through-secretspec).
 struct NoCredentials(For);
 
-impl timber_seams::Credentials for NoCredentials {
-    fn read(&self, installation: &Installation, _: &[CredentialName]) -> SeamResult<Given> {
-        Err(SeamError::unreadable(
+impl NoCredentials {
+    fn unread(&self, installation: &Installation) -> SeamError {
+        SeamError::unreadable(
             &Source::new(Seam::Host, "unbound"),
             format!("the credentials of installation {}", installation.name),
             Some(format!("timber {} reads no credential", self.0.word())),
-        ))
+        )
+    }
+}
+
+impl timber_seams::Credentials for NoCredentials {
+    fn read(
+        &self,
+        installation: &Installation,
+        _: &timber_seams::Place,
+        _: &[CredentialName],
+    ) -> SeamResult<Given> {
+        Err(self.unread(installation))
+    }
+
+    fn job_token(&self, installation: &Installation, _: &[CredentialName]) -> SeamResult<Given> {
+        Err(self.unread(installation))
     }
 }
 
@@ -943,7 +963,7 @@ impl For {
             For::Policy => "policy",
             For::Apply => "apply",
             For::Prune => "prune",
-            For::Init => "init actions",
+            For::Init => "init",
         }
     }
 }
@@ -1401,6 +1421,19 @@ pub fn bind_in(
     } else {
         Box::new(NoAdapters(command))
     };
+    // What weir's store on this host keeps for the repository's
+    // installations, opened once an apply asks for a kept address or a
+    // sign-in.
+    let this_host = {
+        let (state, named) = (place.state.clone(), named_repository.clone());
+        move || {
+            Ok(ThisHost::of(
+                Box::new(OwnStore),
+                state.clone(),
+                named.clone()?,
+            ))
+        }
+    };
     Ok(Binding {
         drive: drive.clone(),
         seams: Seams {
@@ -1419,7 +1452,10 @@ pub fn bind_in(
             targets,
             adapters,
             credentials: match command {
-                For::Apply => Box::new(SecretSpec::bound(place.job.is_some(), file, home)),
+                For::Apply => Box::new(SecretSpec::bound(match place.job.is_some() {
+                    true => SignIns::Job(Box::new(job::sign_in)),
+                    false => SignIns::Host(Box::new(this_host.clone())),
+                })),
                 _ => Box::new(NoCredentials(command)),
             },
             roots: Box::new(HostRoots {
@@ -1429,6 +1465,7 @@ pub fn bind_in(
                 named: named.clone(),
             }),
             stores: Box::new(recorded),
+            kept: Box::new(Kept::of(|name| std::env::var_os(name), this_host)),
         },
         store: named,
         signer: signing.map(Signing::signer),

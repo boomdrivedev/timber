@@ -44,15 +44,16 @@ use std::path::{Component, Path, PathBuf};
 use serde_json::Value;
 use tempfile::TempDir;
 use timber_seams::{
-    Adapters, CredentialName, Digest, Given, Head, IndexMeta, Installation, RepositoryName,
-    Running, Seam, SeamError, SeamResult, Source, Store, Target, TargetProfile, Verified, Why,
+    Adapters, CredentialName, Digest, Given, Head, IndexMeta, Installation, OutputSetting,
+    RepositoryName, Running, Seam, SeamError, SeamResult, Source, Store, Target, TargetProfile,
+    Verified, Why, FILE,
 };
 
 use crate::profiles::run::{Tool, GIT_REPOSITORY_ENV};
-use crate::profiles::target::file_artifact::{self, Words, FILE};
+use crate::profiles::target::file_artifact::{self, Words};
 use crate::profiles::target::Reaching;
 use code::{Applied, Code, Handed, Roles};
-use definition::{Definition, Typed};
+use definition::Definition;
 use runs::{Applying, Runs};
 use table::{Named, Table};
 
@@ -320,15 +321,12 @@ impl Adapter {
         Ok(file)
     }
 
-    /// That `index` holds a file artifact of each output an outputs
-    /// setting of `table` names; refused naming the output and the
+    /// That `index` holds a file artifact of each output an output or an
+    /// outputs setting of `table` names; refused naming the output and the
     /// version otherwise.
-    fn outputs(&self, table: &Table, index: &IndexMeta) -> SeamResult<()> {
+    fn holds_outputs(&self, table: &Table, index: &IndexMeta) -> SeamResult<()> {
         for value in table.settings.values() {
-            let Typed::Outputs(outputs) = value else {
-                continue;
-            };
-            for output in outputs {
+            for output in value.outputs() {
                 file_artifact::artifact_of(index, output, WORDS, &self.source)?;
             }
         }
@@ -385,6 +383,24 @@ impl Target for Adapter {
         Ok(names.into_iter().collect())
     }
 
+    /// Each setting of the type `output` or `outputs`, by the
+    /// definition's types alone, required where the definition gives it
+    /// no default.
+    fn outputs(&self, installation: &Installation) -> SeamResult<Vec<OutputSetting>> {
+        let table = Table::read(&self.definition, installation, &self.source)?;
+        Ok(self
+            .definition
+            .settings
+            .iter()
+            .filter(|(_, setting)| setting.kind.names_outputs())
+            .map(|(key, setting)| OutputSetting {
+                key: key.clone(),
+                required: setting.default.is_none(),
+                names: table.settings[key].outputs().to_vec(),
+            })
+            .collect())
+    }
+
     /// The index the definition's read finds, or its code answers.
     fn current(&self, installation: &Installation, given: &Given) -> SeamResult<Digest> {
         if let Some(code) = &self.code {
@@ -399,7 +415,7 @@ impl Target for Adapter {
     /// The definition's runs, in order: the table read, the credentials
     /// held, the checkout checked at the version's revision where the
     /// definition says so, the version's files written, its notes where
-    /// the definition names them, and each output an outputs setting
+    /// the definition names them, and each output a setting
     /// names found among its files, each before any program runs; the
     /// files and the notes are removed once the apply ends. Then its code,
     /// where it names one, applies the version through its runs by role.
@@ -428,7 +444,7 @@ impl Target for Adapter {
             }
             false => None,
         };
-        self.outputs(&table, &index)?;
+        self.holds_outputs(&table, &index)?;
         let applying = Applying {
             version,
             files: files.path(),

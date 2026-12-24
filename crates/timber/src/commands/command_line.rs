@@ -430,6 +430,7 @@ fn sync_with_one_entry_gone_prints_one_rendered_and_one_absent_and_exits_0() {
     let history = host.history();
     let core = sync_checkout(
         &host.fakes.seams(),
+        &history,
         &Layouts::at(&history),
         &CheckoutAsk {
             branch: Branch::new("main"),
@@ -646,6 +647,7 @@ fn sync_with_a_version_refused_prints_the_cores_answer_and_exits_1() {
         .unwrap();
     let core = sync_checkout(
         &host.fakes.seams(),
+        &history,
         &Layouts::at(&history),
         &CheckoutAsk {
             branch: Branch::new("main"),
@@ -999,6 +1001,33 @@ fn verify_prints_the_notes_after_the_claims() {
     assert_eq!(code, 0, "{json}");
     let json: Value = serde_json::from_str(&json).unwrap();
     assert_eq!(json["value"]["notes"]["value"]["text"], text);
+}
+
+// Requirement: Verify names the revision it read the policy at
+
+/// The landing of 0.1.0 names a judging revision: the first line says that
+/// the policy for acceptance was read there, and the JSON names it.
+#[test]
+fn verify_names_the_revision_its_policy_was_read_at() {
+    let host = Host::new();
+    let (code, published) = host.run(&["publish", "HEAD"]);
+    assert_eq!(code, 0, "{published}");
+    let judging = Revision::new("4f2a9c1");
+    host.fakes
+        .landing
+        .land_judged(&Branch::new("main"), &host.head, &judging);
+    let (code, printed) = host.run(&["verify", "0.1.0"]);
+    assert_eq!(code, 0, "{printed}");
+    let first = printed.lines().next().unwrap();
+    assert!(
+        first.ends_with("under the policy for acceptance at 4f2a9c1"),
+        "{first}"
+    );
+    let (code, json) = host.run(&["verify", "0.1.0", "--json"]);
+    assert_eq!(code, 0, "{json}");
+    let json: Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(json["value"]["policy_at"], "4f2a9c1");
+    assert_eq!(json["value"]["revision"], host.head.as_str());
 }
 
 // Requirement: Verify lists reports as it lists every claim
@@ -1658,12 +1687,15 @@ fn follow_prints_stables_wait_naming_its_version_the_soak_and_the_time_it_ran() 
             timber_core::Follows {
                 channels: vec![(
                     ChannelId::new(None, ChannelName::new("stable")),
-                    Ok(timber_core::After::Waits(timber_seams::Waits {
-                        version: Version::new("1.4.3"),
-                        index: index.clone(),
-                        wanting: soak_of_staging("48h"),
-                        ran,
-                    })),
+                    Ok(timber_core::After::Waits {
+                        waits: timber_seams::Waits {
+                            version: Version::new("1.4.3"),
+                            index: index.clone(),
+                            wanting: soak_of_staging("48h"),
+                            ran,
+                        },
+                        unknown_keys: vec![],
+                    }),
                 )],
             },
         ))
@@ -2849,6 +2881,26 @@ fn policy_shows_a_verdict_asked_of_built_artifacts_alone() {
     assert_eq!(claims[1]["asked_of"], "built", "{claims}");
 }
 
+/// The head's landing names a judging revision: the text says acceptance
+/// was read there, and the JSON carries it as `acceptance_at`, the core's
+/// answer value for value.
+#[test]
+fn policy_names_the_revision_that_judged_the_head() {
+    let host = Host::new();
+    let (lines, json) = policy_lines(&host);
+    assert!(lines.contains(&"acceptance".to_string()), "{lines:?}");
+    assert_eq!(json["value"]["acceptance_at"], host.head.as_str());
+
+    let judging = Revision::new("4f2a9c1");
+    host.fakes
+        .landing
+        .land_judged(&Branch::new("main"), &host.head, &judging);
+    let (lines, json) = policy_lines(&host);
+    let line = format!("acceptance, read at 4f2a9c1, which judged {}", host.head);
+    assert!(lines.contains(&line), "{lines:?}");
+    assert_eq!(json["value"]["acceptance_at"], "4f2a9c1");
+}
+
 #[test]
 fn policy_shows_the_givens_held_off_beneath_the_table_with_their_lines() {
     let host = Host::new();
@@ -3538,6 +3590,17 @@ fn each_wrong_command_line_answers_as_its_snapshot() {
             let case = fs::read_to_string(case).unwrap();
             insta::assert_snapshot!(parsed(&case));
         });
+    });
+}
+
+// Requirement: Serve is a command
+
+/// `timber serve --help` says what `--managed` is for, and names no service
+/// manager.
+#[test]
+fn serves_help_says_what_managed_is_for() {
+    insta::with_settings!({ prepend_module_to_snapshot => false }, {
+        insta::assert_snapshot!("serves_help", parsed("serve --help"));
     });
 }
 
@@ -4295,6 +4358,79 @@ fn policy_signed_records_a_counted_approvers_signed_policy_and_exits_0() {
     );
 }
 
+/// `chuck` signed the policy that adds `alice`, and a later commit that
+/// keeps `alice` is the head: the older policy signed, and its path as a bundle.
+fn an_older_policy_signed(host: &Host) -> (Revision, PathBuf) {
+    let (older, over) = alice_waits(host);
+    fs::write(host.repo.join("site/index.html"), "<p>later</p>").unwrap();
+    let head = host.commit_all("chore: a later head");
+    host.fakes.landing.land(&Branch::new("main"), &head);
+    let stable = Audience::Channel(ChannelId::new(None, ChannelName::new("stable")));
+    let policy = &host.fakes.policy;
+    let kept = timber_seams::Policy::policy_for(policy, &older, &stable).unwrap();
+    policy.require_at(&head, stable, kept);
+    policy.signs_over(&head, over.clone());
+    let path = signed_policy(host, &older, &over, CHUCK);
+    (older, path)
+}
+
+/// The older policy signed holds `aprovers`: `timber policy --signed` holds
+/// it, and names the key left out in its text and in its JSON.
+#[test]
+fn unknown_key_answer_of_a_signed_older_policy_names_the_key() {
+    let signed = |args: &[&str]| {
+        let host = Host::new();
+        let (older, path) = an_older_policy_signed(&host);
+        host.fakes.policy.unknown_at(
+            &older,
+            &[(Some("[channels.stable]"), "aprovers", Some("approvers"))],
+        );
+        let args = [&["policy", "--signed", path.to_str().unwrap()], args].concat();
+        let (code, printed) = host.run(&args);
+        assert_eq!(code, 0, "{printed}");
+        assert_eq!(host.fakes.drive_store.signed_recorded().len(), 1);
+        (older, printed)
+    };
+    let (older, text) = signed(&[]);
+    let line = format!(
+        "left out of the policy at {older}: [channels.stable] aprovers, which timber does not \
+         know (approvers is the closest)"
+    );
+    assert_eq!(text.lines().filter(|l| *l == line).count(), 1, "{text}");
+
+    let (older, json) = signed(&["--json"]);
+    let json: Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(
+        json["value"]["unknown_keys"],
+        json!([{
+            "revision": older,
+            "table": "[channels.stable]",
+            "key": "aprovers",
+            "instead": "approvers",
+        }]),
+        "{json}"
+    );
+}
+
+/// The older policy signed holds no such key: the answer has no field and
+/// no line for one.
+#[test]
+fn unknown_key_answer_of_a_signed_older_policy_with_none_says_nothing() {
+    let signed = |args: &[&str]| {
+        let host = Host::new();
+        let (_, path) = an_older_policy_signed(&host);
+        let args = [&["policy", "--signed", path.to_str().unwrap()], args].concat();
+        let (code, printed) = host.run(&args);
+        assert_eq!(code, 0, "{printed}");
+        printed
+    };
+    let text = signed(&[]);
+    assert!(!text.contains("left out"), "{text}");
+    let json: Value = serde_json::from_str(&signed(&["--json"])).unwrap();
+    assert!(json["value"]["policy"].is_string(), "{json}");
+    assert_eq!(json["value"].get("unknown_keys"), None, "{json}");
+}
+
 /// `alice`, who is no counted approver, signed it: refused, exit 1,
 /// naming her and, for `stable`, `chuck` as who may sign; nothing held.
 #[test]
@@ -4517,10 +4653,14 @@ fn init_actions_no_workflow_yet() {
     assert!(!host.repo.join(".github").exists());
     let (code, printed) = host.run(&["init", "actions"]);
     assert_eq!(code, 0, "{printed}");
-    assert_eq!(
-        fs::read_to_string(workflow(&host)).unwrap(),
-        core_workflow(&host)
-    );
+    let written = fs::read_to_string(workflow(&host)).unwrap();
+    assert_eq!(written, core_workflow(&host));
+    for line in [
+        "      name: ${{ inputs.environment && format('{0}-{1}', inputs.component || 'repository', inputs.environment) || '' }}", // boom: allow environment
+        "      SECRETSPEC_PROVIDER: ${{ vars.SECRETSPEC_PROVIDER }}",
+    ] {
+        assert!(written.lines().any(|l| l == line), "{line} is not in\n{written}");
+    }
     assert_eq!(
         printed,
         "wrote .github/workflows/timber.yml: from the policy in this checkout\n"
@@ -4612,7 +4752,7 @@ fn init_actions_the_caches_credential_named() {
     let lines: Vec<&str> = printed.lines().collect();
     assert_eq!(
         lines[1..],
-        ["  cache-darwin: its store, which its SECRETSPEC_PROVIDER names, holds CACHIX_BOOMDRIVE"],
+        ["  cache-darwin: its place, which its SECRETSPEC_PROVIDER names, holds CACHIX_BOOMDRIVE"],
         "{printed}"
     );
     let written = fs::read_to_string(workflow(&host)).unwrap();
@@ -4838,4 +4978,116 @@ fn init_actions_a_file_left_as_json() {
         }),
         "{printed}"
     );
+}
+
+// Requirement: Init sets up each installation
+
+/// Every file under `at`, with its bytes, git's own folder left out.
+fn working_tree(at: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut files = Vec::new();
+    for entry in fs::read_dir(at).unwrap() {
+        let path = entry.unwrap().path();
+        if path.ends_with(".git") {
+            continue;
+        }
+        if path.is_dir() {
+            files.extend(working_tree(&path));
+        } else {
+            let bytes = fs::read(&path).unwrap();
+            files.push((path, bytes));
+        }
+    }
+    files.sort();
+    files
+}
+
+#[test]
+fn init_with_no_installation_says_so() {
+    let host = Host::new();
+    let before = working_tree(&host.repo);
+    let (code, printed) = host.run(&["init"]);
+    assert_eq!(code, 0, "{printed}");
+    assert_eq!(
+        printed,
+        format!(
+            "from the policy at main's landed head, {}\nthe policy declares no installation\n",
+            host.head
+        )
+    );
+    assert_eq!(working_tree(&host.repo), before);
+
+    let (code, printed) = host.run(&["init", "--drive", "d1", "--json"]);
+    assert_eq!(code, 0, "{printed}");
+    let printed: Value = serde_json::from_str(&printed).unwrap();
+    assert_eq!(printed["answer"], "ok", "{printed}");
+    assert_eq!(printed["value"]["branch"], "main", "{printed}");
+    assert_eq!(printed["value"]["installations"], json!([]), "{printed}");
+}
+
+#[test]
+fn init_takes_no_flag_of_the_setup_before_a_subcommand() {
+    for flags in [&["--drive", "d1"][..], &["--branch", "main"], &["--json"]] {
+        let args = [&["timber", "init"], flags, &["actions"]].concat();
+        let refused = Cli::try_parse_from(&args).expect_err("the flag was taken");
+        assert_eq!(refused.exit_code(), 2, "{args:?}: {refused}");
+    }
+    let cli = Cli::try_parse_from(["timber", "init", "--drive", "d1"]).unwrap();
+    assert_eq!(cli.command.drive(), Some("d1"));
+}
+
+#[test]
+fn init_a_head_not_landed() {
+    let host = Host::new();
+    fs::write(host.repo.join("site/index.html"), "<p>again</p>").unwrap();
+    let unlanded = host.commit_all("feat: the site again");
+    let (code, printed) = host.run(&["init"]);
+    assert_eq!(code, 1, "{printed}");
+    assert!(
+        printed.contains("main") && printed.contains(unlanded.as_str()),
+        "{printed}"
+    );
+    assert!(
+        host.fakes.policy.calls().is_empty(),
+        "the policy was asked of a head not landed"
+    );
+}
+
+#[test]
+fn inits_help_says_what_it_does_and_names_no_provider() {
+    use clap::CommandFactory;
+    let mut cli = Cli::command();
+    let init = cli.find_subcommand_mut("init").unwrap();
+    let help = init.render_long_help().to_string();
+    let words = help.split_whitespace().collect::<Vec<_>>().join(" ");
+    for named in ["[secrets]", "sign-in", "TIMBER_DRIVE", "--json", "--branch"] {
+        assert!(words.contains(named), "{named} is not in\n{help}");
+    }
+    let lower = words.to_lowercase();
+    for provider in [
+        "1password",
+        "onepassword",
+        "bitwarden",
+        "vault",
+        "aws",
+        "keychain",
+    ] {
+        assert!(!lower.contains(provider), "{provider} is in\n{help}");
+    }
+}
+
+/// `args` asked in a repository whose remote is GitHub's and whose policy
+/// answers that it cannot be read, in its own words: the exit code and
+/// what it printed.
+pub(super) fn over_an_unreadable_policy(args: &[&str]) -> (i32, String) {
+    let host = Host::new();
+    let repo = git2::Repository::open(&host.repo).unwrap();
+    repo.remote_set_url("origin", "https://github.com/Acme/shop.git")
+        .unwrap();
+    let words = "the policy's own words".to_string();
+    host.fakes.policy.fault(
+        PolicyOp::Installations,
+        Fault::Unreadable(words),
+        Times::UntilHealed,
+    );
+    host.run(args)
 }

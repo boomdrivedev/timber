@@ -30,6 +30,7 @@ use weir_resident::store::DriveId;
 use super::Bind;
 use crate::bindings::{self, For};
 use crate::profiles::drive_store::drive::open::local;
+use crate::profiles::drive_store::drive::reach::Reaching;
 use crate::Binding;
 
 /// The file of the repositories a checkout named, in the state directory.
@@ -622,11 +623,24 @@ pub(crate) fn found_or_started(
     }
 }
 
-/// The serving lock in `host`'s state directory, opened and made where it
-/// is not there, and not yet taken.
-pub fn serving_lock(host: &Host) -> SeamResult<File> {
-    fs::create_dir_all(&host.state).map_err(|e| written(&host.state, e))?;
-    let path = host.state.join(SERVING);
+/// The serving process at `address`, for a command that records or reads for
+/// `repository`: one that `reaching` would have end is ended first and the
+/// next one found, and one is started where none answers and `reaching` may
+/// start one (an-older-client-never-ends-a-newer-resident).
+pub fn reached(
+    address: SocketAddr,
+    repository: &RepositoryName,
+    reaching: &Reaching,
+) -> SeamResult<Serving> {
+    reaching.address(repository)?;
+    find_or_start(address, || reaching.start())
+}
+
+/// The serving lock in the state directory `state`, opened and made where
+/// it is not there, and not yet taken.
+pub fn serving_lock(state: &Path) -> SeamResult<File> {
+    fs::create_dir_all(state).map_err(|e| written(state, e))?;
+    let path = state.join(SERVING);
     OpenOptions::new()
         .create(true)
         .truncate(false)

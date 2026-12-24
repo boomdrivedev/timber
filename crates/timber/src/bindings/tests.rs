@@ -1130,7 +1130,7 @@ fn init_binds_the_targets_and_no_store_and_no_signer() {
     {
         Err(SeamError::Absent(a)) => {
             assert_eq!(a.source.seam, Seam::DriveStore);
-            assert!(a.what.contains("timber init actions binds none"), "{a:?}");
+            assert!(a.what.contains("timber init binds none"), "{a:?}");
         }
         other => panic!("init's drive store answered {other:?}"),
     }
@@ -1324,6 +1324,7 @@ fn remote_read(
     match landing.landed(&timber_seams::Branch::new("main"), head) {
         Ok(timber_seams::IsLanded {
             landed: true,
+            judging: None,
             read: timber_seams::Read::Source,
         }) => None,
         Err(SeamError::Unreadable(u)) => Some(remote_named(host, &u.said.unwrap_or_default())),

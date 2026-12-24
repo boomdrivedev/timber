@@ -503,15 +503,15 @@ runs no landing gate publishes with no verdicts.
 ### Requirement: Verify's answers over the fakes
 
 The verify group SHALL hold verify to 9, 10, 58, 59, 65, 81, 116 and
-117: the policy read at the version's landed revision, an expired
-signer told and still counting, a signer beyond its reach not
-counting, a changed attestation from no named signer, and a store that
-cannot be read answered as unreadable.
+117: the policy read at the revision whose gate judged the version's
+landing, an expired signer told and still counting, a signer beyond its
+reach not counting, a changed attestation from no named signer, and a
+store that cannot be read answered as unreadable.
 
 #### Scenario: The policy read at the landed revision
 
-- **WHEN** a version is verified after the policy file was edited in the checkout and in a later commit
-- **THEN** the policy is asked once, at the version's revision, after the landing said it is landed
+- **WHEN** a version whose landing names no judging revision is verified after the policy file was edited in the checkout and in a later commit
+- **THEN** the policy for acceptance is asked once, at the version's revision, which judged its own landing, after the landing said it is landed, and each asking for the keys that the policy was read without is at that revision
 
 #### Scenario: An expired signer
 
@@ -1543,16 +1543,16 @@ its part at an apply.
 
 The checks' group, `check`, SHALL hold over the fakes, below its marker,
 the one judgment that `timber follow`, `timber promote` and apply each
-call: the policy read at the landed head (107); the claims, the landing
-and the policy alone (29); a version counted or refused whole (28);
-each artifact judged by its making against the claims each version
-requires, then the channel's (28, 134); and a rebuild counted, never
-made (30).
+call: the channel's policy read at the landed head (107); the claims,
+the landing and the policy alone (29); a version counted or refused
+whole (28); each artifact judged by its making against the claims each
+version requires, then the channel's (28, 134); and a rebuild counted,
+never made (30).
 
 #### Scenario: The policy at the landed head
 
-- **WHEN** a version is published, the branch then lands a policy whose claims each version requires add a review the version lacks, and a move of `beta` to the version is checked
-- **THEN** it is refused naming the review and the later revision as the one it read, and every ask of the fake policy after the publish is at that revision
+- **WHEN** a version is published, the branch then lands a policy whose claims for `beta` add a review the version lacks, and a move of `beta` to the version is checked
+- **THEN** it is refused naming the review and the later revision as the one it read, and every ask of the fake policy after the publish is at that revision, but the ask for acceptance and the ask for the declarations beside it, which are at the version's own
 
 #### Scenario: Judged by the claims, the landing and the policy alone
 
@@ -2405,6 +2405,49 @@ fake policy and over the policy file; its scenario SHALL cite 136.
 - **WHEN** the rig declares `cache`, following `beta`, applied by the CI service `github-actions` with the setup `proto`; `stage`, following `beta`, applied by the CI service `github-actions` with the setup `mise` and then `proto`; and `prod`, manual and following `stable`, applied by the CI service `github-actions` and naming no setup, at a landed revision
 - **THEN** installations answers `cache` with the setup `proto`, `stage` with the setup `mise` and then `proto`, and `prod` naming no setup
 
+### Requirement: The landing group holds a landing to its judging revision
+
+The landing's group SHALL hold a landing that names judging revisions to
+77 and C.5: a revision the rig lands naming a judging revision answers
+landed with that revision, read from the landing and as last fetched,
+and a revision not landed names none
+(`the-policy-is-read-from-a-landed-revision@8d7c35e05ae1`). For a rig
+whose landing names none, such as a plain branch, the scenario SHALL be
+not applicable.
+
+#### Scenario: The judging revision as the landing named it
+
+- **WHEN** the rig lands a revision whose landing names the revision before it as its judging revision, and landed is asked of it and of a revision not landed
+- **THEN** the first answers landed with the revision the rig named, and the second answers not landed with none
+
+#### Scenario: A landing that names no judging revision
+
+- **WHEN** the group runs over a rig that says its landing names no judging revision
+- **THEN** the report names the judging revision as the landing named it not applicable, with the rig's reason
+
+### Requirement: The publish group reads the declarations at the judging revision
+
+The publish group SHALL hold publish, over the fakes and below its
+marker, to reading the declarations and the layout policy at the judging
+revision that the landing names, and to recording the policy of the
+landing's own revision before them
+(`a-publish-records-its-landings-policy-after-its-root-and-before-its-components@379bced4f93b`).
+
+#### Scenario: A landing that adds a component
+
+- **WHEN** the landing's revision declares `lib` and `web`, its judging revision declares `lib` alone, and the landed revision is published
+- **THEN** the answer holds `lib`'s version alone, its declarations name the judging revision, and the fake drive store records the policy of the landing's own revision before `lib`'s publish
+
+#### Scenario: A judging revision with no policy file
+
+- **WHEN** the judging revision holds no policy file and the landed revision is published
+- **THEN** the answer holds no component, its declarations say that the judging revision declares no component, naming the revision and the file it lacks, and the fake drive store records the landing's own policy
+
+#### Scenario: A judging revision whose declarations cannot be read
+
+- **WHEN** the fake policy answers the judging revision's declarations unreadable with the words `bad file`, and the landed revision is published
+- **THEN** the answer holds no component, its declarations answer unreadable with `bad file`, and the fake drive store records the landing's own policy
+
 ### Requirement: The policy's group holds the workflow's policy
 
 The policy's group SHALL hold a policy to answering what the checkout
@@ -2430,3 +2473,94 @@ answered with its list as written, over the fake and over the policy file
 
 - **WHEN** the policy for `eu`, made by an `after` of `us` that names `soak_time = "1h"`, is asked, where of three report signers `any` names no installations, `job` names `us` and `mac` names `eu`
 - **THEN** it requires a soak of `us` for `1h` by `any` and `job`, and not by `mac`
+
+### Requirement: The target's group holds a target to the settings that name outputs
+
+The target's group SHALL ask a target which settings of an installation
+name outputs, and SHALL hold its answer to what the target's rig
+declares. A rig whose target names no output SHALL declare so, and the
+scenario SHALL then hold that the target answers none. A table holding a
+key the target does not read SHALL be unreadable naming that key.
+
+#### Scenario: A target whose settings name outputs
+
+- **WHEN** the group runs over a target whose rig declares an installation and its output settings
+- **THEN** the target answers those settings, each with whether it is required and the outputs it names, in order by key
+
+#### Scenario: A key the target does not read
+
+- **WHEN** the group asks it of an installation whose table holds a key the target does not read
+- **THEN** the target answers unreadable naming that key
+
+### Requirement: Output settings at an apply over the fakes
+
+The apply group SHALL hold the core, over the fakes, to reading each
+setting that names an output at the version's judging revision, to
+reading it at the landed head where that revision does not declare the
+installation with the head's target, and to answering absent where the
+version lacks an output so named (`installation-apply`).
+
+#### Scenario: A setting changed after the judging revision
+
+- **WHEN** the group applies a version whose judging revision declares the installation with one output, and the head declares it with two
+- **THEN** the fake target is handed the one output, and each other setting as the head gives it
+
+#### Scenario: An installation the judging revision lacks
+
+- **WHEN** the group applies an installation that the judging revision does not declare
+- **THEN** the fake target is handed the settings as the head gives them
+
+#### Scenario: An output the version lacks
+
+- **WHEN** the settings handed name an output of which the version's index holds no file
+- **THEN** apply answers absent naming the output, the installation and the revision, and the fake target records no apply
+
+### Requirement: The check group holds acceptance to the judging revision
+
+The checks' group SHALL hold each check of a move, over the fakes and
+below its marker, to the claims each version requires at the version's
+judging revision, with the declarations there, and to each signer's
+entry at the landed head for a new move and at the move's revision for
+an apply (`each-check-of-a-move-works-out-the-acceptance`).
+
+#### Scenario: An acceptance landed after the version
+
+- **WHEN** a version whose landing names a judging revision is published, the branch then lands an acceptance that adds a review the version lacks, and a move of `beta` to it is checked
+- **THEN** the version is counted, and the policy for acceptance and the declarations are asked at the judging revision
+
+#### Scenario: A signer the head drops
+
+- **WHEN** the signer of the version's provenance is dropped at the landed head, after `beta` moved to the version counting it
+- **THEN** a new move of `stable` is refused naming the provenance, and an apply of an installation on `beta` hands its target the version
+
+### Requirement: The verify group holds verify to the judging revision and the counting move
+
+The verify group SHALL hold verify, over the fakes and below its marker,
+to the policy for acceptance at the version's judging revision, and to
+each claim's signer at the revision of the move that counted it.
+
+#### Scenario: A landing that names its judging revision
+
+- **WHEN** a version whose landing names a judging revision is verified
+- **THEN** the policy for acceptance is asked once, at the judging revision, and the answer names it
+
+#### Scenario: A dropped signer's claim a move counted
+
+- **WHEN** `beta` moved to a version counting its provenance, and the landed head drops the provenance's signer
+- **THEN** verify counts the provenance
+
+#### Scenario: A dropped signer's claim no move counted
+
+- **WHEN** the landed head drops the signer of a version's provenance, and the one promotion of `beta` to it is by no promoter
+- **THEN** verify does not count the provenance
+
+### Requirement: The policy's group holds the signers a revision names
+
+The policy's group SHALL hold each policy to the signers its revision
+names, each as the claims that name it carry it, over the fake policy
+and over the policy file.
+
+#### Scenario: The signers of two revisions
+
+- **WHEN** a rig holds one revision that names two signers and a later one that names the second alone
+- **THEN** each revision answers its own signers, and a signer that a claim names is the entry that the claim carries

@@ -19,6 +19,9 @@ use timber_seams::SeamResult;
 
 use crate::profiles::run::{Ran, Tool, GIT_REPOSITORY_ENV};
 
+/// Where a remote's branches are, and the copy keeps them.
+pub(super) const HEADS: &str = "refs/heads/";
+
 /// Where the copy is kept.
 const COPY: &str = "refs/timber/landing/";
 
@@ -151,6 +154,15 @@ impl Refs<'_> {
                 Some((format!("refs/{name}"), object.to_string()))
             })
             .collect())
+    }
+
+    /// The commit the copy of the remote's branch `name`, its whole ref
+    /// name, holds, and when it was fetched; `None` where the copy holds
+    /// no such branch. The one reading of a branch's head as last fetched,
+    /// which every landing answers from where its remote does not answer.
+    pub fn head(&self, name: &str) -> SeamResult<Option<(String, u64)>> {
+        let head = self.held(name)?.remove(name);
+        Ok(head.zip(self.when(name)?))
     }
 
     /// When the copy of the remote's ref `name` was fetched, in seconds

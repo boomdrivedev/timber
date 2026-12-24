@@ -5,6 +5,7 @@ pub mod branch;
 #[cfg(test)]
 pub(crate) mod checkout;
 mod copy;
+mod remote;
 pub mod sluice;
 
 use std::path::Path;

@@ -673,7 +673,7 @@ mod timber_yml {
         };
         let action = action.map(ActionCommit::new);
         let main = Branch::new("main");
-        written_from(&main, vec![], vec![], targets, action.as_ref())
+        written_from(&main, vec![], vec![], targets, action.as_ref(), None)
             .unwrap()
             .text
     }

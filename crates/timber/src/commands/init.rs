@@ -1,7 +1,8 @@
-//! `timber init actions`: the workflow `.github/workflows/timber.yml`,
-//! written under the checkout's root from the policy in that checkout,
-//! committed or not, as the core makes it, so a new repository lands its
-//! policy and its workflow in one merge
+//! `timber init` alone sets up each installation of the policy at the
+//! branch's landed head ([`setup`]). `timber init actions` writes the
+//! workflow `.github/workflows/timber.yml`, under the checkout's root from
+//! the policy in that checkout, committed or not, as the core makes it, so
+//! a new repository lands its policy and its workflow in one merge
 //! (every-merge-and-each-deploy-runs-one-timber-workflow,
 //! the-policy-is-read-from-a-landed-revision). `--branch` names the
 //! branch whose pushes the workflow runs on, and not where the policy is
@@ -11,12 +12,13 @@
 //! own among it, is left naming its first line that differs, and
 //! `--force` writes timber's file in its place. Where it writes the file
 //! or leaves it as timber writes it, it names each installation applied
-//! in CI with each credential its own store holds
+//! in CI with each key its own place holds
 //! (timber-gets-each-credential-through-secretspec), and no value. It asks
 //! the policy and the targets alone, and the landing nothing, opens no store and no credential, signs nothing, and
 //! writes nothing but the workflow (timber-keeps-no-credential).
 
 mod reading;
+mod setup;
 
 use std::io::{self, Write};
 use std::path::Path;
@@ -29,11 +31,15 @@ use timber_seams::{Branch, Seam, SeamError, SeamResult, Source, Why};
 
 use crate::{render, Binding};
 use reading::{Differs, Reading};
+pub use setup::SetupArgs;
 
 #[derive(Debug, Args)]
+#[command(args_conflicts_with_subcommands = true)]
 pub struct InitArgs {
     #[command(subcommand)]
-    pub command: InitCommand,
+    pub command: Option<InitCommand>,
+    #[command(flatten)]
+    pub setup: SetupArgs,
 }
 
 #[derive(Debug, Subcommand)]
@@ -41,6 +47,14 @@ pub enum InitCommand {
     /// Write `.github/workflows/timber.yml` from the policy in this
     /// checkout, committed or not: one job whose one step is timber's action.
     Actions(ActionsArgs),
+}
+
+impl InitArgs {
+    /// The drive the setup names on GitHub; the workflow's write takes
+    /// none.
+    pub fn drive(&self) -> Option<&str> {
+        self.setup.drive.as_deref()
+    }
 }
 
 #[derive(Debug, Args)]
@@ -59,7 +73,7 @@ pub struct ActionsArgs {
 /// The workflow as the command left it: its path under the checkout's
 /// root, whether it was written or left as timber writes it, the branch
 /// whose pushes it runs on, and each installation applied in
-/// CI with the credentials its own store holds.
+/// CI with the keys its own place holds.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Initialized {
     pub path: String,
@@ -79,10 +93,11 @@ fn checkout() -> Source {
     Source::new(Seam::Host, "checkout")
 }
 
-/// `timber init <command>` over `binding` in the repository at `at`.
+/// `timber init`, or `timber init <command>`, over `binding` in the repository at `at`.
 pub fn run(args: &InitArgs, binding: &SeamResult<Binding>, at: &Path, out: &mut dyn Write) -> i32 {
     match &args.command {
-        InitCommand::Actions(args) => run_actions(args, binding, at, out),
+        None => setup::run(&args.setup, binding, at, out),
+        Some(InitCommand::Actions(args)) => run_actions(args, binding, at, out),
     }
 }
 
@@ -167,10 +182,9 @@ fn left_words(differs: &Differs) -> String {
     )
 }
 
-/// What one installation's store holds, as a person reads it: `<name>` or
-/// `<name> of <component>`, and each credential its store holds, or none;
-/// and each credential that is the job's own token, which SecretSpec reads
-/// from the job's variables, so the installation names that store.
+/// What one installation's place holds, as a person reads it: `<name>` or
+/// `<name> of <component>`, and each key its place holds, or none; and each
+/// credential that is the job's own token, which needs no place.
 fn installation_words(installation: &WorkflowInstallation) -> String {
     let named = match &installation.component {
         Some(component) => format!("{} of {component}", installation.name),
@@ -191,12 +205,12 @@ fn installation_words(installation: &WorkflowInstallation) -> String {
         ([], token) => {
             let is = if token.len() == 1 { "is" } else { "are each" };
             format!(
-                "{} {is} the job's own token, and its SECRETSPEC_PROVIDER is env://",
+                "{} {is} the job's own token, which no place holds",
                 listed(token)
             )
         }
         (held, _) => format!(
-            "its store, which its SECRETSPEC_PROVIDER names, holds {}",
+            "its place, which its SECRETSPEC_PROVIDER names, holds {}",
             listed(held)
         ),
     };
@@ -205,7 +219,7 @@ fn installation_words(installation: &WorkflowInstallation) -> String {
 
 /// What the command did, as a person reads it: the file written or left
 /// as timber writes it, from the policy in the checkout, and each installation
-/// applied in CI with the credentials its store holds; a file
+/// applied in CI with the keys its place holds; a file
 /// left because it differs, naming its line; or the answer that was not
 /// one, with the source's own words.
 fn text(out: &mut dyn Write, done: &SeamResult<Done>) -> io::Result<()> {

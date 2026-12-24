@@ -108,7 +108,10 @@ beside the version. A publish moves no channel and tells nothing to move
 one. `timber verify` reads a version's
 attestations back and says which signer the policy names made each one,
 and counts none that another signer made, for anyone who wants to read
-the evidence.
+the evidence. It reads `[acceptance]` at the revision whose gate judged the
+version's merge and a channel's claims at the merged head, and counts a
+claim that a move already counted by the signer as that move's revision
+lists it.
 
 ### What caused a version
 

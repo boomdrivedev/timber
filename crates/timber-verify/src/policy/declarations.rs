@@ -27,8 +27,9 @@
 //!
 //! With no file, or no `[[component]]`, the repository is one component
 //! named `repository` over the paths `["**"]`, with the rule's prefix,
-//! the top-level `outputs` and the top-level `projections`. A
-//! projections key naming an output its component does not declare is
+//! the top-level `outputs` and the top-level `projections`. The answer
+//! for a revision with no file names the file it lacks, and that for one
+//! with a file names none. A projections key naming an output its component does not declare is
 //! unreadable naming it. A projections key naming the ecosystem `notes`,
 //! which a version's notes are carried in, is refused naming the
 //! component and the output. A component's prefix, or the rule's where
@@ -53,7 +54,7 @@ use timber_seams::{
     SeamResult, VersionRule, Why, NOTES, REPOSITORY_COMPONENT as REPOSITORY, RESERVED,
 };
 
-use super::{File, Parsed};
+use super::{File, Parsed, POLICY_FILE};
 
 /// An output's projection: its ecosystem, or a table naming it.
 #[derive(Deserialize)]
@@ -137,7 +138,8 @@ struct OutputTable {
 impl Parsed {
     /// The components, each output's build task, the rule and the
     /// projections the file at the revision declares; the one component
-    /// under the given rule where the revision holds no file
+    /// under the given rule where the revision holds no file, naming
+    /// [`POLICY_FILE`] as the file it lacks
     /// (a-version-belongs-to-a-declared-component). Unreadable naming
     /// the file and the revision, with the parser's words, where it is
     /// not well formed
@@ -148,7 +150,10 @@ impl Parsed {
     /// own, and [`Why::Said`] when an output is packed as `notes`.
     pub fn declarations(&self) -> SeamResult<Declarations> {
         let Some(read) = &self.read else {
-            return Ok(Declarations::one_component());
+            return Ok(Declarations {
+                lacks: Some(POLICY_FILE.into()),
+                ..Declarations::one_component()
+            });
         };
         let file: &File = &read.file;
         let unreadable = |said: String| self.unreadable(said);
@@ -274,6 +279,7 @@ impl Parsed {
                 projections: BTreeMap::from([(name, packed_by)]),
                 tasks,
                 rule,
+                lacks: None,
             });
         }
 
@@ -331,6 +337,7 @@ impl Parsed {
             components,
             tasks,
             projections,
+            lacks: None,
         })
     }
 }

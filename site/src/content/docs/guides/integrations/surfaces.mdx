@@ -208,11 +208,13 @@ one JSON object on each line. Its first line, before anything is asked,
 names the protocol:
 
 ```json
-{"hello":"timber","protocol":8}
+{"hello":"timber","protocol":9,"version":"0.51.0","managed":false}
 ```
 
-The question is answered from protocol 8 on, so a tool asks it where
-`protocol` is 8 or later. It names a drive:
+`version` is the timber that runs, empty where its installer named none,
+and `managed` says whether a service manager started it. The question is
+answered from protocol 8 on, so a tool asks it where `protocol` is 8 or
+later. It names a drive:
 
 ```json
 {"question":"versions","drive":"d1"}

@@ -5,7 +5,7 @@ use std::fs::File;
 use tempfile::TempDir;
 
 use super::host::SERVING;
-use super::Taken;
+use super::lock::Lock;
 
 #[test]
 fn the_lock_is_let_go_as_it_is_dropped_while_a_copy_of_its_descriptor_is_held() {
@@ -16,7 +16,7 @@ fn the_lock_is_let_go_as_it_is_dropped_while_a_copy_of_its_descriptor_is_held() 
     // A copy of the descriptor, as a process spawned while the lock is
     // held keeps one until it runs.
     let copy = lock.try_clone().unwrap();
-    drop(Taken(lock));
+    drop(Lock(lock));
     File::open(&path)
         .unwrap()
         .try_lock()

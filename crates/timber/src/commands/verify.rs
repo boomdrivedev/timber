@@ -133,7 +133,7 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Verified>) -> io::Result<()> {
     };
     writeln!(
         out,
-        "{} {} ({}) from {}: index {}, under the policy for {}",
+        "{} {} ({}) from {}: index {}, under the policy for {} at {}",
         verified.component,
         verified.version,
         verified.tag,
@@ -144,7 +144,8 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Verified>) -> io::Result<()> {
             Audience::Layout => "a layout".to_string(),
             Audience::Channel(channel) => format!("channel {channel}"),
             Audience::Upstream => "upstream packages".to_string(),
-        }
+        },
+        verified.policy_at
     )?;
     for told in &verified.claims {
         writeln!(out, "  {}", render::told(told))?;
@@ -162,7 +163,7 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Verified>) -> io::Result<()> {
         }
         None => {}
     }
-    Ok(())
+    render::left_out(out, "", &verified.unknown_keys)
 }
 
 /// The export in `folder` checked under the trusted root at `trust`,

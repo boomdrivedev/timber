@@ -3,9 +3,10 @@
 # site's folder, where its lockfile and its Wrangler configuration are
 # (timber-ships-an-adapter-for-each-place-a-site-is-served). The apply
 # installs the site's packages from the lockfile, so wrangler is the
-# version the lockfile fixes; unpacks the version's archive into a folder
-# of the operation's own; and deploys it with the version as the tag and
-# the index as the message. The configuration names the Worker and each
+# version the lockfile fixes; unpacks the version's archive, the file of
+# the one output that `archive` names, into a folder of the operation's
+# own; and deploys it with the version as the tag and the index as the
+# message. The configuration names the Worker and each
 # of its custom domains. No run reads the host's own Cloudflare or
 # Wrangler settings, and the token is handed by value in the variable the
 # installation names (timber-keeps-no-credential).
@@ -107,7 +108,7 @@ console.log(wrangler("versions", "deploy", `${id}@100%`, "--message", `converged
 
 [adapters.cloudflare_workers.settings]
 folder = { default = "." }
-archive = { default = "{{component}}.tar.gz" }
+archive = { type = "output", default = "{{component}}.tar.gz" }
 
 [adapters.cloudflare_workers.read]
 run = [

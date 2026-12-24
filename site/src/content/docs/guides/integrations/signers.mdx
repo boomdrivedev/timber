@@ -64,7 +64,9 @@ signs before the version is named. A `require` of kind `link` is asked
 of every artifact, and a link on the index satisfies it.
 `acceptance` is no kind a signer claims, and
 no `require` names it: each check of a move works out from a version's
-claims whether it carries every claim `[acceptance]` requires, and
+claims whether it carries every claim `[acceptance]` requires at the
+revision whose gate judged the version's merge, each counted through its
+signer as the merged head lists it, and
 `acceptance` written in a `kinds` or a `require` is unreadable naming
 its table. An acceptance a store still holds from before stays readable
 as made and counts for no check.

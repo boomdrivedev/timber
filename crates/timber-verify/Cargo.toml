@@ -50,6 +50,8 @@ sigstore-types.workspace = true
 sigstore-verify.workspace = true
 # Reads the policy file's `[version] initial`.
 semver.workspace = true
+# Names the known key that is closest to an unknown one in the policy file.
+strsim.workspace = true
 # Reads a host key's listing and verifies its SSH signature.
 ssh-key.workspace = true
 tlog_tiles.workspace = true

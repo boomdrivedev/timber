@@ -766,9 +766,8 @@ mod tests {
         }
     }
 
-    /// Where the installation's store is `env://`, timber's own variables
-    /// hold the token under the credential's name, and may hold the
-    /// fingerprints' key.
+    /// A job's own variables may hold the token under the credential's name,
+    /// and a variable of timber's own name.
     #[test]
     fn a_token_and_a_key_in_timbers_variables_reach_no_run() {
         let played = Played::new();
