@@ -9,6 +9,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::catalogue::{self, Layout};
 use crate::{
     canonical, BuildId, Checksum, ComponentName, Digest, Ecosystem, EcosystemName,
     InstallationName, Revision, Upstream, Version, REPOSITORY_COMPONENT,
@@ -20,8 +21,9 @@ pub const IN_TOTO: &str = "application/vnd.in-toto+json";
 /// The type every in-toto statement names itself by.
 pub const STATEMENT: &str = "https://in-toto.io/Statement/v1";
 
-/// What the predicate type of every claim timber's form writes begins
-/// with; the kind and `/v1` follow.
+/// What the predicate type of every claim that timber writes begins with;
+/// the kind and `/v1` follow. It is the form of before: a claim reads
+/// under the type that stays too ([`catalogue`]).
 pub const PREDICATES: &str = "https://agentplot.github.io/timber/claim/";
 
 text! {
@@ -104,7 +106,7 @@ pub enum ClaimKind {
 }
 
 impl ClaimKind {
-    const ALL: [ClaimKind; 14] = [
+    pub const ALL: [ClaimKind; 14] = [
         ClaimKind::Provenance,
         ClaimKind::Verdict,
         ClaimKind::Test,
@@ -141,13 +143,9 @@ impl ClaimKind {
     }
 
     /// The in-toto predicate type a claim of this kind is written under.
+    /// It is read under the type that stays too ([`catalogue`]).
     pub fn predicate_type(self) -> String {
         format!("{PREDICATES}{}/v1", self.name())
-    }
-
-    fn of_predicate_type(text: &str) -> Option<ClaimKind> {
-        let name = text.strip_prefix(PREDICATES)?.strip_suffix("/v1")?;
-        ClaimKind::ALL.into_iter().find(|k| k.name() == name)
     }
 }
 
@@ -179,6 +177,22 @@ struct Statement {
     #[serde(rename = "predicateType")]
     predicate_type: String,
     predicate: Predicate,
+}
+
+/// A statement without its predicate, whose type says how to read it.
+#[derive(Deserialize)]
+struct Typed {
+    #[serde(rename = "_type")]
+    statement: String,
+    subject: Vec<Subject>,
+    #[serde(rename = "predicateType")]
+    predicate_type: String,
+}
+
+/// A statement's predicate alone, read as `P`.
+#[derive(Deserialize)]
+struct Holding<P> {
+    predicate: P,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -234,12 +248,16 @@ impl Claim {
     /// form, such as another party's, which is carried as made
     /// (timber-signs-only-what-its-own-party-observed) and never read as a
     /// claim of timber's form, and for one holding any number of
-    /// signatures but one.
+    /// signatures but one. A claim reads under the type that stays and
+    /// under timber's type of before alike
+    /// (verify-answers-a-claim-signed-under-timbers-old-type). One of a
+    /// catalogued kind holds the catalogue's whole predicate as its body,
+    /// and names the revision and the build that the predicate does.
     pub fn from_envelope(envelope: &Envelope) -> Option<Claim> {
         if envelope.payload_type != IN_TOTO || envelope.sole().is_none() {
             return None;
         }
-        let statement: Statement = serde_json::from_slice(&envelope.payload).ok()?;
+        let statement: Typed = serde_json::from_slice(&envelope.payload).ok()?;
         if statement.statement != STATEMENT {
             return None;
         }
@@ -247,12 +265,35 @@ impl Claim {
         let [(algorithm, hex)] =
             <[(String, String); 1]>::try_from(subject.digest.into_iter().collect::<Vec<_>>())
                 .ok()?;
+        let (kind, layout) = catalogue::kind_of(&statement.predicate_type)?;
+        let Predicate {
+            revision,
+            build,
+            body,
+        } = match layout {
+            Layout::Own => {
+                serde_json::from_slice::<Holding<Predicate>>(&envelope.payload)
+                    .ok()?
+                    .predicate
+            }
+            Layout::Catalogued => {
+                let body = serde_json::from_slice::<Holding<Value>>(&envelope.payload)
+                    .ok()?
+                    .predicate;
+                let (revision, build) = catalogue::made_for(kind, &body);
+                Predicate {
+                    revision: revision.unwrap_or_else(no_revision),
+                    build,
+                    body,
+                }
+            }
+        };
         Some(Claim {
             subject: Digest::parse(&format!("{algorithm}:{hex}")).ok()?,
-            kind: ClaimKind::of_predicate_type(&statement.predicate_type)?,
-            revision: statement.predicate.revision,
-            build: statement.predicate.build,
-            body: statement.predicate.body,
+            kind,
+            revision,
+            build,
+            body,
         })
     }
 }
@@ -302,17 +343,23 @@ impl Link {
         }
     }
 
-    /// The link `claim` holds, or `None` for a claim of another kind,
-    /// one whose body is not a link's, or one naming a build.
+    /// The link `claim` holds, in timber's layout or in in-toto's, or
+    /// `None` for a claim of another kind, one whose body is not a
+    /// publish's link, or one naming a build.
     pub fn of(claim: &Claim) -> Option<Link> {
         if claim.kind != ClaimKind::Link || claim.build.is_some() {
             return None;
         }
-        let body: LinkBody = serde_json::from_value(claim.body.clone()).ok()?;
+        let verdicts = if claim.body.get("materials").is_some() {
+            catalogue::linked(&claim.body)?
+        } else {
+            let body: LinkBody = serde_json::from_value(claim.body.clone()).ok()?;
+            body.landing.verdicts
+        };
         Some(Link {
             index: claim.subject.clone(),
             revision: claim.revision.clone(),
-            verdicts: body.landing.verdicts,
+            verdicts,
         })
     }
 }
@@ -400,11 +447,15 @@ impl TestResult {
         }
     }
 
-    /// The result `claim` holds, or `None` for a claim of another kind or
-    /// one whose body is not a test's, which reads as no test's.
+    /// The result `claim` holds, in timber's layout or in in-toto's, or
+    /// `None` for a claim of another kind or one whose body is not a
+    /// test's, which reads as no test's.
     pub fn of(claim: &Claim) -> Option<TestResult> {
         if claim.kind != ClaimKind::Test {
             return None;
+        }
+        if catalogue::is_test_result(&claim.body) {
+            return catalogue::tested(&claim.body);
         }
         serde_json::from_value(claim.body.clone()).ok()
     }
