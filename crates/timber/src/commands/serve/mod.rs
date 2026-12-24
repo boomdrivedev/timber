@@ -3,7 +3,9 @@
 //! address, which no setting, flag or variable moves, for as long as it
 //! holds the host's serving lock, and ends when nothing has asked it for
 //! ten minutes; a second that finds the lock held says where the first
-//! answers and ends.
+//! answers and ends. One that a service manager started, `timber serve
+//! --managed`, stays up while nothing asks it, and takes the place of one
+//! that a command started (the-service-manager-starts-each-resident).
 //!
 //! Each request is answered anew from the one core and written nothing for
 //! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
@@ -27,8 +29,8 @@
 use std::io::{self, BufRead as _, BufReader, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
 use std::os::unix::net::UnixListener;
-use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -49,7 +51,9 @@ use crate::{render, Binding, REVISION};
 
 pub mod drive_store;
 pub mod host;
+pub mod lock;
 pub mod page;
+pub mod resident;
 #[cfg(test)]
 mod serving_process;
 #[cfg(test)]
@@ -58,26 +62,36 @@ pub mod versions;
 
 use crate::profiles::drive_store::drive::open::Accounts;
 use crate::profiles::drive_store::drive::protocol::SOCKET;
+use crate::profiles::drive_store::drive::reach;
 use drive_store::Leading;
 use host::{Host, Serving, SERVING_NAME};
+use lock::Took;
+use resident::Resident;
+use weir_resident::run::Why;
 
 /// How long the process waits with nothing asked before it ends.
 pub const IDLE: Duration = Duration::from_secs(600);
 
-/// How often the process looks for a connection while none waits, or
-/// asks the lock again.
+/// How often the process looks for a connection while none waits.
 const POLL: Duration = Duration::from_millis(25);
 
-/// How long the lock is asked for before another is taken to hold it.
-const HELD: Duration = Duration::from_millis(250);
+/// How long the process, as it ends, waits for the asks and the requests in
+/// progress. A service manager may kill it 20 seconds after it asks it to
+/// stop, and the stores shut after this.
+const ENDING: Duration = Duration::from_secs(10);
 
 /// The most of a request's head the process reads.
 const HEAD: u64 = 64 * 1024;
 
-/// `timber serve` takes no argument: nothing moves its address
+/// `timber serve` takes no argument that moves its address
 /// (one-serving-process-answers-a-host).
 #[derive(Debug, Args)]
-pub struct ServeArgs {}
+pub struct ServeArgs {
+    /// The host's service manager started this process and starts it again
+    /// each time it ends. It then stays up while nothing asks it.
+    #[arg(long)]
+    pub managed: bool,
+}
 
 /// The core's address, where the host's one process answers.
 pub fn address() -> SocketAddr {
@@ -92,23 +106,36 @@ pub fn address() -> SocketAddr {
 pub enum Served {
     /// Nothing asked it for the idle time.
     Idle,
-    /// Another process holds the host's serving lock and answers.
-    Held,
+    /// An asker or a signal had it end.
+    Ended(Why),
+    /// Another process holds the host's serving lock and answers. It
+    /// `cannot_end` where it is of a timber that knows no ask to end.
+    Held { cannot_end: bool },
 }
 
 /// The host's process at the core's address, over the host the
-/// installation places; exits 0 once idle or where another answers, and
-/// with the answer's code where it cannot serve.
-pub fn run(_: &ServeArgs, out: &mut dyn Write) -> i32 {
-    let answer = Host::of_environment().and_then(|host| serve_on(address(), &host, IDLE));
+/// installation places; exits 0 once it ends or where another answers, and
+/// with the answer's code where it cannot serve. It reads its version before
+/// anything else, since an installer may replace the file while it runs.
+pub fn run(args: &ServeArgs, out: &mut dyn Write) -> i32 {
+    let started = Started {
+        version: crate::version::word(),
+        managed: args.managed,
+        signals: true,
+        accounts: None,
+    };
+    let answer = Host::of_environment().and_then(|host| serve_on(address(), &host, IDLE, &started));
     match answer {
-        Ok(Served::Idle) => render::OK,
-        Ok(Served::Held) => {
+        Ok(Served::Idle | Served::Ended(_)) => render::OK,
+        Ok(Served::Held { cannot_end }) => {
             let _ = writeln!(
                 out,
                 "the host's timber serve answers at http://{}",
                 address()
             );
+            if cannot_end {
+                let _ = writeln!(out, "{}", reach::cannot_end());
+            }
             render::OK
         }
         Err(not) => {
@@ -122,40 +149,51 @@ fn serving(address: SocketAddr) -> Source {
     Source::new(Seam::Host, format!("serve at http://{address}"))
 }
 
+/// How the serving process was started.
+#[derive(Clone, Default)]
+pub struct Started {
+    /// The version of timber that runs, empty for none.
+    pub version: String,
+    /// Whether the host's service manager started it, and starts it again
+    /// each time it ends (the-service-manager-starts-each-resident).
+    pub managed: bool,
+    /// Whether SIGTERM and SIGINT end it with a line. The command does so
+    /// alone, since a program that serves on a thread keeps its signals.
+    pub signals: bool,
+    /// The accounts whose drives sync, in place of the host's: a test's own,
+    /// which reach no credential store.
+    pub accounts: Option<Accounts>,
+}
+
 /// The serving process at `address` over `host`, each checkout bound as
 /// the host binds it ([`Host::bind_for`]), leading timber's store of each
 /// drive a command asks of it on `drive-store.sock` in the host's state folder
-/// ([`drive_store::Leading`]), ending once nothing has asked for `idle`, no
-/// event of a store it leads waits to sync, and no checkout the host's
-/// file names holds a rendered layout its projection serves
-/// ([`host::serves_a_layout`]); while one does, the idle time starts
-/// again, since the ecosystem's client cannot
-/// start the process (one-serving-process-answers-a-host). It takes the
-/// host's serving lock before it binds the address, and answers
-/// [`Served::Held`] at once where another holds it; an address that
-/// cannot be bound is unreadable naming it with the system's words
-/// (absent-refused-and-unreadable-are-three-answers). The lock is let go
-/// as it returns.
-pub fn serve_on(address: SocketAddr, host: &Host, idle: Duration) -> SeamResult<Served> {
+/// ([`drive_store::Leading`]). One that no service manager started ends
+/// once nothing has asked for `idle`, no event of a store it leads waits to
+/// sync, and no checkout the host's file names holds a rendered layout its
+/// projection serves ([`host::serves_a_layout`]); while one does, the idle
+/// time starts again, since the ecosystem's client cannot start the process
+/// (one-serving-process-answers-a-host). Any ends as an asker has it end, or
+/// for an error, which the last line of its log names
+/// ([`resident::Resident`]). It takes the host's serving lock before it
+/// binds the address ([`lock::take`]), and answers [`Served::Held`] where
+/// another keeps it; an address that cannot be bound is unreadable naming it
+/// with the system's words (absent-refused-and-unreadable-are-three-answers).
+/// The lock is let go as it returns.
+pub fn serve_on(
+    address: SocketAddr,
+    host: &Host,
+    idle: Duration,
+    started: &Started,
+) -> SeamResult<Served> {
     let bound = host.clone();
     serve_with(
         address,
         host,
         idle,
+        started,
         Arc::new(move |checkout: &Path, command| bound.bind_for(checkout, command)),
     )
-}
-
-/// The host's serving lock as this process took it, let go as it is
-/// dropped, on each return of the process. It is unlocked, not only
-/// closed: the lock is held by every copy of its descriptor, and a
-/// process another thread spawns holds one until it runs.
-struct Taken(std::fs::File);
-
-impl Drop for Taken {
-    fn drop(&mut self) {
-        let _ = self.0.unlock();
-    }
 }
 
 /// How the process binds a checkout on any of its threads.
@@ -165,115 +203,216 @@ pub type Binder = Arc<dyn Fn(&Path, For) -> SeamResult<Binding> + Send + Sync>;
 /// for whether a layout is served: a test binds over fakes. A question on
 /// `drive-store.sock` names a drive, so its checkouts are bound as `host`
 /// binds one for a drive ([`Host::bind_of`]).
+///
+/// Its end, in this order: it takes no other connection; it answers what is
+/// in progress, up to [`ENDING`], and closes each connection; it writes why
+/// it ends, before the stores shut, so a service manager that loses patience
+/// still leaves the line; and it shuts the stores and lets the lock go.
 pub fn serve_with(
     address: SocketAddr,
     host: &Host,
     idle: Duration,
+    started: &Started,
     bind: Binder,
 ) -> SeamResult<Served> {
-    let lock = host::serving_lock(host)?;
-    let lock_path = host.state.join(host::SERVING);
-    // A process spawned at the moment the last holder let go may hold a
-    // copy of the lock's descriptor until it runs; the lock is asked
-    // again for a moment before another is taken to hold it.
-    let asked = Instant::now();
-    let lock = loop {
-        match lock.try_lock() {
-            Ok(()) => break Taken(lock),
-            Err(std::fs::TryLockError::WouldBlock) if asked.elapsed() >= HELD => {
-                return Ok(Served::Held)
+    let wait = match started.managed {
+        true => lock::MANAGED,
+        false => lock::MOMENT,
+    };
+    let (lock, waiting) = match lock::take(&host.state, &started.version, started.managed, wait)? {
+        Took::Taken { lock, waiting } => (lock, waiting),
+        Took::Held { cannot_end } => return Ok(Served::Held { cannot_end }),
+    };
+    let resident = Arc::new(Resident::start(
+        &host.state,
+        &started.version,
+        started.managed,
+    )?);
+    let ended = |not: SeamError| {
+        resident.ending().set(Why::Error(not.to_string()));
+        resident.end();
+        not
+    };
+    let leading = leading(host, &resident, started).map_err(ended)?;
+    let failed = match Listening::on(address, host) {
+        Ok(listening) => {
+            lead_waiting(&leading, waiting);
+            let failed = listening.serve(host, idle, &leading, &bind).err();
+            if let Some(not) = &failed {
+                resident.ending().set(Why::Error(not.to_string()));
             }
-            Err(std::fs::TryLockError::WouldBlock) => thread::sleep(POLL),
-            Err(std::fs::TryLockError::Error(e)) => {
-                return Err(SeamError::unreadable(
-                    &Source::host(&lock_path),
-                    lock_path.display().to_string(),
-                    Some(e.to_string()),
-                ))
-            }
+            // Its socket is removed first, so what answers next on it is the
+            // next process.
+            drop(listening);
+            leading.end_connections(Instant::now() + ENDING);
+            failed
+        }
+        Err(not) => {
+            resident.ending().set(Why::Error(not.to_string()));
+            Some(not)
         }
     };
-    let unbound = |e: io::Error| {
+    let why = resident.ending().why();
+    resident.end();
+    leading.shut();
+    drop(lock);
+    match (failed, why) {
+        (Some(not), _) => Err(not),
+        (None, Some(Why::Idle(_)) | None) => Ok(Served::Idle),
+        (None, Some(why)) => Ok(Served::Ended(why)),
+    }
+}
+
+/// The lead of `host`'s stores by `resident`, which SIGTERM and SIGINT end
+/// where `started` says so.
+fn leading(host: &Host, resident: &Arc<Resident>, started: &Started) -> SeamResult<Arc<Leading>> {
+    let unled = |e: io::Error| {
         SeamError::unreadable(
-            &serving(address),
-            format!("the address http://{address}"),
+            &Source::host(&host.state),
+            "the lead of timber's stores",
             Some(e.to_string()),
         )
     };
-    let listener = TcpListener::bind(address).map_err(unbound)?;
-    listener.set_nonblocking(true).map_err(unbound)?;
-    // The stores' socket, made again over one a process before it left:
-    // the lock is this process's, so no other answers on it.
-    let socket = host.state.join(SOCKET);
-    let unsocketed = |e: io::Error| {
-        SeamError::unreadable(
-            &Source::host(&socket),
-            socket.display().to_string(),
-            Some(e.to_string()),
-        )
-    };
-    let _ = std::fs::remove_file(&socket);
-    let drive_stores = UnixListener::bind(&socket).map_err(unsocketed)?;
-    drive_stores.set_nonblocking(true).map_err(unsocketed)?;
-    let leading = Arc::new(
-        Leading::new(
-            &host.state,
-            host.accounts().map(|folder| Accounts::at(&folder)),
-        )
-        .map_err(unsocketed)?,
-    );
-    let asked = Arc::new(Mutex::new(Instant::now()));
-    loop {
-        match drive_stores.accept() {
-            Ok((stream, _)) => {
-                *asked.lock().expect("the moment asked") = Instant::now();
-                let leading = Arc::clone(&leading);
-                let host = host.clone();
-                let asked = Arc::clone(&asked);
+    let hosts = || host.accounts().map(|folder| Accounts::at(&folder));
+    let accounts = started.accounts.clone().or_else(hosts);
+    let leading = Leading::by(&host.state, accounts, Arc::clone(resident)).map_err(unled)?;
+    if started.signals {
+        leading.end_on_signals().map_err(unled)?;
+    }
+    Ok(Arc::new(leading))
+}
+
+/// The stores of the drives `waiting` led from a thread, so the events that
+/// a process that ended left there go with no ask of a command.
+fn lead_waiting(leading: &Arc<Leading>, waiting: Vec<String>) {
+    if waiting.is_empty() {
+        return;
+    }
+    let leading = Arc::clone(leading);
+    thread::spawn(move || {
+        for drive in waiting {
+            if let Err(not) = leading.lead(&drive) {
+                eprintln!("timber serve: the store of the drive {drive} is not led: {not}");
+            }
+        }
+    });
+}
+
+/// The process's address and its stores' socket, listened on until it is
+/// dropped, which removes the socket and then closes both.
+struct Listening {
+    address: SocketAddr,
+    listener: TcpListener,
+    socket: PathBuf,
+    drive_stores: UnixListener,
+}
+
+impl Drop for Listening {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.socket);
+    }
+}
+
+/// What an accept gives: a connection, none while none waits, or the
+/// listener's failure.
+fn accepted<T>(accept: io::Result<T>) -> io::Result<Option<T>> {
+    match accept {
+        Ok(accepted) => Ok(Some(accepted)),
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+            ) =>
+        {
+            Ok(None)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+impl Listening {
+    /// `address` and `host`'s socket bound, the socket made again over one
+    /// that a process before left: the lock is this process's, so no other
+    /// answers on it.
+    fn on(address: SocketAddr, host: &Host) -> SeamResult<Listening> {
+        let listener = TcpListener::bind(address)
+            .and_then(|listener| listener.set_nonblocking(true).map(|()| listener))
+            .map_err(|e| unbound(address, &e))?;
+        let socket = host.state.join(SOCKET);
+        let _ = std::fs::remove_file(&socket);
+        let drive_stores = UnixListener::bind(&socket)
+            .and_then(|listener| listener.set_nonblocking(true).map(|()| listener))
+            .map_err(|e| unsocketed(&socket, &e))?;
+        Ok(Listening {
+            address,
+            listener,
+            socket,
+            drive_stores,
+        })
+    }
+
+    /// Each connection served on a thread of its own, until the process
+    /// ends.
+    fn serve(
+        &self,
+        host: &Host,
+        idle: Duration,
+        leading: &Arc<Leading>,
+        bind: &Binder,
+    ) -> SeamResult<()> {
+        let resident = leading.resident();
+        let ending = resident.ending();
+        while !ending.is_set() {
+            let asker = accepted(self.drive_stores.accept());
+            if let Some((stream, _)) = asker.map_err(|e| unsocketed(&self.socket, &e))? {
+                let _ = stream.set_nonblocking(false);
+                if let Ok(connection) = leading.connection(stream) {
+                    let host = host.clone();
+                    thread::spawn(move || {
+                        let _ = connection.serve(&host);
+                    });
+                }
+                continue;
+            }
+            let client = accepted(self.listener.accept());
+            if let Some((stream, _)) = client.map_err(|e| unbound(self.address, &e))? {
+                let (address, host, bind) = (self.address, host.clone(), Arc::clone(bind));
+                let resident = Arc::clone(resident);
                 thread::spawn(move || {
-                    let _ = stream.set_nonblocking(false);
-                    let _ = leading.serve(stream, &host);
-                    *asked.lock().expect("the moment asked") = Instant::now();
+                    if let Some(_begun) = resident.ending().begin() {
+                        connection(stream, address, &host, &*bind);
+                    }
                 });
                 continue;
             }
-            Err(e)
-                if matches!(
-                    e.kind(),
-                    io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
-                ) => {}
-            Err(e) => return Err(unsocketed(e)),
-        }
-        match listener.accept() {
-            Ok((stream, _)) => {
-                *asked.lock().expect("the moment asked") = Instant::now();
-                let host = host.clone();
-                let asked = Arc::clone(&asked);
-                let bind = Arc::clone(&bind);
-                thread::spawn(move || {
-                    connection(stream, address, &host, &*bind);
-                    *asked.lock().expect("the moment asked") = Instant::now();
-                });
-            }
-            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                if asked.lock().expect("the moment asked").elapsed() >= idle {
-                    if host::serves_a_layout(host, &*bind) || leading.waiting() {
-                        *asked.lock().expect("the moment asked") = Instant::now();
-                        continue;
-                    }
-                    drop(listener);
-                    drop(drive_stores);
-                    let _ = std::fs::remove_file(&socket);
-                    drop(leading);
-                    drop(lock);
-                    return Ok(Served::Idle);
+            if !resident.managed() && ending.idle(idle) {
+                if host::serves_a_layout(host, &**bind) || leading.waiting() {
+                    ending.stay();
+                } else {
+                    ending.set_idle(idle);
                 }
-                thread::sleep(POLL);
+                continue;
             }
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-            Err(e) => return Err(unbound(e)),
+            thread::sleep(POLL);
         }
+        Ok(())
     }
+}
+
+fn unbound(address: SocketAddr, e: &io::Error) -> SeamError {
+    SeamError::unreadable(
+        &serving(address),
+        format!("the address http://{address}"),
+        Some(e.to_string()),
+    )
+}
+
+fn unsocketed(socket: &Path, e: &io::Error) -> SeamError {
+    SeamError::unreadable(
+        &Source::host(socket),
+        socket.display().to_string(),
+        Some(e.to_string()),
+    )
 }
 
 /// One request on `stream`, asked of the process bound at `address`,

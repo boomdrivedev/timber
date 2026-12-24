@@ -27,7 +27,6 @@
 use std::io::{self, Write};
 use std::net::SocketAddr;
 use std::path::Path;
-use std::process::{Command, Stdio};
 
 use clap::Args;
 use serde_json::Value;
@@ -38,12 +37,14 @@ use timber_core::{
 };
 use timber_seams::{
     AppliedBy, Branch, ChannelName, CloudSync, ComponentName, Digest, InstallationName, Promotion,
-    Read, Seam, SeamError, SeamResult, Source, StoreSync,
+    Read, SeamError, SeamResult, StoreSync,
 };
 
 use crate::commands::now;
 use crate::commands::serve::{self, host, host::Host};
+use crate::profiles::drive_store::drive::client::detached;
 use crate::profiles::drive_store::drive::open;
+use crate::profiles::drive_store::drive::reach::Reaching;
 use crate::{render, Binding};
 use weir_resident::store::DriveId;
 
@@ -86,7 +87,8 @@ pub fn run(
     if args.page {
         let answer = Host::of_environment().and_then(|host| {
             let drive = open::command_drive(args.drive.as_deref())?;
-            page(at, &host, &drive, serve::address(), detached(&host))
+            let reaching = Reaching::new(&host.state, detached(host.state.clone()));
+            page(at, &host, &drive, serve::address(), &reaching)
         });
         let _ = match (&answer, args.json) {
             (_, true) => render::json(out, &answer),
@@ -254,51 +256,22 @@ pub(crate) fn overview_in(
 /// `checkout`, on the host's serving process at `address`: the
 /// repository its landing's remote names ([`host::repository_of`]) named
 /// to `host` with `drive`, whose store its page is read from, then the
-/// process found at `address`, or `start` run where
-/// none answers (one-serving-process-answers-a-host). Where the remote
-/// names no repository, that answer, writing nothing.
+/// process found at `address`, or started, as `reaching` does
+/// ([`host::reached`], one-serving-process-answers-a-host). Where the
+/// remote names no repository, that answer, writing nothing.
 pub fn page(
     checkout: &Path,
     host: &Host,
     drive: &DriveId,
     address: SocketAddr,
-    start: impl FnOnce() -> SeamResult<()>,
+    reaching: &Reaching,
 ) -> SeamResult<String> {
     let repository = host::repository_of(host, checkout)?;
     let history = History::open(checkout)?;
     let root = history.workdir().unwrap_or_else(|| history.common_dir());
     host::name(host, &repository, &root, drive)?;
-    host::find_or_start(address, start)?;
+    host::reached(address, &repository, reaching)?;
     Ok(format!("http://{address}{}/status", repository.path()))
-}
-
-/// `timber serve` started from this binary, detached from the asker's
-/// terminal and its signals, its working directory the state directory,
-/// never a checkout, and not waited for
-/// (one-serving-process-answers-a-host).
-pub(crate) fn detached(host: &Host) -> impl FnOnce() -> SeamResult<()> + '_ {
-    move || {
-        let unstarted = |said: String| {
-            SeamError::unreadable(
-                &Source::new(Seam::Host, "serve"),
-                "timber serve, started from this binary",
-                Some(said),
-            )
-        };
-        let binary = std::env::current_exe().map_err(|e| unstarted(e.to_string()))?;
-        let mut command = Command::new(binary);
-        command
-            .arg("serve")
-            .current_dir(&host.state)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        #[cfg(unix)]
-        std::os::unix::process::CommandExt::process_group(&mut command, 0);
-        // The process runs on alone; the asker ends without waiting.
-        let started = command.spawn().map(drop);
-        started.map_err(|e| unstarted(e.to_string()))
-    }
 }
 
 fn text(out: &mut dyn Write, overview: &Overview, drive: Option<&DriveId>) -> io::Result<()> {
@@ -766,4 +739,167 @@ fn published(out: &mut dyn Write, answer: &SeamResult<Status>) -> io::Result<()>
         }
     }
     Ok(())
+}
+
+/// `--page` with the process that answers, of another version.
+#[cfg(test)]
+mod page_asked {
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    use serde_json::json;
+    use tempfile::TempDir;
+
+    use super::*;
+    use crate::profiles::drive_store::drive::client::Starter;
+    use crate::profiles::drive_store::drive::open::local;
+    use crate::profiles::drive_store::drive::reach::cannot_end;
+    use crate::profiles::drive_store::drive::stand_in::{
+        hearing, hello, refusal, waiting, StandIn,
+    };
+    use crate::profiles::loopback::Loopback;
+
+    /// A checkout of `acme/app` on a host of its own, whose address is
+    /// answered by a stand-in.
+    struct Asked {
+        _dir: TempDir,
+        host: Host,
+        checkout: PathBuf,
+        address: Loopback,
+        starts: Arc<AtomicUsize>,
+        started: Arc<Mutex<Vec<StandIn>>>,
+        said: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl Asked {
+        fn new() -> Asked {
+            let dir = TempDir::new().unwrap();
+            let host = Host::of_state(&dir.path().join("state/timber"));
+            std::fs::create_dir_all(&host.state).unwrap();
+            let checkout = dir.path().join("app");
+            let repository = git2::Repository::init(&checkout).unwrap();
+            repository
+                .remote("origin", "https://example.com/acme/app.git")
+                .unwrap();
+            let config = host.config.parent().unwrap();
+            std::fs::create_dir_all(config).unwrap();
+            std::fs::write(
+                &host.config,
+                "[landing]\nbranch = { remote = \"origin\" }\n",
+            )
+            .unwrap();
+            let address = Loopback::start(|_| {
+                let serving = json!({ "serving": "timber", "revision": "4f2a9c1", "pid": 7 });
+                (200, serving.to_string())
+            });
+            Asked {
+                _dir: dir,
+                host,
+                checkout,
+                address,
+                starts: Arc::default(),
+                started: Arc::default(),
+                said: Arc::default(),
+            }
+        }
+
+        fn address(&self) -> SocketAddr {
+            let address = self.address.address();
+            address.trim_start_matches("http://").parse().unwrap()
+        }
+
+        /// `timber status --page` of the timber `version`, at `address`,
+        /// whose start is a process of its version.
+        fn page(&mut self, version: &'static str, address: SocketAddr) -> SeamResult<String> {
+            let (starts, started) = (Arc::clone(&self.starts), Arc::clone(&self.started));
+            let state = self.host.state.clone();
+            let start: Starter = Arc::new(move || {
+                starts.fetch_add(1, Ordering::SeqCst);
+                let next = StandIn::start(&state, hello(9, version, false), None, |_| {
+                    refusal("it is asked nothing")
+                });
+                started.lock().unwrap().push(next);
+                Ok(())
+            });
+            let (say, said) = hearing();
+            self.said = said;
+            let reaching = Reaching::new(&self.host.state, start)
+                .of_version(version)
+                .waiting(Duration::from_secs(20))
+                .saying(say);
+            let _git = crate::profiles::landing::checkout::git();
+            page(&self.checkout, &self.host, &local(), address, &reaching)
+        }
+
+        fn starts(&self) -> usize {
+            self.starts.load(Ordering::SeqCst)
+        }
+
+        fn answers(&self) -> SeamResult<String> {
+            Ok(format!("http://{}/acme/app/status", self.address()))
+        }
+    }
+
+    #[test]
+    fn by_a_newer_timber_is_answered_by_a_process_of_its_own() {
+        let mut asked = Asked::new();
+        let old = StandIn::start(&asked.host.state, hello(9, "0.50.0", false), None, |_| {
+            waiting(&[])
+        });
+        let address = asked.address();
+        assert_eq!(asked.page("0.51.0", address), asked.answers());
+        assert!(old.is_gone());
+        assert_eq!(asked.starts(), 1);
+    }
+
+    #[test]
+    fn by_an_older_timber_uses_the_process_as_it_is() {
+        let mut asked = Asked::new();
+        let newer = StandIn::start(&asked.host.state, hello(9, "0.51.0", false), None, |_| {
+            refusal("it runs on")
+        });
+        let address = asked.address();
+        assert_eq!(asked.page("0.50.0", address), asked.answers());
+        assert_eq!(newer.heard(), Vec::<String>::new());
+        assert_eq!(asked.starts(), 0);
+        assert_eq!(*asked.said.lock().unwrap(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn of_a_process_that_cannot_be_asked_to_end_is_named_with_the_words() {
+        let mut asked = Asked::new();
+        let old = StandIn::start(&asked.host.state, hello(8, "", false), None, |_| {
+            refusal("it reads no such ask")
+        });
+        let address = asked.address();
+        assert_eq!(asked.page("0.51.0", address), asked.answers());
+        assert_eq!(old.heard(), Vec::<String>::new());
+        assert_eq!(asked.starts(), 0);
+        assert_eq!(*asked.said.lock().unwrap(), [cannot_end()]);
+    }
+
+    #[test]
+    fn by_a_timber_that_may_start_none_is_unreadable_where_none_answers() {
+        let mut asked = Asked::new();
+        weir_resident::version::Newest {
+            version: weir_resident::version::Version::new(0, 51, 0),
+            program: None,
+        }
+        .raise(&asked.host.state)
+        .unwrap();
+        // A port that was bound and let go, where nothing answers.
+        let nothing = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = nothing.local_addr().unwrap();
+        drop(nothing);
+        match asked.page("0.50.0", address) {
+            Err(SeamError::Unreadable(u)) => {
+                let said = u.said.unwrap();
+                assert!(said.contains("0.51.0") && said.contains("newest"), "{said}");
+            }
+            other => panic!("the page was answered {other:?}"),
+        }
+        assert_eq!(asked.starts(), 0);
+    }
 }

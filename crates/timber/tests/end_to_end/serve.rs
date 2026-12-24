@@ -10,7 +10,10 @@
 //! served, ending once the layout is removed; and another tool's question
 //! about a drive's versions, answered on its socket as `timber status`
 //! answers in the checkout, and once an event that the question waits for
-//! is recorded by a command. Each route's answer is a
+//! is recorded by a command; and its end and its place taken: the line of
+//! why it ends, a service manager's process that stays up and takes the
+//! place of a command's, and a newer command that has an older process end.
+//! Each route's answer is a
 //! unit of the lib, `src/commands/serve/serving_process.rs`, and the
 //! asker's reading of each answer at the address another,
 //! `src/commands/serve/host.rs`; the base a served layout is handed is
@@ -34,9 +37,12 @@ use serde_json::{json, Value};
 use tempfile::TempDir;
 use timber::commands::serve::drive_store::Leading;
 use timber::commands::serve::host::{checkout_of, find_or_start, name, Host, SERVING};
-use timber::commands::serve::{serve_on, serve_with, Binder, Served};
+use timber::commands::serve::{serve_on, serve_with, Binder, Served, Started};
 use timber::commands::status::page;
+use timber::profiles::drive_store::drive::client::{Client, Starter};
 use timber::profiles::drive_store::drive::open;
+use timber::profiles::drive_store::drive::protocol::{Ask, Asked};
+use timber::profiles::drive_store::drive::reach::Reaching;
 use timber::Binding;
 use timber_core::{
     artifact_name, place, sync_checkout, CheckoutAsk, History, Layouts, RepositoryName,
@@ -44,10 +50,11 @@ use timber_core::{
 use timber_fakes::{FakeSharedHistory, FakeSigner, FakeStore, Fakes};
 use timber_seams::{
     Artifact, ArtifactMeta, AskedOf, Asker, Audience, Branch, ChannelName, ClaimKind,
-    ComponentName, Ecosystem, EcosystemName, IndexMeta, Manifest, Moved, NamedSigner, Pinned,
-    Promotion, Required, RequiredClaim, Revision, Satisfied, Seam, SeamResult, Signer, SignerId,
-    Source, Store, Version,
+    ComponentName, Digest, DriveStore as _, Ecosystem, EcosystemName, IndexMeta, Manifest, Moved,
+    NamedSigner, Pinned, Promotion, Publish, Record, Required, RequiredClaim, Revision, Satisfied,
+    Seam, SeamResult, Signer, SignerId, Source, Store, StoreSync, Version,
 };
+use weir_resident::run::Why;
 
 const MAIN: &str = "main";
 
@@ -119,14 +126,26 @@ fn now() -> u64 {
 fn free() -> SocketAddr {
     use std::sync::atomic::{AtomicU16, Ordering};
     static NEXT: AtomicU16 = AtomicU16::new(0);
-    let base = 20_000 + (std::process::id() % 400) as u16 * 20;
+    let base = 20_000 + (std::process::id() % 300) as u16 * 40;
     let port = base + NEXT.fetch_add(1, Ordering::SeqCst);
     SocketAddr::from(([127, 0, 0, 1], port))
+}
+
+/// How long a test waits for the process to say something, so that a fault
+/// fails and holds nothing.
+const READ: Duration = Duration::from_secs(20);
+
+/// A connection to the process on `host`'s socket, whose reads wait [`READ`].
+fn on_socket(host: &Host) -> std::io::Result<UnixStream> {
+    let stream = UnixStream::connect(host.state.join("drive-store.sock"))?;
+    stream.set_read_timeout(Some(READ))?;
+    Ok(stream)
 }
 
 /// `GET` of `path` asked at `address`: the status and the body.
 fn get(address: SocketAddr, path: &str) -> (u16, String) {
     let mut stream = TcpStream::connect(address).unwrap();
+    stream.set_read_timeout(Some(READ)).unwrap();
     write!(
         stream,
         "GET {path} HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n\r\n"
@@ -156,7 +175,7 @@ fn json(address: SocketAddr, path: &str) -> (u16, Value) {
 fn serving(host: &Host, idle: Duration) -> (SocketAddr, JoinHandle<SeamResult<Served>>) {
     let address = free();
     let host = host.clone();
-    let server = thread::spawn(move || serve_on(address, &host, idle));
+    let server = thread::spawn(move || serve_on(address, &host, idle, &Started::default()));
     find_or_start(address, || Ok(())).expect("the process answers");
     (address, server)
 }
@@ -199,10 +218,21 @@ fn the_page_is_named_and_the_process_started_where_none_answers() {
         &host,
         &timber::profiles::drive_store::drive::open::local(),
         address,
-        move || {
-            thread::spawn(move || serve_on(address, &started, Duration::from_secs(60)));
-            Ok(())
-        },
+        &Reaching::new(
+            &host.state,
+            Arc::new(move || {
+                let started = started.clone();
+                thread::spawn(move || {
+                    serve_on(
+                        address,
+                        &started,
+                        Duration::from_secs(60),
+                        &Started::default(),
+                    )
+                });
+                Ok(())
+            }),
+        ),
     );
     assert_eq!(answered, Ok(format!("http://{address}/o/r/status")));
     let named = RepositoryName {
@@ -223,7 +253,7 @@ fn the_page_is_named_and_the_process_started_where_none_answers() {
         &host,
         &timber::profiles::drive_store::drive::open::local(),
         address,
-        || panic!("started a second"),
+        &Reaching::new(&host.state, Arc::new(|| panic!("started a second"))),
     );
     assert_eq!(again, Ok(format!("http://{address}/o/r/status")));
 }
@@ -269,7 +299,8 @@ fn two_askers_that_find_none_each_start_one_and_one_serves_both() {
                         .wait_timeout_while(count, Duration::from_secs(5), |c| *c < 2)
                         .unwrap();
                     thread::spawn(move || {
-                        let served = serve_on(address, &host, Duration::from_secs(1));
+                        let served =
+                            serve_on(address, &host, Duration::from_secs(1), &Started::default());
                         ended.lock().unwrap().push(served);
                     });
                     Ok(())
@@ -289,7 +320,10 @@ fn two_askers_that_find_none_each_start_one_and_one_serves_both() {
     }
     let mut ended = ended.lock().unwrap().clone();
     ended.sort_by_key(|e| format!("{e:?}"));
-    assert_eq!(ended, [Ok(Served::Held), Ok(Served::Idle)]);
+    assert_eq!(
+        ended,
+        [Ok(Served::Held { cannot_end: false }), Ok(Served::Idle)]
+    );
 }
 
 #[test]
@@ -310,7 +344,7 @@ fn an_idle_process_ends_and_lets_the_lock_go() {
     let again = free();
     let host = bare.host.clone();
     let found = find_or_start(again, move || {
-        thread::spawn(move || serve_on(again, &host, Duration::from_secs(1)));
+        thread::spawn(move || serve_on(again, &host, Duration::from_secs(1), &Started::default()));
         Ok(())
     });
     assert_eq!(found.map(|s| s.pid), Ok(std::process::id()));
@@ -557,7 +591,8 @@ const MOMENTS: Duration = Duration::from_millis(200);
 fn serving_with(host: &Host, bind: Binder) -> (SocketAddr, JoinHandle<SeamResult<Served>>) {
     let address = free();
     let host = host.clone();
-    let server = thread::spawn(move || serve_with(address, &host, MOMENTS, bind));
+    let server =
+        thread::spawn(move || serve_with(address, &host, MOMENTS, &Started::default(), bind));
     find_or_start(address, || Ok(())).expect("the process answers");
     (address, server)
 }
@@ -731,10 +766,13 @@ fn another_tool_asks_a_drives_versions_on_the_socket() {
     let checkout = &publishing.scratch.repo.path;
     name(&publishing.host, &app, checkout, &open::local()).unwrap();
 
-    let mut asker = UnixStream::connect(publishing.host.state.join("drive-store.sock")).unwrap();
+    let mut asker = on_socket(&publishing.host).unwrap();
     let mut lines = BufReader::new(asker.try_clone().unwrap());
     let hello = answered(&mut lines);
-    assert_eq!(hello, json!({ "hello": "timber", "protocol": 8 }));
+    assert_eq!(
+        hello,
+        json!({ "hello": "timber", "protocol": 9, "version": "", "managed": false })
+    );
 
     let question = |event: u64| json!({ "question": "versions", "drive": "local", "event": event });
     writeln!(asker, "{}", question(event)).unwrap();
@@ -799,4 +837,451 @@ fn another_tool_asks_a_drives_versions_on_the_socket() {
         [false, true].map(|said| json!({ "answer": "ok", "value": said })),
         "{answer}"
     );
+}
+
+// Requirement: A process that a service manager started stays up
+
+/// A process of `version`, which a service manager started where it is
+/// `managed`.
+fn of(version: &str, managed: bool) -> Started {
+    Started {
+        version: version.into(),
+        managed,
+        ..Started::default()
+    }
+}
+
+/// `started` over `host` at a port of the test's own, in a thread, once it
+/// answers, which it does within five seconds.
+fn starting(
+    host: &Host,
+    started: Started,
+    idle: Duration,
+    bind: Binder,
+) -> (SocketAddr, JoinHandle<SeamResult<Served>>) {
+    let address = free();
+    let host = host.clone();
+    let server = thread::spawn(move || serve_with(address, &host, idle, &started, bind));
+    find_or_start(address, || Ok(())).expect("the process answers");
+    (address, server)
+}
+
+/// An idle time that no test reaches.
+const LONG: Duration = Duration::from_secs(600);
+
+/// The first line of the process on `host`'s socket.
+fn hello(host: &Host) -> Option<Value> {
+    let asker = on_socket(host).ok()?;
+    let mut line = String::new();
+    BufReader::new(asker).read_line(&mut line).ok()?;
+    serde_json::from_str(&line).ok()
+}
+
+/// The process on `host`'s socket asked to end by a command of `version`:
+/// the drives whose events wait.
+fn asked_to_end(host: &Host, version: &str) -> Value {
+    let mut asker = on_socket(host).unwrap();
+    let mut lines = BufReader::new(asker.try_clone().unwrap());
+    answered(&mut lines);
+    writeln!(asker, "{}", json!({ "take_over": { "version": version } })).unwrap();
+    let answer = answered(&mut lines);
+    assert!(answer["answer"]["Ok"].is_object(), "{answer}");
+    answer["answer"]["Ok"]["waiting"].clone()
+}
+
+/// The last line of `host`'s log, without its moment.
+fn last_line(host: &Host) -> String {
+    let log = fs::read_to_string(host.state.join("serve.log")).unwrap();
+    let last = log.lines().last().expect("the log has a line");
+    last.split_once(' ').unwrap().1.to_string()
+}
+
+fn assert_let_go(host: &Host) {
+    let lock = fs::File::open(host.state.join(SERVING)).unwrap();
+    lock.try_lock().expect("the lock was let go");
+}
+
+/// Waits until `is` holds.
+fn until(what: &str, is: impl Fn() -> bool) {
+    let asked = Instant::now();
+    while !is() {
+        assert!(asked.elapsed() < Duration::from_secs(30), "{what}");
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// The process's answer once it ends.
+fn ended(server: JoinHandle<SeamResult<Served>>) -> SeamResult<Served> {
+    until("the process did not end", || server.is_finished());
+    server.join().unwrap()
+}
+
+#[test]
+fn a_process_ends_idle_and_one_a_service_manager_started_does_not() {
+    let bare = Bare::new();
+    // Asked nothing, since it may end before a loaded host wakes an asker.
+    let idle = serve_on(free(), &bare.host, MOMENTS, &of("0.51.0", false));
+    assert_eq!(idle, Ok(Served::Idle));
+    assert_eq!(last_line(&bare.host), "timber serve: ends: idle for 0s");
+
+    let (address, server) = starting(&bare.host, of("0.51.0", true), MOMENTS, fresh());
+    thread::sleep(MOMENTS * 5);
+    assert!(!server.is_finished(), "a managed process ended idle");
+    assert_eq!(get(address, "/serving.json").0, 200);
+    let said = json!({ "hello": "timber", "protocol": 9, "version": "0.51.0", "managed": true });
+    assert_eq!(hello(&bare.host), Some(said));
+    assert_eq!(asked_to_end(&bare.host, "0.52.0"), json!([]));
+    assert!(matches!(ended(server), Ok(Served::Ended(Why::TakeOver(_)))));
+    assert_eq!(
+        last_line(&bare.host),
+        "timber serve: ends: 0.52.0 takes over"
+    );
+    assert_let_go(&bare.host);
+}
+
+// Requirement: The process writes why it ends
+
+#[test]
+fn an_address_that_cannot_be_bound_leaves_its_line() {
+    let bare = Bare::new();
+    let holder = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = holder.local_addr().unwrap();
+    let answer = serve_on(address, &bare.host, LONG, &of("0.51.0", false));
+    assert!(
+        matches!(answer, Err(timber_seams::SeamError::Unreadable(_))),
+        "{answer:?}"
+    );
+    let line = last_line(&bare.host);
+    assert!(line.starts_with("timber serve: ends: error: "), "{line}");
+    assert!(line.contains(&address.to_string()), "{line}");
+    assert!(!bare.host.state.join("resident/run").exists());
+    assert_let_go(&bare.host);
+}
+
+/// SIGTERM sent to this program ends the one process that it serves with an
+/// ear for signals.
+#[test]
+fn a_signal_ends_the_process_with_its_line() {
+    let bare = Bare::new();
+    let started = Started {
+        signals: true,
+        ..of("0.51.0", true)
+    };
+    let (_, server) = starting(&bare.host, started, LONG, fresh());
+    let sent = Command::new("kill")
+        .args(["-TERM", &std::process::id().to_string()])
+        .status()
+        .unwrap();
+    assert!(sent.success());
+    assert_eq!(ended(server), Ok(Served::Ended(Why::Signal(15))));
+    assert_eq!(last_line(&bare.host), "timber serve: ends: signal SIGTERM");
+    assert_let_go(&bare.host);
+}
+
+// Requirement: A service manager's process takes the place of a command's
+
+/// A credential store that keeps no key, so no sync reaches anything.
+struct NoKeys;
+
+impl weir_attach::KeyStore for NoKeys {
+    fn keep(
+        &self,
+        _: &weir_attach::KeyName,
+        _: &weir_attach::HostKey,
+    ) -> Result<(), weir_attach::KeyError> {
+        Err(weir_attach::KeyError::NoStore("no key".into()))
+    }
+
+    fn read(
+        &self,
+        _: &weir_attach::KeyName,
+    ) -> Result<Option<weir_attach::HostKey>, weir_attach::KeyError> {
+        Err(weir_attach::KeyError::NoStore("no key".into()))
+    }
+}
+
+/// `host`'s accounts, one of which attaches the drive `d1` to an origin that
+/// nothing answers at, so each event of `d1` waits.
+fn attached(host: &Host) -> open::Accounts {
+    let accounts = host.accounts().unwrap();
+    let folder = accounts.join("acc-a");
+    fs::create_dir_all(&folder).unwrap();
+    weir_attach::write_attachment(
+        &folder.join(open::HOST_TOML),
+        &weir_attach::Attachment {
+            host_id: "hst-21fe31dfa154a261626bf854046fd227".into(),
+            account_id: "acc-a".into(),
+            cloud_origin: weir_attach::Origin::of_address("http://127.0.0.1:9").unwrap(),
+            drives: vec![weir_attach::Drive {
+                id: "d1".into(),
+                name: None,
+                stores: vec!["timber".into()],
+            }],
+            tools: Default::default(),
+        },
+    )
+    .unwrap();
+    open::Accounts::with_keys(&accounts, Arc::new(NoKeys))
+}
+
+/// [`of`] with `accounts` in place of the host's.
+fn syncing(version: &str, managed: bool, accounts: &open::Accounts) -> Started {
+    Started {
+        accounts: Some(accounts.clone()),
+        ..of(version, managed)
+    }
+}
+
+/// A starter that a test's command never runs.
+fn none_started() -> Starter {
+    Arc::new(|| panic!("the command started a process"))
+}
+
+fn app() -> RepositoryName {
+    RepositoryName {
+        owner: "acme".into(),
+        name: "app".into(),
+    }
+}
+
+/// The drive store of a command of `version` for `drive`.
+fn command(host: &Host, drive: &str, version: &str, start: Starter) -> Client {
+    let drive = open::drive(Some(drive), None).unwrap();
+    let accounts = host.accounts();
+    Client::new(
+        &host.state,
+        &drive,
+        &app(),
+        &[],
+        accounts.as_deref(),
+        None,
+        start,
+    )
+    .of_version(version)
+    .answered_within(READ)
+}
+
+/// The publish of `lib` at `version`.
+fn lib(version: &str) -> Publish {
+    Publish {
+        component: ComponentName::new("lib"),
+        version: Version::new(version),
+        tag: format!("lib-v{version}"),
+        revision: Revision::new("4f2a9c1"),
+        branch: Branch::new(MAIN),
+        index: Digest::of(version.as_bytes()),
+        store: Source::new(Seam::Store, "layout, /srv/timber"),
+        notes: None,
+        link: None,
+    }
+}
+
+/// The process on `host`'s socket leads the store of `d1`, with no ask of
+/// it, and an event of it waits there: the process is asked to end after.
+fn assert_leads_d1(host: &Host) {
+    until("no process leads the store of d1", || {
+        let looking = Leading::new(&host.state, None).unwrap();
+        let d1 = open::drive(Some("d1"), None).unwrap();
+        looking.wait(&d1, 0, Instant::now()).is_err()
+    });
+    assert_eq!(asked_to_end(host, "9.0.0"), json!(["d1"]));
+}
+
+/// The first order of the two: a command's process runs and serves a
+/// layout, and the service manager's starts after it.
+#[test]
+fn a_managed_start_takes_the_place_of_a_commands_process_that_serves_a_layout() {
+    let consumer = Consumer::new();
+    consumer.rendered();
+    let host = &consumer.host;
+    let layout = "/agentplot/consumer/eco/pkg/1.2.0";
+    let (first, server) = starting(host, of("0.51.0", false), MOMENTS, fresh());
+    assert_eq!(get(first, layout).0, 200);
+    thread::sleep(MOMENTS * 2);
+    assert!(!server.is_finished(), "the layout did not keep the process");
+
+    let asked = Instant::now();
+    let (second, managed) = starting(host, of("0.51.0", true), MOMENTS, fresh());
+    assert!(asked.elapsed() < Duration::from_secs(5));
+    assert_eq!(hello(host).unwrap()["managed"], true);
+    assert_eq!(get(second, layout).0, 200);
+    let pid = std::process::id();
+    match ended(server) {
+        Ok(Served::Ended(Why::Asked { version, pid: by })) => {
+            assert_eq!((version.to_string().as_str(), by), ("0.51.0", pid));
+        }
+        other => panic!("the first ended with {other:?}"),
+    }
+    assert_eq!(
+        last_line(host),
+        format!("timber serve: ends: asked to end by 0.51.0, pid {pid}")
+    );
+    assert!(!managed.is_finished());
+    asked_to_end(host, "9.0.0");
+    ended(managed).unwrap();
+}
+
+#[test]
+fn a_managed_start_leads_the_store_whose_event_waited_with_no_command_asking() {
+    let bare = Bare::new();
+    let host = &bare.host;
+    let accounts = attached(host);
+    let (_, first) = starting(host, syncing("0.51.0", false, &accounts), LONG, fresh());
+    command(host, "d1", "0.51.0", none_started())
+        .record(&Record::Publish(lib("0.1.0")))
+        .unwrap();
+    let (_, managed) = starting(host, syncing("0.51.0", true, &accounts), LONG, fresh());
+    assert!(matches!(ended(first), Ok(Served::Ended(Why::Asked { .. }))));
+    assert_leads_d1(host);
+    ended(managed).unwrap();
+}
+
+/// The second order: a managed process ends, a command that nothing told
+/// starts one for its write, and the next managed one starts as that one
+/// takes the lock.
+#[test]
+fn a_command_in_the_gap_is_answered_and_the_managed_process_holds_the_lock() {
+    let bare = Bare::new();
+    let host = &bare.host;
+    let accounts = attached(host);
+    let (_, before) = starting(host, syncing("0.51.0", true, &accounts), LONG, fresh());
+    asked_to_end(host, "0.52.0");
+    ended(before).unwrap();
+
+    let servers = Arc::new(Mutex::new(Vec::new()));
+    let start: Starter = {
+        let (host, accounts) = (host.clone(), accounts.clone());
+        let servers = Arc::clone(&servers);
+        Arc::new(move || {
+            let (host, started) = (host.clone(), syncing("0.51.0", false, &accounts));
+            let address = free();
+            let server = thread::spawn(move || serve_with(address, &host, LONG, &started, fresh()));
+            servers.lock().unwrap().push(server);
+            Ok(())
+        })
+    };
+    let next = {
+        let (host, started) = (host.clone(), syncing("0.51.0", true, &accounts));
+        thread::spawn(move || {
+            until("the command started no process", || {
+                let lock = fs::File::open(host.state.join(SERVING)).unwrap();
+                lock.try_lock().is_err()
+            });
+            serve_with(free(), &host, LONG, &started, fresh())
+        })
+    };
+    let writer = command(host, "d1", "0.51.0", start);
+    assert_eq!(writer.record(&Record::Publish(lib("0.1.0"))), Ok(()));
+    until("the managed process does not answer", || {
+        hello(host).is_some_and(|hello| hello["managed"] == true)
+    });
+    match command(host, "d1", "0.51.0", none_started()).sync() {
+        Ok(StoreSync::Cloud(cloud)) => assert_eq!(cloud.waiting, 1, "the publish is held once"),
+        other => panic!("the store of d1 answered {other:?}"),
+    }
+    let servers = std::mem::take(&mut *servers.lock().unwrap());
+    for server in servers {
+        ended(server).unwrap();
+    }
+    assert!(!next.is_finished(), "the managed process does not run");
+    asked_to_end(host, "9.0.0");
+    ended(next).unwrap();
+    // Read with no backend, since a store whose object was never reached
+    // reads as one that was never read.
+    let looking = Leading::new(&host.state, None).unwrap();
+    let held = looking.ask(Asked {
+        drive: "d1".into(),
+        repository: app(),
+        roots: vec![],
+        ask: Ask::Published { component: None },
+    });
+    assert_eq!(held, Ok(serde_json::to_value([lib("0.1.0")]).unwrap()));
+}
+
+// Requirement: A newer command has an older process end
+
+/// A process of 0.50.0 that a newer command has end as an older one
+/// publishes, with an event of `d1` that waits: what holds after, where a
+/// service manager started it or not.
+fn assert_handed_over(managed: bool) {
+    let bare = Bare::new();
+    let host = &bare.host;
+    let accounts = attached(host);
+    let (_, old) = starting(host, syncing("0.50.0", managed, &accounts), LONG, fresh());
+    command(host, "d1", "0.50.0", none_started())
+        .record(&Record::Publish(lib("0.1.0")))
+        .unwrap();
+
+    // What starts the next process, the service manager once the old one is
+    // gone or the command, and its thread.
+    let (host_of_next, started) = (host.clone(), syncing("0.51.0", managed, &accounts));
+    let next = Arc::new(Mutex::new(Vec::new()));
+    let kept = Arc::clone(&next);
+    let start = move || {
+        let (host, started) = (host_of_next.clone(), started.clone());
+        let address = free();
+        let server = thread::spawn(move || serve_with(address, &host, LONG, &started, fresh()));
+        kept.lock().unwrap().push(server);
+    };
+    let versions: Vec<String> = (1..=40).map(|n| format!("0.{n}.0")).collect();
+    let (begun, publishing) = std::sync::mpsc::channel();
+    let publisher = {
+        let older = command(host, "local", "0.50.0", none_started());
+        let versions = versions.clone();
+        thread::spawn(move || {
+            for version in versions {
+                older.record(&Record::Publish(lib(&version))).unwrap();
+                let _ = begun.send(());
+            }
+        })
+    };
+    publishing.recv().unwrap();
+    let newer = if managed {
+        let started = thread::spawn(move || {
+            assert!(matches!(ended(old), Ok(Served::Ended(Why::TakeOver(_)))));
+            start();
+        });
+        let newer = command(host, "local", "0.51.0", none_started());
+        newer.sync().unwrap();
+        started.join().unwrap();
+        newer
+    } else {
+        let newer = command(
+            host,
+            "local",
+            "0.51.0",
+            Arc::new(move || {
+                start();
+                Ok(())
+            }),
+        );
+        newer.sync().unwrap();
+        ended(old).unwrap();
+        newer
+    };
+    publisher.join().unwrap();
+    let held: Vec<String> = newer
+        .published(None)
+        .unwrap()
+        .iter()
+        .map(|publish| publish.version.to_string())
+        .collect();
+    assert_eq!(held, versions, "each publish is held one time");
+    let said = hello(host).unwrap();
+    assert_eq!(said["version"], "0.51.0");
+    assert_eq!(said["managed"], managed);
+    assert_eq!(next.lock().unwrap().len(), 1, "one process was started");
+    assert_leads_d1(host);
+    let server = next.lock().unwrap().pop().unwrap();
+    ended(server).unwrap();
+}
+
+#[test]
+fn a_newer_command_has_a_managed_process_end_and_waits_for_the_next() {
+    assert_handed_over(true);
+}
+
+#[test]
+fn a_newer_command_has_a_commands_process_end_and_starts_its_own() {
+    assert_handed_over(false);
 }

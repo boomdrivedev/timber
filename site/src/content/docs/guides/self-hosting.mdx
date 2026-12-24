@@ -17,7 +17,8 @@ names the profiles a host binds.
 - **One binary.** `timber` runs where the agents run: a laptop, an
   agent host, a build machine. There is no server of timber's own to
   keep up: `timber serve` answers on localhost, started by the first
-  asker that finds none and ended when idle, for the status pages and
+  asker that finds none and ended when idle, or kept up by the host's
+  service manager, for the status pages and
   the ecosystems that read over HTTP.
 - **A store you own.** An OCI registry you already have, Amazon ECR,
   GitHub's registry, Harbor, zot or the reference distribution, or an OCI
@@ -581,9 +582,76 @@ services.timber.package =
 One `timber serve` answers a host, at `http://127.0.0.1:7420` (114).
 No one is told to start it: `timber status --page` finds it, or
 starts it detached from the asker's terminal where none answers, and it
-ends once nothing has asked it for ten minutes. A host may also run
-`timber serve` as a service of its own; a second one finds the first
-holding the lock, says where it answers, and ends.
+ends once nothing has asked it for ten minutes. A second one finds the
+first holding the lock, says where it answers, and ends.
+
+### Keep it running as a service
+
+A process that ends when it is idle hears nothing that comes later. To
+have one that stays up, let the host's service manager run
+`timber serve --managed`. The flag says that a service manager started
+the process and starts it again each time it ends, so it does not end for
+being idle. timber's module adds no such job; you add it.
+
+The service manager must start timber again after every end, also after an
+exit of 0, which an update is. A setting that starts it again only after a
+failure leaves no process.
+
+With launchd, set `KeepAlive` to true in a launch agent:
+
+```xml
+<!-- ~/Library/LaunchAgents/dev.timber.serve.plist -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>dev.timber.serve</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/local/bin/timber</string>
+    <string>serve</string>
+    <string>--managed</string>
+  </array>
+  <key>KeepAlive</key>
+  <true/>
+</dict>
+</plist>
+```
+
+With systemd, set `Restart=always` in a user unit:
+
+```ini
+# ~/.config/systemd/user/timber.service
+[Service]
+ExecStart=/usr/local/bin/timber serve --managed
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=default.target
+```
+
+Name the path that your installer replaces, so that the next start runs
+the new timber.
+
+- **It takes the place of a process that a command started.** Where one
+  runs already, `timber serve --managed` asks it to end, waits for the
+  lock, and then serves, layouts and waiting events included. It leaves a
+  newer timber alone, and exits 0 after 30 seconds.
+- **An update takes effect at the next command.** A command of the newer
+  timber has the older process end, waits up to 30 seconds for the service
+  manager to start the next, and goes on with it. Where the service still
+  starts the old timber, the command says so and names both versions.
+- **An older timber never ends a newer process.** It uses the process that
+  answers, and starts none on a host where a newer one has run. A build
+  with no version counts as older than every version.
+- **The first update to a timber with this flag asks something of you.** A
+  timber from before it cannot be asked to end. A command says so. That
+  process ends by itself once nothing has asked it for ten minutes and it
+  serves no layout, or you end the process that
+  `http://127.0.0.1:7420/serving.json` names. Add the job after that
+  update: an older timber refuses the flag and exits 2.
+
+### What it keeps
 
 What it keeps is in the host's state directory, `~/.local/state/timber`,
 or `timber` under `$XDG_STATE_HOME` where it is set:
@@ -596,6 +664,13 @@ or `timber` under `$XDG_STATE_HOME` where it is set:
   Deleted, it is written again by the next `--page` in each checkout.
 - `serve.lock`, which the serving process holds for as long as it runs,
   so the host has one.
+- `serve.log`, one line for why each process ended: idle, a newer timber
+  that takes over, the service manager's process, a signal or an error. A
+  process that left no line is named by the next start. Past 1 MiB, the
+  file is kept as `serve.log.1` at the next start.
+- `resident/`, the newest version of timber that has run as the serving
+  process, in `newest`, and the process that runs now, in `run`. To go
+  back to an older timber on purpose, remove `newest`.
 
 The process's working directory is the state directory, never a
 checkout, and no request writes a file of the record or the repository.

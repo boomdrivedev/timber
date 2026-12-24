@@ -3543,6 +3543,17 @@ fn each_wrong_command_line_answers_as_its_snapshot() {
     });
 }
 
+// Requirement: Serve is a command
+
+/// `timber serve --help` says what `--managed` is for, and names no service
+/// manager.
+#[test]
+fn serves_help_says_what_managed_is_for() {
+    insta::with_settings!({ prepend_module_to_snapshot => false }, {
+        insta::assert_snapshot!("serves_help", parsed("serve --help"));
+    });
+}
+
 // Requirement: Each command that records or reads takes its drive
 
 #[test]
