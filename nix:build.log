@@ -1,0 +1,1015 @@
+store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-bounded/tests/processes/output.rs' -> '/nix/store/w27mscs8cbniq1aa2455dnx79r5hvh33-weir-bounded-0.0.0/tests/processes/output.rs'
+weir-bounded> replacing edition
+weir-bounded> replacing license
+weir-bounded> replacing libc
+weir-bounded> replacing tempfile
+weir-bounded> replacing tokio
+building '/nix/store/v2aas06435fb9kif4sa2mxw2hkpv3ib9-weir-sign-0.0.0.drv'...
+weir-sign> Found crate weir-sign at /nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-sign/Cargo.toml
+weir-sign> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-sign' -> '/nix/store/fy7if1v0yasf7nqba0rdfrip34540s5s-weir-sign-0.0.0'
+weir-sign> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-sign/Cargo.toml' -> '/nix/store/fy7if1v0yasf7nqba0rdfrip34540s5s-weir-sign-0.0.0/Cargo.toml'
+weir-sign> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-sign/moon.yml' -> '/nix/store/fy7if1v0yasf7nqba0rdfrip34540s5s-weir-sign-0.0.0/moon.yml'
+weir-sign> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-sign/src' -> '/nix/store/fy7if1v0yasf7nqba0rdfrip34540s5s-weir-sign-0.0.0/src'
+weir-sign> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-sign/src/check.rs' -> '/nix/store/fy7if1v0yasf7nqba0rdfrip34540s5s-weir-sign-0.0.0/src/check.rs'
+weir-sign> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-sign/src/key.rs' -> '/nix/store/fy7if1v0yasf7nqba0rdfrip34540s5s-weir-sign-0.0.0/src/key.rs'
+weir-sign> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-sign/src/keygen.rs' -> '/nix/store/fy7if1v0yasf7nqba0rdfrip34540s5s-weir-sign-0.0.0/src/keygen.rs'
+weir-sign> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-sign/src/lib.rs' -> '/nix/store/fy7if1v0yasf7nqba0rdfrip34540s5s-weir-sign-0.0.0/src/lib.rs'
+weir-sign> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-sign/src/passkey.rs' -> '/nix/store/fy7if1v0yasf7nqba0rdfrip34540s5s-weir-sign-0.0.0/src/passkey.rs'
+weir-sign> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-sign/src/tests' -> '/nix/store/fy7if1v0yasf7nqba0rdfrip34540s5s-weir-sign-0.0.0/src/tests'
+weir-sign> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-sign/src/tests/check.rs' -> '/nix/store/fy7if1v0yasf7nqba0rdfrip34540s5s-weir-sign-0.0.0/src/tests/check.rs'
+weir-sign> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-sign/src/tests/keygen.rs' -> '/nix/store/fy7if1v0yasf7nqba0rdfrip34540s5s-weir-sign-0.0.0/src/tests/keygen.rs'
+weir-sign> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-sign/src/tests/keys.rs' -> '/nix/store/fy7if1v0yasf7nqba0rdfrip34540s5s-weir-sign-0.0.0/src/tests/keys.rs'
+weir-sign> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-sign/src/tests/mod.rs' -> '/nix/store/fy7if1v0yasf7nqba0rdfrip34540s5s-weir-sign-0.0.0/src/tests/mod.rs'
+weir-sign> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-sign/src/tests/names.rs' -> '/nix/store/fy7if1v0yasf7nqba0rdfrip34540s5s-weir-sign-0.0.0/src/tests/names.rs'
+weir-sign> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-sign/src/tests/passkey.rs' -> '/nix/store/fy7if1v0yasf7nqba0rdfrip34540s5s-weir-sign-0.0.0/src/tests/passkey.rs'
+weir-sign> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-sign/src/tests/soft.rs' -> '/nix/store/fy7if1v0yasf7nqba0rdfrip34540s5s-weir-sign-0.0.0/src/tests/soft.rs'
+weir-sign> replacing edition
+weir-sign> replacing license
+weir-sign> replacing ssh-key
+weir-sign> replacing p256
+weir-sign> replacing sha2
+weir-sign> replacing base64
+weir-sign> replacing ed25519-dalek
+weir-sign> replacing proptest
+weir-sign> replacing tempfile
+building '/nix/store/p76r0lp5azzxq42gqpswvjvnzx643fi9-sluice-core-0.0.0.drv'...
+sluice-core> Found crate sluice-core at /nix/store/j5rhr1a9rgyppg0dskra33mhsw76fljr-sluice-9804b33/crates/sluice-core/Cargo.toml
+sluice-core> '/nix/store/j5rhr1a9rgyppg0dskra33mhsw76fljr-sluice-9804b33/crates/sluice-core' -> '/nix/store/lsnij3rp5lf99llwfyign235h1kc3z37-sluice-core-0.0.0'
+sluice-core> '/nix/store/j5rhr1a9rgyppg0dskra33mhsw76fljr-sluice-9804b33/crates/sluice-core/Cargo.toml' -> '/nix/store/lsnij3rp5lf99llwfyign235h1kc3z37-sluice-core-0.0.0/Cargo.toml'
+sluice-core> '/nix/store/j5rhr1a9rgyppg0dskra33mhsw76fljr-sluice-9804b33/crates/sluice-core/moon.yml' -> '/nix/store/lsnij3rp5lf99llwfyign235h1kc3z37-sluice-core-0.0.0/moon.yml'
+sluice-core> '/nix/store/j5rhr1a9rgyppg0dskra33mhsw76fljr-sluice-9804b33/crates/sluice-core/src' -> '/nix/store/lsnij3rp5lf99llwfyign235h1kc3z37-sluice-core-0.0.0/src'
+sluice-core> '/nix/store/j5rhr1a9rgyppg0dskra33mhsw76fljr-sluice-9804b33/crates/sluice-core/src/approvals.rs' -> '/nix/store/lsnij3rp5lf99llwfyign235h1kc3z37-sluice-core-0.0.0/src/approvals.rs'
+sluice-core> '/nix/store/j5rhr1a9rgyppg0dskra33mhsw76fljr-sluice-9804b33/crates/sluice-core/src/branches.rs' -> '/nix/store/lsnij3rp5lf99llwfyign235h1kc3z37-sluice-core-0.0.0/src/branches.rs'
+sluice-core> '/nix/store/j5rhr1a9rgyppg0dskra33mhsw76fljr-sluice-9804b33/crates/sluice-core/src/costs.rs' -> '/nix/store/lsnij3rp5lf99llwfyign235h1kc3z37-sluice-core-0.0.0/src/costs.rs'
+sluice-core> '/nix/store/j5rhr1a9rgyppg0dskra33mhsw76fljr-sluice-9804b33/crates/sluice-core/src/deliveries.rs' -> '/nix/store/lsnij3rp5lf99llwfyign235h1kc3z37-sluice-core-0.0.0/src/deliveries.rs'
+sluice-core> '/nix/store/j5rhr1a9rgyppg0dskra33mhsw76fljr-sluice-9804b33/crates/sluice-core/src/equip.rs' -> '/nix/store/lsnij3rp5lf99llwfyign235h1kc3z37-sluice-core-0.0.0/src/equip.rs'
+sluice-core> '/nix/store/j5rhr1a9rgyppg0dskra33mhsw76fljr-sluice-9804b33/crates/sluice-core/src/home.rs' -> '/nix/store/lsnij3rp5lf99llwfyign235h1kc3z37-sluice-core-0.0.0/src/home.rs'
+sluice-core> '/nix/store/j5rhr1a9rgyppg0dskra33mhsw76fljr-sluice-9804b33/crates/sluice-core/src/lib.rs' -> '/nix/store/lsnij3rp5lf99llwfyign235h1kc3z37-sluice-core-0.0.0/src/lib.rs'
+sluice-core> '/nix/store/j5rhr1a9rgyppg0dskra33mhsw76fljr-sluice-9804b33/crates/sluice-core/src/life.rs' -> '/nix/store/lsnij3rp5lf99llwfyign235h1kc3z37-sluice-core-0.0.0/src/life.rs'
+sluice-core> '/nix/store/j5rhr1a9rgyppg0dskra33mhsw76fljr-sluice-9804b33/crates/sluice-core/src/line.rs' -> '/nix/store/lsnij3rp5lf99llwfyign235h1kc3z37-sluice-core-0.0.0/src/line.rs'
+sluice-core> '/nix/store/j5rhr1a9rgyppg0dskra33mhsw76fljr-sluice-9804b33/crates/sluice-core/src/links.rs' -> '/nix/store/lsnij3rp5lf99llwfyign235h1kc3z37-sluice-core-0.0.0/src/links.rs'
+sluice-core> '/nix/store/j5rhr1a9rgyppg0dskra33mhsw76fljr-sluice-9804b33/crates/sluice-core/src/notice.rs' -> '/nix/store/lsnij3rp5lf99llwfyign235h1kc3z37-sluice-core-0.0.0/src/notice.rs'
+sluice-core> '/nix/store/j5rhr1a9rgyppg0dskra33mhsw76fljr-sluice-9804b33/crates/sluice-core/src/ops.rs' -> '/nix/store/lsnij3rp5lf99llwfyign235h1kc3z37-sluice-core-0.0.0/src/ops.rs'
+sluice-core> '/nix/store/j5rhr1a9rgyppg0dskra33mhsw76fljr-sluice-9804b33/crates/sluice-core/src/order.rs' -> '/nix/store/lsnij3rp5lf99llwfyign235h1kc3z37-sluice-core-0.0.0/src/order.rs'
+sluice-core> '/nix/store/j5rhr1a9rgyppg0dskra33mhsw76fljr-sluice-9804b33/crates/sluice-core/src/overview.rs' -> '/nix/store/lsnij3rp5lf99llwfyign235h1kc3z37-sluice-core-0.0.0/src/overview.rs'
+sluice-core> '/nix/store/j5rhr1a9rgyppg0dskra33mhsw76fljr-sluice-9804b33/crates/sluice-core/src/owed.rs' -> '/nix/store/lsnij3rp5lf99llwfyign235h1kc3z37-sluice-core-0.0.0/src/owed.rs'
+sluice-core> '/nix/store/j5rhr1a9rgyppg0dskra33mhsw76fljr-sluice-9804b33/crates/sluice-core/src/policy.rs' -> '/nix/store/lsnij3rp5lf99llwfyign235h1kc3z37-sluice-core-0.0.0/src/policy.rs'
+sluice-core> '/nix/store/j5rhr1a9rgyppg0dskra33mhsw76fljr-sluice-9804b33/crates/sluice-core/src/preview.rs' -> '/nix/store/lsnij3rp5lf99llwfyign235h1kc3z37-sluice-core-0.0.0/src/preview.rs'
+sluice-core> '/nix/store/j5rhr1a9rgyppg0dskra33mhsw76fljr-sluice-9804b33/crates/sluice-core/src/proof.rs' -> '/nix/store/lsnij3rp5lf99llwfyign235h1kc3z37-sluice-core-0.0.0/src/proof.rs'
+sluice-core> '/nix/store/j5rhr1a9rgyppg0dskra33mhsw76fljr-sluice-9804b33/crates/sluice-core/src/quarantine.rs' -> '/nix/store/lsnij3rp5lf99llwfyign235h1kc3z37-sluice-core-0.0.0/src/quarantine.rs'
+sluice-core> '/nix/store/j5rhr1a9rgyppg0dskra33mhsw76fljr-sluice-9804b33/crates/sluice-core/src/records.rs' -> '/nix/store/lsnij3rp5lf99llwfyign235h1kc3z37-sluice-core-0.0.0/src/records.rs'
+sluice-core> '/nix/store/j5rhr1a9rgyppg0dskra33mhsw76fljr-sluice-9804b33/crates/sluice-core/src/refused.rs' -> '/nix/store/lsnij3rp5lf99llwfyign235h1kc3z37-sluice-core-0.0.0/src/refused.rs'
+sluice-core> '/nix/store/j5rhr1a9rgyppg0dskra33mhsw76fljr-sluice-9804b33/crates/sluice-core/src/refused_writes.rs' -> '/nix/store/lsnij3rp5lf99llwfyign235h1kc3z37-sluice-core-0.0.0/src/refused_writes.rs'
+sluice-core> '/nix/store/j5rhr1a9rgyppg0dskra33mhsw76fljr-sluice-9804b33/crates/sluice-core/src/release.rs' -> '/nix/store/lsnij3rp5lf99llwfyign235h1kc3z37-sluice-core-0.0.0/src/release.rs'
+sluice-core> '/nix/store/j5rhr1a9rgyppg0dskra33mhsw76fljr-sluice-9804b33/crates/sluice-core/src/session.rs' -> '/nix/store/lsnij3rp5lf99llwfyign235h1kc3z37-sluice-core-0.0.0/src/session.rs'
+sluice-core> '/nix/store/j5rhr1a9rgyppg0dskra33mhsw76fljr-sluice-9804b33/crates/sluice-core/src/start_failures.rs' -> '/nix/store/lsnij3rp5lf99llwfyign235h1kc3z37-sluice-core-0.0.0/src/start_failures.rs'
+sluice-core> '/nix/store/j5rhr1a9rgyppg0dskra33mhsw76fljr-sluice-9804b33/crates/sluice-core/src/step.rs' -> '/nix/store/lsnij3rp5lf99llwfyign235h1kc3z37-sluice-core-0.0.0/src/step.rs'
+sluice-core> '/nix/store/j5rhr1a9rgyppg0dskra33mhsw76fljr-sluice-9804b33/crates/sluice-core/src/takes.rs' -> '/nix/store/lsnij3rp5lf99llwfyign235h1kc3z37-sluice-core-0.0.0/src/takes.rs'
+sluice-core> '/nix/store/j5rhr1a9rgyppg0dskra33mhsw76fljr-sluice-9804b33/crates/sluice-core/src/text.rs' -> '/nix/store/lsnij3rp5lf99llwfyign235h1kc3z37-sluice-core-0.0.0/src/text.rs'
+sluice-core> '/nix/store/j5rhr1a9rgyppg0dskra33mhsw76fljr-sluice-9804b33/crates/sluice-core/src/verdict.rs' -> '/nix/store/lsnij3rp5lf99llwfyign235h1kc3z37-sluice-core-0.0.0/src/verdict.rs'
+sluice-core> '/nix/store/j5rhr1a9rgyppg0dskra33mhsw76fljr-sluice-9804b33/crates/sluice-core/src/verdict_view.rs' -> '/nix/store/lsnij3rp5lf99llwfyign235h1kc3z37-sluice-core-0.0.0/src/verdict_view.rs'
+sluice-core> replacing edition
+sluice-core> replacing license
+sluice-core> replacing anyhow
+sluice-core> replacing base64
+sluice-core> replacing chrono
+sluice-core> replacing serde
+sluice-core> replacing serde_json
+sluice-core> replacing sha2
+sluice-core> replacing toml
+sluice-core> replacing tracing
+sluice-core> replacing weir-delivery
+sluice-core> replacing weir-pack
+warning: SQLite database '/nix/var/nix/db/db.sqlite' is busy
+building '/nix/store/k8wscay54cr49asmzdish3lgiqz1nbnz-weir-branch-0.0.0.drv'...
+weir-branch> Found crate weir-branch at /nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-branch/Cargo.toml
+weir-branch> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-branch' -> '/nix/store/9j17xcc4gz30lwrhvk929jnj4h9l8hpd-weir-branch-0.0.0'
+weir-branch> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-branch/Cargo.toml' -> '/nix/store/9j17xcc4gz30lwrhvk929jnj4h9l8hpd-weir-branch-0.0.0/Cargo.toml'
+weir-branch> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-branch/moon.yml' -> '/nix/store/9j17xcc4gz30lwrhvk929jnj4h9l8hpd-weir-branch-0.0.0/moon.yml'
+weir-branch> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-branch/src' -> '/nix/store/9j17xcc4gz30lwrhvk929jnj4h9l8hpd-weir-branch-0.0.0/src'
+weir-branch> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-branch/src/commit.rs' -> '/nix/store/9j17xcc4gz30lwrhvk929jnj4h9l8hpd-weir-branch-0.0.0/src/commit.rs'
+weir-branch> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-branch/src/git.rs' -> '/nix/store/9j17xcc4gz30lwrhvk929jnj4h9l8hpd-weir-branch-0.0.0/src/git.rs'
+weir-branch> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-branch/src/keeper.rs' -> '/nix/store/9j17xcc4gz30lwrhvk929jnj4h9l8hpd-weir-branch-0.0.0/src/keeper.rs'
+weir-branch> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-branch/src/lib.rs' -> '/nix/store/9j17xcc4gz30lwrhvk929jnj4h9l8hpd-weir-branch-0.0.0/src/lib.rs'
+weir-branch> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-branch/src/lock.rs' -> '/nix/store/9j17xcc4gz30lwrhvk929jnj4h9l8hpd-weir-branch-0.0.0/src/lock.rs'
+weir-branch> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-branch/src/recfix.rs' -> '/nix/store/9j17xcc4gz30lwrhvk929jnj4h9l8hpd-weir-branch-0.0.0/src/recfix.rs'
+weir-branch> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-branch/src/silent.rs' -> '/nix/store/9j17xcc4gz30lwrhvk929jnj4h9l8hpd-weir-branch-0.0.0/src/silent.rs'
+weir-branch> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-branch/src/tests' -> '/nix/store/9j17xcc4gz30lwrhvk929jnj4h9l8hpd-weir-branch-0.0.0/src/tests'
+weir-branch> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-branch/src/tests/fetch.rs' -> '/nix/store/9j17xcc4gz30lwrhvk929jnj4h9l8hpd-weir-branch-0.0.0/src/tests/fetch.rs'
+weir-branch> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-branch/src/tests/mod.rs' -> '/nix/store/9j17xcc4gz30lwrhvk929jnj4h9l8hpd-weir-branch-0.0.0/src/tests/mod.rs'
+weir-branch> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-branch/src/tests/names.rs' -> '/nix/store/9j17xcc4gz30lwrhvk929jnj4h9l8hpd-weir-branch-0.0.0/src/tests/names.rs'
+weir-branch> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-branch/src/tests/pack.rs' -> '/nix/store/9j17xcc4gz30lwrhvk929jnj4h9l8hpd-weir-branch-0.0.0/src/tests/pack.rs'
+weir-branch> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-branch/src/tests/words.rs' -> '/nix/store/9j17xcc4gz30lwrhvk929jnj4h9l8hpd-weir-branch-0.0.0/src/tests/words.rs'
+weir-branch> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-branch/src/write.rs' -> '/nix/store/9j17xcc4gz30lwrhvk929jnj4h9l8hpd-weir-branch-0.0.0/src/write.rs'
+weir-branch> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-branch/tests' -> '/nix/store/9j17xcc4gz30lwrhvk929jnj4h9l8hpd-weir-branch-0.0.0/tests'
+weir-branch> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-branch/tests/git' -> '/nix/store/9j17xcc4gz30lwrhvk929jnj4h9l8hpd-weir-branch-0.0.0/tests/git'
+weir-branch> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-branch/tests/git/calls.rs' -> '/nix/store/9j17xcc4gz30lwrhvk929jnj4h9l8hpd-weir-branch-0.0.0/tests/git/calls.rs'
+weir-branch> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-branch/tests/git/common.rs' -> '/nix/store/9j17xcc4gz30lwrhvk929jnj4h9l8hpd-weir-branch-0.0.0/tests/git/common.rs'
+weir-branch> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-branch/tests/git/copy.rs' -> '/nix/store/9j17xcc4gz30lwrhvk929jnj4h9l8hpd-weir-branch-0.0.0/tests/git/copy.rs'
+weir-branch> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-branch/tests/git/environment.rs' -> '/nix/store/9j17xcc4gz30lwrhvk929jnj4h9l8hpd-weir-branch-0.0.0/tests/git/environment.rs'
+weir-branch> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-branch/tests/git/helpers.rs' -> '/nix/store/9j17xcc4gz30lwrhvk929jnj4h9l8hpd-weir-branch-0.0.0/tests/git/helpers.rs'
+weir-branch> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-branch/tests/git/history.rs' -> '/nix/store/9j17xcc4gz30lwrhvk929jnj4h9l8hpd-weir-branch-0.0.0/tests/git/history.rs'
+weir-branch> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-branch/tests/git/land.rs' -> '/nix/store/9j17xcc4gz30lwrhvk929jnj4h9l8hpd-weir-branch-0.0.0/tests/git/land.rs'
+weir-branch> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-branch/tests/git/lock.rs' -> '/nix/store/9j17xcc4gz30lwrhvk929jnj4h9l8hpd-weir-branch-0.0.0/tests/git/lock.rs'
+weir-branch> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-branch/tests/git/main.rs' -> '/nix/store/9j17xcc4gz30lwrhvk929jnj4h9l8hpd-weir-branch-0.0.0/tests/git/main.rs'
+weir-branch> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-branch/tests/git/pack.rs' -> '/nix/store/9j17xcc4gz30lwrhvk929jnj4h9l8hpd-weir-branch-0.0.0/tests/git/pack.rs'
+weir-branch> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-branch/tests/git/read.rs' -> '/nix/store/9j17xcc4gz30lwrhvk929jnj4h9l8hpd-weir-branch-0.0.0/tests/git/read.rs'
+weir-branch> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-branch/tests/git/whole.rs' -> '/nix/store/9j17xcc4gz30lwrhvk929jnj4h9l8hpd-weir-branch-0.0.0/tests/git/whole.rs'
+weir-branch> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-branch/tests/git/write.rs' -> '/nix/store/9j17xcc4gz30lwrhvk929jnj4h9l8hpd-weir-branch-0.0.0/tests/git/write.rs'
+weir-branch> replacing edition
+weir-branch> replacing license
+weir-branch> replacing time
+weir-branch> replacing tempfile
+weir-branch> replacing serde
+weir-branch> replacing toml
+building '/nix/store/q0706vn51vsr4012a6w9gb1k00fv1fz6-weir-attach-0.0.0.drv'...
+weir-attach> Found crate weir-attach at /nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/Cargo.toml
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/Cargo.toml' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/Cargo.toml'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/cloud.sh' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/cloud.sh'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/moon.yml' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/moon.yml'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/attachment.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/attachment.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/bodies' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/bodies'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/bodies/mod.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/bodies/mod.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/bodies/v1.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/bodies/v1.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/bodies/v2.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/bodies/v2.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/bodies/v3.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/bodies/v3.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/bodies.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/bodies.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/calls.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/calls.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/downloads.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/downloads.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/drives.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/drives.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/error.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/error.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/files.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/files.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/follows.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/follows.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/id_key.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/id_key.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/joins.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/joins.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/key.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/key.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/keychain.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/keychain.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/lib.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/lib.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/make.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/make.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/origin.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/origin.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/policy.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/policy.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/resolve.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/resolve.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/secret.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/secret.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/socket.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/socket.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/statement.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/statement.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/systemd.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/systemd.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/tests' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/tests'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/tests/attach.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/tests/attach.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/tests/attachment.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/tests/attachment.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/tests/bodies.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/tests/bodies.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/tests/calls.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/tests/calls.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/tests/downloads.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/tests/downloads.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/tests/drives.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/tests/drives.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/tests/follows.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/tests/follows.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/tests/id_key.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/tests/id_key.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/tests/joins.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/tests/joins.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/tests/key.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/tests/key.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/tests/keychain.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/tests/keychain.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/tests/limit.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/tests/limit.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/tests/make.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/tests/make.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/tests/mod.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/tests/mod.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/tests/names.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/tests/names.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/tests/origin.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/tests/origin.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/tests/policy.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/tests/policy.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/tests/refusals.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/tests/refusals.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/tests/resolve.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/tests/resolve.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/tests/retry.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/tests/retry.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/tests/schema.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/tests/schema.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/tests/secret.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/tests/secret.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/tests/socket.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/tests/socket.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/tests/sources.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/tests/sources.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/tests/statement.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/tests/statement.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/tests/systemd.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/tests/systemd.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/tests/tokens.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/tests/tokens.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/tests/uploads.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/tests/uploads.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/tests/worker.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/tests/worker.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/tokens.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/tokens.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/src/uploads.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/src/uploads.rs'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/tests' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/tests'
+weir-attach> '/nix/store/xf89xk62g12jsgggz0y7ap1k3rfjfn2c-weir-ebe2035/crates/weir-attach/tests/cloud.rs' -> '/nix/store/zcdh91cvcip5lr88qzxdgps5hswhs8mi-weir-attach-0.0.0/tests/cloud.rs'
+weir-attach> replacing edition
+weir-attach> replacing license
+weir-attach> replacing serde
+weir-attach> replacing serde_json
+weir-attach> replacing toml
+weir-attach> replacing time
+weir-attach> replacing sha2
+weir-attach> replacing tempfile
+weir-attach> replacing ed25519-dalek
+weir-attach> replacing getrandom
+weir-attach> replacing base64
+weir-attach> replacing backon
+weir-attach> replacing reqwest
+weir-attach> replacing rustls
+weir-attach> replacing webpki-roots
+weir-attach> replacing tokio
+weir-attach> replacing url
+weir-attach> replacing zeroize
+weir-attach> replacing jsonschema
+weir-attach> replacing tungstenite
+weir-attach> replacing proptest
+building '/nix/store/hbsgmzqs1vya0jjcs5nrk2gv5caq5nqn-x509-cert-0.2.5.drv'...
+building '/nix/store/d0yzp5bq28gfw5b25rdw3gk9fl3i5fi4-xmlparser-0.13.6.drv'...
+building '/nix/store/rca8vsvr2ml4km8wvfbb5d7hcch77wkz-yaml-rust2-0.11.1.drv'...
+building '/nix/store/zlcciqya8phr7aqmxkv32k9ybcgnfvf2-yasna-0.6.0.drv'...
+building '/nix/store/1lvw9611yl9isl3585w0pxxgqz8d8ls5-i18n-embed-impl-0.8.4.drv'...
+building '/nix/store/qbcazknl35g9pa5703zh8rav4yzshf3a-const-random-macro-0.1.18.drv'...
+building '/nix/store/ayrsf24ywvnp5lfaqdabvbpr152hcbzw-cipher-0.5.3.drv'...
+building '/nix/store/x1qs1n3aw8xlkcykan4lxdxfc7dx9hsg-psm-0.1.24.drv'...
+building '/nix/store/djm8fhd4hllgpjmyzxgrhc7m5f20apxm-const-random-0.1.20.drv'...
+building '/nix/store/acz8kjji6g89mckn370ygs1yd96wdaz9-cargo-vendor-dir.drv'...
+cargo-vendor-dir> structuredAttrs is enabled
+building '/nix/store/cp2gqnpk9rilwi14vhm9bkqih7nn4x9d-timber.drv'...
+timber> Running phase: unpackPhase
+timber> unpacking source archive /nix/store/mc6wglwczdkzwnk4y3i3pc8mzbby2vk2-source
+timber> source root is source
+timber> Executing cargoSetupPostUnpackHook
+timber> Finished cargoSetupPostUnpackHook
+timber> Running phase: patchPhase
+timber> Executing cargoSetupPostPatchHook
+timber> Validating consistency between /nix/var/nix/builds/nix-26395-2752512624/source/Cargo.lock and /nix/var/nix/builds/nix-26395-2752512624/cargo-vendor-dir/Cargo.lock
+timber> Finished cargoSetupPostPatchHook
+timber> Running phase: updateAutotoolsGnuConfigScriptsPhase
+timber> Running phase: configurePhase
+timber> Running phase: buildPhase
+timber> Executing cargoBuildHook
+timber> cargoBuildHook flags: -j 4 --target aarch64-apple-darwin --offline --profile release -p timber
+timber>    Compiling proc-macro2 v1.0.107
+timber>    Compiling quote v1.0.47
+timber>    Compiling unicode-ident v1.0.27
+timber>    Compiling serde_core v1.0.229
+timber>    Compiling serde v1.0.229
+timber>    Compiling libc v0.2.191
+timber>    Compiling cfg-if v1.0.5
+timber>    Compiling memchr v2.8.3
+timber>    Compiling syn v3.0.9
+timber>    Compiling syn v2.0.119
+timber>    Compiling subtle v2.6.1
+timber>    Compiling typenum v1.20.1
+timber>    Compiling getrandom v0.2.17
+timber>    Compiling itoa v1.0.18
+timber>    Compiling equivalent v1.0.3
+timber>    Compiling allocator-api2 v0.2.21
+timber>    Compiling foldhash v0.2.0
+timber>    Compiling jobserver v0.1.35
+timber>    Compiling shlex v2.0.1
+timber>    Compiling find-msvc-tools v0.1.15
+timber>    Compiling version_check v0.9.5
+timber>    Compiling cc v1.10.0
+timber>    Compiling hashbrown v0.17.1
+timber>    Compiling zeroize_derive v1.5.0
+timber>    Compiling serde_derive v1.0.229
+timber>    Compiling indexmap v2.14.2
+timber>    Compiling rand_core v0.10.1
+timber>    Compiling getrandom v0.4.3
+timber>    Compiling rand_core v0.6.4
+timber>    Compiling generic-array v0.14.7
+timber>    Compiling once_cell v1.21.4
+timber>    Compiling pkg-config v0.3.34
+timber>    Compiling pin-project-lite v0.2.17
+timber>    Compiling zmij v1.0.23
+timber>    Compiling smallvec v1.15.2
+timber>    Compiling serde_json v1.0.154
+timber>    Compiling errno v0.3.14
+timber>    Compiling log v0.4.34
+timber>    Compiling futures-core v0.3.34
+timber>    Compiling displaydoc v0.2.7
+timber>    Compiling const-oid v0.9.6
+timber>    Compiling zeroize v1.9.1
+timber>    Compiling bytes v1.12.1
+timber>    Compiling hybrid-array v0.4.15
+timber>    Compiling crypto-common v0.1.7
+timber>    Compiling futures-sink v0.3.34
+timber>    Compiling futures-io v0.3.34
+timber>    Compiling bitflags v2.13.2
+timber>    Compiling futures-channel v0.3.34
+timber>    Compiling crypto-common v0.2.2
+timber>    Compiling futures-macro v0.3.34
+timber>    Compiling futures-task v0.3.34
+timber>    Compiling slab v0.4.12
+timber>    Compiling libm v0.2.16
+timber>    Compiling futures-util v0.3.34
+timber>    Compiling signal-hook-registry v1.4.8
+timber>    Compiling autocfg v1.5.1
+timber>    Compiling tokio-macros v2.7.2
+timber>    Compiling num-traits v0.2.19
+timber>    Compiling mio v1.2.4
+timber>    Compiling socket2 v0.6.5
+timber>    Compiling tokio v1.54.1
+timber>    Compiling block-buffer v0.12.1
+timber>    Compiling synstructure v0.14.0
+timber>    Compiling thiserror v2.0.21
+timber>    Compiling tracing-attributes v0.1.31
+timber>    Compiling zerofrom-derive v0.1.8
+timber>    Compiling tracing-core v0.1.36
+timber>    Compiling thiserror-impl v2.0.21
+timber>    Compiling percent-encoding v2.3.2
+timber>    Compiling zerofrom v0.1.8
+timber>    Compiling yoke-derive v0.8.4
+timber>    Compiling stable_deref_trait v1.2.1
+timber>    Compiling tracing v0.1.44
+timber>    Compiling http v1.5.0
+timber>    Compiling zerovec-derive v0.11.7
+timber>    Compiling yoke v0.8.4
+timber>    Compiling block-buffer v0.10.4
+timber>    Compiling digest v0.10.7
+timber>    Compiling tokio-util v0.7.20
+timber>    Compiling zerovec v0.11.9
+timber>    Compiling cmake v0.1.58
+timber>    Compiling core-foundation-sys v0.8.7
+timber>    Compiling tinystr v0.8.5
+timber>    Compiling dunce v1.0.5
+timber>    Compiling fs_extra v1.3.0
+timber>    Compiling aws-lc-sys v0.47.0
+timber>    Compiling cmov v0.5.4
+timber>    Compiling base64 v0.23.1
+timber>    Compiling base64ct v1.8.3
+timber>    Compiling ctutils v0.4.5
+timber>    Compiling http-body v1.1.0
+timber>    Compiling aws-lc-rs v1.19.0
+timber>    Compiling semver v1.0.28
+timber>    Compiling rustc_version v0.4.1
+timber>    Compiling const-oid v0.10.2
+timber>    Compiling rustversion v1.0.23
+timber>    Compiling rustls-pki-types v1.15.1
+timber>    Compiling writeable v0.6.4
+timber>    Compiling untrusted v0.7.1
+timber>    Compiling num-conv v0.2.2
+timber>    Compiling time-core v0.1.9
+timber>    Compiling time-macros v0.2.32
+timber>    Compiling http-body-util v0.1.5
+timber>    Compiling form_urlencoded v1.2.3
+timber>    Compiling cpufeatures v0.2.17
+timber>    Compiling deranged v0.5.9
+timber>    Compiling litemap v0.8.3
+timber>    Compiling flagset v0.4.7
+timber>    Compiling powerfmt v0.2.1
+timber>    Compiling icu_locale_core v2.4.0
+timber>    Compiling time v0.3.55
+timber>    Compiling potential_utf v0.1.6
+timber>    Compiling zerotrie v0.2.5
+timber>    Compiling ring v0.17.14
+timber>    Compiling icu_provider v2.4.0
+timber>    Compiling httparse v1.10.1
+timber>    Compiling ryu v1.0.23
+timber>    Compiling utf8_iter v1.0.4
+timber>    Compiling icu_collections v2.4.0
+timber>    Compiling num-integer v0.1.47
+timber>    Compiling base64 v0.22.1
+timber>    Compiling untrusted v0.9.0
+timber>    Compiling digest v0.11.3
+timber>    Compiling rustls v0.23.46
+timber>    Compiling icu_normalizer_data v2.4.0
+timber>    Compiling system-configuration-sys v0.6.0
+timber>    Compiling zerocopy v0.8.63
+timber>    Compiling icu_properties_data v2.4.0
+timber>    Compiling core-foundation v0.10.1
+timber>    Compiling zerocopy-derive v0.8.63
+timber>    Compiling tower-service v0.3.3
+timber>    Compiling crc32fast v1.5.3
+timber>    Compiling scopeguard v1.2.0
+timber>    Compiling atomic-waker v1.1.2
+timber>    Compiling fnv v1.0.7
+timber>    Compiling try-lock v0.2.5
+timber>    Compiling want v0.3.2
+timber>    Compiling h2 v0.4.20
+timber>    Compiling core-foundation v0.9.4
+timber>    Compiling security-framework-sys v2.17.0
+timber>    Compiling security-framework v3.7.0
+timber>    Compiling system-configuration v0.7.0
+timber>    Compiling hyper v1.12.0
+timber>    Compiling icu_properties v2.4.0
+timber>    Compiling icu_normalizer v2.4.0
+timber>    Compiling cpufeatures v0.3.1
+timber>    Compiling ipnet v2.12.2
+timber>    Compiling idna_adapter v1.2.2
+timber>    Compiling sync_wrapper v1.0.3
+timber>    Compiling hyper-util v0.1.21
+timber>    Compiling tower-layer v0.3.3
+timber>    Compiling tower v0.5.3
+timber>    Compiling idna v1.1.0
+timber>    Compiling rustls-native-certs v0.8.5
+timber>    Compiling url v2.5.9
+timber>    Compiling pem-rfc7468 v0.7.0
+timber>    Compiling unicase v2.10.0
+timber>    Compiling adler2 v2.0.1
+timber>    Compiling simd-adler32 v0.3.10
+timber>    Compiling sha2 v0.10.9
+timber>    Compiling miniz_oxide v0.9.1
+timber>    Compiling block-padding v0.4.2
+timber>    Compiling der_derive v0.7.3
+timber>    Compiling inout v0.2.6
+timber>    Compiling hex v0.4.3
+timber>    Compiling cipher v0.5.3
+timber>    Compiling encoding_rs v0.8.42
+timber>    Compiling block-padding v0.3.3
+timber>    Compiling der v0.7.10
+timber>    Compiling zlib-rs v0.6.8
+timber>    Compiling inout v0.1.4
+timber>    Compiling sha2 v0.11.1
+timber>    Compiling spki v0.7.3
+timber>    Compiling multiversion_no_op v1.0.0
+timber>    Compiling simdutf8 v0.1.5
+timber>    Compiling flate2 v1.1.10
+timber>    Compiling cipher v0.4.4
+timber>    Compiling outref v0.5.2
+timber>    Compiling vsimd v0.8.0
+timber>    Compiling compression-core v0.4.34
+timber>    Compiling compression-codecs v0.4.49
+timber>    Compiling mime v0.3.17
+timber>    Compiling async-compression v0.4.54
+timber>    Compiling hmac v0.12.1
+timber>    Compiling strsim v0.11.1
+timber>    Compiling tower-http v0.6.11
+timber>    Compiling regex-syntax v0.8.11
+timber>    Compiling mime_guess v2.0.5
+timber>    Compiling aho-corasick v1.1.5
+timber>    Compiling ident_case v1.0.1
+timber>    Compiling either v1.19.0
+timber>    Compiling regex-automata v0.4.18
+timber>    Compiling hmac v0.13.0
+timber>    Compiling serde_urlencoded v0.7.1
+timber>    Compiling ppv-lite86 v0.2.21
+timber>    Compiling futures-executor v0.3.34
+timber>    Compiling fastrand v2.5.0
+timber>    Compiling radium v0.7.0
+timber>    Compiling futures v0.3.34
+timber>    Compiling pkcs8 v0.10.2
+timber>    Compiling chacha20 v0.10.2
+timber>    Compiling tap v1.0.1
+timber>    Compiling heck v0.5.0
+timber>    Compiling spin v0.9.9
+timber>    Compiling wyz v0.5.1
+timber>    Compiling lazy_static v1.5.1
+timber>    Compiling signature v2.2.0
+timber>    Compiling funty v2.0.0
+timber>    Compiling base16ct v0.2.0
+timber>    Compiling rand v0.10.4
+timber>    Compiling bitvec v1.1.1
+timber>    Compiling regex v1.13.1
+timber>    Compiling bytes-utils v0.1.4
+timber>    Compiling base64-simd v0.8.0
+timber>    Compiling rustix v1.1.5
+timber>    Compiling aws-smithy-types v1.9.0
+timber>    Compiling ff v0.13.1
+timber>    Compiling serdect v0.2.0
+timber>    Compiling aws-smithy-async v1.3.1
+timber>    Compiling aws-smithy-runtime-api-macros v1.1.0
+timber>    Compiling parking_lot_core v0.9.12
+timber>    Compiling aws-smithy-runtime-api v1.19.1
+timber>    Compiling sec1 v0.7.3
+timber>    Compiling group v0.13.0
+timber>    Compiling hkdf v0.12.4
+timber>    Compiling num-iter v0.1.46
+timber>    Compiling crypto-bigint v0.5.5
+timber>    Compiling zstd-sys v2.1.2+zstd.1.5.7
+timber>    Compiling elliptic-curve v0.13.8
+timber>    Compiling sha1_smol v1.0.1
+timber>    Compiling uuid v1.29.0
+timber>    Compiling rand_chacha v0.3.1
+timber>    Compiling rfc6979 v0.4.0
+timber>    Compiling thiserror v1.0.69
+timber>    Compiling rand v0.8.8
+timber>    Compiling num-bigint v0.4.8
+timber>    Compiling psm v0.1.24
+timber>    Compiling rustc-hash v2.1.4
+timber>    Compiling winnow v1.0.4
+timber>    Compiling ecdsa v0.16.9
+timber>    Compiling thiserror-impl v1.0.69
+timber>    Compiling ahash v0.8.16
+timber>    Compiling vcpkg v0.2.15
+timber>    Compiling jiff-core v0.1.8
+timber>    Compiling cpubits v0.1.1
+timber>    Compiling data-encoding v2.11.1
+timber>    Compiling zstd-safe v7.3.0
+timber>    Compiling jiff v0.2.46
+timber>    Compiling primeorder v0.13.6
+timber>    Compiling pem v4.0.0
+timber>    Compiling stacker v0.1.25
+timber>    Compiling async-trait v0.1.92
+timber>    Compiling toml_parser v1.1.5+spec-1.1.0
+timber>    Compiling tempfile v3.27.0
+timber>    Compiling aws-smithy-schema v1.1.0
+timber>    Compiling darling_core v0.24.1
+timber>    Compiling lock_api v0.4.14
+timber>    Compiling curve25519-dalek v4.1.3
+timber>    Compiling pem-rfc7468 v1.0.0
+timber>    Compiling der_derive v0.8.0
+timber>    Compiling serde_spanned v1.1.2
+timber>    Compiling ryu-js v1.0.4
+timber>    Compiling toml_writer v1.1.3+spec-1.1.0
+timber>    Compiling jiff-core v1.1.0
+timber>    Compiling ref-cast v1.0.27
+timber>    Compiling serde_json_canonicalizer v0.4.1
+timber>    Compiling der v0.8.3
+timber>    Compiling jiff v1.1.0
+timber>    Compiling parking_lot v0.12.5
+timber>    Compiling darling_macro v0.24.1
+timber>    Compiling ref-cast-impl v1.0.27
+timber>    Compiling tls_codec_derive v0.4.2
+timber>    Compiling hashbrown v0.16.1
+timber>    Compiling num-bigint-dig v0.8.6
+timber>    Compiling glob v0.3.4
+timber>    Compiling clang-sys v1.9.1
+timber>    Compiling darling_core v0.20.11
+timber>    Compiling tls_codec v0.4.2
+timber>    Compiling sigstore-types v0.18.0
+timber>    Compiling unic-langid-impl v0.9.6
+timber>    Compiling darling v0.24.1
+timber>    Compiling p256 v0.13.2
+timber>    Compiling curve25519-dalek v5.1.0
+timber>    Compiling pin-project-internal v1.2.0
+timber>    Compiling getrandom v0.3.4
+timber>    Compiling pin-project v1.2.0
+timber>    Compiling serde_with_macros v3.25.0
+timber>    Compiling unic-langid v0.9.6
+timber>    Compiling x509-cert v0.2.5
+timber>    Compiling darling_macro v0.20.11
+timber>    Compiling spki v0.8.1
+timber>    Compiling num-rational v0.4.2
+timber>    Compiling aws-smithy-http v0.64.2
+timber>    Compiling aws-credential-types v1.3.1
+timber>    Compiling no_std_io2 v0.9.4
+timber>    Compiling aws-types v1.7.0
+timber>    Compiling num-complex v0.4.6
+timber>    Compiling toml_datetime v1.1.2+spec-1.1.0
+timber>    Compiling minimal-lexical v0.2.1
+timber>    Compiling rle-decode-fast v1.0.3
+timber>    Compiling same-file v1.0.6
+timber>    Compiling crossbeam-utils v0.8.23
+timber>    Compiling walkdir v2.5.0
+timber>    Compiling libflate_lz77 v2.3.0
+timber>    Compiling nom v7.1.3
+timber>    Compiling num v0.4.3
+timber>    Compiling darling v0.20.11
+timber>    Compiling serde_with v3.25.0
+timber>    Compiling aws-smithy-observability v0.3.0
+timber>    Compiling ed25519 v2.2.3
+timber>    Compiling pkcs1 v0.7.5
+timber>    Compiling libloading v0.8.9
+timber>    Compiling arc-swap v1.9.3
+timber>    Compiling universal-hash v0.5.1
+timber>    Compiling proc-macro-error-attr3 v3.1.1
+timber>    Compiling opaque-debug v0.3.1
+timber>    Compiling siphasher v1.0.4
+timber>    Compiling dary_heap v0.3.9
+timber>    Compiling borrow-or-share v0.2.4
+timber>    Compiling bit-vec v0.8.0
+timber>    Compiling ucd-trie v0.1.7
+timber>    Compiling unicode-general-category v1.1.0
+timber>    Compiling adler32 v1.2.0
+timber>    Compiling bytecount v0.6.9
+timber>    Compiling bindgen v0.72.1
+timber>    Compiling jsonschema-value v0.60.2
+timber>    Compiling libflate v2.3.2
+timber>    Compiling pest v2.9.4
+timber>    Compiling bit-set v0.8.0
+timber>    Compiling fluent-uri v0.4.1
+timber>    Compiling itertools v0.13.0
+timber>    Compiling phf_shared v0.11.3
+timber>    Compiling proc-macro-error3 v3.1.1
+timber>    Compiling rsa v0.9.10
+timber>    Compiling ed25519-dalek v2.2.0
+timber>    Compiling zstd v0.13.3
+timber>    Compiling google-cloud-wkt v1.11.0
+timber>    Compiling derive_builder_core v0.20.2
+timber>    Compiling cexpr v0.6.0
+timber>    Compiling rust-embed-utils v8.13.0
+timber>    Compiling fraction v0.17.0
+timber>    Compiling toml v1.1.8+spec-1.1.0
+timber>    Compiling aws-sigv4 v1.6.3
+timber>    Compiling strum_macros v0.27.2
+timber>    Compiling strum_macros v0.28.0
+timber>    Compiling tokio-stream v0.1.19
+timber>    Compiling aead v0.5.2
+timber>    Compiling secrecy v0.10.3
+timber>    Compiling shlex v1.3.0
+timber>    Compiling micromap v0.3.0
+timber>    Compiling anyhow v1.0.104
+timber>    Compiling unicode-width v0.2.3
+timber>    Compiling num-cmp v0.1.0
+timber>    Compiling referencing v0.60.2
+timber>    Compiling strum v0.28.0
+timber>    Compiling strum v0.27.2
+timber>    Compiling rust-embed-impl v8.13.0
+timber>    Compiling derive_builder_macro v0.20.2
+timber>    Compiling include-flate-compress v0.3.4
+timber>    Compiling pest_meta v2.9.4
+timber>    Compiling fancy-regex v0.19.2
+timber>    Compiling aws-smithy-json v0.65.0
+timber>    Compiling p384 v0.13.1
+timber>    Compiling p521 v0.13.3
+timber>    Compiling crypto-bigint v0.7.9
+timber>    Compiling jsonschema-regex v0.60.2
+timber>    Compiling uuid-simd v0.8.0
+timber>    Compiling ctr v0.9.2
+timber>    Compiling ssh-encoding v0.2.0
+timber>    Compiling iana-time-zone v0.1.65
+timber>    Compiling email_address v0.2.10
+timber>    Compiling ff v0.14.0
+timber>    Compiling dyn-clone v1.0.20
+timber>    Compiling regex-lite v0.1.9
+timber>    Compiling arraydeque v0.5.1
+timber>    Compiling crunchy v0.2.4
+timber>    Compiling jsonschema v0.60.2
+timber>    Compiling chrono v0.4.45
+timber>    Compiling ssh-cipher v0.2.0
+timber>    Compiling pest_generator v2.9.4
+timber>    Compiling libsqlite3-sys v0.35.0
+timber>    Compiling include-flate-codegen v0.3.4
+timber>    Compiling derive_builder v0.20.2
+timber>    Compiling phf_generator v0.11.3
+timber>    Compiling polyval v0.6.2
+timber>    Compiling rand_core v0.9.5
+timber>    Compiling aes v0.8.4
+timber>    Compiling livestore-core v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+timber>    Compiling livestore-macros v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+timber>    Compiling unicode-width v0.1.14
+timber>    Compiling foldhash v0.1.5
+timber>    Compiling icu_locale_fallback_data v2.4.0
+timber>    Compiling tiny-keccak v2.0.2
+timber>    Compiling unicode-segmentation v1.13.3
+timber>    Compiling anstyle v1.0.14
+timber>    Compiling winnow v0.7.15
+timber>    Compiling cfg_aliases v0.2.2
+timber>    Compiling crossbeam-epoch v0.9.21
+timber>    Compiling convert_case v0.10.0
+timber>    Compiling hashbrown v0.15.5
+timber>    Compiling rustls-webpki v0.103.16
+timber>    Compiling sigstore-crypto v0.18.0
+timber>    Compiling livestore-schema v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+timber>    Compiling tokio-rustls v0.26.6
+timber>    Compiling hyper-rustls v0.27.10
+timber>    Compiling rustls-platform-verifier v0.7.1
+timber>    Compiling reqwest v0.13.5
+timber>    Compiling aws-smithy-http-client v1.5.1
+timber>    Compiling aws-smithy-runtime v1.16.1
+timber>    Compiling aws-runtime v1.10.2
+timber>    Compiling rand_chacha v0.9.0
+timber>    Compiling ghash v0.5.1
+timber>    Compiling include-flate v0.3.4
+timber>    Compiling phf_codegen v0.11.3
+timber>    Compiling pest_derive v2.9.4
+timber>    Compiling ssh-key v0.6.7
+timber>    Compiling group v0.14.0
+timber>    Compiling google-cloud-rpc v1.6.0
+timber>    Compiling phf v0.11.3
+timber>    Compiling pkcs8 v0.11.0
+timber>    Compiling libz-sys v1.1.30
+timber>    Compiling basic-toml v0.1.10
+timber>    Compiling toml v0.5.11
+timber>    Compiling type-map v0.5.1
+timber>    Compiling parse-zoneinfo v0.3.1
+timber>    Compiling sharded-slab v0.1.7
+timber>    Compiling sha1 v0.11.0
+timber>    Compiling half v2.7.1
+timber>    Compiling sha1 v0.10.7
+timber>    Compiling google-cloud-auth v1.19.0
+timber>    Compiling opentelemetry v0.33.1
+timber>    Compiling synstructure v0.13.2
+timber>    Compiling thread_local v1.1.10
+timber>    Compiling icu_segmenter_data v2.4.0
+timber>    Compiling base64 v0.21.7
+timber>    Compiling ciborium-io v0.2.2
+timber>    Compiling arrayvec v0.7.9
+timber>    Compiling base16ct v1.0.0
+timber>    Compiling parking v2.2.1
+timber>    Compiling option-ext v0.2.0
+timber>    Compiling crossbeam-deque v0.8.8
+timber>    Compiling unicode-xid v0.2.6
+timber>    Compiling byteorder v1.5.1
+timber>    Compiling derive_more-impl v2.1.1
+timber>    Compiling i18n-config v0.4.8
+timber>    Compiling dirs-sys v0.5.0
+timber>    Compiling event-listener v5.4.2
+timber>    Compiling sec1 v0.8.1
+timber>    Compiling ciborium-ll v0.2.2
+timber>    Compiling tracing-subscriber v0.3.24
+timber>    Compiling asn1-rs-derive v0.6.0
+timber>    Compiling chrono-tz-build v0.3.0
+timber>    Compiling find-crate v0.6.3
+timber>    Compiling intl-memoizer v0.5.3
+timber>    Compiling google-cloud-gax v1.15.0
+timber>    Compiling aes-gcm v0.10.3
+timber>    Compiling rand v0.9.5
+timber>    Compiling rusticata-macros v4.1.0
+timber>    Compiling hashlink v0.10.0
+timber>    Compiling fluent-syntax v0.12.0
+timber>    Compiling intl_pluralrules v7.0.2
+timber>    Compiling fluent-langneg v0.13.1
+timber>    Compiling hkdf v0.13.0
+timber>    Compiling keccak v0.1.6
+timber>    Compiling webpki-roots v1.0.11
+timber>    Compiling google-cloud-gax-internal v0.7.22
+timber>    Compiling universal-hash v0.6.1
+timber>    Compiling asn1-rs-impl v0.2.0
+timber>    Compiling toml_datetime v0.7.5+spec-1.1.0
+timber>    Compiling bstr v1.13.1
+timber>    Compiling k8s-openapi v0.28.0
+timber>    Compiling self_cell v1.3.0
+timber>    Compiling urlencoding v2.1.3
+timber>    Compiling fallible-iterator v0.3.0
+timber>    Compiling gimli v0.34.1
+timber>    Compiling fallible-streaming-iterator v0.1.9
+timber>    Compiling fluent-bundle v0.16.0
+timber>    Compiling globset v0.4.20
+timber>    Compiling addr2line v0.27.1
+timber>    Compiling rusqlite v0.37.0
+timber>    Compiling toml v0.9.12+spec-1.1.0
+timber>    Compiling asn1-rs v0.7.2
+timber>    Compiling polyval v0.7.3
+timber>    Compiling sha3 v0.10.9
+timber>    Compiling elliptic-curve v0.14.3
+timber>    Compiling const-random-macro v0.1.18
+timber>    Compiling icu_locale_fallback v2.4.0
+timber>    Compiling opentelemetry_sdk v0.33.1
+timber>    Compiling rust-embed v8.13.0
+timber>    Compiling i18n-embed-impl v0.8.4
+timber>    Compiling chrono-tz v0.9.0
+timber>    Compiling tracing-opentelemetry v0.34.0
+timber>    Compiling derive_more v2.1.1
+timber>    Compiling ciborium v0.2.2
+timber>    Compiling event-listener-strategy v0.5.4
+timber>    Compiling directories v6.0.0
+timber>    Compiling sigstore-tuf v0.18.0
+timber>    Compiling croner v4.0.3
+timber>    Compiling primefield v0.14.0
+timber>    Compiling google-cloud-api v1.8.0
+timber>    Compiling poly1305 v0.8.0
+timber>    Compiling cms v0.2.3
+timber>    Compiling aes v0.9.4
+timber>    Compiling typespec v1.1.0
+timber>    Compiling chacha20 v0.9.1
+timber>    Compiling salsa20 v0.11.0
+timber>    Compiling typespec_macros v1.0.0
+timber>    Compiling azure_core v1.1.0
+timber>    Compiling ordered-float v2.10.1
+timber>    Compiling jsonptr v0.7.1
+timber>    Compiling libgit2-sys v0.18.8+1.9.7
+timber>    Compiling miette-derive v5.10.0
+timber>    Compiling object v0.40.0
+timber>    Compiling oid-registry v0.8.1
+timber>    Compiling xmlparser v0.13.6
+timber>    Compiling rustc-demangle v0.1.28
+timber>    Compiling opentelemetry-semantic-conventions v0.33.1
+timber>    Compiling utf8parse v0.2.2
+timber>    Compiling pulldown-cmark v0.13.5
+timber>    Compiling anstyle-parse v1.0.0
+timber>    Compiling aws-smithy-xml v0.64.0
+timber>    Compiling backtrace v0.3.77
+timber>    Compiling miette v5.10.0
+timber>    Compiling json-patch v4.2.0
+timber>    Compiling serde-value v0.7.0
+timber>    Compiling typespec_client_core v1.1.0
+timber>    Compiling chacha20poly1305 v0.10.1
+timber>    Compiling sigstore-tsa v0.18.0
+timber>    Compiling wnaf v0.14.1
+timber>    Compiling sigstore-trust-root v0.18.0
+timber>    Compiling weir-cadence v0.0.0 (https://github.com/boomdrivedev/weir?rev=d9d6029e01f858e326396da167ea8517b31f0780#d9d6029e)
+timber>    Compiling coset v0.4.2
+timber>    Compiling async-lock v3.5.0
+timber>    Compiling icu_segmenter v2.4.0
+timber>    Compiling const-random v0.1.20
+timber>    Compiling ignore v0.4.33
+timber>    Compiling ghash v0.6.0
+timber>    Compiling livestore-sqlite v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+timber>    Compiling fluent v0.17.0
+timber>    Compiling azure_core_macros v1.0.0
+timber>    Compiling blowfish v0.9.1
+timber>    Compiling sigstore-rekor v0.18.0
+timber>    Compiling astral-reqwest-middleware v0.5.1
+timber>    Compiling nix v0.32.0
+timber>    Compiling annotate-snippets v0.12.18
+timber>    Compiling weir-instance v0.0.0 (https://github.com/boomdrivedev/weir?rev=ebe2035751ebdc9de8822d6acf0026041dcc35bb#ebe20357)
+timber>    Compiling granit-parser v0.0.7
+timber>    Compiling rfc6979 v0.6.0
+timber>    Compiling x509-cert v0.3.2
+timber>    Compiling sigstore-bundle v0.18.0
+timber>    Compiling hashlink v0.11.1
+timber>    Compiling pbkdf2 v0.13.0
+timber>    Compiling pbkdf2 v0.12.2
+timber>    Compiling encoding_rs_io v0.1.8
+timber>    Compiling cbc v0.2.1
+timber>    Compiling ctr v0.10.1
+timber>    Compiling aead v0.6.1
+timber>    Compiling signature v3.0.0
+timber>    Compiling sha-1 v0.10.1
+timber>    Compiling dbl v0.3.2
+timber>    Compiling nom v8.0.0
+timber>    Compiling anstyle-query v1.1.5
+timber>    Compiling nohash-hasher v0.2.0
+timber>    Compiling constant_time_eq v0.4.2
+timber>    Compiling linkme-impl v0.3.40
+timber>    Compiling colorchoice v1.0.5
+timber>    Compiling is_ci v1.2.0
+timber>    Compiling deunicode v1.6.2
+timber>    Compiling is_terminal_polyfill v1.70.2
+timber>    Compiling crc24 v0.1.6
+timber>    Compiling xxhash-rust v0.8.19
+timber>    Compiling virtue v0.0.18
+timber>    Compiling bincode_derive v2.0.1
+timber>    Compiling ssri v9.2.0
+timber>    Compiling anstream v1.0.0
+timber>    Compiling slug v0.1.6
+timber>    Compiling supports-color v3.0.2
+timber>    Compiling blake2b_simd v1.0.5
+timber>    Compiling serde-saphyr v0.0.29
+timber>    Compiling cmac v0.7.2
+timber>    Compiling i18n-embed v0.16.0
+timber>    Compiling ecdsa v0.17.0
+timber>    Compiling aes-gcm v0.11.1
+timber>    Compiling scrypt v0.12.0
+timber>    Compiling yaml-rust2 v0.11.1
+timber>    Compiling cms v0.3.0-rc.2
+timber>    Compiling kube-core v4.2.1
+timber>    Compiling ambient-id v0.0.11
+timber>    Compiling livestore-sync v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+timber>    Compiling globwalk v0.9.1
+timber>    Compiling dlv-list v0.5.2
+timber>    Compiling textwrap v0.16.4
+timber>    Compiling passkey-crypto v0.1.2
+timber>    Compiling weir-policy v0.0.0 (https://github.com/boomdrivedev/weir?rev=d9d6029e01f858e326396da167ea8517b31f0780#d9d6029e)
+timber>    Compiling primeorder v0.14.0
+timber>    Compiling hpke v0.12.0
+timber>    Compiling backtrace-ext v0.2.1
+timber>    Compiling aws-smithy-query v0.64.0
+timber>    Compiling der-parser v10.0.0
+timber>    Compiling webpki-roots v0.26.11
+timber>    Compiling hex-conservative v0.2.3
+timber>    Compiling tungstenite v0.30.0
+timber>    Compiling weir-sign v0.0.0 (https://github.com/boomdrivedev/weir?rev=ebe2035751ebdc9de8822d6acf0026041dcc35bb#ebe20357)
+timber>    Compiling jsonpath-rust v1.0.13
+timber>    Compiling sigstore-merkle v0.18.0
+timber>    Compiling nix v0.31.4
+timber>    Compiling google-cloud-type v1.6.0
+timber>    Compiling bitfields-impl v1.0.3
+timber>    Compiling x25519-dalek v2.0.1
+timber>    Compiling git-conventional v1.1.0
+timber>    Compiling terminal_size v0.4.4
+timber>    Compiling serdect v0.3.0
+timber>    Compiling snafu-derive v0.9.2
+timber>    Compiling cookie-factory v0.3.3
+timber>    Compiling salsa20 v0.10.2
+timber>    Compiling hyper-timeout v0.5.2
+timber>    Compiling pem v3.0.6
+timber>    Compiling password-hash v0.5.0
+timber>    Compiling blake2 v0.10.6
+timber>    Compiling humansize v2.1.3
+timber>    Compiling objc2-core-foundation v0.3.2
+timber>    Compiling kem v0.3.0-pre.0
+timber>    Compiling num_enum_derive v0.7.6
+timber>    Compiling miette-derive v7.6.0
+timber>    Compiling serde_derive_internals v0.30.0
+timber>    Compiling hybrid-array v0.2.3
+timber>    Compiling memmap2 v0.5.10
+timber>    Compiling open v5.4.5
+timber>    Compiling etcetera v0.11.0
+timber>    Compiling reflink-copy v0.1.30
+timber>    Compiling unty v0.0.4
+timber>    Compiling io_tee v0.1.1
+timber>    Compiling pathdiff v0.2.3
+timber>    Compiling owo-colors v4.4.2
+timber>    Compiling hashbrown v0.14.5
+timber>    Compiling signal-hook v0.4.6
+timber>    Compiling supports-hyperlinks v3.2.0
+timber>    Compiling clap_lex v1.1.1
+timber>    Compiling linkme v0.3.40
+timber>    Compiling supports-unicode v3.0.0
+timber>    Compiling bech32 v0.11.1
+timber>    Compiling humantime v2.4.0
+timber>    Compiling clap_builder v4.6.7
+timber>    Compiling age-core v0.12.0
+timber>    Compiling humantime-serde v1.1.1
+timber>    Compiling miette v7.6.0
+timber>    Compiling ordered-multimap v0.7.3
+timber>    Compiling config v0.15.27
+timber>    Compiling bincode v2.0.1
+timber>    Compiling cacache v13.1.0
+timber>    Compiling ml-kem v0.2.3
+timber>    Compiling sigstore-oidc v0.18.0
+timber>    Compiling schemars_derive v1.2.3
+timber>    Compiling num_enum v0.7.6
+timber>    Compiling objc2-io-kit v0.3.2
+timber>    Compiling tera v1.20.1
+timber>    Compiling git2 v0.21.0
+timber>    Compiling argon2 v0.5.3
+timber>    Compiling snafu v0.9.2
+timber>    Compiling kube-client v4.2.1
+timber>    Compiling scrypt v0.11.0
+timber>    Compiling cx448 v0.1.1
+timber>    Compiling bitfields v1.0.3
+timber>    Compiling next_version v0.3.4
+timber>    Compiling google-cloud-iam-v1 v1.13.0
+timber>    Compiling sigstore-verify v0.18.0
+timber>    Compiling tokio-tungstenite v0.30.0
+timber>    Compiling weir-drive-id v0.0.0 (https://github.com/boomdrivedev/weir?rev=ebe2035751ebdc9de8822d6acf0026041dcc35bb#ebe20357)
+timber>    Compiling bitcoin_hashes v0.14.101
+timber>    Compiling pulldown-cmark-to-cmark v22.0.3
+timber>    Compiling x509-parser v0.18.1
+timber>    Compiling aws-sdk-sts v1.122.0
+timber>    Compiling p256 v0.14.0
+timber>    Compiling weir-capture v0.0.0 (https://github.com/boomdrivedev/weir?rev=d9d6029e01f858e326396da167ea8517b31f0780#d9d6029e)
+timber>    Compiling passkey-types v0.6.1
+timber>    Compiling pkcs12 v0.2.0-rc.0
+timber>    Compiling pkcs5 v0.8.1
+timber>    Compiling i18n-embed-fl v0.10.1
+timber>    Compiling eax v0.5.0
+timber>    Compiling rust-argon2 v3.0.0
+timber>    Compiling bcrypt-pbkdf v0.10.0
+timber>    Compiling google-cloud-location v1.12.0
+timber>    Compiling timber-seams v0.0.0 (/nix/var/nix/builds/nix-26395-2752512624/source/crates/timber-seams)
+timber>    Compiling camellia v0.1.0
+timber>    Compiling signed_note v0.2.0
+timber>    Compiling tlog_tiles v0.2.0
+timber>    Compiling sha1-checked v0.10.0
+timber>    Compiling aws-sdk-sso v1.117.0
+timber>    Compiling aws-sdk-ssooidc v1.119.0
+timber>    Compiling aws-sdk-signin v1.31.0
+timber>    Compiling git-conventional v0.12.9
+timber>    Compiling aes-kw v0.2.1
+timber>    Compiling ocb3 v0.1.0
+timber>    Compiling console v0.16.6
+timber>    Compiling dsa v0.6.3
+timber>    Compiling weir-bounded v0.0.0 (https://github.com/boomdrivedev/weir?rev=ebe2035751ebdc9de8822d6acf0026041dcc35bb#ebe20357)
+timber>    Compiling k256 v0.13.4
+timber>    Compiling serde_regex v1.2.0
+timber>    Compiling strum_macros v0.26.4
+timber>    Compiling clap_derive v4.6.7
+timber>    Compiling backon v1.7.0
+timber>    Compiling twofish v0.7.1
+timber>    Compiling cast5 v0.11.1
+timber>    Compiling cfb-mode v0.8.2
+timber>    Compiling cbc v0.1.2
+timber>    Compiling idea v0.5.1
+timber>    Compiling des v0.8.1
+timber>    Compiling des v0.9.0
+timber>    Compiling twofish v0.8.0
+timber>    Compiling rc2 v0.9.0
+timber>    Compiling yasna v0.6.0
+timber>    Compiling ripemd v0.1.3
+timber>    Compiling md-5 v0.10.6
+timber>    Compiling secrecy v0.8.0
+timber>    Compiling quick-xml v0.42.0
+timber>    Compiling which v8.0.7
+timber>    Compiling wait-timeout v0.2.1
+timber>    Compiling buffer-redux v1.1.0
+timber>    Compiling block-modes v0.9.1
+timber>    Compiling dotenv-ng-core v1.0.0
+timber>    Compiling replace_with v0.1.8
+timber>    Compiling strum v0.26.3
+timber>    Compiling wsl v0.1.0
+timber>    Compiling hex-literal v1.1.0
+timber>    Compiling keepass v0.15.5
+timber>    Compiling age v0.12.1
+timber>    Compiling dotenv-ng v1.0.0
+timber>    Compiling keeper-secrets-manager-core v17.4.0
+timber>    Compiling pgp v0.20.0
+timber>    Compiling file-lease v0.2.1
+timber>    Compiling rcgen v0.14.12
+timber>    Compiling git-cliff-core v2.14.2
+timber>    Compiling p12-keystore v0.4.3
+timber>    Compiling clap v4.6.7
+timber>    Compiling weir-attach v0.0.0 (https://github.com/boomdrivedev/weir?rev=ebe2035751ebdc9de8822d6acf0026041dcc35bb#ebe20357)
+timber>    Compiling inquire v0.9.5
+timber>    Compiling timber-verify v0.0.0 (/nix/var/nix/builds/nix-26395-2752512624/source/crates/timber-verify)
+timber>    Compiling aws-config v1.13.0
+timber>    Compiling google-cloud-secretmanager-v1 v1.14.0
+timber>    Compiling process-wrap v11.0.0
+timber>    Compiling weir-delivery v0.0.0 (https://github.com/boomdrivedev/weir?rev=d9d6029e01f858e326396da167ea8517b31f0780#d9d6029e)
+timber>    Compiling bip39 v2.2.2
+timber>    Compiling livestore-sync-cf v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+timber>    Compiling kube v4.2.1
+timber>    Compiling sysinfo v0.37.2
+timber>    Compiling schemars v1.2.3
+timber>    Compiling sigstore-fulcio v0.18.0
+timber>    Compiling rust-ini v0.21.3
+timber>    Compiling livestore v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+timber>    Compiling azure_security_keyvault_secrets v1.0.1
+timber>    Compiling azure_identity v1.0.0
+timber>    Compiling sluice-setup v0.0.0 (https://github.com/boomdrivedev/sluice?rev=9804b334d12d52f03af71b92ecd9860b799c2f42#9804b334)
+timber>    Compiling aws-sdk-secretsmanager v1.123.0
+timber>    Compiling aws-sdk-ssm v1.131.0
+timber>    Compiling reqwest v0.12.28
+timber>    Compiling sluice-seams v0.0.0 (https://github.com/boomdrivedev/sluice?rev=9804b334d12d52f03af71b92ecd9860b799c2f42#9804b334)
+timber>    Compiling toml_edit v0.25.17+spec-1.1.0
+timber>    Compiling secretspec-ipc v0.22.0
+timber>    Compiling xattr v1.6.1
+timber>    Compiling ureq-proto v0.6.5
+timber>    Compiling filetime v0.2.29
+timber>    Compiling timber v0.0.0 (/nix/var/nix/builds/nix-26395-2752512624/source/crates/timber)
+timber>    Compiling colored v3.1.1
+timber>    Compiling utf8-zero v0.8.1
+timber>    Compiling detect-coding-agent v0.1.1
+timber>    Compiling ureq v3.5.0
+timber>    Compiling tar v0.4.46
+timber>    Compiling sluice-core v0.0.0 (https://github.com/boomdrivedev/sluice?rev=9804b334d12d52f03af71b92ecd9860b799c2f42#9804b334)
+timber>    Compiling timber-core v0.0.0 (/nix/var/nix/builds/nix-26395-2752512624/source/crates/timber-core)
+timber>    Compiling weir-resident v0.0.0 (https://github.com/boomdrivedev/weir?rev=ebe2035751ebdc9de8822d6acf0026041dcc35bb#ebe20357)
+timber>    Compiling secretspec v0.22.0
+timber>    Compiling sigstore-sign v0.18.0
+timber>    Compiling nodejs-semver v4.2.0
+timber>    Compiling aws-sdk-kms v1.126.0
+timber>    Compiling docker_credential v1.4.0
+shutting down[Kerror: interrupted by the user
