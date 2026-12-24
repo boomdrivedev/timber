@@ -1,0 +1,46 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 463,
+  "branch": "bolt/a-landing-is-published-accepted-and-applied-under-its-judging-revision",
+  "head": "8af5e1afc5f1078da2e79315bbdc9c89b7f77ea6",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-24T12:59:45Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 13,
+  "state": "conflict",
+  "conflict": {
+    "paths": [
+      "crates/timber-conformance/src/core/verify.rs",
+      "crates/timber-conformance/src/fakes.rs",
+      "crates/timber-conformance/src/seams/policy.rs",
+      "crates/timber-core/src/carry.rs",
+      "crates/timber-core/src/declared.rs",
+      "crates/timber-core/src/notes.rs",
+      "crates/timber-core/src/publish.rs",
+      "crates/timber-core/src/verify.rs",
+      "crates/timber-core/tests/core/carry.rs",
+      "crates/timber-core/tests/core/publish.rs",
+      "crates/timber-core/tests/core/world/mod.rs",
+      "crates/timber-fakes/src/policy.rs",
+      "crates/timber/src/commands/publish.rs",
+      "crates/timber/src/profiles/policy/file/tests.rs",
+      "openspec/specs/conformance-suite/spec.md",
+      "openspec/specs/landed-policy/spec.md",
+      "openspec/specs/policy-file/spec.md",
+      "openspec/specs/seam-contracts/spec.md",
+      "openspec/specs/seam-fakes/spec.md"
+    ],
+    "with": []
+  },
+  "span": "00-47dcf9b3cb35b6bf30d7216dd65cf60a-fb4534b9da3ff6dc-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-24T13:00:12Z"
+  }
+}

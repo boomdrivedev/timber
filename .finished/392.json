@@ -1,0 +1,36 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 392,
+  "branch": "bolt/a-landing-is-published-accepted-and-applied-under-its-judging-revision",
+  "head": "18dd65d9e9c96b30bcbb91cbc8e93e2df9d19819",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-23T22:10:52Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 5,
+  "state": "withdrawn",
+  "conflict": {
+    "paths": [
+      "crates/timber/src/profiles/landing/sluice/mod.rs",
+      "openspec/specs/conformance-suite/spec.md",
+      "openspec/specs/seam-contracts/spec.md",
+      "openspec/specs/sluice-landing/spec.md",
+      "site/src/content/docs/guides/integrations/landings.mdx"
+    ],
+    "with": []
+  },
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-24T09:15:11Z"
+  },
+  "span": "00-099550985ae63fdd2892641a93c25142-f43b8d21e7977d25-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-23T22:11:29Z"
+  }
+}

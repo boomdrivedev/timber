@@ -1,0 +1,32 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 294,
+  "branch": "bolt/a-landing-is-published-accepted-and-applied-under-its-judging-revision",
+  "head": "f6535d52a0385b08ade0085dd99a3d0e61febd73",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-22T07:26:54Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 2,
+  "state": "withdrawn",
+  "tested": {
+    "combination": "71374a69e070c4dc46c92b12ff615302834bb73c",
+    "on": "e6edd1cd901a87138f69888de83119ecf5c74615",
+    "submissions": [
+      294
+    ]
+  },
+  "withdrawn": {
+    "by": "planner",
+    "at": "2026-12-22T07:29:38Z"
+  },
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 160000,
+  "runs_with_no_outcome": 9,
+  "span": "00-88ec4e49804a7bdc51aa6bf9685cbcb2-db5e0a3bf47c6813-01"
+}

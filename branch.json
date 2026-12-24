@@ -1,0 +1,48 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/a-landing-is-published-accepted-and-applied-under-its-judging-revision",
+  "log": "sluice/log@1",
+  "base": "f93d6763e716be10dd5e02ff2c3b03ed979f9a6d",
+  "verified": true,
+  "covered_by": {
+    "at": "f93d6763e716be10dd5e02ff2c3b03ed979f9a6d",
+    "result": "passed",
+    "ran": 5,
+    "replayed": 39
+  },
+  "window": 2,
+  "next_place": 46,
+  "next_candidate": 11,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "f93d6763e716be10dd5e02ff2c3b03ed979f9a6d",
+  "made_from": "main",
+  "kept": "2026-12-24T17:56:56Z",
+  "pool_starts": {
+    "forge": [
+      4,
+      4,
+      7,
+      4,
+      5,
+      6,
+      4,
+      4,
+      6,
+      3,
+      4,
+      6,
+      4,
+      4,
+      6,
+      5,
+      8,
+      6,
+      4,
+      5
+    ]
+  }
+}

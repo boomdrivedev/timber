@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 478,
+  "branch": "bolt/a-landing-is-published-accepted-and-applied-under-its-judging-revision",
+  "head": "db1a2c56ef389d4d2c5b366923df2b310008be55",
+  "from": {
+    "agent": "fix/a-landing-is-published-accepted-and-applied-under-its-judging-revision-2",
+    "worktree": "fix/a-landing-is-published-accepted-and-applied-under-its-judging-revision-2",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--a-landing-is-published-accepted-and-applied-under-its-judging-revision-2",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-24T15:27:36Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "ddb2cd807d7bee4a26c88a32a635ba75fc45194c",
+    "on": "ea179c0b2e50055b0d0e3c993d06e0fa04251b56",
+    "submissions": [
+      478
+    ]
+  },
+  "result": "passed",
+  "landed_as": "33265d3d543fbbacec3180b05d4801258b15598b",
+  "drive": "local",
+  "under_test_ms": 1135000,
+  "span": "00-e1bb9fc2b2d3578939e1aa610de796cc-e188d10b360019ee-01"
+}

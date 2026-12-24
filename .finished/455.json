@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 455,
+  "branch": "bolt/a-landing-is-published-accepted-and-applied-under-its-judging-revision",
+  "head": "4538555c0eaf6bead97beab73487918a20edb200",
+  "from": {
+    "agent": "change/timbers-apply-reads-output-settings-at-the-judging-revision",
+    "worktree": "change/timbers-apply-reads-output-settings-at-the-judging-revision",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--timbers-apply-reads-output-settings-at-the-judging-revision",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-24T07:59:59Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "a7cedd19b091173e4b81f27bfaecef06c2686ed1",
+    "on": "823c1cbcca41a9a590dbc9be1cb0b4d75ed25958",
+    "submissions": [
+      455
+    ]
+  },
+  "result": "passed",
+  "landed_as": "735f202b458af7b758d676018e522fc542feaab4",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 1361000,
+  "span": "00-e7d74ed07239045ad4a5aae4baf6d9f3-3b1769756d729703-01"
+}

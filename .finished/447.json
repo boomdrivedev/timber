@@ -1,0 +1,43 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 447,
+  "branch": "bolt/a-landing-is-published-accepted-and-applied-under-its-judging-revision",
+  "head": "b037dae9bc723528c6d6c7a0238a56f543fcc10b",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-24T04:34:03Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 11,
+  "state": "withdrawn",
+  "conflict": {
+    "paths": [
+      "crates/timber-core/src/lib.rs",
+      "crates/timber-verify/src/landed.rs",
+      "crates/timber-verify/src/policy/declarations.rs",
+      "crates/timber/src/commands/publish.rs",
+      "crates/timber/src/profiles/landing/sluice/mod.rs",
+      "crates/timber/src/profiles/policy/file/tests.rs",
+      "openspec/specs/conformance-suite/spec.md",
+      "openspec/specs/publishing/spec.md",
+      "openspec/specs/seam-contracts/spec.md",
+      "openspec/specs/seam-fakes/spec.md",
+      "openspec/specs/sluice-landing/spec.md",
+      "site/src/content/docs/guides/integrations/landings.mdx"
+    ],
+    "with": []
+  },
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-24T09:15:11Z"
+  },
+  "span": "00-90905f14035bdf0f24dd225d314dc76f-b672cf1dea7bf387-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-24T04:34:25Z"
+  }
+}

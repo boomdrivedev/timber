@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 452,
+  "branch": "bolt/a-landing-is-published-accepted-and-applied-under-its-judging-revision",
+  "head": "3277659c78d09340485865d9352900f0cb924848",
+  "from": {
+    "agent": "fix/a-landing-is-published-accepted-and-applied-under-its-judging-revision--landing-copy-is-what-the-fetch-brought",
+    "worktree": "fix/a-landing-is-published-accepted-and-applied-under-its-judging-revision--landing-copy-is-what-the-fetch-brought",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--a-landing-is-published-accepted-and-applied-under-its-judging-revision--landing-copy-is-what-the-fetch-brought",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-24T05:11:27Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "2e48be2daa2314ecc0366c0e96deae1d83db8738",
+    "on": "2ab62db866652488c99cf82329c61fc58bb9a064",
+    "submissions": [
+      452
+    ]
+  },
+  "result": "passed",
+  "landed_as": "823c1cbcca41a9a590dbc9be1cb0b4d75ed25958",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 1276000,
+  "span": "00-1f5fea0a48a2426b23558a0d9cb5281e-a6850de582f8cfc3-01"
+}
