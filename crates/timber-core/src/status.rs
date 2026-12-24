@@ -61,6 +61,7 @@ use timber_seams::{
     Version,
 };
 
+use crate::check::by_version;
 use crate::{
     answer_json, channel, channels_at, declared, kept_reports, newest_of, notes, reporters,
     Channel, History, Landed, Noted, RepositoryName, Tag, BOUND, LOCAL,
@@ -197,20 +198,6 @@ pub(crate) fn versions_held(
         }
     }
     Ok(Status { components })
-}
-
-/// Semantic version precedence, a version the rules do not read after
-/// every one they do, by its text.
-pub(crate) fn by_version(a: &Version, b: &Version) -> std::cmp::Ordering {
-    match (
-        semver::Version::parse(a.as_str()),
-        semver::Version::parse(b.as_str()),
-    ) {
-        (Ok(a), Ok(b)) => a.cmp_precedence(&b).then_with(|| a.cmp(&b)),
-        (Ok(_), Err(_)) => std::cmp::Ordering::Less,
-        (Err(_), Ok(_)) => std::cmp::Ordering::Greater,
-        (Err(_), Err(_)) => a.cmp(b),
-    }
 }
 
 /// `entry`'s notes, the commits `noted` names read from the local history
@@ -1106,7 +1093,7 @@ fn runs(
 ) -> SeamResult<Runs> {
     let reporters = reporters.as_ref().map_err(SeamError::clone)?;
     let (reports, read) = kept_reports(
-        seams.drive_store.as_ref(),
+        &crate::check::Chained(seams.drive_store.as_ref()),
         &declared.name,
         &declared.channel.component_name(),
     )?;
