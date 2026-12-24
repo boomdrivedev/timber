@@ -25,6 +25,11 @@ fn the_fake_shared_history_answers_as_the_git_command() {
 }
 
 #[test]
+fn the_fake_merges_as_the_git_command() {
+    timber_conformance::merge::merges_as_git(&timber_fakes::FakeTreeMerge::default());
+}
+
+#[test]
 fn the_fake_store_keeps_the_stores_contract() {
     run(store::GROUP, &store::scenarios(), &|| {
         Box::new(FakeStoreRig::new())

@@ -27,16 +27,17 @@ the conformance suite, `timber-conformance`; and the command line,
 
 `.moon/workspace.yml` SHALL list each crate as a project of its own,
 `seams`, `verify`, `core`, `fakes`, `conformance` and `cli`, whose moon
-file declares the language `rust`. Each SHALL have a `typecheck` and a
-`lint` task, each tagged `check-static` and `check-fast`, and the one
-`test` task each Rust project inherits, tagged `check-fast`.
+file declares the language `rust`. Each SHALL have a `lint` task,
+Clippy, which is its type check too, tagged `check-static` and
+`check-fast`, and the one `test` task each Rust project inherits, tagged
+`check-fast`, and no `cargo check` task.
 `root:format` formats their files with the rest of the tree
 (`each-part-is-a-moon-project`, `one-task-per-check`).
 
 #### Scenario: Each crate's project
 
 - **WHEN** moon gives the projects `seams`, `verify`, `core`, `fakes`, `conformance` and `cli`
-- **THEN** each one's source is its crate's folder and its language `rust`, and it has `typecheck` and `lint`, each tagged `check-static` and `check-fast`, and `test`, tagged `check-fast`
+- **THEN** each one's source is its crate's folder and its language `rust`, and it has `lint`, tagged `check-static` and `check-fast`, and `test`, tagged `check-fast`, and no `typecheck`
 
 ### Requirement: The crates' dependencies run one way
 

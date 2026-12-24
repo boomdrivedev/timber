@@ -3,7 +3,6 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 use std::rc::Rc;
 
 use serde_json::{json, Value};
@@ -11,17 +10,19 @@ use timber_fakes::{FakeStore, OneStore};
 use timber_seams::Store;
 use timber_seams::{
     Artifact, ArtifactMeta, ChannelId, ChannelName, ComponentName, Ecosystem, EcosystemName,
-    Envelope, Held as Holds, IndexMeta, InstallationName, Manifest, Name, Put, Version,
+    Envelope, Given, Held as Holds, IndexMeta, InstallationName, Manifest, Name, Put, Secret,
+    Version,
 };
 
 use super::scripted::{Asked, Scripted, CLOCK};
 use super::*;
+use crate::credentials::file::stand_in::{given as handing, held, refusing};
 
 const COMPONENT: &str = "dashboards";
 const API: &str = "https://api.us-east-1.aws.dash0.com";
 const DATASET: &str = "deneb";
-const CREDENTIAL: &str = "dash0-dashboards";
-const TOKEN: &str = "/run/secrets/dash0-dashboards";
+const CREDENTIAL: &str = "DASH0_DASHBOARDS";
+const TOKEN: &str = "auth_0123456789secret";
 
 fn repository() -> RepositoryName {
     RepositoryName {
@@ -71,16 +72,9 @@ fn file(documents: &[Value]) -> String {
     Value::from(documents.to_vec()).to_string()
 }
 
-fn index(n: u8) -> Digest {
-    Digest::of(&[b'i', n])
-}
-
-/// The host's credentials, naming the path of the token's file.
-fn credentials() -> Credentials {
-    Credentials {
-        file: PathBuf::from("/home/a/.config/timber/config.toml"),
-        paths: BTreeMap::from([(CREDENTIAL.to_string(), PathBuf::from(TOKEN))]),
-    }
+/// What the core hands each operation: the token.
+fn given() -> Given {
+    handing(&[(CREDENTIAL, TOKEN)])
 }
 
 /// A store that answers a read of a digest it was told stands for another
@@ -142,16 +136,15 @@ struct World {
 
 impl World {
     fn new() -> World {
-        World::of(Ok(repository()), &credentials())
+        World::of(Ok(repository()))
     }
 
-    fn of(repository: SeamResult<RepositoryName>, credentials: &Credentials) -> World {
+    fn of(repository: SeamResult<RepositoryName>) -> World {
         let store = Aliased::default();
         let dash0 = Scripted::new(&Dash0::source());
         let target = Dash0::with_backend(
             Box::new(OneStore(store.clone())),
             repository,
-            credentials,
             Box::new(dash0.clone()),
         );
         World {
@@ -291,37 +284,43 @@ fn left_before(world: &World, installation: &Installation, record: &Record) {
 mod reads {
     use super::*;
 
-    // Requirement: The credential is the host's, handed by its path
+    // Requirement: The credential is the installation's, handed by a file in memory
 
     #[test]
-    fn a_credential_the_host_does_not_name_is_unreadable_naming_it_and_the_file_and_nothing_runs() {
-        let file = PathBuf::from("/home/a/.config/timber/config.toml");
-        let none = Credentials {
-            file: file.clone(),
-            paths: BTreeMap::new(),
-        };
-        let world = World::of(Ok(repository()), &none);
+    fn the_token_goes_by_a_file_in_memory_that_is_gone_once_the_operation_ends() {
+        let world = World::new();
         let version = world.version("1.4.0", &["overview"]);
-        let current = unreadable(world.target.current(&deneb()));
-        let report = unreadable(world.target.report(&deneb()));
-        let apply = unreadable(world.target.apply(&deneb(), &version));
-        for (what, said) in [current, report, apply] {
+        world.target.apply(&deneb(), &version, &given()).unwrap();
+        world.target.current(&deneb(), &given()).unwrap();
+        world.target.report(&deneb(), &given()).unwrap();
+        let tokens = world.dash0.tokens();
+        assert_eq!(tokens.len(), 6, "{:?}", world.dash0.ran());
+        for token in tokens {
+            assert_eq!(token.as_deref(), Some(TOKEN.as_bytes()));
+        }
+        for n in 1..=3 {
+            assert_eq!(held(format!("/memory/{n}")), None, "file {n} was left");
+        }
+    }
+
+    #[test]
+    fn a_host_with_no_memory_for_the_file_runs_nothing() {
+        let world = World::new();
+        let version = world.version("1.4.0", &["overview"]);
+        let answers = refusing("out of memory", || {
+            [
+                unreadable(world.target.current(&deneb(), &given())),
+                unreadable(world.target.report(&deneb(), &given())),
+                unreadable(world.target.apply(&deneb(), &version, &given())),
+            ]
+        });
+        for (what, said) in answers {
             assert_eq!(
                 what,
-                "credential dash0-dashboards of installation deneb of dashboards"
+                "credential DASH0_DASHBOARDS of installation deneb of dashboards"
             );
-            assert!(
-                said.starts_with(&format!(
-                    "the bindings file {} names no dash0-dashboards in its [credentials]",
-                    file.display()
-                )),
-                "{said}"
-            );
+            assert!(said.ends_with("in memory: out of memory"), "{said}");
         }
-        assert_eq!(
-            world.target.desired(&deneb(), &|| Ok(index(3))),
-            Ok(index(3))
-        );
         assert!(world.dash0.ran().is_empty(), "{:?}", world.dash0.ran());
     }
 
@@ -332,8 +331,8 @@ mod reads {
         let world = World::new();
         let id = marker_of(&deneb()).id();
         for (what, said) in [
-            unreadable(world.target.current(&deneb())),
-            unreadable(world.target.report(&deneb())),
+            unreadable(world.target.current(&deneb(), &given())),
+            unreadable(world.target.report(&deneb(), &given())),
         ] {
             assert_eq!(what, "what installation deneb of dashboards runs");
             assert_eq!(
@@ -352,12 +351,12 @@ mod reads {
     fn a_deleted_marker_is_unread_naming_when_it_was_deleted() {
         let world = World::new();
         let version = world.version("1.4.0", &["overview"]);
-        world.target.apply(&deneb(), &version).unwrap();
+        world.target.apply(&deneb(), &version, &given()).unwrap();
         let id = marker_of(&deneb()).id();
         world.dash0.deletes_marker(&id, "2026-11-14T11:00:00Z");
         for (_, said) in [
-            unreadable(world.target.current(&deneb())),
-            unreadable(world.target.report(&deneb())),
+            unreadable(world.target.current(&deneb(), &given())),
+            unreadable(world.target.report(&deneb(), &given())),
         ] {
             assert_eq!(
                 said,
@@ -384,7 +383,7 @@ mod reads {
             Some(applying(&b)),
         );
         left(&world, &deneb(), &record);
-        let (what, said) = unreadable(world.target.current(&deneb()));
+        let (what, said) = unreadable(world.target.current(&deneb(), &given()));
         assert_eq!(what, "what installation deneb of dashboards runs");
         assert_eq!(
             said,
@@ -398,7 +397,7 @@ mod reads {
         );
         let first = marker.record(None, ["overview".to_string()], Some(applying(&b)));
         left(&world, &deneb(), &first);
-        let (_, said) = unreadable(world.target.report(&deneb()));
+        let (_, said) = unreadable(world.target.report(&deneb(), &given()));
         assert!(said.ends_with("over none that did not finish"), "{said}");
     }
 
@@ -414,7 +413,10 @@ mod reads {
             None,
         );
         left_before(&world, &deneb(), &record);
-        assert_eq!(world.target.current(&deneb()), Ok(version.index().clone()));
+        assert_eq!(
+            world.target.current(&deneb(), &given()),
+            Ok(version.index().clone())
+        );
         assert_eq!(world.record(&deneb()), record);
     }
 }
@@ -442,7 +444,7 @@ mod refusals {
             name: "else".into(),
         };
         let elsewhere = world.publish_from("1.4.0", &files, Some(other));
-        let said = refused_said(world.target.apply(&deneb(), &elsewhere));
+        let said = refused_said(world.target.apply(&deneb(), &elsewhere, &given()));
         assert!(
             said.contains(
                 "names the publishing repository someone/else, and this checkout is of \
@@ -451,7 +453,7 @@ mod refusals {
             "{said}"
         );
         let unnamed = world.publish_from("1.4.0", &files, None);
-        let said = refused_said(world.target.apply(&deneb(), &unnamed));
+        let said = refused_said(world.target.apply(&deneb(), &unnamed, &given()));
         assert!(said.contains("names no publishing repository"), "{said}");
         assert!(world.dash0.ran().is_empty(), "{:?}", world.dash0.ran());
     }
@@ -470,7 +472,7 @@ mod refusals {
             Some(repository()),
         );
         assert_eq!(
-            refused_said(world.target.apply(&deneb(), &version)),
+            refused_said(world.target.apply(&deneb(), &version, &given())),
             "the output dashboards holds a document of the kind Check rule, \"High latency\", \
              and the dash0 target applies dashboards alone, each a Dashboard or a PersesDashboard"
         );
@@ -487,7 +489,7 @@ mod refusals {
             &[("file", COMPONENT, file(&[unnamed]))],
             Some(repository()),
         );
-        let said = refused_said(world.target.apply(&deneb(), &version));
+        let said = refused_said(world.target.apply(&deneb(), &version, &given()));
         assert!(
             said.starts_with(
                 "the output dashboards holds the PersesDashboard \"Hosts\" with no identifier"
@@ -510,7 +512,7 @@ mod refusals {
         );
         let two = installation("deneb", table(&["hosts", "services"]));
         assert_eq!(
-            refused_said(world.target.apply(&two, &version)),
+            refused_said(world.target.apply(&two, &version, &given())),
             "the outputs hosts and services each give the identifier overview"
         );
         nothing_reached_dash0(&world);
@@ -524,7 +526,7 @@ mod refusals {
             Some(repository()),
         );
         assert_eq!(
-            refused_said(world.target.apply(&deneb(), &once)),
+            refused_said(world.target.apply(&deneb(), &once, &given())),
             "the output dashboards gives the identifier overview to two documents"
         );
         nothing_reached_dash0(&world);
@@ -535,7 +537,7 @@ mod refusals {
         let world = World::new();
         let id = marker_of(&deneb()).id();
         let version = world.version("1.4.0", &["overview", &id]);
-        let said = refused_said(world.target.apply(&deneb(), &version));
+        let said = refused_said(world.target.apply(&deneb(), &version, &given()));
         assert!(
             said.contains(&format!(
                 "whose identifier {id} is the marker timber keeps for installation deneb of \
@@ -559,7 +561,7 @@ mod refusals {
         );
         let two = installation("deneb", table(&["hosts", "services"]));
         assert_eq!(
-            refused_said(world.target.apply(&two, &version)),
+            refused_said(world.target.apply(&two, &version, &given())),
             "the dashboard file of the output services in version 1.4.0 holds no dashboard"
         );
         nothing_reached_dash0(&world);
@@ -589,7 +591,7 @@ mod applies {
         let world = World::new();
         world.dash0.holds("mine");
         let version = world.version("1.4.0", &["overview", "sluice"]);
-        assert_eq!(world.target.apply(&deneb(), &version), Ok(()));
+        assert_eq!(world.target.apply(&deneb(), &version, &given()), Ok(()));
         assert_eq!(
             world.dash0.ran(),
             ["validate", "marker", "put_marker", "apply", "put_marker"]
@@ -625,9 +627,9 @@ mod applies {
         world.dash0.holds("mine");
         let a = world.version("1.3.0", &["overview", "sluice"]);
         let b = world.version("1.4.0", &["overview"]);
-        world.target.apply(&deneb(), &a).unwrap();
+        world.target.apply(&deneb(), &a, &given()).unwrap();
         let before = world.dash0.asked().len();
-        world.target.apply(&deneb(), &b).unwrap();
+        world.target.apply(&deneb(), &b, &given()).unwrap();
         let asked = world.dash0.asked()[before..].to_vec();
         let names: Vec<&str> = asked.iter().map(Asked::name).collect();
         assert_eq!(
@@ -656,7 +658,10 @@ mod applies {
             marker.record(Some(&applying(&b)), ["overview".to_string()], None)
         );
         assert_eq!(world.dash0.dashboards(), ["mine", "overview"]);
-        assert_eq!(world.target.current(&deneb()), Ok(b.index().clone()));
+        assert_eq!(
+            world.target.current(&deneb(), &given()),
+            Ok(b.index().clone())
+        );
     }
 
     #[test]
@@ -664,17 +669,20 @@ mod applies {
         let world = World::new();
         let a = world.version("1.3.0", &["overview", "sluice"]);
         let b = world.version("1.4.0", &["overview"]);
-        world.target.apply(&deneb(), &a).unwrap();
+        world.target.apply(&deneb(), &a, &given()).unwrap();
         let id = marker_of(&deneb()).id();
         world.dash0.deletes_marker(&id, "2026-11-14T11:00:00Z");
-        world.target.apply(&deneb(), &b).unwrap();
+        world.target.apply(&deneb(), &b, &given()).unwrap();
         assert!(world
             .dash0
             .asked()
             .contains(&Asked::Delete("sluice".into())));
         assert_eq!(world.dash0.held(&id).unwrap().deleted_at, None);
         assert_eq!(world.dash0.dashboards(), ["overview"]);
-        assert_eq!(world.target.current(&deneb()), Ok(b.index().clone()));
+        assert_eq!(
+            world.target.current(&deneb(), &given()),
+            Ok(b.index().clone())
+        );
     }
 
     // Requirement: Dash0's words are the answer
@@ -724,7 +732,7 @@ mod applies {
             );
             world.dash0.holds("sluice");
             world.dash0.fails(operation, nth, words);
-            let (what, said) = unreadable(world.target.apply(&deneb(), &b));
+            let (what, said) = unreadable(world.target.apply(&deneb(), &b, &given()));
             assert_eq!(said, words, "{operation} {nth}");
             assert_eq!(what, format!("dash0 {operation}"));
             assert_eq!(world.dash0.ran(), ran, "{operation} {nth}");
@@ -740,12 +748,15 @@ mod applies {
         let a = world.version("1.3.0", &["overview", "sluice"]);
         let b = world.version("1.4.0", &["overview", "new"]);
         let c = world.version("1.5.0", &["overview"]);
-        world.target.apply(&deneb(), &a).unwrap();
+        world.target.apply(&deneb(), &a, &given()).unwrap();
         // The apply of b writes the marker in progress and applies its
         // dashboards, and the run that deletes sluice fails.
         let words = "dial tcp: lookup api.us-east-1.aws.dash0.com: no such host";
         world.dash0.fails("delete", 1, words);
-        assert_eq!(unreadable(world.target.apply(&deneb(), &b)).1, words);
+        assert_eq!(
+            unreadable(world.target.apply(&deneb(), &b, &given())).1,
+            words
+        );
         assert_eq!(world.dash0.dashboards(), ["new", "overview", "sluice"]);
         assert_eq!(
             world.record(&deneb()),
@@ -755,9 +766,9 @@ mod applies {
                 Some(applying(&b))
             )
         );
-        assert!(world.target.current(&deneb()).is_err());
+        assert!(world.target.current(&deneb(), &given()).is_err());
         let before = world.dash0.asked().len();
-        world.target.apply(&deneb(), &c).unwrap();
+        world.target.apply(&deneb(), &c, &given()).unwrap();
         let deleted: Vec<Asked> = world.dash0.asked()[before..]
             .iter()
             .filter(|a| a.name() == "delete")
@@ -772,7 +783,10 @@ mod applies {
             world.record(&deneb()),
             marker.record(Some(&applying(&c)), ["overview".to_string()], None)
         );
-        assert_eq!(world.target.current(&deneb()), Ok(c.index().clone()));
+        assert_eq!(
+            world.target.current(&deneb(), &given()),
+            Ok(c.index().clone())
+        );
     }
 
     // Requirement: A marker written under the key of before reads as made
@@ -792,7 +806,7 @@ mod applies {
                 None,
             ),
         );
-        assert_eq!(world.target.apply(&deneb(), &b), Ok(()));
+        assert_eq!(world.target.apply(&deneb(), &b, &given()), Ok(()));
         assert_eq!(
             world.record(&deneb()),
             marker.record(Some(&applying(&b)), ["overview".to_string()], None)
@@ -890,6 +904,19 @@ mod group {
             installation.settings["token"] = json!("auth_abc");
             (installation, "token".into())
         }
+
+        fn given(&self, _installation: &Installation) -> Given {
+            given()
+        }
+
+        /// The one token the file handed to the CLI held.
+        fn handed(&self) -> Option<BTreeMap<CredentialName, Secret>> {
+            let mut tokens = self.world.dash0.tokens();
+            tokens.dedup();
+            let name = CredentialName::of(CREDENTIAL).unwrap();
+            let handed = tokens.into_iter().flatten().map(Secret::new);
+            Some(handed.map(|token| (name.clone(), token)).collect())
+        }
     }
 
     // Requirement: The profile passes the target group
@@ -912,14 +939,13 @@ mod group {
 // Requirement: A target answers the credentials its installation names
 
 /// The Dash0 target answers its table's `credential`, read as its other
-/// operations read the table, and opens no file: the host's
-/// `[credentials]` names none here (timber-keeps-no-credential).
+/// operations read the table, and asks Dash0 nothing.
 #[test]
 fn credentials_are_the_dashboards_credential() {
-    let world = World::of(Ok(repository()), &Credentials::default());
+    let world = World::new();
     assert_eq!(
         world.target.credentials(&deneb()),
-        Ok(vec![CredentialName::new(CREDENTIAL)])
+        Ok(vec![CredentialName::of(CREDENTIAL).unwrap()])
     );
     assert!(world.dash0.asked().is_empty(), "Dash0 was asked");
 }

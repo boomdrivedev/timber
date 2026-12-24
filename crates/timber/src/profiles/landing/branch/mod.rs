@@ -18,7 +18,6 @@
 //! repository that cannot be read answers every operation unreadable
 //! with git's words.
 
-use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::path::PathBuf;
 
@@ -27,7 +26,11 @@ use timber_seams::{
 };
 
 use super::copy::{Refs, HEADS};
+use super::remote::Remote;
 use crate::profiles::run::{Ran, Tool, GIT_REPOSITORY_ENV};
+
+/// Every branch of the remote, as its listing is asked for.
+const ALL_HEADS: &str = "refs/heads/*";
 
 /// The landing seam bound to a plain branch of the repository at a path,
 /// read from the remote where one is bound.
@@ -82,14 +85,13 @@ impl PlainBranch {
         }
     }
 
-    /// The remote's listing of its branches, each by the commit it names.
-    fn listed(&self, remote: &str) -> SeamResult<BTreeMap<String, String>> {
-        let ran = self.git(&["ls-remote", remote, &format!("{HEADS}*")], &[0])?;
-        Ok(String::from_utf8_lossy(&ran.stdout)
-            .lines()
-            .filter_map(|line| line.split_once('\t'))
-            .map(|(object, name)| (name.to_string(), object.to_string()))
-            .collect())
+    /// The remote at `address`, as every operation reads it.
+    fn remote<'a>(&'a self, address: &'a str) -> Remote<'a> {
+        Remote {
+            git: &self.git,
+            repository: &self.repository,
+            address,
+        }
     }
 
     /// The commit `name` names in the repository, `None` when it names
@@ -105,25 +107,6 @@ impl PlainBranch {
             &[0, 1],
         )?;
         Ok((ran.code == Some(0)).then(|| String::from_utf8_lossy(&ran.stdout).trim().to_string()))
-    }
-
-    /// The branch `name` fetched from `remote` with no ref written, not
-    /// even the remote-tracking one a configured refspec would move, nor
-    /// `FETCH_HEAD`.
-    fn fetch(&self, remote: &str, name: &str) -> SeamResult<()> {
-        self.git(
-            &[
-                "fetch",
-                "--quiet",
-                "--no-tags",
-                "--no-write-fetch-head",
-                "--refmap=",
-                remote,
-                name,
-            ],
-            &[0],
-        )
-        .map(|_| ())
     }
 
     /// Whether `head` holds `revision`, as its head or one of its
@@ -225,7 +208,10 @@ impl Landing for PlainBranch {
             });
         };
         let name = format!("{HEADS}{branch}");
-        let listed = match self.listed(remote) {
+        let brought = self
+            .remote(remote)
+            .brought(&[ALL_HEADS], |listed| listed == name);
+        let listed = match brought {
             Ok(listed) => listed,
             Err(failed) => return self.landed_as_fetched(branch, revision, failed),
         };
@@ -236,16 +222,11 @@ impl Landing for PlainBranch {
         };
         // A branch the remote does not list leaves the copy, so the copy
         // never holds a branch the remote no longer did.
-        let Some(head) = listed.get(&name) else {
-            self.copy().remake(&name, &BTreeMap::new())?;
-            return Ok(source(false));
-        };
-        if let Err(failed) = self.fetch(remote, &name) {
-            return self.landed_as_fetched(branch, revision, failed);
-        }
-        self.copy()
-            .remake(&name, &BTreeMap::from([(name.clone(), head.clone())]))?;
-        Ok(source(self.holds(head, revision)?))
+        self.copy().remake(&name, &listed)?;
+        Ok(source(match listed.get(&name) {
+            Some(head) => self.holds(head, revision)?,
+            None => false,
+        }))
     }
 
     /// An empty set for every revision the repository holds, and absent
@@ -257,7 +238,7 @@ impl Landing for PlainBranch {
                 self.git(&["rev-parse", "--git-common-dir"], &[0])?;
             }
             Some(remote) => {
-                if let Err(failed) = self.listed(remote) {
+                if let Err(failed) = self.remote(remote).listed(&[ALL_HEADS]) {
                     return self.verdicts_as_fetched(revision, failed);
                 }
             }

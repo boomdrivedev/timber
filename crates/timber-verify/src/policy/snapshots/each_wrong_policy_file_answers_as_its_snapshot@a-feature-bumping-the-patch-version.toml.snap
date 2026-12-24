@@ -1,0 +1,8 @@
+---
+source: crates/timber-verify/src/policy/tests.rs
+expression: "asked(&text, &givens, held.as_deref())"
+input_file: crates/timber-verify/src/policy/wrong/a-feature-bumping-the-patch-version.toml
+---
+acceptance: the policy (policy file) holds no policy for acceptance in .config/timber.toml
+layout, upstream packages, channels, the channel beta, the channel stable, installations, cache: answered
+declarations: the policy (policy file) refused: it refused; it said: [version]: features_always_bump_minor = false would make a feature bump a 0.x component's patch version, where a-breaking-change-bumps-the-minor-version-while-the-major-is-0 bumps its minor version

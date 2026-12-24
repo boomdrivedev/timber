@@ -27,7 +27,7 @@ name the tasks and the folder (core.25).
 #### Scenario: The tree as it is
 
 - **WHEN** `root:targets` reads the tree
-- **THEN** it passes, finds `cli:test` and `conformance:test` in `target`, and `cli:tools`, each by-hand task of `cli`, `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux`, `cli:dist-aarch64-darwin`, `plugin-herdr:host` and `conformance:coverage` each build in a folder of their own under `target/`
+- **THEN** it passes, finds `cli:test` and `conformance:test` in `target`, and `cli:tools`, `cli:policy`, each by-hand task of `cli`, `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux`, `cli:dist-aarch64-darwin`, `plugin-herdr:host` and `conformance:coverage` each build in a folder of their own under `target/`
 
 ### Requirement: Each crate's tests build into two programs
 
@@ -213,35 +213,35 @@ allows SHALL leave timber free to be MIT OR Apache-2.0
 
 #### Scenario: A crate whose license is off the list
 
-- **WHEN** `root:lint-cargo-deny-cases` runs cargo-deny with the tree's `deny.toml` over a scratch workspace whose crate takes a crate under GPL-3.0
-- **THEN** cargo-deny fails naming the crate and GPL-3.0
+- **WHEN** timber's build takes a crate under GPL-3.0 alone
+- **THEN** `root:lint-cargo-deny` fails naming the crate and GPL-3.0
 
 #### Scenario: A crate with no license
 
-- **WHEN** `root:lint-cargo-deny-cases` runs cargo-deny with the tree's `deny.toml` over a scratch workspace whose crate takes a crate that names no license
-- **THEN** cargo-deny fails naming the crate
+- **WHEN** timber's build takes a crate that names no license
+- **THEN** `root:lint-cargo-deny` fails naming the crate
 
 #### Scenario: A crate that one side of an OR leaves free
 
-- **WHEN** `root:lint-cargo-deny-cases` runs cargo-deny with the tree's `deny.toml` over a scratch workspace whose crate takes a crate under MIT OR GPL-3.0
-- **THEN** cargo-deny passes
+- **WHEN** timber's build takes a crate under MIT OR GPL-3.0
+- **THEN** `root:lint-cargo-deny` passes
 
 #### Scenario: A crate that only a feature or another platform takes
 
-- **WHEN** `root:lint-cargo-deny-cases` runs cargo-deny with the tree's `deny.toml` over a scratch workspace whose crate takes a crate under LGPL-2.1 by a feature alone, and over one whose crate takes a crate under AGPL-3.0 for another platform alone
-- **THEN** cargo-deny fails each, naming the license
+- **WHEN** timber's build takes a crate under LGPL-2.1 by a feature alone, or one under AGPL-3.0 for another platform alone
+- **THEN** `root:lint-cargo-deny` fails, naming the license
 
 #### Scenario: A crate under MPL-2.0
 
-- **WHEN** `root:lint-cargo-deny-cases` runs cargo-deny with the tree's `deny.toml` over a scratch workspace whose crate takes a crate named `option-ext` under MPL-2.0, and over one whose crate takes a crate of another name under MPL-2.0
-- **THEN** cargo-deny passes the first, and fails the second naming MPL-2.0
+- **WHEN** timber's build takes `option-ext` under MPL-2.0, and then a crate of another name under MPL-2.0
+- **THEN** `root:lint-cargo-deny` passes the first, and fails the second naming MPL-2.0
 
 ### Requirement: Every gate requires the static and fast layers and the archives
 
 timber's `.config/sluice.toml` SHALL require of `bolt/*` and of `main`
 `#check-static`, `#check-fast` and each output's task, and of `main`
-`nix:build` too. No gate SHALL require `#check-tools` or a
-live check's tag, which agents and people run by hand
+`nix:build` too. No gate SHALL require `#check-timber`, `#check-tools` or
+a live check's tag, which agents and people run by hand
 (`a-bolts-merge-builds-the-same-files-as-a-merge-into-main`).
 The tasks tagged `check-static` SHALL be the tree's format, lint and
 typecheck tasks, `root:commits` and `cli:schema-generated`, each tagged
@@ -255,9 +255,49 @@ typecheck tasks, `root:commits` and `cli:schema-generated`, each tagged
 #### Scenario: The static checks
 
 - **WHEN** moon lists every project's tasks tagged `check-static`
-- **THEN** they are `root:format`, `root:commits`, `root:lint-shellcheck`, `root:lint-actionlint`, `root:lint-biome`, `root:lint-cargo-deny`, `nix:lint`, `nix:typecheck`, `typecheck` and `lint` of `seams`, `core`, `verify`, `fakes`, `conformance` and `cli`, and `cli:schema-generated`, each tagged `check-fast` too, and no test among them
+- **THEN** they are `root:format`, `root:commits`, `root:lint-shellcheck`, `root:lint-actionlint`, `root:lint-biome`, `root:lint-cargo-deny`, `nix:lint`, `nix:typecheck`, `lint` of `seams`, `core`, `verify`, `fakes`, `conformance` and `cli`, and `cli:schema-generated`, each tagged `check-fast` too, and no test among them
 
 #### Scenario: The flake's evaluation builds nothing
 
 - **WHEN** `nix:typecheck` runs
 - **THEN** it evaluates the flake's packages and modules offline and read-only against a dummy store, and builds nothing
+
+### Requirement: timber check reads timber's own checkout in a task of its own
+
+`cli:policy` SHALL run `timber check --strict-workflows`, built from the
+tree, over timber's own checkout. It SHALL be the one task with the tag
+`check-timber`, its only tag. Its key SHALL change with the policy,
+`.config/sluice.toml`, each workflow and the program's sources, its pin
+(`a-plugins-check-is-a-program-that-its-project-pins-and-runs`). No gate
+SHALL require it while `timber.yml` hands its credentials through the
+action's input, which `timber check` refuses.
+
+#### Scenario: The credentials of timber.yml
+
+- **WHEN** `cli:policy` runs while `timber.yml` gives timber's action the input `credentials`
+- **THEN** it fails with one refusal, naming `.github/workflows/timber.yml` and `jobs.timber.env`, and no gate required it
+
+#### Scenario: The task
+
+- **WHEN** moon lists the tasks tagged `check-timber`
+- **THEN** it lists `cli:policy` alone, whose one tag it is
+
+#### Scenario: A change to the policy
+
+- **WHEN** `.config/timber.toml` changes, and nothing else
+- **THEN** `cli:policy` runs again
+
+#### Scenario: A change to a gate or a workflow
+
+- **WHEN** `.config/sluice.toml` or a file of `.github/workflows/` changes, and nothing else
+- **THEN** `cli:policy` runs again
+
+#### Scenario: A change to the site
+
+- **WHEN** a page under `site/` changes, and nothing else
+- **THEN** `cli:policy` replays from moon's cache
+
+#### Scenario: A workflow that runs a check
+
+- **WHEN** a workflow `ci.yml` of timber's runs `cargo test`, and `cli:policy` runs
+- **THEN** one of its refusals names `.github/workflows/ci.yml` and `cargo test`

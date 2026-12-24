@@ -115,6 +115,55 @@ the policy's move does. Each move is told so before it is appended:
 --signed` the member's move it is given, as an apply would, and a move
 no apply would count appends nothing.
 
+### The installations a report counts for
+
+A signer that may claim a `report` may name `installations`, the
+installations its reports count for. A CI job that applies staging and a
+person's Mac that applies production each count for their own alone:
+
+```toml
+[signers.staging]                # the job that applies staging
+workflow = "https://github.com/acme/shop/.github/workflows/timber.yml@refs/heads/main"
+kinds = ["provenance", "promotion", "report"]
+installations = ["control-plane.staging"]
+
+[signers.mac]                    # the Mac that applies production
+ssh = "ssh-ed25519 AAAA… mac"
+kinds = ["report"]
+installations = ["control-plane.production"]
+```
+
+An entry is written as the installation's own table is: `<name>` where
+the file declares no component, and `<component>.<name>` where it
+declares some. The list is read on a signer of every form, and narrows
+its reports alone: the job above still signs the provenance and the
+promotion of every version. A signer that names no `installations`
+counts for every installation.
+
+timber reads what an installation runs, moves a channel that comes
+`after` it and starts a soak on it through the signers that count for
+it. A report by any other signer stays attached beside its version and
+counts for nothing. A host that applies an installation its signer does
+not count for still signs the report, and `timber apply` says beneath
+the report's digest that it is not counted.
+
+The whole policy file is unreadable, naming the signer's table and
+`installations`, where the list:
+
+- is empty: leave the key out for every installation;
+- is on a signer whose `kinds` lack `report`;
+- names an installation the file does not declare, or is no list of
+  text.
+
+A soak in a channel's `require` that names a signer whose list lacks
+the soak's installation makes that channel's policy unreadable, naming
+the channel's table, the signer and the installation.
+
+An older timber does not know the key: it takes `installations` for a
+second key that verifies the signer, answers the policy unreadable and
+applies nothing. Move each host and each job that reads the policy to a
+timber that knows the key first, and land the key in the policy after.
+
 ### A member's passkey
 
 A person is a member of an account, and signs a move on their own
@@ -241,6 +290,10 @@ policy` shows it, which counts for each channel whose change waits.
 No kind under a signer's `kinds` and no `require` names
 `policy_change`: the policy file refuses either, since a member signs a
 change of the policy as an approver of the counted policy alone.
+Neither names `policy_landing`, the record that a policy landed: the
+repository's timber workflow alone signs this kind, never a member and
+never a signer that `[signers]` lists, and the policy file refuses it in
+both places.
 
 ### A CI job's workflow identity
 

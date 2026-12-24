@@ -110,6 +110,83 @@ attestations back and says which signer the policy names made each one,
 and counts none that another signer made, for anyone who wants to read
 the evidence.
 
+### What caused a version
+
+Two repositories can use each other. A new version of one starts an
+update of the other, that update makes a version too, and the first
+could then take that one, without end. So each version's index names what
+caused it, and a program that moves pins can see whether a version
+brings anything new to its repository.
+
+A cause is a version that brought something new, such as a fix. Its path
+is the list of components it came through, the one that made it first.
+Each component stands in a path by its mark, 32 random digits that
+`timber publish` makes at the component's first version and keeps in the
+shared git history. A mark says neither a component's name nor its
+repository's.
+
+Say that `shop` and `theme` use each other:
+
+| version | what is new in it | its causes, each with its path |
+|---|---|---|
+| `shop` 1.4.0 | a fix | `shop` 1.4.0: shop |
+| `theme` 2.1.0 | it takes `shop` 1.4.0 | `shop` 1.4.0: shop, theme |
+| `theme` 2.1.1 | a fix of its own | `theme` 2.1.1: theme |
+
+The one cause of `theme` 2.1.0 came through `shop` already, so `shop`
+has nothing to take there. `theme` 2.1.1 brings a fix that never went
+through `shop`, so `shop` takes that one.
+
+timber reads the commits since the component's last version to tell which
+of the two a version is. One that only takes other versions carries
+their causes on, with its own mark added to each path. One with any
+other change to its files is a cause itself. A merge that adds nothing
+of its own counts as no change. Where timber cannot be sure, as when
+the registry of a version taken does not answer, the new version counts
+as new to every repository that uses it, and the publish says so and
+why.
+
+A program that moves a pin says so in its commit, with two trailers in
+the message's last paragraph:
+
+```text
+Timber-Takes: registry.example.com/acme acme/shop shop:shop-v1.4.0 sha256:… after 1.3.0
+Timber-Tree: 9c1f…
+```
+
+`Timber-Takes` stands once for each version taken. It gives the registry
+and root, the repository, the version's name in the store, the digest of
+its index, and the version the pin was at before. `Timber-Tree` is the
+id of the git tree that the program made: write the files, run `git
+write-tree`, and commit that tree. A commit that someone adds a file to
+has another tree, so timber counts the addition as a change of the
+repository's own. A pin moved with no trailers counts as such a change
+too.
+
+A private repository's mark never stands in a public repository's
+version. To tell which a repository is, `timber publish` asks its
+remote for its refs over the web, with no credential, as anyone could. A
+change that came through a private repository keeps the rest of its
+path, and one that began there counts as the public version's own.
+
+### A version that breaks something
+
+While a project is below 1.0, its version number cannot tell you that an
+update breaks something. Say that `lib` is at 0.3.1. A new flag makes it
+0.4.0, and so does the removal of an old one, though only the second can
+break a program that uses `lib`.
+
+timber knows which it was, because it reads the commits to choose the
+number. So each version's index says yes or no: whether one of the
+version's commits is marked as a breaking change, by a `!` as in
+`feat!: drop the old flag`, or by a `BREAKING CHANGE:` line at the end of
+its message. A program that moves pins can read the word and hold such a
+version back for a person, as it would a new major version.
+
+The word is only as good as the commits. A break that no commit names is
+not found, and that version says no. A version published before indexes
+said this says nothing, and timber never takes that for a no.
+
 ### Verifying a drive's export
 
 `timber verify --export <folder> --trust <file>` checks an export of
@@ -181,8 +258,9 @@ and 4 where the folder is absent or holds no document.
 The same check is built as a WebAssembly module, the flake's package
 `timber-verify-wasm`, which a page loads to check each link of a history
 as it opens. It is the one source that `verify` runs, so no copy of the
-check can drift from it. The module exports one function,
-`verify(export, trust, at)`, which takes three texts: the export, as a
+check can drift from it. The module exports two functions, `verify` and
+[`moves`](#checking-the-moves-of-a-channel-you-follow).
+`verify(export, trust, at)` takes three texts: the export, as a
 JSON object of each document's file name and its text; the trusted
 root, as its file holds it; and the moment of the check, in RFC 3339. It
 answers the JSON that `timber verify --export --json` prints for the
@@ -197,6 +275,69 @@ initSync({ module: bytes });
 const answer = JSON.parse(verify(
   JSON.stringify({ "timber_d1.json": timberText, "boom_d1.json": boomText }),
   trustToml,
+  "2026-12-10T14:00:00Z",
+));
+```
+
+### Checking the moves of a channel you follow
+
+The module's `moves(records, sigstore, at)` checks one channel of another
+publisher's from its signed records alone, with no checkout, cloud or
+registry of the publisher's. A move counts there only where the
+publisher's own check would count it, since both run one judgment.
+
+`records` is a JSON object. Its first four fields are your own, and so are
+`sigstore`, the text of the Sigstore trusted root that you trust, empty
+for Sigstore's public-good instance, and `at`, the moment of the check in
+RFC 3339. Take them from your own settings, never from whoever gave you
+the records, since the records count only against them:
+
+- `repository`, the publisher's repository, `<owner>/<repo>`;
+- `branch`, its governed branch;
+- `component`, left out where the publisher's policy declares only one;
+- `channel`, the channel you follow.
+
+The other fields may come from anyone:
+
+- `moves`, the moves of the channel and of each channel it is bound to;
+- `policies`, the records of the policy's landings;
+- `files`, the policy file and each root file that the newest record
+  names, by digest;
+- `indexes`, each version's index, by digest;
+- `claims`, the claims of the versions.
+
+Each envelope is its canonical JSON in base64, as an export writes one,
+and each file and index is its bytes in base64.
+
+The check takes the policy from the newest policy record. Each record
+must be signed by the repository's own `timber.yml` in a run on the
+branch, and the records must form one chain without a gap. It orders the
+moves by the predecessor that each one names, and judges each. It answers
+JSON in the form of timber's other answers: the policy record it judged
+under, by its digest and its revision, the policy file's digest, and each
+move with its version, its index, and the claims that met the policy or
+the reason it is refused. A record of the policy that is withheld leaves
+no trace, so hold the record named against the last one you were given.
+
+Two things are refused for want of a head of the publisher's store and
+ledger that a machine named by its policy signed: a person's move, and a
+move that rests on a soak. Whose approval counts, and whether an apply
+failed since, rest on records that no signature shows to be all there. A
+claim that only a key service could tell is unreadable, since the check
+calls no service.
+
+```js
+import { initSync, moves } from "./timber_verify.js";
+initSync({ module: bytes });
+const answer = JSON.parse(moves(
+  JSON.stringify({
+    ...recordsGiven,
+    repository: "acme/shop",
+    branch: "main",
+    component: "shop",
+    channel: "stable",
+  }),
+  "",
   "2026-12-10T14:00:00Z",
 ));
 ```

@@ -201,7 +201,7 @@ pub fn rebuild(seams: &Seams, history: &History, ask: &RebuildAsk) -> SeamResult
             .filter(|e| e.channel.component_name() == component.name)
         {
             let kept = acted_reports(
-                seams.drive_store.as_ref(),
+                &crate::check::Chained(seams.drive_store.as_ref()),
                 &installation.name,
                 &component.name,
             )?;

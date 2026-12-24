@@ -195,7 +195,7 @@ fn each_wrong_key_file_answers_as_its_snapshot() {
             let dir = TempDir::new().unwrap();
             let path = dir.path().join("host");
             make(&path);
-            let answer = crate::wrong::answers([("sign".to_string(), sign(&host(&path)))]);
+            let answer = timber_fakes::wrong::answers([("sign".to_string(), sign(&host(&path)))]);
             insta::assert_snapshot!(
                 case,
                 answer.replace(&dir.path().display().to_string(), "<dir>")
@@ -303,6 +303,7 @@ fn listed_as(id: &str, public: &Path) -> NamedSigner {
         kinds: vec![ClaimKind::Provenance],
         checks: vec![],
         root: None,
+        installations: None,
     }
 }
 
@@ -517,6 +518,7 @@ fn listing(id: &str, key: &PrivateKey, before: Option<&str>) -> NamedSigner {
         kinds: vec![ClaimKind::Provenance, ClaimKind::Verdict],
         checks: vec![],
         root: None,
+        installations: None,
     }
 }
 
@@ -591,6 +593,7 @@ fn listed_x(verified_by: &str) -> NamedSigner {
         kinds: vec![ClaimKind::Provenance],
         checks: vec![],
         root: None,
+        installations: None,
     }
 }
 

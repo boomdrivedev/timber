@@ -165,9 +165,11 @@ fn carried(envelope: &Envelope) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use proptest::prelude::*;
+    use ssh_key::{PublicKey, SshSig};
     use timber_seams::{Digest, IN_TOTO};
+    use timber_verify::profiles::signer::host_key::pae;
 
-    use super::super::fixtures::{HOST, POOL};
+    use super::super::fixtures::{HOST, NAMED, NAMED_KEY, NAMED_STATEMENT, POOL};
     use super::*;
 
     /// An envelope of a payload type and a payload, with up to three
@@ -249,6 +251,37 @@ mod tests {
         assert_eq!(signature.signer, SignerId::new("forge"));
         assert_eq!(signature.material, Some(json!({ "bundle": POOL })));
         assert_eq!(write(&envelope), POOL.as_bytes());
+    }
+
+    /// sluice's example of a run that names its files is the one that
+    /// sluice fixed and signed: each file has its digest, the envelope
+    /// holds the statement beside it, and the signature is its signer's
+    /// over that statement.
+    #[test]
+    fn sluices_example_is_kept_as_sluice_signed_it() {
+        assert_eq!(
+            Digest::of(NAMED.as_bytes()).hex(),
+            "88fc02387ac44af1c362d53f74fa74305ba55a53e2763e01afa685e2f6ca5608"
+        );
+        assert_eq!(
+            Digest::of(NAMED_STATEMENT.as_bytes()).hex(),
+            "07643801ae37afdbf6eb892db4bffeebf782a8d23231f1cd17e45ae767348351"
+        );
+        let envelope = read(NAMED.as_bytes(), &SignerId::new("box")).unwrap();
+        assert_eq!(envelope.payload_type, IN_TOTO);
+        let held: Value = serde_json::from_slice(&envelope.payload).unwrap();
+        let decoded: Value = serde_json::from_str(NAMED_STATEMENT).unwrap();
+        assert_eq!(held, decoded);
+        let [signature] = <[Signature; 1]>::try_from(envelope.signatures).unwrap();
+        let signature = SshSig::from_pem(&signature.sig).unwrap();
+        PublicKey::from_openssh(NAMED_KEY)
+            .unwrap()
+            .verify(
+                "sluice-run",
+                &pae(&envelope.payload_type, &envelope.payload),
+                &signature,
+            )
+            .expect("the example's signature is its signer's");
     }
 
     #[test]
