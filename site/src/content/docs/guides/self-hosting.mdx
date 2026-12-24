@@ -1428,6 +1428,159 @@ operator makes the repository `timber/acme/site/cache/moon` once, or a
 template covering `timber/acme/site/`, before the first push, and the
 key needs no `ecr:CreateRepository` (C.1).
 
+### The check of the policy
+
+A policy that timber cannot apply is best refused before it merges.
+`timber check` reads four things of the checkout it runs in, committed or
+not:
+
+- `.config/timber.toml`;
+- each root's file that it names;
+- `.config/sluice.toml`, where the checkout holds one, through sluice's
+  own reader at the revision that timber is built with;
+- of `.github/workflows/`, `timber.yml`, `sluice.yml` and each workflow
+  that a signer of the policy names. With `--strict-workflows` it reads
+  every workflow there.
+
+It reads no bindings file, opens no key, credential or store, reaches no
+network and runs no program, so it runs in any checkout.
+
+It refuses each part of the policy that an apply reads and cannot take:
+
+- the components and the version rule;
+- the channels and the installations;
+- the claims that `[acceptance]` and each followed channel require;
+- `[workflow]`;
+- each installation's target: an adapter that neither the repository nor
+  timber defines, a setting that its adapter does not read, and an
+  installation that names `runs` and no `target`.
+
+It also refuses each rule of a release, below, that the checkout breaks.
+Three of them, on the steps of other workflows, hold only with
+`--strict-workflows`.
+
+It answers every refusal, each on a line that names the file, the entry
+and why, and exits 0 only where it refuses nothing. `--json` prints them
+as one document. `timber apply` reads the whole policy the same way at the
+branch's landed head, before anything else, and refuses the same policy
+in the same words, so one broken entry stops the apply of every
+installation.
+
+An adapter that only a host's bindings file defines is absent to the
+check, which cannot judge its settings. Write its definition in the
+repository's own `[adapters]`.
+
+**Other workflows.** With no flag, `timber check` opens no other workflow,
+so a repository that tests or deploys in workflows of its own passes with
+them as they are. `--strict-workflows` is for a repository that runs every
+publish, deploy, site build and check through its tools' own actions, and
+wants a workflow refused that does one by steps of its own or installs
+Nix:
+
+```console
+$ timber check --strict-workflows
+.github/workflows/ci.yml: job test, step 2: runs npm test, and a check runs as a task that a gate requires, never by a workflow's own step (a-workflow-runs-the-repositorys-tasks-with-the-tools-the-tree-pins)
+```
+
+A workflow that the check reads and that is no YAML is refused as
+unreadable, with the flag or without it.
+
+**The rules of a release.** A break of one is refused with the name of
+its rule, and the check exits 1 where nothing worse is refused:
+
+```console
+$ timber check
+.config/sluice.toml: [branches."bolt/*"]: requires no web:dist, which makes web.tar.gz, and a bolt's version carries each output that main's carries (a-bolts-merge-builds-the-same-files-as-a-merge-into-main)
+```
+
+- **`timber.yml` is timber's.** It means what `timber init actions` writes
+  from the checkout's policy: write it again with
+  `timber init actions --force`. Its comments and layout are the
+  repository's own, and its step may give
+  `registry: ${{ vars.TIMBER_REGISTRY }}`. A checkout needs the file where
+  an installation runs in `github-actions` or a signer is a workflow
+  `timber.yml`.
+- **With `--strict-workflows`, no other workflow publishes, deploys or
+  builds a site by steps of its own.** Take the step away: `timber.yml`
+  publishes and deploys, and a task that a gate requires builds. The list
+  of such steps is below.
+- **With `--strict-workflows`, no other workflow runs a check by steps of
+  its own.** Make the check a task that a gate requires, and take the step
+  away. The steps that a repository adds to `sluice.yml` count too. The
+  list of such steps is below, and where `.config/sluice.toml` names
+  `runner = "command"`, its `command` is one more.
+- **With `--strict-workflows`, no step installs Nix.** A job gets Nix from the setup that its policy
+  names, such as `setup = "devenv"` of a pool, which sluice's or timber's
+  action installs.
+- **Each output of a component is packed as a file and names its task.**
+  Write `"web.tar.gz" = "file"` in the component's `projections`, and
+  `task` in `[build.outputs."web.tar.gz"]`.
+- **Main's gate and each bolt's gate require each output's task.** Name
+  the task itself in the gate's `required`. A tag counts for no task, so
+  a gate that requires `#check-binary` names `web:dist` beside it.
+- **The acceptance asks each output its own task's verdict.** Where a
+  component names an output, `[acceptance]` requires the verdict of the
+  task that makes it, and provenance.
+- **Each workflow signer is the workflow that signs its kind.**
+  `timber.yml` signs provenance and promotions, and the workflow of a
+  pool of `.config/sluice.toml` signs verdicts, of the same repository. A
+  signer that names a ref names `refs/heads/main`. A key and a member's
+  listing are the repository's own choice.
+
+The rules of the gates, the acceptance and a verdict's signer hold only
+where the checkout has a `.config/sluice.toml`. `timber apply` judges no
+rule of a release, so a landed tree that breaks one is still applied.
+
+**What publishes, deploys, builds a site or runs a check.** With
+`--strict-workflows`, the check knows these steps, and no others:
+
+| Kind | What it names |
+|---|---|
+| Actions that publish or deploy | `actions/upload-pages-artifact`, `actions/deploy-pages`, `peaceiris/actions-gh-pages`, `JamesIves/github-pages-deploy-action`, `cloudflare/wrangler-action`, `softprops/action-gh-release`, `ncipollo/release-action`, `docker/build-push-action`, `docker/login-action`, `pypa/gh-action-pypi-publish`, `boomdrivedev/timber-action` |
+| Commands that publish, deploy or build a site | `timber publish`, `push`, `promote`, `apply` and `follow`; `npm`, `bun`, `pnpm` and `yarn publish`, and each one's `run build`; `astro build`; `cargo publish`; `gh release create` and `upload`; `docker push` and `login`; `oras push`; `skopeo copy`; `wrangler deploy` and `pages deploy` |
+| Actions that run a check | `pre-commit/action`, `golangci/golangci-lint-action`, `wagoid/commitlint-github-action`, `EmbarkStudios/cargo-deny-action`, `super-linter/super-linter` |
+| Commands that run a check | `moon run`, `r`, `check`, `c`, `ci`, `exec` and `x`; `sluice exec` and `job run`; `cargo test`, `nextest`, `clippy`, `fmt`, `check` and `deny`; `npm`, `pnpm`, `yarn` and `bun test`, and each one's `run test`, `run lint`, `run check`, `run typecheck` and `run format`; `go test` and `vet`; `playwright test`; `pre-commit run`; `openspec validate`; `nix flake check`; `convco check`; `vitest`, `jest`, `pytest`, `tox`, `eslint`, `prettier`, `biome`, `ruff`, `mypy`, `golangci-lint`, `shellcheck`, `actionlint`, `treefmt` and `commitlint` |
+| Nix, in `timber.yml` too | `cachix/install-nix-action`, `DeterminateSystems/nix-installer-action`, `DeterminateSystems/determinate-nix-action`, `nixbuild/nix-quick-install-action`; `nixos.org/nix/install` and `install.determinate.systems` in a script |
+
+A step that uses `boomdrivedev/timber-action/push` passes. The list is a
+net and no proof: a script of the repository's that publishes or runs a
+check, a composite action and a workflow of another repository pass.
+
+**What a pass does not say.** Three rules of a release are not checked
+yet, so look at each by hand:
+
+- that the runner has the task that `[build.outputs]` names;
+- that a component's paths hold every file its outputs are built from;
+- that each run of the merge queue ends with `timber push --left`.
+
+**The task.** A repository runs the check from a task of its own. Pin
+timber with the repository's other tools, and give the task the tag
+`check-timber` and no other. Its inputs name the policy, the roots' files,
+`.config/sluice.toml`, the workflows and the file that holds the pin, so
+that it runs again when any of them changes. In moon,
+with timber pinned by devenv:
+
+```yaml
+tasks:
+  policy:
+    command: 'timber check'
+    inputs:
+      - '/.config/timber.toml'
+      - '/.config/timber/roots/**/*'
+      - '/.config/sluice.toml'
+      - '/.github/workflows/**/*'
+      - '/devenv.nix'
+      - '/devenv.lock'
+    tags: [check-timber]
+    options: {runFromWorkspaceRoot: true}
+```
+
+In the same change, require `#check-timber` in each gate of the merge
+queue: a gate that requires a check no task gives lands nothing.
+`timber init` writes no task. A repository that holds its other workflows
+to the rules above writes `timber check --strict-workflows` as the task's
+command.
+
 ### The timber workflow
 
 `timber init actions` writes `.github/workflows/timber.yml` from the

@@ -894,6 +894,13 @@ pub trait Policy {
     /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
     fn first_counted(&self, revision: &Revision) -> SeamResult<Option<Revision>>;
 
+    /// The commit of timber's action that the policy at `revision`, a
+    /// landed revision, names for `.github/workflows/timber.yml` while
+    /// timber's release is stuck; none, never absent, where it names
+    /// none or the revision holds no policy
+    /// (a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build).
+    fn workflow_action(&self, revision: &Revision) -> SeamResult<Option<ActionCommit>>;
+
     /// What the policy in the checkout, committed or not, declares for
     /// timber's workflow. It is the one answer that is for the checkout
     /// and for no revision

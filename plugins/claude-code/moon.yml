@@ -8,6 +8,11 @@ tasks:
     command: 'bash tests/hooks.sh'
     inputs: ['scripts/**/*', 'tests/**/*', '/devenv.nix', '/devenv.lock']
     tags: [check-fast]
+  # Each skill is at its path. No skill is read.
+  skills:
+    command: 'bash tests/skills.sh'
+    inputs: ['skills/**/*', 'tests/**/*', '/devenv.nix', '/devenv.lock']
+    tags: [check-fast]
   # Claude Code validates the plugin's whole folder, so all of it is input.
   validate:
     command: '../validate.sh .'

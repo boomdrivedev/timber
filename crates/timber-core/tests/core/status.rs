@@ -1902,3 +1902,92 @@ fn where_a_version_runs_carries_the_installations_refusal_for_a_head_not_landed(
         "status reached the signer"
     );
 }
+
+// The versions part alone, as another tool on the host is answered it
+
+/// The versions part alone is the one the whole of status holds, over one
+/// binding: each version with its notes and what runs it.
+#[test]
+fn published_alone_is_the_part_the_whole_of_status_holds() {
+    let world = World::new();
+    let [_, (newer, index)] = running(&world, &["production"]);
+    reported_converged(
+        &world,
+        DEPLOYER,
+        ("production", &stable()),
+        (newer.as_str(), &index),
+        ("2026-12-05T14:02:11Z", ELEVEN),
+    );
+    let noted = published(&world).0;
+    let whole = asked(&world, &ask(&world));
+    let alone =
+        timber_core::published_versions(&world.fakes.seams(), &world.history(), &ask(&world));
+    assert_eq!(alone, whole.published);
+    assert_eq!(
+        runs_of(&whole, &newer),
+        Some(Ok(vec![runs_on(
+            "production",
+            "2026-12-05T14:02:11Z",
+            ELEVEN
+        )]))
+    );
+    let shown = alone.unwrap().components.remove(0).versions;
+    let shown = shown.iter().find(|s| s.entry.version == noted).unwrap();
+    assert!(matches!(shown.notes, Some(Ok(_))), "{shown:?}");
+}
+
+/// A landing that cannot be read is what runs each version, and leaves each
+/// version's notes answered.
+#[test]
+fn published_alone_answers_the_notes_where_the_landing_cannot_be_read() {
+    let world = World::new();
+    published(&world);
+    let words = "fatal: unable to access 'https://example.com/o/r.git/'";
+    world.fakes.landing.fault(
+        LandingOp::Landed,
+        Fault::Unreadable(words.into()),
+        Times::Once,
+    );
+    let alone =
+        timber_core::published_versions(&world.fakes.seams(), &world.history(), &ask(&world));
+    let shown = alone.unwrap().components.remove(0).versions.remove(0);
+    assert!(matches!(shown.notes, Some(Ok(_))), "{shown:?}");
+    let Some(Err(SeamError::Unreadable(u))) = shown.runs else {
+        panic!("a landing that cannot be read answered {:?}", shown.runs)
+    };
+    assert_eq!(u.said.as_deref(), Some(words));
+}
+
+/// Where nothing can render them, the publishes carry one answer as their
+/// notes, where they name any, and as what runs them, and never absent.
+#[test]
+fn published_unrendered_carries_one_answer_and_never_an_absent_one() {
+    let world = World::new();
+    kept(&world, entry("lib", "0.1.0", world.start.as_str()));
+    let (version, _) = published(&world);
+    let not = SeamError::absent(&Source::new(Seam::Host, "serve"), "checkout of o/r");
+    let answer = timber_core::versions::unrendered(&world.fakes.drive_store, &not).unwrap();
+    let [before, noted] = &answer.components[0].versions[..] else {
+        panic!("{answer:?}")
+    };
+    assert_eq!(before.notes, None, "a publish that names no notes");
+    assert_eq!(noted.entry.version, version);
+    let notes = noted.notes.clone().unwrap().unwrap_err();
+    for (what, answered) in [
+        (format!("the notes of lib {version}"), notes),
+        (
+            format!("what runs lib {version}"),
+            noted.runs.clone().unwrap().unwrap_err(),
+        ),
+        (
+            "what runs lib 0.1.0".into(),
+            before.runs.clone().unwrap().unwrap_err(),
+        ),
+    ] {
+        let SeamError::Unreadable(u) = answered else {
+            panic!("{what} answered {answered:?}")
+        };
+        assert_eq!(u.what, what);
+        assert_eq!(u.said, Some(not.to_string()));
+    }
+}
