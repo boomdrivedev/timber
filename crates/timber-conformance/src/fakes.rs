@@ -1023,8 +1023,9 @@ impl ProjectionRig for FakeProjectionRig {
     }
 }
 
-/// The fake target, which reads `at` of an installation's settings and
-/// no other key, and holds a marker of what it applied or holds none.
+/// The fake target, which reads `at`, `archive` and `files` of an
+/// installation's settings and no other key, the last two naming outputs,
+/// and holds a marker of what it applied or holds none.
 pub struct FakeTargetRig {
     pub target: FakeTarget,
     marker: bool,
@@ -1036,15 +1037,17 @@ impl FakeTargetRig {
     /// read.
     pub const REASON: &'static str = "the marker of what was applied is gone";
 
-    /// The one settings key the fake target reads, and the key the rig's
-    /// foreign settings add.
-    pub const READS: &'static str = "at";
+    /// The settings keys the fake target reads: `at`, the place that each
+    /// installation of the rig gives, and `archive` and `files`, which name
+    /// outputs, `files` required. And the key the rig's foreign settings
+    /// add, which it does not read.
+    pub const READS: [&'static str; 3] = ["at", "archive", "files"];
     pub const FOREIGN: &'static str = "token";
 
     /// A fake target that holds a marker of what it applied.
     pub fn new() -> Self {
         let target = FakeTarget::new();
-        target.reads([Self::READS, "archive", "files"]);
+        target.reads(Self::READS);
         target.names_outputs("archive", false);
         target.names_outputs("files", true);
         FakeTargetRig {
@@ -1075,7 +1078,7 @@ impl FakeTargetRig {
             name,
             channel: ChannelId::new(None, ChannelName::new(format!("channel-{n}"))),
             waits: false,
-            settings: json!({ Self::READS: format!("place-{n}") }),
+            settings: json!({ "at": format!("place-{n}") }),
         }
     }
 }

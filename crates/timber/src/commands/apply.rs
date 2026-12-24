@@ -179,7 +179,7 @@ mod tests {
         Claim, ClaimKind, DeclaredInstallation, Digest, DriveStore, Ecosystem, EcosystemName,
         IndexMeta, Manifest, Moved, NamedSigner, Promotion, Required, RequiredClaim, Revision,
         Running, Satisfied, Seam, Signer, SignerId, Source, Store, TargetProfile, TargetTable,
-        Version,
+        Version, FILE,
     };
 
     use super::*;
@@ -390,8 +390,9 @@ mod tests {
         }
 
         /// `swancloud-srv` at `version` tagged at the head and put in the
-        /// fake store, its one artifact carrying the builder's provenance;
-        /// the index's digest.
+        /// fake store, its one artifact the file of the output that
+        /// [`POLICY`] declares, carrying the builder's provenance; the
+        /// index's digest.
         fn published(&self, version: &str) -> Digest {
             let repo = git2::Repository::open(&self.repo).unwrap();
             let head = repo
@@ -402,7 +403,7 @@ mod tests {
             let store = &self.fakes.store;
             let version = Version::new(version);
             let meta = ArtifactMeta::new(
-                Ecosystem::new("eco"),
+                Ecosystem::new(FILE),
                 EcosystemName::new(COMPONENT),
                 version.clone(),
             )
@@ -540,10 +541,13 @@ mod tests {
 
         /// What the target was asked of what it runs, or to apply, in
         /// order: every operation but the credentials its settings name,
-        /// by which the reading of the policy judges those settings.
+        /// by which the reading of the policy judges those settings, and
+        /// which of them name outputs.
         fn ops(&self) -> Vec<TargetOp> {
             let calls = self.target.calls().into_iter().map(|c| c.op);
-            calls.filter(|op| *op != TargetOp::Credentials).collect()
+            calls
+                .filter(|op| !matches!(op, TargetOp::Credentials | TargetOp::Outputs))
+                .collect()
         }
 
         /// The digests of the report claims attached to `index`, in the
@@ -840,13 +844,19 @@ mod tests {
         assert_eq!(source_of(&hosts)["seam"], "drive_store", "{hosts}");
     }
 
-    /// A site's deploy that ends well is read back: the apply exits 0 with
+    /// A site's deploy, of the version's file that its installation names in
+    /// `archive`, that ends well is read back: the apply exits 0 with
     /// its report signed, and a second apply of the index it runs deploys
     /// nothing and answers the same report.
     #[test]
     fn a_site_deployed_exits_0_with_its_report_signed_and_is_not_deployed_again() {
         let s = Scratch::new();
-        s.declares("live", "beta", "cloudflare_workers", json!({}));
+        s.declares(
+            "live",
+            "beta",
+            "cloudflare_workers",
+            json!({ "archive": COMPONENT }),
+        );
         let mark = std::rc::Rc::new(std::cell::RefCell::new(None::<String>));
         let kept = mark.clone();
         let bun = StandIn::new("bun", move |call: &Call| {

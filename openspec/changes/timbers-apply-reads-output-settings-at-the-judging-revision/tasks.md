@@ -42,6 +42,14 @@ on. Names of files and functions are as they stand at this bolt's head, `823c1cb
 - [x] 4.8 In `targets.mdx`, under "The contract", where it holds for every target, say which revision each setting is read at: one that names an output at the revision whose gate judged the version's landing, where that revision declares the installation with the same target, and at the branch's landed head otherwise; every other setting at the head; so a changed list holds from the next landing's version on. Say that an apply answers absent, applying nothing, where the version lacks a named output, with the answer's words, and correct the passages on outputs an apply refuses, linking each target's own to it. Name no repository of ours. Check: `sluice exec main -- moon run site:build`
 - [x] 4.9 Lint the core, whose module is new. Check: `sluice exec main -- moon run core:lint`
 
+## 5. The standing tests, the script's tests and the gate
+
+- [x] 5.1 In the tests of `crates/timber/src/commands/apply.rs`, leave `TargetOp::Outputs` out in the helper `ops` beside `TargetOp::Credentials`, as the core's and the conformance suite's helpers do, and say so in its docs. Check: `sluice exec main -- moon run cli:test-files -- --lib an_installation_applied_prints_it_its_channel_the_version_its_index_and_the_report`
+- [x] 5.2 In the same tests, make the version's one artifact the file of the output its policy declares, and have the installation `live` of `a_site_deployed_exits_0_with_its_report_signed_and_is_not_deployed_again` name that output in `archive`; the check of the named outputs stays as it is. Check: `sluice exec main -- moon run cli:test-files -- --lib a_site_deployed_exits_0_with_its_report_signed_and_is_not_deployed_again`
+- [x] 5.3 In `crates/timber-conformance/src/fakes.rs`, make `FakeTargetRig::READS` every key the fake target reads, `at`, `archive` and `files`, and say so in its docs and the rig's. In `tests/suite/fakes.rs`, have `a_target_that_reads_a_key_not_its_own_fails_the_target_group` read those keys and the foreign one, and expect both scenarios that then fail, each with a reason that names `token`. Check: `sluice exec main -- moon run conformance:test-files -- --test suite a_target_that_reads_a_key_not_its_own_fails_the_target_group`
+- [ ] 5.4 Run the tests of `nix_cache_script.rs` once, which no gate runs, and write their result here. Check: `sluice exec main -- cargo test -p timber --features tools --test end_to_end nix_cache_script::`
+- [ ] 5.5 With all of it committed, run the gate once whole and mend what fails. Check: `sluice exec bolt/a-landing-is-published-accepted-and-applied-under-its-judging-revision`
+
 ## Workflow follow-up
 
 - Once main is in the bolt, compare each MODIFIED requirement of this change with its spec again before the archive.
