@@ -195,7 +195,7 @@ mod tests {
     };
 
     /// A wait that no step of a test reaches.
-    const LONG: Duration = Duration::from_secs(60);
+    const LONG: Duration = Duration::from_secs(20);
 
     /// A wait that a test lets pass.
     const SHORT: Duration = Duration::from_millis(300);
