@@ -100,14 +100,20 @@ impl SignerEntries {
             .filter(|by| by.revision != self.head);
         match counted {
             Some(by) => entries(names, &by.revision, &by.signers),
-            None => entries(names, &self.head, &self.at_head),
+            None => self.listed(names),
         }
+    }
+
+    /// The entries of `names` at the head, by which a new move counts each
+    /// claim, passing over a name the head lists no entry for.
+    pub fn listed(&self, names: Names<'_>) -> Vec<NamedSigner> {
+        entries(names, &self.head, &self.at_head)
     }
 
     /// The first of `names` that the head lists no entry for, with the
     /// head's revision; none where it lists each.
     pub fn unlisted(&self, names: Names<'_>) -> Option<(SignerId, Revision)> {
-        let listed = entries(names, &self.head, &self.at_head);
+        let listed = self.listed(names);
         names
             .signers
             .iter()

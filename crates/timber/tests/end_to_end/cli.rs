@@ -6,9 +6,11 @@
 //! command's main path through the built binary its own module's here.
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::scratch::{git_command, ssh_keygen, Scratch};
 use clap::Parser;
 use serde_json::Value;
 use tempfile::TempDir;
@@ -270,4 +272,111 @@ fn the_binary_names_its_revision_and_its_build() {
             timber::BUILD
         )
     );
+}
+
+/// The identity the host of the test below publishes as.
+const PUBLISHER: &str = "publisher";
+
+/// A signer listed by a key that no signer profile the host binds reads,
+/// among those acceptance names at the branch's landed head, which is the
+/// version's revision, ends the built binary's verify unreadable, naming
+/// the signer and its listing
+/// (a-listed-signer-that-cannot-be-read-is-unreadable). The repository
+/// lands on its plain branch and declares no outputs, so its version's
+/// notes alone carry a claim.
+#[test]
+fn verify_names_a_listing_that_no_bound_profile_reads() {
+    let scratch = Scratch::new();
+    let repo = &scratch.repo;
+    repo.git(&["config", "branch.main.remote", "origin"]);
+    repo.git(&["config", "branch.main.merge", "refs/heads/main"]);
+    scratch.named("agentplot/plain");
+
+    let (home, config, state) = (
+        scratch.path().join("home"),
+        scratch.path().join("config"),
+        scratch.path().join("state"),
+    );
+    let key = home.join(".config/timber/signing");
+    fs::create_dir_all(key.parent().unwrap()).unwrap();
+    let made = Command::new(ssh_keygen())
+        .args([
+            "-q",
+            "-t",
+            "ed25519",
+            "-N",
+            "",
+            "-C",
+            "host@publisher",
+            "-f",
+        ])
+        .arg(&key)
+        .output()
+        .unwrap();
+    assert!(made.status.success(), "{made:?}");
+    fs::set_permissions(&key, fs::Permissions::from_mode(0o600)).unwrap();
+    let public = fs::read_to_string(key.with_extension("pub")).unwrap();
+    fs::create_dir_all(config.join("timber")).unwrap();
+    fs::write(
+        config.join("timber/config.toml"),
+        format!(
+            "[store]\nlayout = {:?}\n\n\
+             [landing]\nbranch = {{ remote = \"origin\" }}\n\n\
+             [signing]\nsigner = \"{PUBLISHER}\"\nkey = \"~/.config/timber/signing\"\n",
+            scratch.path().join("layout").display().to_string()
+        ),
+    )
+    .unwrap();
+
+    repo.write(
+        ".config/timber.toml",
+        &format!(
+            "[signers.{PUBLISHER}]\nssh = \"{}\"\nkinds = [\"provenance\"]\n\n\
+             [signers.x]\nkey = \"hello\"\nkinds = [\"provenance\"]\n\n\
+             [acceptance]\nrequire = [{{ kind = \"provenance\", \
+             signers = [\"{PUBLISHER}\", \"x\"] }}]\n",
+            public.trim()
+        ),
+    );
+    let landed = repo.commit("feat: a feature");
+    repo.push();
+
+    let timber = |args: &[&str]| -> (Option<i32>, Value) {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_timber"));
+        for (name, _) in std::env::vars_os() {
+            let name = name.to_string_lossy().to_string();
+            if name.starts_with("SLUICE_") || name.starts_with("MOON_") {
+                command.env_remove(&name);
+            }
+        }
+        for (name, value) in git_command().get_envs() {
+            match value {
+                Some(value) => command.env(name, value),
+                None => command.env_remove(name),
+            };
+        }
+        let out = command
+            .args(args)
+            .current_dir(&repo.path)
+            .env("HOME", &home)
+            .env("XDG_CONFIG_HOME", &config)
+            .env("XDG_STATE_HOME", &state)
+            .output()
+            .expect("the binary runs");
+        let printed = serde_json::from_slice(&out.stdout)
+            .unwrap_or_else(|e| panic!("timber {args:?} printed no JSON document ({e}): {out:?}"));
+        (out.status.code(), printed)
+    };
+    let (code, published) = timber(&["publish", &landed, "--json"]);
+    assert_eq!(code, Some(0), "{published}");
+    let version = &published["value"]["components"][0]["value"];
+    assert_eq!(version["revision"], landed.as_str(), "{published}");
+    let version = version["version"].as_str().expect("a version");
+
+    let (code, verified) = timber(&["verify", version, "--json"]);
+    assert_eq!(code, Some(3), "{verified}");
+    assert_eq!(verified["answer"], "unreadable", "{verified}");
+    let words = verified.to_string();
+    assert!(words.contains("hello"), "{verified}");
+    assert!(words.contains("signer x"), "{verified}");
 }

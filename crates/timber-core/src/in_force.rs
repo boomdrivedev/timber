@@ -1,5 +1,6 @@
 //! `timber policy`: the policy in force at the governed branch's landed
-//! head, as the policy seam answers it: what acceptance and a layout
+//! head, as the policy seam answers it: what acceptance, as a move to the
+//! head's own version is judged by it, and a layout
 //! require, how long cache entries are kept
 //! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed), and
 //! every channel the channels answer lists, the givens beside the
@@ -23,12 +24,15 @@
 
 use serde::{Deserialize, Serialize, Serializer};
 use timber_seams::{
-    Audience, Branch, DeclaredChannel, HeldChannel, Keeping, Read, Required, Revision, SeamResult,
-    Seams,
+    Audience, Branch, DeclaredChannel, HeldChannel, Keeping, Policy, Read, Required, RequiredClaim,
+    Revision, SeamError, SeamResult, Seams,
 };
 
 use crate::counted::{self, Counted};
-use crate::{answer_json, policy_at, policy_channels_at, History, Landed};
+use crate::landed::Judging;
+use crate::{
+    answer_json, policy_at, policy_channels_at, At, History, Landed, Names, SignerEntries,
+};
 
 /// What the policy in force is asked: the branch whose landed head holds
 /// the policy.
@@ -43,6 +47,13 @@ pub struct InForceAsk {
 pub struct InForce {
     pub branch: Branch,
     pub revision: Revision,
+    /// The revision acceptance was read at: the judging revision of the
+    /// head's landing, or the head where the landing names none
+    /// (each-check-of-a-move-works-out-the-acceptance).
+    pub acceptance_at: Revision,
+    /// What a new move to the head's own version is judged by: the claims
+    /// at `acceptance_at`, each with its signers' entries at the head, a
+    /// signer the head no longer lists left out.
     #[serde(serialize_with = "one_answer")]
     pub acceptance: SeamResult<Required>,
     #[serde(serialize_with = "one_answer")]
@@ -107,7 +118,8 @@ fn one_answer<T: Serialize, S: Serializer>(
 /// (publish-refuses-a-revision-that-has-not-landed), and the history's
 /// or the landing's own answer where the head cannot be read
 /// (the-policy-is-read-from-a-landed-revision,
-/// a-channel-is-its-component-and-its-name). Acceptance, a layout, the
+/// a-channel-is-its-component-and-its-name). Acceptance is asked at the
+/// head's judging revision ([`accepted`]). A layout, the
 /// keeping time of cache entries, the channels with the givens held off,
 /// and each channel's policy are each asked of the policy seam at the
 /// landed revision and answered as it answers them; each channel's counted
@@ -144,13 +156,42 @@ pub fn in_force(seams: &Seams, history: &History, ask: &InForceAsk) -> SeamResul
             .collect(),
         held: answer.held,
     });
+    let judging = landed.judging();
     Ok(InForce {
         branch: ask.branch.clone(),
         revision: head,
-        acceptance: policy_at(policy, &landed, &Audience::Acceptance),
+        acceptance_at: judging.revision().clone(),
+        acceptance: accepted(policy, &landed, &judging),
         layout: policy_at(policy, &landed, &Audience::Layout),
         cache: policy.cache_kept(landed.revision()),
         channels,
         signed_policies: signed.map(|held| held.read),
+    })
+}
+
+/// What each version requires as a new move to the version at `at_head`
+/// is judged by it: the claims at `judging`, its judging revision, absent
+/// naming that revision where the policy there declares none, each with its
+/// signers' entries at the head, passing over a signer the head no longer
+/// lists, through which no new move counts a claim ([`SignerEntries`]).
+/// Where the head's signers cannot be read, that is this part's answer
+/// (each-check-of-a-move-works-out-the-acceptance,
+/// a-claim-counts-only-through-a-signer-the-policy-names).
+fn accepted(policy: &dyn Policy, at_head: &Landed, judging: &Judging) -> SeamResult<Required> {
+    let read_at = judging.revision();
+    let required = policy_at(policy, judging, &Audience::Acceptance).map_err(|not| match not {
+        SeamError::Absent(a) => SeamError::absent(&a.source, format!("{} at {read_at}", a.what)),
+        other => other,
+    })?;
+    let entries = SignerEntries::at_head(policy, at_head.revision(), read_at)?;
+    let claims = required.claims().iter().map(|claim| RequiredClaim {
+        signers: entries.listed(Names {
+            signers: &claim.signers,
+            read_at,
+        }),
+        ..claim.clone()
+    });
+    Ok(Required::Acceptance {
+        claims: claims.collect(),
     })
 }

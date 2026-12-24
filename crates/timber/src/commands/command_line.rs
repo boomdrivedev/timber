@@ -2876,6 +2876,26 @@ fn policy_shows_a_verdict_asked_of_built_artifacts_alone() {
     assert_eq!(claims[1]["asked_of"], "built", "{claims}");
 }
 
+/// The head's landing names a judging revision: the text says acceptance
+/// was read there, and the JSON carries it as `acceptance_at`, the core's
+/// answer value for value.
+#[test]
+fn policy_names_the_revision_that_judged_the_head() {
+    let host = Host::new();
+    let (lines, json) = policy_lines(&host);
+    assert!(lines.contains(&"acceptance".to_string()), "{lines:?}");
+    assert_eq!(json["value"]["acceptance_at"], host.head.as_str());
+
+    let judging = Revision::new("4f2a9c1");
+    host.fakes
+        .landing
+        .land_judged(&Branch::new("main"), &host.head, &judging);
+    let (lines, json) = policy_lines(&host);
+    let line = format!("acceptance, read at 4f2a9c1, which judged {}", host.head);
+    assert!(lines.contains(&line), "{lines:?}");
+    assert_eq!(json["value"]["acceptance_at"], "4f2a9c1");
+}
+
 #[test]
 fn policy_shows_the_givens_held_off_beneath_the_table_with_their_lines() {
     let host = Host::new();
