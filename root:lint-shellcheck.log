@@ -1,0 +1,25 @@
+--- stdout ---
+
+In nix/check-build-log.sh line 27:
+  echo 'nix:build: what the two builds share is `shared` in flake.nix' >&2
+       ^-- SC2016 (info): Expressions don't expand in single quotes, use double quotes for that.
+
+
+In nix/check.sh line 74:
+  TIMBER_TREES="{\"code\": \"$scratch/code\", \"lock\": \"$scratch/lock\"}"
+                ^-----------^ SC2089 (warning): Quotes/backslashes will be treated literally. Rewrite using set/"$@" or functions.
+
+
+In nix/check.sh line 75:
+  export TIMBER_TREES
+         ^----------^ SC2090 (warning): Quotes/backslashes in this variable will not be respected.
+
+
+In nix/tests/libraries.sh line 38:
+printf '%s\n' "$own" '    Finished `release` profile' >"$log"
+                     ^-- SC2016 (info): Expressions don't expand in single quotes, use double quotes for that.
+
+For more information:
+  https://www.shellcheck.net/wiki/SC2089 -- Quotes/backslashes will be treate...
+  https://www.shellcheck.net/wiki/SC2090 -- Quotes/backslashes in this variab...
+  https://www.shellcheck.net/wiki/SC2016 -- Expressions don't expand in singl...
