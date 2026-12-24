@@ -6,9 +6,10 @@
 //! timber-runs-in-a-ci-job-by-its-own-action,
 //! a-tool-runs-in-a-workflow-only-as-one-step-of-its-own-action).
 //!
-//! The text is made from the governed branch, the channel patterns and
-//! the commit of timber's action the policy names at its landed head
-//! alone (the-policy-is-read-from-a-landed-revision,
+//! The text is made from the governed branch, and from the channel
+//! patterns and the commit of timber's action that the policy in the
+//! checkout names, committed or not, so the policy and the workflow land
+//! in one merge (the-policy-is-read-from-a-landed-revision,
 //! each-bolt-moves-an-alpha-channel-of-its-own): the step names that
 //! commit by its full hash while timber's release is stuck, and `v1`
 //! where the policy names none
@@ -26,19 +27,19 @@
 //! with the credentials its target names, which that installation's own
 //! store holds (timber-gets-each-credential-through-secretspec): asked of
 //! its target, which reads its own settings and no credential
-//! (timber-keeps-no-credential). It asks the landing, the policy and the
-//! targets, and writes nothing: the command writes the file the answer
+//! (timber-keeps-no-credential). It asks the policy and the targets, never
+//! the landing, and writes nothing: the command writes the file the answer
 //! carries, and every surface renders this one answer
 //! (every-surface-renders-the-one-cores-answer).
 
 use serde::{Deserialize, Serialize};
 use timber_seams::{
     ActionCommit, AppliedBy, Branch, BranchPattern, ChannelPattern, ComponentName, CredentialName,
-    DeclaredInstallation, Installation, InstallationName, Revision, Seam, SeamError, SeamResult,
-    Seams, Source, Why,
+    DeclaredInstallation, Installation, InstallationName, Seam, SeamError, SeamResult, Seams,
+    Source, Why, WorkflowPolicy,
 };
 
-use crate::{declared, policy_channels_at, History, Landed, Targets, BOUND};
+use crate::{Targets, BOUND};
 
 /// Where the workflow is written, under the checkout's root.
 pub const WORKFLOW: &str = ".github/workflows/timber.yml";
@@ -60,8 +61,8 @@ pub const ACTION_REPOSITORY: &str = "boomdrivedev/timber-action";
 /// the job's `contents: write` lets the token make.
 pub const GITHUB_RELEASE: &str = "github_release";
 
-/// What the workflow is asked: the branch whose landed head holds the
-/// policy it is made from.
+/// What the workflow is asked: the governed branch, whose pushes it runs
+/// on.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ActionsAsk {
     pub branch: Branch,
@@ -80,8 +81,8 @@ pub struct WorkflowInstallation {
     pub job_token: Vec<CredentialName>,
 }
 
-/// The workflow made from the policy at `revision`, the branch's landed
-/// head: the branch patterns its push and deletion triggers name, each
+/// The workflow made from the policy in the checkout: the governed
+/// branch, whose pushes it runs on; the branch patterns its push and deletion triggers name, each
 /// once in order by prefix; the commit of timber's action the policy
 /// names, none where it names none; each installation applied in CI, by
 /// component and then name, with the credentials its
@@ -91,7 +92,6 @@ pub struct WorkflowInstallation {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ActionsWorkflow {
     pub branch: Branch,
-    pub revision: Revision,
     pub branches: Vec<BranchPattern>,
     pub action: Option<ActionCommit>,
     pub installations: Vec<WorkflowInstallation>,
@@ -111,13 +111,10 @@ fn policy() -> Source {
     Source::new(Seam::Policy, BOUND)
 }
 
-/// The workflow made from the policy at `ask.branch`'s head, in this
-/// order: the head, once the landing says the branch landed it, refused
-/// naming the branch and the revision before the policy is asked where it
-/// has not (the-policy-is-read-from-a-landed-revision); the channels
-/// answer, its patterns; the installations; the components declared; the
-/// commit of timber's action; and,
-/// for each installation whose apply runs in `github-actions` and that
+/// The workflow made from what the policy in the checkout declares for
+/// it (the-policy-is-read-from-a-landed-revision), in this order: the
+/// policy's one answer, its patterns, its installations and the commit of
+/// timber's action; and, for each installation whose apply runs in `github-actions` and that
 /// names a target, the credentials its target answers, the target found
 /// as an apply finds it. A refused, unreadable or absent answer of any of
 /// these is the answer, and nothing after it is asked. Two installations
@@ -125,23 +122,21 @@ fn policy() -> Source {
 /// any target is asked: the job names its set of secrets by the
 /// installation's name alone, and GitHub keeps one of a name in a
 /// repository.
-pub fn actions(seams: &Seams, history: &History, ask: &ActionsAsk) -> SeamResult<ActionsWorkflow> {
-    let head = history.head(&ask.branch)?;
-    let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &head)?;
-    let channels = policy_channels_at(seams.policy.as_ref(), &landed)?;
-    let declared_installations = seams.policy.installations(landed.revision())?;
-    declared(seams, &landed)?;
-    let action = seams.policy.workflow_action(landed.revision())?;
+pub fn actions(seams: &Seams, ask: &ActionsAsk) -> SeamResult<ActionsWorkflow> {
+    let WorkflowPolicy {
+        patterns,
+        installations,
+        action,
+    } = seams.policy.workflow()?;
     let written = written_from(
         &ask.branch,
-        channels.patterns,
-        declared_installations,
+        patterns,
+        installations,
         Targets::bound_in(seams),
         action.as_ref(),
     )?;
     Ok(ActionsWorkflow {
         branch: ask.branch.clone(),
-        revision: head,
         branches: written.branches,
         action,
         installations: written.installations,
@@ -153,7 +148,7 @@ pub fn actions(seams: &Seams, history: &History, ask: &ActionsAsk) -> SeamResult
 /// `branch`, which a push of runs it, the channel `patterns`, the
 /// `declared` installations, whose targets are found among `targets`, and
 /// the commit of timber's `action` it names. [`actions`] makes it of the
-/// policy at a landed revision, and `timber check` of a checkout's, to hold
+/// policy in the checkout, and `timber check` of the same policy, to hold
 /// the checkout's file to it.
 pub fn written_from(
     branch: &Branch,
@@ -278,8 +273,9 @@ fn branch_entry(branch: &Branch) -> String {
     }
 }
 
-/// The workflow's bytes, line by line in a fixed order: the header naming
-/// the governed branch; the triggers, a push of the branch and of each
+/// The workflow's bytes, line by line in a fixed order: the header saying
+/// that it is written from the policy beside it, and naming the governed
+/// branch; the triggers, a push of the branch and of each
 /// branch a pattern names, their deletion where a pattern is declared,
 /// and the cloud's dispatch with its six inputs; no permission for the
 /// workflow; and the one job, its condition on a deletion where a pattern
@@ -299,9 +295,7 @@ fn text(
 ) -> String {
     let mut lines: Vec<String> = Vec::new();
     let mut line = |text: &str| lines.push(text.to_string());
-    line(&format!(
-        "# Written by `timber init actions` from the policy at {branch}'s landed head:"
-    ));
+    line("# Written by `timber init actions` from the policy beside it:");
     line(&format!(
         "# a push of {branch} or of a branch that a channel pattern names, the"
     ));

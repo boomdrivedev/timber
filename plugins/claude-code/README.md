@@ -58,9 +58,10 @@ through `timber apply` and its adapter; and which acts are a person's.
 `setting-up-timber` loads when a session sets timber up, writes or
 explains `.config/timber.toml` or `.github/workflows/timber.yml`, or
 meets a publish refused naming its registry or its drive. It teaches
-each table of the policy, that the policy lands before `timber init
-actions` writes the workflow whole, which no one edits by hand, and that
-a job learns its registry when it signs in.
+each table of the policy, that `timber init actions` writes the workflow
+whole from the policy in the checkout, so that both land in one change
+and no one edits the workflow by hand, and that a job learns its registry
+when it signs in.
 
 `plugin-claude-code:validate` reads the skills in the pinned Claude
 Code's strict validation, and `plugin-claude-code:skills`

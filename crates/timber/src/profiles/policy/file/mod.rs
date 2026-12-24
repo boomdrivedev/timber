@@ -1,16 +1,19 @@
 //! The policy seam bound to the policy file: `.config/timber.toml` read
 //! with git from the tree of the revision asked, never from a checkout
 //! (the-policy-is-read-from-a-landed-revision), and each root file that it
-//! names from the same tree. `timber check` alone reads a checkout's,
-//! through [`PolicyFile::read_in`], which governs nothing and is no
-//! operation of the seam. This profile is git's half alone: the reading
+//! names from the same tree, but for one answer: what the policy declares
+//! for timber's workflow is read from the checkout's working tree, with no
+//! git, since the workflow is made there and lands with it. Beside the
+//! seam, `timber check` reads a checkout's, through
+//! [`PolicyFile::read_in`], which governs nothing and is no operation of
+//! the seam. This profile takes the files alone: the reading
 //! of the file's text, its words and its answers, is timber-verify's
 //! [`policy`](timber_verify::policy), which the check of a followed
 //! channel's moves reads the same file through with no checkout
 //! (a-follower-counts-a-followed-move-only-where-the-publishers-check-would).
 //!
-//! Every operation begins by reading the givens' fragment and resolving the
-//! revision in the repository, so a fragment or a repository that cannot be
+//! Every operation at a revision begins by reading the givens' fragment and
+//! resolving the revision in the repository, so a fragment or a repository that cannot be
 //! read answers unreadable with the parser's or git's words before any
 //! absent (absent-refused-and-unreadable-are-three-answers). The first
 //! policy is read along the revision's first-parent line, from the
@@ -18,16 +21,17 @@
 //! (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
 
 use std::ffi::OsStr;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use timber_core::reading::{followed, Stated};
 use timber_seams::{
     ActionCommit, Audience, ChannelPattern, Declarations, DeclaredInstallation, Keeping,
     NamedSigner, Policy, PolicyChannels, Required, Revision, SeamError, SeamResult, SignedOver,
-    Source,
+    Source, WorkflowPolicy,
 };
 pub use timber_verify::policy::POLICY_FILE;
-use timber_verify::policy::{source, AtRevision, Givens, GIVENS};
+use timber_verify::policy::{in_the_checkout, source, Givens, Parsed, ReadFrom, GIVENS};
 
 use crate::profiles::run::{Ran, Tool, GIT_REPOSITORY_ENV};
 
@@ -122,18 +126,49 @@ impl PolicyFile {
         self.givens.as_ref().map_err(Clone::clone)
     }
 
+    /// The file at `path` in the working tree, `None` where it holds no
+    /// file there; unreadable naming the file and the checkout, with the
+    /// system's words, where it is there and cannot be read.
+    fn in_checkout(&self, path: &str) -> SeamResult<Option<Vec<u8>>> {
+        match std::fs::read(self.repository.join(path)) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(SeamError::unreadable(
+                self.source(),
+                in_the_checkout(path),
+                Some(e.to_string()),
+            )),
+        }
+    }
+
+    /// The policy file in the checkout's working tree, committed or not,
+    /// with the fragment beneath it, judged as a revision's is, each root
+    /// it names read from the same tree; no git is run. Only
+    /// [`PolicyFile::workflow`] asks it
+    /// (the-policy-is-read-from-a-landed-revision).
+    fn checkout(&self) -> SeamResult<Parsed> {
+        let givens = self.givens()?.clone();
+        let text = self.in_checkout(POLICY_FILE)?;
+        Parsed::new(ReadFrom::Checkout, givens, text, &|path| {
+            self.in_checkout(path)
+        })
+    }
+
     /// The policy file at `revision` with the fragment beneath it: the
     /// fragment read first, then the revision resolved and its tree's
     /// file taken with git, and the text judged apart from git, each root
     /// it names taken with git from the same tree, never from a checkout
     /// (the-policy-is-read-from-a-landed-revision, 143).
-    fn at(&self, revision: &Revision) -> SeamResult<AtRevision> {
+    fn at(&self, revision: &Revision) -> SeamResult<Parsed> {
         let givens = self.givens()?.clone();
         let commit = self.commit(revision)?;
         let text = self.blob(&commit, POLICY_FILE)?;
-        AtRevision::new(revision.clone(), givens, text, &|path| {
-            self.blob(&commit, path)
-        })
+        Parsed::new(
+            ReadFrom::Revision(revision.clone()),
+            givens,
+            text,
+            &|path| self.blob(&commit, path),
+        )
     }
 
     /// What the policy file in the working tree whose root is `checkout`
@@ -164,7 +199,7 @@ impl PolicyFile {
             ));
         };
         let givens = self.givens()?.clone();
-        let (read, signers) = AtRevision::parted(None, givens, Some(text), &blob)?;
+        let (read, signers) = Parsed::parted(ReadFrom::Checked, givens, Some(text), &blob)?;
         let required =
             |audience: Audience| signers.clone().and_then(|_| read.policy_for(&audience));
         let installations = read.installations();
@@ -267,10 +302,7 @@ pub(crate) fn in_working_tree(
 /// The first of `line`, oldest first, whose policy lets a member claim a
 /// promotion, as `at` reads it; none where none does. A revision whose
 /// policy cannot be read lets none.
-fn first_of(
-    line: &[Revision],
-    at: &dyn Fn(&Revision) -> SeamResult<AtRevision>,
-) -> Option<Revision> {
+fn first_of(line: &[Revision], at: &dyn Fn(&Revision) -> SeamResult<Parsed>) -> Option<Revision> {
     line.iter()
         .find(|revision| at(revision).is_ok_and(|read| !read.signed_over().members.is_empty()))
         .cloned()
@@ -307,5 +339,9 @@ impl Policy for PolicyFile {
 
     fn workflow_action(&self, revision: &Revision) -> SeamResult<Option<ActionCommit>> {
         self.at(revision)?.workflow_action()
+    }
+
+    fn workflow(&self) -> SeamResult<WorkflowPolicy> {
+        self.checkout()?.workflow()
     }
 }

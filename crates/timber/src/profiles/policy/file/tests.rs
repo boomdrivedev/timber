@@ -1,5 +1,6 @@
 //! What this profile reads with git: the line of the revisions that change
-//! the policy file, and timber's own policy as the tree holds it. git's
+//! the policy file, and timber's own policy as the tree holds it; and what
+//! it reads of a working tree with none. git's
 //! answers are held in memory, so no test starts git; the profile's
 //! reading with git, and the policy seam's contract over the file, are the
 //! contract test's, `tests/end_to_end/policy_file.rs`, and the reading of
@@ -8,18 +9,23 @@
 use std::collections::BTreeMap;
 
 use timber_seams::{
-    AgentRules, AppliedBy, BuildTask, ChannelId, ChannelName, ClaimKind, ComponentName,
-    DeclaredChannel, Ecosystem, InstallationName, OutputName, PromotionPolicy, SetupName,
-    TargetProfile, TargetTable, Team,
+    AgentRules, AppliedBy, BranchPattern, BuildTask, ChannelId, ChannelName, ClaimKind,
+    ComponentName, DeclaredChannel, Ecosystem, InstallationName, OutputName, PromotionPolicy,
+    SetupName, TargetProfile, TargetTable, Team,
 };
 
 use super::*;
 
 /// The policy file `text` at `revision`, with the shipped fragment beneath
 /// it and `acme`'s root at [`ACME`].
-fn read(text: &str, revision: &Revision) -> SeamResult<AtRevision> {
-    AtRevision::new(
-        revision.clone(),
+fn read(text: &str, revision: &Revision) -> SeamResult<Parsed> {
+    read_from(ReadFrom::Revision(revision.clone()), text)
+}
+
+/// The policy file `text` as [`read`] reads it, from the tree `from` names.
+fn read_from(from: ReadFrom, text: &str) -> SeamResult<Parsed> {
+    Parsed::new(
+        from,
         Givens::shipped()?,
         Some(text.as_bytes().to_vec()),
         &|path| Ok((path == ACME).then(trusted_root)),
@@ -281,8 +287,8 @@ fn stated_in(tree: &tempfile::TempDir) -> SeamResult<Stated> {
 /// where the file cannot be read there.
 fn landed(text: &str, files: &[(&str, &[u8])]) -> Stated {
     let at = Revision::new(OWN_AT);
-    let read = AtRevision::new(
-        at.clone(),
+    let read = Parsed::new(
+        ReadFrom::Revision(at.clone()),
         Givens::shipped().unwrap(),
         Some(text.as_bytes().to_vec()),
         &|path| {
@@ -540,6 +546,97 @@ fn read_in_a_pattern_that_cannot_be_read_hides_no_signer() {
     assert_eq!(read.signers.unwrap().len(), 1);
 }
 
+// Requirement: The workflow's policy is read from the working tree
+
+/// A scratch folder that is no git repository, with each of `files`
+/// written at its path, and the profile over it. Every answer from it is
+/// read with no git and no commit.
+fn checkout(files: &[(&str, &[u8])]) -> (tempfile::TempDir, PolicyFile) {
+    let tree = working_tree(files);
+    let policy = PolicyFile::new(tree.path());
+    (tree, policy)
+}
+
+/// The workflow's policy of a checkout that holds `files`, which is
+/// unreadable: what could not be read, and the words said of it.
+fn unreadable_checkout(files: &[(&str, &[u8])]) -> (String, String) {
+    let (_dir, policy) = checkout(files);
+    match policy.workflow() {
+        Err(SeamError::Unreadable(u)) => (u.what, u.said.unwrap_or_default()),
+        other => panic!("answered {other:?}, not unreadable"),
+    }
+}
+
+/// The commit of timber's action a fix's build is named by.
+const FIX_BUILD: &str = "fabbb83656819180dfba44bc2a50f23e4aa0e7ed";
+
+/// A file not committed declares the workflow's policy: its pattern, its
+/// installation and the commit of timber's action
+/// (the-policy-is-read-from-a-landed-revision).
+#[test]
+fn the_workflows_policy_is_the_working_trees_file_not_committed() {
+    let text = format!(
+        "[channels.\"alpha/*\"]\nbranches = \"bolt/*\"\n\n\
+         [installations.cache]\nchannel = \"beta\"\nruns = {{ ci = \"github-actions\" }}\n\n\
+         [workflow]\naction = \"{FIX_BUILD}\"\n"
+    );
+    let (_dir, policy) = checkout(&[(POLICY_FILE, text.as_bytes())]);
+    let answer = policy.workflow().unwrap();
+    assert_eq!(
+        answer.patterns,
+        [ChannelPattern {
+            component: None,
+            name: "alpha/*".into(),
+            branches: BranchPattern::new("bolt/*"),
+        }]
+    );
+    let [cache] = answer.installations.as_slice() else {
+        panic!("{:?}", answer.installations)
+    };
+    assert_eq!(cache.name.as_str(), "cache");
+    assert_eq!(cache.channel, id(None, "beta"));
+    assert_eq!(
+        cache.applied_by,
+        Some(AppliedBy::Ci("github-actions".into()))
+    );
+    assert_eq!(answer.action, Some(ActionCommit::new(FIX_BUILD)));
+}
+
+/// A working tree with no policy file declares nothing, and is not
+/// absent.
+#[test]
+fn the_workflows_policy_is_empty_where_the_working_tree_holds_no_file() {
+    let (_dir, policy) = checkout(&[]);
+    assert_eq!(policy.workflow(), Ok(WorkflowPolicy::default()));
+}
+
+/// A policy file that is there and cannot be read, here a folder, is
+/// unreadable, never a policy that declares nothing.
+#[test]
+fn the_workflows_policy_of_a_file_that_cannot_be_read_is_unreadable() {
+    let (what, said) = unreadable_checkout(&[(&format!("{POLICY_FILE}/held"), b"")]);
+    assert_eq!(what, format!("{POLICY_FILE} in the checkout"));
+    assert!(!said.is_empty());
+}
+
+/// A root file is read from the working tree beside the policy, and one
+/// the checkout lacks is unreadable naming the policy file, the checkout,
+/// its table and its path.
+#[test]
+fn the_workflows_policy_reads_each_root_from_the_working_tree() {
+    let text = chuck_under_acme();
+    let (_dir, policy) = checkout(&[(POLICY_FILE, text.as_bytes()), (ACME, &trusted_root())]);
+    assert_eq!(policy.workflow(), Ok(WorkflowPolicy::default()));
+
+    let (what, said) = unreadable_checkout(&[(POLICY_FILE, text.as_bytes())]);
+    assert_eq!(what, format!("{POLICY_FILE} in the checkout"));
+    assert!(said.contains("[roots.acme]"), "{said}");
+    assert!(
+        said.contains(&format!("the checkout holds no file {ACME}")),
+        "{said}"
+    );
+}
+
 // Requirement (releases): timber and its site are the components of
 // timber's policy
 
@@ -560,8 +657,8 @@ mod timbers_own;
 /// applied by GitHub Actions through the target `github_release`, the
 /// installation `live` of `site`, applied by GitHub Actions under proto
 /// through `cloudflare_workers`, `beta` and `stable` as given for each
-/// component, and the commit of timber's action that timber.yml names
-/// while timber's release is stuck (the change timbers-github-release-follows-beta,
+/// component, and no commit of timber's action, since timber.yml names it
+/// at `v1` (the change timbers-github-release-follows-beta,
 /// a-site-is-a-component-that-timber-publishes-and-applies,
 /// a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build). The publish
 /// runs a released timber, and this holds the tree's timber to the same
@@ -694,9 +791,7 @@ fn timbers_own_policy_reads() {
     );
     assert_eq!(
         policy.workflow_action(),
-        Ok(Some(ActionCommit::new(
-            "80a7b3ab2dbf9746b7fea6bd0ac36c1e24b8348b"
-        ))),
-        "timber's [workflow] action"
+        Ok(None),
+        "timber's policy names no [workflow] action"
     );
 }

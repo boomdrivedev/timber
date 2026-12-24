@@ -655,7 +655,8 @@ carries what `[acceptance]` requires, so `acceptance` written in a
 `kinds` or a `require` is unreadable naming its table. `require` names its signers by their `[signers]` names, and a
 name `[signers]` does not hold is refused, naming it; only a channel
 names `bound_to`. The policy is read at the landed revision, never from
-a checkout (65).
+a checkout (65), but by two commands: `timber check`, which judges the
+checkout's, and `timber init actions`, which writes the workflow from it.
 
 `[upstream]` is the policy for public packages, the ones a layout reads
 through the host's pull-through cache rather than from the owner's own
@@ -1584,9 +1585,11 @@ command.
 ### The timber workflow
 
 `timber init actions` writes `.github/workflows/timber.yml` from the
-policy at `main`'s landed head, so the repository lands its policy
-first, then runs the command in its checkout and commits the file it
-writes; `--branch` names another governed branch. The file is one job
+policy in the checkout it runs in, committed or not. So a new repository
+writes its `.config/timber.toml`, runs the command, and lands both files
+in one merge. `--branch` names the governed branch, whose pushes the
+workflow runs on, `main` where it is left out. Every other command reads
+the policy as the branch landed it. The file is one job
 whose one step is timber's action, and no other step. The same policy
 writes the same bytes, naming no revision, host, drive or installation,
 and no credential but a GitHub release's. For a policy declaring the one component `flake`, the
@@ -1595,7 +1598,7 @@ channel pattern `alpha/*` moved by each `bolt/*`, and the installation
 names `credentials = { CACHIX_AUTH_TOKEN = "CACHIX_BOOMDRIVE" }`:
 
 export const timberWorkflow = [
-  "# Written by `timber init actions` from the policy at main's landed head:",
+  "# Written by `timber init actions` from the policy beside it:",
   "# a push of main or of a branch that a channel pattern names, the",
   "# deletion of such a branch, and the cloud's dispatch each run this one",
   "# job, whose one step is timber's action",
@@ -1698,7 +1701,7 @@ and prints no value:
 
 ```console
 $ timber init actions
-wrote .github/workflows/timber.yml: from the policy at main's landed head, 3f2a9c1…
+wrote .github/workflows/timber.yml: from the policy in this checkout
   cache-darwin: its store, which its SECRETSPEC_PROVIDER names, holds CACHIX_BOOMDRIVE
 ```
 

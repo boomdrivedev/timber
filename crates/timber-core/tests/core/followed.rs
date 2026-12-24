@@ -1,7 +1,7 @@
 //! One move, two gatherings: the head of `beta`'s chain checked by an
 //! apply in the publishing repository, from its history, its drive store
 //! and its store, and by the follower's check from its signed records
-//! alone. Both read the one policy file through `AtRevision`, and both
+//! alone. Both read the one policy file through `Parsed`, and both
 //! count the move or refuse it for the same reason, with every claim there
 //! and with each check failing in turn
 //! (a-follower-counts-a-followed-move-only-where-the-publishers-check-would).
@@ -23,7 +23,7 @@ use timber_verify::followed::{moves_told_by, Bytes, Records};
 use timber_verify::index::{
     Descriptor, ImageIndex, COMPONENT, ECOSYSTEM, IMAGE_INDEX, INDEX_TYPE, NAME, REVISION, VERSION,
 };
-use timber_verify::policy::{AtRevision, Givens};
+use timber_verify::policy::{Givens, Parsed, ReadFrom};
 
 use crate::world::{self, build_of, version_of, World, HOST, LANDING};
 
@@ -189,8 +189,8 @@ impl Publisher {
             store: Box::new(self.store.clone()),
             stores: Box::new(OneStore(self.store.clone())),
             policy: Box::new(
-                AtRevision::new(
-                    self.world.head.clone(),
+                Parsed::new(
+                    ReadFrom::Revision(self.world.head.clone()),
                     Givens::shipped().unwrap(),
                     Some(self.policy.clone().into_bytes()),
                     &|_| Ok(None),

@@ -110,6 +110,65 @@ attestations back and says which signer the policy names made each one,
 and counts none that another signer made, for anyone who wants to read
 the evidence.
 
+### What caused a version
+
+Two repositories can use each other. A new version of one starts an
+update of the other, that update makes a version too, and the first
+could then take that one, without end. So each version's index names what
+caused it, and a program that moves pins can see whether a version
+brings anything new to its repository.
+
+A cause is a version that brought something new, such as a fix. Its path
+is the list of components it came through, the one that made it first.
+Each component stands in a path by its mark, 32 random digits that
+`timber publish` makes at the component's first version and keeps in the
+shared git history. A mark says neither a component's name nor its
+repository's.
+
+Say that `shop` and `theme` use each other:
+
+| version | what is new in it | its causes, each with its path |
+|---|---|---|
+| `shop` 1.4.0 | a fix | `shop` 1.4.0: shop |
+| `theme` 2.1.0 | it takes `shop` 1.4.0 | `shop` 1.4.0: shop, theme |
+| `theme` 2.1.1 | a fix of its own | `theme` 2.1.1: theme |
+
+The one cause of `theme` 2.1.0 came through `shop` already, so `shop`
+has nothing to take there. `theme` 2.1.1 brings a fix that never went
+through `shop`, so `shop` takes that one.
+
+timber reads the commits since the component's last version to tell which
+of the two a version is. One that only takes other versions carries
+their causes on, with its own mark added to each path. One with any
+other change to its files is a cause itself. A merge that adds nothing
+of its own counts as no change. Where timber cannot be sure, as when
+the registry of a version taken does not answer, the new version counts
+as new to every repository that uses it, and the publish says so and
+why.
+
+A program that moves a pin says so in its commit, with two trailers in
+the message's last paragraph:
+
+```text
+Timber-Takes: registry.example.com/acme acme/shop shop:shop-v1.4.0 sha256:… after 1.3.0
+Timber-Tree: 9c1f…
+```
+
+`Timber-Takes` stands once for each version taken. It gives the registry
+and root, the repository, the version's name in the store, the digest of
+its index, and the version the pin was at before. `Timber-Tree` is the
+id of the git tree that the program made: write the files, run `git
+write-tree`, and commit that tree. A commit that someone adds a file to
+has another tree, so timber counts the addition as a change of the
+repository's own. A pin moved with no trailers counts as such a change
+too.
+
+A private repository's mark never stands in a public repository's
+version. To tell which a repository is, `timber publish` asks its
+remote for its refs over the web, with no credential, as anyone could. A
+change that came through a private repository keeps the rest of its
+path, and one that began there counts as the public version's own.
+
 ### Verifying a drive's export
 
 `timber verify --export <folder> --trust <file>` checks an export of

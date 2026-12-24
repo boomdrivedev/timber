@@ -14,7 +14,7 @@ use timber_seams::{
 use super::order::chained;
 use super::{bytes_of, Records};
 use crate::landed::Landed;
-use crate::policy::{roots_named, AtRevision, Givens, POLICY_FILE};
+use crate::policy::{roots_named, Givens, Parsed, ReadFrom, POLICY_FILE};
 use crate::profiles::signer::workflow::{named_identity, WorkflowIdentity};
 use crate::told::tell_run;
 
@@ -34,7 +34,7 @@ pub(super) struct Newest {
     pub record: Digest,
     pub file: Digest,
     pub landed: Landed,
-    pub policy: AtRevision,
+    pub policy: Parsed,
 }
 
 /// A policy record told: the policy file's digest and the revision its
@@ -226,7 +226,7 @@ fn told(
 /// same, by name and path, refused [`Why::RecordRoots`] naming the first
 /// that is not. A record of no bytes, a revision with no policy file, asks
 /// no file.
-fn file(records: &Records, digest: &Digest, record: &Record) -> SeamResult<AtRevision> {
+fn file(records: &Records, digest: &Digest, record: &Record) -> SeamResult<Parsed> {
     let text = if record.file == Digest::of(b"") {
         None
     } else {
@@ -254,18 +254,24 @@ fn file(records: &Records, digest: &Digest, record: &Record) -> SeamResult<AtRev
             ));
         }
     }
-    AtRevision::new(record.revision.clone(), Givens::shipped()?, text, &|path| {
-        let Some(root) = roots.iter().find(|root| root.path == path) else {
-            return Ok(None);
-        };
-        let what = || {
-            format!(
-                "{path}, the file of the root {} at {}, {}",
-                root.name, record.revision, root.digest
-            )
-        };
-        bytes_of(&records.files, &root.digest, &source(), what).map(|bytes| Some(bytes.to_vec()))
-    })
+    Parsed::new(
+        ReadFrom::Revision(record.revision.clone()),
+        Givens::shipped()?,
+        text,
+        &|path| {
+            let Some(root) = roots.iter().find(|root| root.path == path) else {
+                return Ok(None);
+            };
+            let what = || {
+                format!(
+                    "{path}, the file of the root {} at {}, {}",
+                    root.name, record.revision, root.digest
+                )
+            };
+            bytes_of(&records.files, &root.digest, &source(), what)
+                .map(|bytes| Some(bytes.to_vec()))
+        },
+    )
 }
 
 #[cfg(test)]

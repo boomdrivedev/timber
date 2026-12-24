@@ -115,12 +115,15 @@ struct Judged<'a> {
 }
 
 impl Judged<'_> {
-    fn at(&self, revision: &Revision) -> SeamResult<AtRevision> {
+    fn at(&self, revision: &Revision) -> SeamResult<Parsed> {
         let givens = self.givens.clone()?;
         let text = self.repo.text(revision);
-        AtRevision::new(revision.clone(), givens, text, &|path| {
-            Ok(self.repo.file(revision, path))
-        })
+        Parsed::new(
+            ReadFrom::Revision(revision.clone()),
+            givens,
+            text,
+            &|path| Ok(self.repo.file(revision, path)),
+        )
     }
 }
 
@@ -156,6 +159,16 @@ impl Policy for Judged<'_> {
 
     fn workflow_action(&self, revision: &Revision) -> SeamResult<Option<ActionCommit>> {
         self.at(revision)?.workflow_action()
+    }
+
+    /// The text written and not committed, read as the binary's profile
+    /// reads the working tree's.
+    fn workflow(&self) -> SeamResult<WorkflowPolicy> {
+        let text = self.repo.written.borrow().clone().map(String::into_bytes);
+        Parsed::new(ReadFrom::Checkout, self.givens.clone()?, text, &|path| {
+            Ok(self.repo.checkout.borrow().get(path).cloned())
+        })?
+        .workflow()
     }
 }
 
@@ -2576,6 +2589,66 @@ fn a_workflow_table_outside_its_form_is_unreadable() {
     }
 }
 
+/// The workflow's policy of a checkout whose policy file is `text`, not
+/// committed, which is unreadable naming the file and the checkout: the
+/// words said of it.
+fn unreadable_checkout(text: &str) -> String {
+    let repo = Repo::new();
+    repo.write(text);
+    match repo.policy().workflow() {
+        Err(SeamError::Unreadable(u)) => {
+            assert_eq!(u.what, format!("{POLICY_FILE} in the checkout"), "{text}");
+            u.said.unwrap_or_default()
+        }
+        other => panic!("{text}: answered {other:?}, not unreadable"),
+    }
+}
+
+/// `[workflow] action` is the commit the checkout's file names by its
+/// full hash, and none where the file names no `[workflow]`
+/// (a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build).
+#[test]
+fn the_workflows_policy_action_is_the_commit_the_file_names() {
+    let named = format!("[workflow]\naction = \"{FIX_BUILD}\"\n");
+    let repo = Repo::new();
+    repo.write(&named);
+    assert_eq!(
+        repo.policy().workflow().unwrap().action,
+        Some(ActionCommit::new(FIX_BUILD))
+    );
+    repo.write("outputs = []\n");
+    assert_eq!(repo.policy().workflow().unwrap().action, None);
+}
+
+/// A `[workflow]` outside its form is unreadable naming the file, the
+/// checkout, `[workflow]` and what breaks it: a short hash, a hash in
+/// capitals, a key besides `action`, no `action`, and a table that is
+/// none.
+#[test]
+fn the_workflows_policy_action_outside_its_form_is_unreadable() {
+    let upper = FIX_BUILD.to_uppercase();
+    for (text, named) in [
+        ("[workflow]\naction = \"ac1f566\"\n".to_string(), "ac1f566"),
+        (
+            format!("[workflow]\naction = \"{upper}\"\n"),
+            upper.as_str(),
+        ),
+        (
+            format!("[workflow]\naction = \"{FIX_BUILD}\"\nrelease = \"v1\"\n"),
+            "release",
+        ),
+        ("[workflow]\n".to_string(), "names no action"),
+        (
+            "workflow = \"v1\"\n".to_string(),
+            "it is a table that names action",
+        ),
+    ] {
+        let said = unreadable_checkout(&text);
+        assert!(said.contains("[workflow]"), "{text}: {said}");
+        assert!(said.contains(named), "{text}: {said}");
+    }
+}
+
 fn declared_component(name: &str, outputs: &[&str], paths: &[&str], prefix: &str) -> Component {
     Component {
         name: ComponentName::new(name),
@@ -2662,9 +2735,9 @@ const JUDGED_AT: &str = "c0ffee0000000000000000000000000000000000";
 fn asked(text: &[u8], givens: &str, held: Option<&[u8]>) -> String {
     let givens = Givens::read(givens);
     let revision = Revision::new(JUDGED_AT);
-    let at = || -> SeamResult<AtRevision> {
-        AtRevision::new(
-            revision.clone(),
+    let at = || -> SeamResult<Parsed> {
+        Parsed::new(
+            ReadFrom::Revision(revision.clone()),
             givens.clone()?,
             Some(text.to_vec()),
             &|_| Ok(held.map(<[u8]>::to_vec)),
@@ -2722,6 +2795,67 @@ fn each_wrong_policy_file_answers_as_its_snapshot() {
             insta::assert_snapshot!(asked(&text, &givens, held.as_deref()));
         });
     });
+}
+
+// Requirement: A working tree's policy that cannot be read is unreadable
+
+/// A file that is not well formed is unreadable naming the file and the
+/// checkout, with the parser's own words.
+#[test]
+fn the_workflows_policy_of_a_malformed_file_is_unreadable() {
+    let text = "[channels\n";
+    let said = unreadable_checkout(text);
+    let parser = toml::from_str::<toml::Table>(text).unwrap_err().to_string();
+    assert_eq!(said, parser);
+}
+
+/// A file whose declarations are refused, or whose installations or
+/// declarations are unreadable, at a revision answers the same here, in
+/// the same words, naming the checkout in place of the revision.
+#[test]
+fn the_workflows_policy_is_refused_and_unreadable_as_at_a_revision() {
+    let repo = Repo::new();
+    let twice = format!("{}{}", component("web"), component("web"));
+    let at = repo.at(&twice);
+    let refused = repo.policy().declarations(&at).unwrap_err();
+    assert!(matches!(refused, SeamError::Refused(_)), "{refused:?}");
+    assert_eq!(repo.policy().workflow(), Err(refused));
+
+    let setup = "[installations.cache]\nchannel = \"beta\"\n\
+                 runs = { kind = \"linux\" }\nsetup = \"proto\"\n";
+    let initial = "[version]\ninitial = \"one\"\n";
+    for (text, not) in [
+        (setup, {
+            let at = repo.at(setup);
+            repo.policy().installations(&at).unwrap_err()
+        }),
+        (initial, {
+            let at = repo.at(initial);
+            repo.policy().declarations(&at).unwrap_err()
+        }),
+    ] {
+        let SeamError::Unreadable(at_revision) = not else {
+            panic!("{text}: answered {not:?}, not unreadable")
+        };
+        let said = unreadable_checkout(text);
+        assert_eq!(Some(said), at_revision.said, "{text}");
+    }
+}
+
+/// The policy at a revision answers nothing for the checkout, and the
+/// checkout's answers no revision: each is absent
+/// (the-policy-is-read-from-a-landed-revision).
+#[test]
+fn the_workflows_policy_is_the_checkouts_alone() {
+    let read = |from| Parsed::new(from, Givens::shipped().unwrap(), None, &|_| Ok(None)).unwrap();
+    let at = Revision::new(JUDGED_AT);
+    let landed = read(ReadFrom::Revision(at.clone()));
+    let not = Policy::workflow(&landed).unwrap_err();
+    assert!(matches!(not, SeamError::Absent(_)), "{not:?}");
+    let checkout = read(ReadFrom::Checkout);
+    assert_eq!(Policy::workflow(&checkout), Ok(WorkflowPolicy::default()));
+    let not = Policy::workflow_action(&checkout, &at).unwrap_err();
+    assert!(matches!(not, SeamError::Absent(_)), "{not:?}");
 }
 
 // Requirement: A root is named by a file the repository holds

@@ -12,10 +12,10 @@ use timber::profiles::policy::file::PolicyFile;
 use timber_conformance::seams::policy::{self, Declares, PolicyRig};
 use timber_conformance::{run, Rig};
 use timber_seams::{
-    AppliedBy, Approvers, Audience, ChannelId, ChannelName, ClaimKind, ComponentName,
-    DeclaredChannel, Digest, HeldChannel, InstallationName, NamedSigner, Policy, PolicyDigests,
-    PromotionPolicy, Required, Revision, Root, RootFile, Seam, SeamError, SignerId, SoakTime,
-    Source,
+    ActionCommit, AppliedBy, Approvers, Audience, ChannelId, ChannelName, ChannelPattern,
+    ClaimKind, ComponentName, DeclaredChannel, Digest, HeldChannel, InstallationName, NamedSigner,
+    Policy, PolicyDigests, PromotionPolicy, Required, Revision, Root, RootFile, Seam, SeamError,
+    SignerId, SoakTime, Source,
 };
 
 /// Where the repository commits the root named `name`.
@@ -62,6 +62,30 @@ impl PolicyFileRig {
 /// `text` as a TOML string.
 fn quoted(text: &str) -> String {
     toml::Value::from(text).to_string()
+}
+
+/// `value`, settings the suite declares, as TOML writes it. A number is
+/// read by its value: a dependency turns on serde_json's
+/// `arbitrary_precision`, under which a number serializes into TOML as a
+/// table of serde_json's own.
+fn toml_of(value: &serde_json::Value) -> toml::Value {
+    use serde_json::Value;
+    match value {
+        Value::Null => panic!("TOML writes no null"),
+        Value::Bool(value) => (*value).into(),
+        Value::Number(number) => match number.as_i64() {
+            Some(whole) => whole.into(),
+            None => number.as_f64().expect("a number TOML holds").into(),
+        },
+        Value::String(text) => text.as_str().into(),
+        Value::Array(items) => toml::Value::Array(items.iter().map(toml_of).collect()),
+        Value::Object(fields) => toml::Value::Table(
+            fields
+                .iter()
+                .map(|(key, value)| (key.clone(), toml_of(value)))
+                .collect(),
+        ),
+    }
 }
 
 fn list<'a>(items: impl IntoIterator<Item = &'a str>) -> String {
@@ -282,8 +306,7 @@ fn installations_file(installations: &[Declares], given: &[DeclaredChannel]) -> 
             }
         }
         if let Some(target) = &installation.target {
-            let settings = toml::Value::try_from(&target.settings)
-                .expect("the settings the suite declares are TOML's");
+            let settings = toml_of(&target.settings);
             text.push_str(&format!("target.{} = {settings}\n", target.profile));
         }
         if let Some(applied_by) = &installation.applied_by {
@@ -461,6 +484,27 @@ impl PolicyRig for PolicyFileRig {
         }
         repo.write(POLICY_FILE, &text);
         Revision::new(repo.commit("chore: the installations its followers see"))
+    }
+
+    /// The policy file declaring `pattern`, `installation` and
+    /// `action`, written in the working tree and not committed.
+    fn checkout_declares(
+        &self,
+        pattern: &ChannelPattern,
+        installation: &Declares,
+        action: &ActionCommit,
+    ) {
+        let installations =
+            installations_file(std::slice::from_ref(installation), &self.given(&[]));
+        self.scratch.repo.write(
+            POLICY_FILE,
+            &format!(
+                "[channels.{}]\nbranches = {}\n\n[workflow]\naction = {}\n\n{installations}",
+                quoted(&pattern.name),
+                quoted(pattern.branches.as_str()),
+                quoted(action.as_str()),
+            ),
+        );
     }
 
     /// The policy file writing `declarations`, committed.

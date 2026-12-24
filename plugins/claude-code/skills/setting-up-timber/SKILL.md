@@ -6,10 +6,11 @@ description: Set timber up in a repository, writing its policy `.config/timber.t
 # Setting up timber
 
 A repository is set up for timber by two files. `.config/timber.toml` is
-the policy, which you write and land through the merge queue.
-`.github/workflows/timber.yml` is the workflow, which timber writes from
-the landed policy. Each rule below names, in backticks, the claim it
-rests on, and states the rule whole.
+the policy, which you write. `.github/workflows/timber.yml` is the
+workflow, which timber writes from the policy in the checkout. Both go
+into one change and land together through the merge queue. Each rule
+below names, in backticks, the claim it rests on, and states the rule
+whole.
 
 ## 1. The binary
 
@@ -33,9 +34,11 @@ Then propose the file, show it to the person, and ask what to change.
 
 ## 3. The tables of `.config/timber.toml`
 
-timber reads the policy from the file at a landed revision, never from
-a checkout. Where the file writes none, the channels beta and stable,
-the policy for a layout and `[cache]` are timber's givens.
+timber reads the policy from the file at a landed revision. Two commands
+alone read the file in the checkout, committed or not: `timber check`
+and `timber init actions` (`the-policy-is-read-from-a-landed-revision`).
+Where the file writes none, the channels beta and stable, the policy for
+a layout and `[cache]` are timber's givens.
 
 **`[[component]]`.** Each component: its `name`, its `outputs`, the
 `paths` whose changes make a version of it, the `prefix` of its tags,
@@ -288,21 +291,23 @@ is deleted. Its one job runs one step, timber's action, and timber
 writes the workflow from the policy
 (`every-merge-and-each-deploy-runs-one-timber-workflow`).
 
-1. Land the policy first, through the merge queue.
-2. Then run `timber init actions`. It reads the policy at the branch's
-   landed head and writes `.github/workflows/timber.yml` whole.
+1. Write the policy in the checkout. It need not be committed or landed.
+2. Run `timber init actions` in the same checkout. It reads the policy
+   there and writes `.github/workflows/timber.yml` whole.
 3. Run again on the same policy, it leaves the file as it is. Where the
    file differs from what timber writes, it names the first line that
    differs and exits 1, and `timber init actions --force` writes
    timber's file in its place.
-4. Land the workflow through the merge queue.
+4. Commit the policy and the workflow in one change, and land them
+   together through the merge queue.
 
 No one edits a line of `.github/workflows/timber.yml` by hand. A change
 of its triggers, its branches or its action's commit is a change of the
-policy: a channel pattern's `branches`, or `[workflow] action`. Land it,
-then write the workflow again with `timber init actions --force`. To
-run the workflow on a push of each `release/*` branch, declare a channel
-pattern whose `branches` is `release/*`, as in part 3.
+policy: a channel pattern's `branches`, or `[workflow] action`. In the
+same change, write the workflow again with `timber init actions --force`,
+and land both together. To run the workflow on a push of each `release/*`
+branch, declare a channel pattern whose `branches` is `release/*`, as in
+part 3.
 
 `timber init actions` also names each credential that each
 installation's store holds, and prints no value. An apply reads each

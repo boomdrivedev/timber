@@ -371,6 +371,10 @@ impl Policy for Watched {
     fn workflow_action(&self, revision: &Revision) -> SeamResult<Option<ActionCommit>> {
         self.inner.workflow_action(revision)
     }
+
+    fn workflow(&self) -> SeamResult<timber_seams::WorkflowPolicy> {
+        self.inner.workflow()
+    }
 }
 
 fn the_policy_read_at_the_landed_revision(world: &FakeWorld) {

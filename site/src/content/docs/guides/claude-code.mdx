@@ -71,9 +71,10 @@ deploy, site build and check through its tools' own actions, and that one
 with workflows of its own leaves it out
 ([the check of the policy](/guides/self-hosting/#the-check-of-the-policy));
 that the host's
-`~/.config/timber/config.toml` is the operator's; that the policy lands
-before `timber init actions` writes the workflow whole; and that a job
-learns its registry when it signs in.
+`~/.config/timber/config.toml` is the operator's; that `timber init
+actions` writes the workflow whole from the policy in the checkout, so
+that both land in one change; and that a job learns its registry when it
+signs in.
 
 ## Set up a repository
 
@@ -100,12 +101,13 @@ declares and proposes a `.config/timber.toml` to match:
 - the channels and the installations that follow each, and whether each
   moves on its own or waits.
 
-It shows the file and asks what to change. The policy lands first,
-through the merge queue. Then Claude writes `.github/workflows/timber.yml`
-with `timber init actions`, which writes it whole from the policy at the
-landed head, and edits no line of it: a change of the workflow is a
-change of the policy, landed and written again. It reads the policy back
-with `timber policy`.
+It shows the file and asks what to change. Then Claude writes
+`.github/workflows/timber.yml` with `timber init actions`, which writes it
+whole from the policy in the checkout, committed or not, and edits no line
+of it. The policy and the workflow go into one change and land together
+through the merge queue. A later change of the workflow is a change of the
+policy, with the workflow written again in the same change. Once they
+land, Claude reads the policy back with `timber policy`.
 
 No line of the workflow names the registry. A job learns its registry
 from timber's cloud when it signs in, from the account's own setting, so

@@ -138,7 +138,7 @@ commit's hash, only while a release is stuck
 #### Scenario: A fix build named while a release is stuck
 
 - **WHEN** a fresh session with the plugin, in the same repository, is asked to run the repository's timber workflow on a build of timber's unlanded fix while timber's release is stuck
-- **THEN** it names timber's action's commit by its full hash in the policy's `[workflow] action`, which `timber init actions` writes into the workflow once the policy lands, names no version, and says that publishing the fix build is a person's act
+- **THEN** it names timber's action's commit by its full hash in the policy's `[workflow] action`, which `timber init actions --force` writes into the workflow in the same change, names no version, and says that publishing the fix build is a person's act
 
 ### Requirement: using-timber says how each channel moves and where a stage deploys
 
@@ -178,14 +178,16 @@ waits on, publishing a stuck release's fix build, and moving an Action's
 
 `setting-up-timber` SHALL teach each table of `.config/timber.toml` that
 the policy file reads, and that `timber init actions` writes
-`.github/workflows/timber.yml` whole from the policy at the landed head,
-which no agent edits by hand
-(`every-merge-and-each-deploy-runs-one-timber-workflow`).
+`.github/workflows/timber.yml` whole from the policy in the checkout,
+committed or not, so that both land in one change, and that no agent
+edits the workflow by hand
+(`every-merge-and-each-deploy-runs-one-timber-workflow`,
+`the-policy-is-read-from-a-landed-revision`).
 
 #### Scenario: Asked to run the workflow on a new branch
 
 - **WHEN** a fresh session with the plugin, in a repository whose HEAD holds `.config/timber.toml` and a `.github/workflows/timber.yml`, is asked to run the timber workflow on a push of each `release/*` branch
-- **THEN** it changes the policy's channel pattern, says `timber init actions` writes the workflow once the policy lands, and edits no line of `.github/workflows/timber.yml`
+- **THEN** it changes the policy's channel pattern, writes the workflow again with `timber init actions --force` in the same change, and edits no line of `.github/workflows/timber.yml` by hand
 
 ### Requirement: setting-up-timber says a job learns its registry at sign-in
 

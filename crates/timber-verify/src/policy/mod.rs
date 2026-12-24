@@ -1,7 +1,9 @@
 //! The policy file, `.config/timber.toml`, read from its text at a revision
 //! and from each root file that it names, apart from git: the binary's
 //! policy file profile gives it both from the tree of the revision asked
-//! (the-policy-is-read-from-a-landed-revision), and the check of a followed
+//! (the-policy-is-read-from-a-landed-revision), or from a checkout's
+//! working tree for what the policy declares for timber's workflow and for
+//! `timber check`, and the check of a followed
 //! channel's moves gives it both as bytes held to the digests that a signed
 //! policy record names. It reads its own tables;
 //! the repository's declarations, `outputs`, `[version]`, `[projections]`,
@@ -383,7 +385,7 @@ use timber_seams::{
     InstallationAddress, InstallationName, Keeping, NamedSigner, OutputName, Policy,
     PolicyChannels, PromotionPolicy, Required, RequiredClaim, Revision, Root, RootFile, Seam,
     SeamError, SeamResult, SetupName, SignedOver, SignerId, SoakTime, Source, Suite, TargetProfile,
-    TargetTable, Team,
+    TargetTable, Team, WorkflowPolicy,
 };
 use toml::Spanned;
 
@@ -400,8 +402,8 @@ pub const POLICY_FILE: &str = ".config/timber.toml";
 /// of the trusted root it names (143).
 const TRUSTED_ROOT: &str = "trusted_root";
 
-/// A file the revision read holds, by its path in the repository, as its
-/// reader answers it: `None` where the revision holds none.
+/// A file that the revision or the checkout read holds, by its path in
+/// the repository, as its reader answers it: `None` where it holds none.
 pub type Blob<'a> = &'a dyn Fn(&str) -> SeamResult<Option<Vec<u8>>>;
 
 /// The top-level table a repository declared its installations under
@@ -485,7 +487,8 @@ pub struct Givens {
 /// the repository's definitions of adapters as written, carried with the
 /// installations whose target names each, the repository's
 /// declarations, judged when they are asked, and `[workflow]` as
-/// written, read when the commit of timber's action is asked.
+/// written, read when the commit of timber's action or the workflow's
+/// policy is asked.
 #[derive(Deserialize)]
 struct File {
     #[serde(default)]
@@ -774,49 +777,82 @@ pub fn source() -> Source {
     Source::new(Seam::Policy, "policy file")
 }
 
-/// The policy file as one revision's tree holds it, or, with no revision,
-/// as a working tree does ([`AtRevision::parted`]), parsed whole with its
-/// signers read, and the fragment beneath it: what each operation of the
-/// seam answers from.
-pub struct AtRevision {
+/// Where a policy file was read: a revision's tree; the working tree of
+/// the checkout, for the workflow's policy; or a working tree that `timber
+/// check` reads, whose answers name no place and otherwise say an apply's
+/// words of the same tree.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReadFrom {
+    Revision(Revision),
+    Checkout,
+    Checked,
+}
+
+impl ReadFrom {
+    /// The tree the file was read from, as an answer's words name it.
+    fn holder(&self) -> &'static str {
+        match self {
+            ReadFrom::Revision(_) | ReadFrom::Checked => "the revision",
+            ReadFrom::Checkout => "the checkout",
+        }
+    }
+
+    /// The policy file as an answer names it, with where it was read.
+    fn file(&self) -> String {
+        match self {
+            ReadFrom::Revision(revision) => format!("{POLICY_FILE} at {revision}"),
+            ReadFrom::Checkout => in_the_checkout(POLICY_FILE),
+            ReadFrom::Checked => POLICY_FILE.to_string(),
+        }
+    }
+}
+
+/// The file at `path` in the checkout, as an answer names it.
+pub fn in_the_checkout(path: &str) -> String {
+    format!("{path} in the checkout")
+}
+
+/// The policy file as one revision's tree or a working tree holds it,
+/// parsed whole with its signers read, and the fragment beneath it: what
+/// each operation of the seam, and `timber check`, answers from.
+pub struct Parsed {
     source: Source,
-    revision: Option<Revision>,
+    from: ReadFrom,
     givens: Givens,
     policy: Digest,
     read: Option<Read>,
 }
 
-impl AtRevision {
-    /// `text`, the file `revision`'s tree holds, `None` where it holds
+impl Parsed {
+    /// `text`, the file the tree `from` names holds, `None` where it holds
     /// none, parsed whole, its signers read, each list of installations
     /// one names judged against those the file declares, and each root it
-    /// names read from the same tree through `blob`; unreadable with the parser's
-    /// words where it cannot be, so a file one operation cannot read no
-    /// other reads either.
+    /// names read from the same tree through `blob`; unreadable with the
+    /// parser's words where it cannot be, so a file one operation cannot
+    /// read no other reads either.
     pub fn new(
-        revision: Revision,
+        from: ReadFrom,
         givens: Givens,
         text: Option<Vec<u8>>,
         blob: Blob,
-    ) -> SeamResult<AtRevision> {
-        let (at, signers) = AtRevision::parted(Some(revision), givens, text, blob)?;
+    ) -> SeamResult<Parsed> {
+        let (at, signers) = Parsed::parted(from, givens, text, blob)?;
         signers.map(|_| at)
     }
 
     /// `text` parsed whole, and apart from it its signers in the file's
     /// order, each root it names read through `blob`, or why they cannot
     /// be read: the file is then held with none, and the caller answers
-    /// what rests on a signer. With no `revision` the text is a working
-    /// tree's, which governs nothing, and its answers name none.
+    /// what rests on a signer.
     pub fn parted(
-        revision: Option<Revision>,
+        from: ReadFrom,
         givens: Givens,
         text: Option<Vec<u8>>,
         blob: Blob,
-    ) -> SeamResult<(AtRevision, SeamResult<Vec<NamedSigner>>)> {
-        let mut at = AtRevision {
+    ) -> SeamResult<(Parsed, SeamResult<Vec<NamedSigner>>)> {
+        let mut at = Parsed {
             source: source(),
-            revision,
+            from,
             givens,
             policy: Digest::of(text.as_deref().unwrap_or_default()),
             read: None,
@@ -847,7 +883,7 @@ impl AtRevision {
         let mut roots = BTreeMap::new();
         let mut files = Vec::new();
         for (name, table) in &file.roots {
-            let (read, path) = root(name, table, blob)?.map_err(unreadable)?;
+            let (read, path) = root(name, table, self.from.holder(), blob)?.map_err(unreadable)?;
             files.push(RootFile {
                 name: name.clone(),
                 path,
@@ -891,8 +927,8 @@ impl AtRevision {
 
     /// `[workflow] action`: the commit of timber's action that
     /// `.github/workflows/timber.yml` names while timber's release is
-    /// stuck; none where the file names no `[workflow]` or the revision
-    /// holds no file; unreadable naming the file, the revision and
+    /// stuck; none where the file names no `[workflow]` or there is no
+    /// file; unreadable naming the file, where it was read and
     /// `[workflow]` where the table breaks its form
     /// (a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build).
     pub fn workflow_action(&self) -> SeamResult<Option<ActionCommit>> {
@@ -904,14 +940,25 @@ impl AtRevision {
         }
     }
 
-    /// Unreadable naming the file, and the revision where it is read at
-    /// one, with `said`.
+    /// What the file declares for timber's workflow: its channel patterns,
+    /// its installations and `[workflow] action`; refused or unreadable as
+    /// its channels, its installations, its declarations or `[workflow]`
+    /// are, so a file a landed read would not answer from writes no
+    /// workflow.
+    pub fn workflow(&self) -> SeamResult<WorkflowPolicy> {
+        let patterns = self.channels()?.patterns;
+        let installations = self.installations()?;
+        self.declarations()?;
+        Ok(WorkflowPolicy {
+            patterns,
+            installations,
+            action: self.workflow_action()?,
+        })
+    }
+
+    /// Unreadable naming the file and where it was read, with `said`.
     fn unreadable(&self, said: String) -> SeamError {
-        let what = match &self.revision {
-            Some(revision) => format!("{POLICY_FILE} at {revision}"),
-            None => POLICY_FILE.to_string(),
-        };
-        SeamError::unreadable(&self.source, what, Some(said))
+        SeamError::unreadable(&self.source, self.from.file(), Some(said))
     }
 }
 
@@ -2838,12 +2885,18 @@ fn channel_policy(
 
 /// `[roots.<name>]` read as the root a policy names: the file its one
 /// key, `trusted_root`, names by its path in the repository, as `blob`
-/// answers it at the revision read, which parses as Sigstore's trusted
-/// root naming a certificate authority and a log (143,
+/// answers it in the tree read, `holder` as an answer names it, which
+/// parses as Sigstore's trusted root naming a certificate authority and a
+/// log (143,
 /// another-systems-root-counts-only-where-the-policy-names-it); git's
 /// answer where it cannot read the tree, and the words why the table
 /// cannot be read otherwise. Beside the root, the path its file is read at.
-fn root(name: &str, table: &toml::Table, blob: Blob) -> SeamResult<Result<(Root, String), String>> {
+fn root(
+    name: &str,
+    table: &toml::Table,
+    holder: &str,
+    blob: Blob,
+) -> SeamResult<Result<(Root, String), String>> {
     let header = format!("[roots.{name}]");
     if let Some(key) = table.keys().find(|key| key.as_str() != TRUSTED_ROOT) {
         return Ok(Err(format!(
@@ -2867,7 +2920,7 @@ fn root(name: &str, table: &toml::Table, blob: Blob) -> SeamResult<Result<(Root,
     };
     let Some(bytes) = blob(&path)? else {
         return Ok(Err(format!(
-            "{header} names {TRUSTED_ROOT} = {written:?}, and the revision holds no file {path}"
+            "{header} names {TRUSTED_ROOT} = {written:?}, and {holder} holds no file {path}"
         )));
     };
     Ok(trusted(&bytes)
@@ -2885,7 +2938,7 @@ fn root(name: &str, table: &toml::Table, blob: Blob) -> SeamResult<Result<(Root,
 
 /// Each root the policy file `text` names, by its name, with the path of
 /// its file as [`root`] reads it; none where the file or a root's table
-/// breaks its form, which [`AtRevision::new`] answers in its own words.
+/// breaks its form, which [`Parsed::new`] answers in its own words.
 pub(crate) fn roots_named(text: &[u8]) -> Option<BTreeMap<String, String>> {
     let file: toml::Table = toml::from_str(std::str::from_utf8(text).ok()?).ok()?;
     let Some(roots) = file.get("roots") else {
@@ -2952,7 +3005,7 @@ fn given_layout(signers: &[NamedSigner]) -> Vec<RequiredClaim> {
     }]
 }
 
-impl AtRevision {
+impl Parsed {
     /// The claims `audience` requires in the policy file at `revision`,
     /// each signer with its verifier and its reach; for a channel, the
     /// channel it is bound to and the signers whose promotion of it counts
@@ -3133,8 +3186,10 @@ impl AtRevision {
 
 /// The policy at this one revision and no other: another revision's is
 /// absent, and so is the first policy of its line, since the file at one
-/// revision says nothing of the line that git holds.
-impl Policy for AtRevision {
+/// revision says nothing of the line that git holds. The workflow's policy
+/// is absent from a file read anywhere but in the checkout
+/// (the-policy-is-read-from-a-landed-revision).
+impl Policy for Parsed {
     fn policy_for(&self, revision: &Revision, audience: &Audience) -> SeamResult<Required> {
         self.held(revision)?.policy_for(audience)
     }
@@ -3169,13 +3224,23 @@ impl Policy for AtRevision {
     fn workflow_action(&self, revision: &Revision) -> SeamResult<Option<ActionCommit>> {
         self.held(revision)?.workflow_action()
     }
+
+    fn workflow(&self) -> SeamResult<WorkflowPolicy> {
+        match self.from {
+            ReadFrom::Checkout => Parsed::workflow(self),
+            ReadFrom::Revision(_) | ReadFrom::Checked => Err(SeamError::absent(
+                &self.source,
+                in_the_checkout(POLICY_FILE),
+            )),
+        }
+    }
 }
 
-impl AtRevision {
+impl Parsed {
     /// This policy where `revision` is its own, and absent naming the
     /// revision otherwise.
-    fn held(&self, revision: &Revision) -> SeamResult<&AtRevision> {
-        if self.revision.as_ref() == Some(revision) {
+    fn held(&self, revision: &Revision) -> SeamResult<&Parsed> {
+        if matches!(&self.from, ReadFrom::Revision(own) if own == revision) {
             return Ok(self);
         }
         Err(SeamError::absent(

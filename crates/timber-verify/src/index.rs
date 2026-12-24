@@ -8,10 +8,11 @@
 
 use std::collections::BTreeMap;
 
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use timber_seams::{
-    Artifact, ArtifactMeta, ComponentName, Digest, Ecosystem, EcosystemName, IndexMeta,
-    RepositoryName, Revision, Version,
+    Artifact, ArtifactMeta, Caused, ComponentName, Digest, Ecosystem, EcosystemName, IndexMeta,
+    Mark, RepositoryName, Revision, Version,
 };
 
 /// The media type of an image index.
@@ -37,6 +38,18 @@ pub const REVISION: &str = "org.opencontainers.image.revision";
 /// (an-address-a-client-records-names-no-host-and-no-owner,
 /// an-artifacts-name-points-at-its-versions-index).
 pub const REPOSITORY: &str = "io.github.agentplot.timber.repository";
+/// An index's component's mark
+/// (each-version-carries-the-path-of-what-caused-it).
+pub const MARK: &str = "io.github.agentplot.timber.mark";
+/// The digest of the index of the component's version before an index's
+/// (each-version-carries-the-path-of-what-caused-it).
+pub const PREVIOUS: &str = "io.github.agentplot.timber.previous";
+/// An index's causes, a JSON list of each one's `path` and `version`
+/// (each-version-carries-the-path-of-what-caused-it).
+pub const CAUSES: &str = "io.github.agentplot.timber.causes";
+/// The marks in an index's causes that are a private repository's, a JSON
+/// list (each-version-carries-the-path-of-what-caused-it).
+pub const PRIVATE: &str = "io.github.agentplot.timber.private";
 
 /// An OCI descriptor: what a manifest, an index or `index.json` names a
 /// blob by.
@@ -91,12 +104,13 @@ pub fn read(bytes: &[u8]) -> Result<IndexMeta, String> {
         .get(REPOSITORY)
         .map(|r| repository(r.as_str()))
         .transpose()?;
+    let caused = caused(&index.annotations)?;
     IndexMeta::new(
         ComponentName::new(annotation(&index.annotations, COMPONENT)?),
         Version::new(annotation(&index.annotations, VERSION)?),
         artifacts,
     )
-    .map(|meta| meta.with(revision, repository))
+    .map(|meta| meta.with(revision, repository).caused(caused))
     .map_err(|e| e.to_string())
 }
 
@@ -112,6 +126,43 @@ fn repository(written: &str) -> Result<RepositoryName, String> {
             "its annotation {REPOSITORY} is \"{written}\", and a repository is written owner/name"
         )),
     }
+}
+
+/// What an index's annotations say of its causes, nothing for those it
+/// lacks; timber's words naming the first that is of another form
+/// (each-version-carries-the-path-of-what-caused-it).
+fn caused(annotations: &BTreeMap<String, String>) -> Result<Caused, String> {
+    fn list<T: DeserializeOwned>(
+        annotations: &BTreeMap<String, String>,
+        key: &str,
+    ) -> Result<Vec<T>, String> {
+        match annotations.get(key) {
+            None => Ok(Vec::new()),
+            Some(written) => serde_json::from_str(written)
+                .map_err(|e| format!("its annotation {key} is \"{written}\": {e}")),
+        }
+    }
+    let mark = annotations
+        .get(MARK)
+        .map(|written| Mark::parse(written).map_err(|e| format!("its annotation {MARK}: {e}")))
+        .transpose()?;
+    Ok(Caused {
+        mark,
+        previous: previous(annotations)?,
+        causes: list(annotations, CAUSES)?,
+        private: list(annotations, PRIVATE)?,
+    })
+}
+
+/// The previous index a manifest's annotations name, none where they name
+/// none; timber's words where it is no digest.
+pub fn previous(annotations: &BTreeMap<String, String>) -> Result<Option<Digest>, String> {
+    annotations
+        .get(PREVIOUS)
+        .map(|written| {
+            Digest::parse(written).map_err(|e| format!("its annotation {PREVIOUS}: {e}"))
+        })
+        .transpose()
 }
 
 fn annotation(annotations: &BTreeMap<String, String>, key: &str) -> Result<String, String> {
@@ -181,6 +232,50 @@ mod tests {
                 }),
             );
         assert_eq!(read_json(&stored()), Ok(expected));
+    }
+
+    /// An index that names its causes reads back saying them.
+    #[test]
+    fn an_indexs_causes_read_back() {
+        let (one, three) = (Mark::of([1; 16]), Mark::of([3; 16]));
+        let previous = Digest::of(b"1.2.0's index");
+        let mut index = stored();
+        index["annotations"][MARK] = json!(three);
+        index["annotations"][PREVIOUS] = json!(previous);
+        index["annotations"][CAUSES] =
+            json!(json!([{ "path": [one, three], "version": "0.62.1" }]).to_string());
+        index["annotations"][PRIVATE] = json!(json!([three]).to_string());
+        let meta = read_json(&index).unwrap();
+        let cause =
+            timber_seams::cause::Cause::new(Version::new("0.62.1"), vec![one, three.clone()]);
+        assert_eq!(meta.mark(), Some(&three));
+        assert_eq!(meta.previous(), Some(&previous));
+        assert_eq!(meta.causes(), [cause.unwrap()]);
+        assert_eq!(meta.private(), [three]);
+    }
+
+    /// A cause of another form makes the index unreadable, naming the
+    /// annotation that holds it
+    /// (each-version-carries-the-path-of-what-caused-it).
+    #[test]
+    fn a_malformed_cause_makes_the_index_unreadable_naming_its_annotation() {
+        let mark = "0f".repeat(16);
+        for (key, bad) in [
+            (MARK, "0F".repeat(16)),
+            (PREVIOUS, "sha256:00".into()),
+            (CAUSES, "not json".into()),
+            (CAUSES, r#"{"version":"1.0.0"}"#.into()),
+            (CAUSES, r#"[{"version":"1.0.0"}]"#.into()),
+            (CAUSES, r#"[{"path":[],"version":"1.0.0"}]"#.into()),
+            (CAUSES, r#"[{"path":["0f"],"version":"1.0.0"}]"#.into()),
+            (CAUSES, format!(r#"[{{"path":["{mark}"],"version":""}}]"#)),
+            (PRIVATE, r#"["a name"]"#.into()),
+        ] {
+            let mut index = stored();
+            index["annotations"][key] = json!(bad);
+            let words = read_json(&index).unwrap_err();
+            assert!(words.contains(key), "{bad}: {words}");
+        }
     }
 
     /// Bytes of another form are none, in words that say what they lack.

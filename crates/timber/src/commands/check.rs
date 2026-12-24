@@ -1057,6 +1057,7 @@ kinds = [\"verdict\"]
             trust: vec![],
             upstreams: Default::default(),
             shared: std::sync::Arc::new(timber_fakes::FakeSharedHistory),
+            merges: std::sync::Arc::new(timber_fakes::FakeTreeMerge::default()),
         });
         let args = ["timber", "apply", "live", "--component", "web", "--json"];
         let cli = Cli::try_parse_from(args).unwrap();

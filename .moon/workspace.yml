@@ -1,5 +1,6 @@
 # The layers, one tag on each check:
-#   check-static      each project's format, lint and typecheck; carried beside
+#   check-static      each project's format, lint and typecheck, a crate's lint,
+#                     Clippy, being its type check too; carried beside
 #                     check-fast
 #   check-fast        also each project's tests, the site's build and the plugins'
 #                     checks
