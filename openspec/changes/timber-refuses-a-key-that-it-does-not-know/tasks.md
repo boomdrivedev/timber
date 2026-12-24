@@ -47,8 +47,8 @@ has moved.
 
 ## 5. The files people wrote
 
-- [ ] 5.1 Build the binary with `sluice exec main -- cargo build --locked -p timber`. For each repository under `~/.local/share/boomdrive/repositories/` whose `origin/main` holds `.config/timber.toml`, write that revision with `git archive` into a new scratch folder outside every checkout, run `git init` there, and run `target/debug/timber check` in it. Change nothing in any of the repositories. Record in this change's `verify.md` each repository, its revision and each unknown key refused, with its file and line, and apart from them each other refusal. Verify that `verify.md` has a line for each such repository, and remove the scratch folders.
-- [ ] 5.2 Verify that the change's specs still archive with `sluice exec main -- moon run root:changes`.
+- [x] 5.1 Build the binary with `sluice exec main -- cargo build --locked -p timber`. For each repository under `~/.local/share/boomdrive/repositories/` whose `origin/main` holds `.config/timber.toml`, write that revision with `git archive` into a new scratch folder outside every checkout, run `git init` there, and run `target/debug/timber check` in it. Change nothing in any of the repositories. Record in this change's `verify.md` each repository, its revision and each unknown key refused, with its file and line, and apart from them each other refusal. Verify that `verify.md` has a line for each such repository, and remove the scratch folders.
+- [x] 5.2 Verify that the change's specs still archive with `sluice exec main -- moon run root:changes`.
 
 ## Workflow follow-up
 
