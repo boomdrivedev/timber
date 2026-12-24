@@ -506,7 +506,14 @@ fn landed(world: &World) -> (Landed, timber_seams::Declarations) {
 
 fn rooted(world: &World) -> SeamResult<Option<Rooted>> {
     let (landed, declared) = landed(world);
-    carry::root(&world.fakes.seams(), &world.history(), &landed, &declared)
+    let seams = world.fakes.seams();
+    carry::root(
+        &seams,
+        &world.history(),
+        seams.policy.as_ref(),
+        &landed,
+        &declared,
+    )
 }
 
 fn record(world: &World) -> Vec<RepositoryName> {

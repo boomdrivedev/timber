@@ -101,6 +101,7 @@ fn listed(
             revision: head,
             approvers: required.approvers().cloned().unwrap(),
             waits: None,
+            unknown_keys: vec![],
         }),
         required,
     }
@@ -220,13 +221,13 @@ fn the_policy_in_force_at_the_landed_head_shows_each_part() {
 
 /// The fake policy, answering the policy for `channel` unreadable with
 /// `said`, as a profile whose one table cannot be read would.
-struct OneUnreadable {
-    inner: FakePolicy,
+struct OneUnreadable<'a> {
+    inner: Box<dyn Policy + 'a>,
     channel: ChannelId,
     said: &'static str,
 }
 
-impl Policy for OneUnreadable {
+impl Policy for OneUnreadable<'_> {
     fn policy_for(&self, revision: &Revision, audience: &Audience) -> SeamResult<Required> {
         if *audience == Audience::Channel(self.channel.clone()) {
             return Err(SeamError::unreadable(
@@ -265,6 +266,18 @@ impl Policy for OneUnreadable {
         self.inner.workflow_action(revision)
     }
 
+    fn older(&self) -> Box<dyn Policy + '_> {
+        Box::new(OneUnreadable {
+            inner: self.inner.older(),
+            channel: self.channel.clone(),
+            said: self.said,
+        })
+    }
+
+    fn unknown_keys(&self, revision: &Revision) -> SeamResult<Vec<timber_seams::UnknownKey>> {
+        self.inner.unknown_keys(revision)
+    }
+
     fn workflow(&self) -> SeamResult<timber_seams::WorkflowPolicy> {
         self.inner.workflow()
     }
@@ -289,7 +302,7 @@ fn a_part_that_cannot_be_read_leaves_the_rest_standing() {
     declare(&world.fakes.policy);
     let mut seams = world.fakes.seams();
     seams.policy = Box::new(OneUnreadable {
-        inner: world.fakes.policy.clone(),
+        inner: Box::new(world.fakes.policy.clone()),
         channel: of("lib", "edge"),
         said: "edge's table cannot be read",
     });

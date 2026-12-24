@@ -511,7 +511,7 @@ cannot be read answered as unreadable.
 #### Scenario: The policy read at the landed revision
 
 - **WHEN** a version is verified after the policy file was edited in the checkout and in a later commit
-- **THEN** the policy is asked once, at the version's revision, after the landing said it is landed
+- **THEN** the policy for the audience is asked once, at the version's revision, after the landing said it is landed, and each asking for the keys that the policy was read without is at that revision
 
 #### Scenario: An expired signer
 

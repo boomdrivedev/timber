@@ -1834,3 +1834,51 @@ fn a_landing_that_changes_a_component_after_its_prerelease_takes_the_next_name()
     assert_eq!(names, ["lib"]);
     assert_eq!(tag_of(&answered[0].1), "lib-v0.1.1-pre.2");
 }
+
+// Requirement: An older policy is read without the keys that timber does
+// not know
+
+/// The head's policy holds a key that timber does not know: the publish is
+/// unreadable naming it, and nothing is claimed, offered or recorded.
+#[test]
+fn unknown_key_at_the_head_refuses_the_publish_and_claims_nothing() {
+    let world = World::new();
+    world::misspelled(&world.fakes.policy, &world.head);
+    match world.publish(&world.ask_for("lib")) {
+        Err(SeamError::Unreadable(u)) => {
+            assert!(u.said.is_some_and(|s| s.contains("aprovers")))
+        }
+        other => panic!("the publish answered {other:?}"),
+    }
+    nothing_offered(&world);
+    assert!(world.fakes.build.calls().is_empty(), "the build was asked");
+    assert!(world.fakes.drive_store.published(None).is_err());
+}
+
+/// An older revision whose policy holds such a key is published, and the
+/// answer names the key; a publish of a clean policy names none.
+#[test]
+fn unknown_key_in_an_older_policy_is_named_beside_its_publish() {
+    let world = World::new();
+    let keys = world::misspelled(&world.fakes.policy, &world.head);
+    let mended = world.next("fix: the key");
+    let older = world.publish(&world.ask_for("lib")).unwrap();
+    assert!(
+        matches!(older.components[..], [(_, Ok(Published::Version { .. }))]),
+        "{older:?}"
+    );
+    assert_eq!(older.unknown_keys, keys);
+    let json = serde_json::to_value(&older).unwrap();
+    assert_eq!(json["unknown_keys"][0]["key"], "aprovers", "{json}");
+    assert_eq!(json["unknown_keys"][0]["revision"], world.head.as_str());
+
+    let clean = world
+        .publish(&Ask {
+            revision: mended,
+            ..world.ask_for("lib")
+        })
+        .unwrap();
+    assert_eq!(clean.unknown_keys, []);
+    let json = serde_json::to_value(&clean).unwrap();
+    assert_eq!(json.get("unknown_keys"), None, "{json}");
+}

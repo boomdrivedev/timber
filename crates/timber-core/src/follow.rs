@@ -190,7 +190,7 @@ fn publish_followed(
     // declares (a-version-belongs-to-a-declared-component).
     let head = history.head(&ask.branch)?;
     let at_head = Landed::check(seams.landing.as_ref(), &ask.branch, &head)?;
-    let declared = declared(seams, &at_head)?;
+    let declared = declared(seams.policy.as_ref(), &at_head)?;
     let component = chosen(&declared, ask.component.as_ref(), &head)?;
     refusing.component = Some(component.name.clone());
 
@@ -236,7 +236,11 @@ fn publish_followed(
     let channels = following(seams, &at_head, &component.name, &ask.version)?
         .into_iter()
         .filter_map(|listed| {
-            let held = check::held_by(seams.drive_store.as_ref(), &listed, &judging.index);
+            let held = check::held_by(
+                &check::Chained(seams.drive_store.as_ref()),
+                &listed,
+                &judging.index,
+            );
             if let Err(SeamError::Refused(r)) = &held {
                 if matches!(r.why, Why::NeverHeld { .. }) {
                     return None;

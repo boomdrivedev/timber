@@ -15,7 +15,7 @@ use timber_seams::{
     ActionCommit, AppliedBy, Approvers, Audience, ChannelId, ChannelName, ChannelPattern,
     ClaimKind, ComponentName, DeclaredChannel, Digest, HeldChannel, InstallationName, NamedSigner,
     Policy, PolicyDigests, PromotionPolicy, Required, Revision, Root, RootFile, Seam, SeamError,
-    SignerId, SoakTime, Source,
+    SignerId, SoakTime, Source, UnknownKey,
 };
 
 /// Where the repository commits the root named `name`.
@@ -42,8 +42,8 @@ fn trusted_root(name: &str) -> Root {
     }
 }
 
-/// The given channels as timber ships them, beside the profile.
-const GIVENS: &str = include_str!("../../src/profiles/policy/file/givens.toml");
+/// The given channels as timber ships them, beside the file's reader.
+const GIVENS: &str = include_str!("../../../timber-verify/src/policy/givens.toml");
 
 /// A scratch repository and the policy file over it.
 struct PolicyFileRig {
@@ -142,7 +142,7 @@ fn policy_file(policies: &[(Audience, Required)]) -> (String, Vec<Root>) {
         let verifier = if named.root.is_some() {
             "passkey"
         } else {
-            "key"
+            "ssh"
         };
         text.push_str(&format!(
             "[signers.{id}]\n{verifier} = {}\nkinds = {}\nchecks = {}\n\n",
@@ -425,6 +425,31 @@ impl PolicyRig for PolicyFileRig {
         Revision::new(repo.commit("chore: the policy"))
     }
 
+    /// A policy file whose `[channels.edge]` names `aprovers`, committed.
+    fn unknown_key(&self) -> (Revision, UnknownKey) {
+        let repo = &self.scratch.repo;
+        repo.write(
+            POLICY_FILE,
+            "[channels.edge]\nrequire = []\npolicy = \"manual\"\naprovers = [\"@release\"]\n",
+        );
+        let at = Revision::new(repo.commit("chore: a misspelled key"));
+        let key = UnknownKey {
+            revision: at.clone(),
+            table: Some("[channels.edge]".into()),
+            key: "aprovers".into(),
+            instead: Some("approvers".into()),
+        };
+        (at, key)
+    }
+
+    /// A commit whose tree holds no policy file.
+    fn no_policy(&self) -> Revision {
+        let repo = &self.scratch.repo;
+        let _ = fs::remove_file(repo.path.join(POLICY_FILE));
+        repo.write("README.md", "No policy.\n");
+        Revision::new(repo.commit("chore: no policy"))
+    }
+
     /// The policy file declaring `components` and `channels`, committed.
     fn declaring(&self, components: &[ComponentName], channels: &[DeclaredChannel]) -> Revision {
         let repo = &self.scratch.repo;
@@ -607,7 +632,7 @@ impl PolicyRig for PolicyFileRig {
         let mut text = String::new();
         for reporter in reporters {
             text.push_str(&format!(
-                "[signers.{}]\nkey = {}\nkinds = [\"report\"]\nchecks = []\n",
+                "[signers.{}]\nssh = {}\nkinds = [\"report\"]\nchecks = []\n",
                 reporter.id,
                 quoted(&reporter.verified_by),
             ));
@@ -658,7 +683,7 @@ fn signers_file(signers: &[(&str, ClaimKind)]) -> String {
         .iter()
         .map(|(id, kind)| {
             format!(
-                "[signers.{id}]\nkey = {}\nkinds = [{}]\nchecks = []\n\n",
+                "[signers.{id}]\nssh = {}\nkinds = [{}]\nchecks = []\n\n",
                 quoted(&format!("{id}'s key")),
                 quoted(kind.name()),
             )
