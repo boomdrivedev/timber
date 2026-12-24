@@ -875,12 +875,12 @@ pub(super) mod tests {
         }
     }
 
-    /// A connection served by `leading` on a thread of its own, as
-    /// `drive-store.sock` serves each: the asker's end, its `hello` read.
     /// How long a test waits for a line, so that a fault fails and holds
     /// nothing.
     const READ: Duration = Duration::from_secs(20);
 
+    /// A connection served by `leading` on a thread of its own, as
+    /// `drive-store.sock` serves each: the asker's end, its `hello` read.
     fn connected(leading: &Arc<Leading>) -> (BufReader<UnixStream>, UnixStream) {
         let (asker, served) = UnixStream::pair().unwrap();
         asker.set_read_timeout(Some(READ)).unwrap();
