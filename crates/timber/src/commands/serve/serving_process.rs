@@ -156,7 +156,12 @@ impl World {
     }
 
     fn history(&self) -> History {
-        History::reaching(&self.repo, std::sync::Arc::new(FakeSharedHistory)).unwrap()
+        History::reaching(
+            &self.repo,
+            std::sync::Arc::new(FakeSharedHistory),
+            std::sync::Arc::new(timber_fakes::FakeTreeMerge::default()),
+        )
+        .unwrap()
     }
 
     /// A commit with `message` writing each file, by the fixed author;
@@ -184,6 +189,7 @@ impl World {
             trust: vec![],
             upstreams: Default::default(),
             shared: std::sync::Arc::new(FakeSharedHistory),
+            merges: std::sync::Arc::new(timber_fakes::FakeTreeMerge::default()),
         }
     }
 
@@ -783,6 +789,7 @@ fn srv_behind(world: &World) -> Revision {
                 kinds: vec![ClaimKind::Report],
                 checks: vec![],
                 root: None,
+                installations: None,
             }],
         },
     );
@@ -1029,6 +1036,7 @@ fn promoted_by_ci() -> RequiredClaim {
             kinds: vec![ClaimKind::Promotion],
             checks: vec![],
             root: None,
+            installations: None,
         }],
         asked_of: AskedOf::Every,
     }
@@ -1304,6 +1312,7 @@ fn a_public_package_missed_through_the_process_is_fetched_and_served() {
             kinds: vec![],
             checks: vec![],
             root: None,
+            installations: None,
         }],
         upstreams: [(eco(), upstream.clone())].into(),
         ..consumer.world.binding()

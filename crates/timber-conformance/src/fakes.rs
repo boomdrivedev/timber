@@ -14,14 +14,15 @@ use timber_fakes::{
     FakeTarget, Fakes, Fault, PolicyOp, ProjectionOp, SignerOp, StoreOp, Times, PROFILE,
 };
 use timber_seams::{
-    Adapters, Approvers, Artifact, ArtifactMeta, AskedOf, Audience, Branch, Build, BuildId,
-    BuildTask, ChannelId, ChannelName, Checksum, Claim, ClaimKind, ComponentName, CredentialName,
-    Declarations, DeclaredChannel, Digest, DriveStore, Ecosystem, EcosystemName, Envelope,
-    Fingerprint, Given, HeldChannel, Installation, InstallationName, Landing, Left, MemberId,
-    NamedSigner, Outcome, Output, OutputName, Pinned, Policy, PolicyDigests, Projection,
-    PromotionPolicy, Ran, Range, Report, Required, RequiredClaim, Requirement, Revision, Root,
-    RootFile, Seam, Seams, Secret, Signature, SignedOver, Signer, SignerId, SoakTime, Source,
-    Store, Target, TargetProfile, Upstream, Verdict, Verified, Version, IN_TOTO,
+    ActionCommit, Adapters, Approvers, Artifact, ArtifactMeta, AskedOf, Audience, Branch, Build,
+    BuildId, BuildTask, ChannelId, ChannelName, ChannelPattern, Checksum, Claim, ClaimKind,
+    ComponentName, CredentialName, Declarations, DeclaredChannel, Digest, DriveStore, Ecosystem,
+    EcosystemName, Envelope, Fingerprint, Given, HeldChannel, Installation, InstallationName,
+    Landing, Left, MemberId, NamedSigner, Outcome, Output, OutputName, Pinned, Policy,
+    PolicyDigests, Projection, PromotionPolicy, Ran, Range, Report, Required, RequiredClaim,
+    Requirement, Revision, Root, RootFile, Seam, Seams, Secret, Signature, SignedOver, Signer,
+    SignerId, SoakTime, Source, Store, Target, TargetProfile, Upstream, Verdict, Verified, Version,
+    WorkflowPolicy, IN_TOTO,
 };
 
 use crate::seams::adapters::AdaptersRig;
@@ -421,6 +422,7 @@ pub fn member(id: &SignerId, member: &MemberId, root: &Root) -> NamedSigner {
         kinds: vec![ClaimKind::Promotion],
         checks: vec![],
         root: Some(root.clone()),
+        installations: None,
     }
 }
 
@@ -453,6 +455,7 @@ pub fn named(id: &SignerId) -> NamedSigner {
         ],
         checks: vec![],
         root: None,
+        installations: None,
     }
 }
 
@@ -613,6 +616,22 @@ impl PolicyRig for FakePolicyRig {
         at
     }
 
+    /// The three set for the checkout alone.
+    fn checkout_declares(
+        &self,
+        pattern: &ChannelPattern,
+        installation: &Declares,
+        action: &ActionCommit,
+    ) {
+        self.policy.in_checkout(|checkout| {
+            *checkout = WorkflowPolicy {
+                patterns: vec![pattern.clone()],
+                installations: vec![installation.answered()],
+                action: Some(action.clone()),
+            }
+        });
+    }
+
     /// Each of `installations` scripted as [`PolicyRig::installations`]
     /// scripts it, each channel they name and `channel` held at the
     /// revision, requiring nothing, and `seen` scripted as the
@@ -656,6 +675,7 @@ impl PolicyRig for FakePolicyRig {
                 PolicyOp::SignedOver,
                 PolicyOp::FirstCounted,
                 PolicyOp::WorkflowAction,
+                PolicyOp::Workflow,
             ],
         )
     }
@@ -788,6 +808,7 @@ fn listed(id: &str, kind: ClaimKind) -> NamedSigner {
         kinds: vec![kind],
         checks: vec![],
         root: None,
+        installations: None,
     }
 }
 

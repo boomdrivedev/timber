@@ -1,6 +1,11 @@
 //! The policy seam bound to the policy file: `.config/timber.toml` read
 //! with git from the tree of the revision asked, never from a checkout
-//! (the-policy-is-read-from-a-landed-revision). It reads its own tables;
+//! (the-policy-is-read-from-a-landed-revision), but for one answer: what
+//! the policy declares for timber's workflow is read from the checkout's
+//! working tree, with no git, since the workflow is made there and lands
+//! with it. Beside the seam, `timber check` reads a checkout's, through
+//! [`PolicyFile::read_in`], which governs nothing and is no operation of
+//! the seam. It reads its own tables;
 //! the repository's declarations, `outputs`, `[version]`, `[projections]`,
 //! each `[[component]]` and each `[build.outputs.<output>]`'s `task`, which
 //! it alone reads and answers the core
@@ -53,9 +58,10 @@
 //! kinds = ["verdict", "rebuild"]
 //! checks = ["cli:test"]
 //!
-//! [signers.deployer]
+//! [signers.deployer]              # its reports count for these alone
 //! ssh = "ssh-ed25519 DDDD… deployer@box"
 //! kinds = ["report"]
+//! installations = ["web.staging", "web.prod"]
 //!
 //! [signers.qa]                    # the key staging's suites run under
 //! ssh = "ssh-ed25519 QQQQ… qa@staging"
@@ -128,15 +134,27 @@
 //! address = "https://eu.acme.example"
 //! ```
 //!
-//! A signer's table names exactly one key besides `kinds` and `checks`,
-//! whose text is what its signer profile verifies it by, handed on whole so
+//! A signer's table names exactly one key besides `kinds`, `checks` and
+//! `installations`, whose text is what its signer profile verifies it by, handed on whole so
 //! each signer profile reads its own
 //! (a-claim-counts-only-through-a-signer-the-policy-names). `passkey` lists
 //! a member as `<member id>@<root>`, the member id the root's authority
 //! certifies and the name of a `[roots]` table, and the signer is handed
 //! with that root's name and bytes, so the profile that verifies a member
 //! reads no file; one with no `@`, or naming a root no table holds, is
-//! unreadable naming the signer's table (143). No signer
+//! unreadable naming the signer's table (143). `installations`, on a
+//! signer whose `kinds` hold `report`, lists the installations its reports
+//! count for, each one the file declares, written `<name>` where the file
+//! declares no component and `<component>.<name>` where it declares some
+//! (a-report-signer-that-names-installations-counts-only-for-them). It
+//! narrows the signer's reports alone, its other kinds keeping their
+//! reach, and a signer that names none counts for every installation. A
+//! list that is no list of text, that is empty, that is on a signer that
+//! may not report, or that holds an entry the file declares no
+//! installation by makes the file unreadable in every answer, naming the
+//! signer's table, `installations` and the entry. A file whose signers
+//! name no list has its installations read by the channels and the
+//! installations alone. No signer
 //! claims an acceptance and no `require` names one: timber signs none, and
 //! each check of a move works out from a version's claims whether it
 //! carries what `[acceptance]` requires, so `acceptance` written in a
@@ -191,7 +209,9 @@
 //! component, whichever channel it follows, and is never required by an
 //! auto channel bound to no other, which takes each publish at once; either
 //! makes the channels and the channel's policy unreadable naming the
-//! table.
+//! table. A soak names only signers that count for its installation: one
+//! naming a signer whose `installations` lack it makes the channel's
+//! policy unreadable naming the table, the signer and the installation.
 //!
 //! The given channels are a fragment in this same form, `givens.toml`
 //! beside this module, laid beneath the repository's file as one table in
@@ -295,8 +315,8 @@
 //! a-channels-line-narrows-who-asks-and-never-widens-who-signs). A channel
 //! an `after` makes then requires a report of each installation it comes
 //! after, in `after`'s order, a soak for its installation's `soak_time`
-//! where it names one, by every signer `[signers]` lets claim a report, and
-//! by no signer where it lets none, so no version is judged to carry one
+//! where it names one, by every signer `[signers]` lets claim a report of
+//! that installation, and by no signer where it lets none, so no version is judged to carry one
 //! and the channel never moves
 //! (a-claim-counts-only-through-a-signer-the-policy-names). The channels
 //! answer names that soak time on the channel, so it moves on its
@@ -358,10 +378,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
+use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 
 use serde::Deserialize;
 use sigstore_trust_root::TrustedRoot;
+use timber_core::reading::{followed, Stated};
 use timber_seams::{
     given_upstream, AccessRefusal, AccessTime, ActionCommit, AgentRules, AppliedBy, Approvers,
     AskedOf, Audience, BranchPattern, ChannelId, ChannelName, ChannelPattern, Check, ClaimKind,
@@ -369,7 +391,7 @@ use timber_seams::{
     InstallationAddress, InstallationName, Keeping, NamedSigner, OutputName, Policy,
     PolicyChannels, PromotionPolicy, Required, RequiredClaim, Revision, Root, RootFile, Seam,
     SeamError, SeamResult, SetupName, SignedOver, SignerId, SoakTime, Source, Suite, TargetProfile,
-    TargetTable, Team,
+    TargetTable, Team, WorkflowPolicy,
 };
 use toml::Spanned;
 
@@ -387,8 +409,9 @@ pub const POLICY_FILE: &str = ".config/timber.toml";
 /// of the trusted root it names (143).
 const TRUSTED_ROOT: &str = "trusted_root";
 
-/// A file the revision read holds, by its path in the repository, as git
-/// answers it: `None` where the revision holds none.
+/// A file that the revision or the checkout read holds, by its path in
+/// the repository, as git or the working tree answers it: `None` where it
+/// holds none.
 type Blob<'a> = &'a dyn Fn(&str) -> SeamResult<Option<Vec<u8>>>;
 
 /// The top-level table a repository declared its installations under
@@ -438,6 +461,23 @@ const CHANNEL_KEYS: [&str; 10] = [
     "branches",
 ];
 
+/// The keys that mark a table as an installation's own, the words
+/// [`InstallationTable`] reads, by which [`installation_tables`] tells an
+/// installation's table from a component's.
+const INSTALLATION_KEYS: [&str; 11] = [
+    "channel",
+    "policy",
+    "after",
+    "target",
+    "runs",
+    "setup",
+    "address",
+    "agents",
+    "approvers",
+    "require",
+    "soak_time",
+];
+
 /// The policy seam bound to the policy file of the repository at a path,
 /// with the givens' fragment laid beneath it.
 #[derive(Clone, Debug)]
@@ -464,7 +504,8 @@ struct Givens {
 /// the repository's definitions of adapters as written, carried with the
 /// installations whose target names each, the repository's
 /// declarations, judged when they are asked, and `[workflow]` as
-/// written, read when the commit of timber's action is asked.
+/// written, read when the commit of timber's action or the workflow's
+/// policy is asked.
 #[derive(Deserialize)]
 struct File {
     #[serde(default)]
@@ -575,7 +616,7 @@ struct InstallationTable {
     other: BTreeMap<String, toml::Value>,
 }
 
-/// The file at a revision, parsed whole, with its signers read, by name
+/// The file at a revision or in the checkout, parsed whole, with its signers read, by name
 /// and as written in the file's order, each member with its root, and
 /// each root file it names, by name, with its path and its digest.
 struct Read {
@@ -621,11 +662,12 @@ impl Entry {
 
 /// Where a `require` is written: an audience's table, `[acceptance]`,
 /// `[layout]` or `[upstream]`, whose claims are judged before any
-/// installation runs a version, or a channel's.
+/// installation runs a version, or that of a channel of a component,
+/// whose installations its soaks name.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Within {
+enum Within<'a> {
     Audience,
-    Channel,
+    Channel(&'a ComponentName),
 }
 
 /// The table in force, the repository's file as written with the
@@ -832,22 +874,108 @@ impl PolicyFile {
             .map_err(|said| SeamError::unreadable(self.source(), GIVENS_NAME, Some(said.clone())))
     }
 
+    /// The file at `path` in the working tree, `None` where it holds no
+    /// file there; unreadable naming the file and the checkout, with the
+    /// system's words, where it is there and cannot be read.
+    fn in_checkout(&self, path: &str) -> SeamResult<Option<Vec<u8>>> {
+        match std::fs::read(self.repository.join(path)) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(SeamError::unreadable(
+                self.source(),
+                in_the_checkout(path),
+                Some(e.to_string()),
+            )),
+        }
+    }
+
+    /// The policy file in the checkout's working tree, committed or not,
+    /// with the fragment beneath it, judged as a revision's is, each root
+    /// it names read from the same tree; no git is run. Only
+    /// [`PolicyFile::workflow`] asks it
+    /// (the-policy-is-read-from-a-landed-revision).
+    fn checkout(&self) -> SeamResult<Parsed> {
+        let givens = self.givens()?.clone();
+        let text = self.in_checkout(POLICY_FILE)?;
+        Parsed::new(
+            self.source().clone(),
+            ReadFrom::Checkout,
+            givens,
+            text,
+            &|path| self.in_checkout(path),
+        )
+    }
+
     /// The policy file at `revision` with the fragment beneath it: the
     /// fragment read first, then the revision resolved and its tree's
     /// file taken with git, and the text judged apart from git, each root
     /// it names taken with git from the same tree, never from a checkout
     /// (the-policy-is-read-from-a-landed-revision, 143).
-    fn at(&self, revision: &Revision) -> SeamResult<AtRevision> {
+    fn at(&self, revision: &Revision) -> SeamResult<Parsed> {
         let givens = self.givens()?.clone();
         let commit = self.commit(revision)?;
         let text = self.blob(&commit, POLICY_FILE)?;
-        AtRevision::new(
+        Parsed::new(
             self.source().clone(),
-            revision.clone(),
+            ReadFrom::Revision(revision.clone()),
             givens,
             text,
             &|path| self.blob(&commit, path),
         )
+    }
+
+    /// What the policy file in the working tree whose root is `checkout`
+    /// states, committed or not: [`InCheckout::stated`] of
+    /// [`PolicyFile::read_in`], for a reader that judges what an apply
+    /// reads and nothing beside it.
+    pub fn stated_in(&self, checkout: &Path) -> SeamResult<Stated> {
+        Ok(self.read_in(checkout)?.stated)
+    }
+
+    /// The policy file in the working tree whose root is `checkout`,
+    /// committed or not, for `timber check`, which governs nothing: a
+    /// publish, a move and an apply read the policy at a landed revision
+    /// (the-policy-is-read-from-a-landed-revision). It is read once, and
+    /// each part answered from that one reading, so a part that cannot be
+    /// read hides no other. The file, and each root it names, is read as
+    /// git would hold it ([`in_working_tree`]), and judged as
+    /// [`PolicyFile::at`] judges a revision's, so the two say the same
+    /// words of the same tree, and these name no revision. No git runs.
+    /// Absent naming the file where the working tree holds none, and
+    /// unreadable naming it where it cannot be read.
+    pub fn read_in(&self, checkout: &Path) -> SeamResult<InCheckout> {
+        let blob = |path: &str| in_working_tree(self.source(), checkout, path);
+        let Some(text) = blob(POLICY_FILE)? else {
+            return Err(SeamError::absent(
+                self.source(),
+                format!("{POLICY_FILE} in the working tree"),
+            ));
+        };
+        let givens = self.givens()?.clone();
+        let (read, signers) = Parsed::parted(
+            self.source().clone(),
+            ReadFrom::Checked,
+            givens,
+            Some(text),
+            &blob,
+        )?;
+        let required =
+            |audience: Audience| signers.clone().and_then(|_| read.policy_for(&audience));
+        let installations = read.installations();
+        Ok(InCheckout {
+            patterns: read.channels().map(|channels| channels.patterns),
+            stated: Stated {
+                declarations: read.declarations(),
+                acceptance: required(Audience::Acceptance),
+                channels: followed(&installations)
+                    .into_iter()
+                    .map(|channel| required(Audience::Channel(channel)))
+                    .collect(),
+                action: read.workflow_action(),
+                installations,
+            },
+            signers,
+        })
     }
 
     /// The first policy reached from `revision`: the revisions git lists
@@ -880,61 +1008,174 @@ impl PolicyFile {
     }
 }
 
+/// What the policy file of a checkout says, each part the answer the
+/// policy seam gives of it or why there is none
+/// ([`PolicyFile::read_in`]): what an apply reads, the channel patterns,
+/// and the signers in the file's order. Where a signer cannot be read, the
+/// claims that acceptance and each channel followed require are unreadable
+/// in the signer's words, since they name signers, and each other part is
+/// answered.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InCheckout {
+    pub stated: Stated,
+    pub patterns: SeamResult<Vec<ChannelPattern>>,
+    pub signers: SeamResult<Vec<NamedSigner>>,
+}
+
+/// The file at `path` in the working tree `checkout`, as git would hold
+/// it: a symbolic link's text for one, and `None` where there is no file,
+/// or where a folder on the way to it is a symbolic link, which git holds
+/// as a file; unreadable naming `path`, of `source`, where it cannot be
+/// read.
+pub(crate) fn in_working_tree(
+    source: &Source,
+    checkout: &Path,
+    path: &str,
+) -> SeamResult<Option<Vec<u8>>> {
+    use std::io::ErrorKind::{NotADirectory, NotFound};
+    let read = || -> std::io::Result<Option<Vec<u8>>> {
+        let mut at = checkout.to_path_buf();
+        let mut parts = Path::new(path).components().peekable();
+        while let Some(part) = parts.next() {
+            at.push(part);
+            let kind = std::fs::symlink_metadata(&at)?.file_type();
+            if parts.peek().is_some() {
+                if !kind.is_dir() {
+                    return Ok(None);
+                }
+            } else if kind.is_symlink() {
+                let link = std::fs::read_link(&at)?;
+                return Ok(Some(link.as_os_str().as_encoded_bytes().to_vec()));
+            } else if kind.is_file() {
+                return std::fs::read(&at).map(Some);
+            }
+        }
+        Ok(None)
+    };
+    read().or_else(|e| match e.kind() {
+        NotFound | NotADirectory => Ok(None),
+        _ => Err(SeamError::unreadable(source, path, Some(e.to_string()))),
+    })
+}
+
 /// The first of `line`, oldest first, whose policy lets a member claim a
 /// promotion, as `at` reads it; none where none does. A revision whose
 /// policy cannot be read lets none.
-fn first_of(
-    line: &[Revision],
-    at: &dyn Fn(&Revision) -> SeamResult<AtRevision>,
-) -> Option<Revision> {
+fn first_of(line: &[Revision], at: &dyn Fn(&Revision) -> SeamResult<Parsed>) -> Option<Revision> {
     line.iter()
         .find(|revision| at(revision).is_ok_and(|read| !read.signed_over().members.is_empty()))
         .cloned()
 }
 
-/// The policy file as one revision's tree holds it, parsed whole with its
-/// signers read, and the fragment beneath it: what each operation of the
-/// seam answers from.
-struct AtRevision {
+/// Where a policy file was read: a revision's tree; the working tree of
+/// the checkout, for the workflow's policy; or a working tree that `timber
+/// check` reads ([`PolicyFile::read_in`]), whose answers name no place and
+/// otherwise say an apply's words of the same tree.
+#[derive(Clone, Debug)]
+enum ReadFrom {
+    Revision(Revision),
+    Checkout,
+    Checked,
+}
+
+impl ReadFrom {
+    /// The tree the file was read from, as an answer's words name it.
+    fn holder(&self) -> &'static str {
+        match self {
+            ReadFrom::Revision(_) | ReadFrom::Checked => "the revision",
+            ReadFrom::Checkout => "the checkout",
+        }
+    }
+
+    /// The policy file as an answer names it, with where it was read.
+    fn file(&self) -> String {
+        match self {
+            ReadFrom::Revision(revision) => format!("{POLICY_FILE} at {revision}"),
+            ReadFrom::Checkout => in_the_checkout(POLICY_FILE),
+            ReadFrom::Checked => POLICY_FILE.to_string(),
+        }
+    }
+}
+
+/// The file at `path` in the checkout, as an answer names it.
+fn in_the_checkout(path: &str) -> String {
+    format!("{path} in the checkout")
+}
+
+/// The policy file as one revision's tree or a working tree holds it,
+/// parsed whole with its signers read, and the fragment beneath it: what
+/// each operation of the seam, and [`PolicyFile::read_in`], answers from.
+struct Parsed {
     source: Source,
-    revision: Revision,
+    from: ReadFrom,
     givens: Givens,
     policy: Digest,
     read: Option<Read>,
 }
 
-impl AtRevision {
-    /// `text`, the file `revision`'s tree holds, `None` where it holds
-    /// none, parsed whole, its signers read and each root it names read
-    /// from the same tree through `blob`; unreadable with the parser's
-    /// words where it cannot be, so a file one operation cannot read no
-    /// other reads either.
+impl Parsed {
+    /// `text`, the file the tree `from` names holds, `None` where it holds
+    /// none, parsed whole, its signers read, each list of installations
+    /// one names judged against those the file declares, and each root it
+    /// names read from the same tree through `blob`; unreadable with the
+    /// parser's words where it cannot be, so a file one operation cannot
+    /// read no other reads either.
     fn new(
         source: Source,
-        revision: Revision,
+        from: ReadFrom,
         givens: Givens,
         text: Option<Vec<u8>>,
         blob: Blob,
-    ) -> SeamResult<AtRevision> {
-        let mut at = AtRevision {
+    ) -> SeamResult<Parsed> {
+        let (at, signers) = Parsed::parted(source, from, givens, text, blob)?;
+        signers.map(|_| at)
+    }
+
+    /// `text` parsed whole, and apart from it its signers in the file's
+    /// order, each root it names read through `blob`, or why they cannot
+    /// be read: the file is then held with none, and the caller answers
+    /// what rests on a signer.
+    fn parted(
+        source: Source,
+        from: ReadFrom,
+        givens: Givens,
+        text: Option<Vec<u8>>,
+        blob: Blob,
+    ) -> SeamResult<(Parsed, SeamResult<Vec<NamedSigner>>)> {
+        let mut at = Parsed {
             source,
-            revision,
+            from,
             givens,
             policy: Digest::of(text.as_deref().unwrap_or_default()),
             read: None,
         };
         let Some(bytes) = text else {
-            return Ok(at);
+            return Ok((at, Ok(vec![])));
         };
         let unreadable = |said: String| at.unreadable(said);
         let text = String::from_utf8(bytes).map_err(|e| unreadable(e.to_string()))?;
         let mut file: File = toml::from_str(&text).map_err(|e| unreadable(e.to_string()))?;
         let mut top: toml::Table = toml::from_str(&text).map_err(|e| unreadable(e.to_string()))?;
         file.before = top.remove(TABLE_OF_BEFORE);
+        let signed = at.signers_of(&file, blob);
+        let (written, roots) = signed.clone().unwrap_or_default();
+        at.read = Some(Read {
+            file,
+            signers: by_name(&written),
+            written,
+            roots,
+        });
+        Ok((at, signed.map(|(written, _)| written)))
+    }
+
+    /// The signers `file` names, in its order, and each root it names, its
+    /// file read through `blob`.
+    fn signers_of(&self, file: &File, blob: Blob) -> SeamResult<(Vec<NamedSigner>, Vec<RootFile>)> {
+        let unreadable = |said: String| self.unreadable(said);
         let mut roots = BTreeMap::new();
         let mut files = Vec::new();
         for (name, table) in &file.roots {
-            let (read, path) = root(name, table, blob)?.map_err(unreadable)?;
+            let (read, path) = root(name, table, self.from.holder(), blob)?.map_err(unreadable)?;
             files.push(RootFile {
                 name: name.clone(),
                 path,
@@ -950,14 +1191,8 @@ impl AtRevision {
         }
         written.sort_by_key(|(at, _)| *at);
         let written: Vec<NamedSigner> = written.into_iter().map(|(_, s)| s).collect();
-        let signers = by_name(&written);
-        at.read = Some(Read {
-            file,
-            signers,
-            written,
-            roots: files,
-        });
-        Ok(at)
+        reporters_installations(file, &written).map_err(unreadable)?;
+        Ok((written, files))
     }
 
     /// What a member's signature over the policy at this revision is
@@ -985,8 +1220,8 @@ impl AtRevision {
 
     /// `[workflow] action`: the commit of timber's action that
     /// `.github/workflows/timber.yml` names while timber's release is
-    /// stuck; none where the file names no `[workflow]` or the revision
-    /// holds no file; unreadable naming the file, the revision and
+    /// stuck; none where the file names no `[workflow]` or there is no
+    /// file; unreadable naming the file, where it was read and
     /// `[workflow]` where the table breaks its form
     /// (a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build).
     fn workflow_action(&self) -> SeamResult<Option<ActionCommit>> {
@@ -998,13 +1233,25 @@ impl AtRevision {
         }
     }
 
-    /// Unreadable naming the file and the revision, with `said`.
+    /// What the file declares for timber's workflow: its channel patterns,
+    /// its installations and `[workflow] action`; refused or unreadable as
+    /// its channels, its installations, its declarations or `[workflow]`
+    /// are, so a file a landed read would not answer from writes no
+    /// workflow.
+    fn workflow(&self) -> SeamResult<WorkflowPolicy> {
+        let patterns = self.channels()?.patterns;
+        let installations = self.installations()?;
+        self.declarations()?;
+        Ok(WorkflowPolicy {
+            patterns,
+            installations,
+            action: self.workflow_action()?,
+        })
+    }
+
+    /// Unreadable naming the file and where it was read, with `said`.
     fn unreadable(&self, said: String) -> SeamError {
-        SeamError::unreadable(
-            &self.source,
-            format!("{POLICY_FILE} at {}", self.revision),
-            Some(said),
-        )
+        SeamError::unreadable(&self.source, self.from.file(), Some(said))
     }
 }
 
@@ -1201,6 +1448,78 @@ fn tables<T: serde::de::DeserializeOwned>(
         ));
     }
     Ok(found)
+}
+
+/// The installations' tables `file` writes, as [`tables`] finds them, each
+/// with its component, its name and its table's name.
+fn installation_tables(
+    file: &File,
+    components: &[ComponentName],
+) -> Result<Vec<(Option<ComponentName>, String, String, InstallationTable)>, String> {
+    tables(
+        &file.installations,
+        "installations",
+        "installation",
+        &INSTALLATION_KEYS,
+        components,
+    )
+}
+
+/// Each list of installations a signer of `signers` names is in its form:
+/// on a signer that may claim a report, not empty, and each entry an
+/// installation `file` declares, written `<name>` where it declares no
+/// component and `<component>.<name>` where it declares some
+/// (a-report-signer-that-names-installations-counts-only-for-them);
+/// otherwise the words that make the file unreadable, naming the signer's
+/// table, `installations` and the entry. The installations' tables are
+/// read only where a signer names a list, and one that breaks its form, or
+/// the table of before, is the words.
+fn reporters_installations(file: &File, signers: &[NamedSigner]) -> Result<(), String> {
+    let lists: Vec<(&NamedSigner, &Vec<String>)> = signers
+        .iter()
+        .filter_map(|s| Some((s, s.installations.as_ref()?)))
+        .collect();
+    if lists.is_empty() {
+        return Ok(());
+    }
+    for (signer, list) in &lists {
+        let at = format!("[signers.{}] installations", signer.id);
+        if !signer.kinds.contains(&ClaimKind::Report) {
+            return Err(format!(
+                "{at} is on a signer whose kinds lack report, and the list narrows reports alone: name report among its kinds, or leave installations out"
+            ));
+        }
+        if list.is_empty() {
+            return Err(format!(
+                "{at} is empty, and it would let the signer report nothing: name an installation, or leave the key out for every installation"
+            ));
+        }
+    }
+    let components = components(file);
+    if let Some(words) = before(file, &components) {
+        return Err(words);
+    }
+    let declared: BTreeSet<String> = installation_tables(file, &components)?
+        .into_iter()
+        .map(|(component, name, ..)| match component {
+            None => name,
+            Some(component) => format!("{component}.{name}"),
+        })
+        .collect();
+    let form = if components.is_empty() {
+        "<name>, and the file declares no component"
+    } else {
+        "<component>.<name>, and the file declares components"
+    };
+    for (signer, list) in lists {
+        if let Some(entry) = list.iter().find(|entry| !declared.contains(*entry)) {
+            return Err(format!(
+                "[signers.{}] installations names {entry}, which is no installation {POLICY_FILE} declares: an entry is written {form}",
+                signer.id
+            ));
+        }
+    }
+    Ok(())
 }
 
 impl Givens {
@@ -1578,25 +1897,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
     // installations, and the channels their words make
     // (an-environment-that-waits-converges-only-by-a-promotion).
     let adapters = adapters_of(&table.file.adapters)?;
-    let installations: Vec<(Option<ComponentName>, String, String, InstallationTable)> = tables(
-        &table.file.installations,
-        "installations",
-        "installation",
-        &[
-            "channel",
-            "policy",
-            "after",
-            "target",
-            "runs",
-            "setup",
-            "address",
-            "agents",
-            "approvers",
-            "require",
-            "soak_time",
-        ],
-        &components,
-    )?;
+    let installations = installation_tables(table.file, &components)?;
     let mut follows: Vec<(String, Option<ComponentName>, ChannelName)> = Vec::new();
     let mut made: BTreeMap<ChannelId, Made> = BTreeMap::new();
     let mut declared: Vec<DeclaredInstallation> = Vec::new();
@@ -2554,11 +2855,13 @@ fn after(
 /// audience's table, judged before any installation runs a version; names
 /// `check` on a kind but a verdict, a suite on a kind but a test or of no
 /// characters, an installation on a kind but a test or a report, or a
-/// soak time on a kind but a report; or is a report naming no soak time,
-/// or no installation, or a soak time outside its form.
+/// soak time on a kind but a report; is a report naming no soak time,
+/// or no installation, or a soak time outside its form; or is a soak naming
+/// a signer whose list of installations lacks the soak's
+/// (a-report-signer-that-names-installations-counts-only-for-them).
 fn claims_of(
     table: &str,
-    within: Within,
+    within: Within<'_>,
     entries: &[Entry],
     signers: &BTreeMap<String, NamedSigner>,
     asked: fn(ClaimKind) -> AskedOf,
@@ -2660,6 +2963,16 @@ fn claims_of(
                     "{table} requires a claim of the signer {id}, which [signers] does not name"
                 )
             })?;
+            if let (Within::Channel(component), ClaimKind::Report, Some(installation), Some(list)) =
+                (within, kind, &entry.installation, &held.installations)
+            {
+                if !held.may_report(component, installation) {
+                    return Err(format!(
+                        "{table} requires a soak of {installation} by {id}, whose reports count for {} alone: name {installation} in [signers.{id}] installations, or name a signer that counts for it",
+                        list.join(", ")
+                    ));
+                }
+            }
             named.push(held.clone());
         }
         claims.push(RequiredClaim {
@@ -2767,13 +3080,13 @@ fn may_claim<'a>(
     found
 }
 
-/// The policy for the channel `resolved`: for one given or made, its
+/// The policy for the channel `resolved` of `component`: for one given or made, its
 /// installation's claims where it is made, then its line's, promoted by
 /// every signer but a member that may claim a promotion, and for one an
 /// `after` makes, then a report of each installation it comes after, a
 /// soak for the soak time its installation names where it names one, in
-/// `after`'s order, by every signer that may claim a report, none where
-/// none may (a-claim-counts-only-through-a-signer-the-policy-names,
+/// `after`'s order, by every signer that may claim a report of that
+/// installation, none where none may (a-claim-counts-only-through-a-signer-the-policy-names,
 /// a-canary-waits-for-the-first-installations-smoke-check-and-soak); for one
 /// declared by hand, its table's claims, promoted by the signers but
 /// members they name that may claim a promotion; and for any, the
@@ -2782,6 +3095,7 @@ fn may_claim<'a>(
 /// promotion (a-channel-move-is-signed-by-whoever-makes-it,
 /// only-the-gate-accepts-or-promotes).
 fn channel_policy(
+    component: &ComponentName,
     resolved: &Resolved,
     signers: &BTreeMap<String, NamedSigner>,
 ) -> Result<Required, String> {
@@ -2789,7 +3103,7 @@ fn channel_policy(
     for (table, entries) in &resolved.require {
         claims.extend(claims_of(
             table,
-            Within::Channel,
+            Within::Channel(component),
             entries,
             signers,
             asked_of,
@@ -2800,22 +3114,21 @@ fn channel_policy(
             let promoters = may_claim(no_members(signers.values()), ClaimKind::Promotion);
             let mut all = claims;
             if !resolved.moves.after.is_empty() {
-                let reporters = may_claim(signers.values(), ClaimKind::Report);
-                all.extend(
-                    resolved
-                        .moves
-                        .after
-                        .iter()
-                        .map(|installation| RequiredClaim {
-                            kind: ClaimKind::Report,
-                            check: None,
-                            installation: Some(installation.clone()),
-                            suite: None,
-                            soak_time: resolved.moves.soak_time.clone(),
-                            signers: reporters.clone(),
-                            asked_of: asked_of(ClaimKind::Report),
-                        }),
-                );
+                all.extend(resolved.moves.after.iter().map(|installation| {
+                    RequiredClaim {
+                        kind: ClaimKind::Report,
+                        check: None,
+                        installation: Some(installation.clone()),
+                        suite: None,
+                        soak_time: resolved.moves.soak_time.clone(),
+                        signers: signers
+                            .values()
+                            .filter(|s| s.may_report(component, installation))
+                            .cloned()
+                            .collect(),
+                        asked_of: asked_of(ClaimKind::Report),
+                    }
+                }));
             }
             (all, promoters)
         }
@@ -2844,12 +3157,17 @@ fn channel_policy(
 
 /// `[roots.<name>]` read as the root a policy names: the file its one
 /// key, `trusted_root`, names by its path in the repository, as `blob`
-/// answers it at the revision read, which parses as Sigstore's trusted
+/// answers it in the tree read, `holder` as an answer names it, which parses as Sigstore's trusted
 /// root naming a certificate authority and a log (143,
 /// another-systems-root-counts-only-where-the-policy-names-it); git's
 /// answer where it cannot read the tree, and the words why the table
 /// cannot be read otherwise. Beside the root, the path its file is read at.
-fn root(name: &str, table: &toml::Table, blob: Blob) -> SeamResult<Result<(Root, String), String>> {
+fn root(
+    name: &str,
+    table: &toml::Table,
+    holder: &str,
+    blob: Blob,
+) -> SeamResult<Result<(Root, String), String>> {
     let header = format!("[roots.{name}]");
     if let Some(key) = table.keys().find(|key| key.as_str() != TRUSTED_ROOT) {
         return Ok(Err(format!(
@@ -2873,7 +3191,7 @@ fn root(name: &str, table: &toml::Table, blob: Blob) -> SeamResult<Result<(Root,
     };
     let Some(bytes) = blob(&path)? else {
         return Ok(Err(format!(
-            "{header} names {TRUSTED_ROOT} = {written:?}, and the revision holds no file {path}"
+            "{header} names {TRUSTED_ROOT} = {written:?}, and {holder} holds no file {path}"
         )));
     };
     Ok(trusted(&bytes)
@@ -2940,7 +3258,7 @@ fn given_layout(signers: &[NamedSigner]) -> Vec<RequiredClaim> {
     }]
 }
 
-impl AtRevision {
+impl Parsed {
     /// The claims `audience` requires in the policy file at `revision`,
     /// each signer with its verifier and its reach; for a channel, the
     /// channel it is bound to and the signers whose promotion of it counts
@@ -2966,7 +3284,7 @@ impl AtRevision {
             };
             let resolved = resolve(&in_force(file, &self.givens)).map_err(unreadable)?;
             let entry = resolved.channels.get(channel).ok_or_else(absent)?;
-            return channel_policy(entry, signers).map_err(unreadable);
+            return channel_policy(&channel.component_name(), entry, signers).map_err(unreadable);
         }
         let Some(Read {
             file,
@@ -3150,6 +3468,10 @@ impl Policy for PolicyFile {
 
     fn workflow_action(&self, revision: &Revision) -> SeamResult<Option<ActionCommit>> {
         self.at(revision)?.workflow_action()
+    }
+
+    fn workflow(&self) -> SeamResult<WorkflowPolicy> {
+        self.checkout()?.workflow()
     }
 }
 

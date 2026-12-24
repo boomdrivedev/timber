@@ -10,7 +10,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
-    canonical, BuildId, Checksum, Digest, Ecosystem, EcosystemName, Revision, Upstream, Version,
+    canonical, BuildId, Checksum, ComponentName, Digest, Ecosystem, EcosystemName,
+    InstallationName, Revision, Upstream, Version, REPOSITORY_COMPONENT,
 };
 
 /// The payload type of an envelope holding an in-toto statement.
@@ -551,11 +552,13 @@ impl Envelope {
 /// A signer as a policy names it: its identity, what verifies it (a text
 /// its signer profile reads, a public key or a key's name), the kinds of
 /// claim, and for a verdict the checks, it may claim
-/// (a-claim-counts-only-through-a-signer-the-policy-names), and, for a
-/// member, the root the member is certified under (143).
+/// (a-claim-counts-only-through-a-signer-the-policy-names), for a
+/// member, the root the member is certified under (143), and for a signer
+/// that may claim a report, the installations its reports count for
+/// (a-report-signer-that-names-installations-counts-only-for-them).
 ///
-/// A listing with no root writes no `root`, so a key's or a workflow
-/// identity's listing keeps the bytes it had before.
+/// A listing with no root writes no `root`, and one with no installations
+/// writes no `installations`, so each keeps the bytes it had before.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NamedSigner {
     pub id: SignerId,
@@ -564,9 +567,32 @@ pub struct NamedSigner {
     pub checks: Vec<Check>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub root: Option<Root>,
+    /// The installations its reports count for, each as the policy writes
+    /// it, `<name>` or `<component>.<name>`; none, every installation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub installations: Option<Vec<String>>,
 }
 
 impl NamedSigner {
+    /// Whether the policy lets it claim a report of `installation` of
+    /// `component`: its kinds hold `report`, and it names no installations
+    /// or names this one, as `<component>.<name>`, or as `<name>` where the
+    /// policy declares no component
+    /// (a-report-signer-that-names-installations-counts-only-for-them).
+    pub fn may_report(&self, component: &ComponentName, installation: &InstallationName) -> bool {
+        if !self.kinds.contains(&ClaimKind::Report) {
+            return false;
+        }
+        let Some(named) = &self.installations else {
+            return true;
+        };
+        let whole = format!("{component}.{installation}");
+        named.iter().any(|entry| {
+            *entry == whole
+                || (component.as_str() == REPOSITORY_COMPONENT && entry == installation.as_str())
+        })
+    }
+
     /// The member id the root's certificate authority certifies for a
     /// member, the text of its listing before `@` and its root's name, so
     /// `mbr_7Q2@acme` under `acme` is `mbr_7Q2`; none for a signer listed
@@ -977,6 +1003,7 @@ mod tests {
                 name: "acme".into(),
                 bytes: b"{}".to_vec(),
             }),
+            installations: None,
         };
         assert_eq!(member.member_id(), Some(MemberId::new("mbr_7Q2")));
         let host = NamedSigner {
@@ -986,6 +1013,75 @@ mod tests {
             ..member
         };
         assert_eq!(host.member_id(), None);
+    }
+
+    /// `job`, listed by a key, with `kinds` and `installations`.
+    fn listed(kinds: &[ClaimKind], installations: Option<&[&str]>) -> NamedSigner {
+        NamedSigner {
+            id: SignerId::new("job"),
+            verified_by: "ssh-ed25519 AAAAC3Nza".into(),
+            kinds: kinds.to_vec(),
+            checks: vec![],
+            root: None,
+            installations: installations.map(|i| i.iter().map(ToString::to_string).collect()),
+        }
+    }
+
+    #[test]
+    fn a_report_signers_installations_are_written_and_read_back() {
+        let named = listed(&[ClaimKind::Report], Some(&["control-plane.staging"]));
+        let written = serde_json::to_value(&named).unwrap();
+        assert_eq!(written["installations"], json!(["control-plane.staging"]));
+        assert_eq!(
+            serde_json::from_value::<NamedSigner>(written).unwrap(),
+            named
+        );
+
+        let none = listed(&[ClaimKind::Report], None);
+        let before =
+            r#"{"id":"job","verified_by":"ssh-ed25519 AAAAC3Nza","kinds":["report"],"checks":[]}"#;
+        assert_eq!(serde_json::to_string(&none).unwrap(), before);
+        assert_eq!(serde_json::from_str::<NamedSigner>(before).unwrap(), none);
+    }
+
+    #[test]
+    fn a_report_signers_installations_are_all_it_may_report() {
+        let may = |signer: &NamedSigner, component: &str, installation: &str| {
+            signer.may_report(
+                &ComponentName::new(component),
+                &InstallationName::new(installation),
+            )
+        };
+        let every = listed(&[ClaimKind::Report], None);
+        assert!(may(&every, "web", "staging"));
+        assert!(may(&every, REPOSITORY_COMPONENT, "staging"));
+
+        let web = listed(&[ClaimKind::Report], Some(&["web.staging"]));
+        assert!(may(&web, "web", "staging"));
+        assert!(!may(&web, "web", "production"));
+        assert!(!may(&web, "api", "staging"));
+
+        // An entry with no component is of a file that declares none.
+        let bare = listed(&[ClaimKind::Report], Some(&["staging"]));
+        assert!(may(&bare, REPOSITORY_COMPONENT, "staging"));
+        assert!(!may(&bare, REPOSITORY_COMPONENT, "production"));
+        assert!(!may(&bare, "web", "staging"));
+
+        assert!(!may(
+            &listed(&[ClaimKind::Report], Some(&[])),
+            "web",
+            "staging"
+        ));
+        assert!(!may(
+            &listed(&[ClaimKind::Provenance], None),
+            "web",
+            "staging"
+        ));
+        assert!(!may(
+            &listed(&[ClaimKind::Provenance], Some(&["web.staging"])),
+            "web",
+            "staging"
+        ));
     }
 
     #[test]

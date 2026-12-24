@@ -89,6 +89,55 @@ pub(crate) fn repository() -> impl Strategy<Value = RepositoryName> {
     (word(), word()).prop_map(|(owner, name)| RepositoryName { owner, name })
 }
 
+pub(crate) fn mark() -> impl Strategy<Value = Mark> {
+    any::<[u8; 16]>().prop_map(Mark::of)
+}
+
+/// A version's cause, by up to three components.
+pub(crate) fn version_cause() -> impl Strategy<Value = crate::cause::Cause> {
+    (version(), prop::collection::vec(mark(), 1..4))
+        .prop_map(|(version, path)| crate::cause::Cause::new(version, path).unwrap())
+}
+
+/// What an index says of its causes, no two of one maker and version.
+pub(crate) fn caused() -> impl Strategy<Value = Caused> {
+    (
+        prop::option::of(mark()),
+        prop::option::of(digest()),
+        prop::collection::vec(version_cause(), 0..4),
+        prop::collection::vec(mark(), 0..3),
+    )
+        .prop_map(|(mark, previous, causes, private)| Caused {
+            mark,
+            previous,
+            causes,
+            private,
+        })
+}
+
+/// What an index says of a breaking change: yes, no or nothing.
+pub(crate) fn breaking() -> impl Strategy<Value = Option<bool>> {
+    prop::option::of(any::<bool>())
+}
+
+/// A version a bump took, each part as a trailer carries it.
+pub(crate) fn takes() -> impl Strategy<Value = Takes> {
+    (
+        ("[a-z]{1,8}\\.com(:[0-9]{4})?", "[a-z]{1,8}(/[a-z]{1,8})?"),
+        repository(),
+        "[a-z]{1,8}:[a-z]{1,8}-v[0-9]\\.[0-9]\\.[0-9]",
+        digest(),
+        version(),
+    )
+        .prop_map(|((host, root), repository, name, index, after)| Takes {
+            registry: format!("{host}/{root}"),
+            repository,
+            name: Name::new(name),
+            index,
+            after,
+        })
+}
+
 pub(crate) fn meta() -> impl Strategy<Value = ArtifactMeta> {
     (word(), "[@a-z][a-z0-9@/-]{0,7}", version()).prop_map(|(ecosystem, name, version)| {
         ArtifactMeta::new(Ecosystem::new(ecosystem), EcosystemName::new(name), version)
@@ -219,7 +268,8 @@ pub(crate) fn root() -> impl Strategy<Value = Root> {
         .prop_map(|(name, bytes)| Root { name, bytes })
 }
 
-/// A listing of a key, a workflow identity or a member under a root.
+/// A listing of a key, a workflow identity or a member under a root, with
+/// or without the installations its reports count for.
 pub(crate) fn named_signer() -> impl Strategy<Value = NamedSigner> {
     (
         signer(),
@@ -227,14 +277,18 @@ pub(crate) fn named_signer() -> impl Strategy<Value = NamedSigner> {
         prop::collection::vec(kind(), 0..3),
         prop::collection::vec(check(), 0..2),
         proptest::option::of(root()),
+        proptest::option::of(prop::collection::vec(words(), 0..3)),
     )
-        .prop_map(|(id, verified_by, kinds, checks, root)| NamedSigner {
-            id,
-            verified_by,
-            kinds,
-            checks,
-            root,
-        })
+        .prop_map(
+            |(id, verified_by, kinds, checks, root, installations)| NamedSigner {
+                id,
+                verified_by,
+                kinds,
+                checks,
+                root,
+                installations,
+            },
+        )
 }
 
 /// A soak time in its form: a whole number from 1, kept to six digits so
@@ -1016,20 +1070,90 @@ pub(crate) fn declared_channel() -> impl Strategy<Value = DeclaredChannel> {
     )
 }
 
-pub(crate) fn policy_channels() -> impl Strategy<Value = PolicyChannels> {
-    let held =
-        (declared_channel(), words()).prop_map(|(channel, switch)| HeldChannel { channel, switch });
-    let pattern = (prop::option::of(component()), "[a-z]{1,8}", "[a-z]{1,8}").prop_map(
+/// A channel pattern as the policy writes one: `<name>/*`, moved by the
+/// merges into `<prefix>/*`.
+fn channel_pattern() -> impl Strategy<Value = ChannelPattern> {
+    (prop::option::of(component()), "[a-z]{1,8}", "[a-z]{1,8}").prop_map(
         |(component, name, prefix)| ChannelPattern {
             component,
             name: format!("{name}/*"),
             branches: BranchPattern::new(format!("{prefix}/*")),
         },
-    );
+    )
+}
+
+/// A target's table: its settings any JSON value, and the repository's
+/// definition of its adapter, a table, or none.
+fn target_table() -> impl Strategy<Value = TargetTable> {
+    let definition = prop::option::of((word(), json()));
+    (word(), json(), definition).prop_map(|(profile, settings, definition)| TargetTable {
+        profile: TargetProfile::new(profile),
+        settings,
+        definition: definition.map(|(key, value)| serde_json::json!({ key: value })),
+    })
+}
+
+/// An installation as the policy answers one, its rules for agents' acts
+/// waiting on its own approvers.
+fn declared_installation() -> impl Strategy<Value = DeclaredInstallation> {
+    let teams = prop::collection::vec(word().prop_map(|t| Team::new(format!("@{t}"))), 0..2);
+    let agents = (promotion_policy(), prop::option::of(1u32..=60));
+    (
+        installation(),
+        channel(),
+        any::<bool>(),
+        teams,
+        prop::option::of(target_table()),
+        prop::option::of(applied_by()),
+        prop::collection::vec(word().prop_map(SetupName::new), 0..3),
+        prop::option::of(address()),
+        agents,
+    )
+        .prop_map(
+            |(name, channel, waits, approvers, target, applied_by, setup, address, agents)| {
+                DeclaredInstallation {
+                    name,
+                    channel,
+                    waits,
+                    approvers: approvers.clone(),
+                    target,
+                    applied_by,
+                    setup,
+                    address,
+                    agents: AgentRules {
+                        policy: agents.0,
+                        approvers,
+                        access: agents
+                            .1
+                            .map(|minutes| AccessTime::new(format!("{minutes}m"))),
+                    },
+                }
+            },
+        )
+}
+
+/// What a checkout declares for timber's workflow, its action's commit
+/// among it or none.
+pub(crate) fn workflow_policy() -> impl Strategy<Value = WorkflowPolicy> {
+    (
+        prop::collection::vec(channel_pattern(), 0..3),
+        prop::collection::vec(declared_installation(), 0..3),
+        prop::option::of("[0-9a-f]{40}".prop_map(ActionCommit::new)),
+    )
+        .prop_map(|(patterns, installations, action)| WorkflowPolicy {
+            patterns,
+            installations,
+            action,
+        })
+}
+
+pub(crate) fn policy_channels() -> impl Strategy<Value = PolicyChannels> {
+    let held =
+        (declared_channel(), words()).prop_map(|(channel, switch)| HeldChannel { channel, switch });
     (
         prop::collection::vec(declared_channel(), 0..3),
         prop::collection::vec(held, 0..2),
-        prop::collection::vec(pattern, 0..2),
+        prop::collection::vec(channel_pattern(), 0..2),
     )
         .prop_map(|(in_force, held, patterns)| PolicyChannels {
             in_force,

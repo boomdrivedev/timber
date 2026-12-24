@@ -859,6 +859,82 @@ fn a_repository_with_a_remote_names_its_owner_and_name_on_the_index() {
     );
 }
 
+// Requirement: A version's index says whether the version breaks something
+
+/// The version `lib`'s index at the head is of where the head's message is
+/// `message`, after 0.1.0, and what that index says of a breaking change.
+fn breaking_at(message: &str) -> (String, Option<bool>) {
+    let world = World::with_head(world::POLICY, message);
+    let published = world.publish_one(&world.ask_for("lib")).unwrap();
+    let meta = index_meta(&world, &published);
+    (meta.version().to_string(), meta.breaking())
+}
+
+/// A feature and a break take the same number below 1.0, and the index
+/// tells them apart, by a footer too
+/// (a-version-that-timber-calls-breaking-is-offered-as-a-major-one).
+#[test]
+fn breaking_is_said_yes_or_no_where_the_number_is_the_same() {
+    let break_ = breaking_at("feat!: drop the old flag");
+    assert_eq!(break_, ("0.2.0".into(), Some(true)));
+    let feature = breaking_at("feat: add a flag");
+    assert_eq!(feature, ("0.2.0".into(), Some(false)));
+    let footer = breaking_at("fix: read the new file\n\nBREAKING CHANGE: the file moved");
+    assert_eq!(footer, ("0.2.0".into(), Some(true)));
+}
+
+#[test]
+fn breaking_is_said_no_of_a_prerelease() {
+    let answered = breaking_at("chore: lib's build");
+    assert_eq!(answered, ("0.1.1-pre.1".into(), Some(false)));
+}
+
+/// A break under one component's paths is no break of another's version
+/// published at the same landing.
+#[test]
+fn breaking_elsewhere_in_the_repository_is_not_said_of_a_component() {
+    let world = World::with_head(world::POLICY, "fix: a bug of lib's");
+    let site = world.next_touching("feat!: drop the old page", &["site"]);
+    let said: Vec<(String, Option<bool>)> = answered_at(&world, &site)
+        .into_iter()
+        .map(|(component, answer)| {
+            let meta = index_meta(&world, &answer.unwrap());
+            (component, meta.breaking())
+        })
+        .collect();
+    assert_eq!(
+        said,
+        [("lib".into(), Some(false)), ("web".into(), Some(true))]
+    );
+}
+
+// Requirement: A repeat publish leaves what the index says of a break
+
+/// A version published before indexes said it, whose revision holds a
+/// break, is published again to the same index, which still says nothing.
+#[test]
+fn breaking_is_not_written_by_a_repeat_publish() {
+    let world = World::with_head(world::POLICY, "feat!: drop the old flag");
+    let first = published_before_notes(&world);
+    assert_eq!(index_meta(&world, &first).breaking(), None);
+    let held = world.fakes.store.contents().held;
+
+    let second = world.publish_one(&world.ask_for("lib")).unwrap();
+    assert_eq!(version_of(&second), version_of(&first));
+    assert_eq!(index_meta(&world, &second).breaking(), None);
+    assert_eq!(world.fakes.store.contents().held, held);
+}
+
+/// A repeat of a publish that said yes answers the index that says it.
+#[test]
+fn breaking_said_once_is_the_same_on_a_repeat() {
+    let world = World::with_head(world::POLICY, "feat!: drop the old flag");
+    let first = world.publish_one(&world.ask_for("lib")).unwrap();
+    let second = world.publish_one(&world.ask_for("lib")).unwrap();
+    assert_eq!(version_of(&second), version_of(&first));
+    assert_eq!(index_meta(&world, &second).breaking(), Some(true));
+}
+
 // Requirement: A publish answers what a program reads
 
 #[test]
@@ -945,6 +1021,7 @@ fn required(kind: ClaimKind, signer: &str) -> RequiredClaim {
             kinds: vec![kind],
             checks: vec![],
             root: None,
+            installations: None,
         }],
         asked_of: AskedOf::Every,
     }
@@ -1374,6 +1451,7 @@ fn keyed(id: &str, kind: ClaimKind) -> NamedSigner {
         kinds: vec![kind],
         checks: vec![],
         root: None,
+        installations: None,
     }
 }
 

@@ -108,6 +108,7 @@ impl Host {
             trust: Vec::new(),
             upstreams: Default::default(),
             shared: std::sync::Arc::new(timber_fakes::FakeSharedHistory),
+            merges: std::sync::Arc::new(timber_fakes::FakeTreeMerge::default()),
         }
     }
 
@@ -265,6 +266,8 @@ fn publish_through_the_command_line_prints_the_cores_answer_value_for_value() {
             store: store(),
             tree: history.workdir().unwrap().display().to_string(),
             at: crate::commands::now(),
+            fresh_mark: timber_seams::Mark::of([7; 16]),
+            visibility: Ok(timber_core::Visibility::Private),
         },
     );
     assert_eq!(printed, answer_json(&core));
@@ -602,6 +605,7 @@ fn pinning_one_of_each_served(host: &Host) {
                     kinds: vec![ClaimKind::Promotion],
                     checks: vec![],
                     root: None,
+                    installations: None,
                 }],
                 asked_of: AskedOf::Every,
             }],
@@ -1044,6 +1048,7 @@ fn verify_lists_a_report_with_its_signer_and_the_installation_it_reports() {
                     kinds: vec![ClaimKind::Report],
                     checks: vec![],
                     root: None,
+                    installations: None,
                 }],
                 asked_of: AskedOf::Every,
             }],
@@ -1094,6 +1099,7 @@ fn host_signer() -> NamedSigner {
         ],
         checks: vec![],
         root: None,
+        installations: None,
     }
 }
 
@@ -1119,6 +1125,7 @@ fn chuck() -> NamedSigner {
         kinds: vec![ClaimKind::Promotion],
         checks: vec![],
         root: Some(acme()),
+        installations: None,
     }
 }
 
@@ -2133,6 +2140,7 @@ fn srv_behind(host: &Host) -> (Revision, [Revision; 2]) {
                 kinds: vec![ClaimKind::Report],
                 checks: vec![],
                 root: None,
+                installations: None,
             }],
         },
     );
@@ -2197,6 +2205,7 @@ fn where_each_version_runs_prints_beneath_its_line_and_in_its_json() {
                 kinds: vec![ClaimKind::Report],
                 checks: vec![],
                 root: None,
+                installations: None,
             }],
         },
     );
@@ -2734,6 +2743,7 @@ fn signer(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
         kinds: kinds.to_vec(),
         checks: checks.iter().map(|c| Check::new(*c)).collect(),
         root: None,
+        installations: None,
     }
 }
 
@@ -3029,6 +3039,8 @@ fn promotable(host: &Host, fakes: &Fakes, second: &Revision) {
                 store: store(),
                 tree: history.workdir().unwrap().display().to_string(),
                 at: crate::commands::now(),
+                fresh_mark: timber_seams::Mark::of([7; 16]),
+                visibility: Ok(timber_core::Visibility::Private),
             },
         )
         .unwrap();
@@ -3042,6 +3054,7 @@ fn promotable(host: &Host, fakes: &Fakes, second: &Revision) {
         kinds: vec![ClaimKind::Provenance, ClaimKind::Promotion],
         checks: vec![],
         root: None,
+        installations: None,
     };
     fakes.policy.require(
         Audience::Channel(stable()),
@@ -3525,6 +3538,17 @@ fn each_wrong_command_line_answers_as_its_snapshot() {
             let case = fs::read_to_string(case).unwrap();
             insta::assert_snapshot!(parsed(&case));
         });
+    });
+}
+
+// Requirement: Serve is a command
+
+/// `timber serve --help` says what `--managed` is for, and names no service
+/// manager.
+#[test]
+fn serves_help_says_what_managed_is_for() {
+    insta::with_settings!({ prepend_module_to_snapshot => false }, {
+        insta::assert_snapshot!("serves_help", parsed("serve --help"));
     });
 }
 
@@ -4057,6 +4081,7 @@ fn alice() -> NamedSigner {
         kinds: vec![ClaimKind::Promotion],
         checks: vec![],
         root: Some(acme()),
+        installations: None,
     }
 }
 
@@ -4413,19 +4438,18 @@ fn promote_signed_names_the_change_that_waits_beneath_the_move() {
     );
 }
 
-// Requirement: Init actions writes the workflow from the policy at a
-// landed head
+// Requirement: Init actions writes the workflow from the checkout's
+// policy
 
 /// The workflow's path in `host`'s checkout.
 fn workflow(host: &Host) -> PathBuf {
     host.repo.join(".github/workflows/timber.yml")
 }
 
-/// The workflow the core makes over `host`'s fakes at main's landed head.
+/// The workflow the core makes over `host`'s fakes for pushes of main.
 fn core_workflow(host: &Host) -> String {
     timber_core::actions(
         &host.fakes.seams(),
-        &host.history(),
         &timber_core::ActionsAsk {
             branch: Branch::new("main"),
         },
@@ -4457,14 +4481,34 @@ fn in_ci(name: &str, profile: &str, settings: Value) -> DeclaredInstallation {
     }
 }
 
-/// `host`, whose policy declares `cache-darwin`, run by `github-actions`,
+/// `installation` declared by the policy in `host`'s checkout, which no
+/// revision declares.
+fn in_checkout(host: &Host, installation: DeclaredInstallation) {
+    host.fakes
+        .policy
+        .in_checkout(|checkout| checkout.installations.push(installation));
+}
+
+/// The pattern `alpha/*`, moved by each `bolt/*`, declared by the policy
+/// in `host`'s checkout, which no revision declares.
+fn with_alpha(host: &Host) {
+    host.fakes.policy.in_checkout(|checkout| {
+        checkout.patterns.push(timber_seams::ChannelPattern {
+            component: None,
+            name: "alpha/*".into(),
+            branches: timber_seams::BranchPattern::new("bolt/*"),
+        })
+    });
+}
+
+/// `host`, whose checkout's policy declares `cache-darwin`, run by `github-actions`,
 /// its Nix cache target naming the credential `CACHIX_BOOMDRIVE` in its
 /// `credentials`, for `CACHIX_AUTH_TOKEN`.
 fn with_cache_darwin(host: &mut Host) {
     let target = host.fakes.target(&TargetProfile::new("nix_cache"));
     target.credentials(&InstallationName::new("cache-darwin"), ["CACHIX_BOOMDRIVE"]);
-    host.fakes.policy.declares_at(
-        &host.head,
+    in_checkout(
+        host,
         in_ci(
             "cache-darwin",
             "nix_cache",
@@ -4490,50 +4534,82 @@ fn init_actions_no_workflow_yet() {
     );
     assert_eq!(
         printed,
-        format!(
-            "wrote .github/workflows/timber.yml: from the policy at main's landed head, {}\n",
-            host.head
-        )
+        "wrote .github/workflows/timber.yml: from the policy in this checkout\n"
     );
 }
 
+/// `main`'s head is a commit that it has not landed: the workflow is
+/// written all the same, and the landing is asked nothing.
 #[test]
 fn init_actions_a_head_not_landed() {
     let host = Host::new();
     fs::write(host.repo.join("site/index.html"), "<p>again</p>").unwrap();
-    let unlanded = host.commit_all("feat: the site again");
+    host.commit_all("feat: the site again");
+    let landing = host.fakes.landing.calls().len();
     let (code, printed) = host.run(&["init", "actions"]);
-    assert_eq!(code, 1, "{printed}");
-    assert!(
-        printed.contains("main") && printed.contains(unlanded.as_str()),
-        "{printed}"
+    assert_eq!(code, 0, "{printed}");
+    assert_eq!(
+        fs::read_to_string(workflow(&host)).unwrap(),
+        core_workflow(&host)
     );
-    assert!(
-        host.fakes.policy.calls().is_empty(),
-        "the policy was asked of a head not landed"
+    assert_eq!(
+        host.fakes.landing.calls().len(),
+        landing,
+        "the landing was asked"
     );
-    assert!(!workflow(&host).exists());
 }
 
-/// The working tree's policy file declares a channel pattern the file at
-/// the landed head does not, and the workflow is made from the policy
-/// seam's answer at the landed head alone.
+/// The checkout's policy declares a channel pattern that no landed
+/// revision does: the workflow names its branches, and `timber policy`,
+/// which reads the landed policy, does not name it.
 #[test]
-fn init_actions_a_checkouts_policy_is_not_read() {
+fn init_actions_a_policy_edited_and_not_landed() {
     let host = Host::new();
-    fs::write(
-        host.repo.join(".config/timber.toml"),
-        format!("{POLICY}\n[channels.\"alpha/*\"]\nbranches = \"bolt/*\"\n"),
-    )
-    .unwrap();
+    with_alpha(&host);
     let (code, printed) = host.run(&["init", "actions"]);
     assert_eq!(code, 0, "{printed}");
     let written = fs::read_to_string(workflow(&host)).unwrap();
     assert!(
-        written.lines().any(|l| l == "    branches: [main]"),
+        written
+            .lines()
+            .any(|l| l == "    branches: [main, 'bolt/**']"),
         "{written}"
     );
-    assert!(!written.contains("bolt"), "{written}");
+    let (code, printed) = host.run(&["policy"]);
+    assert_eq!(code, 0, "{printed}");
+    assert!(!printed.contains("alpha"), "{printed}");
+}
+
+/// `--branch` names the branch whose pushes the workflow runs on, here
+/// one that the repository does not hold.
+#[test]
+fn init_actions_another_branch() {
+    let host = Host::new();
+    let (code, printed) = host.run(&["init", "actions", "--branch", "trunk"]);
+    assert_eq!(code, 0, "{printed}");
+    let written = fs::read_to_string(workflow(&host)).unwrap();
+    assert!(
+        written.lines().any(|l| l == "    branches: [trunk]"),
+        "{written}"
+    );
+}
+
+/// A bare repository has no working tree, which is the answer before the
+/// policy is asked, and never a policy that declares nothing.
+#[test]
+fn init_actions_a_bare_repository() {
+    let host = Host::new();
+    let cli = Cli::try_parse_from(["timber", "init", "actions"]).unwrap();
+    let mut out = Vec::new();
+    let bare = host.root().join("shared.git");
+    let code = run(&cli, &Ok(host.binding()), &bare, &mut out);
+    let printed = String::from_utf8(out).unwrap();
+    assert_eq!(code, 4, "{printed}");
+    assert!(printed.contains("working tree"), "{printed}");
+    assert!(
+        host.fakes.policy.calls().is_empty(),
+        "the policy was asked with no checkout"
+    );
 }
 
 // Requirement: Init actions names what each installation's store holds
@@ -4609,11 +4685,7 @@ fn init_actions_a_rewrite_after_the_policy_changes() {
         .position(|l| l == "    branches: [main]")
         .expect("the push's branches")
         + 1;
-    host.fakes.policy.pattern(timber_seams::ChannelPattern {
-        component: None,
-        name: "alpha/*".into(),
-        branches: timber_seams::BranchPattern::new("bolt/*"),
-    });
+    with_alpha(&host);
     let (code, printed) = host.run(&["init", "actions"]);
     assert_eq!(code, 1, "{printed}");
     assert!(
@@ -4681,8 +4753,8 @@ fn init_actions_a_target_that_cannot_read_its_settings() {
     let mut host = Host::new();
     let target = host.fakes.target(&TargetProfile::new("github_release"));
     target.reads(["credential", "assets"]);
-    host.fakes.policy.declares_at(
-        &host.head,
+    in_checkout(
+        &host,
         in_ci(
             "github",
             "github_release",
@@ -4702,12 +4774,26 @@ fn init_actions_a_target_that_cannot_read_its_settings() {
 #[test]
 fn init_actions_a_target_profile_not_bound() {
     let host = Host::new();
-    host.fakes
-        .policy
-        .declares_at(&host.head, in_ci("github", "nowhere", json!({})));
+    in_checkout(&host, in_ci("github", "nowhere", json!({})));
     let (code, printed) = host.run(&["init", "actions"]);
     assert_eq!(code, 4, "{printed}");
     assert!(printed.contains("target profile nowhere"), "{printed}");
+    assert!(!workflow(&host).exists());
+}
+
+/// The checkout's policy cannot be read: the answer is the policy's own
+/// words, and nothing is written.
+#[test]
+fn init_actions_a_policy_file_that_cannot_be_read() {
+    let host = Host::new();
+    host.fakes.policy.fault(
+        PolicyOp::Workflow,
+        Fault::Unreadable("expected `]`".into()),
+        Times::Once,
+    );
+    let (code, printed) = host.run(&["init", "actions"]);
+    assert_eq!(code, 3, "{printed}");
+    assert!(printed.contains("expected `]`"), "{printed}");
     assert!(!workflow(&host).exists());
 }
 
@@ -4726,6 +4812,8 @@ fn init_actions_a_written_file_as_json() {
         (&json!(".github/workflows/timber.yml"), &json!(true)),
         "{printed}"
     );
+    assert_eq!(printed["value"]["branch"], "main", "{printed}");
+    assert!(printed["value"].get("revision").is_none(), "{printed}");
     assert_eq!(
         printed["value"]["installations"],
         json!([{

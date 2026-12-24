@@ -17,7 +17,8 @@ names the profiles a host binds.
 - **One binary.** `timber` runs where the agents run: a laptop, an
   agent host, a build machine. There is no server of timber's own to
   keep up: `timber serve` answers on localhost, started by the first
-  asker that finds none and ended when idle, for the status pages and
+  asker that finds none and ended when idle, or kept up by the host's
+  service manager, for the status pages and
   the ecosystems that read over HTTP.
 - **A store you own.** An OCI registry you already have, Amazon ECR,
   GitHub's registry, Harbor, zot or the reference distribution, or an OCI
@@ -430,7 +431,8 @@ address, and every checkout following it binds a new root (C.1; record
   name at its chain's head, and records the new root in
   `refs/timber/root`, beside the version tags. Nobody runs anything for
   it, and a carry that stops partway is carried again by the next
-  publish. A version published before the move is promoted at the new
+  publish. The publish that finishes the move needs a timber at least as
+  new as the one that published the versions. A version published before the move is promoted at the new
   root after it, each channel's chain going on from its head.
 - **A checkout whose remote still names the old address is refused.**
   Its publish is refused naming the old root and where its history went,
@@ -580,9 +582,76 @@ services.timber.package =
 One `timber serve` answers a host, at `http://127.0.0.1:7420` (114).
 No one is told to start it: `timber status --page` finds it, or
 starts it detached from the asker's terminal where none answers, and it
-ends once nothing has asked it for ten minutes. A host may also run
-`timber serve` as a service of its own; a second one finds the first
-holding the lock, says where it answers, and ends.
+ends once nothing has asked it for ten minutes. A second one finds the
+first holding the lock, says where it answers, and ends.
+
+### Keep it running as a service
+
+A process that ends when it is idle hears nothing that comes later. To
+have one that stays up, let the host's service manager run
+`timber serve --managed`. The flag says that a service manager started
+the process and starts it again each time it ends, so it does not end for
+being idle. timber's module adds no such job; you add it.
+
+The service manager must start timber again after every end, also after an
+exit of 0, which an update is. A setting that starts it again only after a
+failure leaves no process.
+
+With launchd, set `KeepAlive` to true in a launch agent:
+
+```xml
+<!-- ~/Library/LaunchAgents/dev.timber.serve.plist -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>dev.timber.serve</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/local/bin/timber</string>
+    <string>serve</string>
+    <string>--managed</string>
+  </array>
+  <key>KeepAlive</key>
+  <true/>
+</dict>
+</plist>
+```
+
+With systemd, set `Restart=always` in a user unit:
+
+```ini
+# ~/.config/systemd/user/timber.service
+[Service]
+ExecStart=/usr/local/bin/timber serve --managed
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=default.target
+```
+
+Name the path that your installer replaces, so that the next start runs
+the new timber.
+
+- **It takes the place of a process that a command started.** Where one
+  runs already, `timber serve --managed` asks it to end, waits for the
+  lock, and then serves, layouts and waiting events included. It leaves a
+  newer timber alone, and exits 0 after 30 seconds.
+- **An update takes effect at the next command.** A command of the newer
+  timber has the older process end, waits up to 30 seconds for the service
+  manager to start the next, and goes on with it. Where the service still
+  starts the old timber, the command says so and names both versions.
+- **An older timber never ends a newer process.** It uses the process that
+  answers, and starts none on a host where a newer one has run. A build
+  with no version counts as older than every version.
+- **The first update to a timber with this flag asks something of you.** A
+  timber from before it cannot be asked to end. A command says so. That
+  process ends by itself once nothing has asked it for ten minutes and it
+  serves no layout, or you end the process that
+  `http://127.0.0.1:7420/serving.json` names. Add the job after that
+  update: an older timber refuses the flag and exits 2.
+
+### What it keeps
 
 What it keeps is in the host's state directory, `~/.local/state/timber`,
 or `timber` under `$XDG_STATE_HOME` where it is set:
@@ -595,6 +664,13 @@ or `timber` under `$XDG_STATE_HOME` where it is set:
   Deleted, it is written again by the next `--page` in each checkout.
 - `serve.lock`, which the serving process holds for as long as it runs,
   so the host has one.
+- `serve.log`, one line for why each process ended: idle, a newer timber
+  that takes over, the service manager's process, a signal or an error. A
+  process that left no line is named by the next start. Past 1 MiB, the
+  file is kept as `serve.log.1` at the next start.
+- `resident/`, the newest version of timber that has run as the serving
+  process, in `newest`, and the process that runs now, in `run`. To go
+  back to an older timber on purpose, remove `newest`.
 
 The process's working directory is the state directory, never a
 checkout, and no request writes a file of the record or the repository.
@@ -655,7 +731,8 @@ carries what `[acceptance]` requires, so `acceptance` written in a
 `kinds` or a `require` is unreadable naming its table. `require` names its signers by their `[signers]` names, and a
 name `[signers]` does not hold is refused, naming it; only a channel
 names `bound_to`. The policy is read at the landed revision, never from
-a checkout (65).
+a checkout (65), but by two commands: `timber check`, which judges the
+checkout's, and `timber init actions`, which writes the workflow from it.
 
 `[upstream]` is the policy for public packages, the ones a layout reads
 through the host's pull-through cache rather than from the owner's own
@@ -1428,12 +1505,167 @@ operator makes the repository `timber/acme/site/cache/moon` once, or a
 template covering `timber/acme/site/`, before the first push, and the
 key needs no `ecr:CreateRepository` (C.1).
 
+### The check of the policy
+
+A policy that timber cannot apply is best refused before it merges.
+`timber check` reads four things of the checkout it runs in, committed or
+not:
+
+- `.config/timber.toml`;
+- each root's file that it names;
+- `.config/sluice.toml`, where the checkout holds one, through sluice's
+  own reader at the revision that timber is built with;
+- of `.github/workflows/`, `timber.yml`, `sluice.yml` and each workflow
+  that a signer of the policy names. With `--strict-workflows` it reads
+  every workflow there.
+
+It reads no bindings file, opens no key, credential or store, reaches no
+network and runs no program, so it runs in any checkout.
+
+It refuses each part of the policy that an apply reads and cannot take:
+
+- the components and the version rule;
+- the channels and the installations;
+- the claims that `[acceptance]` and each followed channel require;
+- `[workflow]`;
+- each installation's target: an adapter that neither the repository nor
+  timber defines, a setting that its adapter does not read, and an
+  installation that names `runs` and no `target`.
+
+It also refuses each rule of a release, below, that the checkout breaks.
+Three of them, on the steps of other workflows, hold only with
+`--strict-workflows`.
+
+It answers every refusal, each on a line that names the file, the entry
+and why, and exits 0 only where it refuses nothing. `--json` prints them
+as one document. `timber apply` reads the whole policy the same way at the
+branch's landed head, before anything else, and refuses the same policy
+in the same words, so one broken entry stops the apply of every
+installation.
+
+An adapter that only a host's bindings file defines is absent to the
+check, which cannot judge its settings. Write its definition in the
+repository's own `[adapters]`.
+
+**Other workflows.** With no flag, `timber check` opens no other workflow,
+so a repository that tests or deploys in workflows of its own passes with
+them as they are. `--strict-workflows` is for a repository that runs every
+publish, deploy, site build and check through its tools' own actions, and
+wants a workflow refused that does one by steps of its own or installs
+Nix:
+
+```console
+$ timber check --strict-workflows
+.github/workflows/ci.yml: job test, step 2: runs npm test, and a check runs as a task that a gate requires, never by a workflow's own step (a-workflow-runs-the-repositorys-tasks-with-the-tools-the-tree-pins)
+```
+
+A workflow that the check reads and that is no YAML is refused as
+unreadable, with the flag or without it.
+
+**The rules of a release.** A break of one is refused with the name of
+its rule, and the check exits 1 where nothing worse is refused:
+
+```console
+$ timber check
+.config/sluice.toml: [branches."bolt/*"]: requires no web:dist, which makes web.tar.gz, and a bolt's version carries each output that main's carries (a-bolts-merge-builds-the-same-files-as-a-merge-into-main)
+```
+
+- **`timber.yml` is timber's.** It means what `timber init actions` writes
+  from the checkout's policy: write it again with
+  `timber init actions --force`. Its comments and layout are the
+  repository's own, and its step may give
+  `registry: ${{ vars.TIMBER_REGISTRY }}`. A checkout needs the file where
+  an installation runs in `github-actions` or a signer is a workflow
+  `timber.yml`.
+- **With `--strict-workflows`, no other workflow publishes, deploys or
+  builds a site by steps of its own.** Take the step away: `timber.yml`
+  publishes and deploys, and a task that a gate requires builds. The list
+  of such steps is below.
+- **With `--strict-workflows`, no other workflow runs a check by steps of
+  its own.** Make the check a task that a gate requires, and take the step
+  away. The steps that a repository adds to `sluice.yml` count too. The
+  list of such steps is below, and where `.config/sluice.toml` names
+  `runner = "command"`, its `command` is one more.
+- **With `--strict-workflows`, no step installs Nix.** A job gets Nix from the setup that its policy
+  names, such as `setup = "devenv"` of a pool, which sluice's or timber's
+  action installs.
+- **Each output of a component is packed as a file and names its task.**
+  Write `"web.tar.gz" = "file"` in the component's `projections`, and
+  `task` in `[build.outputs."web.tar.gz"]`.
+- **Main's gate and each bolt's gate require each output's task.** Name
+  the task itself in the gate's `required`. A tag counts for no task, so
+  a gate that requires `#check-binary` names `web:dist` beside it.
+- **The acceptance asks each output its own task's verdict.** Where a
+  component names an output, `[acceptance]` requires the verdict of the
+  task that makes it, and provenance.
+- **Each workflow signer is the workflow that signs its kind.**
+  `timber.yml` signs provenance and promotions, and the workflow of a
+  pool of `.config/sluice.toml` signs verdicts, of the same repository. A
+  signer that names a ref names `refs/heads/main`. A key and a member's
+  listing are the repository's own choice.
+
+The rules of the gates, the acceptance and a verdict's signer hold only
+where the checkout has a `.config/sluice.toml`. `timber apply` judges no
+rule of a release, so a landed tree that breaks one is still applied.
+
+**What publishes, deploys, builds a site or runs a check.** With
+`--strict-workflows`, the check knows these steps, and no others:
+
+| Kind | What it names |
+|---|---|
+| Actions that publish or deploy | `actions/upload-pages-artifact`, `actions/deploy-pages`, `peaceiris/actions-gh-pages`, `JamesIves/github-pages-deploy-action`, `cloudflare/wrangler-action`, `softprops/action-gh-release`, `ncipollo/release-action`, `docker/build-push-action`, `docker/login-action`, `pypa/gh-action-pypi-publish`, `boomdrivedev/timber-action` |
+| Commands that publish, deploy or build a site | `timber publish`, `push`, `promote`, `apply` and `follow`; `npm`, `bun`, `pnpm` and `yarn publish`, and each one's `run build`; `astro build`; `cargo publish`; `gh release create` and `upload`; `docker push` and `login`; `oras push`; `skopeo copy`; `wrangler deploy` and `pages deploy` |
+| Actions that run a check | `pre-commit/action`, `golangci/golangci-lint-action`, `wagoid/commitlint-github-action`, `EmbarkStudios/cargo-deny-action`, `super-linter/super-linter` |
+| Commands that run a check | `moon run`, `r`, `check`, `c`, `ci`, `exec` and `x`; `sluice exec` and `job run`; `cargo test`, `nextest`, `clippy`, `fmt`, `check` and `deny`; `npm`, `pnpm`, `yarn` and `bun test`, and each one's `run test`, `run lint`, `run check`, `run typecheck` and `run format`; `go test` and `vet`; `playwright test`; `pre-commit run`; `openspec validate`; `nix flake check`; `convco check`; `vitest`, `jest`, `pytest`, `tox`, `eslint`, `prettier`, `biome`, `ruff`, `mypy`, `golangci-lint`, `shellcheck`, `actionlint`, `treefmt` and `commitlint` |
+| Nix, in `timber.yml` too | `cachix/install-nix-action`, `DeterminateSystems/nix-installer-action`, `DeterminateSystems/determinate-nix-action`, `nixbuild/nix-quick-install-action`; `nixos.org/nix/install` and `install.determinate.systems` in a script |
+
+A step that uses `boomdrivedev/timber-action/push` passes. The list is a
+net and no proof: a script of the repository's that publishes or runs a
+check, a composite action and a workflow of another repository pass.
+
+**What a pass does not say.** Three rules of a release are not checked
+yet, so look at each by hand:
+
+- that the runner has the task that `[build.outputs]` names;
+- that a component's paths hold every file its outputs are built from;
+- that each run of the merge queue ends with `timber push --left`.
+
+**The task.** A repository runs the check from a task of its own. Pin
+timber with the repository's other tools, and give the task the tag
+`check-timber` and no other. Its inputs name the policy, the roots' files,
+`.config/sluice.toml`, the workflows and the file that holds the pin, so
+that it runs again when any of them changes. In moon,
+with timber pinned by devenv:
+
+```yaml
+tasks:
+  policy:
+    command: 'timber check'
+    inputs:
+      - '/.config/timber.toml'
+      - '/.config/timber/roots/**/*'
+      - '/.config/sluice.toml'
+      - '/.github/workflows/**/*'
+      - '/devenv.nix'
+      - '/devenv.lock'
+    tags: [check-timber]
+    options: {runFromWorkspaceRoot: true}
+```
+
+In the same change, require `#check-timber` in each gate of the merge
+queue: a gate that requires a check no task gives lands nothing.
+`timber init` writes no task. A repository that holds its other workflows
+to the rules above writes `timber check --strict-workflows` as the task's
+command.
+
 ### The timber workflow
 
 `timber init actions` writes `.github/workflows/timber.yml` from the
-policy at `main`'s landed head, so the repository lands its policy
-first, then runs the command in its checkout and commits the file it
-writes; `--branch` names another governed branch. The file is one job
+policy in the checkout it runs in, committed or not. So a new repository
+writes its `.config/timber.toml`, runs the command, and lands both files
+in one merge. `--branch` names the governed branch, whose pushes the
+workflow runs on, `main` where it is left out. Every other command reads
+the policy as the branch landed it. The file is one job
 whose one step is timber's action, and no other step. The same policy
 writes the same bytes, naming no revision, host, drive or installation,
 and no credential but a GitHub release's. For a policy declaring the one component `flake`, the
@@ -1442,7 +1674,7 @@ channel pattern `alpha/*` moved by each `bolt/*`, and the installation
 names `credentials = { CACHIX_AUTH_TOKEN = "CACHIX_BOOMDRIVE" }`:
 
 export const timberWorkflow = [
-  "# Written by `timber init actions` from the policy at main's landed head:",
+  "# Written by `timber init actions` from the policy beside it:",
   "# a push of main or of a branch that a channel pattern names, the",
   "# deletion of such a branch, and the cloud's dispatch each run this one",
   "# job, whose one step is timber's action",
@@ -1545,7 +1777,7 @@ and prints no value:
 
 ```console
 $ timber init actions
-wrote .github/workflows/timber.yml: from the policy at main's landed head, 3f2a9c1…
+wrote .github/workflows/timber.yml: from the policy in this checkout
   cache-darwin: its store, which its SECRETSPEC_PROVIDER names, holds CACHIX_BOOMDRIVE
 ```
 
