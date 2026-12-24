@@ -191,7 +191,10 @@ apply's answer carries the list wherever it carries `waits`, from the same
 `Counted`. `PolicyHeld`, the answer of `timber policy --signed`, carries the
 keys of the revision that the signed policy is over, and those of the
 counted policy whose approvers its signer is counted among, for each channel
-that it moves. Serde leaves it out where it is empty, so no answer of a clean
+that it moves. The policy's move, for `timber follow` and the follow of a
+publish, carries the keys of the counted policy that it works out where the
+drive store holds none of the channel's chain and the chain attached in the
+store holds a person's move. Serde leaves it out where it is empty, so no answer of a clean
 policy changes. The text has a line for each key:
 
 ```text
@@ -201,6 +204,11 @@ left out of the policy at 3f2a91c0: [channels.stable] aprovers, which timber doe
 `Counted` names the keys of the one revision that counts, not of each that
 the search passed. The event of a declared policy in the drive's store
 keeps its form.
+
+An answer that the server gives in a package manager's own form names no
+key: a served layout's miss renders the layout under the policy that
+`AskedPolicy` gives, and the package manager's form has no place for the
+keys. A person reads them in timber's own answers.
 
 ### 8. No new claim
 

@@ -48,12 +48,23 @@ An answer that rests on an older revision's policy SHALL carry
 `unknown_keys`, each key once for a revision, with `revision`, `table`,
 `key`, and `instead` where one is close. The text SHALL say the same, a
 line for each. Where nothing was left out, the field SHALL be absent and
-the text unchanged.
+the text unchanged. An answer that the server gives in a package manager's
+own form is outside this requirement.
 
 #### Scenario: The JSON of a publish
 
 - **WHEN** a publish of an older revision leaves out `aprovers` of `[channels.stable]`
 - **THEN** its JSON holds `unknown_keys` with that revision, `[channels.stable]`, `aprovers` and `approvers`
+
+#### Scenario: The policy's move of a channel
+
+- **WHEN** the policy's move of a channel counts a person's move, attached in the store, under an earlier policy that holds an unknown key
+- **THEN** its answer names the key, where the channel moved and where it was there already
+
+#### Scenario: A package manager's own form
+
+- **WHEN** the server renders a layout for a package manager under an older revision's policy that holds an unknown key
+- **THEN** the package manager gets the layout in its own form, which names no key
 
 #### Scenario: Nothing left out
 

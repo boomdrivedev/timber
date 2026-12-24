@@ -69,21 +69,26 @@ has moved.
   `AskedPolicy`, and the commands and the server's answers over them.
 
   - `Publish`, `Rebuilt`, `Pruned`, `CheckoutSynced`, `Verified`, `Overview`,
-    `Counted`, a person's move, an apply and, by task 6.1, `PolicyHeld` carry
-    the keys. The versions that the server answers take nothing from an older
+    `Counted`, a person's move, the policy's move, an apply and
+    `PolicyHeld` carry the keys. The versions that the server answers take nothing from an older
     policy.
-  - Found, and not changed here: the policy's move of a channel (`moved` in
-    `promotion.rs`, for `timber follow` and a publish's follow) answers
-    `unknown_keys` empty always. Where the drive store holds none of the
-    channel's chain, and the chain attached in the store holds a person's
-    move, `kept` works out the counted policy, which can be an earlier one
-    with an unknown key, and drops its keys.
-  - Found, and not changed here: a served layout's miss (`miss` in
-    `render.rs`) reads the policy as `AskedPolicy` gives it, and `HeldPin`
-    has no such field. The server drops that answer and gives a package
+  - The policy's move of a channel (`moved` in `promotion.rs`, for
+    `timber follow` and a publish's follow) names the keys of the counted
+    policy that `kept` works out, where the drive store holds none of the
+    channel's chain and the chain attached in the store holds a person's
+    move (tasks 6.8 and 6.9). A move that waits names the claim of the
+    head's policy that its version wants, and carries no list.
+  - A served layout's miss (`miss` in `render.rs`) reads the policy as
+    `AskedPolicy` gives it, and names no key: the server gives a package
     manager the layout in its own form, which has no place for the keys.
+    The requirement leaves such an answer out (task 6.10).
   - A refusal or an unreadable answer carries no list, whichever policy it
     was read from.
+
+- [x] 6.8 In `crates/timber-core/src/promotion.rs`, let `Kept` carry the keys of the counted policy that `kept` works out, and give them in both answers of `moved`, `Promoted::There` and `Promoted::Moved` (design 7). In `tests/core/promotion.rs`, test the policy's move where the drive store holds none of the channel's chain and an attached person's move is counted under a policy with `aprovers`, and under one with no such key, whose answer holds no `unknown_keys`. Verify with `sluice exec main -- moon run core:test-files -- --test core promotion::unknown_key_`.
+- [x] 6.9 In `crates/timber/src/commands/follow.rs`, test that the move on a publish and the move on the reports each print a line for the key and hold it in their JSON, and neither where there is none. Verify with `sluice exec main -- moon run cli:test-files -- --lib unknown_key_answer_of_a_follow`.
+- [x] 6.10 In the delta of `landed-policy`, say in "An answer names each key that it left out" that an answer which the server gives in a package manager's own form is outside it, and name a served layout's miss in design 7. Verify with `sluice exec main -- moon run root:changes`.
+- [x] 6.11 Lint what tasks 6.8 and 6.9 touched with `sluice exec main -- moon run core:lint cli:lint`, and mend what it names.
 
 ## Workflow follow-up
 
