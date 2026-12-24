@@ -273,13 +273,11 @@ pub struct Link {
 
 /// A link's body: `{ "landing": { "verdicts": [...] } }`.
 #[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct LinkBody {
     landing: LinkLanding,
 }
 
 #[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct LinkLanding {
     verdicts: Vec<Digest>,
 }
@@ -327,7 +325,6 @@ impl Link {
 /// is about the kept artifact's digest and names no revision and no build
 /// identity: nothing was built, and no landing made it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct FetchBody {
     pub ecosystem: Ecosystem,
     pub name: EcosystemName,
@@ -381,7 +378,6 @@ pub enum TestOutcome {
 /// (stable-moves-once-every-requirement-of-its-policy-holds). A test
 /// passed only at `PASSED`: a suite that warned is one a person reads.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct TestResult {
     pub result: TestOutcome,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -461,7 +457,6 @@ impl fmt::Display for PolicyDigests {
 /// each channel whose counted approvers include its signer
 /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct PolicyChange {
     pub roots: Vec<RootFile>,
 }
@@ -498,7 +493,6 @@ impl PolicyChange {
 /// workflow signs it
 /// (a-policys-landing-is-recorded-by-the-workflow-run-that-landed-it).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct PolicyLanding {
     pub roots: Vec<RootFile>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1110,7 +1104,6 @@ mod tests {
             json!({ "says": "ok" }),
             json!({}),
             json!({ "result": "passed" }),
-            json!({ "result": "PASSED", "says": "ok" }),
         ] {
             assert_eq!(TestResult::of(&tested(body.clone())), None, "{body}");
         }
@@ -1354,6 +1347,54 @@ mod tests {
             ),
         ] {
             assert_eq!(signed_before(name).body, body, "{name}");
+        }
+    }
+
+    /// Whether `claim` holds a body of its kind, and the body it holds as
+    /// it writes it.
+    fn read_as_its_kind(claim: &Claim) -> Option<Value> {
+        fn written<T: Serialize>(body: Option<T>) -> Option<Value> {
+            body.map(|b| serde_json::to_value(b).unwrap())
+        }
+        match claim.kind {
+            ClaimKind::Link => written(Link::of(claim)),
+            ClaimKind::Fetch => written(FetchBody::of(claim)),
+            ClaimKind::Test => written(TestResult::of(claim)),
+            ClaimKind::PolicyChange => written(PolicyChange::of(claim)),
+            ClaimKind::PolicyLanding => written(PolicyLanding::of(claim)),
+            ClaimKind::Promotion => written(crate::Promotion::of(claim)),
+            kind => panic!("no reader of {kind} stands here"),
+        }
+    }
+
+    /// A body with one member more reads as the same body without it, and
+    /// one that lacks a member its kind needs reads as no body of its kind
+    /// (a-reader-of-a-signed-claim-passes-over-a-member-it-does-not-know).
+    #[test]
+    fn claim_form_member_added_is_passed_over_and_one_missing_is_not() {
+        for (name, within, needed) in [
+            ("link", "", "landing"),
+            ("link", "/landing", "verdicts"),
+            ("fetch", "", "checksum"),
+            ("test", "", "result"),
+            ("policy_change", "", "roots"),
+            ("policy_landing", "", "roots"),
+            ("policy_landing", "/roots/0", "digest"),
+            ("promotion", "", "policy"),
+            ("promotion", "/to", "version"),
+        ] {
+            let before = signed_before(name);
+            let as_signed = read_as_its_kind(&before);
+            assert!(as_signed.is_some(), "{name}");
+
+            let mut added = before.clone();
+            added.body.pointer_mut(within).unwrap()["added_later"] = json!({ "says": "more" });
+            assert_eq!(read_as_its_kind(&added), as_signed, "{name}{within}");
+
+            let mut missing = before;
+            let members = missing.body.pointer_mut(within).unwrap();
+            assert!(members.as_object_mut().unwrap().remove(needed).is_some());
+            assert_eq!(read_as_its_kind(&missing), None, "{name}{within}/{needed}");
         }
     }
 
