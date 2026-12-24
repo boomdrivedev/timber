@@ -1115,6 +1115,247 @@ mod tests {
         }
     }
 
+    /// An envelope as timber signed it before the forms that stay, by the
+    /// name of its file, which never changes.
+    fn signed_before(name: &str) -> Claim {
+        let held = match name {
+            "provenance" => include_str!("../tests/signed_before/provenance.json"),
+            "provenance_notes" => include_str!("../tests/signed_before/provenance_notes.json"),
+            "verdict" => include_str!("../tests/signed_before/verdict.json"),
+            "test" => include_str!("../tests/signed_before/test.json"),
+            "review" => include_str!("../tests/signed_before/review.json"),
+            "rebuild" => include_str!("../tests/signed_before/rebuild.json"),
+            "acceptance" => include_str!("../tests/signed_before/acceptance.json"),
+            "promotion" => include_str!("../tests/signed_before/promotion.json"),
+            "carried" => include_str!("../tests/signed_before/carried.json"),
+            "layout_policy" => include_str!("../tests/signed_before/layout_policy.json"),
+            "report" => include_str!("../tests/signed_before/report.json"),
+            "link" => include_str!("../tests/signed_before/link.json"),
+            "policy_change" => include_str!("../tests/signed_before/policy_change.json"),
+            "fetch" => include_str!("../tests/signed_before/fetch.json"),
+            "policy_landing" => include_str!("../tests/signed_before/policy_landing.json"),
+            other => panic!("no envelope of {other}"),
+        };
+        let envelope: Envelope = serde_json::from_str(held).unwrap();
+        Claim::from_envelope(&envelope).unwrap_or_else(|| panic!("{name} is no claim"))
+    }
+
+    const LANDED: &str = "4f2a9c1d5e6b7a8f9012345678901234567890ab";
+    const BUILT: &str = "b7e1c0d2";
+
+    /// Another party's verdict of `check`, as the envelopes signed before
+    /// carry it.
+    fn their_verdict(check: &str, passed: bool) -> Envelope {
+        Envelope {
+            payload_type: IN_TOTO.into(),
+            payload: format!(r#"{{"their":"{check}","run":{passed}}}"#).into_bytes(),
+            signatures: vec![signature(
+                "runner",
+                "SHA256:runner",
+                &(0..64).collect::<Vec<u8>>(),
+            )],
+        }
+    }
+
+    /// Each kind signed before reads as its kind, about its digest, at its
+    /// revision and of its build
+    /// (verify-answers-a-claim-signed-under-timbers-old-type).
+    #[test]
+    fn claim_form_before_each_kind_names_its_digest_revision_and_build() {
+        let (artifact, index, policy) = (
+            Digest::of(b"acme's artifact"),
+            Digest::of(b"acme's index"),
+            Digest::of(b"acme's policy"),
+        );
+        let held = [
+            ("provenance", ClaimKind::Provenance, &artifact, true),
+            ("provenance_notes", ClaimKind::Provenance, &artifact, false),
+            ("verdict", ClaimKind::Verdict, &artifact, true),
+            ("test", ClaimKind::Test, &index, true),
+            ("review", ClaimKind::Review, &index, false),
+            ("rebuild", ClaimKind::Rebuild, &artifact, true),
+            ("acceptance", ClaimKind::Acceptance, &index, false),
+            ("promotion", ClaimKind::Promotion, &index, false),
+            ("carried", ClaimKind::Carried, &artifact, true),
+            ("layout_policy", ClaimKind::LayoutPolicy, &index, false),
+            ("report", ClaimKind::Report, &index, false),
+            ("link", ClaimKind::Link, &index, false),
+            ("policy_change", ClaimKind::PolicyChange, &policy, false),
+            ("fetch", ClaimKind::Fetch, &artifact, false),
+            ("policy_landing", ClaimKind::PolicyLanding, &policy, false),
+        ];
+        for kind in ClaimKind::ALL {
+            assert!(held.iter().any(|(_, k, ..)| *k == kind), "{kind}");
+        }
+        for (name, kind, subject, built) in held {
+            let claim = signed_before(name);
+            assert_eq!((claim.kind, &claim.subject), (kind, subject), "{name}");
+            let revision = if kind == ClaimKind::Fetch { "" } else { LANDED };
+            assert_eq!(claim.revision.as_str(), revision, "{name}");
+            let build = built.then(|| BuildId::new(BUILT));
+            assert_eq!(claim.build, build, "{name}");
+        }
+    }
+
+    /// The facts of each kind that has a type here, as they were signed.
+    #[test]
+    fn claim_form_before_each_body_reads_with_every_fact() {
+        let index = Digest::of(b"acme's index");
+        let landed = Revision::new(LANDED);
+        assert_eq!(
+            TestResult::of(&signed_before("test")),
+            Some(TestResult {
+                result: TestOutcome::Passed,
+                suite: Some(crate::Suite::new("e2e")),
+                installation: Some(InstallationName::new("staging")),
+            })
+        );
+        assert_eq!(
+            Link::of(&signed_before("link")),
+            Some(Link {
+                index: index.clone(),
+                revision: landed.clone(),
+                verdicts: vec![
+                    their_verdict("test", true).digest(),
+                    their_verdict("e2e", false).digest(),
+                ],
+            })
+        );
+        assert_eq!(
+            crate::Promotion::of(&signed_before("promotion")),
+            Some(crate::Promotion {
+                channel: crate::ChannelName::new("stable"),
+                component: ComponentName::new("web"),
+                to: crate::Moved {
+                    version: Version::new("1.4.0"),
+                    index: index.clone(),
+                },
+                from: Some(crate::Moved {
+                    version: Version::new("1.3.0"),
+                    index: Digest::of(b"acme's index before"),
+                }),
+                predecessor: Some(Digest::of(b"acme's promotion before")),
+                asked_by: None,
+                asker: Some(crate::Asker::Ci),
+                cause: Some(crate::Cause::Publish {
+                    revision: landed.clone(),
+                    index: index.clone(),
+                }),
+                policy: crate::Satisfied {
+                    revision: landed,
+                    claims: vec![Digest::of(b"acme's provenance")],
+                },
+                at: 1_766_541_480,
+            })
+        );
+        assert_eq!(
+            FetchBody::of(&signed_before("fetch")),
+            Some(FetchBody {
+                ecosystem: Ecosystem::new("npm"),
+                name: EcosystemName::new("left-pad"),
+                version: Version::new("1.3.0"),
+                upstream: Upstream::new("https://registry.example.com"),
+                address: "https://registry.example.com/left-pad/-/left-pad-1.3.0.tgz".into(),
+                checksum: Checksum::Sha512("ab".repeat(64)),
+                fetched_at: 1_766_541_480,
+            })
+        );
+        assert_eq!(
+            PolicyChange::of(&signed_before("policy_change")),
+            Some(acme())
+        );
+        assert_eq!(
+            PolicyLanding::of(&signed_before("policy_landing")),
+            Some(landed_after(b"acme's record before"))
+        );
+    }
+
+    fn landed_after(before: &[u8]) -> PolicyLanding {
+        landed(Some(Digest::of(before)))
+    }
+
+    /// The facts of each other kind, whose reader is of another crate or
+    /// that has none, stand in its body as they were signed.
+    #[test]
+    fn claim_form_before_each_other_body_holds_every_fact() {
+        let index = Digest::of(b"acme's index");
+        let carried = |check: &str, passed: bool| {
+            json!({
+                "found": {
+                    "seam": "landing",
+                    "revision": LANDED,
+                    "at": format!("origin refs/runs/box:c0ffee/linux-x64/{check}.json"),
+                },
+                "check": check,
+                "build": BUILT,
+                "outcome": if passed { "pass" } else { "fail" },
+                "signer": "runner",
+                "envelope": their_verdict(check, passed),
+            })
+        };
+        for (name, body) in [
+            (
+                "provenance",
+                json!({
+                    "output": "web:package",
+                    "ecosystem": "npm",
+                    "name": "@acme/web",
+                    "version": "1.4.0",
+                    "outcome": "pass",
+                    "carried": [carried("test", true), carried("e2e", false)],
+                }),
+            ),
+            (
+                "provenance_notes",
+                json!({ "notes": {
+                    "component": "web",
+                    "version": "1.4.0",
+                    "last": "web-v1.3.0",
+                    "commits": [LANDED, "77b0e3d5e6b7a8f9012345678901234567890abc"],
+                }}),
+            ),
+            ("verdict", json!({ "check": "test", "outcome": "pass" })),
+            ("review", json!({})),
+            ("rebuild", json!({ "matched": true })),
+            ("acceptance", json!({})),
+            (
+                "carried",
+                json!({
+                    "found": "origin refs/runs/box:c0ffee",
+                    "envelope": their_verdict("test", true),
+                }),
+            ),
+            (
+                "layout_policy",
+                json!({ "claims": [{
+                    "kind": "provenance",
+                    "check": null,
+                    "signers": [{
+                        "id": "host",
+                        "verified_by": "ssh-ed25519 AAAAC3NzaAcme",
+                        "kinds": ["provenance"],
+                        "checks": [],
+                    }],
+                }]}),
+            ),
+            (
+                "report",
+                json!({
+                    "installation": "production",
+                    "component": "web",
+                    "channel": "stable",
+                    "version": "1.4.0",
+                    "index": index,
+                    "runs": Digest::of(b"acme's artifact"),
+                    "converged_at": "2025-12-24T01:59:30Z",
+                    "at": 1_766_541_600,
+                }),
+            ),
+        ] {
+            assert_eq!(signed_before(name).body, body, "{name}");
+        }
+    }
+
     #[test]
     fn a_members_id_is_its_listing_before_its_root() {
         let member = NamedSigner {
