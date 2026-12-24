@@ -1,0 +1,31 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 385,
+  "branch": "bolt/timber-sets-up-and-opens-each-place-by-the-repositorys-settings",
+  "head": "d8b48be180b86f06b6c34f2cf58afbdc16b4c603",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-23T19:37:50Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 2,
+  "state": "conflict",
+  "conflict": {
+    "paths": [
+      "crates/timber/moon.yml",
+      "openspec/specs/installation-apply/spec.md",
+      "openspec/specs/policy-file/spec.md",
+      "openspec/specs/seam-contracts/spec.md"
+    ],
+    "with": []
+  },
+  "span": "00-0bd7474e8a7566d4e08aa1f411e20f2d-78b5e5ff58054560-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-23T19:39:34Z"
+  }
+}

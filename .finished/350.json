@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 350,
+  "branch": "bolt/timber-sets-up-and-opens-each-place-by-the-repositorys-settings",
+  "head": "9afcc7a66f54f91171f628fbe827c3b181a0aeac",
+  "from": {
+    "agent": "fix/timber-sets-up-and-opens-each-place-by-the-repositorys-settings-1",
+    "worktree": "fix/timber-sets-up-and-opens-each-place-by-the-repositorys-settings-1",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--timber-sets-up-and-opens-each-place-by-the-repositorys-settings-1",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-23T07:07:27Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "947876cffe1f99a4b28833ba4facc800ca5178f4",
+    "on": "b3c5fac49a49b8fd8ba628b244dce33ecffc8477",
+    "submissions": [
+      350
+    ]
+  },
+  "result": "passed",
+  "landed_as": "4861d5a2a96e7d9298bad9802d9a361c77dd1cc2",
+  "drive": "local",
+  "under_test_ms": 1134000,
+  "span": "00-69418af8c907194bd0dc3d94348492d4-68c29802087aa082-01"
+}
