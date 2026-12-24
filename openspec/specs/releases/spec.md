@@ -27,7 +27,7 @@ task is missing or reads outside its component's paths.
 #### Scenario: timber reads its own policy
 
 - **WHEN** the policy file profile's test `timbers_own_policy_reads` reads the tree's `.config/timber.toml`
-- **THEN** nothing of it is unreadable, and it declares `timber` with its three outputs and their tasks, `site` with `timber-site.tar.gz` and `site:release`, the installations `github` of `timber` and `live` of `site`, `beta` and `stable` as given, and no `[workflow]`
+- **THEN** nothing of it is unreadable, and it declares `timber` with its three outputs and their tasks, `site` with `timber-site.tar.gz` and `site:release`, the installations `github` of `timber` and `live` of `site`, `beta` and `stable` as given, and no `[workflow] action`, since `timber.yml` names timber's action at `v1`
 
 #### Scenario: A task that moon lacks
 
@@ -168,7 +168,7 @@ in progress cancelled.
 
 `.config/timber.toml` SHALL declare the installation `github` of
 `timber`: it follows `beta`, GitHub Actions applies it, and its target
-is `github_release`, with the credential `timber-releases` and the three
+is `github_release`, with the credential `TIMBER_RELEASES` and the three
 archives as its assets. So each version that `beta` takes has its
 GitHub release: the tag of the landed commit, with the archives that
 main's gate built. `stable` SHALL stay as timber gives it.
@@ -176,7 +176,7 @@ main's gate built. `stable` SHALL stay as timber gives it.
 #### Scenario: The installation
 
 - **WHEN** `root:release` reads `.config/timber.toml`
-- **THEN** `github` names `channel = "beta"`, `runs = { ci = "github-actions" }`, and `target.github_release` with `credential = "timber-releases"` and each output as an asset
+- **THEN** `github` names `channel = "beta"`, `runs = { ci = "github-actions" }`, and `target.github_release` with `credential = "TIMBER_RELEASES"` and each output as an asset
 
 #### Scenario: A release that follows beta
 
@@ -193,9 +193,9 @@ main's gate built. `stable` SHALL stay as timber gives it.
 - **WHEN** `target.github_release` names `assets = ["timber-x86_64-linux.tar.gz"]`
 - **THEN** `root:release` fails, naming `timber-aarch64-linux.tar.gz`
 
-### Requirement: The pool's run job pushes each archive's cache entry by timber's action
+### Requirement: The pool's checks job pushes each archive's cache entry by timber's action
 
-Among the repository's own steps, the pool's run job SHALL run
+Among the repository's own steps, the pool's checks job SHALL run
 `boomdrivedev/timber-action/push` at any ref. Its `checkout` SHALL be
 the output `checkout` of the job's step of `boomdrivedev/sluice-action`.
 The step pushes each archive's cache entry from the checkout the checks
@@ -203,10 +203,10 @@ ran in (`timbers-action-pushes-a-checks-jobs-cache-entries@d03bba119e99`).
 A step that runs timber by hand is no such push
 (`a-tool-runs-in-a-workflow-only-as-one-step-of-its-own-action@f003ba29d660`).
 
-#### Scenario: The run job's own steps
+#### Scenario: The checks job's own steps
 
 - **WHEN** `root:release` reads `.github/workflows/sluice.yml`
-- **THEN** its run job's own steps run `boomdrivedev/timber-action/push` with `checkout: ${{ steps.sluice.outputs.checkout }}`, where `sluice` is the id of the job's step of `boomdrivedev/sluice-action`
+- **THEN** its checks job's own steps run `boomdrivedev/timber-action/push` with `checkout: ${{ steps.sluice.outputs.checkout }}`, where `sluice` is the id of the job's step of `boomdrivedev/sluice-action`
 
 #### Scenario: A push at another ref
 
@@ -225,12 +225,12 @@ A step that runs timber by hand is no such push
 
 #### Scenario: No push
 
-- **WHEN** the run job's own steps hold no step of `boomdrivedev/timber-action/push`
+- **WHEN** the checks job's own steps hold no step of `boomdrivedev/timber-action/push`
 - **THEN** `root:release` fails, naming `boomdrivedev/timber-action/push`
 
 #### Scenario: A push that runs timber by hand
 
-- **WHEN** the run job's own step runs `nix run "$TIMBER" -- push --left` in the sluice step's checkout
+- **WHEN** the checks job's own step runs `nix run "$TIMBER" -- push --left` in the sluice step's checkout
 - **THEN** `root:release` fails, naming `boomdrivedev/timber-action/push`
 
 #### Scenario: A cache entry the publish's timber cannot render
@@ -252,11 +252,6 @@ archives
 
 - **WHEN** the zig that `dist.sh` runs answers a release other than the one `.prototools` pins
 - **THEN** it exits non-zero, naming both releases, and builds nothing
-
-#### Scenario: The shell's tools
-
-- **WHEN** `moon run root:toolchain` runs in the devenv shell
-- **THEN** it names zig and cargo-zigbuild at their `.prototools` pins, and fails naming the tool where either is another release
 
 ### Requirement: timber.yml's job is one step of timber's action
 

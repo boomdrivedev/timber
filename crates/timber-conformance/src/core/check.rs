@@ -23,6 +23,7 @@ use timber_seams::{
     SeamError, SeamResult, Seams, Signer, SignerId, Store, Version, Why,
 };
 
+use crate::core::apply::asked;
 use crate::core::publish::{one, tasks_passed, version_of, VERSION};
 use crate::world::{build_of, FakeWorld, HOST, LANDING, POLICY};
 use crate::{ok, Scenario};
@@ -192,6 +193,7 @@ pub(crate) fn named(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSign
         kinds: kinds.to_vec(),
         checks: checks.iter().map(|c| Check::new(*c)).collect(),
         root: None,
+        installations: None,
     }
 }
 
@@ -1102,7 +1104,7 @@ fn one_judgment_for_three_callers(world: &FakeWorld) {
         "the apply of beta's head",
     );
     assert_eq!(why, wanting, "the apply was refused for another claim");
-    assert!(target.calls().is_empty(), "the target was asked");
+    assert!(asked(&target).is_empty(), "the target was asked");
 
     let first = &artifacts(&published)[0].0;
     for (caller, words) in [
@@ -1313,7 +1315,7 @@ fn applied_at(
             at,
         },
     );
-    (answer, !target.calls().is_empty())
+    (answer, !asked(&target).is_empty())
 }
 
 fn a_policys_move_by_a_key_or_on_another_branch(world: &FakeWorld) {
@@ -2029,6 +2031,7 @@ pub(crate) fn staging_reported(
         runs: index.clone(),
         converged_at: timber_seams::utc(converged),
         at: converged - 300,
+        credentials: Default::default(),
     };
     let deployer = SignerId::new("deployer");
     let theirs = FakeSigner::new();

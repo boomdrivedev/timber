@@ -367,7 +367,7 @@ them (92), and SHALL keep no credential (rule core.21).
 #### Scenario: The cache target bound
 
 - **WHEN** `timber apply` runs in a repository whose installation names `target.nix_cache`
-- **THEN** the Nix cache target is reached, with no credential read or written by timber
+- **THEN** the Nix cache target is reached, with no credential read, since it names none, and none written by timber
 
 ### Requirement: Apply's exit is the worst of its parts
 
@@ -941,50 +941,6 @@ core answers them (57, C.10).
 - **WHEN** `timber policy` runs at a head whose `eu` comes after `us` and names no `soak_time`
 - **THEN** `eu`'s lines show `report of us` by the signers that may claim a report
 
-### Requirement: Init actions writes the workflow from the policy at a landed head
-
-`timber init actions` SHALL take `--branch` (by default `main`),
-`--force` and `--json`, read the policy at the branch's landed head, and
-write `.github/workflows/timber.yml` under the checkout's root, making
-`.github/workflows` where there is none
-(`every-merge-and-each-deploy-runs-one-timber-workflow`,
-`the-policy-is-read-from-a-landed-revision`).
-
-#### Scenario: No workflow yet
-
-- **WHEN** `timber init actions` runs in a checkout with no `.github` folder, at a landed head of `main`
-- **THEN** it writes `.github/workflows/timber.yml`, says it is written, and exits 0
-
-#### Scenario: A head not landed
-
-- **WHEN** the landing answers that `main` has not landed its head
-- **THEN** it exits 1 naming the branch and the revision, the policy is not asked, and nothing is written
-
-#### Scenario: A checkout's policy is not read
-
-- **WHEN** the working tree's policy file declares a channel pattern that the file at the landed head does not
-- **THEN** the workflow's `push` names the landed head's branches alone
-
-### Requirement: Init actions names what each installation's secret holds
-
-Where it writes the file or leaves it as timber writes it, `timber init
-actions` SHALL name each installation applied in CI, by component and
-then name, with each credential that its secret `TIMBER_CREDENTIALS`
-holds a line `<name>=<value>` of, or that it holds none, and each
-credential that is the job's own token, and print no value
-(`every-merge-and-each-deploy-runs-one-timber-workflow`,
-`timber-keeps-no-credential`).
-
-#### Scenario: The cache's credential named
-
-- **WHEN** the policy's installation `cache-darwin`, run by `ci = "github-actions"`, names a Nix cache target with `credentials = { CACHIX_AUTH_TOKEN = "cachix-boomdrive" }`
-- **THEN** it names `cache-darwin` and `cachix-boomdrive` with `TIMBER_CREDENTIALS`, and its words hold no value of the credential
-
-#### Scenario: A GitHub release's credential named
-
-- **WHEN** the policy's installation `github`, run by `ci = "github-actions"`, names a GitHub release target with `credential = "gh-release"`
-- **THEN** it says `github`'s `TIMBER_CREDENTIALS` holds no line and `gh-release` is the job's own token
-
 ### Requirement: Init actions leaves a workflow as timber writes it
 
 Where the file's bytes are those timber writes, `timber init actions`
@@ -993,7 +949,7 @@ SHALL leave it, say it is as timber writes it, and exit 0, with
 
 #### Scenario: Run again on the same policy
 
-- **WHEN** `timber init actions` runs twice at one landed head
+- **WHEN** `timber init actions` runs twice in a checkout whose policy does not change
 - **THEN** the second run leaves the file's bytes as the first wrote them, says it is as timber writes it, and exits 0
 
 ### Requirement: Init actions leaves a workflow that differs, unless forced
@@ -1010,7 +966,7 @@ timber's file in its place and exit 0.
 
 #### Scenario: A rewrite after the policy changes
 
-- **WHEN** the file names `branches: [main]`, and the policy at the landed head now declares `alpha/*` naming `bolt/*`
+- **WHEN** the file names `branches: [main]`, and the checkout's policy now declares `alpha/*` naming `bolt/*`
 - **THEN** `timber init actions` leaves it naming that line and exits 1, and `timber init actions --force` writes the file naming `branches: [main, 'bolt/**']`, says it is written, and exits 0
 
 #### Scenario: A file with a step of its own
@@ -1027,12 +983,12 @@ read; and SHALL write nothing but the workflow (`timber-keeps-no-credential`).
 
 #### Scenario: Nothing but the file
 
-- **WHEN** `timber init actions` runs on a host whose bindings file names a store, a signer and `[credentials]`
-- **THEN** it opens no store, signs nothing, reads no credential's file, and writes only `.github/workflows/timber.yml`
+- **WHEN** `timber init actions` runs on a host whose bindings file names a store and a signer
+- **THEN** it opens no store, signs nothing, reads no credential and asks SecretSpec nothing, and writes only `.github/workflows/timber.yml`
 
 ### Requirement: Init actions writes nothing where an answer it needs is missing
 
-Where the policy at the head, or a target asked the credentials of an
+Where the checkout's policy, or a target asked the credentials of an
 installation applied in CI, answers refused, unreadable or absent,
 `timber init actions` SHALL write nothing, print the answer with the
 source's own words, and exit as that answer does.
@@ -1047,21 +1003,100 @@ source's own words, and exit as that answer does.
 - **WHEN** an installation applied in CI names a target profile that no definition and no code profile gives
 - **THEN** it exits 4 naming the profile, and nothing is written
 
+#### Scenario: A policy file that cannot be read
+
+- **WHEN** the checkout's `.config/timber.toml` is not well formed, and the one at the branch's landed head is
+- **THEN** it exits 3 naming `.config/timber.toml` and the checkout, with the parser's words, and nothing is written
+
 ### Requirement: Init actions' answer is readable by a program
 
 With `--json`, `timber init actions` SHALL print one JSON document
 naming which of the four answers it is: for an answer, the file's path,
 whether it was written or left as timber writes it, and each
-installation applied in CI with the credentials its secret holds; for a
+installation applied in CI with the credentials its store holds; for a
 refusal, its words, a file left as it is naming its path and the line it
 is left for.
 
 #### Scenario: A written file as JSON
 
-- **WHEN** `timber init actions --json` writes the file for a policy whose installation `cache-darwin` applied in CI names `cachix-boomdrive`
-- **THEN** it prints one JSON document naming ok, the path `.github/workflows/timber.yml`, that it was written, and `cache-darwin` with `cachix-boomdrive`
+- **WHEN** `timber init actions --json` writes the file for a policy whose installation `cache-darwin` applied in CI names `CACHIX_BOOMDRIVE`
+- **THEN** it prints one JSON document naming ok, the path `.github/workflows/timber.yml`, that it was written, and `cache-darwin` with `CACHIX_BOOMDRIVE`
 
 #### Scenario: A file left as JSON
 
 - **WHEN** `timber init actions --json` leaves a file that differs at its line 3
 - **THEN** it prints one JSON document naming refused, the path, and line 3 with what it holds and what timber writes there, and exits 1
+
+### Requirement: Init actions names what each installation's store holds
+
+Where it writes the file or leaves it as timber writes it, `timber init
+actions` SHALL name each installation applied in CI, by component and
+then name, with each credential that its store holds, or that it names
+none, and each credential that is the job's own token, read with
+`SECRETSPEC_PROVIDER` `env://`, and print no value
+(`every-merge-and-each-deploy-runs-one-timber-workflow`,
+`timber-keeps-no-credential`).
+
+#### Scenario: The cache's credential in its store
+
+- **WHEN** the policy's installation `cache-darwin`, run by `ci = "github-actions"`, names a Nix cache target with `credentials = { CACHIX_AUTH_TOKEN = "CACHIX_BOOMDRIVE" }`
+- **THEN** it names `cache-darwin`, its store and `CACHIX_BOOMDRIVE`, and its words hold no value of the credential
+
+#### Scenario: A GitHub release's token
+
+- **WHEN** the policy's installation `github`, run by `ci = "github-actions"`, names a GitHub release target with `credential = "GH_RELEASE"`
+- **THEN** it says that `GH_RELEASE` is the job's own token and that `github` names `SECRETSPEC_PROVIDER` `env://`
+
+### Requirement: Init actions writes the workflow from the checkout's policy
+
+`timber init actions` SHALL take `--branch` (by default `main`), the
+branch whose pushes the workflow runs on, `--force` and `--json`. It
+SHALL read the policy in the checkout it runs in, committed or not, ask
+the landing nothing, and write `.github/workflows/timber.yml` under the
+checkout's root, making `.github/workflows` where there is none
+(`every-merge-and-each-deploy-runs-one-timber-workflow`,
+`the-policy-is-read-from-a-landed-revision`).
+
+#### Scenario: A new repository
+
+- **WHEN** `timber init actions` runs in a repository with no commit, whose working tree holds a `.config/timber.toml` and no `.github` folder
+- **THEN** it writes `.github/workflows/timber.yml` from that file, says that it is written from the policy in the checkout, and exits 0
+
+#### Scenario: A policy edited and not landed
+
+- **WHEN** the working tree's policy file declares a channel pattern that the file at the landed head does not
+- **THEN** the workflow's `push` names that pattern's branches
+
+#### Scenario: A head not landed
+
+- **WHEN** `main`'s head is a commit that the branch has not landed
+- **THEN** it writes the workflow and exits 0, and the landing is asked nothing
+
+#### Scenario: Another branch
+
+- **WHEN** `timber init actions --branch trunk` runs in a repository that holds no branch `trunk`
+- **THEN** the workflow's `push` names `branches: [trunk]`
+
+#### Scenario: Every other command reads the landed policy
+
+- **WHEN** the working tree's policy file declares a channel that the file at the landed head does not, and `timber policy` runs
+- **THEN** its answer does not name that channel
+
+### Requirement: Publish prints what was new in each version
+
+Beneath each version's line, `timber publish` SHALL print whether the
+version holds a change of its own, and each version it took by its
+repository and name. With `--json` it SHALL give the causes as the index
+names them. Each version taken that was not read, and a remote that
+did not say whether the repository is public, SHALL be printed with why
+and with what follows for the version.
+
+#### Scenario: A version that only took another
+
+- **WHEN** a version whose one change took `lint:lint-v0.2.0` of `acme/tools` is published
+- **THEN** the text says that it took `lint:lint-v0.2.0` of `acme/tools` and names no change of its own, and the JSON's `causes` equals the index's
+
+#### Scenario: A version taken that was not read
+
+- **WHEN** the registry of a version taken does not answer
+- **THEN** the text names that version, the registry's words, and says that the new version counts as new to every repository that uses it, and the exit is the publish's own

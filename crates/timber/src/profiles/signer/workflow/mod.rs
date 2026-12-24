@@ -17,9 +17,10 @@
 //! service (a-bundle-is-verified-under-a-given-root-with-no-service).
 //!
 //! A signature whose certificate authority, log or timestamp authority
-//! could not be reached, did not answer within [`WITHIN`], or answered
-//! that it is busy is made again, whole, on the family's backoff
-//! ([`Retry`]); a service's refusal is never tried again.
+//! could not be reached within [`WITHIN`], did not answer within
+//! [`ANSWERED_WITHIN`], or answered that it is busy is made again, whole,
+//! on the family's backoff ([`Retry`]); a service's refusal is never tried
+//! again.
 
 use std::fmt;
 use std::fs;
@@ -50,9 +51,18 @@ pub const TOKEN_BEARER: &str = "ACTIONS_ID_TOKEN_REQUEST_TOKEN";
 /// The audience the job's ID token is asked for, Sigstore's.
 const AUDIENCE: &str = "sigstore";
 
-/// How long one request to a service is waited on before the service is
-/// told as one that cannot be reached.
+/// How long a connection to a service of the instance's is waited on, and
+/// how long a whole ask for a token is, the job's ID token or the cloud's
+/// for a drive's store, before the service is told as one that cannot be
+/// reached.
 pub const WITHIN: Duration = Duration::from_secs(5);
+
+/// How long one call to the certificate authority, the log or the
+/// timestamp authority is waited on, its connection included: the limit
+/// sigstore-rust's own clients take where their caller names none. The log
+/// answers an upload only once it holds the entry, so a shorter limit cuts
+/// off uploads that may still be logged.
+const ANSWERED_WITHIN: Duration = Duration::from_secs(30);
 
 /// The longest base of a wait between two tries of a signature, and the
 /// waits' bound in all.
@@ -104,12 +114,12 @@ impl Retry {
 
 /// Whether a signature that failed with `error` is made again: where the
 /// certificate authority, the log or the timestamp authority could not be
-/// reached or did not answer within [`WITHIN`], or answered that it is
-/// busy, 429, 502, 503 or 504, as weir-attach's calls are tried again; and
-/// never where a service refused it or answered what does not read. Each
-/// try is a whole signature, with a key, a certificate and a log entry of
-/// its own: an upload that ran out may still have been logged, and an
-/// entry that no envelope carries vouches for nothing.
+/// reached within [`WITHIN`], did not answer within [`ANSWERED_WITHIN`], or
+/// answered that it is busy, 429, 502, 503 or 504, as weir-attach's calls
+/// are tried again; and never where a service refused it or answered what
+/// does not read. Each try is a whole signature, with a key, a certificate
+/// and a log entry of its own: an upload that ran out may still have been
+/// logged, and an entry that no envelope carries vouches for nothing.
 fn tried_again(error: &sigstore_sign::Error) -> bool {
     use sigstore_sign::{fulcio, rekor, tsa, Error};
     let busy = |status: &u16| matches!(status, 429 | 502 | 503 | 504);
@@ -450,7 +460,7 @@ impl Signer for Workflow {
             .map_err(|e| unreadable("a runtime to sign on".into(), e.to_string()))?;
         let http = sigstore_sign::reqwest::Client::builder()
             .connect_timeout(WITHIN)
-            .timeout(WITHIN)
+            .timeout(ANSWERED_WITHIN)
             .build()
             .map_err(|e| unreadable("a client to reach the instance".into(), e.to_string()))?;
         let context = SigningContext::new(services.clone()).with_http_client(http);

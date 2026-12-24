@@ -1,15 +1,13 @@
 { pkgs, ... }:
 {
-  # treefmt formats alone: the linters run in tasks of their own, the
-  # root's lint-shellcheck, lint-actionlint and lint-biome (one-task-per-check).
-  # A tracked file no formatter claims and no exclude names fails the check
-  # (each-tracked-file-has-a-formatter): a new file type is decided in the
-  # change that adds it.
+  # A tracked file that no formatter claims and no exclude names fails the
+  # check.
   settings.on-unmatched = "fatal";
 
-  # What no formatter owns, each with its reason
-  # (each-tracked-file-has-a-formatter).
   settings.excludes = [
+    # Written by devenv, from devenv.nix.
+    ".mcp.json"
+    ".claude/settings.json"
     # Prose: no formatter here rewraps it.
     "*.md"
     "*.mdx"
@@ -36,6 +34,12 @@
     "LICENSE-APACHE"
     # Empty markers that keep OpenSpec's directories in the tree.
     "*.gitkeep"
+    # The pool's two workflows, kept as `sluice init actions` writes them:
+    # yamlfmt moves the two comments that open and close the room for the
+    # repository's own steps to another indentation, and sluice then reads
+    # the workflow as one it does not write. actionlint still reads them.
+    ".github/workflows/sluice.yml"
+    ".github/workflows/sluice-pr.yml"
     # Build outputs and caches.
     "target/**"
     ".devenv/**"
@@ -90,12 +94,10 @@
   # The herdr plugin's stand-ins: #!/bin/sh scripts with no extension.
   settings.formatter.shfmt.includes = [ "plugins/herdr/tests/fake/*" ];
 
-  # .prototools is TOML and .versionrc convco's YAML, under names with no
-  # extension.
+  # .prototools is TOML, under a name with no extension.
   programs.taplo.enable = true;
   settings.formatter.taplo.includes = [ ".prototools" ];
   programs.yamlfmt.enable = true;
-  settings.formatter.yamlfmt.includes = [ ".versionrc" ];
   programs.yamlfmt.settings.formatter = {
     type = "basic";
     retain_line_breaks_single = true;

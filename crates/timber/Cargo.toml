@@ -20,18 +20,31 @@ aws-smithy-http-client.workspace = true
 base64.workspace = true
 clap.workspace = true
 docker_credential.workspace = true
+# The file in memory that a credential handed by its path lies in.
+file-lease.workspace = true
 flate2.workspace = true
 glob.workspace = true
+hmac.workspace = true
 libc.workspace = true
 nodejs-semver.workspace = true
 p256.workspace = true
 passkey-types.workspace = true
 coset.workspace = true
+# Every store of SecretSpec's but its keychain's, which each credential of
+# an apply is read through
+# (timber-gets-each-credential-through-secretspec).
+secretspec.workspace = true
 # The passkey signer reads its extension from a member's certificate.
 x509-cert.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha1.workspace = true
+# `timber check` over the files beside the policy: sluice's own reader of
+# `.config/sluice.toml`, and each workflow's YAML and its scripts' words.
+sluice-core.workspace = true
+sluice-seams.workspace = true
+yaml-rust2.workspace = true
+shlex.workspace = true
 sha2.workspace = true
 # sigstore-rust's crates with their own default features, which the
 # workspace leaves out: aws-lc's backend signs and verifies here.
@@ -70,6 +83,7 @@ tokio-util.workspace = true
 # The check of each event against its version, which the generated events
 # call.
 weir-instance.workspace = true
+zeroize.workspace = true
 livestore.workspace = true
 livestore-schema.workspace = true
 livestore-sync.workspace = true

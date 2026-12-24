@@ -22,7 +22,7 @@ use timber_seams::DriveStore as _;
 use timber_seams::{
     Act, AppliedBy, Artifact, AskedOf, Audience, BuildId, Claim, ClaimKind, ComponentName,
     Contents, Digest, Envelope, Fetched, Held, IndexMeta, Layout, Link, Manifest, Miss, Name,
-    NamedSigner, Output, PackAt, Packed, Pin, Pinned, Projection, Range, Rendered, Request,
+    NamedSigner, Output, PackAt, Packed, Pin, Pinned, Projection, Range, Record, Rendered, Request,
     Required, RequiredClaim, Requirement, Response, Revision, Seam, SeamError, SeamResult,
     SignerId, Source, Store, Upstream, Version, Why,
 };
@@ -863,6 +863,82 @@ fn a_repository_with_a_remote_names_its_owner_and_name_on_the_index() {
     );
 }
 
+// Requirement: A version's index says whether the version breaks something
+
+/// The version `lib`'s index at the head is of where the head's message is
+/// `message`, after 0.1.0, and what that index says of a breaking change.
+fn breaking_at(message: &str) -> (String, Option<bool>) {
+    let world = World::with_head(world::POLICY, message);
+    let published = world.publish_one(&world.ask_for("lib")).unwrap();
+    let meta = index_meta(&world, &published);
+    (meta.version().to_string(), meta.breaking())
+}
+
+/// A feature and a break take the same number below 1.0, and the index
+/// tells them apart, by a footer too
+/// (a-version-that-timber-calls-breaking-is-offered-as-a-major-one).
+#[test]
+fn breaking_is_said_yes_or_no_where_the_number_is_the_same() {
+    let break_ = breaking_at("feat!: drop the old flag");
+    assert_eq!(break_, ("0.2.0".into(), Some(true)));
+    let feature = breaking_at("feat: add a flag");
+    assert_eq!(feature, ("0.2.0".into(), Some(false)));
+    let footer = breaking_at("fix: read the new file\n\nBREAKING CHANGE: the file moved");
+    assert_eq!(footer, ("0.2.0".into(), Some(true)));
+}
+
+#[test]
+fn breaking_is_said_no_of_a_prerelease() {
+    let answered = breaking_at("chore: lib's build");
+    assert_eq!(answered, ("0.1.1-pre.1".into(), Some(false)));
+}
+
+/// A break under one component's paths is no break of another's version
+/// published at the same landing.
+#[test]
+fn breaking_elsewhere_in_the_repository_is_not_said_of_a_component() {
+    let world = World::with_head(world::POLICY, "fix: a bug of lib's");
+    let site = world.next_touching("feat!: drop the old page", &["site"]);
+    let said: Vec<(String, Option<bool>)> = answered_at(&world, &site)
+        .into_iter()
+        .map(|(component, answer)| {
+            let meta = index_meta(&world, &answer.unwrap());
+            (component, meta.breaking())
+        })
+        .collect();
+    assert_eq!(
+        said,
+        [("lib".into(), Some(false)), ("web".into(), Some(true))]
+    );
+}
+
+// Requirement: A repeat publish leaves what the index says of a break
+
+/// A version published before indexes said it, whose revision holds a
+/// break, is published again to the same index, which still says nothing.
+#[test]
+fn breaking_is_not_written_by_a_repeat_publish() {
+    let world = World::with_head(world::POLICY, "feat!: drop the old flag");
+    let first = published_before_notes(&world);
+    assert_eq!(index_meta(&world, &first).breaking(), None);
+    let held = world.fakes.store.contents().held;
+
+    let second = world.publish_one(&world.ask_for("lib")).unwrap();
+    assert_eq!(version_of(&second), version_of(&first));
+    assert_eq!(index_meta(&world, &second).breaking(), None);
+    assert_eq!(world.fakes.store.contents().held, held);
+}
+
+/// A repeat of a publish that said yes answers the index that says it.
+#[test]
+fn breaking_said_once_is_the_same_on_a_repeat() {
+    let world = World::with_head(world::POLICY, "feat!: drop the old flag");
+    let first = world.publish_one(&world.ask_for("lib")).unwrap();
+    let second = world.publish_one(&world.ask_for("lib")).unwrap();
+    assert_eq!(version_of(&second), version_of(&first));
+    assert_eq!(index_meta(&world, &second).breaking(), Some(true));
+}
+
 // Requirement: A publish answers what a program reads
 
 #[test]
@@ -949,6 +1025,7 @@ fn required(kind: ClaimKind, signer: &str) -> RequiredClaim {
             kinds: vec![kind],
             checks: vec![],
             root: None,
+            installations: None,
         }],
         asked_of: AskedOf::Every,
     }
@@ -1378,6 +1455,7 @@ fn keyed(id: &str, kind: ClaimKind) -> NamedSigner {
         kinds: vec![kind],
         checks: vec![],
         root: None,
+        installations: None,
     }
 }
 
@@ -1584,8 +1662,8 @@ fn a_landing_that_leaves_a_component_as_its_newest_version_makes_none_of_it_and_
 }
 
 /// A landing that changes none of `lib`'s paths since its newest tag,
-/// whose version the store does not hold because the publish at the tag
-/// stopped after its claim, refuses `lib` naming the tag and its
+/// whose version no record names and the bound store does not hold
+/// because the publish at the tag stopped after its claim, refuses `lib` naming the tag and its
 /// revision, records the refusal, claims no name, and goes on to version
 /// `web` (a-gate-check-fails-what-it-cannot-read).
 #[test]
@@ -1633,6 +1711,119 @@ fn a_newest_tag_whose_version_the_store_lacks_refuses_the_component_naming_it() 
         })
         .unwrap();
     assert!(matches!(lib, Published::Unchanged { .. }), "{lib:?}");
+}
+
+/// `lib`'s newest tag `lib-v0.1.1-pre.1` at the head, no version of it
+/// held anywhere, and a landing after it that changes only `web`'s paths.
+fn claimed() -> (World, Revision) {
+    let world = World::with_head(world::POLICY, "chore: lib's build");
+    world.repo.tag("lib-v0.1.1-pre.1", &world.head);
+    let site = world.next_touching("docs: the site", &["site"]);
+    (world, site)
+}
+
+/// The publish record of `lib`'s `0.1.1-pre.1` at `revision`, naming a
+/// store no binding opens.
+fn record_elsewhere(world: &World, revision: &Revision) {
+    world
+        .fakes
+        .drive_store
+        .record(&Record::Publish(timber_seams::Publish {
+            component: ComponentName::new("lib"),
+            version: Version::new("0.1.1-pre.1"),
+            tag: "lib-v0.1.1-pre.1".into(),
+            revision: revision.clone(),
+            branch: world.main.clone(),
+            index: Digest::of(b"the index of 0.1.1-pre.1"),
+            store: Source::new(Seam::Store, "registry ghcr.io/acme/before"),
+            notes: None,
+            link: None,
+        }))
+        .unwrap();
+}
+
+/// What a publish of `lib` alone at `revision` answers.
+fn lib_at(world: &World, revision: &Revision) -> SeamResult<Published> {
+    world.publish_one(&Ask {
+        revision: revision.clone(),
+        ..world.ask_for("lib")
+    })
+}
+
+fn unchanged_since_the_tag() -> SeamResult<Published> {
+    Ok(Published::Unchanged {
+        component: ComponentName::new("lib"),
+        last: Some("lib-v0.1.1-pre.1".into()),
+    })
+}
+
+/// A version published before the drive's registry changed is known by
+/// its record, and no store is asked for its name
+/// (a-published-version-stays-where-it-was-published).
+#[test]
+fn a_component_whose_newest_version_is_recorded_in_another_registry_is_unchanged() {
+    let (world, site) = claimed();
+    record_elsewhere(&world, &world.head);
+    assert_eq!(lib_at(&world, &site), unchanged_since_the_tag());
+    assert_eq!(world.fakes.store.calls(), [], "the bound store was asked");
+    assert_eq!(world.fakes.drive_store.refusals_recorded(), []);
+}
+
+/// A record of the tag's name at another revision is no record of the
+/// tag: the bound store is asked, and lacks it.
+#[test]
+fn a_record_of_the_newest_tags_name_at_another_revision_is_none_of_it() {
+    let (world, site) = claimed();
+    record_elsewhere(&world, &site);
+    assert_eq!(
+        refused(lib_at(&world, &site)).why,
+        Why::Unpublished {
+            name: "lib-v0.1.1-pre.1".into(),
+            revision: world.head.clone(),
+        }
+    );
+    assert_eq!(
+        world::resolved_since(&world.fakes.store, 0),
+        ["lib:lib-v0.1.1-pre.1", "lib-v0.1.1-pre.1"]
+    );
+}
+
+/// A tag with no record is published where the bound store holds its
+/// version, under the component's name or under the bare tag.
+#[test]
+fn a_newest_tag_with_no_record_is_published_under_either_name_the_bound_store_holds() {
+    for name in ["lib:lib-v0.1.1-pre.1", "lib-v0.1.1-pre.1"] {
+        let (world, site) = claimed();
+        let index = world.fakes.store.put_bytes(b"its index").unwrap().digest;
+        world
+            .fakes
+            .store
+            .name(&Name::new(name), &index, None)
+            .unwrap();
+        assert_eq!(lib_at(&world, &site), unchanged_since_the_tag(), "{name}");
+        assert_eq!(world.fakes.drive_store.publishes_recorded(), []);
+    }
+}
+
+/// A drive store that cannot be read is the component's answer, never a
+/// tag with no record, though the bound store holds the version.
+#[test]
+fn a_drive_store_that_cannot_be_read_is_the_unchanged_components_answer() {
+    let world = prereleased();
+    let site = world.next_touching("docs: the site", &["site"]);
+    world.fakes.drive_store.unreachable("no route to the store");
+    let since = world.fakes.store.calls().len();
+    match lib_at(&world, &site) {
+        Err(SeamError::Unreadable(u)) => {
+            assert_eq!(u.source.seam, Seam::DriveStore);
+            assert_eq!(u.said.as_deref(), Some("no route to the store"));
+        }
+        other => panic!("not unreadable: {other:?}"),
+    }
+    assert_eq!(
+        world::resolved_since(&world.fakes.store, since),
+        [] as [&str; 0]
+    );
 }
 
 /// A landing after `lib`'s prerelease that changes `lib`'s paths takes

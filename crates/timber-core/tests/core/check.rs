@@ -25,6 +25,7 @@ fn named(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
         kinds: kinds.to_vec(),
         checks: checks.iter().map(|c| Check::new(*c)).collect(),
         root: None,
+        installations: None,
     }
 }
 
@@ -1958,6 +1959,7 @@ fn staging_reported_of(world: &World, version: &str, index: &Digest, converged: 
             .unwrap()
             .to_string(),
         at: converged - 300,
+        credentials: Default::default(),
     };
     let theirs = FakeSigner::new();
     theirs.hold(&SignerId::new("deployer"));

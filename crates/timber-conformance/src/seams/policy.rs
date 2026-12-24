@@ -12,17 +12,20 @@
 //! (`the-policy-seam-answers-the-repositorys-declarations`); and what a
 //! member's signature over the policy is about, with the first policy
 //! reached from a revision
-//! (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+//! (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it);
+//! and what the checkout alone declares for timber's workflow
+//! (the-policy-is-read-from-a-landed-revision).
 
 use serde_json::json;
 use std::collections::BTreeMap;
 
 use timber_seams::{
-    AccessTime, AgentRules, AppliedBy, Approvers, AskedOf, Audience, BuildTask, ChannelId,
-    ChannelName, Check, ClaimKind, Component, ComponentName, Declarations, DeclaredChannel,
-    DeclaredInstallation, Ecosystem, HeldChannel, InstallationAddress, InstallationName, MemberId,
-    NamedSigner, OutputName, Policy, PolicyDigests, PromotionPolicy, Required, RequiredClaim,
-    Revision, Root, Seam, SetupName, SignerId, SoakTime, Suite, TargetProfile, TargetTable, Team,
+    AccessTime, ActionCommit, AgentRules, AppliedBy, Approvers, AskedOf, Audience, BranchPattern,
+    BuildTask, ChannelId, ChannelName, ChannelPattern, Check, ClaimKind, Component, ComponentName,
+    Declarations, DeclaredChannel, DeclaredInstallation, Ecosystem, HeldChannel,
+    InstallationAddress, InstallationName, MemberId, NamedSigner, OutputName, Policy,
+    PolicyDigests, PromotionPolicy, Required, RequiredClaim, Revision, Root, Seam, SetupName,
+    SignerId, SoakTime, Suite, TargetProfile, TargetTable, Team, WorkflowPolicy,
 };
 
 use crate::seams::{absent, unreadable};
@@ -115,7 +118,8 @@ pub trait PolicyRig: Rig {
     fn upstream_given(&self) -> (Revision, Vec<NamedSigner>);
 
     /// A landed revision at which the repository, declaring no component,
-    /// lets `reporters` alone claim a report, and declares the
+    /// lets `reporters` alone claim a report, each of the installations it
+    /// names where it names some, and declares the
     /// installation `first` following `stable` and `second` coming after
     /// it and naming `soak_time`, so `second`'s channel requires a soak of
     /// `first` (a-canary-waits-for-the-first-installations-smoke-check-and-soak).
@@ -126,6 +130,17 @@ pub trait PolicyRig: Rig {
         soak_time: &SoakTime,
         reporters: &[NamedSigner],
     ) -> Revision;
+
+    /// The checkout's policy, at no revision, declares `pattern`,
+    /// `installation` as written and `action` as the commit of timber's
+    /// action, so no landed revision declares any of them
+    /// (the-policy-is-read-from-a-landed-revision).
+    fn checkout_declares(
+        &self,
+        pattern: &ChannelPattern,
+        installation: &Declares,
+        action: &ActionCommit,
+    );
 }
 
 /// An installation as a repository declares it: its name, the channel it
@@ -329,6 +344,12 @@ pub fn scenarios() -> Vec<Scenario<dyn PolicyRig>> {
             run: a_canarys_soak,
         },
         Scenario {
+            name: "a canary's soak by the signers that count",
+            plays: None,
+            cites: &[9, 116],
+            run: a_canarys_soak_by_the_signers_that_count,
+        },
+        Scenario {
             name: "each installation's rules for agents' acts",
             plays: None,
             cites: &[136],
@@ -339,6 +360,12 @@ pub fn scenarios() -> Vec<Scenario<dyn PolicyRig>> {
             plays: None,
             cites: &[136],
             run: installations_setup,
+        },
+        Scenario {
+            name: "the workflow's policy",
+            plays: None,
+            cites: &[136],
+            run: the_workflows_policy,
         },
     ]
 }
@@ -440,6 +467,42 @@ fn a_canarys_soak(rig: &dyn PolicyRig) {
     );
 }
 
+/// The policy for `eu`, made by an `after` of `us` that names a soak time
+/// of `1h`, requires the soak of `us` by the report signers that name `us`
+/// and those that name no installation, each answered with its list as
+/// written, and not by one that names `eu` alone
+/// (a-report-signer-that-names-installations-counts-only-for-them).
+fn a_canarys_soak_by_the_signers_that_count(rig: &dyn PolicyRig) {
+    let (us, eu) = (InstallationName::new("us"), InstallationName::new("eu"));
+    let hour = SoakTime::parse("1h").expect("a soak time");
+    let any = named("any", &[ClaimKind::Report], &[]);
+    let naming = |id: &str, installation: &InstallationName| NamedSigner {
+        installations: Some(vec![installation.to_string()]),
+        ..named(id, &[ClaimKind::Report], &[])
+    };
+    let (job, mac) = (naming("job", &us), naming("mac", &eu));
+    let at = rig.soaking(&us, &eu, &hour, &[any.clone(), job.clone(), mac]);
+    let channel = ChannelId::new(None, ChannelName::new("eu"));
+    let read = ok(
+        rig.policy().policy_for(&at, &Audience::Channel(channel)),
+        "policy-for eu",
+    );
+    assert_eq!(
+        read.claims(),
+        [RequiredClaim {
+            kind: ClaimKind::Report,
+            check: None,
+            installation: Some(us),
+            suite: None,
+            soak_time: Some(hour),
+            signers: vec![any, job],
+            asked_of: AskedOf::Every,
+        }]
+        .as_slice(),
+        "eu's policy requires other than a soak of us for 1h by the signers that count for us"
+    );
+}
+
 /// `id` named for `kinds`, and for a verdict the `checks`, by the names
 /// the landing gives them
 /// (a-claim-counts-only-through-a-signer-the-policy-names).
@@ -450,6 +513,7 @@ fn named(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
         kinds: kinds.to_vec(),
         checks: checks.iter().map(|c| Check::new(*c)).collect(),
         root: None,
+        installations: None,
     }
 }
 
@@ -957,6 +1021,48 @@ fn installations_setup(rig: &dyn PolicyRig) {
         answer,
         [cache.answered(), prod.answered(), stage.answered()],
         "the policy answered other setups than each installation declares, or not in the order of their install: {setups:?}"
+    );
+}
+
+/// What the checkout alone declares for timber's workflow, a channel
+/// pattern, an installation applied in CI and the commit of timber's
+/// action, is the workflow's policy, and the landed revision declares no
+/// installation (the-policy-is-read-from-a-landed-revision).
+fn the_workflows_policy(rig: &dyn PolicyRig) {
+    let landed = rig.at(&[(
+        Audience::Acceptance,
+        Required::Acceptance { claims: claims() },
+    )]);
+    let pattern = ChannelPattern {
+        component: None,
+        name: "alpha/*".into(),
+        branches: BranchPattern::new("bolt/*"),
+    };
+    let cache = Declares {
+        name: InstallationName::new("cache"),
+        channel: ChannelName::new("beta"),
+        waits_on: None,
+        target: None,
+        applied_by: Some(AppliedBy::Ci("github-actions".into())),
+        setup: vec![],
+        address: None,
+        agents: None,
+    };
+    let action = ActionCommit::new("ac1f56638787cfcb935fb41984584ae95ca201f5");
+    rig.checkout_declares(&pattern, &cache, &action);
+    assert_eq!(
+        ok(rig.policy().workflow(), "workflow"),
+        WorkflowPolicy {
+            patterns: vec![pattern],
+            installations: vec![cache.answered()],
+            action: Some(action),
+        },
+        "the workflow's policy is not what the checkout declares"
+    );
+    assert_eq!(
+        ok(rig.policy().installations(&landed), "installations"),
+        [],
+        "the landed revision answered an installation the checkout alone declares"
     );
 }
 

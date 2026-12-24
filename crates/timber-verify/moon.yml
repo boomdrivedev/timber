@@ -4,10 +4,8 @@ language: 'rust'
 dependsOn: [seams, fakes]
 
 fileGroups:
-  # What a project that depends on the crate builds or reads of it, as
-  # .moon/tasks/rust.yml gives a crate's `sources`, and the example exports,
-  # which cli's tests replay through the binary, as nix's `sources` holds
-  # the bindings files that cli's tests read.
+  # A crate's `sources`, as .moon/tasks/rust.yml gives them, and the example
+  # exports, which cli's tests replay through the binary.
   sources:
     - 'src/**/*'
     - '*.rs'
@@ -16,34 +14,16 @@ fileGroups:
     - 'tests/exports/**/*'
 
 tasks:
-  # The crate's type check and its lint, each a task of its own beside its
-  # tests (one-task-per-check), over every target and every feature, then
-  # for wasm32-unknown-unknown, the WebAssembly module's. cargo check and
-  # clippy build no binary, so they keep cargo's `target` (root:targets).
-  typecheck:
-    script: 'cargo check -p timber-verify --all-targets --all-features && cargo check -p timber-verify --target wasm32-unknown-unknown'
-    inputs: ['/crates/timber-verify/**/*', '/crates/timber-seams/**/*', '/crates/timber-fakes/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    tags: [check-fast, check-static]
-    options: {runFromWorkspaceRoot: true}
-  # The machine's lint, then the WebAssembly module's, then, last, the
-  # crate's dependencies, which take no git, no SQLite, no runtime, no
-  # network and no cloud SDK (check-dependencies.sh).
+  # The machine's lint, the WebAssembly module's, and the crate's
+  # dependencies.
   lint:
     script: 'cargo clippy -p timber-verify --all-targets --all-features -- -D warnings && cargo clippy -p timber-verify --target wasm32-unknown-unknown -- -D warnings && sh crates/timber-verify/check-dependencies.sh'
     inputs: ['/crates/timber-verify/**/*', '/crates/timber-seams/**/*', '/crates/timber-fakes/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
-  # The WebAssembly module built for size by its one recipe and held to
-  # the example exports in bun (test-wasm.sh). It stands apart from the
-  # inherited `test`, whose key changes only with Cargo's files and the
-  # crates' sources and tests
-  # (a-test-tasks-key-changes-only-with-what-its-tests-read): this test also
-  # runs wasm-bindgen, wasm-opt and bun, so it names the files that pin
-  # them: devenv.nix and devenv.lock, and for wasm-opt, binaryen of the
-  # flake's nixpkgs, flake.lock as nix/inputs.nix reads it. It also reads
-  # the bun test under module/, which lies outside tests/ so a change to it
-  # leaves `test` as it was. A script, so it takes no argument after
-  # `--` and always runs every example.
+  # Apart from `test`, since it runs wasm-bindgen, wasm-opt and bun:
+  # devenv.nix and devenv.lock pin them, and flake.lock, through
+  # nix/inputs.nix, pins wasm-opt.
   module:
     script: 'sh crates/timber-verify/test-wasm.sh'
     inputs:

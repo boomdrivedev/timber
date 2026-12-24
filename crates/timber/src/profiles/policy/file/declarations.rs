@@ -54,7 +54,7 @@ use timber_seams::{
     SeamResult, VersionRule, Why, NOTES, REPOSITORY_COMPONENT as REPOSITORY, RESERVED,
 };
 
-use super::{AtRevision, File, POLICY_FILE};
+use super::{File, Parsed, POLICY_FILE};
 
 /// An output's projection: its ecosystem, or a table naming it.
 #[derive(Deserialize)]
@@ -135,7 +135,7 @@ struct OutputTable {
     task: Option<BuildTask>,
 }
 
-impl AtRevision {
+impl Parsed {
     /// The components, each output's build task, the rule and the
     /// projections the file at the revision declares; the one component
     /// under the given rule where the revision holds no file, naming
