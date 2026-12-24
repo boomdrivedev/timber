@@ -559,8 +559,8 @@ fn npm_installs_the_family_from_the_hosts_process_alone_and_its_lockfile_names_n
     // the host's process.
     let consumer = consumer(&public);
     let at = consumer.repo.path.clone();
-    let host = host_in(&dir.join("host-a"), &layout_at);
-    let npm = Npm::new(dir.join("host-a/npm"), address);
+    let host = host_in(&dir.join("a"), &layout_at);
+    let npm = Npm::new(dir.join("a/npm"), address);
     assert!(!at.join("package-lock.json").exists());
     let (code, answer, process) = sync_starting(&at, &host, address);
     assert_eq!(code, 0, "{answer:#}");
@@ -727,8 +727,8 @@ fn npm_installs_the_family_from_the_hosts_process_alone_and_its_lockfile_names_n
     // and integrities, naming no home, checkout or store.
     let elsewhere = consumer.clone_as("elsewhere");
     named(&elsewhere, &consumer.remote);
-    let other = host_in(&dir.join("host-b"), &layout_at);
-    let other_npm = Npm::new(dir.join("host-b/npm"), address);
+    let other = host_in(&dir.join("b"), &layout_at);
+    let other_npm = Npm::new(dir.join("b/npm"), address);
     let (code, answer, process) = sync_starting(&elsewhere.path, &other, address);
     assert_eq!(code, 0, "{answer:#}");
     other_npm.installs(&elsewhere.path, &["install"]);
@@ -737,8 +737,8 @@ fn npm_installs_the_family_from_the_hosts_process_alone_and_its_lockfile_names_n
     for lock in [&written, &theirs] {
         let text = lock.to_string();
         for place in [
-            dir.join("host-a"),
-            dir.join("host-b"),
+            dir.join("a"),
+            dir.join("b"),
             at.clone(),
             elsewhere.path.clone(),
             layout_at.clone(),
@@ -879,7 +879,7 @@ fn npm_installs_a_public_package_through_the_pull_through_cache() {
     let consumer = public_consumer(&integrity);
     let at = consumer.repo.path.clone();
     let lock = fs::read_to_string(at.join("package-lock.json")).unwrap();
-    let host = fetching_host_in(&dir.join("host"), &layout_at, upstream.address());
+    let host = fetching_host_in(&dir.join("h"), &layout_at, upstream.address());
     let address = free();
     let (code, answer, process) = sync_starting(&at, &host, address);
     assert_eq!(code, 0, "{answer:#}");
@@ -901,7 +901,7 @@ fn npm_installs_a_public_package_through_the_pull_through_cache() {
     // registry sent there and npm's public registry's host in the
     // lockfile replaced by it, the tarball checked against the integrity
     // the lockfile names, and the lockfile left as it was.
-    let npm = Npm::new(dir.join("host/npm"), address);
+    let npm = Npm::new(dir.join("h/npm"), address);
     let ran = npm
         .command("npm", &at)
         .env("npm_config_registry", format!("{}/", base(address)))
