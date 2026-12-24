@@ -1,0 +1,22 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 486,
+  "branch": "bolt/timbers-program-stays-up-where-a-computer-keeps-it",
+  "head": "b34a8ad784a3a0ba705be5e2f4a861053025159a",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-24T16:11:53Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 3,
+  "state": "withdrawn",
+  "withdrawn": {
+    "by": "landing",
+    "at": "2026-12-24T16:35:04Z"
+  },
+  "span": "00-0d2368f01a5d7469d3f93d94f5c12def-ea4560a24338b9b9-01"
+}

@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 477,
+  "branch": "bolt/timbers-program-stays-up-where-a-computer-keeps-it",
+  "head": "136397ae034f558ef1d8aadadfd794a77744cffa",
+  "from": {
+    "agent": "fix/timbers-program-stays-up-where-a-computer-keeps-it-2",
+    "worktree": "fix/timbers-program-stays-up-where-a-computer-keeps-it-2",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--timbers-program-stays-up-where-a-computer-keeps-it-2",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-24T15:23:04Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "6a3a469ae59dd6649f2cbe41ed11a74149059f17",
+    "on": "83dcae7027130399bf6685c874e10279ed6a3491",
+    "submissions": [
+      477
+    ]
+  },
+  "result": "passed",
+  "landed_as": "4b010063e3fb61f1ba3a64aac82e8793abac2f2a",
+  "drive": "local",
+  "under_test_ms": 1241000,
+  "span": "00-edaf7a6021c453a4cd2ba6e923cf504c-1a4450ebe3b5164f-01"
+}
