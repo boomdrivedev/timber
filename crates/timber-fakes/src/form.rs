@@ -2,6 +2,8 @@
 //! stays, which timber reads and does not sign yet: the one place that a
 //! test makes the second.
 
+use std::cell::Cell;
+
 use base64::prelude::{Engine, BASE64_STANDARD};
 use serde_json::{json, Map, Value};
 use timber_seams::catalogue::{self, Rebuild};
@@ -26,6 +28,29 @@ pub enum Form {
 
 impl Form {
     pub const ALL: [Form; 2] = [Form::Before, Form::Stays];
+}
+
+thread_local! {
+    static IN_FORCE: Cell<Form> = const { Cell::new(Form::Before) };
+}
+
+/// The form that every fake signer of this thread signs in.
+pub(crate) fn in_force() -> Form {
+    IN_FORCE.get()
+}
+
+/// What `act` answers, every claim that a fake signer signs in it being in
+/// `form`, so a test makes a whole publish, move or apply as a timber that
+/// signs that form makes it.
+pub fn signed_in<T>(form: Form, act: impl FnOnce() -> T) -> T {
+    struct Back(Form);
+    impl Drop for Back {
+        fn drop(&mut self) {
+            IN_FORCE.set(self.0);
+        }
+    }
+    let _back = Back(IN_FORCE.replace(form));
+    act()
 }
 
 /// The bytes a signer signs for `claim`, made as timber makes it, in
@@ -306,9 +331,10 @@ mod tests {
         }
     }
 
-    /// The fake signer signs in the form it is set to, and verifies both.
+    /// A fake signer signs in the form that holds where it signs, and
+    /// verifies both.
     #[test]
-    fn claim_form_seals_what_the_fake_signer_is_set_to() {
+    fn claim_form_seals_what_a_fake_signer_signs() {
         let host = SignerId::new("host");
         let listed = NamedSigner {
             id: host.clone(),
@@ -321,12 +347,12 @@ mod tests {
         let signer = FakeSigner::new();
         signer.hold(&host);
         let claim = made(ClaimKind::Promotion);
-        for form in [Form::Before, Form::Stays, Form::Before] {
-            signer.signs_in(form);
-            let envelope = signer.sign(&claim, &host).unwrap();
+        for form in Form::ALL {
+            let envelope = signed_in(form, || signer.sign(&claim, &host).unwrap());
             assert_eq!(envelope.payload, payload(&claim, form));
             let told = signer.verify(&envelope, std::slice::from_ref(&listed));
             assert_eq!(told.unwrap().signer, host);
         }
+        assert_eq!(signer.sign(&claim, &host).unwrap().payload, claim.payload());
     }
 }

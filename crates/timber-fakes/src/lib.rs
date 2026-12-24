@@ -34,7 +34,8 @@
 //! them as one [`Seams`] (the-host-binds-its-seams-in-one-file).
 //!
 //! [`form`] writes a claim in the form that stays, which timber reads and
-//! does not sign yet, and the fake signer signs in it where a test sets it.
+//! does not sign yet, and every fake signer signs in it within
+//! [`form::signed_in`].
 //!
 //! A fake that stamps a moment reads a clock of its own, [`NOW`] until a
 //! test sets another, and never the host's

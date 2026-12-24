@@ -3,7 +3,8 @@
 //! scripts as a CI job's, signing in a run, and those it scripts as a
 //! member under a root. A signature is the digest of
 //! the signer's id, the payload's type and the payload, so a changed
-//! claim fails verify and no key is used; the run a signature was made in
+//! claim fails verify and no key is used. It signs a claim in the form that
+//! timber signs in, or in the other within [`form::signed_in`]. The run a signature was made in
 //! is carried in its material, which the signature does not cover, so a
 //! test can forge it.
 
@@ -15,7 +16,7 @@ use timber_seams::{
     SeamError, SeamResult, Signature, Signer, SignerId, Why, IN_TOTO,
 };
 
-use crate::form::{self, Form};
+use crate::form;
 use crate::Fake;
 
 /// The fake signer's operations.
@@ -26,8 +27,7 @@ pub enum SignerOp {
     Reads,
 }
 
-/// The identity at hand, the form it signs in, the identities that have
-/// expired, the
+/// The identity at hand, the identities that have expired, the
 /// verifiers of the listings it does not read, the identities that sign
 /// in a CI job's run, by the branch it runs on, none for a run on no
 /// branch, and the identities that are members, by their member id and
@@ -35,7 +35,6 @@ pub enum SignerOp {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SignerState {
     identity: Option<SignerId>,
-    form: Form,
     expired: BTreeSet<SignerId>,
     unread: BTreeSet<String>,
     runs: BTreeMap<SignerId, Option<Branch>>,
@@ -68,12 +67,6 @@ impl FakeSigner {
     /// `identity` at hand, to sign as.
     pub fn hold(&self, identity: &SignerId) {
         self.state().identity = Some(identity.clone());
-    }
-
-    /// What it signs is in `form` from now, the form that timber signs in
-    /// until a test sets the other.
-    pub fn signs_in(&self, form: Form) {
-        self.state().form = form;
     }
 
     /// `identity` has expired, and verify says so of what it signed
@@ -161,7 +154,7 @@ impl Signer for FakeSigner {
                 if s.identity.as_ref() != Some(identity) {
                     return Err(SeamError::absent(source, format!("identity {identity}")));
                 }
-                let payload = form::payload(claim, s.form);
+                let payload = form::payload(claim, form::in_force());
                 let key = if s.stray.contains(identity) {
                     SignerId::new(format!("{identity}'s stray key"))
                 } else {
