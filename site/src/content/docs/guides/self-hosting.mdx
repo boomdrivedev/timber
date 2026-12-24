@@ -430,7 +430,8 @@ address, and every checkout following it binds a new root (C.1; record
   name at its chain's head, and records the new root in
   `refs/timber/root`, beside the version tags. Nobody runs anything for
   it, and a carry that stops partway is carried again by the next
-  publish. A version published before the move is promoted at the new
+  publish. The publish that finishes the move needs a timber at least as
+  new as the one that published the versions. A version published before the move is promoted at the new
   root after it, each channel's chain going on from its head.
 - **A checkout whose remote still names the old address is refused.**
   Its publish is refused naming the old root and where its history went,

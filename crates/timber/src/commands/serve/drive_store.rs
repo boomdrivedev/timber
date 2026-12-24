@@ -13,7 +13,10 @@
 //! drive store over one drive's led store, which reads and never writes,
 //! and the wait for an event that the asker heard of, which lets the
 //! store's lock go between two looks
-//! (timber-answers-for-a-followed-repository-as-for-the-drives-own).
+//! (timber-answers-for-a-followed-repository-as-for-the-drives-own); and
+//! each version's index that such an answer read, since what a digest
+//! holds never changes
+//! (a-version-that-timber-calls-breaking-is-offered-as-a-major-one).
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -29,8 +32,8 @@ use timber_core::answer_json;
 use timber_core::versions::DriveVersions;
 use timber_seams::{
     ActRefused, Chain, ChannelId, ComponentName, DeclaredPolicy, Digest, DriveStore, Envelope,
-    HeldReports, HeldSignedPolicies, InstallationName, Publish, Read, Record, RepositoryName, Seam,
-    SeamError, SeamResult, Source, StoreSync, Why,
+    HeldReports, HeldSignedPolicies, IndexMeta, InstallationName, Publish, Read, Record,
+    RepositoryName, Seam, SeamError, SeamResult, Source, StoreSync, Why,
 };
 use tokio::runtime::Runtime;
 use tokio_util::sync::CancellationToken;
@@ -52,12 +55,22 @@ pub const WAIT: Duration = Duration::from_secs(30);
 /// open and for its copy to hold the event the question names.
 pub const EVENT_WAIT: Duration = Duration::from_secs(30);
 
+/// How long after its first read of a version's index an answer to a
+/// question starts another. The question may have waited [`EVENT_WAIT`]
+/// first, and its asker waits only so long for its line.
+pub const INDEX_READS: Duration = Duration::from_secs(20);
+
 /// How long it waits between two looks at a store a command holds, and at a
 /// store whose copy a question waits on.
 const LOOK_EVERY: Duration = Duration::from_millis(25);
 
 /// A store the serving process leads, behind its one lock.
 type Led = Arc<Mutex<OpenStore>>;
+
+/// The indexes that were read, each under its drive, its repository and its
+/// digest, so an answer for one drive never rests on what another drive's
+/// store let this process read.
+type Indexes = Mutex<BTreeMap<(String, String, Digest), IndexMeta>>;
 
 /// The stores the serving process leads, by drive, on its runtime, in
 /// timber's state folder, attached through the accounts of flume's
@@ -70,6 +83,8 @@ pub struct Leading {
     stop: CancellationToken,
     stores: Mutex<BTreeMap<String, Led>>,
     event_wait: Duration,
+    indexes: Indexes,
+    index_reads: Duration,
 }
 
 fn source() -> Source {
@@ -92,6 +107,8 @@ impl Leading {
             stop: CancellationToken::new(),
             stores: Mutex::default(),
             event_wait: EVENT_WAIT,
+            indexes: Mutex::default(),
+            index_reads: INDEX_READS,
         })
     }
 
@@ -105,6 +122,42 @@ impl Leading {
     /// How long a question waits, from when its line was read.
     pub fn event_wait(&self) -> Duration {
         self.event_wait
+    }
+
+    /// `reads` in place of [`INDEX_READS`] from now on.
+    #[cfg(test)]
+    pub(super) fn read_indexes_for(&mut self, reads: Duration) {
+        self.index_reads = reads;
+    }
+
+    /// How long after its first read of an index an answer starts another.
+    pub fn index_reads(&self) -> Duration {
+        self.index_reads
+    }
+
+    /// What `index` holds, a version's of `repository` in `drive`: as it
+    /// was read before for the two, else as `read` answers it now, kept
+    /// while the process runs where it was read. No lock is held while
+    /// `read` runs, and one that fails leaves nothing.
+    pub fn index(
+        &self,
+        drive: &DriveId,
+        repository: &RepositoryName,
+        index: &Digest,
+        read: impl FnOnce() -> SeamResult<IndexMeta>,
+    ) -> SeamResult<IndexMeta> {
+        let kept = || self.indexes.lock().unwrap_or_else(PoisonError::into_inner);
+        let key = (
+            drive.as_str().to_string(),
+            repository.lowercased().to_string(),
+            index.clone(),
+        );
+        if let Some(meta) = kept().get(&key) {
+            return Ok(meta.clone());
+        }
+        let meta = read()?;
+        kept().insert(key, meta.clone());
+        Ok(meta)
     }
 
     /// Whether this computer keeps timber's store for `drive`: its folder is
@@ -721,6 +774,66 @@ pub(super) mod tests {
 
     fn next() -> ChannelId {
         ChannelId::new(Some(ComponentName::new("lib")), ChannelName::new("next"))
+    }
+
+    /// An index that says `breaking`.
+    fn index_saying(breaking: bool) -> IndexMeta {
+        IndexMeta::new(ComponentName::new("lib"), Version::new("0.2.0"), vec![])
+            .unwrap()
+            .says_breaking(Some(breaking))
+    }
+
+    #[test]
+    fn breaking_index_is_read_once_for_its_own_drive_and_repository_alone() {
+        let state = TempDir::new().unwrap();
+        let leading = Leading::new(state.path(), None).unwrap();
+        let at = Digest::of(b"0.2.0");
+        let read = |of: &str, repository: &RepositoryName, says: bool| {
+            let mut asked = false;
+            let answer = leading.index(&drive(of), repository, &at, || {
+                asked = true;
+                Ok(index_saying(says))
+            });
+            (answer.unwrap().breaking(), asked)
+        };
+        assert_eq!(read("d1", &named("app"), true), (Some(true), true));
+        assert_eq!(read("d1", &app(), false), (Some(true), false));
+        assert_eq!(read("d2", &named("app"), false), (Some(false), true));
+        assert_eq!(read("d1", &named("site"), false), (Some(false), true));
+        assert_eq!(read("d1", &named("app"), false), (Some(true), false));
+        let other = Digest::of(b"0.3.0");
+        let answer = leading.index(&drive("d1"), &named("app"), &other, || {
+            Ok(index_saying(false))
+        });
+        assert_eq!(answer.unwrap().breaking(), Some(false));
+    }
+
+    #[test]
+    fn breaking_index_whose_read_failed_is_read_again() {
+        let state = TempDir::new().unwrap();
+        let leading = Leading::new(state.path(), None).unwrap();
+        let at = Digest::of(b"0.2.0");
+        let down = SeamError::unreadable(&source(), "the index", Some("no route".into()));
+        let failed = leading.index(&drive("d1"), &named("app"), &at, || Err(down.clone()));
+        assert_eq!(failed, Err(down));
+        let again = leading.index(&drive("d1"), &named("app"), &at, || Ok(index_saying(true)));
+        assert_eq!(again.unwrap().breaking(), Some(true));
+    }
+
+    /// Another question is answered while an index is read.
+    #[test]
+    fn breaking_index_read_holds_back_no_other() {
+        let state = TempDir::new().unwrap();
+        let leading = Leading::new(state.path(), None).unwrap();
+        let (one, other) = (Digest::of(b"0.2.0"), Digest::of(b"0.3.0"));
+        let answer = leading.index(&drive("d1"), &named("app"), &one, || {
+            leading
+                .index(&drive("d1"), &named("app"), &other, || {
+                    Ok(index_saying(false))
+                })
+                .map(|_| index_saying(true))
+        });
+        assert_eq!(answer.unwrap().breaking(), Some(true));
     }
 
     #[test]

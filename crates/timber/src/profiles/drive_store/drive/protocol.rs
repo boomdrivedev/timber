@@ -38,7 +38,10 @@ pub const SOCKET: &str = "drive-store.sock";
 ///
 /// A command speaks its own version alone. A question's form stays in each
 /// later version, so another tool asks it of any serving process whose
-/// `hello` names 8 or later.
+/// `hello` names 8 or later. An answer to a question can gain a field within
+/// a version, and loses and changes none, so an asker passes over a field
+/// that it does not know, and one that the process does not give yet says
+/// nothing.
 pub const PROTOCOL: u32 = 8;
 
 /// The serving process's first line: timber's name and the protocol's

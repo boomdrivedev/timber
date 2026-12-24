@@ -774,6 +774,7 @@ fn another_tool_asks_a_drives_versions_on_the_socket() {
             "tag": shown["tag"],
             "moves": [{ "channel": "beta", "moved_at": moved["at"] }],
             "notes": shown["notes"],
+            "breaking": { "answer": "ok", "value": false },
             "runs": shown["runs"],
         }]),
         "{answer}"
@@ -786,9 +787,15 @@ fn another_tool_asks_a_drives_versions_on_the_socket() {
     let early = lines.fill_buf().map(<[u8]>::to_vec);
     assert_eq!(early.unwrap_err().kind(), ErrorKind::WouldBlock);
     asker.set_nonblocking(false).unwrap();
-    let second = publishing.publishes("feat: the second thing");
+    let second = publishing.publishes("feat!: the second thing");
     let answer = answered(&mut lines);
     assert_eq!(answer["answer"], "ok", "{answer}");
     let versions = &answer["value"]["repositories"][0]["versions"];
     assert_eq!(versions[1]["version"], json!(second), "{answer}");
+    let breaking = [0, 1].map(|at| versions[at]["breaking"].clone());
+    assert_eq!(
+        breaking,
+        [false, true].map(|said| json!({ "answer": "ok", "value": said })),
+        "{answer}"
+    );
 }

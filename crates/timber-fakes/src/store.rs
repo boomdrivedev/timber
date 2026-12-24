@@ -95,6 +95,12 @@ impl FakeStore {
             .insert(digest.clone(), Held::Bytes(bytes.to_vec()));
     }
 
+    /// `what` held under `digest`, whatever its own digest is, so a test
+    /// that names an index before it is made gives it one.
+    pub fn hold_at(&self, digest: &Digest, what: Held) {
+        self.state().held.insert(digest.clone(), what);
+    }
+
     /// `name` removed and what it named left held, standing in for a
     /// store's own retention, which removes a cache entry's name behind
     /// timber's back; timber's own removal is

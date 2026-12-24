@@ -263,6 +263,7 @@ than one line here:
             "tag": "lib-v0.2.0",
             "moves": [{ "channel": "next", "moved_at": 1767225602 }],
             "notes": { "answer": "ok", "value": "## [0.2.0] - 2026-01-01\n…" },
+            "breaking": { "answer": "ok", "value": true },
             "runs": {
               "answer": "ok",
               "value": [
@@ -291,18 +292,40 @@ than one line here:
 | `tag` | the version's tag, left out where the store holds no publish of the version |
 | `moves` | each move that brought a channel to the version, oldest first, so a version that a channel has left still says that the channel held it |
 | `notes` | the version's notes, as `timber status` gives them; `absent` where the version has none, and `unreadable` with the reason where they cannot be had |
+| `breaking` | whether the version breaks something, as its index says: `true` or `false`, `absent` where the index says nothing, and `unreadable` with the reason where the index could not be read |
 | `runs` | each installation that runs the version, when it converged, and when that was reported |
 
 The heads come from the store alone. The notes and `runs` also need a
 checkout of the repository on this computer, which `timber status --page`,
 run in the checkout, names to the serving process. Without one, each of
-them is `unreadable` and says so.
+them is `unreadable` and says so. `breaking` needs that checkout too, and
+the store that the version was published to, since the word is in the
+version's index there.
+
+What a tool does with `breaking`:
+
+| answer | what it means | what the tool does |
+|---|---|---|
+| `ok` with `true` | a commit of the version holds a breaking change | treats the version as it treats a new major version |
+| `ok` with `false` | no commit of the version holds one | goes by the version's number |
+| `absent` | the index was published before indexes said this | goes by the version's number, and knows that nobody said no |
+| `unreadable` | the store did not answer, or there is no checkout here, or the time ran out | takes the version as not read, and asks again later |
+
+timber reads each version's index once and keeps it while the serving
+process runs. In one answer it starts reads for up to 20 seconds, the
+newest version of each component first. A version it did not come to is
+`unreadable` and says to ask again, and the next question goes on from
+there.
+
+An answer can gain a field with no change of `protocol`, so a tool passes
+over a field that it does not know. An answer with no `breaking` comes from
+an older timber, and says nothing of a break.
 
 Each moment is in seconds since the Unix epoch, but `converged_at`, which
 is the time as the installation's target says it.
 
-The answer, and each `head`, `notes` and `runs` in it, is in the one
-answer form: `ok` with its `value`, or `absent`, `refused` or
+The answer, and each `head`, `notes`, `breaking` and `runs` in it, is in
+the one answer form: `ok` with its `value`, or `absent`, `refused` or
 `unreadable`, each with the source's words under its own name. One inside
 that is not `ok` leaves the rest of the answer as it is. Where the whole
 answer is not `ok`, take the drive, or the repository, as not read, and
