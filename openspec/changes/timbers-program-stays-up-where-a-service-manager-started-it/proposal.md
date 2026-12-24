@@ -34,6 +34,7 @@ None.
 - `serving-process`: a program that a service manager started stays up; the `hello`'s version and owner; the hand-over to a newer timber; the line of why it ends; who may start one; the service manager's program in place of a command's.
 - `drive-store`: a command that ended an older program starts its own or waits for the service manager's, a read too; a command whose connection closed takes a way to the store again.
 - `command-line`: `timber serve` takes `--managed`.
+- `versions-question`: the `hello` before a versions question names protocol 8 or later, where two scenarios named 8 alone.
 
 ## Impact
 
