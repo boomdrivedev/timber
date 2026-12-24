@@ -959,7 +959,7 @@ pub(crate) fn moved(
                 at,
                 store: mirror(seams, channel),
                 waits: None,
-                unknown_keys: Vec::new(),
+                unknown_keys: kept.unknown_keys,
             }));
         }
         Ready::Judged(prepared) => prepared,
@@ -1033,7 +1033,7 @@ pub(crate) fn moved(
         policy: promotion.policy,
         store,
         waits: None,
-        unknown_keys: Vec::new(),
+        unknown_keys: prepared.kept.unknown_keys,
     }))
 }
 
@@ -1045,6 +1045,9 @@ pub(crate) fn moved(
 pub(crate) struct Kept {
     pub chain: Vec<Envelope>,
     attached: Vec<attached::Link>,
+    /// Each key that the counted policy was read without, where the walk
+    /// worked one out to count a person's move among those claims.
+    unknown_keys: Vec<UnknownKey>,
 }
 
 impl Kept {
@@ -1102,12 +1105,14 @@ pub(crate) fn kept(
         return Ok(Kept {
             chain,
             attached: Vec::new(),
+            unknown_keys: Vec::new(),
         });
     }
     let Some(attached) = attached::walk(seams.store.as_ref(), channel)? else {
         return Ok(Kept {
             chain,
             attached: Vec::new(),
+            unknown_keys: Vec::new(),
         });
     };
     let mut worked: Option<Counted> = None;
@@ -1153,6 +1158,7 @@ pub(crate) fn kept(
     Ok(Kept {
         chain: attached.iter().map(|link| link.envelope.clone()).collect(),
         attached,
+        unknown_keys: worked.map_or_else(Vec::new, |counted| counted.unknown_keys),
     })
 }
 
