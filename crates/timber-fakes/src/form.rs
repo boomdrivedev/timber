@@ -111,6 +111,23 @@ pub fn sealed(claim: &Claim, form: Form, signer: &str) -> Envelope {
     )
 }
 
+/// `payload`, an in-toto statement written out by a test, in an envelope
+/// that the fake signer verifies as signed by `signer`.
+pub fn signed_by(signer: &str, payload: Vec<u8>) -> Envelope {
+    let signer = SignerId::new(signer);
+    let sig = crate::signer::signature(&signer, IN_TOTO, &payload);
+    Envelope::signed(
+        IN_TOTO,
+        payload,
+        Signature {
+            signer,
+            keyid: String::new(),
+            sig,
+            material: None,
+        },
+    )
+}
+
 /// The predicate of a kind of timber's own, its moment as text.
 fn own(claim: &Claim) -> Value {
     let mut predicate = Map::new();

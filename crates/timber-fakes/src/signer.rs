@@ -51,7 +51,7 @@ impl Default for FakeSigner {
     }
 }
 
-fn signature(signer: &SignerId, payload_type: &str, payload: &[u8]) -> Vec<u8> {
+pub(crate) fn signature(signer: &SignerId, payload_type: &str, payload: &[u8]) -> Vec<u8> {
     Digest::of(&canonical(&(signer, payload_type, payload)))
         .as_str()
         .as_bytes()

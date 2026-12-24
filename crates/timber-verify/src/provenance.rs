@@ -98,10 +98,14 @@ impl Provenance {
     }
 }
 
-/// Whether `claim`'s body is SLSA's layout, by the member that such a
-/// claim names its revision in.
+/// Whether `claim`'s body is SLSA's layout: it holds the member that such a
+/// claim names its revision in, and neither an output nor notes as
+/// timber's own layout holds them, which a provenance of before that names
+/// its policy in SLSA's member does ([`policies`]).
 fn in_slsas_layout(claim: &Claim) -> bool {
     claim.body.get("buildDefinition").is_some()
+        && claim.body.get("output").is_none()
+        && !claim.body["notes"].is_object()
 }
 
 /// Whether `claim`, a provenance, is of the notes that timber rendered: of
@@ -463,6 +467,32 @@ mod tests {
         assert_eq!(another.build, None);
         assert_eq!(Provenance::of(&another), None);
         assert!(!is_of_notes(&another));
+
+        // One of before that names its policy as SLSA does is still timber's.
+        let policy = serde_json::json!({ "resolvedDependencies": [] });
+        let naming = |mut body: serde_json::Value, build: Option<&str>| {
+            body["buildDefinition"] = policy.clone();
+            Claim {
+                build: build.map(BuildId::new),
+                body,
+                ..another.clone()
+            }
+        };
+        assert!(is_of_notes(&naming(
+            serde_json::json!({ "notes": { "component": "web" } }),
+            None
+        )));
+        let output = serde_json::json!({
+            "output": "web:package",
+            "ecosystem": "npm",
+            "name": "@acme/web",
+            "version": "1.4.0",
+            "outcome": "pass",
+            "carried": [],
+        });
+        let output = naming(output, Some("b7e1"));
+        assert!(!is_of_notes(&output));
+        assert!(Provenance::of(&output).is_some());
 
         let before = |build: Option<&str>| Claim {
             build: build.map(BuildId::new),

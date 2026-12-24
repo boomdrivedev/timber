@@ -9,16 +9,18 @@ use serde_json::json;
 use timber_core::check::{self, Asked, Count, Judging, Subject, WhyWanting};
 use timber_core::provenance::{Carried, Provenance};
 use timber_core::{Landed, Published};
+use timber_fakes::form::{self, signed_in};
 use timber_fakes::{
-    DriveStoreOp, FakeSigner, Fakes, Fault, PolicyOp, SignerOp, StoreOp, TargetOp, Times,
+    DriveStoreOp, FakeSigner, Fakes, Fault, Form, PolicyOp, SignerOp, StoreOp, TargetOp, Times,
 };
 use timber_seams::{
-    Act, ActRefused, Approvers, AskedOf, Asker, Audience, Branch, BuildId, BuildTask, Cause,
-    ChannelId, ChannelName, Check, Claim, ClaimKind, Component, ComponentName, DeclaredChannel,
-    DeclaredInstallation, Digest, DriveStore, InstallationName, InstallationReport, MemberId,
-    Moved, NamedSigner, Outcome, OutputName, Promotion, PromotionPolicy, Ran, Record, Required,
-    RequiredClaim, Revision, Seam, SeamError, SeamResult, Signer, SignerId, SoakTime, Source,
-    Store, Suite, Team, TestOutcome, TestResult, Unbuilt, Version, Why,
+    catalogue, Act, ActRefused, Approvers, AskedOf, Asker, Audience, Branch, BuildId, BuildTask,
+    Cause, ChannelId, ChannelName, Check, Claim, ClaimKind, Component, ComponentName,
+    DeclaredChannel, DeclaredInstallation, Digest, DriveStore, InstallationName,
+    InstallationReport, MemberId, Moved, NamedSigner, Outcome, OutputName, Promotion,
+    PromotionPolicy, Ran, Record, Required, RequiredClaim, Revision, Seam, SeamError, SeamResult,
+    Signer, SignerId, SoakTime, Source, Store, Suite, Team, TestOutcome, TestResult, Unbuilt,
+    Version, Why,
 };
 
 fn named(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
@@ -3054,4 +3056,156 @@ fn a_signed_move_whose_claim_names_another_revision_is_not_recorded() {
         Err(SeamError::Absent(_))
     ));
     assert_eq!(record(&world.head), Ok(()));
+}
+
+// Requirement: An artifact's making is told by its publisher's provenance;
+// Another builder's provenance makes no artifact rendered
+
+/// A version published in either form is judged alike: its notes as
+/// rendered, so they are asked for no verdict, and its outputs as built,
+/// each verdict they carry counted.
+#[test]
+fn claim_form_judges_the_notes_as_rendered_in_each_form() {
+    for form in Form::ALL {
+        let (world, published) = signed_in(form, || published(vec![provenance(), tested()]));
+        let counted = count(&world, &channel(vec![]));
+        assert!(
+            matches!(counted, Count::Counted { .. }),
+            "{form:?}: {counted:?}"
+        );
+
+        let reviewed = count(&world, &channel(vec![required_of_built("other")]));
+        let (artifact, _, _) = wanting(reviewed);
+        assert_eq!(artifact, artifacts(&published)[0], "{form:?}");
+    }
+}
+
+/// A verdict of `check`, which no artifact carries, asked of built ones.
+fn required_of_built(check: &str) -> RequiredClaim {
+    RequiredClaim {
+        check: Some(Check::new(check)),
+        ..tested()
+    }
+}
+
+/// An artifact whose only provenance is another builder's, naming its own
+/// build type and no invocation, is a built one, so it is asked for the
+/// verdict that rendered notes are not.
+#[test]
+fn claim_form_judges_another_builders_artifact_as_built() {
+    let (world, published) = published(vec![tested()]);
+    let (notes, _) = notes(&published);
+    let either = RequiredClaim {
+        signers: vec![named("builder", &[ClaimKind::Provenance], &[])],
+        ..provenance()
+    };
+    let required = |claims: Vec<RequiredClaim>| {
+        world
+            .fakes
+            .policy
+            .require(Audience::Acceptance, Required::Acceptance { claims });
+        count(&world, &channel(vec![]))
+    };
+    for artifact in every_artifact(&published) {
+        attach_slsa(
+            &world,
+            &artifact,
+            "builder",
+            &json!({
+                "buildDefinition": {
+                    "buildType": "https://example.com/build/v1",
+                    "externalParameters": {},
+                    "resolvedDependencies": [{ "digest": { "gitCommit": world.head } }],
+                },
+                "runDetails": { "builder": { "id": "https://example.com/builder" } },
+            }),
+        );
+    }
+    let counted = required(vec![either.clone()]);
+    assert!(matches!(counted, Count::Counted { .. }), "{counted:?}");
+    // Every artifact but the notes carries the verdict in its publisher's
+    // provenance; the notes, built here, lack it.
+    let (artifact, claim, why) = wanting(required(vec![either, tested()]));
+    assert_eq!((artifact, claim), (notes, tested()));
+    assert_eq!(why, WhyWanting::Missing);
+}
+
+/// `predicate` under SLSA's provenance type about `subject`, signed by
+/// `signer` as the fake signer signs, and attached.
+fn attach_slsa(world: &World, subject: &Digest, signer: &str, predicate: &serde_json::Value) {
+    attach_statement(world, subject, signer, catalogue::PROVENANCE, predicate);
+}
+
+fn attach_statement(
+    world: &World,
+    subject: &Digest,
+    signer: &str,
+    predicate_type: &str,
+    predicate: &serde_json::Value,
+) {
+    let statement = json!({
+        "_type": "https://in-toto.io/Statement/v1",
+        "subject": [{ "digest": { "sha256": subject.hex() } }],
+        "predicateType": predicate_type,
+        "predicate": predicate,
+    });
+    let envelope = form::signed_by(signer, serde_json::to_vec(&statement).unwrap());
+    world.fakes.store.attach(subject, &envelope).unwrap();
+}
+
+// Requirement: An independent rebuild is counted, never made
+
+/// A rebuild counts where it matched, in either form.
+#[test]
+fn claim_form_counts_a_rebuild_that_matched_in_each_form() {
+    for form in Form::ALL {
+        let (world, published) = published(vec![provenance()]);
+        signed_in(form, || rebuild_by(&world, &published, "verifier", false));
+        let (_, _, why) = wanting(count(&world, &channel(vec![rebuild()])));
+        let signer = SignerId::new("verifier");
+        assert_eq!(why, WhyWanting::Unmatched { signer }, "{form:?}");
+        signed_in(form, || rebuild_by(&world, &published, "verifier", true));
+        let counted = count(&world, &channel(vec![rebuild()]));
+        assert!(
+            matches!(counted, Count::Counted { .. }),
+            "{form:?}: {counted:?}"
+        );
+    }
+}
+
+/// A rebuild by the signer of the artifact's provenance counts for none,
+/// whichever form the two are in.
+#[test]
+fn claim_form_counts_no_rebuild_by_the_offering_host() {
+    for (built, rebuilt) in [(Form::Before, Form::Stays), (Form::Stays, Form::Before)] {
+        let (world, published) = signed_in(built, || published(vec![provenance()]));
+        signed_in(rebuilt, || rebuild_by(&world, &published, HOST, true));
+        let (_, _, why) = wanting(count(&world, &channel(vec![rebuild()])));
+        let signer = SignerId::new(HOST);
+        assert_eq!(why, WhyWanting::Unmatched { signer });
+    }
+}
+
+/// A verification summary that passed another policy says nothing of a
+/// rebuild, though it names the version's revision.
+#[test]
+fn claim_form_counts_no_summary_of_another_policy() {
+    let (world, published) = published(vec![provenance()]);
+    for artifact in artifacts(&published) {
+        attach_statement(
+            &world,
+            &artifact,
+            "verifier",
+            catalogue::VERIFICATION_SUMMARY,
+            &json!({
+                "verificationResult": "PASSED",
+                "policy": { "uri": "https://example.com/policy" },
+                "https://timber.dev/rebuild/v1": { "revision": world.head },
+            }),
+        );
+    }
+    let (_, claim, why) = wanting(count(&world, &channel(vec![rebuild()])));
+    assert_eq!(claim, rebuild());
+    let signer = SignerId::new("verifier");
+    assert_eq!(why, WhyWanting::Unmatched { signer });
 }
