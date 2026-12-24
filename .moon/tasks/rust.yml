@@ -1,47 +1,29 @@
 $schema: 'https://moonrepo.dev/schemas/tasks.json'
 
-# What every Rust project of the workspace inherits: its unit and seam
-# tests, stated here once (a-test-tasks-key-changes-only-with-what-its-tests-read).
-# check-targets.sh reads the tasks of this file as each Rust project's.
+# What every Rust project inherits. check-targets.sh reads these tasks too.
 inheritedBy:
   languages: ['rust']
 
 fileGroups:
-  # What a project's dependents build or read of it; of a crate, its
-  # library and binaries, its manifest, and its build script and what
-  # that reads. The build script is a glob, the Rust files at the crate's
-  # root, since moon warns of a file input that a crate lacks. A dependent builds no binary of a crate, but moon applies
-  # a negated glob to every group of a task, so leaving the binaries out
-  # here would leave the crate's own binaries out of its own key.
+  # What a project's dependents build or read of it. The build script is a
+  # glob, since moon warns of a file input that a crate lacks. The binaries
+  # stay in: moon applies a negated glob to every group of a task, so leaving
+  # them out would leave them out of the crate's own key.
   sources:
     - 'src/**/*'
     - '*.rs'
     - 'build/**/*'
     - 'Cargo.toml'
-  # Its unit and seam tests' own files: every file under `tests` but the
-  # binary tier's program, `tests/end_to_end`
-  # (logic-is-tested-as-units-and-few-tests-run-the-binary).
+  # All but the binary tier's program.
   tests:
     - 'tests/**/*'
     - '!tests/end_to_end/**/*'
 
 tasks:
-  # The crate's unit and seam tiers: its library's and binaries' own
-  # tests, and its one test program beside `end_to_end`, which `cargo
-  # test` without the `tools` feature compiles to nothing. It runs from
-  # the crate's folder, so cargo tests that crate alone, in cargo's
-  # `target` (root:targets). No gate runs it: agents and people run it
-  # by hand, and every branch's gate requires check-static alone.
-  #
-  # Its key changes with the crate's sources and tests, the sources of
-  # each project it depends on (`dependsOn`), the workspace's
-  # manifest and lock and the toolchain's pin, and with no other file. A
-  # crate whose tests read a file of a project that is not a crate
-  # depends on that project, for development, and that project's
-  # `sources` names the file.
-  #
-  # It is a script, so it takes no argument after `--` and always runs
-  # the whole suite (.moon/workspace.yml).
+  # A script, so it takes no argument after `--` and always runs the whole
+  # suite. It runs from the crate's folder, so cargo tests that crate alone. A
+  # crate whose tests read a file of another project depends on that project,
+  # whose `sources` names the file.
   test:
     script: 'cargo test'
     inputs:
@@ -52,9 +34,8 @@ tasks:
       - '/Cargo.lock'
       - '/rust-toolchain.toml'
     tags: [cargo-test, check-fast]
-  # Never cached, in no layer and never run in CI: `test` narrowed to the
-  # tests named after `--`, `moon run core:test-files -- --test core` or
-  # `-- <filter>`, for a place at work, and no check (.moon/workspace.yml).
+  # `test` narrowed to what follows `--`: `moon run core:test-files --
+  # <filter>`.
   test-files:
     command: 'cargo test'
     options: {cache: false, runInCI: false}

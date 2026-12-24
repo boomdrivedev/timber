@@ -162,6 +162,7 @@ fn kept() -> Kept {
         runs: index.clone(),
         converged_at: "2026-10-31T09:00:00Z".into(),
         at: 1_767_225_600,
+        credentials: Default::default(),
     };
     let deployer = FakeSigner::new();
     let id = SignerId::new("deployer");

@@ -33,8 +33,16 @@ pub const SOCKET: &str = "drive-store.sock";
 /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
 /// Version 7 names the drive store's seam `drive_store` in each answer's
 /// source, which a command or a serving process of version 6 cannot read,
-/// and is spoken on `drive-store.sock`.
-pub const PROTOCOL: u32 = 7;
+/// and is spoken on `drive-store.sock`. Version 8 answers a [`Question`],
+/// which a serving process of version 7 reads as an ask that does not read.
+///
+/// A command speaks its own version alone. A question's form stays in each
+/// later version, so another tool asks it of any serving process whose
+/// `hello` names 8 or later. An answer to a question can gain a field within
+/// a version, and loses and changes none, so an asker passes over a field
+/// that it does not know, and one that the process does not give yet says
+/// nothing.
+pub const PROTOCOL: u32 = 8;
 
 /// The serving process's first line: timber's name and the protocol's
 /// version.
@@ -94,6 +102,32 @@ pub struct Asked {
     pub ask: Ask,
 }
 
+/// One line another tool on the host writes: what it asks of a drive, the
+/// repository it asks about, every repository of the drive where it names
+/// none, and the number of the event of the drive's store that the answer
+/// must hold (timber-answers-for-a-followed-repository-as-for-the-drives-own).
+/// Its answer is in the form that `--json` gives each answer, since its
+/// reader is not timber. A field it does not know is refused, so an asker
+/// is never answered as if it had not written it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Question {
+    pub question: About,
+    pub drive: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repository: Option<RepositoryName>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event: Option<u64>,
+}
+
+/// What a [`Question`] asks about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum About {
+    /// Each channel's newest version, and the versions with their notes.
+    Versions,
+}
+
 /// One line the serving process answers: what the operation answered, in
 /// its machine-readable form, or why not.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -136,12 +170,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_hello_names_protocol_7() {
+    fn the_hello_names_protocol_8() {
         assert_eq!(
             serde_json::to_value(Hello::ours()).unwrap(),
-            serde_json::json!({ "hello": "timber", "protocol": 7 })
+            serde_json::json!({ "hello": "timber", "protocol": 8 })
         );
-        for before in [1, 2, 3, 4, 5, 6] {
+        for before in [1, 2, 3, 4, 5, 6, 7] {
             let hello: Hello = serde_json::from_value(
                 serde_json::json!({ "hello": "timber", "protocol": before }),
             )
@@ -160,5 +194,45 @@ mod tests {
             serde_json::to_value(Ask::SignedPolicies).unwrap(),
             serde_json::json!({ "op": "signed_policies" })
         );
+    }
+
+    #[test]
+    fn a_question_names_a_drive_and_may_name_a_repository_and_an_event() {
+        let read = |line: &str| serde_json::from_str::<Question>(line);
+        let whole = r#"{"question":"versions","drive":"d1","repository":{"owner":"acme","name":"app"},"event":42}"#;
+        let question = Question {
+            question: About::Versions,
+            drive: "d1".into(),
+            repository: Some(RepositoryName {
+                owner: "acme".into(),
+                name: "app".into(),
+            }),
+            event: Some(42),
+        };
+        assert_eq!(read(whole).unwrap(), question);
+        assert_eq!(serde_json::to_string(&question).unwrap(), whole);
+        let alone = r#"{"question":"versions","drive":"d1"}"#;
+        let question = Question {
+            repository: None,
+            event: None,
+            ..question
+        };
+        assert_eq!(read(alone).unwrap(), question);
+        assert_eq!(serde_json::to_string(&question).unwrap(), alone);
+        for (line, named) in [
+            (r#"{"question":"versions"}"#, "drive"),
+            (
+                r#"{"question":"installations","drive":"d1"}"#,
+                "installations",
+            ),
+            (
+                r#"{"question":"versions","drive":"d1","events":42}"#,
+                "events",
+            ),
+            (r#"{"question":"versions","drive":"d1","event":-1}"#, "-1"),
+        ] {
+            let refused = read(line).unwrap_err().to_string();
+            assert!(refused.contains(named), "{line}: {refused}");
+        }
     }
 }

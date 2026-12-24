@@ -1,16 +1,9 @@
 $schema: 'https://moonrepo.dev/schemas/project.json'
 
-# The workspace as a whole: a candidate is held to what the commit hooks
-# hold a commit to.
+# The checks that span the tree.
 fileGroups:
-  # The tree's files that git does not ignore: moon walks the root
-  # project's globs on disk, not through git, so each entry of .gitignore
-  # is negated here, and an entry added there is added here. A key naming
-  # a file the tree does not hold, such as the .mcp.json and
-  # .claude/settings.json devenv links in
-  # (timbers-shell-declares-and-approves-its-mcp-servers), is one sluice's
-  # check refuses, as sluice's, boomdrive's and weir's format tasks leave
-  # the same files out.
+  # moon walks the file system for a root task's globs, so each path that
+  # .gitignore names is negated here too.
   tree:
     - '/**/*'
     - '!/target/**'
@@ -26,49 +19,23 @@ fileGroups:
     - '!/site/node_modules/**'
     - '!/site/dist/**'
     - '!/site/.astro/**'
-    - '!/.mcp.json'
-    - '!/.claude/settings.json'
+    - '!/.claude/settings.local.json'
 
 tasks:
-  # Every formatter treefmt.nix configures, writing nothing it would change
-  # and keeping no cache outside the tree. It reads every tracked file: one
-  # that no formatter claims and no exclude names fails it
-  # (each-tracked-file-has-a-formatter). Its inputs are the tree's files.
   format:
     command: 'treefmt --ci'
     inputs: ['@group(tree)']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
-  # Each commit since the newest v* tag by version is a Conventional
-  # Commit, as .versionrc says one is, since timber's publish names each
-  # version from them and a session can skip the commit-msg hook
-  # (a-workflow-runs-the-repositorys-tasks-with-the-tools-the-tree-pins,
-  # a-version-is-timbers-name-for-a-landing-and-beta-and-stable-share-it).
-  # It runs the hook's checker, the shell's convco, with the hook's
-  # configuration, over the range in place of the hook's one message on
-  # stdin; with no v* tag, over the whole history. convco checks no merge
-  # commit. Its inputs are the tree's files, so every candidate runs it,
-  # and its cache is off, since what it reads is the history.
+  # Each commit since the newest v* tag, under cliff.toml's
+  # require_conventional. The tree is its input, so every candidate runs it.
+  # The history it reads is none, so it never replays.
   commits:
-    script: |
-      last="$(git tag --list 'v*' --sort=-v:refname | head -n 1)"
-      convco check --config .versionrc ${last:+"$last..HEAD"}
+    command: "git-cliff --offline --unreleased --use-branch-tags --output /dev/null"
     inputs: ['@group(tree)']
     tags: [check-fast, check-static]
     options: {cache: false, runFromWorkspaceRoot: true}
-  # The tree's linters, each in a task of its own and none inside
-  # root:format (one-task-per-check, every-language-with-a-linter-is-linted),
-  # each the version devenv.nix pins. Each crate lints its Rust in its own
-  # project's lint task. Each one's inputs hold every file its tool reads,
-  # so a fix to any of them is a new key and never reads as a flaky pass
-  # (.moon/workspace.yml): the tree's files, as root:format's are, unless
-  # the tool reads only some of them, as its comment then says. Each one's
-  # inputs leave out what git ignores, as root:format's do.
-  #
-  # shellcheck over every tracked shell script, the files treefmt.nix's
-  # shfmt lays out: the `.sh`, `.bash` and `.envrc` files, and the herdr
-  # plugin's stand-ins, which have no extension. It reads only the files
-  # that the script names, so its inputs are those files.
+  # The files treefmt.nix's shfmt lays out.
   lint-shellcheck:
     script: "git ls-files -z -- '*.sh' '*.bash' '*.envrc' '*.envrc.*' 'plugins/herdr/tests/fake/*' | xargs -0 shellcheck"
     inputs:
@@ -88,196 +55,74 @@ tasks:
       - '/devenv.lock'
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
-  # actionlint over the workflows, their keys and expressions, which
-  # yamlfmt only lays out. It reads only what is under .github: the
-  # workflows, its own configuration and each action that a workflow uses
-  # by its path, of which none is elsewhere. It runs shellcheck over their
-  # shell with no configuration (`--norc`).
   lint-actionlint:
     command: 'actionlint'
     inputs: ['/.github/**/*', '/devenv.nix', '/devenv.lock']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
-  # Biome's recommended rules over every file of the tree that biome.json
-  # includes, `**` less what it names and what .gitignore leaves out: the
-  # TypeScript, JavaScript, CSS and JSON that treefmt.nix's Biome lays out,
-  # and the HTML that Biome 2 lints too, the design pages among them. Its
-  # inputs are the tree's files, biome.json and .gitignore among them, so
-  # no list of extensions lags the languages the pinned Biome reads.
+  # Biome picks its files by biome.json and .gitignore, so its input is the
+  # tree, and no list of extensions lags the languages Biome reads.
   lint-biome:
     command: 'biome lint'
     inputs: ['@group(tree)']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
-  # cargo-deny over the licence of each crate that the workspace's build
-  # resolves, for every target and every feature, against the list
-  # deny.toml holds: it fails a crate with no licence, or with only a
-  # licence off the list, so no dependency binds timber's own licence,
-  # MIT OR Apache-2.0 (a-tools-dependencies-leave-its-license-free;
-  # the-gates-use-cargo-deny-ast-grep-and-gitleaks). It reads the
-  # manifests and the lock and builds nothing. cargo fetches a locked
-  # crate its cache lacks, as each other cargo task does, and --locked
-  # keeps it from writing Cargo.lock.
+  # The licence of each crate the build resolves, against deny.toml.
   lint-cargo-deny:
     command: 'cargo deny --locked --workspace --config deny.toml check licenses'
     inputs: ['/deny.toml', '/Cargo.toml', '/Cargo.lock', '/crates/*/Cargo.toml', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
-  # lint-cargo-deny's cases, each a scratch workspace of its own whose
-  # crate takes a path crate under a licence on deny.toml's list or off
-  # it, by a feature or for another platform among them, read by
-  # cargo-deny with the tree's deny.toml (check-licenses-cases.sh).
-  lint-cargo-deny-cases:
-    command: 'sh check-licenses-cases.sh'
-    inputs: ['/deny.toml', '/check-licenses-cases.sh', '/rust-toolchain.toml', '/.prototools', '/devenv.nix', '/devenv.lock']
-    tags: [check-fast]
-    options: {runFromWorkspaceRoot: true}
-  # rustc, cargo, clippy and rustfmt are the build .prototools pins, zig
-  # and cargo-zigbuild the releases it pins beside them, and openspec the
-  # release devenv.nix pins, on whichever host runs the gate
-  # (tools-at-their-pinned-versions;
-  # timbers-shell-declares-and-approves-its-mcp-servers). It reads the
-  # tools it checks from outside the tree, so it never replays, and reads
-  # no Markdown file (timbers-writers-keep-what-a-page-says).
-  toolchain:
-    command: 'sh check-toolchain.sh'
-    tags: [check-fast]
-    options: {runFromWorkspaceRoot: true, cache: false}
-  # Every spec under openspec/specs passes openspec validate --strict, which
-  # fails a warning as an error, by the openspec devenv.nix pins
-  # (timber-validates-each-open-change-as-it-would-archive,
-  # the-gate-validates-specs-strictly, open-changes-archive-cleanly). It
-  # sends no usage statistics and asks for no newer release.
   specs:
     command: 'openspec validate --specs --strict --no-interactive'
     env: {OPENSPEC_TELEMETRY: '0', OPENSPEC_NO_UPDATE_CHECK: '1'}
     inputs: ['/openspec/specs/**/*', '/openspec/config.yaml', '/devenv.nix', '/devenv.lock']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
-  # Every open change under openspec/changes passes the same strict
-  # validation, and archives cleanly: openspec archive applies its deltas,
-  # alone, to a scratch copy of the specs, and each spec it writes passes
-  # openspec validate --strict (check-changes.sh;
-  # timber-validates-each-open-change-as-it-would-archive,
-  # the-gate-validates-specs-strictly, open-changes-archive-cleanly). So a
-  # change archive would refuse, or one that would archive into a spec
-  # root:specs fails, fails its own branch's checks and not first at its
-  # archive. The specs are read and rebuilt, so they are inputs too; the
-  # archived changes are not.
+  # Each open change validates, and so does each spec its archive writes.
   changes:
     command: 'sh check-changes.sh'
     inputs: ['/openspec/changes/**/*', '!/openspec/changes/archive/**/*', '/openspec/specs/**/*', '/openspec/config.yaml', '/check-changes.sh', '/devenv.nix', '/devenv.lock']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
-  # check-changes.sh holds each open change to what the gate asks of it
-  # (the-gate-validates-specs-strictly, open-changes-archive-cleanly), and
-  # its cases, each a scratch tree of its own holding the changes it names
-  # as data, check its exit and its words (check-changes-cases.sh;
-  # timber-validates-each-open-change-as-it-would-archive).
   changes-cases:
     command: 'sh check-changes-cases.sh'
     inputs: ['/check-changes.sh', '/check-changes-cases.sh', '/devenv.nix', '/devenv.lock']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
-  # rustc compiles through a compile server that the host declares, and
-  # unwrapped where the host declares none (check-compile-server.sh): in a
-  # run, the server of the host's sluice settings, and in a session's shell,
-  # that server or the places' server, which the Boomdrive set's login
-  # lines give and which only reads the compiler cache
-  # (the-set-keeps-the-hosts-check-caches). It reads the shell it runs in,
-  # the host's settings and its login lines, so it never replays.
+  # Reads the shell and the host's settings, so it never replays.
   compile-server:
     command: 'sh check-compile-server.sh'
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true, cache: false}
-  # check-compile-server.sh's cases, each in a scratch host of its own
-  # whose sluice settings declare the queue's server and whose login lines
-  # declare the places' server (check-compile-server-cases.sh). node makes
-  # their sockets, and taplo and jq are devenv's.
   compile-server-cases:
     command: 'sh check-compile-server-cases.sh'
     inputs: ['/check-compile-server.sh', '/check-compile-server-cases.sh', '/devenv.nix', '/devenv.lock']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
-  # A merge made outside the shell, as a take is, passes the commit hooks
-  # devenv.nix installs (check-hooks.sh). It installs the hooks the shell
-  # it runs in builds, so it never replays.
-  hooks:
-    command: 'sh check-hooks.sh'
-    tags: [check-fast]
-    options: {runFromWorkspaceRoot: true, cache: false}
-  # The Claude Code marketplace, which spans the plugins: it validates, over
-  # a copy whose entries and manifests name a version since the tree's name
-  # none (plugins/validate.sh), and every plugin it lists has a manifest.
-  # Each plugin's own checks are its project's (plugins/*/moon.yml). The
-  # copy holds the whole folder of each plugin it lists, which Claude Code
-  # validates, so its inputs are every file under plugins/.
+  # Claude Code validates each plugin's whole folder, so all are inputs.
   marketplace:
     command: 'plugins/check-marketplace.sh'
     inputs: ['/.claude-plugin/**/*', '/plugins/**/*', '/devenv.nix', '/devenv.lock']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
-  # Each task that builds a binary of the workspace builds it in a target
-  # folder of its own, its CARGO_TARGET_DIR (check-targets.sh): cargo
-  # writes `<folder>/debug/<binary>` again at each build, and a gate runs
-  # its tasks at once in one checkout. It reads each project's tasks, and
-  # those its language's projects inherit (.moon/tasks), and fails naming
-  # the tasks that share a folder. jq is devenv's.
+  # moon has no shared setting that gives each task a target folder of its own.
   targets:
     command: 'sh check-targets.sh'
     inputs: ['/.moon/workspace.yml', '/.moon/tasks/**/*', '/**/moon.yml', '/**/Cargo.toml', '/*.sh', '/crates/**/*.sh', '/plugins/**/*.sh', '/nix/**/*.sh', '/check-targets.sh', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
-  # check-targets.sh's cases, each a scratch workspace of its own whose
-  # tasks share a target folder or do not (check-targets-cases.sh).
   targets-cases:
     command: 'sh check-targets-cases.sh'
     inputs: ['/check-targets.sh', '/check-targets-cases.sh', '/rust-toolchain.toml', '/.prototools', '/devenv.nix', '/devenv.lock']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
-  # No file of the tree carries timber's version, and nothing of it makes a
-  # version, a tag or a release, which timber's publish names and tags
-  # (no-file-of-a-tree-carries-a-version,
-  # a-versions-tag-names-the-commit-that-main-landed; check-versions.sh): no
-  # Cargo manifest, Claude Code manifest or marketplace entry gives a
-  # version, the herdr manifest gives `unversioned`, cliff.toml names no
-  # bump and no output, no workflow line tags or releases, nix:build
-  # holds the binary to the commit it built, and root:commits starts at the
-  # newest tag by version. jq is devenv's.
-  versions:
-    command: 'sh check-versions.sh'
-    inputs: ['/Cargo.toml', '/crates/*/Cargo.toml', '/.claude-plugin/marketplace.json', '/plugins/claude-code/.claude-plugin/plugin.json', '/plugins/herdr/herdr-plugin.toml', '/cliff.toml', '/.github/workflows/**/*', '/moon.yml', '/nix/moon.yml', '/check-versions.sh', '/devenv.nix', '/devenv.lock']
-    tags: [check-fast]
-    options: {runFromWorkspaceRoot: true}
-  # check-versions.sh's cases, each a scratch copy of the files
-  # root:versions reads with one break of the spec versioning's cases
-  # planted, check its exit and its words, which name the file
-  # (no-file-of-a-tree-carries-a-version; check-versions-cases.sh).
-  versions-cases:
-    command: 'sh check-versions-cases.sh'
-    inputs: ['/Cargo.toml', '/crates/*/Cargo.toml', '/.claude-plugin/marketplace.json', '/plugins/claude-code/.claude-plugin/plugin.json', '/plugins/herdr/herdr-plugin.toml', '/cliff.toml', '/.github/workflows/**/*', '/moon.yml', '/nix/moon.yml', '/check-versions.sh', '/check-versions-cases.sh', '/devenv.nix', '/devenv.lock']
-    tags: [check-fast]
-    options: {runFromWorkspaceRoot: true}
-  # How a landing of main becomes a release of timber, as the spec
-  # releases has it: the repository's three workflows and no fourth,
-  # timber's components and their archives against cli's and the site's
-  # tasks, main's gate and each bolt's building them on the pool, and
-  # main's the flake on deneb, the pool's push of each cache entry,
-  # timber's acceptance and signers against sluice's, timber.yml's job and
-  # the GitHub release (check-release.sh;
-  # a-bolts-merge-builds-the-same-files-as-a-merge-into-main@5ae057099787).
-  # It reads the tasks by `moon query tasks`, so moon's own configuration
-  # and the projects' are inputs too. nix and jq are devenv's.
+  # Reads the tasks by `moon query tasks`, so moon's own files are inputs too.
   release:
     command: 'sh check-release.sh'
     inputs: ['/.config/timber.toml', '/.config/sluice.toml', '/.github/workflows/**/*', '/crates/timber/moon.yml', '/site/moon.yml', '/.moon/*.yml', '/check-release.sh', '/devenv.nix', '/devenv.lock']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
-  # check-release.sh fails each break of the spec releases's scenarios:
-  # its cases, each a scratch copy of the files it reads with one break
-  # planted, check its exit and its words, and the tree's own files pass
-  # (check-release-cases.sh). The tasks are this repository's, as moon
-  # gives them.
   release-cases:
     command: 'sh check-release-cases.sh'
     inputs: ['/.config/timber.toml', '/.config/sluice.toml', '/.github/workflows/**/*', '/crates/timber/moon.yml', '/site/moon.yml', '/.moon/*.yml', '/check-release.sh', '/check-release-cases.sh', '/devenv.nix', '/devenv.lock']

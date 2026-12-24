@@ -16,8 +16,9 @@
 //! policy's move and apply read them from the drive store's source alone ([`newest`],
 //! [`acted_reports`]) and status reads them as last read included, each
 //! counting alike. A report counts only through a signer the policy lets
-//! claim one ([`reporters`],
-//! a-claim-counts-only-through-a-signer-the-policy-names), and the newest
+//! claim one of that installation ([`reporters`],
+//! a-claim-counts-only-through-a-signer-the-policy-names,
+//! a-report-signer-that-names-installations-counts-only-for-them), and the newest
 //! is the one whose apply came last by the moment it names, never by the
 //! time the target says it converged, which is the machine's clock.
 //! Reports are told newest first and none older than the first that
@@ -134,28 +135,38 @@ pub fn reports(
     })
 }
 
-/// Of `reports`, the newest that counts through `reporters`: taken
+/// Of `reports`, the newest that counts through those of `reporters` that
+/// may claim a report of their installation, the others never asked, so a
+/// listing this host cannot read for another installation leaves this one's
+/// answer readable
+/// (a-report-signer-that-names-installations-counts-only-for-them): taken
 /// latest `at` first, the later in chain order where two name one
 /// moment, each told until one counts, and none older than it told
 /// (a-claim-counts-only-through-a-signer-the-policy-names,
 /// a-listed-signer-that-cannot-be-read-is-unreadable). A report whose
 /// signer cannot be told before one counts makes the answer unreadable
 /// naming it, with what could not be read, since it may be the newest.
-/// Absent naming the installation where none counts, saying so where
-/// `reporters` is empty, the policy letting no signer claim a report
-/// (absent-refused-and-unreadable-are-three-answers).
+/// Absent naming the installation where none counts, saying so where the
+/// policy lets no signer claim a report, or none claim one of that
+/// installation (absent-refused-and-unreadable-are-three-answers).
 pub fn newest_of(
     seams: &Seams,
     reporters: &[NamedSigner],
     reports: &Reports,
 ) -> SeamResult<Counted> {
+    let (installation, component) = (&reports.installation, &reports.component);
+    let counting: Vec<NamedSigner> = reporters
+        .iter()
+        .filter(|s| s.may_report(component, installation))
+        .cloned()
+        .collect();
     let mut newest_first: Vec<(usize, &ReportClaim)> =
         reports.attached.iter().enumerate().collect();
     newest_first.sort_by(|(i, a), (j, b)| (b.report.at, j).cmp(&(a.report.at, i)));
     for (_, attached) in newest_first {
         let told = tell(
             &seams.signers,
-            reporters,
+            &counting,
             &attached.index,
             &attached.envelope,
             Some(ClaimKind::Report),
@@ -174,14 +185,18 @@ pub fn newest_of(
             });
         }
     }
-    let (installation, component) = (&reports.installation, &reports.component);
     let what = format!("a counted report of installation {installation} of {component}");
     Err(SeamError::absent(
         &Source::new(Seam::Store, BOUND),
-        if reporters.is_empty() {
-            format!("{what}: the policy lets no signer claim a report")
-        } else {
+        if !counting.is_empty() {
             what
+        } else if reporters
+            .iter()
+            .any(|s| s.kinds.contains(&ClaimKind::Report))
+        {
+            format!("{what}: the policy lets no signer claim a report of it")
+        } else {
+            format!("{what}: the policy lets no signer claim a report")
         },
     ))
 }
@@ -211,7 +226,7 @@ fn untold(reports: &Reports, attached: &ReportClaim, not: SeamError) -> SeamErro
 /// declares no policy for a layout
 /// (a-claim-counts-only-through-a-signer-the-policy-names). Apply, the
 /// policy's move on reports and status count an installation's reports
-/// through them alike
+/// through those of them that count for it alike ([`newest_of`])
 /// (a-pushed-machines-report-is-a-claim-beside-its-version).
 pub fn reporters(seams: &Seams, landed: &Landed) -> SeamResult<Vec<NamedSigner>> {
     let signers = match policy_at(seams.policy.as_ref(), landed, &Audience::Layout) {

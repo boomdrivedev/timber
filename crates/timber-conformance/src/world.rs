@@ -17,7 +17,7 @@ use timber_core::{
 };
 use timber_fakes::{
     BuildOp, Call, DriveStoreOp, FakeDriveStore, FakeProjection, FakeSharedHistory, FakeSigner,
-    FakeStore, Fakes, StoreOp, TargetOp,
+    FakeStore, FakeTreeMerge, Fakes, StoreOp, TargetOp,
 };
 use timber_seams::{
     Approvers, Artifact, ArtifactMeta, Audience, Branch, BuildId, BuildTask, ChannelId,
@@ -284,10 +284,14 @@ fn changes<T>(calls: Vec<Call<T>>) -> Vec<T> {
 }
 
 /// The history of the repository at `path`, its shared history reached
-/// in the test's own process by the fakes, so no group's scenario pushes
-/// or lists with git.
+/// and merges made in the test's own process by the fakes, so no group's
+/// scenario pushes, lists or merges with git.
 pub fn history_at(path: &std::path::Path) -> SeamResult<History> {
-    History::reaching(path, std::sync::Arc::new(FakeSharedHistory))
+    History::reaching(
+        path,
+        std::sync::Arc::new(FakeSharedHistory),
+        std::sync::Arc::new(FakeTreeMerge::default()),
+    )
 }
 
 impl FakeWorld {
@@ -573,6 +577,8 @@ impl FakeWorld {
             store: self.store(),
             tree: self.repo().path.display().to_string(),
             at: timber_fakes::NOW,
+            fresh_mark: timber_seams::Mark::of([7; 16]),
+            visibility: Ok(timber_core::Visibility::Public),
         }
     }
 
@@ -1205,6 +1211,7 @@ pub fn builder() -> timber_seams::NamedSigner {
         kinds: vec![ClaimKind::Provenance, ClaimKind::Promotion],
         checks: vec![],
         root: None,
+        installations: None,
     }
 }
 
@@ -1304,6 +1311,7 @@ impl FakeWorld {
             kinds: kinds.to_vec(),
             checks: vec![],
             root: None,
+            installations: None,
         };
         let gate = named(GATE, &[ClaimKind::Promotion]);
         let mut claims = Vec::new();

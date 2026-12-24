@@ -5,6 +5,7 @@
 //! with [`WORDS`], until healed.
 
 use std::cell::Cell;
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use serde_json::json;
@@ -13,14 +14,15 @@ use timber_fakes::{
     FakeTarget, Fakes, Fault, PolicyOp, ProjectionOp, SignerOp, StoreOp, Times, PROFILE,
 };
 use timber_seams::{
-    Adapters, Approvers, Artifact, ArtifactMeta, AskedOf, Audience, Branch, Build, BuildId,
-    BuildTask, ChannelId, ChannelName, Checksum, Claim, ClaimKind, ComponentName, Declarations,
-    DeclaredChannel, Digest, DriveStore, Ecosystem, EcosystemName, Envelope, HeldChannel,
-    Installation, InstallationName, Landing, Left, MemberId, NamedSigner, Outcome, Output,
-    OutputName, Pinned, Policy, PolicyDigests, Projection, PromotionPolicy, Ran, Range, Report,
-    Required, RequiredClaim, Requirement, Revision, Root, RootFile, Seam, Seams, Signature,
-    SignedOver, Signer, SignerId, SoakTime, Source, Store, Target, TargetProfile, Upstream,
-    Verdict, Verified, Version, IN_TOTO,
+    ActionCommit, Adapters, Approvers, Artifact, ArtifactMeta, AskedOf, Audience, Branch, Build,
+    BuildId, BuildTask, ChannelId, ChannelName, ChannelPattern, Checksum, Claim, ClaimKind,
+    ComponentName, CredentialName, Declarations, DeclaredChannel, Digest, DriveStore, Ecosystem,
+    EcosystemName, Envelope, Fingerprint, Given, HeldChannel, Installation, InstallationName,
+    Landing, Left, MemberId, NamedSigner, Outcome, Output, OutputName, Pinned, Policy,
+    PolicyDigests, Projection, PromotionPolicy, Ran, Range, Report, Required, RequiredClaim,
+    Requirement, Revision, Root, RootFile, Seam, Seams, Secret, Signature, SignedOver, Signer,
+    SignerId, SoakTime, Source, Store, Target, TargetProfile, Upstream, Verdict, Verified, Version,
+    WorkflowPolicy, IN_TOTO,
 };
 
 use crate::seams::adapters::AdaptersRig;
@@ -420,6 +422,7 @@ pub fn member(id: &SignerId, member: &MemberId, root: &Root) -> NamedSigner {
         kinds: vec![ClaimKind::Promotion],
         checks: vec![],
         root: Some(root.clone()),
+        installations: None,
     }
 }
 
@@ -452,6 +455,7 @@ pub fn named(id: &SignerId) -> NamedSigner {
         ],
         checks: vec![],
         root: None,
+        installations: None,
     }
 }
 
@@ -612,6 +616,22 @@ impl PolicyRig for FakePolicyRig {
         at
     }
 
+    /// The three set for the checkout alone.
+    fn checkout_declares(
+        &self,
+        pattern: &ChannelPattern,
+        installation: &Declares,
+        action: &ActionCommit,
+    ) {
+        self.policy.in_checkout(|checkout| {
+            *checkout = WorkflowPolicy {
+                patterns: vec![pattern.clone()],
+                installations: vec![installation.answered()],
+                action: Some(action.clone()),
+            }
+        });
+    }
+
     /// Each of `installations` scripted as [`PolicyRig::installations`]
     /// scripts it, each channel they name and `channel` held at the
     /// revision, requiring nothing, and `seen` scripted as the
@@ -655,6 +675,7 @@ impl PolicyRig for FakePolicyRig {
                 PolicyOp::SignedOver,
                 PolicyOp::FirstCounted,
                 PolicyOp::WorkflowAction,
+                PolicyOp::Workflow,
             ],
         )
     }
@@ -787,6 +808,7 @@ fn listed(id: &str, kind: ClaimKind) -> NamedSigner {
         kinds: vec![kind],
         checks: vec![],
         root: None,
+        installations: None,
     }
 }
 
@@ -1032,8 +1054,11 @@ impl FakeTargetRig {
     fn next(&self) -> Installation {
         self.installations.set(self.installations.get() + 1);
         let n = self.installations.get();
+        let name = InstallationName::new(format!("installation-{n}"));
+        self.target
+            .credentials(&name, ["AWS_STAGING", "CF_PRODUCTION"]);
         Installation {
-            name: InstallationName::new(format!("installation-{n}")),
+            name,
             channel: ChannelId::new(None, ChannelName::new(format!("channel-{n}"))),
             waits: false,
             settings: json!({ Self::READS: format!("place-{n}") }),
@@ -1096,6 +1121,25 @@ impl TargetRig for FakeTargetRig {
         let mut installation = self.next();
         installation.settings[Self::FOREIGN] = json!("a credential");
         (installation, Self::FOREIGN.into())
+    }
+
+    fn given(&self, _installation: &Installation) -> Given {
+        [
+            ("AWS_STAGING", "staging-9a8b7c"),
+            ("CF_PRODUCTION", "production-9a8b7c"),
+        ]
+        .into_iter()
+        .fold(Given::none(), |given, (name, value)| {
+            given.with(
+                CredentialName::of(name).expect("a credential's name"),
+                Secret::new(value.as_bytes().to_vec()),
+                Fingerprint::new(format!("hmac-sha256:{name}")),
+            )
+        })
+    }
+
+    fn handed(&self) -> Option<BTreeMap<CredentialName, Secret>> {
+        Some(self.target.handed())
     }
 }
 

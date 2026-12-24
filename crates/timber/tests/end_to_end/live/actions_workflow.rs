@@ -10,10 +10,12 @@
 //!
 //! The test clones the repository and refuses one whose default branch
 //! holds timber's policy file or workflow. On the default branch it
-//! commits a policy file that declares nothing, runs the built binary's
+//! writes a policy file that declares nothing, runs the built binary's
 //! `timber init actions --branch <default branch>` under a sealed home,
-//! the clone's own branches its landing, commits the workflow written,
-//! and pushes both commits; the workflow's `push` names that branch. It
+//! the clone's own branches its landing, and commits the policy and the
+//! workflow written from it in one commit, as a new repository does
+//! (the-policy-is-read-from-a-landed-revision), and pushes it; the
+//! workflow's `push` names that branch. It
 //! then dispatches the workflow on that branch, naming the drive, the
 //! component and the installation `timber-proof`, and the channel
 //! `stable`.
@@ -26,10 +28,10 @@
 //! resolves that name before a runner takes the job, and did not where
 //! the job reached none and GitHub's words name the key. The test passes
 //! with either answer, and fails where GitHub gives neither within its
-//! waits. The repository sets no `TIMBER_DRIVE` and no
-//! `TIMBER_CREDENTIALS`, so the action's step has no drive on the push
-//! and no credential on either run, and its outcome is not what the test
-//! reads.
+//! waits. The repository sets no `TIMBER_DRIVE` and its set of secrets no
+//! `SECRETSPEC_PROVIDER`, so the action's step has no drive on the push
+//! and no store of credentials on either run, and its outcome is not what
+//! the test reads.
 //!
 //! Whatever the run answered, it pushes a commit that removes the two
 //! files, and removes the set of secrets `timber-proof` where the dispatch
@@ -138,23 +140,21 @@ impl Proof {
         proof
     }
 
-    /// The policy and the workflow committed on the default branch and
-    /// pushed, answering the commit pushed.
+    /// The policy and the workflow committed on the default branch in one
+    /// commit and pushed, answering the commit pushed.
     fn push(&mut self) -> String {
         let github = &self.github;
         fs::create_dir_all(github.clone.join(".config")).unwrap();
         fs::write(github.clone.join(POLICY_FILE), POLICY).unwrap();
-        github.git(&["add", "--", POLICY_FILE]);
-        github.git(&["commit", "-q", "-m", "chore: timber's proof lands a policy"]);
         let (code, printed) = github.timber(&["init", "actions", "--branch", &github.branch]);
         assert_eq!(code, 0, "timber init actions: {printed}");
         println!("{printed}");
-        github.git(&["add", "--", WORKFLOW]);
+        github.git(&["add", "--", POLICY_FILE, WORKFLOW]);
         github.git(&[
             "commit",
             "-q",
             "-m",
-            "chore: timber's proof adds the workflow timber writes",
+            "chore: timber's proof adds its policy and the workflow timber writes",
         ]);
         let head = github.git(&["rev-parse", "HEAD"]);
         github.git(&["push", "-q", "origin", &github.branch]);

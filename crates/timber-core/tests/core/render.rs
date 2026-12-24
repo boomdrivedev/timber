@@ -161,6 +161,7 @@ fn named(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
         kinds: kinds.to_vec(),
         checks: checks.iter().map(|c| Check::new(*c)).collect(),
         root: None,
+        installations: None,
     }
 }
 
@@ -296,6 +297,7 @@ fn trusts(ids: &[&str]) -> Vec<NamedSigner> {
             kinds: vec![],
             checks: vec![],
             root: None,
+            installations: None,
         })
         .collect()
 }
@@ -352,6 +354,7 @@ fn file_signer(id: usize, kinds: u8, checks: u8) -> NamedSigner {
             .map(|(check, _)| Check::new(check))
             .collect(),
         root: None,
+        installations: None,
     }
 }
 
@@ -587,7 +590,7 @@ proptest! {
                     verified_by: format!("{}'s key", SIGNERS[*signer]),
                     kinds: kinds(*mask),
                     checks: vec![],
-                    root: None,
+                    root: None, installations: None,
                 })
                 .collect(),
             asked_of: AskedOf::Every,
@@ -1149,6 +1152,7 @@ fn given_by_trusted(ids: &[&str]) -> (PolicyOf, Vec<RequiredClaim>) {
             kinds: vec![ClaimKind::Promotion],
             checks: vec![],
             root: None,
+            installations: None,
         })
         .collect();
     let promotion = RequiredClaim {

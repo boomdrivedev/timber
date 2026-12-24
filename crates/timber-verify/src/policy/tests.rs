@@ -115,12 +115,15 @@ struct Judged<'a> {
 }
 
 impl Judged<'_> {
-    fn at(&self, revision: &Revision) -> SeamResult<AtRevision> {
+    fn at(&self, revision: &Revision) -> SeamResult<Parsed> {
         let givens = self.givens.clone()?;
         let text = self.repo.text(revision);
-        AtRevision::new(revision.clone(), givens, text, &|path| {
-            Ok(self.repo.file(revision, path))
-        })
+        Parsed::new(
+            ReadFrom::Revision(revision.clone()),
+            givens,
+            text,
+            &|path| Ok(self.repo.file(revision, path)),
+        )
     }
 }
 
@@ -157,6 +160,16 @@ impl Policy for Judged<'_> {
     fn workflow_action(&self, revision: &Revision) -> SeamResult<Option<ActionCommit>> {
         self.at(revision)?.workflow_action()
     }
+
+    /// The text written and not committed, read as the binary's profile
+    /// reads the working tree's.
+    fn workflow(&self) -> SeamResult<WorkflowPolicy> {
+        let text = self.repo.written.borrow().clone().map(String::into_bytes);
+        Parsed::new(ReadFrom::Checkout, self.givens.clone()?, text, &|path| {
+            Ok(self.repo.checkout.borrow().get(path).cloned())
+        })?
+        .workflow()
+    }
 }
 
 fn laptop() -> NamedSigner {
@@ -166,6 +179,7 @@ fn laptop() -> NamedSigner {
         kinds: vec![ClaimKind::Provenance],
         checks: vec![],
         root: None,
+        installations: None,
     }
 }
 
@@ -185,6 +199,7 @@ fn the_box() -> NamedSigner {
         kinds: vec![ClaimKind::Verdict],
         checks: vec![Check::new("cli:test"), Check::new("core:test")],
         root: None,
+        installations: None,
     }
 }
 
@@ -218,6 +233,7 @@ fn ci() -> NamedSigner {
         kinds: vec![ClaimKind::Promotion],
         checks: vec![],
         root: None,
+        installations: None,
     }
 }
 
@@ -352,6 +368,7 @@ impl GeneratedSigner {
                 name: "acme".into(),
                 bytes: trusted_root(),
             }),
+            installations: None,
         }
     }
 
@@ -922,6 +939,7 @@ fn no_upstream_line_gives_a_fetch_by_each_signer_that_may_claim_one() {
         kinds: vec![ClaimKind::Fetch],
         checks: vec![],
         root: None,
+        installations: None,
     };
     assert_eq!(
         repo.policy().policy_for(&at, &Audience::Upstream),
@@ -1666,6 +1684,7 @@ fn a_channel_an_after_makes_requires_a_report_of_each_installation_in_order() {
         kinds: vec![ClaimKind::Report],
         checks: vec![],
         root: None,
+        installations: None,
     };
     let report = |installation: &str| RequiredClaim {
         kind: ClaimKind::Report,
@@ -1714,6 +1733,7 @@ fn the_policy_of_a_channel_an_after_makes_that_soaks() {
                 kinds: vec![ClaimKind::Report],
                 checks: vec![],
                 root: None,
+                installations: None,
             }],
             asked_of: AskedOf::Every,
         }]
@@ -2569,6 +2589,66 @@ fn a_workflow_table_outside_its_form_is_unreadable() {
     }
 }
 
+/// The workflow's policy of a checkout whose policy file is `text`, not
+/// committed, which is unreadable naming the file and the checkout: the
+/// words said of it.
+fn unreadable_checkout(text: &str) -> String {
+    let repo = Repo::new();
+    repo.write(text);
+    match repo.policy().workflow() {
+        Err(SeamError::Unreadable(u)) => {
+            assert_eq!(u.what, format!("{POLICY_FILE} in the checkout"), "{text}");
+            u.said.unwrap_or_default()
+        }
+        other => panic!("{text}: answered {other:?}, not unreadable"),
+    }
+}
+
+/// `[workflow] action` is the commit the checkout's file names by its
+/// full hash, and none where the file names no `[workflow]`
+/// (a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build).
+#[test]
+fn the_workflows_policy_action_is_the_commit_the_file_names() {
+    let named = format!("[workflow]\naction = \"{FIX_BUILD}\"\n");
+    let repo = Repo::new();
+    repo.write(&named);
+    assert_eq!(
+        repo.policy().workflow().unwrap().action,
+        Some(ActionCommit::new(FIX_BUILD))
+    );
+    repo.write("outputs = []\n");
+    assert_eq!(repo.policy().workflow().unwrap().action, None);
+}
+
+/// A `[workflow]` outside its form is unreadable naming the file, the
+/// checkout, `[workflow]` and what breaks it: a short hash, a hash in
+/// capitals, a key besides `action`, no `action`, and a table that is
+/// none.
+#[test]
+fn the_workflows_policy_action_outside_its_form_is_unreadable() {
+    let upper = FIX_BUILD.to_uppercase();
+    for (text, named) in [
+        ("[workflow]\naction = \"ac1f566\"\n".to_string(), "ac1f566"),
+        (
+            format!("[workflow]\naction = \"{upper}\"\n"),
+            upper.as_str(),
+        ),
+        (
+            format!("[workflow]\naction = \"{FIX_BUILD}\"\nrelease = \"v1\"\n"),
+            "release",
+        ),
+        ("[workflow]\n".to_string(), "names no action"),
+        (
+            "workflow = \"v1\"\n".to_string(),
+            "it is a table that names action",
+        ),
+    ] {
+        let said = unreadable_checkout(&text);
+        assert!(said.contains("[workflow]"), "{text}: {said}");
+        assert!(said.contains(named), "{text}: {said}");
+    }
+}
+
 fn declared_component(name: &str, outputs: &[&str], paths: &[&str], prefix: &str) -> Component {
     Component {
         name: ComponentName::new(name),
@@ -2655,9 +2735,9 @@ const JUDGED_AT: &str = "c0ffee0000000000000000000000000000000000";
 fn asked(text: &[u8], givens: &str, held: Option<&[u8]>) -> String {
     let givens = Givens::read(givens);
     let revision = Revision::new(JUDGED_AT);
-    let at = || -> SeamResult<AtRevision> {
-        AtRevision::new(
-            revision.clone(),
+    let at = || -> SeamResult<Parsed> {
+        Parsed::new(
+            ReadFrom::Revision(revision.clone()),
             givens.clone()?,
             Some(text.to_vec()),
             &|_| Ok(held.map(<[u8]>::to_vec)),
@@ -2717,6 +2797,67 @@ fn each_wrong_policy_file_answers_as_its_snapshot() {
     });
 }
 
+// Requirement: A working tree's policy that cannot be read is unreadable
+
+/// A file that is not well formed is unreadable naming the file and the
+/// checkout, with the parser's own words.
+#[test]
+fn the_workflows_policy_of_a_malformed_file_is_unreadable() {
+    let text = "[channels\n";
+    let said = unreadable_checkout(text);
+    let parser = toml::from_str::<toml::Table>(text).unwrap_err().to_string();
+    assert_eq!(said, parser);
+}
+
+/// A file whose declarations are refused, or whose installations or
+/// declarations are unreadable, at a revision answers the same here, in
+/// the same words, naming the checkout in place of the revision.
+#[test]
+fn the_workflows_policy_is_refused_and_unreadable_as_at_a_revision() {
+    let repo = Repo::new();
+    let twice = format!("{}{}", component("web"), component("web"));
+    let at = repo.at(&twice);
+    let refused = repo.policy().declarations(&at).unwrap_err();
+    assert!(matches!(refused, SeamError::Refused(_)), "{refused:?}");
+    assert_eq!(repo.policy().workflow(), Err(refused));
+
+    let setup = "[installations.cache]\nchannel = \"beta\"\n\
+                 runs = { kind = \"linux\" }\nsetup = \"proto\"\n";
+    let initial = "[version]\ninitial = \"one\"\n";
+    for (text, not) in [
+        (setup, {
+            let at = repo.at(setup);
+            repo.policy().installations(&at).unwrap_err()
+        }),
+        (initial, {
+            let at = repo.at(initial);
+            repo.policy().declarations(&at).unwrap_err()
+        }),
+    ] {
+        let SeamError::Unreadable(at_revision) = not else {
+            panic!("{text}: answered {not:?}, not unreadable")
+        };
+        let said = unreadable_checkout(text);
+        assert_eq!(Some(said), at_revision.said, "{text}");
+    }
+}
+
+/// The policy at a revision answers nothing for the checkout, and the
+/// checkout's answers no revision: each is absent
+/// (the-policy-is-read-from-a-landed-revision).
+#[test]
+fn the_workflows_policy_is_the_checkouts_alone() {
+    let read = |from| Parsed::new(from, Givens::shipped().unwrap(), None, &|_| Ok(None)).unwrap();
+    let at = Revision::new(JUDGED_AT);
+    let landed = read(ReadFrom::Revision(at.clone()));
+    let not = Policy::workflow(&landed).unwrap_err();
+    assert!(matches!(not, SeamError::Absent(_)), "{not:?}");
+    let checkout = read(ReadFrom::Checkout);
+    assert_eq!(Policy::workflow(&checkout), Ok(WorkflowPolicy::default()));
+    let not = Policy::workflow_action(&checkout, &at).unwrap_err();
+    assert!(matches!(not, SeamError::Absent(_)), "{not:?}");
+}
+
 // Requirement: A root is named by a file the repository holds
 
 /// The path of `acme`'s root in the tests' repository.
@@ -2751,6 +2892,7 @@ fn chuck(root: Vec<u8>) -> NamedSigner {
             name: "acme".into(),
             bytes: root,
         }),
+        installations: None,
     }
 }
 
@@ -2868,6 +3010,7 @@ fn qa() -> NamedSigner {
         kinds: vec![ClaimKind::Test, ClaimKind::Review],
         checks: vec![],
         root: None,
+        installations: None,
     }
 }
 
@@ -2878,6 +3021,7 @@ fn deployer() -> NamedSigner {
         kinds: vec![ClaimKind::Report],
         checks: vec![],
         root: None,
+        installations: None,
     }
 }
 
@@ -3228,5 +3372,301 @@ fn an_installations_words_outside_c10_are_unreadable() {
     assert!(
         words.starts_with("[installations.eu] names the soak_time \"1w\""),
         "{words}"
+    );
+}
+
+// Requirement: A report signer may name the installations its reports
+// count for; a list out of form is unreadable
+
+/// `[signers.<name>]`, listed by an SSH key of its own, claiming `kinds`,
+/// then `line`.
+fn listed_signer(name: &str, kinds: &[&str], line: &str) -> String {
+    format!(
+        "[signers.{name}]\nssh = \"ssh-ed25519 {name}\"\nkinds = {}\n{line}\n",
+        quoted(kinds.iter().copied())
+    )
+}
+
+/// `name`, as [`listed_signer`] writes one that claims reports alone, its
+/// reports counting for `installations`, or for every one where none.
+fn a_reporter(name: &str, installations: Option<&[&str]>) -> NamedSigner {
+    NamedSigner {
+        id: SignerId::new(name),
+        verified_by: format!("ssh-ed25519 {name}"),
+        kinds: vec![ClaimKind::Report],
+        checks: vec![],
+        root: None,
+        installations: installations.map(|i| i.iter().map(ToString::to_string).collect()),
+    }
+}
+
+/// The words acceptance, the channels, the installations, a layout and the
+/// channel `stable` are each unreadable with in the file `text`, which are
+/// the same words.
+fn refused_in_every_answer(text: &str) -> String {
+    let repo = Repo::new();
+    let at = repo.at(text);
+    let policy = repo.policy();
+    let words = said(policy.policy_for(&at, &Audience::Acceptance));
+    assert_eq!(said(policy.channels(&at)), words);
+    assert_eq!(said(policy.installations(&at)), words);
+    assert_eq!(said(policy.policy_for(&at, &Audience::Layout)), words);
+    assert_eq!(
+        said(channel_policy(&policy, &at, &id(None, "stable"))),
+        words
+    );
+    words
+}
+
+/// A signer's list is answered as written, in the form the file's
+/// components ask, and narrows its reports alone; a signer with none
+/// answers none.
+#[test]
+fn a_signers_installations_are_answered_as_written() {
+    let repo = Repo::new();
+    let at = repo.at(&format!(
+        "{}{}{}[installations.control-plane.staging]\nchannel = \"beta\"\n\n\
+         [installations.control-plane.production]\nchannel = \"stable\"\n",
+        component("control-plane"),
+        listed_signer(
+            "timber",
+            &["provenance", "promotion", "report"],
+            "installations = [\"control-plane.staging\"]\n"
+        ),
+        listed_signer("deployer", &["report"], ""),
+    ));
+    let read = repo.policy().at(&at).unwrap().read.unwrap();
+    let timber = &read.signers["timber"];
+    assert_eq!(
+        timber.installations,
+        Some(vec!["control-plane.staging".to_string()])
+    );
+    let of = ComponentName::new("control-plane");
+    let (staging, production) = (
+        InstallationName::new("staging"),
+        InstallationName::new("production"),
+    );
+    assert!(timber.may_report(&of, &staging) && !timber.may_report(&of, &production));
+    assert_eq!(read.signers["deployer"], a_reporter("deployer", None));
+    // Its promotion counts for each channel, as with no list.
+    let stable = channel_policy(&repo.policy(), &at, &id(Some("control-plane"), "stable")).unwrap();
+    assert_eq!(stable.promoted_by(), std::slice::from_ref(timber));
+}
+
+/// A list is read on a signer listed by an SSH key, a workflow identity, a
+/// KMS key and a member's passkey, each verified as written.
+#[test]
+fn a_signers_installations_on_each_form_of_signer() {
+    let forms = [
+        ("ssh", "ssh-ed25519 AAAA host@srv"),
+        (
+            "workflow",
+            "https://github.com/acme/shop/.github/workflows/ci.yml@refs/heads/main",
+        ),
+        ("kms", "arn:aws:kms:us-east-1:111122223333:key/k"),
+        (PASSKEY, "mbr_7Q2@acme"),
+    ];
+    let mut text = format!("[roots.acme]\ntrusted_root = \"{ACME}\"\n\n");
+    for (key, verifier) in forms {
+        text.push_str(&format!(
+            "[signers.by-{key}]\n{key} = \"{verifier}\"\nkinds = [\"report\"]\ninstallations = [\"srv\"]\n\n"
+        ));
+    }
+    text.push_str("[installations.srv]\nchannel = \"beta\"\n");
+    let repo = Repo::new();
+    let at = repo.at(&text);
+    let read = repo.policy().at(&at).unwrap().read.unwrap();
+    for (key, verifier) in forms {
+        let signer = &read.signers[&format!("by-{key}")];
+        assert_eq!(signer.verified_by, verifier);
+        assert_eq!(signer.installations, Some(vec!["srv".to_string()]));
+        assert_eq!(signer.root.is_some(), key == PASSKEY);
+    }
+    assert!(repo.policy().installations(&at).is_ok());
+}
+
+/// A list out of form is unreadable in every answer, naming the signer's
+/// table, `installations` and the entry at fault.
+#[test]
+fn a_signers_installations_out_of_form_are_unreadable_in_every_answer() {
+    let production = "[installations.production]\nchannel = \"stable\"\n";
+    let mac = |list: &str| {
+        refused_in_every_answer(&format!(
+            "{}{production}",
+            listed_signer("mac", &["report"], &format!("installations = {list}\n"))
+        ))
+    };
+    assert_eq!(
+        mac("[\"production\", \"prod\"]"),
+        "[signers.mac] installations names prod, which is no installation .config/timber.toml declares: an entry is written <name>, and the file declares no component"
+    );
+    assert_eq!(
+        mac("[]"),
+        "[signers.mac] installations is empty, and it would let the signer report nothing: name an installation, or leave the key out for every installation"
+    );
+    let other = mac("\"production\"");
+    assert!(
+        other.starts_with("[signers.mac] installations: "),
+        "{other}"
+    );
+    // The kinds are judged first, whatever the list holds.
+    for list in ["[\"production\"]", "[]", "[\"prod\"]"] {
+        assert_eq!(
+            refused_in_every_answer(&format!(
+                "{}{production}",
+                listed_signer("ci", &["provenance"], &format!("installations = {list}\n"))
+            )),
+            "[signers.ci] installations is on a signer whose kinds lack report, and the list narrows reports alone: name report among its kinds, or leave installations out"
+        );
+    }
+}
+
+/// An entry is written `<component>.<name>` where the file declares
+/// components, and `<name>` where it declares none; the other form names
+/// no installation.
+#[test]
+fn a_signers_installations_are_written_with_their_component_where_one_is_declared() {
+    let staging = |entry: &str| {
+        listed_signer(
+            "job",
+            &["report"],
+            &format!("installations = [\"{entry}\"]\n"),
+        )
+    };
+    let declared = format!(
+        "{}[installations.control-plane.staging]\nchannel = \"beta\"\n\n",
+        component("control-plane")
+    );
+    let repo = Repo::new();
+    let at = repo.at(&format!("{declared}{}", staging("control-plane.staging")));
+    assert!(repo.policy().installations(&at).is_ok());
+    for entry in ["staging", "web.staging", "control-plane.production"] {
+        assert_eq!(
+            refused_in_every_answer(&format!("{declared}{}", staging(entry))),
+            format!("[signers.job] installations names {entry}, which is no installation .config/timber.toml declares: an entry is written <component>.<name>, and the file declares components")
+        );
+    }
+
+    let bare = "[installations.staging]\nchannel = \"beta\"\n\n";
+    let at = repo.at(&format!("{bare}{}", staging("staging")));
+    assert!(repo.policy().installations(&at).is_ok());
+    let words = refused_in_every_answer(&format!("{bare}{}", staging("web.staging")));
+    assert!(words.contains("names web.staging,"), "{words}");
+}
+
+/// Where a signer names a list, a file that holds the table of before, or
+/// an installation's table out of its form, answers that table's words,
+/// and where none does acceptance never reads the installations.
+#[test]
+fn a_signers_installations_beside_a_table_out_of_form_answer_its_words() {
+    let job = listed_signer("job", &["report"], "installations = [\"staging\"]\n");
+    let before = format!("[{TABLE_OF_BEFORE}.staging]\nchannel = \"beta\"\n");
+    let words = refused_in_every_answer(&format!("{job}{before}"));
+    assert!(words.contains("which timber no longer reads"), "{words}");
+    let nested = "[installations.web.staging]\nchannel = \"beta\"\n";
+    let words = refused_in_every_answer(&format!("{job}{nested}"));
+    assert!(words.contains("names the component web"), "{words}");
+
+    let acceptance = "[acceptance]\nrequire = []\n";
+    let every = listed_signer("job", &["report"], "");
+    let repo = Repo::new();
+    for broken in [before.as_str(), nested] {
+        let at = repo.at(&format!("{every}{broken}\n{acceptance}"));
+        assert!(repo.policy().policy_for(&at, &Audience::Acceptance).is_ok());
+    }
+}
+
+/// `eu`, after `us`, `ca` and `br`, requires a report of each by the
+/// signers that count for it, one that names no list among them, and by
+/// none where none may, as a soak too.
+#[test]
+fn an_after_requires_each_report_by_its_installations_signers() {
+    let text = |every: &str, eu: &str| {
+        let mut text = component("web");
+        text.push_str(&listed_signer(
+            "job",
+            &["report"],
+            "installations = [\"web.us\"]\n",
+        ));
+        text.push_str(&listed_signer(
+            "mac",
+            &["report"],
+            "installations = [\"web.ca\", \"web.eu\"]\n",
+        ));
+        text.push_str(every);
+        for name in ["us", "ca", "br"] {
+            text.push_str(&format!(
+                "[installations.web.{name}]\nchannel = \"stable\"\n\n"
+            ));
+        }
+        text.push_str(&format!(
+            "[installations.web.eu]\nchannel = \"stable\"\nafter = [\"us\", \"ca\", \"br\"]\n{eu}"
+        ));
+        text
+    };
+    let required = |text: &str| -> Vec<(String, Option<String>, Vec<NamedSigner>)> {
+        let repo = Repo::new();
+        let at = repo.at(text);
+        channel_policy(&repo.policy(), &at, &id(Some("web"), "eu"))
+            .unwrap()
+            .claims()
+            .iter()
+            .map(|c| {
+                assert_eq!(c.kind, ClaimKind::Report);
+                (
+                    c.installation.as_ref().unwrap().to_string(),
+                    c.soak_time.as_ref().map(|t| t.as_str().to_string()),
+                    c.signers.clone(),
+                )
+            })
+            .collect()
+    };
+    let job = a_reporter("job", Some(&["web.us"]));
+    let mac = a_reporter("mac", Some(&["web.ca", "web.eu"]));
+    let any = a_reporter("any", None);
+    for (eu, soak) in [("", None), ("soak_time = \"1h\"\n", Some("1h".to_string()))] {
+        assert_eq!(
+            required(&text("", eu)),
+            [
+                ("us".into(), soak.clone(), vec![job.clone()]),
+                ("ca".into(), soak.clone(), vec![mac.clone()]),
+                ("br".into(), soak.clone(), vec![]),
+            ]
+        );
+        assert_eq!(
+            required(&text(&listed_signer("any", &["report"], ""), eu)),
+            [
+                ("us".into(), soak.clone(), vec![any.clone(), job.clone()]),
+                ("ca".into(), soak.clone(), vec![any.clone(), mac.clone()]),
+                ("br".into(), soak, vec![any.clone()]),
+            ]
+        );
+    }
+}
+
+/// A soak naming a signer whose list lacks its installation makes the
+/// channel's policy unreadable naming the table, the signer and the
+/// installation; one by a signer that names it is required as written.
+#[test]
+fn a_soak_by_another_installations_signer() {
+    let text = |signer: &str| {
+        format!(
+            "{}{}[installations.staging]\nchannel = \"beta\"\n\n\
+             [installations.production]\nchannel = \"stable\"\n\n\
+             [channels.stable]\nrequire = [{{ kind = \"report\", installation = \"staging\", soak_time = \"48h\", signers = [\"{signer}\"] }}]\n",
+            listed_signer("mac", &["report"], "installations = [\"production\"]\n"),
+            listed_signer("job", &["report"], "installations = [\"staging\"]\n"),
+        )
+    };
+    assert_eq!(
+        said(required_by(&text("mac"), "stable")),
+        "[channels.stable] requires a soak of staging by mac, whose reports count for production alone: name staging in [signers.mac] installations, or name a signer that counts for it"
+    );
+    assert_eq!(
+        required_by(&text("job"), "stable"),
+        Ok(vec![RequiredClaim {
+            signers: vec![a_reporter("job", Some(&["staging"]))],
+            ..soak_of("staging", "48h")
+        }])
     );
 }

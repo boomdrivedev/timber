@@ -46,6 +46,7 @@ fn named(id: &str, kinds: &[ClaimKind]) -> NamedSigner {
         kinds: kinds.to_vec(),
         checks: vec![],
         root: None,
+        installations: None,
     }
 }
 
@@ -1273,6 +1274,7 @@ fn report_on(
         runs: index.clone(),
         converged_at: "2026-11-05T09:00:00Z".into(),
         at: AT,
+        credentials: Default::default(),
     }
     .claim(revision.clone());
     let envelope = theirs.sign(&claim, &id).unwrap();

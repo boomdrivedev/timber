@@ -10,7 +10,7 @@
     {
       "name": "timber",
       "source": "./plugins/claude-code",
-      "description": "Keep a session publishing a timber repository only through timber publish: an ecosystem's own publish command is refused."
+      "description": "A hook that refuses an ecosystem's own publish command in a timber repository, and the skills using-timber and setting-up-timber, which teach an agent timber's rules and its setup."
     }
   ]
 }

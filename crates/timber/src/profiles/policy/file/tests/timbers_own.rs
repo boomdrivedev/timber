@@ -38,7 +38,7 @@ const OUTPUTS: [(&str, &str, &str); 4] = [
 
 /// timber's own policy as this profile reads it from the tree's file,
 /// answered at every revision the world asks it at.
-struct TimbersOwn(AtRevision);
+struct TimbersOwn(Parsed);
 
 impl TimbersOwn {
     fn new() -> TimbersOwn {
@@ -78,6 +78,10 @@ impl Policy for TimbersOwn {
 
     fn workflow_action(&self, _: &Revision) -> SeamResult<Option<ActionCommit>> {
         self.0.workflow_action()
+    }
+
+    fn workflow(&self) -> SeamResult<WorkflowPolicy> {
+        read_from(ReadFrom::Checkout, TIMBERS_OWN)?.workflow()
     }
 }
 

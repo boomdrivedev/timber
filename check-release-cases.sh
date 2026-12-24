@@ -338,6 +338,16 @@ expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
 expect "$named" "it names not the drive: $out" \
   says "$out" "release: timber.yml: gives boomdrivedev/timber-action no drive"
 
+named="Another credential's name"
+fresh
+edit .config/timber.toml '{ sub(/"TIMBER_RELEASES"/, "\"RELEASES\""); sub(/"CLOUDFLARE_SITES"/, "\"SITES\""); print }'
+check
+expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
+expect "$named" "it names not TIMBER_RELEASES: $out" \
+  says "$out" "release: installations.timber.github: its GitHub release names no credential TIMBER_RELEASES"
+expect "$named" "it names not CLOUDFLARE_SITES: $out" \
+  says "$out" "release: installations.site.live: its deploy names no credential CLOUDFLARE_SITES"
+
 named="A publish that installs Nix"
 fresh
 edit .github/workflows/timber.yml "
