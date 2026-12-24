@@ -1,0 +1,33 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 423,
+  "branch": "bolt/a-repository-is-set-up-with-timber-in-one-merge",
+  "head": "b40e25dcdeef49debf0d5d896c17a381f6838798",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-24T00:38:12Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 5,
+  "state": "conflict",
+  "conflict": {
+    "paths": [
+      "crates/timber-core/src/actions.rs",
+      "crates/timber-core/tests/core/actions.rs",
+      "crates/timber/src/profiles/policy/file/mod.rs",
+      "crates/timber/src/profiles/policy/file/tests.rs",
+      "openspec/specs/command-line/spec.md",
+      "openspec/specs/landed-policy/spec.md"
+    ],
+    "with": []
+  },
+  "span": "00-93b8abe6bb7641498edacb59e704438f-f915f9250073b346-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-24T00:38:44Z"
+  }
+}

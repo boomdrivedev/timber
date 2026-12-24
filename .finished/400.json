@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 400,
+  "branch": "bolt/a-repository-is-set-up-with-timber-in-one-merge",
+  "head": "7c8fbf5f4baf5d0b8202857566f34d5d16bee167",
+  "from": {
+    "agent": "fix/a-repository-is-set-up-with-timber-in-one-merge-1",
+    "worktree": "fix/a-repository-is-set-up-with-timber-in-one-merge-1",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--a-repository-is-set-up-with-timber-in-one-merge-1",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-23T22:12:16Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 2,
+  "state": "landed",
+  "tested": {
+    "combination": "8598ecb4ec67f5ac992ac8fb9653b3f2bd60b69c",
+    "on": "3ae6f565f527b90fb369034ae21451f98f08d97b",
+    "submissions": [
+      400
+    ]
+  },
+  "result": "passed",
+  "landed_as": "3f82a84a73af189cf84a67bf0ecb7a307c34d58a",
+  "drive": "local",
+  "under_test_ms": 2150000,
+  "span": "00-d3af2f35dfee79dfc4144f3e483bc9f6-8ab6435a290629e8-01"
+}
