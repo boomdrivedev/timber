@@ -10,7 +10,8 @@ each as it stands:
 
 Read each with
 `git show <commit>:openspec/changes/<change>/design.md`. Both were written at
-`5ed68543a`. The facts below were read at `b037dae9b`.
+`5ed68543a`. The facts below were read at `ed6eeff99`, which holds main's
+`1c435fc63`.
 
 | part | follows |
 |---|---|
@@ -109,35 +110,44 @@ every timber reads that one.
   policy records, provenances and indexes from bytes it is given. It reads all
   of them through the functions that this change alters, and gets a test over
   both forms.
-- **Two layout policies on one index.** `render.rs:777` and `publish.rs:702`
+- **Two layout policies on one index.** `render.rs:782` and `publish.rs:794`
   compare the raw bodies, so one with an added member would differ from its
   equal. Both compare what the bodies say.
 - **Where the code is.** `Provenance`, `Reported` and the check stand in
   `timber-verify`, at `provenance.rs`, `reports.rs` and `check.rs`.
+- **The policy that a provenance names.** `provenance.rs:103` reads each entry
+  `policy` of SLSA's `resolvedDependencies` from a provenance's body, by its
+  `sha256`. A provenance in SLSA's layout keeps its whole predicate as its
+  body, so that reading finds the entries where it looks for them. An entry
+  with no `gitCommit` never names the revision, so `policy` and `source` stand
+  beside each other.
 
 ## What a builder checks again
 
-These hold at `b037dae9b`. Check each at the head that the build starts from,
+These hold at `ed6eeff99`. Check each at the head that the build starts from,
 and correct this design where one differs. Stop short where a difference
 changes a decision.
 
 - `Claim::from_envelope` is the one way in to a claim. No code but
-  `verify/src/check.rs:1234` (a rebuild's `matched`), `render.rs:785` and
-  `publish.rs:702` (the layout policy) takes a claim's `body` apart outside the
-  kind's own reader and the tests.
-- `check.rs:1427` alone tells rendered from built, by a missing build.
+  `verify/src/check.rs:1500` (a rebuild's `matched`), `render.rs:782` and `:790`
+  and `publish.rs:794` (the layout policy) takes a claim's `body` apart outside
+  the kind's own reader and the tests. A provenance has two readers,
+  `Provenance::of` and `policies`, both in `provenance.rs`.
+- `check.rs:1712` alone tells rendered from built, by a missing build.
 - Six bodies in `claim.rs` refuse a member they do not know: `LinkBody`,
   `LinkLanding`, `FetchBody`, `TestResult`, `PolicyChange`, `PolicyLanding`.
-  Those in `events/`, `root.rs`, `cause.rs`, `export.rs`, `followed/mod.rs` and
-  `policy/` are no signed claim's body, and keep the refusal.
+  Those in `events/`, `root.rs`, `cause.rs`, `secrets.rs`, `export.rs`,
+  `followed/mod.rs` and `policy/` are no signed claim's body, and keep the
+  refusal.
 - timber's names are constants in `verify/src/index.rs:21-56` and
   `store/oci.rs:33-59`, and nowhere else outside tests.
 - `is_timbers` has three uses, `registry/mod.rs:1477` and `:1550` and
   `layout/index.rs:57`. The referrers request names a type at
-  `registry/mod.rs:1669`.
+  `registry/mod.rs:1670`.
 - `copy.rs:116` and `:125` alone put a manifest that was read from a store.
 - The JSON answers that print a claim's time are status's and a channel's
-  promotion, and an installation's newest report. None prints a fetch.
+  promotion, the promotion that a person is asked to sign, and an
+  installation's newest report. None prints a fetch.
 
 ## Risks / Trade-offs
 

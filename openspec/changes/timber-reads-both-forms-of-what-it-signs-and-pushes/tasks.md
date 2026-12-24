@@ -12,7 +12,7 @@ write the one that stays, but `put_copy` for a manifest that it copies.
 
 ## 1. Both forms of a claim read
 
-- [ ] 1.1 Check each fact under the design's "What a builder checks again", and correct the design where the code differs. Stop short where a difference changes a decision. Verify with `sluice exec main -- moon run root:changes`.
+- [x] 1.1 Check each fact under the design's "What a builder checks again", and correct the design where the code differs. Stop short where a difference changes a decision. Verify with `sluice exec main -- moon run root:changes`.
 - [ ] 1.2 Before the code changes, write one envelope of each of the fourteen kinds as timber signs it today, a provenance of an output and one of notes both, to `crates/timber-seams/tests/signed_before/<kind>.json`, with invented names, and a test in `claim.rs` that reads each and asserts every fact of it (seam-contracts: Each kind signed before). These files never change. Verify with `sluice exec main -- moon run seams:test-files -- claim_form_before_`.
 - [ ] 1.3 Add to `timber-seams`, with the workspace's `jiff`, the reading of a moment as RFC 3339 text in any zone or as whole seconds (claims design 6). `Promotion.at` and `FetchBody.fetched_at` read by it and are still written as seconds. Test text, seconds, another zone, text that is no time, and that each body is written as before. Verify with `sluice exec main -- moon run seams:test-files -- claim_form_time_`.
 - [ ] 1.4 Take `deny_unknown_fields` off the six bodies of `claim.rs` that the design names, and test each kind's body with a member added and with a needed one missing (seam-contracts: A reader passes over a member it does not know). Verify with `sluice exec main -- moon run seams:test-files -- claim_form_member_`.
