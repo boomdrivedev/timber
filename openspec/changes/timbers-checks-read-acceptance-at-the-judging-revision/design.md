@@ -7,14 +7,19 @@ See proposal.md for the motivation. The change builds on
 gives the core a `landed::Judging`, the judging revision of a `Landed`,
 and lets `policy_at` read at either through the trait `At`.
 
-- `check::Judging::read` finds a version, reads `[acceptance]` at the
-  head, and tells each artifact's making. `judge_own` then asks the claims
-  each version requires and the channel's own, by one set of declarations
-  read at the head. The policy's move, a person's move and an apply all
-  call it. `check::Judging`, a version read for a check, is another type
-  than `landed::Judging`.
-- `check::locate` asks the landing about the version's revision and drops
-  the answer, which holds the judging revision.
+- The one judgment of a move is `crates/timber-verify/src/check.rs`, which
+  `timber_core::check` names again. `check::Judging::read` reads
+  `[acceptance]` at the head and tells each artifact's making. `judge_own`
+  then asks the claims each version requires and the channel's own, by one
+  set of declarations read at the head. The policy's move, a person's move
+  and an apply all call it. `check::Judging`, a version read for a check, is
+  another type than `landed::Judging`.
+- The judgment reads through a view, `checking::Checking`. Its `Versions` is
+  `timber_core::check::Gathered` where timber has the repository, and
+  `timber_verify::followed`'s records where a follower has the signed
+  records alone.
+- `timber_core::check::locate` asks the landing about the version's revision
+  and drops the answer, which holds the judging revision.
 - A promotion's `policy` names the revision its channel's policy was read
   at and the digest of each claim that satisfied it. So the revision that
   counted a claim is already recorded.
@@ -35,8 +40,7 @@ The accepted claims that bind this change:
   and `offering-is-never-trusting`.
 
 "timber check" in the work order means the check of a move, in
-`check.rs`. The command `timber check`, which `origin/main` has and this
-branch does not, reads a checkout and judges no move.
+`check.rs`. The command `timber check` reads a checkout and judges no move.
 
 ## Goals / Non-Goals
 
@@ -52,17 +56,27 @@ branch does not, reads a checkout and judges no move.
 - No stored record, claim or promotion changes form.
 - The order of a check's steps stays, and so does what it reads of the
   store and the drive store.
+- What a follower of another drive reads stays as it is
+  (`crates/timber-verify/src/followed`): `[acceptance]`, the declarations
+  and each signer at the newest policy record. A record names no judging
+  revision, and a change of its own mends that.
 
 ## Decisions
 
 ### 1. A check keeps the landing of the version's revision
 
-`check::Located` carries the `Landed` that `locate` already asks for, and
-`Judging::read` reads `Audience::Acceptance` with
-`policy_at(policy, &landed.judging(), ..)`. An absent policy requires no
-claim, as today. Any other answer that is not a yes ends the check as the
-seam gave it. `check::Judging` gains `acceptance_at`, the revision read.
-Its `policy_at` stays the landed head, which the promotion records.
+`check::Located` carries the `Landed` that `locate` already asks for. The
+`Versions` view gains `judging`, the version's judging revision, and
+`landed`, a revision a move names once the landing says it is landed. Both
+answer none by default, so `followed`, which has no landing to ask, is as it
+was. `Gathered` answers both.
+
+`Judging::read` reads `Audience::Acceptance` with `policy_at` at the judging
+revision, or at the landed head where the view answers none. An absent
+policy requires no claim, as today. Any other answer that is not a yes ends
+the check as the seam gave it. `check::Judging` gains `acceptance_at`, the
+revision read. Its `policy_at` stays the landed head, which the promotion
+records.
 
 A landing that names no judging revision is judged at its own revision,
 which `Landed::judging` already answers. A trailer that cannot be trusted
@@ -90,8 +104,9 @@ output to another would then ask both.
 
 `Policy::signers(revision) -> SeamResult<Vec<NamedSigner>>` answers every
 signer the policy names, as each other answer of the revision carries it,
-and an empty list where there is none. The policy file's profile answers
-its `written` list.
+and an empty list where there is none. The reading of the policy file,
+`policy::Parsed` in `timber-verify`, answers its `written` list, and the
+binary's profile asks it at the revision.
 
 The policy for a layout already carries the same list. It is not used
 here, since an unreadable `[layout]` would then stop every check of a
@@ -103,17 +118,26 @@ only requirements reads as a policy that lists the signers they name.
 
 ### 4. One value says which entry counts a claim
 
-A new module `crates/timber-core/src/entries.rs` holds `SignerEntries`:
+A new module `crates/timber-verify/src/entries.rs` holds `SignerEntries`:
 the entries at the landed head, and for each move that counted claims of
 the version, the digests it names and the entries at its revision. Its
 one question is `of(names, envelope)`: the entries for the signers named,
 at the revision of the move that counted that envelope, else at the head,
 passing over a name with no entry there.
 
+`names` is a requirement's signers with the revision it was read at. A
+requirement carries each signer's entry as that revision gives it, so where
+the entry is wanted at that same revision it is the one carried, and the
+policy is asked its signers only at a revision that no requirement was read
+at. A repository whose landings name no judging revision is asked nothing
+more than today.
+
 - A new move makes it from the head alone.
-- An apply adds the head promotion's `policy`. `Asked.counted` becomes
-  `Option<&Satisfied>`: the digests and their revision together, so no
-  caller can hand one without the other.
+- An apply adds the head promotion's `policy`. `Asked.counted` and
+  `Reading.counted` become `Option<&Satisfied>`: the digests and their
+  revision together, so no caller can hand one without the other. Where the
+  view has no landing to ask, as a follower's has none, the digests count
+  through the head's entries.
 - Verify adds each move that counts (decision 6).
 
 The move's revision is checked with `Landed::check` before anything is
@@ -148,8 +172,9 @@ in its words alone, as an expired signer's is.
 `verify` reads the policy at `landed.judging()` for acceptance, a layout
 and upstream packages. A publish already reads its layout policy there.
 A channel's policy it reads at the landed head, because the accepted
-claim reads the channel's own claims there. The channel named alone is
-then resolved against the head's list too.
+claim reads the channel's own claims there. So `timber verify --policy
+channel:<name>` answers by the channel's claims at the merged head. The
+channel named alone is then resolved against the head's list too.
 
 For the entries, verify reads the chain of each channel the head lists
 for the component, and takes each promotion to this version's index. A
@@ -189,36 +214,74 @@ alone, and the other parts stand.
 Showing the head's own `[acceptance]` beside it is not taken: it judges
 no version yet, and the file in the tree shows it.
 
-## What differs at origin/main
+### 8. A version is held to the policy its provenance names
 
-Read at `5ed68543a`; the branch's merge base with it is `f6535d52a`. The
-bolt takes main in before the build, so a builder checks these again,
-by name:
+A provenance will name the policy its publish was judged by, as a second
+entry of SLSA's `buildDefinition.resolvedDependencies`, beside `source`:
 
-- **Unchanged there:** `check.rs`, `in_force.rs`, `landed.rs`,
-  `declared.rs`, `promotion.rs` and `follow.rs` of the core.
+```json
+{ "name": "policy", "digest": { "sha256": "<the policy file's digest>" } }
+```
+
+It names the policy file at the judging revision, or at the version's own
+where the landing names none, which is the file `[acceptance]` is read
+from. `timber-signs-each-claim-under-a-type-that-stays` writes it, later.
+Nothing writes it yet, so a version published until then passes.
+
+`provenance::policies` reads each entry named `policy` out of a provenance's
+body, `body.buildDefinition.resolvedDependencies`, where that change puts
+SLSA's predicate. Before it asks any claim, `judge_own` tells each
+provenance of the version's revision that names a policy through the signers
+of each provenance required. Where one counts, its digest is held against
+the policy file's at `acceptance_at`, which `Policy::signed_over` answers.
+Where the two differ, the version is refused: `WhyWanting::OtherPolicy`,
+with the signer and both digests in its words. An entry that names no
+SHA-256 digest is refused the same way, since it cannot be held to
+anything. The policy is asked its digest only where a provenance names one.
+
+- Such a version is refused and never waited on, on any channel. A later
+  report or a longer soak mends nothing.
+- A second provenance that names no policy does not save it. The ruling
+  refuses the version, not the one claim.
+- `timber verify` tells who made each claim and judges no version, so it
+  does not hold the two together.
+- A follower's check reads no judging revision, so it does not hold them
+  together either.
+
+## The code this change meets
+
+Read at `823c1cbcc`, the bolt's head, with main's `b037dae9b` in it.
+
+- **The judgment, `landed`, `soak` and `told` are in `timber-verify`,** and
+  so is the reading of the policy file (`policy::Parsed`). `timber-core`
+  names each again. `in_force.rs`, `verify.rs`, `apply.rs`, `promotion.rs`,
+  `follow.rs` and `after.rs` are the core's.
 - **`NamedSigner` has `installations`,** the installations its reports
   count for, and `tell_run` asks `may_report`. `SignerEntries` hands on
-  whole entries, so the head's or the move's list applies. Check that
-  each new `NamedSigner` in a test names the field, and that the fake's
-  union joins it as `merged` does there.
-- **`Policy` has `workflow()`.** Check that each implementor of `Policy`
-  has both it and `signers`.
+  whole entries, so the head's or the move's list applies, and a soak's
+  report is told through `tell` as well.
+- **`Policy` has `workflow()`,** and seven implementors: the fake,
+  `PolicyFile`, `Parsed`, and `Judged`, `TimbersOwn`, `OneUnreadable` and
+  `Watched` in tests.
+- **`Policy` has no `older()` here.** The change
+  `timber-refuses-a-key-that-it-does-not-know` gives it on another bolt:
+  the same policy, which leaves out and names a key that timber does not
+  know, where a plain read refuses the file. Whichever of the two bolts
+  lands second makes each read of this change at a revision that is not the
+  landed head take `older()`, and its answers carry `unknown_keys`. Those
+  reads are `[acceptance]`, the declarations and the policy's digest at the
+  judging revision, the signers at a move's revision, and verify's and
+  `timber policy`'s of the same.
 - **`apply` reads the whole policy at the head first** (`reading.rs`,
-  `Stated::at`), `[acceptance]` among it. Leave it: it refuses a policy
-  that a later version will be judged by, and it judges no version. Check
-  that the head's promotion still reaches `Asked.counted`.
-- **`publish.rs` records the landing's own policy** with its acceptance.
-  Leave it at the landing's own revision.
+  `Stated::at`), `[acceptance]` among it. It stays: it refuses a policy
+  that a later version will be judged by, and it judges no version.
+- **`publish.rs` records the landing's own policy** with its acceptance, at
+  the landing's own revision. It stays.
 - **`after.rs`'s `newest_of` drops a reporter that may not report** an
-  installation. Check that the soak does so through `tell` as well.
-- **The command `timber check` exists,** with the spec `policy-check`.
-  Leave both.
-- **Specs:** main adds requirements to `command-line`,
-  `conformance-suite`, `installation-apply`, `seam-contracts` and
-  `seam-fakes`, and changes none that this change modifies. Check with
-  `moon run root:changes` after the take.
-- **The site:** check the text of each page that task 6.1 names again.
+  installation, by the head's list. It stays.
+- **The command `timber check`,** with the spec `policy-check`, stays.
+- **A crate's lint is its type check too:** no project has a task
+  `typecheck`.
 
 ## Risks / Trade-offs
 
@@ -234,6 +297,9 @@ by name:
 - [Verify reads a chain for each channel of the component] → It reads
   them from the drive store it already asks for the version's record, and
   checks only the promotions to this index.
+- [A follower reads `[acceptance]` at the newest policy record, so it can
+  answer otherwise than the publisher's check] → It did before, for the
+  same reason, and a change of its own mends it.
 - [A version whose signer was renamed in `[signers]` after it landed
   counts for no new move] → The refusal names the missing signer. A
   landing that lists the old name again, or a new version, mends it.

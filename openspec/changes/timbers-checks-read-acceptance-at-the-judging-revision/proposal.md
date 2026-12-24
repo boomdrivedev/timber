@@ -13,6 +13,8 @@ thing.
   lists its signer.
 - `SignerEntries`: the signers' entries that one check or one verify
   counts claims through.
+- `OtherPolicy`: a version whose provenance names another policy file than
+  the one its required claims are read from.
 
 ## Why
 
@@ -42,6 +44,10 @@ says where each part is read instead.
   move counted through its signer's entry at the revision the move names
   as its policy's, and every other claim through the entry at the landed
   head.
+- **The policy a provenance names.** Where a provenance that counts names
+  the policy file its version was published under, each check of a move
+  holds it against the file it reads `[acceptance]` from, and refuses the
+  version where the two differ. Nothing writes that name yet.
 - **Verify.** `timber verify` reads the policy for acceptance, for a
   layout and for upstream packages at the judging revision, and a
   channel's at the landed head. It counts each claim as an apply does,
@@ -62,7 +68,8 @@ None.
 ### Modified Capabilities
 
 - `move-checks`: where a check reads the claims each version requires,
-  the declarations each claim is asked by, and each signer's entry.
+  the declarations each claim is asked by, each signer's entry, and the
+  policy file a provenance names.
 - `attestation-verification`: where verify reads each audience's policy
   and each signer's entry.
 - `installation-apply`: an apply judges the claims each version requires
@@ -83,14 +90,20 @@ None.
 - sluice writes the judging revision into each landing commit in a change
   of its own. Until a landing names one, its version is judged at its own
   revision.
+- What a follower of another drive reads stays: the newest policy record.
+  A change of its own mends that.
+- Writing the policy's digest into a provenance is
+  `timber-signs-each-claim-under-a-type-that-stays`'s.
 - The policy that a publish records in the drive store stays the
   landing's own revision's.
 
 ## Impact
 
-- `crates/timber-core`: `check.rs`, `verify.rs`, `in_force.rs`,
-  `soak.rs`, the callers in `apply.rs`, `promotion.rs`, `follow.rs` and
-  `after.rs`, and a new module for the signers' entries.
+- `crates/timber-verify`: `check.rs`, `checking.rs`, `soak.rs`,
+  `provenance.rs`, the policy file's reading, and a new module for the
+  signers' entries.
+- `crates/timber-core`: `check.rs`, `verify.rs`, `in_force.rs`, and the
+  callers in `apply.rs`, `promotion.rs`, `follow.rs` and `after.rs`.
 - `crates/timber-seams`, `crates/timber-fakes` and the policy file
   profile in `crates/timber`: one new read of the policy seam.
 - `crates/timber/src/commands`: the text and JSON of `timber policy` and

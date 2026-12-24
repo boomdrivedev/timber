@@ -112,8 +112,8 @@ provenances that told it
 
 ### Requirement: The claims each version requires are read at the version's judging revision
 
-Each check SHALL read the claims each version requires at the version's
-judging revision: the one that the landing of its tag's revision names,
+Each check that has the repository SHALL read the claims each version
+requires at the version's judging revision: the one that the landing of its tag's revision names,
 or its tag's revision where the landing names none
 (`each-check-of-a-move-works-out-the-acceptance@815222236eb9`).
 A judging revision whose policy states none SHALL require none. One whose
@@ -209,6 +209,31 @@ policy there does not list it.
 
 - **WHEN** the requirement names `laptop`, which the head does not list, and `host`, whose claim is attached and whose identity has expired
 - **THEN** the refusal says `host`'s identity has expired
+
+### Requirement: A check holds a version to the policy its provenance names
+
+Where a provenance that counts names a policy, by an entry `policy` of
+its `resolvedDependencies`, each check that has the repository SHALL hold
+the entry's SHA-256 digest against the digest of the policy file it read
+the claims each version requires from. Where the two differ, or the entry
+gives no such digest, it SHALL refuse the version, whatever other claims
+it carries, naming both digests. Where no provenance that counts names a
+policy, the check SHALL ask nothing of it.
+
+#### Scenario: A provenance that names the judging revision's policy
+
+- **WHEN** `0.2.0`'s provenance names the digest of the policy file at `4f2a9c1`, its judging revision, and the head holds another policy file
+- **THEN** the version is counted
+
+#### Scenario: A provenance that names another policy
+
+- **WHEN** `0.2.0`'s provenance names the digest of the policy file at `7b0e3d9`, and its judging revision `4f2a9c1` holds another policy file
+- **THEN** the move is refused naming the provenance, and its words hold both digests
+
+#### Scenario: No provenance names a policy
+
+- **WHEN** no provenance of `0.2.0` that counts names a policy
+- **THEN** the version is judged by its claims alone, and the policy file's digest is not asked
 
 ### Requirement: An apply counts a claim its move counted through the entry at the move's revision
 
