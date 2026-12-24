@@ -76,6 +76,29 @@ and place found, and its envelope byte for byte (12, 13).
 - **WHEN** another builder's provenance names no output
 - **THEN** it reads as a provenance claim of its revision that names no output
 
+### Requirement: A provenance's build type tells SLSA's layout
+
+A provenance SHALL read in SLSA's layout where its `buildDefinition`
+names a `buildType`, and in the form of before otherwise, whatever other
+member it holds. A provenance under `https://slsa.dev/provenance/v1` that
+names no build type SHALL read as naming no revision, and count for no
+version (13).
+
+#### Scenario: A member of the form of before added
+
+- **WHEN** a member `output` or `notes` is added at the top of a provenance in SLSA's layout, an output's of timber's or another builder's
+- **THEN** it reads as it did without the member
+
+#### Scenario: A policy named in the form of before
+
+- **WHEN** a provenance in the form of before names its policy in `buildDefinition.resolvedDependencies`
+- **THEN** it reads in the form of before
+
+#### Scenario: No build type
+
+- **WHEN** a provenance under `https://slsa.dev/provenance/v1` names a commit and no `buildType`
+- **THEN** it reads as naming no revision
+
 ### Requirement: A link reads from in-toto's layout
 
 A link in in-toto's layout SHALL read as a publish's link where its step

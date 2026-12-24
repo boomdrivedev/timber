@@ -131,7 +131,51 @@ profile, `StoreRig::another`, so a scenario copies between two stores.
   `sha256`. A provenance in SLSA's layout keeps its whole predicate as its
   body, so that reading finds the entries where it looks for them. An entry
   with no `gitCommit` never names the revision, so `policy` and `source` stand
-  beside each other.
+  beside each other. A provenance of before may name its policy there too, so
+  `buildDefinition` alone does not say that a body is SLSA's (decision 6).
+
+### 6. What tells the two forms apart
+
+A form is told by a type's value, or by a member that every body of the form
+that stays has and no body of before ever had. It is never told by a member
+that is absent, or by one that a signer may add: SLSA and in-toto let a signer
+add any.
+
+`Claim::from_envelope` reads the predicate type, so it knows the form of every
+claim. A `Claim` does not keep the type, so the four catalogued kinds tell the
+layout again from the body:
+
+| kind | the body is the catalogue's where it has | a claim under the catalogue's type that leaves it out |
+|---|---|---|
+| provenance | `buildDefinition.buildType` | names no revision: `made_for` reads none without a build type, which SLSA requires |
+| link | `materials` | names no revision, which only `materials` gives |
+| test | `configuration` | names no revision, which only `configuration` gives |
+| rebuild | `verificationResult`, or the member `https://timber.dev/rebuild/v1` | names no revision, which only that member gives |
+
+A signer of a foreign claim cannot turn one into the form of before. An added
+member is not looked at, and leaving out the one that decides also leaves the
+claim with no revision, so it counts for no version. Each reader that counts a
+claim first holds its revision to the version's.
+
+The rest is told by a type's value alone, and no signer of a claim writes one:
+
+| what | what decides |
+|---|---|
+| a kind of timber's own | the predicate type; one body, read alike in both forms |
+| a time | whether the value is text or a number |
+| an index | its `artifactType`, one of two exact values, which chooses the one set its annotations are read by |
+| an artifact | its `artifactType`, and its config's media type has to be of the same set |
+| an attestation in a registry | the referrer's `artifactType`, and its layer's media type has to be of the same set |
+| a cache entry | its `artifactType` |
+| an attestation in a layout | its entry's `mediaType`, which chooses the set its subject is read by |
+
+In a layout's `index.json`, an entry with either set's subject annotation is an
+attestation or nothing of timber's. The annotation's presence says that, and
+not which form the entry is in. The layout's holder writes the entry; a
+claim's signer has no part in it.
+
+*Not taken:* the form kept on `Claim`. Every maker of a claim would have to
+give it, for a fact that the body already states.
 
 ## What a builder checks again
 

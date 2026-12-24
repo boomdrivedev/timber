@@ -13,6 +13,11 @@ invocation's id (29).
 - **WHEN** an artifact's only counted provenance names the build type `https://example.com/build/v1` and no invocation's id, and a verdict of `test` is asked of built artifacts
 - **THEN** the move is refused naming the artifact and the required verdict
 
+#### Scenario: A member added by the other builder
+
+- **WHEN** that provenance also holds a member `output` or `notes` at its top
+- **THEN** the move is refused naming the artifact and the required verdict
+
 ## MODIFIED Requirements
 
 ### Requirement: An artifact's making is told by its publisher's provenance
