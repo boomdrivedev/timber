@@ -13,15 +13,15 @@
 
 use serde::{Serialize, Serializer};
 use timber_seams::{
-    Artifact, Audience, Branch, Claim, ClaimKind, Component, ComponentName, Declarations, Digest,
-    Held, Manifest, Revision, Seam, SeamError, SeamResult, Seams, Source, Store, Version,
+    Artifact, Asker, Audience, Branch, Claim, ClaimKind, Component, ComponentName, Declarations,
+    DeclaredChannel, Digest, Envelope, Held, Manifest, Promotion, Revision, Seam, SeamError,
+    SeamResult, Seams, Source, Store, Version,
 };
 
 use crate::promotion::listed;
-use crate::stored;
 use crate::{
-    answer_json, declared, landed, merged, policy_at, tell, History, Landed, Provenance, Told,
-    BOUND, LOCAL, NOTES,
+    answer_json, channels_at, check, counted, declared, landed, merged, stored, tell, At, History,
+    Landed, Names, Provenance, SignerEntries, Told, BOUND, LOCAL, NOTES,
 };
 
 /// What verify is asked: the version, of the one component named or the
@@ -42,9 +42,14 @@ pub struct Verified {
     pub component: ComponentName,
     pub version: Version,
     pub tag: String,
-    /// The revision the version's tag names, the policy read at it
-    /// (the-policy-is-read-from-a-landed-revision).
+    /// The revision the version's tag names.
     pub revision: Revision,
+    /// The revision the audience's policy was read at: the judging
+    /// revision of the version's landed one, or, for a channel, the
+    /// branch's landed head
+    /// (each-check-of-a-move-works-out-the-acceptance,
+    /// the-policy-is-read-from-a-landed-revision).
+    pub policy_at: Revision,
     /// The digest the version's name resolved to
     /// (every-act-resolves-a-name-to-a-digest-first).
     pub index: Digest,
@@ -81,8 +86,13 @@ fn local() -> Source {
 /// The version `ask` names, its index taken from its record and read in
 /// the store the record names, or resolved in the bound store where no
 /// record names it, each attestation on
-/// it told by the signer that made it under the policy at the version's
-/// own landed revision (the-policy-is-read-from-a-landed-revision,
+/// it told by the signer that made it under the audience's policy: a
+/// channel's as the branch's landed head holds it, and any other as the
+/// judging revision of the version's landed one does, as each check of a
+/// move reads them. Each claim's signer is told by its entry at the head,
+/// or, for a claim that a move of the version counted, at the revision that
+/// move names ([`counted_entries`]) (each-check-of-a-move-works-out-the-acceptance,
+/// the-policy-is-read-from-a-landed-revision,
 /// every-act-resolves-a-name-to-a-digest-first,
 /// a-lapsed-signers-signature-is-made-and-expired,
 /// a-claim-counts-only-through-a-signer-the-policy-names).
@@ -103,7 +113,7 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> SeamResult<V
     let store = stored.store();
     let index = stored.index.clone();
 
-    // The tag's revision, landed, and the policy at it
+    // The tag's revision, landed
     // (the-policy-is-read-from-a-landed-revision).
     let revision = history
         .tags(&at_head, &component.prefix)?
@@ -112,25 +122,43 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> SeamResult<V
         .map(|t| t.revision)
         .ok_or_else(|| SeamError::absent(&local(), format!("tag {tag} reached from {head}")))?;
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &revision)?;
-    // A channel asked by its name alone is the version's component's, as
-    // the policy at the revision lists it
-    // (a-channel-is-its-component-and-its-name).
-    let audience = match &ask.audience {
-        Audience::Channel(asked) => {
-            Audience::Channel(listed(seams, &landed, &asked.name, &component.name)?.channel)
-        }
-        other => other.clone(),
+    // The audience's policy: a channel's at the head, a channel asked by its
+    // name alone being the version's component's as the head lists it, and
+    // any other's at the judging revision
+    // (each-check-of-a-move-works-out-the-acceptance,
+    // a-channel-is-its-component-and-its-name).
+    let judging = landed.judging();
+    let (audience, read_at): (Audience, &dyn At) = match &ask.audience {
+        Audience::Channel(asked) => (
+            Audience::Channel(listed(seams, &at_head, &asked.name, &component.name)?.channel),
+            &at_head,
+        ),
+        other => (other.clone(), &judging),
     };
+    let policy_at = read_at.revision().clone();
     let required =
-        policy_at(seams.policy.as_ref(), &landed, &audience).map_err(|not| match not {
+        landed::policy_at(seams.policy.as_ref(), read_at, &audience).map_err(|not| match not {
             SeamError::Absent(a) => {
-                SeamError::absent(&a.source, format!("{} at {revision}", a.what))
+                SeamError::absent(&a.source, format!("{} at {policy_at}", a.what))
             }
             other => other,
         })?;
 
-    // The signers it names, one each, with all it lets each claim.
+    // The signers it names, one each, with all it lets each claim, and the
+    // entry each claim is told by.
     let signers = merged(&required);
+    let names = Names {
+        signers: &signers,
+        read_at: &policy_at,
+    };
+    let entries = counted_entries(
+        seams,
+        history,
+        &at_head,
+        &component.name,
+        &index,
+        &policy_at,
+    )?;
 
     // The index and each artifact, each attestation told.
     let Held::Manifest(Manifest::Index(meta)) = store.read(&index)? else {
@@ -148,7 +176,7 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> SeamResult<V
             let claim = Claim::from_envelope(&envelope);
             let told = tell(
                 &seams.signers,
-                &signers,
+                &entries.of(names, &envelope),
                 &subject,
                 &envelope,
                 claim.as_ref().map(|c| c.kind),
@@ -163,7 +191,7 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> SeamResult<V
             for carried in &provenance.carried {
                 claims.push(tell(
                     &seams.signers,
-                    &signers,
+                    &entries.of(names, &carried.envelope),
                     &subject,
                     &carried.envelope,
                     Some(ClaimKind::Verdict),
@@ -186,12 +214,118 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> SeamResult<V
         version: ask.version.clone(),
         tag,
         revision,
+        policy_at,
         index,
         artifacts: meta.artifacts().to_vec(),
         audience,
         claims,
         notes,
     })
+}
+
+/// The entries that verify tells each claim of the version at `index` by:
+/// the head's, and those at the revision named by each move to it of a
+/// channel the head lists for `component`, for the claims that move
+/// counted, the newest move first and then the head's order of channels.
+/// `read_at` is the revision the audience's policy was read at. A move is
+/// taken only where it counts as an apply tells it ([`counts`]) and the
+/// branch landed the revision it names; any other is passed over, since a
+/// chain can hold a forged one (offering-is-never-trusting). A chain that
+/// the drive store answers as last read serves, since verify moves nothing;
+/// one it cannot read ends verify unreadable
+/// (each-check-of-a-move-works-out-the-acceptance,
+/// a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
+fn counted_entries(
+    seams: &Seams,
+    history: &History,
+    at_head: &Landed,
+    component: &ComponentName,
+    index: &Digest,
+    read_at: &Revision,
+) -> SeamResult<SignerEntries> {
+    let policy = seams.policy.as_ref();
+    let mut entries = SignerEntries::at_head(policy, at_head.revision(), read_at)?;
+    let mut counting: Vec<(Promotion, Landed)> = Vec::new();
+    // The last given that counted a claim says its entry, so the channels
+    // are taken from the last, and the moves sorted by their moment after.
+    for channel in channels_at(policy, at_head)?.iter().rev() {
+        if channel.channel.component_name() != *component {
+            continue;
+        }
+        let chain = match seams.drive_store.chain(&channel.channel) {
+            Ok(chain) => chain.claims,
+            Err(SeamError::Absent(_)) => continue,
+            Err(not) => return Err(not),
+        };
+        for envelope in &chain {
+            let Ok(promotion) = check::promotion_of(&channel.channel, envelope) else {
+                continue;
+            };
+            if promotion.to.index != *index || promotion.policy.claims.is_empty() {
+                continue;
+            }
+            let landed = match counts(seams, history, at_head, channel, envelope, &promotion) {
+                Ok(()) => Landed::check(
+                    seams.landing.as_ref(),
+                    at_head.branch(),
+                    &promotion.policy.revision,
+                ),
+                Err(not) => Err(not),
+            };
+            match landed {
+                Ok(landed) => counting.push((promotion, landed)),
+                Err(SeamError::Refused(_)) => continue,
+                Err(not) => return Err(not),
+            }
+        }
+    }
+    counting.sort_by_key(|(promotion, _)| promotion.at);
+    for (promotion, landed) in &counting {
+        entries.counted_by(policy, landed, &promotion.policy.claims)?;
+    }
+    Ok(entries)
+}
+
+/// Whether `envelope`, a move of `channel` holding `promotion`, counts by
+/// its signature as an apply tells it: made by one the channel's policy at
+/// the head names for its kind, a person's by a counted approver, and in
+/// the run its kind asks; refused as the check of it refuses otherwise. The
+/// signed policies serve as last read, as `timber policy` reads them
+/// (a-channel-move-is-signed-by-whoever-makes-it,
+/// a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+fn counts(
+    seams: &Seams,
+    history: &History,
+    at_head: &Landed,
+    channel: &DeclaredChannel,
+    envelope: &Envelope,
+    promotion: &Promotion,
+) -> SeamResult<()> {
+    let of = Audience::Channel(channel.channel.clone());
+    let required = landed::policy_at(seams.policy.as_ref(), at_head, &of)?;
+    let (asker, made) = if promotion.asker == Some(Asker::Person) {
+        let approvers = counted::counted_from(
+            seams,
+            history,
+            at_head,
+            &channel.channel,
+            &required,
+            &|| counted::signed_policies(seams).map(|held| held.signed),
+        )?;
+        counted::signed(
+            seams, &approvers, channel, &required, envelope, promotion, None,
+        )?
+    } else {
+        check::signed(
+            &seams.signers,
+            channel,
+            &required,
+            envelope,
+            promotion,
+            None,
+        )?
+    };
+    check::ran(at_head.branch(), asker, &made)
 }
 
 /// The notes whose artifact is `digest`, its one layer read from `read`,

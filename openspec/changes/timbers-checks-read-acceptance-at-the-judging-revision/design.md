@@ -186,9 +186,9 @@ A promotion refused there is passed over. One that a seam cannot read
 ends verify unreadable. The newest move by its moment comes first, then
 the head's order of channels.
 
-Verify counts a person's move with the signed policies as `timber policy`
-reads them, as last read where the store answers so. It is a read and
-moves nothing.
+Verify reads the chains, and the signed policies that count a person's
+move, as `timber policy` reads them: as last read where the store answers
+so. It is a read and moves nothing.
 
 Trying the head's entry first and a move's after is not taken: a key
 listed again under one name would then count claims by two keys at once.
