@@ -749,8 +749,8 @@ impl Unopened {
     }
 }
 
-/// The opener of init, which reads no version: every store it opens one
-/// never opened, each operation absent naming the binding
+/// The opener of init and of check, which read no version: every store it
+/// opens one never opened, each operation absent naming the binding
 /// (timber-keeps-no-credential).
 #[derive(Clone)]
 struct NoStores;
@@ -758,7 +758,9 @@ struct NoStores;
 impl NoStores {
     /// A store never opened, as init binds every store.
     fn unopened() -> Box<dyn Store> {
-        Unopened::absent("binding of the store, which timber init binds none".into())
+        Unopened::absent(
+            "binding of the store, which timber init binds none, nor timber check".into(),
+        )
     }
 
     /// What init's targets read through: no store opened, and the drive
@@ -772,8 +774,35 @@ impl NoStores {
     }
 }
 
+/// The targets `timber check` reads each installation's settings by, for
+/// the checkout at `checkout`: timber's own, and the maker of those the
+/// repository defines, over stores never opened, with no credential named,
+/// no definition of a host's and no bindings file read. The checkout's
+/// repository is not looked for, since no setting is read by it.
+pub(crate) fn targets_over_nothing(
+    checkout: &Path,
+) -> SeamResult<(
+    BTreeMap<TargetProfile, Box<dyn Target>>,
+    profiles::target::adapter::Made,
+)> {
+    let repository = || {
+        Err(SeamError::absent(
+            &Source::history(checkout.display()),
+            "repository's name, which timber check does not read",
+        ))
+    };
+    let bound = profiles::target::bound(&NoStores::reaching, checkout, repository(), &[])?;
+    let made =
+        profiles::target::adapter::Made::new(Box::new(NoStores::reaching), checkout, repository());
+    Ok((bound, made))
+}
+
 impl Stores for NoStores {
     fn open(&self, _: &Source) -> SeamResult<Box<dyn Store>> {
+        Ok(NoStores::unopened())
+    }
+
+    fn open_for(&self, _: &Source, _: &RepositoryName) -> SeamResult<Box<dyn Store>> {
         Ok(NoStores::unopened())
     }
 }
@@ -1409,6 +1438,7 @@ pub fn bind_in(
             _ => BTreeMap::new(),
         },
         shared: std::sync::Arc::new(timber_core::GitCommand),
+        merges: std::sync::Arc::new(timber_core::GitCommand),
     })
 }
 

@@ -88,6 +88,15 @@ impl Keeping {
         Keeping { bound, roots: kept }
     }
 
+    /// No repository's records: for a read of the store itself, such as the
+    /// repositories it names.
+    pub fn none() -> Keeping {
+        Keeping {
+            bound: String::new(),
+            roots: Vec::new(),
+        }
+    }
+
     /// The records of the repository the binding names, `repository`, read
     /// across `roots`: unreadable naming the landing's remote where the
     /// binding names no owner and name of it, since every event names its
@@ -632,6 +641,71 @@ impl<'a> LiveDriveStore<'a> {
     pub fn read_now(&self) -> SeamResult<Read> {
         self.read()
             .map_err(|said| self.unreadable("the store, never read from its source", said))
+    }
+
+    /// Every repository that a publish or a promotion of the store names,
+    /// ordered by owner and then by name, whatever repository's records the
+    /// drive store keeps: none where the store names none, and unreadable
+    /// with the sync's words where the store was never read from its
+    /// source, never none.
+    pub fn repositories(&self) -> SeamResult<Vec<RepositoryName>> {
+        let what = "the repositories the store names";
+        self.read().map_err(|said| self.unreadable(what, said))?;
+        let mut named = self
+            .rows(
+                "select repository from publishes union select repository from promotions",
+                what,
+            )?
+            .iter()
+            .map(|row| {
+                let spelled = row
+                    .get("repository")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                spelled
+                    .split_once('/')
+                    .map(|(owner, name)| RepositoryName {
+                        owner: owner.to_string(),
+                        name: name.to_string(),
+                    })
+                    .ok_or_else(|| {
+                        self.unreadable(what, format!("{spelled:?} names no owner and name"))
+                    })
+            })
+            .collect::<SeamResult<Vec<RepositoryName>>>()?;
+        named.sort();
+        Ok(named)
+    }
+
+    /// Every channel that a promotion of the repository names, across its
+    /// roots, ordered by component and then by name: none where none has
+    /// moved, and unreadable with the sync's words where the store was
+    /// never read from its source, never none.
+    pub fn channels(&self) -> SeamResult<Vec<ChannelId>> {
+        let what = "the channels the store names";
+        self.read().map_err(|said| self.unreadable(what, said))?;
+        let roots: Vec<String> = self.keeping.roots().iter().map(|r| literal(r)).collect();
+        self.rows(
+            &format!(
+                "select distinct component, channel from promotions where repository in ({}) \
+                 order by component, channel",
+                roots.join(", ")
+            ),
+            what,
+        )?
+        .iter()
+        .map(|row| {
+            let text = |column: &str| {
+                row.get(column)
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| self.unreadable(what, format!("a promotion names no {column}")))
+            };
+            Ok(ChannelId::new(
+                Some(ComponentName::new(text("component")?)),
+                ChannelName::new(text("channel")?),
+            ))
+        })
+        .collect()
     }
 
     /// The publishes held of `component`, or of every component, in the
@@ -1217,6 +1291,7 @@ fn fork(chain: &[(Envelope, Option<Digest>)]) -> Option<Why> {
 mod tests {
     use weir_resident::kit::{self, Kit, Setup};
 
+    use super::super::conformance;
     use super::super::open::{self, LOCAL};
     use super::*;
 
@@ -1390,6 +1465,101 @@ mod tests {
             assert_eq!(written.len(), 2, "{written:?}");
             assert_eq!(written[0]["repository"], "acme/app");
             assert_eq!(written[1]["repository"], "acme/site");
+        });
+    }
+
+    /// A publish of `version` of `lib`.
+    fn publish(version: &str) -> Record {
+        Record::Publish(Publish {
+            component: ComponentName::new("lib"),
+            version: Version::new(version),
+            tag: format!("lib-v{version}"),
+            revision: Revision::new("4f2a9c1"),
+            branch: Branch::new("main"),
+            index: Digest::of(version.as_bytes()),
+            store: Source::new(Seam::Store, "layout, /srv/timber"),
+            notes: None,
+            link: None,
+        })
+    }
+
+    fn of(component: &str, channel: &str) -> ChannelId {
+        ChannelId::new(
+            Some(ComponentName::new(component)),
+            ChannelName::new(channel),
+        )
+    }
+
+    /// Two repositories, one that only publishes and one that only
+    /// promotes, are both named, in order, whichever's records are kept.
+    #[test]
+    fn names_each_repository_that_publishes_or_promotes() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let reading = Reading::new(kit.state(), &local(), false);
+            let (app, site) = (
+                Keeping::new(&repository("App"), &[]),
+                Keeping::new(&repository("Site"), &[]),
+            );
+            let (app, site) = (
+                LiveDriveStore::new(&store, &app, &reading),
+                LiveDriveStore::new(&store, &site, &reading),
+            );
+            assert_eq!(app.repositories(), Ok(vec![]));
+            assert_eq!(app.channels(), Ok(vec![]));
+            let next = of("lib", "next");
+            site.append(&next, &conformance::nth(&next, 1), None)
+                .await
+                .unwrap();
+            for version in ["0.1.0", "0.2.0"] {
+                app.record(&publish(version)).await.unwrap();
+            }
+            let named: Vec<String> = site
+                .repositories()
+                .unwrap()
+                .iter()
+                .map(RepositoryName::to_string)
+                .collect();
+            assert_eq!(named, ["acme/app", "acme/site"]);
+            assert_eq!(app.repositories(), site.repositories());
+            assert_eq!(app.channels(), Ok(vec![]), "app promoted nothing");
+            assert_eq!(site.channels(), Ok(vec![next]));
+        });
+    }
+
+    /// A repository that moved has the channels of each of its roots, each
+    /// once, and another repository's are not among them.
+    #[test]
+    fn names_the_channels_of_every_root_once() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let reading = Reading::new(kit.state(), &local(), false);
+            let old = Keeping::new(&repository("Old"), &[]);
+            let both = Keeping::new(&repository("App"), &[repository("Old")]);
+            let site = Keeping::new(&repository("Site"), &[]);
+            let [old, both, site] =
+                [&old, &both, &site].map(|kept| LiveDriveStore::new(&store, kept, &reading));
+            let (next, slow, web) = (of("lib", "next"), of("lib", "slow"), of("web", "next"));
+            let first = conformance::nth(&next, 1);
+            old.append(&next, &first, None).await.unwrap();
+            old.append(&web, &conformance::nth(&web, 1), None)
+                .await
+                .unwrap();
+            both.append(&slow, &conformance::nth(&slow, 1), None)
+                .await
+                .unwrap();
+            both.append(&next, &conformance::nth(&next, 2), Some(&first.digest()))
+                .await
+                .unwrap();
+            let other = of("app", "other");
+            site.append(&other, &conformance::nth(&other, 1), None)
+                .await
+                .unwrap();
+            assert_eq!(
+                both.channels(),
+                Ok(vec![next.clone(), slow.clone(), web.clone()])
+            );
+            assert_eq!(old.channels(), Ok(vec![next, web]));
         });
     }
 

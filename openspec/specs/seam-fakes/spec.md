@@ -659,6 +659,17 @@ nothing.
 - **WHEN** the core asks the fake build to restore an output no test scripted at the revision
 - **THEN** the answer is absent naming the output
 
+### Requirement: The fake policy answers the commit of timber's action a test sets
+
+The fake policy SHALL answer, at every revision, the commit of timber's
+action that a test sets, and none where the test sets none. It SHALL
+record each call and let a test script its answer unreadable.
+
+#### Scenario: A commit set
+
+- **WHEN** a test sets `ac1f56638787cfcb935fb41984584ae95ca201f5` as timber's action's commit, and an apply reads the policy
+- **THEN** the fake policy answers that commit, and its calls name the revision
+
 ### Requirement: The fake policy answers the workflow's policy that a test sets
 
 The fake policy SHALL answer, for timber's workflow, the channel

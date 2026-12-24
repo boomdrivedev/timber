@@ -587,6 +587,7 @@ mod tests {
 
     use super::*;
     use crate::commands::serve::drive_store::Leading;
+    use crate::commands::serve::host::Host;
     use crate::profiles::drive_store::drive::conformance::nth;
     use crate::profiles::drive_store::drive::job::stand_ins::{self, standing_in, token_endpoint};
     use crate::profiles::drive_store::drive::open::{local, HOST_TOML};
@@ -732,11 +733,12 @@ mod tests {
             .unwrap(),
         );
         let listener = UnixListener::bind(state.join(SOCKET)).unwrap();
+        let host = Host::of_state(state);
         let served = Arc::clone(&leading);
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
-                let served = Arc::clone(&served);
-                std::thread::spawn(move || served.serve(stream));
+                let (served, host) = (Arc::clone(&served), host.clone());
+                std::thread::spawn(move || served.serve(stream, &host));
             }
         });
         leading
