@@ -7,25 +7,21 @@
 //! path of the closure: the paths are the Nix binary cache's.
 //!
 //! The profile reads the verified version's index with [`index`], finds
-//! the artifact of an output in it with [`file_of`], reads its bytes with
-//! [`bytes`], each through its own store binding by digest
+//! the artifact of an output in it with [`IndexMeta::file_of`], reads its
+//! bytes with [`bytes`], each through its own store binding by digest
 //! (a-reconciler-verifies-before-every-apply,
 //! every-act-resolves-a-name-to-a-digest-first), and reads them into the
 //! closure's roots with [`roots`]; each answers what it found wanting, in
-//! the asking profile's name. The first three are the target family's
-//! [`file_artifact`], called with a closure file's words; the closure's
-//! form is this module's (each-seam-is-reached-through-one-interface). It
+//! the asking profile's name. [`index`] and [`bytes`] are the target
+//! family's [`file_artifact`], called with a closure file's words; the
+//! closure's form is this module's (each-seam-is-reached-through-one-interface). It
 //! is the profile's own code and links no crate of Nix's.
 
 use std::collections::HashMap;
 use std::fmt;
 
-use timber_seams::{
-    Artifact, IndexMeta, OutputName, SeamError, SeamResult, Source, Store, Verified, Why,
-};
+use timber_seams::{Artifact, IndexMeta, SeamError, SeamResult, Source, Store, Verified, Why};
 
-#[cfg(test)]
-use super::file_artifact::FILE;
 use super::file_artifact::{self, Words};
 
 /// Where a Nix store holds its paths unless `NIX_STORE_DIR` names
@@ -95,12 +91,6 @@ fn store_dir_of(given: Option<String>) -> String {
 /// every-act-resolves-a-name-to-a-digest-first).
 pub fn index(store: &dyn Store, version: &Verified, source: &Source) -> SeamResult<IndexMeta> {
     file_artifact::index(store, version, source)
-}
-
-/// The file projection's artifact of `output` among those `index`
-/// names, where it names one.
-pub fn file_of<'a>(index: &'a IndexMeta, output: &OutputName) -> Option<&'a Artifact> {
-    file_artifact::file_of(index, output)
 }
 
 /// The bytes of the closure file `artifact`, read through `store` by the
@@ -223,7 +213,7 @@ fn refused(source: &Source, said: String) -> SeamError {
 mod tests {
     use proptest::prelude::*;
     use proptest::sample::Index;
-    use timber_seams::{ArtifactMeta, Digest, Ecosystem, EcosystemName, Seam, Version};
+    use timber_seams::{ArtifactMeta, Digest, Ecosystem, EcosystemName, Seam, Version, FILE};
 
     use super::*;
 

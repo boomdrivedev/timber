@@ -9,11 +9,12 @@ use std::rc::Rc;
 
 use serde_json::json;
 use timber_core::{verify, Published, Told, Verified};
-use timber_fakes::{FakeLanding, Fault, LandingOp, PolicyOp, StoreOp, Times};
+use timber_fakes::{FakeLanding, FakeSigner, Fault, LandingOp, PolicyOp, StoreOp, Times};
 use timber_seams::{
-    ActionCommit, AskedOf, Audience, Check, Claim, ClaimKind, DeclaredInstallation, Envelope, Held,
-    Manifest, NamedSigner, Outcome, Policy, PolicyChannels, Required, RequiredClaim, Revision,
-    Seam, SeamError, SeamResult, SignerId, Store, Verdict,
+    ActionCommit, Approvers, AskedOf, Asker, Audience, Cause, ChannelId, ChannelName, Check, Claim,
+    ClaimKind, DeclaredInstallation, Envelope, Held, Manifest, Moved, NamedSigner, Outcome, Policy,
+    PolicyChannels, Promotion, Required, RequiredClaim, Revision, Satisfied, Seam, SeamError,
+    SeamResult, Signer, SignerId, Store, Verdict,
 };
 
 use crate::core::publish::{one, passing_with, tasks_passed, version_of, VERSION};
@@ -68,6 +69,24 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             run: claims_that_cannot_be_read,
         },
         // Below this line a later unit adds its scenarios; nothing above it changes.
+        Scenario {
+            name: "a landing that names its judging revision",
+            plays: None,
+            cites: &[65],
+            run: a_landing_that_names_its_judging_revision,
+        },
+        Scenario {
+            name: "a dropped signer's claim a move counted",
+            plays: None,
+            cites: &[9, 65],
+            run: a_dropped_signers_claim_a_move_counted,
+        },
+        Scenario {
+            name: "a dropped signer's claim no move counted",
+            plays: None,
+            cites: &[9, 65],
+            run: a_dropped_signers_claim_no_move_counted,
+        },
     ]
 }
 
@@ -360,6 +379,11 @@ impl Policy for Watched<'_> {
     fn declarations(&self, revision: &Revision) -> SeamResult<timber_seams::Declarations> {
         self.inner.declarations(revision)
     }
+
+    fn signers(&self, revision: &Revision) -> SeamResult<Vec<timber_seams::NamedSigner>> {
+        self.inner.signers(revision)
+    }
+
     fn signed_over(&self, revision: &Revision) -> SeamResult<timber_seams::SignedOver> {
         self.inner.signed_over(revision)
     }
@@ -389,8 +413,20 @@ impl Policy for Watched<'_> {
     }
 }
 
+/// A version whose landing names no judging revision, so its own revision
+/// judged it: the policy for the audience is asked once, there, after the
+/// landing said it is landed (the-policy-is-read-from-a-landed-revision).
 fn the_policy_read_at_the_landed_revision(world: &FakeWorld) {
     published(world);
+    let landing = ok(
+        timber_seams::Landing::landed(&world.fakes.landing, &world.main, &world.head),
+        "the landing",
+    );
+    assert!(landing.landed, "{landing:?}");
+    assert_eq!(
+        landing.judging, None,
+        "the landing names a judging revision"
+    );
     let repo = world.repo();
     let later = repo.commit(
         &[(POLICY_FILE, &format!("{POLICY}\n# A later rule.\n"))],
@@ -420,12 +456,12 @@ fn the_policy_read_at_the_landed_revision(world: &FakeWorld) {
         "verify read another revision"
     );
 
-    // The declarations are the landed head's; the policy for the
-    // audience is the version's revision's, asked once, and the keys that
-    // it was read without are asked at that revision alone.
+    // The declarations, the channels and the signers' entries are the landed
+    // head's; the policy for the audience is the version's revision's, asked
+    // once, and the keys that it was read without are asked at that revision
+    // alone.
     let (keys, asked): (Vec<_>, Vec<_>) = world.fakes.policy.calls()[before..]
         .iter()
-        .filter(|c| c.op != PolicyOp::Declarations)
         .cloned()
         .partition(|c| c.op == PolicyOp::UnknownKeys);
     for keys in &keys {
@@ -435,8 +471,13 @@ fn the_policy_read_at_the_landed_revision(world: &FakeWorld) {
             "the unknown keys were asked at another revision than the version's"
         );
     }
+    let (asked, at_head): (Vec<_>, Vec<_>) =
+        asked.into_iter().partition(|c| c.op == PolicyOp::PolicyFor);
     assert_eq!(asked.len(), 1, "the policy was asked {} times", asked.len());
-    assert_eq!(asked[0].op, PolicyOp::PolicyFor);
+    for call in &at_head {
+        assert_eq!(call.given["revision"], later.as_str(), "{call:?}");
+    }
+    assert_eq!(verified.policy_at, world.head);
     assert_eq!(
         asked[0].given["revision"],
         world.head.as_str(),
@@ -448,6 +489,109 @@ fn the_policy_read_at_the_landed_revision(world: &FakeWorld) {
         seen[0].contains(&(world.head.clone(), true)),
         "the policy was asked before the landing said the revision is landed: {seen:?}"
     );
+}
+
+/// A version whose landing names a judging revision: the policy for
+/// acceptance is asked once, there, and the answer names it
+/// (each-check-of-a-move-works-out-the-acceptance).
+fn a_landing_that_names_its_judging_revision(world: &FakeWorld) {
+    published(world);
+    let landing = &world.fakes.landing;
+    landing.land_judged(&world.main, &world.head, &world.start);
+    let before = world.fakes.policy.calls().len();
+    let verified = verified(world);
+    assert_eq!(
+        (&verified.revision, &verified.policy_at),
+        (&world.head, &world.start)
+    );
+    let asked: Vec<_> = world.fakes.policy.calls()[before..]
+        .iter()
+        .filter(|c| c.op == PolicyOp::PolicyFor)
+        .map(|c| (c.given["audience"].clone(), c.given["revision"].clone()))
+        .collect();
+    assert_eq!(asked, [(json!("acceptance"), json!(world.start))]);
+}
+
+/// The head published, `beta` promoted by the host moved to it by `signer`,
+/// main's CI job, counting its provenances, and the landed head then listing
+/// their signer no more; how verify tells each provenance.
+fn dropped_after_a_move_by(world: &FakeWorld, signer: &str) -> Vec<Told> {
+    let published = published(world);
+    let (version, index) = version_of(&published);
+    let counted = provenances(&verified(world))
+        .iter()
+        .map(|told| told.envelope.clone())
+        .collect();
+    let beta = ChannelId::new(None, ChannelName::new("beta"));
+    world.fakes.policy.require(
+        Audience::Channel(beta.clone()),
+        Required::Channel {
+            claims: vec![],
+            bound_to: None,
+            promoted_by: vec![named(HOST, &[ClaimKind::Promotion], &[])],
+            approvers: Approvers::NoneNamed(vec![]),
+        },
+    );
+    world.fakes.policy.auto(&beta, false);
+    let promotion = Promotion {
+        channel: beta.name.clone(),
+        component: beta.component_name(),
+        to: Moved {
+            version: version.clone(),
+            index: index.clone(),
+        },
+        from: None,
+        predecessor: None,
+        asked_by: Some(SignerId::new(signer)),
+        asker: Some(Asker::Ci),
+        cause: Some(Cause::Publish {
+            revision: world.head.clone(),
+            index: index.clone(),
+        }),
+        policy: Satisfied {
+            revision: world.head.clone(),
+            claims: counted,
+        },
+        at: crate::world::WHEN,
+    };
+    let signer = SignerId::new(signer);
+    let theirs = FakeSigner::new();
+    theirs.hold(&signer);
+    theirs.in_run(&signer, Some(&world.main));
+    let claim = promotion.claim(world.head.clone());
+    let envelope = ok(theirs.sign(&claim, &signer), "the move's sign");
+    let drive_store = &world.fakes.drive_store;
+    ok(
+        timber_seams::DriveStore::append(drive_store, &beta, &envelope, None),
+        "the move's append",
+    );
+    let later = world.land_policy(&format!("{POLICY}\n# A signer dropped.\n"));
+    let landing = named(LANDING, &[ClaimKind::Verdict], &["test"]);
+    world.fakes.policy.signers_at(&later, &[landing]);
+    let verified = verified(world);
+    provenances(&verified).into_iter().cloned().collect()
+}
+
+/// `beta`'s move counted the provenances, so they count still
+/// (each-check-of-a-move-works-out-the-acceptance).
+fn a_dropped_signers_claim_a_move_counted(world: &FakeWorld) {
+    let told = dropped_after_a_move_by(world, HOST);
+    assert!(!told.is_empty());
+    for told in told {
+        assert!(told.counts, "a provenance a move counted: {told:?}");
+        assert_eq!(told.made_by, Some(SignerId::new(HOST)));
+    }
+}
+
+/// The one move of `beta` is by none of its promoters, so it counted
+/// nothing (offering-is-never-trusting).
+fn a_dropped_signers_claim_no_move_counted(world: &FakeWorld) {
+    let told = dropped_after_a_move_by(world, "stranger");
+    assert!(!told.is_empty());
+    for told in told {
+        assert!(!told.counts, "a dropped signer's provenance: {told:?}");
+        assert_eq!(told.made_by, None);
+    }
 }
 
 fn an_expired_signer(world: &FakeWorld) {

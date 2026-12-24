@@ -293,7 +293,26 @@ fn attic_config(home: &Path, server: &Atticd, token: &str) {
 /// its origin, `env.PATH` set in its table to `bin` before the host's
 /// `PATH`, so its run finds the test's programs first and the process's
 /// own variables are not changed.
-pub fn definition_over(bin: &Path) -> definition::Definition {
+fn definition_over(bin: &Path) -> definition::Definition {
+    definition_with(bin, |_| ())
+}
+
+/// [`definition_over`], its `list` a string, so that timber hands the
+/// script any words a table gives it and the script's own check of them
+/// is what answers.
+pub fn definition_of_any_list(bin: &Path) -> definition::Definition {
+    definition_with(bin, |table| {
+        let list = table
+            .get_mut("settings")
+            .and_then(|settings| settings.get_mut("list"))
+            .and_then(toml::Value::as_table_mut)
+            .expect("timber's own definition holds the setting list");
+        list.insert("type".into(), toml::Value::String("string".into()));
+    })
+}
+
+/// [`definition_over`], its table as `changed` leaves it.
+fn definition_with(bin: &Path, changed: impl FnOnce(&mut toml::Table)) -> definition::Definition {
     let mut file: toml::Table = toml::from_str(nix_cache::DEFINITION).expect("timber's own TOML");
     let table = file
         .get_mut("adapters")
@@ -307,6 +326,7 @@ pub fn definition_over(bin: &Path) -> definition::Definition {
         toml::Value::String(format!("{}:{path}", bin.display())),
     );
     table.insert("env".into(), toml::Value::Table(env));
+    changed(table);
     definition::read(table, nix_cache::NAME, "timber's own nix_cache")
         .unwrap_or_else(|not| panic!("timber's own definition reads: {not}"))
 }
@@ -316,12 +336,17 @@ pub fn definition_over(bin: &Path) -> definition::Definition {
 /// which no run of the definition names, reading each version in `store`,
 /// whatever its record names.
 pub fn adapter_over(bin: &Path, checkout: &Path, store: Layout) -> Adapter {
+    adapter_of(definition_over(bin), checkout, store)
+}
+
+/// [`adapter_over`], over `definition`.
+pub fn adapter_of(definition: definition::Definition, checkout: &Path, store: Layout) -> Adapter {
     let repository = RepositoryName {
         owner: "acme".into(),
         name: "flake".into(),
     };
     Adapter::new(
-        definition_over(bin),
+        definition,
         checkout,
         Ok(repository),
         Reaching {

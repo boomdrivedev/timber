@@ -1123,7 +1123,7 @@ follows.
 
 ### What is in force
 
-`timber policy` shows the one table in force at the branch's landed
+`timber policy` shows the one table in force at the branch's merged
 head, the givens beside your own lines: what acceptance and a layout
 require, then every channel in force, with its policy, `auto` or
 `manual`, the channel it is bound to, whether it takes prereleases, the
@@ -1163,10 +1163,21 @@ channels
     signed for a person by a member of @release, and timber reads no team's members, so no one counts
 ```
 
+Acceptance is shown as a new move to the head's own version is judged by
+it: the claims at the head's judging revision, which is the revision
+whose gate judged the merge, each by those of its signers that the head
+lists. Where a merge names no judging revision, its own is the one.
+Where the two differ, as in a merge that adds a check to `[acceptance]`,
+the line says so, and `--json` carries the revision as `acceptance_at`:
+
+```text
+acceptance, read at 4f2a9c1…, which judged 7b0e3d9…
+```
+
 `--branch` names another governed branch, and `--json` prints the
-answer as one document. It asks the landing and the policy alone and
-writes nothing (60); a head the branch has not landed is refused naming
-both, before the policy is read.
+answer as one document. It asks the landing, the policy and the signed
+policies alone and writes nothing (60); a head the branch has not merged
+is refused naming both, before the policy is read.
 
 ### The policy's move
 
@@ -1238,9 +1249,42 @@ made in no run, as a key's is, or one made on another branch or at
 another revision. A key's move, and a version built on a laptop or on
 another branch, move no channel.
 
-Each move is checked before anything is signed, against the policy as
-it stands at the branch's landed head when it moves, so a policy that
-lands binds every move after it (107). The version is judged artifact
+Each move is checked before anything is signed, against three parts of
+the policy, each read where it binds (107):
+
+| Part | Read at |
+|---|---|
+| `[acceptance]`, the claims each version requires | the version's judging revision, whose gate judged its merge, or the version's own where the merge names none |
+| the channel's own claims, its promoters and its approvers | the branch's merged head when it moves |
+| each signer's entry in `[signers]` | the merged head for a new move; for an apply, the revision its move names, for each claim that move counted |
+
+So a check added to `[acceptance]` binds the versions after it, and a
+claim added to a channel binds its next move, whatever version it moves
+to. Say `0.2.0` is merged, and the next merge adds a check of `lint`:
+
+```toml
+[acceptance]
+require = [
+  { kind = "provenance", signers = ["laptop"] },
+  { kind = "verdict", check = "cli:lint", signers = ["box"] },  # new
+]
+```
+
+`0.2.0` was judged with no `lint`, and still moves to `stable`. The
+versions merged after that one must carry the verdict.
+
+A signer you drop from `[signers]`, or list under a new key, counts for no
+new move from that merge on. Drop `laptop`, which signed the provenance
+of `0.2.0`, and the move of `stable` to it is refused, its words naming
+the head and `laptop`, while an installation on `beta`, which moved to
+`0.2.0` before, is still applied: `beta`'s move counted that provenance.
+To move a version whose signer you dropped, publish a new version.
+
+A provenance that names the policy its publish was judged by is held to
+it: where that is another file than the one `[acceptance]` was read from,
+the version is refused, naming both digests, and no later claim mends it.
+
+The version is judged artifact
 by artifact against the claims each version requires, `[acceptance]`'s
 `require`, and then the channel's own, in the policy's order; the first
 found wanting refuses that channel, naming the artifact and the claim
@@ -1335,10 +1379,11 @@ A person's move is asked, signed by a member, and recorded.
 `timber promote 0.2.0 --to stable` asks the move of `stable` to 0.2.0
 of the one component, or of the one `--component` names, under the
 policy for that component's `stable` as it stands at the branch's
-landed head; a channel the policy does not list for the component is
+merged head; a channel the policy does not list for the component is
 absent, naming both (125, 131). The ask checks the move as every check
 does but for its signature: the version is judged against the claims
-each version requires and then every claim the channel requires, the
+each version requires, as its judging revision holds them, and then every
+claim the channel requires at the merged head, the
 first found wanting named with the signers that may make it (31, 58);
 a channel bound to another, as `stable` is to `beta`, takes only a
 version `beta` has held, now or before (37); and for a channel bound to
@@ -1360,9 +1405,10 @@ teams. Their signature is a Sigstore bundle.
 
 `timber promote --signed yes.sigstore.json` records it. It checks the
 signed move as each apply would, its signature through the channel's
-counted approvers under the root at the landed head, a member's alone, made in
-no CI job's run, and judges the version at the landed head, so a policy
-that landed after the ask binds it; a move a key signed for a person is
+counted approvers under the root at the merged head, a member's alone, made in
+no CI job's run, and judges the version as the ask did, the channel's
+claims and each signer read at the merged head, so a change of either
+that merged after the ask binds it; a move a key signed for a person is
 refused naming the signer, saying a person's move is signed by a member
 (9, 32). It then appends the bundle's move to the chain as the member
 made it, before `stable`'s name moves in the store (33), and prints the

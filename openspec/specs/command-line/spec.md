@@ -251,13 +251,13 @@ cannot be bound (114).
 
 ### Requirement: Policy shows the policy in force
 
-`timber policy` SHALL take `--branch` (by default `main`) and
-`--json`, and SHALL print, at the branch's landed head, the policy for
-acceptance, the claims each version requires, and the policy for a
-layout, and every channel the channels answer lists, the givens beside
-the repository's own, each with its component, its policy, its binding,
-whether it takes prereleases, the claims its policy requires, its
-promoters and who may sign a person's move of it (C.10, 131, 82).
+`timber policy` SHALL take `--branch` (by default `main`) and `--json`,
+and SHALL print the policy for acceptance, and at the branch's landed
+head the policy for a layout and every channel the channels answer
+lists, the givens beside the repository's own, each with its component,
+its policy, its binding, whether it takes prereleases, the claims its
+policy requires, its promoters and who may sign a person's move of it
+(C.10, 131, 82).
 
 #### Scenario: The givens beside a line
 
@@ -553,13 +553,13 @@ and its JSON SHALL carry it as `cache` (145, C.10).
 ### Requirement: Verify names a listing that no bound signer profile reads
 
 `timber verify` SHALL answer unreadable, naming the signer and its
-listing, where the policy at the landed revision lists a signer whose
+listing, where an entry it counts a claim through lists a signer whose
 verifier no signer profile the host binds reads, and SHALL exit 3
 (58, `a-listed-signer-that-cannot-be-read-is-unreadable`).
 
 #### Scenario: A signer listed by a key named hello
 
-- **WHEN** the built binary runs `timber verify 0.1.0 --json` on a host binding the host key and the key service, where the policy file at the version's landed revision lists `[signers.x]` with `key = "hello"` among the signers its acceptance requires
+- **WHEN** the built binary runs `timber verify 0.1.0 --json` on a host binding the host key and the key service, where the policy file at the branch's landed head, which is the version's revision, lists `[signers.x]` with `key = "hello"` among the signers its acceptance requires
 - **THEN** it prints an unreadable answer naming `x` and `hello`, and exits 3
 
 ### Requirement: Each command that records or reads takes its drive
@@ -1107,3 +1107,48 @@ and with what follows for the version.
 
 - **WHEN** the registry of a version taken does not answer
 - **THEN** the text names that version, the registry's words, and says that the new version counts as new to every repository that uses it, and the exit is the publish's own
+
+### Requirement: Policy shows the acceptance that judges the landed head's version
+
+`timber policy` SHALL show the policy for acceptance as a new move to the
+landed head's version is judged by it: the claims at that landing's
+judging revision, or at the landed head where the landing names none,
+each with its signers' entries at the landed head
+(`each-check-of-a-move-works-out-the-acceptance`). It SHALL name
+the revision the claims were read at, and `--json` SHALL carry it as
+`acceptance_at`.
+
+#### Scenario: A landing that adds a claim
+
+- **WHEN** the branch's landed head `7b0e3d9` adds a review to `[acceptance]` and names `4f2a9c1` as its judging revision
+- **THEN** `timber policy` shows acceptance without the review, saying it was read at `4f2a9c1`, which judged `7b0e3d9`, and with `--json` `acceptance_at` is `4f2a9c1`
+
+#### Scenario: A head that names no judging revision
+
+- **WHEN** the landed head's landing names no judging revision
+- **THEN** the acceptance shown is the landed head's own, and `acceptance_at` is the landed head
+
+#### Scenario: A signer the head no longer lists
+
+- **WHEN** `4f2a9c1` requires provenance by `laptop` and by `main`, and the head lists `main` alone
+- **THEN** acceptance shows the provenance by `main` alone
+
+#### Scenario: No signer left
+
+- **WHEN** `4f2a9c1` requires provenance by `laptop` alone, and the head does not list it
+- **THEN** acceptance shows the provenance as counted by no signer
+
+#### Scenario: A judging revision with no acceptance
+
+- **WHEN** `4f2a9c1` holds no `[acceptance]`
+- **THEN** the acceptance is shown absent naming `4f2a9c1`, the other parts are shown, and the exit is 0
+
+### Requirement: Verify names the revision it read the policy at
+
+`timber verify` SHALL name, in its first line and in its JSON as
+`policy_at`, the revision it read the audience's policy at.
+
+#### Scenario: Acceptance at a judging revision
+
+- **WHEN** `timber verify 0.2.0` runs, and `0.2.0`'s landing names `4f2a9c1` as its judging revision
+- **THEN** the first line says the policy for acceptance was read at `4f2a9c1`, and with `--json` `policy_at` is `4f2a9c1`

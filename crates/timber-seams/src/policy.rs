@@ -892,7 +892,9 @@ pub trait Policy {
     /// its components, each output's build task where one is named, the
     /// version rule and each component's projections;
     /// [`Declarations::one_component`] where it declares no component
-    /// (a-version-belongs-to-a-declared-component). The core and the
+    /// (a-version-belongs-to-a-declared-component), naming in `lacks` the
+    /// policy file a revision that holds none lacks, as the profile names
+    /// it, and none for a revision that holds one. The core and the
     /// build take them from this answer, and only the policy profile
     /// reads them
     /// (`the-policy-seam-answers-the-repositorys-declarations`).
@@ -905,6 +907,14 @@ pub trait Policy {
     /// checkout; unreadable where the policy is
     /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
     fn signed_over(&self, revision: &Revision) -> SeamResult<SignedOver>;
+
+    /// Each signer the policy at `revision` names, with its verifier and
+    /// what it may claim, once each, in the order the policy names them,
+    /// as every other answer of that revision carries it; an empty list,
+    /// never absent, where it names none or the revision holds no policy
+    /// (a-claim-counts-only-through-a-signer-the-policy-names,
+    /// each-check-of-a-move-works-out-the-acceptance).
+    fn signers(&self, revision: &Revision) -> SeamResult<Vec<NamedSigner>>;
 
     /// The repository's first policy reached from `revision`, a landed
     /// revision: the oldest revision on its first-parent line, `revision`
@@ -968,6 +978,10 @@ impl<P: Policy + ?Sized> Policy for &P {
 
     fn signed_over(&self, revision: &Revision) -> SeamResult<SignedOver> {
         (**self).signed_over(revision)
+    }
+
+    fn signers(&self, revision: &Revision) -> SeamResult<Vec<NamedSigner>> {
+        (**self).signers(revision)
     }
 
     fn first_counted(&self, revision: &Revision) -> SeamResult<Option<Revision>> {

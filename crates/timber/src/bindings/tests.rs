@@ -1324,6 +1324,7 @@ fn remote_read(
     match landing.landed(&timber_seams::Branch::new("main"), head) {
         Ok(timber_seams::IsLanded {
             landed: true,
+            judging: None,
             read: timber_seams::Read::Source,
         }) => None,
         Err(SeamError::Unreadable(u)) => Some(remote_named(host, &u.said.unwrap_or_default())),

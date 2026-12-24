@@ -2221,6 +2221,45 @@ never absent, where it names none or the revision holds no policy
 - **WHEN** the policy at the head names no commit of timber's action
 - **THEN** the answer is none
 
+### Requirement: Landed names the revision whose gate judged the landing
+
+With a yes, landed SHALL also answer the judging revision: the revision
+that the landed commit names as the one whose gate judged its landing,
+on its first-parent line, or none where it names none. A no SHALL name
+none (77, `the-policy-is-read-from-a-landed-revision@8d7c35e05ae1`). The
+answer's JSON SHALL carry the revision as `judging`, and SHALL leave the
+key out where it names none, so an answer without it reads back as one
+that names none.
+
+#### Scenario: A landing that names its judging revision
+
+- **WHEN** landed answers yes for a revision whose landing commit names `4f2a9c1` as its judging revision, and the answer is read back from its JSON
+- **THEN** it reads back landed, naming `4f2a9c1` as its judging revision
+
+#### Scenario: An answer that names none
+
+- **WHEN** an answer of landed whose JSON holds no `judging` key is read
+- **THEN** it reads as one that names no judging revision
+
+### Requirement: The declarations name the policy file a revision lacks
+
+The policy seam's declarations SHALL say, for a revision that holds no
+policy file, which file the revision lacks, as the policy profile names
+it, beside the one component that such a revision declares; and SHALL
+name no file for a revision that holds one
+(`the-policy-seam-answers-the-repositorys-declarations`). The answer's
+JSON SHALL leave the key out where it names none.
+
+#### Scenario: A revision with no policy file
+
+- **WHEN** the policy file profile is asked the declarations of a revision whose tree holds no `.config/timber.toml`
+- **THEN** it answers the one component `repository`, saying the revision lacks `.config/timber.toml`
+
+#### Scenario: A revision with a policy file
+
+- **WHEN** the policy file profile is asked the declarations of a revision whose tree holds `.config/timber.toml`
+- **THEN** its answer names no file the revision lacks
+
 ### Requirement: A policy's landing is a kind of claim
 
 `policy_landing` SHALL be a kind of claim, written under timber's
@@ -2301,6 +2340,65 @@ of that operation alone, and SHALL keep none after it. desired and
 
 - **WHEN** the core asks an apply of an installation whose target answered `CF_PRODUCTION`
 - **THEN** the target is handed the value of `CF_PRODUCTION` and no other credential, and its debug form holds no value
+
+### Requirement: A target answers which of its settings name outputs
+
+A target SHALL answer, for an installation, each setting it reads whose
+value names an output or a list of outputs: its key, whether the table
+must give it, and the outputs named, its default's where the table gives
+none, in order by key. It SHALL read its own settings alone, run nothing
+and open no credential, answer none where no setting names an output, and
+answer unreadable naming the key, as desired does, where it cannot read
+its settings.
+
+#### Scenario: The files of a GitHub release
+
+- **WHEN** the GitHub release target is asked of an installation whose table names the files `app-arm64.tar.gz` and `app-x64.tar.gz` to attach
+- **THEN** it answers that one setting, required, with both outputs, and `gh` is not run
+
+#### Scenario: Dash0's dashboards
+
+- **WHEN** the Dash0 target is asked of an installation whose table names `dashboards = ["overview"]`
+- **THEN** it answers `dashboards`, required, with `overview`
+
+#### Scenario: The Nix cache's list
+
+- **WHEN** the Nix cache target is asked of an installation whose table names `list = "set-x86_64-linux"`
+- **THEN** it answers `list`, required, with `set-x86_64-linux`
+
+#### Scenario: A clan machine's closure
+
+- **WHEN** the clan target is asked of an installation whose table names `machine = "srv"` and `closure = "srv-closure"`
+- **THEN** it answers `closure`, required, with `srv-closure`
+
+#### Scenario: An archive left to its default
+
+- **WHEN** the `cloudflare_workers` target is asked of an installation of `site` whose table names no `archive`
+- **THEN** it answers `archive`, not required, with `site.tar.gz`
+
+#### Scenario: An adapter of no output
+
+- **WHEN** the `alchemy` target is asked of an installation
+- **THEN** it answers no setting
+
+### Requirement: The policy answers the signers it names
+
+The policy SHALL answer, for a revision, each signer its policy names,
+with its verifier and what it may claim, once each, in the order the
+policy names them, as every other answer of that revision carries the
+signer. A revision that holds no policy, or whose policy names no
+signer, SHALL answer an empty list, never absent
+(`a-claim-counts-only-through-a-signer-the-policy-names`).
+
+#### Scenario: The signers at two revisions
+
+- **WHEN** one revision's policy names `laptop` and `main`, and a later one's names `main` alone under another key
+- **THEN** the first answers `laptop` and `main`, and the later answers `main` with its new key
+
+#### Scenario: A revision with no policy
+
+- **WHEN** the signers are asked at a revision that holds no policy
+- **THEN** the answer is an empty list
 
 ### Requirement: The policy answers for an older revision
 

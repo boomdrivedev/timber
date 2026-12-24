@@ -516,7 +516,7 @@ impl<'a> Changelog<'a> {
 /// rebuild recovers the commits they were rendered from: its tag among
 /// `tags`, those the landed `head` reaches, its revision landed on
 /// `head`'s branch, the commits the version rule derives there under the
-/// policy there, rendered by the rule's tool under the template there
+/// declarations its publish read, rendered by the rule's tool under the template there
 /// (the-version-is-derived-from-history-after-the-landing,
 /// every-record-is-readable-with-no-timber-process-running,
 /// a-versions-notes-are-rendered-by-the-version-rules-tool). A tag the

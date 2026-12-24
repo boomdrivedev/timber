@@ -169,7 +169,13 @@ pub(super) fn text(out: &mut dyn Write, answer: &SeamResult<Followed>) -> io::Re
                 write!(out, "  ")?;
                 promote::text(out, &Ok(promoted.clone()))?;
             }
-            Ok(After::Waits(waits)) => writeln!(out, "  {channel} {waits}")?,
+            Ok(After::Waits {
+                waits,
+                unknown_keys,
+            }) => {
+                writeln!(out, "  {channel} {waits}")?;
+                render::left_out(out, "    ", unknown_keys)?;
+            }
             Ok(After::Held { reports }) => {
                 let each: Vec<String> = reports
                     .iter()

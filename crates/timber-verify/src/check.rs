@@ -1,9 +1,11 @@
 //! The one check of a move, which the policy's move, a person's move and
 //! each apply call, so the three never differ
 //! (a-channel-move-is-signed-by-whoever-makes-it): the version judged
-//! artifact by artifact against the claims each version requires and
-//! then the channel's own, at the governed branch's landed head
-//! (the-policy-is-read-from-a-landed-revision,
+//! artifact by artifact against the claims each version requires, read at
+//! the judging revision of the version's landed revision, and then the
+//! channel's own, read at the governed branch's landed head
+//! (each-check-of-a-move-works-out-the-acceptance,
+//! the-policy-is-read-from-a-landed-revision,
 //! a-version-with-one-refused-artifact-is-refused-whole,
 //! every-act-resolves-a-name-to-a-digest-first,
 //! a-claim-counts-only-through-a-signer-the-policy-names). Each
@@ -39,13 +41,14 @@ use serde_json::Value;
 use timber_seams::{
     Approvers, Asker, Audience, Branch, Cause, ChannelId, Claim, ClaimKind, ComponentName,
     DeclaredChannel, Digest, Envelope, Moved, NamedSigner, Outcome, OutputName, Policy, Promotion,
-    Required, RequiredClaim, Revision, Seam, SeamError, SeamResult, Signer, SignerId, Source,
-    TestResult, Unbuilt, Version, Why, BOUND, REPOSITORY_COMPONENT,
+    Required, RequiredClaim, Revision, Satisfied, Seam, SeamError, SeamResult, Signer, SignerId,
+    Source, TestResult, Unbuilt, UnknownKey, Version, Why, BOUND, REPOSITORY_COMPONENT,
 };
 
 use crate::checking::{Chains, Checking};
-use crate::landed::{policy_at, Landed};
-use crate::provenance::Provenance;
+use crate::entries::{Names, SignerEntries};
+use crate::landed::{also, as_of, policy_at, At, Landed};
+use crate::provenance::{self, Provenance};
 use crate::soak::{self, Soak, Soaking};
 use crate::told::{merged, tell, tell_run};
 
@@ -106,6 +109,26 @@ pub enum WhyWanting {
     /// since its start, none where no counted report started it
     /// (a-soak-counts-the-versions-after-it).
     Soaking { ran: Option<u64> },
+    /// No claim came nearer, and the policy at `revision`, the landed head,
+    /// lists no entry of `signer`, whom the requirement names, so no claim
+    /// it made counts for a new move
+    /// (each-check-of-a-move-works-out-the-acceptance).
+    Unlisted {
+        signer: SignerId,
+        revision: Revision,
+    },
+    /// `signer`'s provenance counts and names a policy other than the
+    /// policy file at `revision`, whose digest is `read` and which the
+    /// claims each version requires were read from: `named`, or none where
+    /// its entry gives no SHA-256 digest. No later claim mends it, so such
+    /// a version is refused and never waited on
+    /// (each-check-of-a-move-works-out-the-acceptance).
+    OtherPolicy {
+        signer: SignerId,
+        named: Option<Digest>,
+        read: Digest,
+        revision: Revision,
+    },
 }
 
 /// What one judgment of a version under a channel's policy came to.
@@ -157,6 +180,21 @@ pub fn wanting_words(wanting: &RequiredClaim, why: &WhyWanting) -> String {
             format!("it ran {}", timber_seams::time_run(*ran))
         }
         WhyWanting::Soaking { ran: None } => "no report started it".to_string(),
+        WhyWanting::Unlisted { signer, revision } => {
+            format!("the policy at {revision} lists no signer {signer}")
+        }
+        WhyWanting::OtherPolicy {
+            signer,
+            named,
+            read,
+            revision,
+        } => {
+            let named = named.as_ref().map_or_else(
+                || "a policy by no SHA-256 digest".to_string(),
+                |named| format!("the policy {named}"),
+            );
+            format!("the one by {signer} names {named}, and the policy at {revision} is {read}")
+        }
     };
     format!("{claim}: {why}")
 }
@@ -633,7 +671,7 @@ struct OutputTold {
     by: Vec<Digest>,
 }
 
-/// The outputs the policy at the landed head declares for the version's
+/// The outputs the policy at one revision declares for the version's
 /// component, those of each task it names for them, by the task's name,
 /// and the tasks it names for outputs of other components alone
 /// (a-policy-names-an-outputs-task-never-where-its-files-land).
@@ -645,12 +683,14 @@ struct Declared {
 }
 
 /// A version read for judging: its component, version, revision and
-/// index, the landed head the policy is read at, the claims each version
-/// requires there, the claims attached to its index, each artifact in
+/// index, the landed head the channel's policy is read at, the judging
+/// revision the claims each version requires are read at, those claims, the
+/// claims attached to its index, each artifact in
 /// the index's order with how it was made, the output its counted
 /// provenances tell, and its own claims, the claims
 /// a move counted already, whose expired signers still count
-/// (a-lapsed-signers-signature-is-made-and-expired), the moment it is
+/// (a-lapsed-signers-signature-is-made-and-expired), the entry each claim's
+/// signer is told by ([`SignerEntries`]), the moment it is
 /// judged as of, and whether the policy's move asks.
 #[derive(Clone, Debug)]
 pub struct Judging {
@@ -664,10 +704,25 @@ pub struct Judging {
     /// (a-published-version-stays-where-it-was-published).
     pub store: Source,
     pub policy_at: Revision,
+    /// The judging revision of the version's landed revision, which its
+    /// acceptance and what that names of the declarations are read at
+    /// (each-check-of-a-move-works-out-the-acceptance); the head, where
+    /// the check has no landing to ask.
+    pub acceptance_at: Revision,
+    /// Whether the check has a landing to ask, so `acceptance_at` is the
+    /// version's own judging revision, which a policy its provenance names
+    /// is held to ([`Judging::other_policy`]).
+    judged: bool,
     each_version: Vec<RequiredClaim>,
     on_index: Vec<Envelope>,
     artifacts: Vec<(Digest, Made, Option<OutputTold>, Vec<Envelope>)>,
     counted: Vec<Digest>,
+    entries: SignerEntries,
+    /// Each key that timber does not know and that the policy was read
+    /// without, at the judging revision or at the one a move names, where
+    /// it is below the landed head
+    /// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+    pub unknown_keys: Vec<UnknownKey>,
     at: u64,
     acted: bool,
 }
@@ -681,7 +736,7 @@ pub struct Found {
 }
 
 /// A version to read for judging: its component, version and index, where
-/// it was found, the landed head the policy is read at, the claims a move
+/// it was found, the landed head the channel's policy is read at, the claims a move
 /// counted already, the moment judged as of, and whether the policy's
 /// move asks ([`Judging`]).
 #[derive(Clone, Debug)]
@@ -691,7 +746,7 @@ pub struct Reading<'a> {
     pub version: &'a Version,
     pub index: &'a Digest,
     pub found: Found,
-    pub counted: &'a [Digest],
+    pub counted: Option<&'a Satisfied>,
     pub at: u64,
     pub acted: bool,
 }
@@ -731,12 +786,15 @@ pub struct Counted {
 /// build record it asks ([`Judging::built_for`]), and the version judged
 /// against the claims each version requires and the channel's own, as of
 /// the moment the move names, a claim the move counted counting though its
-/// signer has since expired ([`Judging::judge`], [`for_cause`]). An apply
+/// signer has since expired or the head lists it no longer, through its
+/// entry at the revision the move names ([`Judging::judge`],
+/// [`for_cause`], [`SignerEntries`]). An apply
 /// and a follower's check both ask it, so neither judges a move by rules
 /// of its own
 /// (a-reconciler-verifies-before-every-apply,
 /// a-follower-counts-a-followed-move-only-where-the-publishers-check-would,
 /// a-channel-moves-only-from-the-version-it-is-at,
+/// each-check-of-a-move-works-out-the-acceptance,
 /// a-lapsed-signers-signature-is-made-and-expired).
 pub fn head(checking: &Checking<'_>, head: &Head<'_>) -> SeamResult<Counted> {
     let (branch, promotion) = (head.at_head.branch(), head.promotion);
@@ -753,7 +811,7 @@ pub fn head(checking: &Checking<'_>, head: &Head<'_>) -> SeamResult<Counted> {
             version: &promotion.to.version,
             index: &promotion.to.index,
             found,
-            counted: &promotion.policy.claims,
+            counted: Some(&promotion.policy),
             at: promotion.at,
             acted: false,
         },
@@ -793,10 +851,16 @@ pub fn names_revision(named: &Revision, revision: &Revision) -> SeamResult<()> {
 
 impl Judging {
     /// `version` read for judging: the claims each version requires read at
-    /// the landed head, never at the version's revision, none where the
-    /// policy declares none
-    /// (the-policy-is-read-from-a-landed-revision); then the index, the
-    /// claims attached to it and to each artifact, and each artifact's
+    /// the judging revision of its landed revision
+    /// ([`Versions::judging`](crate::checking::Versions::judging)), so an
+    /// acceptance that lands later binds no version published before it,
+    /// none where the policy there declares none
+    /// (each-check-of-a-move-works-out-the-acceptance,
+    /// the-policy-is-read-from-a-landed-revision); then the entry each
+    /// claim's signer is told by, the head's, or, for a claim a move
+    /// counted already, the one at the revision that move names, once the
+    /// branch is known to have landed it ([`SignerEntries`]); then the
+    /// index, the claims attached to it and to each artifact, and each artifact's
     /// making, told once. No artifact's bytes are read.
     pub fn read(checking: &Checking<'_>, version: Reading<'_>) -> SeamResult<Judging> {
         let Reading {
@@ -809,10 +873,41 @@ impl Judging {
             at,
             acted,
         } = version;
-        let each_version = match policy_at(checking.policy, at_head, &Audience::Acceptance) {
+        let judging = checking.versions.judging()?;
+        let accepted_at: &dyn At = match &judging {
+            Some(judging) => judging,
+            None => at_head,
+        };
+        let head = at_head.revision();
+        let acceptance_at = accepted_at.revision().clone();
+        let accepting = as_of(checking.policy, head, &acceptance_at);
+        let each_version = match policy_at(accepting.as_ref(), accepted_at, &Audience::Acceptance) {
             Ok(required) => required.claims().to_vec(),
             Err(SeamError::Absent(_)) => Vec::new(),
             Err(not) => return Err(not),
+        };
+        let mut unknown_keys = if acceptance_at == *head {
+            Vec::new()
+        } else {
+            accepting.unknown_keys(&acceptance_at)?
+        };
+        let mut entries = SignerEntries::at_head(checking.policy, head, &acceptance_at)?;
+        if let Some(satisfied) = counted {
+            let landed = if satisfied.revision == *head {
+                Some(at_head.clone())
+            } else {
+                checking.versions.landed(&satisfied.revision)?
+            };
+            if let Some(landed) = landed {
+                entries.counted_by(checking.policy, &landed, &satisfied.claims)?;
+                also(&mut unknown_keys, entries.unknown_keys().to_vec());
+            }
+        }
+        let counted = counted.map_or_else(Vec::new, |satisfied| satisfied.claims.clone());
+        let publishers = publishers(&each_version);
+        let publishers = Names {
+            signers: &publishers,
+            read_at: &acceptance_at,
         };
         let meta = checking.versions.index(index)?;
         let on_index = checking.versions.claims_of(index)?;
@@ -821,9 +916,10 @@ impl Judging {
             let claims = checking.versions.claims_of(&artifact.digest)?;
             let (made, output) = made(
                 checking.signers,
-                &each_version,
+                &entries,
+                publishers,
                 &revision,
-                counted,
+                &counted,
                 &artifact.digest,
                 &claims,
             )?;
@@ -835,11 +931,15 @@ impl Judging {
             revision,
             index: index.clone(),
             store,
-            policy_at: at_head.revision().clone(),
+            policy_at: head.clone(),
+            acceptance_at,
+            judged: judging.is_some(),
             each_version,
             on_index,
             artifacts,
-            counted: counted.to_vec(),
+            counted,
+            entries,
+            unknown_keys,
             at,
             acted,
         })
@@ -915,35 +1015,67 @@ impl Judging {
         let wanted: Vec<&RequiredClaim> =
             self.each_version.iter().chain(channel.claims()).collect();
         let each_version = self.each_version.len();
+        if let Some(refused) = self.other_policy(checking, channel)? {
+            return Ok((refused, Vec::new()));
+        }
         let mut met_by_place: Vec<Option<Digest>> = vec![None; channel.claims().len()];
-        let named = merged(&Required::Acceptance {
-            claims: wanted.iter().map(|c| (*c).clone()).collect(),
+        let read_at = |place: usize| {
+            if place < each_version {
+                &self.acceptance_at
+            } else {
+                &self.policy_at
+            }
+        };
+        // Who may have offered an artifact, as each side's claims name them.
+        let accepted = merged(&Required::Acceptance {
+            claims: self.each_version.clone(),
         });
+        let own_named = merged(channel);
+        let named = [
+            Names {
+                signers: &accepted,
+                read_at: &self.acceptance_at,
+            },
+            Names {
+                signers: &own_named,
+                read_at: &self.policy_at,
+            },
+        ];
         let mut claims: Vec<Digest> = Vec::new();
         let mut soaks: Vec<(usize, Result<Digest, WhyWanting>)> = Vec::new();
-        let declared = self.declared(checking.policy, &wanted)?;
+        let (at_judging, at_head) = self.declared_for(checking.policy, &wanted, each_version)?;
+        let declared_by = |place: usize| match &at_head {
+            Some(at_head) if place >= each_version => at_head,
+            _ => &at_judging,
+        };
         for (artifact, made, told, own) in &self.artifacts {
             for (place, wanted) in wanted
                 .iter()
                 .enumerate()
                 .filter(|(_, c)| c.asked_of.asks(*made == Made::Built))
-                .filter(|(_, c)| self.asks(&declared, c, told.as_ref()))
+                .filter(|(place, c)| self.asks(declared_by(*place), c, told.as_ref()))
             {
                 let from = told
                     .as_ref()
-                    .filter(|_| of_a_task(&declared, wanted).is_some())
+                    .filter(|_| of_a_task(declared_by(place), wanted).is_some())
                     .map(|t| t.by.as_slice());
                 let found = if wanted.soak_time.is_some() {
                     match soaks.iter().find(|(p, _)| *p == place) {
                         Some((_, soaked)) => soaked.clone(),
                         None => {
-                            let soaked = self.soaked(checking, wanted)?;
+                            let soaked = self.soaked(checking, wanted, read_at(place))?;
                             soaks.push((place, soaked.clone()));
                             soaked
                         }
                     }
                 } else {
-                    self.found(checking.signers, wanted, artifact, own, from, &named)?
+                    self.found(
+                        checking.signers,
+                        (wanted, read_at(place)),
+                        (artifact, own),
+                        from,
+                        &named,
+                    )?
                 };
                 match found {
                     Ok(envelope) => {
@@ -979,19 +1111,141 @@ impl Judging {
         Ok((Count::Counted { claims }, met))
     }
 
-    /// What the policy at the landed head declares of its components'
-    /// outputs ([`Declared`]), read only where one of `wanted` is a
+    /// The refusal of a version whose provenance names another policy than
+    /// the file its acceptance was read from, asked before any claim: the
+    /// first provenance of the version's revision, in the index's order,
+    /// that names a policy, counts for a provenance required, and gives
+    /// another digest than that file's or none. None where each names that
+    /// file, where no provenance that counts names a policy, whose digest is
+    /// then not asked, and where the check has no landing to ask
+    /// (each-check-of-a-move-works-out-the-acceptance).
+    fn other_policy(
+        &self,
+        checking: &Checking<'_>,
+        channel: &Required,
+    ) -> SeamResult<Option<Count>> {
+        if !self.judged {
+            return Ok(None);
+        }
+        let required: Vec<(&RequiredClaim, &Revision)> = self
+            .each_version
+            .iter()
+            .map(|wanted| (wanted, &self.acceptance_at))
+            .chain(channel.claims().iter().map(|own| (own, &self.policy_at)))
+            .filter(|(wanted, _)| wanted.kind == ClaimKind::Provenance)
+            .collect();
+        let mut read: Option<Digest> = None;
+        for (artifact, _, _, own) in &self.artifacts {
+            for envelope in own {
+                let Some(claim) = Claim::from_envelope(envelope) else {
+                    continue;
+                };
+                if claim.kind != ClaimKind::Provenance || claim.revision != self.revision {
+                    continue;
+                }
+                let policies = provenance::policies(&claim);
+                if policies.is_empty() {
+                    continue;
+                }
+                for (wanted, read_at) in &required {
+                    let names = Names {
+                        signers: &wanted.signers,
+                        read_at,
+                    };
+                    let told = tell(
+                        checking.signers,
+                        &self.entries.of(names, envelope),
+                        artifact,
+                        envelope,
+                        Some(claim.kind),
+                        None,
+                        None,
+                    )?;
+                    let (true, Some(signer)) = (told.counts, told.made_by) else {
+                        continue;
+                    };
+                    if told.expired && !self.counted.contains(&told.envelope) {
+                        continue;
+                    }
+                    let read = match &read {
+                        Some(read) => read,
+                        None => {
+                            let over = self
+                                .policy_as_of(checking.policy, &self.acceptance_at)
+                                .signed_over(&self.acceptance_at)?;
+                            read.insert(over.policy)
+                        }
+                    };
+                    if let Some(named) = policies.iter().find(|named| named.as_ref() != Some(read))
+                    {
+                        return Ok(Some(Count::Wanting {
+                            artifact: artifact.clone(),
+                            wanting: (*wanted).clone(),
+                            why: WhyWanting::OtherPolicy {
+                                signer,
+                                named: named.clone(),
+                                read: read.clone(),
+                                revision: self.acceptance_at.clone(),
+                            },
+                        }));
+                    }
+                    break;
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    /// The policy that this check reads at `revision` ([`as_of`]).
+    fn policy_as_of<'a>(
+        &self,
+        policy: &'a dyn Policy,
+        revision: &Revision,
+    ) -> Box<dyn Policy + 'a> {
+        as_of(policy, &self.policy_at, revision)
+    }
+
+    /// What the declarations say of `wanted`, the claims each version
+    /// requires, the first `each_version` of them, and then the channel's
+    /// own: those at the judging revision for the first, and those at the
+    /// landed head for the second, none where the two revisions are one,
+    /// read once, so each claim is asked by the declarations of the policy
+    /// that requires it (each-check-of-a-move-works-out-the-acceptance,
+    /// the-policy-names-the-artifacts-each-claim-is-asked-of).
+    fn declared_for(
+        &self,
+        policy: &dyn Policy,
+        wanted: &[&RequiredClaim],
+        each_version: usize,
+    ) -> SeamResult<(Declared, Option<Declared>)> {
+        if self.acceptance_at == self.policy_at {
+            return Ok((self.declared(policy, &self.policy_at, wanted)?, None));
+        }
+        let (accepted, own) = wanted.split_at(each_version);
+        Ok((
+            self.declared(policy, &self.acceptance_at, accepted)?,
+            Some(self.declared(policy, &self.policy_at, own)?),
+        ))
+    }
+
+    /// What the policy at `at` declares of its components' outputs
+    /// ([`Declared`]), read only where one of `wanted` is a
     /// verdict of a check; none where the policy declares none
     /// (the-policy-names-the-artifacts-each-claim-is-asked-of,
     /// the-policy-is-read-from-a-landed-revision).
-    fn declared(&self, policy: &dyn Policy, wanted: &[&RequiredClaim]) -> SeamResult<Declared> {
+    fn declared(
+        &self,
+        policy: &dyn Policy,
+        at: &Revision,
+        wanted: &[&RequiredClaim],
+    ) -> SeamResult<Declared> {
         let verdict_of_a_check = wanted
             .iter()
             .any(|c| c.kind == ClaimKind::Verdict && c.check.is_some());
         if !verdict_of_a_check {
             return Ok(Declared::default());
         }
-        let declarations = match policy.declarations(&self.policy_at) {
+        let declarations = match self.policy_as_of(policy, at).declarations(at) {
             Ok(declarations) => declarations,
             Err(SeamError::Absent(_)) => return Ok(Declared::default()),
             Err(not) => return Err(not),
@@ -1068,6 +1322,7 @@ impl Judging {
         &self,
         checking: &Checking<'_>,
         wanted: &RequiredClaim,
+        read_at: &Revision,
     ) -> SeamResult<Result<Digest, WhyWanting>> {
         let (Some(installation), Some(soak_time)) = (&wanted.installation, &wanted.soak_time)
         else {
@@ -1095,7 +1350,11 @@ impl Judging {
                 installation,
                 component: &self.component,
                 follows: &follows,
-                reporters: &wanted.signers,
+                reporters: Names {
+                    signers: &wanted.signers,
+                    read_at,
+                },
+                entries: &self.entries,
                 version: &self.version,
                 soak_time,
                 at: self.at,
@@ -1114,7 +1373,9 @@ impl Judging {
     /// the revision it names
     /// (every-claim-names-its-revision-and-its-build), through a signer
     /// `wanted` names within its reach
-    /// (a-claim-counts-only-through-a-signer-the-policy-names), never from
+    /// (a-claim-counts-only-through-a-signer-the-policy-names), by the entry
+    /// the head gives it, or the move that counted the claim already
+    /// ([`SignerEntries`]), never from
     /// an identity that has expired unless a move counted it
     /// (a-lapsed-signers-signature-is-made-and-expired), and a report only
     /// of the installation `wanted` names. A verdict counts carried in the
@@ -1125,15 +1386,20 @@ impl Judging {
     /// where its body says it passed, of the suite and on the installation
     /// `wanted` names, where it names them, a body of another form counting
     /// for none (stable-moves-once-every-requirement-of-its-policy-holds).
+    /// Where no claim came nearer and the head no longer lists a signer
+    /// `wanted` names, that is why ([`WhyWanting::Unlisted`]).
     fn found(
         &self,
         bound: &[Box<dyn Signer>],
-        wanted: &RequiredClaim,
-        artifact: &Digest,
-        own: &[Envelope],
+        (wanted, read_at): (&RequiredClaim, &Revision),
+        (artifact, own): (&Digest, &[Envelope]),
         from: Option<&[Digest]>,
-        named: &[NamedSigner],
+        named: &[Names<'_>],
     ) -> SeamResult<Result<Digest, WhyWanting>> {
+        let names = Names {
+            signers: &wanted.signers,
+            read_at,
+        };
         if wanted.kind == ClaimKind::Acceptance {
             return Ok(Err(WhyWanting::Missing));
         }
@@ -1168,7 +1434,7 @@ impl Judging {
                         }
                         told.push(tell(
                             bound,
-                            &wanted.signers,
+                            &self.entries.of(names, &carried.envelope),
                             on,
                             &carried.envelope,
                             Some(ClaimKind::Verdict),
@@ -1195,7 +1461,7 @@ impl Judging {
                     }
                     vec![tell(
                         bound,
-                        &wanted.signers,
+                        &self.entries.of(names, envelope),
                         on,
                         envelope,
                         Some(ClaimKind::Test),
@@ -1206,7 +1472,7 @@ impl Judging {
                 kind if kind == claim.kind => {
                     vec![tell(
                         bound,
-                        &wanted.signers,
+                        &self.entries.of(names, envelope),
                         on,
                         envelope,
                         Some(kind),
@@ -1239,17 +1505,22 @@ impl Judging {
                 return Ok(Ok(told.envelope));
             }
         }
-        Ok(Err(near.unwrap_or(WhyWanting::Missing)))
+        Ok(Err(near.unwrap_or_else(|| {
+            match self.entries.unlisted(names) {
+                Some((signer, revision)) => WhyWanting::Unlisted { signer, revision },
+                None => WhyWanting::Missing,
+            }
+        })))
     }
 
     /// Which of `named` made each provenance of the version's revision
-    /// attached to `artifact`.
+    /// attached to `artifact`, each told by its entry ([`SignerEntries`]).
     fn offerers(
         &self,
         bound: &[Box<dyn Signer>],
         artifact: &Digest,
         own: &[Envelope],
-        named: &[NamedSigner],
+        named: &[Names<'_>],
     ) -> SeamResult<Vec<SignerId>> {
         let mut makers = Vec::new();
         for envelope in own {
@@ -1259,9 +1530,15 @@ impl Judging {
             if claim.kind != ClaimKind::Provenance || claim.revision != self.revision {
                 continue;
             }
+            let mut entries: Vec<NamedSigner> = Vec::new();
+            for entry in named.iter().flat_map(|n| self.entries.of(*n, envelope)) {
+                if !entries.iter().any(|held| held.id == entry.id) {
+                    entries.push(entry);
+                }
+            }
             let told = tell(
                 bound,
-                named,
+                &entries,
                 artifact,
                 envelope,
                 Some(claim.kind),
@@ -1368,9 +1645,26 @@ fn unbuilt(
     Ok(Some(near.unwrap_or(Unbuilt::NoProvenance)))
 }
 
+/// The signers `each_version`, the claims each version requires, names for
+/// a provenance, one each.
+fn publishers(each_version: &[RequiredClaim]) -> Vec<NamedSigner> {
+    let mut signers: Vec<NamedSigner> = Vec::new();
+    for signer in each_version
+        .iter()
+        .filter(|c| c.kind == ClaimKind::Provenance)
+        .flat_map(|c| &c.signers)
+    {
+        if !signers.iter().any(|s| s.id == signer.id) {
+            signers.push(signer.clone());
+        }
+    }
+    signers
+}
+
 /// How `artifact` was made, told from the provenance of `revision`
-/// attached to it alone (never to the index), counting only through a
-/// signer the claims each version require name for a provenance, within
+/// attached to it alone (never to the index), counting only through one of
+/// `publishers`, the signers the claims each version requires name for a
+/// provenance, by its entry ([`SignerEntries`]), within
 /// its reach, and not expired unless among `counted`
 /// (a-claim-counts-only-through-a-signer-the-policy-names,
 /// a-lapsed-signers-signature-is-made-and-expired): rendered
@@ -1384,23 +1678,14 @@ fn unbuilt(
 /// (the-policy-names-the-artifacts-each-claim-is-asked-of).
 fn made(
     bound: &[Box<dyn Signer>],
-    each_version: &[RequiredClaim],
+    entries: &SignerEntries,
+    publishers: Names<'_>,
     revision: &Revision,
     counted: &[Digest],
     artifact: &Digest,
     own: &[Envelope],
 ) -> SeamResult<(Made, Option<OutputTold>)> {
-    let mut signers: Vec<NamedSigner> = Vec::new();
-    for signer in each_version
-        .iter()
-        .filter(|c| c.kind == ClaimKind::Provenance)
-        .flat_map(|c| &c.signers)
-    {
-        if !signers.iter().any(|s| s.id == signer.id) {
-            signers.push(signer.clone());
-        }
-    }
-    if signers.is_empty() {
+    if publishers.signers.is_empty() {
         return Ok((Made::Built, None));
     }
     let mut rendered = false;
@@ -1414,7 +1699,7 @@ fn made(
         }
         let told = tell(
             bound,
-            &signers,
+            &entries.of(publishers, envelope),
             artifact,
             envelope,
             Some(claim.kind),

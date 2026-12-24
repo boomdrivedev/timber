@@ -1339,7 +1339,7 @@ fn judged_at(
             at_head: &at_head,
             component: &component,
             subject: &subject,
-            counted: &[],
+            counted: None,
             at: timber_fakes::NOW,
             acted: false,
         },
@@ -2236,6 +2236,29 @@ fn unknown_key_in_the_counted_policy_is_named_by_the_policys_move() {
     assert_eq!(*unknown_keys, keys);
     let told = &json["channels"][0]["value"]["unknown_keys"];
     assert_eq!(*told, json!(keys), "{json}");
+}
+
+/// A person's move asked to a version whose judging revision's policy holds
+/// `aprovers`, and one asked to where the channel is: each answer names the
+/// key once.
+#[test]
+fn unknown_key_at_the_judging_revision_is_named_by_a_persons_move() {
+    let Two { world, .. } = two();
+    let landing = &world.fakes.landing;
+    landing.land_judged(&world.main, &world.head, &world.start);
+    let keys = world::misspelled(&world.fakes.policy, &world.start);
+    match asked(&world, &ask(to("0.2.0"))) {
+        Ok(Asked::Move { unknown_keys, .. }) => assert_eq!(unknown_keys, keys),
+        other => panic!("the ask answered {other:?}"),
+    }
+    match world.chuck_moves(&ask(to("0.2.0"))) {
+        Ok(Promoted::Moved { unknown_keys, .. }) => assert_eq!(unknown_keys, keys),
+        other => panic!("the move answered {other:?}"),
+    }
+    match asked(&world, &ask(to("0.2.0"))) {
+        Ok(Asked::There { unknown_keys, .. }) => assert_eq!(unknown_keys, keys),
+        other => panic!("the ask answered {other:?}"),
+    }
 }
 
 /// The same moves under an earlier policy with no such key: neither answer

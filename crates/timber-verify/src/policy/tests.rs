@@ -156,6 +156,10 @@ impl Policy for Judged<'_> {
         self.at(revision)?.declarations()
     }
 
+    fn signers(&self, revision: &Revision) -> SeamResult<Vec<NamedSigner>> {
+        Ok(self.at(revision)?.signers())
+    }
+
     fn signed_over(&self, revision: &Revision) -> SeamResult<SignedOver> {
         Ok(self.at(revision)?.signed_over())
     }
@@ -806,7 +810,8 @@ proptest! {
 /// layout, and answers the shipped fragment for the rest: `beta` auto,
 /// taking releases alone, and `stable` manual and bound to it, none held
 /// off, moved by no signer; no installation; thirty days' keeping,
-/// given; and the one component under the given rule.
+/// given; and the one component under the given rule, naming the file the
+/// revision lacks.
 #[test]
 fn a_revision_with_no_file_answers_the_givens_alone() {
     let repo = Repo::new();
@@ -844,8 +849,29 @@ fn a_revision_with_no_file_answers_the_givens_alone() {
     );
     assert_eq!(
         policy.declarations(&none),
-        Ok(Declarations::one_component())
+        Ok(Declarations {
+            lacks: Some(".config/timber.toml".into()),
+            ..Declarations::one_component()
+        })
     );
+}
+
+/// A revision whose tree holds the policy file names no file it lacks,
+/// whether the file declares a component or none.
+#[test]
+fn a_revision_with_a_file_names_no_file_it_lacks() {
+    let repo = Repo::new();
+    for text in [
+        "",
+        "[[component]]\nname = \"lib\"\noutputs = []\npaths = [\"lib/**\"]\nprefix = \"lib-v\"\n",
+    ] {
+        let at = repo.at(text);
+        assert_eq!(
+            repo.policy().declarations(&at).map(|d| d.lacks),
+            Ok(None),
+            "{text:?}"
+        );
+    }
 }
 
 /// A `[layout]` written is answered as written, not marked given, with

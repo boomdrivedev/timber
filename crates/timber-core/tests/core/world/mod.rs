@@ -284,6 +284,57 @@ pub fn person_moves(
     )
 }
 
+/// The fake signer, each of whose signatures verifies through a listing of
+/// its signer under one key alone, as a real one's does: the key each
+/// envelope of `under` was signed by. An envelope it does not name verifies
+/// through any listing of its signer, as the fake's own does.
+pub struct Keyed {
+    pub inner: FakeSigner,
+    pub under: BTreeMap<Digest, String>,
+}
+
+impl Signer for Keyed {
+    fn sign(&self, claim: &Claim, identity: &SignerId) -> SeamResult<Envelope> {
+        self.inner.sign(claim, identity)
+    }
+
+    fn verify(
+        &self,
+        attestation: &Envelope,
+        signers: &[NamedSigner],
+    ) -> SeamResult<timber_seams::Made> {
+        let key = self.under.get(&attestation.digest());
+        let under: Vec<NamedSigner> = signers
+            .iter()
+            .filter(|listing| {
+                key.is_none_or(|key| listing.verified_by == *key)
+                    || attestation.sole().is_none_or(|s| s.signer != listing.id)
+            })
+            .cloned()
+            .collect();
+        self.inner.verify(attestation, &under)
+    }
+
+    fn reads(&self, listing: &NamedSigner) -> bool {
+        self.inner.reads(listing)
+    }
+}
+
+/// `world`'s seams, its signer's signature of each envelope of `under`
+/// verifying under the key beside it alone ([`Keyed`]).
+pub fn seams_keyed(world: &World, under: &[(Digest, &str)]) -> Seams {
+    Seams {
+        signers: vec![Box::new(Keyed {
+            inner: world.fakes.signer.clone(),
+            under: under
+                .iter()
+                .map(|(envelope, key)| (envelope.clone(), key.to_string()))
+                .collect(),
+        })],
+        ..world.fakes.seams()
+    }
+}
+
 /// The policy at `revision` holds `aprovers` where `approvers` belongs, a
 /// key that timber does not know: the key as an answer names it.
 pub fn misspelled(
