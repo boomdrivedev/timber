@@ -197,29 +197,31 @@ toml_edit = "0.25"
 # and the check that the store's committed Rust is what weir's generator
 # writes from the published schema set the shell pins, with no weir binary
 # and no Node. Both at one
-# revision of weir's main, ebe20357, the landing of
-# `fix/main--a-stores-sync-health-says-when-its-copy-has-caught-up`, whose
+# revision that weir's main holds, 9485643a, the mend on d9d6029e under
+# which a process whose start time does not read is never taken for ended
+# (workers-end-with-their-owner,
+# a-resident-ends-its-leftover-worker-groups-when-it-starts), whose
 # sync health says whether a store's copy has caught up with its object
 # (a-stores-copy-is-read-from-its-source-only-once-it-has-caught-up),
 # whose sync pulls from the store's head, rebases and pushes again where
 # the store's object answers a push that it is ahead, and whose
 # weir-resident opens a store with a sync of the tool's own
 # (a-store-syncs-with-the-sync-its-tool-gives).
-weir-resident = { git = "https://github.com/boomdrivedev/weir", rev = "ebe2035751ebdc9de8822d6acf0026041dcc35bb" }
-weir-schema = { git = "https://github.com/boomdrivedev/weir", rev = "ebe2035751ebdc9de8822d6acf0026041dcc35bb" }
+weir-resident = { git = "https://github.com/boomdrivedev/weir", rev = "9485643a3366cf0215df4f05cbd8b484aa65cbf6" }
+weir-schema = { git = "https://github.com/boomdrivedev/weir", rev = "9485643a3366cf0215df4f05cbd8b484aa65cbf6" }
 # weir's one check of an event against the file of its version, which the
 # Rust that weir writes from the published schema set calls, at the revision of weir's
 # other crates (weir-instance-holds-the-one-check-of-a-value-against-its-version).
-weir-instance = { git = "https://github.com/boomdrivedev/weir", rev = "ebe2035751ebdc9de8822d6acf0026041dcc35bb" }
+weir-instance = { git = "https://github.com/boomdrivedev/weir", rev = "9485643a3366cf0215df4f05cbd8b484aa65cbf6" }
 # A host's attachment to the cloud: the accounts' host.toml, which names
 # the drives whose stores sync, and the host's key the sync's tokens are
 # asked with, at the revision of weir's other crates
 # (a-hosts-attachment-lies-in-flumes-configuration-folder).
-weir-attach = { git = "https://github.com/boomdrivedev/weir", rev = "ebe2035751ebdc9de8822d6acf0026041dcc35bb" }
+weir-attach = { git = "https://github.com/boomdrivedev/weir", rev = "9485643a3366cf0215df4f05cbd8b484aa65cbf6" }
 # The halt that ends a store's ask of a sync token, which weir-resident
 # gives a tool's own source of tokens, at the revision of weir's other
 # crates (a-store-syncs-with-the-sync-its-tool-gives).
-weir-bounded = { git = "https://github.com/boomdrivedev/weir", rev = "ebe2035751ebdc9de8822d6acf0026041dcc35bb" }
+weir-bounded = { git = "https://github.com/boomdrivedev/weir", rev = "9485643a3366cf0215df4f05cbd8b484aa65cbf6" }
 # The family's retry crate: exponential backoff with jitter, slept on
 # tokio, as weir-attach's calls to the cloud and every call that sluice
 # makes to a remote take it, at the version weir takes. The workflow
