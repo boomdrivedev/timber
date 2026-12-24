@@ -130,22 +130,25 @@ fn record(
 
 /// A signed policy recorded, as a person reads it: the revision and the
 /// policy's digest it is over, the member who signed it and each channel
-/// it counts for; or its refusal, naming who may sign each change that
-/// waits.
+/// it counts for, then each key that a policy it rests on was read without;
+/// or its refusal, naming who may sign each change that waits.
 fn held_text(out: &mut dyn Write, answer: &SeamResult<PolicyHeld>) -> io::Result<()> {
     match answer {
-        Ok(held) => writeln!(
-            out,
-            "the policy at {}, {}, signed by {}, held: it counts for {}",
-            held.revision,
-            held.policy,
-            held.signer,
-            held.channels
-                .iter()
-                .map(ToString::to_string)
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
+        Ok(held) => {
+            writeln!(
+                out,
+                "the policy at {}, {}, signed by {}, held: it counts for {}",
+                held.revision,
+                held.policy,
+                held.signer,
+                held.channels
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )?;
+            render::left_out(out, "", &held.unknown_keys)
+        }
         Err(not) => render::not(out, "", not),
     }
 }

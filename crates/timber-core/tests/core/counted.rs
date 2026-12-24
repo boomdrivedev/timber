@@ -1074,6 +1074,23 @@ fn unknown_key_in_a_policy_between_changes_no_counted_approver() {
     assert_eq!(counted.unknown_keys, []);
 }
 
+/// `chuck` signs an older policy that holds such a key, a listing counted
+/// from a first policy that holds one too: it is held, and the answer names
+/// each of the two keys once.
+#[test]
+fn unknown_key_in_a_signed_older_policy_is_named_where_it_is_held() {
+    let line = Line::new();
+    let first = line.first(&[chuck()]);
+    let older = line.at(&[chuck(), alice()]);
+    let signed = line.signed(&older, CHUCK);
+    let mut keys = world::misspelled(&line.world.fakes.policy, &older);
+    keys.extend(world::misspelled(&line.world.fakes.policy, &first));
+    line.at(&[chuck(), alice(), dana()]);
+    let held = line.record(signed).unwrap();
+    assert_eq!((held.revision, held.channels), (older, vec![stable()]));
+    assert_eq!(held.unknown_keys, keys);
+}
+
 /// `lib` published at the head and `stable` of `lib` declared, its
 /// counted approver `chuck` at a first policy, and `alice` added at the
 /// head with no signed policy over it.

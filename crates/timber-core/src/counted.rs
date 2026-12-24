@@ -29,6 +29,7 @@ use timber_seams::{
 };
 
 use crate::check;
+use crate::declared::also;
 use crate::promotion::Statement;
 use crate::tell_run;
 use crate::{channels_at, policy_at, recorded, History, Landed, Refusing, BOUND};
@@ -561,13 +562,18 @@ pub struct SignedPolicyAsk {
 
 /// A signed policy held: the revision it is over, the policy file's
 /// digest there, the signer its envelope names, and each channel in force
-/// at the head whose counted policy it moves.
+/// at the head whose counted policy it moves; and each key that timber does
+/// not know and that a policy it rests on was read without, the one signed
+/// and the earlier one whose approvers its signer is counted among
+/// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct PolicyHeld {
     pub revision: Revision,
     pub policy: Digest,
     pub signer: SignerId,
     pub channels: Vec<ChannelId>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unknown_keys: Vec<UnknownKey>,
 }
 
 /// A member's signed policy recorded, in this order: its claim read, an
@@ -635,7 +641,9 @@ fn recording(
 
     // The digests the claim names, the policy's and its roots', as the
     // policy answers them at that revision.
-    let over = at(seams, &at_head, &revision).signed_over(&revision)?;
+    let there = at(seams, &at_head, &revision);
+    let over = there.signed_over(&revision)?;
+    let mut unknown_keys = there.unknown_keys(&revision)?;
     let names = PolicyDigests {
         policy: claim.subject.clone(),
         roots: PolicyChange::of(&claim).map_or_else(Vec::new, |change| change.roots),
@@ -687,6 +695,7 @@ fn recording(
                     &before.approvers,
                 )?;
             channels.push(channel.clone());
+            also(&mut unknown_keys, before.unknown_keys);
         }
         if let Some(waits) = before.waits {
             waiting.push(Waiting {
@@ -712,5 +721,6 @@ fn recording(
         policy: over.policy,
         signer,
         channels,
+        unknown_keys,
     })
 }
