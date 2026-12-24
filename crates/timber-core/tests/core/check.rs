@@ -3,7 +3,7 @@
 //! judging revision, and then a channel's own, at the branch's landed
 //! head.
 
-use crate::world::{build_of, chuck, version_of, World, CHUCK, HOST, LANDING, MEMBER};
+use crate::world::{build_of, chuck, seams_keyed, version_of, World, CHUCK, HOST, LANDING, MEMBER};
 use proptest::prelude::*;
 use serde_json::json;
 use timber_core::check::{self, Asked, Count, Judging, Subject, WhyWanting};
@@ -151,6 +151,10 @@ fn judged_in(
     let head = history.head(&world.main)?;
     let at_head = Landed::check(seams.landing.as_ref(), &world.main, &head)?;
     let component = lib(world);
+    let satisfied = timber_seams::Satisfied {
+        revision: head.clone(),
+        claims: counted.to_vec(),
+    };
     check::judge(
         seams,
         &history,
@@ -159,7 +163,7 @@ fn judged_in(
             at_head: &at_head,
             component: &component,
             subject,
-            counted,
+            counted: (!counted.is_empty()).then_some(&satisfied),
             at,
             acted,
         },
@@ -364,7 +368,8 @@ fn a_landing_that_adds_to_acceptance_binds_the_next_version() {
 fn a_landing_that_names_no_judging_revision_is_judged_at_its_own() {
     let (world, _) = published(vec![provenance()]);
     accepts_at(&world, &world.head, vec![provenance(), linted()]);
-    let later = world.next("chore: ask no lint");
+    let landing = named(LANDING, &[ClaimKind::Verdict], &["lint"]);
+    let later = listing_after(&world, &[host(), landing]);
     accepts_at(&world, &later, vec![]);
     let (_, claim, why) = wanting(count(&world, &channel(vec![])));
     assert_eq!(claim, linted());
@@ -606,7 +611,7 @@ fn a_claim_counts_only_through_a_signer_named_for_it() {
                 at_head: &at_head,
                 component: &component,
                 subject: &subject,
-                counted: &[],
+                counted: None,
                 at: timber_fakes::NOW,
                 acted: false,
             },
@@ -762,6 +767,334 @@ fn an_expired_signers_claim_a_move_counted_keeps_counting() {
     let (_, counted) =
         judged_counting(&world, &named_version("0.2.0"), &channel(vec![]), &claims).unwrap();
     assert_eq!(counted, Count::Counted { claims });
+}
+
+// Requirement: A new move counts each claim through its signer's entry at
+// the landed head
+
+/// `listing` under `key`.
+fn keyed(listing: NamedSigner, key: &str) -> NamedSigner {
+    NamedSigner {
+        verified_by: key.into(),
+        ..listing
+    }
+}
+
+fn host() -> NamedSigner {
+    named(HOST, &[ClaimKind::Provenance], &[])
+}
+
+/// A policy landed after `0.2.0` that lists `signers` alone; its revision.
+fn listing_after(world: &World, signers: &[NamedSigner]) -> Revision {
+    let later = world.next("chore: change the signers");
+    world.fakes.policy.signers_at(&later, signers);
+    later
+}
+
+/// Every artifact of `published`, its notes' last.
+fn every_artifact(published: &Published) -> Vec<Digest> {
+    let mut all = artifacts(published);
+    all.push(notes(published).0);
+    all
+}
+
+/// The envelopes of the provenances on each artifact of `published`.
+fn provenances_of(world: &World, published: &Published) -> Vec<Digest> {
+    every_artifact(published)
+        .iter()
+        .flat_map(|artifact| world.fakes.store.claims_of(artifact).unwrap())
+        .filter(|e| Claim::from_envelope(e).is_some_and(|c| c.kind == ClaimKind::Provenance))
+        .map(|e| e.digest())
+        .collect()
+}
+
+/// The head lists the version's publisher no more, so its provenance counts
+/// for no new move.
+#[test]
+fn a_signer_the_head_dropped_counts_for_no_new_move() {
+    let (world, published) = published(vec![provenance()]);
+    listing_after(&world, &[]);
+    let (artifact, claim, _) = wanting(count(&world, &channel(vec![])));
+    assert_eq!(artifact, artifacts(&published)[0]);
+    assert_eq!(claim, provenance());
+}
+
+/// The head lists the publisher under a new key: its provenance signed by
+/// the older one counts for no new move, and one signed by the newer does.
+#[test]
+fn a_new_move_reads_a_signers_new_key() {
+    let (world, published) = published(vec![provenance()]);
+    listing_after(&world, &[keyed(host(), "host's new key")]);
+    let mut under: Vec<(Digest, &str)> = provenances_of(&world, &published)
+        .into_iter()
+        .map(|envelope| (envelope, "host's key"))
+        .collect();
+    let judged = |under: &[(Digest, &str)]| {
+        let seams = seams_keyed(&world, under);
+        let (subject, asks) = (named_version("0.2.0"), channel(vec![]));
+        judged_in(
+            &world,
+            &seams,
+            &subject,
+            &asks,
+            &[],
+            timber_fakes::NOW,
+            false,
+        )
+        .unwrap()
+        .1
+    };
+    assert_eq!(wanting(judged(&under)).1, provenance());
+
+    let signer = FakeSigner::new();
+    signer.hold(&SignerId::new(HOST));
+    for artifact in every_artifact(&published) {
+        let held = world.fakes.store.claims_of(&artifact).unwrap();
+        let mut claim = Claim::from_envelope(&held[0]).unwrap();
+        claim.body["again"] = json!(true);
+        let again = signer.sign(&claim, &SignerId::new(HOST)).unwrap();
+        world.fakes.store.attach(&artifact, &again).unwrap();
+        under.push((again.digest(), "host's new key"));
+    }
+    let count = judged(&under);
+    let Count::Counted { claims } = &count else {
+        panic!("the newer key's provenance did not count: {count:?}")
+    };
+    assert!(under[3..].iter().all(|(again, _)| claims.contains(again)));
+}
+
+/// The head lets the landing's signer claim no verdict of `test`, so the
+/// one it signed counts for no new move.
+#[test]
+fn a_signer_that_may_claim_less_at_the_head_counts_for_less() {
+    let (world, _) = published(vec![provenance(), tested()]);
+    let less = named(LANDING, &[ClaimKind::Verdict], &["lint"]);
+    listing_after(&world, &[host(), less]);
+    let (_, claim, why) = wanting(count(&world, &channel(vec![])));
+    assert_eq!(claim, tested());
+    assert_eq!(why, WhyWanting::Missing);
+}
+
+/// `beta` holds `0.2.0`, its move having counted the publisher's
+/// provenance, and the head lists the publisher no more: a move of `stable`
+/// to `0.2.0` is refused naming the provenance and the publisher.
+#[test]
+fn a_version_beta_holds_is_judged_again_for_stable() {
+    let (world, published) = published(vec![provenance()]);
+    let Count::Counted { claims } = count(&world, &channel(vec![])) else {
+        panic!("0.2.0 did not count while its publisher was listed")
+    };
+    let (version, index) = version_of(&published);
+    let promotion = Promotion {
+        policy: timber_seams::Satisfied {
+            revision: world.head.clone(),
+            claims,
+        },
+        to: Moved {
+            version: version.clone(),
+            index: index.clone(),
+        },
+        channel: lib_beta().name,
+        ..a_move(None, "0.2.0")
+    };
+    let moved = world
+        .fakes
+        .signer
+        .sign(&promotion.claim(world.head.clone()), &SignerId::new(HOST))
+        .unwrap();
+    let drive_store = &world.fakes.drive_store;
+    drive_store.append(&lib_beta(), &moved, None).unwrap();
+    let head = listing_after(&world, &[]);
+    let lib_stable = ChannelId::new(Some(ComponentName::new("lib")), ChannelName::new("stable"));
+    world.fakes.policy.require(
+        Audience::Channel(lib_stable.clone()),
+        Required::Channel {
+            claims: vec![],
+            bound_to: Some(lib_beta().name),
+            promoted_by: vec![],
+            approvers: Approvers::NoneNamed(vec![chuck()]),
+        },
+    );
+    let answer = world.chuck_moves(&timber_core::PromoteAsk {
+        branch: world.main.clone(),
+        component: Some(ComponentName::new("lib")),
+        channel: lib_stable.name,
+        to: timber_core::To::Version(version.clone()),
+        from: None,
+        at: timber_fakes::NOW,
+    });
+    let Err(SeamError::Refused(refused)) = answer else {
+        panic!("stable moved: {answer:?}")
+    };
+    assert!(
+        matches!(
+            &refused.why,
+            Why::Wanting { kind: ClaimKind::Provenance, signers, .. }
+                if *signers == [SignerId::new(HOST)]
+        ),
+        "{refused:?}"
+    );
+    assert!(refused.said.as_deref().unwrap().contains(head.as_str()));
+}
+
+// Requirement: A refusal says that the landed head no longer lists a signer
+
+/// The refusal names the signer the head dropped and the head, and says so
+/// in words a person reads.
+#[test]
+fn a_dropped_signer_is_named_with_the_head() {
+    let (world, _) = published(vec![provenance()]);
+    let head = listing_after(&world, &[]);
+    let (_, claim, why) = wanting(count(&world, &channel(vec![])));
+    assert_eq!(
+        why,
+        WhyWanting::Unlisted {
+            signer: SignerId::new(HOST),
+            revision: head.clone(),
+        }
+    );
+    let words = check::wanting_words(&claim, &why);
+    assert!(
+        words.ends_with(&format!("the policy at {head} lists no signer {HOST}")),
+        "{words}"
+    );
+}
+
+/// The requirement names a signer the head dropped and the publisher, whose
+/// identity has expired: the expired one, whose claim is there, is named.
+#[test]
+fn an_expired_signer_is_named_before_a_dropped_one() {
+    let mut either = provenance();
+    let laptop = named("laptop", &[ClaimKind::Provenance], &[]);
+    either.signers.insert(0, laptop);
+    let (world, _) = published(vec![either]);
+    listing_after(&world, &[host()]);
+    world.fakes.signer.expire(&SignerId::new(HOST));
+    let (_, _, why) = wanting(count(&world, &channel(vec![])));
+    let signer = SignerId::new(HOST);
+    assert_eq!(why, WhyWanting::Expired { signer });
+}
+
+// Requirement: A check holds a version to the policy its provenance names
+
+/// The policy file at `revision` holds `text`; its digest.
+fn policy_file_at(world: &World, revision: &Revision, text: &str) -> Digest {
+    let policy = Digest::of(text.as_bytes());
+    world.fakes.policy.signs_over(
+        revision,
+        timber_seams::SignedOver {
+            policy: policy.clone(),
+            ..timber_seams::SignedOver::nothing()
+        },
+    );
+    policy
+}
+
+/// A second provenance of each artifact by the publisher, each naming the
+/// policy by `digest`, as SLSA's `resolvedDependencies` names it.
+fn provenances_naming(world: &World, published: &Published, digest: &serde_json::Value) {
+    let signer = FakeSigner::new();
+    signer.hold(&SignerId::new(HOST));
+    for artifact in every_artifact(published) {
+        let held = world.fakes.store.claims_of(&artifact).unwrap();
+        let mut claim = Claim::from_envelope(&held[0]).unwrap();
+        claim.body["buildDefinition"] = json!({
+            "resolvedDependencies": [
+                { "name": "source", "digest": { "gitCommit": claim.revision } },
+                { "name": "policy", "digest": digest },
+            ]
+        });
+        let naming = signer.sign(&claim, &SignerId::new(HOST)).unwrap();
+        world.fakes.store.attach(&artifact, &naming).unwrap();
+    }
+}
+
+/// `0.2.0` judged at the start, its judging revision, whose policy file and
+/// the head's differ; the digest of each.
+fn judged_at_the_start(world: &World) -> (Digest, Digest) {
+    world
+        .fakes
+        .landing
+        .land_judged(&world.main, &world.head, &world.start);
+    let judging = policy_file_at(world, &world.start, "the judging revision's policy");
+    let head = policy_file_at(world, &world.head, "the head's policy");
+    (judging, head)
+}
+
+#[test]
+fn a_provenance_that_names_the_judging_revisions_policy_counts() {
+    let (world, published) = published(vec![provenance()]);
+    let (judging, _) = judged_at_the_start(&world);
+    provenances_naming(&world, &published, &json!({ "sha256": judging.hex() }));
+    let count = count(&world, &channel(vec![]));
+    assert!(matches!(count, Count::Counted { .. }), "{count:?}");
+}
+
+/// The policy named is the head's, not the judging revision's, or is named
+/// by no SHA-256 digest: the version is refused, though its publisher's
+/// first provenance names none and counts, saying both digests, before a
+/// claim it lacks.
+#[test]
+fn a_provenance_that_names_another_policy_refuses_the_version() {
+    let review = wanted(
+        ClaimKind::Review,
+        named("a", &[ClaimKind::Review], &[]),
+        AskedOf::Every,
+    );
+    for by_digest in [true, false] {
+        let (world, published) = published(vec![provenance()]);
+        let (judging, head) = judged_at_the_start(&world);
+        let digest = if by_digest {
+            json!({ "sha256": head.hex() })
+        } else {
+            json!({ "gitCommit": world.head })
+        };
+        provenances_naming(&world, &published, &digest);
+        let (artifact, claim, why) = wanting(count(&world, &channel(vec![review.clone()])));
+        assert_eq!(artifact, artifacts(&published)[0]);
+        assert_eq!(claim, provenance());
+        let named = by_digest.then(|| head.clone());
+        assert_eq!(
+            why,
+            WhyWanting::OtherPolicy {
+                signer: SignerId::new(HOST),
+                named: named.clone(),
+                read: judging.clone(),
+                revision: world.start.clone(),
+            }
+        );
+        let words = check::wanting_words(&claim, &why);
+        assert!(words.contains(judging.as_str()), "{words}");
+        assert_eq!(words.contains(head.as_str()), by_digest, "{words}");
+    }
+}
+
+/// No provenance that counts names a policy, one by a signer that no
+/// requirement names among them: the version counts, and the policy file's
+/// digest is not asked.
+#[test]
+fn a_version_whose_provenance_names_no_policy_passes() {
+    let (world, published) = published(vec![provenance()]);
+    judged_at_the_start(&world);
+    let stranger = FakeSigner::new();
+    let laptop = SignerId::new("laptop");
+    stranger.hold(&laptop);
+    let artifact = &artifacts(&published)[0];
+    let held = world.fakes.store.claims_of(artifact).unwrap();
+    let mut claim = Claim::from_envelope(&held[0]).unwrap();
+    claim.body["buildDefinition"] = json!({
+        "resolvedDependencies": [{ "name": "policy", "digest": { "sha256": "00" } }]
+    });
+    let envelope = stranger.sign(&claim, &laptop).unwrap();
+    world.fakes.store.attach(artifact, &envelope).unwrap();
+    let before = world.fakes.policy.calls().len();
+    let count = count(&world, &channel(vec![]));
+    assert!(matches!(count, Count::Counted { .. }), "{count:?}");
+    let asked = &world.fakes.policy.calls()[before..];
+    assert!(
+        asked.iter().all(|c| c.op != PolicyOp::SignedOver),
+        "{asked:?}"
+    );
 }
 
 // Requirement: An independent rebuild is counted, never made
@@ -1121,7 +1454,7 @@ fn count_of(world: &World, component: &str, required: &Required) -> Count {
         at_head: &at_head,
         component: &component,
         subject: &named_version("0.2.0"),
-        counted: &[],
+        counted: None,
         at: timber_fakes::NOW,
         acted: false,
     };

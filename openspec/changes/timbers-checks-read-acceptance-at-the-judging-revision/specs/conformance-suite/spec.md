@@ -15,7 +15,7 @@ never made (30).
 #### Scenario: The policy at the landed head
 
 - **WHEN** a version is published, the branch then lands a policy whose claims for `beta` add a review the version lacks, and a move of `beta` to the version is checked
-- **THEN** it is refused naming the review and the later revision as the one it read, and every ask of the fake policy after the publish is at that revision, but the ask for acceptance, which is at the version's own
+- **THEN** it is refused naming the review and the later revision as the one it read, and every ask of the fake policy after the publish is at that revision, but the ask for acceptance and the ask for the declarations beside it, which are at the version's own
 
 #### Scenario: Judged by the claims, the landing and the policy alone
 

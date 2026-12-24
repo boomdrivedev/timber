@@ -17,8 +17,8 @@ use std::cell::OnceCell;
 
 use timber_seams::{
     ActRefused, Branch, Chain, ChannelId, Component, ComponentName, Digest, DriveStore, Envelope,
-    Held, HeldReports, IndexMeta, InstallationName, Manifest, Moved, Read, Required, Seam,
-    SeamError, SeamResult, Seams, Source, Version, Why,
+    Held, HeldReports, IndexMeta, InstallationName, Manifest, Moved, Read, Required, Revision,
+    Satisfied, Seam, SeamError, SeamResult, Seams, Source, Version, Why,
 };
 use timber_verify::checking::{Chains, Checking, Versions};
 use timber_verify::landed;
@@ -40,9 +40,12 @@ pub enum Subject {
 }
 
 /// What a check is asked: the branch and its landed head the channel's
-/// policy is read at, the component, the version or index judged, the claims a
-/// move counted already, whose signers count though they have since
-/// expired (a-lapsed-signers-signature-is-made-and-expired): the head's
+/// policy is read at, the component, the version or index judged, what a
+/// move counted already, its claims and the revision of the policy they
+/// satisfied, each counting though its signer has since expired and
+/// through that signer's entry there
+/// (a-lapsed-signers-signature-is-made-and-expired,
+/// each-check-of-a-move-works-out-the-acceptance): the head's
 /// promotion's, at an apply, and none at a move; `at`, the moment it
 /// judges a test and a soak as of, in seconds since the Unix epoch: the
 /// act's moment for the policy's move and a person's ask, and the moment
@@ -56,7 +59,7 @@ pub struct Asked<'a> {
     pub at_head: &'a Landed,
     pub component: &'a Component,
     pub subject: &'a Subject,
-    pub counted: &'a [Digest],
+    pub counted: Option<&'a Satisfied>,
     pub at: u64,
     pub acted: bool,
 }
@@ -194,6 +197,10 @@ impl Versions for Gathered<'_> {
 
     fn judging(&self) -> SeamResult<Option<landed::Judging>> {
         Ok(Some(self.located()?.landed.judging()))
+    }
+
+    fn landed(&self, revision: &Revision) -> SeamResult<Option<Landed>> {
+        Landed::check(self.seams.landing.as_ref(), self.asked.branch, revision).map(Some)
     }
 }
 

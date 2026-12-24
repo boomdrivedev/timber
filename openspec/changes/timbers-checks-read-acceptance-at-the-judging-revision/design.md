@@ -129,8 +129,8 @@ passing over a name with no entry there.
 requirement carries each signer's entry as that revision gives it, so where
 the entry is wanted at that same revision it is the one carried, and the
 policy is asked its signers only at a revision that no requirement was read
-at. A repository whose landings name no judging revision is asked nothing
-more than today.
+at. For a version whose acceptance is read at the landed head, the policy
+is asked no signers.
 
 - A new move makes it from the head alone.
 - An apply adds the head promotion's `policy`. `Asked.counted` and

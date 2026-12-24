@@ -1339,7 +1339,7 @@ fn judged_at(
             at_head: &at_head,
             component: &component,
             subject: &subject,
-            counted: &[],
+            counted: None,
             at: timber_fakes::NOW,
             acted: false,
         },

@@ -207,7 +207,7 @@ fn publish_followed(
             at_head: &at_head,
             component,
             subject: &Subject::Named(ask.version.clone()),
-            counted: &[],
+            counted: None,
             at: ask.at,
             acted: true,
         },
