@@ -100,6 +100,17 @@ bytes and of each envelope. The referrer that a registry wraps an envelope in
 is written in the form of before: nothing names a referrer by its digest, and
 every timber reads that one.
 
+One function, `oci::write_at`, tries the sets for the layout and the registry
+alike. It asks the size of each named digest once, so a second set costs no
+second `HEAD`. A refusal names the digest under the names of before as the one
+that timber would write.
+
+A layout can hold one envelope under both sets, as two referrers. `claims_of`
+answers it once there, as in a registry.
+
+The conformance suite's store rig answers a second, empty store of the same
+profile, `StoreRig::another`, so a scenario copies between two stores.
+
 ### 5. What the newer code adds to the claims design
 
 - **A policy's landing.** `policy_landing` is a kind of timber's own since
