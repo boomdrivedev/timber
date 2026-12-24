@@ -2,66 +2,47 @@
 
 ## Outcome
 
-Not archived. Verified on 2026-12-24 at `36bf72ff7`: every check passes and
-OpenSpec finds the change valid with every task done, but one requirement
-of `landed-policy` is not met. It is for the apply stage.
+Verified on 2026-12-24 at `2c90acdeb`: every check passes, OpenSpec finds
+the change valid with every task done, and the work meets each requirement
+of its six specs. The change is ready to archive.
 
 ## The checks
 
 `sluice exec bolt/timber-refuses-a-misspelled-setting`, run once, exited 0:
-`passed: 31 tasks (18 replayed)`, 13 of them run for this head.
-`conformance:test` (42 passed), `conformance:coverage`, `core:test` (523
-passed), `cli:test` (1034 passed) and `root:specs` are among them.
+`passed: 31 tasks (29 replayed)`. A replayed task's result stands for the
+same inputs. `core:test` (525 passed), `cli:test` (1036 passed),
+`conformance:test` (42 passed), `conformance:coverage`, `verify:test`,
+`fakes:test`, `seams:test`, `root:specs` and `root:changes` are among the
+31.
 
 ## OpenSpec
 
-- `openspec instructions apply --json`: 33 of 33 tasks done, `all_done`.
+- `openspec instructions apply --json`: 37 of 37 tasks done, `all_done`.
 - `openspec validate --strict`: the change is valid.
 
 ## The specs
 
-Read against the code and its tests. The tests under `end_to_end` are not
-in the checks' run and were not run here: task 6.6 records that those of
-tasks 2.5 and 4.7 passed, 2 and 1.
+Read against the code, and against the tests by name.
 
-| spec | finding |
-|---|---|
-| `policy-file` | met |
-| `policy-check` | met |
-| `seam-contracts` | met |
-| `seam-fakes` | met |
-| `conformance-suite` | met |
-| `landed-policy` | `An answer names each key that it left out` is not met; the rest is |
+| spec | finding | where |
+|---|---|---|
+| `policy-file` | met | `crates/timber-verify/src/policy/keys.rs`, `policy/mod.rs`, and `PolicyFile` of `crates/timber/src/profiles/policy/file/mod.rs` |
+| `policy-check` | met | `crates/timber/src/commands/check.rs` |
+| `seam-contracts` | met | `crates/timber-seams/src/policy.rs`, and the scenarios of `crates/timber-conformance/src/seams/policy.rs` |
+| `seam-fakes` | met | `crates/timber-fakes/src/policy.rs` |
+| `conformance-suite` | met | `crates/timber-conformance/src/core/verify.rs` |
+| `landed-policy` | met | `AskedPolicy` in `crates/timber-core/src/declared.rs`, `counted.rs`, and each answer that carries `unknown_keys` |
 
-The requirement: "An answer that rests on an older revision's policy SHALL
-carry `unknown_keys`". It has no exception. Task 6.7 found two answers that
-do not, and left both as they are. Both were confirmed here by reading; no
-test covers either.
+The policy's move of a channel names each key that its counted policy was
+read without: `kept` in `crates/timber-core/src/promotion.rs` hands them to
+both answers of `moved`. The two tests `unknown_key_in_the_counted_policy_is_named_by_the_policys_move`
+and `unknown_key_in_no_counted_policy_leaves_the_policys_move_without_the_field`
+cover a channel that moved and one that was there already.
 
-**The policy's move of a channel drops the keys.** `moved` in
-`crates/timber-core/src/promotion.rs` answers `unknown_keys: Vec::new()` at
-lines 962 and 1036, for `Promoted::There` and `Promoted::Moved`. Where the
-drive store holds none of the channel's chain, `kept` walks the chain
-attached in the store, and counts a person's move in it through
-`counted::counted`. That policy can be an earlier one with an unknown key.
-`kept` keeps the `Counted` in a local variable and drops its keys, and
-`Kept` has no field for them. So `timber follow`, or the follow of a
-publish, moves the channel on an approval counted under a policy with
-`aprovers`, and nothing says that the key was left out.
-
-To meet it: `Kept` carries the keys of the counted policy that it worked
-out, both answers of `moved` give them, and a test in
-`tests/core/promotion.rs` covers an attached person's move under such a
-policy.
-
-**A served layout's miss names no key.** `miss` in
-`crates/timber-core/src/render.rs` reads the policy as `AskedPolicy` gives
-it, an older one below the head, and its answer, `HeldPin`, has no
-`unknown_keys`. The server gives a package manager the layout in that
-manager's own form, which has no place for them.
-
-To meet it: `HeldPin` carries them, or the delta of `landed-policy` says
-that an answer in a package manager's own form is outside the requirement.
+**Not run here.** The `end_to_end` tests are not in the checks' run. Task
+6.6 records that those of tasks 2.5 and 4.7 passed, 2 and 1, before the
+commit `a2409d890`, which changed `promotion.rs` and the tests of
+`follow.rs`.
 
 ## The files people wrote
 
