@@ -42,8 +42,8 @@ fn trusted_root(name: &str) -> Root {
     }
 }
 
-/// The given channels as timber ships them, beside the profile.
-const GIVENS: &str = include_str!("../../src/profiles/policy/file/givens.toml");
+/// The given channels as timber ships them, beside the file's reader.
+const GIVENS: &str = include_str!("../../../timber-verify/src/policy/givens.toml");
 
 /// A scratch repository and the policy file over it.
 struct PolicyFileRig {
