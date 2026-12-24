@@ -1,7 +1,7 @@
 # Verify
 
-Read at `8031cbc59`, against the bolt at `b037dae9b`. The work falls short of
-two requirements at one place, so the change is not archived.
+Read at `24f95b517`, against the bolt at `b037dae9b`. The checks pass and the
+work meets each requirement, so the change is archived.
 
 ## Outcome
 
@@ -9,64 +9,46 @@ two requirements at one place, so the change is not archived.
 |---|---|
 | `sluice exec bolt/timber-reads-both-forms-before-it-writes-the-new-one`, run once | passed: 44 tasks, 41 of them replayed; no test failed |
 | `openspec validate … --strict` | valid |
-| `openspec instructions apply … --json` | 36 of 36 tasks done |
-| requirements and scenarios | all met but the two below |
+| `openspec instructions apply … --json` | `all_done`, 39 of 39 tasks |
+| requirements and scenarios | all met |
 
-sluice left out `cli:dist-*` and `site:release`, which run only in the forge.
-The named checks do not run the `tools` feature, so the tests of tasks 5.1 and
-5.2 were read here and not run.
+## Not run here
 
-## Found: a member added to an SLSA provenance changes how it reads
+- `cli:dist-*` and `site:release`, which sluice left out: they run only in the
+  forge.
+- The tests of tasks 5.1 and 5.2, over zot and the reference distribution. The
+  named checks do not run the `tools` feature.
 
-`in_slsas_layout`, `crates/timber-verify/src/provenance.rs:105`, tells SLSA's
-layout from the body. It answers no where the predicate holds a member `output`
-of any value, or a member `notes` that is an object. The claim then reads as
-one of before, though its type is `https://slsa.dev/provenance/v1`.
+## What tells the two forms apart
 
-A program outside this checkout read such claims through
-`Claim::from_envelope`, `is_of_notes` and `Provenance::of`. Another builder's
-has the build type `https://example.com/build/v1`, one `gitCommit` and no
-invocation's id. timber's own has the build type of an output.
+`in_slsas_layout` in `crates/timber-verify/src/provenance.rs` asks for
+`buildDefinition.buildType` alone, and `made_for` in
+`crates/timber-seams/src/catalogue.rs` reads no revision from a provenance under
+SLSA's type that names none.
 
-| member added at the predicate's top | another builder's: `is_of_notes` | timber's output: `Provenance::of` |
-|---|---|---|
-| none | false | reads |
-| `added_later: {}` | false | reads |
-| `output: "dist/app"` | **true** | **none** |
-| `notes: { "text": "hi" }` | **true** | **none** |
+| scenario | test, passed in the run |
+|---|---|
+| A member of the form of before added | `claim_form_added_member_makes_no_notes_of_another_builders`, `claim_form_added_member_leaves_an_outputs_provenance_as_it_was` |
+| A policy named in the form of before | `claim_form_tells_the_notes_from_another_builders_provenance` |
+| No build type | `claim_form_told_by_a_member_that_no_catalogued_claim_leaves_out`, `claim_form_provenance_of_no_build_type_makes_no_artifact_rendered` |
+| A member added by the other builder | `claim_form_added_member_leaves_another_builders_artifact_built` |
 
-What it breaks:
+A link, a test and a rebuild read the same with a member of before added
+(`claim_form_told_the_same_with_a_member_of_before_added`).
 
-- move-checks, "Another builder's provenance makes no artifact rendered": it
-  SHALL leave its artifact judged as built, whether or not it names an
-  invocation's id. `check.rs:1713` takes `is_of_notes` as rendered, so an
-  artifact with that provenance alone, by a signer the policy names for a
-  provenance, is not asked for a verdict that is asked of built artifacts. The
-  check lets through what it has to refuse.
-- seam-contracts, "A reader passes over a member it does not know": a body
-  SHALL read as though the member were not there, for every kind.
+## What else holds
 
-The exclusion is there for a provenance of before that names its policy under
-`buildDefinition.resolvedDependencies`
-(`claim_form_tells_the_notes_from_another_builders_provenance`). That case has
-to go on reading as before. Such a body holds no `buildType`, which every SLSA
-provenance has, so `buildType` can tell the two apart where `output` and
-`notes` cannot.
+| spec | read in the code, with its tests passed in the run |
+|---|---|
+| seam-contracts | the type each kind reads under, the revision's entry, the link, the test, the rebuild, a time in both forms, a member passed over, one envelope of each kind signed before, and put-copy in the stores' contract |
+| attestation-verification | verify, a move back, an apply and an export over both forms |
+| move-checks | notes told from a built artifact, and a rebuild that matched, in each form |
+| publishing | a repeat publish signs neither the link nor the layout policy again |
+| followed-moves | a channel that changes form, and an index that lacks an annotation |
+| layout-store, registry-store | each set of names read by the manifest's own type, and an attestation answered and pushed once |
+| version-causes | the mark, the previous index, the causes and the private marks under each set |
+| store-copy | each digest kept, and a manifest of neither set refused with no index written |
 
-A test is missing too: an SLSA provenance, another builder's and an output's of
-timber's, each with `output` and with `notes` added at the predicate's top.
-
-## What was read and holds
-
-- **Claims**: the types that each kind reads under, the revision's entry, the
-  link, the test, the rebuild, the times, and one envelope of each kind signed
-  before.
-- **Counting**: verify, a follow, a move back, an apply, a soak, an export, a
-  followed channel, a repeat publish and the layout policies, over both forms.
-- **Names**: an index, an artifact, an attestation and a cache entry under each
-  set, in a layout and in a registry with and without the referrers API; an
-  attestation answered and pushed once.
-- **Copies**: `put_copy` in the layout, the registry and the fake, and a copy
-  refused with both digests named and no index written.
-- **Writing**: every caller but `put_copy` writes `Names::BEFORE`, and no act
-  signs a type that stays.
+The profiles' `put_artifact`, `attach` and cache manifest write
+`Names::BEFORE`; `put_copy` alone can write the names that stay. No act signs a
+type that stays.
