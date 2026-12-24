@@ -61,7 +61,7 @@ use timber_seams::{
     Act, Asker, Audience, Branch, ChannelId, ChannelName, Component, ComponentName, CredentialName,
     Digest, Envelope, Fingerprint, Given, Held, Installation, InstallationName, InstallationReport,
     Manifest, MemberId, Moved, Record, Revision, Running, Seam, SeamError, SeamResult, Seams,
-    SignerId, Source, Store, Verified, Version, Why,
+    SignerId, Source, Store, UnknownKey, Verified, Version, Why,
 };
 
 use crate::check::{self, promotion_of, Chained, Subject};
@@ -132,6 +132,10 @@ pub struct Applied {
     pub uncounted: Option<SeamResult<SignerId>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub waits: Option<Waits>,
+    /// Each key that the counted policy of a person's move was read
+    /// without.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unknown_keys: Vec<UnknownKey>,
 }
 
 /// An answer in the one form every surface renders.
@@ -355,7 +359,7 @@ fn applying(
             SeamError::Absent(a) => SeamError::absent(&a.source, format!("{} at {head}", a.what)),
             other => other,
         })?;
-    let (asker, made, waits) = if head_move.promotion.asker == Some(Asker::Person) {
+    let (asker, made, waits, unknown_keys) = if head_move.promotion.asker == Some(Asker::Person) {
         let counted = counted::counted(seams, history, &at_head, &installation.channel, &required)?;
         let (asker, made) = counted::signed(
             seams,
@@ -366,7 +370,7 @@ fn applying(
             &head_move.promotion,
             None,
         )?;
-        (asker, made, counted.waits)
+        (asker, made, counted.waits, counted.unknown_keys)
     } else {
         let (asker, made) = check::signed(
             &seams.signers,
@@ -376,7 +380,7 @@ fn applying(
             &head_move.promotion,
             None,
         )?;
-        (asker, made, None)
+        (asker, made, None, Vec::new())
     };
     let moved = Subject::At(Moved {
         version: version.clone(),
@@ -504,6 +508,7 @@ fn applying(
         report,
         uncounted,
         waits,
+        unknown_keys,
     })
 }
 

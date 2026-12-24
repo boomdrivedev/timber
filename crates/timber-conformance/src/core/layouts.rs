@@ -1119,7 +1119,7 @@ fn missed(world: &FakeWorld, revision: &Revision, version: &str, when: u64) -> S
         upstreams: Default::default(),
         fetcher: None,
     };
-    miss(&world.seams(), &world.layouts(), &ask)
+    miss(&world.seams(), &world.history(), &world.layouts(), &ask)
 }
 
 /// The versions the world's file layout's record holds, in its order.

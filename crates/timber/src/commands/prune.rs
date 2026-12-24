@@ -59,6 +59,7 @@ fn ask(args: &PruneArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResult
     };
     prune(
         &binding.seams,
+        &history,
         &PruneAsk {
             branch,
             revision,
@@ -117,5 +118,5 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Pruned>) -> io::Result<()> {
             Err(not) => render::not(out, &format!("{build}: "), not)?,
         }
     }
-    Ok(())
+    render::left_out(out, "", &pruned.unknown_keys)
 }

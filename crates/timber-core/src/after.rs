@@ -389,7 +389,7 @@ fn reports_followed(
     // (a-channel-is-its-component-and-its-name).
     let head = history.head(&ask.branch)?;
     let at_head = Landed::check(seams.landing.as_ref(), &ask.branch, &head)?;
-    let declared = declared(seams, &at_head)?;
+    let declared = declared(seams.policy.as_ref(), &at_head)?;
     let component = chosen(&declared, ask.component.as_ref(), &head)?;
     refusing.component = Some(component.name.clone());
     let mut left: Vec<DeclaredChannel> = channels_at(seams.policy.as_ref(), &at_head)?

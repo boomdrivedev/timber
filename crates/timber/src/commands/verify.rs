@@ -162,7 +162,7 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Verified>) -> io::Result<()> {
         }
         None => {}
     }
-    Ok(())
+    render::left_out(out, "", &verified.unknown_keys)
 }
 
 /// The export in `folder` checked under the trusted root at `trust`,

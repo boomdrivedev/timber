@@ -617,3 +617,40 @@ fn a_version_with_no_record_reads_the_bound_store_as_before() {
         vec!["lib:lib-v0.2.0".to_string()]
     );
 }
+
+// Requirement: An older policy is read without the keys that timber does
+// not know
+
+/// A version whose own revision's policy holds a key that timber does not
+/// know is verified under a clean head, and the answer names the key.
+#[test]
+fn unknown_key_version_is_verified_under_a_clean_head_and_named() {
+    let (world, _) = published();
+    let clean = verified(&world, &ask("0.2.0")).unwrap();
+    assert_eq!(clean.unknown_keys, []);
+    let json = serde_json::to_value(&clean).unwrap();
+    assert_eq!(json.get("unknown_keys"), None, "{json}");
+
+    let keys = world::misspelled(&world.fakes.policy, &world.head);
+    world.next("fix: the key");
+    let older = verified(&world, &ask("0.2.0")).unwrap();
+    assert_eq!(older.unknown_keys, keys);
+    assert_eq!(older.claims, clean.claims);
+    let json = serde_json::to_value(&older).unwrap();
+    assert_eq!(json["unknown_keys"][0]["key"], "aprovers", "{json}");
+}
+
+/// A head whose policy holds such a key makes the verify unreadable,
+/// whatever the version's own revision holds.
+#[test]
+fn unknown_key_version_at_a_head_with_one_is_unreadable() {
+    let (world, _) = published();
+    let head = world.next("feat: lib grows more");
+    world::misspelled(&world.fakes.policy, &head);
+    match verified(&world, &ask("0.2.0")) {
+        Err(SeamError::Unreadable(u)) => {
+            assert!(u.said.is_some_and(|s| s.contains("aprovers")))
+        }
+        other => panic!("the verify answered {other:?}"),
+    }
+}

@@ -488,6 +488,7 @@ impl Consumer {
         );
         let synced = sync_checkout(
             &fakes.seams(),
+            &history,
             &Layouts::at(&history),
             &CheckoutAsk {
                 branch: main,

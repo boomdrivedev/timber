@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use serde_json::json;
 use timber_core::{verify, Published, Told, Verified};
-use timber_fakes::{FakeLanding, FakePolicy, Fault, LandingOp, PolicyOp, StoreOp, Times};
+use timber_fakes::{FakeLanding, Fault, LandingOp, PolicyOp, StoreOp, Times};
 use timber_seams::{
     ActionCommit, AskedOf, Audience, Check, Claim, ClaimKind, DeclaredInstallation, Envelope, Held,
     Manifest, NamedSigner, Outcome, Policy, PolicyChannels, Required, RequiredClaim, Revision,
@@ -321,13 +321,13 @@ fn no_landing_gate(world: &FakeWorld) {
 
 /// A policy that hands every asking to its fake and keeps, at each, what
 /// the landing had answered of each revision by then.
-struct Watched {
-    inner: FakePolicy,
+struct Watched<'a> {
+    inner: Box<dyn Policy + 'a>,
     landing: FakeLanding,
     seen: Rc<RefCell<Vec<Vec<(Revision, bool)>>>>,
 }
 
-impl Policy for Watched {
+impl Policy for Watched<'_> {
     fn policy_for(&self, revision: &Revision, audience: &Audience) -> SeamResult<Required> {
         let answered = self
             .landing
@@ -372,6 +372,18 @@ impl Policy for Watched {
         self.inner.workflow_action(revision)
     }
 
+    fn older(&self) -> Box<dyn Policy + '_> {
+        Box::new(Watched {
+            inner: self.inner.older(),
+            landing: self.landing.clone(),
+            seen: self.seen.clone(),
+        })
+    }
+
+    fn unknown_keys(&self, revision: &Revision) -> SeamResult<Vec<timber_seams::UnknownKey>> {
+        self.inner.unknown_keys(revision)
+    }
+
     fn workflow(&self) -> SeamResult<timber_seams::WorkflowPolicy> {
         self.inner.workflow()
     }
@@ -390,7 +402,7 @@ fn the_policy_read_at_the_landed_revision(world: &FakeWorld) {
     let seen = Rc::new(RefCell::new(Vec::new()));
     let mut seams = world.seams();
     seams.policy = Box::new(Watched {
-        inner: world.fakes.policy.clone(),
+        inner: Box::new(world.fakes.policy.clone()),
         landing: world.fakes.landing.clone(),
         seen: seen.clone(),
     });
@@ -409,12 +421,20 @@ fn the_policy_read_at_the_landed_revision(world: &FakeWorld) {
     );
 
     // The declarations are the landed head's; the policy for the
-    // audience is the version's revision's, asked once.
-    let asked: Vec<_> = world.fakes.policy.calls()[before..]
+    // audience is the version's revision's, asked once, and the keys that
+    // it was read without are asked at that revision alone.
+    let (keys, asked): (Vec<_>, Vec<_>) = world.fakes.policy.calls()[before..]
         .iter()
         .filter(|c| c.op != PolicyOp::Declarations)
         .cloned()
-        .collect();
+        .partition(|c| c.op == PolicyOp::UnknownKeys);
+    for keys in &keys {
+        assert_eq!(
+            keys.given["revision"],
+            world.head.as_str(),
+            "the unknown keys were asked at another revision than the version's"
+        );
+    }
     assert_eq!(asked.len(), 1, "the policy was asked {} times", asked.len());
     assert_eq!(asked[0].op, PolicyOp::PolicyFor);
     assert_eq!(

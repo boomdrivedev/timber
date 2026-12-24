@@ -16,14 +16,16 @@ use git_cliff_core::config::Config;
 use git_cliff_core::embed::EmbeddedConfig;
 use git_cliff_core::release::Release;
 use git_cliff_core::CONFIG_FILES;
-use timber_seams::{ComponentName, Revision, SeamError, SeamResult, Seams, Source, Version};
+use timber_seams::{
+    ComponentName, Revision, SeamError, SeamResult, Seams, Source, UnknownKey, Version,
+};
 use toml::{Table, Value};
 
 // `derive` by its module's path: imported through the root's globs,
 // which take in this module's own, the compiler cannot settle the
 // attribute of the same name.
 use crate::version::{derive, Derived};
-use crate::{declared, History, Landed, Tag, Versioned, LOCAL};
+use crate::{also, declared, History, Landed, Tag, Versioned, LOCAL};
 
 /// What a version's notes were rendered from, as the drive store records it
 /// with each publish (a-versions-notes-are-rendered-by-the-version-rules-tool).
@@ -125,15 +127,20 @@ pub fn render(
 /// them: what a rebuild keeps, and what status renders a channel's
 /// changelog from
 /// (a-versions-notes-are-rendered-by-the-version-rules-tool,
-/// the-version-is-derived-from-history-after-the-landing).
+/// the-version-is-derived-from-history-after-the-landing). The policy there
+/// is read as an older revision's, and each key that it is read without is
+/// added to `unknown_keys`.
 pub(crate) fn noted(
     seams: &Seams,
     history: &History,
     at: &Landed,
     component: &ComponentName,
     tag: &Tag,
+    unknown_keys: &mut Vec<UnknownKey>,
 ) -> SeamResult<Noted> {
-    let declared = declared(seams, at)?;
+    let policy = seams.policy.older();
+    let declared = declared(policy.as_ref(), at)?;
+    also(unknown_keys, policy.unknown_keys(at.revision())?);
     let found = declared
         .components
         .iter()

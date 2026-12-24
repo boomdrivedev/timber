@@ -59,9 +59,9 @@ use timber_seams::{
     artifact_name, version_name, Act, Artifact, ArtifactMeta, Audience, Branch, BuildId, Bump,
     CacheEntry, Caused, Claim, ClaimKind, Component, ComponentName, Declarations, DeclaredPolicy,
     Digest, Ecosystem, EcosystemName, Envelope, Held, IndexMeta, Link, Manifest, Mark, Name,
-    Outcome, Output, OutputName, OutputTask, PackAt, Projection, Record, Report, RepositoryName,
-    Required, Revision, Seam, SeamError, SeamResult, Seams, SignerId, Source, Takes, Verdict,
-    Version, Why,
+    Outcome, Output, OutputName, OutputTask, PackAt, Policy, Projection, Record, Report,
+    RepositoryName, Required, Revision, Seam, SeamError, SeamResult, Seams, SignerId, Source,
+    Takes, UnknownKey, Verdict, Version, Why,
 };
 
 use crate::cache::{cache_name, fill};
@@ -71,8 +71,8 @@ use crate::notes::{self, Rendered};
 use crate::stored;
 use crate::{
     answer_json, claim, declared, derive, layout_policy_body, noted_of, paths_hold, policy_at,
-    recorded, touched, Carried, Derived, History, Landed, Provenance, Refusing, Tag, Versioned,
-    BOUND, LOCAL, NOTES, REPOSITORY,
+    recorded, touched, AskedPolicy, Carried, Derived, History, Landed, Provenance, Refusing, Tag,
+    Versioned, BOUND, LOCAL, NOTES, REPOSITORY,
 };
 
 /// What a publish is asked: the revision, the branch that landed it, the
@@ -105,14 +105,19 @@ pub struct Ask {
 
 /// A publish's answer: the root it recorded or the history it carried,
 /// none where it wrote nothing of a root; the policy it handed the
-/// drive store, or why it handed none; then per component, in the order the
-/// policy declares them, what it published or why it did not; neither
-/// the policy's answer nor one component's stops the next
+/// drive store, or why it handed none; the keys that the policy was read
+/// without; then per component, in the order the policy declares them,
+/// what it published or why it did not; neither the policy's answer nor one
+/// component's stops the next
 /// (a-version-is-derived-for-one-declared-component).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Publish {
     pub rooted: Option<Rooted>,
     pub policy: SeamResult<DeclaredPolicy>,
+    /// Each key that timber does not know and that the policy of an
+    /// older revision was read without
+    /// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+    pub unknown_keys: Vec<UnknownKey>,
     pub components: Vec<(ComponentName, SeamResult<Published>)>,
 }
 
@@ -256,6 +261,9 @@ impl Serialize for Publish {
         if let Some(rooted) = &self.rooted {
             value["rooted"] = json!(rooted);
         }
+        if !self.unknown_keys.is_empty() {
+            value["unknown_keys"] = json!(self.unknown_keys);
+        }
         value.serialize(serializer)
     }
 }
@@ -302,9 +310,11 @@ pub fn publish(seams: &Seams, history: &History, ask: &Ask) -> SeamResult<Publis
 /// The publish `ask` names, its whole refusal unrecorded.
 fn publishing(seams: &Seams, history: &History, ask: &Ask) -> SeamResult<Publish> {
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &ask.revision)?;
-    let declared = declared(seams, &landed)?;
-    let rooted = carry::root(seams, history, &landed, &declared)?;
-    let policy = policy(seams, &landed);
+    let asked = AskedPolicy::of(seams, history, &landed);
+    let declared = declared(asked.policy(), &landed)?;
+    let unknown_keys = asked.unknown_keys()?;
+    let rooted = carry::root(seams, history, asked.policy(), &landed, &declared)?;
+    let policy = policy(seams, asked.policy(), &landed);
     let versions: Vec<Derived> = match &ask.component {
         Some(name) => {
             let component = declared
@@ -328,6 +338,7 @@ fn publishing(seams: &Seams, history: &History, ask: &Ask) -> SeamResult<Publish
         ask,
         landed: &landed,
         declared: &declared,
+        policy: asked.policy(),
         verdicts: None,
         filled: BTreeMap::new(),
         layout: None,
@@ -374,6 +385,7 @@ fn publishing(seams: &Seams, history: &History, ask: &Ask) -> SeamResult<Publish
     Ok(Publish {
         rooted,
         policy,
+        unknown_keys,
         components,
     })
 }
@@ -451,11 +463,11 @@ pub(crate) fn published_index(
 /// the policy seam's or the drive store's answer where it cannot be read or
 /// held. It starts nothing the policy names
 /// (the-core-starts-nothing-after-an-offer-or-a-landing).
-fn policy(seams: &Seams, landed: &Landed) -> SeamResult<DeclaredPolicy> {
+fn policy(seams: &Seams, asked: &dyn Policy, landed: &Landed) -> SeamResult<DeclaredPolicy> {
     let revision = landed.revision();
-    let channels = seams.policy.channels(revision)?;
-    let installations = seams.policy.installations(revision)?;
-    let acceptance = match seams.policy.policy_for(revision, &Audience::Acceptance) {
+    let channels = asked.channels(revision)?;
+    let installations = asked.installations(revision)?;
+    let acceptance = match asked.policy_for(revision, &Audience::Acceptance) {
         Ok(required) => required.claims().to_vec(),
         Err(SeamError::Absent(_)) => Vec::new(),
         Err(not) => return Err(not),
@@ -466,18 +478,15 @@ fn policy(seams: &Seams, landed: &Landed) -> SeamResult<DeclaredPolicy> {
         &channels,
         &installations,
         &acceptance,
-        |channel| {
-            seams
-                .policy
-                .policy_for(revision, &Audience::Channel(channel.clone()))
-        },
+        |channel| asked.policy_for(revision, &Audience::Channel(channel.clone())),
     )?;
     seams.drive_store.record(&Record::Policy(policy.clone()))?;
     Ok(policy)
 }
 
-/// One publish's state across its components: the landing's verdicts,
-/// read once for the revision; whether the cache entry of each build
+/// One publish's state across its components: the policy at the revision,
+/// as the publish reads it; the landing's verdicts, read once for the
+/// revision; whether the cache entry of each build
 /// identity an output came from was rendered from the store, each resolved
 /// and rendered once, and only where there are verdicts
 /// (a-host-pushes-only-the-cache-entries-of-its-own-tasks); the policy
@@ -494,6 +503,7 @@ struct Run<'a> {
     ask: &'a Ask,
     landed: &'a Landed,
     declared: &'a Declarations,
+    policy: &'a dyn Policy,
     verdicts: Option<SeamResult<Vec<Verdict>>>,
     filled: BTreeMap<BuildId, SeamResult<bool>>,
     layout: Option<SeamResult<Required>>,
@@ -683,10 +693,10 @@ impl<'a> Run<'a> {
     /// moves. An index already carrying a layout-policy claim of the same
     /// body has nothing signed.
     fn layout_policy(&mut self, index: &Digest) -> SeamResult<()> {
-        let (seams, landed) = (self.seams, self.landed);
+        let (seams, landed, policy) = (self.seams, self.landed, self.policy);
         let required = self
             .layout
-            .get_or_insert_with(|| policy_at(seams.policy.as_ref(), landed, &Audience::Layout))
+            .get_or_insert_with(|| policy_at(policy, landed, &Audience::Layout))
             .clone();
         let required = match required {
             Ok(Required::Layout { given: true, .. }) | Err(SeamError::Absent(_)) => return Ok(()),

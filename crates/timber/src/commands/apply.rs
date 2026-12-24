@@ -136,6 +136,7 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Applied>) -> io::Result<()> {
     if let Some(waits) = &applied.waits {
         render::waits(out, "  ", &applied.channel, waits)?;
     }
+    render::left_out(out, "  ", &applied.unknown_keys)?;
     let kind = match applied.asker {
         Asker::Person => "a person's move",
         Asker::Ci => "the policy's move",
@@ -637,6 +638,7 @@ mod tests {
             report: Ok(s.reports_on(&s.second)[0].clone()),
             uncounted: Some(Ok(SignerId::new(HOST))),
             waits: None,
+            unknown_keys: vec![],
         });
         assert_eq!(printed, answer_json(&core));
     }

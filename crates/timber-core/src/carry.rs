@@ -15,7 +15,8 @@
 use serde::Serialize;
 use timber_seams::{
     channel_name, moved_name, version_name, ChannelId, Declarations, Digest, DriveStore, Envelope,
-    Held, MovedTo, Name, RepositoryName, Seam, SeamError, SeamResult, Seams, Source, Store, Why,
+    Held, MovedTo, Name, Policy, RepositoryName, Seam, SeamError, SeamResult, Seams, Source, Store,
+    Why,
 };
 
 use crate::repair::{from_source, head_of};
@@ -47,6 +48,7 @@ pub enum Rooted {
 pub fn root(
     seams: &Seams,
     history: &History,
+    policy: &dyn Policy,
     landed: &Landed,
     declared: &Declarations,
 ) -> SeamResult<Option<Rooted>> {
@@ -74,7 +76,7 @@ pub fn root(
 
     let left = seams.roots.left(&last)?;
     let versions = versions_of(history, landed, declared)?;
-    let channels = channels_of(seams, landed)?;
+    let channels = channels_of(policy, landed)?;
     let mut roots = recorded;
     roots.push(bound.clone());
     let carried = self::history(
@@ -136,14 +138,14 @@ fn versions_of(
 /// Each channel the policy answers in force at the landed revision, then
 /// each installation's channel, once each; a policy that declares none,
 /// none (a-channel-is-its-component-and-its-name).
-fn channels_of(seams: &Seams, landed: &Landed) -> SeamResult<Vec<ChannelId>> {
+fn channels_of(policy: &dyn Policy, landed: &Landed) -> SeamResult<Vec<ChannelId>> {
     let mut channels: Vec<ChannelId> = Vec::new();
-    let in_force = match channels_at(seams.policy.as_ref(), landed) {
+    let in_force = match channels_at(policy, landed) {
         Ok(in_force) => in_force,
         Err(SeamError::Absent(_)) => Vec::new(),
         Err(not) => return Err(not),
     };
-    let installations = match seams.policy.installations(landed.revision()) {
+    let installations = match policy.installations(landed.revision()) {
         Ok(installations) => installations,
         Err(SeamError::Absent(_)) => Vec::new(),
         Err(not) => return Err(not),

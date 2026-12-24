@@ -14,6 +14,7 @@ mod causes;
 mod check;
 mod claim;
 mod counted;
+mod declared;
 mod follow;
 mod followed;
 mod history;
