@@ -1,8 +1,9 @@
-# timber's own nix_cache adapter: the version's list of store paths, made
-# with one `nix build` of the flake in the checkout at the version's
-# revision, checked against the list, and pushed with `attic push` or
-# `cachix push`, all in one run of `sh` whose settings are its arguments
-# and never its text (timber-meets-each-system-through-an-adapter,
+# timber's own nix_cache adapter: the version's list of store paths, the
+# file of the one output that `list` names, made with one `nix build` of
+# the flake in the checkout at the version's revision, checked against the
+# list, and pushed with `attic push` or `cachix push`, all in one run of
+# `sh` whose settings are its arguments and never its text
+# (timber-meets-each-system-through-an-adapter,
 # timber-keeps-no-credential).
 
 [adapters.nix_cache]
@@ -168,4 +169,4 @@ fi
 attic = { default = "" }
 cachix = { default = "" }
 build = {}
-list = {}
+list = { type = "output" }

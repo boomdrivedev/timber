@@ -18,11 +18,11 @@ use timber_seams::{
     BuildId, BuildTask, ChannelId, ChannelName, ChannelPattern, Checksum, Claim, ClaimKind,
     ComponentName, CredentialName, Declarations, DeclaredChannel, Digest, DriveStore, Ecosystem,
     EcosystemName, Envelope, Fingerprint, Given, HeldChannel, Installation, InstallationName,
-    Landing, Left, MemberId, NamedSigner, Outcome, Output, OutputName, Pinned, Policy,
-    PolicyDigests, Projection, PromotionPolicy, Ran, Range, Report, Required, RequiredClaim,
-    Requirement, Revision, Root, RootFile, Seam, Seams, Secret, Signature, SignedOver, Signer,
-    SignerId, SoakTime, Source, Store, Target, TargetProfile, Upstream, Verdict, Verified, Version,
-    WorkflowPolicy, IN_TOTO,
+    Landing, Left, MemberId, NamedSigner, Outcome, Output, OutputName, OutputSetting, Pinned,
+    Policy, PolicyDigests, Projection, PromotionPolicy, Ran, Range, Report, Required,
+    RequiredClaim, Requirement, Revision, Root, RootFile, Seam, Seams, Secret, Signature,
+    SignedOver, Signer, SignerId, SoakTime, Source, Store, Target, TargetProfile, Upstream,
+    Verdict, Verified, Version, WorkflowPolicy, IN_TOTO,
 };
 
 use crate::seams::adapters::AdaptersRig;
@@ -1044,7 +1044,9 @@ impl FakeTargetRig {
     /// A fake target that holds a marker of what it applied.
     pub fn new() -> Self {
         let target = FakeTarget::new();
-        target.reads([Self::READS]);
+        target.reads([Self::READS, "archive", "files"]);
+        target.names_outputs("archive", false);
+        target.names_outputs("files", true);
         FakeTargetRig {
             target,
             marker: true,
@@ -1133,6 +1135,24 @@ impl TargetRig for FakeTargetRig {
         let mut installation = self.next();
         installation.settings[Self::FOREIGN] = json!("a credential");
         (installation, Self::FOREIGN.into())
+    }
+
+    fn output_settings(&self) -> (Installation, Vec<OutputSetting>) {
+        let mut installation = self.next();
+        installation.settings["files"] = json!(["app-arm64.tar.gz", "app-x64.tar.gz"]);
+        installation.settings["archive"] = json!("site.tar.gz");
+        let setting = |key: &str, required, names: &[&str]| OutputSetting {
+            key: key.into(),
+            required,
+            names: names.iter().map(|name| OutputName::new(*name)).collect(),
+        };
+        (
+            installation,
+            vec![
+                setting("archive", false, &["site.tar.gz"]),
+                setting("files", true, &["app-arm64.tar.gz", "app-x64.tar.gz"]),
+            ],
+        )
     }
 
     fn given(&self, _installation: &Installation) -> Given {

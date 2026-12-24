@@ -20,6 +20,10 @@ use crate::{
 /// (an-artifacts-name-points-at-its-versions-index).
 pub const RESERVED: [&str; 3] = [ARTIFACT, CACHE, CHANNEL];
 
+/// The ecosystem the file projection packs in, as an index names the
+/// artifact of an output packed as a file.
+pub const FILE: &str = "file";
+
 /// The ecosystem a version's notes are carried in, which no output is
 /// packed in (a-versions-notes-are-rendered-by-the-version-rules-tool).
 pub const NOTES: &str = "notes";

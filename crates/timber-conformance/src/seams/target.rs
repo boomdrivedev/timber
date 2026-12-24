@@ -3,14 +3,15 @@
 //! installation handed a version only through its channel
 //! (a-channel-moves-only-from-the-version-it-is-at), as far as a target
 //! keeps them; below the marker, a target that holds no marker of what it
-//! applied, a table holding a key the target does not read, and the
-//! credentials the target is handed reaching its tool, each and no other
+//! applied, a table holding a key the target does not read, the
+//! credentials the target is handed reaching its tool, each and no other,
+//! and the settings that name outputs
 //! (timber-keeps-no-credential,
 //! absent-refused-and-unreadable-are-three-answers).
 
 use timber_seams::{
-    CredentialName, Digest, Given, Installation, Seam, SeamError, SeamResult, Secret, Source,
-    Target, Verified,
+    CredentialName, Digest, Given, Installation, OutputSetting, Seam, SeamError, SeamResult,
+    Secret, Source, Target, Verified,
 };
 
 use std::collections::BTreeMap;
@@ -49,6 +50,11 @@ pub trait TargetRig: Rig {
     /// key more, which the target does not read, and that key
     /// (timber-keeps-no-credential).
     fn foreign_settings(&self) -> (Installation, String);
+
+    /// An installation, and each of its settings that names outputs as its
+    /// target must answer it, in order by key; none where no setting of
+    /// the target names an output.
+    fn output_settings(&self) -> (Installation, Vec<OutputSetting>);
 
     /// Each credential the target answers for `installation`, with a value
     /// of the rig's own, as the core hands them to current, apply and
@@ -104,6 +110,12 @@ pub fn scenarios() -> Vec<Scenario<dyn TargetRig>> {
             plays: None,
             cites: &[45],
             run: handed_the_credentials_it_answered,
+        },
+        Scenario {
+            name: "the settings that name outputs",
+            plays: None,
+            cites: &[45, 58],
+            run: the_settings_that_name_outputs,
         },
     ]
 }
@@ -307,5 +319,23 @@ fn a_table_with_a_key_the_target_does_not_read(rig: &dyn TargetRig) {
             Ok(applied),
             "the installation runs what an apply refused for {key}"
         );
+    }
+}
+
+fn the_settings_that_name_outputs(rig: &dyn TargetRig) {
+    let target = rig.target();
+    let (installation, declared) = rig.output_settings();
+    assert_eq!(
+        ok(target.outputs(&installation), "outputs"),
+        declared,
+        "the target answers other settings than its rig declares name outputs"
+    );
+    let (foreign, key) = rig.foreign_settings();
+    match target.outputs(&foreign) {
+        Err(SeamError::Unreadable(u)) => {
+            assert_eq!(u.source.seam, Seam::Target, "{u:?}");
+            assert!(u.what.contains(&key), "outputs did not name {key}: {u:?}");
+        }
+        other => panic!("outputs of a table holding {key} answered {other:?}, not unreadable"),
     }
 }

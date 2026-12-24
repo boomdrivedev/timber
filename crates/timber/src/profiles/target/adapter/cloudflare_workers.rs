@@ -36,11 +36,11 @@ mod tests {
     use timber_fakes::FakeStore;
     use timber_seams::{
         ChannelId, ChannelName, ComponentName, Digest, Given, Installation, InstallationName,
-        RepositoryName, Running, SeamError, Target,
+        OutputName, OutputSetting, RepositoryName, Running, SeamError, Target,
     };
 
-    use super::super::definition::Handed;
-    use super::super::tests::{git_at, publish};
+    use super::super::definition::{Handed, Kind, Typed};
+    use super::super::tests::{git_at, publish, refused};
     use super::super::Adapter;
     use super::*;
     use crate::credentials::file::stand_in::given as handing;
@@ -61,6 +61,15 @@ mod tests {
         assert_eq!(definition.origin, "timber's own cloudflare_workers");
         let settings: Vec<&str> = definition.settings.keys().map(String::as_str).collect();
         assert_eq!(settings, ["archive", "folder"]);
+        let (archive, folder) = (
+            &definition.settings["archive"],
+            &definition.settings["folder"],
+        );
+        assert_eq!((archive.kind, folder.kind), (Kind::Output, Kind::String));
+        assert_eq!(
+            archive.default,
+            Some(Typed::Output(OutputName::new("{{component}}.tar.gz")))
+        );
         assert_eq!(definition.credentials, Some(Handed::Value));
         assert!(definition.at_revision);
         assert!(definition.code.is_none());
@@ -204,6 +213,51 @@ mod tests {
         for call in bun.calls().iter().chain(&tars).chain(&mkdir.calls()) {
             assert_eq!(call.dir.as_deref(), Some(folder.as_path()));
         }
+    }
+
+    // Requirement: The cloudflare_workers adapter's archive names one output
+
+    #[test]
+    fn an_archive_that_is_a_path_runs_nothing() {
+        let store = FakeStore::new();
+        let bun = quiet("bun");
+        let git = git_at("r2", "");
+        let target = target(&store);
+        let version = publish(&store, Some("r2"), &[("site.tar.gz", "the site")], &[]);
+        let mut table = site_table();
+        table["archive"] = json!("../site.tar.gz");
+        match target.apply(&live(table), &version, &given()) {
+            Err(SeamError::Unreadable(u)) => {
+                assert_eq!(u.what, "setting archive of installation live of site");
+                let said = u.said.unwrap_or_default();
+                assert!(said.contains("\"../site.tar.gz\""), "{said}");
+            }
+            other => panic!("the apply answered {other:?}"),
+        }
+        assert!(bun.calls().is_empty() && git.calls().is_empty());
+    }
+
+    #[test]
+    fn a_version_without_the_archive_runs_nothing() {
+        let store = FakeStore::new();
+        let bun = quiet("bun");
+        let _git = git_at("r2", "");
+        let target = target(&store);
+        let version = publish(&store, Some("r2"), &[("docs.tar.gz", "the docs")], &[]);
+        let said = refused(target.apply(&live(site_table()), &version, &given()));
+        assert!(
+            said.contains("version 1.2.0") && said.contains("site.tar.gz"),
+            "{said}"
+        );
+        assert!(bun.calls().is_empty());
+        assert_eq!(
+            target.outputs(&live(site_table())),
+            Ok(vec![OutputSetting {
+                key: "archive".into(),
+                required: false,
+                names: vec![OutputName::new("site.tar.gz")],
+            }])
+        );
     }
 
     #[test]

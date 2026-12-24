@@ -10,10 +10,12 @@ bolt's head:
   move, judges the claims, and then asks the target `desired`, `current`
   and, where the two differ, `apply`. It builds one `Installation` whose
   `settings` are the head's table, and hands it to each question.
-- `locate` in `check.rs` checks that the version's revision is landed and
-  drops the `Landed` it gets. `Landed::judging()` in `landed.rs` answers
-  a `landed::Judging`: the revision its landing names, or its own where
-  it names none. `check::Judging` is another type, of the claims judged.
+- `locate` in the core's `check.rs` checks that the version's revision is
+  landed and drops the `Landed` it gets. `Landed::judging()` in
+  `timber-verify`'s `landed.rs` answers a `landed::Judging`: the revision
+  its landing names, or its own where it names none. `check::Judging` is
+  another type, `timber-verify`'s too, of the claims judged, which a
+  reader with no repository uses.
 - `Policy::installations` reads through `&dyn At` helpers of `landed.rs`.
 - An adapter definition types a setting `string`, `boolean` or
   `outputs`. `cloudflare_workers`' `archive` and `nix_cache`'s `list` are
@@ -56,7 +58,8 @@ known. It fills a placeholder wherever a string setting may, so
 
 `Adapter::outputs()`, which finds the file artifact of each output before
 a run, covers both kinds. `nix_cache.toml`'s script keeps its own check
-of `list`: it costs nothing, and its tests run the script alone.
+of `list`: it costs nothing, and its tests hand it the definition with
+`list` typed `string`, so timber's check does not answer first.
 
 *Alternatives:* a mark beside `type = "string"` (`names = "output"`)
 gives two ways to say what `outputs` already says by its type. Typing
@@ -100,9 +103,9 @@ A new module, `crates/timber-core/src/output_settings.rs`, does this in
 
 1. Ask `target.outputs` of the head's installation. None: hand the head's
    settings on, and read no other policy.
-2. Take `judging()` of the version's `Landed`, which `locate` now keeps
-   in `Located` and `check::Judging` carries, so no second landed read is
-   made.
+2. Take `Gathered::judging()`, which answers `Landed::judging()` of the
+   version's `Landed`, kept in `Located` by `locate`, so no second landed
+   read is made.
 3. Where the judging revision is the landed head itself, the head's
    settings are the answer.
 4. Read `policy.installations` at the `landed::Judging`. Find the same
@@ -147,7 +150,7 @@ the core looks up each named output's file in the version's index. The
 first that is not there makes the answer absent:
 
 ```text
-the output docs.tar.gz in version 1.2.0 of site, which the installation docs names in archive at 7b0e3d9
+the store (registry registry.example.com/acme) holds no output docs.tar.gz in version 1.2.0 of site, which the installation docs names in archive at 7b0e3d9
 ```
 
 Absent is recorded nowhere, as every other absent answer of an apply is.
@@ -177,38 +180,40 @@ lists them drops it, as `origin/main`'s drops `TargetOp::Credentials`.
 its target answers for it. The fake policy's `declares_at` and the fake
 landing's `land_judged` already script a policy at a judging revision.
 
-## What differs at `origin/main`
+## The head this is built on
 
-The bolt takes main in before the build. Read at `5ed68543a`. A builder
-checks each of these again at the head they build on:
+The bolt at `823c1cbcc`, which holds `origin/main` at `b037dae9b`:
 
 - **`apply.rs` reads the whole policy first.** `reading.rs` runs before
   the claims are judged, and asks each target `credentials` with the
-  head's settings. `target_of` is `Targets::of` there. Decision 3 stays
-  after the claims are judged, and does not go into that reading.
+  head's settings. Decision 3 stays after the claims are judged, and does
+  not go into that reading.
 - **Credentials are read between `desired` and `current`** and handed to
   `current`, `apply` and `report` as `&Given`. Step 6's table goes to
   each of them, and `outputs` takes no `Given`. The credentials come of
   the merged table, which holds the head's names of them.
 - **`timber check` reads each installation's settings** through
   `credentials`, so it refuses a badly formed output name of the type
-  `output` with no work here. Add no second check.
-- **`Adapter::new`, `Dash0::new` and `Made::new` take no `Credentials`**,
-  and `TargetRig` has `given` and `handed`.
-- **`cloudflare_workers.toml` has a `read` and one more run.** Only
+  `output` with no second check.
+- **`cloudflare_workers.toml` has a `read`** beside its runs. Only
   `archive`'s type changes.
-- **Main lacks the judging revision** (`Landed::judging`, `At`,
-  `IsLanded.judging`), which this bolt brings.
-- **`artifact.rs` and `declarations.rs` of `timber-seams` differ**, where
-  `file_of`, `FILE` and `NOTES` stand. Look for a lookup of a file there
-  before adding one.
-- **Specs.** This change modifies only requirements whose text is the
-  same at both, and adds the rest. Compare each MODIFIED block with the
-  spec again once main is in.
+- **The lookup of an output's file stood in the binary alone**, in
+  `file_artifact.rs`, and `FILE` with it. `timber-seams` holds both now,
+  as decision 4 says.
+- **Specs.** Each MODIFIED requirement holds the text of its spec at this
+  head but for this change's own lines.
 
-`change/timbers-checks-read-acceptance-at-the-judging-revision`, on the
-same bolt, needs the version's `Landed` out of `locate` too. Whichever
-builds second uses the field that is there.
+Two changes that touch the same reading are not in this head:
+
+- `timber-refuses-a-key-that-it-does-not-know` gives the policy seam an
+  `older()` reading and an answer's `unknown_keys`. Neither is here, so
+  the read at the judging revision is a plain `policy.installations`.
+  Whichever of the two lands second makes that read take `older()` where
+  the judging revision is not the head. No key is added to
+  `.config/timber.toml` here: `output` is a type in an adapter's
+  definition.
+- `timbers-checks-read-acceptance-at-the-judging-revision` needs the
+  version's `Landed` out of `locate` too, and uses `Located`'s field.
 
 ## Risks / Trade-offs
 
