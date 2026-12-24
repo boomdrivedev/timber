@@ -3,7 +3,8 @@
 //! (a-published-version-stays-where-it-was-published): the record keeps
 //! the store as [`super::named`] wrote it, `registry <host>/<root>` or
 //! `layout <path>`, and each is bound as `[store]` binds that key, for the
-//! checkout's repository, opened and never made. The core names the
+//! checkout's repository, or for the one that a bump's commit names,
+//! opened and never made. The core names the
 //! binding's own store [`BOUND`], for a version no record names, and the
 //! opener opens it as the binding bound it.
 
@@ -46,18 +47,22 @@ impl Recorded {
     }
 }
 
-impl Stores for Recorded {
+impl Recorded {
     /// `registry <host>/<root>`, the registry and root it names, bound
-    /// for the repository, which no binding makes; `layout <path>`, the
+    /// for `repository`, which no binding makes; `layout <path>`, the
     /// layout at the path, opened and never made, so one that is not
     /// there is unreadable naming it; [`BOUND`], the binding's own store,
     /// opened and never made, where the opener binds one; and any other
     /// text unreadable naming it, no other store asked.
-    fn open(&self, store: &Source) -> SeamResult<Box<dyn Store>> {
+    fn bound_for(
+        &self,
+        store: &Source,
+        repository: SeamResult<RepositoryName>,
+    ) -> SeamResult<Box<dyn Store>> {
         let text = store.profile.as_str();
         if let (Seam::Store, BOUND, Some(own)) = (store.seam, text, &self.own) {
             let table = own.as_ref().map_err(Clone::clone)?;
-            return super::bind(table, false, self.repository.clone());
+            return super::bind(table, false, repository);
         }
         let other = |said: String| {
             SeamError::unreadable(
@@ -78,7 +83,7 @@ impl Stores for Recorded {
                     SeamError::Refused(r) => other(r.said.unwrap_or_else(|| r.why.to_string())),
                     not => not,
                 })?;
-                Ok(Box::new(registry.for_repository(self.repository.clone())))
+                Ok(Box::new(registry.for_repository(repository)))
             }
             Some(("layout", at)) if Path::new(at).is_absolute() => Ok(Box::new(Layout::open(at)?)),
             Some(("layout", at)) => Err(other(format!(
@@ -91,9 +96,19 @@ impl Stores for Recorded {
     }
 }
 
+impl Stores for Recorded {
+    fn open(&self, store: &Source) -> SeamResult<Box<dyn Store>> {
+        self.bound_for(store, self.repository.clone())
+    }
+
+    fn open_for(&self, store: &Source, repository: &RepositoryName) -> SeamResult<Box<dyn Store>> {
+        self.bound_for(store, Ok(repository.clone()))
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use timber_seams::Name;
+    use timber_seams::{ComponentName, Held, IndexMeta, Manifest, Name, Version};
 
     use super::super::registry::stub::{Behaviour, Stub};
     use super::*;
@@ -129,6 +144,46 @@ mod tests {
             assert_eq!(asked.repository(), Some("r1/acme/site"), "{asked:?}");
         }
         assert!(stub.repositories().is_empty(), "a repository was made");
+    }
+
+    #[test]
+    fn a_store_opened_for_another_repository_reads_that_repositorys_version() {
+        let stub = Stub::start(Behaviour::default(), &[]);
+        let root = stub.repository("acme");
+        let tools = RepositoryName {
+            owner: "acme".into(),
+            name: "tools".into(),
+        };
+        let theirs = Registry::new(&root)
+            .unwrap()
+            .for_repository(Ok(tools.clone()));
+        let lint = IndexMeta::new(ComponentName::new("lint"), Version::new("0.2.0"), vec![]);
+        let manifest = Manifest::Index(lint.unwrap());
+        let index = theirs.put_artifact(&manifest).unwrap().digest;
+        let name = Name::new("lint:lint-v0.2.0");
+        theirs.name(&name, &index, None).unwrap();
+
+        let before = stub.asked().len();
+        let store = Recorded::new(acme_site())
+            .open_for(&named(&format!("registry {root}")), &tools)
+            .unwrap();
+        assert_eq!(store.resolve(&name), Ok(index.clone()));
+        assert_eq!(store.read(&index), Ok(Held::Manifest(manifest)));
+        // The store asks once whether the repository moved, in its own.
+        let mut asked = stub.asked().split_off(before);
+        asked.retain(|asked| asked.path != "/v2/acme/acme/tools/manifests/moved");
+        assert!(!asked.is_empty(), "the store asked the registry nothing");
+        for asked in asked {
+            assert_eq!(
+                asked.repository(),
+                Some("acme/acme/tools/lint"),
+                "{asked:?}"
+            );
+            assert!(
+                ["GET", "HEAD"].contains(&asked.method.as_str()),
+                "{asked:?}"
+            );
+        }
     }
 
     #[test]
