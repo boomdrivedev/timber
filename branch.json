@@ -1,0 +1,31 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/timber-says-which-versions-break-something",
+  "log": "sluice/log@1",
+  "base": "c912946c188b9a2caf7a58efa8561f95df53694e",
+  "verified": true,
+  "covered_by": {
+    "at": "c912946c188b9a2caf7a58efa8561f95df53694e",
+    "result": "passed",
+    "ran": 9,
+    "replayed": 35
+  },
+  "window": 2,
+  "next_place": 5,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "c912946c188b9a2caf7a58efa8561f95df53694e",
+  "made_from": "main",
+  "kept": "2026-12-24T02:04:12Z",
+  "pool_starts": {
+    "forge": [
+      6,
+      4,
+      4
+    ]
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 431,
+  "branch": "bolt/timber-says-which-versions-break-something",
+  "head": "21eea8bbf976453a2a785014e0dbe04d26795057",
+  "from": {
+    "agent": "change/each-version-says-whether-it-breaks-something",
+    "worktree": "change/each-version-says-whether-it-breaks-something",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--each-version-says-whether-it-breaks-something",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-24T01:49:43Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "e4a224bf3de277529846e26ec30a217d8ce3b05f",
+    "on": "da98e2c332d8759dd60a53de2c592c548df2addb",
+    "submissions": [
+      431
+    ]
+  },
+  "result": "passed",
+  "landed_as": "c912946c188b9a2caf7a58efa8561f95df53694e",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 858000,
+  "span": "00-54a7bd984ff10da115c5a58cba517859-954f31014e0da06d-01"
+}
