@@ -35,7 +35,7 @@ log=$scratch/log
 own='   Compiling timber-seams v0.0.0 (/build/source/crates/timber-seams)
    Compiling timber v0.0.0 (/build/source/crates/timber)'
 
-printf '%s\n' "$own" '    Finished `release` profile' >"$log"
+printf '%s\n' "$own" '    Finished release profile' >"$log"
 run sh nix/check-build-log.sh "$log"
 expect "A log of timber's crates alone" "it is refused: $said" test "$status" = 0
 

@@ -24,6 +24,6 @@ others=$(printf '%s\n' "$compiled" | grep -vxF "$own" || true)
 if [ -n "$others" ]; then
   echo "nix:build: the program's build compiled crates that \`libraries\` holds compiled:" >&2
   printf '%s\n' "$others" | sed 's/^/  /' >&2
-  echo 'nix:build: what the two builds share is `shared` in flake.nix' >&2
+  echo 'nix:build: the set named shared in flake.nix is what the two builds share' >&2
   exit 1
 fi

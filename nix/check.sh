@@ -71,7 +71,7 @@ if [ "$check" = test ]; then
   done
   echo '// One line more.' >>"$scratch/code/crates/timber/src/lib.rs"
   echo '# One line more.' >>"$scratch/lock/Cargo.lock"
-  TIMBER_TREES="{\"code\": \"$scratch/code\", \"lock\": \"$scratch/lock\"}"
+  TIMBER_TREES=$(printf '{"code": "%s", "lock": "%s"}' "$scratch/code" "$scratch/lock")
   export TIMBER_TREES
 fi
 
