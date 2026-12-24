@@ -40,7 +40,7 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use timber::commands::serve::{serve_on, Served};
+use timber::commands::serve::{serve_on, Served, Started};
 
 use crate::keyless::StandIn;
 use crate::scratch;
@@ -364,7 +364,8 @@ impl Host {
             data: None,
         };
         let socket = host.state.join("drive-store.sock");
-        let served = std::thread::spawn(move || serve_on(address, &host, idle));
+        let served =
+            std::thread::spawn(move || serve_on(address, &host, idle, &Started::default()));
         let until = Instant::now() + Duration::from_secs(30);
         while std::os::unix::net::UnixStream::connect(&socket).is_err() {
             assert!(

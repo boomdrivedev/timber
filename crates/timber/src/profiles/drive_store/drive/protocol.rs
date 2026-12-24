@@ -33,24 +33,94 @@ pub const SOCKET: &str = "drive-store.sock";
 /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
 /// Version 7 names the drive store's seam `drive_store` in each answer's
 /// source, which a command or a serving process of version 6 cannot read,
-/// and is spoken on `drive-store.sock`.
-pub const PROTOCOL: u32 = 7;
+/// and is spoken on `drive-store.sock`. Version 8 answers a [`Question`],
+/// which a serving process of version 7 reads as an ask that does not read.
+/// Version 9 says in the `hello` which timber runs and whether a service
+/// manager started it, takes the ask to take over ([`TakeOver`]), which a
+/// serving process of version 8 or before cannot read, and writes a last
+/// line as it ends ([`Ends`])
+/// (an-older-client-never-ends-a-newer-resident,
+/// the-service-manager-starts-each-resident). The forms of the `hello`, of
+/// that ask and of the last line stay in each later version, so a timber of
+/// any version from 9 reads them of another.
+///
+/// A command speaks its own version alone. A question's form stays in each
+/// later version, so another tool asks it of any serving process whose
+/// `hello` names 8 or later. An answer to a question can gain a field within
+/// a version, and loses and changes none, so an asker passes over a field
+/// that it does not know, and one that the process does not give yet says
+/// nothing.
+pub const PROTOCOL: u32 = 9;
 
-/// The serving process's first line: timber's name and the protocol's
-/// version.
+/// The first version of the protocol that takes [`TakeOver`].
+pub const TAKES_OVER: u32 = 9;
+
+/// The serving process's first line: timber's name, the protocol's
+/// version, the version of timber that runs, empty where it has none, and
+/// whether a service manager started it. A serving process of version 8 or
+/// before gives neither of the last two.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
     pub hello: String,
     pub protocol: u32,
+    #[serde(default)]
+    pub version: String,
+    #[serde(default)]
+    pub managed: bool,
 }
 
+/// The name that a `hello` of timber gives.
+pub const HELLO: &str = "timber";
+
 impl Hello {
-    /// The `hello` this timber speaks.
-    pub fn ours() -> Hello {
+    /// The `hello` of a serving process of the timber `version`, which a
+    /// service manager started where it is `managed`.
+    pub fn of(version: &str, managed: bool) -> Hello {
         Hello {
-            hello: "timber".into(),
+            hello: HELLO.into(),
             protocol: PROTOCOL,
+            version: version.into(),
+            managed,
         }
+    }
+}
+
+/// What an asker that would have the serving process end says of itself:
+/// its version, empty for none, and whether it is a service manager's
+/// start of timber, false where it says nothing of it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TakeOver {
+    pub version: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub managed: bool,
+}
+
+/// The line that asks the serving process to end, told from an [`Asked`]
+/// by its one member. Its answer is [`Waiting`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AskedToEnd {
+    pub take_over: TakeOver,
+}
+
+/// What a serving process that ends for a [`TakeOver`] answers: the drives
+/// in whose stores an event waits to sync, or may.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Waiting {
+    pub waiting: Vec<String>,
+}
+
+/// The last line on a connection that the serving process closes as it
+/// ends, with no ask of it in progress. An asker that reads it in place of
+/// an answer knows that its ask was not taken.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ends {
+    pub ends: bool,
+}
+
+impl Ends {
+    /// Whether `line` is the last line.
+    pub fn is(line: &str) -> bool {
+        serde_json::from_str::<Ends>(line).is_ok_and(|last| last.ends)
     }
 }
 
@@ -92,6 +162,32 @@ pub struct Asked {
     pub repository: RepositoryName,
     pub roots: Vec<RepositoryName>,
     pub ask: Ask,
+}
+
+/// One line another tool on the host writes: what it asks of a drive, the
+/// repository it asks about, every repository of the drive where it names
+/// none, and the number of the event of the drive's store that the answer
+/// must hold (timber-answers-for-a-followed-repository-as-for-the-drives-own).
+/// Its answer is in the form that `--json` gives each answer, since its
+/// reader is not timber. A field it does not know is refused, so an asker
+/// is never answered as if it had not written it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Question {
+    pub question: About,
+    pub drive: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repository: Option<RepositoryName>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event: Option<u64>,
+}
+
+/// What a [`Question`] asks about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum About {
+    /// Each channel's newest version, and the versions with their notes.
+    Versions,
 }
 
 /// One line the serving process answers: what the operation answered, in
@@ -136,22 +232,72 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_hello_names_protocol_7() {
+    fn the_hello_names_protocol_9_its_version_and_who_started_it() {
+        let line = |hello| serde_json::to_string(&hello).unwrap();
         assert_eq!(
-            serde_json::to_value(Hello::ours()).unwrap(),
-            serde_json::json!({ "hello": "timber", "protocol": 7 })
+            line(Hello::of("0.51.0", true)),
+            r#"{"hello":"timber","protocol":9,"version":"0.51.0","managed":true}"#
         );
-        for before in [1, 2, 3, 4, 5, 6] {
-            let hello: Hello = serde_json::from_value(
-                serde_json::json!({ "hello": "timber", "protocol": before }),
-            )
-            .unwrap();
-            assert_ne!(
+        assert_eq!(
+            line(Hello::of("", false)),
+            r#"{"hello":"timber","protocol":9,"version":"","managed":false}"#
+        );
+    }
+
+    #[test]
+    fn the_hello_of_an_older_protocol_reads_with_no_version() {
+        for protocol in [7, 8] {
+            let line = format!(r#"{{"hello":"timber","protocol":{protocol}}}"#);
+            let hello: Hello = serde_json::from_str(&line).unwrap();
+            assert_eq!(
                 hello,
-                Hello::ours(),
-                "a serving process of version {before} is ours"
+                Hello {
+                    protocol,
+                    ..Hello::of("", false)
+                }
             );
         }
+    }
+
+    #[test]
+    fn the_line_that_asks_to_take_over_says_managed_only_where_it_is() {
+        let command = r#"{"take_over":{"version":"0.51.0"}}"#;
+        let service = r#"{"take_over":{"version":"0.51.0","managed":true}}"#;
+        for (line, managed) in [(command, false), (service, true)] {
+            let asked = AskedToEnd {
+                take_over: TakeOver {
+                    version: "0.51.0".into(),
+                    managed,
+                },
+            };
+            assert_eq!(serde_json::to_string(&asked).unwrap(), line);
+            assert_eq!(serde_json::from_str::<AskedToEnd>(line).unwrap(), asked);
+        }
+        let waiting = Waiting {
+            waiting: vec!["d1".into()],
+        };
+        let answer = Answer {
+            answer: Ok(serde_json::to_value(waiting).unwrap()),
+        };
+        assert_eq!(
+            serde_json::to_string(&answer).unwrap(),
+            r#"{"answer":{"Ok":{"waiting":["d1"]}}}"#
+        );
+    }
+
+    #[test]
+    fn the_last_line_is_no_answer_and_no_answer_is_the_last_line() {
+        let last = r#"{"ends":true}"#;
+        assert_eq!(serde_json::to_string(&Ends { ends: true }).unwrap(), last);
+        assert!(Ends::is(last));
+        assert!(serde_json::from_str::<Answer>(last).is_err());
+        for line in ["", r#"{"answer":{"Ok":null}}"#, r#"{"ends":false}"#] {
+            assert!(!Ends::is(line), "{line}");
+        }
+    }
+
+    #[test]
+    fn the_asks_of_the_policies_are_named_in_words() {
         assert_eq!(
             serde_json::to_value(Ask::Policies).unwrap(),
             serde_json::json!({ "op": "policies" })
@@ -160,5 +306,45 @@ mod tests {
             serde_json::to_value(Ask::SignedPolicies).unwrap(),
             serde_json::json!({ "op": "signed_policies" })
         );
+    }
+
+    #[test]
+    fn a_question_names_a_drive_and_may_name_a_repository_and_an_event() {
+        let read = |line: &str| serde_json::from_str::<Question>(line);
+        let whole = r#"{"question":"versions","drive":"d1","repository":{"owner":"acme","name":"app"},"event":42}"#;
+        let question = Question {
+            question: About::Versions,
+            drive: "d1".into(),
+            repository: Some(RepositoryName {
+                owner: "acme".into(),
+                name: "app".into(),
+            }),
+            event: Some(42),
+        };
+        assert_eq!(read(whole).unwrap(), question);
+        assert_eq!(serde_json::to_string(&question).unwrap(), whole);
+        let alone = r#"{"question":"versions","drive":"d1"}"#;
+        let question = Question {
+            repository: None,
+            event: None,
+            ..question
+        };
+        assert_eq!(read(alone).unwrap(), question);
+        assert_eq!(serde_json::to_string(&question).unwrap(), alone);
+        for (line, named) in [
+            (r#"{"question":"versions"}"#, "drive"),
+            (
+                r#"{"question":"installations","drive":"d1"}"#,
+                "installations",
+            ),
+            (
+                r#"{"question":"versions","drive":"d1","events":42}"#,
+                "events",
+            ),
+            (r#"{"question":"versions","drive":"d1","event":-1}"#, "-1"),
+        ] {
+            let refused = read(line).unwrap_err().to_string();
+            assert!(refused.contains(named), "{line}: {refused}");
+        }
     }
 }

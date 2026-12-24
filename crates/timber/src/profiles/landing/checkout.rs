@@ -3,7 +3,8 @@
 //! stand-in for `git` that reads the checkout each run's `-C` names with
 //! libgit2 in the test's own process, so no git runs
 //! (logic-is-tested-as-units-and-few-tests-run-the-binary). It answers
-//! which object a name or a commit's path names, which is how the given
+//! which file a commit's tree holds at a path, and its bytes; which
+//! object a name or a commit's path names, which is how the given
 //! landing asks whether the `HEAD` commit holds sluice's file; whether
 //! one commit holds another; the common git directory; the remotes, in
 //! the order git lists them; and the refs of the landing's copy, each as
@@ -64,6 +65,24 @@ fn answer(args: &[String]) -> Ran {
             Ok(object) => Ran::exited(0, format!("{}\n", object.id()), ""),
             Err(_) => Ran::exited(1, "", ""),
         },
+        ["ls-tree", "-z", commit, "--", path] => {
+            let entry = repo
+                .revparse_single(commit)
+                .and_then(|object| object.peel_to_tree())
+                .and_then(|tree| tree.get_path(Path::new(path)));
+            let listed = entry.map_or_else(
+                |_| String::new(),
+                |entry| {
+                    let kind = entry.kind().expect("an entry's kind");
+                    format!("{:06o} {kind} {}\t{path}\0", entry.filemode(), entry.id())
+                },
+            );
+            Ran::exited(0, listed, "")
+        }
+        ["cat-file", "blob", id] => {
+            let blob = git2::Oid::from_str(id).and_then(|id| repo.find_blob(id));
+            Ran::exited(0, blob.expect("a blob listed").content(), "")
+        }
         ["rev-parse", "HEAD"] => {
             let head = repo.revparse_single("HEAD").expect("the checkout's head");
             Ran::exited(0, format!("{}\n", head.id()), "")

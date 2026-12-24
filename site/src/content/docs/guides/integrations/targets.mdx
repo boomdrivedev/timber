@@ -204,6 +204,34 @@ with the reason, never a guess (119). A target reads no setting but its
 own: a key of its table it does not read is unreadable naming it, so a
 credential has nowhere in the repository's file to sit (45).
 
+### The revision each setting is read at
+
+A version carries the outputs that the policy named when its landing was
+judged, so an apply reads each setting that names an output, such as a
+GitHub release's `assets` or Dash0's `dashboards`, at the revision whose
+gate judged that landing. It reads every other setting, a credential's
+name or an address among them, at the governed branch's landed head.
+
+The settings that name outputs are read at the head too where the judging
+revision does not declare the installation, or declares it with another
+target, and so is one that the target requires and that revision's table
+does not give. So an installation added after a version was published can
+be applied to it, and a changed list of outputs holds from the next
+landing's version on, not at the next apply. Where the judging revision's
+policy cannot be read, or names outputs in a form the target cannot read,
+the apply stops, naming that revision, and the head is not read in its
+place.
+
+An apply that would hand the target a version lacking an output so named
+applies nothing and answers absent, naming the output, the setting and
+the revision it was read at:
+
+```text
+the store (registry registry.example.com/acme) holds no output docs.tar.gz in version 1.2.0 of site, which the installation docs names in archive at 7b0e3d9
+```
+
+An installation that runs the version already is left as it is.
+
 ## Members
 
 | target | reconciler | status |
@@ -301,14 +329,28 @@ at = "/timber/at"
 | `code` | a code of timber's own that applies and reads through `runs`, in place of `apply` and `read`; see [timber's code](#timbers-code) |
 | `runs` | beside `code`, each run the code asks for, by its role |
 
-A setting's `type` is `string`, where it is not written, `boolean`, or
-`outputs`: a list of the component's outputs, possibly empty, each named
-once and each of letters, digits, `.`, `-` and `_`, neither beginning
-nor ending with `.`, a name every system keeps as it is given. A default
-is of its setting's type, and a string default may name `{{component}}`
-and `{{installation}}`. A placeholder names a string setting alone; a
-boolean or a list of outputs goes into no argument, and is read by
-timber's code.
+A setting's `type` is `string`, where it is not written, `boolean`,
+`output` or `outputs`. An `output` is the name of one of the component's
+outputs, of letters, digits, `.`, `-` and `_`, neither beginning nor
+ending with `.`, a name every system keeps as it is given; `outputs` is a
+list of such names, possibly empty, each named once. A default is of its
+setting's type, and the default of a string or an output may name
+`{{component}}` and `{{installation}}`. A placeholder names a string
+setting or an output setting alone; a boolean or a list of outputs goes
+into no argument, and is read by timber's code.
+
+Give a setting that names one output the type `output`:
+
+```toml
+[adapters.static_site.settings]
+archive = { type = "output", default = "{{component}}.tar.gz" }
+```
+
+timber then finds the output's file in the version before anything runs,
+and reads the setting at [the revision that judged the
+version](#the-revision-each-setting-is-read-at). An output's name in a
+setting of the type `string` is a word like any other to timber, and is
+read at the landed head.
 
 A string of a run, of `env` or of `folder` names `{{<setting>}}`, and
 what timber gives every run: `{{component}}`, `{{installation}}`,
@@ -357,8 +399,8 @@ The table under `target.<adapter>` holds the definition's settings, each
 of its type, and, where the definition takes credentials, `credentials`:
 each variable a run reads a credential in, mapped to the credential's
 SecretSpec name in the installation's store. A boolean is `true` or
-`false`, and an `outputs` setting a list of output names as the
-definition's settings say. A key the definition does not name, a setting
+`false`, an `output` setting one output's name, and an `outputs` setting
+a list of them. A key the definition does not name, a setting
 of another type, or a required setting left out answers desired, current
 and apply unreadable, naming the installation and the key, and nothing
 runs; a value that may be a credential is in no answer's words. No
@@ -383,8 +425,9 @@ app = "acme-web"
 credential = "FLY_PRODUCTION"
 ```
 
-An apply refuses, before any run, an output an `outputs` setting names
-of which the version holds no file, naming the output and the version.
+An output that an `output` or an `outputs` setting names, and of which
+the version holds no file, stops the apply before any run, naming the
+output and the version.
 Each credential is read from the installation's store before current,
 apply and report, and handed to that operation's runs alone: by `value`,
 its trailing whitespace trimmed, or by `path`, byte for byte in a file
@@ -638,7 +681,7 @@ The installation's `nix_cache` table names one cache, by `attic` or by
 | `attic` | an attic cache, as attic's own command names it, `<server>:<cache>` |
 | `cachix` | a cache on Cachix, by its name, as `cachix push` takes it: one or more lowercase letters, digits and `-`, beginning with no `-`, and never its address |
 | `build` | required: the one attribute of the flake whose packages, keyed by system, the apply makes, such as `packages`; never a system, which is the applying machine's own |
-| `list` | required: the component's output whose file is the version's list for the applying machine's system |
+| `list` | required, of the type `output`: the component's output whose file is the version's list for the applying machine's system |
 | `credentials` | with `cachix` alone: `{ CACHIX_AUTH_TOKEN = "<name>" }`, the SecretSpec name, in the installation's store, of a token that may push to that cache |
 
 Boomdrive's cache on Cachix, for `aarch64-darwin`:
@@ -650,13 +693,14 @@ target.nix_cache = { cachix = "boomdrive", build = "packages", list = "set-aarch
 ```
 
 The reader refuses another key, such as `token`, `closures` or
-`credential`, and a setting that is no string, naming the installation
-and the key, before any program runs. There is no key for a token. The
+`credential`, a setting that is no string, and a `list` that is no
+output's name, naming the installation and the key, before any program
+runs. There is no key for a token. The
 script refuses the rest before Nix runs, in one line of its own,
 `nix_cache: <words>`: both caches or neither, an `attic` that is not
 `<server>:<cache>`, a credential beside `attic`, a `cachix` of another
-form or with no `CACHIX_AUTH_TOKEN`, a `build` holding a `.` or that is
-no name, and a `list` that is no output's name. Nothing is pushed.
+form or with no `CACHIX_AUTH_TOKEN`, and a `build` holding a `.` or that
+is no name. Nothing is pushed.
 
 A machine makes the packages of its own system, so a repository
 releasing for several systems declares one cache installation for each
@@ -684,6 +728,10 @@ refusal of the apply, and the target is asked nothing. A claim a move
 counted keeps counting though its signer has since expired. It moves no
 name and no channel.
 
+`list` is read at [the revision that judged the
+version](#the-revision-each-setting-is-read-at), and each other setting
+at the landed head.
+
 The flake is the repository's own source, so the definition names
 `at_revision = true`: the apply runs in the checkout at the revision the
 version's index names, with no change to a tracked file, and makes no
@@ -706,8 +754,7 @@ In order, the script:
 1. takes the Cachix token and unsets `CACHIX_AUTH_TOKEN`;
 2. checks each setting, as above;
 3. reads the version's list, the file `list` names in the folder of
-   files, and refuses one the version holds no file of, one that names
-   no path, an empty line, a line that is no absolute path, and a line
+   files, and refuses one that names no path, an empty line, a line that is no absolute path, and a line
    named twice, naming the output and the version;
 4. reads the machine's system, `nix eval --raw --impure --expr
    builtins.currentSystem`;
@@ -1122,8 +1169,8 @@ steps, and stops at the first that fails, answering it:
 1. It reads the version's index by digest, refused where it names
    another publishing repository than the checkout's, or none, and the
    file of each output `dashboards` names, by digest. An output the
-   index names no file of is refused, naming the output and the
-   version (42).
+   index names no file of stops the apply [before this
+   step](#the-revision-each-setting-is-read-at) (42).
 2. It writes the files into its own folder and reads every document's
    kind and identifier from one dry run of the CLI, `dash0 apply -f
    <folder> --dry-run`, which takes no token, address or dataset and
@@ -1300,9 +1347,10 @@ steps, and stops at the first that fails, answering it:
 2. It reads the version's index by digest, and writes the version's
    files and its notes, the artifact its index names in the ecosystem
    `notes`, each by digest into a folder of the apply's own. An index
-   naming no notes, notes that are not UTF-8, and an output `assets`
-   names of which the index names no file are each refused, naming the
-   version and what it lacks.
+   naming no notes, and notes that are not UTF-8, are each refused,
+   naming the version and what it lacks. An output `assets` names of
+   which the index names no file stops the apply [before these
+   steps](#the-revision-each-setting-is-read-at).
 3. The code refuses an index that names another publishing repository
    than the checkout's, or none, or no revision (42). Nothing has
    reached GitHub yet.

@@ -10,8 +10,8 @@ use timber_fakes::{FakeStore, OneStore};
 use timber_seams::Store;
 use timber_seams::{
     Artifact, ArtifactMeta, ChannelId, ChannelName, ComponentName, Ecosystem, EcosystemName,
-    Envelope, Given, Held as Holds, IndexMeta, InstallationName, Manifest, Name, Put, Secret,
-    Version,
+    Envelope, Given, Held as Holds, IndexMeta, InstallationName, Manifest, Name, OutputName, Put,
+    Secret, Version,
 };
 
 use super::scripted::{Asked, Scripted, CLOCK};
@@ -905,6 +905,18 @@ mod group {
             (installation, "token".into())
         }
 
+        /// The list of dashboards, which every table gives.
+        fn output_settings(&self) -> (Installation, Vec<OutputSetting>) {
+            let mut installation = self.next(DATASET);
+            installation.settings["dashboards"] = json!(["overview", "queue"]);
+            let setting = OutputSetting {
+                key: "dashboards".into(),
+                required: true,
+                names: vec![OutputName::new("overview"), OutputName::new("queue")],
+            };
+            (installation, vec![setting])
+        }
+
         fn given(&self, _installation: &Installation) -> Given {
             given()
         }
@@ -946,6 +958,24 @@ fn credentials_are_the_dashboards_credential() {
     assert_eq!(
         world.target.credentials(&deneb()),
         Ok(vec![CredentialName::of(CREDENTIAL).unwrap()])
+    );
+    assert!(world.dash0.asked().is_empty(), "Dash0 was asked");
+}
+
+// Requirement: A target answers which of its settings name outputs
+
+#[test]
+fn the_dashboards_are_the_one_output_setting() {
+    let world = World::new();
+    assert_eq!(
+        world
+            .target
+            .outputs(&installation("deneb", table(&["overview"]))),
+        Ok(vec![OutputSetting {
+            key: "dashboards".into(),
+            required: true,
+            names: vec![OutputName::new("overview")],
+        }])
     );
     assert!(world.dash0.asked().is_empty(), "Dash0 was asked");
 }

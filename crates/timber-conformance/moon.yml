@@ -4,36 +4,20 @@ language: 'rust'
 dependsOn: [seams, verify, core, fakes]
 
 tasks:
-  # The crate's type check and its lint, each a task of its own beside its
-  # tests (one-task-per-check), over every target and every feature. cargo check and clippy build no binary, so
-  # they keep cargo's `target` (root:targets).
-  typecheck:
-    command: 'cargo check -p timber-conformance --all-targets --all-features'
-    inputs: ['/crates/timber-conformance/**/*', '/crates/timber-seams/**/*', '/crates/timber-verify/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    tags: [check-fast, check-static]
-    options: {runFromWorkspaceRoot: true}
   lint:
     command: 'cargo clippy -p timber-conformance --all-targets --all-features -- -D warnings'
     inputs: ['/crates/timber-conformance/**/*', '/crates/timber-seams/**/*', '/crates/timber-verify/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
-  # Every one of the statement's clauses on timber and on its seams cited
-  # by a scenario or named in the register, each registered clause printed
-  # as pending on every run, pass or fail
-  # (every-profile-passes-the-one-conformance-suite,
-  # the-suites-register-names-each-uncited-clause-as-pending). Its output
-  # is buffered and shown when the task ends, set here so a later default
-  # cannot hide the pending lines. It builds `coverage` in a target folder
-  # of its own: `test` builds it too, for the integration tests, and cargo
-  # writes `target/debug/coverage` again at each build (root:targets).
+  # Prints each registered clause no scenario cites as pending, so its output
+  # is shown whether it passes or fails. `test` builds `coverage` too, so this
+  # builds it in a target folder of its own.
   coverage:
     command: 'cargo run -q -p timber-conformance --bin coverage'
     inputs: ['/crates/timber-conformance/**/*', '/crates/timber-seams/**/*', '/crates/timber-verify/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock']
     env: {CARGO_TARGET_DIR: '$workspaceRoot/target/coverage'}
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true, outputStyle: 'buffer'}
-  # `test-files`, inherited (.moon/tasks/rust.yml), builds `coverage` as
-  # `test` does, so it builds in a target folder of its own
-  # (root:targets), which cli:test-files shares.
+  # Builds `coverage`, as `test` does. cli:test-files shares the folder.
   test-files:
     env: {CARGO_TARGET_DIR: '$workspaceRoot/target/test-files'}

@@ -17,7 +17,7 @@ use timber_core::{
 };
 use timber_fakes::{
     BuildOp, Call, DriveStoreOp, FakeDriveStore, FakeProjection, FakeSharedHistory, FakeSigner,
-    FakeStore, Fakes, StoreOp, TargetOp,
+    FakeStore, FakeTreeMerge, Fakes, StoreOp, TargetOp,
 };
 use timber_seams::{
     Approvers, Artifact, ArtifactMeta, Audience, Branch, BuildId, BuildTask, ChannelId,
@@ -284,10 +284,14 @@ fn changes<T>(calls: Vec<Call<T>>) -> Vec<T> {
 }
 
 /// The history of the repository at `path`, its shared history reached
-/// in the test's own process by the fakes, so no group's scenario pushes
-/// or lists with git.
+/// and merges made in the test's own process by the fakes, so no group's
+/// scenario pushes, lists or merges with git.
 pub fn history_at(path: &std::path::Path) -> SeamResult<History> {
-    History::reaching(path, std::sync::Arc::new(FakeSharedHistory))
+    History::reaching(
+        path,
+        std::sync::Arc::new(FakeSharedHistory),
+        std::sync::Arc::new(FakeTreeMerge::default()),
+    )
 }
 
 impl FakeWorld {
@@ -573,6 +577,8 @@ impl FakeWorld {
             store: self.store(),
             tree: self.repo().path.display().to_string(),
             at: timber_fakes::NOW,
+            fresh_mark: timber_seams::Mark::of([7; 16]),
+            visibility: Ok(timber_core::Visibility::Public),
         }
     }
 
@@ -923,7 +929,7 @@ impl FakeWorld {
     /// signed by `signer` and attached to the index; the policy's move
     /// names the publish of the index at the world's start as its cause
     /// (a-promotion-names-its-askers-kind-and-a-publishs-promotion-names-its-cause).
-    /// A layout reads its index and its kind alone.
+    /// A layout reads its index, its kind and its claim's revision alone.
     pub fn attach_promotion(
         &self,
         index: &Digest,
@@ -1109,7 +1115,7 @@ impl FakeWorld {
             fetcher: (!upstreams.is_empty()).then(|| SignerId::new(HOST)),
             upstreams,
         };
-        sync_checkout(&self.seams(), &self.layouts(), &ask)
+        sync_checkout(&self.seams(), &self.history(), &self.layouts(), &ask)
     }
 }
 
@@ -1205,6 +1211,7 @@ pub fn builder() -> timber_seams::NamedSigner {
         kinds: vec![ClaimKind::Provenance, ClaimKind::Promotion],
         checks: vec![],
         root: None,
+        installations: None,
     }
 }
 
@@ -1304,6 +1311,7 @@ impl FakeWorld {
             kinds: kinds.to_vec(),
             checks: vec![],
             root: None,
+            installations: None,
         };
         let gate = named(GATE, &[ClaimKind::Promotion]);
         let mut claims = Vec::new();
@@ -1485,7 +1493,10 @@ impl FakeWorld {
     }
 
     /// What [`FakeWorld::promote_fake`] appends, naming `asker`'s kind,
-    /// or none: a person's move chuck signs, and any other the gate.
+    /// or none: a person's move chuck signs, and any other the gate. Its
+    /// claim names the revision the version's index names, as each move's
+    /// does, or the head for an index that names none
+    /// (every-claim-names-its-revision-and-its-build).
     fn promote_fake_naming(
         &self,
         channel: &str,
@@ -1498,6 +1509,11 @@ impl FakeWorld {
         let index =
             timber_seams::Store::resolve(&self.fakes.store, &Name::new(format!("v{version}")))
                 .expect("the version is named in the store");
+        let revision = match timber_seams::Store::read(&self.fakes.store, &index) {
+            Ok(Held::Manifest(Manifest::Index(meta))) => meta.revision().cloned(),
+            other => panic!("{index} is no index: {other:?}"),
+        }
+        .unwrap_or_else(|| self.head.clone());
         let read =
             timber_core::channel(&self.fakes.drive_store, &channel).expect("the chain is read");
         let (from, predecessor, made) = match read {
@@ -1529,7 +1545,7 @@ impl FakeWorld {
         let theirs = FakeSigner::new();
         theirs.hold(&SignerId::new(signer));
         let envelope = theirs
-            .sign(&promotion.claim(self.head.clone()), &SignerId::new(signer))
+            .sign(&promotion.claim(revision), &SignerId::new(signer))
             .expect("their signer holds their identity");
         timber_seams::DriveStore::append(
             &self.fakes.drive_store,

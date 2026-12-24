@@ -66,8 +66,8 @@ use timber_fakes::{FakeStore, Fakes};
 use timber_seams::{
     version_name, Branch, BuildId, ChannelId, ChannelName, ComponentName, Digest, Ecosystem,
     EcosystemName, Envelope, Given, Held, Installation, InstallationName, Manifest, Name, Outcome,
-    OutputName, Projection, Put, Report, RepositoryName, Revision, Seam, SeamResult, SignerId,
-    Source, Store, Target, Verified, Version,
+    OutputName, OutputSetting, Projection, Put, Report, RepositoryName, Revision, Seam, SeamResult,
+    SignerId, Source, Store, Target, Verified, Version,
 };
 
 use crate::handed::{given, given_from};
@@ -413,6 +413,8 @@ impl Proof {
             store: Source::new(Seam::Store, timber_fakes::PROFILE),
             tree: clone.display().to_string(),
             at: timber_fakes::NOW,
+            fresh_mark: timber_seams::Mark::of([7; 16]),
+            visibility: Ok(timber_core::Visibility::Public),
         };
         let mut answered = publish(&seams, &history, &ask)
             .expect("the publish answered")
@@ -891,6 +893,21 @@ impl TargetRig for GithubRig {
         let mut installation = self.next(CREDENTIAL);
         installation.settings["token"] = json!("ghp_not_a_token");
         (installation, "token".into())
+    }
+
+    /// The files to attach, which every table lists.
+    fn output_settings(&self) -> (Installation, Vec<OutputSetting>) {
+        let mut installation = self.next(CREDENTIAL);
+        installation.settings["assets"] = json!(["app-arm64.tar.gz", "app-x64.tar.gz"]);
+        let setting = OutputSetting {
+            key: "assets".into(),
+            required: true,
+            names: vec![
+                OutputName::new("app-arm64.tar.gz"),
+                OutputName::new("app-x64.tar.gz"),
+            ],
+        };
+        (installation, vec![setting])
     }
 }
 

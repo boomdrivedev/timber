@@ -30,6 +30,7 @@ use std::net::SocketAddr;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -42,7 +43,7 @@ use ssh_key::rand_core::OsRng;
 use ssh_key::{Algorithm, LineEnding, PrivateKey};
 use timber::bindings::For;
 use timber::commands::serve::host::{find_or_start, Host};
-use timber::commands::serve::{serve_on, Served};
+use timber::commands::serve::{serve_on, Served, Started};
 use timber::commands::sync::{run_on, SyncArgs};
 use timber::profiles::projection::npm::{NpmProjection, ECOSYSTEM};
 use timber::profiles::signer::host_key::HostKey;
@@ -295,7 +296,7 @@ fn sync(
     at: &Path,
     host: &Host,
     address: SocketAddr,
-    start: impl FnOnce() -> SeamResult<()>,
+    start: impl Fn() -> SeamResult<()> + Send + Sync + 'static,
 ) -> (i32, Value) {
     let args = SyncArgs {
         revision: None,
@@ -315,6 +316,27 @@ fn sync(
     (code, serde_json::from_slice(&out).unwrap())
 }
 
+/// [`sync`] where no process answers: the exit, the answer and the process
+/// that it started.
+fn sync_starting(
+    at: &Path,
+    host: &Host,
+    address: SocketAddr,
+) -> (i32, Value, JoinHandle<SeamResult<Served>>) {
+    let process = Arc::new(Mutex::new(None));
+    let (kept, serving) = (Arc::clone(&process), host.clone());
+    let (code, answer) = sync(at, host, address, move || {
+        *kept.lock().unwrap() = Some(started(&serving, address));
+        Ok(())
+    });
+    let process = process.lock().unwrap().take();
+    (
+        code,
+        answer,
+        process.expect("sync started the host's process"),
+    )
+}
+
 /// A sync that finds the process and starts none.
 fn found() -> SeamResult<()> {
     panic!("sync started a second process")
@@ -324,7 +346,7 @@ fn found() -> SeamResult<()> {
 /// started on a thread of its own as sync starts it.
 fn started(host: &Host, address: SocketAddr) -> JoinHandle<SeamResult<Served>> {
     let host = host.clone();
-    thread::spawn(move || serve_on(address, &host, IDLE))
+    thread::spawn(move || serve_on(address, &host, IDLE, &Started::default()))
 }
 
 /// `process` ended at its next idle once nothing it serves holds a
@@ -537,15 +559,10 @@ fn npm_installs_the_family_from_the_hosts_process_alone_and_its_lockfile_names_n
     // the host's process.
     let consumer = consumer(&public);
     let at = consumer.repo.path.clone();
-    let host = host_in(&dir.join("host-a"), &layout_at);
-    let npm = Npm::new(dir.join("host-a/npm"), address);
+    let host = host_in(&dir.join("a"), &layout_at);
+    let npm = Npm::new(dir.join("a/npm"), address);
     assert!(!at.join("package-lock.json").exists());
-    let mut process = None;
-    let (code, answer) = sync(&at, &host, address, || {
-        process = Some(started(&host, address));
-        Ok(())
-    });
-    let process = process.expect("sync started the host's process");
+    let (code, answer, process) = sync_starting(&at, &host, address);
     assert_eq!(code, 0, "{answer:#}");
     let first = pid(&answer);
     let layout_answer = refreshed(&answer);
@@ -710,23 +727,18 @@ fn npm_installs_the_family_from_the_hosts_process_alone_and_its_lockfile_names_n
     // and integrities, naming no home, checkout or store.
     let elsewhere = consumer.clone_as("elsewhere");
     named(&elsewhere, &consumer.remote);
-    let other = host_in(&dir.join("host-b"), &layout_at);
-    let other_npm = Npm::new(dir.join("host-b/npm"), address);
-    let mut process = None;
-    let (code, answer) = sync(&elsewhere.path, &other, address, || {
-        process = Some(started(&other, address));
-        Ok(())
-    });
+    let other = host_in(&dir.join("b"), &layout_at);
+    let other_npm = Npm::new(dir.join("b/npm"), address);
+    let (code, answer, process) = sync_starting(&elsewhere.path, &other, address);
     assert_eq!(code, 0, "{answer:#}");
-    let process = process.expect("sync started the second host's process");
     other_npm.installs(&elsewhere.path, &["install"]);
     let theirs = lockfile(&elsewhere.path);
     assert_eq!(family(&theirs), expected, "{theirs:#}");
     for lock in [&written, &theirs] {
         let text = lock.to_string();
         for place in [
-            dir.join("host-a"),
-            dir.join("host-b"),
+            dir.join("a"),
+            dir.join("b"),
             at.clone(),
             elsewhere.path.clone(),
             layout_at.clone(),
@@ -867,14 +879,9 @@ fn npm_installs_a_public_package_through_the_pull_through_cache() {
     let consumer = public_consumer(&integrity);
     let at = consumer.repo.path.clone();
     let lock = fs::read_to_string(at.join("package-lock.json")).unwrap();
-    let host = fetching_host_in(&dir.join("host"), &layout_at, upstream.address());
+    let host = fetching_host_in(&dir.join("h"), &layout_at, upstream.address());
     let address = free();
-    let mut process = None;
-    let (code, answer) = sync(&at, &host, address, || {
-        process = Some(started(&host, address));
-        Ok(())
-    });
-    let process = process.expect("sync started the host's process");
+    let (code, answer, process) = sync_starting(&at, &host, address);
     assert_eq!(code, 0, "{answer:#}");
     let pins = &refreshed(&answer)["pins"];
     assert_eq!(pins[0]["name"], "left-pad", "{answer:#}");
@@ -894,7 +901,7 @@ fn npm_installs_a_public_package_through_the_pull_through_cache() {
     // registry sent there and npm's public registry's host in the
     // lockfile replaced by it, the tarball checked against the integrity
     // the lockfile names, and the lockfile left as it was.
-    let npm = Npm::new(dir.join("host/npm"), address);
+    let npm = Npm::new(dir.join("h/npm"), address);
     let ran = npm
         .command("npm", &at)
         .env("npm_config_registry", format!("{}/", base(address)))

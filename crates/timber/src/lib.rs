@@ -30,7 +30,10 @@
 //! and every target profile built beside it, and a binding it cannot make
 //! is its answer; it alone reads credentials, through [`credentials`].
 //! `init` is bound to the landing, the policy and the targets, with no
-//! store opened. `timber serve` is the host's one serving process,
+//! store opened. `timber check` is bound to nothing: it reads the
+//! checkout's policy before a merge, and refuses what an apply of it would
+//! (a-plugins-check-is-a-program-that-its-project-pins-and-runs). `timber
+//! serve` is the host's one serving process,
 //! timber's second surface: it binds nothing itself, and answers each
 //! request from the one core over the binding of the checkout that named
 //! the repository (one-serving-process-answers-a-host).
@@ -42,7 +45,7 @@ use std::sync::Arc;
 use clap::{Parser, Subcommand};
 use timber_core::History;
 use timber_seams::{
-    NamedSigner, Seam, SeamError, SeamResult, Seams, SharedHistory, SignerId, Source,
+    NamedSigner, Seam, SeamError, SeamResult, Seams, SharedHistory, SignerId, Source, TreeMerge,
 };
 
 pub mod bindings;
@@ -51,9 +54,8 @@ pub mod commands;
 pub mod credentials;
 pub mod profiles;
 pub mod render;
-
-#[cfg(test)]
-mod wrong;
+pub mod version;
+mod visibility;
 
 /// The revision this binary was built from, which it names with the build
 /// that made it and in place of any version
@@ -123,6 +125,12 @@ pub enum Command {
     /// channel's policy requires of it judged before its target is handed
     /// the version.
     Apply(commands::apply::ApplyArgs),
+    /// The checkout's own `.config/timber.toml` read before a merge, and
+    /// each part of it refused that an apply would refuse, offline and
+    /// with no key. Beside it are read `.config/sluice.toml` and, of the
+    /// workflows, `timber.yml`, `sluice.yml` and each that a signer of the
+    /// policy names; with --strict-workflows, every workflow.
+    Check(commands::check::CheckArgs),
     /// The policy in force at the branch's landed head: what acceptance
     /// and a layout require, how long cache entries are kept, and every
     /// channel, the givens among them, with how each moves, its claims and
@@ -133,15 +141,18 @@ pub enum Command {
     /// otherwise.
     Prune(commands::prune::PruneArgs),
     /// The host's one serving process: every repository a checkout named,
-    /// each as a page and as JSON, at the core's address, until idle.
+    /// each as a page and as JSON, at the core's address, until idle or for
+    /// as long as the host's service manager keeps it.
     Serve(commands::serve::ServeArgs),
     /// Set up what each installation's deploy reads its keys by, from the
     /// policy at the branch's landed head, whose `[secrets]` says where the
     /// keys are and what opens them: each key its place lacks, asked for
     /// hidden, and the place's sign-in and address where the deploy runs,
     /// on GitHub or this machine. It does only what is missing, and makes
-    /// no place that holds keys. `init actions` writes `.github/workflows/timber.yml`, one job whose one
-    /// step is timber's action.
+    /// no place that holds keys. `init actions` writes
+    /// `.github/workflows/timber.yml` from the policy in this checkout,
+    /// one job whose one step is timber's action, run on the pushes of
+    /// the branch that `--branch` names.
     Init(commands::init::InitArgs),
 }
 
@@ -165,7 +176,8 @@ impl Command {
     /// The binding the command is made in the repository at `at`, from
     /// the host's bindings file, its drive store the store of the drive it
     /// names, else `TIMBER_DRIVE`'s, else `local`'s: none for serve, which
-    /// binds each request's checkout itself.
+    /// binds each request's checkout itself, and none for check, which
+    /// asks nothing a host binds.
     pub fn binding(&self, at: &Path) -> SeamResult<Binding> {
         use bindings::For;
         let drive = self.drive();
@@ -177,6 +189,15 @@ impl Command {
                 return Err(SeamError::absent(
                     &Source::new(Seam::Host, "bindings"),
                     "binding, since verify of an export binds nothing it is not given",
+                ))
+            }
+            // The check reads the checkout's policy alone, on a host that
+            // binds nothing as on any other
+            // (a-plugins-check-is-a-program-that-its-project-pins-and-runs).
+            Command::Check(_) => {
+                return Err(SeamError::absent(
+                    &Source::new(Seam::Host, "bindings"),
+                    "binding, since check reads the checkout's policy alone",
                 ))
             }
             Command::Publish(_) => For::Publish,
@@ -230,13 +251,17 @@ pub struct Binding {
     /// the git command, as [`bindings::bind`] binds it
     /// (timber-keeps-no-credential).
     pub shared: Arc<dyn SharedHistory>,
+    /// How a history merges two of its revisions: with the git command,
+    /// as [`bindings::bind`] binds it
+    /// (each-version-carries-the-path-of-what-caused-it).
+    pub merges: Arc<dyn TreeMerge>,
 }
 
 impl Binding {
-    /// The history of the repository at `at`, its remotes reached as this
-    /// binding reaches them.
+    /// The history of the repository at `at`, its remotes reached and its
+    /// revisions merged as this binding does.
     pub fn history(&self, at: &Path) -> SeamResult<History> {
-        History::reaching(at, self.shared.clone())
+        History::reaching(at, self.shared.clone(), self.merges.clone())
     }
 }
 
@@ -264,6 +289,7 @@ pub fn run(cli: &Cli, binding: &SeamResult<Binding>, at: &Path, out: &mut dyn Wr
         Command::Promote(args) => commands::promote::run(args, binding, at, out),
         Command::Follow(args) => commands::follow::run(args, binding, at, out),
         Command::Apply(args) => commands::apply::run(args, binding, at, out),
+        Command::Check(args) => commands::check::run(args, at, out),
         Command::Policy(args) => commands::policy::run(args, binding, at, out),
         Command::Prune(args) => commands::prune::run(args, binding, at, out),
         Command::Serve(args) => commands::serve::run(args, out),

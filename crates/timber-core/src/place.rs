@@ -6,8 +6,8 @@
 //! timbers-setup-makes-each-installations-github-environment). <!-- boom: allow environment -->
 
 use timber_seams::{
-    AppliedBy, ChannelId, DeclaredInstallation, Installation, InstallationName, Place, Revision,
-    Seam, SeamError, SeamResult, Seams, Secrets, Source, Why, INSTALLATION_IN_STORE,
+    AppliedBy, ChannelId, DeclaredInstallation, Installation, InstallationName, Place, Seam,
+    SeamError, SeamResult, Seams, Secrets, Source, Why, INSTALLATION_IN_STORE,
 };
 
 use crate::actions::in_github_actions;
@@ -54,20 +54,50 @@ pub(crate) fn one_of_each_joined_name<'a>(
         .map(|(_, i)| crate::actions::installation_named(&i.channel.component, &i.name))
         .collect::<Vec<_>>()
         .join(" and ");
-    Err(SeamError::refused(
-        &Source::new(Seam::Policy, BOUND),
-        Why::Said,
-        Some(format!(
-            "the {each} join into one name, {shared}, whatever its case, and would share one place for their keys and one on GitHub: name them apart"
-        )),
+    Err(refused(format!(
+        "the {each} join into one name, {shared}, whatever its case, and would share one place for their keys and one on GitHub: name them apart"
+    )))
+}
+
+/// `installation` of `channel` as a refusal names it.
+fn named(channel: &ChannelId, installation: &InstallationName) -> String {
+    format!("{}/{installation}", channel.component_name())
+}
+
+fn refused(said: String) -> SeamError {
+    SeamError::refused(&Source::new(Seam::Policy, BOUND), Why::Said, Some(said))
+}
+
+/// The refusal of `installation` of `channel`, which reads a key where the
+/// policy names no store: what to write, and where to run the setup, by
+/// `applied_by`, what runs the installation. An apply of it and `timber
+/// check` say these words alike
+/// (a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42).
+pub(crate) fn no_store(
+    channel: &ChannelId,
+    installation: &InstallationName,
+    applied_by: Option<&AppliedBy>,
+) -> SeamError {
+    let of = named(channel, installation);
+    let run = if in_github_actions(applied_by) {
+        IN_A_JOB
+    } else {
+        "run timber init on the machine that applies it"
+    };
+    refused(format!(
+        "{of} reads a key, and the policy holds no [secrets], which says where its keys are: write [secrets] with store, their address, and sign_in, the names of what opens it, land it, and {run}"
     ))
 }
 
-/// The place of `installation`, as the policy at `revision` gives it, once
-/// its address is held to the one the setup kept where this apply runs,
-/// asked before a key that its target names is read. Refused where the
-/// policy names no store, which names what to write and to run; and where
-/// the kept address is another or none is kept, since a person was shown
+/// Where the setup of an installation that a job of `github-actions` runs
+/// is run.
+const IN_A_JOB: &str = "run timber init on a machine that is signed in to GitHub";
+
+/// The place of `installation`, as `secrets`, the policy's at the landed
+/// head, gives it, once its address is held to the one the setup kept
+/// where this apply runs, asked before a key that its target names is
+/// read. Refused where the policy names no store ([`no_store`]); and
+/// where the kept address is another or none is kept, since a person was shown
 /// the kept one and gave the sign-in for it alone, and what the policy
 /// names now may be another server
 /// (a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42).
@@ -76,29 +106,25 @@ pub(crate) fn one_of_each_joined_name<'a>(
 /// where to run the setup.
 pub(crate) fn checked(
     seams: &Seams,
-    revision: &Revision,
+    secrets: Option<&Secrets>,
     installation: &Installation,
     applied_by: Option<&AppliedBy>,
 ) -> SeamResult<Place> {
-    let refused =
-        |said: String| SeamError::refused(&Source::new(Seam::Policy, BOUND), Why::Said, Some(said));
-    let of = format!(
-        "{}/{}",
-        installation.channel.component_name(),
-        installation.name
-    );
+    let of = named(&installation.channel, &installation.name);
     let in_a_job = in_github_actions(applied_by);
     let run = if in_a_job {
-        "run timber init on a machine that is signed in to GitHub"
+        IN_A_JOB
     } else {
         "run timber init on this machine"
     };
-    let Some(secrets) = seams.policy.secrets(revision)? else {
-        return Err(refused(format!(
-            "{of} reads a key, and the policy holds no [secrets], which says where its keys are: write [secrets] with store, their address, and sign_in, the names of what opens it, land it, and {run}"
-        )));
+    let Some(secrets) = secrets else {
+        return Err(no_store(
+            &installation.channel,
+            &installation.name,
+            applied_by,
+        ));
     };
-    let address = address_of(&secrets, &installation.channel, &installation.name);
+    let address = address_of(secrets, &installation.channel, &installation.name);
     let kept = seams.kept.address(installation)?;
     if kept.as_deref() == Some(address.as_str()) {
         return Ok(Place {

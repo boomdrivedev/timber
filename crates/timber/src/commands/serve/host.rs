@@ -30,6 +30,7 @@ use weir_resident::store::DriveId;
 use super::Bind;
 use crate::bindings::{self, For};
 use crate::profiles::drive_store::drive::open::local;
+use crate::profiles::drive_store::drive::reach::Reaching;
 use crate::Binding;
 
 /// The file of the repositories a checkout named, in the state directory.
@@ -97,6 +98,18 @@ impl Host {
         })
     }
 
+    /// The host whose state folder is `state`, with no bindings file, for a
+    /// test.
+    #[cfg(test)]
+    pub(crate) fn of_state(state: &Path) -> Host {
+        Host {
+            state: state.to_path_buf(),
+            config: state.join("config/timber/config.toml"),
+            home: None,
+            data: None,
+        }
+    }
+
     /// Status's binding in the checkout at `checkout`, from this host's
     /// bindings file or, where it has none, from the givens
     /// (a-host-with-no-bindings-file-is-bound-to-the-givens).
@@ -114,13 +127,20 @@ impl Host {
     /// names, so a repository's page is read from the store its command
     /// read ([`drive_for`]).
     pub fn bind_for(&self, checkout: &Path, command: For) -> SeamResult<Binding> {
+        self.bind_of(checkout, command, &drive_for(self, checkout))
+    }
+
+    /// [`Host::bind_for`] with the store of `drive` as its drive store,
+    /// whatever drive the entry naming the checkout names: a repository in
+    /// two drives has one entry, of the drive its last command read.
+    pub fn bind_of(&self, checkout: &Path, command: For, drive: &DriveId) -> SeamResult<Binding> {
         bindings::bind_in(
             &self.config,
             self.home.as_deref(),
             self.data.as_deref().map(Path::as_os_str),
             checkout,
             command,
-            &drive_for(self, checkout),
+            drive,
             &bindings::DriveStorePlace {
                 state: self.state.clone(),
                 accounts: self.accounts(),
@@ -308,6 +328,25 @@ pub fn checkout_of(host: &Host, repository: &RepositoryName) -> SeamResult<PathB
         .get(&repository.to_string())
         .ok_or_else(|| unnamed(&path, repository))?;
     checkout(repository, entry)
+}
+
+/// A checkout that names `repository`, its owner and name compared
+/// lowercased, as a drive's store spells a repository: absent and
+/// unreadable as [`checkout_of`] answers. Where entries differ in case
+/// alone, the first whose checkout is there.
+pub fn checkout_of_any_case(host: &Host, repository: &RepositoryName) -> SeamResult<PathBuf> {
+    let path = host.repositories();
+    let spelled = repository.lowercased().to_string();
+    let mut answer = Err(unnamed(&path, repository));
+    for (key, entry) in read(&path)? {
+        if key.to_lowercase() == spelled {
+            answer = checkout(repository, &entry);
+            if answer.is_ok() {
+                break;
+            }
+        }
+    }
+    answer
 }
 
 /// The drive the entry naming the checkout at `checkout` names, whose
@@ -584,11 +623,24 @@ pub(crate) fn found_or_started(
     }
 }
 
-/// The serving lock in `host`'s state directory, opened and made where it
-/// is not there, and not yet taken.
-pub fn serving_lock(host: &Host) -> SeamResult<File> {
-    fs::create_dir_all(&host.state).map_err(|e| written(&host.state, e))?;
-    let path = host.state.join(SERVING);
+/// The serving process at `address`, for a command that records or reads for
+/// `repository`: one that `reaching` would have end is ended first and the
+/// next one found, and one is started where none answers and `reaching` may
+/// start one (an-older-client-never-ends-a-newer-resident).
+pub fn reached(
+    address: SocketAddr,
+    repository: &RepositoryName,
+    reaching: &Reaching,
+) -> SeamResult<Serving> {
+    reaching.address(repository)?;
+    find_or_start(address, || reaching.start())
+}
+
+/// The serving lock in the state directory `state`, opened and made where
+/// it is not there, and not yet taken.
+pub fn serving_lock(state: &Path) -> SeamResult<File> {
+    fs::create_dir_all(state).map_err(|e| written(state, e))?;
+    let path = state.join(SERVING);
     OpenOptions::new()
         .create(true)
         .truncate(false)
@@ -661,6 +713,29 @@ mod tests {
             held["agentplot/timber"]["checkout"].as_str(),
             Some(second.to_str().unwrap())
         );
+    }
+
+    /// A repository in two drives has one checkout and one entry, and is
+    /// bound for the drive that is asked about; a page's is the entry's.
+    #[test]
+    fn a_checkout_is_bound_for_the_drive_asked_whatever_its_entry_names() {
+        let dir = TempDir::new().unwrap();
+        let host = host(&dir);
+        let checkout = repository(&dir.path().join("app"));
+        let [d1, d2] = ["d1", "d2"].map(|drive| DriveId::new(drive).unwrap());
+        name(&host, &named_as("Acme/App"), &checkout, &d2).unwrap();
+        fs::create_dir_all(host.config.parent().unwrap()).unwrap();
+        fs::write(&host.config, "[landing]\nbranch = {}\n").unwrap();
+        assert_eq!(
+            checkout_of_any_case(&host, &named_as("acme/app")),
+            Ok(checkout.clone())
+        );
+        let bound = |binding: SeamResult<Binding>| match binding {
+            Ok(binding) => binding.drive,
+            Err(not) => panic!("the checkout is not bound: {not:?}"),
+        };
+        assert_eq!(bound(host.bind_of(&checkout, For::Status, &d1)), d1);
+        assert_eq!(bound(host.bind_for(&checkout, For::Status)), d2);
     }
 
     /// An address the asker's connections are answered for in the test's

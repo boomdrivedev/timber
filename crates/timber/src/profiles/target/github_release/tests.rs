@@ -13,7 +13,7 @@ use timber_fakes::{FakeDriveStore, FakeStore, FakeStores, OneStore};
 use timber_seams::{
     version_name, Artifact, ArtifactMeta, ChannelId, ChannelName, ComponentName, CredentialName,
     Ecosystem, EcosystemName, Envelope, Given, Held as Holds, Installation, InstallationName,
-    Manifest, Name, Put, Seam, Secret, Store, Target, Version,
+    Manifest, Name, OutputName, OutputSetting, Put, Seam, Secret, Store, Target, Version,
 };
 
 use super::scripted::{Asked, Held, Scripted, CLOCK};
@@ -1363,6 +1363,21 @@ mod group {
             (installation, "token".into())
         }
 
+        /// The files to attach, which every table lists.
+        fn output_settings(&self) -> (Installation, Vec<OutputSetting>) {
+            let mut installation = self.next((self.table)(&[LINUX]));
+            installation.settings["assets"] = json!(["app-arm64.tar.gz", "app-x64.tar.gz"]);
+            let setting = OutputSetting {
+                key: "assets".into(),
+                required: true,
+                names: vec![
+                    OutputName::new("app-arm64.tar.gz"),
+                    OutputName::new("app-x64.tar.gz"),
+                ],
+            };
+            (installation, vec![setting])
+        }
+
         fn given(&self, installation: &Installation) -> Given {
             match installation.settings["credential"] == REVOKED {
                 true => handing(&[(REVOKED, REFUSED)]),
@@ -1485,9 +1500,9 @@ proptest! {
 fn each_wrong_table_answers_as_its_snapshot() {
     insta::with_settings!({ prepend_module_to_snapshot => false }, {
         insta::glob!("wrong/*.toml", |case| {
-            let installation = installation("github", crate::wrong::settings(case));
+            let installation = installation("github", timber_fakes::wrong::settings(case));
             let read = Table::read(&own(), &installation, &source());
-            insta::assert_snapshot!(crate::wrong::answers([("read".to_string(), read)]));
+            insta::assert_snapshot!(timber_fakes::wrong::answers([("read".to_string(), read)]));
         });
     });
 }

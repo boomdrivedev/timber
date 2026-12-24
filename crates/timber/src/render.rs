@@ -3,15 +3,17 @@
 //! source's own words on a line of their own
 //! (absent-refused-and-unreadable-are-three-answers), a moment as a
 //! person reads a time in UTC, one attestation told by the signer
-//! that made it, and a change of who signs a channel that waits
-//! (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+//! that made it, a change of who signs a channel that waits
+//! (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it),
+//! and each key that an older revision's policy was read without
+//! (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
 
 use std::io::{self, Write};
 
 use serde::Serialize;
 use serde_json::Value;
 use timber_core::{answer_json, Told, Waits};
-use timber_seams::{SeamError, SeamResult};
+use timber_seams::{SeamError, SeamResult, UnknownKey};
 use weir_resident::store::DriveId;
 
 /// An answer.
@@ -201,6 +203,31 @@ pub fn waits(
     )
 }
 
+/// Each key that timber does not know and that an older revision's policy
+/// was read without, on a line of its own under `indent`: its revision, its
+/// table, the key, and the closest key that timber knows where one is close.
+pub fn left_out(out: &mut dyn Write, indent: &str, keys: &[UnknownKey]) -> io::Result<()> {
+    for UnknownKey {
+        revision,
+        table,
+        key,
+        instead,
+    } in keys
+    {
+        let table = table
+            .as_ref()
+            .map_or_else(String::new, |table| format!("{table} "));
+        let closest = instead.as_ref().map_or_else(String::new, |instead| {
+            format!(" ({instead} is the closest)")
+        });
+        writeln!(
+            out,
+            "{indent}left out of the policy at {revision}: {table}{key}, which timber does not know{closest}"
+        )?;
+    }
+    Ok(())
+}
+
 /// Signers by their ids, or no one.
 pub fn ids<T: std::fmt::Display>(ids: &[T]) -> String {
     if ids.is_empty() {
@@ -231,6 +258,33 @@ mod tests {
             checked: vec![SignerId::new("deployer"), SignerId::new("gate")],
             carried_in: None,
         }
+    }
+
+    /// A key of a table with a closest known one, and one at the file's top
+    /// level with none: a line each; and no key, no line.
+    #[test]
+    fn unknown_key_answer_is_a_line_for_each_key_and_none_for_none() {
+        let key = |table: Option<&str>, key: &str, instead: Option<&str>| UnknownKey {
+            revision: timber_seams::Revision::new("4f2a9c1"),
+            table: table.map(str::to_string),
+            key: key.into(),
+            instead: instead.map(str::to_string),
+        };
+        let written = |keys: &[UnknownKey]| {
+            let mut out = Vec::new();
+            left_out(&mut out, "  ", keys).unwrap();
+            String::from_utf8(out).unwrap()
+        };
+        assert_eq!(
+            written(&[
+                key(Some("[channels.stable]"), "aprovers", Some("approvers")),
+                key(None, "colour", None),
+            ]),
+            "  left out of the policy at 4f2a9c1: [channels.stable] aprovers, which timber does \
+             not know (approvers is the closest)\n  \
+             left out of the policy at 4f2a9c1: colour, which timber does not know\n"
+        );
+        assert_eq!(written(&[]), "");
     }
 
     #[test]

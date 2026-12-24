@@ -187,6 +187,7 @@ pub fn chuck() -> NamedSigner {
         kinds: vec![ClaimKind::Promotion],
         checks: vec![],
         root: Some(acme()),
+        installations: None,
     }
 }
 
@@ -202,6 +203,7 @@ pub fn alice() -> NamedSigner {
         kinds: vec![ClaimKind::Promotion],
         checks: vec![],
         root: Some(acme()),
+        installations: None,
     }
 }
 
@@ -280,6 +282,73 @@ pub fn person_moves(
             at: ask.at,
         },
     )
+}
+
+/// The fake signer, each of whose signatures verifies through a listing of
+/// its signer under one key alone, as a real one's does: the key each
+/// envelope of `under` was signed by. An envelope it does not name verifies
+/// through any listing of its signer, as the fake's own does.
+pub struct Keyed {
+    pub inner: FakeSigner,
+    pub under: BTreeMap<Digest, String>,
+}
+
+impl Signer for Keyed {
+    fn sign(&self, claim: &Claim, identity: &SignerId) -> SeamResult<Envelope> {
+        self.inner.sign(claim, identity)
+    }
+
+    fn verify(
+        &self,
+        attestation: &Envelope,
+        signers: &[NamedSigner],
+    ) -> SeamResult<timber_seams::Made> {
+        let key = self.under.get(&attestation.digest());
+        let under: Vec<NamedSigner> = signers
+            .iter()
+            .filter(|listing| {
+                key.is_none_or(|key| listing.verified_by == *key)
+                    || attestation.sole().is_none_or(|s| s.signer != listing.id)
+            })
+            .cloned()
+            .collect();
+        self.inner.verify(attestation, &under)
+    }
+
+    fn reads(&self, listing: &NamedSigner) -> bool {
+        self.inner.reads(listing)
+    }
+}
+
+/// `world`'s seams, its signer's signature of each envelope of `under`
+/// verifying under the key beside it alone ([`Keyed`]).
+pub fn seams_keyed(world: &World, under: &[(Digest, &str)]) -> Seams {
+    Seams {
+        signers: vec![Box::new(Keyed {
+            inner: world.fakes.signer.clone(),
+            under: under
+                .iter()
+                .map(|(envelope, key)| (envelope.clone(), key.to_string()))
+                .collect(),
+        })],
+        ..world.fakes.seams()
+    }
+}
+
+/// The policy at `revision` holds `aprovers` where `approvers` belongs, a
+/// key that timber does not know: the key as an answer names it.
+pub fn misspelled(
+    policy: &timber_fakes::FakePolicy,
+    revision: &Revision,
+) -> Vec<timber_seams::UnknownKey> {
+    let (table, key, instead) = ("[channels.stable]", "aprovers", "approvers");
+    policy.unknown_at(revision, &[(Some(table), key, Some(instead))]);
+    vec![timber_seams::UnknownKey {
+        revision: revision.clone(),
+        table: Some(table.into()),
+        key: key.into(),
+        instead: Some(instead.into()),
+    }]
 }
 
 impl World {
@@ -460,19 +529,24 @@ impl World {
     /// there.
     pub fn next_touching(&self, subject: &str, paths: &[&str]) -> Revision {
         let revision = self.repo.touch(subject, paths);
-        self.fakes.landing.land(&self.main, &revision);
+        self.landed(&revision);
+        revision
+    }
+
+    /// `revision` landed on `main`, every output built and passing there.
+    pub fn landed(&self, revision: &Revision) {
+        self.fakes.landing.land(&self.main, revision);
         for o in ["lib-pack", "lib-docs", "site"] {
             self.fakes.build.made(
-                &revision,
+                revision,
                 &OutputName::new(o),
                 Report {
-                    build: build_of(o, &revision),
+                    build: build_of(o, revision),
                     outcome: Outcome::Pass,
                     files: vec![format!("dist/{o}.tar")],
                 },
             );
         }
-        revision
     }
 
     pub fn ask(&self) -> Ask {
@@ -484,6 +558,8 @@ impl World {
             store: store(),
             tree: self.repo.path.display().to_string(),
             at: timber_fakes::NOW,
+            fresh_mark: timber_seams::Mark::of([7; 16]),
+            visibility: Ok(timber_core::Visibility::Public),
         }
     }
 

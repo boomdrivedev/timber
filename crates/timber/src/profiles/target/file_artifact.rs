@@ -2,8 +2,8 @@
 //! component declares is packed by the file projection as one artifact
 //! of one layer, its file's bytes; a target profile that applies such
 //! files reads the verified version's index with [`index`], finds the
-//! artifact of an output in it with [`file_of`] or [`artifact_of`], and
-//! reads its bytes with [`bytes`], each through the profile's own store
+//! artifact of an output in it with [`IndexMeta::file_of`] or
+//! [`artifact_of`], and reads its bytes with [`bytes`], each through the profile's own store
 //! binding by digest (a-reconciler-verifies-before-every-apply,
 //! every-act-resolves-a-name-to-a-digest-first,
 //! bytes-are-written-only-under-their-own-digest). A version's notes are
@@ -21,13 +21,8 @@ use std::fmt;
 
 use timber_seams::{
     Artifact, Digest, Held, IndexMeta, Manifest, OutputName, SeamError, SeamResult, Source, Store,
-    Verified, Why,
+    Verified, Why, FILE,
 };
-
-/// The ecosystem the file projection packs in, as an index names a file's
-/// artifact; read from the index, so no profile asks that projection
-/// anything (each-seam-is-reached-through-one-interface).
-pub const FILE: &str = "file";
 
 /// The ecosystem a version's notes are named in, by the version's
 /// component, as an index names them; read from the index, so no profile
@@ -105,15 +100,6 @@ pub fn index(store: &dyn Store, version: &Verified, source: &Source) -> SeamResu
 }
 
 /// The file projection's artifact of `output` among those `index`
-/// names, where it names one.
-pub fn file_of<'a>(index: &'a IndexMeta, output: &OutputName) -> Option<&'a Artifact> {
-    index
-        .artifacts()
-        .iter()
-        .find(|a| a.meta.ecosystem().as_str() == FILE && a.meta.name().as_str() == output.as_str())
-}
-
-/// The file projection's artifact of `output` among those `index`
 /// names, refused naming the output and the version, and what `words`
 /// says the file carries, where it names none.
 pub fn artifact_of<'a>(
@@ -122,7 +108,7 @@ pub fn artifact_of<'a>(
     words: Words,
     source: &Source,
 ) -> SeamResult<&'a Artifact> {
-    file_of(index, output).ok_or_else(|| {
+    index.file_of(output).ok_or_else(|| {
         refused(
             source,
             format!(

@@ -16,7 +16,7 @@ use timber_seams::{
 
 use crate::actions::{credentials_of, in_github_actions, Credentials};
 use crate::place::{address_of, joined_name, one_of_each_joined_name};
-use crate::{declared, History, Landed};
+use crate::{declared, History, Landed, Targets};
 
 /// What the setup is asked: the branch whose landed head holds the policy
 /// it reads.
@@ -72,7 +72,7 @@ pub fn setup(seams: &Seams, history: &History, ask: &SetupAsk) -> SeamResult<Set
     let head = history.head(&ask.branch)?;
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &head)?;
     let mut installations = seams.policy.installations(landed.revision())?;
-    declared(seams, &landed)?;
+    declared(seams.policy.as_ref(), &landed)?;
     installations
         .sort_by(|a, b| (&a.channel.component, &a.name).cmp(&(&b.channel.component, &b.name)));
     one_of_each_joined_name(&installations)?;
@@ -88,7 +88,7 @@ pub fn setup(seams: &Seams, history: &History, ask: &SetupAsk) -> SeamResult<Set
             address: secrets
                 .as_ref()
                 .map(|secrets| address_of(secrets, &declared.channel, &declared.name)),
-            credentials: credentials_of(seams, declared),
+            credentials: credentials_of(Targets::bound_in(seams), declared),
         })
         .collect();
     Ok(SetupInstallations {
