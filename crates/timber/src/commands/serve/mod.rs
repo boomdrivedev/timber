@@ -704,7 +704,7 @@ fn layout(
             upstreams: binding.upstreams.clone(),
             fetcher: binding.signer.clone(),
         };
-        miss(&binding.seams, &Layouts::at(&history), &ask).map(|_| ())
+        miss(&binding.seams, &history, &Layouts::at(&history), &ask).map(|_| ())
     };
     let request = Request {
         method: method.to_string(),

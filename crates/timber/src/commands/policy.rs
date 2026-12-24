@@ -40,7 +40,7 @@ use timber_core::counted::{self, PolicyHeld, SignedPolicyAsk};
 use timber_core::{in_force, ChannelInForce, InForce, InForceAsk, Waits};
 use timber_seams::{
     AskedOf, Branch, ChannelId, DeclaredChannel, HeldChannel, Keeping, NamedSigner, Read, Required,
-    RequiredClaim, SeamError, SeamResult,
+    RequiredClaim, SeamError, SeamResult, UnknownKey,
 };
 
 use crate::commands::bundle::read_bundle;
@@ -130,22 +130,25 @@ fn record(
 
 /// A signed policy recorded, as a person reads it: the revision and the
 /// policy's digest it is over, the member who signed it and each channel
-/// it counts for; or its refusal, naming who may sign each change that
-/// waits.
+/// it counts for, then each key that a policy it rests on was read without;
+/// or its refusal, naming who may sign each change that waits.
 fn held_text(out: &mut dyn Write, answer: &SeamResult<PolicyHeld>) -> io::Result<()> {
     match answer {
-        Ok(held) => writeln!(
-            out,
-            "the policy at {}, {}, signed by {}, held: it counts for {}",
-            held.revision,
-            held.policy,
-            held.signer,
-            held.channels
-                .iter()
-                .map(ToString::to_string)
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
+        Ok(held) => {
+            writeln!(
+                out,
+                "the policy at {}, {}, signed by {}, held: it counts for {}",
+                held.revision,
+                held.policy,
+                held.signer,
+                held.channels
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )?;
+            render::left_out(out, "", &held.unknown_keys)
+        }
         Err(not) => render::not(out, "", not),
     }
 }
@@ -175,7 +178,26 @@ fn text(out: &mut dyn Write, in_force: &InForce) -> io::Result<()> {
         }
     }
     signed_policies(out, &in_force.signed_policies)?;
-    waiting(out, &channels.in_force)
+    waiting(out, &channels.in_force)?;
+    left_out(out, &channels.in_force)
+}
+
+/// Each key that a channel's counted policy, an earlier one, was read
+/// without, once for every channel that it counts for
+/// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+fn left_out(out: &mut dyn Write, channels: &[ChannelInForce]) -> io::Result<()> {
+    let mut keys: Vec<UnknownKey> = Vec::new();
+    for counted in channels.iter().filter_map(|c| c.counted.as_ref().ok()) {
+        for key in &counted.unknown_keys {
+            if !keys.contains(key) {
+                keys.push(key.clone());
+            }
+        }
+    }
+    if !keys.is_empty() {
+        writeln!(out)?;
+    }
+    render::left_out(out, "", &keys)
 }
 
 /// How the drive store's signed policies were read, where it is not from the

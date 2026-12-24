@@ -1485,9 +1485,9 @@ proptest! {
 fn each_wrong_table_answers_as_its_snapshot() {
     insta::with_settings!({ prepend_module_to_snapshot => false }, {
         insta::glob!("wrong/*.toml", |case| {
-            let installation = installation("github", crate::wrong::settings(case));
+            let installation = installation("github", timber_fakes::wrong::settings(case));
             let read = Table::read(&own(), &installation, &source());
-            insta::assert_snapshot!(crate::wrong::answers([("read".to_string(), read)]));
+            insta::assert_snapshot!(timber_fakes::wrong::answers([("read".to_string(), read)]));
         });
     });
 }

@@ -300,6 +300,10 @@ fn text(out: &mut dyn Write, overview: &Overview, drive: Option<&DriveId>) -> io
     writeln!(out)?;
     writeln!(out, "published from this host")?;
     published(out, &overview.published)?;
+    if !overview.unknown_keys.is_empty() {
+        writeln!(out)?;
+        render::left_out(out, "", &overview.unknown_keys)?;
+    }
     // The drive status read, last, as each command that records or reads
     // answers it (timber-takes-its-drive-from-drive-timber-drive-or-local).
     writeln!(out)?;

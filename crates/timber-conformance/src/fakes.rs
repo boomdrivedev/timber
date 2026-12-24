@@ -21,8 +21,8 @@ use timber_seams::{
     Landing, Left, MemberId, NamedSigner, Outcome, Output, OutputName, Pinned, Policy,
     PolicyDigests, Projection, PromotionPolicy, Ran, Range, Report, Required, RequiredClaim,
     Requirement, Revision, Root, RootFile, Seam, Seams, Secret, Signature, SignedOver, Signer,
-    SignerId, SoakTime, Source, Store, Target, TargetProfile, Upstream, Verdict, Verified, Version,
-    WorkflowPolicy, IN_TOTO,
+    SignerId, SoakTime, Source, Store, Target, TargetProfile, UnknownKey, Upstream, Verdict,
+    Verified, Version, WorkflowPolicy, IN_TOTO,
 };
 
 use crate::seams::adapters::AdaptersRig;
@@ -550,6 +550,35 @@ impl Rig for FakePolicyRig {
 }
 
 impl PolicyRig for FakePolicyRig {
+    /// `edge` declared at a new revision, whose table names `aprovers`.
+    fn unknown_key(&self) -> (Revision, UnknownKey) {
+        let edge = Audience::Channel(ChannelId::new(None, ChannelName::new("edge")));
+        let at = self.at(&[(
+            edge,
+            Required::Channel {
+                claims: vec![],
+                bound_to: None,
+                promoted_by: vec![],
+                approvers: Approvers::NoneNamed(vec![]),
+            },
+        )]);
+        let key = UnknownKey {
+            revision: at.clone(),
+            table: Some("[channels.edge]".into()),
+            key: "aprovers".into(),
+            instead: Some("approvers".into()),
+        };
+        self.policy.unknown_at(
+            &at,
+            &[(key.table.as_deref(), &key.key, key.instead.as_deref())],
+        );
+        (at, key)
+    }
+
+    fn no_policy(&self) -> Revision {
+        revision(&self.revisions)
+    }
+
     fn policy(&self) -> &dyn Policy {
         &self.policy
     }
@@ -675,6 +704,7 @@ impl PolicyRig for FakePolicyRig {
                 PolicyOp::SignedOver,
                 PolicyOp::FirstCounted,
                 PolicyOp::WorkflowAction,
+                PolicyOp::UnknownKeys,
                 PolicyOp::Workflow,
             ],
         )
