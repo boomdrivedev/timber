@@ -5,13 +5,14 @@ dependsOn: [seams, fakes]
 
 fileGroups:
   # A crate's `sources`, as .moon/tasks/rust.yml gives them, and the example
-  # exports, which cli's tests replay through the binary.
+  # exports and followed channels, which cli's tests read.
   sources:
     - 'src/**/*'
     - '*.rs'
     - 'build/**/*'
     - 'Cargo.toml'
     - 'tests/exports/**/*'
+    - 'tests/channels/**/*'
 
 tasks:
   # The machine's lint, the WebAssembly module's, and the crate's

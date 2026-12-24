@@ -1,7 +1,7 @@
 //! The OCI forms of what the store profiles hold, and the keys timber
 //! names: an artifact as an image manifest whose config is its metadata
 //! and whose layers are its bytes, an index as an image index naming each
-//! artifact, and an attestation as the envelope's own JSON. Each is
+//! artifact, which timber-verify's `index` reads, and an attestation as the envelope's own JSON. Each is
 //! written through one struct whose fields are in a fixed order and whose
 //! annotations are sorted, so the same manifest writes the same bytes, and
 //! so the same digest, on every host and in every store. A registry holds
@@ -16,17 +16,19 @@
 
 use std::collections::BTreeMap;
 
-use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use timber_seams::{
-    canonical, utc, utc_seconds, Artifact, ArtifactMeta, Caused, ComponentName, Digest, Ecosystem,
-    EcosystemName, Envelope, IndexMeta, Manifest, Mark, Name, RepositoryName, Revision, SeamError,
-    SeamResult, Source, Version, Why, IN_TOTO,
+    canonical, utc, utc_seconds, ArtifactMeta, Digest, Ecosystem, Envelope, IndexMeta, Manifest,
+    Name, SeamError, SeamResult, Source, Why, IN_TOTO,
 };
+use timber_verify::index::{
+    self, ImageIndex, BREAKING, CAUSES, COMPONENT, ECOSYSTEM, MARK, NAME, PREVIOUS, PRIVATE,
+    REPOSITORY, REVISION, VERSION,
+};
+pub(super) use timber_verify::index::{Descriptor, IMAGE_INDEX, INDEX_TYPE};
 
 pub(super) const IMAGE_MANIFEST: &str = "application/vnd.oci.image.manifest.v1+json";
-pub(super) const IMAGE_INDEX: &str = "application/vnd.oci.image.index.v1+json";
 /// An artifact's config: its metadata as canonical JSON.
 pub(super) const META: &str = "application/vnd.agentplot.timber.meta.v1+json";
 /// An artifact's layer, and a blob a name names that no manifest entry
@@ -34,8 +36,6 @@ pub(super) const META: &str = "application/vnd.agentplot.timber.meta.v1+json";
 pub(super) const OCTETS: &str = "application/octet-stream";
 /// An attestation: the envelope as canonical JSON.
 pub(super) const ENVELOPE: &str = "application/vnd.agentplot.timber.envelope.v1+json";
-/// An index's artifact type.
-pub(super) const INDEX_TYPE: &str = "application/vnd.agentplot.timber.index";
 /// An artifact's artifact type, before its ecosystem.
 const ARTIFACT_TYPE: &str = "application/vnd.agentplot.timber.artifact.";
 /// A cache manifest's artifact type: the manifest a registry names bytes
@@ -50,36 +50,6 @@ pub(super) const EMPTY_JSON: &[u8] = b"{}";
 pub(super) const REF_NAME: &str = "org.opencontainers.image.ref.name";
 /// An attestation's entry in `index.json`: the digest it is about.
 pub(super) const SUBJECT: &str = "io.github.agentplot.timber.subject";
-const VERSION: &str = "org.opencontainers.image.version";
-const COMPONENT: &str = "io.github.agentplot.timber.component";
-const ECOSYSTEM: &str = "io.github.agentplot.timber.ecosystem";
-const NAME: &str = "io.github.agentplot.timber.name";
-/// An index's revision, the key the OCI image specification defines for
-/// a source control revision
-/// (every-claim-names-its-revision-and-its-build,
-/// an-artifacts-name-points-at-its-versions-index).
-const REVISION: &str = "org.opencontainers.image.revision";
-/// An index's publishing repository, `owner/name`; never the image
-/// source key, which is a URL and names a host
-/// (an-address-a-client-records-names-no-host-and-no-owner,
-/// an-artifacts-name-points-at-its-versions-index).
-const REPOSITORY: &str = "io.github.agentplot.timber.repository";
-/// An index's component's mark
-/// (each-version-carries-the-path-of-what-caused-it).
-const MARK: &str = "io.github.agentplot.timber.mark";
-/// The digest of the index of the component's version before an index's
-/// (each-version-carries-the-path-of-what-caused-it).
-const PREVIOUS: &str = "io.github.agentplot.timber.previous";
-/// An index's causes, a JSON list of each one's `path` and `version`
-/// (each-version-carries-the-path-of-what-caused-it).
-const CAUSES: &str = "io.github.agentplot.timber.causes";
-/// The marks in an index's causes that are a private repository's, a JSON
-/// list (each-version-carries-the-path-of-what-caused-it).
-const PRIVATE: &str = "io.github.agentplot.timber.private";
-/// Whether one of the commits of an index's version holds a breaking
-/// change, `true` or `false`; an index put before indexes said it has none
-/// (a-version-that-timber-calls-breaking-is-offered-as-a-major-one).
-const BREAKING: &str = "io.github.agentplot.timber.breaking";
 /// A referrer's annotation: the predicate type of the in-toto statement
 /// its envelope holds, which no media type can carry.
 pub(super) const PREDICATE_TYPE: &str = "in-toto.io/predicate-type";
@@ -93,20 +63,6 @@ pub(super) const STORE_NAME: &str = "io.github.agentplot.timber.store-name";
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 pub(super) const CREATED: &str = "org.opencontainers.image.created";
 
-/// An OCI descriptor: what a manifest, an index or `index.json` names a
-/// blob by.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct Descriptor {
-    pub media_type: String,
-    pub digest: Digest,
-    pub size: u64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub artifact_type: Option<String>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub annotations: BTreeMap<String, String>,
-}
-
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ImageManifest {
@@ -116,16 +72,6 @@ struct ImageManifest {
     config: Descriptor,
     layers: Vec<Descriptor>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    annotations: BTreeMap<String, String>,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ImageIndex {
-    schema_version: u32,
-    media_type: String,
-    artifact_type: String,
-    manifests: Vec<Descriptor>,
     annotations: BTreeMap<String, String>,
 }
 
@@ -325,46 +271,7 @@ pub(super) fn read(media_type: &str, bytes: &[u8]) -> Result<Read, String> {
                 layers: manifest.layers.into_iter().map(|l| l.digest).collect(),
             })
         }
-        IMAGE_INDEX => {
-            let index: ImageIndex = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
-            let artifacts = index
-                .manifests
-                .into_iter()
-                .map(|d| {
-                    let meta = ArtifactMeta::new(
-                        Ecosystem::new(annotation(&d.annotations, ECOSYSTEM)?),
-                        EcosystemName::new(annotation(&d.annotations, NAME)?),
-                        Version::new(annotation(&d.annotations, VERSION)?),
-                    )
-                    .map_err(|e| format!("the descriptor of {}: {e}", d.digest))?;
-                    Ok(Artifact {
-                        digest: d.digest,
-                        meta,
-                    })
-                })
-                .collect::<Result<Vec<_>, String>>()?;
-            let revision = index.annotations.get(REVISION).cloned().map(Revision::new);
-            let repository = index
-                .annotations
-                .get(REPOSITORY)
-                .map(|r| repository(r.as_str()))
-                .transpose()?;
-            let caused = caused(&index.annotations)?;
-            let breaking = breaking(&index.annotations);
-            IndexMeta::new(
-                ComponentName::new(annotation(&index.annotations, COMPONENT)?),
-                Version::new(annotation(&index.annotations, VERSION)?),
-                artifacts,
-            )
-            .map(|meta| {
-                Read::Index(
-                    meta.with(revision, repository)
-                        .caused(caused)
-                        .says_breaking(breaking),
-                )
-            })
-            .map_err(|e| e.to_string())
-        }
+        IMAGE_INDEX => index::read(bytes).map(Read::Index),
         other => Err(format!("{other} is no manifest's media type")),
     }
 }
@@ -638,7 +545,7 @@ pub(super) fn named(bytes: &[u8]) -> Result<Vec<(Naming, Digest)>, String> {
         annotations: BTreeMap<String, String>,
     }
     let names: Names = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
-    let previous = previous(&names.annotations)?;
+    let previous = index::previous(&names.annotations)?;
     let manifests = names.manifests.into_iter();
     let blobs = names.config.into_iter().chain(names.layers);
     Ok(manifests
@@ -653,76 +560,9 @@ pub(super) fn meta(config: &[u8]) -> Result<ArtifactMeta, String> {
     serde_json::from_slice(config).map_err(|e| e.to_string())
 }
 
-/// The repository an index's annotation names, `owner/name` split at its
-/// first `/`; timber's words for one with no `/` or a part empty.
-fn repository(written: &str) -> Result<RepositoryName, String> {
-    match written.split_once('/') {
-        Some((owner, name)) if !owner.is_empty() && !name.is_empty() => Ok(RepositoryName {
-            owner: owner.into(),
-            name: name.into(),
-        }),
-        _ => Err(format!(
-            "its annotation {REPOSITORY} is \"{written}\", and a repository is written owner/name"
-        )),
-    }
-}
-
 /// `items` as an annotation holds a list, canonical JSON.
 fn listed<T: Serialize>(items: &[T]) -> String {
     String::from_utf8(canonical(&items)).expect("JSON is UTF-8")
-}
-
-/// What an index's annotations say of its causes, nothing for those it
-/// lacks; timber's words naming the first that is of another form
-/// (each-version-carries-the-path-of-what-caused-it).
-fn caused(annotations: &BTreeMap<String, String>) -> Result<Caused, String> {
-    fn list<T: DeserializeOwned>(
-        annotations: &BTreeMap<String, String>,
-        key: &str,
-    ) -> Result<Vec<T>, String> {
-        match annotations.get(key) {
-            None => Ok(Vec::new()),
-            Some(written) => serde_json::from_str(written)
-                .map_err(|e| format!("its annotation {key} is \"{written}\": {e}")),
-        }
-    }
-    let mark = annotations
-        .get(MARK)
-        .map(|written| Mark::parse(written).map_err(|e| format!("its annotation {MARK}: {e}")))
-        .transpose()?;
-    Ok(Caused {
-        mark,
-        previous: previous(annotations)?,
-        causes: list(annotations, CAUSES)?,
-        private: list(annotations, PRIVATE)?,
-    })
-}
-
-/// What an index's annotations say of a breaking change: nothing where
-/// they lack it, and nothing where its value is neither `true` nor
-/// `false`, since only a later timber writes one and no word on a break is
-/// a reason to refuse an index a host installs by
-/// (a-version-that-timber-calls-breaking-is-offered-as-a-major-one).
-fn breaking(annotations: &BTreeMap<String, String>) -> Option<bool> {
-    annotations.get(BREAKING)?.parse().ok()
-}
-
-/// The previous index a manifest's annotations name, none where they name
-/// none; timber's words where it is no digest.
-fn previous(annotations: &BTreeMap<String, String>) -> Result<Option<Digest>, String> {
-    annotations
-        .get(PREVIOUS)
-        .map(|written| {
-            Digest::parse(written).map_err(|e| format!("its annotation {PREVIOUS}: {e}"))
-        })
-        .transpose()
-}
-
-fn annotation(annotations: &BTreeMap<String, String>, key: &str) -> Result<String, String> {
-    annotations
-        .get(key)
-        .cloned()
-        .ok_or_else(|| format!("it names no annotation {key}"))
 }
 
 #[cfg(test)]
@@ -732,7 +572,10 @@ mod published_reader;
 mod tests {
     use proptest::prelude::*;
     use serde_json::{json, Value};
-    use timber_seams::{Seam, Source};
+    use timber_seams::{
+        Artifact, Caused, ComponentName, EcosystemName, Mark, RepositoryName, Revision, Seam,
+        Source, Version,
+    };
 
     use super::*;
 
@@ -1115,28 +958,6 @@ mod tests {
         };
         let again = write(&Manifest::Index(meta), &source(), &size).unwrap();
         assert_eq!(again.bytes, written.bytes);
-    }
-
-    #[test]
-    fn a_malformed_cause_makes_the_index_unreadable_naming_its_annotation() {
-        let written = write(&index(), &source(), &size).unwrap();
-        let mark = "0f".repeat(16);
-        for (key, bad) in [
-            (MARK, "0F".repeat(16)),
-            (PREVIOUS, "sha256:00".into()),
-            (CAUSES, "not json".into()),
-            (CAUSES, r#"{"version":"1.0.0"}"#.into()),
-            (CAUSES, r#"[{"version":"1.0.0"}]"#.into()),
-            (CAUSES, r#"[{"path":[],"version":"1.0.0"}]"#.into()),
-            (CAUSES, r#"[{"path":["0f"],"version":"1.0.0"}]"#.into()),
-            (CAUSES, format!(r#"[{{"path":["{mark}"],"version":""}}]"#)),
-            (PRIVATE, r#"["a name"]"#.into()),
-        ] {
-            let mut json: Value = serde_json::from_slice(&written.bytes).unwrap();
-            json["annotations"][key] = json!(bad);
-            let words = read(IMAGE_INDEX, &serde_json::to_vec(&json).unwrap()).unwrap_err();
-            assert!(words.contains(key), "{bad}: {words}");
-        }
     }
 
     #[test]

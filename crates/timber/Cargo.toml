@@ -28,14 +28,10 @@ hmac.workspace = true
 libc.workspace = true
 nodejs-semver.workspace = true
 p256.workspace = true
-passkey-types.workspace = true
-coset.workspace = true
 # Every store of SecretSpec's but its keychain's, which each credential of
 # an apply is read through
 # (timber-gets-each-credential-through-secretspec).
 secretspec.workspace = true
-# The passkey signer reads its extension from a member's certificate.
-x509-cert.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha1.workspace = true
@@ -120,6 +116,10 @@ tungstenite.workspace = true
 # own cryptography.
 passkey-authenticator.workspace = true
 passkey-crypto.workspace = true
+passkey-types.workspace = true
+coset.workspace = true
+# The stand-in authorities write their certificates.
+x509-cert.workspace = true
 # The tests of `verify --export` sign each head of the exports they write
 # as the cloud's object signs one.
 ed25519-dalek.workspace = true

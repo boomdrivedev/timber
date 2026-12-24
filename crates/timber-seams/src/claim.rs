@@ -95,10 +95,16 @@ pub enum ClaimKind {
     /// (timber-reads-public-packages-through-a-pull-through-cache,
     /// timber-signs-under-the-public-catalogue-of-claim-kinds).
     Fetch,
+    /// The timber workflow's record that a policy landed, about the policy
+    /// file's digest, which the workflow alone signs and no member: in
+    /// timber's own form since the public catalogue holds no kind for it
+    /// (a-policys-landing-is-recorded-by-the-workflow-run-that-landed-it,
+    /// timber-signs-under-the-public-catalogue-of-claim-kinds).
+    PolicyLanding,
 }
 
 impl ClaimKind {
-    const ALL: [ClaimKind; 13] = [
+    const ALL: [ClaimKind; 14] = [
         ClaimKind::Provenance,
         ClaimKind::Verdict,
         ClaimKind::Test,
@@ -112,6 +118,7 @@ impl ClaimKind {
         ClaimKind::Link,
         ClaimKind::PolicyChange,
         ClaimKind::Fetch,
+        ClaimKind::PolicyLanding,
     ];
 
     pub fn name(self) -> &'static str {
@@ -129,6 +136,7 @@ impl ClaimKind {
             ClaimKind::Link => "link",
             ClaimKind::PolicyChange => "policy_change",
             ClaimKind::Fetch => "fetch",
+            ClaimKind::PolicyLanding => "policy_landing",
         }
     }
 
@@ -475,6 +483,47 @@ impl PolicyChange {
     /// whose body is not a policy change's, or one naming a build.
     pub fn of(claim: &Claim) -> Option<PolicyChange> {
         if claim.kind != ClaimKind::PolicyChange || claim.build.is_some() {
+            return None;
+        }
+        serde_json::from_value(claim.body.clone()).ok()
+    }
+}
+
+/// The body of the record of a policy's landing: each root file the
+/// policy names, in order by name, and the digest of the envelope of the
+/// record before it, left out of the repository's first record. Its claim
+/// is about the policy file's digest at the landed revision, the digest of
+/// no bytes where the revision holds no policy file, and the timber
+/// workflow signs it
+/// (a-policys-landing-is-recorded-by-the-workflow-run-that-landed-it).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PolicyLanding {
+    pub roots: Vec<RootFile>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub predecessor: Option<Digest>,
+}
+
+impl PolicyLanding {
+    /// The claim about `policy`, the policy file's digest at `revision`,
+    /// of the kind `policy_landing`, with no build identity, whose body
+    /// names each root file and the record before it
+    /// (every-claim-names-its-revision-and-its-build).
+    pub fn claim(&self, policy: Digest, revision: Revision) -> Claim {
+        Claim {
+            subject: policy,
+            kind: ClaimKind::PolicyLanding,
+            revision,
+            build: None,
+            body: serde_json::to_value(self).expect("a policy's landing is plain data"),
+        }
+    }
+
+    /// The body `claim` holds, or `None` for a claim of another kind, a
+    /// member's `policy_change` among them, one whose body is not a policy
+    /// landing's, or one naming a build.
+    pub fn of(claim: &Claim) -> Option<PolicyLanding> {
+        if claim.kind != ClaimKind::PolicyLanding || claim.build.is_some() {
             return None;
         }
         serde_json::from_value(claim.body.clone()).ok()
@@ -874,6 +923,80 @@ mod tests {
             None
         );
         crate::round_trip(acme());
+    }
+
+    fn landed(predecessor: Option<Digest>) -> PolicyLanding {
+        PolicyLanding {
+            roots: acme().roots,
+            predecessor,
+        }
+    }
+
+    /// The record of a policy's landing is written under timber's
+    /// predicate type for `policy_landing`, about the policy file's digest
+    /// at its revision, naming each root file and the record before it, and
+    /// reads back the same claim
+    /// (a-policys-landing-is-recorded-by-the-workflow-run-that-landed-it).
+    #[test]
+    fn a_policy_landing_is_written_and_read_back_as_its_own_kind() {
+        let policy = Digest::of(b"[signers.chuck]");
+        let record = landed(Some(Digest::of(b"the record before")));
+        let made = record.claim(policy.clone(), Revision::new("4f2a9c1"));
+        let statement: Value = serde_json::from_slice(&made.payload()).unwrap();
+        assert_eq!(
+            statement["predicateType"],
+            "https://agentplot.github.io/timber/claim/policy_landing/v1"
+        );
+        assert_eq!(
+            statement["subject"],
+            json!([{"digest": {"sha256": policy.hex()}}])
+        );
+        assert_eq!(statement["predicate"]["revision"], "4f2a9c1");
+        assert!(statement["predicate"].get("build").is_none());
+        assert_eq!(
+            statement["predicate"]["body"],
+            json!({
+                "roots": [{
+                    "name": "acme",
+                    "path": ".config/timber/roots/acme.json",
+                    "digest": Digest::of(b"acme's root").to_string(),
+                }],
+                "predecessor": Digest::of(b"the record before").to_string(),
+            })
+        );
+        let back = Claim::from_envelope(&sealed(&made, "timber")).unwrap();
+        assert_eq!(back, made);
+        assert_eq!(PolicyLanding::of(&back), Some(record.clone()));
+        assert_eq!(
+            PolicyLanding::of(&Claim {
+                build: Some(BuildId::new("b7e1")),
+                ..back
+            }),
+            None
+        );
+        crate::round_trip(record);
+    }
+
+    /// The repository's first record names no predecessor: its body holds
+    /// none, and it reads back naming none.
+    #[test]
+    fn a_first_policy_landing_writes_no_predecessor() {
+        let made = landed(None).claim(Digest::of(b""), Revision::new("4f2a9c1"));
+        assert!(made.body.get("predecessor").is_none(), "{}", made.body);
+        let back = Claim::from_envelope(&sealed(&made, "timber")).unwrap();
+        assert_eq!(PolicyLanding::of(&back), Some(landed(None)));
+    }
+
+    /// The workflow's witness of a landing and a member's signature over a
+    /// policy count for different things, so neither reads as the other,
+    /// though their bodies are alike.
+    #[test]
+    fn a_policy_landing_reads_as_no_members_signature_nor_one_as_it() {
+        let (policy, revision) = (Digest::of(b"[signers.chuck]"), Revision::new("4f2a9c1"));
+        let landing = landed(None).claim(policy.clone(), revision.clone());
+        assert_eq!(PolicyChange::of(&landing), None);
+        let signed = acme().claim(policy, revision);
+        assert_eq!(PolicyLanding::of(&signed), None);
     }
 
     /// A fetch's claim is written under timber's predicate type for

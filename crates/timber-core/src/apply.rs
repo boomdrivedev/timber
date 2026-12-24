@@ -56,22 +56,22 @@
 
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize, Serializer};
+use serde::{Serialize, Serializer};
 use timber_seams::{
-    Act, Asker, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind, Component,
-    ComponentName, CredentialName, Digest, Envelope, Fingerprint, Given, Held, Installation,
-    InstallationName, InstallationReport, Manifest, MemberId, Moved, Record, Revision, Running,
-    Seam, SeamError, SeamResult, Seams, SignerId, Source, Store, Verified, Version, Why,
+    Act, Asker, Audience, Branch, ChannelId, ChannelName, Component, ComponentName, CredentialName,
+    Digest, Envelope, Fingerprint, Given, Held, Installation, InstallationName, InstallationReport,
+    Manifest, MemberId, Moved, Record, Revision, Running, Seam, SeamError, SeamResult, Seams,
+    SignerId, Source, Store, Verified, Version, Why,
 };
 
-use crate::check::{self, Subject};
+use crate::check::{self, promotion_of, Chained, Subject};
 use crate::counted::{self, Waits};
-use crate::promotion::{held, listed, promotion_of};
+use crate::promotion::{held, listed};
 use crate::stored;
 use crate::{
     acted_reports, answer_json, chosen, newest_of, policy_at, reading, recorded, reporters,
-    AskedFor, History, Landed, Promotion, ReadInstallation, Refusing, Stated, Targets, BOUND,
-    LOCAL,
+    AskedFor, History, Landed, Promotion, ReadInstallation, Refusing, Reported, Stated, Targets,
+    BOUND, LOCAL,
 };
 
 /// What an apply is asked: the installation of that name in the one
@@ -134,57 +134,6 @@ pub struct Applied {
     pub waits: Option<Waits>,
 }
 
-/// The body of a report claim, what the host that ran an apply observed
-/// the target answer once it converged: the installation and its
-/// component, the channel it follows, the version and index applied, the
-/// digest the target reported it runs and the time the target says it
-/// converged, and `at`, the moment of the apply that made it, in seconds
-/// since the Unix epoch, by which an installation's newest report is
-/// ordered. `credentials` names the fingerprint of each credential the
-/// apply used, by its name, and is left out where the apply used none, so
-/// a report with none is as one made before it
-/// (each-report-names-a-fingerprint-of-each-credential-it-used).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Reported {
-    #[serde(alias = "environment")] // boom: allow environment
-    pub installation: InstallationName,
-    pub component: ComponentName,
-    pub channel: ChannelName,
-    pub version: Version,
-    pub index: Digest,
-    pub runs: Digest,
-    pub converged_at: String,
-    pub at: u64,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub credentials: BTreeMap<CredentialName, Fingerprint>,
-}
-
-impl Reported {
-    /// The report `claim` holds, or `None` for a claim of another kind,
-    /// one whose body is not a report's, or one about another digest than
-    /// the index it reports.
-    pub fn of(claim: &Claim) -> Option<Reported> {
-        if claim.kind != ClaimKind::Report {
-            return None;
-        }
-        let reported: Reported = serde_json::from_value(claim.body.clone()).ok()?;
-        (reported.index == claim.subject).then_some(reported)
-    }
-
-    /// The claim about the index applied, made for `revision`, the
-    /// revision the index names, with no build identity, which a report
-    /// has none of (every-claim-names-its-revision-and-its-build).
-    pub fn claim(&self, revision: Revision) -> Claim {
-        Claim {
-            subject: self.index.clone(),
-            kind: ClaimKind::Report,
-            revision,
-            build: None,
-            body: serde_json::to_value(self).expect("a report is plain data"),
-        }
-    }
-}
-
 /// An answer in the one form every surface renders.
 fn one_answer<T: Serialize, S: Serializer>(
     answer: &SeamResult<T>,
@@ -224,8 +173,10 @@ fn head_of(seams: &Seams, channel_id: &ChannelId) -> SeamResult<Head> {
             format!("head of the chain of {channel_id}"),
         ));
     };
+    let (promotion, revision) = check::move_of(channel_id, envelope)?;
     Ok(Head {
-        promotion: promotion_of(channel_id, envelope)?,
+        promotion,
+        revision,
         before: match before.last() {
             Some(envelope) => Some(promotion_of(channel_id, envelope)?),
             None => None,
@@ -235,9 +186,11 @@ fn head_of(seams: &Seams, channel_id: &ChannelId) -> SeamResult<Head> {
 }
 
 /// The head of a channel's chain, the move an apply runs: its envelope,
-/// its promotion, and the promotion before it in the chain.
+/// its promotion and the revision its claim names, and the promotion
+/// before it in the chain.
 struct Head {
     envelope: Envelope,
+    revision: Revision,
     promotion: Promotion,
     before: Option<Promotion>,
 }
@@ -416,7 +369,7 @@ fn applying(
         (asker, made, counted.waits)
     } else {
         let (asker, made) = check::signed(
-            seams,
+            &seams.signers,
             &listed,
             &required,
             &head_move.envelope,
@@ -425,45 +378,42 @@ fn applying(
         )?;
         (asker, made, None)
     };
-    check::ran(&ask.branch, asker, &made)?;
-    check::moves_from(
-        &installation.channel,
-        head_move.before.as_ref(),
-        &head_move.promotion,
-    )?;
-    check::held_by(seams.drive_store.as_ref(), &listed, &index)?;
-    let moved = Moved {
+    let moved = Subject::At(Moved {
         version: version.clone(),
         index: index.clone(),
-    };
-    let judging = check::Judging::read(
+    });
+    let gathered = check::Gathered::of(
         seams,
         history,
         &check::Asked {
             branch: &ask.branch,
             at_head: &at_head,
             component,
-            subject: &Subject::At(moved),
+            subject: &moved,
             counted: &head_move.promotion.policy.claims,
             at: head_move.promotion.at,
             acted: false,
         },
+    );
+    check::head(
+        &gathered.checking(),
+        &check::Head {
+            at_head: &at_head,
+            listed: &listed,
+            required: &required,
+            asker,
+            made: &made,
+            promotion: &head_move.promotion,
+            revision: &head_move.revision,
+            before: head_move.before.as_ref(),
+            found: &|| gathered.found(),
+        },
     )?;
-    judging.built_for(seams, &ask.branch, &listed, &required, asker)?;
-    judging
-        .judge(
-            seams,
-            &check::for_cause(
-                &required,
-                head_move.promotion.cause.as_ref(),
-                check::back(head_move.promotion.from.as_ref(), &head_move.promotion.to),
-            ),
-        )?
-        .counted()?;
     // The store the head's record names, which the version was judged in,
     // its report is attached in and the target reads it in
     // (a-published-version-stays-where-it-was-published).
-    let stored = stored::reopened(seams, &index, &judging.store)?;
+    let judged_in = gathered.found()?.store;
+    let stored = stored::reopened(seams, &index, &judged_in)?;
 
     // 5: what the target says the installation should run, handed the
     // head, which it must answer
@@ -505,7 +455,7 @@ fn applying(
             index.clone(),
             version.clone(),
             tag(component, &version),
-            judging.store.clone(),
+            judged_in,
         );
         seams.drive_store.let_go();
         target.apply(&installation, &verified, &given)?;
@@ -642,7 +592,11 @@ fn reported(
     // none is made twice (timber-records-a-report-before-it-attaches-it).
     if c.already {
         let reporters = reporters(seams, c.at_head)?;
-        let reports = acted_reports(seams.drive_store.as_ref(), installation, &c.component.name)?;
+        let reports = acted_reports(
+            &Chained(seams.drive_store.as_ref()),
+            installation,
+            &c.component.name,
+        )?;
         match newest_of(seams, &reporters, &reports) {
             Ok(counted) if counted.newest.report.index == *c.index => {
                 let kept = reports
@@ -742,61 +696,4 @@ fn tagged(c: &Converged<'_>) -> SeamResult<Revision> {
                 format!("tag {tag} reached from {}", c.at_head.revision()),
             )
         })
-}
-
-#[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::*;
-
-    fn index() -> Digest {
-        Digest::of(b"index")
-    }
-
-    /// A report's body as a host signed it, naming its installation under
-    /// `key`.
-    fn body(key: &str) -> serde_json::Value {
-        let mut body = json!({
-            "component": "lib",
-            "channel": "stable",
-            "version": "1.3.0",
-            "index": index(),
-            "runs": Digest::of(b"runs"),
-            "converged_at": "2026-12-10T09:00:00Z",
-            "at": 1_700_000_000,
-        });
-        body[key] = json!("srv");
-        body
-    }
-
-    fn report_of(body: serde_json::Value) -> Claim {
-        Claim {
-            subject: index(),
-            kind: ClaimKind::Report,
-            revision: Revision::new("4f2a9c1"),
-            build: None,
-            body,
-        }
-    }
-
-    // Requirement: A report signed under the key of before reads as made
-    #[test]
-    fn reported_of_a_body_of_before_names_its_installation() {
-        let before = report_of(body("environment")); // boom: allow environment
-        let reported = Reported::of(&before).expect("a report of before reads as made");
-        assert_eq!(reported.installation, InstallationName::new("srv"));
-        assert_eq!(
-            Reported::of(&report_of(body("installation"))),
-            Some(reported)
-        );
-    }
-
-    #[test]
-    fn reported_writes_installation() {
-        let reported = Reported::of(&report_of(body("installation"))).unwrap();
-        let written = reported.claim(Revision::new("4f2a9c1")).body;
-        assert_eq!(written["installation"], "srv", "{written}");
-        assert!(written.get("environment").is_none(), "{written}"); // boom: allow environment
-    }
 }

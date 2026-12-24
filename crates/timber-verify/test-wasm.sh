@@ -2,8 +2,9 @@
 # Builds timber-verify as the WebAssembly module that a page loads, for
 # size, with the module's one recipe (build-wasm.sh), into
 # wasm/timber-verify of the target directory, and holds the module to the
-# example exports in bun, as the crate's native tests hold the machine's
-# build to them (booms-webassembly-judge-is-held-to-the-examples-by-bun).
+# example exports and the example channels in bun, as the crate's native
+# tests hold the machine's build to them
+# (booms-webassembly-judge-is-held-to-the-examples-by-bun).
 set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$root"

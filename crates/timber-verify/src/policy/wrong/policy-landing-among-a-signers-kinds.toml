@@ -1,0 +1,5 @@
+# A signer whose kinds name policy_landing, the record of a policy's
+# landing, which the repository's timber workflow alone signs.
+[signers.main]
+workflow = "https://github.com/acme/app/.github/workflows/timber.yml@refs/heads/main"
+kinds = ["provenance", "policy_landing"]
