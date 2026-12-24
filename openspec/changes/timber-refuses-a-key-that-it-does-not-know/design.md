@@ -2,12 +2,15 @@
 
 ## Context
 
-See proposal.md for why. What follows was read at `5ed68543a`, the base of
-this branch. "To check again" at the end lists what a builder reads anew.
+See proposal.md for why. What follows was read at `002f79285`, this
+branch with main at `b037dae9b`. "To check again" at the end lists what a builder reads anew.
 
-The policy file has one reader, `PolicyFile` in
-`crates/timber/src/profiles/policy/file/mod.rs`. It parses the text into
-`File`, and serde passes over what `File` does not name. Table by table:
+The policy file has one parser, `Parsed` in
+`crates/timber-verify/src/policy/mod.rs`. It parses the text into `File`,
+and serde passes over what `File` does not name. The binary's `PolicyFile`,
+in `crates/timber/src/profiles/policy/file/mod.rs`, hands it the text of a
+revision or of a checkout, and the check of a followed channel hands it the
+text that a signed policy record names. Table by table:
 
 | table | an unknown key today |
 |---|---|
@@ -15,7 +18,7 @@ The policy file has one reader, `PolicyFile` in
 | `[acceptance]`, `[layout]` (`AudienceTable`) | passed over |
 | `[channels.x]` (`ChannelTable`) | passed over |
 | `[[component]]`, `[version]`, `[build]`, `[build.outputs.x]`, a projection's table (`declarations.rs`) | passed over |
-| `[signers.x]` (`trust.rs`, `signer`) | a misspelled verifier is taken as the verifier; beside a right one, refused as a second verifier |
+| `[signers.x]` (`timber-verify`'s `trust.rs`, `signer`) | a misspelled verifier is taken as the verifier; beside a right one, refused as a second verifier |
 | `[adapters.x]` (`adapter/definition.rs`) | refused only where an installation names the adapter |
 | `[installations.x]`, its `runs` and `agents`, `[roots.x]`, `[cache]`, `[workflow]`, `[upstream]`, an entry of a `require` | refused, with no closest key |
 
@@ -30,7 +33,8 @@ of timber reads either today, so both pass in silence. The same holds of
 
 | read | revision | read as |
 |---|---|---|
-| a promotion, the policy's move, `after`, an apply, `timber status` and `timber policy` (`promotion.rs`, `follow.rs`, `after.rs`, `apply.rs`, `status.rs`, `in_force.rs`), the channel's claims in `check.rs`, the component in `verify.rs` | the branch's head | in force |
+| a promotion, the policy's move, `after`, an apply, `timber status` and `timber policy` (`promotion.rs`, `follow.rs`, `after.rs`, `apply.rs`, `status.rs`, `in_force.rs`), the check of a move (`check.rs` and `landed.rs` of `timber-verify`), the component in `verify.rs` | the branch's head | in force |
+| the check of a followed channel's moves (`followed/policy.rs` of `timber-verify`) | the one of the publisher's newest policy record | in force |
 | the workflow's policy and `timber check` | the working tree | in force |
 | a publish (`publish.rs`), the history that it carries (`carry.rs`), a rebuild (`record.rs`), a prune (`prune.rs`), a sync and its layouts (`render.rs`) | the one asked | in force where it is the head, older otherwise |
 | a version's policy in `verify.rs`, after its tag is found | the version's own | older |
@@ -38,6 +42,11 @@ of timber reads either today, so both pass in silence. The same holds of
 | the counted policy (`counted.rs`): the first policy, the approvers at an earlier revision, what a signed policy is over | an earlier one | older |
 
 `declared.rs` reads for whichever of these calls it.
+
+A read at a judging revision below the head takes `older()`: the policy
+there was in force when the version was judged, and what it says still
+counts. The checks and the apply that read acceptance and output settings
+at a judging revision find that operation on the seam.
 
 ## Goals / Non-Goals
 
@@ -56,18 +65,21 @@ of timber reads either today, so both pass in silence. The same holds of
 
 ### 1. One walk over the parsed file
 
-A new module, `crates/timber/src/profiles/policy/file/keys.rs`, holds the
+A new module, `crates/timber-verify/src/policy/keys.rs`, holds the
 known keys of each table and one function that walks the parsed
-`toml::Table`. It returns the unknown keys and the table without them.
-`CHANNEL_KEYS` and `INSTALLATION_KEYS` move there. The keys of an adapter's
-definition are `definition.rs`'s own lists, made visible to the walk: the
+`toml::Table`. It returns the unknown keys and the table without them. It
+stands beside the parser, since `timber` depends on `timber-verify`, and so
+a followed channel's check judges a file as its publisher does.
+`CHANNEL_KEYS` and `INSTALLATION_KEYS` move there. So do the lists of an
+adapter's definition, which `definition.rs` takes from there: the
 definition's keys, those of `read` and `asking`, and a setting's `type` and
 `default`.
 
 The refusals that the walk replaces go: `InstallationTable.other`, both
 `deny_unknown_fields`, and the unknown-key branches for `[cache]`,
 `[workflow]`, `[roots.x]`, `runs` and `agents`. `definition.rs` keeps its
-own, since it also reads definitions that are not in the policy.
+own, since it also reads definitions that are not in the policy, and the
+givens' fragment keeps its own words for its `[cache]`.
 
 - Not taken: `deny_unknown_fields` on each struct. It names one key at a
   time and no closest one, it cannot leave a key out for an older revision,
@@ -78,20 +90,22 @@ own, since it also reads definitions that are not in the policy.
 - The names that the writer chooses, and `target` whole.
 - A key read only to refuse it: the table that `[installations]` replaced;
   `on_each_publish`, `held`, `on`, and `branches` off a pattern; `bound_to`
-  in `[acceptance]` and `[layout]`; `require` in `agents`; `component` in a
-  channel's or an installation's table. Each is on its table's list, marked
-  as never offered. `[upstream] bound_to` has no words of its own today, so
+  in `[acceptance]` and `[layout]`; `require` in `agents`. Each is on its
+  table's list, marked as never offered. `[upstream] bound_to` has no words of its own today, so
   it is an unknown key.
-- A table under `[channels]` or `[installations]` whose component is not
-  declared, which `tables` refuses in its own words. The walk takes a table
-  as a channel's or an installation's by the rule that `tables` uses. Where
-  that rule leaves doubt, an unknown key whose value is a table is judged
-  only where a known key stands beside it.
+- A table under `[channels]` or `[installations]` that `tables` refuses in
+  its own words, such as one of a component that the file does not declare
+  or one that names its `component` by a key. The walk judges a table as a
+  channel's or an installation's exactly where `tables` reads it as one.
 - A value of the wrong form, which its reader refuses.
 
 `[signers.x]` knows `kinds`, `checks`, `installations` and the verifiers
 `ssh`, `workflow`, `passkey` and `kms`. The walk judges them for the policy
-alone. `timber_verify::trust::signer` stays as it is, since it also reads
+alone. In an older revision, an unknown key that stands where a signer's
+only verifier stands is named, and its text is still read as the
+verifier's, as it was when that policy was in force. Without it the signer
+could not be read, nor the file, and a later revision would become the
+first policy. `timber_verify::trust::signer` stays as it is, since it also reads
 the trusted root of an export.
 
 ### 3. The closest key
@@ -99,7 +113,8 @@ the trusted root of an export.
 The closest is the known key of the same table with the fewest edits, by
 `strsim::osa_distance`, where the edits are at most a third of the unknown
 key's length, and at least one is allowed. Of two as close, the first in
-the table's list. `strsim` 0.11.1 is in the lockfile through clap.
+the table's list. `strsim` 0.11.1 is in the lockfile through clap, and
+builds for WebAssembly.
 
 The words, for a channel:
 
@@ -110,7 +125,9 @@ the file names [chanels], which timber does not know: write [channels] in its pl
 [integrations] is a setting that this timber does not know yet: remove it until the timber that runs reads it
 ```
 
-An installation's list keeps today's sentence that a target's own settings
+A table inside an array is named by the way to it, `[acceptance] require`
+or `[[component]] web`, and every other table by its header, such as
+`[installations.live.runs]`. An installation's list keeps today's sentence that a target's own settings
 sit in the target's table.
 
 The "not yet" list holds `[integrations]`, `[secrets]` and `approvals`.
@@ -119,7 +136,7 @@ wrong advice. The change that builds one moves it to its table's list.
 
 ### 4. In force refuses, older leaves out
 
-`Parsed::parted` parses the text to a `toml::Table`, walks it, and then:
+`Parsed` parses the text to a `toml::Table`, walks it, and then:
 
 - **in force**: any unknown key makes the whole file unreadable, with every
   key in one answer, a line each. The whole file, and not one part, because
@@ -127,9 +144,10 @@ wrong advice. The change that builds one moves it to its table's list.
 - **older**: `File` is read from the text as today, for the parser's words
   and the signers' order. Each table that it holds raw is then the walked
   one, without the unknown keys.
-- **`timber check`** (`read_in`): the keys are answered as a list of their
-  own in `InCheckout`, and the parts are judged from the walked file, so
-  one refusal hides no other.
+- **`timber check`** (`read_in`): the parts are judged as an older
+  revision's are, and the keys are answered as a list of their own,
+  `PolicyFile::unknown_in`, which is there also where the rest of the file
+  cannot be read, so one refusal hides no other.
 
 ### 5. The seam says "older"
 
@@ -152,11 +170,12 @@ a person sees it.
 
 ### 6. Which one a caller takes
 
-One function in `landed.rs` gives the policy for a `Landed` that a command
-was asked for: the plain one where `history.head(branch)` is that revision
-or cannot be read, `older()` otherwise. A publish, a rebuild, a prune and a
-sync use it, once each, and hand the result down; `prune` gains the
-`History` for it. The reads in the table above that are always older call
+One function in the core's `declared.rs` gives the policy for a `Landed`
+that a command was asked for: the plain one where `history.head(branch)` is that revision
+or cannot be read, `older()` otherwise. A publish, a rebuild, a prune, a
+sync and the render of a served layout's miss use it, once each, and hand
+the result down; `prune`, `sync_checkout` and `miss` gain the `History`
+for it. The reads in the table above that are always older call
 `older()` themselves. `first_counted` in the profile reads each revision as
 older inside.
 
@@ -166,7 +185,8 @@ policy would make a later revision the first, and so change who may sign.
 ### 7. The answers
 
 `unknown_keys` is one list on each answer: `Publish`, `Rebuilt`, `Pruned`,
-`CheckoutSynced`, `Verified`, `Status`, and `Counted`. A move's and an
+`CheckoutSynced`, `Verified`, `Overview`, which is the whole of a status,
+and `Counted`. A move's and an
 apply's answer carries the list wherever it carries `waits`, from the same
 `Counted`. Serde leaves it out where it is empty, so no answer of a clean
 policy changes. The text has a line for each key:
@@ -243,8 +263,8 @@ computer has to move first. Going back is naming the earlier release.
 - The verifier key of each signer profile that a policy may name.
 - Each call of the policy seam in `crates/timber-core/src`, against the
   table of reads: `grep -rnE "policy_for\(|\.channels\(|\.installations\(|cache_kept\(|declarations\(|signed_over\(|first_counted\(|policy_at\(|channels_at\(|declared\("`.
-- The implementors of `Policy`: the profile, the fake, `Watched` in the
-  conformance crate, `OneUnreadable` in the core's tests, and `Judged` and
-  `TimbersOwn` in the profile's.
+- The implementors of `Policy`: `Parsed` and the profile, the fake,
+  `Watched` in the conformance crate, `OneUnreadable` in the core's tests,
+  `Judged` in the parser's and `TimbersOwn` in the profile's.
 - The release that `action/release.json` names, and line 32 of the file to
   mend.

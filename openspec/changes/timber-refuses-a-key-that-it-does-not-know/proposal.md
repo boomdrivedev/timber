@@ -75,10 +75,11 @@ None.
 
 ## Impact
 
-- **Code**: the policy file profile, the policy seam with its fake and its
+- **Code**: the policy file's parser and its profile, the policy seam with its fake and its
   conformance scenarios, the core's reads of an older revision, and the
   text and JSON of the commands that make them. `strsim`, already in the
-  lockfile through clap, becomes a direct dependency of `timber`.
+  lockfile through clap, becomes a direct dependency of
+  `timber-verify`.
 - **Files that people write**: a policy that holds an unknown key stops
   publishes, moves and applies until it is mended. A `timber check` of the
   new version finds each one first.

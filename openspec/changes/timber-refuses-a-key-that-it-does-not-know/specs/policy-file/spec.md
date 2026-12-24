@@ -126,13 +126,20 @@ force and at an older one alike.
 
 Asked for the policy of an older revision, the profile SHALL leave each
 unknown key out and answer from the rest of the file, as though the key
-were not written. It SHALL answer, for that revision, each key that it left
-out, with its table and the closest key where one is close.
+were not written. An unknown key that stands where a signer's only verifier
+stands SHALL be read as that verifier. The profile SHALL answer, for that
+revision, each unknown key, with its table and the closest key where one is
+close.
 
 #### Scenario: A misspelled key at an older revision
 
 - **WHEN** the policy of an older revision is asked, whose `[channels.stable]` names `aprovers` and `policy = "manual"`
 - **THEN** the policy for `stable` is answered manual, with no approvers named, and the keys left out are `aprovers` of `[channels.stable]`, with `approvers` as the closest
+
+#### Scenario: A misspelled verifier at an older revision
+
+- **WHEN** the policy of an older revision is asked, whose `[signers.main]` names `wrokflow` and `kinds`
+- **THEN** its signers list `main`, verified by the text of `wrokflow`, and the keys answered are `wrokflow` of `[signers.main]`, with `workflow` as the closest
 
 #### Scenario: A file that is not well formed
 
