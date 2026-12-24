@@ -1,0 +1,31 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/timber-checks-a-followed-version-from-signed-records",
+  "log": "sluice/log@1",
+  "base": "51d633b2c894b8fa0e05900410256740f8678ab9",
+  "verified": false,
+  "window": 2,
+  "next_place": 32,
+  "next_candidate": 5,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "51d633b2c894b8fa0e05900410256740f8678ab9",
+  "made_from": "main",
+  "kept": "2026-12-24T04:05:13Z",
+  "pool_starts": {
+    "forge": [
+      6,
+      4,
+      6,
+      6,
+      4,
+      4,
+      6,
+      3,
+      8
+    ]
+  }
+}

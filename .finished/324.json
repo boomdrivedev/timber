@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 324,
+  "branch": "bolt/timber-checks-a-followed-version-from-signed-records",
+  "head": "a957b9ad76e24b84373dad233247ebae43035f44",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-23T00:14:40Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "0e35e778ea56808b99b9b425640b286336081e81",
+    "on": "70b926598a00d300436e0ddedc752a14c050eaef",
+    "submissions": [
+      324
+    ]
+  },
+  "result": "passed",
+  "landed_as": "c92d930ec5e34f07d2bc4a77901dff130f5511b6",
+  "under_test_ms": 5943000,
+  "span": "00-fffe296bc73db193825b8a2357bb38ea-7b7d21260a3d1cc4-01"
+}
