@@ -195,6 +195,42 @@ fn a_feature_bumps_the_minor_version_and_a_fix_the_patch_while_the_major_is_0() 
     assert_eq!(after("0.137.0", "fix: a bug"), "0.137.1");
 }
 
+/// Whether the version of a repository whose `lib` was released at 0.3.1,
+/// and whose next commit under `lib`'s paths is `message`, breaks
+/// something; and the version.
+fn breaking_after(message: &str) -> (String, bool) {
+    let fixture = Fixture::new();
+    let repo = fixture.repo("repo");
+    let rev = repo.touch("feat: lib", &["crates/lib"]);
+    repo.tag("lib-v0.3.1", &rev);
+    repo.touch(message, &["crates/lib"]);
+    let v = versioned(at_head(&repo, &lib()));
+    (v.version.to_string(), v.breaking())
+}
+
+/// A break that a commit names in its footer alone is one, though its
+/// subject is a fix's
+/// (a-version-that-timber-calls-breaking-is-offered-as-a-major-one).
+#[test]
+fn breaking_named_in_a_footer_is_said() {
+    let footer = "fix: read the new file\n\nBREAKING CHANGE: the file moved";
+    assert_eq!(breaking_after(footer), ("0.4.0".into(), true));
+    assert_eq!(
+        breaking_after("fix: read the file"),
+        ("0.3.2".into(), false)
+    );
+}
+
+/// A prerelease holds no commit that makes a release, so it breaks
+/// nothing.
+#[test]
+fn breaking_is_not_said_of_a_prerelease() {
+    assert_eq!(
+        breaking_after("chore: lib's build"),
+        ("0.3.2-pre.1".into(), false)
+    );
+}
+
 #[test]
 fn a_tag_another_publisher_claimed_is_the_last_release() {
     let fixture = Fixture::new();
@@ -419,6 +455,37 @@ fn quick_commit(repo: &git2::Repository, message: &str, place: &str) -> Revision
     Revision::new(made.to_string())
 }
 
+/// `steps` made as a repository of `fixture`, after one commit outside
+/// `lib`'s paths: each commit's revision, and each tag of `lib` with the
+/// place of its commit among them.
+fn made(fixture: &Fixture, steps: &[Step]) -> (Repo, Vec<Revision>, Vec<(String, Version, usize)>) {
+    let repo = fixture.repo("repo");
+    let git = git2::Repository::open(&repo.path).unwrap();
+    let mut revisions = vec![quick_commit(&git, "chore: start", "site")];
+    let mut tags: Vec<(String, Version, usize)> = Vec::new();
+    let mut names = std::collections::BTreeSet::new();
+    for (i, step) in steps.iter().enumerate() {
+        let place = if step.lib { "crates/lib" } else { "site" };
+        let rev = quick_commit(&git, &step.subject.spelled(i), place);
+        let name = match &step.tag {
+            Some(Tagged::Lib(v)) => Some(format!("lib-v{v}")),
+            Some(Tagged::Other(name)) => Some(name.clone()),
+            None => None,
+        };
+        if let Some(name) = name.filter(|n| names.insert(n.clone())) {
+            let at = git
+                .find_object(rev.as_str().parse().unwrap(), None)
+                .unwrap();
+            git.tag_lightweight(&name, &at, false).unwrap();
+            if let Some(Tagged::Lib(v)) = &step.tag {
+                tags.push((name, v.clone(), i + 1));
+            }
+        }
+        revisions.push(rev);
+    }
+    (repo, revisions, tags)
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(16))]
 
@@ -439,28 +506,7 @@ proptest! {
         initial in (0..2u64, 0..3u64).prop_map(|(major, minor)| Version::new(major, minor, 0)),
     ) {
         let fixture = Fixture::new();
-        let repo = fixture.repo("repo");
-        let git = git2::Repository::open(&repo.path).unwrap();
-        let mut revisions = vec![quick_commit(&git, "chore: start", "site")];
-        let mut tags: Vec<(String, Version, usize)> = Vec::new();
-        let mut names = std::collections::BTreeSet::new();
-        for (i, step) in steps.iter().enumerate() {
-            let place = if step.lib { "crates/lib" } else { "site" };
-            let rev = quick_commit(&git, &step.subject.spelled(i), place);
-            let name = match &step.tag {
-                Some(Tagged::Lib(v)) => Some(format!("lib-v{v}")),
-                Some(Tagged::Other(name)) => Some(name.clone()),
-                None => None,
-            };
-            if let Some(name) = name.filter(|n| names.insert(n.clone())) {
-                let at = git.find_object(rev.as_str().parse().unwrap(), None).unwrap();
-                git.tag_lightweight(&name, &at, false).unwrap();
-                if let Some(Tagged::Lib(v)) = &step.tag {
-                    tags.push((name, v.clone(), i + 1));
-                }
-            }
-            revisions.push(rev);
-        }
+        let (repo, revisions, tags) = made(&fixture, &steps);
         let rule = VersionRule { initial, ..VersionRule::default() };
         let history = repo.history();
 
@@ -503,6 +549,33 @@ proptest! {
                         version
                     );
                 }
+            }
+        }
+    }
+
+    /// A version says that it breaks something exactly where a commit it
+    /// is derived from is a breaking change, at each revision of every
+    /// history and whatever part of the number changed; and a version whose
+    /// number no tag gave is a prerelease only where it says no
+    /// (a-version-that-timber-calls-breaking-is-offered-as-a-major-one).
+    #[test]
+    fn breaking_is_said_where_a_commit_of_the_version_breaks(
+        steps in prop::collection::vec(step(), 0..8),
+    ) {
+        let fixture = Fixture::new();
+        let (repo, revisions, _) = made(&fixture, &steps);
+        let history = repo.history();
+        for at in &revisions {
+            let derived = derive(&history, &landed(at), &VersionRule::default(), &lib()).unwrap();
+            let Derived::Versioned(v) = derived else { continue };
+            let breaks = v.since.iter().any(|commit| {
+                let of = revisions.iter().position(|r| *r == commit.revision).unwrap();
+                // The first commit is no step.
+                of > 0 && matches!(steps[of - 1].subject, Subject::Breaking)
+            });
+            prop_assert_eq!(v.breaking(), breaks, "{} from {:?}", v.name, v.since);
+            if v.kind == Kind::Prerelease && !v.claimed {
+                prop_assert!(!v.breaking());
             }
         }
     }

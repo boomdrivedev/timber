@@ -89,6 +89,55 @@ pub(crate) fn repository() -> impl Strategy<Value = RepositoryName> {
     (word(), word()).prop_map(|(owner, name)| RepositoryName { owner, name })
 }
 
+pub(crate) fn mark() -> impl Strategy<Value = Mark> {
+    any::<[u8; 16]>().prop_map(Mark::of)
+}
+
+/// A version's cause, by up to three components.
+pub(crate) fn version_cause() -> impl Strategy<Value = crate::cause::Cause> {
+    (version(), prop::collection::vec(mark(), 1..4))
+        .prop_map(|(version, path)| crate::cause::Cause::new(version, path).unwrap())
+}
+
+/// What an index says of its causes, no two of one maker and version.
+pub(crate) fn caused() -> impl Strategy<Value = Caused> {
+    (
+        prop::option::of(mark()),
+        prop::option::of(digest()),
+        prop::collection::vec(version_cause(), 0..4),
+        prop::collection::vec(mark(), 0..3),
+    )
+        .prop_map(|(mark, previous, causes, private)| Caused {
+            mark,
+            previous,
+            causes,
+            private,
+        })
+}
+
+/// What an index says of a breaking change: yes, no or nothing.
+pub(crate) fn breaking() -> impl Strategy<Value = Option<bool>> {
+    prop::option::of(any::<bool>())
+}
+
+/// A version a bump took, each part as a trailer carries it.
+pub(crate) fn takes() -> impl Strategy<Value = Takes> {
+    (
+        ("[a-z]{1,8}\\.com(:[0-9]{4})?", "[a-z]{1,8}(/[a-z]{1,8})?"),
+        repository(),
+        "[a-z]{1,8}:[a-z]{1,8}-v[0-9]\\.[0-9]\\.[0-9]",
+        digest(),
+        version(),
+    )
+        .prop_map(|((host, root), repository, name, index, after)| Takes {
+            registry: format!("{host}/{root}"),
+            repository,
+            name: Name::new(name),
+            index,
+            after,
+        })
+}
+
 pub(crate) fn meta() -> impl Strategy<Value = ArtifactMeta> {
     (word(), "[@a-z][a-z0-9@/-]{0,7}", version()).prop_map(|(ecosystem, name, version)| {
         ArtifactMeta::new(Ecosystem::new(ecosystem), EcosystemName::new(name), version)

@@ -84,6 +84,7 @@ pub mod core;
 pub mod coverage;
 pub mod fakes;
 pub mod fixture;
+pub mod merge;
 pub mod register;
 pub mod scenario;
 pub mod seams;
