@@ -1,5 +1,66 @@
 # Verify: timber-refuses-a-key-that-it-does-not-know
 
+## Outcome
+
+Not archived. Verified on 2026-12-24 at `004e0809b`: two checks fail, and
+one answer does not name the keys that it left out. All of it is for the
+apply stage.
+
+## The checks
+
+`sluice exec bolt/timber-refuses-a-misspelled-setting`, run once, exited 1:
+`failed: conformance:coverage, conformance:test`. Every other task that it
+ran passed.
+
+**`conformance:test`**: 40 passed and 2 failed.
+
+- `fakes::the_core_rebuilds_the_record_over_the_fakes`, the scenario `a
+  rebuild records only publishes and reports` (clause 63), at
+  `crates/timber-conformance/src/core/record.rs:218`: `the policy was asked
+  [Declarations, Installations, Declarations, UnknownKeys, Declarations,
+  UnknownKeys, Declarations, UnknownKeys]`. The scenario allows
+  `Declarations` and `Installations` alone.
+- `fakes::the_core_verifies_over_the_fakes`, the scenario `the policy read
+  at the landed revision` (clause 65), at
+  `crates/timber-conformance/src/core/verify.rs:430`: `the policy was asked
+  2 times`, `left: 2`, `right: 1`. The scenario leaves out `Declarations`
+  alone. `openspec/specs/conformance-suite/spec.md:514` says too that the
+  policy is asked once, and this change has no delta for that spec.
+
+**`conformance:coverage`**: four new scenarios of the `policy` group cite
+nothing: `a revision with an unknown key`, `a revision with no unknown key`,
+`one key left out` and `the unknown keys of no policy`.
+
+## OpenSpec
+
+- `openspec instructions apply --json`: 26 of 26 tasks done, `all_done`.
+- `openspec validate --strict`: the change is valid.
+
+## The specs
+
+Read against the code and its tests. The tests under `end_to_end`, those of
+tasks 2.5 and 4.7 among them, are not in the checks' run, and were read and
+not run here.
+
+| spec | finding |
+|---|---|
+| `policy-file` | met |
+| `policy-check` | met |
+| `seam-contracts` | met; its four scenarios cite nothing, as above |
+| `seam-fakes` | met |
+| `landed-policy` | met, but for one answer of `An answer names each key that it left out` |
+
+**The record of a signed policy names no key that it left out.**
+`counted::record` in `crates/timber-core/src/counted.rs` reads the policy at
+the revision that the signed policy is over, through `older()` where that
+revision is below the head. Its answer, `PolicyHeld`, has no
+`unknown_keys`, and `held_text` in `crates/timber/src/commands/policy.rs`
+prints none. The requirement holds each answer that rests on an older
+revision's policy to carry them. So a member's signature over an older
+policy with `aprovers` is held, and nothing says that the key was left out.
+This was found by reading; no test covers it. Design 7 does not list this
+answer.
+
 ## The files people wrote
 
 `timber check`, built from this change, over `.config/timber.toml` as each
