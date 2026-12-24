@@ -9,6 +9,12 @@
 //! the-service-manager-starts-each-resident). It follows boom's own
 //! (boom-host-leads-booms-store-and-a-command-opens-it-alone-where-none-answers).
 //!
+//! What it does with a process of another version is [`super::reach`]'s
+//! (an-older-client-never-ends-a-newer-resident). Where the process that
+//! it asks ends, the command takes a way to the store again, and sends
+//! again only an ask that the process surely did not take, so no record is
+//! written twice.
+//!
 //! In a GitHub Actions job, a command never asks or starts the serving
 //! process, which the runner would kill with the job before its events
 //! go: it holds its drive's store alone, with the job's sync, for its own
@@ -18,8 +24,6 @@
 //! (a-ci-job-reaches-its-drives-timber-store-by-its-forge-identity).
 
 use std::cell::RefCell;
-use std::io::{BufRead as _, BufReader, Write as _};
-use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -39,17 +43,14 @@ use super::alone::Alone;
 use super::job::{self, JobSync, Wait};
 use super::live::{Keeping, Reading};
 use super::open::{self, Accounts, SyncBy};
-use super::protocol::{Answer, Ask, Asked, Hello, SOCKET};
+use super::protocol::{Ask, Asked};
+use super::reach::{Asking, Put, Reaching, Say};
 
 /// How long a command waits for a store another command holds alone.
 pub const WAIT: Duration = Duration::from_secs(30);
 
 /// How long a command waits between two looks at a held store.
-const LOOK_EVERY: Duration = Duration::from_millis(25);
-
-/// How long a command that started the serving process waits for it to
-/// answer on its socket.
-const STARTING: Duration = Duration::from_secs(5);
+pub(super) const LOOK_EVERY: Duration = Duration::from_millis(25);
 
 /// What starts the host's serving process and returns once it is
 /// started: the binary's `timber serve`, detached, for a command.
@@ -96,8 +97,11 @@ pub struct Client {
     roots: RefCell<Vec<RepositoryName>>,
     synced: bool,
     job: Option<JobSync>,
-    start: Starter,
+    reaching: Reaching,
+    said: Arc<AtomicBool>,
     wait: Duration,
+    /// How long each ask waits for its answer, none for no limit.
+    answered: Option<Duration>,
     syncing: Duration,
     way: Arc<Mutex<Option<Way>>>,
     reached: Arc<AtomicBool>,
@@ -112,7 +116,9 @@ impl Clone for Client {
             roots: RefCell::new(self.roots.borrow().clone()),
             synced: self.synced,
             job: self.job.clone(),
-            start: self.start.clone(),
+            reaching: self.reaching.clone(),
+            said: self.said.clone(),
+            answered: None,
             wait: self.wait,
             syncing: self.syncing,
             way: self.way.clone(),
@@ -126,12 +132,6 @@ impl Clone for Client {
 enum Way {
     Asking(Asking),
     Alone(Box<Alone>),
-}
-
-/// A connection to the serving process on its socket, past its `hello`.
-struct Asking {
-    reader: BufReader<UnixStream>,
-    writer: UnixStream,
 }
 
 impl Client {
@@ -183,8 +183,10 @@ impl Client {
             roots: RefCell::new(roots.to_vec()),
             synced,
             job,
-            start,
+            reaching: Reaching::new(state, start),
+            said: Arc::new(AtomicBool::new(false)),
             wait: WAIT,
+            answered: None,
             syncing: job::WAIT,
             way: Arc::new(Mutex::new(None)),
             reached: Arc::new(AtomicBool::new(false)),
@@ -207,9 +209,32 @@ impl Client {
         Keeping::of(&self.repository, &self.roots.borrow())
     }
 
-    /// The client waiting `wait` for a held store, in place of [`WAIT`].
+    /// The client waiting `wait` for a held store and for the serving
+    /// process that follows one that ended, in place of [`WAIT`].
     pub fn waiting(mut self, wait: Duration) -> Client {
         self.wait = wait;
+        self.reaching = self.reaching.waiting(wait);
+        self
+    }
+
+    /// The client waiting `limit` for the answer to each ask, in place of
+    /// for as long as the serving process runs: a test's, so that a fault
+    /// fails it.
+    pub fn answered_within(mut self, limit: Duration) -> Client {
+        self.answered = Some(limit);
+        self
+    }
+
+    /// The client of a timber of `version`, empty for none, in place of this
+    /// binary's own.
+    pub fn of_version(mut self, version: &str) -> Client {
+        self.reaching = self.reaching.of_version(version);
+        self
+    }
+
+    /// The client that says to `say` what it says on standard error.
+    pub fn saying(mut self, say: Say) -> Client {
+        self.reaching = self.reaching.saying(say);
         self
     }
 
@@ -247,36 +272,6 @@ impl Client {
         )
     }
 
-    fn socket(&self) -> PathBuf {
-        self.state.join(SOCKET)
-    }
-
-    /// The serving process on its socket, past its `hello`: none where
-    /// nothing answers there; unreadable where what answers speaks another
-    /// protocol.
-    fn connect(&self) -> SeamResult<Option<Asking>> {
-        let Ok(stream) = UnixStream::connect(self.socket()) else {
-            return Ok(None);
-        };
-        let unread = |said: String| {
-            SeamError::unreadable(
-                &self.source(),
-                format!("the serving process on {}", self.socket().display()),
-                Some(said),
-            )
-        };
-        let writer = stream.try_clone().map_err(|e| unread(e.to_string()))?;
-        let mut reader = BufReader::new(stream);
-        let mut hello = String::new();
-        reader
-            .read_line(&mut hello)
-            .map_err(|e| unread(e.to_string()))?;
-        match serde_json::from_str::<Hello>(&hello) {
-            Ok(said) if said == Hello::ours() => Ok(Some(Asking { reader, writer })),
-            _ => Err(unread(format!("it said {:?}", hello.trim_end()))),
-        }
-    }
-
     /// The store opened alone, waiting up to the client's wait while
     /// another holds it: in a job, with the job's sync, read as synced;
     /// otherwise with no backend, or the serving process where it comes to
@@ -296,7 +291,7 @@ impl Client {
                 Ok(alone) => return Ok(Way::Alone(Box::new(alone))),
                 Err(OpenError::Held(_)) if Instant::now() < until => {
                     if self.job.is_none() {
-                        if let Some(asking) = self.connect()? {
+                        if let Some(asking) = self.reaching.store(&self.repository.clone()?)? {
                             return Ok(Way::Asking(asking));
                         }
                     }
@@ -324,26 +319,22 @@ impl Client {
         }
     }
 
-    /// The serving process started, and its socket once it answers.
+    /// The serving process started for a write to a synced drive; or the
+    /// store alone where this timber may start none, saying why one time,
+    /// so its events wait on the host for the next process
+    /// (an-older-client-never-ends-a-newer-resident).
     fn started(&self) -> SeamResult<Way> {
-        (self.start)()?;
-        let until = Instant::now() + STARTING;
-        loop {
-            if let Some(asking) = self.connect()? {
-                return Ok(Way::Asking(asking));
-            }
-            if Instant::now() >= until {
-                return Err(SeamError::unreadable(
-                    &self.source(),
-                    format!("the serving process on {}", self.socket().display()),
-                    Some(format!(
-                        "it was started and did not answer in {} seconds",
-                        STARTING.as_secs()
-                    )),
-                ));
-            }
-            std::thread::sleep(LOOK_EVERY);
+        let Some(refused) = self.reaching.may_not_start() else {
+            let started = self.reaching.started(&self.repository.clone()?)?;
+            return Ok(Way::Asking(started));
+        };
+        if !self.said.swap(true, Ordering::SeqCst) {
+            self.reaching.say(&format!(
+                "timber starts no serving process: {refused}. What this command records waits on \
+                 this computer, and syncs once a serving process runs."
+            ));
         }
+        self.alone()
     }
 
     /// `wait` on the sync of the store `alone` holds, looking every
@@ -401,7 +392,7 @@ impl Client {
             *way = None;
         }
         if way.is_none() {
-            *way = Some(match self.connect()? {
+            *way = Some(match self.reaching.store(&self.repository.clone()?)? {
                 Some(asking) => Way::Asking(asking),
                 None if writes && self.synced => self.started()?,
                 None => self.alone()?,
@@ -411,48 +402,66 @@ impl Client {
     }
 
     /// `ask` answered through the way an operation that `writes` or reads
-    /// takes, as `T`.
+    /// takes, as `T`. Where the serving process ends and did not take the
+    /// ask, the command takes a way again, as its first act did, or waits
+    /// for the service manager's next process where a service manager
+    /// started that one, and sends the ask again, all within the client's
+    /// wait. An ask that the process may have taken is never sent again.
     fn ask<T: DeserializeOwned>(&self, writes: bool, ask: Ask) -> SeamResult<T> {
         let keeping = self.keeping()?;
+        let until = Instant::now() + self.wait;
         let mut way = self.way(writes)?;
-        match way.as_mut().expect("the way is taken") {
-            Way::Alone(alone) => {
-                let answer = alone.with_keeping(&keeping, |drive_store| {
-                    alone.block_on(super::protocol::answer(drive_store, ask))
-                })?;
-                if writes && self.job.is_some() {
-                    let what = format!(
-                        "the store {}, its object taking the write",
-                        open::store_id(&self.drive)
-                    );
-                    self.waited(alone, job::taken, &what)?;
+        loop {
+            let asking = match way.as_mut().expect("the way is taken") {
+                Way::Alone(alone) => {
+                    let answer = alone.with_keeping(&keeping, |drive_store| {
+                        alone.block_on(super::protocol::answer(drive_store, ask))
+                    })?;
+                    if writes && self.job.is_some() {
+                        let what = format!(
+                            "the store {}, its object taking the write",
+                            open::store_id(&self.drive)
+                        );
+                        self.waited(alone, job::taken, &what)?;
+                    }
+                    return Ok(serde_json::from_value(answer)
+                        .expect("the drive store's answer reads back"));
                 }
-                Ok(serde_json::from_value(answer).expect("the drive store's answer reads back"))
+                Way::Asking(asking) => asking,
+            };
+            let repository = self.repository.clone()?;
+            let asked = Asked {
+                drive: self.drive.as_str().to_string(),
+                repository: repository.clone(),
+                roots: self.roots.borrow().clone(),
+                ask: ask.clone(),
+            };
+            let line = serde_json::to_string(&asked).expect("an ask is plain data");
+            match asking.put(&line, self.answered) {
+                Put::Answered(answer) => {
+                    return serde_json::from_value(answer.answer?)
+                        .map_err(|e| self.reaching.unread(e.to_string()))
+                }
+                Put::Lost(said) => {
+                    *way = None;
+                    return Err(self.reaching.unread(said));
+                }
+                Put::NotTaken => {}
             }
-            Way::Asking(asking) => {
-                let unread = |said: String| {
-                    SeamError::unreadable(
-                        &self.source(),
-                        format!("the serving process on {}", self.socket().display()),
-                        Some(said),
-                    )
-                };
-                let asked = Asked {
-                    drive: self.drive.as_str().to_string(),
-                    repository: self.repository.clone()?,
-                    roots: self.roots.borrow().clone(),
-                    ask,
-                };
-                let line = serde_json::to_string(&asked).expect("an ask is plain data");
-                writeln!(asking.writer, "{line}").map_err(|e| unread(e.to_string()))?;
-                let mut answer = String::new();
-                asking
-                    .reader
-                    .read_line(&mut answer)
-                    .map_err(|e| unread(e.to_string()))?;
-                let answer: Answer =
-                    serde_json::from_str(&answer).map_err(|e| unread(format!("{e}: {answer}")))?;
-                serde_json::from_value(answer.answer?).map_err(|e| unread(e.to_string()))
+            let ended = asking.hello().clone();
+            *way = None;
+            if Instant::now() >= until {
+                return Err(self.reaching.unread(format!(
+                    "each process that answered in {} seconds ended before it took the ask",
+                    self.wait.as_secs()
+                )));
+            }
+            if ended.managed {
+                let next = self.reaching.next(&ended, &repository, until)?;
+                *way = Some(Way::Asking(next));
+            } else {
+                drop(way);
+                way = self.way(writes)?;
             }
         }
     }
@@ -591,6 +600,10 @@ mod tests {
     use crate::profiles::drive_store::drive::conformance::nth;
     use crate::profiles::drive_store::drive::job::stand_ins::{self, standing_in, token_endpoint};
     use crate::profiles::drive_store::drive::open::{local, HOST_TOML};
+    use crate::profiles::drive_store::drive::protocol::{PROTOCOL, SOCKET};
+    use crate::profiles::drive_store::drive::stand_in::{
+        hearing, hello, ok, takes_over, until, waiting, Does, StandIn,
+    };
     use crate::profiles::loopback::Loopback;
     use crate::profiles::signer::workflow::{TOKEN_BEARER, TOKEN_URL};
 
@@ -1164,5 +1177,234 @@ mod tests {
             }
         }
         assert!(files > 0, "the store wrote no file");
+    }
+
+    // Requirement: A command too old to start the serving process holds the
+    // store alone
+
+    /// 0.51.0 recorded in `state` as a version that has run.
+    fn has_run(state: &Path) {
+        weir_resident::version::Newest {
+            version: weir_resident::version::Version::new(0, 51, 0),
+            program: None,
+        }
+        .raise(state)
+        .unwrap();
+    }
+
+    #[test]
+    fn a_build_with_no_version_writes_alone_and_says_one_time_why() {
+        let state = TempDir::new().unwrap();
+        let accounts = attached(state.path());
+        has_run(state.path());
+        let (start, starts) = counting();
+        let (say, said) = hearing();
+        let client = Client::new(
+            state.path(),
+            &d1(),
+            &app(),
+            &[],
+            Some(&accounts),
+            None,
+            start,
+        )
+        .saying(say);
+        for version in ["0.1.0", "0.2.0"] {
+            client.record(&Record::Publish(publish(version))).unwrap();
+            assert!(client.holds_alone());
+        }
+        assert_eq!(starts.load(Ordering::SeqCst), 0);
+        let said = said.lock().unwrap().clone();
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(said[0].contains("0.51.0"), "{said:?}");
+        drop(client);
+        let leading = Leading::new(state.path(), None).unwrap();
+        let published = leading.ask(Asked {
+            drive: "d1".into(),
+            repository: app(),
+            roots: vec![],
+            ask: Ask::Published { component: None },
+        });
+        let held: Vec<Publish> = serde_json::from_value(published.unwrap()).unwrap();
+        assert_eq!(held, [publish("0.1.0"), publish("0.2.0")]);
+    }
+
+    #[test]
+    fn a_build_with_no_version_reads_alone_and_says_nothing() {
+        let state = TempDir::new().unwrap();
+        let accounts = attached(state.path());
+        has_run(state.path());
+        let (start, starts) = counting();
+        let (say, said) = hearing();
+        let client = Client::new(
+            state.path(),
+            &d1(),
+            &app(),
+            &[],
+            Some(&accounts),
+            None,
+            start,
+        )
+        .saying(say);
+        assert!(client.chain(&beta()).is_err());
+        assert!(client.holds_alone());
+        assert_eq!(starts.load(Ordering::SeqCst), 0);
+        assert_eq!(*said.lock().unwrap(), Vec::<String>::new());
+    }
+
+    // Requirement: A command whose connection closed takes a way again
+
+    /// A client of 0.51.0 for the drive `local`, which counts its starts.
+    fn asking(state: &Path) -> (Client, Arc<AtomicUsize>) {
+        let (start, starts) = counting();
+        let client = Client::new(state, &local(), &app(), &[], None, None, start);
+        (
+            client
+                .of_version("0.51.0")
+                .answered_within(Duration::from_secs(20)),
+            starts,
+        )
+    }
+
+    /// A process of 0.51.0 in `state` that does `does` with each line.
+    fn process(
+        state: &Path,
+        managed: bool,
+        does: impl Fn(&str) -> Does + Send + Sync + 'static,
+    ) -> StandIn {
+        StandIn::start(state, hello(PROTOCOL, "0.51.0", managed), None, does)
+    }
+
+    fn records(_: &str) -> Does {
+        ok(serde_json::Value::Null)
+    }
+
+    /// The serving process that leads the stores of `state`, started once
+    /// `ended` is gone and `after` has passed, beside `act`.
+    fn beside<T>(
+        state: &Path,
+        ended: &StandIn,
+        after: Duration,
+        act: impl FnOnce() -> T,
+    ) -> (T, Arc<Leading>) {
+        std::thread::scope(|scope| {
+            let next = scope.spawn(|| {
+                until(|| ended.is_gone());
+                std::thread::sleep(after);
+                serving(state, None)
+            });
+            let answer = act();
+            (answer, next.join().unwrap())
+        })
+    }
+
+    #[test]
+    fn a_process_that_ended_between_two_acts_is_followed_by_the_next() {
+        let state = TempDir::new().unwrap();
+        let first = process(state.path(), false, records);
+        let (client, starts) = asking(state.path());
+        client.record(&Record::Publish(publish("0.1.0"))).unwrap();
+        first.end();
+        let leading = serving(state.path(), None);
+        client.append(&beta(), &nth(&beta(), 1), None).unwrap();
+        assert_eq!(client.chain(&beta()).unwrap().claims, [nth(&beta(), 1)]);
+        assert!(!client.holds_alone());
+        assert_eq!(leading.drives(), ["local"]);
+        assert_eq!(first.heard().len(), 1);
+        assert_eq!(starts.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn a_service_managers_process_that_ended_between_two_acts_is_waited_for() {
+        let state = TempDir::new().unwrap();
+        let first = process(state.path(), true, records);
+        let (client, starts) = asking(state.path());
+        client.record(&Record::Publish(publish("0.1.0"))).unwrap();
+        first.end();
+        let after = Duration::from_millis(300);
+        let (appended, leading) = beside(state.path(), &first, after, || {
+            client.append(&beta(), &nth(&beta(), 1), None)
+        });
+        appended.unwrap();
+        assert!(!client.holds_alone(), "the command held the store alone");
+        assert_eq!(leading.drives(), ["local"]);
+        assert_eq!(starts.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn an_ask_that_the_process_did_not_take_as_it_ended_is_sent_to_the_next_one_time() {
+        for managed in [false, true] {
+            let state = TempDir::new().unwrap();
+            let lock = crate::commands::serve::host::serving_lock(state.path()).unwrap();
+            lock.try_lock().unwrap();
+            let first = process(state.path(), managed, |_| Does::Ends);
+            let accounts = attached(state.path());
+            let (start, starts) = counting();
+            let client = Client::new(
+                state.path(),
+                &d1(),
+                &app(),
+                &[],
+                Some(&accounts),
+                None,
+                start,
+            )
+            .of_version("0.51.0")
+            .answered_within(Duration::from_secs(20));
+            let after = Duration::from_millis(100);
+            let (recorded, _leading) = beside(state.path(), &first, after, || {
+                client.record(&Record::Publish(publish("0.2.0")))
+            });
+            recorded.unwrap();
+            assert_eq!(first.heard().len(), 1);
+            assert_eq!(client.published(None).unwrap(), [publish("0.2.0")]);
+            assert_eq!(starts.load(Ordering::SeqCst), 0);
+            drop(lock);
+        }
+    }
+
+    #[test]
+    fn an_ask_of_a_killed_process_is_unreadable_and_sent_to_no_other() {
+        let state = TempDir::new().unwrap();
+        let first = process(state.path(), true, |_| Does::Killed);
+        let (client, _) = asking(state.path());
+        let (what, said) = unreadable(client.record(&Record::Publish(publish("0.2.0"))));
+        assert!(what.contains("the serving process on"), "{what}");
+        assert!(said.contains("no answer"), "{said}");
+        assert_eq!(first.heard().len(), 1);
+        let next = process(state.path(), true, |_| ok(json!([])));
+        assert_eq!(client.published(None), Ok(vec![]));
+        let heard = next.heard();
+        assert_eq!(heard.len(), 1, "{heard:?}");
+        assert!(heard[0].contains("published"), "{heard:?}");
+    }
+
+    #[test]
+    fn a_read_has_an_older_process_end_and_starts_one() {
+        let state = TempDir::new().unwrap();
+        let first = StandIn::start(
+            state.path(),
+            hello(PROTOCOL, "0.50.0", false),
+            None,
+            |line| {
+                assert!(takes_over(line), "the older process was asked {line}");
+                waiting(&[])
+            },
+        );
+        let starts = Arc::new(AtomicUsize::new(0));
+        let (counted, folder) = (Arc::clone(&starts), state.path().to_path_buf());
+        let start: Starter = Arc::new(move || {
+            counted.fetch_add(1, Ordering::SeqCst);
+            serving(&folder, None);
+            Ok(())
+        });
+        let client = Client::new(state.path(), &local(), &app(), &[], None, None, start)
+            .of_version("0.51.0")
+            .answered_within(Duration::from_secs(20));
+        assert!(matches!(client.chain(&beta()), Err(SeamError::Absent(_))));
+        assert!(matches!(client.published(None), Err(SeamError::Absent(_))));
+        assert!(!client.holds_alone());
+        assert_eq!(first.heard().len(), 1);
+        assert_eq!(starts.load(Ordering::SeqCst), 1);
     }
 }

@@ -53,6 +53,7 @@ pub mod commands;
 pub mod credentials;
 pub mod profiles;
 pub mod render;
+pub mod version;
 mod visibility;
 
 #[cfg(test)]
@@ -142,7 +143,8 @@ pub enum Command {
     /// otherwise.
     Prune(commands::prune::PruneArgs),
     /// The host's one serving process: every repository a checkout named,
-    /// each as a page and as JSON, at the core's address, until idle.
+    /// each as a page and as JSON, at the core's address, until idle or for
+    /// as long as the host's service manager keeps it.
     Serve(commands::serve::ServeArgs),
     /// Write what a repository runs timber by: `init actions` writes
     /// `.github/workflows/timber.yml` from the policy in this checkout,

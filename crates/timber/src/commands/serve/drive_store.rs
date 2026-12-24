@@ -17,14 +17,20 @@
 //! each version's index that such an answer read, since what a digest
 //! holds never changes
 //! (a-version-that-timber-calls-breaking-is-offered-as-a-major-one).
+//!
+//! An asker may have the process end ([`Resident::asked`]). As it ends, each
+//! ask in progress is answered, a wait for a store that a command holds or
+//! for an event is given up, and each connection gets the last line, which
+//! says so ([`Leading::end_connections`]).
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::io::{self, BufRead as _, BufReader, Write as _};
+use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::{Duration, Instant};
 
 use serde::de::{DeserializeOwned, IgnoredAny};
@@ -33,19 +39,24 @@ use timber_core::versions::DriveVersions;
 use timber_seams::{
     ActRefused, Chain, ChannelId, ComponentName, DeclaredPolicy, Digest, DriveStore, Envelope,
     HeldReports, HeldSignedPolicies, IndexMeta, InstallationName, Publish, Read, Record,
-    RepositoryName, Seam, SeamError, SeamResult, Source, StoreSync, Why,
+    RepositoryName, Seam, SeamError, SeamResult, Source, StoreSync, Why as Refusal,
 };
 use tokio::runtime::Runtime;
+use tokio::signal::unix::{signal, SignalKind};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use weir_resident::health::SyncHealth;
+use weir_resident::run::Why;
 use weir_resident::store::{DriveId, OpenError, OpenStore};
 
 use super::host::Host;
+use super::resident::Resident;
 use super::versions;
 use crate::profiles::drive_store::drive::live::{Keeping, LiveDriveStore, Reading};
 use crate::profiles::drive_store::drive::open::{self, Accounts, SyncBy};
-use crate::profiles::drive_store::drive::protocol::{answer, Answer, Ask, Asked, Hello, Question};
+use crate::profiles::drive_store::drive::protocol::{
+    answer, Answer, Ask, Asked, AskedToEnd, Ends, Hello, Question, TakeOver, Waiting,
+};
 
 /// How long the serving process waits for a store a command holds alone
 /// before it answers that store unreadable.
@@ -72,6 +83,22 @@ type Led = Arc<Mutex<OpenStore>>;
 /// store let this process read.
 type Indexes = Mutex<BTreeMap<(String, String, Digest), IndexMeta>>;
 
+/// The stores led, by drive, and whether they were shut, after which none
+/// is led again.
+#[derive(Default)]
+struct Stores {
+    led: BTreeMap<String, Led>,
+    shut: bool,
+}
+
+/// The connections open on `drive-store.sock`, each under a number of its
+/// own.
+#[derive(Default)]
+struct Connections {
+    last: u64,
+    open: BTreeMap<u64, UnixStream>,
+}
+
 /// The stores the serving process leads, by drive, on its runtime, in
 /// timber's state folder, attached through the accounts of flume's
 /// configuration folder.
@@ -81,7 +108,10 @@ pub struct Leading {
     runtime: Runtime,
     tasks: TaskTracker,
     stop: CancellationToken,
-    stores: Mutex<BTreeMap<String, Led>>,
+    stores: Mutex<Stores>,
+    resident: Arc<Resident>,
+    connections: Mutex<Connections>,
+    closed: Condvar,
     event_wait: Duration,
     indexes: Indexes,
     index_reads: Duration,
@@ -91,10 +121,30 @@ fn source() -> Source {
     Source::new(Seam::DriveStore, "serve")
 }
 
+/// What an ask answers where the process ends while it waits for a store or
+/// for an event: nothing of it was taken, so its connection gets the last
+/// line in place of this answer.
+fn given_up() -> SeamError {
+    SeamError::unreadable(
+        &source(),
+        "the store",
+        Some("the serving process ends".into()),
+    )
+}
+
 impl Leading {
-    /// The serving process's lead of the stores in `state`, each attached
+    /// A lead of the stores in `state` by no serving process, each attached
     /// through `accounts` where one names its drive.
     pub fn new(state: &Path, accounts: Option<Accounts>) -> io::Result<Leading> {
+        Leading::by(state, accounts, Arc::new(Resident::none()))
+    }
+
+    /// [`Leading::new`] by the serving process `resident`.
+    pub fn by(
+        state: &Path,
+        accounts: Option<Accounts>,
+        resident: Arc<Resident>,
+    ) -> io::Result<Leading> {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
@@ -106,6 +156,9 @@ impl Leading {
             tasks: TaskTracker::new(),
             stop: CancellationToken::new(),
             stores: Mutex::default(),
+            resident,
+            connections: Mutex::default(),
+            closed: Condvar::new(),
             event_wait: EVENT_WAIT,
             indexes: Mutex::default(),
             index_reads: INDEX_READS,
@@ -117,6 +170,27 @@ impl Leading {
     pub(super) fn waiting_for_events(mut self, wait: Duration) -> Leading {
         self.event_wait = wait;
         self
+    }
+
+    /// The serving process that leads.
+    pub fn resident(&self) -> &Arc<Resident> {
+        &self.resident
+    }
+
+    /// The process ended by SIGTERM and by SIGINT from now on, each named in
+    /// the last line of its log.
+    pub fn end_on_signals(&self) -> io::Result<()> {
+        let _on = self.runtime.enter();
+        for kind in [SignalKind::terminate(), SignalKind::interrupt()] {
+            let mut came = signal(kind)?;
+            let resident = Arc::clone(&self.resident);
+            self.runtime.spawn(async move {
+                if came.recv().await.is_some() {
+                    resident.ending().set(Why::Signal(kind.as_raw_value()));
+                }
+            });
+        }
+        Ok(())
     }
 
     /// How long a question waits, from when its line was read.
@@ -171,30 +245,48 @@ impl Leading {
                 .is_some_and(|accounts| accounts.naming(drive).is_some())
     }
 
+    fn stores(&self) -> MutexGuard<'_, Stores> {
+        self.stores.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// The store of `drive`, led: the one this process leads already,
     /// else opened, with its backend where a `host.toml` names the drive,
-    /// waiting until `until` while a command holds it alone.
+    /// waiting until `until` while a command holds it alone. The wait is
+    /// given up as the process ends, and holds back no ask of another
+    /// drive.
     fn led(&self, drive: &DriveId, until: Instant) -> SeamResult<Led> {
-        let mut stores = self.stores.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(led) = stores.get(drive.as_str()) {
-            return Ok(led.clone());
-        }
-        let attached = || {
-            self.accounts
-                .as_ref()
-                .and_then(|accounts| accounts.attached(drive))
-                .map(SyncBy::Host)
-        };
-        let store = loop {
-            let opened = self.runtime.block_on(open::open(
-                &self.state,
-                drive,
-                attached(),
-                &self.tasks,
-                self.stop.child_token(),
-            ));
+        loop {
+            let opened = {
+                let mut stores = self.stores();
+                if let Some(led) = stores.led.get(drive.as_str()) {
+                    return Ok(led.clone());
+                }
+                if stores.shut {
+                    return Err(given_up());
+                }
+                let attached = self
+                    .accounts
+                    .as_ref()
+                    .and_then(|accounts| accounts.attached(drive))
+                    .map(SyncBy::Host);
+                let opened = self.runtime.block_on(open::open(
+                    &self.state,
+                    drive,
+                    attached,
+                    &self.tasks,
+                    self.stop.child_token(),
+                ));
+                opened.map(|store| {
+                    let led = Arc::new(Mutex::new(store));
+                    stores.led.insert(drive.as_str().to_string(), led.clone());
+                    led
+                })
+            };
             match opened {
-                Ok(store) => break store,
+                Ok(led) => return Ok(led),
+                Err(OpenError::Held(_)) if self.resident.ending().is_set() => {
+                    return Err(given_up())
+                }
                 Err(OpenError::Held(_)) if Instant::now() < until => std::thread::sleep(LOOK_EVERY),
                 Err(error) => {
                     return Err(SeamError::unreadable(
@@ -204,10 +296,14 @@ impl Leading {
                     ))
                 }
             }
-        };
-        let led = Arc::new(Mutex::new(store));
-        stores.insert(drive.as_str().to_string(), led.clone());
-        Ok(led)
+        }
+    }
+
+    /// The store of the drive named `drive` led, with no ask of it, so the
+    /// events that wait in it go.
+    pub fn lead(&self, drive: &str) -> SeamResult<()> {
+        let drive = open::drive(Some(drive), None)?;
+        self.led(&drive, Instant::now() + WAIT).map(drop)
     }
 
     /// `asked` answered by the drive store of its repository in its drive's
@@ -270,6 +366,9 @@ impl Leading {
             if head >= event && read.is_ok() {
                 return Ok(());
             }
+            if self.resident.ending().is_set() {
+                return Err(given_up());
+            }
             if late {
                 let store = open::store_id(drive);
                 return Err(SeamError::unreadable(
@@ -285,47 +384,144 @@ impl Leading {
     /// Whether an event of a store this process leads waits to go to its
     /// object.
     pub fn waiting(&self) -> bool {
-        let stores = self.stores.lock().unwrap_or_else(PoisonError::into_inner);
-        stores.values().any(|led| {
-            let store = led.lock().unwrap_or_else(PoisonError::into_inner);
+        !self.waiting_drives().is_empty()
+    }
+
+    /// The drives in whose stores an event waits to go to its object, in
+    /// order. A store that an ask holds now is among them, since the ask may
+    /// write to it, and none is waited for.
+    pub fn waiting_drives(&self) -> Vec<String> {
+        let waits = |led: &Led| {
+            let store = match led.try_lock() {
+                Ok(store) => store,
+                Err(TryLockError::Poisoned(store)) => store.into_inner(),
+                Err(TryLockError::WouldBlock) => return true,
+            };
             matches!(store.health(), SyncHealth::Cloud(cloud) if cloud.waiting > 0)
-        })
+        };
+        let stores = self.stores();
+        let waiting = stores.led.iter().filter(|(_, led)| waits(led));
+        waiting.map(|(drive, _)| drive.clone()).collect()
     }
 
     /// The drives whose stores this process leads, in order.
     pub fn drives(&self) -> Vec<String> {
-        let stores = self.stores.lock().unwrap_or_else(PoisonError::into_inner);
-        stores.keys().cloned().collect()
+        self.stores().led.keys().cloned().collect()
     }
 
-    /// One connection on `drive-store.sock`: the `hello` first, then each line
-    /// asked answered with one line, until the asker closes it. A line that
-    /// is an object with the member `question` is another tool's
-    /// [`Question`], answered in the form of every `--json` answer, each
-    /// checkout bound as `host` binds it; any other line is a command's ask.
-    /// A line that does not read is answered unreadable with the parser's
-    /// words.
-    pub fn serve(self: &Arc<Self>, stream: UnixStream, host: &Host) -> io::Result<()> {
-        let mut writer = stream.try_clone()?;
-        writeln!(writer, "{}", line(&Hello::ours())?)?;
-        for asked in BufReader::new(stream).lines() {
-            let asked = asked?;
-            if is_question(&asked) {
-                let answer = self.answered(&asked, host, Instant::now());
-                writeln!(writer, "{}", line(&answer_json(&answer))?)?;
-                continue;
-            }
-            let answer = match serde_json::from_str::<Asked>(&asked) {
-                Ok(asked) => self.ask(asked),
-                Err(error) => Err(SeamError::unreadable(
-                    &source(),
-                    "the ask",
-                    Some(error.to_string()),
-                )),
-            };
-            writeln!(writer, "{}", line(&Answer { answer })?)?;
+    fn connections(&self) -> MutexGuard<'_, Connections> {
+        self.connections
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// `stream` as a connection that [`Leading::end_connections`] ends.
+    pub fn connection(self: &Arc<Self>, stream: UnixStream) -> io::Result<Connection> {
+        let kept = stream.try_clone()?;
+        let mut connections = self.connections();
+        connections.last += 1;
+        let number = connections.last;
+        connections.open.insert(number, kept);
+        Ok(Connection {
+            leading: Arc::clone(self),
+            number,
+            stream,
+        })
+    }
+
+    /// The connections ended, once the process takes no other and its
+    /// [`Ending`](super::resident::Ending) is set. Each that waits for a
+    /// line is woken, and gets the last line. Each ask and request in
+    /// progress is waited for until `until`, and a connection whose ask runs
+    /// on then is closed with no line, since that ask may yet be recorded.
+    pub fn end_connections(&self, until: Instant) {
+        for stream in self.connections().open.values() {
+            let _ = stream.shutdown(Shutdown::Read);
         }
-        Ok(())
+        self.resident.ending().answered(until);
+        let mut connections = self.connections();
+        while !connections.open.is_empty() {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                break;
+            }
+            connections = self
+                .closed
+                .wait_timeout(connections, left)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        }
+        for stream in connections.open.values() {
+            // Its other half was shut above, and macOS refuses to shut both
+            // where one is shut, which would leave the asker waiting.
+            let _ = stream.shutdown(Shutdown::Write);
+        }
+    }
+
+    /// Each store shut and its tasks waited for, so its lock is free; none
+    /// is led again. A store that an ask past the end's limit still holds
+    /// stays as it is until the process is gone.
+    pub fn shut(&self) {
+        let stores = {
+            let mut stores = self.stores();
+            stores.shut = true;
+            std::mem::take(&mut stores.led)
+        };
+        for (_, led) in stores {
+            if let Ok(led) = Arc::try_unwrap(led) {
+                let store = led.into_inner().unwrap_or_else(PoisonError::into_inner);
+                let _ = self.runtime.block_on(store.shut());
+            }
+        }
+        self.stop.cancel();
+        self.tasks.close();
+        self.runtime.block_on(self.tasks.wait());
+    }
+
+    /// One connection on `drive-store.sock`, served until the asker closes
+    /// it or the process ends ([`Connection::serve`]).
+    pub fn serve(self: &Arc<Self>, stream: UnixStream, host: &Host) -> io::Result<()> {
+        self.connection(stream)?.serve(host)
+    }
+
+    /// The process id of the asker at the other end of `stream`, as the
+    /// system gives it, 0 where it gives none.
+    fn asker(&self, stream: &UnixStream) -> u32 {
+        let _on = self.runtime.enter();
+        let read = || {
+            // Every copy of the socket is non-blocking while tokio holds one,
+            // so nothing reads it meanwhile.
+            stream.set_nonblocking(true)?;
+            tokio::net::UnixStream::from_std(stream.try_clone()?)?.peer_cred()
+        };
+        let asker = read().ok().and_then(|asker| asker.pid());
+        let _ = stream.set_nonblocking(false);
+        asker.and_then(|pid| pid.try_into().ok()).unwrap_or(0)
+    }
+
+    /// `asked`, a command's ask or a question, answered as the line to
+    /// write: none where the process ends and the ask was not taken.
+    fn answer_to(self: &Arc<Self>, asked: ToAnswer<'_>, host: &Host) -> io::Result<Option<String>> {
+        let Some(_begun) = self.resident.ending().begin() else {
+            return Ok(None);
+        };
+        let given_up = given_up();
+        Ok(Some(match asked {
+            ToAnswer::Question(asked) => {
+                let answer = self.answered(asked, host, Instant::now());
+                if answer.as_ref().err() == Some(&given_up) {
+                    return Ok(None);
+                }
+                line(&answer_json(&answer))?
+            }
+            ToAnswer::Ask(asked) => {
+                let answer = self.ask(asked);
+                if answer.as_ref().err() == Some(&given_up) {
+                    return Ok(None);
+                }
+                line(&Answer { answer })?
+            }
+        }))
     }
 
     /// The question on the line `asked`, read at `at`, answered.
@@ -344,10 +540,115 @@ impl Leading {
     }
 }
 
-/// Whether `asked` is a JSON object with the member `question`.
-fn is_question(asked: &str) -> bool {
+/// What a line asks that counts as an ask in progress.
+enum ToAnswer<'a> {
+    Question(&'a str),
+    Ask(Asked),
+}
+
+/// One connection on `drive-store.sock`, open until it is dropped.
+pub struct Connection {
+    leading: Arc<Leading>,
+    number: u64,
+    stream: UnixStream,
+}
+
+impl Drop for Connection {
+    fn drop(&mut self) {
+        self.leading.connections().open.remove(&self.number);
+        self.leading.closed.notify_all();
+    }
+}
+
+impl Connection {
+    /// The connection served: the `hello` first, then each line asked
+    /// answered with one line, until the asker closes it or the process
+    /// ends, which the last line says. A line that is an object with the
+    /// member `question` is another tool's [`Question`], answered in the
+    /// form of every `--json` answer, each checkout bound as `host` binds
+    /// it; one with the member `take_over` asks the process to end; any
+    /// other line is a command's ask. A line that does not read is answered
+    /// unreadable with the parser's words, and one without its end is taken
+    /// as none. An ask of a store and a question start the process's idle
+    /// time again, and nothing else on the connection does.
+    pub fn serve(self, host: &Host) -> io::Result<()> {
+        let leading = &self.leading;
+        let resident = &leading.resident;
+        let asker = leading.asker(&self.stream);
+        let mut writer = self.stream.try_clone()?;
+        let hello = Hello::of(resident.version(), resident.managed());
+        put(&mut writer, &line(&hello)?)?;
+        let mut reader = BufReader::new(self.stream.try_clone()?);
+        let ending = resident.ending();
+        while !ending.is_set() {
+            let mut asked = String::new();
+            match reader.read_line(&mut asked) {
+                Ok(_) if asked.ends_with('\n') => {}
+                Ok(_) => break,
+                Err(_) if ending.is_set() => break,
+                Err(error) => return Err(error),
+            }
+            if has_member(&asked, "take_over") {
+                self.asked_to_end(&asked, asker, &mut writer)?;
+                continue;
+            }
+            let to_answer = if has_member(&asked, "question") {
+                ToAnswer::Question(&asked)
+            } else {
+                match serde_json::from_str::<Asked>(&asked) {
+                    Ok(asked) => ToAnswer::Ask(asked),
+                    Err(error) => {
+                        put(&mut writer, &line(&unread(&error))?)?;
+                        continue;
+                    }
+                }
+            };
+            match leading.answer_to(to_answer, host)? {
+                Some(answer) => put(&mut writer, &answer)?,
+                None => break,
+            }
+        }
+        if ending.is_set() {
+            put(&mut writer, &line(&Ends { ends: true })?)?;
+        }
+        Ok(())
+    }
+
+    /// The line `asked`, of the process `asker`, which asks the process to
+    /// end, answered, and then the process's end set where it passes.
+    fn asked_to_end(&self, asked: &str, asker: u32, writer: &mut UnixStream) -> io::Result<()> {
+        let ask: TakeOver = match serde_json::from_str::<AskedToEnd>(asked) {
+            Ok(asked) => asked.take_over,
+            Err(error) => return put(writer, &line(&unread(&error))?),
+        };
+        let why = self.leading.resident.asked(&ask, asker);
+        let answer = why.as_ref().map_err(Clone::clone).map(|_| {
+            let waiting = self.leading.waiting_drives();
+            serde_json::to_value(Waiting { waiting }).expect("the drives are plain data")
+        });
+        let answered = put(writer, &line(&Answer { answer })?);
+        if let Ok(why) = why {
+            self.leading.resident.ending().set(why);
+        }
+        answered
+    }
+}
+
+/// The answer to a line that does not read.
+fn unread(error: &serde_json::Error) -> Answer {
+    Answer {
+        answer: Err(SeamError::unreadable(
+            &source(),
+            "the ask",
+            Some(error.to_string()),
+        )),
+    }
+}
+
+/// Whether `asked` is a JSON object with the member `name`.
+fn has_member(asked: &str, name: &str) -> bool {
     serde_json::from_str::<BTreeMap<String, IgnoredAny>>(asked)
-        .is_ok_and(|members| members.contains_key("question"))
+        .is_ok_and(|members| members.contains_key(name))
 }
 
 /// The number of the last event of `store` that has its number for good: the
@@ -448,7 +749,7 @@ impl LedDriveStore {
     fn refused<T>(&self) -> SeamResult<T> {
         Err(SeamError::refused(
             &source(),
-            Why::Said,
+            Refusal::Said,
             Some("an answer to a question writes nothing to the store it reads".into()),
         ))
     }
@@ -511,34 +812,26 @@ impl DriveStore for LedDriveStore {
     }
 }
 
+/// `line` and its end written whole.
+fn put(writer: &mut UnixStream, line: &str) -> io::Result<()> {
+    writer.write_all(format!("{line}\n").as_bytes())
+}
+
 /// `value` as one JSON line the socket carries.
 fn line(value: &impl serde::Serialize) -> io::Result<String> {
     serde_json::to_string(value).map_err(io::Error::other)
 }
 
 impl Drop for Leading {
-    /// Shuts each store it leads and waits for their tasks, so their
-    /// locks are free once the process ends.
+    /// Shuts each store it leads, where [`Leading::shut`] did not.
     fn drop(&mut self) {
-        let stores = std::mem::take(
-            self.stores
-                .get_mut()
-                .unwrap_or_else(PoisonError::into_inner),
-        );
-        for (_, led) in stores {
-            if let Ok(led) = Arc::try_unwrap(led) {
-                let store = led.into_inner().unwrap_or_else(PoisonError::into_inner);
-                let _ = self.runtime.block_on(store.shut());
-            }
-        }
-        self.stop.cancel();
-        self.tasks.close();
-        self.runtime.block_on(self.tasks.wait());
+        self.shut();
     }
 }
 
 #[cfg(test)]
 pub(super) mod tests {
+    use std::io::Read as _;
     use std::sync::Arc;
 
     use serde_json::{json, Value};
@@ -584,8 +877,17 @@ pub(super) mod tests {
 
     /// A connection served by `leading` on a thread of its own, as
     /// `drive-store.sock` serves each: the asker's end, its `hello` read.
+    /// How long a test waits for a line, so that a fault fails and holds
+    /// nothing.
+    const READ: Duration = Duration::from_secs(20);
+
     fn connected(leading: &Arc<Leading>) -> (BufReader<UnixStream>, UnixStream) {
         let (asker, served) = UnixStream::pair().unwrap();
+        asker.set_read_timeout(Some(READ)).unwrap();
+        let leading_version = (
+            leading.resident.version().to_string(),
+            leading.resident.managed(),
+        );
         let leading = Arc::clone(leading);
         let host = Host::of_state(&leading.state);
         std::thread::spawn(move || leading.serve(served, &host));
@@ -594,7 +896,7 @@ pub(super) mod tests {
         reader.read_line(&mut hello).unwrap();
         assert_eq!(
             serde_json::from_str::<Hello>(&hello).unwrap(),
-            Hello::ours(),
+            Hello::of(leading_version.0.as_str(), leading_version.1),
             "{hello}"
         );
         (reader, asker)
@@ -1157,5 +1459,266 @@ pub(super) mod tests {
         );
         recorded(&leading, "d1", "0.2.0");
         assert_eq!(put(&mut connection, line)["answer"], "ok");
+    }
+
+    /// The lead of the serving process of 0.50.0 in `state`, which a service
+    /// manager started where it is `managed`.
+    fn process(state: &TempDir, managed: bool) -> Arc<Leading> {
+        process_of(state, "0.50.0", managed)
+    }
+
+    fn process_of(state: &TempDir, version: &str, managed: bool) -> Arc<Leading> {
+        let resident = Resident::start(state.path(), version, managed).unwrap();
+        Arc::new(Leading::by(state.path(), None, Arc::new(resident)).unwrap())
+    }
+
+    /// The ask to end of a timber of `version`, answered on `connection`.
+    fn take_over(
+        connection: &mut (BufReader<UnixStream>, UnixStream),
+        version: &str,
+        managed: bool,
+    ) -> SeamResult<Value> {
+        let line = json!({ "take_over": { "version": version, "managed": managed } });
+        serde_json::from_value::<Answer>(put(connection, &line.to_string()))
+            .unwrap()
+            .answer
+    }
+
+    /// Each line left on `connection` until the process closes it.
+    fn rest(connection: &mut (BufReader<UnixStream>, UnixStream)) -> Vec<String> {
+        connection
+            .0
+            .by_ref()
+            .lines()
+            .collect::<io::Result<_>>()
+            .unwrap()
+    }
+
+    const ENDS: &str = r#"{"ends":true}"#;
+
+    fn soon() -> Instant {
+        Instant::now() + READ
+    }
+
+    #[test]
+    fn a_newer_command_has_the_process_end_whoever_started_it() {
+        for managed in [false, true] {
+            let state = TempDir::new().unwrap();
+            let leading = process(&state, managed);
+            let mut connection = connected(&leading);
+            let answer = take_over(&mut connection, "0.51.0", false);
+            assert_eq!(answer, Ok(json!({ "waiting": [] })));
+            leading.end_connections(soon());
+            assert_eq!(rest(&mut connection), [ENDS]);
+            assert!(
+                matches!(leading.resident.ending().why(), Some(Why::TakeOver(v)) if v.to_string() == "0.51.0")
+            );
+        }
+    }
+
+    #[test]
+    fn a_command_that_is_not_newer_has_no_process_end() {
+        for managed in [false, true] {
+            let state = TempDir::new().unwrap();
+            let leading = process(&state, managed);
+            let mut connection = connected(&leading);
+            for version in ["0.50.0", "0.49.0", ""] {
+                match take_over(&mut connection, version, false) {
+                    Err(SeamError::Refused(refused)) => {
+                        let said = refused.said.unwrap();
+                        assert!(said.contains(version), "{said}");
+                        assert!(version.is_empty() || said.contains("0.50.0"), "{said}");
+                    }
+                    other => panic!("{version:?} was answered {other:?}"),
+                }
+            }
+            assert!(!leading.resident.ending().is_set());
+        }
+    }
+
+    #[test]
+    fn a_service_managers_start_has_a_commands_process_end_where_it_is_not_older() {
+        for version in ["0.50.0", "0.51.0"] {
+            let state = TempDir::new().unwrap();
+            let leading = process(&state, false);
+            let mut connection = connected(&leading);
+            assert!(take_over(&mut connection, version, true).is_ok());
+            match leading.resident.ending().why() {
+                Some(Why::Asked { version: by, pid }) => {
+                    assert_eq!(by.to_string(), version);
+                    assert_eq!(pid, std::process::id(), "the socket gives the asker");
+                }
+                other => panic!("the process ends for {other:?}"),
+            }
+        }
+        let state = TempDir::new().unwrap();
+        let leading = process(&state, false);
+        for version in ["0.49.0", ""] {
+            let answer = take_over(&mut connected(&leading), version, true);
+            assert!(matches!(answer, Err(SeamError::Refused(_))), "{answer:?}");
+        }
+        assert!(!leading.resident.ending().is_set());
+    }
+
+    #[test]
+    fn a_service_managers_process_ends_for_no_other_start_of_one() {
+        let state = TempDir::new().unwrap();
+        let leading = process(&state, true);
+        for version in ["0.49.0", "0.50.0", "0.51.0"] {
+            match take_over(&mut connected(&leading), version, true) {
+                Err(SeamError::Refused(refused)) => {
+                    let said = refused.said.unwrap();
+                    assert!(said.contains("service manager"), "{said}");
+                }
+                other => panic!("{version} was answered {other:?}"),
+            }
+        }
+        assert!(!leading.resident.ending().is_set());
+    }
+
+    #[test]
+    fn the_drives_whose_events_wait_are_named_to_the_asker() {
+        let state = TempDir::new().unwrap();
+        let accounts = attached(state.path()).accounts.take();
+        let resident = Resident::start(state.path(), "0.50.0", false).unwrap();
+        let leading = Leading::by(state.path(), accounts, Arc::new(resident)).unwrap();
+        let leading = Arc::new(leading);
+        recorded(&leading, "local", "0.1.0");
+        recorded(&leading, "d1", "0.2.0");
+        let answer = take_over(&mut connected(&leading), "0.51.0", false);
+        assert_eq!(answer, Ok(json!({ "waiting": ["d1"] })));
+    }
+
+    #[test]
+    fn only_an_ask_of_a_store_and_a_question_start_the_idle_time_again() {
+        const IDLE: Duration = Duration::from_millis(300);
+        let state = TempDir::new().unwrap();
+        let leading = process(&state, false);
+        let ending = leading.resident.ending();
+        std::thread::sleep(IDLE);
+        assert!(ending.idle(IDLE));
+        let mut connection = connected(&leading);
+        assert!(take_over(&mut connection, "0.49.0", true).is_err());
+        put(&mut connection, "not an ask");
+        assert!(ending.idle(IDLE), "a refused ask to end kept the process");
+
+        ask(&mut connection, &asked("local", Ask::Sync));
+        assert!(!ending.idle(IDLE), "an ask of a store did not count");
+        std::thread::sleep(IDLE);
+        assert!(ending.idle(IDLE));
+        put(
+            &mut connection,
+            r#"{"question":"versions","drive":"local"}"#,
+        );
+        assert!(!ending.idle(IDLE), "a question did not count");
+    }
+
+    #[test]
+    fn a_connection_that_waits_for_no_answer_reads_that_the_process_ends() {
+        let state = TempDir::new().unwrap();
+        let leading = process(&state, false);
+        let mut idle = connected(&leading);
+        let mut half = connected(&leading);
+        write!(half.1, r#"{{"drive":"local""#).unwrap();
+        leading.resident.ending().set(Why::Signal(15));
+        leading.end_connections(soon());
+        assert_eq!(rest(&mut idle), [ENDS]);
+        assert_eq!(rest(&mut half), [ENDS]);
+        assert_eq!(leading.drives(), Vec::<String>::new());
+    }
+
+    /// `connection`'s record of `version` in `local`, begun and held by the
+    /// store's lock, which the test holds.
+    fn begun(
+        leading: &Arc<Leading>,
+        connection: &mut (BufReader<UnixStream>, UnixStream),
+        version: &str,
+    ) {
+        let record = asked(
+            "local",
+            Ask::Record {
+                record: Record::Publish(publish(version)),
+            },
+        );
+        writeln!(connection.1, "{}", serde_json::to_string(&record).unwrap()).unwrap();
+        let until = Instant::now() + READ;
+        while leading.resident.ending().idle(Duration::ZERO) {
+            assert!(Instant::now() < until, "the ask was not begun");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    #[test]
+    fn an_ask_in_progress_is_answered_and_then_reads_that_the_process_ends() {
+        let state = TempDir::new().unwrap();
+        let leading = process(&state, false);
+        let led = leading.led(&local(), soon()).unwrap();
+        let mut connection = connected(&leading);
+        let held = led.lock().unwrap();
+        begun(&leading, &mut connection, "0.2.0");
+        // The asker of the end is answered while the ask is in progress.
+        let answer = take_over(&mut connected(&leading), "0.51.0", false);
+        assert_eq!(answer, Ok(json!({ "waiting": ["local"] })));
+        let ends = {
+            let leading = Arc::clone(&leading);
+            std::thread::spawn(move || leading.end_connections(soon()))
+        };
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(!ends.is_finished(), "the ask in progress was left");
+        drop(held);
+        drop(led);
+        ends.join().unwrap();
+        assert_eq!(rest(&mut connection), [r#"{"answer":{"Ok":null}}"#, ENDS]);
+        leading.shut();
+        let next = Leading::new(state.path(), None).unwrap();
+        let published = next.ask(asked("local", Ask::Published { component: None }));
+        assert_eq!(
+            published,
+            Ok(serde_json::to_value(vec![publish("0.2.0")]).unwrap())
+        );
+    }
+
+    #[test]
+    fn an_ask_that_runs_past_the_limit_gets_no_last_line() {
+        let state = TempDir::new().unwrap();
+        let leading = process(&state, false);
+        let led = leading.led(&local(), soon()).unwrap();
+        let mut connection = connected(&leading);
+        let held = led.lock().unwrap();
+        begun(&leading, &mut connection, "0.2.0");
+        leading.resident.ending().set(Why::Signal(15));
+        leading.end_connections(Instant::now() + Duration::from_millis(50));
+        assert_eq!(rest(&mut connection), Vec::<String>::new());
+        drop(held);
+    }
+
+    #[test]
+    fn an_ask_that_waits_for_a_held_store_or_an_event_is_given_up_with_the_last_line() {
+        let state = TempDir::new().unwrap();
+        let holder = Leading::new(state.path(), None).unwrap();
+        recorded(&holder, "local", "0.1.0");
+        let leading = process(&state, false);
+        recorded(&leading, "d1", "0.1.0");
+        let mut held = connected(&leading);
+        begun(&leading, &mut held, "0.2.0");
+        let mut event = connected(&leading);
+        let line = r#"{"question":"versions","drive":"d1","event":9}"#;
+        writeln!(event.1, "{line}").unwrap();
+        // Another drive's ask is answered while the store is waited for.
+        let mut other = connected(&leading);
+        let answer = ask(&mut other, &asked("d1", Ask::Sync)).answer;
+        assert_eq!(answer, Ok(json!({ "sync": "no_backend" })));
+
+        let began = Instant::now();
+        leading.resident.ending().set(Why::Signal(15));
+        leading.end_connections(soon());
+        assert!(began.elapsed() < Duration::from_secs(10));
+        assert_eq!(rest(&mut held), [ENDS]);
+        assert_eq!(rest(&mut event), [ENDS]);
+        let published = holder.ask(asked("local", Ask::Published { component: None }));
+        assert_eq!(
+            published,
+            Ok(serde_json::to_value(vec![publish("0.1.0")]).unwrap())
+        );
     }
 }

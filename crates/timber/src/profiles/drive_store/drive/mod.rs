@@ -19,6 +19,9 @@ pub mod job;
 pub mod live;
 pub mod open;
 pub mod protocol;
+pub mod reach;
+#[cfg(test)]
+pub(crate) mod stand_in;
 
 /// The versions of timber's store that timber writes and the cloud speaks:
 /// each version of the published schema set the shell pins, a set the
