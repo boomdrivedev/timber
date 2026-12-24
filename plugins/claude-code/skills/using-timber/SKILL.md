@@ -85,12 +85,13 @@ version:
 
 1. A change writes the commit into the policy:
    `[workflow] action = "<40-hex commit of timber's action>"`.
-2. The policy lands through the merge queue.
-3. `timber init actions --force` writes the workflow again from the
-   landed policy, its step naming `boomdrivedev/timber-action@<commit>`
-   in place of `v1`. You never edit the workflow's line by hand.
+2. In the same change, `timber init actions --force` writes the workflow
+   again from the policy in the checkout, its step naming
+   `boomdrivedev/timber-action@<commit>` in place of `v1`. You never edit
+   the workflow's line by hand.
+3. The policy and the workflow land together.
 4. Once the next version publishes, a later change removes `[workflow]`,
-   and `timber init actions --force` writes `v1` back.
+   and in that change `timber init actions --force` writes `v1` back.
 
 Publishing the fix build, and pushing the one commit that names it past
 the branch's rules, are a person's acts (part 7).

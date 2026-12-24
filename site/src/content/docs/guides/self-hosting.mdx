@@ -655,7 +655,8 @@ carries what `[acceptance]` requires, so `acceptance` written in a
 `kinds` or a `require` is unreadable naming its table. `require` names its signers by their `[signers]` names, and a
 name `[signers]` does not hold is refused, naming it; only a channel
 names `bound_to`. The policy is read at the landed revision, never from
-a checkout (65).
+a checkout (65), but by two commands: `timber check`, which judges the
+checkout's, and `timber init actions`, which writes the workflow from it.
 
 `[upstream]` is the policy for public packages, the ones a layout reads
 through the host's pull-through cache rather than from the owner's own
