@@ -128,12 +128,12 @@ struct Judged<'a> {
 }
 
 impl Judged<'_> {
-    fn at(&self, revision: &Revision) -> SeamResult<AtRevision> {
+    fn at(&self, revision: &Revision) -> SeamResult<Parsed> {
         let givens = self.profile.givens()?.clone();
         let text = self.repo.text(revision);
-        AtRevision::new(
+        Parsed::new(
             self.profile.source().clone(),
-            revision.clone(),
+            ReadFrom::Revision(revision.clone()),
             givens,
             text,
             &|path| Ok(self.repo.file(revision, path)),
@@ -175,6 +175,20 @@ impl Policy for Judged<'_> {
 
     fn workflow_action(&self, revision: &Revision) -> SeamResult<Option<ActionCommit>> {
         self.at(revision)?.workflow_action()
+    }
+
+    /// The text written and not committed, read as the profile reads the
+    /// working tree's.
+    fn workflow(&self) -> SeamResult<WorkflowPolicy> {
+        let text = self.repo.written.borrow().clone().map(String::into_bytes);
+        Parsed::new(
+            self.profile.source().clone(),
+            ReadFrom::Checkout,
+            self.profile.givens()?.clone(),
+            text,
+            &|path| Ok(self.repo.checkout.borrow().get(path).cloned()),
+        )?
+        .workflow()
     }
 }
 
@@ -2595,6 +2609,51 @@ fn a_workflow_table_outside_its_form_is_unreadable() {
     }
 }
 
+/// `[workflow] action` is the commit the checkout's file names by its
+/// full hash, and none where the file names no `[workflow]`
+/// (a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build).
+#[test]
+fn the_workflows_policy_action_is_the_commit_the_file_names() {
+    let named = format!("[workflow]\naction = \"{FIX_BUILD}\"\n");
+    let (_dir, policy) = checkout(&[(POLICY_FILE, named.as_bytes())]);
+    assert_eq!(
+        policy.workflow().unwrap().action,
+        Some(ActionCommit::new(FIX_BUILD))
+    );
+    let (_dir, policy) = checkout(&[(POLICY_FILE, b"outputs = []\n")]);
+    assert_eq!(policy.workflow().unwrap().action, None);
+}
+
+/// A `[workflow]` outside its form is unreadable naming the file, the
+/// checkout, `[workflow]` and what breaks it: a short hash, a hash in
+/// capitals, a key besides `action`, no `action`, and a table that is
+/// none.
+#[test]
+fn the_workflows_policy_action_outside_its_form_is_unreadable() {
+    let upper = FIX_BUILD.to_uppercase();
+    for (text, named) in [
+        ("[workflow]\naction = \"ac1f566\"\n".to_string(), "ac1f566"),
+        (
+            format!("[workflow]\naction = \"{upper}\"\n"),
+            upper.as_str(),
+        ),
+        (
+            format!("[workflow]\naction = \"{FIX_BUILD}\"\nrelease = \"v1\"\n"),
+            "release",
+        ),
+        ("[workflow]\n".to_string(), "names no action"),
+        (
+            "workflow = \"v1\"\n".to_string(),
+            "it is a table that names action",
+        ),
+    ] {
+        let (what, said) = unreadable_checkout(&[(POLICY_FILE, text.as_bytes())]);
+        assert_eq!(what, format!("{POLICY_FILE} in the checkout"), "{text}");
+        assert!(said.contains("[workflow]"), "{text}: {said}");
+        assert!(said.contains(named), "{text}: {said}");
+    }
+}
+
 fn declared_component(name: &str, outputs: &[&str], paths: &[&str], prefix: &str) -> Component {
     Component {
         name: ComponentName::new(name),
@@ -2683,8 +2742,8 @@ mod timbers_own;
 /// applied by GitHub Actions through the target `github_release`, the
 /// installation `live` of `site`, applied by GitHub Actions under proto
 /// through `cloudflare_workers`, `beta` and `stable` as given for each
-/// component, and no `[workflow]`, so timber.yml names timber's action
-/// at its release (the change timbers-github-release-follows-beta,
+/// component, and no commit of timber's action, since timber.yml names it
+/// at `v1` (the change timbers-github-release-follows-beta,
 /// a-site-is-a-component-that-timber-publishes-and-applies,
 /// a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build). The publish
 /// runs a released timber, and this holds the tree's timber to the same
@@ -2819,7 +2878,7 @@ fn timbers_own_policy_reads() {
     assert_eq!(
         policy.workflow_action(&at),
         Ok(None),
-        "timber's [workflow] action"
+        "timber's policy names no [workflow] action"
     );
 }
 
@@ -2838,10 +2897,10 @@ const JUDGED_AT: &str = "c0ffee0000000000000000000000000000000000";
 fn asked(text: &[u8], givens: &str, held: Option<&[u8]>) -> String {
     let profile = PolicyFile::with_givens("/nowhere", givens);
     let revision = Revision::new(JUDGED_AT);
-    let at = || -> SeamResult<AtRevision> {
-        AtRevision::new(
+    let at = || -> SeamResult<Parsed> {
+        Parsed::new(
             profile.source().clone(),
-            revision.clone(),
+            ReadFrom::Revision(revision.clone()),
             profile.givens()?.clone(),
             Some(text.to_vec()),
             &|_| Ok(held.map(<[u8]>::to_vec)),
@@ -2899,6 +2958,145 @@ fn each_wrong_policy_file_answers_as_its_snapshot() {
             insta::assert_snapshot!(asked(&text, &givens, held.as_deref()));
         });
     });
+}
+
+// Requirement: The workflow's policy is read from the working tree
+
+/// A scratch folder that is no git repository, with each of `files`
+/// written at its path, and the profile over it. Every answer from it is
+/// read with no git and no commit.
+fn checkout(files: &[(&str, &[u8])]) -> (tempfile::TempDir, PolicyFile) {
+    let dir = tempfile::TempDir::new().unwrap();
+    for (path, bytes) in files {
+        let path = dir.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, bytes).unwrap();
+    }
+    let policy = PolicyFile::new(dir.path());
+    (dir, policy)
+}
+
+/// The workflow's policy of a checkout that holds `files`, which is
+/// unreadable: what could not be read, and the words said of it.
+fn unreadable_checkout(files: &[(&str, &[u8])]) -> (String, String) {
+    let (_dir, policy) = checkout(files);
+    match policy.workflow() {
+        Err(SeamError::Unreadable(u)) => (u.what, u.said.unwrap_or_default()),
+        other => panic!("answered {other:?}, not unreadable"),
+    }
+}
+
+/// A file not committed declares the workflow's policy: its pattern, its
+/// installation and the commit of timber's action
+/// (the-policy-is-read-from-a-landed-revision).
+#[test]
+fn the_workflows_policy_is_the_working_trees_file_not_committed() {
+    let text = format!(
+        "[channels.\"alpha/*\"]\nbranches = \"bolt/*\"\n\n\
+         [installations.cache]\nchannel = \"beta\"\nruns = {{ ci = \"github-actions\" }}\n\n\
+         [workflow]\naction = \"{FIX_BUILD}\"\n"
+    );
+    let (_dir, policy) = checkout(&[(POLICY_FILE, text.as_bytes())]);
+    let answer = policy.workflow().unwrap();
+    assert_eq!(
+        answer.patterns,
+        [ChannelPattern {
+            component: None,
+            name: "alpha/*".into(),
+            branches: BranchPattern::new("bolt/*"),
+        }]
+    );
+    let [cache] = answer.installations.as_slice() else {
+        panic!("{:?}", answer.installations)
+    };
+    assert_eq!(cache.name.as_str(), "cache");
+    assert_eq!(cache.channel, id(None, "beta"));
+    assert_eq!(
+        cache.applied_by,
+        Some(AppliedBy::Ci("github-actions".into()))
+    );
+    assert_eq!(answer.action, Some(ActionCommit::new(FIX_BUILD)));
+}
+
+/// A working tree with no policy file declares nothing, and is not
+/// absent.
+#[test]
+fn the_workflows_policy_is_empty_where_the_working_tree_holds_no_file() {
+    let (_dir, policy) = checkout(&[]);
+    assert_eq!(policy.workflow(), Ok(WorkflowPolicy::default()));
+}
+
+/// A file that is not well formed is unreadable naming the file and the
+/// checkout, with the parser's own words.
+#[test]
+fn the_workflows_policy_of_a_malformed_file_is_unreadable() {
+    let text = "[channels\n";
+    let (what, said) = unreadable_checkout(&[(POLICY_FILE, text.as_bytes())]);
+    assert_eq!(what, format!("{POLICY_FILE} in the checkout"));
+    let parser = toml::from_str::<toml::Table>(text).unwrap_err().to_string();
+    assert_eq!(said, parser);
+}
+
+/// A policy file that is there and cannot be read, here a folder, is
+/// unreadable, never a policy that declares nothing.
+#[test]
+fn the_workflows_policy_of_a_file_that_cannot_be_read_is_unreadable() {
+    let (what, said) = unreadable_checkout(&[(&format!("{POLICY_FILE}/held"), b"")]);
+    assert_eq!(what, format!("{POLICY_FILE} in the checkout"));
+    assert!(!said.is_empty());
+}
+
+/// A root file is read from the working tree beside the policy, and one
+/// the checkout lacks is unreadable naming the policy file, the checkout,
+/// its table and its path.
+#[test]
+fn the_workflows_policy_reads_each_root_from_the_working_tree() {
+    let text = chuck_under_acme();
+    let (_dir, policy) = checkout(&[(POLICY_FILE, text.as_bytes()), (ACME, &trusted_root())]);
+    assert_eq!(policy.workflow(), Ok(WorkflowPolicy::default()));
+
+    let (what, said) = unreadable_checkout(&[(POLICY_FILE, text.as_bytes())]);
+    assert_eq!(what, format!("{POLICY_FILE} in the checkout"));
+    assert!(said.contains("[roots.acme]"), "{said}");
+    assert!(
+        said.contains(&format!("the checkout holds no file {ACME}")),
+        "{said}"
+    );
+}
+
+/// A file whose declarations are refused, or whose installations or
+/// declarations are unreadable, at a revision answers the same here, in
+/// the same words, naming the checkout in place of the revision.
+#[test]
+fn the_workflows_policy_is_refused_and_unreadable_as_at_a_revision() {
+    let repo = Repo::new();
+    let twice = format!("{}{}", component("web"), component("web"));
+    let at = repo.at(&twice);
+    let refused = repo.policy().declarations(&at).unwrap_err();
+    assert!(matches!(refused, SeamError::Refused(_)), "{refused:?}");
+    let (_dir, policy) = checkout(&[(POLICY_FILE, twice.as_bytes())]);
+    assert_eq!(policy.workflow(), Err(refused));
+
+    let setup = "[installations.cache]\nchannel = \"beta\"\n\
+                 runs = { kind = \"linux\" }\nsetup = \"proto\"\n";
+    let initial = "[version]\ninitial = \"one\"\n";
+    for (text, not) in [
+        (setup, {
+            let at = repo.at(setup);
+            repo.policy().installations(&at).unwrap_err()
+        }),
+        (initial, {
+            let at = repo.at(initial);
+            repo.policy().declarations(&at).unwrap_err()
+        }),
+    ] {
+        let SeamError::Unreadable(at_revision) = not else {
+            panic!("{text}: answered {not:?}, not unreadable")
+        };
+        let (what, said) = unreadable_checkout(&[(POLICY_FILE, text.as_bytes())]);
+        assert_eq!(what, format!("{POLICY_FILE} in the checkout"), "{text}");
+        assert_eq!(Some(said), at_revision.said, "{text}");
+    }
 }
 
 // Requirement: A root is named by a file the repository holds
@@ -3508,6 +3706,272 @@ fn an_installations_words_outside_c10_are_unreadable() {
         words.starts_with("[installations.eu] names the soak_time \"1w\""),
         "{words}"
     );
+}
+
+// Requirement: timber check reads the checkout's policy alone
+
+/// `files`, each by its path in the repository, written in a new working
+/// tree, which no test commits.
+fn working_tree(files: &[(&str, &[u8])]) -> tempfile::TempDir {
+    let tree = tempfile::tempdir().unwrap();
+    for (path, bytes) in files {
+        let path = tree.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, bytes).unwrap();
+    }
+    tree
+}
+
+fn stated_in(tree: &tempfile::TempDir) -> SeamResult<Stated> {
+    PolicyFile::new("/nowhere").stated_in(tree.path())
+}
+
+/// What each part of `stated` that is unreadable says, each with what it
+/// names, in the reading's order.
+fn refusals(stated: Stated) -> Vec<(String, String)> {
+    let mut refused = vec![
+        stated.declarations.err(),
+        stated.installations.err(),
+        stated.acceptance.err(),
+    ];
+    refused.extend(stated.channels.into_iter().map(Result::err));
+    refused.push(stated.action.err());
+    refused
+        .into_iter()
+        .flatten()
+        .filter_map(|not| match not {
+            SeamError::Unreadable(u) => Some((u.what, u.said.unwrap())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// One tree, committed and checked out, whose policy file is `text`,
+/// beside `files`: each refusal of the one and of the other says the same
+/// words, the revision's naming it and the checkout's none; answers those
+/// words.
+fn stated_alike(text: &str, files: &[(&str, &[u8])]) -> Vec<String> {
+    let repo = Repo::new();
+    for (path, bytes) in files {
+        repo.put(path, bytes);
+    }
+    let at = repo.at(text);
+    let mut tree = files.to_vec();
+    tree.push((POLICY_FILE, text.as_bytes()));
+    let tree = working_tree(&tree);
+
+    let mut landed = refusals(Stated::at(&repo.policy(), &at));
+    let mut here = match stated_in(&tree) {
+        Ok(stated) => refusals(stated),
+        Err(SeamError::Unreadable(u)) => vec![(u.what, u.said.unwrap())],
+        Err(other) => panic!("answered {other:?}, not unreadable"),
+    };
+    landed.dedup();
+    here.dedup();
+    let named = format!("{POLICY_FILE} at {at}");
+    assert!(landed.iter().all(|(what, _)| *what == named), "{landed:?}");
+    assert!(here.iter().all(|(what, _)| what == POLICY_FILE), "{here:?}");
+    let words =
+        |refused: Vec<(String, String)>| refused.into_iter().map(|r| r.1).collect::<Vec<_>>();
+    let here = words(here);
+    assert_eq!(here, words(landed));
+    here
+}
+
+#[test]
+fn stated_in_says_the_revisions_words_of_a_bad_installation() {
+    let said = stated_alike(
+        "[installations.live]\nchannel = \"stable\"\nruns = { ci = \"jenkins\" }\n",
+        &[],
+    );
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].starts_with("[installations.live]"), "{said:?}");
+    assert!(said[0].contains("runs.ci"), "{said:?}");
+}
+
+#[test]
+fn stated_in_says_the_revisions_words_of_a_bad_workflow() {
+    let said = stated_alike("[workflow]\naction = \"v1\"\n", &[]);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].starts_with("[workflow] action"), "{said:?}");
+}
+
+#[test]
+fn stated_in_says_the_revisions_words_of_a_claim_by_a_signer_not_named() {
+    let claim = "require = [{ kind = \"provenance\", signers = [\"laptop\"] }]\n";
+    let said = stated_alike(&format!("[acceptance]\n{claim}"), &[]);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].contains("[acceptance]"), "{said:?}");
+    assert!(said[0].contains("laptop"), "{said:?}");
+    let said = stated_alike(
+        &format!("[channels.stable]\n{claim}\n[installations.live]\nchannel = \"stable\"\n"),
+        &[],
+    );
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].contains("[channels.stable]"), "{said:?}");
+}
+
+#[test]
+fn stated_in_says_the_revisions_words_of_a_roots_file() {
+    assert_eq!(
+        stated_alike(&chuck_under_acme(), &[(ACME, &trusted_root())]),
+        [""; 0]
+    );
+    let said = stated_alike(&chuck_under_acme(), &[(ACME, b"{}")]);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].contains("no trusted root"), "{said:?}");
+    let elsewhere = chuck_under_acme().replace(ACME, "roots/none.json");
+    let said = stated_alike(&elsewhere, &[]);
+    assert!(
+        said[0].contains("holds no file roots/none.json"),
+        "{said:?}"
+    );
+}
+
+/// A report signer's list of installations is judged in a checkout as at a
+/// revision, and so is a soak by a signer that does not count for its
+/// installation.
+#[test]
+fn stated_in_says_the_revisions_words_of_a_signers_installations() {
+    let staging = "[installations.staging]\nchannel = \"stable\"\n\n";
+    let mac = |entry: &str| {
+        let line = format!("installations = [\"{entry}\"]\n");
+        format!("{staging}{}", listed_signer("mac", &["report"], &line))
+    };
+    assert_eq!(stated_alike(&mac("staging"), &[]), [""; 0]);
+    let said = stated_alike(&mac("prod"), &[]);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(
+        said[0].starts_with("[signers.mac] installations names prod,"),
+        "{said:?}"
+    );
+    let soak = format!(
+        "{}[installations.next]\nchannel = \"beta\"\n\n\
+         [channels.stable]\nrequire = [{{ kind = \"report\", installation = \"next\", soak_time = \"48h\", signers = [\"mac\"] }}]\n",
+        mac("staging")
+    );
+    let said = stated_alike(&soak, &[]);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(
+        said[0].starts_with("[channels.stable] requires a soak of next by mac,"),
+        "{said:?}"
+    );
+}
+
+#[test]
+fn stated_in_states_what_the_revision_does() {
+    let text = format!(
+        "{}[acceptance]\nrequire = [{{ kind = \"provenance\", signers = [\"laptop\"] }}]\n\n\
+         [installations.live]\nchannel = \"stable\"\n\n[installations.next]\nchannel = \"beta\"\n",
+        signers()
+    );
+    let repo = Repo::new();
+    let at = repo.at(&text);
+    let landed = Stated::at(&repo.policy(), &at);
+    assert_eq!(landed.channels.len(), 2);
+    let tree = working_tree(&[(POLICY_FILE, text.as_bytes())]);
+    assert_eq!(stated_in(&tree), Ok(landed));
+}
+
+#[test]
+fn stated_in_a_tree_with_no_policy_is_absent_naming_the_file() {
+    let Err(SeamError::Absent(a)) = stated_in(&working_tree(&[])) else {
+        panic!("a tree with no policy file is not absent")
+    };
+    assert!(a.what.starts_with(POLICY_FILE), "{}", a.what);
+}
+
+/// A policy that is a symbolic link is its link's text, as git holds it,
+/// and a root's file beneath a linked folder is none, whatever each points
+/// at: the signers and the acceptance are unreadable in the root's words.
+#[cfg(unix)]
+#[test]
+fn stated_in_reads_a_symbolic_link_by_its_text() {
+    use std::os::unix::fs::symlink;
+    let tree = working_tree(&[(".config/policy.toml", b"")]);
+    symlink("policy.toml", tree.path().join(POLICY_FILE)).unwrap();
+    let words = |text: &str| {
+        let repo = Repo::new();
+        let at = repo.at(text);
+        match repo.policy().at(&at) {
+            Err(SeamError::Unreadable(u)) => u.said,
+            _ => panic!("{text:?} reads"),
+        }
+    };
+    match stated_in(&tree) {
+        Err(SeamError::Unreadable(u)) => assert_eq!(u.said, words("policy.toml")),
+        other => panic!("answered {other:?}, not unreadable"),
+    }
+
+    let text = chuck_under_acme().replace(ACME, "roots/acme.json");
+    let tree = working_tree(&[
+        (POLICY_FILE, text.as_bytes()),
+        ("elsewhere/acme.json", &trusted_root()),
+    ]);
+    symlink("elsewhere", tree.path().join("roots")).unwrap();
+    let read = PolicyFile::new("/nowhere").read_in(tree.path()).unwrap();
+    let not = match read.signers {
+        Err(SeamError::Unreadable(u)) => u,
+        other => panic!("answered {other:?}, not unreadable"),
+    };
+    let said = not.said.as_deref().unwrap();
+    assert!(said.contains("holds no file roots/acme.json"), "{said}");
+    assert_eq!(read.stated.acceptance, Err(SeamError::Unreadable(not)));
+    assert_eq!(stated_in(&tree), Ok(read.stated));
+}
+
+/// The policy file `text` in a working tree, its parts each answered.
+fn read_in(text: &str) -> InCheckout {
+    let tree = working_tree(&[(POLICY_FILE, text.as_bytes())]);
+    PolicyFile::new("/nowhere").read_in(tree.path()).unwrap()
+}
+
+const PATTERN: &str = "[channels.\"alpha/*\"]\nbranches = \"bolt/*\"\n\n";
+
+#[test]
+fn read_in_answers_the_patterns_and_the_signers_in_the_files_order() {
+    let read = read_in(&format!(
+        "{PATTERN}[signers.zoe]\nssh = \"{LAPTOP_KEY}\"\nkinds = [\"verdict\"]\n\n\
+         [signers.amy]\nssh = \"{LAPTOP_KEY}\"\nkinds = [\"provenance\"]\n"
+    ));
+    let patterns = read.patterns.unwrap();
+    assert_eq!(patterns.len(), 1, "{patterns:?}");
+    assert_eq!(patterns[0].branches.prefix(), "bolt");
+    let signers = read.signers.unwrap();
+    let named: Vec<&str> = signers.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(named, ["zoe", "amy"]);
+    assert_eq!(signers[0].kinds, [ClaimKind::Verdict]);
+}
+
+/// The claims of acceptance name signers, so they are unreadable in the
+/// signer's words even where the file requires none, and the file is
+/// refused; the declarations, the installations, the patterns and the
+/// action stand.
+#[test]
+fn read_in_a_signer_that_cannot_be_read_hides_no_other_part() {
+    let read = read_in(&format!(
+        "{PATTERN}[signers.laptop]\nkinds = [\"verdict\"]\n\n\
+         [installations.live]\nchannel = \"stable\"\n"
+    ));
+    let not = read.signers.unwrap_err();
+    assert!(not.to_string().contains("[signers.laptop]"), "{not}");
+    assert_eq!(read.stated.acceptance, Err(not.clone()));
+    assert_eq!(read.stated.channels, [Err(not)]);
+    assert_eq!(read.patterns.unwrap().len(), 1);
+    assert_eq!(read.stated.installations.unwrap().len(), 1);
+    assert_eq!(read.stated.action, Ok(None));
+    read.stated.declarations.unwrap();
+}
+
+#[test]
+fn read_in_a_pattern_that_cannot_be_read_hides_no_signer() {
+    let read = read_in(&format!(
+        "[channels.\"alpha/*\"]\nbranches = \"bolt\"\n\n\
+         [signers.amy]\nssh = \"{LAPTOP_KEY}\"\nkinds = [\"provenance\"]\n"
+    ));
+    let not = read.patterns.unwrap_err();
+    assert!(not.to_string().contains("alpha/*"), "{not}");
+    assert_eq!(read.signers.unwrap().len(), 1);
 }
 
 // Requirement: A report signer may name the installations its reports

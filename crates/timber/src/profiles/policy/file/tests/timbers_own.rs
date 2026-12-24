@@ -83,6 +83,10 @@ impl Policy for TimbersOwn {
     fn workflow_action(&self, _: &Revision) -> SeamResult<Option<ActionCommit>> {
         self.repo.policy().workflow_action(&self.at)
     }
+
+    fn workflow(&self) -> SeamResult<WorkflowPolicy> {
+        self.repo.policy().workflow()
+    }
 }
 
 /// A landing on the world's `main` that grows timber and its site, with

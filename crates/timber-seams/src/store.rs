@@ -8,8 +8,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    BuildId, Digest, Ecosystem, EcosystemName, Envelope, Held, Manifest, Name, SeamResult, Source,
-    Version,
+    BuildId, Digest, Ecosystem, EcosystemName, Envelope, Held, Manifest, Name, RepositoryName,
+    SeamResult, Source, Version,
 };
 
 /// What a put answers: the digest the store holds what it was given
@@ -103,4 +103,10 @@ pub trait Stores {
     /// making nothing; unreadable naming it where it names no store this
     /// opener binds.
     fn open(&self, store: &Source) -> SeamResult<Box<dyn Store>>;
+
+    /// The store `store` names, opened as [`Stores::open`] opens it but
+    /// for `repository` in place of the checkout's own, so a version of
+    /// another repository is read where that one put it
+    /// (each-version-carries-the-path-of-what-caused-it).
+    fn open_for(&self, store: &Source, repository: &RepositoryName) -> SeamResult<Box<dyn Store>>;
 }

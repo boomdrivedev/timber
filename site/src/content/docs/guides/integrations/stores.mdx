@@ -61,6 +61,12 @@ remote's address is written, in the annotations
 no such remote names none, and one put before indexes named them keeps
 its bytes and its digest (13).
 
+The index also says whether its version breaks something, in the
+annotation `io.github.agentplot.timber.breaking`. `true` means that one
+of the version's commits holds a breaking change, and `false` that none
+does. An index put before indexes said this has no such annotation. It
+says nothing, which is not a no, and it keeps its bytes and its digest.
+
 ## Members
 
 | member | profile | how | status |

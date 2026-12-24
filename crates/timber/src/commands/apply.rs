@@ -517,6 +517,7 @@ mod tests {
                 trust: vec![],
                 upstreams: Default::default(),
                 shared: std::sync::Arc::new(timber_fakes::FakeSharedHistory),
+                merges: std::sync::Arc::new(timber_fakes::FakeTreeMerge::default()),
             }
         }
 
@@ -537,8 +538,12 @@ mod tests {
             self.run_over(&Ok(self.binding()), args)
         }
 
+        /// What the target was asked of what it runs, or to apply, in
+        /// order: every operation but the credentials its settings name,
+        /// by which the reading of the policy judges those settings.
         fn ops(&self) -> Vec<TargetOp> {
-            self.target.calls().into_iter().map(|c| c.op).collect()
+            let calls = self.target.calls().into_iter().map(|c| c.op);
+            calls.filter(|op| *op != TargetOp::Credentials).collect()
         }
 
         /// The digests of the report claims attached to `index`, in the
@@ -592,7 +597,6 @@ mod tests {
             s.ops(),
             [
                 TargetOp::Desired,
-                TargetOp::Credentials,
                 TargetOp::Current,
                 TargetOp::Apply,
                 TargetOp::Report
@@ -793,6 +797,47 @@ mod tests {
             "{printed}"
         );
         assert_eq!(files(s.dir.path()), before, "timber wrote a file");
+    }
+
+    // Requirement: Apply passes over another installation's adapter that
+    // its host lacks
+
+    /// `cache` on a channel with no chain names a setting that timber's own
+    /// `nix_cache` does not read: with timber's own bound, the apply stops
+    /// at the setting; with the host's `[adapters.nix_cache]`, which reads
+    /// it, bound over it, the policy reads and the apply goes on to the
+    /// chain.
+    #[test]
+    fn the_hosts_definition_of_nix_cache_reads_the_settings_of_the_installation_asked_for() {
+        let s = Scratch::new();
+        s.declares("cache", "edge", "nix_cache", json!({ "bucket": "fleet" }));
+        let host = profiles::target::adapter::definition::read(
+            &toml::from_str("apply = [[\"push\", \"{{bucket}}\"]]\n[settings]\nbucket = {}\n")
+                .unwrap(),
+            "nix_cache",
+            "/home/a/.config/timber/config.toml",
+        )
+        .unwrap();
+        let applied_with = |adapters: &[_]| -> Value {
+            let mut binding = s.binding();
+            binding.seams.targets = profiles::target::bound(
+                &|| Ok(profiles::target::one_store(s.fakes.store.clone())),
+                &s.repo,
+                Ok(timber_seams::RepositoryName {
+                    owner: "afterthought".into(),
+                    name: "swancloud".into(),
+                }),
+                adapters,
+            )
+            .unwrap();
+            let (_, printed) = s.run_over(&Ok(binding), &["apply", "cache", "--json"]);
+            serde_json::from_str(&printed).unwrap()
+        };
+        let own = applied_with(&[]);
+        assert_eq!(source_of(&own)["seam"], "target", "{own}");
+        assert!(own.to_string().contains("bucket"), "{own}");
+        let hosts = applied_with(&[host]);
+        assert_eq!(source_of(&hosts)["seam"], "drive_store", "{hosts}");
     }
 
     /// A site's deploy that ends well is read back: the apply exits 0 with
