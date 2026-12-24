@@ -8764,6 +8764,7 @@ name = "timber-seams"
 version = "0.0.0"
 dependencies = [
  "base64 0.22.1",
+ "jiff 1.1.0",
  "proptest",
  "semver",
  "serde",

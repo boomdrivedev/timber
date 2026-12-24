@@ -335,6 +335,7 @@ pub struct FetchBody {
     pub upstream: Upstream,
     pub address: String,
     pub checksum: Checksum,
+    #[serde(deserialize_with = "crate::moment::seconds")]
     pub fetched_at: u64,
 }
 
