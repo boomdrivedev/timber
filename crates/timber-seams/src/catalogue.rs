@@ -5,9 +5,10 @@
 //!
 //! A claim of a catalogued kind holds the catalogue's predicate, whole, as
 //! its body. Its revision and its build are read out of that predicate, and
-//! each reader takes the catalogue's layout or timber's own of before. The
-//! member that a catalogued claim names its revision in tells which of the
-//! two a body is.
+//! each reader takes the catalogue's layout or timber's own of before. A
+//! member that the catalogue's layout has and timber's never had tells which
+//! of the two a body is. A catalogued claim that leaves that member out
+//! names no revision, so it counts for no version.
 //!
 //! timber signs none of these yet: each claim is signed under the type of
 //! before ([`ClaimKind::predicate_type`]), and the constructors here stand
@@ -113,6 +114,10 @@ pub(crate) fn kind_of(predicate_type: &str) -> Option<(ClaimKind, Layout)> {
 pub(crate) fn made_for(kind: ClaimKind, predicate: &Value) -> (Option<Revision>, Option<BuildId>) {
     let build = |named: &Value| text(named).map(BuildId::new);
     match kind {
+        // SLSA requires the build type, and it tells the layout from timber's.
+        ClaimKind::Provenance if text(&predicate["buildDefinition"]["buildType"]).is_none() => {
+            (None, None)
+        }
         ClaimKind::Provenance => (
             commit(&predicate["buildDefinition"]["resolvedDependencies"]).map(|(_, at)| at),
             build(&predicate["runDetails"]["metadata"]["invocationId"]),
@@ -671,6 +676,54 @@ mod tests {
         .unwrap();
         assert!(!matched(&claim));
         assert_eq!(claim.revision, Revision::new(""));
+    }
+
+    /// The member that tells a catalogued body from one of before is one that
+    /// it cannot do without: a claim under the catalogue's type that leaves
+    /// it out, and holds the members of before in its place, names no
+    /// revision, so it counts for no version.
+    #[test]
+    fn claim_form_told_by_a_member_that_no_catalogued_claim_leaves_out() {
+        let mut no_build_type = provenance();
+        let definition = no_build_type["buildDefinition"].as_object_mut().unwrap();
+        definition.remove("buildType");
+        no_build_type["notes"] = json!({ "component": "web" });
+        let landing = json!({ "name": "publish", "landing": { "verdicts": [] } });
+        let named = [
+            (PROVENANCE, no_build_type),
+            (LINK, landing),
+            (TEST_RESULT, json!({ "result": "PASSED", "suite": "e2e" })),
+            (VERIFICATION_SUMMARY, json!({ "matched": true })),
+        ]
+        .map(|(of, predicate)| (of, read(of, &predicate).unwrap().revision));
+        let none = Revision::new("");
+        assert_eq!(
+            named,
+            [PROVENANCE, LINK, TEST_RESULT, VERIFICATION_SUMMARY].map(|of| (of, none.clone()))
+        );
+    }
+
+    /// A member of timber's form of before, added to a catalogued body, does
+    /// not change how the body reads.
+    #[test]
+    fn claim_form_told_the_same_with_a_member_of_before_added() {
+        let with = |mut predicate: Value, name: &str, value: Value| {
+            predicate[name] = value;
+            predicate
+        };
+        let link = with(landed(), "landing", json!({ "verdicts": [] }));
+        assert_eq!(
+            Link::of(&read(LINK, &link).unwrap()),
+            Link::of(&read(LINK, &landed()).unwrap())
+        );
+        let tested = with(e2e(), "suite", json!("smoke"));
+        assert_eq!(
+            TestResult::of(&read(TEST_RESULT, &tested).unwrap()),
+            TestResult::of(&read(TEST_RESULT, &e2e()).unwrap())
+        );
+        let mut other = with(summary(), "matched", json!(true));
+        other["policy"]["uri"] = json!("https://example.com/policy");
+        assert!(!matched(&read(VERIFICATION_SUMMARY, &other).unwrap()));
     }
 
     /// A promotion that stays follows one signed before by its envelope's

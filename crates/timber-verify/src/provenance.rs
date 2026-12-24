@@ -98,14 +98,14 @@ impl Provenance {
     }
 }
 
-/// Whether `claim`'s body is SLSA's layout: it holds the member that such a
-/// claim names its revision in, and neither an output nor notes as
-/// timber's own layout holds them, which a provenance of before that names
-/// its policy in SLSA's member does ([`policies`]).
+/// Whether `claim`'s body is SLSA's layout: it names a build type, which
+/// each provenance of SLSA's does and none of before does, though one of
+/// before may name its policy in SLSA's member ([`policies`]). No other
+/// member says so, since a signer may add any; and a claim under SLSA's type
+/// that names no build type names no revision either, so it counts for none
+/// ([`timber_seams::catalogue`]).
 fn in_slsas_layout(claim: &Claim) -> bool {
-    claim.body.get("buildDefinition").is_some()
-        && claim.body.get("output").is_none()
-        && !claim.body["notes"].is_object()
+    claim.body.pointer("/buildDefinition/buildType").is_some()
 }
 
 /// Whether `claim`, a provenance, is of the notes that timber rendered: of
@@ -421,6 +421,63 @@ mod tests {
         assert_eq!(Provenance::of(&slsa(&later)), Some(read));
     }
 
+    /// Another builder's provenance, which names no invocation.
+    fn another_builders() -> serde_json::Value {
+        serde_json::json!({
+            "buildDefinition": {
+                "buildType": "https://example.com/build/v1",
+                "externalParameters": { "target": "all" },
+                "resolvedDependencies": [{ "digest": { "gitCommit": COMMIT } }],
+            },
+            "runDetails": { "builder": { "id": "https://example.com/builder" } },
+        })
+    }
+
+    /// Each member that timber's own layout has and SLSA's has not, one of
+    /// another name, and the values that a signer may give each.
+    fn added() -> [(&'static str, serde_json::Value); 5] {
+        [
+            ("output", serde_json::json!("dist/app")),
+            ("output", serde_json::json!({ "path": "dist/app" })),
+            ("notes", serde_json::json!({ "text": "hi" })),
+            ("notes", serde_json::json!("hi")),
+            ("added_later", serde_json::json!({})),
+        ]
+    }
+
+    /// Another builder's provenance is of no notes, whatever member its
+    /// signer adds at the predicate's top.
+    #[test]
+    fn claim_form_added_member_makes_no_notes_of_another_builders() {
+        let read_as_notes: Vec<_> = added()
+            .into_iter()
+            .filter(|(name, value)| {
+                let mut predicate = another_builders();
+                predicate[name] = value.clone();
+                is_of_notes(&slsa(&predicate))
+            })
+            .collect();
+        assert_eq!(read_as_notes, []);
+    }
+
+    /// An output's provenance in SLSA's layout reads the same, whatever
+    /// member is added at the predicate's top.
+    #[test]
+    fn claim_form_added_member_leaves_an_outputs_provenance_as_it_was() {
+        let as_signed = Provenance::of(&slsa(&of_an_output()));
+        assert!(as_signed.is_some());
+        let changed: Vec<_> = added()
+            .into_iter()
+            .filter(|(name, value)| {
+                let mut predicate = of_an_output();
+                predicate[name] = value.clone();
+                let claim = slsa(&predicate);
+                Provenance::of(&claim) != as_signed || is_of_notes(&claim)
+            })
+            .collect();
+        assert_eq!(changed, []);
+    }
+
     /// An envelope that is not at the digest its entry names is no verdict,
     /// so its provenance reads as none.
     #[test]
@@ -455,21 +512,17 @@ mod tests {
         assert_eq!(notes.revision, Revision::new(COMMIT));
         assert_eq!(Provenance::of(&notes), None);
 
-        let another = slsa(&serde_json::json!({
-            "buildDefinition": {
-                "buildType": "https://example.com/build/v1",
-                "externalParameters": { "target": "all" },
-                "resolvedDependencies": [{ "digest": { "gitCommit": COMMIT } }],
-            },
-            "runDetails": { "builder": { "id": "https://example.com/builder" } },
-        }));
+        let another = slsa(&another_builders());
         assert_eq!(another.revision, Revision::new(COMMIT));
         assert_eq!(another.build, None);
         assert_eq!(Provenance::of(&another), None);
         assert!(!is_of_notes(&another));
 
         // One of before that names its policy as SLSA does is still timber's.
-        let policy = serde_json::json!({ "resolvedDependencies": [] });
+        let policy = serde_json::json!({ "resolvedDependencies": [
+            { "name": "source", "digest": { "gitCommit": COMMIT } },
+            { "name": "policy", "digest": { "sha256": Digest::of(b"[acceptance]").hex() } },
+        ] });
         let naming = |mut body: serde_json::Value, build: Option<&str>| {
             body["buildDefinition"] = policy.clone();
             Claim {

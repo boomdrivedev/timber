@@ -3115,14 +3115,7 @@ fn claim_form_judges_another_builders_artifact_as_built() {
             &world,
             &artifact,
             "builder",
-            &json!({
-                "buildDefinition": {
-                    "buildType": "https://example.com/build/v1",
-                    "externalParameters": {},
-                    "resolvedDependencies": [{ "digest": { "gitCommit": world.head } }],
-                },
-                "runDetails": { "builder": { "id": "https://example.com/builder" } },
-            }),
+            &another_builders(&world, None),
         );
     }
     let counted = required(vec![either.clone()]);
@@ -3132,6 +3125,88 @@ fn claim_form_judges_another_builders_artifact_as_built() {
     let (artifact, claim, why) = wanting(required(vec![either, tested()]));
     assert_eq!((artifact, claim), (notes, tested()));
     assert_eq!(why, WhyWanting::Missing);
+}
+
+/// Another builder's provenance of `world`'s head, which names no
+/// invocation, with `added` at the predicate's top.
+fn another_builders(world: &World, added: Option<(&str, serde_json::Value)>) -> serde_json::Value {
+    let mut predicate = json!({
+        "buildDefinition": {
+            "buildType": "https://example.com/build/v1",
+            "externalParameters": {},
+            "resolvedDependencies": [{ "digest": { "gitCommit": world.head } }],
+        },
+        "runDetails": { "builder": { "id": "https://example.com/builder" } },
+    });
+    if let Some((name, value)) = added {
+        predicate[name] = value;
+    }
+    predicate
+}
+
+/// The count of a version whose notes carry `predicate` alone, a provenance
+/// by a signer that the policy names, where the provenance and a verdict of
+/// built artifacts are required; and the notes.
+fn notes_with(predicate: &dyn Fn(&World) -> serde_json::Value) -> (Digest, Count) {
+    let (world, published) = published(vec![tested()]);
+    let (notes, _) = notes(&published);
+    let by_the_builder = RequiredClaim {
+        signers: vec![named("builder", &[ClaimKind::Provenance], &[])],
+        ..provenance()
+    };
+    for artifact in every_artifact(&published) {
+        let predicate = if artifact == notes {
+            predicate(&world)
+        } else {
+            another_builders(&world, None)
+        };
+        attach_slsa(&world, &artifact, "builder", &predicate);
+    }
+    world.fakes.policy.require(
+        Audience::Acceptance,
+        Required::Acceptance {
+            claims: vec![by_the_builder, tested()],
+        },
+    );
+    (notes, count(&world, &channel(vec![])))
+}
+
+/// A member that another builder's signer adds to its provenance makes no
+/// notes of the artifact, which is still asked for a built one's verdict.
+#[test]
+fn claim_form_added_member_leaves_another_builders_artifact_built() {
+    let let_through: Vec<_> = [
+        ("output", json!("dist/app")),
+        ("notes", json!({ "text": "hi" })),
+    ]
+    .into_iter()
+    .filter(|added| {
+        let (notes, count) = notes_with(&|world| another_builders(world, Some(added.clone())));
+        match count {
+            Count::Counted { .. } => true,
+            count => {
+                let (artifact, claim, why) = wanting(count);
+                assert_eq!((artifact, claim), (notes, tested()));
+                assert_eq!(why, WhyWanting::Missing);
+                false
+            }
+        }
+    })
+    .collect();
+    assert_eq!(let_through, []);
+}
+
+/// A provenance under SLSA's type that names no build type is of no
+/// revision, so it neither counts nor makes notes of its artifact.
+#[test]
+fn claim_form_provenance_of_no_build_type_makes_no_artifact_rendered() {
+    let (_, count) = notes_with(&|world| {
+        let mut predicate = another_builders(world, None);
+        let definition = predicate["buildDefinition"].as_object_mut().unwrap();
+        definition.remove("buildType");
+        predicate
+    });
+    assert!(!matches!(count, Count::Counted { .. }), "{count:?}");
 }
 
 /// `predicate` under SLSA's provenance type about `subject`, signed by
