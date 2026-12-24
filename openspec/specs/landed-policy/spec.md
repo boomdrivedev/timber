@@ -28,8 +28,10 @@ the branch and the revision, and nothing else SHALL be read (14, 65, 77).
 
 The policy file SHALL be read from the repository's history at the
 landed revision and never from a working tree, so the file a checkout
-holds, edited or not, changes nothing (65, C.10, core.22). `timber check`
-alone reads a checkout's, and what it reads governs nothing.
+holds, edited or not, changes nothing (65, C.10, core.22). One answer
+alone SHALL be read from a working tree: what the policy declares for
+timber's workflow (`the-policy-is-read-from-a-landed-revision`). `timber
+check` reads a checkout's beside it, and what it reads governs nothing.
 
 #### Scenario: A checkout's edit is not read
 

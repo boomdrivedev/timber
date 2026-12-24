@@ -690,8 +690,8 @@ fn trusted(file: &Path, id: &str, value: &toml::Value) -> SeamResult<NamedSigner
 /// reached
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed,
 /// a-host-pushes-only-the-cache-entries-of-its-own-tasks); or init, which
-/// asks the landing, the policy and each target the credentials its
-/// installation names: the landing and the policy bound as policy binds
+/// asks the policy in the checkout and each target the credentials its
+/// installation names, and the landing nothing: the landing and the policy bound as policy binds
 /// them, every target profile and the adapters' maker as apply binds
 /// them, each over no store, and no store, drive store or signer to sign
 /// (every-merge-and-each-deploy-runs-one-timber-workflow,
@@ -718,8 +718,10 @@ pub enum For {
     /// writes
     /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     Prune,
-    /// `init actions`, which writes the workflow from the policy and the
-    /// targets' credentials, and opens no store and no credential.
+    /// `init actions`, which writes the workflow from the policy in the
+    /// checkout, never at a landed revision, and the targets' credentials,
+    /// for the pushes of the branch that `--branch` names, and opens no
+    /// store and no credential.
     Init,
 }
 

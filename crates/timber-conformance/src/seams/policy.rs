@@ -12,17 +12,20 @@
 //! (`the-policy-seam-answers-the-repositorys-declarations`); and what a
 //! member's signature over the policy is about, with the first policy
 //! reached from a revision
-//! (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+//! (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it);
+//! and what the checkout alone declares for timber's workflow
+//! (the-policy-is-read-from-a-landed-revision).
 
 use serde_json::json;
 use std::collections::BTreeMap;
 
 use timber_seams::{
-    AccessTime, AgentRules, AppliedBy, Approvers, AskedOf, Audience, BuildTask, ChannelId,
-    ChannelName, Check, ClaimKind, Component, ComponentName, Declarations, DeclaredChannel,
-    DeclaredInstallation, Ecosystem, HeldChannel, InstallationAddress, InstallationName, MemberId,
-    NamedSigner, OutputName, Policy, PolicyDigests, PromotionPolicy, Required, RequiredClaim,
-    Revision, Root, Seam, SetupName, SignerId, SoakTime, Suite, TargetProfile, TargetTable, Team,
+    AccessTime, ActionCommit, AgentRules, AppliedBy, Approvers, AskedOf, Audience, BranchPattern,
+    BuildTask, ChannelId, ChannelName, ChannelPattern, Check, ClaimKind, Component, ComponentName,
+    Declarations, DeclaredChannel, DeclaredInstallation, Ecosystem, HeldChannel,
+    InstallationAddress, InstallationName, MemberId, NamedSigner, OutputName, Policy,
+    PolicyDigests, PromotionPolicy, Required, RequiredClaim, Revision, Root, Seam, SetupName,
+    SignerId, SoakTime, Suite, TargetProfile, TargetTable, Team, WorkflowPolicy,
 };
 
 use crate::seams::{absent, unreadable};
@@ -127,6 +130,17 @@ pub trait PolicyRig: Rig {
         soak_time: &SoakTime,
         reporters: &[NamedSigner],
     ) -> Revision;
+
+    /// The checkout's policy, at no revision, declares `pattern`,
+    /// `installation` as written and `action` as the commit of timber's
+    /// action, so no landed revision declares any of them
+    /// (the-policy-is-read-from-a-landed-revision).
+    fn checkout_declares(
+        &self,
+        pattern: &ChannelPattern,
+        installation: &Declares,
+        action: &ActionCommit,
+    );
 }
 
 /// An installation as a repository declares it: its name, the channel it
@@ -346,6 +360,12 @@ pub fn scenarios() -> Vec<Scenario<dyn PolicyRig>> {
             plays: None,
             cites: &[136],
             run: installations_setup,
+        },
+        Scenario {
+            name: "the workflow's policy",
+            plays: None,
+            cites: &[136],
+            run: the_workflows_policy,
         },
     ]
 }
@@ -1001,6 +1021,48 @@ fn installations_setup(rig: &dyn PolicyRig) {
         answer,
         [cache.answered(), prod.answered(), stage.answered()],
         "the policy answered other setups than each installation declares, or not in the order of their install: {setups:?}"
+    );
+}
+
+/// What the checkout alone declares for timber's workflow, a channel
+/// pattern, an installation applied in CI and the commit of timber's
+/// action, is the workflow's policy, and the landed revision declares no
+/// installation (the-policy-is-read-from-a-landed-revision).
+fn the_workflows_policy(rig: &dyn PolicyRig) {
+    let landed = rig.at(&[(
+        Audience::Acceptance,
+        Required::Acceptance { claims: claims() },
+    )]);
+    let pattern = ChannelPattern {
+        component: None,
+        name: "alpha/*".into(),
+        branches: BranchPattern::new("bolt/*"),
+    };
+    let cache = Declares {
+        name: InstallationName::new("cache"),
+        channel: ChannelName::new("beta"),
+        waits_on: None,
+        target: None,
+        applied_by: Some(AppliedBy::Ci("github-actions".into())),
+        setup: vec![],
+        address: None,
+        agents: None,
+    };
+    let action = ActionCommit::new("ac1f56638787cfcb935fb41984584ae95ca201f5");
+    rig.checkout_declares(&pattern, &cache, &action);
+    assert_eq!(
+        ok(rig.policy().workflow(), "workflow"),
+        WorkflowPolicy {
+            patterns: vec![pattern],
+            installations: vec![cache.answered()],
+            action: Some(action),
+        },
+        "the workflow's policy is not what the checkout declares"
+    );
+    assert_eq!(
+        ok(rig.policy().installations(&landed), "installations"),
+        [],
+        "the landed revision answered an installation the checkout alone declares"
     );
 }
 

@@ -128,12 +128,12 @@ struct Judged<'a> {
 }
 
 impl Judged<'_> {
-    fn at(&self, revision: &Revision) -> SeamResult<AtRevision> {
+    fn at(&self, revision: &Revision) -> SeamResult<Parsed> {
         let givens = self.profile.givens()?.clone();
         let text = self.repo.text(revision);
-        AtRevision::new(
+        Parsed::new(
             self.profile.source().clone(),
-            Some(revision.clone()),
+            ReadFrom::Revision(revision.clone()),
             givens,
             text,
             &|path| Ok(self.repo.file(revision, path)),
@@ -175,6 +175,20 @@ impl Policy for Judged<'_> {
 
     fn workflow_action(&self, revision: &Revision) -> SeamResult<Option<ActionCommit>> {
         self.at(revision)?.workflow_action()
+    }
+
+    /// The text written and not committed, read as the profile reads the
+    /// working tree's.
+    fn workflow(&self) -> SeamResult<WorkflowPolicy> {
+        let text = self.repo.written.borrow().clone().map(String::into_bytes);
+        Parsed::new(
+            self.profile.source().clone(),
+            ReadFrom::Checkout,
+            self.profile.givens()?.clone(),
+            text,
+            &|path| Ok(self.repo.checkout.borrow().get(path).cloned()),
+        )?
+        .workflow()
     }
 }
 
@@ -2595,6 +2609,51 @@ fn a_workflow_table_outside_its_form_is_unreadable() {
     }
 }
 
+/// `[workflow] action` is the commit the checkout's file names by its
+/// full hash, and none where the file names no `[workflow]`
+/// (a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build).
+#[test]
+fn the_workflows_policy_action_is_the_commit_the_file_names() {
+    let named = format!("[workflow]\naction = \"{FIX_BUILD}\"\n");
+    let (_dir, policy) = checkout(&[(POLICY_FILE, named.as_bytes())]);
+    assert_eq!(
+        policy.workflow().unwrap().action,
+        Some(ActionCommit::new(FIX_BUILD))
+    );
+    let (_dir, policy) = checkout(&[(POLICY_FILE, b"outputs = []\n")]);
+    assert_eq!(policy.workflow().unwrap().action, None);
+}
+
+/// A `[workflow]` outside its form is unreadable naming the file, the
+/// checkout, `[workflow]` and what breaks it: a short hash, a hash in
+/// capitals, a key besides `action`, no `action`, and a table that is
+/// none.
+#[test]
+fn the_workflows_policy_action_outside_its_form_is_unreadable() {
+    let upper = FIX_BUILD.to_uppercase();
+    for (text, named) in [
+        ("[workflow]\naction = \"ac1f566\"\n".to_string(), "ac1f566"),
+        (
+            format!("[workflow]\naction = \"{upper}\"\n"),
+            upper.as_str(),
+        ),
+        (
+            format!("[workflow]\naction = \"{FIX_BUILD}\"\nrelease = \"v1\"\n"),
+            "release",
+        ),
+        ("[workflow]\n".to_string(), "names no action"),
+        (
+            "workflow = \"v1\"\n".to_string(),
+            "it is a table that names action",
+        ),
+    ] {
+        let (what, said) = unreadable_checkout(&[(POLICY_FILE, text.as_bytes())]);
+        assert_eq!(what, format!("{POLICY_FILE} in the checkout"), "{text}");
+        assert!(said.contains("[workflow]"), "{text}: {said}");
+        assert!(said.contains(named), "{text}: {said}");
+    }
+}
+
 fn declared_component(name: &str, outputs: &[&str], paths: &[&str], prefix: &str) -> Component {
     Component {
         name: ComponentName::new(name),
@@ -2838,10 +2897,10 @@ const JUDGED_AT: &str = "c0ffee0000000000000000000000000000000000";
 fn asked(text: &[u8], givens: &str, held: Option<&[u8]>) -> String {
     let profile = PolicyFile::with_givens("/nowhere", givens);
     let revision = Revision::new(JUDGED_AT);
-    let at = || -> SeamResult<AtRevision> {
-        AtRevision::new(
+    let at = || -> SeamResult<Parsed> {
+        Parsed::new(
             profile.source().clone(),
-            Some(revision.clone()),
+            ReadFrom::Revision(revision.clone()),
             profile.givens()?.clone(),
             Some(text.to_vec()),
             &|_| Ok(held.map(<[u8]>::to_vec)),
@@ -2899,6 +2958,145 @@ fn each_wrong_policy_file_answers_as_its_snapshot() {
             insta::assert_snapshot!(asked(&text, &givens, held.as_deref()));
         });
     });
+}
+
+// Requirement: The workflow's policy is read from the working tree
+
+/// A scratch folder that is no git repository, with each of `files`
+/// written at its path, and the profile over it. Every answer from it is
+/// read with no git and no commit.
+fn checkout(files: &[(&str, &[u8])]) -> (tempfile::TempDir, PolicyFile) {
+    let dir = tempfile::TempDir::new().unwrap();
+    for (path, bytes) in files {
+        let path = dir.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, bytes).unwrap();
+    }
+    let policy = PolicyFile::new(dir.path());
+    (dir, policy)
+}
+
+/// The workflow's policy of a checkout that holds `files`, which is
+/// unreadable: what could not be read, and the words said of it.
+fn unreadable_checkout(files: &[(&str, &[u8])]) -> (String, String) {
+    let (_dir, policy) = checkout(files);
+    match policy.workflow() {
+        Err(SeamError::Unreadable(u)) => (u.what, u.said.unwrap_or_default()),
+        other => panic!("answered {other:?}, not unreadable"),
+    }
+}
+
+/// A file not committed declares the workflow's policy: its pattern, its
+/// installation and the commit of timber's action
+/// (the-policy-is-read-from-a-landed-revision).
+#[test]
+fn the_workflows_policy_is_the_working_trees_file_not_committed() {
+    let text = format!(
+        "[channels.\"alpha/*\"]\nbranches = \"bolt/*\"\n\n\
+         [installations.cache]\nchannel = \"beta\"\nruns = {{ ci = \"github-actions\" }}\n\n\
+         [workflow]\naction = \"{FIX_BUILD}\"\n"
+    );
+    let (_dir, policy) = checkout(&[(POLICY_FILE, text.as_bytes())]);
+    let answer = policy.workflow().unwrap();
+    assert_eq!(
+        answer.patterns,
+        [ChannelPattern {
+            component: None,
+            name: "alpha/*".into(),
+            branches: BranchPattern::new("bolt/*"),
+        }]
+    );
+    let [cache] = answer.installations.as_slice() else {
+        panic!("{:?}", answer.installations)
+    };
+    assert_eq!(cache.name.as_str(), "cache");
+    assert_eq!(cache.channel, id(None, "beta"));
+    assert_eq!(
+        cache.applied_by,
+        Some(AppliedBy::Ci("github-actions".into()))
+    );
+    assert_eq!(answer.action, Some(ActionCommit::new(FIX_BUILD)));
+}
+
+/// A working tree with no policy file declares nothing, and is not
+/// absent.
+#[test]
+fn the_workflows_policy_is_empty_where_the_working_tree_holds_no_file() {
+    let (_dir, policy) = checkout(&[]);
+    assert_eq!(policy.workflow(), Ok(WorkflowPolicy::default()));
+}
+
+/// A file that is not well formed is unreadable naming the file and the
+/// checkout, with the parser's own words.
+#[test]
+fn the_workflows_policy_of_a_malformed_file_is_unreadable() {
+    let text = "[channels\n";
+    let (what, said) = unreadable_checkout(&[(POLICY_FILE, text.as_bytes())]);
+    assert_eq!(what, format!("{POLICY_FILE} in the checkout"));
+    let parser = toml::from_str::<toml::Table>(text).unwrap_err().to_string();
+    assert_eq!(said, parser);
+}
+
+/// A policy file that is there and cannot be read, here a folder, is
+/// unreadable, never a policy that declares nothing.
+#[test]
+fn the_workflows_policy_of_a_file_that_cannot_be_read_is_unreadable() {
+    let (what, said) = unreadable_checkout(&[(&format!("{POLICY_FILE}/held"), b"")]);
+    assert_eq!(what, format!("{POLICY_FILE} in the checkout"));
+    assert!(!said.is_empty());
+}
+
+/// A root file is read from the working tree beside the policy, and one
+/// the checkout lacks is unreadable naming the policy file, the checkout,
+/// its table and its path.
+#[test]
+fn the_workflows_policy_reads_each_root_from_the_working_tree() {
+    let text = chuck_under_acme();
+    let (_dir, policy) = checkout(&[(POLICY_FILE, text.as_bytes()), (ACME, &trusted_root())]);
+    assert_eq!(policy.workflow(), Ok(WorkflowPolicy::default()));
+
+    let (what, said) = unreadable_checkout(&[(POLICY_FILE, text.as_bytes())]);
+    assert_eq!(what, format!("{POLICY_FILE} in the checkout"));
+    assert!(said.contains("[roots.acme]"), "{said}");
+    assert!(
+        said.contains(&format!("the checkout holds no file {ACME}")),
+        "{said}"
+    );
+}
+
+/// A file whose declarations are refused, or whose installations or
+/// declarations are unreadable, at a revision answers the same here, in
+/// the same words, naming the checkout in place of the revision.
+#[test]
+fn the_workflows_policy_is_refused_and_unreadable_as_at_a_revision() {
+    let repo = Repo::new();
+    let twice = format!("{}{}", component("web"), component("web"));
+    let at = repo.at(&twice);
+    let refused = repo.policy().declarations(&at).unwrap_err();
+    assert!(matches!(refused, SeamError::Refused(_)), "{refused:?}");
+    let (_dir, policy) = checkout(&[(POLICY_FILE, twice.as_bytes())]);
+    assert_eq!(policy.workflow(), Err(refused));
+
+    let setup = "[installations.cache]\nchannel = \"beta\"\n\
+                 runs = { kind = \"linux\" }\nsetup = \"proto\"\n";
+    let initial = "[version]\ninitial = \"one\"\n";
+    for (text, not) in [
+        (setup, {
+            let at = repo.at(setup);
+            repo.policy().installations(&at).unwrap_err()
+        }),
+        (initial, {
+            let at = repo.at(initial);
+            repo.policy().declarations(&at).unwrap_err()
+        }),
+    ] {
+        let SeamError::Unreadable(at_revision) = not else {
+            panic!("{text}: answered {not:?}, not unreadable")
+        };
+        let (what, said) = unreadable_checkout(&[(POLICY_FILE, text.as_bytes())]);
+        assert_eq!(what, format!("{POLICY_FILE} in the checkout"), "{text}");
+        assert_eq!(Some(said), at_revision.said, "{text}");
+    }
 }
 
 // Requirement: A root is named by a file the repository holds
