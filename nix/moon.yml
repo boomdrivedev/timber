@@ -41,7 +41,7 @@ tasks:
       nix build .#default --print-build-logs
       log="$(mktemp)"
       trap 'rm -f "$log"' EXIT
-      nix log .#default >"$log"
+      nix log ./result >"$log"
       sh nix/check-build-log.sh "$log"
       said="$(./result/bin/timber --version)"
       case "$said" in
