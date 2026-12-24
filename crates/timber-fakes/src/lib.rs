@@ -33,6 +33,9 @@
 //! [`Fake::calls`]. [`Fakes`] keeps a handle on each and binds clones of
 //! them as one [`Seams`] (the-host-binds-its-seams-in-one-file).
 //!
+//! [`form`] writes a claim in the form that stays, which timber reads and
+//! does not sign yet, and the fake signer signs in it where a test sets it.
+//!
 //! A fake that stamps a moment reads a clock of its own, [`NOW`] until a
 //! test sets another, and never the host's
 //! (logic-is-tested-as-units-and-few-tests-run-the-binary).
@@ -48,6 +51,7 @@ use timber_seams::{Ecosystem, Seams, TargetProfile};
 pub mod build;
 pub mod credentials;
 pub mod drive_store;
+pub mod form;
 pub mod kept;
 pub mod landing;
 pub mod merge;
@@ -64,6 +68,7 @@ pub mod wrong;
 pub use build::*;
 pub use credentials::*;
 pub use drive_store::*;
+pub use form::Form;
 pub use kept::*;
 pub use landing::*;
 pub use merge::*;

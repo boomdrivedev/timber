@@ -15,6 +15,7 @@ use timber_seams::{
     SeamError, SeamResult, Signature, Signer, SignerId, Why, IN_TOTO,
 };
 
+use crate::form::{self, Form};
 use crate::Fake;
 
 /// The fake signer's operations.
@@ -25,7 +26,8 @@ pub enum SignerOp {
     Reads,
 }
 
-/// The identity at hand, the identities that have expired, the
+/// The identity at hand, the form it signs in, the identities that have
+/// expired, the
 /// verifiers of the listings it does not read, the identities that sign
 /// in a CI job's run, by the branch it runs on, none for a run on no
 /// branch, and the identities that are members, by their member id and
@@ -33,6 +35,7 @@ pub enum SignerOp {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SignerState {
     identity: Option<SignerId>,
+    form: Form,
     expired: BTreeSet<SignerId>,
     unread: BTreeSet<String>,
     runs: BTreeMap<SignerId, Option<Branch>>,
@@ -65,6 +68,12 @@ impl FakeSigner {
     /// `identity` at hand, to sign as.
     pub fn hold(&self, identity: &SignerId) {
         self.state().identity = Some(identity.clone());
+    }
+
+    /// What it signs is in `form` from now, the form that timber signs in
+    /// until a test sets the other.
+    pub fn signs_in(&self, form: Form) {
+        self.state().form = form;
     }
 
     /// `identity` has expired, and verify says so of what it signed
@@ -152,7 +161,7 @@ impl Signer for FakeSigner {
                 if s.identity.as_ref() != Some(identity) {
                     return Err(SeamError::absent(source, format!("identity {identity}")));
                 }
-                let payload = claim.payload();
+                let payload = form::payload(claim, s.form);
                 let key = if s.stray.contains(identity) {
                     SignerId::new(format!("{identity}'s stray key"))
                 } else {
