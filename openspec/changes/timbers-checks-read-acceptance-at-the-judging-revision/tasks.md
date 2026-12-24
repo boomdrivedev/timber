@@ -46,7 +46,7 @@ each part is.
 
 ## 6. The site
 
-- [ ] 6.1 In `site/src/content/docs/guides/self-hosting.mdx`, say in "What is in force", "The policy's move" and the person's move where acceptance, a channel's claims and each signer are read, with an example of a check added to `[acceptance]` that binds the versions after it, and of a signer dropped. Do the same in one sentence each where `how-it-works.mdx` describes `timber verify`, where `guides/integrations/signers.mdx` says a check works out acceptance, and where `guides/integrations/ledgers.mdx` says a version is judged at the landed head. A page says "merged" where it speaks of a landing, and names no repository of ours. Check: `moon run site:build` passes.
+- [x] 6.1 In `site/src/content/docs/guides/self-hosting.mdx`, say in "What is in force", "The policy's move" and the person's move where acceptance, a channel's claims and each signer are read, with an example of a check added to `[acceptance]` that binds the versions after it, and of a signer dropped. Do the same in one sentence each where `how-it-works.mdx` describes `timber verify`, where `guides/integrations/signers.mdx` says a check works out acceptance, and where `guides/integrations/ledgers.mdx` says a version is judged at the landed head. A page says "merged" where it speaks of a landing, and names no repository of ours. Check: `moon run site:build` passes.
 
 ## Workflow follow-up
 

@@ -68,7 +68,9 @@ then verifies its own signature through the list its kind names, with
 the run it was made in, and only then asks the drive store to append it.
 `timber promote --signed` tells the member's move it is given in the
 same way, through the channel's counted approvers, with its predecessor the
-chain's head, and judges the version at the landed head. A move no
+chain's head, and judges the version by `[acceptance]` at the revision
+whose gate judged its merge, and by the channel's claims and each signer
+at the merged head. A move no
 apply would count, such as one a host signs as a name whose key or
 identity it does not hold, one made in a run on another branch, one a
 key signed for a person, or a member's move asked before another move
