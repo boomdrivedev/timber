@@ -13,7 +13,7 @@ use timber_fakes::{FakeDriveStore, FakeStore, FakeStores, OneStore};
 use timber_seams::{
     version_name, Artifact, ArtifactMeta, ChannelId, ChannelName, ComponentName, CredentialName,
     Ecosystem, EcosystemName, Envelope, Given, Held as Holds, Installation, InstallationName,
-    Manifest, Name, Put, Seam, Secret, Store, Target, Version,
+    Manifest, Name, OutputName, OutputSetting, Put, Seam, Secret, Store, Target, Version,
 };
 
 use super::scripted::{Asked, Held, Scripted, CLOCK};
@@ -1361,6 +1361,21 @@ mod group {
             let mut installation = self.next((self.table)(&[LINUX]));
             installation.settings["token"] = json!(TOKEN);
             (installation, "token".into())
+        }
+
+        /// The files to attach, which every table lists.
+        fn output_settings(&self) -> (Installation, Vec<OutputSetting>) {
+            let mut installation = self.next((self.table)(&[LINUX]));
+            installation.settings["assets"] = json!(["app-arm64.tar.gz", "app-x64.tar.gz"]);
+            let setting = OutputSetting {
+                key: "assets".into(),
+                required: true,
+                names: vec![
+                    OutputName::new("app-arm64.tar.gz"),
+                    OutputName::new("app-x64.tar.gz"),
+                ],
+            };
+            (installation, vec![setting])
         }
 
         fn given(&self, installation: &Installation) -> Given {

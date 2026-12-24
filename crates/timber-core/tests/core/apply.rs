@@ -8,14 +8,15 @@ use crate::world::{acme, build_of, chuck, seams_keyed, version_of, World, CHUCK,
 use serde_json::{json, Value};
 use timber_core::{answer_json, apply, Applied, ApplyAsk, PromoteAsk, Published, Reported, To};
 use timber_fakes::{
-    Call, DriveStoreOp, FakeTarget, Fault, PolicyOp, SignerOp, StoreOp, TargetOp, Times,
+    Call, DriveStoreOp, FakeTarget, Fault, LandingOp, PolicyOp, SignerOp, StoreOp, TargetOp, Times,
 };
 use timber_seams::{
     channel_name, AgentRules, Approvers, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim,
     ClaimKind, ComponentName, CredentialName, DeclaredInstallation, Digest, DriveStore, Envelope,
     Given, Head, Installation, InstallationName, MemberId, NamedSigner, Outcome, OutputName,
-    Report, Required, RequiredClaim, Revision, Root, Running, Seam, SeamError, SeamResult, Seams,
-    Signer, SignerId, Store, Target, TargetProfile, TargetTable, Verified, Version, Why,
+    OutputSetting, Report, Required, RequiredClaim, Revision, Root, Running, Seam, SeamError,
+    SeamResult, Seams, Signer, SignerId, Store, Target, TargetProfile, TargetTable, Verified,
+    Version, Why,
 };
 
 /// The identity the host signs promotions and its reports as, which the
@@ -168,13 +169,22 @@ fn applying() -> Applying {
 /// [`applying`], each publish recorded as made into the store `name`,
 /// which the fakes open as their bound store, where the bytes went.
 fn applying_recorded_as(name: &str) -> Applying {
-    applying_after(name, |_, _| {})
+    applying_in(World::new(), name)
 }
 
-/// [`applying_recorded_as`], `stable` moved to 0.2.0 at its index once
-/// `before` changed the world.
-fn applying_after(name: &str, before: impl FnOnce(&World, &Digest)) -> Applying {
-    let mut world = World::new();
+/// [`applying_recorded_as`] over `world`, with nothing asked of it yet.
+fn applying_in(world: World, name: &str) -> Applying {
+    applying_over(world, name, |_, _| {})
+}
+
+/// [`applying`], `stable` moved to 0.2.0 at its index once `before`
+/// changed the world.
+fn applying_after(before: impl FnOnce(&World, &Digest)) -> Applying {
+    applying_over(World::new(), &crate::world::store().profile, before)
+}
+
+/// [`applying_in`], `before` changing the world ahead of `stable`'s move.
+fn applying_over(mut world: World, name: &str, before: impl FnOnce(&World, &Digest)) -> Applying {
     world.fakes.stores.bind(name, world.fakes.store.clone());
     let recorded = timber_seams::Source::new(Seam::Store, name);
     world.fakes.landing.land(&world.main, &world.start);
@@ -341,10 +351,11 @@ fn signed(world: &World) -> Vec<Value> {
 
 /// What the fake target was asked of what it runs, or to apply, in order:
 /// every operation but the credentials its settings name, by which the
-/// reading of the policy judges those settings.
+/// reading of the policy judges those settings, and which of them name
+/// outputs.
 fn asked(target: &FakeTarget) -> Vec<Call<TargetOp>> {
     let mut calls = target.calls();
-    calls.retain(|c| c.op != TargetOp::Credentials);
+    calls.retain(|c| !matches!(c.op, TargetOp::Credentials | TargetOp::Outputs));
     calls
 }
 
@@ -399,6 +410,10 @@ impl Target for ReadsItself {
     fn credentials(&self, _installation: &Installation) -> SeamResult<Vec<CredentialName>> {
         Ok(vec![])
     }
+
+    fn outputs(&self, installation: &Installation) -> SeamResult<Vec<OutputSetting>> {
+        Target::outputs(&self.inner, installation)
+    }
 }
 
 /// A target whose report answers `reports`, whatever it applied, and
@@ -434,6 +449,10 @@ impl Target for ReportsOther {
 
     fn credentials(&self, _installation: &Installation) -> SeamResult<Vec<CredentialName>> {
         Ok(vec![])
+    }
+
+    fn outputs(&self, installation: &Installation) -> SeamResult<Vec<OutputSetting>> {
+        Target::outputs(&self.inner, installation)
     }
 }
 
@@ -911,6 +930,10 @@ impl Target for PolicyLost {
     fn credentials(&self, _installation: &Installation) -> SeamResult<Vec<CredentialName>> {
         Ok(vec![])
     }
+
+    fn outputs(&self, installation: &Installation) -> SeamResult<Vec<OutputSetting>> {
+        Target::outputs(&self.inner, installation)
+    }
 }
 
 // Requirement: Apply moves no name and makes no store
@@ -1264,7 +1287,7 @@ fn a_head_mains_workflow_signed_for_a_version_it_built_is_handed_the_target() {
 /// [`applying`], each version requiring its provenance by the host, which
 /// `stable`'s move to 0.2.0 counted.
 fn applying_what_the_host_published() -> Applying {
-    applying_after(&crate::world::store().profile, |world, _| {
+    applying_after(|world, _| {
         world.fakes.policy.require_at(
             &world.head,
             Audience::Acceptance,
@@ -1408,7 +1431,7 @@ fn an_apply_holds_a_soak_its_move_counted() {
         approvers: Approvers::NoneNamed(vec![chuck()]),
     };
     let mut report = None;
-    let at = applying_after(&crate::world::store().profile, |world, index| {
+    let at = applying_after(|world, index| {
         world.fakes.policy.declares_at(&world.head, staging());
         world
             .fakes
@@ -2127,4 +2150,384 @@ fn report_credentials_absent_from_a_report_of_before_leave_it_counted() {
         "the report of before did not count"
     );
     assert_eq!(signed(&world).len(), 1, "a report was signed again");
+}
+
+// Requirement: Apply reads each setting that names an output at the
+// judging revision
+
+/// The revision whose gate judged the landing of `lib`'s 0.2.0, which the
+/// branch need not have landed.
+const JUDGING: &str = "7b0e3d9";
+
+/// [`applying`], each output of `lib` packed as a file, and the fake
+/// target's `files`, which each table must give, and `archive` naming
+/// outputs.
+fn naming_outputs() -> Applying {
+    let mut declared = crate::world::two_components();
+    let packed = declared
+        .projections
+        .get_mut(&ComponentName::new("lib"))
+        .expect("the world declares lib");
+    for ecosystem in packed.values_mut() {
+        *ecosystem = crate::world::eco(timber_seams::FILE);
+    }
+    let mut world = World::with_declared(crate::world::POLICY, declared);
+    world
+        .fakes
+        .projection(&crate::world::eco(timber_seams::FILE));
+    let applying = applying_in(world, &crate::world::store().profile);
+    applying.target.names_outputs("files", true);
+    applying.target.names_outputs("archive", false);
+    applying
+}
+
+/// [`naming_outputs`], the landing of 0.2.0 naming [`JUDGING`], `cache`
+/// declared at the head with the settings `head`, and at [`JUDGING`] with
+/// `judged` where it is given.
+fn judged_with(head: Value, judged: Option<Value>) -> Applying {
+    let applying = naming_outputs();
+    let world = &applying.world;
+    let judging = Revision::new(JUDGING);
+    world
+        .fakes
+        .landing
+        .land_judged(&world.main, &world.head, &judging);
+    world.fakes.policy.declares_at(&world.head, cache_of(head));
+    if let Some(judged) = judged {
+        world.fakes.policy.declares_at(&judging, cache_of(judged));
+    }
+    applying
+}
+
+/// `cache` following `stable` on the fake target, its settings `settings`.
+fn cache_of(settings: Value) -> DeclaredInstallation {
+    DeclaredInstallation {
+        target: Some(TargetTable {
+            profile: fake(),
+            settings,
+            definition: None,
+        }),
+        ..cache_on(stable(), None)
+    }
+}
+
+/// The settings each asking of `cache` after its table was made was
+/// handed, which are one: desired's, current's, the apply's and the
+/// report's.
+fn handed_settings(target: &FakeTarget) -> Value {
+    let calls = asked(target);
+    let ops: Vec<TargetOp> = calls.iter().map(|c| c.op).collect();
+    assert_eq!(
+        ops,
+        [
+            TargetOp::Desired,
+            TargetOp::Current,
+            TargetOp::Apply,
+            TargetOp::Report
+        ]
+    );
+    let settings: Vec<&Value> = calls
+        .iter()
+        .map(|c| &c.given["installation"]["settings"])
+        .collect();
+    assert!(
+        settings.iter().all(|s| *s == settings[0]),
+        "the target was handed two tables: {settings:?}"
+    );
+    settings[0].clone()
+}
+
+/// The revisions the policy's installations were asked at, in order.
+fn installations_asked(world: &World, since: usize) -> Vec<Value> {
+    world.fakes.policy.calls()[since..]
+        .iter()
+        .filter(|c| c.op == PolicyOp::Installations)
+        .map(|c| c.given["revision"].clone())
+        .collect()
+}
+
+#[test]
+fn output_settings_are_read_at_the_judging_revision() {
+    let Applying { world, target, .. } = judged_with(
+        json!({ "files": ["lib-new", "lib-pack"] }),
+        Some(json!({ "files": ["lib-pack"] })),
+    );
+    let before = world.fakes.landing.calls().len();
+    assert!(applied(&world).unwrap().applied);
+    assert_eq!(handed_settings(&target), json!({ "files": ["lib-pack"] }));
+    let landed = world.fakes.landing.calls()[before..]
+        .iter()
+        .filter(|c| c.op == LandingOp::Landed)
+        .count();
+    assert_eq!(landed, 2, "the version's landing was asked again");
+}
+
+#[test]
+fn output_settings_of_one_name_are_read_at_the_judging_revision() {
+    let Applying { world, target, .. } = judged_with(
+        json!({ "files": [], "archive": "lib-new" }),
+        Some(json!({ "files": [], "archive": "lib-pack" })),
+    );
+    assert!(applied(&world).unwrap().applied);
+    assert_eq!(
+        handed_settings(&target),
+        json!({ "files": [], "archive": "lib-pack" })
+    );
+}
+
+#[test]
+fn output_settings_left_out_at_the_judging_revision_take_their_default() {
+    let Applying { world, target, .. } = judged_with(
+        json!({ "files": [], "archive": "lib-new" }),
+        Some(json!({ "files": [] })),
+    );
+    assert!(applied(&world).unwrap().applied);
+    assert_eq!(handed_settings(&target), json!({ "files": [] }));
+}
+
+#[test]
+fn output_settings_alone_leave_the_head() {
+    let Applying { world, target, .. } = judged_with(
+        json!({ "dataset": "new", "files": ["lib-docs", "lib-pack"] }),
+        Some(json!({ "dataset": "old", "folder": "gone", "files": ["lib-pack"] })),
+    );
+    assert!(applied(&world).unwrap().applied);
+    assert_eq!(
+        handed_settings(&target),
+        json!({ "dataset": "new", "files": ["lib-pack"] })
+    );
+}
+
+#[test]
+fn output_settings_of_a_landing_that_names_no_judging_revision_are_its_own() {
+    let Applying { world, target, .. } = naming_outputs();
+    let files = |files: &[&str]| cache_of(json!({ "files": files }));
+    world
+        .fakes
+        .policy
+        .declares_at(&world.head, files(&["lib-pack"]));
+    let head = world.next("feat: lib lists more");
+    world
+        .fakes
+        .policy
+        .declares_at(&head, files(&["lib-docs", "lib-pack"]));
+    let before = world.fakes.policy.calls().len();
+    assert!(applied(&world).unwrap().applied);
+    assert_eq!(handed_settings(&target), json!({ "files": ["lib-pack"] }));
+    assert_eq!(
+        installations_asked(&world, before),
+        [json!(head), json!(world.head)]
+    );
+}
+
+#[test]
+fn output_settings_of_none_ask_the_policy_at_the_head_alone() {
+    let Applying { world, target, .. } = applying();
+    let judging = Revision::new(JUDGING);
+    world
+        .fakes
+        .landing
+        .land_judged(&world.main, &world.head, &judging);
+    let judged = cache_of(json!({ "at": "elsewhere" }));
+    world.fakes.policy.declares_at(&judging, judged);
+    let before = world.fakes.policy.calls().len();
+    assert!(applied(&world).unwrap().applied);
+    assert_eq!(handed_settings(&target), settings());
+    assert_eq!(installations_asked(&world, before), [json!(world.head)]);
+}
+
+// Requirement: Apply reads the output settings at the head where the
+// judging revision has none
+
+/// The head's table, whose list no judging revision of these tests gives.
+fn at_the_head() -> Value {
+    json!({ "files": ["lib-docs", "lib-pack"] })
+}
+
+#[test]
+fn head_settings_for_an_installation_the_judging_revision_lacks() {
+    let Applying { world, target, .. } = judged_with(at_the_head(), None);
+    let judging = Revision::new(JUDGING);
+    // Another installation of `lib`, and `cache` of another component.
+    let other = beside("docs", "fake", json!({ "files": ["lib-pack"] }));
+    world.fakes.policy.declares_at(&judging, other);
+    let webs = DeclaredInstallation {
+        channel: of("web", "stable"),
+        ..cache_of(json!({ "files": ["lib-pack"] }))
+    };
+    world.fakes.policy.declares_at(&judging, webs);
+    assert!(applied(&world).unwrap().applied);
+    assert_eq!(handed_settings(&target), at_the_head());
+}
+
+#[test]
+fn head_settings_for_another_target_at_the_judging_revision() {
+    let Applying { world, target, .. } = judged_with(at_the_head(), None);
+    let mut other = cache_of(json!({ "files": ["lib-pack"] }));
+    other.target.as_mut().unwrap().profile = TargetProfile::new("alchemy");
+    world
+        .fakes
+        .policy
+        .declares_at(&Revision::new(JUDGING), other);
+    assert!(applied(&world).unwrap().applied);
+    assert_eq!(handed_settings(&target), at_the_head());
+}
+
+/// The policy answers a revision that holds no policy file with no
+/// installation.
+#[test]
+fn head_settings_where_the_judging_revision_holds_no_policy() {
+    let Applying { world, target, .. } = judged_with(at_the_head(), None);
+    let before = world.fakes.policy.calls().len();
+    assert!(applied(&world).unwrap().applied);
+    assert_eq!(handed_settings(&target), at_the_head());
+    assert_eq!(
+        installations_asked(&world, before),
+        [json!(world.head), json!(JUDGING)]
+    );
+}
+
+#[test]
+fn head_settings_for_a_required_key_the_judged_table_lacks() {
+    let Applying { world, target, .. } =
+        judged_with(at_the_head(), Some(json!({ "assets": ["lib-pack"] })));
+    assert!(applied(&world).unwrap().applied);
+    assert_eq!(handed_settings(&target), at_the_head());
+}
+
+// Requirement: Output settings that cannot be read stop the apply
+
+/// The fake target, at whose first answer of the settings that name
+/// outputs the policy's next read of the installations, the judging
+/// revision's, answers `fault`.
+struct JudgedPolicyLost {
+    inner: FakeTarget,
+    policy: timber_fakes::FakePolicy,
+    fault: Fault,
+}
+
+impl Target for JudgedPolicyLost {
+    fn desired(&self, installation: &Installation, head: Head<'_>) -> SeamResult<Digest> {
+        self.inner.desired(installation, head)
+    }
+
+    fn current(&self, installation: &Installation, given: &Given) -> SeamResult<Digest> {
+        self.inner.current(installation, given)
+    }
+
+    fn apply(
+        &self,
+        installation: &Installation,
+        version: &Verified,
+        given: &Given,
+    ) -> SeamResult<()> {
+        self.inner.apply(installation, version, given)
+    }
+
+    fn report(&self, installation: &Installation, given: &Given) -> SeamResult<Running> {
+        self.inner.report(installation, given)
+    }
+
+    fn credentials(&self, installation: &Installation) -> SeamResult<Vec<CredentialName>> {
+        Target::credentials(&self.inner, installation)
+    }
+
+    fn outputs(&self, installation: &Installation) -> SeamResult<Vec<OutputSetting>> {
+        self.policy
+            .fault(PolicyOp::Installations, self.fault.clone(), Times::Once);
+        Target::outputs(&self.inner, installation)
+    }
+}
+
+#[test]
+fn unread_settings_of_a_judging_policy_stop_the_apply() {
+    for fault in [
+        Fault::Unreadable(WORDS.into()),
+        Fault::Refused(WORDS.into()),
+    ] {
+        let Applying { world, target, .. } = judged_with(at_the_head(), Some(at_the_head()));
+        let mut seams = world.fakes.seams();
+        seams.targets.insert(
+            fake(),
+            Box::new(JudgedPolicyLost {
+                inner: target.clone(),
+                policy: world.fakes.policy.clone(),
+                fault,
+            }),
+        );
+        match applied_over(&world, &seams, &ask()) {
+            Err(SeamError::Unreadable(u)) => {
+                assert_eq!(u.source.seam, Seam::Policy);
+                assert!(u.what.contains(JUDGING), "{}", u.what);
+                assert!(u.said.as_deref().unwrap().contains(WORDS), "{u:?}");
+            }
+            other => panic!("answered {other:?}, not unreadable"),
+        }
+        assert_eq!(ops(&target), [], "the target was asked");
+    }
+}
+
+#[test]
+fn unread_settings_of_another_form_stop_the_apply() {
+    let Applying { world, target, .. } = judged_with(
+        json!({ "files": ["lib-pack"] }),
+        Some(json!({ "files": { "lib-pack": true } })),
+    );
+    match applied(&world) {
+        Err(SeamError::Unreadable(u)) => {
+            assert_eq!(u.source.seam, Seam::Target);
+            assert_eq!(u.what, format!("setting files of cache at {JUDGING}"));
+        }
+        other => panic!("answered {other:?}, not unreadable"),
+    }
+    assert_eq!(ops(&target), [], "the target was asked");
+}
+
+// Requirement: Apply answers absent where the version lacks an output its
+// settings name
+
+#[test]
+fn lacking_output_is_absent_naming_the_revision() {
+    let new = || json!({ "files": ["lib-pack", "lib-new"] });
+    for (judged, at) in [(None, None), (Some(new()), Some(JUDGING))] {
+        let Applying { world, target, .. } = judged_with(new(), judged);
+        let at = at.map_or(world.head.to_string(), str::to_string);
+        let a = absent(applied(&world));
+        assert_eq!(
+            a.what,
+            format!(
+                "output lib-new in version 0.2.0 of lib, which the installation cache names in \
+                 files at {at}"
+            )
+        );
+        assert_eq!(ops(&target), [TargetOp::Desired, TargetOp::Current]);
+        assert_eq!(world.fakes.drive_store.refusals_recorded(), []);
+    }
+}
+
+#[test]
+fn lacking_output_is_none_for_an_empty_list() {
+    let none = json!({ "files": [] });
+    let Applying { world, .. } = judged_with(none.clone(), Some(none));
+    assert!(applied(&world).unwrap().applied);
+}
+
+#[test]
+fn lacking_output_leaves_a_converged_installation_converged() {
+    let Applying {
+        world,
+        target,
+        second,
+        ..
+    } = judged_with(json!({ "files": ["lib-new"] }), None);
+    target.runs(
+        &cache(),
+        Running {
+            digest: second.clone(),
+            converged_at: CONVERGED.into(),
+        },
+    );
+    let answer = applied(&world).unwrap();
+    assert!(!answer.applied, "{answer:?}");
+    assert_eq!(answer.current, Ok(second));
 }

@@ -20,10 +20,20 @@ pub const DEFINITION: &str = include_str!("github_release.toml");
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
+    use std::path::Path;
+
+    use serde_json::json;
+    use timber_fakes::FakeStore;
+    use timber_seams::{
+        ChannelId, ChannelName, ComponentName, Installation, InstallationName, OutputName,
+        OutputSetting, RepositoryName, Target,
+    };
 
     use super::super::definition::{Handed, Kind, Setting, Typed};
+    use super::super::Adapter;
     use super::*;
-    use crate::profiles::target::read_shipped;
+    use crate::profiles::run::stand_in::StandIn;
+    use crate::profiles::target::{one_store, read_shipped};
 
     #[test]
     fn the_shipped_definition_reads() {
@@ -99,5 +109,47 @@ mod tests {
                 "{{lacking}}"
             ]
         );
+    }
+
+    // Requirement: A target answers which of its settings name outputs
+
+    #[test]
+    fn the_files_to_attach_are_the_one_output_setting() {
+        let definition = read_shipped(NAME, DEFINITION).unwrap();
+        let lists: Vec<&String> = definition
+            .settings
+            .iter()
+            .filter(|(_, setting)| setting.kind == Kind::Outputs)
+            .map(|(key, _)| key)
+            .collect();
+        let [key] = lists.as_slice() else {
+            panic!("github_release has {} lists of outputs", lists.len())
+        };
+        let files = ["app-arm64.tar.gz", "app-x64.tar.gz"];
+        let gh = StandIn::quiet("gh");
+        let target = Adapter::new(
+            definition.clone(),
+            Path::new("/work/app"),
+            Ok(RepositoryName {
+                owner: "acme".into(),
+                name: "app".into(),
+            }),
+            one_store(FakeStore::new()),
+        );
+        let installation = Installation {
+            name: InstallationName::new("github"),
+            channel: ChannelId::new(Some(ComponentName::new("app")), ChannelName::new("stable")),
+            waits: false,
+            settings: json!({ key.as_str(): files, "credential": "APP_RELEASES" }),
+        };
+        assert_eq!(
+            target.outputs(&installation),
+            Ok(vec![OutputSetting {
+                key: key.to_string(),
+                required: true,
+                names: files.map(OutputName::new).to_vec(),
+            }])
+        );
+        assert!(gh.calls().is_empty(), "gh was run");
     }
 }

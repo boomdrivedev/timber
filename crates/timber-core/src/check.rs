@@ -21,10 +21,9 @@ use timber_seams::{
     Satisfied, Seam, SeamError, SeamResult, Seams, Source, Version, Why,
 };
 use timber_verify::checking::{Chains, Checking, Versions};
-use timber_verify::landed;
 
 use crate::stored::{self, Stored};
-use crate::{History, Landed, BOUND, LOCAL};
+use crate::{landed, History, Landed, BOUND, LOCAL};
 
 pub use timber_verify::check::*;
 
@@ -160,6 +159,12 @@ impl<'a> Gathered<'a> {
         })
     }
 
+    /// The judging revision of the version's landing, as the landing named
+    /// it when the version was found, asked of it once.
+    pub fn judging(&self) -> SeamResult<landed::Judging> {
+        Ok(self.located()?.landed.judging())
+    }
+
     /// The version read for judging ([`Judging::read`]).
     pub fn read(&self) -> SeamResult<Judging> {
         let located = self.located()?;
@@ -196,7 +201,7 @@ impl Versions for Gathered<'_> {
     }
 
     fn judging(&self) -> SeamResult<Option<landed::Judging>> {
-        Ok(Some(self.located()?.landed.judging()))
+        Gathered::judging(self).map(Some)
     }
 
     fn landed(&self, revision: &Revision) -> SeamResult<Option<Landed>> {
@@ -224,7 +229,7 @@ pub fn judge(
 
 /// A version found for a move: its index and the store it is read in, as
 /// its record names them ([`stored`]), its version, and its tag's revision,
-/// landed, whose landing says the revision that judged it.
+/// landed, with the judging revision its landing names.
 pub struct Located<'a> {
     pub stored: Stored<'a>,
     pub version: Version,
@@ -272,9 +277,10 @@ pub fn locate<'a>(
                 format!("tag {tag} reached from {head}"),
             )
         })?;
+    let landed = Landed::check(seams.landing.as_ref(), branch, &revision)?;
     Ok(Located {
         stored,
         version: version.clone(),
-        landed: Landed::check(seams.landing.as_ref(), branch, &revision)?,
+        landed,
     })
 }

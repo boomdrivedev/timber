@@ -73,6 +73,7 @@ pub mod follow;
 pub mod history;
 pub mod in_force;
 pub mod notes;
+mod output_settings;
 pub mod promotion;
 pub mod prune;
 pub mod publish;

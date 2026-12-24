@@ -250,7 +250,7 @@ anything. The policy is asked its digest only where a provenance names one.
 
 ## The code this change meets
 
-Read at `823c1cbcc`, the bolt's head, with main's `b037dae9b` in it.
+Read at `735f202b4`, the bolt's head.
 
 - **The judgment, `landed`, `soak` and `told` are in `timber-verify`,** and
   so is the reading of the policy file (`policy::Parsed`). `timber-core`
@@ -275,6 +275,11 @@ Read at `823c1cbcc`, the bolt's head, with main's `b037dae9b` in it.
 - **`apply` reads the whole policy at the head first** (`reading.rs`,
   `Stated::at`), `[acceptance]` among it. It stays: it refuses a policy
   that a later version will be judged by, and it judges no version.
+- **`apply` reads the settings that name outputs at the judging revision**
+  (`output_settings.rs`). `Gathered::judging` answers that revision once for
+  the version, and the check of the move reads acceptance at the same answer.
+  That module reads an installation's settings and nothing of `[acceptance]`
+  or `[signers]`, so each has one reader.
 - **`publish.rs` records the landing's own policy** with its acceptance, at
   the landing's own revision. It stays.
 - **`after.rs`'s `newest_of` drops a reporter that may not report** an

@@ -50,5 +50,5 @@ each part is.
 
 ## Workflow follow-up
 
-- `timbers-apply-reads-output-settings-at-the-judging-revision` reads an apply's settings by an output's name through the same `acceptance_at`.
+- `timbers-apply-reads-output-settings-at-the-judging-revision` is on the bolt: an apply's settings that name outputs are read at the revision `Gathered::judging` answers, which each check of a move reads acceptance at.
 - Once timber's shell pins a sluice that writes `Sluice-Judged-At`, a real landing's version is judged at the revision it names, with no change here.
