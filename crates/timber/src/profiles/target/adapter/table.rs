@@ -1,8 +1,8 @@
 //! The installation's `target.<adapter>` table, read against the
 //! adapter's definition at every operation: each setting the definition
-//! names, of its kind, a string, a boolean or a list of the component's
-//! outputs, its default where the table gives none, a string's filled
-//! from the installation's component and name; and, where the definition
+//! names, of its kind, a string, a boolean, an output of the component or
+//! a list of its outputs, its default where the table gives none, a
+//! string's and an output's filled from the installation's component and name; and, where the definition
 //! takes credentials, `credentials`, each variable the adapter's programs
 //! read a credential in mapped to its SecretSpec name in the
 //! installation's store, or, where the definition names the variable of
@@ -19,7 +19,7 @@ use std::fmt;
 use serde_json::Value;
 use timber_seams::{CredentialName, Installation, SeamError, SeamResult, Source};
 
-use super::definition::{filled, outputs, Definition, Kind, Typed};
+use super::definition::{filled, output, outputs, Definition, Kind, Typed};
 
 /// The variables a run needs as the host gives them, which no credential
 /// stands in.
@@ -157,6 +157,18 @@ impl Table {
                         ),
                     ))
                 }
+                (Kind::Output, value) => {
+                    let name = match value {
+                        Value::String(name) => output(name),
+                        _ => Err("it is not a string".to_string()),
+                    };
+                    Typed::Output(name.map_err(|problem| {
+                        setting(
+                            key,
+                            format!("{key} names no output of the component: {problem}"),
+                        )
+                    })?)
+                }
                 (Kind::Outputs, value) => {
                     let items = match value {
                         Value::Array(items) => outputs(items.iter().map(Value::as_str)),
@@ -185,10 +197,19 @@ impl Table {
                     ),
                 ));
             };
+            let fill = |default: &str| {
+                filled(default, &given).expect("a default names what an installation gives")
+            };
             let value = match default {
-                Typed::String(default) => Typed::String(
-                    filled(default, &given).expect("a default names what an installation gives"),
-                ),
+                Typed::String(default) => Typed::String(fill(default)),
+                Typed::Output(default) => {
+                    Typed::Output(output(&fill(default.as_str())).map_err(|problem| {
+                        setting(
+                            key,
+                            format!("the default of {key} names no output: {problem}"),
+                        )
+                    })?)
+                }
                 other => other.clone(),
             };
             settings.insert(key.clone(), value);
@@ -209,12 +230,13 @@ impl Table {
         })
     }
 
-    /// Each string setting's value, as the runs' placeholders name it.
+    /// Each string setting's value and each output setting's, as the runs' placeholders name it.
     pub fn strings(&self) -> BTreeMap<String, String> {
         self.settings
             .iter()
             .filter_map(|(key, value)| match value {
                 Typed::String(text) => Some((key.clone(), text.clone())),
+                Typed::Output(name) => Some((key.clone(), name.to_string())),
                 _ => None,
             })
             .collect()
@@ -382,6 +404,76 @@ mod tests {
 
     fn source() -> Source {
         Source::new(Seam::Target, "alchemy")
+    }
+
+    /// A definition of one output setting, `archive`, with no default, or
+    /// with `default`.
+    fn archived(default: Option<&str>) -> Definition {
+        let default = default.map_or(String::new(), |d| format!(", default = \"{d}\""));
+        let text = format!(
+            "apply = [[\"tar\", \"-xzf\", \"{{{{files}}}}/{{{{archive}}}}\"]]\n\
+             [settings]\narchive = {{ type = \"output\"{default} }}\n"
+        );
+        definition::read(&toml::from_str(&text).unwrap(), "pages", ORIGIN).unwrap()
+    }
+
+    /// `settings` read against [`archived`]'s definition, unreadable
+    /// naming `archive`: its words.
+    fn unread(definition: &Definition, settings: Value) -> String {
+        match Table::read(definition, &production(settings), &source()) {
+            Err(SeamError::Unreadable(u)) => {
+                assert_eq!(
+                    u.what,
+                    "setting archive of installation production of control-plane"
+                );
+                u.said.expect("the reader's words")
+            }
+            other => panic!("answered {other:?}, not unreadable"),
+        }
+    }
+
+    #[test]
+    fn an_output_left_out_is_its_default_filled() {
+        let table = Table::read(
+            &archived(Some("{{component}}.tar.gz")),
+            &production(json!({})),
+            &source(),
+        )
+        .unwrap();
+        assert_eq!(
+            table.settings["archive"],
+            Typed::Output(OutputName::new("control-plane.tar.gz"))
+        );
+        // A default that fills to no output's name is refused where it is
+        // filled.
+        let said = unread(&archived(Some("dist/{{component}}")), json!({}));
+        assert!(said.contains("\"dist/control-plane\""), "{said}");
+    }
+
+    #[test]
+    fn an_output_fills_a_placeholder() {
+        let table = Table::read(
+            &archived(None),
+            &production(json!({ "archive": "site.tar.gz" })),
+            &source(),
+        )
+        .unwrap();
+        assert_eq!(
+            table.strings(),
+            BTreeMap::from([("archive".to_string(), "site.tar.gz".to_string())])
+        );
+    }
+
+    #[test]
+    fn an_output_with_a_slash_is_unreadable_naming_it() {
+        let said = unread(&archived(None), json!({ "archive": "dist/site.tar.gz" }));
+        assert!(said.contains("\"dist/site.tar.gz\" holds '/'"), "{said}");
+    }
+
+    #[test]
+    fn a_list_in_place_of_an_output_is_unreadable() {
+        let said = unread(&archived(None), json!({ "archive": ["site.tar.gz"] }));
+        assert!(said.contains("archive names no output"), "{said}");
     }
 
     /// Every case of `wrong/tables/` read as the installation

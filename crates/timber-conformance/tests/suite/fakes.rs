@@ -242,29 +242,40 @@ fn a_fake_target_holding_no_marker_keeps_a_targets_contract() {
     );
 }
 
-/// A fake target told to read the foreign key as well breaks the group's
-/// "a table with a key the target does not read"
+/// A fake target told to read the foreign key beside its own breaks each
+/// scenario of the group that holds a target to refuse it, "a table with a
+/// key the target does not read" and "the settings that name outputs", each
+/// for a reason that names the key
 /// (timber-keeps-no-credential,
 /// every-profile-passes-the-one-conformance-suite).
 #[test]
 fn a_target_that_reads_a_key_not_its_own_fails_the_target_group() {
     let report = run(target::GROUP, &target::scenarios(), &|| {
         let rig = FakeTargetRig::new();
-        rig.target
-            .reads([FakeTargetRig::READS, FakeTargetRig::FOREIGN]);
+        rig.target.reads(
+            FakeTargetRig::READS
+                .into_iter()
+                .chain([FakeTargetRig::FOREIGN]),
+        );
         Box::new(rig)
     });
     let failed: Vec<&str> = report.failures.iter().map(|f| f.scenario).collect();
     assert_eq!(
         failed,
-        ["a table with a key the target does not read"],
+        [
+            "a table with a key the target does not read",
+            "the settings that name outputs"
+        ],
         "{report}"
     );
-    assert!(
-        report.failures[0].why.contains("token"),
-        "{}",
-        report.failures[0].why
-    );
+    for failure in &report.failures {
+        assert!(
+            failure.why.contains(FakeTargetRig::FOREIGN),
+            "{}: {}",
+            failure.scenario,
+            failure.why
+        );
+    }
 }
 
 /// The fake drive store, made unreachable as one whose source is gone

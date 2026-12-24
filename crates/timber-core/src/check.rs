@@ -17,13 +17,13 @@ use std::cell::OnceCell;
 
 use timber_seams::{
     ActRefused, Branch, Chain, ChannelId, Component, ComponentName, Digest, DriveStore, Envelope,
-    Held, HeldReports, IndexMeta, InstallationName, Manifest, Moved, Read, Required, Revision,
-    Seam, SeamError, SeamResult, Seams, Source, Version, Why,
+    Held, HeldReports, IndexMeta, InstallationName, Manifest, Moved, Read, Required, Seam,
+    SeamError, SeamResult, Seams, Source, Version, Why,
 };
 use timber_verify::checking::{Chains, Checking, Versions};
 
 use crate::stored::{self, Stored};
-use crate::{History, Landed, BOUND, LOCAL};
+use crate::{landed, History, Landed, BOUND, LOCAL};
 
 pub use timber_verify::check::*;
 
@@ -151,9 +151,15 @@ impl<'a> Gathered<'a> {
     pub fn found(&self) -> SeamResult<Found> {
         let located = self.located()?;
         Ok(Found {
-            revision: located.revision.clone(),
+            revision: located.landed.revision().clone(),
             store: located.stored.name.clone(),
         })
+    }
+
+    /// The judging revision of the version's landing, as the landing named
+    /// it when the version was found, asked of it once.
+    pub fn judging(&self) -> SeamResult<landed::Judging> {
+        Ok(self.located()?.landed.judging())
     }
 
     /// The version read for judging ([`Judging::read`]).
@@ -212,11 +218,11 @@ pub fn judge(
 
 /// A version found for a move: its index and the store it is read in, as
 /// its record names them ([`stored`]), its version, and its tag's revision,
-/// landed.
+/// landed, with the judging revision its landing names.
 pub struct Located<'a> {
     pub stored: Stored<'a>,
     pub version: Version,
-    pub revision: Revision,
+    pub landed: Landed,
 }
 
 /// What `asked` names found, reading nothing of the version itself: its
@@ -260,10 +266,10 @@ pub fn locate<'a>(
                 format!("tag {tag} reached from {head}"),
             )
         })?;
-    Landed::check(seams.landing.as_ref(), branch, &revision)?;
+    let landed = Landed::check(seams.landing.as_ref(), branch, &revision)?;
     Ok(Located {
         stored,
         version: version.clone(),
-        revision,
+        landed,
     })
 }

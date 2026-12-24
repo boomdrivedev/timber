@@ -40,10 +40,10 @@ mod tests {
     use timber_fakes::FakeStore;
     use timber_seams::{
         ChannelId, ChannelName, ComponentName, CredentialName, Given, Installation,
-        InstallationName, RepositoryName, SeamError, SeamResult, Target,
+        InstallationName, OutputName, OutputSetting, RepositoryName, SeamError, SeamResult, Target,
     };
 
-    use super::super::definition::{Handed, Typed};
+    use super::super::definition::{Handed, Kind, Typed};
     use super::super::tests::{git_at, publish, refused};
     use super::super::Adapter;
     use super::*;
@@ -152,6 +152,11 @@ mod tests {
         assert_eq!(nix_cache.origin, "timber's own nix_cache");
         let settings: Vec<&str> = nix_cache.settings.keys().map(String::as_str).collect();
         assert_eq!(settings, ["attic", "build", "cachix", "list"]);
+        let kinds: Vec<Kind> = nix_cache.settings.values().map(|s| s.kind).collect();
+        assert_eq!(
+            kinds,
+            [Kind::String, Kind::String, Kind::String, Kind::Output]
+        );
         for optional in ["attic", "cachix"] {
             assert_eq!(
                 nix_cache.settings[optional].default,
@@ -210,7 +215,8 @@ mod tests {
         });
         let _git = git_at("r2", "");
         let target = target(&store);
-        let version = publish(&store, Some("r2"), &[("set-aarch64-darwin", "")], &[]);
+        let lists = [("set-aarch64-darwin", ""), ("swancloud-srv", "")];
+        let version = publish(&store, Some("r2"), &lists, &[]);
         target.apply(&on_cachix(), &version, &given()).unwrap();
         target.apply(&on_attic(), &version, &given()).unwrap();
 
@@ -303,6 +309,46 @@ mod tests {
             );
         }
         assert!(sh.calls().is_empty() && git.calls().is_empty());
+    }
+
+    // Requirement: Apply reads the version's list from its files
+
+    #[test]
+    fn a_list_that_is_a_path_runs_nothing() {
+        let store = FakeStore::new();
+        let sh = StandIn::quiet("sh");
+        let git = git_at("r2", "");
+        let target = target(&store);
+        let version = publish(&store, Some("r2"), &[("swancloud-srv", "")], &[]);
+        let mut installation = on_attic();
+        installation.settings["list"] = json!("../swancloud-srv");
+        let (what, said) = unread(target.apply(&installation, &version, &given()));
+        assert_eq!(what, "setting list of installation cache-darwin of flake");
+        assert!(said.contains("\"../swancloud-srv\""), "{said}");
+        assert!(sh.calls().is_empty() && git.calls().is_empty());
+    }
+
+    #[test]
+    fn a_version_without_the_list_runs_nothing() {
+        let store = FakeStore::new();
+        let sh = StandIn::quiet("sh");
+        let _git = git_at("r2", "");
+        let target = target(&store);
+        let version = publish(&store, Some("r2"), &[("set-aarch64-darwin", "")], &[]);
+        let said = refused(target.apply(&on_attic(), &version, &given()));
+        assert!(
+            said.contains("version 1.2.0") && said.contains("swancloud-srv"),
+            "{said}"
+        );
+        assert!(sh.calls().is_empty(), "sh was run");
+        assert_eq!(
+            target.outputs(&on_attic()),
+            Ok(vec![OutputSetting {
+                key: "list".into(),
+                required: true,
+                names: vec![OutputName::new("swancloud-srv")],
+            }])
+        );
     }
 
     // Requirement: Apply makes the flake in the checkout at the version's revision
