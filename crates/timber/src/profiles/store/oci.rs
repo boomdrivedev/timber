@@ -19,6 +19,7 @@
 //! the manifest's own type
 //! (timber-reads-a-renamed-key-as-made-and-refuses-it-where-a-person-writes-it).
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -255,6 +256,45 @@ pub(super) fn write(
             })
         }
     }
+}
+
+/// `manifest` in the form whose bytes are `digest`'s, under one set of
+/// names or the other, the size of each digest it names asked once; refused
+/// naming `digest` and the digest it has under the names that timber writes
+/// where neither form has it
+/// (bytes-are-written-only-under-their-own-digest).
+pub(super) fn write_at(
+    manifest: &Manifest,
+    digest: &Digest,
+    source: &Source,
+    size: &dyn Fn(&Digest) -> SeamResult<u64>,
+) -> SeamResult<Written> {
+    let asked = RefCell::new(BTreeMap::new());
+    let size = |named: &Digest| {
+        if let Some(size) = asked.borrow().get(named) {
+            return Ok(*size);
+        }
+        let size = size(named)?;
+        asked.borrow_mut().insert(named.clone(), size);
+        Ok(size)
+    };
+    let ours = write(manifest, &Names::BEFORE, source, &size)?;
+    let answered = Digest::of(&ours.bytes);
+    if answered == *digest {
+        return Ok(ours);
+    }
+    let other = write(manifest, &Names::TIMBER, source, &size)?;
+    if Digest::of(&other.bytes) == *digest {
+        return Ok(other);
+    }
+    Err(SeamError::refused(
+        source,
+        Why::OtherBytes {
+            expected: digest.clone(),
+            answered,
+        },
+        None,
+    ))
 }
 
 /// What `bytes`, written as `media_type`, say: an artifact's config and

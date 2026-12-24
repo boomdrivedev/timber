@@ -22,6 +22,7 @@ use crate::{Fake, NOW, PROFILE};
 pub enum StoreOp {
     PutBytes,
     PutArtifact,
+    PutCopy,
     Attach,
     ClaimsOf,
     Name,
@@ -156,6 +157,27 @@ impl Store for FakeStore {
             json!({ "manifest": manifest }),
             format!("the put of {digest}"),
             |s, _| Ok(s.hold(digest, Held::Manifest(manifest.clone()))),
+        )
+    }
+
+    /// The fake writes one form, so any digest but its own is refused.
+    fn put_copy(&self, manifest: &Manifest, digest: &Digest) -> SeamResult<Put> {
+        let answered = Digest::of(&canonical(manifest));
+        self.ask(
+            StoreOp::PutCopy,
+            json!({ "manifest": manifest, "digest": digest }),
+            format!("the put of {digest}"),
+            |s, source| {
+                if answered != *digest {
+                    let expected = digest.clone();
+                    return Err(SeamError::refused(
+                        source,
+                        Why::OtherBytes { expected, answered },
+                        None,
+                    ));
+                }
+                Ok(s.hold(answered, Held::Manifest(manifest.clone())))
+            },
         )
     }
 

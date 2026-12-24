@@ -56,7 +56,11 @@ fn puts(world: &World) -> Vec<StoreOp> {
         .filter(|op| {
             matches!(
                 op,
-                StoreOp::PutBytes | StoreOp::PutArtifact | StoreOp::Attach | StoreOp::Name
+                StoreOp::PutBytes
+                    | StoreOp::PutArtifact
+                    | StoreOp::PutCopy
+                    | StoreOp::Attach
+                    | StoreOp::Name
             )
         })
         .collect()
@@ -159,7 +163,11 @@ fn none_offered_since(world: &World, since: usize) {
         .filter(|op| {
             matches!(
                 op,
-                StoreOp::PutBytes | StoreOp::PutArtifact | StoreOp::Attach | StoreOp::Name
+                StoreOp::PutBytes
+                    | StoreOp::PutArtifact
+                    | StoreOp::PutCopy
+                    | StoreOp::Attach
+                    | StoreOp::Name
             )
         })
         .collect();
@@ -809,9 +817,10 @@ fn a_version_held_under_its_bare_tag_is_named_the_new_way_at_the_same_index() {
     assert_eq!(second, first);
     let calls = world.fakes.store.calls()[before..].to_vec();
     assert!(
-        !calls
-            .iter()
-            .any(|c| matches!(c.op, StoreOp::PutBytes | StoreOp::PutArtifact)),
+        !calls.iter().any(|c| matches!(
+            c.op,
+            StoreOp::PutBytes | StoreOp::PutArtifact | StoreOp::PutCopy
+        )),
         "something was put: {calls:?}"
     );
     assert_eq!(

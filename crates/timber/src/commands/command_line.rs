@@ -809,7 +809,12 @@ fn a_push_in_a_checkout_whose_run_left_nothing_writes_nothing_and_exits_0() {
         .calls()
         .into_iter()
         .map(|c| c.op)
-        .filter(|op| matches!(op, StoreOp::PutBytes | StoreOp::PutArtifact | StoreOp::Name))
+        .filter(|op| {
+            matches!(
+                op,
+                StoreOp::PutBytes | StoreOp::PutArtifact | StoreOp::PutCopy | StoreOp::Name
+            )
+        })
         .collect();
     assert_eq!(puts, [], "the store was asked to put something");
 }

@@ -1594,17 +1594,21 @@ impl Registry {
         }
     }
 
-    /// `manifest` in its OCI form under `names`, each digest it names asked
-    /// after in `own`, absent naming the first not held.
-    fn written(&self, own: &str, manifest: &Manifest, names: &Names) -> SeamResult<oci::Written> {
-        let size = |digest: &Digest| -> SeamResult<u64> {
+    /// The size of a digest that `manifest` names, asked after in `own`: a
+    /// blob's for an artifact, a manifest's for an index, and absent naming
+    /// one not held.
+    fn size_in<'a>(
+        &'a self,
+        own: &'a str,
+        manifest: &'a Manifest,
+    ) -> impl Fn(&Digest) -> SeamResult<u64> + 'a {
+        move |digest| {
             let held = match manifest {
                 Manifest::Artifact { .. } => self.blob_size(own, digest)?,
                 Manifest::Index(_) => self.manifest_head(own, digest.as_str())?.map(|(_, s, _)| s),
             };
             held.ok_or_else(|| SeamError::absent(&self.source, digest.to_string()))
-        };
-        oci::write(manifest, names, &self.source, &size)
+        }
     }
 
     /// `written` held in `own`: its config put, and the manifest put by its
@@ -1902,7 +1906,23 @@ impl Store for Registry {
     fn put_artifact(&self, manifest: &Manifest) -> SeamResult<Put> {
         let own = self.own()?;
         let component = self.component_of(manifest)?;
-        let written = self.written(own, manifest, &Names::BEFORE)?;
+        let written = oci::write(
+            manifest,
+            &Names::BEFORE,
+            &self.source,
+            &self.size_in(own, manifest),
+        )?;
+        self.put_written(own, component, written)
+    }
+
+    /// The manifest written under the set of names whose bytes are
+    /// `digest`'s, and held as [`Registry::put_artifact`] holds one;
+    /// refused before anything is put where neither set's are.
+    fn put_copy(&self, manifest: &Manifest, digest: &Digest) -> SeamResult<Put> {
+        let own = self.own()?;
+        let component = self.component_of(manifest)?;
+        let size = self.size_in(own, manifest);
+        let written = oci::write_at(manifest, digest, &self.source, &size)?;
         self.put_written(own, component, written)
     }
 
@@ -3168,7 +3188,7 @@ mod tests {
     /// own, bound for `acme/site` and the build profile `moon`, and one
     /// at a host no one serves, which `unreachable` makes the rig's.
     struct StubRig {
-        _stub: Stub,
+        stub: Stub,
         live: Registry,
         dead: Registry,
         down: std::cell::Cell<bool>,
@@ -3184,7 +3204,7 @@ mod tests {
                     .unwrap()
                     .for_repository(Ok(repository("acme", "site")))
                     .bound_for("moon", false),
-                _stub: stub,
+                stub,
                 down: std::cell::Cell::new(false),
             }
         }
@@ -3203,6 +3223,10 @@ mod tests {
             } else {
                 &self.live
             }
+        }
+
+        fn another(&self) -> Box<dyn Store> {
+            Box::new(store_for(&self.stub, "acme", "copy"))
         }
 
         fn unreachable(&self) -> String {
@@ -4788,7 +4812,8 @@ mod tests {
         )
         .unwrap();
         let put = |manifest: &Manifest| {
-            let written = store.written(own, manifest, names).unwrap();
+            let size = store.size_in(own, manifest);
+            let written = oci::write(manifest, names, &store.source, &size).unwrap();
             let component = store.component_of(manifest).unwrap();
             store.put_written(own, component, written).unwrap().digest
         };
@@ -5042,5 +5067,152 @@ mod tests {
                 }
             }
         }
+    }
+
+    // Requirement: The store holds a copied manifest under the digest it has
+
+    /// The index and the artifact of a version of either set of names, read
+    /// from one repository and put as copies into another, are held at their
+    /// digests in the bytes they had.
+    #[test]
+    fn named_copy_of_either_set_is_held_in_a_registry_at_its_digest() {
+        for names in Names::ALL {
+            let stub = Stub::start(Behaviour::default(), &[]);
+            let (from, to) = (store(&stub), store_for(&stub, "acme", "copy"));
+            let index = version_under(&from, names, "web", "1.3.0");
+            let Held::Manifest(manifest @ Manifest::Index(_)) = from.read(&index).unwrap() else {
+                panic!("the index was read as another thing")
+            };
+            let Manifest::Index(meta) = &manifest else {
+                unreachable!()
+            };
+            let at = meta.artifacts()[0].digest.clone();
+            let Held::Manifest(artifact) = from.read(&at).unwrap() else {
+                panic!("the artifact was read as bytes")
+            };
+            to.put_bytes(b"1.3.0").unwrap();
+            for (manifest, digest) in [(&artifact, &at), (&manifest, &index)] {
+                let put = to.put_copy(manifest, digest).unwrap();
+                assert_eq!((&put.digest, put.held_already), (digest, false));
+                assert!(to.put_copy(manifest, digest).unwrap().held_already);
+                let held =
+                    |repository: &str| stub.held(repository).unwrap().manifests[digest].1.clone();
+                assert_eq!(held("acme/store/acme/copy"), held(OWN));
+            }
+            let component = stub.held("acme/store/acme/copy/web").unwrap();
+            assert!(component.manifests.contains_key(&index));
+        }
+    }
+
+    #[test]
+    fn named_copy_of_neither_set_is_refused_by_a_registry_with_nothing_written() {
+        let stub = Stub::start(Behaviour::default(), &[]);
+        let site = store(&stub);
+        let index = version_under(&site, &Names::BEFORE, "web", "1.3.0");
+        let Held::Manifest(manifest) = site.read(&index).unwrap() else {
+            panic!("the index was read as bytes")
+        };
+        let (since, other) = (stub.asked().len(), Digest::of(b"other bytes"));
+        match site.put_copy(&manifest, &other) {
+            Err(SeamError::Refused(r)) => assert_eq!(
+                r.why,
+                Why::OtherBytes {
+                    expected: other,
+                    answered: index
+                }
+            ),
+            answer => panic!("a copy at another digest answered {answer:?}"),
+        }
+        assert_eq!(writes(&stub, since), Vec::<String>::new());
+    }
+
+    // Requirement: A copy keeps the names a version was pushed under
+
+    use super::super::layout::tests::{fresh, put_under, put_with_an_unread_annotation};
+
+    /// An artifact of `site` held in `layout` under `names`, and the index
+    /// of the version 1.3.0 naming it, not put.
+    fn site_in(layout: &super::super::Layout, names: &Names) -> (Digest, Manifest) {
+        let layer = layout.put_bytes(b"site").unwrap().digest;
+        let artifact = Manifest::Artifact {
+            meta: meta("eco", "site"),
+            layers: vec![layer],
+        };
+        let digest = put_under(layout, names, &artifact);
+        let index = IndexMeta::new(
+            ComponentName::new(REPOSITORY_COMPONENT),
+            Version::new("1.3.0"),
+            vec![Artifact {
+                digest: digest.clone(),
+                meta: meta("eco", "site"),
+            }],
+        );
+        (digest, Manifest::Index(index.unwrap()))
+    }
+
+    /// `v1.3.0` copied from `layout` into `registry` by the core's copy.
+    fn copied(
+        layout: &super::super::Layout,
+        registry: &Registry,
+    ) -> SeamResult<timber_core::Copied> {
+        timber_core::copy(
+            timber_core::End {
+                store: layout,
+                source: layout.source(),
+            },
+            timber_core::End {
+                store: registry,
+                source: registry.source(),
+            },
+            &Name::new("v1.3.0"),
+        )
+    }
+
+    /// A version that a layout holds under either set of names is copied
+    /// into a registry at the layout's digests, with its claim.
+    #[test]
+    fn named_version_of_either_set_is_copied_at_its_digests() {
+        for names in Names::ALL {
+            let ((_dir, layout), stub) = (fresh(), Stub::start(Behaviour::default(), &[]));
+            let site = store(&stub);
+            let (artifact, index) = site_in(&layout, names);
+            let index = put_under(&layout, names, &index);
+            layout.attach(&index, &claim("it passed")).unwrap();
+            layout.name(&Name::new("v1.3.0"), &index, None).unwrap();
+
+            assert_eq!(copied(&layout, &site).unwrap().index, index);
+            let held = stub.held(OWN).unwrap();
+            assert!(held.manifests.contains_key(&artifact));
+            assert!(held.manifests.contains_key(&index));
+            assert_eq!(site.resolve(&Name::new("v1.3.0")), Ok(index.clone()));
+            assert_eq!(site.read(&index), layout.read(&index));
+            assert_eq!(site.claims_of(&index), Ok(vec![claim("it passed")]));
+        }
+    }
+
+    /// An index whose bytes carry an annotation that timber does not read is
+    /// not copied: the refusal names its digest and the one that timber
+    /// would write, and the registry holds no index.
+    #[test]
+    fn named_version_whose_index_holds_an_unread_annotation_is_refused() {
+        let ((_dir, layout), stub) = (fresh(), Stub::start(Behaviour::default(), &[]));
+        let site = store(&stub);
+        let (artifact, index) = site_in(&layout, &Names::BEFORE);
+        let at = put_with_an_unread_annotation(&layout, &Names::BEFORE, &index);
+        layout.name(&Name::new("v1.3.0"), &at, None).unwrap();
+        let ours = put_under(&layout, &Names::BEFORE, &index);
+        match copied(&layout, &site) {
+            Err(SeamError::Refused(r)) => assert_eq!(
+                r.why,
+                Why::OtherBytes {
+                    expected: at,
+                    answered: ours
+                }
+            ),
+            answer => panic!("an index of neither form answered {answer:?}"),
+        }
+        let held = stub.held(OWN).unwrap();
+        assert_eq!(held.manifests.keys().collect::<Vec<_>>(), [&artifact]);
+        assert!(held.tags.is_empty());
     }
 }

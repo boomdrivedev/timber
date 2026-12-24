@@ -26,6 +26,9 @@ impl Store for NeverHeldAlready {
     fn put_artifact(&self, manifest: &Manifest) -> SeamResult<Put> {
         self.inner.put_artifact(manifest)
     }
+    fn put_copy(&self, manifest: &Manifest, digest: &Digest) -> SeamResult<Put> {
+        self.inner.put_copy(manifest, digest)
+    }
     fn attach(&self, subject: &Digest, attestation: &Envelope) -> SeamResult<Put> {
         self.inner.attach(subject, attestation)
     }
@@ -79,9 +82,22 @@ impl StoreRig for NeverHeldAlreadyRig {
         &self.store
     }
 
+    fn another(&self) -> Box<dyn Store> {
+        Box::new(FakeStore::new())
+    }
+
     fn unreachable(&self) -> String {
         use StoreOp::*;
-        for op in [PutBytes, PutArtifact, Attach, ClaimsOf, Name, Resolve, Read] {
+        for op in [
+            PutBytes,
+            PutArtifact,
+            PutCopy,
+            Attach,
+            ClaimsOf,
+            Name,
+            Resolve,
+            Read,
+        ] {
             self.store
                 .inner
                 .fault(op, Fault::Unreadable(WORDS.into()), Times::UntilHealed);

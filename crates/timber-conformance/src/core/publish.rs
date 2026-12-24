@@ -998,6 +998,9 @@ macro_rules! delegate {
             fn put_artifact(&self, manifest: &Manifest) -> SeamResult<Put> {
                 self.put_artifact_as(manifest)
             }
+            fn put_copy(&self, manifest: &Manifest, digest: &Digest) -> SeamResult<Put> {
+                self.0.put_copy(manifest, digest)
+            }
             fn attach(&self, subject: &Digest, attestation: &Envelope) -> SeamResult<Put> {
                 self.0.attach(subject, attestation)
             }

@@ -115,6 +115,14 @@ impl Store for AsARegistry {
             .insert(put.digest.clone(), meta.clone());
         Ok(put)
     }
+    fn put_copy(&self, manifest: &Manifest, digest: &Digest) -> SeamResult<Put> {
+        match manifest {
+            Manifest::Index(meta) if Digest::of(&index_bytes(meta)) == *digest => {
+                self.put_artifact(manifest)
+            }
+            _ => self.held.put_copy(manifest, digest),
+        }
+    }
     fn attach(&self, subject: &Digest, attestation: &Envelope) -> SeamResult<Put> {
         self.held.attach(subject, attestation)
     }

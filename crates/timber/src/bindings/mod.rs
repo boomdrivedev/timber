@@ -821,6 +821,10 @@ impl Store for Unopened {
         Err(self.not.clone())
     }
 
+    fn put_copy(&self, _: &Manifest, _: &Digest) -> SeamResult<Put> {
+        Err(self.not.clone())
+    }
+
     fn attach(&self, _: &Digest, _: &Envelope) -> SeamResult<Put> {
         Err(self.not.clone())
     }

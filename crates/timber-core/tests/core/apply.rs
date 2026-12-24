@@ -956,7 +956,11 @@ fn an_apply_moves_no_name_appends_nothing_and_writes_only_its_report_beside_the_
         .filter(|c| {
             matches!(
                 c.op,
-                StoreOp::PutBytes | StoreOp::PutArtifact | StoreOp::Attach | StoreOp::Name
+                StoreOp::PutBytes
+                    | StoreOp::PutArtifact
+                    | StoreOp::PutCopy
+                    | StoreOp::Attach
+                    | StoreOp::Name
             )
         })
         .map(|c| (c.op, c.given["subject"].clone()))

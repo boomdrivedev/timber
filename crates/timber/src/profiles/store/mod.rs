@@ -205,6 +205,10 @@ impl Store for Unmade {
         self.layout()?.put_artifact(manifest)
     }
 
+    fn put_copy(&self, manifest: &Manifest, digest: &Digest) -> SeamResult<Put> {
+        self.layout()?.put_copy(manifest, digest)
+    }
+
     fn attach(&self, subject: &Digest, attestation: &Envelope) -> SeamResult<Put> {
         self.layout()?.attach(subject, attestation)
     }

@@ -272,6 +272,15 @@ impl Store for Layout {
         self.put_written(&marker, written)
     }
 
+    /// The manifest written under the set of names whose bytes are
+    /// `digest`'s, as [`Layout::put_artifact`] writes one; refused before
+    /// anything is written where neither set's are.
+    fn put_copy(&self, manifest: &Manifest, digest: &Digest) -> SeamResult<Put> {
+        let marker = self.opened()?;
+        let written = oci::write_at(manifest, digest, &self.source, &|d| self.blob_size(d))?;
+        self.put_written(&marker, written)
+    }
+
     /// The envelope's canonical JSON held under its own digest, and one
     /// entry in `index.json` naming it, annotated with `subject`; absent
     /// when `subject` is not held, since an attestation is never kept
@@ -591,11 +600,77 @@ pub(super) mod tests {
     }
 
     /// `manifest` held in `layout` under `names`.
-    fn put_under(layout: &Layout, names: &Names, manifest: &Manifest) -> Digest {
+    pub(crate) fn put_under(layout: &Layout, names: &Names, manifest: &Manifest) -> Digest {
         let marker = layout.opened().unwrap();
         let written =
             oci::write(manifest, names, &layout.source, &|d| layout.blob_size(d)).unwrap();
         layout.put_written(&marker, written).unwrap().digest
+    }
+
+    /// The index `index` held in `layout` under `names`, its bytes carrying
+    /// one annotation more, which timber does not read.
+    pub(crate) fn put_with_an_unread_annotation(
+        layout: &Layout,
+        names: &Names,
+        index: &Manifest,
+    ) -> Digest {
+        let marker = layout.opened().unwrap();
+        let mut written =
+            oci::write(index, names, &layout.source, &|d| layout.blob_size(d)).unwrap();
+        let mut json: serde_json::Value = serde_json::from_slice(&written.bytes).unwrap();
+        json["annotations"]["org.example.later"] = "a later word".into();
+        written.bytes = serde_json::to_vec(&json).unwrap();
+        layout.put_written(&marker, written).unwrap().digest
+    }
+
+    /// A manifest of either set of names, read from one layout and put as a
+    /// copy into another, is held at its digest in the bytes it had.
+    #[test]
+    fn named_copy_of_either_set_is_held_in_a_layout_at_its_digest() {
+        for names in Names::ALL {
+            let ((_a, from), (_b, to)) = (fresh(), fresh());
+            let index = Manifest::Index(site_index(&from));
+            let Manifest::Index(meta) = &index else {
+                unreachable!()
+            };
+            to.put_bytes(b"site").unwrap();
+            let artifact = from.read(&meta.artifacts()[0].digest).unwrap();
+            let Held::Manifest(artifact) = artifact else {
+                panic!("the artifact was read as bytes")
+            };
+            // The index names the artifact under the names of before.
+            to.put_artifact(&artifact).unwrap();
+            for manifest in [&artifact, &index] {
+                let at = put_under(&from, names, manifest);
+                let read = from.read(&at).unwrap();
+                assert_eq!(read, Held::Manifest(manifest.clone()));
+                let put = to.put_copy(manifest, &at).unwrap();
+                assert_eq!(put.digest, at);
+                assert!(to.put_copy(manifest, &at).unwrap().held_already);
+                assert_eq!(to.read_blob(&at), from.read_blob(&at));
+                assert_eq!(to.read(&at), Ok(read));
+            }
+        }
+    }
+
+    #[test]
+    fn named_copy_of_neither_set_is_refused_by_a_layout_with_nothing_written() {
+        let (_dir, layout) = fresh();
+        let index = Manifest::Index(site_index(&layout));
+        let before = files(&layout);
+        let other = Digest::of(b"other bytes");
+        let answered = match layout.put_copy(&index, &other) {
+            Err(SeamError::Refused(r)) => match r.why {
+                Why::OtherBytes { expected, answered } => {
+                    assert_eq!(expected, other);
+                    answered
+                }
+                why => panic!("refused for {why:?}"),
+            },
+            answer => panic!("a copy at another digest answered {answer:?}"),
+        };
+        assert_eq!(files(&layout), before);
+        assert_eq!(layout.put_artifact(&index).unwrap().digest, answered);
     }
 
     /// An envelope of the words `words`.

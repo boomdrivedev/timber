@@ -728,6 +728,9 @@ impl Store for BeforeNotes {
         let index = IndexMeta::new(meta.component().clone(), meta.version().clone(), outputs);
         self.0.put_artifact(&Manifest::Index(index.unwrap()))
     }
+    fn put_copy(&self, manifest: &Manifest, digest: &Digest) -> SeamResult<Put> {
+        self.0.put_copy(manifest, digest)
+    }
     fn attach(&self, subject: &Digest, attestation: &Envelope) -> SeamResult<Put> {
         self.0.attach(subject, attestation)
     }
@@ -774,6 +777,9 @@ impl Store for BeforeLinks {
     }
     fn put_artifact(&self, manifest: &Manifest) -> SeamResult<Put> {
         self.0.put_artifact(manifest)
+    }
+    fn put_copy(&self, manifest: &Manifest, digest: &Digest) -> SeamResult<Put> {
+        self.0.put_copy(manifest, digest)
     }
     fn attach(&self, subject: &Digest, attestation: &Envelope) -> SeamResult<Put> {
         let link = Claim::from_envelope(attestation).is_some_and(|c| c.kind == ClaimKind::Link);

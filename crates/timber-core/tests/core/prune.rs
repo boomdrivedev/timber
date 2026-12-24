@@ -138,6 +138,9 @@ impl Store for Listing {
     fn put_artifact(&self, _: &Manifest) -> SeamResult<Put> {
         unreachable!("prune put an artifact")
     }
+    fn put_copy(&self, _: &Manifest, _: &Digest) -> SeamResult<Put> {
+        unreachable!("prune put a copy")
+    }
     fn attach(&self, _: &Digest, _: &Envelope) -> SeamResult<Put> {
         unreachable!("prune attached a claim")
     }
