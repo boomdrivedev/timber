@@ -1493,6 +1493,27 @@ not:
 It reads no bindings file, opens no key, credential or store, reaches no
 network and runs no program, so it runs in any checkout.
 
+**Keys that timber does not know.** A key that timber does not know, in
+any table of the file, is refused by its table and its name, with the
+closest key that timber knows there:
+
+```console
+$ timber check
+.config/timber.toml: [channels.stable] names aprovers, which timber does not know: write approvers in its place
+```
+
+Every command that reads the policy at the branch's head refuses such a
+file whole, so a misspelled `approvers` never leaves a channel without the
+people who sign for it. The names that you choose stay free: a component,
+a channel, an installation, a signer, a root, an output, an adapter, and
+each setting under `target`, which its adapter judges. A revision older than
+the branch's head still reads, as if the key were not written, and the
+answer names the key:
+
+```text
+left out of the policy at 4f2a91c03b7d5e60812f9a4c7be3d1605a8c2e94: [channels.stable] aprovers, which timber does not know (approvers is the closest)
+```
+
 It refuses each part of the policy that an apply reads and cannot take:
 
 - the components and the version rule;

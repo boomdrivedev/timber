@@ -6,6 +6,8 @@
 //! released version reading back whole after prune is the conformance
 //! suite's scenario.
 
+use crate::common::Fixture;
+use crate::world::{misspelled, World};
 use proptest::prelude::*;
 use timber_core::{cache_name, prune, Fate, PruneAsk};
 use timber_fakes::{FakeStore, Fakes, Fault, LandingOp, PolicyOp, StoreOp, Times};
@@ -246,7 +248,9 @@ proptest! {
             repushed: only(Kind::Repushed),
         });
 
-        let answer = prune(&seams, &PruneAsk { branch: main.clone(), revision: revision.clone(), now: NOW });
+        let fixture = Fixture::new();
+        let history = fixture.repo("repo").history();
+        let answer = prune(&seams, &history, &PruneAsk { branch: main.clone(), revision: revision.clone(), now: NOW });
 
         let asked: Vec<(StoreOp, serde_json::Value)> = store.calls()[since..]
             .iter()
@@ -338,4 +342,34 @@ proptest! {
             }
         }
     }
+}
+
+/// A prune at the head, whose policy holds a key that timber does not
+/// know, is unreadable and removes nothing; below the head it removes each
+/// entry past its time and names the key.
+#[test]
+fn unknown_key_asked_of_a_prune_is_refused_at_the_head_and_named_below_it() {
+    let world = World::new();
+    let keys = misspelled(&world.fakes.policy, &world.head);
+    let build = BuildId::new("b7e1");
+    let digest = entry(&world.fakes.store, &build, None);
+    let ask = PruneAsk {
+        branch: world.main.clone(),
+        revision: world.head.clone(),
+        now: NOW,
+    };
+    let answer = prune(&world.fakes.seams(), &world.history(), &ask);
+    assert!(
+        matches!(answer, Err(SeamError::Unreadable(_))),
+        "{answer:?}"
+    );
+    assert_eq!(world.fakes.store.resolve(&cache_name(&build)), Ok(digest));
+
+    world.next("fix: the key");
+    let pruned = prune(&world.fakes.seams(), &world.history(), &ask).unwrap();
+    assert_eq!(pruned.unknown_keys, keys);
+    assert_eq!(pruned.entries.len(), 1);
+    assert!(world.fakes.store.resolve(&cache_name(&build)).is_err());
+    let json = serde_json::to_value(&pruned).unwrap();
+    assert_eq!(json["unknown_keys"][0]["key"], "aprovers", "{json}");
 }

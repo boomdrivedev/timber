@@ -133,7 +133,7 @@ pub use timber_verify::export;
 // too, which a follower's check runs over signed records; the core names
 // each where it always has.
 pub use timber_verify::landed::{
-    self, channels_at, policy_at, policy_channels_at, At, Judging, Landed,
+    self, also, as_of, channels_at, policy_at, policy_channels_at, At, Judging, Landed,
 };
 pub use timber_verify::provenance::{self, *};
 pub use timber_verify::reports::*;

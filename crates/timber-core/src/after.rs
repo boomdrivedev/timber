@@ -66,7 +66,8 @@ use serde_json::{json, Value};
 use timber_seams::{
     Act, Asker, Audience, Branch, Cause, ChannelId, Claim, ClaimKind, ComponentName,
     DeclaredChannel, DeclaredInstallation, Digest, DriveStore, Envelope, InstallationName, Moved,
-    NamedSigner, Promotion, Required, Seam, SeamError, SeamResult, Seams, SignerId, Source, Why,
+    NamedSigner, Promotion, Required, Seam, SeamError, SeamResult, Seams, SignerId, Source,
+    UnknownKey, Why,
 };
 
 use crate::check::{self, Asked, Chained, Count, Gathered, Subject};
@@ -296,7 +297,13 @@ pub enum After {
     /// The version judged wants a requirement that may yet hold: named,
     /// with the version and for a soak the time it ran; nothing was
     /// signed, appended or recorded (57).
-    Waits(timber_seams::Waits),
+    Waits {
+        #[serde(flatten)]
+        waits: timber_seams::Waits,
+        /// Each key that a policy below the head was read without.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        unknown_keys: Vec<UnknownKey>,
+    },
 }
 
 /// The channels an `after` makes, in the order the channels answer lists
@@ -389,7 +396,7 @@ fn reports_followed(
     // (a-channel-is-its-component-and-its-name).
     let head = history.head(&ask.branch)?;
     let at_head = Landed::check(seams.landing.as_ref(), &ask.branch, &head)?;
-    let declared = declared(seams, &at_head)?;
+    let declared = declared(seams.policy.as_ref(), &at_head)?;
     let component = chosen(&declared, ask.component.as_ref(), &head)?;
     refusing.component = Some(component.name.clone());
     let mut left: Vec<DeclaredChannel> = channels_at(seams.policy.as_ref(), &at_head)?
@@ -639,10 +646,8 @@ fn on_requirements(
                 acted: true,
             },
         );
-        match gathered
-            .read()?
-            .judge_own(&gathered.checking(), &required)?
-        {
+        let judging = gathered.read()?;
+        match judging.judge_own(&gathered.checking(), &required)? {
             (Count::Counted { .. }, met) => {
                 let cause = Cause::Requirements(std::iter::once(promotion).chain(met).collect());
                 return policys_move(&to, &cause, refusing);
@@ -660,6 +665,7 @@ fn on_requirements(
                     artifact,
                     wanting,
                     why,
+                    unknown_keys: judging.unknown_keys.clone(),
                 });
             }
         }

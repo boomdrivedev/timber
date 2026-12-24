@@ -897,7 +897,7 @@ fn pruned(world: &FakeWorld, revision: &Revision) -> Pruned {
         revision: revision.clone(),
         now: NOW,
     };
-    ok(prune(&world.seams(), &ask), "the prune")
+    ok(prune(&world.seams(), &world.history(), &ask), "the prune")
 }
 
 /// What became of the entry of `build`.

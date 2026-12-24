@@ -507,9 +507,12 @@ fn landed(world: &World) -> Landed {
 /// handed back only where it carried.
 fn rooted(world: &World) -> SeamResult<Option<Rooted>> {
     let landed = landed(world);
+    let seams = world.fakes.seams();
     let read = carry::root(
-        &world.fakes.seams(),
+        &seams,
         &world.history(),
+        seams.policy.as_ref(),
+        seams.policy.as_ref(),
         &landed,
         &landed.judging(),
     )?;

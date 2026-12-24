@@ -15,13 +15,13 @@ use serde::{Serialize, Serializer};
 use timber_seams::{
     Artifact, Asker, Audience, Branch, Claim, ClaimKind, Component, ComponentName, Declarations,
     DeclaredChannel, Digest, Envelope, Held, Manifest, Promotion, Revision, Seam, SeamError,
-    SeamResult, Seams, Source, Store, Version,
+    SeamResult, Seams, Source, Store, UnknownKey, Version,
 };
 
 use crate::promotion::listed;
 use crate::{
-    answer_json, channels_at, check, counted, declared, landed, merged, stored, tell, At, History,
-    Landed, Names, Provenance, SignerEntries, Told, BOUND, LOCAL, NOTES,
+    also, answer_json, as_of, channels_at, check, counted, declared, landed, merged, stored, tell,
+    At, History, Landed, Names, Provenance, SignerEntries, Told, BOUND, LOCAL, NOTES,
 };
 
 /// What verify is asked: the version, of the one component named or the
@@ -61,6 +61,13 @@ pub struct Verified {
     /// (a-versions-notes-are-rendered-by-the-version-rules-tool).
     #[serde(serialize_with = "notes_json", skip_serializing_if = "Option::is_none")]
     pub notes: Option<SeamResult<VerifiedNotes>>,
+    /// Each key that timber does not know and that a policy below the
+    /// branch's head was read without: at the judging revision, at the
+    /// revision of a move that counted a claim, or the counted policy of a
+    /// person's move
+    /// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unknown_keys: Vec<UnknownKey>,
 }
 
 /// A version's notes as verify shows them: the digest of their artifact,
@@ -100,7 +107,7 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> SeamResult<V
     // The component, as the branch's head declares it.
     let head = history.head(&ask.branch)?;
     let at_head = Landed::check(seams.landing.as_ref(), &ask.branch, &head)?;
-    let declared = declared(seams, &at_head)?;
+    let declared = declared(seams.policy.as_ref(), &at_head)?;
     let component = chosen(&declared, ask.component.as_ref(), &head)?;
     let tag = format!("{}{}", component.prefix, ask.version);
 
@@ -136,13 +143,19 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> SeamResult<V
         other => (other.clone(), &judging),
     };
     let policy_at = read_at.revision().clone();
+    let policy = as_of(seams.policy.as_ref(), &head, &policy_at);
     let required =
-        landed::policy_at(seams.policy.as_ref(), read_at, &audience).map_err(|not| match not {
+        landed::policy_at(policy.as_ref(), read_at, &audience).map_err(|not| match not {
             SeamError::Absent(a) => {
                 SeamError::absent(&a.source, format!("{} at {policy_at}", a.what))
             }
             other => other,
         })?;
+    let mut unknown_keys = if policy_at == head {
+        Vec::new()
+    } else {
+        policy.unknown_keys(&policy_at)?
+    };
 
     // The signers it names, one each, with all it lets each claim, and the
     // entry each claim is told by.
@@ -151,7 +164,7 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> SeamResult<V
         signers: &signers,
         read_at: &policy_at,
     };
-    let entries = counted_entries(
+    let (entries, left_out) = counted_entries(
         seams,
         history,
         &at_head,
@@ -159,6 +172,7 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> SeamResult<V
         &index,
         &policy_at,
     )?;
+    also(&mut unknown_keys, left_out);
 
     // The index and each artifact, each attestation told.
     let Held::Manifest(Manifest::Index(meta)) = store.read(&index)? else {
@@ -220,6 +234,7 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> SeamResult<V
         audience,
         claims,
         notes,
+        unknown_keys,
     })
 }
 
@@ -234,7 +249,8 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> SeamResult<V
 /// the drive store answers as last read serves, since verify moves nothing;
 /// one it cannot read ends verify unreadable
 /// (each-check-of-a-move-works-out-the-acceptance,
-/// a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
+/// a-read-of-what-timber-holds-reaches-no-signer-and-no-target). Beside
+/// them, each key that a policy below the head was read without.
 fn counted_entries(
     seams: &Seams,
     history: &History,
@@ -242,10 +258,11 @@ fn counted_entries(
     component: &ComponentName,
     index: &Digest,
     read_at: &Revision,
-) -> SeamResult<SignerEntries> {
+) -> SeamResult<(SignerEntries, Vec<UnknownKey>)> {
     let policy = seams.policy.as_ref();
     let mut entries = SignerEntries::at_head(policy, at_head.revision(), read_at)?;
     let mut counting: Vec<(Promotion, Landed)> = Vec::new();
+    let mut unknown_keys = Vec::new();
     // The last given that counted a claim says its entry, so the channels
     // are taken from the last, and the moves sorted by their moment after.
     for channel in channels_at(policy, at_head)?.iter().rev() {
@@ -265,11 +282,14 @@ fn counted_entries(
                 continue;
             }
             let landed = match counts(seams, history, at_head, channel, envelope, &promotion) {
-                Ok(()) => Landed::check(
-                    seams.landing.as_ref(),
-                    at_head.branch(),
-                    &promotion.policy.revision,
-                ),
+                Ok(left_out) => {
+                    also(&mut unknown_keys, left_out);
+                    Landed::check(
+                        seams.landing.as_ref(),
+                        at_head.branch(),
+                        &promotion.policy.revision,
+                    )
+                }
                 Err(not) => Err(not),
             };
             match landed {
@@ -283,14 +303,16 @@ fn counted_entries(
     for (promotion, landed) in &counting {
         entries.counted_by(policy, landed, &promotion.policy.claims)?;
     }
-    Ok(entries)
+    also(&mut unknown_keys, entries.unknown_keys().to_vec());
+    Ok((entries, unknown_keys))
 }
 
 /// Whether `envelope`, a move of `channel` holding `promotion`, counts by
 /// its signature as an apply tells it: made by one the channel's policy at
 /// the head names for its kind, a person's by a counted approver, and in
 /// the run its kind asks; refused as the check of it refuses otherwise. The
-/// signed policies serve as last read, as `timber policy` reads them
+/// signed policies serve as last read, as `timber policy` reads them, and
+/// each key that the counted policy was read without is the answer
 /// (a-channel-move-is-signed-by-whoever-makes-it,
 /// a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
 fn counts(
@@ -300,10 +322,10 @@ fn counts(
     channel: &DeclaredChannel,
     envelope: &Envelope,
     promotion: &Promotion,
-) -> SeamResult<()> {
+) -> SeamResult<Vec<UnknownKey>> {
     let of = Audience::Channel(channel.channel.clone());
     let required = landed::policy_at(seams.policy.as_ref(), at_head, &of)?;
-    let (asker, made) = if promotion.asker == Some(Asker::Person) {
+    let (asker, made, unknown_keys) = if promotion.asker == Some(Asker::Person) {
         let approvers = counted::counted_from(
             seams,
             history,
@@ -312,20 +334,23 @@ fn counts(
             &required,
             &|| counted::signed_policies(seams).map(|held| held.signed),
         )?;
-        counted::signed(
+        let (asker, made) = counted::signed(
             seams, &approvers, channel, &required, envelope, promotion, None,
-        )?
+        )?;
+        (asker, made, approvers.unknown_keys)
     } else {
-        check::signed(
+        let (asker, made) = check::signed(
             &seams.signers,
             channel,
             &required,
             envelope,
             promotion,
             None,
-        )?
+        )?;
+        (asker, made, Vec::new())
     };
-    check::ran(at_head.branch(), asker, &made)
+    check::ran(at_head.branch(), asker, &made)?;
+    Ok(unknown_keys)
 }
 
 /// The notes whose artifact is `digest`, its one layer read from `read`,

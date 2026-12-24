@@ -785,12 +785,15 @@ fn eu_wanting_the_smoke_check_on_us_waits_on_reports_naming_the_version_and_the_
     let answer = only(followed(&world, AT + HOUR), "eu");
     assert_eq!(
         answer,
-        Ok(After::Waits(timber_seams::Waits {
-            version: Version::new("0.1.0"),
-            index: first,
-            wanting: smoke,
-            ran: None,
-        }))
+        Ok(After::Waits {
+            waits: timber_seams::Waits {
+                version: Version::new("0.1.0"),
+                index: first,
+                wanting: smoke,
+                ran: None,
+            },
+            unknown_keys: vec![]
+        })
     );
     assert_eq!(written_since(&world, before), (0, 0));
     assert!(world.fakes.drive_store.refusals_recorded().is_empty());
@@ -1574,12 +1577,15 @@ mod on_publish {
             answer[1],
             (
                 stable.clone(),
-                Ok(After::Waits(timber_seams::Waits {
-                    version: Version::new("0.2.0"),
-                    index: index.clone(),
-                    wanting: soak,
-                    ran: None,
-                }))
+                Ok(After::Waits {
+                    waits: timber_seams::Waits {
+                        version: Version::new("0.2.0"),
+                        index: index.clone(),
+                        wanting: soak,
+                        ran: None,
+                    },
+                    unknown_keys: vec![]
+                })
             )
         );
         assert!(world.fakes.drive_store.refusals_recorded().is_empty());
@@ -2509,12 +2515,15 @@ mod on_requirements {
         let answer = the_one(followed(&world, AT + 20 * HOUR), "stable");
         assert_eq!(
             answer,
-            Ok(After::Waits(timber_seams::Waits {
-                version: Version::new("0.3.0"),
-                index: held[2].index.clone(),
-                wanting: soak_of("staging", "48h"),
-                ran: Some(20 * HOUR),
-            }))
+            Ok(After::Waits {
+                waits: timber_seams::Waits {
+                    version: Version::new("0.3.0"),
+                    index: held[2].index.clone(),
+                    wanting: soak_of("staging", "48h"),
+                    ran: Some(20 * HOUR),
+                },
+                unknown_keys: vec![]
+            })
         );
         assert_eq!(written_since(&world, before), (0, 0));
         assert!(world.fakes.drive_store.refusals_recorded().is_empty());
@@ -2522,21 +2531,30 @@ mod on_requirements {
 
     /// `stable` requiring a review no version `beta` held carries waits on
     /// the move on requirements naming the newest version and the review,
-    /// and no refusal is recorded.
+    /// and the key that its judging revision's policy was read without, and
+    /// no refusal is recorded.
     #[test]
     fn stable_waits_on_a_review_recording_no_refusal() {
         let (world, held) = grown(0);
         let review = wanted(ClaimKind::Review, vec![named("desk", &[ClaimKind::Review])]);
         stable_on(&world, vec![review.clone()], true);
         a_day_apart(&world, &held);
+        let landing = &world.fakes.landing;
+        landing.land_judged(&world.main, &world.head, &world.start);
+        let keys = crate::world::misspelled(&world.fakes.policy, &world.start);
         let answer = the_one(followed(&world, AT + 2 * DAY), "stable");
-        let Ok(After::Waits(waits)) = answer else {
+        let Ok(After::Waits {
+            waits,
+            unknown_keys,
+        }) = answer
+        else {
             panic!("stable answered {answer:?}")
         };
         assert_eq!(
             (waits.version, waits.wanting),
             (Version::new("0.2.0"), review)
         );
+        assert_eq!(unknown_keys, keys);
         assert!(world.fakes.drive_store.refusals_recorded().is_empty());
     }
 
@@ -2618,12 +2636,15 @@ mod on_requirements {
         let answer = the_one(followed(&world, AT + 600), "eu");
         assert_eq!(
             answer,
-            Ok(After::Waits(timber_seams::Waits {
-                version: Version::new("0.2.0"),
-                index: held[1].index.clone(),
-                wanting: soak_of("us", "1h"),
-                ran: Some(600),
-            }))
+            Ok(After::Waits {
+                waits: timber_seams::Waits {
+                    version: Version::new("0.2.0"),
+                    index: held[1].index.clone(),
+                    wanting: soak_of("us", "1h"),
+                    ran: Some(600),
+                },
+                unknown_keys: vec![]
+            })
         );
         assert!(chain_of(&world, &of("eu")).is_empty());
     }
@@ -2716,12 +2737,15 @@ mod on_requirements {
         let answer = the_one(followed(&world, AT + 600), "eu");
         assert_eq!(
             answer,
-            Ok(After::Waits(timber_seams::Waits {
-                version: Version::new("0.2.0"),
-                index: held[1].index.clone(),
-                wanting: soak_of("us", "2h"),
-                ran: Some(600),
-            }))
+            Ok(After::Waits {
+                waits: timber_seams::Waits {
+                    version: Version::new("0.2.0"),
+                    index: held[1].index.clone(),
+                    wanting: soak_of("us", "2h"),
+                    ran: Some(600),
+                },
+                unknown_keys: vec![]
+            })
         );
         assert_eq!(written_since(&world, before), (0, 0));
         assert!(world.fakes.drive_store.refusals_recorded().is_empty());

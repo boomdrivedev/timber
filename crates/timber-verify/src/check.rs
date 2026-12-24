@@ -42,12 +42,12 @@ use timber_seams::{
     Approvers, Asker, Audience, Branch, Cause, ChannelId, Claim, ClaimKind, ComponentName,
     DeclaredChannel, Digest, Envelope, Moved, NamedSigner, Outcome, OutputName, Policy, Promotion,
     Required, RequiredClaim, Revision, Satisfied, Seam, SeamError, SeamResult, Signer, SignerId,
-    Source, TestResult, Unbuilt, Version, Why, BOUND, REPOSITORY_COMPONENT,
+    Source, TestResult, Unbuilt, UnknownKey, Version, Why, BOUND, REPOSITORY_COMPONENT,
 };
 
 use crate::checking::{Chains, Checking};
 use crate::entries::{Names, SignerEntries};
-use crate::landed::{policy_at, At, Landed};
+use crate::landed::{also, as_of, policy_at, At, Landed};
 use crate::provenance::{self, Provenance};
 use crate::soak::{self, Soak, Soaking};
 use crate::told::{merged, tell, tell_run};
@@ -718,6 +718,11 @@ pub struct Judging {
     artifacts: Vec<(Digest, Made, Option<OutputTold>, Vec<Envelope>)>,
     counted: Vec<Digest>,
     entries: SignerEntries,
+    /// Each key that timber does not know and that the policy was read
+    /// without, at the judging revision or at the one a move names, where
+    /// it is below the landed head
+    /// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+    pub unknown_keys: Vec<UnknownKey>,
     at: u64,
     acted: bool,
 }
@@ -873,13 +878,19 @@ impl Judging {
             Some(judging) => judging,
             None => at_head,
         };
-        let each_version = match policy_at(checking.policy, accepted_at, &Audience::Acceptance) {
+        let head = at_head.revision();
+        let acceptance_at = accepted_at.revision().clone();
+        let accepting = as_of(checking.policy, head, &acceptance_at);
+        let each_version = match policy_at(accepting.as_ref(), accepted_at, &Audience::Acceptance) {
             Ok(required) => required.claims().to_vec(),
             Err(SeamError::Absent(_)) => Vec::new(),
             Err(not) => return Err(not),
         };
-        let head = at_head.revision();
-        let acceptance_at = accepted_at.revision().clone();
+        let mut unknown_keys = if acceptance_at == *head {
+            Vec::new()
+        } else {
+            accepting.unknown_keys(&acceptance_at)?
+        };
         let mut entries = SignerEntries::at_head(checking.policy, head, &acceptance_at)?;
         if let Some(satisfied) = counted {
             let landed = if satisfied.revision == *head {
@@ -889,6 +900,7 @@ impl Judging {
             };
             if let Some(landed) = landed {
                 entries.counted_by(checking.policy, &landed, &satisfied.claims)?;
+                also(&mut unknown_keys, entries.unknown_keys().to_vec());
             }
         }
         let counted = counted.map_or_else(Vec::new, |satisfied| satisfied.claims.clone());
@@ -927,6 +939,7 @@ impl Judging {
             artifacts,
             counted,
             entries,
+            unknown_keys,
             at,
             acted,
         })
@@ -1157,7 +1170,9 @@ impl Judging {
                     let read = match &read {
                         Some(read) => read,
                         None => {
-                            let over = checking.policy.signed_over(&self.acceptance_at)?;
+                            let over = self
+                                .policy_as_of(checking.policy, &self.acceptance_at)
+                                .signed_over(&self.acceptance_at)?;
                             read.insert(over.policy)
                         }
                     };
@@ -1179,6 +1194,15 @@ impl Judging {
             }
         }
         Ok(None)
+    }
+
+    /// The policy that this check reads at `revision` ([`as_of`]).
+    fn policy_as_of<'a>(
+        &self,
+        policy: &'a dyn Policy,
+        revision: &Revision,
+    ) -> Box<dyn Policy + 'a> {
+        as_of(policy, &self.policy_at, revision)
     }
 
     /// What the declarations say of `wanted`, the claims each version
@@ -1221,7 +1245,7 @@ impl Judging {
         if !verdict_of_a_check {
             return Ok(Declared::default());
         }
-        let declarations = match policy.declarations(at) {
+        let declarations = match self.policy_as_of(policy, at).declarations(at) {
             Ok(declarations) => declarations,
             Err(SeamError::Absent(_)) => return Ok(Declared::default()),
             Err(not) => return Err(not),

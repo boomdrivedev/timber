@@ -2157,3 +2157,92 @@ fn a_layout_line_of_the_judging_revision_is_carried_naming_the_landed_one() {
     assert_eq!(carried.len(), 1, "{carried:?}");
     assert_eq!(carried[0].1.revision, world.head);
 }
+
+// Requirement: An older policy is read without the keys that timber does
+// not know
+
+/// The head's policy holds a key that timber does not know, and its landing
+/// names no judging revision: the policy and the declarations are each
+/// unreadable naming it, and nothing is claimed, offered or recorded.
+#[test]
+fn unknown_key_at_the_head_refuses_the_publish_and_claims_nothing() {
+    let world = World::new();
+    world::misspelled(&world.fakes.policy, &world.head);
+    let publish = world.publish(&world.ask_for("lib")).unwrap();
+    names_aprovers(publish.policy.as_ref().map(drop));
+    names_aprovers(publish.declarations.as_ref().map(drop));
+    assert_eq!(publish.components, []);
+    nothing_offered(&world);
+    assert!(world.fakes.build.calls().is_empty(), "the build was asked");
+    assert!(world.fakes.drive_store.published(None).is_err());
+}
+
+fn names_aprovers(answer: Result<(), &SeamError>) {
+    match answer {
+        Err(SeamError::Unreadable(u)) => {
+            assert!(u.said.as_ref().is_some_and(|s| s.contains("aprovers")))
+        }
+        other => panic!("answered {other:?}, not unreadable"),
+    }
+}
+
+/// The landing that adds such a key is published under its judging
+/// revision, which holds none, and its own policy is answered unreadable
+/// and recorded nowhere
+/// (a-publish-records-its-landings-policy-after-its-root-and-before-its-components).
+#[test]
+fn unknown_key_that_a_landing_adds_stops_its_policy_and_no_component() {
+    let world = World::new();
+    judged_at_the_start(&world);
+    world::misspelled(&world.fakes.policy, &world.head);
+    let publish = world.publish(&world.ask_for("lib")).unwrap();
+    names_aprovers(publish.policy.as_ref().map(drop));
+    assert_eq!(outputs_of(&publish), LIB);
+    assert_eq!(publish.unknown_keys, []);
+    assert_eq!(world.fakes.drive_store.policies_recorded(), []);
+}
+
+/// The head published under a judging revision whose policy holds such a
+/// key, its layout line too: the version carries the line, and the answer
+/// names the key.
+#[test]
+fn unknown_key_at_the_judging_revision_is_left_out_and_named() {
+    let world = World::new();
+    layout_at(&world, &world.start);
+    let keys = world::misspelled(&world.fakes.policy, &world.start);
+    let publish = world.publish(&world.ask_for("lib")).unwrap();
+    assert_eq!(publish.unknown_keys, keys);
+    assert_eq!(publish.policy.as_ref().unwrap().revision, world.head);
+    let [(_, Ok(published))] = &publish.components[..] else {
+        panic!("not one version: {publish:?}")
+    };
+    assert_eq!(layout_policies(&world, published).len(), 1);
+}
+
+/// An older revision whose policy holds such a key is published, and the
+/// answer names the key; a publish of a clean policy names none.
+#[test]
+fn unknown_key_in_an_older_policy_is_named_beside_its_publish() {
+    let world = World::new();
+    let keys = world::misspelled(&world.fakes.policy, &world.head);
+    let mended = world.next("fix: the key");
+    let older = world.publish(&world.ask_for("lib")).unwrap();
+    assert!(
+        matches!(older.components[..], [(_, Ok(Published::Version { .. }))]),
+        "{older:?}"
+    );
+    assert_eq!(older.unknown_keys, keys);
+    let json = serde_json::to_value(&older).unwrap();
+    assert_eq!(json["unknown_keys"][0]["key"], "aprovers", "{json}");
+    assert_eq!(json["unknown_keys"][0]["revision"], world.head.as_str());
+
+    let clean = world
+        .publish(&Ask {
+            revision: mended,
+            ..world.ask_for("lib")
+        })
+        .unwrap();
+    assert_eq!(clean.unknown_keys, []);
+    let json = serde_json::to_value(&clean).unwrap();
+    assert_eq!(json.get("unknown_keys"), None, "{json}");
+}

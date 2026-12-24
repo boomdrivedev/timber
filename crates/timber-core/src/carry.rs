@@ -15,7 +15,8 @@
 use serde::Serialize;
 use timber_seams::{
     channel_name, moved_name, version_name, ChannelId, Declarations, Digest, DriveStore, Envelope,
-    Held, MovedTo, Name, RepositoryName, Seam, SeamError, SeamResult, Seams, Source, Store, Why,
+    Held, MovedTo, Name, Policy, RepositoryName, Seam, SeamError, SeamResult, Seams, Source, Store,
+    Why,
 };
 
 use crate::repair::{from_source, head_of};
@@ -57,10 +58,15 @@ pub struct RootRead {
 /// none where they declare no component, and every channel in force or followed by an installation,
 /// the drive store handed the record's roots and the bound one before the
 /// carry reads a chain, and the bound root recorded only after the carry
-/// answers.
+/// answers. The channels and installations are `policy`'s, at `landed`, and
+/// the declarations `judged`'s, at `judging`, each the policy in force or an
+/// older revision's as the publish reads it
+/// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
 pub fn root(
     seams: &Seams,
     history: &History,
+    policy: &dyn Policy,
+    judged: &dyn Policy,
     landed: &Landed,
     judging: &Judging,
 ) -> SeamResult<RootRead> {
@@ -90,13 +96,13 @@ pub fn root(
         return Ok(uncarried(None));
     }
 
-    let declared = declared_judged(seams, judging)?;
+    let declared = declared_judged(judged, judging)?;
     let left = seams.roots.left(&last)?;
     let versions = match &declared.declarations {
         Some(declarations) => versions_of(history, landed, declarations)?,
         None => Vec::new(),
     };
-    let channels = channels_of(seams, landed)?;
+    let channels = channels_of(policy, landed)?;
     let mut roots = recorded;
     roots.push(bound.clone());
     let carried = self::history(
@@ -161,14 +167,14 @@ fn versions_of(
 /// Each channel the policy answers in force at the landed revision, then
 /// each installation's channel, once each; a policy that declares none,
 /// none (a-channel-is-its-component-and-its-name).
-fn channels_of(seams: &Seams, landed: &Landed) -> SeamResult<Vec<ChannelId>> {
+fn channels_of(policy: &dyn Policy, landed: &Landed) -> SeamResult<Vec<ChannelId>> {
     let mut channels: Vec<ChannelId> = Vec::new();
-    let in_force = match channels_at(seams.policy.as_ref(), landed) {
+    let in_force = match channels_at(policy, landed) {
         Ok(in_force) => in_force,
         Err(SeamError::Absent(_)) => Vec::new(),
         Err(not) => return Err(not),
     };
-    let installations = match seams.policy.installations(landed.revision()) {
+    let installations = match policy.installations(landed.revision()) {
         Ok(installations) => installations,
         Err(SeamError::Absent(_)) => Vec::new(),
         Err(not) => return Err(not),

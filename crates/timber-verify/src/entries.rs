@@ -7,9 +7,11 @@
 //! move, and a move that stands keeps the claims it counted, so a policy
 //! that lands later stops no apply of it.
 
-use timber_seams::{Digest, Envelope, NamedSigner, Policy, Revision, SeamResult, SignerId};
+use timber_seams::{
+    Digest, Envelope, NamedSigner, Policy, Revision, SeamResult, SignerId, UnknownKey,
+};
 
-use crate::landed::Landed;
+use crate::landed::{also, Landed};
 
 /// The signers a requirement names, each with its entry as the policy at
 /// `read_at` gives it, which every requirement read there carries.
@@ -39,6 +41,10 @@ pub struct SignerEntries {
     /// The head's signers, none where every requirement was read there.
     at_head: Vec<NamedSigner>,
     moves: Vec<CountedBy>,
+    /// Each key that timber does not know and that the policy at a move's
+    /// revision was read without
+    /// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+    unknown_keys: Vec<UnknownKey>,
 }
 
 impl SignerEntries {
@@ -59,6 +65,7 @@ impl SignerEntries {
             head: head.clone(),
             at_head,
             moves: Vec::new(),
+            unknown_keys: Vec::new(),
         })
     }
 
@@ -66,7 +73,8 @@ impl SignerEntries {
     /// told from here on by its signer's entry there. Moves are given oldest
     /// first, and the last given that counted a claim says its entry. One
     /// made under the head's policy adds nothing, the head's entries being
-    /// its own.
+    /// its own; any other's is read as an older revision's, its unknown keys
+    /// kept ([`SignerEntries::unknown_keys`]).
     pub fn counted_by(
         &mut self,
         policy: &dyn Policy,
@@ -77,7 +85,10 @@ impl SignerEntries {
         let signers = if *revision == self.head {
             Vec::new()
         } else {
-            policy.signers(revision)?
+            let older = policy.older();
+            let signers = older.signers(revision)?;
+            also(&mut self.unknown_keys, older.unknown_keys(revision)?);
+            signers
         };
         self.moves.push(CountedBy {
             claims: claims.to_vec(),
@@ -85,6 +96,11 @@ impl SignerEntries {
             signers,
         });
         Ok(())
+    }
+
+    /// Each key that the policy at a move's revision was read without.
+    pub fn unknown_keys(&self) -> &[UnknownKey] {
+        &self.unknown_keys
     }
 
     /// The entries of `names` that count `envelope`: those at the revision

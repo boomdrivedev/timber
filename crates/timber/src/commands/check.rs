@@ -203,6 +203,13 @@ fn check(at: &Path, strict: bool) -> Checked {
         read => refused.or(POLICY_FILE, read),
     };
     let mut installations = Vec::new();
+    // Each key that timber does not know, which the parts below are read
+    // without, so one such key hides nothing else that is wrong
+    // (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+    PolicyFile::new(&root)
+        .unknown_in(&root)
+        .into_iter()
+        .for_each(|not| refused.push(Refusal::of_policy(not)));
     if let Some(policy) = &policy {
         match reading(policy.stated.clone(), targets, None) {
             Ok(read) => {
@@ -583,6 +590,61 @@ jobs:
     }
 
     const JENKINS: &str = "runs = { ci = \"jenkins\" }";
+
+    // Requirement: timber check names each key that timber does not know
+
+    const APROVERS: &str = "[channels.web.stable]\naprovers = [\"@release\"]\n";
+
+    const WRITE_APPROVERS: &str = "[channels.web.stable] names aprovers, which timber does not \
+                                   know: write approvers in its place";
+
+    #[test]
+    fn unknown_key_is_refused_beside_a_bad_installation() {
+        let s = Scratch::of(&format!("{APROVERS}\n{}", live(JENKINS)));
+        let (code, printed) = s.check();
+        assert_eq!(code, render::UNREADABLE, "{printed}");
+        assert!(
+            printed.contains(&format!("{POLICY_FILE}: {WRITE_APPROVERS}\n")),
+            "{printed}"
+        );
+        assert!(printed.contains("jenkins"), "{printed}");
+        assert!(!printed.contains("in the checkout: ["), "{printed}");
+
+        let refusals = s.refusals();
+        assert!(refusals.len() > 1, "{refusals:?}");
+        let named: Vec<&Value> = refusals
+            .iter()
+            .filter(|r| r.to_string().contains("aprovers"))
+            .collect();
+        let [one] = named.as_slice() else {
+            panic!("aprovers is named by {named:?}")
+        };
+        assert_eq!(one["unreadable"]["said"], WRITE_APPROVERS, "{one}");
+    }
+
+    #[test]
+    fn unknown_key_of_two_tables_is_two_refusals() {
+        let s = Scratch::of(&format!("{APROVERS}\n[cache]\nkeep_day = 3\n"));
+        let (_, printed) = s.check();
+        for words in [
+            WRITE_APPROVERS,
+            "[cache] names keep_day, which timber does not know: write keep_days in its place",
+        ] {
+            let line = format!("{POLICY_FILE}: {words}");
+            assert_eq!(
+                printed.lines().filter(|l| *l == line).count(),
+                1,
+                "{printed}"
+            );
+        }
+    }
+
+    #[test]
+    fn unknown_key_in_no_table_refuses_nothing() {
+        let s = Scratch::of(&live(""));
+        let (code, printed) = s.check();
+        assert_eq!(code, render::OK, "{printed}");
+    }
 
     // Requirement: timber check reads the checkout alone
 

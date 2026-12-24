@@ -8725,6 +8725,7 @@ dependencies = [
  "sigstore-types",
  "sigstore-verify",
  "ssh-key",
+ "strsim",
  "timber-fakes",
  "timber-seams",
  "tlog_tiles",
