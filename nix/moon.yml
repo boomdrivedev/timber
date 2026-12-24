@@ -21,14 +21,28 @@ tasks:
     options: {runFromWorkspaceRoot: true}
   test:
     script: 'sh nix/check.sh test'
-    inputs: ['/flake.nix', '/flake.lock', '/nix/**/*', '/devenv.nix', '/devenv.lock', '/Cargo.toml', '/Cargo.lock', '/.prototools']
+    inputs: ['/flake.nix', '/flake.lock', '/nix/**/*', '/devenv.nix', '/devenv.lock', '/Cargo.toml', '/Cargo.lock', '/.prototools', '/crates/*/Cargo.toml', '/crates/*/build.rs', '/crates/*/src/lib.rs', '/crates/*/src/main.rs']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
   # The binary names the commit it was built from. It needs Nix and a clean
-  # tree, so no workflow runs it.
+  # tree, so no workflow runs it. It builds the libraries first and keeps
+  # them by one link in Nix's own cache folder, outside the checkout, which
+  # goes away: Nix roots what the link names until the next run moves it, so
+  # the nightly clean-up leaves the libraries that this check last used and
+  # takes the ones before them. The folder is one that sluice lets a check
+  # write in. Then it reads the log of the program's build, and fails where
+  # a library was compiled again.
   build:
     script: |
+      set -eu
+      kept="${XDG_CACHE_HOME:-$HOME/.cache}/nix"
+      mkdir -p "$kept"
+      nix build .#default.libraries --print-build-logs --out-link "$kept/timber-libraries"
       nix build .#default --print-build-logs
+      log="$(mktemp)"
+      trap 'rm -f "$log"' EXIT
+      nix log .#default >"$log"
+      sh nix/check-build-log.sh "$log"
       said="$(./result/bin/timber --version)"
       case "$said" in
       "timber revision $(git rev-parse HEAD), built by "*) echo "$said" ;;
