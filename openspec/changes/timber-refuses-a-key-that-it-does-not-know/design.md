@@ -188,7 +188,10 @@ policy would make a later revision the first, and so change who may sign.
 `CheckoutSynced`, `Verified`, `Overview`, which is the whole of a status,
 and `Counted`. A move's and an
 apply's answer carries the list wherever it carries `waits`, from the same
-`Counted`. Serde leaves it out where it is empty, so no answer of a clean
+`Counted`. `PolicyHeld`, the answer of `timber policy --signed`, carries the
+keys of the revision that the signed policy is over, and those of the
+counted policy whose approvers its signer is counted among, for each channel
+that it moves. Serde leaves it out where it is empty, so no answer of a clean
 policy changes. The text has a line for each key:
 
 ```text

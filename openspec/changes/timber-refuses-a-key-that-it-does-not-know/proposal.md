@@ -72,6 +72,9 @@ None.
 - `seam-fakes`: the fake policy answers the unknown keys that a test sets.
 - `landed-policy`: which reads are of an older revision, and that their
   answers name each key left out.
+- `conformance-suite`: the verify group holds the policy for an audience to
+  one asking, and each asking for the keys left out to the version's own
+  revision.
 
 ## Impact
 

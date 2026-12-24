@@ -50,6 +50,41 @@ has moved.
 - [x] 5.1 Build the binary with `sluice exec main -- cargo build --locked -p timber`. For each repository under `~/.local/share/boomdrive/repositories/` whose `origin/main` holds `.config/timber.toml`, write that revision with `git archive` into a new scratch folder outside every checkout, run `git init` there, and run `target/debug/timber check` in it. Change nothing in any of the repositories. Record in this change's `verify.md` each repository, its revision and each unknown key refused, with its file and line, and apart from them each other refusal. Verify that `verify.md` has a line for each such repository, and remove the scratch folders.
 - [x] 5.2 Verify that the change's specs still archive with `sluice exec main -- moon run root:changes`.
 
+## 6. What the checks and the specs found
+
+- [x] 6.1 In `crates/timber-core/src/counted.rs`, give `PolicyHeld` its `unknown_keys`: those of the revision that the signed policy is over, and those of the counted policy of each channel that it moves (design 7). In `tests/core/counted.rs`, test a signed older policy with `aprovers`, counted from a first policy with one too. Verify with `sluice exec main -- moon run core:test-files -- --test core counted::unknown_key_`.
+- [x] 6.2 In `held_text` of `crates/timber/src/commands/policy.rs`, print a line for each key through `render::left_out`. Test `timber policy --signed` over an older policy with `aprovers`, and over one with no such key, each in text and in JSON. Verify with `sluice exec main -- moon run cli:test-files -- --lib unknown_key_answer_`.
+- [x] 6.3 In `crates/timber-conformance/src/core/record.rs`, allow `UnknownKeys` in the scenario of a rebuild, and in `core/verify.rs` count it apart from the policy for the audience, and hold each to the version's own revision. Say the second in a delta of `conformance-suite`. The spec says nothing of what a rebuild asks the policy, so its text stays. Verify with `sluice exec main -- moon run conformance:test`.
+- [x] 6.4 Give the four scenarios of unknown keys in `crates/timber-conformance/src/seams/policy.rs` the clauses that they hold. Verify with `sluice exec main -- moon run conformance:coverage`.
+- [x] 6.5 Lint what this group touched with `sluice exec main -- moon run core:lint`, `sluice exec main -- moon run conformance:lint` and `sluice exec main -- moon run cli:lint`, and mend what each names.
+- [x] 6.6 Run the end-to-end tests of tasks 2.5 and 4.7 once more by the commands that those tasks name, and write here how many ran and passed.
+
+  On 2026-12-24: task 2.5's `policy_file::`, 2 ran and 2 passed; task 4.7's
+  `unknown_key_`, 1 ran and 1 passed.
+
+- [x] 6.7 Look once at each read of an older policy in the core for a further answer that carries no `unknown_keys`, and write here what was looked at and found. Verify the change's specs with `sluice exec main -- moon run root:changes`.
+
+  Looked at on 2026-12-24: each call of `older()` and of the policy seam in
+  `crates/timber-core/src`, each caller of `counted`, `noted` and
+  `AskedPolicy`, and the commands and the server's answers over them.
+
+  - `Publish`, `Rebuilt`, `Pruned`, `CheckoutSynced`, `Verified`, `Overview`,
+    `Counted`, a person's move, an apply and, by task 6.1, `PolicyHeld` carry
+    the keys. The versions that the server answers take nothing from an older
+    policy.
+  - Found, and not changed here: the policy's move of a channel (`moved` in
+    `promotion.rs`, for `timber follow` and a publish's follow) answers
+    `unknown_keys` empty always. Where the drive store holds none of the
+    channel's chain, and the chain attached in the store holds a person's
+    move, `kept` works out the counted policy, which can be an earlier one
+    with an unknown key, and drops its keys.
+  - Found, and not changed here: a served layout's miss (`miss` in
+    `render.rs`) reads the policy as `AskedPolicy` gives it, and `HeldPin`
+    has no such field. The server drops that answer and gives a package
+    manager the layout in its own form, which has no place for the keys.
+  - A refusal or an unreadable answer carries no list, whichever policy it
+    was read from.
+
 ## Workflow follow-up
 
 - The planner takes `verify.md` to the owner of each file that is refused,
