@@ -1,13 +1,5 @@
 # Spec Delta
 
-## Purpose
-
-The question that another tool on the host asks timber's serving process
-about a drive: each channel's newest version and when it moved there, and
-the versions with their notes and whether each one breaks something, once
-the host's copy of the drive's store holds the event that the asker heard
-of.
-
 ## ADDED Requirements
 
 ### Requirement: Each version says whether it breaks something
@@ -102,3 +94,28 @@ its name and its form. An answer from a process that does not give
 
 - **WHEN** a tool that reads the fields it knows and passes over others asks a drive's versions
 - **THEN** the `hello` names protocol 8, and each earlier field reads as before beside `breaking`
+
+## MODIFIED Requirements
+
+### Requirement: An answer holds nothing of another drive
+
+Everything in an answer SHALL come from the store of the drive that the
+question names, from the checkout of a repository that this store
+records, and from the index of each version, read by the digest that this
+store names. That SHALL hold also where the host serves other drives, and
+where that checkout last named another drive.
+
+#### Scenario: One repository in two drives
+
+- **WHEN** `d1` records 0.1.0 of `acme/app`, `d2` records 0.2.0 of it, its checkout on the host last named `d2`, and a question names `d1`
+- **THEN** the answer gives 0.1.0 with its notes, and nothing of it names 0.2.0
+
+#### Scenario: Another drive's repository
+
+- **WHEN** `acme/secret` has records in `d2` alone, and a question names `d1`, with or without `acme/secret`
+- **THEN** no answer gives a channel, a version or notes of `acme/secret`, and none says that another drive has it
+
+#### Scenario: Any two drives
+
+- **WHEN** any records are held in two drives, and each drive is asked about
+- **THEN** each answer is the same as the answer of a host that holds that drive's records alone

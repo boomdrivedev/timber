@@ -46,13 +46,13 @@ Out of scope:
 
 ### New Capabilities
 
-- `versions-question`: gains whether each version breaks something. The
-  spec is on its way to main with `bolt/timber-says-what-caused-each-version`
-  and is not in this tree yet, so here it counts as new. The delta adds
-  requirements alone, which archive into the spec that the bolt brings.
+None.
 
 ### Modified Capabilities
 
+- `versions-question`: each version of an answer says whether it breaks
+  something, as its index does, and the index of each version is named
+  among what an answer comes from.
 - `publishing`: a new version's index says whether the version breaks
   something, and a repeat publish leaves it as it is.
 - `layout-store`: an index holds that word in its bytes, and a word that a
@@ -65,9 +65,8 @@ Out of scope:
 - `crates/timber-seams`: `artifact.rs`, the index's metadata.
 - `crates/timber`: `profiles/store/oci.rs`, `commands/serve/versions.rs`
   and `commands/serve/drive_store.rs`.
-- The site's pages `stores`, `surfaces` and `how-it-works`.
-- **The build waits** until this branch holds the `versions` question, of
-  `bolt/timber-says-what-caused-each-version`, read at `43a02c014`.
-  Nothing is needed from another repository.
+- The site's pages `stores`, `surfaces`, `how-it-works` and the one on a
+  move to another owner or name.
+- Nothing is needed from another repository.
 - No new event, no change to an event, to the drive's store or to its
   schema, no new dependency, and no change of the protocol's number.

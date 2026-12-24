@@ -2,42 +2,25 @@
 
 ## Context
 
-See proposal.md for why. What stands on 2026-12-23:
+See proposal.md for why. What stands on main at `b40e25dcd`, which this
+branch holds and which is `v0.28.0`:
 
-- **Main, `da98e2c33`.** `change` in `crates/timber-core/src/version.rs`
-  reads each commit as `Change::Breaking`, `Feature`, `Fix` or none, and
-  `derive` chooses the number from it. The result, `Versioned`, keeps the
-  commits as `since` and drops the reading. `publish.rs` makes the index
-  from `IndexMeta`, which `profiles/store/oci.rs` writes as an OCI image
+- `change` in `crates/timber-core/src/version.rs` reads each commit as
+  `Change::Breaking`, `Feature`, `Fix` or none, and `derive` chooses the
+  number from it. The result, `Versioned`, keeps the commits as `since`
+  and drops the reading. `publish.rs` makes the index from `IndexMeta`,
+  with its causes, and `profiles/store/oci.rs` writes it as an OCI image
   index with annotations, for the layout and the registry alike.
-- **`bolt/timber-says-what-caused-each-version`, `43a02c014`, not in main.**
-  It brings the `versions` question and the spec `versions-question`:
-  `commands/serve/versions.rs` gathers an answer,
+- The `versions` question: `commands/serve/versions.rs` gathers an answer,
   `timber-core/src/versions.rs` shapes it (`entry`, `VersionHeld`), and
-  `drive-store.sock` speaks protocol 8. It also adds a version's causes to
-  `IndexMeta` and to the annotations in `oci.rs`. Its answer holds nothing
-  from an index.
-- **`bolt/a-repository-is-set-up-with-timber-in-one-merge`, `3f82a84a7`,
-  not in main.** It touches none of the files that this change does.
+  `drive-store.sock` speaks protocol 8. Its answer holds nothing from an
+  index.
 
-### What the build needs first
-
-| Need | From | Today |
-|---|---|---|
-| The `versions` question: `VersionHeld`, `entry` and `Question` | this repository, `bolt/timber-says-what-caused-each-version` at `43a02c014` or later | on its bolt, in no published version |
-
-The build starts once this branch holds it. The first half, groups 1 and
-2, could stand on main alone, but it meets that bolt's lines in
-`artifact.rs`, `oci.rs` and `publish.rs`, so it is written on top of them.
-
-Nothing is needed from another repository. Two were read:
+Two other repositories were read, and nothing is needed from either:
 
 - **headwater**, `98fb33ed`, the plan
   `headwater-takes-a-breaking-version-as-a-major-one`, is the first
-  reader of the word. It is a plan with no code. It takes `breaking` as
-  `true`, `false` or left out, and has its build read the form that timber
-  landed. It asks its planner where timber can also say "could not read"
-  (decision 4 below).
+  reader of the word. Its build reads the form of decision 4.
 - **boomdrive-cloud**, `081059be98`: `workers/registry/src/version-files.ts`
   reads an index's annotations as a record of any names, so it passes over
   the new one.
@@ -83,8 +66,8 @@ own. `oci.rs` writes `io.github.agentplot.timber.breaking` as `true` or
 `false`. A publish always writes one of the two, so a missing annotation
 means one thing: the index was published before this.
 
-A value that is neither reads as `None`. The malformed causes of the bolt
-make an index unreadable, but an index is what a host installs by, and one
+A value that is neither reads as `None`. Malformed causes make an index
+unreadable, but an index is what a host installs by, and one
 word on a break is no reason to refuse it. timber alone writes the
 annotation, so only a later timber could write a third value.
 
@@ -98,10 +81,10 @@ annotation, so only a later timber could write a third value.
 
 ### 3. What an older timber does with the word
 
-The newest published timber is `v0.27.1-pre.4`, and its newest release is
-`v0.27.0`. Their `oci.rs` and `artifact.rs` are main's, unchanged. `read`
-takes the annotations into a map and looks up the four names that it
-knows, and no type on the way refuses an unknown field. So it answers the
+The newest published timber is `v0.28.0`, whose `oci.rs` and `artifact.rs`
+are main's, unchanged. `read` takes the annotations into a map and looks
+up the names that it knows, and no type on the way refuses an unknown
+field. So it answers the
 index as if the word were not there: it resolves, verifies, follows,
 applies, and publishes the revision again to the same index.
 
@@ -112,12 +95,13 @@ the word there, gets another digest, and refuses the copy naming both
 (`copy.rs`, `same`). The versions stay whole at the root left, and the
 same publish by a timber with this change finishes the carry. It takes a publisher
 older than the versions it carries. The code of a published version
-cannot be changed, and the causes on the bolt above meet the same refusal.
+cannot be changed, and a timber before `v0.28.0` meets the same refusal
+at an index with causes. The site says so where it tells of such a move.
 
 The proof is a test of the reader itself. `oci/published_reader.rs`, a
 module for tests alone, holds the index's half of `read` with the types
 and functions that it uses, copied as the newest release tag before this
-change has them, `v0.27.0` today, and names the tag. The test gives it
+change has them, `v0.28.0`, and names the tag. The test gives it
 what this change writes. A copy is needed because a test of today's
 `read` says nothing about yesterday's, and running a published binary
 needs the network.
@@ -184,7 +168,7 @@ store's lock nor the lock of what is kept.
 
 ### 7. Protocol 8 takes it
 
-The number stays 8. In `protocol.rs` at `43a02c014`, a command speaks only
+The number stays 8. In `protocol.rs`, a command speaks only
 its own number, so a new one would part every command from a serving
 process of the version before, for a field that no command reads. A
 question's form is promised to stay from 8 on, and other tools ask any
@@ -205,9 +189,6 @@ own.
 
 ## Risks / Trade-offs
 
-- [headwater's plan takes a bare `true` or `false` and has no fourth word]
-  → Its build reads the landed form in one function and stops to ask at a
-  fourth word. The planner rules on both before either build.
 - [The first question after a start makes one registry request for each
   version] → Once in a run of the process, the newest first, and with an
   end.
