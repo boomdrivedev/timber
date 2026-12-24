@@ -8,7 +8,7 @@
 
 use crate::world::{self, World, CHUCK, MEMBER};
 use timber_core::counted::{self, Counted, PolicyHeld, SignedPolicyAsk};
-use timber_core::{Landed, Promotion};
+use timber_core::{promote, Asked, Landed, PromoteAsk, Promoted, Promotion, To};
 use timber_fakes::FakeSigner;
 use timber_seams::{
     Act, Approvers, AskedOf, Asker, Audience, ChannelId, ChannelName, ClaimKind, ComponentName,
@@ -1036,4 +1036,142 @@ fn a_signed_move_given_as_a_signed_policy_is_refused_naming_its_kind() {
         other => panic!("a signed move answered {other:?}"),
     }
     assert_eq!(line.held(), vec![]);
+}
+
+// Requirement: An older policy is read without the keys that timber does
+// not know
+
+/// The first policy holds a key that timber does not know, and the head
+/// mends it and adds `alice` with no signed policy: the counted approvers
+/// stay the first policy's, and the answer names the key.
+#[test]
+fn unknown_key_in_an_earlier_policy_leaves_its_approvers_counted() {
+    let line = Line::new();
+    let first = line.first(&[chuck()]);
+    let keys = world::misspelled(&line.world.fakes.policy, &first);
+    let head = line.at(&[chuck(), alice()]);
+    let counted = line.counted(&head);
+    assert_eq!(counted.revision, first);
+    assert_eq!(ids(counted.approvers.signers()), [CHUCK]);
+    assert!(counted.waits.is_some());
+    assert_eq!(counted.unknown_keys, keys);
+    let json = serde_json::to_value(&counted).unwrap();
+    assert_eq!(json["unknown_keys"][0]["key"], "aprovers", "{json}");
+}
+
+/// A later policy with such a key between the first and the head counts as
+/// it lands where its approvers are the counted ones, and changes none.
+#[test]
+fn unknown_key_in_a_policy_between_changes_no_counted_approver() {
+    let line = Line::new();
+    line.first(&[chuck()]);
+    let between = line.at(&[chuck()]);
+    world::misspelled(&line.world.fakes.policy, &between);
+    let head = line.at(&[chuck()]);
+    let counted = line.counted(&head);
+    assert_eq!(counted.revision, head);
+    assert_eq!(ids(counted.approvers.signers()), [CHUCK]);
+    assert_eq!(counted.unknown_keys, []);
+}
+
+/// `chuck` signs an older policy that holds such a key, a listing counted
+/// from a first policy that holds one too: it is held, and the answer names
+/// each of the two keys once.
+#[test]
+fn unknown_key_in_a_signed_older_policy_is_named_where_it_is_held() {
+    let line = Line::new();
+    let first = line.first(&[chuck()]);
+    let older = line.at(&[chuck(), alice()]);
+    let signed = line.signed(&older, CHUCK);
+    let mut keys = world::misspelled(&line.world.fakes.policy, &older);
+    keys.extend(world::misspelled(&line.world.fakes.policy, &first));
+    line.at(&[chuck(), alice(), dana()]);
+    let held = line.record(signed).unwrap();
+    assert_eq!((held.revision, held.channels), (older, vec![stable()]));
+    assert_eq!(held.unknown_keys, keys);
+}
+
+/// `lib` published at the head and `stable` of `lib` declared, its
+/// counted approver `chuck` at a first policy, and `alice` added at the
+/// head with no signed policy over it.
+fn moving() -> (World, ChannelId) {
+    let world = World::new();
+    let stable = ChannelId::new(Some(ComponentName::new("lib")), ChannelName::new("stable"));
+    let builder = NamedSigner {
+        id: SignerId::new(world::HOST),
+        verified_by: format!("{}'s key", world::HOST),
+        kinds: vec![ClaimKind::Provenance],
+        checks: vec![],
+        root: None,
+        installations: None,
+    };
+    let required = Required::Channel {
+        claims: vec![],
+        bound_to: None,
+        promoted_by: vec![builder],
+        approvers: Approvers::NoneNamed(vec![chuck()]),
+    };
+    world
+        .fakes
+        .policy
+        .require(Audience::Channel(stable.clone()), required.clone());
+    world.approvers_change(&stable, &required);
+    world.publish_one(&world.ask_for("lib")).unwrap();
+    (world, stable)
+}
+
+fn to_the_version() -> PromoteAsk {
+    PromoteAsk {
+        branch: timber_seams::Branch::new("main"),
+        component: Some(ComponentName::new("lib")),
+        channel: ChannelName::new("stable"),
+        to: To::Version(Version::new("0.2.0")),
+        from: None,
+        at: 1_793_000_000,
+    }
+}
+
+/// A move whose counted policy holds such a key is asked and recorded, and
+/// each of its two answers names the key.
+#[test]
+fn unknown_key_in_the_counted_policy_is_named_by_a_move() {
+    let (world, _) = moving();
+    let keys = world::misspelled(&world.fakes.policy, &world.start);
+    let asked = promote(&world.fakes.seams(), &world.history(), &to_the_version()).unwrap();
+    match &asked {
+        Asked::Move { unknown_keys, .. } => assert_eq!(*unknown_keys, keys),
+        other => panic!("the ask answered {other:?}"),
+    }
+    match world.chuck_moves(&to_the_version()) {
+        Ok(Promoted::Moved { unknown_keys, .. }) => assert_eq!(unknown_keys, keys),
+        other => panic!("the move answered {other:?}"),
+    }
+}
+
+/// A head whose policy holds such a key: a move signed before it is
+/// refused at its record, none is asked, and the channel stays where it
+/// was.
+#[test]
+fn unknown_key_at_the_head_moves_nothing() {
+    let (world, stable) = moving();
+    let asked = promote(&world.fakes.seams(), &world.history(), &to_the_version()).unwrap();
+    let signed = world::signed_move(&asked, CHUCK);
+    world::misspelled(&world.fakes.policy, &world.head);
+    let again = promote(&world.fakes.seams(), &world.history(), &to_the_version());
+    assert!(matches!(again, Err(SeamError::Unreadable(_))), "{again:?}");
+    let recorded = timber_core::record_signed(
+        &world.fakes.seams(),
+        &world.history(),
+        &timber_core::RecordAsk {
+            branch: world.main.clone(),
+            envelope: signed,
+            at: 1_793_000_000,
+        },
+    );
+    assert!(
+        matches!(recorded, Err(SeamError::Unreadable(_))),
+        "{recorded:?}"
+    );
+    let chain = timber_seams::DriveStore::chain(&world.fakes.drive_store, &stable);
+    assert!(chain.map_or(true, |c| c.claims.is_empty()));
 }

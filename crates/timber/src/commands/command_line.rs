@@ -430,6 +430,7 @@ fn sync_with_one_entry_gone_prints_one_rendered_and_one_absent_and_exits_0() {
     let history = host.history();
     let core = sync_checkout(
         &host.fakes.seams(),
+        &history,
         &Layouts::at(&history),
         &CheckoutAsk {
             branch: Branch::new("main"),
@@ -646,6 +647,7 @@ fn sync_with_a_version_refused_prints_the_cores_answer_and_exits_1() {
         .unwrap();
     let core = sync_checkout(
         &host.fakes.seams(),
+        &history,
         &Layouts::at(&history),
         &CheckoutAsk {
             branch: Branch::new("main"),
@@ -3524,7 +3526,7 @@ fn parsed(case: &str) -> String {
         .collect();
     let answer = Cli::try_parse_from(std::iter::once("timber").chain(args.iter().copied()))
         .map_err(|not| format!("exit {}\n{not}", not.exit_code()));
-    crate::wrong::answers([(format!("timber {}", args.join(" ")), answer)])
+    timber_fakes::wrong::answers([(format!("timber {}", args.join(" ")), answer)])
 }
 
 /// Each case of `wrong/`, a command line with one kind of refusal,
@@ -4304,6 +4306,79 @@ fn policy_signed_records_a_counted_approvers_signed_policy_and_exits_0() {
         !printed.contains("changes that wait"),
         "a change still waits: {printed}"
     );
+}
+
+/// `chuck` signed the policy that adds `alice`, and a later commit that
+/// keeps `alice` is the head: the older policy signed, and its path as a bundle.
+fn an_older_policy_signed(host: &Host) -> (Revision, PathBuf) {
+    let (older, over) = alice_waits(host);
+    fs::write(host.repo.join("site/index.html"), "<p>later</p>").unwrap();
+    let head = host.commit_all("chore: a later head");
+    host.fakes.landing.land(&Branch::new("main"), &head);
+    let stable = Audience::Channel(ChannelId::new(None, ChannelName::new("stable")));
+    let policy = &host.fakes.policy;
+    let kept = timber_seams::Policy::policy_for(policy, &older, &stable).unwrap();
+    policy.require_at(&head, stable, kept);
+    policy.signs_over(&head, over.clone());
+    let path = signed_policy(host, &older, &over, CHUCK);
+    (older, path)
+}
+
+/// The older policy signed holds `aprovers`: `timber policy --signed` holds
+/// it, and names the key left out in its text and in its JSON.
+#[test]
+fn unknown_key_answer_of_a_signed_older_policy_names_the_key() {
+    let signed = |args: &[&str]| {
+        let host = Host::new();
+        let (older, path) = an_older_policy_signed(&host);
+        host.fakes.policy.unknown_at(
+            &older,
+            &[(Some("[channels.stable]"), "aprovers", Some("approvers"))],
+        );
+        let args = [&["policy", "--signed", path.to_str().unwrap()], args].concat();
+        let (code, printed) = host.run(&args);
+        assert_eq!(code, 0, "{printed}");
+        assert_eq!(host.fakes.drive_store.signed_recorded().len(), 1);
+        (older, printed)
+    };
+    let (older, text) = signed(&[]);
+    let line = format!(
+        "left out of the policy at {older}: [channels.stable] aprovers, which timber does not \
+         know (approvers is the closest)"
+    );
+    assert_eq!(text.lines().filter(|l| *l == line).count(), 1, "{text}");
+
+    let (older, json) = signed(&["--json"]);
+    let json: Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(
+        json["value"]["unknown_keys"],
+        json!([{
+            "revision": older,
+            "table": "[channels.stable]",
+            "key": "aprovers",
+            "instead": "approvers",
+        }]),
+        "{json}"
+    );
+}
+
+/// The older policy signed holds no such key: the answer has no field and
+/// no line for one.
+#[test]
+fn unknown_key_answer_of_a_signed_older_policy_with_none_says_nothing() {
+    let signed = |args: &[&str]| {
+        let host = Host::new();
+        let (_, path) = an_older_policy_signed(&host);
+        let args = [&["policy", "--signed", path.to_str().unwrap()], args].concat();
+        let (code, printed) = host.run(&args);
+        assert_eq!(code, 0, "{printed}");
+        printed
+    };
+    let text = signed(&[]);
+    assert!(!text.contains("left out"), "{text}");
+    let json: Value = serde_json::from_str(&signed(&["--json"])).unwrap();
+    assert!(json["value"]["policy"].is_string(), "{json}");
+    assert_eq!(json["value"].get("unknown_keys"), None, "{json}");
 }
 
 /// `alice`, who is no counted approver, signed it: refused, exit 1,

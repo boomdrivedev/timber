@@ -318,7 +318,7 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Publish>) -> io::Result<()> {
             }
         }
     }
-    Ok(())
+    render::left_out(out, "", &publish.unknown_keys)
 }
 
 #[cfg(test)]
@@ -359,6 +359,7 @@ mod tests {
         written(Publish {
             rooted: Some(rooted),
             policy: Ok(nothing()),
+            unknown_keys: vec![],
             components: vec![],
         })
     }
@@ -418,6 +419,7 @@ mod tests {
         let publish = Publish {
             rooted: None,
             policy: Ok(nothing()),
+            unknown_keys: vec![],
             components: vec![(ComponentName::new("lib"), Ok(published))],
         };
         let lines: Vec<String> = written(publish.clone())
@@ -563,6 +565,7 @@ mod tests {
                 root: root("acme", "site"),
             }),
             policy: Ok(policy.clone()),
+            unknown_keys: vec![],
             components: vec![unchanged()],
         };
         assert_eq!(
@@ -576,6 +579,48 @@ mod tests {
         assert_eq!(exit(&Ok(publish)), render::exit::<()>(&Ok(())));
     }
 
+    // Requirement: An older policy is read without the keys that timber does
+    // not know
+
+    /// A publish under an older policy read without `aprovers` names it in
+    /// its text and in its JSON; one of a clean policy says nothing of keys.
+    #[test]
+    fn unknown_key_answer_of_a_publish_names_the_key_or_says_nothing() {
+        let publish = |unknown_keys| Publish {
+            rooted: None,
+            policy: Ok(nothing()),
+            unknown_keys,
+            components: vec![unchanged()],
+        };
+        let named = publish(vec![timber_seams::UnknownKey {
+            revision: Revision::new("4f2a9c1"),
+            table: Some("[channels.stable]".into()),
+            key: "aprovers".into(),
+            instead: Some("approvers".into()),
+        }]);
+        let clean = publish(vec![]);
+        assert_eq!(
+            written(named.clone()),
+            format!(
+                "{}left out of the policy at 4f2a9c1: [channels.stable] aprovers, which timber \
+                 does not know (approvers is the closest)\n",
+                written(clean.clone())
+            )
+        );
+        assert_eq!(exit(&Ok(named.clone())), render::OK);
+        assert_eq!(
+            answer_json(&Ok(named))["value"]["unknown_keys"],
+            serde_json::json!([{
+                "revision": "4f2a9c1",
+                "table": "[channels.stable]",
+                "key": "aprovers",
+                "instead": "approvers",
+            }])
+        );
+        let json = answer_json(&Ok(clean));
+        assert_eq!(json["value"].get("unknown_keys"), None, "{json}");
+    }
+
     #[test]
     fn a_policy_that_cannot_be_read_prints_its_words_and_exits_unreadable() {
         let unreadable = SeamError::unreadable(
@@ -586,6 +631,7 @@ mod tests {
         let publish = Publish {
             rooted: None,
             policy: Err(unreadable.clone()),
+            unknown_keys: vec![],
             components: vec![unchanged()],
         };
         let text = written(publish.clone());

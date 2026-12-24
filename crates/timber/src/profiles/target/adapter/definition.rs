@@ -48,6 +48,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use timber_seams::OutputName;
+use timber_verify::policy::{
+    DEFINITION_ASKING_KEYS as ASKING_KEYS, DEFINITION_KEYS as KEYS,
+    DEFINITION_READ_KEYS as READ_KEYS, DEFINITION_SETTING_KEYS as SETTING_KEYS,
+};
 
 use super::code::{self, Declared, Role, CODES};
 use super::table::{HOSTS, TIMBER};
@@ -79,28 +83,6 @@ pub const ASKING: &str = "asking";
 
 /// What a setting's default may name.
 const DEFAULTS: [&str; 2] = ["component", "installation"];
-
-/// The keys a definition holds.
-const KEYS: [&str; 12] = [
-    "settings",
-    "credentials",
-    "credential",
-    "drop",
-    "env",
-    "at_revision",
-    "folder",
-    "apply",
-    "asking",
-    "read",
-    "code",
-    "runs",
-];
-
-/// The keys a read holds.
-const READ_KEYS: [&str; 3] = ["run", "index", "at"];
-
-/// The keys `asking` holds.
-const ASKING_KEYS: [&str; 2] = ["terminal", "job"];
 
 /// How a definition hands each credential an installation names to its
 /// programs, in the variable the installation names.
@@ -476,10 +458,7 @@ impl Reader<'_> {
                      type and default"
                 ))
             })?;
-            if let Some(key) = keys
-                .keys()
-                .find(|k| !["type", "default"].contains(&k.as_str()))
-            {
+            if let Some(key) = keys.keys().find(|k| !SETTING_KEYS.contains(&k.as_str())) {
                 return Err(self.no(format!(
                     "names settings.{name}.{key}, and a setting's table holds at most type and \
                      default"
@@ -1254,7 +1233,7 @@ mod tests {
             insta::glob!("wrong/definitions/*.toml", |case| {
                 let text = std::fs::read_to_string(case).unwrap();
                 let read = read(&table(&text), "fly", ORIGIN);
-                insta::assert_snapshot!(crate::wrong::answers([("read".to_string(), read)]));
+                insta::assert_snapshot!(timber_fakes::wrong::answers([("read".to_string(), read)]));
             });
         });
     }

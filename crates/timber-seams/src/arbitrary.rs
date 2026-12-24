@@ -185,6 +185,7 @@ pub(crate) fn kind() -> impl Strategy<Value = ClaimKind> {
         ClaimKind::Link,
         ClaimKind::PolicyChange,
         ClaimKind::Fetch,
+        ClaimKind::PolicyLanding,
     ];
     for kind in every {
         match kind {
@@ -200,7 +201,8 @@ pub(crate) fn kind() -> impl Strategy<Value = ClaimKind> {
             | ClaimKind::Report
             | ClaimKind::Link
             | ClaimKind::PolicyChange
-            | ClaimKind::Fetch => {}
+            | ClaimKind::Fetch
+            | ClaimKind::PolicyLanding => {}
         }
     }
     prop::sample::select(every.to_vec())
@@ -630,12 +632,32 @@ pub(crate) fn why() -> impl Strategy<Value = Why> {
         (words(), digest()).prop_map(|(store, index)| Why::Unserved { store, index }),
     ]
     .boxed();
+    let of_records = prop_oneof![
+        words().prop_map(|what| Why::NoSignedHead { what }),
+        (digest(), branch(), of(ran())).prop_map(|(record, branch, ran)| Why::RecordRun {
+            record,
+            branch,
+            ran,
+        }),
+        (digest(), words()).prop_map(|(record, workflow)| Why::RecordSigner { record, workflow }),
+        (digest(), words()).prop_map(|(record, root)| Why::RecordRoots { record, root }),
+        (digest(), digest()).prop_map(|(of, missing)| Why::NoPredecessor { of, missing }),
+        (digest(), channel(), channel()).prop_map(|(claim, names, asked)| Why::OtherChannel {
+            claim,
+            names,
+            asked,
+        }),
+        (revision(), revision())
+            .prop_map(|(named, revision)| Why::MoveRevision { named, revision }),
+    ]
+    .boxed();
     prop_oneof![
         10 => of_names,
         10 => of_outputs,
         10 => of_moves,
         8 => of_signers,
-        2 => of_stores
+        2 => of_stores,
+        7 => of_records
     ]
 }
 
