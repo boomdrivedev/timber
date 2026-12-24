@@ -2135,21 +2135,21 @@ none (`each-bolt-moves-an-alpha-channel-of-its-own`).
 
 ### Requirement: A target answers the credentials its installation names
 
-A target SHALL answer, for an installation, the name of each of the
-host's credentials that its settings name, once each, in order by name,
+A target SHALL answer, for an installation, the SecretSpec name of
+each credential that its settings name, once each, in order by name,
 read from its own settings alone and opening no credential; none for a
 target that takes none; and unreadable naming the key, as desired is,
 where it cannot read its settings (`timber-keeps-no-credential`).
 
 #### Scenario: The GitHub release target's credential
 
-- **WHEN** the GitHub release target is asked the credentials of an installation whose table names `credential = "gh-release"` and `assets = []`
-- **THEN** it answers `gh-release`, and no file is opened
+- **WHEN** the GitHub release target is asked the credentials of an installation whose table names `credential = "GH_RELEASE"` and `assets = []`
+- **THEN** it answers `GH_RELEASE`, and no store is read
 
 #### Scenario: An adapter's credentials
 
-- **WHEN** a target over a definition that takes credentials is asked those of an installation naming `credentials = { CLOUDFLARE_API_TOKEN = "cf-production", AWS_SHARED_CREDENTIALS_FILE = "aws-staging" }`
-- **THEN** it answers `aws-staging` and `cf-production`, in that order
+- **WHEN** a target over a definition that takes credentials is asked those of an installation naming `credentials = { CLOUDFLARE_API_TOKEN = "CF_PRODUCTION", AWS_SHARED_CREDENTIALS_FILE = "AWS_STAGING" }`
+- **THEN** it answers `AWS_STAGING` and `CF_PRODUCTION`, in that order
 
 #### Scenario: A cache on Attic
 
@@ -2163,8 +2163,8 @@ where it cannot read its settings (`timber-keeps-no-credential`).
 
 #### Scenario: A cache on Cachix
 
-- **WHEN** the Nix cache target is asked the credentials of an installation whose table names `cachix = "boomdrive"`, `build = "packages"`, `list = "set-x86_64-linux"` and `credentials = { CACHIX_AUTH_TOKEN = "cachix-boomdrive" }`
-- **THEN** it answers `cachix-boomdrive`, and no file is opened
+- **WHEN** the Nix cache target is asked the credentials of an installation whose table names `cachix = "boomdrive"`, `build = "packages"`, `list = "set-x86_64-linux"` and `credentials = { CACHIX_AUTH_TOKEN = "CACHIX_BOOMDRIVE" }`
+- **THEN** it answers `CACHIX_BOOMDRIVE`, and no store is read
 
 ### Requirement: The policy's installations carry each one's setup
 
@@ -2259,3 +2259,84 @@ JSON SHALL leave the key out where it names none.
 
 - **WHEN** the policy file profile is asked the declarations of a revision whose tree holds `.config/timber.toml`
 - **THEN** its answer names no file the revision lacks
+
+### Requirement: A policy's landing is a kind of claim
+
+`policy_landing` SHALL be a kind of claim, written under timber's
+predicate type for it. Its subject SHALL be the digest of the policy
+file, or of no bytes where the revision holds no file. It SHALL name the
+landed revision and no build. Its body SHALL name each root file by name,
+path and digest, in order by name, and the digest of the envelope of the
+record before it, or none for the repository's first
+(`a-policys-landing-is-recorded-by-the-workflow-run-that-landed-it`).
+
+#### Scenario: A record written and read back
+
+- **WHEN** a `policy_landing` claim about a policy file's digest at revision `4f2a9c1`, naming the root `acme` with its path and digest and a predecessor, is written in its machine-readable form and read back
+- **THEN** it is the same claim, its predicate type timber's for `policy_landing`
+
+#### Scenario: The first record
+
+- **WHEN** a `policy_landing` claim names no predecessor
+- **THEN** its body holds no predecessor, and it reads back naming none
+
+#### Scenario: Read as no member's signature
+
+- **WHEN** a `policy_landing` claim is read as a `policy_change`, or a `policy_change` as a `policy_landing`
+- **THEN** it is none
+
+### Requirement: The policy answers what it declares for timber's workflow
+
+The policy SHALL answer, for the checkout and not for a revision, what
+it declares for `.github/workflows/timber.yml`: its channel patterns, its
+installations, and the commit of `boomdrivedev/timber-action` that it
+names while timber's release is stuck, none where it names none. The
+answer SHALL carry no signer, claim or gate
+(`the-policy-is-read-from-a-landed-revision`,
+`a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build`).
+
+#### Scenario: A commit named
+
+- **WHEN** the checkout's policy names timber's action's commit `ac1f56638787cfcb935fb41984584ae95ca201f5`
+- **THEN** the answer carries that commit
+
+#### Scenario: No commit named
+
+- **WHEN** the checkout's policy names no commit of timber's action
+- **THEN** the answer carries none
+
+#### Scenario: A checkout with no policy
+
+- **WHEN** the checkout holds no policy, and the workflow's policy is asked
+- **THEN** the answer carries no pattern, no installation and no commit, and is not absent
+
+### Requirement: A signer's listing carries the installations its reports count for
+
+A signer as a policy names it SHALL carry the installations its reports
+count for, each as the policy writes it, or none where the policy names
+none, which is every installation
+(`a-report-signer-that-names-installations-counts-only-for-them`). A
+listing with none SHALL be written with the bytes it had before.
+
+#### Scenario: Written and read back
+
+- **WHEN** a listing that names `control-plane.staging` is written as JSON and read back
+- **THEN** it is the same listing, naming `control-plane.staging`
+
+#### Scenario: A listing with no list
+
+- **WHEN** a listing that names no installations is written as JSON
+- **THEN** it holds no `installations` member, and JSON written before the member reads as that listing
+
+### Requirement: A target is handed the credentials it answered
+
+current, apply and report SHALL each be handed the credentials that the
+target answered for the installation, by name, and SHALL reach a
+credential in no other way. A target SHALL hand each to its tool's runs
+of that operation alone, and SHALL keep none after it. desired and
+`credentials` SHALL be handed none (`timber-keeps-no-credential`).
+
+#### Scenario: A credential handed to an apply
+
+- **WHEN** the core asks an apply of an installation whose target answered `CF_PRODUCTION`
+- **THEN** the target is handed the value of `CF_PRODUCTION` and no other credential, and its debug form holds no value

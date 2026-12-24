@@ -264,6 +264,10 @@ impl Policy for OneUnreadable {
     fn workflow_action(&self, revision: &Revision) -> SeamResult<Option<ActionCommit>> {
         self.inner.workflow_action(revision)
     }
+
+    fn workflow(&self) -> SeamResult<timber_seams::WorkflowPolicy> {
+        self.inner.workflow()
+    }
 }
 
 fn layout() -> Required {

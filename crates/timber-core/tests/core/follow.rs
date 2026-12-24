@@ -35,6 +35,7 @@ fn named(id: &str, kinds: &[ClaimKind]) -> NamedSigner {
         kinds: kinds.to_vec(),
         checks: vec![],
         root: None,
+        installations: None,
     }
 }
 
@@ -323,6 +324,7 @@ pub(crate) fn report(
         runs: index.clone(),
         converged_at: "2025-12-31T00:00:00Z".into(),
         at,
+        credentials: Default::default(),
     };
     // The revision the index names, as an apply's report names it.
     let revision = if version == "0.1.0" {
@@ -594,6 +596,52 @@ fn reports_the_drive_store_answers_as_last_read_hold_the_channel_unreadable_nami
     assert_eq!(written_since(&world, before), (0, 0));
 }
 
+// Requirement: Each reader counts an installation's reports through its
+// own signers
+
+/// `eu` after `us`, whose reports count through `deployer` alone, which
+/// names `named`, and `deployer`'s report that `us` runs 0.1.0: what the
+/// policy's move answers for `eu`, and the index reported.
+fn eu_after_us_by_a_deployer_naming(named: &str) -> (SeamResult<After>, Digest) {
+    let Two { world, first, .. } = two();
+    declares(&world, "us");
+    let reporter = NamedSigner {
+        installations: Some(vec![named.into()]),
+        ..deployer()
+    };
+    world.fakes.policy.after(
+        &of("eu"),
+        &[inst("us")],
+        &[reporter],
+        bound(vec![], &[gate()], &[]),
+    );
+    move_to(&world, to("0.1.0"), AT);
+    report(&world, DEPLOYER, "us", ("0.1.0", &first), AT + HOUR);
+    (only(followed(&world, AT + HOUR), "eu"), first)
+}
+
+#[test]
+fn an_after_counts_its_installations_signers() {
+    let (answer, _) = eu_after_us_by_a_deployer_naming("lib.eu");
+    let Ok(After::Held { reports }) = answer else {
+        panic!("answered {answer:?}, not held")
+    };
+    let [(us, Err(SeamError::Absent(a)))] = &reports[..] else {
+        panic!("us answered {reports:?}, not absent")
+    };
+    assert_eq!(*us, inst("us"));
+    assert!(
+        a.what.contains("installation us of lib")
+            && a.what
+                .ends_with("the policy lets no signer claim a report of it"),
+        "{}",
+        a.what
+    );
+
+    let (answer, first) = eu_after_us_by_a_deployer_naming("lib.us");
+    assert_eq!(moved_to(&answer), (Version::new("0.1.0"), first));
+}
+
 // Requirement: The policy's move is checked as every move is
 
 #[test]
@@ -819,6 +867,7 @@ mod on_publish {
             kinds: kinds.to_vec(),
             checks: checks.iter().map(|c| Check::new(*c)).collect(),
             root: None,
+            installations: None,
         }
     }
 
@@ -2177,6 +2226,7 @@ mod on_requirements {
             runs: version.index.clone(),
             converged_at: timber_seams::utc(converged),
             at: converged - 300,
+            credentials: Default::default(),
         };
         let envelope = deployer
             .sign(

@@ -106,10 +106,10 @@ const ASKING_KEYS: [&str; 2] = ["terminal", "job"];
 /// programs, in the variable the installation names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Handed {
-    /// The path of the credential's file, which timber never opens.
+    /// The path of a file in memory that holds the credential alone, gone
+    /// when the operation ends.
     Path,
-    /// The file's text, its trailing whitespace trimmed, read at the
-    /// moment of the operation.
+    /// The credential's text, its trailing whitespace trimmed.
     Value,
 }
 
@@ -255,7 +255,7 @@ pub struct Definition {
     pub folder: Option<String>,
     pub credentials: Option<Handed>,
     /// The variable its one credential is handed in, where it names one:
-    /// its installations then name the host's credential by `credential`.
+    /// its installations then name that credential by `credential`.
     pub credential: Option<String>,
     pub drop: Vec<String>,
     pub env: BTreeMap<String, String>,
@@ -365,8 +365,8 @@ impl Reader<'_> {
             Some(Some("path")) => Ok(Some(Handed::Path)),
             Some(Some("value")) => Ok(Some(Handed::Value)),
             Some(other) => Err(self.no(format!(
-                "names credentials = {}, and credentials is path, each credential handed as its \
-                 file's path, or value, as its file's text",
+                "names credentials = {}, and credentials is path, each credential handed as the \
+                 path of a file that holds it, or value, as its text",
                 other.map_or_else(|| value.unwrap().to_string(), |s| format!("{s:?}"))
             ))),
         }
@@ -454,13 +454,13 @@ impl Reader<'_> {
             if name == "credentials" {
                 return Err(self.no(
                     "names settings.credentials, and credentials is the installation's table of \
-                     the host's credentials, never a setting",
+                     its credentials, never a setting",
                 ));
             }
             if name == "credential" {
                 return Err(self.no(
-                    "names settings.credential, and credential is the installation's name of the \
-                     host's credential, never a setting",
+                    "names settings.credential, and credential is the installation's name of its \
+                     one credential, never a setting",
                 ));
             }
             if GIVEN.contains(&name.as_str()) || VERSION.contains(&name.as_str()) || name == ASKING
@@ -1254,7 +1254,7 @@ mod tests {
             insta::glob!("wrong/definitions/*.toml", |case| {
                 let text = std::fs::read_to_string(case).unwrap();
                 let read = read(&table(&text), "fly", ORIGIN);
-                insta::assert_snapshot!(crate::wrong::answers([("read".to_string(), read)]));
+                insta::assert_snapshot!(timber_fakes::wrong::answers([("read".to_string(), read)]));
             });
         });
     }

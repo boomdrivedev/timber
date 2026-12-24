@@ -2,16 +2,17 @@
 //! the head the core hands it; per installation, what it runs or that it
 //! cannot be read; whether it holds a marker of what it applied; and the
 //! settings keys it reads and the credentials it answers an installation
-//! names (timber-keeps-no-credential), as a test scripts it. Beside it, the fake maker of targets from definitions,
-//! answering each adapter's name with the fake target or the words a test
-//! sets (timber-meets-each-system-through-an-adapter).
+//! names, as a test scripts it, and the names of the credentials it is
+//! handed, never a value (timber-keeps-no-credential). Beside it, the fake
+//! maker of targets from definitions, answering each adapter's name with
+//! the fake target or the words a test sets (timber-meets-each-system-through-an-adapter).
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{json, Value};
 use timber_seams::{
-    Adapters, CredentialName, Digest, Head, Installation, InstallationName, Running, Seam,
-    SeamError, SeamResult, Source, Target, TargetProfile, Verified,
+    Adapters, CredentialName, Digest, Given, Head, Installation, InstallationName, Running, Seam,
+    SeamError, SeamResult, Secret, Source, Target, TargetProfile, Verified,
 };
 
 use crate::Fake;
@@ -41,6 +42,7 @@ pub struct TargetState {
     reads: Option<BTreeSet<String>>,
     credentials: BTreeMap<InstallationName, BTreeSet<CredentialName>>,
     now: String,
+    handed: BTreeMap<CredentialName, Secret>,
 }
 
 /// A target in memory.
@@ -65,6 +67,7 @@ impl FakeTarget {
                 reads: None,
                 credentials: BTreeMap::new(),
                 now: "2026-01-01T00:00:00Z".into(),
+                handed: BTreeMap::new(),
             },
         )
     }
@@ -101,7 +104,14 @@ impl FakeTarget {
         self.state().now = when.into();
     }
 
-    /// `installation`'s settings name the host's credentials `names`,
+    /// The value of each credential that an operation of the target was
+    /// handed, by its name, which its record of calls never holds
+    /// (timber-keeps-no-credential).
+    pub fn handed(&self) -> BTreeMap<CredentialName, Secret> {
+        self.state().handed.clone()
+    }
+
+    /// `installation`'s settings name the credentials `names`,
     /// which the target answers each once, in order by name; an
     /// installation a test sets none for names none.
     pub fn credentials<N: Into<String>>(
@@ -111,7 +121,10 @@ impl FakeTarget {
     ) {
         self.state().credentials.insert(
             installation.clone(),
-            names.into_iter().map(|n| CredentialName::new(n)).collect(),
+            names
+                .into_iter()
+                .map(|n| CredentialName::of(n).expect("a test names a credential's name"))
+                .collect(),
         );
     }
 }
@@ -121,6 +134,15 @@ fn runs(installation: &Installation) -> String {
 }
 
 impl TargetState {
+    /// Each credential of `given` kept, as the target's tool is handed it.
+    fn hand(&mut self, given: &Given) {
+        for name in given.names() {
+            if let Some(secret) = given.secret(name) {
+                self.handed.insert(name.clone(), secret.clone());
+            }
+        }
+    }
+
     /// Unreadable naming the first key of `installation`'s settings the
     /// target does not read, where it reads only some
     /// (timber-keeps-no-credential).
@@ -159,6 +181,16 @@ impl TargetState {
     }
 }
 
+/// `given`, naming under `credentials` each credential handed with it,
+/// where one is, and never its value (timber-keeps-no-credential).
+fn handed(mut given: Value, credentials: &Given) -> Value {
+    let names: Vec<_> = credentials.names().collect();
+    if !names.is_empty() {
+        given["credentials"] = json!(names);
+    }
+    given
+}
+
 impl Target for FakeTarget {
     /// The head the core handed, as a target that is pushed to answers
     /// it: its digest, or its absent where the channel is empty.
@@ -171,18 +203,28 @@ impl Target for FakeTarget {
         })
     }
 
-    fn current(&self, installation: &Installation) -> SeamResult<Digest> {
-        let given = json!({ "installation": installation });
+    fn current(&self, installation: &Installation, credentials: &Given) -> SeamResult<Digest> {
+        let given = handed(json!({ "installation": installation }), credentials);
         self.ask(TargetOp::Current, given, runs(installation), |s, source| {
             s.settings(installation, source)?;
+            s.hand(credentials);
             s.running(installation, source).map(|r| r.digest.clone())
         })
     }
 
-    fn apply(&self, installation: &Installation, version: &Verified) -> SeamResult<()> {
-        let given = json!({ "installation": installation, "version": version });
+    fn apply(
+        &self,
+        installation: &Installation,
+        version: &Verified,
+        credentials: &Given,
+    ) -> SeamResult<()> {
+        let given = handed(
+            json!({ "installation": installation, "version": version }),
+            credentials,
+        );
         self.ask(TargetOp::Apply, given, runs(installation), |s, source| {
             s.settings(installation, source)?;
+            s.hand(credentials);
             let running = Running {
                 digest: version.index().clone(),
                 converged_at: s.now.clone(),
@@ -192,9 +234,10 @@ impl Target for FakeTarget {
         })
     }
 
-    fn report(&self, installation: &Installation) -> SeamResult<Running> {
-        let given = json!({ "installation": installation });
+    fn report(&self, installation: &Installation, credentials: &Given) -> SeamResult<Running> {
+        let given = handed(json!({ "installation": installation }), credentials);
         self.ask(TargetOp::Report, given, runs(installation), |s, source| {
+            s.hand(credentials);
             s.running(installation, source).cloned()
         })
     }

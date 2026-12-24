@@ -430,3 +430,82 @@ fn a_branch_on_one_host_is_read_from_its_own_branch() {
     assert_eq!(read(&landing, MAIN, &landed), judged_at(&base));
     assert_eq!(read(&landing, MAIN, &base), NOT_LANDED);
 }
+
+/// A bolt's branch that is deleted once timber listed it, as a bolt's is
+/// when it merges, is read as it was listed.
+#[test]
+fn a_branch_deleted_while_timber_reads_is_read_as_listed() {
+    let rig = SluiceRig::new();
+    let base = rig.scratch.repo.head();
+    rig.recorder.bolt("bolt/ends", &base);
+    let landed = rig.recorder.land(1, true).commits.remove(0);
+    let host = rig.scratch.checkout_of_main("host");
+    git_fails(&host.path, &["cat-file", "-e", &landed]);
+    let landing = Sluice::new(&host.path, Some("origin".into())).git_program(
+        rig.scratch
+            .git_before_a_fetch("git update-ref -d refs/heads/bolt/ends"),
+    );
+    assert_eq!(read(&landing, "bolt/ends", &landed), judged_at(&base));
+    assert_eq!(
+        host.git(&["rev-parse", "refs/timber/landing/heads/bolt/ends"]),
+        landed
+    );
+    assert_eq!(rig.scratch.looks(), 1);
+
+    // The next read is of the remote as it is by then.
+    assert_eq!(read(&landing, "bolt/ends", &landed), NOT_LANDED);
+    assert_eq!(host.git(&["for-each-ref", "refs/timber/landing/"]), "");
+}
+
+/// What verdicts-of answers a host that holds no record, where the shell
+/// that `moves` makes runs in the remote between timber's listing and its
+/// fetch: the one verdict of the record listed.
+fn verdicts_as_listed(moves: impl Fn(&SluiceRig) -> String) {
+    const RECORDS: &str = "refs/sluice/runs/box";
+    let rig = SluiceRig::new();
+    let landed = rig.recorder.land(1, true);
+    let results = [Ran::new("app:test", &"a".repeat(64), "pass")];
+    let (path, _) = rig
+        .recorder
+        .record("box", &landed.combination, SYSTEM, &results);
+    let remote = |args: &[&str]| scratch::git(&rig.scratch.remote, args);
+    let listed = remote(&["rev-parse", RECORDS]);
+    let before = moves(&rig);
+    remote(&["update-ref", RECORDS, &listed]);
+    let host = rig.scratch.checkout_of_main("host");
+    git_fails(&host.path, &["cat-file", "-e", &listed]);
+    let landing = Sluice::new(&host.path, Some("origin".into()))
+        .git_program(rig.scratch.git_before_a_fetch(&before));
+    let answer = landing
+        .verdicts_of(&Revision::new(&landed.commits[0]))
+        .unwrap();
+    assert_eq!(answer.read, Read::Source);
+    let [verdict] = <[Verdict; 1]>::try_from(answer.verdicts).unwrap();
+    assert_eq!(path_of(&verdict), path);
+    assert_eq!(
+        host.git(&["rev-parse", "refs/timber/landing/sluice/runs/box"]),
+        listed
+    );
+    assert_eq!(rig.scratch.looks(), 1);
+}
+
+#[test]
+fn a_record_added_while_timber_reads_leaves_the_records_as_listed() {
+    verdicts_as_listed(|rig| {
+        let results = [Ran::new("app:lint", &"b".repeat(64), "pass")];
+        rig.recorder
+            .record("box", &"c".repeat(40), SYSTEM, &results);
+        let added = scratch::git(&rig.scratch.remote, &["rev-parse", "refs/sluice/runs/box"]);
+        format!("git update-ref refs/sluice/runs/box {added}")
+    });
+}
+
+#[test]
+fn records_replaced_while_timber_reads_are_read_as_listed() {
+    verdicts_as_listed(|_| format!("git update-ref refs/sluice/runs/box {MAIN}"));
+}
+
+#[test]
+fn records_deleted_while_timber_reads_are_read_as_listed() {
+    verdicts_as_listed(|_| "git update-ref -d refs/sluice/runs/box".into());
+}

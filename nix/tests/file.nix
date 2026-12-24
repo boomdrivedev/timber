@@ -67,7 +67,7 @@ let
     inherit lib;
   } (evaluated float).services.timber.settings;
 
-  # A path under the store directory, and a secret's own text.
+  # A path under the store directory, and a key's own text.
   inStore = "${builtins.storeDir}/0000000000000000000000000000000-secret";
   keyIn = {
     signing.key = inStore;
@@ -75,20 +75,11 @@ let
   keyText = {
     signing.key = "-----BEGIN OPENSSH PRIVATE KEY-----";
   };
-  credentialIn = {
-    credentials.dash0 = inStore;
-  };
-  credentialText = {
-    credentials.dash0 = "auth_0123456789abcdef";
-  };
 
   # A Nix path value, a file that is there, which a string would copy into
   # the store.
   keyPath = {
     signing.key = ./settings.nix;
-  };
-  credentialPath = {
-    credentials.dash0 = ./settings.nix;
   };
 
   refused =
@@ -111,7 +102,16 @@ in
 
   "A workflow identity's file" = rendersAs "workflow";
 
-  "A host's credentials" = rendersAs "credentials";
+  "A host's credentials" =
+    refused
+      {
+        credentials.dash0 = "/run/secrets/dash0-token";
+      }
+      "services.timber.settings.credentials"
+      [
+        "through SecretSpec"
+        "the installation's own store"
+      ];
 
   "A host's adapter" = rendersAs "adapters";
 
@@ -153,15 +153,6 @@ in
     "Nix store, which every user reads"
   ];
 
-  "A credential in the store" = refused credentialIn "services.timber.settings.credentials.dash0" [
-    "is in the Nix store, which every user reads"
-  ];
-
-  "A credential's text" = refused credentialText "services.timber.settings.credentials.dash0" [
-    "no path"
-    "Nix store, which every user reads"
-  ];
-
   "A key given as a Nix path" = refused keyPath "services.timber.settings.signing.key" [
     "is a Nix path value"
     "Nix store, which every user reads"
@@ -186,12 +177,5 @@ in
       [
         "no gate accepts a version"
         "timber follow"
-      ];
-
-  "A credential given as a Nix path" =
-    refused credentialPath "services.timber.settings.credentials.dash0"
-      [
-        "is a Nix path value"
-        "Nix store, which every user reads"
       ];
 }

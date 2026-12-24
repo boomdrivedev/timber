@@ -916,6 +916,7 @@ fn eu_after_uss_soak(world: &FakeWorld) {
         runs: indexes[1].clone(),
         converged_at: timber_seams::utc(crate::world::WHEN),
         at: crate::world::WHEN - 300,
+        credentials: Default::default(),
     };
     let theirs = timber_fakes::FakeSigner::new();
     theirs.hold(&SignerId::new(HOST));

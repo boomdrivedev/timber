@@ -14,7 +14,7 @@ pub mod client;
 #[cfg(test)]
 mod cloud;
 #[cfg(test)]
-mod conformance;
+pub(crate) mod conformance;
 pub mod job;
 pub mod live;
 pub mod open;

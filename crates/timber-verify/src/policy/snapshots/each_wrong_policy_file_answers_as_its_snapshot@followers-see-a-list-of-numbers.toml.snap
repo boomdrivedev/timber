@@ -1,0 +1,8 @@
+---
+source: crates/timber-verify/src/policy/tests.rs
+expression: "asked(&text, &givens, held.as_deref())"
+input_file: crates/timber-verify/src/policy/wrong/followers-see-a-list-of-numbers.toml
+---
+acceptance: the policy (policy file) holds no policy for acceptance in .config/timber.toml
+layout, upstream packages, cache, declarations: answered
+channels, the channel beta, installations: the policy (policy file) could not read .config/timber.toml at c0ffee0000000000000000000000000000000000; it said: [channels.stable] names followers_see, which holds 1, which is no name, and followers_see is a list of installations of the channel's component, each by its name (C.10)

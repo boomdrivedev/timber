@@ -14,7 +14,7 @@
 //! the version publishes the root's line as its list, its index naming
 //! the commit, and is verified as the core makes it. The test's own
 //! process is given wrong `CACHIX_AUTH_TOKEN` and `CACHIX_SIGNING_KEY`
-//! values, the host's credentials name `cachix-proof` at the token file,
+//! values, the apply is handed the token file's bytes as `CACHIX_PROOF`,
 //! and the version is applied through the definition with
 //! `build = "packages"`, the checkout at the revision, so the script makes
 //! the root with the host's Nix, checks it is the list, and pushes it. A
@@ -38,11 +38,13 @@ use std::process::{Command, Output as Ran, Stdio};
 
 use serde_json::{json, Value};
 use tempfile::TempDir;
-use timber::bindings::Credentials;
 use timber::profiles::store::layout::Layout;
 use timber::profiles::target::adapter::Adapter;
-use timber_seams::{ChannelId, ChannelName, ComponentName, Installation, InstallationName, Target};
+use timber_seams::{
+    ChannelId, ChannelName, ComponentName, Given, Installation, InstallationName, Target,
+};
 
+use crate::handed::given_from;
 use crate::nix_cache::{adapter_over, made_at_a_revision, Made};
 
 /// The setting a host names its throwaway cache by.
@@ -52,7 +54,7 @@ const SETTING: &str = "TIMBER_TOOLS_CACHIX";
 const CLI: &str = "TIMBER_TOOLS_CACHIX_CLI";
 
 /// The credential's name, as the installations' tables give it.
-const CREDENTIAL: &str = "cachix-proof";
+const CREDENTIAL: &str = "CACHIX_PROOF";
 
 /// The flake's component, and its one output, the version's list.
 const COMPONENT: &str = "timber-cachix-proof";
@@ -166,15 +168,14 @@ fn fresh_nix(at: &Path) -> Command {
     nix
 }
 
-/// What the proof stands up: the cache and its keys, the host's
-/// credentials naming the token, the folder the run finds the pinned
+/// What the proof stands up: the cache and its keys, the credential, the folder the run finds the pinned
 /// cachix in first, and the flake made at a revision with the version
 /// publishing its root.
 struct Proof {
     dir: TempDir,
     cache: String,
     keys: Vec<String>,
-    credentials: Credentials,
+    given: Given,
     bin: PathBuf,
     made: Made,
 }
@@ -186,10 +187,7 @@ impl Proof {
         // Nix refuses a store under a path through a link, as macOS's
         // temporary directory is.
         let at = fs::canonicalize(dir.path()).unwrap();
-        let credentials = Credentials {
-            file: at.join("config.toml"),
-            paths: [(CREDENTIAL.to_string(), setting.token)].into(),
-        };
+        let given = given_from(CREDENTIAL, &setting.token);
         let bin = at.join("bin");
         fs::create_dir_all(&bin).unwrap();
         symlink(cli(), bin.join("cachix")).unwrap();
@@ -198,7 +196,7 @@ impl Proof {
             dir,
             cache: setting.cache,
             keys,
-            credentials,
+            given,
             bin,
             made,
         }
@@ -213,7 +211,7 @@ impl Proof {
     /// finding the cachix the tree pins first and the host's nix after.
     fn target(&self) -> Adapter {
         let store = Layout::open(&self.made.layout).expect("the layout the test published into");
-        adapter_over(&self.bin, &self.made.checkout, store, &self.credentials)
+        adapter_over(&self.bin, &self.made.checkout, store)
     }
 
     /// The cache installation `name` of the flake's component, following
@@ -260,7 +258,7 @@ fn a_closure_made_at_the_revision_is_realised_from_cachix_alone() {
     std::env::set_var("CACHIX_AUTH_TOKEN", "not-the-caches-token");
     std::env::set_var("CACHIX_SIGNING_KEY", "not-a-signing-key");
     target
-        .apply(&installation, &proof.made.verified)
+        .apply(&installation, &proof.made.verified, &proof.given)
         .unwrap_or_else(|not| panic!("the apply: {not}"));
 
     let at = proof.at();
@@ -284,6 +282,6 @@ fn a_closure_made_at_the_revision_is_realised_from_cachix_alone() {
     }
 
     target
-        .apply(&installation, &proof.made.verified)
+        .apply(&installation, &proof.made.verified, &proof.given)
         .unwrap_or_else(|not| panic!("the second apply: {not}"));
 }

@@ -1,0 +1,38 @@
+# timber's policy for a repository that turns its Boomdrive plugin on: the
+# check of the repository's own `.config/timber.toml`, by its tag, at the submit, bolt and main gates of
+# every tier, since a policy that timber cannot apply stops each apply,
+# whatever the tier of the change that lands it. It only adds
+# (a-plugin-gives-policies-that-require-its-own-checks), and the
+# repository's own task gives the check
+# (a-plugins-check-is-a-program-that-its-project-pins-and-runs). It is of
+# format 2 of Boomdrive's policy library, and tests/policies.sh holds it
+# whole.
+format = 2
+plugin = "timber"
+
+[tier.low.submit]
+require = ["#check-timber"]
+
+[tier.low.bolt]
+require = ["#check-timber"]
+
+[tier.low.main]
+require = ["#check-timber"]
+
+[tier.standard.submit]
+require = ["#check-timber"]
+
+[tier.standard.bolt]
+require = ["#check-timber"]
+
+[tier.standard.main]
+require = ["#check-timber"]
+
+[tier.critical.submit]
+require = ["#check-timber"]
+
+[tier.critical.bolt]
+require = ["#check-timber"]
+
+[tier.critical.main]
+require = ["#check-timber"]
