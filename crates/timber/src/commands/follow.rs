@@ -169,7 +169,13 @@ pub(super) fn text(out: &mut dyn Write, answer: &SeamResult<Followed>) -> io::Re
                 write!(out, "  ")?;
                 promote::text(out, &Ok(promoted.clone()))?;
             }
-            Ok(After::Waits(waits)) => writeln!(out, "  {channel} {waits}")?,
+            Ok(After::Waits {
+                waits,
+                unknown_keys,
+            }) => {
+                writeln!(out, "  {channel} {waits}")?;
+                render::left_out(out, "    ", unknown_keys)?;
+            }
             Ok(After::Held { reports }) => {
                 let each: Vec<String> = reports
                     .iter()
@@ -194,4 +200,88 @@ pub(super) fn text(out: &mut dyn Write, answer: &SeamResult<Followed>) -> io::Re
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use timber_core::Promoted;
+    use timber_seams::{ChannelName, Digest, Moved, Revision, Source, UnknownKey};
+
+    use super::*;
+
+    /// `stable` of `lib` there already, `keys` left out of its counted
+    /// policy: the move on a publish and the move on the reports, each as
+    /// text and as JSON.
+    fn printed(keys: &[UnknownKey]) -> Vec<(String, serde_json::Value)> {
+        let index = Digest::of(b"the index");
+        let channels = || {
+            let stable = ChannelName::new("stable");
+            let there = Promoted::There {
+                channel: stable.clone(),
+                component: ComponentName::new("lib"),
+                at: Moved {
+                    version: Version::new("0.1.0"),
+                    index: index.clone(),
+                },
+                store: Err(SeamError::absent(
+                    &Source::new(timber_seams::Seam::Store, "store"),
+                    "the store",
+                )),
+                waits: None,
+                unknown_keys: keys.to_vec(),
+            };
+            let id = ChannelId::new(Some(ComponentName::new("lib")), stable);
+            vec![(id, Ok(After::Promoted(there)))]
+        };
+        let publish = Followed::Publish(PublishFollowed {
+            component: ComponentName::new("lib"),
+            version: Version::new("0.1.0"),
+            index: index.clone(),
+            revision: Revision::new("a1"),
+            policy_at: Revision::new("b2"),
+            channels: channels(),
+        });
+        let reports = Followed::Reports(Follows {
+            channels: channels(),
+        });
+        [publish, reports]
+            .into_iter()
+            .map(|followed| {
+                let json = serde_json::to_value(&followed).unwrap();
+                let mut out = Vec::new();
+                text(&mut out, &Ok(followed)).unwrap();
+                (String::from_utf8(out).unwrap(), json)
+            })
+            .collect()
+    }
+
+    /// Both moves of `timber follow` name the key in their text and in
+    /// their JSON.
+    #[test]
+    fn unknown_key_answer_of_a_follow_names_the_key() {
+        let key = UnknownKey {
+            revision: Revision::new("a1"),
+            table: Some("[channels.stable]".into()),
+            key: "aprovers".into(),
+            instead: Some("approvers".into()),
+        };
+        let line = "  left out of the policy at a1: [channels.stable] aprovers, which timber \
+                    does not know (approvers is the closest)";
+        for (text, json) in printed(std::slice::from_ref(&key)) {
+            assert_eq!(text.lines().filter(|l| *l == line).count(), 1, "{text}");
+            let told = &json["channels"][0]["value"]["unknown_keys"];
+            assert_eq!(*told, serde_json::json!([key]), "{json}");
+        }
+    }
+
+    /// With no key left out, neither has a line or a field for one.
+    #[test]
+    fn unknown_key_answer_of_a_follow_with_none_says_nothing() {
+        for (text, json) in printed(&[]) {
+            assert!(!text.contains("left out"), "{text}");
+            let value = &json["channels"][0]["value"];
+            assert_eq!(value["promoted"], "there", "{json}");
+            assert_eq!(value.get("unknown_keys"), None, "{json}");
+        }
+    }
 }

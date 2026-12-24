@@ -1030,6 +1030,20 @@ fn a_provenance_that_names_the_judging_revisions_policy_counts() {
     assert!(matches!(count, Count::Counted { .. }), "{count:?}");
 }
 
+/// The judging revision's policy holds a key that timber does not know: its
+/// acceptance, its declarations and its digest are read without the key,
+/// and the version read for judging names it.
+#[test]
+fn unknown_key_at_the_judging_revision_is_left_out_of_a_check() {
+    let (world, published) = published(vec![provenance(), tested()]);
+    let (digest, _) = judged_at_the_start(&world);
+    provenances_naming(&world, &published, &json!({ "sha256": digest.hex() }));
+    let keys = crate::world::misspelled(&world.fakes.policy, &world.start);
+    let (judging, count) = judged(&world, &named_version("0.2.0"), &channel(vec![])).unwrap();
+    assert!(matches!(count, Count::Counted { .. }), "{count:?}");
+    assert_eq!(judging.unknown_keys, keys);
+}
+
 /// The policy named is the head's, not the judging revision's, or is named
 /// by no SHA-256 digest: the version is refused, though its publisher's
 /// first provenance names none and counts, saying both digests, before a

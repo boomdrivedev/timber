@@ -28,7 +28,7 @@ use timber_core::reading::{followed, Stated};
 use timber_seams::{
     ActionCommit, Audience, ChannelPattern, Declarations, DeclaredInstallation, Keeping,
     NamedSigner, Policy, PolicyChannels, Required, Revision, SeamError, SeamResult, SignedOver,
-    Source, WorkflowPolicy,
+    Source, UnknownKey, WorkflowPolicy,
 };
 pub use timber_verify::policy::POLICY_FILE;
 use timber_verify::policy::{in_the_checkout, source, Givens, Parsed, ReadFrom, GIVENS};
@@ -45,6 +45,9 @@ pub struct PolicyFile {
     repository: PathBuf,
     git: Tool,
     givens: SeamResult<Givens>,
+    /// Whether a revision is read as an older one, without the keys that
+    /// timber does not know.
+    older: bool,
 }
 
 impl PolicyFile {
@@ -62,6 +65,7 @@ impl PolicyFile {
             repository: repository.into(),
             git: Tool::new("git", source()),
             givens: Givens::read(givens),
+            older: false,
         }
     }
 
@@ -158,17 +162,45 @@ impl PolicyFile {
     /// fragment read first, then the revision resolved and its tree's
     /// file taken with git, and the text judged apart from git, each root
     /// it names taken with git from the same tree, never from a checkout
-    /// (the-policy-is-read-from-a-landed-revision, 143).
+    /// (the-policy-is-read-from-a-landed-revision, 143). Read as the one
+    /// in force, or as an older one's where this policy is
+    /// ([`Policy::older`]).
     fn at(&self, revision: &Revision) -> SeamResult<Parsed> {
         let givens = self.givens()?.clone();
         let commit = self.commit(revision)?;
         let text = self.blob(&commit, POLICY_FILE)?;
-        Parsed::new(
+        let read = if self.older {
+            Parsed::older
+        } else {
+            Parsed::new
+        };
+        read(
             ReadFrom::Revision(revision.clone()),
             givens,
             text,
             &|path| self.blob(&commit, path),
         )
+    }
+
+    /// This policy, a revision of it read as an older one.
+    fn of_older(&self) -> PolicyFile {
+        PolicyFile {
+            older: true,
+            ..self.clone()
+        }
+    }
+
+    /// Each key that timber does not know of the policy file in the
+    /// working tree whose root is `checkout`, each a refusal of its own in
+    /// the words that a read of the policy in force gives, apart from
+    /// [`PolicyFile::read_in`], which judges the rest of the file as though
+    /// they were not written, and which answers a file that cannot be read
+    /// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+    pub fn unknown_in(&self, checkout: &Path) -> Vec<SeamError> {
+        match in_working_tree(self.source(), checkout, POLICY_FILE) {
+            Ok(Some(text)) => Parsed::unknown_in(&ReadFrom::Checked, &text),
+            Ok(None) | Err(_) => Vec::new(),
+        }
     }
 
     /// What the policy file in the working tree whose root is `checkout`
@@ -187,7 +219,9 @@ impl PolicyFile {
     /// read hides no other. The file, and each root it names, is read as
     /// git would hold it ([`in_working_tree`]), and judged as
     /// [`PolicyFile::at`] judges a revision's, so the two say the same
-    /// words of the same tree, and these name no revision. No git runs.
+    /// words of the same tree, and these name no revision. A key that
+    /// timber does not know is left out, for [`PolicyFile::unknown_in`] to
+    /// answer. No git runs.
     /// Absent naming the file where the working tree holds none, and
     /// unreadable naming it where it cannot be read.
     pub fn read_in(&self, checkout: &Path) -> SeamResult<InCheckout> {
@@ -225,9 +259,19 @@ impl PolicyFile {
     /// claim a promotion ([`first_of`]); the fragment read first and the
     /// revision resolved before anything is listed
     /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+    /// Each is read as an older one, so a key that timber does not know
+    /// makes no later revision the first; `revision` itself is unreadable
+    /// for one where it is read as the one in force.
     fn first_counted(&self, revision: &Revision) -> SeamResult<Option<Revision>> {
         self.givens()?;
         let commit = self.commit(revision)?;
+        if !self.older {
+            let text = self.blob(&commit, POLICY_FILE)?.unwrap_or_default();
+            let from = ReadFrom::Revision(revision.clone());
+            if let Some(unknown) = Parsed::unknown_in(&from, &text).into_iter().next() {
+                return Err(unknown);
+            }
+        }
         let listed = self.git(
             &[
                 "rev-list",
@@ -245,7 +289,8 @@ impl PolicyFile {
             .filter(|line| !line.is_empty())
             .map(Revision::new)
             .collect::<Vec<_>>();
-        Ok(first_of(&line, &|at| self.at(at)))
+        let older = self.of_older();
+        Ok(first_of(&line, &|at| older.at(at)))
     }
 }
 
@@ -343,6 +388,14 @@ impl Policy for PolicyFile {
 
     fn workflow_action(&self, revision: &Revision) -> SeamResult<Option<ActionCommit>> {
         self.at(revision)?.workflow_action()
+    }
+
+    fn older(&self) -> Box<dyn Policy + '_> {
+        Box::new(self.of_older())
+    }
+
+    fn unknown_keys(&self, revision: &Revision) -> SeamResult<Vec<UnknownKey>> {
+        self.of_older().at(revision)?.unknown_keys(revision)
     }
 
     fn workflow(&self) -> SeamResult<WorkflowPolicy> {

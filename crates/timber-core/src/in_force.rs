@@ -25,13 +25,13 @@
 use serde::{Deserialize, Serialize, Serializer};
 use timber_seams::{
     Audience, Branch, DeclaredChannel, HeldChannel, Keeping, Policy, Read, Required, RequiredClaim,
-    Revision, SeamError, SeamResult, Seams,
+    Revision, SeamError, SeamResult, Seams, UnknownKey,
 };
 
 use crate::counted::{self, Counted};
 use crate::landed::Judging;
 use crate::{
-    answer_json, policy_at, policy_channels_at, At, History, Landed, Names, SignerEntries,
+    answer_json, as_of, policy_at, policy_channels_at, At, History, Landed, Names, SignerEntries,
 };
 
 /// What the policy in force is asked: the branch whose landed head holds
@@ -71,6 +71,12 @@ pub struct InForce {
     /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
     #[serde(serialize_with = "one_answer")]
     pub signed_policies: SeamResult<Read>,
+    /// Each key that timber does not know and that the policy at
+    /// `acceptance_at` was read without, where it is below the head; what a
+    /// channel's counted policy was read without stands beside it
+    /// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unknown_keys: Vec<UnknownKey>,
 }
 
 /// The one channels answer, each channel in force given its policy, and
@@ -157,15 +163,20 @@ pub fn in_force(seams: &Seams, history: &History, ask: &InForceAsk) -> SeamResul
         held: answer.held,
     });
     let judging = landed.judging();
+    let (acceptance, unknown_keys) = match accepted(policy, &landed, &judging) {
+        Ok((required, unknown_keys)) => (Ok(required), unknown_keys),
+        Err(not) => (Err(not), Vec::new()),
+    };
     Ok(InForce {
         branch: ask.branch.clone(),
         revision: head,
         acceptance_at: judging.revision().clone(),
-        acceptance: accepted(policy, &landed, &judging),
+        acceptance,
         layout: policy_at(policy, &landed, &Audience::Layout),
         cache: policy.cache_kept(landed.revision()),
         channels,
         signed_policies: signed.map(|held| held.read),
+        unknown_keys,
     })
 }
 
@@ -174,15 +185,29 @@ pub fn in_force(seams: &Seams, history: &History, ask: &InForceAsk) -> SeamResul
 /// naming that revision where the policy there declares none, each with its
 /// signers' entries at the head, passing over a signer the head no longer
 /// lists, through which no new move counts a claim ([`SignerEntries`]).
-/// Where the head's signers cannot be read, that is this part's answer
+/// Where the head's signers cannot be read, that is this part's answer.
+/// Beside them, each key that the policy at `judging` was read without
 /// (each-check-of-a-move-works-out-the-acceptance,
 /// a-claim-counts-only-through-a-signer-the-policy-names).
-fn accepted(policy: &dyn Policy, at_head: &Landed, judging: &Judging) -> SeamResult<Required> {
+fn accepted(
+    policy: &dyn Policy,
+    at_head: &Landed,
+    judging: &Judging,
+) -> SeamResult<(Required, Vec<UnknownKey>)> {
     let read_at = judging.revision();
-    let required = policy_at(policy, judging, &Audience::Acceptance).map_err(|not| match not {
-        SeamError::Absent(a) => SeamError::absent(&a.source, format!("{} at {read_at}", a.what)),
-        other => other,
-    })?;
+    let judged = as_of(policy, at_head.revision(), read_at);
+    let required =
+        policy_at(judged.as_ref(), judging, &Audience::Acceptance).map_err(|not| match not {
+            SeamError::Absent(a) => {
+                SeamError::absent(&a.source, format!("{} at {read_at}", a.what))
+            }
+            other => other,
+        })?;
+    let unknown_keys = if read_at == at_head.revision() {
+        Vec::new()
+    } else {
+        judged.unknown_keys(read_at)?
+    };
     let entries = SignerEntries::at_head(policy, at_head.revision(), read_at)?;
     let claims = required.claims().iter().map(|claim| RequiredClaim {
         signers: entries.listed(Names {
@@ -191,7 +216,8 @@ fn accepted(policy: &dyn Policy, at_head: &Landed, judging: &Judging) -> SeamRes
         }),
         ..claim.clone()
     });
-    Ok(Required::Acceptance {
+    let required = Required::Acceptance {
         claims: claims.collect(),
-    })
+    };
+    Ok((required, unknown_keys))
 }

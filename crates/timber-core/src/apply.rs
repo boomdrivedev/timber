@@ -65,7 +65,7 @@ use timber_seams::{
     Act, Asker, Audience, Branch, ChannelId, ChannelName, Component, ComponentName, CredentialName,
     Digest, Envelope, Fingerprint, Given, Held, Installation, InstallationName, InstallationReport,
     Manifest, MemberId, Moved, Record, Revision, Running, Seam, SeamError, SeamResult, Seams,
-    SignerId, Source, Store, Verified, Version, Why,
+    SignerId, Source, Store, UnknownKey, Verified, Version, Why,
 };
 use timber_verify::checking::Versions;
 
@@ -75,7 +75,7 @@ use crate::output_settings::{self, Revisions};
 use crate::promotion::{held, listed};
 use crate::stored;
 use crate::{
-    acted_reports, answer_json, chosen, newest_of, policy_at, reading, recorded, reporters,
+    acted_reports, also, answer_json, chosen, newest_of, policy_at, reading, recorded, reporters,
     AskedFor, History, Landed, Promotion, ReadInstallation, Refusing, Reported, Stated, Targets,
     BOUND, LOCAL,
 };
@@ -138,6 +138,11 @@ pub struct Applied {
     pub uncounted: Option<SeamResult<SignerId>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub waits: Option<Waits>,
+    /// Each key that a policy below the head was read without: the counted
+    /// one of a person's move, the one at the version's judging revision,
+    /// and the one at the revision the move names.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unknown_keys: Vec<UnknownKey>,
 }
 
 /// An answer in the one form every surface renders.
@@ -369,7 +374,8 @@ fn applying(
             SeamError::Absent(a) => SeamError::absent(&a.source, format!("{} at {head}", a.what)),
             other => other,
         })?;
-    let (asker, made, waits) = if head_move.promotion.asker == Some(Asker::Person) {
+    let (asker, made, waits, mut unknown_keys) = if head_move.promotion.asker == Some(Asker::Person)
+    {
         let counted = counted::counted(seams, history, &at_head, &installation.channel, &required)?;
         let (asker, made) = counted::signed(
             seams,
@@ -380,7 +386,7 @@ fn applying(
             &head_move.promotion,
             None,
         )?;
-        (asker, made, counted.waits)
+        (asker, made, counted.waits, counted.unknown_keys)
     } else {
         let (asker, made) = check::signed(
             &seams.signers,
@@ -390,7 +396,7 @@ fn applying(
             &head_move.promotion,
             None,
         )?;
-        (asker, made, None)
+        (asker, made, None, Vec::new())
     };
     let moved = Subject::At(Moved {
         version: version.clone(),
@@ -409,7 +415,7 @@ fn applying(
             acted: false,
         },
     );
-    check::head(
+    let counted = check::head(
         &gathered.checking(),
         &check::Head {
             at_head: &at_head,
@@ -423,6 +429,7 @@ fn applying(
             found: &|| gathered.found(),
         },
     )?;
+    also(&mut unknown_keys, counted.judging.unknown_keys);
     // The store the head's record names, which the version was judged in,
     // its report is attached in and the target reads it in
     // (a-published-version-stays-where-it-was-published).
@@ -537,6 +544,7 @@ fn applying(
         report,
         uncounted,
         waits,
+        unknown_keys,
     })
 }
 

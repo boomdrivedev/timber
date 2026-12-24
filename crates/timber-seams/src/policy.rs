@@ -834,6 +834,26 @@ impl SignedOver {
     }
 }
 
+/// A key of the policy at `revision` that timber does not know: the table
+/// that holds it, as an answer names it, none at the file's top level; the
+/// key; and `instead`, the closest key that timber knows there, where one
+/// is close
+/// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnknownKey {
+    pub revision: Revision,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub table: Option<String>,
+    pub key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instead: Option<String>,
+}
+
+/// The repository's policy. Asked of a revision in the plain way, each
+/// answer is of the policy in force, unreadable where the revision's holds
+/// a key that timber does not know; [`Policy::older`] gives the answers of
+/// an older revision, which leave such a key out
+/// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
 pub trait Policy {
     /// The claims `audience` requires, read from the repository at
     /// `revision`, a landed revision of the branch the policy governs
@@ -911,6 +931,19 @@ pub trait Policy {
     /// (a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build).
     fn workflow_action(&self, revision: &Revision) -> SeamResult<Option<ActionCommit>>;
 
+    /// This policy, its answers of a revision given as of an older one,
+    /// one that is no longer its branch's head: each key that timber does
+    /// not know is left out, and the rest answers as though it were not
+    /// written. For a revision that holds none, each answer is the plain
+    /// one
+    /// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+    fn older(&self) -> Box<dyn Policy + '_>;
+
+    /// Each key of the policy at `revision` that timber does not know,
+    /// once for each table, in the tables' order by name; an empty list,
+    /// never absent, where it holds none or the revision holds no policy.
+    fn unknown_keys(&self, revision: &Revision) -> SeamResult<Vec<UnknownKey>>;
+
     /// What the policy in the checkout, committed or not, declares for
     /// timber's workflow. It is the one answer that is for the checkout
     /// and for no revision
@@ -919,6 +952,57 @@ pub trait Policy {
     /// where the same policy's channels, installations or declarations
     /// would be at a revision.
     fn workflow(&self) -> SeamResult<WorkflowPolicy>;
+}
+
+/// A policy borrowed, which answers as the policy does.
+impl<P: Policy + ?Sized> Policy for &P {
+    fn policy_for(&self, revision: &Revision, audience: &Audience) -> SeamResult<Required> {
+        (**self).policy_for(revision, audience)
+    }
+
+    fn channels(&self, revision: &Revision) -> SeamResult<PolicyChannels> {
+        (**self).channels(revision)
+    }
+
+    fn installations(&self, revision: &Revision) -> SeamResult<Vec<DeclaredInstallation>> {
+        (**self).installations(revision)
+    }
+
+    fn cache_kept(&self, revision: &Revision) -> SeamResult<Keeping> {
+        (**self).cache_kept(revision)
+    }
+
+    fn declarations(&self, revision: &Revision) -> SeamResult<Declarations> {
+        (**self).declarations(revision)
+    }
+
+    fn signed_over(&self, revision: &Revision) -> SeamResult<SignedOver> {
+        (**self).signed_over(revision)
+    }
+
+    fn signers(&self, revision: &Revision) -> SeamResult<Vec<NamedSigner>> {
+        (**self).signers(revision)
+    }
+
+    fn first_counted(&self, revision: &Revision) -> SeamResult<Option<Revision>> {
+        (**self).first_counted(revision)
+    }
+
+    fn workflow_action(&self, revision: &Revision) -> SeamResult<Option<ActionCommit>> {
+        (**self).workflow_action(revision)
+    }
+
+    fn older(&self) -> Box<dyn Policy + '_> {
+        (**self).older()
+    }
+
+    fn unknown_keys(&self, revision: &Revision) -> SeamResult<Vec<UnknownKey>> {
+        (**self).unknown_keys(revision)
+    }
+
+    fn workflow(&self) -> SeamResult<WorkflowPolicy> {
+        (**self).workflow()
+    }
 }
 
 #[cfg(test)]

@@ -116,7 +116,10 @@ pub(crate) fn read(
 /// The settings that the policy at the judging revision gives
 /// `installation` of its component, where it declares it with the target
 /// `profile`; none where it declares no such installation, as where that
-/// revision holds no policy file, or declares it with another target.
+/// revision holds no policy file, or declares it with another target. It is
+/// read as an older revision's, not being the head's, and the check of the
+/// move answers each key left out there
+/// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
 fn judged(
     at: &Revisions<'_>,
     installation: &Installation,
@@ -125,6 +128,7 @@ fn judged(
     let revision = at.judging.revision();
     let declared = at
         .policy
+        .older()
         .installations(revision)
         .map_err(|not| unread_at(not, revision))?;
     Ok(declared

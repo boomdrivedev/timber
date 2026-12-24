@@ -188,6 +188,12 @@ below that the checkout breaks, for which it reads `.config/sluice.toml`,
 names. So write no check of the policy or of the workflows of the
 repository's own.
 
+`timber check` names each key of the file that timber does not know, with
+its table and the closest key that timber knows there. Write that key in
+its place where it is what the file means, and take the unknown one away
+where it is not
+(`a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused`).
+
 1. Pin timber with the repository's other tools, and write a task in the
    repository's own runner that runs `timber check`
    (`a-plugins-check-is-a-program-that-its-project-pins-and-runs`).

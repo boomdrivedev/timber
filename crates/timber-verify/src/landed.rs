@@ -12,7 +12,7 @@
 use timber_seams::{
     Audience, Branch, ChannelName, Component, ComponentName, Declarations, DeclaredChannel,
     IsLanded, Landing, Policy, PolicyChannels, Read, Required, Revision, Seam, SeamError,
-    SeamResult, Source, Why, BOUND,
+    SeamResult, Source, UnknownKey, Why, BOUND,
 };
 
 /// A revision the repository may be read at, on its branch: one the
@@ -171,6 +171,32 @@ impl At for Judging {
 
     fn revision(&self) -> &Revision {
         self.named.as_ref().unwrap_or(&self.landed)
+    }
+}
+
+/// The policy that a read at `revision` takes, `head` its branch's landed
+/// head: the one in force at the head, and an older revision's anywhere
+/// else, the judging revision of a landing below the head's among them,
+/// which reads without the keys that timber does not know and answers them
+/// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+pub fn as_of<'a>(
+    policy: &'a dyn Policy,
+    head: &Revision,
+    revision: &Revision,
+) -> Box<dyn Policy + 'a> {
+    if revision == head {
+        Box::new(policy)
+    } else {
+        policy.older()
+    }
+}
+
+/// `more` added to `keys`, each key of a revision once.
+pub fn also(keys: &mut Vec<UnknownKey>, more: Vec<UnknownKey>) {
+    for key in more {
+        if !keys.contains(&key) {
+            keys.push(key);
+        }
     }
 }
 

@@ -32,16 +32,22 @@
 //! checkout alone, and nothing where it sets none
 //! (the-policy-is-read-from-a-landed-revision). The signers are what a
 //! test sets, for every revision or for one, and otherwise each that the
-//! policies held for the revision name.
+//! policies held for the revision name. The keys that timber does
+//! not know at a revision are those that a test sets: each plain answer of
+//! the revision is then unreadable naming the first, and each answer as of
+//! an older revision is what the test set
+//! (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
 
 use std::collections::BTreeMap;
 
-use serde_json::json;
+use serde::Serialize;
+use serde_json::{json, Value};
 use timber_seams::{
     given_upstream, ActionCommit, AskedOf, Audience, ChannelId, ChannelPattern, ClaimKind,
     ComponentName, Declarations, DeclaredChannel, DeclaredInstallation, HeldChannel,
     InstallationName, Keeping, NamedSigner, Policy, PolicyChannels, PromotionPolicy, Required,
-    RequiredClaim, Revision, Seam, SeamError, SeamResult, SignedOver, SoakTime, WorkflowPolicy,
+    RequiredClaim, Revision, Seam, SeamError, SeamResult, SignedOver, SoakTime, Source, UnknownKey,
+    WorkflowPolicy,
 };
 
 /// The givens' keeping time, which the fake answers where a test sets
@@ -63,6 +69,7 @@ pub enum PolicyOp {
     SignedOver,
     FirstCounted,
     WorkflowAction,
+    UnknownKeys,
     Workflow,
 }
 
@@ -77,7 +84,8 @@ pub enum PolicyOp {
 /// one, the declarations, at every revision and at one, what a signature
 /// at each revision is about, the first policy, from every revision
 /// and from one, the commit of timber's action the policy names for its
-/// workflow at every revision, and what the checkout, no revision,
+/// workflow at every revision, the keys that timber does not know at each
+/// revision, and what the checkout, no revision,
 /// declares for timber's workflow.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PolicyState {
@@ -102,6 +110,7 @@ pub struct PolicyState {
     signers: Vec<NamedSigner>,
     signers_at: BTreeMap<Revision, Vec<NamedSigner>>,
     action: Option<ActionCommit>,
+    unknown: BTreeMap<Revision, Vec<UnknownKey>>,
     workflow: WorkflowPolicy,
 }
 
@@ -372,6 +381,23 @@ impl FakePolicy {
         self.state().action = Some(action.clone());
     }
 
+    /// The policy at `revision` holds `keys`, each its table, none at the
+    /// file's top level, the key, and the closest known key where one is
+    /// close, none of which timber knows
+    /// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+    pub fn unknown_at(&self, revision: &Revision, keys: &[(Option<&str>, &str, Option<&str>)]) {
+        let keys = keys
+            .iter()
+            .map(|(table, key, instead)| UnknownKey {
+                revision: revision.clone(),
+                table: table.map(str::to_string),
+                key: key.to_string(),
+                instead: instead.map(str::to_string),
+            })
+            .collect();
+        self.state().unknown.insert(revision.clone(), keys);
+    }
+
     /// What the checkout's policy declares for timber's workflow, changed
     /// by `change` from what a test set before, nothing at first; no
     /// revision declares any of it
@@ -443,25 +469,140 @@ fn named_at(s: &PolicyState, revision: &Revision) -> Vec<NamedSigner> {
     signers
 }
 
-impl Policy for FakePolicy {
-    fn policy_for(&self, revision: &Revision, audience: &Audience) -> SeamResult<Required> {
-        let given = json!({ "revision": revision, "audience": audience });
-        let what = format!("{} at {revision}", of(audience));
-        self.ask(PolicyOp::PolicyFor, given, what, |s, source| {
-            let scripted =
-                s.at.get(&(revision.clone(), audience.clone()))
-                    .or_else(|| s.every.get(audience))
-                    .cloned();
-            match (audience, scripted) {
-                (Audience::Layout, scripted) if !s.reporters.is_empty() => {
-                    Ok(with_reporters(scripted, &s.reporters))
-                }
-                (Audience::Upstream, None) => Ok(given_upstream(
-                    s.signers_at.get(revision).unwrap_or(&s.signers),
-                )),
-                (_, scripted) => scripted.ok_or_else(|| SeamError::absent(source, of(audience))),
+impl FakePolicy {
+    fn plain(&self) -> Asked<'_> {
+        Asked {
+            fake: self,
+            older: false,
+        }
+    }
+}
+
+/// The fake asked in the plain way, or, where `older`, as of an older
+/// revision, which each call it records names.
+struct Asked<'a> {
+    fake: &'a FakePolicy,
+    older: bool,
+}
+
+impl Asked<'_> {
+    fn given(&self, mut given: Value) -> Value {
+        if self.older {
+            given["older"] = json!(true);
+        }
+        given
+    }
+
+    /// What `act` answers of `revision`; unreadable naming the first key
+    /// set there that timber does not know, where the plain way asks.
+    fn of<T: Serialize>(
+        &self,
+        revision: &Revision,
+        op: PolicyOp,
+        given: Value,
+        what: impl Into<String>,
+        act: impl FnOnce(&mut PolicyState, &Source) -> SeamResult<T>,
+    ) -> SeamResult<T> {
+        let what = what.into();
+        self.fake.ask(op, given, what.clone(), |s, source| {
+            let unknown = s.unknown.get(revision).and_then(|keys| keys.first());
+            match unknown.filter(|_| !self.older) {
+                Some(unknown) => Err(SeamError::unreadable(source, what, Some(said(unknown)))),
+                None => act(s, source),
             }
         })
+    }
+}
+
+/// `unknown` as an unreadable answer names it, in the policy file's words.
+fn said(unknown: &UnknownKey) -> String {
+    let table = unknown.table.as_deref().unwrap_or("the file");
+    let what = format!("{table} names {}, which timber does not know", unknown.key);
+    match &unknown.instead {
+        Some(instead) => format!("{what}: write {instead} in its place"),
+        None => what,
+    }
+}
+
+impl Policy for FakePolicy {
+    fn policy_for(&self, revision: &Revision, audience: &Audience) -> SeamResult<Required> {
+        self.plain().policy_for(revision, audience)
+    }
+
+    fn channels(&self, revision: &Revision) -> SeamResult<PolicyChannels> {
+        self.plain().channels(revision)
+    }
+
+    fn installations(&self, revision: &Revision) -> SeamResult<Vec<DeclaredInstallation>> {
+        self.plain().installations(revision)
+    }
+
+    fn cache_kept(&self, revision: &Revision) -> SeamResult<Keeping> {
+        self.plain().cache_kept(revision)
+    }
+
+    fn declarations(&self, revision: &Revision) -> SeamResult<Declarations> {
+        self.plain().declarations(revision)
+    }
+
+    fn signers(&self, revision: &Revision) -> SeamResult<Vec<NamedSigner>> {
+        Policy::signers(&self.plain(), revision)
+    }
+
+    fn signed_over(&self, revision: &Revision) -> SeamResult<SignedOver> {
+        self.plain().signed_over(revision)
+    }
+
+    fn first_counted(&self, revision: &Revision) -> SeamResult<Option<Revision>> {
+        self.plain().first_counted(revision)
+    }
+
+    fn workflow_action(&self, revision: &Revision) -> SeamResult<Option<ActionCommit>> {
+        self.plain().workflow_action(revision)
+    }
+
+    fn older(&self) -> Box<dyn Policy + '_> {
+        Box::new(Asked {
+            fake: self,
+            older: true,
+        })
+    }
+
+    fn unknown_keys(&self, revision: &Revision) -> SeamResult<Vec<UnknownKey>> {
+        self.plain().unknown_keys(revision)
+    }
+
+    fn workflow(&self) -> SeamResult<WorkflowPolicy> {
+        self.plain().workflow()
+    }
+}
+
+impl Policy for Asked<'_> {
+    fn policy_for(&self, revision: &Revision, audience: &Audience) -> SeamResult<Required> {
+        let given = self.given(json!({ "revision": revision, "audience": audience }));
+        self.of(
+            revision,
+            PolicyOp::PolicyFor,
+            given,
+            format!("{} at {revision}", of(audience)),
+            |s, source| {
+                let scripted =
+                    s.at.get(&(revision.clone(), audience.clone()))
+                        .or_else(|| s.every.get(audience))
+                        .cloned();
+                match (audience, scripted) {
+                    (Audience::Layout, scripted) if !s.reporters.is_empty() => {
+                        Ok(with_reporters(scripted, &s.reporters))
+                    }
+                    (Audience::Upstream, None) => Ok(given_upstream(
+                        s.signers_at.get(revision).unwrap_or(&s.signers),
+                    )),
+                    (_, scripted) => {
+                        scripted.ok_or_else(|| SeamError::absent(source, of(audience)))
+                    }
+                }
+            },
+        )
     }
 
     /// A channel for each channel audience held at `revision` or at every
@@ -479,71 +620,78 @@ impl Policy for FakePolicy {
     /// it would move and its line; an empty list where none is; and each
     /// pattern scripted, by name and then component.
     fn channels(&self, revision: &Revision) -> SeamResult<PolicyChannels> {
-        let given = json!({ "revision": revision });
-        self.ask(PolicyOp::Channels, given, "the channels", |s, _| {
-            let mut scripted: BTreeMap<&ChannelId, &Required> = BTreeMap::new();
-            for (audience, required) in &s.every {
-                if let Audience::Channel(channel) = audience {
-                    scripted.insert(channel, required);
-                }
-            }
-            for ((at, audience), required) in &s.at {
-                if let (true, Audience::Channel(channel)) = (at == revision, audience) {
-                    scripted.insert(channel, required);
-                }
-            }
-            let in_force = scripted
-                .into_iter()
-                .map(|(channel, required)| {
-                    let auto = s
-                        .auto_at
-                        .get(&(revision.clone(), channel.clone()))
-                        .or_else(|| s.auto.get(channel));
-                    let after = match required.bound_to() {
-                        Some(_) => s.after.get(channel).cloned().unwrap_or_default(),
-                        None => vec![],
-                    };
-                    let policy = if auto.is_some() || !after.is_empty() {
-                        PromotionPolicy::Auto
-                    } else {
-                        PromotionPolicy::Manual
-                    };
-                    DeclaredChannel {
-                        channel: channel.clone(),
-                        policy,
-                        bound_to: required.bound_to().cloned(),
-                        soak_time: s.soaks.get(channel).filter(|_| !after.is_empty()).cloned(),
-                        after,
-                        prereleases: auto.copied().unwrap_or(false),
-                        followers_see: s
-                            .followers_see
-                            .get(&(revision.clone(), channel.clone()))
-                            .cloned()
-                            .unwrap_or_default(),
+        let given = self.given(json!({ "revision": revision }));
+        self.of(
+            revision,
+            PolicyOp::Channels,
+            given,
+            "the channels",
+            |s, _| {
+                let mut scripted: BTreeMap<&ChannelId, &Required> = BTreeMap::new();
+                for (audience, required) in &s.every {
+                    if let Audience::Channel(channel) = audience {
+                        scripted.insert(channel, required);
                     }
+                }
+                for ((at, audience), required) in &s.at {
+                    if let (true, Audience::Channel(channel)) = (at == revision, audience) {
+                        scripted.insert(channel, required);
+                    }
+                }
+                let in_force = scripted
+                    .into_iter()
+                    .map(|(channel, required)| {
+                        let auto = s
+                            .auto_at
+                            .get(&(revision.clone(), channel.clone()))
+                            .or_else(|| s.auto.get(channel));
+                        let after = match required.bound_to() {
+                            Some(_) => s.after.get(channel).cloned().unwrap_or_default(),
+                            None => vec![],
+                        };
+                        let policy = if auto.is_some() || !after.is_empty() {
+                            PromotionPolicy::Auto
+                        } else {
+                            PromotionPolicy::Manual
+                        };
+                        DeclaredChannel {
+                            channel: channel.clone(),
+                            policy,
+                            bound_to: required.bound_to().cloned(),
+                            soak_time: s.soaks.get(channel).filter(|_| !after.is_empty()).cloned(),
+                            after,
+                            prereleases: auto.copied().unwrap_or(false),
+                            followers_see: s
+                                .followers_see
+                                .get(&(revision.clone(), channel.clone()))
+                                .cloned()
+                                .unwrap_or_default(),
+                        }
+                    })
+                    .collect();
+                let held = s
+                    .holds
+                    .iter()
+                    .map(|(_, (held, switch))| HeldChannel {
+                        channel: held.clone(),
+                        switch: switch.clone(),
+                    })
+                    .collect();
+                Ok(PolicyChannels {
+                    in_force,
+                    held,
+                    patterns: s.patterns.values().cloned().collect(),
                 })
-                .collect();
-            let held = s
-                .holds
-                .iter()
-                .map(|(_, (held, switch))| HeldChannel {
-                    channel: held.clone(),
-                    switch: switch.clone(),
-                })
-                .collect();
-            Ok(PolicyChannels {
-                in_force,
-                held,
-                patterns: s.patterns.values().cloned().collect(),
-            })
-        })
+            },
+        )
     }
 
     /// The installations the test declared at `revision`, by component and
     /// then name, as set; an empty list at a revision given none.
     fn installations(&self, revision: &Revision) -> SeamResult<Vec<DeclaredInstallation>> {
-        let given = json!({ "revision": revision });
-        self.ask(
+        let given = self.given(json!({ "revision": revision }));
+        self.of(
+            revision,
             PolicyOp::Installations,
             given,
             "the installations",
@@ -560,21 +708,28 @@ impl Policy for FakePolicy {
     /// otherwise the givens' thirty days, given
     /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     fn cache_kept(&self, revision: &Revision) -> SeamResult<Keeping> {
-        let given = json!({ "revision": revision });
-        self.ask(PolicyOp::CacheKept, given, "the keeping time", |s, _| {
-            Ok(match s.keeps_at.get(revision).copied().or(s.keeps) {
-                Some(days) => Keeping { days, given: false },
-                None => Keeping {
-                    days: GIVEN_KEEP_DAYS,
-                    given: true,
-                },
-            })
-        })
+        let given = self.given(json!({ "revision": revision }));
+        self.of(
+            revision,
+            PolicyOp::CacheKept,
+            given,
+            "the keeping time",
+            |s, _| {
+                Ok(match s.keeps_at.get(revision).copied().or(s.keeps) {
+                    Some(days) => Keeping { days, given: false },
+                    None => Keeping {
+                        days: GIVEN_KEEP_DAYS,
+                        given: true,
+                    },
+                })
+            },
+        )
     }
 
     fn declarations(&self, revision: &Revision) -> SeamResult<Declarations> {
-        let given = json!({ "revision": revision });
-        self.ask(
+        let given = self.given(json!({ "revision": revision }));
+        self.of(
+            revision,
             PolicyOp::Declarations,
             given,
             format!("the declarations at {revision}"),
@@ -591,8 +746,9 @@ impl Policy for FakePolicy {
     /// The signers the test set at `revision`, or at every revision;
     /// otherwise each that the policies held for it name ([`named_at`]).
     fn signers(&self, revision: &Revision) -> SeamResult<Vec<NamedSigner>> {
-        let given = json!({ "revision": revision });
-        self.ask(
+        let given = self.given(json!({ "revision": revision }));
+        self.of(
+            revision,
             PolicyOp::Signers,
             given,
             format!("the signers at {revision}"),
@@ -609,8 +765,9 @@ impl Policy for FakePolicy {
     /// What the test set at `revision`; the digest of no bytes, no root
     /// and no member where it set none.
     fn signed_over(&self, revision: &Revision) -> SeamResult<SignedOver> {
-        let given = json!({ "revision": revision });
-        self.ask(
+        let given = self.given(json!({ "revision": revision }));
+        self.of(
+            revision,
             PolicyOp::SignedOver,
             given,
             format!("what a signature at {revision} is over"),
@@ -626,8 +783,9 @@ impl Policy for FakePolicy {
     /// The first policy the test set from `revision`, or from every
     /// revision; none where it set none.
     fn first_counted(&self, revision: &Revision) -> SeamResult<Option<Revision>> {
-        let given = json!({ "revision": revision });
-        self.ask(
+        let given = self.given(json!({ "revision": revision }));
+        self.of(
+            revision,
             PolicyOp::FirstCounted,
             given,
             format!("the first policy reached from {revision}"),
@@ -641,8 +799,9 @@ impl Policy for FakePolicy {
     }
 
     fn workflow_action(&self, revision: &Revision) -> SeamResult<Option<ActionCommit>> {
-        let given = json!({ "revision": revision });
-        self.ask(
+        let given = self.given(json!({ "revision": revision }));
+        self.of(
+            revision,
             PolicyOp::WorkflowAction,
             given,
             format!("the commit of timber's action at {revision}"),
@@ -650,11 +809,27 @@ impl Policy for FakePolicy {
         )
     }
 
+    fn older(&self) -> Box<dyn Policy + '_> {
+        self.fake.older()
+    }
+
+    /// The keys the test set at `revision`, in either way of asking; an
+    /// empty list where it set none.
+    fn unknown_keys(&self, revision: &Revision) -> SeamResult<Vec<UnknownKey>> {
+        let given = self.given(json!({ "revision": revision }));
+        self.fake.ask(
+            PolicyOp::UnknownKeys,
+            given,
+            format!("the unknown keys at {revision}"),
+            |s, _| Ok(s.unknown.get(revision).cloned().unwrap_or_default()),
+        )
+    }
+
     /// What the test set for the checkout, and none of what it set at a
     /// revision; no pattern, no installation and no commit where it set
     /// none.
     fn workflow(&self) -> SeamResult<WorkflowPolicy> {
-        self.ask(
+        self.fake.ask(
             PolicyOp::Workflow,
             json!({}),
             "the workflow's policy in the checkout",
@@ -778,6 +953,77 @@ mod tests {
         assert_eq!(calls.len(), 1, "{calls:?}");
         assert_eq!(calls[0].op, PolicyOp::Workflow);
         assert_eq!(calls[0].given, json!({}));
+    }
+
+    /// A key set at one revision makes each plain answer of it unreadable
+    /// naming the key; as of an older revision it is answered as set, and
+    /// the key told; and another revision is answered in both ways.
+    #[test]
+    fn unknown_key_set_at_one_revision_is_that_revisions_alone() {
+        let policy = FakePolicy::new();
+        let (first, second) = (Revision::new("a"), Revision::new("b"));
+        let edge = ChannelId::new(None, ChannelName::new("edge"));
+        policy.require(
+            Audience::Channel(edge.clone()),
+            Required::Channel {
+                claims: vec![],
+                bound_to: None,
+                promoted_by: vec![],
+                approvers: timber_seams::Approvers::Named(vec![]),
+            },
+        );
+        policy.unknown_at(
+            &first,
+            &[
+                (Some("[channels.edge]"), "aprovers", Some("approvers")),
+                (None, "colour", None),
+            ],
+        );
+
+        let answers = |policy: &dyn Policy, at: &Revision| {
+            vec![
+                policy.channels(at).map(drop),
+                policy
+                    .policy_for(at, &Audience::Channel(edge.clone()))
+                    .map(drop),
+                policy.installations(at).map(drop),
+                policy.cache_kept(at).map(drop),
+                policy.declarations(at).map(drop),
+                policy.signers(at).map(drop),
+                policy.signed_over(at).map(drop),
+                policy.first_counted(at).map(drop),
+                policy.workflow_action(at).map(drop),
+            ]
+        };
+        for answer in answers(&policy, &first) {
+            let Err(SeamError::Unreadable(u)) = answer else {
+                panic!("answered {answer:?}, not unreadable")
+            };
+            assert_eq!(
+                u.said.as_deref(),
+                Some(
+                    "[channels.edge] names aprovers, which timber does not know: \
+                     write approvers in its place"
+                )
+            );
+        }
+        assert!(answers(policy.older().as_ref(), &first)
+            .iter()
+            .all(Result::is_ok));
+        let listed = policy.older().channels(&first).unwrap();
+        assert_eq!(listed, policy.channels(&second).unwrap());
+        assert_eq!(listed, policy.older().channels(&second).unwrap());
+
+        let told = policy.unknown_keys(&first).unwrap();
+        assert_eq!(told, policy.older().unknown_keys(&first).unwrap());
+        assert_eq!(
+            serde_json::to_value(&told).unwrap(),
+            json!([
+                { "revision": "a", "table": "[channels.edge]", "key": "aprovers", "instead": "approvers" },
+                { "revision": "a", "key": "colour" },
+            ])
+        );
+        assert_eq!(policy.unknown_keys(&second), Ok(vec![]));
     }
 
     /// A fault a test scripts is the answer.

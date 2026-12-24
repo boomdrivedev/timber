@@ -321,6 +321,63 @@ fn a_revision_with_no_file_answers_no_signer() {
     assert_eq!(signers_at(None).1, Ok(vec![]));
 }
 
+/// git over a line of two commits, `a…` and `b…`, oldest first, whose
+/// policy files are `first` and `second`, each with `acme`'s root.
+fn a_line(first: String, second: String) -> crate::profiles::run::stand_in::StandIn {
+    let (a, b) = ("a".repeat(40), "b".repeat(40));
+    let line = format!("{a}\n{b}\n");
+    let texts = [(a, first), (b, second)];
+    crate::profiles::run::stand_in::StandIn::new("git", move |call| {
+        let args = call.args_text();
+        Ok(match args[2].as_str() {
+            "rev-parse" => Ran::exited(0, args[5].replace("^{commit}", "\n"), ""),
+            "rev-list" => Ran::exited(0, line.clone(), ""),
+            "ls-tree" => {
+                let id = format!("{}:{}", args[4], args[6]);
+                Ran::exited(0, format!("100644 blob {id}\t{}\0", args[6]), "")
+            }
+            "cat-file" => {
+                let (commit, path) = args[4].split_once(':').expect("a commit and a path");
+                let text = &texts.iter().find(|(at, _)| at == commit).unwrap().1;
+                let bytes = if path == ACME {
+                    trusted_root()
+                } else {
+                    text.clone().into_bytes()
+                };
+                Ran::exited(0, bytes, "")
+            }
+            other => panic!("git {other} asked"),
+        })
+    })
+}
+
+/// The first revision that lists a member is the first policy though its
+/// file holds a key that timber does not know, which a later revision
+/// removes, a misspelled verifier among them; and its keys are answered.
+#[test]
+fn unknown_key_in_the_first_policy_moves_it_to_no_later_revision() {
+    let (first, head) = (Revision::new("a".repeat(40)), Revision::new("b".repeat(40)));
+    for unknown in [
+        "[channels.stable]\naprovers = [\"@release\"]\n",
+        "[signers.main]\nwrokflow = \"acme\"\nkinds = [\"promotion\"]\n",
+    ] {
+        let clean = chuck_under_acme();
+        let _git = a_line(format!("{clean}\n{unknown}"), clean);
+        let profile = PolicyFile::new("/nowhere");
+        assert_eq!(
+            Policy::first_counted(&profile, &head),
+            Ok(Some(first.clone())),
+            "{unknown}"
+        );
+        assert_eq!(profile.unknown_keys(&first).unwrap().len(), 1);
+        assert!(profile.channels(&first).is_err());
+        assert!(Policy::first_counted(&profile, &first).is_err());
+        let older = profile.older();
+        assert_eq!(older.channels(&first), profile.channels(&head));
+        assert_eq!(older.first_counted(&first), Ok(Some(first.clone())));
+    }
+}
+
 // Requirement: timber check reads the checkout's policy alone
 
 /// A host key's listing, as a policy names one.

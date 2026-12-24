@@ -17,8 +17,8 @@ use proptest::prelude::*;
 use proptest::test_runner::Config;
 use serde_json::json;
 use timber_core::{
-    answer_json, channel, promote, record_signed, Asked, Channel, Followed, Mirrored, PromoteAsk,
-    Promoted, Published, RecordAsk, Reported, To,
+    answer_json, channel, follow_publish, promote, record_signed, After, Asked, Channel,
+    FollowPublish, Followed, Mirrored, PromoteAsk, Promoted, Published, RecordAsk, Reported, To,
 };
 use timber_fakes::{DriveStoreOp, FakeDriveStore, FakeSigner, FakeStore, SignerOp, StoreOp};
 use timber_seams::{
@@ -26,7 +26,7 @@ use timber_seams::{
     ChannelName, Claim, ClaimKind, ComponentName, Digest, DriveStore, Envelope, Held,
     InstallationName, MemberId, Moved, NamedSigner, Outcome, OutputName, Policy, Promotion, Read,
     Report, Required, RequiredClaim, Revision, Satisfied, Seam, SeamError, SeamResult, Signature,
-    Signer, SignerId, Store, Version, Why,
+    Signer, SignerId, Store, UnknownKey, Version, Why,
 };
 
 /// The identity the host signs promotions as, which the policy names
@@ -440,8 +440,8 @@ fn a_channel_moves_only_from_its_head_and_its_chain_reads_back_each_move_after_t
                         at: AT,
                     },
                 ),
-                Ok(Asked::There { channel, component, at, store, waits }) => {
-                    Ok(Promoted::There { channel, component, at, store, waits })
+                Ok(Asked::There { channel, component, at, store, waits, unknown_keys }) => {
+                    Ok(Promoted::There { channel, component, at, store, waits, unknown_keys })
                 }
                 Err(not) => Err(not),
             };
@@ -2172,6 +2172,105 @@ fn an_attached_move_by_an_approver_of_the_head_alone_counts_for_nothing() {
     }
     refused_waiting(&world, answer);
     assert_eq!(appended(&world), 0, "the drive store was appended to");
+}
+
+/// `stable` moved on the publish of `version` by the policy, the drive
+/// store holding none of its chain and the store holding `chuck`'s move of
+/// it to 0.1.0, counted under the first policy, since the head's change of
+/// the approvers waits; the first policy holds `aprovers` where
+/// `misspelled`. The promotion, the answer's JSON and the keys left out.
+fn moved_by_the_policy(
+    version: &str,
+    misspelled: bool,
+) -> (Promoted, serde_json::Value, Vec<UnknownKey>) {
+    let Two { world, first, .. } = two();
+    alice_waits(&world);
+    world.fakes.policy.auto(&stable(), false);
+    let gate = SignerId::new(GATE);
+    world.fakes.signer.in_run(&gate, Some(&world.main));
+    let keys = if misspelled {
+        world::misspelled(&world.fakes.policy, &world.start)
+    } else {
+        vec![]
+    };
+    let attached = attached_at_first(&world, &first);
+    let answer = follow_publish(
+        &world.fakes.seams(),
+        &world.history(),
+        &FollowPublish {
+            branch: world.main.clone(),
+            component: Some(ComponentName::new("lib")),
+            version: Version::new(version),
+            signer: gate,
+            at: AT,
+        },
+    )
+    .unwrap();
+    let json = serde_json::to_value(&answer).unwrap();
+    let [(channel, Ok(After::Promoted(promoted)))] = &answer.channels[..] else {
+        panic!("the policy's move answered {answer:?}")
+    };
+    assert_eq!(*channel, stable());
+    let chain = world.fakes.drive_store.chain(&stable()).unwrap().claims;
+    assert_eq!(chain[0], attached, "the attached move was not brought");
+    (promoted.clone(), json, keys)
+}
+
+/// The policy's move that counts an attached person's move under an earlier
+/// policy with `aprovers` names the key, where it moves the channel and
+/// where the channel is there already.
+#[test]
+fn unknown_key_in_the_counted_policy_is_named_by_the_policys_move() {
+    let (promoted, json, keys) = moved_by_the_policy("0.2.0", true);
+    let Promoted::Moved { unknown_keys, .. } = &promoted else {
+        panic!("stable was not moved: {promoted:?}")
+    };
+    assert_eq!(*unknown_keys, keys);
+    let told = &json["channels"][0]["value"]["unknown_keys"];
+    assert_eq!(*told, json!(keys), "{json}");
+
+    let (promoted, json, keys) = moved_by_the_policy("0.1.0", true);
+    let Promoted::There { unknown_keys, .. } = &promoted else {
+        panic!("stable was not there already: {promoted:?}")
+    };
+    assert_eq!(*unknown_keys, keys);
+    let told = &json["channels"][0]["value"]["unknown_keys"];
+    assert_eq!(*told, json!(keys), "{json}");
+}
+
+/// A person's move asked to a version whose judging revision's policy holds
+/// `aprovers`, and one asked to where the channel is: each answer names the
+/// key once.
+#[test]
+fn unknown_key_at_the_judging_revision_is_named_by_a_persons_move() {
+    let Two { world, .. } = two();
+    let landing = &world.fakes.landing;
+    landing.land_judged(&world.main, &world.head, &world.start);
+    let keys = world::misspelled(&world.fakes.policy, &world.start);
+    match asked(&world, &ask(to("0.2.0"))) {
+        Ok(Asked::Move { unknown_keys, .. }) => assert_eq!(unknown_keys, keys),
+        other => panic!("the ask answered {other:?}"),
+    }
+    match world.chuck_moves(&ask(to("0.2.0"))) {
+        Ok(Promoted::Moved { unknown_keys, .. }) => assert_eq!(unknown_keys, keys),
+        other => panic!("the move answered {other:?}"),
+    }
+    match asked(&world, &ask(to("0.2.0"))) {
+        Ok(Asked::There { unknown_keys, .. }) => assert_eq!(unknown_keys, keys),
+        other => panic!("the ask answered {other:?}"),
+    }
+}
+
+/// The same moves under an earlier policy with no such key: neither answer
+/// holds the field.
+#[test]
+fn unknown_key_in_no_counted_policy_leaves_the_policys_move_without_the_field() {
+    for (version, promoted) in [("0.2.0", "moved"), ("0.1.0", "there")] {
+        let (_, json, _) = moved_by_the_policy(version, false);
+        let value = &json["channels"][0]["value"];
+        assert_eq!(value["promoted"], promoted, "{json}");
+        assert_eq!(value.get("unknown_keys"), None, "{json}");
+    }
 }
 
 // Requirement: A promotion finds its channel and its version's record first

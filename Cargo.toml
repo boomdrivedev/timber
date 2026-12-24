@@ -158,6 +158,8 @@ passkey-types = "=0.6.1"
 passkey-authenticator = "=0.6.1"
 passkey-crypto = "=0.1.2"
 ssh-key = { version = "0.6", features = ["ed25519", "getrandom"] }
+# Names the known key that is closest to an unknown one in the policy file.
+strsim = "0.11"
 tar = "0.4"
 tempfile = "3"
 # LiveStore's socket on the server's side, for the tests' stand-in of the

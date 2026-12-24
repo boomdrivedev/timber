@@ -190,7 +190,7 @@ fn synced(
         upstreams: binding.upstreams.clone(),
         fetcher: binding.signer.clone(),
     };
-    sync_checkout(&binding.seams, &Layouts::at(&history), &ask)
+    sync_checkout(&binding.seams, &history, &Layouts::at(&history), &ask)
 }
 
 /// A pin's code: an answer, or a pin the store does not name, counts as
@@ -429,7 +429,7 @@ fn text(out: &mut dyn Write, answer: &SeamResult<CheckoutSynced>) -> io::Result<
             None => {}
         }
     }
-    Ok(())
+    render::left_out(out, "", &synced.unknown_keys)
 }
 
 /// The host's serving process as sync found or started it, or why it
@@ -613,6 +613,7 @@ mod tests {
             entries: vec![],
             layouts: vec![(eco(), Ok(Refresh::Refreshed(refreshed)))],
             served: Default::default(),
+            unknown_keys: vec![],
         });
         let mut printed = Vec::new();
         text(&mut printed, &answer).unwrap();
@@ -724,6 +725,7 @@ mod tests {
                 entries: vec![],
                 layouts: vec![(eco(), Ok(Refresh::Refreshed(refreshed)))],
                 served: Default::default(),
+                unknown_keys: vec![],
             });
             let mut printed = Vec::new();
             text(&mut printed, &answer).unwrap();

@@ -8,9 +8,9 @@
 //! `the-core-names-no-channel-and-only-the-policy-profile-reads-the-policy`).
 
 use serde::Serialize;
-use timber_seams::{ComponentName, Declarations, Revision, SeamResult, Seams};
+use timber_seams::{ComponentName, Declarations, Policy, Revision, SeamResult, Seams, UnknownKey};
 
-use crate::{At, Judging, Landed};
+use crate::{At, History, Judging, Landed};
 
 /// What the one component of a repository that declares none is named.
 pub use timber_seams::REPOSITORY_COMPONENT as REPOSITORY;
@@ -19,13 +19,61 @@ pub use timber_seams::REPOSITORY_COMPONENT as REPOSITORY;
 /// (an-artifacts-name-points-at-its-versions-index).
 pub use timber_seams::RESERVED;
 
-/// What the repository declares at the landed revision, as the policy
-/// seam answers it; asked only of a revision the landing has said is
-/// landed, which [`Landed`] proves
-/// (a-version-belongs-to-a-declared-component). The policy's absent,
-/// refused or unreadable answer is the whole answer.
-pub fn declared(seams: &Seams, landed: &Landed) -> SeamResult<Declarations> {
-    seams.policy.declarations(landed.revision())
+/// What the repository declares at the landed revision, as `policy`, the
+/// one in force or an older revision's as its caller reads it, answers it;
+/// asked only of a revision the landing has said is landed, which
+/// [`Landed`] proves (a-version-belongs-to-a-declared-component). The
+/// policy's absent, refused or unreadable answer is the whole answer.
+pub fn declared(policy: &dyn Policy, landed: &Landed) -> SeamResult<Declarations> {
+    policy.declarations(landed.revision())
+}
+
+/// The policy at the landed revision that a command was asked for, or at
+/// its judging revision: the one
+/// in force where that is its branch's head in the host's history
+/// or that head cannot be read, and an older revision's otherwise, which
+/// reads without the keys that timber does not know and names them
+/// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+pub struct AskedPolicy<'a> {
+    policy: Box<dyn Policy + 'a>,
+    revision: Revision,
+    older: bool,
+}
+
+impl<'a> AskedPolicy<'a> {
+    pub fn of(seams: &'a Seams, history: &History, at: &dyn At) -> AskedPolicy<'a> {
+        let older = history
+            .head(at.branch())
+            .is_ok_and(|head| head != *at.revision());
+        AskedPolicy {
+            policy: if older {
+                seams.policy.older()
+            } else {
+                Box::new(seams.policy.as_ref())
+            },
+            revision: at.revision().clone(),
+            older,
+        }
+    }
+
+    pub fn policy(&self) -> &dyn Policy {
+        self.policy.as_ref()
+    }
+
+    /// Whether the policy is read as an older revision's.
+    pub fn is_older(&self) -> bool {
+        self.older
+    }
+
+    /// Each key that the policy was read without; none for the one in
+    /// force, which is unreadable for such a key.
+    pub fn unknown_keys(&self) -> SeamResult<Vec<UnknownKey>> {
+        if self.older {
+            self.policy.unknown_keys(&self.revision)
+        } else {
+            Ok(Vec::new())
+        }
+    }
 }
 
 /// Where a publish's declarations were read and what they declare, as its
@@ -73,9 +121,10 @@ pub struct JudgedDeclarations {
 /// where the landing names none, a landed revision with no policy file is
 /// the one component, as for [`declared`]
 /// (a-version-belongs-to-a-declared-component). The policy's absent,
-/// refused or unreadable answer is the whole answer.
-pub fn declared_judged(seams: &Seams, judging: &Judging) -> SeamResult<JudgedDeclarations> {
-    let declarations = seams.policy.declarations(judging.revision())?;
+/// refused or unreadable answer is the whole answer; `policy` is the one in
+/// force or an older revision's, as its caller reads it.
+pub fn declared_judged(policy: &dyn Policy, judging: &Judging) -> SeamResult<JudgedDeclarations> {
+    let declarations = policy.declarations(judging.revision())?;
     let (declares, declarations) = match &declarations.lacks {
         Some(file) if judging.named() => (Declares::Lacks(file.clone()), None),
         _ => {
@@ -123,7 +172,7 @@ mod tests {
         fakes.policy.declares_at_revision(at, declares);
         let seams = fakes.seams();
         let landed = Landed::check(seams.landing.as_ref(), &main, &landed).unwrap();
-        declared_judged(&seams, &landed.judging()).unwrap()
+        declared_judged(seams.policy.as_ref(), &landed.judging()).unwrap()
     }
 
     /// What a revision with no policy file declares, as the policy seam

@@ -1115,7 +1115,7 @@ impl FakeWorld {
             fetcher: (!upstreams.is_empty()).then(|| SignerId::new(HOST)),
             upstreams,
         };
-        sync_checkout(&self.seams(), &self.layouts(), &ask)
+        sync_checkout(&self.seams(), &self.history(), &self.layouts(), &ask)
     }
 }
 

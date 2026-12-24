@@ -1339,6 +1339,19 @@ fn an_apply_counts_a_dropped_signers_claim_its_move_counted() {
     handed_the_second(applied(&at.world), &at);
 }
 
+/// The policy that `stable`'s move names, which is the one that `0.2.0` is
+/// judged by, holds a key that timber does not know: the apply counts the
+/// provenance through its entry there, and names the key once.
+#[test]
+fn unknown_key_at_the_moves_revision_is_named_once_by_the_apply() {
+    let at = applying_what_the_host_published();
+    landed_after(&at.world, &[rebuilder()]);
+    let keys = crate::world::misspelled(&at.world.fakes.policy, &at.world.head);
+    let answer = applied(&at.world);
+    assert_eq!(answer.as_ref().unwrap().unknown_keys, keys);
+    handed_the_second(answer, &at);
+}
+
 /// The head lists the publisher under a new key: the apply counts the
 /// provenance its move counted through the older one.
 #[test]
@@ -2318,6 +2331,20 @@ fn output_settings_of_a_landing_that_names_no_judging_revision_are_its_own() {
         installations_asked(&world, before),
         [json!(head), json!(world.head)]
     );
+}
+
+/// The judging revision's policy holds a key that timber does not know: its
+/// settings are read without the key, and the answer names it.
+#[test]
+fn unknown_key_at_the_judging_revision_is_named_by_the_apply() {
+    let Applying { world, target, .. } = judged_with(
+        json!({ "files": ["lib-new", "lib-pack"] }),
+        Some(json!({ "files": ["lib-pack"] })),
+    );
+    let keys = crate::world::misspelled(&world.fakes.policy, &Revision::new(JUDGING));
+    let answer = applied(&world).unwrap();
+    assert_eq!(answer.unknown_keys, keys);
+    assert_eq!(handed_settings(&target), json!({ "files": ["lib-pack"] }));
 }
 
 #[test]

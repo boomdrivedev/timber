@@ -475,14 +475,16 @@ fn the_policy_at_the_landed_head(world: &FakeWorld) {
     for call in &world.fakes.policy.calls()[policy..] {
         let of_acceptance = call.given["audience"] == acceptance;
         accepted += usize::from(of_acceptance);
-        // The declarations are asked at both, each side's claims by its own.
+        // The declarations are asked at both, each side's claims by its own,
+        // and the keys that the policy was read without at the version's,
+        // which is below the head.
         let at_own = call.given["revision"] == own;
         assert!(
             if of_acceptance {
                 at_own
             } else {
                 call.given["revision"] == later.as_str()
-                    || (at_own && call.op == PolicyOp::Declarations)
+                    || (at_own && matches!(call.op, PolicyOp::Declarations | PolicyOp::UnknownKeys))
             },
             "the policy was asked {:?} at {}",
             call.op,

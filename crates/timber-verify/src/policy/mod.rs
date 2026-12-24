@@ -15,7 +15,7 @@
 //! `after`, `approvers`, the one key of its `target`, the adapter,
 //! carrying that key's table to the target as written, with the
 //! repository's definition of that adapter, its `[adapters.<name>]`, as
-//! written and judged in no part
+//! written, its keys judged and its values not
 //! (timber-meets-each-system-through-an-adapter), `runs`, what runs
 //! its apply (an-apply-runs-wherever-the-operator-binds-it), `setup`,
 //! the setup of its job where its apply runs in CI
@@ -23,8 +23,13 @@
 //! `address`, the one https URL where it answers
 //! (an-installations-address-is-declared-in-its-policy), and `require`
 //! and `soak_time`, what the channel it makes requires
-//! (a-canary-waits-for-the-first-installations-smoke-check-and-soak). It leaves every
-//! other reader's keys alone. The file is parsed once at a revision, and
+//! (a-canary-waits-for-the-first-installations-smoke-check-and-soak). Every key
+//! of every table is held to the keys that timber knows ([`keys`]): the
+//! policy in force ([`Parsed::new`]) is unreadable for a key that it does
+//! not know, and an older revision's ([`Parsed::older`]) reads without it
+//! and answers it
+//! (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+//! The file is parsed once at a revision, and
 //! that one parse serves every operation, what a member's signature over
 //! the policy is about among them: the SHA-256 of the file's bytes and of
 //! each root file's, with the members that may claim a promotion
@@ -168,7 +173,7 @@
 //! authority and a log; the signer profile that verifies under it reads
 //! the rest (143, the-policy-is-read-from-a-landed-revision,
 //! another-systems-root-counts-only-where-the-policy-names-it). A table
-//! naming no `trusted_root`, another key, a path that leaves the
+//! naming no `trusted_root`, a path that leaves the
 //! repository, a file the tree does not hold or one that is no such
 //! trusted root makes the file unreadable naming the table.
 //!
@@ -365,9 +370,9 @@
 //! a revision whose file writes none, or that holds no file, answers the
 //! fragment's, marked given
 //! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
-//! `[cache]` holds `keep_days` alone: another key, or a `keep_days` that is
-//! no whole number from 0 within 2^32, is unreadable naming the key and the
-//! file, read when the keeping time is asked, as an audience's table is.
+//! A `keep_days` that is no whole number from 0 within 2^32 is unreadable
+//! naming the key and the file, read when the keeping time is asked, as an
+//! audience's table is.
 //!
 //! A fragment that cannot be read answers unreadable with the parser's
 //! words before anything else is read
@@ -385,13 +390,18 @@ use timber_seams::{
     InstallationAddress, InstallationName, Keeping, NamedSigner, OutputName, Policy,
     PolicyChannels, PromotionPolicy, Required, RequiredClaim, Revision, Root, RootFile, Seam,
     SeamError, SeamResult, SetupName, SignedOver, SignerId, SoakTime, Source, Suite, TargetProfile,
-    TargetTable, Team, WorkflowPolicy,
+    TargetTable, Team, UnknownKey, WorkflowPolicy,
 };
 use toml::Spanned;
 
 use declarations::{BuildTable, RawComponent, RawProjection, RawRule};
+use keys::{Keys, Unknown};
+pub use keys::{
+    DEFINITION_ASKING_KEYS, DEFINITION_KEYS, DEFINITION_READ_KEYS, DEFINITION_SETTING_KEYS,
+};
 
 mod declarations;
+mod keys;
 #[cfg(test)]
 mod tests;
 
@@ -430,44 +440,6 @@ const GIVEN_KEYS: [&str; 6] = [
     "prereleases",
     "approvers",
     "held",
-];
-
-/// The keys that mark a table as a channel's own: what this profile
-/// reads of one, and `on` and `on_each_publish`, read only to refuse
-/// them
-/// (timber-reads-a-renamed-key-as-made-and-refuses-it-where-a-person-writes-it).
-/// `followers_see` is among them and not among [`GIVEN_KEYS`]: a fragment
-/// knows no repository's installations. `branches` marks a channel
-/// pattern's table, and is refused on any other
-/// (each-bolt-moves-an-alpha-channel-of-its-own).
-const CHANNEL_KEYS: [&str; 10] = [
-    "require",
-    "policy",
-    "bound_to",
-    "on_each_publish",
-    "prereleases",
-    "approvers",
-    "held",
-    "on",
-    "followers_see",
-    "branches",
-];
-
-/// The keys that mark a table as an installation's own, the words
-/// [`InstallationTable`] reads, by which [`installation_tables`] tells an
-/// installation's table from a component's.
-const INSTALLATION_KEYS: [&str; 11] = [
-    "channel",
-    "policy",
-    "after",
-    "target",
-    "runs",
-    "setup",
-    "address",
-    "agents",
-    "approvers",
-    "require",
-    "soak_time",
 ];
 
 /// The fragment's channels' tables, by name, each as written there, and
@@ -534,7 +506,6 @@ struct AudienceTable {
 /// among them
 /// (timber-reads-public-packages-through-a-pull-through-cache).
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct UpstreamTable {
     require: Vec<Entry>,
 }
@@ -579,8 +550,7 @@ struct ChannelTable {
 /// yes to it, where it makes a channel, the claims that channel requires
 /// first, and where it names `after`, the soak time of each installation
 /// it comes after, as written until [`resolve`] reads it
-/// (a-canary-waits-for-the-first-installations-smoke-check-and-soak); any
-/// other key is kept to be refused.
+/// (a-canary-waits-for-the-first-installations-smoke-check-and-soak).
 #[derive(Deserialize)]
 struct InstallationTable {
     channel: Option<ChannelName>,
@@ -595,8 +565,6 @@ struct InstallationTable {
     approvers: Option<Vec<String>>,
     require: Option<Vec<Entry>>,
     soak_time: Option<String>,
-    #[serde(flatten)]
-    other: BTreeMap<String, toml::Value>,
 }
 
 /// The file at a revision, parsed whole, with its signers read, by name
@@ -616,7 +584,6 @@ struct Read {
 /// written until [`claims_of`] reads it
 /// (a-soak-names-an-installation-and-a-duration-in-timber-and-weir).
 #[derive(Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct Entry {
     kind: ClaimKind,
     check: Option<Check>,
@@ -821,16 +788,42 @@ pub struct Parsed {
     givens: Givens,
     policy: Digest,
     read: Option<Read>,
+    unknown: Vec<Unknown>,
+}
+
+/// What a reading makes of the keys that timber does not know: a policy in
+/// force is unreadable for one, and any other reads without them
+/// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum UnknownKeys {
+    Refused,
+    LeftOut,
 }
 
 impl Parsed {
-    /// `text`, the file the tree `from` names holds, `None` where it holds
-    /// none, parsed whole, its signers read, each list of installations
-    /// one names judged against those the file declares, and each root it
-    /// names read from the same tree through `blob`; unreadable with the
-    /// parser's words where it cannot be, so a file one operation cannot
-    /// read no other reads either.
+    /// The policy in force: `text`, the file the tree `from` names holds,
+    /// `None` where it holds none, parsed whole, its signers read, each
+    /// list of installations one names judged against those the file
+    /// declares, and each root it names read from the same tree through
+    /// `blob`; unreadable with the parser's words where it cannot be, so a
+    /// file one operation cannot read no other reads either, and naming
+    /// every key that timber does not know, a line for each, where it holds
+    /// one
+    /// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
     pub fn new(
+        from: ReadFrom,
+        givens: Givens,
+        text: Option<Vec<u8>>,
+        blob: Blob,
+    ) -> SeamResult<Parsed> {
+        let (at, signers) = Parsed::read(from, givens, text, blob, UnknownKeys::Refused)?;
+        signers.map(|_| at)
+    }
+
+    /// The policy of an older revision, as [`Parsed::new`] reads one in
+    /// force, but without its unknown keys, which it answers
+    /// ([`Parsed::unknown_keys`]).
+    pub fn older(
         from: ReadFrom,
         givens: Givens,
         text: Option<Vec<u8>>,
@@ -840,15 +833,38 @@ impl Parsed {
         signers.map(|_| at)
     }
 
-    /// `text` parsed whole, and apart from it its signers in the file's
-    /// order, each root it names read through `blob`, or why they cannot
-    /// be read: the file is then held with none, and the caller answers
-    /// what rests on a signer.
+    /// `text` parsed whole without its unknown keys, and apart from it its
+    /// signers in the file's order, each root it names read through `blob`,
+    /// or why they cannot be read: the file is then held with none, and the
+    /// caller answers what rests on a signer.
     pub fn parted(
         from: ReadFrom,
         givens: Givens,
         text: Option<Vec<u8>>,
         blob: Blob,
+    ) -> SeamResult<(Parsed, SeamResult<Vec<NamedSigner>>)> {
+        Parsed::read(from, givens, text, blob, UnknownKeys::LeftOut)
+    }
+
+    /// Each key of `text`, the file read from `from`, that timber does not
+    /// know, in the words that refuse it, each an answer of its own; none
+    /// where the text does not parse, which every reading of it answers.
+    pub fn unknown_in(from: &ReadFrom, text: &[u8]) -> Vec<SeamError> {
+        let parsed = std::str::from_utf8(text)
+            .ok()
+            .and_then(|text| toml::from_str::<toml::Table>(text).ok());
+        keys::walk(&mut parsed.unwrap_or_default())
+            .iter()
+            .map(|unknown| SeamError::unreadable(&source(), from.file(), Some(unknown.to_string())))
+            .collect()
+    }
+
+    fn read(
+        from: ReadFrom,
+        givens: Givens,
+        text: Option<Vec<u8>>,
+        blob: Blob,
+        keys: UnknownKeys,
     ) -> SeamResult<(Parsed, SeamResult<Vec<NamedSigner>>)> {
         let mut at = Parsed {
             source: source(),
@@ -856,15 +872,22 @@ impl Parsed {
             givens,
             policy: Digest::of(text.as_deref().unwrap_or_default()),
             read: None,
+            unknown: Vec::new(),
         };
         let Some(bytes) = text else {
             return Ok((at, Ok(vec![])));
         };
         let unreadable = |said: String| at.unreadable(said);
         let text = String::from_utf8(bytes).map_err(|e| unreadable(e.to_string()))?;
-        let mut file: File = toml::from_str(&text).map_err(|e| unreadable(e.to_string()))?;
         let mut top: toml::Table = toml::from_str(&text).map_err(|e| unreadable(e.to_string()))?;
-        file.before = top.remove(TABLE_OF_BEFORE);
+        let unknown = keys::walk(&mut top);
+        if keys == UnknownKeys::Refused && !unknown.is_empty() {
+            let each: Vec<String> = unknown.iter().map(Unknown::to_string).collect();
+            return Err(unreadable(each.join("\n")));
+        }
+        let mut file: File = toml::from_str(&text).map_err(|e| unreadable(e.to_string()))?;
+        file.walked(top);
+        at.unknown = unknown;
         let signed = at.signers_of(&file, blob);
         let (written, roots) = signed.clone().unwrap_or_default();
         at.read = Some(Read {
@@ -874,6 +897,12 @@ impl Parsed {
             roots,
         });
         Ok((at, signed.map(|(written, _)| written)))
+    }
+
+    /// Each key of the file that timber does not know, as the policy at
+    /// `revision` answers it; none for a policy read as in force.
+    fn unknown_at(&self, revision: &Revision) -> Vec<UnknownKey> {
+        self.unknown.iter().map(|key| key.at(revision)).collect()
     }
 
     /// The signers `file` names, in its order, and each root it names, its
@@ -1091,7 +1120,7 @@ fn tables<T: serde::de::DeserializeOwned>(
     raw: &toml::Table,
     section: &str,
     noun: &str,
-    keys: &[&str],
+    keys: &Keys,
     components: &[ComponentName],
 ) -> Result<Vec<(Option<ComponentName>, String, String, T)>, String> {
     let read = |name: String, value: &toml::Value| -> Result<T, String> {
@@ -1106,10 +1135,7 @@ fn tables<T: serde::de::DeserializeOwned>(
     if components.is_empty() {
         for (key, value) in raw {
             if let Some(table) = value.as_table() {
-                let nested = !table.is_empty()
-                    && !keys.iter().any(|k| table.contains_key(*k))
-                    && table.values().all(toml::Value::is_table);
-                if let (true, Some(first)) = (nested, table.keys().next()) {
+                if let (false, Some(first)) = (keys::own(table, keys), table.keys().next()) {
                     return Err(format!(
                         "[{section}.{key}.{first}] names the component {key}, and {POLICY_FILE} declares no component: {} {noun} is declared as [{section}.<name>]",
                         article(noun)
@@ -1150,7 +1176,7 @@ fn tables<T: serde::de::DeserializeOwned>(
                 article(noun)
             ));
         }
-        if table.is_empty() || keys.iter().any(|k| table.contains_key(*k)) {
+        if table.is_empty() || table.keys().any(|key| keys.knows(key)) {
             return Err(format!(
                 "[{section}.{key}] names no component, and {POLICY_FILE} declares {}: {} {noun} is declared as [{section}.<component>.<name>]",
                 listed(components),
@@ -1176,7 +1202,7 @@ fn installation_tables(
         &file.installations,
         "installations",
         "installation",
-        &INSTALLATION_KEYS,
+        &keys::INSTALLATION,
         components,
     )
 }
@@ -1266,6 +1292,11 @@ impl Givens {
         let keep_days = match top.remove("cache") {
             None => None,
             Some(toml::Value::Table(cache)) => {
+                if let Some(key) = cache.keys().find(|key| *key != "keep_days") {
+                    return Err(format!(
+                        "the givens' [cache] names {key}, and [cache] holds keep_days alone"
+                    ));
+                }
                 keep_days(&cache).map_err(|said| format!("the givens' {said}"))?
             }
             Some(_) => return Err("the givens' cache is not a table".into()),
@@ -1307,15 +1338,10 @@ impl Givens {
 }
 
 /// `[cache]`'s `keep_days`, none where it writes none; otherwise the
-/// key that breaks it, another key than `keep_days` or a `keep_days`
-/// that is no whole number of days from 0 within 2^32
+/// words of a `keep_days` that is no whole number of days from 0 within
+/// 2^32
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 fn keep_days(cache: &toml::Table) -> Result<Option<u32>, String> {
-    if let Some(key) = cache.keys().find(|key| *key != "keep_days") {
-        return Err(format!(
-            "[cache] names {key}, and [cache] holds keep_days alone"
-        ));
-    }
     match cache.get("keep_days") {
         None => Ok(None),
         Some(toml::Value::Integer(days)) => u32::try_from(*days).map(Some).map_err(|_| {
@@ -1334,9 +1360,8 @@ fn keep_days(cache: &toml::Table) -> Result<Option<u32>, String> {
 /// The table that names the commit of timber's action for its workflow.
 const WORKFLOW: &str = "[workflow]";
 
-/// `[workflow]`'s `action`, a table that holds `action` alone, the full
-/// hash of a commit, 40 lowercase hex digits; otherwise the words of
-/// what breaks it
+/// `[workflow]`'s `action`, the full hash of a commit, 40 lowercase hex
+/// digits; otherwise the words of what breaks it
 /// (a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build).
 fn action_of(workflow: &toml::Value) -> Result<ActionCommit, String> {
     let Some(table) = workflow.as_table() else {
@@ -1344,11 +1369,6 @@ fn action_of(workflow: &toml::Value) -> Result<ActionCommit, String> {
             "{WORKFLOW} is {workflow}, and it is a table that names action"
         ));
     };
-    if let Some(key) = table.keys().find(|key| *key != "action") {
-        return Err(format!(
-            "{WORKFLOW} names {key}, and {WORKFLOW} holds action alone"
-        ));
-    }
     let full = |text: &str| {
         text.len() == 40
             && text
@@ -1561,7 +1581,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
         &table.channels,
         "channels",
         "channel",
-        &CHANNEL_KEYS,
+        &keys::CHANNEL,
         &components,
     )?;
 
@@ -1636,11 +1656,6 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
             .map(|(_, name, table, inst)| (name.as_str(), (table, inst)))
             .collect();
         for (name, (inst_table, inst)) in &of {
-            if let Some(key) = inst.other.keys().next() {
-                return Err(format!(
-                    "{inst_table} names {key}, and an installation's table holds channel, policy, after, target, runs, setup, address, agents, approvers where it is manual, require where it makes a channel and soak_time where it names after: a target's own settings sit in the target's table (C.10)"
-                ));
-            }
             let channel = inst
                 .channel
                 .clone()
@@ -2157,12 +2172,6 @@ fn applied_by_of(table: &str, runs: &Option<toml::Value>) -> Result<Option<Appli
     let runs = runs
         .as_table()
         .ok_or_else(|| format!("{table} names runs, which is no table, and {RUNS_FORM}"))?;
-    if let Some(key) = runs
-        .keys()
-        .find(|k| !["ci", "kind", "schedule"].contains(&k.as_str()))
-    {
-        return Err(format!("{table} names runs.{key}, and {RUNS_FORM}"));
-    }
     let keys: Vec<(&String, &toml::Value)> = runs.iter().collect();
     let (key, value) = match keys.as_slice() {
         [one] => *one,
@@ -2351,20 +2360,10 @@ fn agents_of(
     let keys = agents
         .as_table()
         .ok_or_else(|| format!("{full} is no table: {AGENTS_FORM}"))?;
-    for key in keys.keys() {
-        match key.as_str() {
-            "policy" | "approvers" | "access" => {}
-            "require" => {
-                return Err(format!(
-                    "{full} names require, and an agent's act carries no artifact that a claim is required of: {AGENTS_FORM}"
-                ))
-            }
-            other => {
-                return Err(format!(
-                    "{full} names {other}, and {AGENTS_FORM}"
-                ))
-            }
-        }
+    if keys.contains_key("require") {
+        return Err(format!(
+            "{full} names require, and an agent's act carries no artifact that a claim is required of: {AGENTS_FORM}"
+        ));
     }
     let policy = match keys.get("policy") {
         None => PromotionPolicy::Manual,
@@ -2907,11 +2906,6 @@ fn root(
     blob: Blob,
 ) -> SeamResult<Result<(Root, String), String>> {
     let header = format!("[roots.{name}]");
-    if let Some(key) = table.keys().find(|key| key.as_str() != TRUSTED_ROOT) {
-        return Ok(Err(format!(
-            "{header} names {key}, and a root's table names {TRUSTED_ROOT} alone"
-        )));
-    }
     let Some(value) = table.get(TRUSTED_ROOT) else {
         return Ok(Err(format!(
             "{header} names no {TRUSTED_ROOT}, the path in the repository of the trusted root it names"
@@ -3238,6 +3232,17 @@ impl Policy for Parsed {
         self.held(revision)?.workflow_action()
     }
 
+    /// This policy, which leaves its unknown keys out already where it was
+    /// read as an older revision's ([`Parsed::older`]) and holds none
+    /// where it was read as the one in force.
+    fn older(&self) -> Box<dyn Policy + '_> {
+        Box::new(self)
+    }
+
+    fn unknown_keys(&self, revision: &Revision) -> SeamResult<Vec<UnknownKey>> {
+        Ok(self.held(revision)?.unknown_at(revision))
+    }
+
     fn workflow(&self) -> SeamResult<WorkflowPolicy> {
         match self.from {
             ReadFrom::Checkout => Parsed::workflow(self),
@@ -3264,6 +3269,41 @@ impl Parsed {
 }
 
 impl File {
+    /// The tables that this file holds as written, taken from `top`, the
+    /// same file walked, so none holds a key that timber does not know.
+    fn walked(&mut self, mut top: toml::Table) {
+        self.before = top.remove(TABLE_OF_BEFORE);
+        self.adapters = top.remove("adapters");
+        self.workflow = top.remove("workflow");
+        let mut table = |key: &str| match top.remove(key) {
+            Some(toml::Value::Table(table)) => Some(table),
+            _ => None,
+        };
+        self.acceptance = table("acceptance");
+        self.layout = table("layout");
+        self.upstream = table("upstream");
+        self.cache = table("cache");
+        self.channels = table("channels").unwrap_or_default();
+        self.installations = table("installations").unwrap_or_default();
+        let mut each = |key: &str| {
+            table(key)
+                .into_iter()
+                .flatten()
+                .filter_map(|(name, value)| match value {
+                    toml::Value::Table(table) => Some((name, table)),
+                    _ => None,
+                })
+                .collect::<BTreeMap<String, toml::Table>>()
+        };
+        self.roots = each("roots");
+        let mut signers = each("signers");
+        for (name, table) in &mut self.signers {
+            if let Some(walked) = signers.remove(name.as_ref()) {
+                *table = walked;
+            }
+        }
+    }
+
     /// What a revision with no policy file declares: nothing.
     fn none() -> File {
         File {
