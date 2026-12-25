@@ -1,4 +1,0 @@
-# A draft written as a word, where the table takes a boolean.
-credential = "flume-releases"
-assets = ["flume-x86_64-linux.tar.gz"]
-draft = "yes"

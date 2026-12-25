@@ -24,7 +24,7 @@
 # system, naming both, and packs nothing; fails unless the zig and
 # cargo-zigbuild it runs are the pinned releases
 # (`tools-at-their-pinned-versions`); and fails, naming the binary, unless
-# each binary it built names its revision, the same for both, and, on
+# each binary it built names its tree, the same for both, and, on
 # Linux, asks for no program interpreter, or, on macOS, links no library
 # outside /usr/lib and /System.
 #
@@ -95,23 +95,21 @@ said=$("$zigbuild" --version 2>&1) || fail "$zigbuild did not answer --version: 
 cargo zigbuild --release --locked -p timber --target "$target"
 built=$CARGO_TARGET_DIR/$target/release
 
-# Each binary's revision line, `timber --version` and
+# Each binary's name of itself, `timber --version` and
 # `docker-credential-timber version`, and what it links.
-revision=
+tree=
 for binary in timber docker-credential-timber; do
   case $binary in
   timber) verb=--version ;;
   *) verb=version ;;
   esac
   line=$("$built/$binary" "$verb") || fail "the $binary it built did not answer $verb: $line"
-  case $line in
-  "$binary revision "*) ;;
-  *) fail "the $binary it built says $line, where it names its revision" ;;
-  esac
+  printf '%s\n' "$line" | grep -Eq "^$binary tree [0-9a-f]{40}, built by " ||
+    fail "the $binary it built says $line, where it names its tree; it packed nothing"
   named=${line#"$binary "}
-  [ -z "$revision" ] || [ "$named" = "$revision" ] ||
-    fail "the $binary it built names $named, where timber names $revision"
-  revision=$named
+  [ -z "$tree" ] || [ "$named" = "$tree" ] ||
+    fail "the $binary it built names $named, where timber names $tree; it packed nothing"
+  tree=$named
   case $system in
   *-linux)
     if readelf -l "$built/$binary" | grep -q 'INTERP'; then
@@ -132,4 +130,4 @@ done
 
 mkdir -p crates/timber/dist
 tar -czf "crates/timber/dist/timber-$system.tar.gz" -C "$built" timber docker-credential-timber
-echo "dist: crates/timber/dist/timber-$system.tar.gz holds timber and docker-credential-timber: $revision"
+echo "dist: crates/timber/dist/timber-$system.tar.gz holds timber and docker-credential-timber: $tree"

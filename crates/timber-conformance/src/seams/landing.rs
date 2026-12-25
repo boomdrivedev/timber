@@ -3,7 +3,8 @@
 //! records of each verdict, and the landing makes the rest: the signed
 //! claim is the landing's to make and timber's only to carry, so the suite
 //! makes none (timber-signs-only-what-its-own-party-observed). A landing
-//! that reads a remote is held to answering as last fetched where it does
+//! that names the revision whose gate judged it is held to that name, and
+//! one that reads a remote is held to answering as last fetched where it does
 //! not answer.
 
 use timber_seams::{
@@ -56,6 +57,12 @@ pub trait LandingRig: Rig {
     /// `branch` deleted from the repository the landing reads, the
     /// remote's where it reads one, whatever the landing recorded of it.
     fn delete(&self, branch: &Branch);
+
+    /// A new revision the branch has landed and the judging revision its
+    /// landing names, the one whose gate judged it, on its first-parent
+    /// line; or why the rig's landing names none, as a plain branch's does
+    /// (the-policy-is-read-from-a-landed-revision).
+    fn judged(&self) -> Result<(Revision, Revision), &'static str>;
 
     /// A revision the branch has not landed.
     fn not_landed(&self) -> Revision;
@@ -119,6 +126,12 @@ pub fn scenarios() -> Vec<Scenario<dyn LandingRig>> {
             plays: None,
             cites: &[77, 145],
             run: each_branchs_newest_landing,
+        },
+        Scenario {
+            name: "the judging revision as the landing named it",
+            plays: None,
+            cites: &[77],
+            run: the_judging_revision_as_the_landing_named_it,
         },
     ]
 }
@@ -418,4 +431,35 @@ fn each_branchs_newest_landing(rig: &dyn LandingRig) {
             .any(|l| l.branch == bolt || l.revision == first),
         "newest answered {bolt}, deleted, or {first}, landed before {second}: {newest:?}"
     );
+}
+
+/// A landing that names its judging revision answers it with its yes, from
+/// itself and, where it reads a remote, as last fetched; a no names none
+/// (the-policy-is-read-from-a-landed-revision).
+fn the_judging_revision_as_the_landing_named_it(rig: &dyn LandingRig) {
+    let (landed, judging) = match rig.judged() {
+        Ok(named) => named,
+        Err(why) => not_applicable(why),
+    };
+    let branch = rig.branch();
+    let not = rig.not_landed();
+    let named = |asked: &str| {
+        let yes = ok(rig.landing().landed(&branch, &landed), asked);
+        assert_eq!(
+            (yes.landed, yes.judging.as_ref()),
+            (true, Some(&judging)),
+            "{asked}: {landed}, which {branch} landed naming {judging}"
+        );
+        let no = ok(rig.landing().landed(&branch, &not), asked);
+        assert_eq!(
+            (no.landed, no.judging),
+            (false, None),
+            "{asked}: {not}, which {branch} did not land"
+        );
+    };
+    named("landed");
+    if rig.reads_a_remote() {
+        rig.unreachable();
+        named("landed, the landing unreachable");
+    }
 }

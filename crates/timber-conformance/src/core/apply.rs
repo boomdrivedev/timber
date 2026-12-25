@@ -12,19 +12,21 @@
 //! before any bound by its name, a definition the maker cannot read
 //! (timber-meets-each-system-through-an-adapter), and an installation
 //! applied by CI, applied as one naming nothing that runs its apply
-//! (an-apply-runs-wherever-the-operator-binds-it).
+//! (an-apply-runs-wherever-the-operator-binds-it), and each setting that
+//! names an output read at the revision whose gate judged the version's
+//! landing (the-policy-is-read-from-a-landed-revision).
 
 use std::cell::Cell;
 use std::rc::Rc;
 
 use serde_json::json;
 use timber_core::{apply, Applied, ApplyAsk, Promoted, Published, To};
-use timber_fakes::{FakeStore, FakeTarget, StoreOp, TargetOp};
+use timber_fakes::{Call, FakeStore, FakeTarget, StoreOp, TargetOp};
 use timber_seams::{
     AgentRules, AppliedBy, Approvers, AskedOf, Asker, Audience, ChannelId, ChannelName, ClaimKind,
-    ComponentName, CredentialName, DeclaredInstallation, Digest, Head, Installation,
-    InstallationName, MemberId, NamedSigner, Required, RequiredClaim, Running, Seam, SeamError,
-    SeamResult, SignerId, Target, TargetProfile, TargetTable, Verified, Version, Why,
+    ComponentName, CredentialName, DeclaredInstallation, Digest, Given, Head, Installation,
+    InstallationName, MemberId, NamedSigner, OutputSetting, Required, RequiredClaim, Running, Seam,
+    SeamError, SeamResult, SignerId, Target, TargetProfile, TargetTable, Verified, Version, Why,
 };
 
 use crate::core::publish::{one, passing};
@@ -113,6 +115,24 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             plays: None,
             cites: &[9, 143],
             run: a_change_that_waits_at_an_apply,
+        },
+        Scenario {
+            name: "a setting changed after the judging revision",
+            plays: None,
+            cites: &[88, 143],
+            run: a_setting_changed_after_the_judging_revision,
+        },
+        Scenario {
+            name: "an installation the judging revision lacks",
+            plays: None,
+            cites: &[88, 143],
+            run: an_installation_the_judging_revision_lacks,
+        },
+        Scenario {
+            name: "an output the version lacks",
+            plays: None,
+            cites: &[88],
+            run: an_output_the_version_lacks,
         },
     ]
 }
@@ -224,9 +244,19 @@ fn applied(world: &FakeWorld) -> SeamResult<Applied> {
     apply(&world.seams(), &world.history(), &ask(world))
 }
 
-/// The operations the fake target was asked, in order.
+/// What the fake target was asked of what it runs, or to apply, in order:
+/// every operation but the credentials its settings name, by which the
+/// reading of the policy judges those settings, and which of them name
+/// outputs.
+pub(super) fn asked(target: &FakeTarget) -> Vec<Call<TargetOp>> {
+    let mut calls = target.calls();
+    calls.retain(|c| !matches!(c.op, TargetOp::Credentials | TargetOp::Outputs));
+    calls
+}
+
+/// The operations of [`asked`], in order.
 fn ops(target: &FakeTarget) -> Vec<TargetOp> {
-    target.calls().into_iter().map(|c| c.op).collect()
+    asked(target).into_iter().map(|c| c.op).collect()
 }
 
 fn absent(answer: SeamResult<Applied>, asked: &str) -> timber_seams::Absent {
@@ -249,21 +279,30 @@ impl Target for Watched {
         self.inner.desired(installation, head)
     }
 
-    fn current(&self, installation: &Installation) -> SeamResult<Digest> {
-        self.inner.current(installation)
+    fn current(&self, installation: &Installation, given: &Given) -> SeamResult<Digest> {
+        self.inner.current(installation, given)
     }
 
-    fn apply(&self, installation: &Installation, version: &Verified) -> SeamResult<()> {
+    fn apply(
+        &self,
+        installation: &Installation,
+        version: &Verified,
+        given: &Given,
+    ) -> SeamResult<()> {
         self.at.set(Some(self.store.calls().len()));
-        self.inner.apply(installation, version)
+        self.inner.apply(installation, version, given)
     }
 
-    fn report(&self, installation: &Installation) -> SeamResult<Running> {
-        self.inner.report(installation)
+    fn report(&self, installation: &Installation, given: &Given) -> SeamResult<Running> {
+        self.inner.report(installation, given)
     }
 
-    fn credentials(&self, _installation: &Installation) -> SeamResult<Vec<CredentialName>> {
-        Ok(vec![])
+    fn credentials(&self, installation: &Installation) -> SeamResult<Vec<CredentialName>> {
+        Target::credentials(&self.inner, installation)
+    }
+
+    fn outputs(&self, installation: &Installation) -> SeamResult<Vec<OutputSetting>> {
+        Target::outputs(&self.inner, installation)
     }
 }
 
@@ -305,7 +344,9 @@ fn the_head_applied_after_its_claims_are_judged(world: &FakeWorld) {
                 converged_at: CONVERGED.into(),
             }),
             report: Ok(report),
+            uncounted: Some(Ok(SignerId::new(HOST))),
             waits: None,
+            unknown_keys: vec![],
         }),
         "the apply named another installation, channel, version or report"
     );
@@ -318,7 +359,7 @@ fn the_head_applied_after_its_claims_are_judged(world: &FakeWorld) {
             TargetOp::Report
         ]
     );
-    let calls = target.calls();
+    let calls = asked(&target);
     assert_eq!(
         calls[0].answer,
         Ok(json!(second)),
@@ -343,7 +384,7 @@ fn the_head_applied_after_its_claims_are_judged(world: &FakeWorld) {
         "the target was handed another installation or version"
     );
     let at = at.get().expect("the target was asked to apply");
-    let read = |range: &[timber_fakes::Call<StoreOp>]| {
+    let read = |range: &[Call<StoreOp>]| {
         range
             .iter()
             .any(|c| c.op == StoreOp::ClaimsOf && c.given["digest"] == json!(second))
@@ -368,6 +409,7 @@ fn a_wanting_claim_stops_the_apply(world: &FakeWorld) {
         kinds: kinds.to_vec(),
         checks: vec![],
         root: None,
+        installations: None,
     };
     let wanted = |kind: ClaimKind, signer: NamedSigner| RequiredClaim {
         kind,
@@ -610,7 +652,7 @@ fn an_empty_channel(world: &FakeWorld) {
         a.what.contains("beta"),
         "the answer did not name beta: {a:?}"
     );
-    assert_eq!(world.target_calls(), [], "the target was asked");
+    assert_eq!(ops(&target(world)), [], "the target was asked");
 }
 
 fn an_unbound_profile(world: &FakeWorld) {
@@ -701,7 +743,7 @@ fn the_repositorys_definition_first(world: &FakeWorld) {
         "the target made was not the one applied"
     );
     assert_eq!(
-        made.calls()[2].given["version"]["index"],
+        asked(&made)[2].given["version"]["index"],
         json!(second),
         "the target made was handed another index than the head's"
     );
@@ -778,7 +820,9 @@ fn an_installation_applied_by_ci(world: &FakeWorld) {
                 converged_at: CONVERGED.into(),
             }),
             report: Ok(report),
+            uncounted: Some(Ok(SignerId::new(HOST))),
             waits: None,
+            unknown_keys: vec![],
         }),
         "an installation applied by CI was applied otherwise than one naming nothing"
     );
@@ -793,7 +837,7 @@ fn an_installation_applied_by_ci(world: &FakeWorld) {
         "the target was asked otherwise than for an installation naming nothing"
     );
     assert_eq!(
-        target.calls()[2].given["version"],
+        asked(&target)[2].given["version"],
         json!(Verified::new(
             second,
             Version::new("0.2.0"),
@@ -846,5 +890,76 @@ fn a_change_that_waits_at_an_apply(world: &FakeWorld) {
             approvers: vec![SignerId::new(CHUCK)],
             waits: Some(world.head.clone()),
         },
+    );
+}
+
+/// [`applying`], the landing of `head` judged by the gate of `start`, the
+/// fake target's `files` naming outputs, and `cache` declared at the head
+/// with the settings `head`, and at `start` with `judged` where it is
+/// given.
+fn naming_outputs(world: &FakeWorld, head: serde_json::Value, judged: Option<serde_json::Value>) {
+    applying(world);
+    world
+        .fakes
+        .landing
+        .land_judged(&world.main, &world.head, &world.start);
+    target(world).names_outputs("files", false);
+    let declared = |settings: serde_json::Value| {
+        let mut cache = cache_on(channel(STABLE), TARGET);
+        cache.target.as_mut().expect("cache has a target").settings = settings;
+        cache
+    };
+    world.fakes.policy.declares_at(&world.head, declared(head));
+    if let Some(judged) = judged {
+        world
+            .fakes
+            .policy
+            .declares_at(&world.start, declared(judged));
+    }
+}
+
+/// Every table [`asked`] of the target names is `settings`, the apply's
+/// among them.
+fn handed_alone(target: &FakeTarget, settings: &serde_json::Value) {
+    assert!(
+        ops(target).contains(&TargetOp::Apply),
+        "nothing was applied"
+    );
+    for call in asked(target) {
+        assert_eq!(
+            call.given["installation"]["settings"], *settings,
+            "{:?} was handed other settings",
+            call.op
+        );
+    }
+}
+
+fn a_setting_changed_after_the_judging_revision(world: &FakeWorld) {
+    naming_outputs(
+        world,
+        json!({ "at": "new", "files": ["later", "site"] }),
+        Some(json!({ "at": "old", "files": ["site"] })),
+    );
+    ok(applied(world), "the apply");
+    handed_alone(&target(world), &json!({ "at": "new", "files": ["site"] }));
+}
+
+fn an_installation_the_judging_revision_lacks(world: &FakeWorld) {
+    let head = json!({ "at": "new", "files": ["site"] });
+    naming_outputs(world, head.clone(), None);
+    ok(applied(world), "the apply");
+    handed_alone(&target(world), &head);
+}
+
+fn an_output_the_version_lacks(world: &FakeWorld) {
+    let later = json!({ "files": ["site", "later"] });
+    naming_outputs(world, later.clone(), Some(later));
+    let what = absent(applied(world), "an apply of an output the version lacks").what;
+    for named in ["later", CACHE, world.start.as_str()] {
+        assert!(what.contains(named), "{what:?} names no {named}");
+    }
+    assert!(
+        !ops(&target(world)).contains(&TargetOp::Apply),
+        "the target was asked to apply"
     );
 }

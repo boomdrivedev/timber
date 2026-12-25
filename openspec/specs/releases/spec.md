@@ -27,7 +27,7 @@ task is missing or reads outside its component's paths.
 #### Scenario: timber reads its own policy
 
 - **WHEN** the policy file profile's test `timbers_own_policy_reads` reads the tree's `.config/timber.toml`
-- **THEN** nothing of it is unreadable, and it declares `timber` with its three outputs and their tasks, `site` with `timber-site.tar.gz` and `site:release`, the installations `github` of `timber` and `live` of `site`, `beta` and `stable` as given, and no `[workflow]`
+- **THEN** nothing of it is unreadable, and it declares `timber` with its three outputs and their tasks, `site` with `timber-site.tar.gz` and `site:release`, the installations `github` of `timber` and `live` of `site`, `beta` and `stable` as given, and no `[workflow] action`, since `timber.yml` names timber's action at `v1`
 
 #### Scenario: A task that moon lacks
 
@@ -56,7 +56,7 @@ task is missing or reads outside its component's paths.
 with `cargo zigbuild --release --locked` for its system's target in a
 target folder of its own, and pack them alone into
 `timber-<system>.tar.gz`. Each SHALL refuse another system, naming both,
-packing nothing. Each SHALL fail unless both name their revision and, on
+packing nothing. Each SHALL fail unless both print one tree line and, on
 Linux, ask for no program interpreter, or, on macOS, link no library
 outside `/usr/lib` and `/System`.
 
@@ -68,12 +68,17 @@ outside `/usr/lib` and `/System`.
 #### Scenario: A Linux archive
 
 - **WHEN** `cli:dist-x86_64-linux` runs on an `x86_64` Linux runner that proto alone set up from `.prototools`
-- **THEN** `timber-x86_64-linux.tar.gz` holds `timber` and `docker-credential-timber` alone, neither asking for a program interpreter, `timber --version` beginning `timber revision ` and the checkout's HEAD, and `docker-credential-timber version` beginning `docker-credential-timber revision ` and the same HEAD
+- **THEN** `timber-x86_64-linux.tar.gz` holds `timber` and `docker-credential-timber` alone, neither asking for a program interpreter, `timber --version` beginning `timber tree ` and the tree id of the checkout's files, and `docker-credential-timber version` beginning `docker-credential-timber tree ` and the same tree id
 
 #### Scenario: The macOS archive
 
 - **WHEN** `cli:dist-aarch64-darwin` runs on an Apple-silicon Mac
-- **THEN** `timber-aarch64-darwin.tar.gz` holds `timber` and `docker-credential-timber` alone, whose `otool -L` names only libraries under `/usr/lib` and `/System`, `timber --version` beginning `timber revision ` and the checkout's HEAD, and `docker-credential-timber version` beginning `docker-credential-timber revision ` and the same HEAD
+- **THEN** `timber-aarch64-darwin.tar.gz` holds `timber` and `docker-credential-timber` alone, whose `otool -L` names only libraries under `/usr/lib` and `/System`, `timber --version` beginning `timber tree ` and the tree id of the checkout's files, and `docker-credential-timber version` beginning `docker-credential-timber tree ` and the same tree id
+
+#### Scenario: Two commits of the same files
+
+- **WHEN** `cli:dist-<system>` builds one checkout at a commit, and builds it again from nothing at a later commit of the same files
+- **THEN** each of the two programs is the same in both archives, byte for byte
 
 #### Scenario: A macOS binary that links a library of Nix
 
@@ -169,7 +174,7 @@ in progress cancelled.
 
 `.config/timber.toml` SHALL declare the installation `github` of
 `timber`: it follows `beta`, GitHub Actions applies it, and its target
-is `github_release`, with the credential `timber-releases` and the three
+is `github_release`, with the credential `TIMBER_RELEASES` and the three
 archives as its assets. So each version that `beta` takes has its
 GitHub release: the tag of the landed commit, with the archives that
 main's gate built. `stable` SHALL stay as timber gives it.
@@ -177,7 +182,7 @@ main's gate built. `stable` SHALL stay as timber gives it.
 #### Scenario: The installation
 
 - **WHEN** `root:release` reads `.config/timber.toml`
-- **THEN** `github` names `channel = "beta"`, `runs = { ci = "github-actions" }`, and `target.github_release` with `credential = "timber-releases"` and each output as an asset
+- **THEN** `github` names `channel = "beta"`, `runs = { ci = "github-actions" }`, and `target.github_release` with `credential = "TIMBER_RELEASES"` and each output as an asset
 
 #### Scenario: A release that follows beta
 
@@ -253,11 +258,6 @@ archives
 
 - **WHEN** the zig that `dist.sh` runs answers a release other than the one `.prototools` pins
 - **THEN** it exits non-zero, naming both releases, and builds nothing
-
-#### Scenario: The shell's tools
-
-- **WHEN** `moon run root:toolchain` runs in the devenv shell
-- **THEN** it names zig and cargo-zigbuild at their `.prototools` pins, and fails naming the tool where either is another release
 
 ### Requirement: timber.yml's job is one step of timber's action
 

@@ -13,14 +13,17 @@ use std::rc::Rc;
 use serde_json::json;
 use timber_core::moved::moved;
 use timber_core::{cache_name, publish, Moved, MovedEntry, Publish as Answer, Published};
-use timber_fakes::{DriveStoreOp, FakeSigner, FakeStore, FakeStores, Fault, StoreOp, Times};
+use timber_fakes::{
+    DriveStoreOp, FakeSigner, FakeStore, FakeStores, Fault, PolicyOp, StoreOp, Times,
+};
 use timber_seams::{
     Branch, BuildId, Check, Claim, ClaimKind, ComponentName, Digest, DriveStore, Envelope, Held,
-    Manifest, Name, Outcome, Publish, Pushed, Put, Record, Revision, Seam, SeamError, SeamResult,
-    Signer, SignerId, Source, Store, Stores, Verdict, Version, Why,
+    Manifest, Name, Outcome, Publish, Pushed, Put, Record, RepositoryName, Revision, Seam,
+    SeamError, SeamResult, Signer, SignerId, Source, Store, Stores, Verdict, Version, Why,
 };
 
-use crate::world::{build_of, store, World, LANDING};
+use crate::publish::installation;
+use crate::world::{build_of, output, store, two_components, World, LANDING};
 
 /// The store the newest record names in these tests, which the store
 /// left is.
@@ -433,6 +436,9 @@ impl Store for Failing {
     fn put_artifact(&self, manifest: &Manifest) -> SeamResult<Put> {
         self.inner.put_artifact(manifest)
     }
+    fn put_copy(&self, manifest: &Manifest, digest: &Digest) -> SeamResult<Put> {
+        self.inner.put_copy(manifest, digest)
+    }
     fn attach(&self, subject: &Digest, attestation: &Envelope) -> SeamResult<Put> {
         self.inner.attach(subject, attestation)
     }
@@ -486,6 +492,9 @@ impl Stores for Opening {
             return Ok(Box::new(self.left.clone()));
         }
         self.stores.cache_of(store)
+    }
+    fn open_for(&self, store: &Source, repository: &RepositoryName) -> SeamResult<Box<dyn Store>> {
+        self.stores.open_for(store, repository)
     }
 }
 
@@ -595,4 +604,108 @@ fn a_publish_answers_the_entries_it_carried() {
         "{json}"
     );
     assert_eq!(json["moved"]["from"], json!(first()));
+}
+
+/// The landing after a move names the start as the revision whose gate
+/// judged it, which declares `lib-pack` alone, and declares an
+/// installation of its own: the carry takes both entries the newest
+/// landing names, the version holds `lib-pack` alone, as the judging
+/// revision declares, and the policy recorded is the landing's own.
+#[test]
+fn a_move_publishes_what_the_judging_revision_declares_and_records_the_landings_policy() {
+    let world = World::new();
+    let (left, pack, docs) = moved_world(&world);
+    let mut packed_alone = two_components();
+    packed_alone.components[0].outputs = vec![output("lib-pack")];
+    world
+        .fakes
+        .policy
+        .declares_at_revision(&world.start, packed_alone);
+    let srv = installation("lib", "srv", "beta", None);
+    world.fakes.policy.declares_at(&world.head, srv.clone());
+    world
+        .fakes
+        .landing
+        .land_judged(&world.main, &world.head, &world.start);
+
+    let answer = publish_of(&world);
+
+    for build in [&pack, &docs] {
+        assert_eq!(
+            world.fakes.store.resolve(&cache_name(build)),
+            left.resolve(&cache_name(build)),
+            "{build} was not carried"
+        );
+    }
+    match lib(&answer) {
+        Ok(Published::Version { artifacts, .. }) => assert_eq!(
+            artifacts.iter().map(|a| &a.output).collect::<Vec<_>>(),
+            [&output("lib-pack")]
+        ),
+        other => panic!("lib answered {other:?}"),
+    }
+    assert_eq!(answer.declarations.unwrap().revision, world.start);
+    let policy = answer.policy.unwrap();
+    assert_eq!(policy.revision, world.head);
+    assert_eq!(
+        policy
+            .installations
+            .iter()
+            .map(|i| &i.installation)
+            .collect::<Vec<_>>(),
+        [&srv.name]
+    );
+    assert_eq!(world.fakes.drive_store.policies_recorded(), [policy]);
+}
+
+/// The declarations of the landing after a move cannot be read: the carry
+/// still puts each entry into the bound store, since it rests on the
+/// drive's record and the landing alone, and no component is published.
+#[test]
+fn a_carry_runs_though_the_declarations_cannot_be_read() {
+    let world = World::new();
+    let (left, pack, docs) = moved_world(&world);
+    world.fakes.policy.fault(
+        PolicyOp::Declarations,
+        Fault::Unreadable("bad file".into()),
+        Times::UntilHealed,
+    );
+
+    let answer = publish_of(&world);
+
+    assert!(
+        matches!(&answer.declarations, Err(SeamError::Unreadable(u))
+            if u.said.as_deref() == Some("bad file")),
+        "{answer:?}"
+    );
+    assert_eq!(answer.components, []);
+    let moved = answer.moved.expect("no move was read");
+    assert_eq!(moved.entries.len(), 2, "{moved:?}");
+    for build in [&pack, &docs] {
+        assert_eq!(
+            world.fakes.store.resolve(&cache_name(build)),
+            left.resolve(&cache_name(build)),
+            "{build} was not carried"
+        );
+    }
+}
+
+/// The drive store cannot be read: no one can say whether the store
+/// moved, so the publish answers unreadable in its words, before the
+/// policy is read, and asks no store of versions.
+#[test]
+fn a_drive_store_that_cannot_say_whether_the_store_moved_is_the_publishs_answer() {
+    let world = World::new();
+    world.fakes.drive_store.unreachable("no route to the store");
+
+    let answer = world.publish(&world.ask_for("lib"));
+
+    assert!(
+        matches!(&answer, Err(SeamError::Unreadable(u))
+            if u.source.seam == Seam::DriveStore
+                && u.said.as_deref() == Some("no route to the store")),
+        "{answer:?}"
+    );
+    assert_eq!(world.fakes.policy.calls(), []);
+    assert_eq!(world.fakes.store.calls(), []);
 }

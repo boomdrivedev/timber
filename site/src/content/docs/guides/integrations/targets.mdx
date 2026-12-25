@@ -204,6 +204,34 @@ with the reason, never a guess (119). A target reads no setting but its
 own: a key of its table it does not read is unreadable naming it, so a
 credential has nowhere in the repository's file to sit (45).
 
+### The revision each setting is read at
+
+A version carries the outputs that the policy named when its landing was
+judged, so an apply reads each setting that names an output, such as a
+GitHub release's `assets` or Dash0's `dashboards`, at the revision whose
+gate judged that landing. It reads every other setting, a credential's
+name or an address among them, at the governed branch's landed head.
+
+The settings that name outputs are read at the head too where the judging
+revision does not declare the installation, or declares it with another
+target, and so is one that the target requires and that revision's table
+does not give. So an installation added after a version was published can
+be applied to it, and a changed list of outputs holds from the next
+landing's version on, not at the next apply. Where the judging revision's
+policy cannot be read, or names outputs in a form the target cannot read,
+the apply stops, naming that revision, and the head is not read in its
+place.
+
+An apply that would hand the target a version lacking an output so named
+applies nothing and answers absent, naming the output, the setting and
+the revision it was read at:
+
+```text
+the store (registry registry.example.com/acme) holds no output docs.tar.gz in version 1.2.0 of site, which the installation docs names in archive at 7b0e3d9
+```
+
+An installation that runs the version already is left as it is.
+
 ## Members
 
 | target | reconciler | status |
@@ -220,15 +248,39 @@ credential has nowhere in the repository's file to sit (45).
 | a stage of an Alchemy program | push: `alchemy deploy` of the program at the version's revision to the stage the installation names, its credentials handed by value; current is the stack's output, where the program records what it runs; see below | built, `alchemy` |
 | a GitHub release | push: the release of the version's tag made or updated in the checkout's repository with `gh`, GitHub's own CLI, its notes as the release's text and the outputs the table names as its assets, from the host that holds a token that may write its releases; current is the release GitHub marks latest; a table with `draft = true`, for a GitHub Action, leaves the release a draft and sets `v<major>`, and its current is what `v<major>` names; see below | built, `github_release` |
 
-A target's credential is the installation's, reached at the moment of
-use; timber keeps none. Where a target's own tool reads its credential
-from a file, the host's bindings file names that file's path in
-`[credentials]`, by the name the installation's table gives it, and
-timber hands the path to the tool, which alone reads it (118; see
-[the host's bindings](/guides/self-hosting/#the-hosts-bindings)).
-Where the tool takes a credential only in a variable, as `gh` and
-`cachix` do, the target reads the file when it runs and hands the credential to that
-operation's runs of the tool alone, writing it nowhere (64).
+A target's credential is the installation's own, and timber keeps none.
+The installation's table names it by a SecretSpec name, letters, digits
+and underscores beginning with no digit, such as `CLOUDFLARE_SITES`.
+Before current, apply and report, `timber apply` reads each one through
+[SecretSpec](https://secretspec.dev)'s library from the place of that
+installation alone, a vault of 1Password's or any other that SecretSpec
+reads: on a host and in a CI job alike, the one that the policy's
+`[secrets]` gives, opened by the sign-in that `timber init` put where the
+apply runs (see
+[each installation's credentials](/guides/self-hosting/#each-installations-credentials)).
+A GitHub release's credential in a job is the job's own token, and in no
+place. A repository declares no list of them and needs no `secretspec.toml`.
+
+Where the target's own tool reads its credential from a file, timber
+hands it the path of a file in memory, on no disk, made as the operation
+begins and gone when it ends. Where the tool takes a credential in a
+variable, as `gh` and `cachix` do, timber hands the text, its trailing
+whitespace trimmed, to that operation's runs of the tool alone. No run
+sees the place's sign-in, nor a credential under its SecretSpec name.
+
+A credential the place does not hold, one of whitespace alone, or a
+place that cannot be read is unreadable, naming the credential, the
+installation and the place SecretSpec read, with SecretSpec's own words,
+and nothing is applied. A credential's value is in no answer.
+
+The report claim of an apply names each key it used beside a
+fingerprint, `hmac-sha256:` and 64 hexadecimal digits, keyed by
+`TIMBER_FINGERPRINT_KEY`, a secret of the same place. The job's own token
+has none, since GitHub makes it anew for each run. So two reports of
+one installation tell whether a credential changed between them, and
+neither tells what it is, nor that two installations share one.
+`timber init` makes the key in the place; where it is missing, SecretSpec
+makes it at the first use of a place that takes a write.
 
 ## Adapters
 
@@ -267,7 +319,7 @@ at = "/timber/at"
 | `apply` | required where it names no `code`: the runs of the apply, in order, each a list of the program, found on `PATH`, and its arguments |
 | `asking` | the arguments `{{asking}}` stands for in an apply's run: `terminal`, where timber runs in a terminal, and `job`, where it runs with none, such as `job = ["--yes"]`; see [in a terminal and in a job](#in-a-terminal-and-in-a-job) |
 | `settings` | each setting an installation gives, `{}` where it is required, `{ default = … }` where it may be left out, and its `type` where it is no string |
-| `credentials` | `path`, each credential handed as its file's path, or `value`, as its file's text |
+| `credentials` | `path`, each credential handed as the path of a file in memory that holds it, or `value`, as its text |
 | `credential` | beside `credentials`, the variable the definition's one credential is handed in, where it takes one alone |
 | `drop` | the host's variables the runs never see, each by its name or by a prefix ending `*` |
 | `env` | variables the runs see, each set to its text |
@@ -277,14 +329,28 @@ at = "/timber/at"
 | `code` | a code of timber's own that applies and reads through `runs`, in place of `apply` and `read`; see [timber's code](#timbers-code) |
 | `runs` | beside `code`, each run the code asks for, by its role |
 
-A setting's `type` is `string`, where it is not written, `boolean`, or
-`outputs`: a list of the component's outputs, possibly empty, each named
-once and each of letters, digits, `.`, `-` and `_`, neither beginning
-nor ending with `.`, a name every system keeps as it is given. A default
-is of its setting's type, and a string default may name `{{component}}`
-and `{{installation}}`. A placeholder names a string setting alone; a
-boolean or a list of outputs goes into no argument, and is read by
-timber's code.
+A setting's `type` is `string`, where it is not written, `boolean`,
+`output` or `outputs`. An `output` is the name of one of the component's
+outputs, of letters, digits, `.`, `-` and `_`, neither beginning nor
+ending with `.`, a name every system keeps as it is given; `outputs` is a
+list of such names, possibly empty, each named once. A default is of its
+setting's type, and the default of a string or an output may name
+`{{component}}` and `{{installation}}`. A placeholder names a string
+setting or an output setting alone; a boolean or a list of outputs goes
+into no argument, and is read by timber's code.
+
+Give a setting that names one output the type `output`:
+
+```toml
+[adapters.static_site.settings]
+archive = { type = "output", default = "{{component}}.tar.gz" }
+```
+
+timber then finds the output's file in the version before anything runs,
+and reads the setting at [the revision that judged the
+version](#the-revision-each-setting-is-read-at). An output's name in a
+setting of the type `string` is a word like any other to timber, and is
+read at the landed head.
 
 A string of a run, of `env` or of `folder` names `{{<setting>}}`, and
 what timber gives every run: `{{component}}`, `{{installation}}`,
@@ -314,7 +380,7 @@ by one of them, taken whole and never merged:
 So a host can define an adapter for a system timber does not know, or
 stand its own over one of timber's, and a repository can stand its own
 over both. A definition the host's file cannot read makes every command
-it binds unreadable, as a broken `[credentials]` does; one the
+it binds unreadable, as a broken `[store]` does; one the
 repository's file cannot read stops that installation's apply before any
 program runs.
 
@@ -326,15 +392,15 @@ channel = "stable"
 
 [installations.web.production.target.fly]
 app = "acme-web"
-credentials = { FLY_API_TOKEN = "fly-production" }
+credentials = { FLY_API_TOKEN = "FLY_PRODUCTION" }
 ```
 
 The table under `target.<adapter>` holds the definition's settings, each
 of its type, and, where the definition takes credentials, `credentials`:
-each variable a run reads a credential in, mapped to the name the host's
-`[credentials]` gives that credential's file. A boolean is `true` or
-`false`, and an `outputs` setting a list of output names as the
-definition's settings say. A key the definition does not name, a setting
+each variable a run reads a credential in, mapped to the credential's
+SecretSpec name in the installation's store. A boolean is `true` or
+`false`, an `output` setting one output's name, and an `outputs` setting
+a list of them. A key the definition does not name, a setting
 of another type, or a required setting left out answers desired, current
 and apply unreadable, naming the installation and the key, and nothing
 runs; a value that may be a credential is in no answer's words. No
@@ -342,8 +408,8 @@ credential may sit in `PATH`, `HOME`, `TMPDIR`, a variable the
 definition's `env` sets, or one beginning `TIMBER_`.
 
 Where the definition names `credential`, the variable of its one
-credential, the installation names the host's credential by
-`credential`, a name with no whitespace, and no `credentials`:
+credential, the installation names that credential by `credential`, its
+SecretSpec name, and no `credentials`:
 
 ```toml
 [adapters.fly]
@@ -356,15 +422,19 @@ app = {}
 
 [installations.web.production.target.fly]
 app = "acme-web"
-credential = "fly-production"
+credential = "FLY_PRODUCTION"
 ```
 
-An apply refuses, before any run, an output an `outputs` setting names
-of which the version holds no file, naming the output and the version. A credential by `value` is read from its file at the moment of
-the operation, its trailing whitespace trimmed, and handed to that
-operation's runs alone; one the host's file does not name, a file that
-cannot be read, or a file of whitespace alone stops the operation before
-any program runs (118).
+An output that an `output` or an `outputs` setting names, and of which
+the version holds no file, stops the apply before any run, naming the
+output and the version.
+Each credential is read from the installation's store before current,
+apply and report, and handed to that operation's runs alone: by `value`,
+its trailing whitespace trimmed, or by `path`, byte for byte in a file
+in memory that is gone when the operation ends. A name that is no
+SecretSpec name, or timber's own `TIMBER_FINGERPRINT_KEY`, is unreadable
+naming the installation and the key, never the name's text, since it may
+be the credential.
 
 ### Where a run runs
 
@@ -380,8 +450,9 @@ such as an Alchemy stack's must.
 
 ### What a run sees
 
-Each run sees the host's variables less those `drop` names, and less
-every `TIMBER_*` of the host's; then `env`; then the credentials; then,
+Each run sees the host's variables less those `drop` names, less every
+`TIMBER_*` of the host's, and less each variable named as one of the
+installation's credentials; then `env`; then the credentials; then,
 for an apply, the verified version:
 
 | variable | what |
@@ -502,7 +573,7 @@ policy = "manual"
 [installations.control-plane.production.target.alchemy]
 stage = "production"
 folder = "workers/control-plane"
-credentials = { CLOUDFLARE_API_TOKEN = "cf-production", CLOUDFLARE_ACCOUNT_ID = "cf-account" }
+credentials = { CLOUDFLARE_API_TOKEN = "CF_PRODUCTION", CLOUDFLARE_ACCOUNT_ID = "CF_ACCOUNT" }
 ```
 
 | key | what |
@@ -511,7 +582,7 @@ credentials = { CLOUDFLARE_API_TOKEN = "cf-production", CLOUDFLARE_ACCOUNT_ID = 
 | `stack` | the stack's name, as the program gives it to `Alchemy.Stack`; the installation's component by default |
 | `folder` | the program's folder in the checkout; the checkout's root, `.`, by default |
 | `program` | the program's file in `folder`; `alchemy.run.ts` by default |
-| `credentials` | each variable the program reads a credential in, such as `CLOUDFLARE_API_TOKEN`, mapped to the name the host's `[credentials]` gives the credential's file |
+| `credentials` | each variable the program reads a credential in, such as `CLOUDFLARE_API_TOKEN`, mapped to the credential's SecretSpec name in the installation's store |
 
 So an installation of the component `control-plane` that names `stage`
 alone deploys `alchemy.run.ts` in the checkout's root and reads the stack
@@ -533,9 +604,9 @@ apply checks the version's revision out first.
 
 `alchemy` is found on `PATH`, as `gh` and `clan` are: `timber apply`
 runs in the repository's shell, which pins the Alchemy the program is
-tested with. Each credential is read from its file at the moment of the
-operation and handed by value, in the variable the installation names, to
-that operation's runs alone.
+tested with. Each credential is read from the installation's store and
+handed by value, in the variable the installation names, to that
+operation's runs alone.
 
 ### What the program sees
 
@@ -610,25 +681,26 @@ The installation's `nix_cache` table names one cache, by `attic` or by
 | `attic` | an attic cache, as attic's own command names it, `<server>:<cache>` |
 | `cachix` | a cache on Cachix, by its name, as `cachix push` takes it: one or more lowercase letters, digits and `-`, beginning with no `-`, and never its address |
 | `build` | required: the one attribute of the flake whose packages, keyed by system, the apply makes, such as `packages`; never a system, which is the applying machine's own |
-| `list` | required: the component's output whose file is the version's list for the applying machine's system |
-| `credentials` | with `cachix` alone: `{ CACHIX_AUTH_TOKEN = "<name>" }`, the name the host's `[credentials]` gives the file holding a token that may push to that cache |
+| `list` | required, of the type `output`: the component's output whose file is the version's list for the applying machine's system |
+| `credentials` | with `cachix` alone: `{ CACHIX_AUTH_TOKEN = "<name>" }`, the SecretSpec name, in the installation's store, of a token that may push to that cache |
 
 Boomdrive's cache on Cachix, for `aarch64-darwin`:
 
 ```toml
 [installations.flake.cache-aarch64-darwin-beta]
 channel = "beta"
-target.nix_cache = { cachix = "boomdrive", build = "packages", list = "set-aarch64-darwin", credentials = { CACHIX_AUTH_TOKEN = "cachix-boomdrive" } }
+target.nix_cache = { cachix = "boomdrive", build = "packages", list = "set-aarch64-darwin", credentials = { CACHIX_AUTH_TOKEN = "CACHIX_BOOMDRIVE" } }
 ```
 
 The reader refuses another key, such as `token`, `closures` or
-`credential`, and a setting that is no string, naming the installation
-and the key, before any program runs. There is no key for a token. The
+`credential`, a setting that is no string, and a `list` that is no
+output's name, naming the installation and the key, before any program
+runs. There is no key for a token. The
 script refuses the rest before Nix runs, in one line of its own,
 `nix_cache: <words>`: both caches or neither, an `attic` that is not
 `<server>:<cache>`, a credential beside `attic`, a `cachix` of another
-form or with no `CACHIX_AUTH_TOKEN`, a `build` holding a `.` or that is
-no name, and a `list` that is no output's name. Nothing is pushed.
+form or with no `CACHIX_AUTH_TOKEN`, and a `build` holding a `.` or that
+is no name. Nothing is pushed.
 
 A machine makes the packages of its own system, so a repository
 releasing for several systems declares one cache installation for each
@@ -656,6 +728,10 @@ refusal of the apply, and the target is asked nothing. A claim a move
 counted keeps counting though its signer has since expired. It moves no
 name and no channel.
 
+`list` is read at [the revision that judged the
+version](#the-revision-each-setting-is-read-at), and each other setting
+at the landed head.
+
 The flake is the repository's own source, so the definition names
 `at_revision = true`: the apply runs in the checkout at the revision the
 version's index names, with no change to a tracked file, and makes no
@@ -678,8 +754,7 @@ In order, the script:
 1. takes the Cachix token and unsets `CACHIX_AUTH_TOKEN`;
 2. checks each setting, as above;
 3. reads the version's list, the file `list` names in the folder of
-   files, and refuses one the version holds no file of, one that names
-   no path, an empty line, a line that is no absolute path, and a line
+   files, and refuses one that names no path, an empty line, a line that is no absolute path, and a line
    named twice, naming the output and the version;
 4. reads the machine's system, `nix eval --raw --impure --expr
    builtins.currentSystem`;
@@ -712,7 +787,7 @@ timber apply cache --component example-srv
 
 ### Attic
 
-An attic cache's token is not the host's credential. attic's own
+An attic cache's token is no credential of the installation's. attic's own
 configuration holds it, on the host that pushes,
 `$XDG_CONFIG_HOME/attic/config.toml`, with the server's address and a
 token that may push and pull on the cache:
@@ -729,25 +804,16 @@ nothing of its configuration: attic reads it at the push (45). A
 
 ### Cachix
 
-A Cachix cache's token is the host's. The host's bindings file names
-the path of a file holding only it, under the name the table's
-`credentials` maps `CACHIX_AUTH_TOKEN` to, a token that may push to that
-cache alone:
-
-```toml
-[credentials]
-cachix-boomdrive = "~/.local/share/secrets/cachix-boomdrive"
-```
+A Cachix cache's token is the installation's: a token that may push to
+that cache alone, kept in the installation's store under the name the
+table's `credentials` maps `CACHIX_AUTH_TOKEN` to, `CACHIX_BOOMDRIVE`
+above.
 
 `cachix` reads no token file, so the token is handed by value, as an
-adapter hands any credential: the file is read once the apply begins,
-its trailing whitespace trimmed, and set in `CACHIX_AUTH_TOKEN` for the
-apply's run (64). A credential the host's file does not name is
-unreadable, naming it and the bindings file; a file that cannot be read
-is unreadable, naming the credential and the path in the operating
-system's words; a file of whitespace alone is unreadable, naming the
-credential. Nothing runs in any of them. current, report and desired
-read no credential.
+adapter hands any credential: its trailing whitespace trimmed, and set
+in `CACHIX_AUTH_TOKEN` for the apply's run (64). Where the store cannot
+give it, the apply is unreadable naming the credential and the store,
+and nothing runs.
 
 The run takes nothing of the host's own `cachix`: the definition drops
 every `CACHIX_*` variable of the host's, its signing key among them,
@@ -1053,13 +1119,13 @@ others:
 |---|---|
 | `api` | the address of Dash0's API, `https://` and a host, since the token is sent there |
 | `dataset` | the dataset's identifier: no whitespace, no `/`, not beginning `-` |
-| `credential` | the name of the host's credential, which its bindings file's `[credentials]` gives the path of |
+| `credential` | the SecretSpec name, in the installation's store, of a token that may write the dataset |
 | `dashboards` | one or more of the component's outputs whose files are dashboard files, each once |
 
 ```toml
 [installations.dashboards.production]
 channel = "stable"
-target.dash0 = { api = "https://api.us-east-1.aws.dash0.com", dataset = "production", credential = "dash0-dashboards", dashboards = ["dashboards"] }
+target.dash0 = { api = "https://api.us-east-1.aws.dash0.com", dataset = "production", credential = "DASH0_DASHBOARDS", dashboards = ["dashboards"] }
 ```
 
 Any other key, a key missing, or one of another form is unreadable at
@@ -1069,19 +1135,14 @@ token, a path or a profile (45).
 
 ### The credential
 
-The token is the host's. The host's bindings file names the path of a
-file holding only it, under the name the table's `credential` gives:
-
-```toml
-[credentials]
-dash0-dashboards = "~/.local/share/secrets/dash0-dashboards"
-```
-
-An installation whose credential the host's file does not name is
-unreadable, naming the credential and the bindings file, and nothing
-runs. timber never opens, copies or passes the file's contents: it
-hands the path to Dash0's CLI as `--auth-token-file`, which alone reads
-it, when a run reaches Dash0's API (64).
+The token is the installation's, kept in its store under the name the
+table's `credential` gives, `DASH0_DASHBOARDS` above. timber hands
+Dash0's CLI the path of a file in memory that holds it, as
+`--auth-token-file`, for the one operation, and the file is gone when
+the operation ends (64). Where the store cannot give the token, or the
+host cannot hold the file in memory, the operation is unreadable naming
+the credential, no file is written to disk in its place, and nothing
+runs.
 
 Every run of the CLI takes each setting as a flag and nothing of the
 host's own `dash0`: it runs in a folder of its own under the system's
@@ -1108,8 +1169,8 @@ steps, and stops at the first that fails, answering it:
 1. It reads the version's index by digest, refused where it names
    another publishing repository than the checkout's, or none, and the
    file of each output `dashboards` names, by digest. An output the
-   index names no file of is refused, naming the output and the
-   version (42).
+   index names no file of stops the apply [before this
+   step](#the-revision-each-setting-is-read-at) (42).
 2. It writes the files into its own folder and reads every document's
    kind and identifier from one dry run of the CLI, `dash0 apply -f
    <folder> --dry-run`, which takes no token, address or dataset and
@@ -1221,14 +1282,14 @@ required, and no others:
 
 | key | what |
 |---|---|
-| `credential` | the name of the host's credential, which its bindings file's `[credentials]` gives the path of: a token that may write the repository's releases |
+| `credential` | the SecretSpec name of a token that may write the repository's releases: in a job, a variable that holds the job's own token, and elsewhere, a key that the installation's place holds |
 | `assets` | the component's outputs the release carries, each once, `[]` for a release of notes alone |
 | `draft` | optional, `false` where it is not written; `true` for a GitHub Action's release, which an apply leaves a draft for a person to publish (see [An Action's release](#an-actions-release)) |
 
 ```toml
 [installations.flume.github]
 channel = "stable"
-target.github_release = { credential = "flume-releases", assets = ["flume-aarch64-darwin.tar.gz", "flume-aarch64-linux.tar.gz", "flume-x86_64-linux.tar.gz"] }
+target.github_release = { credential = "FLUME_RELEASES", assets = ["flume-aarch64-darwin.tar.gz", "flume-aarch64-linux.tar.gz", "flume-x86_64-linux.tar.gz"] }
 ```
 
 Each asset is the output's file, uploaded under the output's name, so a
@@ -1243,24 +1304,21 @@ repository (45).
 
 ### The credential
 
-The token is the host's. The host's bindings file names the path of a
-file holding only it, under the name the table's `credential` gives:
-
-```toml
-[credentials]
-flume-releases = "~/.local/share/secrets/flume-releases"
-```
+In a GitHub Actions job the token is the job's own. The workflow
+`timber init actions` writes sets it in the variable the table's
+`credential` names, `FLUME_RELEASES` above. The apply reads it there and
+not through SecretSpec, so it needs no `[secrets]`, and no report names a
+fingerprint of it. Where a kind runs the installation, its place holds a
+token under that name. An installation run by `ci = "github-actions"` is
+applied in a job alone: by hand, the apply is unreadable, since GitHub
+gives that token to a job.
 
 `gh` reads no token file, so the definition hands the credential by
-value in `GH_TOKEN`: the adapter reads the file when current, apply or
-report begins, trims its trailing whitespace, and hands the token to
-that operation's runs of `gh` in `GH_TOKEN` alone: in no argument, no
-answer and no file (64). A credential the host's file does
-not name is unreadable, naming it and the bindings file; a file that
-cannot be read is unreadable, naming the credential and the path in the
-operating system's words; a file of whitespace alone is unreadable,
-naming the credential. Nothing runs in any of them, and desired reads
-no credential.
+value in `GH_TOKEN`: its trailing whitespace trimmed, to the runs of
+`gh` of current, apply and report alone, in no argument, no answer and
+no file (64). `gh` never sees the variable `FLUME_RELEASES`. Where the
+place or the job cannot give the token, the apply is unreadable naming the
+credential and where it was looked for, and nothing runs. desired reads no credential.
 
 Every run of `gh` takes nothing of the host's own `gh`: it runs in the
 checkout, with every `GH_*` and `GITHUB_*` variable of the host's
@@ -1289,9 +1347,10 @@ steps, and stops at the first that fails, answering it:
 2. It reads the version's index by digest, and writes the version's
    files and its notes, the artifact its index names in the ecosystem
    `notes`, each by digest into a folder of the apply's own. An index
-   naming no notes, notes that are not UTF-8, and an output `assets`
-   names of which the index names no file are each refused, naming the
-   version and what it lacks.
+   naming no notes, and notes that are not UTF-8, are each refused,
+   naming the version and what it lacks. An output `assets` names of
+   which the index names no file stops the apply [before these
+   steps](#the-revision-each-setting-is-read-at).
 3. The code refuses an index that names another publishing repository
    than the checkout's, or none, or no revision (42). Nothing has
    reached GitHub yet.
@@ -1366,7 +1425,7 @@ table that sets `draft = true` holds such a release:
 ```toml
 [installations.timber-action.marketplace]
 channel = "stable"
-target.github_release = { credential = "timber-action-releases", assets = [], draft = true }
+target.github_release = { credential = "TIMBER_ACTION_RELEASES", assets = [], draft = true }
 ```
 
 Its apply runs steps 1 to 7 as for any table, then two steps of its own

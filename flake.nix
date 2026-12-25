@@ -12,9 +12,10 @@
 # (docker-credential-timber-signs-in-to-the-clouds-registry). The packages name no
 # version, and the flake reads none from Cargo.toml: no file of the tree
 # carries timber's version, which timber's publish names and tags
-# (no-file-of-a-tree-carries-a-version). The binary names the revision it
-# was built from, which this gives it, and the build that made it, never a
-# version (a-build-names-its-revision-and-takes-nothing-from-outside-its-tree).
+# (no-file-of-a-tree-carries-a-version). The binary names the tree of the files
+# that it was built from, which its build works out from the flake's source,
+# and the build that made it, never a commit, so two commits of the same files
+# are one package (a-build-names-its-revision-and-takes-nothing-from-outside-its-tree).
 # A file package's bytes hold no version, so whatever installs timber writes
 # the version it installed beside the binary
 # (a-tool-reads-its-version-from-the-package-that-installed-it,
@@ -22,6 +23,9 @@
 # package's `withVersion "<x.y.z>"` gives the same files, copied, both
 # binaries among them, with `bin/timber.version` beside them, for an
 # installer that takes a version's tag. It compiles nothing.
+# The crates that timber takes from others are a build of their own,
+# `libraries`, which a change to timber's own code leaves as it is, so the
+# package compiles timber's crates alone.
 # timber-verify-wasm is timber's check of a drive's
 # export as a WebAssembly module and its bindings for a JavaScript host,
 # built for size by its one recipe, crates/timber-verify/build-wasm.sh, for
@@ -80,13 +84,23 @@
           )
         );
       rustVersion = (builtins.fromTOML (builtins.readFile ./.prototools)).rust;
-      revision = self.rev or self.dirtyRev or "unknown";
       # The git crates, weir's and LiveStore's, which the package and the
       # WebAssembly module each vendor, by the hashes nix/git-crates.nix
       # holds beside the revisions Cargo.lock names, which nix:typecheck
       # holds to their trees
       # (a-tools-flake-takes-each-git-dependency-from-its-lock).
       outputHashes = nixpkgs.lib.mapAttrs (_: crate: crate.hash) (import ./nix/git-crates.nix);
+      # The names of timber's own crates and of the programs their manifests
+      # name, by which cargo names the files that it makes of them.
+      ownCrates = nixpkgs.lib.unique (
+        nixpkgs.lib.concatMap (
+          member:
+          let
+            manifest = builtins.fromTOML (builtins.readFile (./. + "/${member}/Cargo.toml"));
+          in
+          [ manifest.package.name ] ++ map (program: program.name) (manifest.bin or [ ])
+        ) (builtins.fromTOML (builtins.readFile ./Cargo.toml)).workspace.members
+      );
       packages = forAll (
         pkgs:
         let
@@ -95,32 +109,10 @@
             cargo = rust;
             rustc = rust;
           };
-        in
-        {
-          # A name and no version: a `pname` needs a `version` beside it.
-          default = platform.buildRustPackage (finalAttrs: {
-            name = "timber";
-            env.TIMBER_REVISION = revision;
-            # The package at `version`, three release numbers: its files
-            # copied whole, so bin/timber and bin/docker-credential-timber
-            # are the same bytes and no link into a package of no version,
-            # and bin/timber.version beside them. It compiles nothing.
-            passthru.withVersion =
-              version:
-              if builtins.match "[0-9]+\\.[0-9]+\\.[0-9]+" version == null then
-                throw "timber's withVersion takes three release numbers, and ${version} is not"
-              else
-                pkgs.stdenvNoCC.mkDerivation {
-                  pname = "timber";
-                  inherit version;
-                  inherit (finalAttrs) meta;
-                  buildCommand = ''
-                    cp -R ${finalAttrs.finalPackage}/. "$out"
-                    chmod -R u+w "$out"
-                    printf '%s\n' ${version} > "$out/bin/timber.version"
-                  '';
-                };
-            src = self;
+          # What `libraries` and the program build alike. cargo compiles a
+          # library again where its features, its flags or the path of its
+          # source differ, so the two take them from here.
+          shared = {
             cargoLock = {
               lockFile = ./Cargo.lock;
               inherit outputHashes;
@@ -143,22 +135,110 @@
             # of, unless a package opts out
             # (each-tools-package-builds-sqlite-and-aws-lc-from-their-crates-sources).
             dontCargoUseSystemLibs = true;
+            # cargo reads the libraries' sources in the Nix store, at one
+            # path in both builds. cargoSetupHook copies them into each
+            # build's own folder, whose name differs where Nix has no
+            # sandbox, and names the copy in cargo's configuration.
+            postPatch = ''
+              substituteInPlace "$NIX_BUILD_TOP/.cargo/config.toml" \
+                --replace-fail 'directory = "cargo-vendor-dir"' "directory = \"$cargoDeps\""
+            '';
             cargoBuildFlags = [
               "-p"
               "timber"
             ];
             # The tests run in the devenv shell, through moon, by layer.
             doCheck = false;
-            meta = {
-              description = "Build once, sign everything, promote with proof, in your own account";
-              homepage = "https://github.com/boomdrivedev/timber";
-              license = [
-                pkgs.lib.licenses.mit
-                pkgs.lib.licenses.asl20
+          };
+          # Every crate that timber takes from others, compiled: cargo's
+          # target folder, which the program's build starts from. Its source
+          # is the lock, the manifests and empty stand-ins, and it is given
+          # no tree id, so it is new only where one of those, the flags,
+          # Rust or nixpkgs is.
+          libraries = platform.buildRustPackage (
+            shared
+            // {
+              name = "timber-libraries";
+              src = pkgs.callPackage ./nix/packages/libraries-source.nix { root = ./.; };
+              # Nothing of timber's own crates is kept. Nix gives every file
+              # one old date, by which cargo would take a crate built from a
+              # stand-in for the crate itself.
+              installPhase = ''
+                runHook preInstall
+                sh ${./nix/packages/drop-own-crates.sh} target ${pkgs.lib.escapeShellArgs ownCrates}
+                mv target "$out"
+                runHook postInstall
+              '';
+              # Fixup strips and rewrites files, and cargo then builds from
+              # others than it made.
+              dontFixup = true;
+            }
+          );
+        in
+        {
+          # A name and no version: a `pname` needs a `version` beside it.
+          default = platform.buildRustPackage (
+            finalAttrs:
+            shared
+            // {
+              name = "timber";
+              # git works the tree id out.
+              nativeBuildInputs = shared.nativeBuildInputs ++ [ pkgs.gitMinimal ];
+              # nix:build roots them, so the nightly clean-up leaves them.
+              passthru.libraries = libraries;
+              # The package at `version`, three release numbers: its files
+              # copied whole, so bin/timber and bin/docker-credential-timber
+              # are the same bytes and no link into a package of no version,
+              # and bin/timber.version beside them. It compiles nothing.
+              passthru.withVersion =
+                version:
+                if builtins.match "[0-9]+\\.[0-9]+\\.[0-9]+" version == null then
+                  throw "timber's withVersion takes three release numbers, and ${version} is not"
+                else
+                  pkgs.stdenvNoCC.mkDerivation {
+                    pname = "timber";
+                    inherit version;
+                    inherit (finalAttrs) meta;
+                    buildCommand = ''
+                      cp -R ${finalAttrs.finalPackage}/. "$out"
+                      chmod -R u+w "$out"
+                      printf '%s\n' ${version} > "$out/bin/timber.version"
+                    '';
+                  };
+              src = self;
+              # The libraries' target folder, written over by this build, each
+              # file with its date: cargo compiles a crate again where a
+              # library that it uses is newer than it.
+              # Then the tree id of the flake's source, which has no git
+              # folder to ask, by the script of the crate that names a
+              # checkout's build (a-rule-two-tools-apply-has-one-owner).
+              preBuild = ''
+                cp -Rp --reflink=auto ${libraries} target
+                chmod -R u+w target
+                TIMBER_TREE=$(sh "$cargoDeps/weir-git-tree-0.0.0/source-tree.sh" ${self})
+                export TIMBER_TREE
+              '';
+              # Each binary's panic messages name the libraries' sources by
+              # their path in the store, which Nix would keep with the package.
+              postInstall = ''
+                ${pkgs.removeReferencesTo}/bin/remove-references-to -t "$cargoDeps" \
+                  "$out/bin/timber" "$out/bin/docker-credential-timber"
+              '';
+              disallowedReferences = [
+                libraries
+                finalAttrs.cargoDeps
               ];
-              mainProgram = "timber";
-            };
-          });
+              meta = {
+                description = "Build once, sign everything, promote with proof, in your own account";
+                homepage = "https://github.com/boomdrivedev/timber";
+                license = [
+                  pkgs.lib.licenses.mit
+                  pkgs.lib.licenses.asl20
+                ];
+                mainProgram = "timber";
+              };
+            }
+          );
           # The check of a drive's export as a WebAssembly module, built
           # with the Rust .prototools pins and its target
           # wasm32-unknown-unknown

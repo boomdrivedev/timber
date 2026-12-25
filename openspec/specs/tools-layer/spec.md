@@ -107,7 +107,7 @@ either (64, core.21).
 
 ### Requirement: The workflow identity's check runs by hand in a job that holds an identity token
 
-`cli:keyless`, tagged `check-keyless`, SHALL run the workflow identity
+`command:keyless`, tagged `check-keyless`, SHALL run the workflow identity
 signer's group against Sigstore's public-good instance with the job's
 own ID token, by hand, in a GitHub Actions job that holds
 `id-token: write` and installs no Nix (core.38). No workflow of timber's
@@ -116,12 +116,12 @@ naming the setting it needs.
 
 #### Scenario: The check in its job
 
-- **WHEN** a person runs `moon run cli:keyless` in a GitHub Actions job that holds `id-token: write`, with Rust from `rust-toolchain.toml` and moon from `.prototools`
+- **WHEN** a person runs `moon run command:keyless` in a GitHub Actions job that holds `id-token: write`, with Rust from `rust-toolchain.toml` and moon from `.prototools`
 - **THEN** the signer group passes signing as that job's workflow identity, and `.github/workflows/` of timber's repository holds no workflow that runs it
 
 #### Scenario: The check on a host
 
-- **WHEN** `moon run cli:keyless` runs on a host whose variables name no ID token request
+- **WHEN** `moon run command:keyless` runs on a host whose variables name no ID token request
 - **THEN** it fails naming `ACTIONS_ID_TOKEN_REQUEST_URL`, and passes nothing it did not run
 
 #### Scenario: The gate runs no keyless check
