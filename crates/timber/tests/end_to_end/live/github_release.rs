@@ -568,7 +568,7 @@ impl Proof {
                 ChannelName::new("stable"),
             ),
             waits: false,
-            settings: json!({ "credential": credential, "assets": [OUTPUT_A, OUTPUT_B] }),
+            settings: json!({ "credential": credential, "files": [OUTPUT_A, OUTPUT_B] }),
         }
     }
 
@@ -898,13 +898,13 @@ impl TargetRig for GithubRig {
         (installation, "token".into())
     }
 
-    /// The files to attach, which every table lists.
+    /// The files to attach, which a table may leave out.
     fn output_settings(&self) -> (Installation, Vec<OutputSetting>) {
         let mut installation = self.next(CREDENTIAL);
-        installation.settings["assets"] = json!(["app-arm64.tar.gz", "app-x64.tar.gz"]);
+        installation.settings["files"] = json!(["app-arm64.tar.gz", "app-x64.tar.gz"]);
         let setting = OutputSetting {
-            key: "assets".into(),
-            required: true,
+            key: "files".into(),
+            required: false,
             names: vec![
                 OutputName::new("app-arm64.tar.gz"),
                 OutputName::new("app-x64.tar.gz"),

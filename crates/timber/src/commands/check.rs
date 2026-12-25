@@ -1136,7 +1136,7 @@ kinds = [\"verdict\"]
     fn a_release_and_a_site(runs: &str) -> String {
         format!(
             "[installations.web.github]\nchannel = \"stable\"\nruns = {{ {runs} }}\n\
-             target.github_release = {{ assets = [\"web.tar.gz\"], credential = \"GITHUB_TOKEN\" }}\n\n{}",
+             target.github_release = {{ files = [\"web.tar.gz\"], credential = \"GITHUB_TOKEN\" }}\n\n{}",
             live("runs = { ci = \"github-actions\" }\ntarget.cloudflare_workers = { folder = \"site\", credentials = { CLOUDFLARE_API_TOKEN = \"CF_SITES\" } }")
         )
     }
@@ -1195,6 +1195,60 @@ kinds = [\"verdict\"]
             printed.starts_with(".github/workflows/timber.yml: jobs.timber.env"),
             "{printed}"
         );
+    }
+
+    // Requirement: A release's table holds the adapter's settings and an
+    // installation's keys
+
+    /// The refusal of the policy by `timber check` over `cli` and its release
+    /// table of `github` with `keys`, which names `cli`'s `github` and each of
+    /// `named`.
+    fn release_refused(keys: &str, named: &[&str]) {
+        let (code, printed) = Scratch::of(&release_of_cli(keys)).check();
+        assert_ne!(code, render::OK, "{printed}");
+        let refused = printed.lines().next().unwrap();
+        assert!(refused.starts_with(".config/timber.toml: "), "{printed}");
+        for named in ["github of cli"].iter().chain(named) {
+            assert!(refused.contains(named), "{named}: {printed}");
+        }
+    }
+
+    /// The component `cli`, whose release `github` makes with `keys`.
+    fn release_of_cli(keys: &str) -> String {
+        format!(
+            "[[component]]\nname = \"cli\"\noutputs = [\"cli.tar.gz\"]\npaths = [\"cli/**\"]\n\
+             prefix = \"cli-v\"\nprojections = {{ \"cli.tar.gz\" = \"file\" }}\n\n\
+             [build.outputs.\"cli.tar.gz\"]\ntask = \"cli:dist\"\n\n\
+             [integrations.github.releases.cli]\nchannel = \"stable\"\n{keys}\n"
+        )
+    }
+
+    /// It takes the job's own token, so the policy names no `[secrets]`.
+    #[test]
+    fn integration_of_github_passes_with_no_secrets() {
+        let s = Scratch::of(&release_of_cli("files = [\"cli.tar.gz\"]"));
+        let written = fs::read_to_string(s.at().join(WORKFLOW)).unwrap();
+        assert!(written.contains("TIMBER_GITHUB_TOKEN"), "{written}");
+        let (code, printed) = s.check();
+        assert_eq!(code, render::OK, "{printed}");
+    }
+
+    #[test]
+    fn integration_with_a_misspelled_setting_is_refused_naming_it() {
+        release_refused(
+            "file = [\"cli.tar.gz\"]",
+            &["file", "files", "draft", "credential"],
+        );
+    }
+
+    #[test]
+    fn integration_with_the_old_name_of_files_is_refused_naming_both() {
+        release_refused("assets = [\"cli.tar.gz\"]", &["assets", "files"]);
+    }
+
+    #[test]
+    fn integration_that_a_kind_runs_is_refused_with_no_credential() {
+        release_refused("runs = { kind = \"timber/apply\" }", &["credential"]);
     }
 
     // Requirement: Apply reads the whole policy first, as timber check does

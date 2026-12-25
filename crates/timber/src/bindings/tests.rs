@@ -1143,7 +1143,7 @@ fn init_binds_the_targets_and_no_store_and_no_signer() {
         name: timber_seams::InstallationName::new("github"),
         channel: ChannelId::new(None, ChannelName::new("stable")),
         waits: false,
-        settings: serde_json::json!({ "credential": "GH_RELEASE", "assets": [] }),
+        settings: serde_json::json!({ "credential": "GH_RELEASE", "files": [] }),
     };
     assert_eq!(
         github.credentials(&installation),
