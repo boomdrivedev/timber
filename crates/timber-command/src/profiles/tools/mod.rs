@@ -1,6 +1,7 @@
 //! The binding's way to tell a tool of a deploy
 //! (a-repository-turns-on-named-integrations-each-an-adapter-that-tells-a-tool-of-its-versions-and-deploys):
-//! the program that the repository's definition names, run by [`program`].
+//! the program that the repository's definition names, run by [`program`], or
+//! timber's own code for [`github`] where the repository defines none.
 //! Each state is tried for a minute by [`tries`], and what a tool never took
 //! is one line on standard error, so standard output stays the command's
 //! answer (a-forges-entry-of-a-deploy-decides-nothing).
@@ -9,6 +10,7 @@
 //! memory, and is taken out of every word that is shown
 //! (timber-keeps-no-credential).
 
+mod github;
 pub(crate) mod program;
 pub(crate) mod tries;
 
@@ -19,12 +21,13 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use timber_seams::{
-    CredentialName, Deploy, DeployState, Given, SeamError, Secret, Stores, Telling, ToolTold,
-    Tools, Untold,
+    CredentialName, Deploy, DeployState, Given, RepositoryName, SeamError, SeamResult, Secret,
+    Stores, Telling, ToolTold, Tools, Untold,
 };
 
 use crate::credentials::sign_in::trimmed;
 use crate::profiles::run::{last_line, Ran};
+use github::Github;
 use program::Program;
 use tries::{tries, Clock, Limits};
 
@@ -34,6 +37,8 @@ pub struct Bound {
     pub drive: String,
     /// The checkout that each program runs in.
     pub checkout: PathBuf,
+    /// The checkout's repository, as the binding read it.
+    pub repository: SeamResult<RepositoryName>,
     /// The opener of the store that a version's files are read from.
     pub stores: Box<dyn Stores>,
     /// The address of the run that makes the deploy, where it has one.
@@ -86,6 +91,9 @@ impl Tools for Tellers {
         let secret = key_of(&key).map(|(_, secret)| trimmed(secret.as_bytes()));
         let told: Box<dyn Told> = match &tool.definition {
             Some(tell) => Box::new(Program::of(bound, tell, deploy, key)?),
+            None if tool.adapter.as_str() == github::NAME => {
+                Box::new(Github::of(bound, deploy, &key)?)
+            }
             None => return Err(format!("timber tells no {} of a deploy", tool.adapter)),
         };
         Ok(Box::new(Tried {
@@ -169,10 +177,16 @@ pub fn run_address(setting: impl Fn(&str) -> Option<String>) -> Option<String> {
 impl Bound {
     /// What an apply on this machine is bound with: a minute for each state
     /// on the system's clock, and each line on standard error.
-    pub fn here(drive: String, checkout: &Path, stores: Box<dyn Stores>) -> Bound {
+    pub fn here(
+        drive: String,
+        checkout: &Path,
+        repository: SeamResult<RepositoryName>,
+        stores: Box<dyn Stores>,
+    ) -> Bound {
         Bound {
             drive,
             checkout: checkout.to_path_buf(),
+            repository,
             stores,
             run: run_address(|name| std::env::var(name).ok()),
             limits: Limits::default(),

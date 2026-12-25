@@ -1485,6 +1485,7 @@ pub fn bind_in(
                 For::Apply => Box::new(Tellers::new(Bound::here(
                     drive.as_str().to_string(),
                     repository,
+                    named_repository.clone(),
                     Box::new(recorded.clone()),
                 ))),
                 _ => Box::new(NoTools(command)),

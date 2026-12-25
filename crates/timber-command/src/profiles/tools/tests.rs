@@ -12,8 +12,8 @@ use timber_fakes::{FakeStore, OneStore};
 use timber_seams::{
     Artifact, ArtifactMeta, ChannelName, ComponentName, CredentialName, Deploy, DeployState,
     Ecosystem, EcosystemName, Fingerprint, Given, IndexMeta, InstallationAddress, InstallationId,
-    InstallationName, IntegrationName, Manifest, Seam, Secret, Source, Store, TargetProfile,
-    ToolTold, Tools, Verified, Version, FILE,
+    InstallationName, IntegrationName, Manifest, RepositoryName, Seam, Secret, Source, Store,
+    TargetProfile, ToolTold, Tools, Verified, Version, FILE,
 };
 
 use super::tries::{tries, Clock, Limits};
@@ -53,18 +53,28 @@ impl Clock for Paused {
 
 /// A maker over `store` on a paused clock, with the lines it says.
 pub(crate) fn tellers(store: &FakeStore) -> (Tellers, Paused, Rc<RefCell<Vec<String>>>) {
+    let (bound, clock, lines) = bound(store);
+    (Tellers::new(bound), clock, lines)
+}
+
+/// What [`tellers`] binds its maker with.
+pub(crate) fn bound(store: &FakeStore) -> (Bound, Paused, Rc<RefCell<Vec<String>>>) {
     let (clock, lines) = (Paused::default(), Rc::new(RefCell::new(Vec::new())));
     let said = lines.clone();
     let bound = Bound {
         drive: "drv_home".into(),
         checkout: "/work/site".into(),
+        repository: Ok(RepositoryName {
+            owner: "acme".into(),
+            name: "site".into(),
+        }),
         stores: Box::new(OneStore(store.clone())),
         run: None,
         limits: Limits::default(),
         clock: Box::new(clock.clone()),
         says: Box::new(move |line| said.borrow_mut().push(line.to_string())),
     };
-    (Tellers::new(bound), clock, lines)
+    (bound, clock, lines)
 }
 
 /// `1.2.0` of `site`, holding one file, in `store`.
@@ -398,4 +408,44 @@ fn program_is_given_the_address_of_a_github_run_alone() {
     assert_eq!(run_address(job).as_deref(), Some(address));
     let host = |name: &str| job(name).filter(|_| name != "GITHUB_ACTIONS");
     assert_eq!(run_address(host), None);
+}
+
+// Requirement: The binding tells a tool of a deploy
+
+/// `github` is told by timber's own code, by a run of `gh`, and by its
+/// program where the repository defines it.
+#[test]
+fn bound_github_is_told_by_timbers_code_unless_the_repository_defines_it() {
+    let store = FakeStore::new();
+    let (tools, ..) = tellers(&store);
+    let gh = StandIn::new("gh", |_| Ok(Ran::exited(0, r#"{"id":1}"#, "")));
+    let own = StandIn::quiet("announce");
+    let github = |definition| ToolTold {
+        integration: IntegrationName::new("github"),
+        adapter: TargetProfile::new("github"),
+        definition,
+        ..tracker(json!(null))
+    };
+    let told = |tool: &ToolTold| {
+        let mut telling = tools.open(tool, &deploy(&store), key()).unwrap();
+        telling.tell(&DeployState::Started).unwrap();
+    };
+    told(&github(None));
+    assert_eq!((gh.calls().len(), own.calls().len()), (2, 0));
+    let token = gh.calls()[0].var("GH_TOKEN").map(OsStr::to_os_string);
+    assert_eq!(token.as_deref(), Some(OsStr::new(KEY)));
+    told(&github(Some(json!({ "program": ["announce"] }))));
+    assert_eq!((gh.calls().len(), own.calls().len()), (2, 1));
+}
+
+#[test]
+fn bound_maker_tells_no_adapter_that_nothing_defines() {
+    let store = FakeStore::new();
+    let (tools, ..) = tellers(&store);
+    let tool = ToolTold {
+        definition: None,
+        ..tracker(json!(null))
+    };
+    let opened = tools.open(&tool, &deploy(&store), Given::none());
+    assert_eq!(opened.err().unwrap(), "timber tells no tracker of a deploy");
 }
