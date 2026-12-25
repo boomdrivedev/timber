@@ -49,6 +49,9 @@ filter ends with.
 - [x] 5.2 In `site/src/content/docs/guides/self-hosting.mdx`, add `TIMBER_GITHUB_TOKEN` to "The timber workflow" and say to run `timber init actions --force` in the change that moves a table. Verify with `sluice exec main -- moon run site:build`.
 - [x] 5.3 In `plugins/claude-code/skills/setting-up-timber/SKILL.md`, teach `[integrations.<name>]` and its release tables beside `[installations]`, `[adapters.<name>]`'s `release`, and the job's token of a release that names no `credential`. Verify with `sluice exec main -- moon run plugin-claude-code:validate`.
 - [x] 5.4 Verify that the change's specs still archive with `sluice exec main -- moon run root:changes`.
+- [x] 5.5 Rename `assets` in the settings of the tests of `crates/timber-command/src/profiles/target/github_release/gh.rs`, leaving the key of `gh`'s own answer. Verify with `sluice exec main -- moon run command:test`, the whole suite.
+- [x] 5.6 In `crates/timber-core/tests/core/reading.rs`, let the target of the release in a job read `credential`, which the core gives it (design 5). Verify with `sluice exec main -- moon run core:test`, the whole suite.
+- [x] 5.7 In `site/src/content/docs/guides/integrations/targets.mdx`, say in the settings table of "A GitHub release" that `credential` is optional where `github-actions` runs the release, and in Dash0's table that it is the name of its token, as its target requires. Verify with `sluice exec main -- moon run site:build`.
 
 ## Workflow follow-up
 
