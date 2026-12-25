@@ -114,7 +114,7 @@ target.github_release = { credential = "TIMBER_RELEASES", assets = [
 # which holds the zone of timber.dev: it follows beta, so a change goes
 # live when it lands, and timber.yml's job applies it under proto's
 # setup through timber's own cloudflare_workers, from site/, whose
-# wrangler.jsonc names the Worker and its custom domain
+# wrangler.jsonc names the Worker and its custom domains
 # (boomdrives-own-sites-deploy-to-cloudflare-workers-through-timber@239a34727949).
 # The credential CLOUDFLARE_SITES is a token that deploys Workers in that
 # account alone, the operator's, a line of the TIMBER_CREDENTIALS that
