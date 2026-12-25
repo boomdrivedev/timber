@@ -44,10 +44,6 @@ first, and correct the design where the code has moved.
 
 ## 4. The cache expires after a time
 
-This group starts only once boomdrive-design says that the person accepted
-the name `expire_after`. Without that word, stop short here with
-`flume needs --to design`, saying that groups 1 to 3 are done.
-
 - [ ] 4.1 With the unknown-key change's requirements in `openspec/specs/policy-file/spec.md`, add to this change's delta, as MODIFIED and whole, "A key that timber does not know makes the policy in force unreadable" and "The refusal of an unknown key says what to write": their `[cache]` holds `expire_after`, and the misspelled key is `expire_aftr` (design 7). Verify with `sluice exec main -- moon run root:changes`.
 - [ ] 4.2 In `crates/timber-seams/src/policy.rs`, let `Keeping` hold `seconds: u64`, with its JSON (design 6), and follow the compiler's errors in the seams alone. Test the form of thirty days, given, in `length_of_time_keeping_`. Verify with `sluice exec main -- moon run seams:test-files -- --lib policy::tests::length_of_time_keeping_`.
 - [ ] 4.3 In `crates/timber-verify`, take `weir-duration`, let `[cache]` hold `expire_after` from `0s`, and give `CACHE` its renamed key `keep_days`, a whole number of days, with the words of design 2. The givens write `expire_after = "30d"`. Test each scenario of the policy-file spec's keeping time, `keep_days = 14` in force and at an older revision, and `keep_days = -1` in both, with names that begin `length_of_time_keeping_`. Verify with `sluice exec main -- moon run verify:test-files -- --lib policy::tests::length_of_time_keeping_`.

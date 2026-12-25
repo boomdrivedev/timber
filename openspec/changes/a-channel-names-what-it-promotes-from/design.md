@@ -30,18 +30,14 @@ Claims that this design relies on:
   what is made is read as made, and a file that a person writes is refused.
 - `until-an-outside-account-holds-data-each-tool-reads-only-the-newest-format@4c1fc17f2245`.
   Decision 3 says why older revisions are read all the same.
-
-Two accepted claims still say otherwise, and boomdrive-design writes the
-next version of each (its answer of 2026-12-24):
-
-- `prune-removes-each-cache-entry-once-its-keeping-time-has-passed@51a53169afa3`
-  fixes `[cache] keep_days`. This design departs from that key alone.
-- `a-soak-names-an-installation-and-a-duration-in-timber-and-weir@85322d0d72b6`
-  gives a soak time `m`, `h` or `d`. This design takes the five units.
-
-**The name `expire_after` waits for the person's yes.** Task group 4 holds
-all of it and starts only once boomdrive-design says that the yes is there.
-Groups 1 to 3 do not wait.
+- `prune-removes-each-cache-entry-once-its-keeping-time-has-passed@2ed70f865fa7`
+  and the narrative
+  `how-a-publish-always-finds-the-archives-its-checks-built@a194d88d9db2`:
+  the key `[cache] expire_after`, thirty days unless the policy says
+  otherwise. The person accepted the name on 2026-12-24.
+- `a-soak-names-an-installation-and-a-duration-in-timber-and-weir@1af1db95bce2`
+  and `a-tiers-soak-time-is-the-least-that-a-repositorys-soak-waits@96eeedaad988`:
+  a soak's `soak_time`, a length of time in the one form.
 
 ### Each length of time in the file
 
@@ -230,9 +226,8 @@ The planner places that landing.
 2. The unknown-key change is on timber's `main` with the policy reader that
    `b037dae9b` brought, and this change's bolt takes `main`. The build starts
    here.
-3. The person says yes to `expire_after`, before group 4.
-4. This change lands, and timber is released. No job runs it yet.
-5. staging-lib's line changes with the timber that its job runs, and
+3. This change lands, and timber is released. No job runs it yet.
+4. staging-lib's line changes with the timber that its job runs, and
    `action/release.json` names the release. A `timber check` of the release
    over each repository's file comes first.
 
@@ -256,10 +251,7 @@ with it.
   before the landing.
 - [An older timber reads a file with `promotes_from`] → One that holds the
   unknown-key change refuses it. One before that passes over it, which is why
-  the order's step 5 is one landing.
-- [The yes to `expire_after` does not come, or comes with another name] →
-  Group 4 stands alone, so the rest can land once its parts of the delta are
-  taken out. Another name changes the word in group 4 and in the delta.
+  the order's step 4 is one landing.
 - [A script reads `days` of the JSON] → None of ours was found.
 
 ## To check again before building
