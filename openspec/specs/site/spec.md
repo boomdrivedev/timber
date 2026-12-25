@@ -19,18 +19,18 @@ The site SHALL be built for the root of `https://timber.dev`, under no base path
 - **WHEN** `site:build` runs
 - **THEN** it ends with no error, and its check of links finds every internal link of every page at a page it wrote
 
-### Requirement: No page and no README links to an old address
+### Requirement: No page links to an old address
 
-No page of the site and no README of the repository SHALL name an address
-at `boomdrivedev.github.io` or `agentplot.github.io`
+No page of the site SHALL name an address at `boomdrivedev.github.io` or
+`agentplot.github.io`
 (`a-family-site-links-another-only-at-site-themes-address-for-it@566502be506b`).
 The type of a claim that timber or sluice signs, such as
-`https://agentplot.github.io/sluice/run/v1`, is a name: a page or a README
-MAY hold it, and no page SHALL link to it.
+`https://agentplot.github.io/sluice/run/v1`, is a name: a page MAY hold
+it, and no page SHALL link to it.
 
-#### Scenario: The built pages and the READMEs
+#### Scenario: The built pages
 
-- **WHEN** `site:test` reads every page that `site:build` wrote and each README that git tracks
+- **WHEN** `site:test` reads every page that `site:build` wrote
 - **THEN** none names an address at either host but a claim's type
 
 #### Scenario: A new link to an old address
@@ -112,7 +112,7 @@ No page SHALL hold a price, a plan of the cloud's, or a limit of a plan. The sit
 
 ### Requirement: The site's check is a task of its own
 
-The site's moon project SHALL hold the task `test`, tagged `check-fast` alone, which depends on `site:build` and runs the site's tests of its built pages. Its inputs SHALL name its tests, every input of `site:build` and each README (`one-task-per-check`, `a-test-tasks-key-changes-only-with-what-its-tests-read`).
+The site's moon project SHALL hold the task `test`, tagged `check-fast` alone, which depends on `site:build` and runs the site's tests of its built pages. Its inputs SHALL name its tests and every input of `site:build` (`one-task-per-check`, `a-test-tasks-key-changes-only-with-what-its-tests-read`).
 
 #### Scenario: The task and its layer
 

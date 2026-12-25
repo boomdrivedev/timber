@@ -41,7 +41,7 @@ const old = /(?:boomdrivedev|agentplot)\.github\.io[^\s"'<>()[\]`\\&]*/gi;
 const claimType = /^agentplot\.github\.io\/(?:timber\/claim\/\w+|sluice\/run)\/v1$/;
 
 /** Each old address that `text` holds, a claim's type being none. */
-export const oldAddresses = (text) =>
+const oldAddresses = (text) =>
   [...text.matchAll(old)]
     .map(([address]) => address.replace(/[.,;:]+$/, ""))
     .filter((address) => !claimType.test(address));

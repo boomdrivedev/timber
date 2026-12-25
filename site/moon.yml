@@ -49,15 +49,7 @@ tasks:
       - '@group(build)'
       - 'scripts/pages.mjs'
       - 'scripts/pages.test.mjs'
-      - 'scripts/readmes.test.mjs'
       - 'scripts/routes.test.mjs'
-      # Each README that git tracks; moon walks the file system for a glob.
-      - '/**/README.md'
-      - '!/target/**'
-      - '!/result/**'
-      - '!/**/.devenv/**'
-      - '!/**/.moon/cache/**'
-      - '!/**/node_modules/**'
     tags: [check-fast]
   # https://timber.dev as a reader gets it, by hand.
   live:

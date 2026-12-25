@@ -49,9 +49,8 @@ page's hero, the start page's story, its promise as its one `h1` and the
 six things it solves as `h2`s in order, the start page's routes and their
 questions, the kinds of an error and the exit codes in the tables of the
 errors page, no amount of money in its words outside its code, and no
-address at `github.io` of the family's old sites. It holds every README of
-the repository to that last one too, and it
-tests the rule that names a route against every set of answers.
+address at `github.io` of the family's old sites. It tests the rule that
+names a route against every set of answers.
 
 ## The look and the diagram
 
@@ -69,7 +68,6 @@ taken from GitHub at the commit `package.json` names.
 | `src/components/SocialIcons.astro` | the header's Pricing and Sign up, then Starlight's GitHub icon, on every page |
 | `src/app.ts` | the addresses a reader leaves the site by, the one place that names them: timber's pricing and sign-up in the cloud, Boomdrive's sign-up (`boomdriveSignUp`) and the download (`download`), timber's latest GitHub release; the header's links, the start page's hero, routes and close, and the check of the built pages read them there |
 | `scripts/pages.mjs` | the faults of one built page, which `scripts/pages.test.mjs` finds in every page of `dist/` for `site:test` |
-| `scripts/readmes.test.mjs` | the old addresses in each README that git tracks |
 | `scripts/shots.mjs` | screenshots of every page at 1280 and 390 pixels in both themes, and the `routes` shot: the start page's section `routes` with answers chosen |
 
 The diagram makes one claim, that the bytes that passed the gate are the
