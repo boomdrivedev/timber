@@ -2148,7 +2148,7 @@ where it cannot read its settings (`timber-keeps-no-credential`).
 
 #### Scenario: The GitHub release target's credential
 
-- **WHEN** the GitHub release target is asked the credentials of an installation whose table names `credential = "GH_RELEASE"` and `assets = []`
+- **WHEN** the GitHub release target is asked the credentials of an installation whose table names `credential = "GH_RELEASE"` and `files = []`
 - **THEN** it answers `GH_RELEASE`, and no store is read
 
 #### Scenario: An adapter's credentials
@@ -2163,7 +2163,7 @@ where it cannot read its settings (`timber-keeps-no-credential`).
 
 #### Scenario: A key the target does not read
 
-- **WHEN** the GitHub release target is asked the credentials of an installation whose table names `token = "ghp_abc"` beside its two keys
+- **WHEN** the GitHub release target is asked the credentials of an installation whose table names `token = "ghp_abc"` beside `credential` and `files`
 - **THEN** it answers unreadable naming `token`, and its words hold no `ghp_abc`
 
 #### Scenario: A cache on Cachix
@@ -2392,8 +2392,8 @@ its settings.
 
 #### Scenario: The files of a GitHub release
 
-- **WHEN** the GitHub release target is asked of an installation whose table names the files `app-arm64.tar.gz` and `app-x64.tar.gz` to attach
-- **THEN** it answers that one setting, required, with both outputs, and `gh` is not run
+- **WHEN** the GitHub release target is asked of an installation whose table names `files = ["app-arm64.tar.gz", "app-x64.tar.gz"]`
+- **THEN** it answers `files`, not required, with both outputs, and `gh` is not run
 
 #### Scenario: Dash0's dashboards
 

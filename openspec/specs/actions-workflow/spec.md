@@ -252,8 +252,13 @@ the keys that its place holds and the credentials that are the job's token
 
 #### Scenario: A GitHub release's token in the job
 
-- **WHEN** the installation `github` of `timber`, run by `ci = "github-actions"`, names `target.github_release = { credential = "TIMBER_RELEASES", assets = [] }`
+- **WHEN** the installation `github` of `timber`, run by `ci = "github-actions"`, names `target.github_release = { credential = "TIMBER_RELEASES", files = [] }`
 - **THEN** the job sets `TIMBER_RELEASES: ${{ github.token }}` after the address and each sign-in, and the answer names `github` with `TIMBER_RELEASES` as the job's token
+
+#### Scenario: Release tables that name no credential
+
+- **WHEN** `[integrations.github]` holds `releases.cli` and `releases.web`, each run by `github-actions` and naming no `credential`
+- **THEN** the job sets `TIMBER_GITHUB_TOKEN: ${{ github.token }}` once, and the answer names `github` of `cli` and `github` of `web`, each with `TIMBER_GITHUB_TOKEN` as the job's token
 
 ### Requirement: The workflow says that it is written from the policy beside it
 
