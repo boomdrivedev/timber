@@ -1,0 +1,5 @@
+# A channel naming its binding by the name the key had.
+[channels.edge]
+
+[channels.stable]
+bound_to = "edge"

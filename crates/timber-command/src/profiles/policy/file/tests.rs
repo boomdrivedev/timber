@@ -378,6 +378,28 @@ fn unknown_key_in_the_first_policy_moves_it_to_no_later_revision() {
     }
 }
 
+/// The first revision that lists a member is the first policy though it
+/// binds a channel by `bound_to`, which the head names `promotes_from`.
+#[test]
+fn renamed_key_in_the_first_policy_moves_it_to_no_later_revision() {
+    let (first, head) = (Revision::new("a".repeat(40)), Revision::new("b".repeat(40)));
+    let member = chuck_under_acme();
+    let stable = "[channels.edge]\n\n[channels.stable]\npolicy = \"manual\"\n";
+    let _git = a_line(
+        format!("{member}\n{stable}bound_to = \"edge\"\n"),
+        format!("{member}\n{stable}promotes_from = \"edge\"\n"),
+    );
+    let profile = PolicyFile::new("/nowhere");
+    assert_eq!(
+        Policy::first_counted(&profile, &head),
+        Ok(Some(first.clone()))
+    );
+    assert_eq!(profile.unknown_keys(&first), Ok(vec![]));
+    assert!(profile.channels(&first).is_err());
+    let older = profile.older();
+    assert_eq!(older.channels(&first), profile.channels(&head));
+}
+
 // Requirement: timber check reads the checkout's policy alone
 
 /// A host key's listing, as a policy names one.

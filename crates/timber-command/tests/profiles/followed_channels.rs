@@ -62,7 +62,7 @@ kinds = ["review", "promotion"]
 
 [channels.shop.stable]
 policy = "auto"
-bound_to = "beta"
+promotes_from = "beta"
 
 [acceptance]
 require = [

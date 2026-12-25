@@ -8,15 +8,22 @@ use proptest::prelude::*;
 use super::*;
 
 /// The file `text` walked: what the walk found, and the file it left.
-fn walked(text: &str) -> (Vec<Unknown>, Table) {
+fn found(text: &str) -> (Vec<Found>, Table) {
     let mut file: Table = toml::from_str(text).unwrap_or_else(|e| panic!("{text}\n{e}"));
     let found = walk(&mut file);
     (found, file)
 }
 
+/// The keys of the file `text` that timber does not know, and the file that
+/// the walk left.
+fn walked(text: &str) -> (Vec<Unknown>, Table) {
+    let (found, file) = found(text);
+    (found.into_iter().filter_map(Found::unknown).collect(), file)
+}
+
 /// The words of each key found in `text`.
 fn said(text: &str) -> Vec<String> {
-    walked(text).0.iter().map(Unknown::to_string).collect()
+    found(text).0.iter().map(Found::to_string).collect()
 }
 
 /// Each table that the file is held to: the lines before a key of it, `%`
@@ -199,7 +206,7 @@ fn unknown_key_leaves_a_table_that_its_reader_refuses() {
         [
             "[channels.stable] names aprovers, which timber does not know: write approvers in its place",
             "[channels.stable] names edge, which timber does not know: [channels.stable] holds \
-             require, policy, bound_to, prereleases, approvers, followers_see and branches",
+             require, policy, promotes_from, prereleases, approvers, followers_see and branches",
         ]
     );
 }
@@ -207,7 +214,8 @@ fn unknown_key_leaves_a_table_that_its_reader_refuses() {
 /// The words say what to write, as the spec writes them.
 #[test]
 fn unknown_key_is_refused_in_words_that_say_what_to_write() {
-    let channel = "require, policy, bound_to, prereleases, approvers, followers_see and branches";
+    let channel =
+        "require, policy, promotes_from, prereleases, approvers, followers_see and branches";
     for (text, words) in [
         (
             "[channels.stable]\naprovers = [\"@release\"]\n",
@@ -276,6 +284,7 @@ fn unknown_key_approvals_names_no_key_to_write() {
 fn unknown_key_is_no_key_read_only_to_refuse_it() {
     let (found, _) = walked(&format!(
         "[{TABLE_OF_BEFORE}.live]\n[acceptance]\nrequire = []\nbound_to = \"beta\"\n\
+         promotes_from = \"beta\"\n\
          [channels.stable]\nheld = true\non = true\non_each_publish = true\n\
          [installations.live]\nchannel = \"beta\"\nagents = {{ require = [] }}\n"
     ));
@@ -344,6 +353,91 @@ fn unknown_key_in_a_verifiers_place_is_found_and_kept() {
         kept("[signers.main]\nsh = \"a\"\nwrokflow = \"a\"\n"),
         (2, of(&[]))
     );
+}
+
+/// `bound_to` alone marks a channel's own table where no component is
+/// declared, so it is never read as a component's.
+#[test]
+fn renamed_key_alone_marks_a_channels_own_table() {
+    let table: Table = toml::from_str("bound_to = { a = 1 }\n").unwrap();
+    assert!(own(&table, &CHANNEL));
+    assert!(CHANNEL.knows("bound_to"));
+}
+
+/// The words name the new key with the value to write, or what it takes
+/// where the old value is no text, or that the table names it already.
+#[test]
+fn renamed_key_is_refused_in_words_that_say_what_to_write() {
+    for (text, words) in [
+        (
+            "bound_to = \"beta\"",
+            "write promotes_from = \"beta\" in its place",
+        ),
+        (
+            "bound_to = 3",
+            "write promotes_from in its place, the name of a channel",
+        ),
+        (
+            "bound_to = \"beta\"\npromotes_from = \"beta\"",
+            "remove it, since the table names promotes_from too",
+        ),
+    ] {
+        assert_eq!(
+            said(&format!("[channels.stable]\n{text}\n")),
+            [format!(
+                "[channels.stable] names bound_to, which is promotes_from now: {words}"
+            )],
+            "{text}"
+        );
+    }
+}
+
+/// The name a key had is never the closest key, nor listed among a
+/// table's.
+#[test]
+fn renamed_key_is_never_offered_nor_listed() {
+    assert_eq!(CHANNEL.closest("bound_t"), None);
+    for words in said("[channels.stable]\nbound_t = \"beta\"\n") {
+        assert!(!words.contains("bound_to"), "{words}");
+    }
+}
+
+/// The walked table holds the value under the new name alone, the one
+/// written under the name the key had where the table names both; and no
+/// key is answered as one that timber does not know.
+#[test]
+fn renamed_key_is_left_under_its_new_name() {
+    for text in [
+        "bound_to = \"edge\"\n",
+        "promotes_from = \"beta\"\nbound_to = \"edge\"\n",
+    ] {
+        let (unknown, left) = walked(&format!("[channels.stable]\n{text}"));
+        assert_eq!(unknown, [], "{text}");
+        assert_eq!(
+            left,
+            toml::from_str("[channels.stable]\npromotes_from = \"edge\"\n").unwrap(),
+            "{text}"
+        );
+    }
+}
+
+/// A renamed key and an unknown one are one list, in the tables' order.
+#[test]
+fn renamed_key_is_found_beside_an_unknown_one() {
+    let words = said(
+        "[channels.stable]\nbound_to = \"beta\"\naprovers = []\n\
+         [channels.next]\nbound_to = \"beta\"\n[version]\nprefx = \"v\"\n",
+    );
+    let begin = [
+        "[channels.next] names bound_to,",
+        "[channels.stable] names aprovers,",
+        "[channels.stable] names bound_to,",
+        "[version] names prefx,",
+    ];
+    assert_eq!(words.len(), begin.len(), "{words:?}");
+    for (words, begin) in words.iter().zip(begin) {
+        assert!(words.starts_with(begin), "{words}");
+    }
 }
 
 /// A file of tables that hold known keys alone, each key with a value that
@@ -422,7 +516,7 @@ proptest! {
         table.insert(key.clone(), Value::Integer(1));
         let found = walk(&mut added);
         prop_assert_eq!(found.len(), 1);
-        prop_assert_eq!(&found[0].key, &key);
+        prop_assert_eq!(found[0].place().1, &key);
         prop_assert_eq!(&added, &file);
     }
 }

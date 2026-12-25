@@ -31,7 +31,7 @@ fn with(more: &str) -> String {
 
 /// [`POLICY`] whose `stable` moves by itself to what `beta` held.
 fn stable_auto() -> String {
-    with("[channels.shop.stable]\npolicy = \"auto\"\nbound_to = \"beta\"\n")
+    with("[channels.shop.stable]\npolicy = \"auto\"\npromotes_from = \"beta\"\n")
 }
 
 /// `stable` followed under [`stable_auto`], moved to 0.2.0 once its
@@ -222,7 +222,7 @@ fn a_soak_is_refused_naming_the_installation_and_the_signed_head() {
     let soaking = with(
         "[signers.deployer]\nssh = \"ssh-ed25519 DDDD\"\nkinds = [\"report\"]\n\n\
          [installations.shop.production]\nchannel = \"beta\"\n\n\
-         [channels.shop.stable]\npolicy = \"auto\"\nbound_to = \"beta\"\nrequire = [\n  \
+         [channels.shop.stable]\npolicy = \"auto\"\npromotes_from = \"beta\"\nrequire = [\n  \
          { kind = \"report\", installation = \"production\", soak_time = \"24h\", signers = [\"deployer\"] },\n]\n",
     );
     let (mut world, claim, two) = stable_moved();

@@ -3,7 +3,7 @@ policy = "auto"
 
 [channels.stable]
 policy = "manual"
-bound_to = "beta"
+promotes_from = "beta"
 followers_see = ["production"]
 
 [cache]

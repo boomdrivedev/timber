@@ -735,7 +735,7 @@ each check of a move works out from a version's claims whether it
 carries what `[acceptance]` requires, so `acceptance` written in a
 `kinds` or a `require` is unreadable naming its table. `require` names its signers by their `[signers]` names, and a
 name `[signers]` does not hold is refused, naming it; only a channel
-names `bound_to`. The policy is read at the landed revision, never from
+names `promotes_from`. The policy is read at the landed revision, never from
 a checkout (65), but by two commands: `timber check`, which judges the
 checkout's, and `timber init actions`, which writes the workflow from it.
 
@@ -806,7 +806,7 @@ policy = "auto"
 
 [channels.stable]           # manual: a person's move,
 policy = "manual"
-bound_to = "beta"           # to a version beta has held
+promotes_from = "beta"      # to a version beta has held
 ```
 
 So every component has `beta` and `stable` with no line written,
@@ -836,7 +836,7 @@ require = [{ kind = "verdict", check = "core:test", signers = ["box"] }]
 policy = "auto"
 
 [channels.stable]           # the same line rebinds stable to edge
-bound_to = "edge"
+promotes_from = "edge"
 
 [channels.beta]             # beta takes prereleases too
 prereleases = true
@@ -848,8 +848,8 @@ policy = "auto"
 ```
 
 A channel's table spells its gate with `require`, `policy` and
-`approvers`, beside `bound_to` and `prereleases`, the words every tool
-of the family spells a gate with. `policy` is `auto` or `manual`, and
+`approvers`, beside `promotes_from`, the channel whose versions it takes,
+and `prereleases`: the words every tool of the family spells a gate with. `policy` is `auto` or `manual`, and
 `auto` where the table in force writes none, as an installation's is:
 an auto channel moves at `timber follow` once the claims it requires
 are there, and a manual one waits for a person's move. Any other word
@@ -946,7 +946,7 @@ policy = "auto"             # moves on each release, at timber follow
 
 [channels.next]
 policy = "manual"           # a person's move,
-bound_to = "beta"           # to a version beta has held
+promotes_from = "beta"      # to a version beta has held
 
 [channels.rc]               # a person's move, to any version
 policy = "manual"
@@ -960,7 +960,7 @@ prereleases = true          # prereleases too
 A channel declared by hand is promoted by the signers but members its
 `require` names that may claim `promotion`, as `main` may above. A table
 that names no `policy` is auto, so a channel that waits for a person
-names `policy = "manual"`. A table naming both `bound_to` and
+names `policy = "manual"`. A table naming both `promotes_from` and
 `prereleases` is unreadable, since a bound channel takes no version
 from a publish of its own choosing (37).
 
@@ -1007,7 +1007,7 @@ channel is. Who
 may say yes to a manual installation is its own `approvers`, which the
 channel it makes takes as who may sign a person's move of it. A line
 under a made channel adds claims and may restate its `policy` and its
-`bound_to`; one that names another policy or binding, `prereleases`, or
+`promotes_from`; one that names another policy or binding, `prereleases`, or
 `approvers` is unreadable naming its table, since the installation's
 words say how it moves and who may say yes.
 
@@ -1593,6 +1593,18 @@ answer names the key:
 ```text
 left out of the policy at 4f2a91c03b7d5e60812f9a4c7be3d1605a8c2e94: [channels.stable] aprovers, which timber does not know (approvers is the closest)
 ```
+
+**Keys that have another name now.** A key by the name it had is refused
+the same way, with the new key and the value to write:
+
+```console
+$ timber check
+.config/timber.toml: [channels.stable] names bound_to, which is promotes_from now: write promotes_from = "beta" in its place
+```
+
+One run names each of them, beside every other refusal. A revision older
+than the branch's head still reads with the meaning it had, so nothing that
+has landed needs a change.
 
 It refuses each part of the policy that an apply reads and cannot take:
 

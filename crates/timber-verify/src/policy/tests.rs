@@ -24,7 +24,7 @@ const LAPTOP_KEY: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOv host@laptop";
 /// and bound to stable. The shipped fragment holds none off
 /// (a-channel-is-its-component-and-its-name).
 const HELD: &str = "\n[channels.canary]\nheld = true\npolicy = \"auto\"\nprereleases = true\n\n\
-                    [channels.extended]\nheld = true\npolicy = \"manual\"\nbound_to = \"stable\"\n";
+                    [channels.extended]\nheld = true\npolicy = \"manual\"\npromotes_from = \"stable\"\n";
 
 /// The policy file's text at each revision made, as git answers it, and
 /// the text written and not yet committed; and every other file of each
@@ -1098,7 +1098,7 @@ fn a_line_under_a_given_changes_how_it_moves() {
             ],
         ),
         (
-            "[channels.edge]\nrequire = []\n\n[channels.stable]\nbound_to = \"edge\"\n",
+            "[channels.edge]\nrequire = []\n\n[channels.stable]\npromotes_from = \"edge\"\n",
             vec![
                 auto(id(None, "beta")),
                 auto(id(None, "edge")),
@@ -1145,20 +1145,20 @@ fn a_key_the_repository_writes_replaces_the_fragments_alone() {
 /// A held given, auto and taking prereleases, that the repository binds
 /// is read auto and bound with no prereleases, the fragment's left out;
 /// and where the repository writes its own `prereleases` beside
-/// `bound_to`, its table is unreadable naming the table and the key (37,
+/// `promotes_from`, its table is unreadable naming the table and the key (37,
 /// C.10).
 #[test]
 fn a_given_the_repository_binds_takes_no_prereleases_of_the_fragments() {
     let repo = Repo::new();
-    let at = repo.at("[channels.canary]\nbound_to = \"beta\"\n");
+    let at = repo.at("[channels.canary]\npromotes_from = \"beta\"\n");
     let listed = repo.holding().listed(&at);
     let mut in_force = givens(None);
     in_force.push(bound(auto(id(None, "canary")), "beta"));
     assert_eq!(listed, Ok(sorted(in_force)));
 
     for line in [
-        "[channels.canary]\nbound_to = \"beta\"\nprereleases = true\n",
-        "[channels.next]\nbound_to = \"beta\"\nprereleases = true\n",
+        "[channels.canary]\npromotes_from = \"beta\"\nprereleases = true\n",
+        "[channels.next]\npromotes_from = \"beta\"\nprereleases = true\n",
     ] {
         let at = repo.at(line);
         let Err(SeamError::Unreadable(u)) = repo.holding().channels(&at) else {
@@ -1183,7 +1183,7 @@ fn a_given_the_repository_binds_takes_no_prereleases_of_the_fragments() {
 fn two_components_channels_are_listed_by_name_then_component() {
     let repo = Repo::new();
     let at = repo.at(&format!(
-        "{}{}[channels.lib.next]\nbound_to = \"beta\"\npolicy = \"manual\"\n\n\
+        "{}{}[channels.lib.next]\npromotes_from = \"beta\"\npolicy = \"manual\"\n\n\
          [channels.web.edge]\npolicy = \"auto\"\n",
         component("lib"),
         component("web"),
@@ -1198,7 +1198,7 @@ fn two_components_channels_are_listed_by_name_then_component() {
 
 /// A hand-declared channel's table is read in the gate's words: its
 /// `policy`, `auto` where it writes none, its binding where it names
-/// `bound_to`, and its prereleases where it is auto and bound to none
+/// `promotes_from`, and its prereleases where it is auto and bound to none
 /// (every-tools-policy-spells-a-gate-with-require-policy-and-approvers,
 /// a-channel-is-its-component-and-its-name).
 #[test]
@@ -1215,11 +1215,11 @@ fn a_hand_declared_channel_is_read_in_the_gates_words() {
             manual(id(None, "edge")),
         ),
         (
-            "[channels.next]\npolicy = \"manual\"\nbound_to = \"beta\"\n",
+            "[channels.next]\npolicy = \"manual\"\npromotes_from = \"beta\"\n",
             bound(manual(id(None, "next")), "beta"),
         ),
         (
-            "[channels.next]\nbound_to = \"beta\"\n",
+            "[channels.next]\npromotes_from = \"beta\"\n",
             bound(auto(id(None, "next")), "beta"),
         ),
         (
@@ -1283,7 +1283,7 @@ fn prereleases_on_a_channel_that_takes_no_publish_of_its_own_is_unreadable() {
             "[channels.edge]",
         ),
         (
-            "[channels.next]\nbound_to = \"beta\"\npolicy = \"auto\"\nprereleases = true\n",
+            "[channels.next]\npromotes_from = \"beta\"\npolicy = \"auto\"\nprereleases = true\n",
             "[channels.next]",
         ),
     ] {
@@ -1671,7 +1671,7 @@ fn a_line_under_a_made_channel_restates_its_policy_and_never_changes_it() {
     let repo = Repo::new();
     let prod = "[installations.prod]\nchannel = \"stable\"\npolicy = \"manual\"\n\n";
     let at = repo.at(&format!(
-        "{}{prod}[channels.prod]\nbound_to = \"stable\"\npolicy = \"manual\"\n\
+        "{}{prod}[channels.prod]\npromotes_from = \"stable\"\npolicy = \"manual\"\n\
          require = [{{ kind = \"verdict\", check = \"cli:test\", signers = [\"box\"] }}]\n",
         signers()
     ));
@@ -3004,6 +3004,113 @@ fn unknown_key_of_an_older_revision_is_left_out_and_answered() {
     let none = Repo::new();
     let empty = none.commit();
     assert_eq!(none.policy().unknown_keys(&empty), Ok(vec![]));
+}
+
+// Requirement: The policy in force refuses a renamed key and names the new
+// one, and an older revision reads it as it was written
+
+/// `bound_to` refuses every answer in force, and of the checkout, naming
+/// the key that it is now and the value to write.
+#[test]
+fn renamed_key_of_a_channel_refuses_every_answer_in_force() {
+    let text = "[channels.stable]\npolicy = \"manual\"\nbound_to = \"beta\"\n";
+    let words = "[channels.stable] names bound_to, which is promotes_from now: \
+                 write promotes_from = \"beta\" in its place";
+    assert_eq!(refused_in_force(text), words);
+    assert_eq!(unreadable_checkout(text), words);
+}
+
+/// One answer names each renamed key and each unknown one, a line for
+/// each.
+#[test]
+fn renamed_key_of_two_channels_and_an_unknown_key_are_one_answer() {
+    assert_eq!(
+        refused_in_force(
+            "[channels.next]\nbound_to = \"beta\"\n\n\
+             [channels.stable]\nbound_to = \"beta\"\naprovers = [\"@release\"]\n"
+        ),
+        format!(
+            "[channels.next] names bound_to, which is promotes_from now: \
+             write promotes_from = \"beta\" in its place\n{WRITE_APPROVERS}\n\
+             [channels.stable] names bound_to, which is promotes_from now: \
+             write promotes_from = \"beta\" in its place"
+        )
+    );
+}
+
+/// A table that names both is told to drop the old one.
+#[test]
+fn renamed_key_beside_the_new_one_is_one_to_remove() {
+    assert_eq!(
+        refused_in_force("[channels.stable]\nbound_to = \"beta\"\npromotes_from = \"beta\"\n"),
+        "[channels.stable] names bound_to, which is promotes_from now: \
+         remove it, since the table names promotes_from too"
+    );
+}
+
+/// As an older revision's, a channel that names `bound_to` is bound as it
+/// was, over a given of the fragment too, and over a `promotes_from` that
+/// the timber of that revision passed over; and no key is answered as left
+/// out.
+#[test]
+fn renamed_key_of_an_older_revision_binds_as_it_was_written() {
+    let edge = || auto(id(None, "edge"));
+    let beta = || auto(id(None, "beta"));
+    let stable = || manual(id(None, "stable"));
+    for (table, in_force) in [
+        (
+            "[channels.stable]\npolicy = \"manual\"\nbound_to = \"edge\"\n",
+            vec![beta(), edge(), bound(stable(), "edge")],
+        ),
+        (
+            "[channels.beta]\nbound_to = \"edge\"\n",
+            vec![bound(beta(), "edge"), edge(), bound(stable(), "beta")],
+        ),
+        (
+            "[channels.stable]\nbound_to = \"edge\"\npromotes_from = \"beta\"\n",
+            vec![beta(), edge(), bound(stable(), "edge")],
+        ),
+    ] {
+        let repo = Repo::new();
+        let at = repo.at(&format!("[channels.edge]\n\n{table}"));
+        let policy = repo.policy();
+        let older = policy.older();
+        assert_eq!(
+            older.channels(&at).map(|channels| channels.in_force),
+            Ok(in_force),
+            "{table}"
+        );
+        assert_eq!(older.unknown_keys(&at), Ok(vec![]), "{table}");
+    }
+}
+
+/// `[acceptance]` and `[layout]` refuse a channel's binding by the name it
+/// has and by the one it had, each naming the key written, and at an older
+/// revision too.
+#[test]
+fn renamed_key_under_an_audience_is_refused_by_the_name_written() {
+    for (table, audience) in [
+        ("[acceptance]", Audience::Acceptance),
+        ("[layout]", Audience::Layout),
+    ] {
+        for (key, words) in [
+            ("promotes_from", "only a channel promotes from another"),
+            ("bound_to", "only a channel is bound to another"),
+        ] {
+            let repo = Repo::new();
+            let at = repo.at(&format!("{table}\nrequire = []\n{key} = \"beta\"\n"));
+            let policy = repo.policy();
+            for policy in [&policy as &dyn Policy, &*policy.older()] {
+                let Err(SeamError::Unreadable(u)) = policy.policy_for(&at, &audience) else {
+                    panic!("{table} naming {key} was read");
+                };
+                assert_eq!(
+                    u.said.as_deref(),
+                    Some(format!("{table} names {key}, and {words}").as_str())
+                );
+            }
+        }
+    }
 }
 
 /// Each table that the parser holds as written reads without its unknown

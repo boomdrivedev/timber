@@ -1,0 +1,13 @@
+# Acceptance promoting from a channel, as only a channel does.
+[signers.laptop]
+ssh = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOv host@laptop"
+kinds = ["provenance"]
+
+[signers.box]
+ssh = "ssh-ed25519 BBBB"
+kinds = ["verdict"]
+checks = ["cli:test", "core:test"]
+
+[acceptance]
+promotes_from = "beta"
+require = []

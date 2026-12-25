@@ -659,6 +659,46 @@ jobs:
         assert_eq!(code, render::OK, "{printed}");
     }
 
+    // Requirement: timber check names every renamed key at once
+
+    /// Two channels bound by `bound_to`.
+    const BOUND_TO: &str = "[channels.web.next]\nbound_to = \"beta\"\n\n\
+                            [channels.web.stable]\nbound_to = \"beta\"\n";
+
+    #[test]
+    fn renamed_key_of_two_channels_is_two_refusals() {
+        let s = Scratch::of(BOUND_TO);
+        let (code, printed) = s.check();
+        assert_eq!(code, render::UNREADABLE, "{printed}");
+        let words = ["next", "stable"].map(|channel| {
+            format!(
+                "[channels.web.{channel}] names bound_to, which is promotes_from now: \
+                 write promotes_from = \"beta\" in its place"
+            )
+        });
+        let lines = words.clone().map(|words| format!("{POLICY_FILE}: {words}"));
+        assert_eq!(printed.lines().collect::<Vec<_>>(), lines, "{printed}");
+
+        let refusals = s.refusals();
+        let said: Vec<&Value> = refusals.iter().map(|r| &r["unreadable"]["said"]).collect();
+        assert_eq!(said, words.each_ref().map(|words| words.as_str()));
+    }
+
+    #[test]
+    fn renamed_key_hides_no_other_refusal() {
+        let s = Scratch::of(&format!("{BOUND_TO}\n{}", live(JENKINS)));
+        let (_, printed) = s.check();
+        assert_eq!(printed.matches("names bound_to").count(), 2, "{printed}");
+        assert!(printed.contains("jenkins"), "{printed}");
+    }
+
+    #[test]
+    fn renamed_key_by_its_new_name_refuses_nothing() {
+        let s = Scratch::of("[channels.web.stable]\npromotes_from = \"beta\"\n");
+        let (code, printed) = s.check();
+        assert_eq!(code, render::OK, "{printed}");
+    }
+
     // Requirement: timber check reads the checkout alone
 
     #[test]

@@ -29,6 +29,10 @@
 //! not know, and an older revision's ([`Parsed::older`]) reads without it
 //! and answers it
 //! (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+//! A key by the name it had, as `bound_to` for `promotes_from`, refuses the
+//! policy in force with the new name to write, and an older revision reads
+//! it as the key it is now
+//! (timber-reads-a-renamed-key-as-made-and-refuses-it-where-a-person-writes-it).
 //! The file is parsed once at a revision, and
 //! that one parse serves every operation, what a member's signature over
 //! the policy is about among them: the SHA-256 of the file's bytes and of
@@ -239,12 +243,12 @@
 //! The channels are resolved from the table in force in one pass, shared by
 //! the channels listed and one channel's policy so the two never disagree
 //! (a-channel-is-its-component-and-its-name). Each table spells its gate
-//! with `require`, `policy` and `approvers`, beside `bound_to` and
+//! with `require`, `policy` and `approvers`, beside `promotes_from` and
 //! `prereleases`
 //! (every-tools-policy-spells-a-gate-with-require-policy-and-approvers):
 //! `policy` is `auto` or `manual`, and `auto` where the table in force
 //! writes none, as an installation's is, any other word unreadable naming
-//! the table and the word; a table is bound with `bound_to`; and
+//! the table and the word; a table is bound with `promotes_from`; and
 //! `prereleases = true` takes prereleases too on an auto channel bound to
 //! none alone, `prereleases` on a manual channel or one bound to another
 //! being unreadable naming the table and the key, since it takes no
@@ -413,7 +417,7 @@ use timber_seams::{
 use toml::Spanned;
 
 use declarations::{BuildTable, RawComponent, RawProjection, RawRule};
-use keys::{Keys, Unknown};
+use keys::{Found, Keys, Unknown};
 pub use keys::{
     DEFINITION_ASKING_KEYS, DEFINITION_KEYS, DEFINITION_READ_KEYS, DEFINITION_SETTING_KEYS,
 };
@@ -454,7 +458,7 @@ const GIVENS_NAME: &str = "the givens' fragment givens.toml";
 const GIVEN_KEYS: [&str; 6] = [
     "require",
     "policy",
-    "bound_to",
+    "promotes_from",
     "prereleases",
     "approvers",
     "held",
@@ -514,10 +518,11 @@ struct File {
 }
 
 /// `[acceptance]` or `[layout]`: the claims it requires, in order, and a
-/// `bound_to` read only to refuse it.
+/// `promotes_from` or a `bound_to` read only to refuse it.
 #[derive(Deserialize)]
 struct AudienceTable {
     require: Vec<Entry>,
+    promotes_from: Option<ChannelName>,
     bound_to: Option<ChannelName>,
 }
 
@@ -550,7 +555,7 @@ struct ChannelTable {
     #[serde(default)]
     require: Vec<Entry>,
     policy: Option<String>,
-    bound_to: Option<ChannelName>,
+    promotes_from: Option<ChannelName>,
     on_each_publish: Option<toml::Value>,
     prereleases: Option<bool>,
     approvers: Option<Vec<String>>,
@@ -827,8 +832,8 @@ impl Parsed {
     /// declares, and each root it names read from the same tree through
     /// `blob`; unreadable with the parser's words where it cannot be, so a
     /// file one operation cannot read no other reads either, and naming
-    /// every key that timber does not know, a line for each, where it holds
-    /// one
+    /// every key that timber does not know or that has another name now, a
+    /// line for each, where it holds one
     /// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
     pub fn new(
         from: ReadFrom,
@@ -842,7 +847,8 @@ impl Parsed {
 
     /// The policy of an older revision, as [`Parsed::new`] reads one in
     /// force, but without its unknown keys, which it answers
-    /// ([`Parsed::unknown_keys`]).
+    /// ([`Parsed::unknown_keys`]), and with each key by the name it had read
+    /// as the key it is now.
     pub fn older(
         from: ReadFrom,
         givens: Givens,
@@ -867,7 +873,8 @@ impl Parsed {
     }
 
     /// Each key of `text`, the file read from `from`, that timber does not
-    /// know, in the words that refuse it, each an answer of its own; none
+    /// know or that has another name now, in the words that refuse it, each
+    /// an answer of its own; none
     /// where the text does not parse, which every reading of it answers.
     pub fn unknown_in(from: &ReadFrom, text: &[u8]) -> Vec<SeamError> {
         let parsed = std::str::from_utf8(text)
@@ -875,7 +882,7 @@ impl Parsed {
             .and_then(|text| toml::from_str::<toml::Table>(text).ok());
         keys::walk(&mut parsed.unwrap_or_default())
             .iter()
-            .map(|unknown| SeamError::unreadable(&source(), from.file(), Some(unknown.to_string())))
+            .map(|found| SeamError::unreadable(&source(), from.file(), Some(found.to_string())))
             .collect()
     }
 
@@ -900,14 +907,14 @@ impl Parsed {
         let unreadable = |said: String| at.unreadable(said);
         let text = String::from_utf8(bytes).map_err(|e| unreadable(e.to_string()))?;
         let mut top: toml::Table = toml::from_str(&text).map_err(|e| unreadable(e.to_string()))?;
-        let unknown = keys::walk(&mut top);
-        if keys == UnknownKeys::Refused && !unknown.is_empty() {
-            let each: Vec<String> = unknown.iter().map(Unknown::to_string).collect();
+        let found = keys::walk(&mut top);
+        if keys == UnknownKeys::Refused && !found.is_empty() {
+            let each: Vec<String> = found.iter().map(Found::to_string).collect();
             return Err(unreadable(each.join("\n")));
         }
         let mut file: File = toml::from_str(&text).map_err(|e| unreadable(e.to_string()))?;
         file.walked(top);
-        at.unknown = unknown;
+        at.unknown = found.into_iter().filter_map(Found::unknown).collect();
         let signed = at.signers_of(&file, blob);
         let (written, roots) = signed.clone().unwrap_or_default();
         at.read = Some(Read {
@@ -1487,7 +1494,7 @@ fn scopes(components: &[ComponentName]) -> Vec<Option<ComponentName>> {
 /// repository writes replacing the fragment's alone, and the fragment's
 /// key wherever it writes none; the fragment's `prereleases` left out
 /// where the repository's `policy` makes the channel manual or its
-/// `bound_to` binds it, unless it writes its own, since only an auto
+/// `promotes_from` binds it, unless it writes its own, since only an auto
 /// channel bound to none takes prereleases
 /// (a-channel-is-its-component-and-its-name,
 /// every-tools-policy-spells-a-gate-with-require-policy-and-approvers);
@@ -1499,7 +1506,7 @@ fn laid(given: &toml::Table, written: Option<&toml::Table>) -> toml::Table {
         return table;
     };
     let manual = written.get("policy").and_then(toml::Value::as_str) == Some("manual");
-    if (manual || written.contains_key("bound_to")) && !written.contains_key("prereleases") {
+    if (manual || written.contains_key("promotes_from")) && !written.contains_key("prereleases") {
         table.remove("prereleases");
     }
     table.extend(written.clone());
@@ -1563,7 +1570,7 @@ fn in_force<'a>(file: &'a File, givens: &Givens) -> InForce<'a> {
 /// words (every-tools-policy-spells-a-gate-with-require-policy-and-approvers,
 /// a-channel-is-its-component-and-its-name): its `policy`, `auto` where
 /// it writes none, as an installation's is; bound where it names
-/// `bound_to`; and, for an auto channel bound to no other, prereleases
+/// `promotes_from`; and, for an auto channel bound to no other, prereleases
 /// too where it names `prereleases = true`. `on_each_publish`, which
 /// `policy` takes the place of
 /// (timber-reads-a-renamed-key-as-made-and-refuses-it-where-a-person-writes-it),
@@ -1587,7 +1594,7 @@ fn gate_of(full: &str, keys: &ChannelTable) -> Result<Movement, String> {
         }
     };
     if keys.prereleases.is_some() {
-        let takes = match (&keys.bound_to, policy) {
+        let takes = match (&keys.promotes_from, policy) {
             (Some(to), _) => Some(format!(
                 "this one is bound to {to} and takes only what {to} held"
             )),
@@ -1604,7 +1611,7 @@ fn gate_of(full: &str, keys: &ChannelTable) -> Result<Movement, String> {
     }
     Ok(Movement {
         policy,
-        bound_to: keys.bound_to.clone(),
+        bound_to: keys.promotes_from.clone(),
         after: vec![],
         soak_time: None,
         prereleases: keys.prereleases == Some(true),
@@ -1844,7 +1851,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
             },
         ) = made.get(&id)
         {
-            let restates = keys.bound_to.as_ref().is_none_or(|b| b == to);
+            let restates = keys.promotes_from.as_ref().is_none_or(|b| b == to);
             if !restates {
                 return Err(format!(
                     "{full} would change how {} moves, and {} is bound to {to} by its installation's words: a line under a channel an installation makes never changes how it moves (C.10)",
@@ -3142,6 +3149,11 @@ impl Parsed {
             })
             .transpose()?;
         let claims = match table {
+            Some(table) if table.promotes_from.is_some() => {
+                return Err(unreadable(format!(
+                    "{name} names promotes_from, and only a channel promotes from another"
+                )))
+            }
             Some(table) if table.bound_to.is_some() => {
                 return Err(unreadable(format!(
                     "{name} names bound_to, and only a channel is bound to another"

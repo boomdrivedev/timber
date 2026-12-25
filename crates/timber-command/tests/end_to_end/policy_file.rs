@@ -163,7 +163,7 @@ fn policy_file(policies: &[(Audience, Required)]) -> (String, Vec<Root>) {
         };
         text.push_str(&format!("[{table}]\n"));
         if let Some(bound_to) = required.bound_to() {
-            text.push_str(&format!("bound_to = {}\n", quoted(bound_to.as_str())));
+            text.push_str(&format!("promotes_from = {}\n", quoted(bound_to.as_str())));
         }
         if let Some(approvers) = required.approvers().and_then(Approvers::named) {
             // Only a manual channel waits for an approval, so a channel
@@ -255,7 +255,7 @@ fn declaring_file(components: &[ComponentName], channels: &[DeclaredChannel]) ->
             quoted(&channel.policy.to_string())
         ));
         if let Some(to) = &channel.bound_to {
-            text.push_str(&format!("bound_to = {}\n", quoted(to.as_str())));
+            text.push_str(&format!("promotes_from = {}\n", quoted(to.as_str())));
         }
         if channel.prereleases {
             text.push_str("prereleases = true\n");
@@ -367,7 +367,7 @@ fn fragment(components: &[ComponentName]) -> Vec<(DeclaredChannel, bool, String)
     for (name, table) in tables {
         let key = |key: &str| table.get(key);
         let held = key("held").and_then(toml::Value::as_bool) == Some(true);
-        let bound_to = key("bound_to")
+        let bound_to = key("promotes_from")
             .and_then(toml::Value::as_str)
             .map(ChannelName::new);
         let policy = match key("policy").and_then(toml::Value::as_str) {

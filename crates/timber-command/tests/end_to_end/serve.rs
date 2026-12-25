@@ -185,7 +185,7 @@ fn serving(host: &Host, idle: Duration) -> (SocketAddr, JoinHandle<SeamResult<Se
 
 /// The policy the scratch remote lands: `beta`, and `stable` bound to it.
 const POLICY: &str = "outputs = [\"site\"]\n\n[projections]\nsite = \"file\"\n\n\
-                      [channels.beta]\nrequire = []\n\n[channels.stable]\nbound_to = \"beta\"\n\
+                      [channels.beta]\nrequire = []\n\n[channels.stable]\npromotes_from = \"beta\"\n\
                       require = []\n";
 
 #[test]
