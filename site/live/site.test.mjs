@@ -1,6 +1,6 @@
 // The live check of the site: what a reader of timber.dev gets. It is of
-// the live tier: it reaches GitHub's Pages, timber's GitHub releases and
-// the cloud over the network, so no gate runs it, and a person or an agent
+// the live tier: it reaches timber.dev, timber's GitHub releases and the
+// cloud over the network, so no gate runs it, and a person or an agent
 // runs it by hand with `moon run site:live`
 // (a-bolts-gate-runs-the-unit-and-seam-tiers-and-mains-gate-adds-the-binary-tier).
 // It asks public addresses alone and needs no credential.
@@ -88,13 +88,11 @@ test.each([apex, www])(
 );
 
 test(
-  "every other address leads to timber.dev",
+  "http://timber.dev/ leads to https://timber.dev/",
   async () => {
-    const others = ["http://timber.dev/", "https://boomdrivedev.github.io/timber/"];
-    const answers = await Promise.all(
-      others.map(async (address) => answered(address, await ask(address, { redirect: "manual" }))),
-    );
-    expect(answers).toEqual(others.map((address) => `${address}: 301 to ${apex}`));
+    const address = "http://timber.dev/";
+    const response = await ask(address, { redirect: "manual" });
+    expect(answered(address, response)).toBe(`${address}: 301 to ${apex}`);
   },
   timeout,
 );

@@ -124,8 +124,7 @@ The site's moon project SHALL hold the task `test`, tagged `check-fast` alone, w
 `https://timber.dev/` SHALL serve, over HTTPS, the start page that
 timber's apply of `live` last deployed to the Worker `timber-site`, its
 stylesheets answering and no fault of the pages' check in it.
-`http://timber.dev/` and `https://boomdrivedev.github.io/timber/` SHALL
-each lead there by a permanent redirect
+`http://timber.dev/` SHALL lead there by a permanent redirect
 (`each-products-site-holds-no-price-and-the-cloud-serves-its-pricing`).
 
 #### Scenario: The apex serves the start page
@@ -133,10 +132,10 @@ each lead there by a permanent redirect
 - **WHEN** `site:live` asks `https://timber.dev/`
 - **THEN** it answers `200` over a certificate valid for `timber.dev`, the page holds no fault of the kinds `address`, `header`, `hero`, `story`, `routes` or `price`, and each stylesheet the page links answers `200`
 
-#### Scenario: Every other address leads to the apex
+#### Scenario: Plain HTTP leads to the apex
 
-- **WHEN** `site:live` asks each of `http://timber.dev/` and `https://boomdrivedev.github.io/timber/`, following no redirect
-- **THEN** each answers `301` with the location `https://timber.dev/`
+- **WHEN** `site:live` asks `http://timber.dev/`, following no redirect
+- **THEN** it answers `301` with the location `https://timber.dev/`
 
 ### Requirement: www.timber.dev serves the site too
 
