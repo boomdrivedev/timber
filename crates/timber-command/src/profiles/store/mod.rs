@@ -4,6 +4,8 @@
 
 pub mod layout;
 mod oci;
+#[cfg(test)]
+mod pushed_before;
 pub mod recorded;
 pub mod registry;
 

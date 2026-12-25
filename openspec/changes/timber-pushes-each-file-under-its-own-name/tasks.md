@@ -9,7 +9,7 @@ filter matched none. "The set of before" is `Names::BEFORE`, and the new one
 ## 1. What was pushed before
 
 - [x] 1.1 Check each fact under the design's "What a builder checks again", and correct the design where the code differs. Verify with `sluice exec <bolt> -- moon run root:changes`.
-- [ ] 1.2 Before the code changes, write what the timber of main puts for one version with a report on its index and one cache entry, in a layout and in the stub registry, to `crates/timber-command/tests/pushed_before/` (design 4), and test in `crates/timber-command/src/profiles/store/pushed_before.rs` that a store over those bytes answers the version, its artifact, its bytes, the report and the cache entry with its moment. Verify with `sluice exec <bolt> -- moon run command:test-files -- --lib profiles::store::pushed_before::`.
+- [x] 1.2 Before the code changes, write what the timber of main puts for one version with a report on its index and one cache entry, in a layout and in the stub registry, to `crates/timber-command/tests/pushed_before/` (design 4), and test in `crates/timber-command/src/profiles/store/pushed_before.rs` that a store over those bytes answers the version, its artifact, its bytes, the report and the cache entry with its moment. Verify with `sluice exec <bolt> -- moon run command:test-files -- --lib profiles::store::pushed_before::`.
 
 ## 2. Each write uses the new names
 
