@@ -25,7 +25,8 @@ lists: the overview (`overview.mdx`), the sidebar's first page, which
 holds what timber is and does, how it works, how it fits, the guides
 (`guides/self-hosting.mdx`, and `guides/integrations/`, one page per kind
 of thing timber binds, listed in the sidebar by their `order`), the
-design and the roadmap. The start page (`index.mdx`), which the
+reference (`reference/errors.mdx`, the kinds of an error and the exit
+codes), the design and the roadmap. The start page (`index.mdx`), which the
 header's mark leads to and no sidebar lists, speaks to a team's lead and
 says what timber solves for them. The theme's banner says timber is
 designed, not built, on every page, until its entry in the theme's family
@@ -45,7 +46,8 @@ plan or limit: it leads a reader to what timber costs only by those links.
 https://timber.dev, the two links in its header and the two in the start
 page's hero, the start page's story, its promise as its one `h1` and the
 six things it solves as `h2`s in order, the start page's routes and their
-questions, and no amount of money in its words outside its code. It
+questions, the kinds of an error and the exit codes in the tables of the
+errors page, and no amount of money in its words outside its code. It
 tests the rule that names a route against every set of answers.
 
 ## The look and the diagram
