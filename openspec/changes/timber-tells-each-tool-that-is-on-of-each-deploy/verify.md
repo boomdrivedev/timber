@@ -1,112 +1,87 @@
 # Verification
 
-The repository's checks and OpenSpec's pass, and both findings of the report
-at `74fe91042` are mended. A second reading of the code changed since then
-finds three points open, the first of them a secret that can be printed, so
-the change is not archived. The code read is that of `be695e03a`.
+The repository's checks and OpenSpec's pass, and the three findings of the
+report at `34a584a10` are mended. One requirement that was added since is met
+in part: a registry's credential can still be in an answer of the registry
+store. So the change is not archived. The code read is that of `42e6896bf`.
 
 ## Found
 
-### 1. What a credential helper printed reaches the run's output
+### A body that the registry answers with 200 is told with no credential taken out
 
-`Client::credential` (`crates/timber-command/src/profiles/store/registry/client.rs`)
-turns each error of the lookup but two into the answer's words with
-`e.to_string()`. The words of `HelperFailure` are the helper's whole standard
-output and standard error. So a helper that prints a secret and exits with
-another code than 0 has it shown:
+`registry-store` requires that "No answer of the registry store SHALL repeat
+[...] a credential that the host's Docker configuration holds, for a read with
+an end and for every other". `Answered::words` takes the credential out, and
+so does the reading of a realm's token, by `asked.without(&e.to_string())`
+(`crates/timber-command/src/profiles/store/registry/client.rs:464`). The other
+readings of a body do not. Each puts the parser's own words in the answer, and
+the parser quotes a string that it did not expect:
 
-- in the line on standard error of a tool that was told nothing, since
-  `Program::ready` puts the store's words after "the version's files were not
-  read:". `without` takes out the tool's key alone, and this is the
-  registry's;
-- in the answer of every command that reads a registry, since the lookup with
-  no end ends in the same match. This was so before the change.
+| In `registry/mod.rs` | What is read |
+|---|---|
+| `tag_at`, by `oci::cached` | the manifest of a tag |
+| the referrers tag and `referrers_api`, by `Referrers::parse` | the referrers; its own words quote the `mediaType` too |
+| `versions` and `cache_entries` | a page of tags |
+| `namespace` and the versions of a package | GitHub's answers, asked with the credential's password as the token |
 
-It breaks `timber-keeps-no-credential` and
-`no-tool-repeats-a-secret-or-a-private-name@05fee066a88b`. `helped` fills
-`HelperFailure` with both outputs, which the match needs to know "credentials
-not found", so the mend is where the words are made: the helper's name and
-how it ended, and none of its output, for both lookups. No test has a helper
-that fails with words of its own.
+So a registry that asks for `Basic` and answers `200 OK` to `tags/list` with
+the JSON text `"held-secret"`, where that is the password, gives an answer
+that holds `held-secret`.
 
-The other ends hold none of it. A helper ended at its limit is told by a fixed
-text, and an answer that is not readable by "Credential helper response
-malformed", with neither the output nor the parser's words.
+The test shows that the parser repeats it, and leaves this case out:
+`a_credential_that_a_registry_repeats_is_not_in_its_words` holds the same body
+from a realm to `(the credential)`, and passes over `Basic` with `200 OK` by a
+`continue`.
 
-### 2. A configuration of a wrong form is read otherwise under an end
+`versions` quotes a tag that it cannot read, which is text of the registry's
+in the same way.
 
-`within` takes `credHelpers` and `credsStore` out of the file before
-`docker_credential` reads it, so their form is held by nothing:
+The mend is that every word made from an answer's body goes through
+`Answered::without`, with a test of a `200 OK` under `Basic` through one of
+these reads. The two reads by digest need none, since their bytes are held to
+the digest first.
 
-| The file | The crate | `within` |
-|---|---|---|
-| `credsStore` that is no text, as `5` | unreadable | no credential, so the registry is asked with none |
-| `credHelpers` that is no table, or with a value that is no text | unreadable | passed over |
-| `auths` of a wrong form, beside the registry's own helper | unreadable | the helper is asked |
+The risk is small: the registry has the credential already, and has to send it
+back in place of a list. It is a finding since the requirement says "no
+answer", and since the run's output can be read by more people than the
+registry's.
 
-The apply's own reads, which have no end, then answer one thing and a tool's
-another for the same file.
-
-Two ends differ and need no mend. A helper that is not there is unreadable in
-both, in other words. One that answers without reading its input can be an
-error in the crate, and is taken here.
-
-The rest is the same by the code of both: the registry's own helper first and
-an empty name of one passed over, then the file's identity token, `auth` and
-the user with a password, and then the helper of every registry; an entry
-under another spelling, which the crate itself still finds; `<token>` as an
-identity token; an empty answer, which is malformed; and a file that is no
-JSON, which is unreadable. The tests hold the two helpers, an `auth` in the
-file, `<token>` and no entry, and not the other spelling, an identity token in
-the file, the empty answer or the file that is no JSON.
-
-### 3. The design says that a short line says no key, and one can
-
-Decision 5 says "A shorter line is in words that say no key". The last line of
-a private key in base64 can have fewer than eight characters, and
-`untold_words_hold_no_line_of_a_key_of_three_lines` shows that such a line
-stays. What follows is not said: where a program prints that line alone, up to
-seven characters of the key are in the run's output. The design is to say so,
-and why it is taken: a part so short is found in common words. The comment on
-`LINE` in `profiles/tools/mod.rs` says the same as the design, and the
-requirement's title, "No line of a tool's key is in the run's output", says
-more than its text.
+This is read in the code. No test was run to show it.
 
 ## What holds
 
-- **A pipe held after the exit.** `fed_within` waits for the output on a
-  channel, to the limit and no longer. At the limit the group is ended before
-  its leader is reaped, so the process that holds the pipe ends, and the
-  reading threads with it. The input is written on a thread of its own, so a
-  helper that reads nothing holds nothing, and the write ends with it. A tool's
-  key is never fed: it is in a variable or a file. A process that left the
-  group is not ended, and its thread is not waited for.
-- **One end for one read.** `End` holds a moment. Each request, a token's, a
-  second page and a second try among them, asks what is left until it. A
-  redirect is followed inside one request, and `ureq` 3.5.0 keeps the start of
-  its global limit over each redirect and the body. Only the opener that
-  `Bound::here` makes sets an end, so an apply's own reads have none.
-- **The bound of four minutes.** The files and the tool have a limit each, and
-  `tries` begins no wait that would pass it and hands each try what is left. A
-  tool that fails at once is given up after about 31 seconds. Files kept from
-  a state before cost nothing, so the bound for that state is one minute for
-  each tool.
-- **A key's longer lines** are taken out, the longest first, and the whole key
-  whatever its length.
-- **The findings of the report before.** An address is looked at before a key
-  is read, and the version's files have a minute of their own.
+- **A credential helper's words.** `unfound` names a helper that failed and
+  nothing that it printed, for the lookup with an end and for the one with
+  none. "credentials not found" still means no credential. The other errors of
+  `docker_credential` 1.4.0 are fixed texts. The line of a tool that was told
+  nothing is tested for it.
+- **One reading of the Docker configuration.** `within` holds `credsStore` and
+  `credHelpers` to the forms of the crate, and has the crate read `auths`
+  before any helper is run. The order is the crate's: the registry's own
+  helper, the file's entry, the helper of every registry. The test holds the
+  wrong forms, another spelling, an identity token, an empty helper's name, an
+  empty answer and a file that is no JSON.
+- **A registry's refusal.** The words of a registry and of a realm that refuse
+  a request hold neither the header's value, nor the password, nor an identity
+  token, plain or as the form encodes it.
+- **A short line of a key.** Decision 5, the requirement's title and the
+  comment on `LINE` say that a line of seven characters or fewer stays, and
+  why.
+- **The findings before those.** Nothing that changed since `34a584a10`
+  touches the telling, the limits or the core. Those parts were read again in
+  `profiles/tools/mod.rs`, `program.rs` and `run.rs`, and hold as that report
+  says.
 
 ## The checks
 
 - `sluice exec bolt/timber-tells-other-tools-of-its-versions-and-deploys`,
-  once with no command after it, on a clean tree at `be695e03a`: exit 0,
+  once with no command after it, on a clean tree at `42e6896bf`: exit 0,
   "passed: 28 tasks (23 replayed)". It left out the three `cli:dist-*`
-  archives and `site:release`, which run only in the forge. No code changed
-  since, so it was not run again.
-- The findings are read in the code, and no test was run to show them.
-- The binary tier and the live test on GitHub were not run here.
+  archives and `site:release`, which run only in the forge.
+- The binary tier and the live test on GitHub were not run here. The tasks say
+  that the binary tier's tests were run by hand.
 
 ## OpenSpec
 
-- `openspec instructions apply --json`: 49 of 49 tasks, `all_done`.
+- `openspec instructions apply --json`: 56 of 56 tasks, `all_done`.
 - `openspec validate --strict`: the change is valid.
