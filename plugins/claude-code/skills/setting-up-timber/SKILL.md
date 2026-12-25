@@ -218,9 +218,9 @@ deploy from `TIMBER_STATE` (`started`, `succeeded` or `failed`),
 value. `TIMBER_WHY` is a line of timber's own, the step that failed and how
 it ended: the words of the target's program are in the run's output alone.
 timber tries for a minute for each state, so the program must stand
-being run twice with the same variables. The version's files have a minute
-of their own before it: where they are not read in it, the program is not
-run for that state, and the run names the files.
+being run twice with the same variables. The version's files are read in a
+minute of their own before it: where they are not, the program is not run
+for that state, and the run says so. Tools are told one after another.
 
 **`[adapters.<name>]`.** The repository's own definition of an adapter:
 the program the apply runs, as a list of runs with no shell, its

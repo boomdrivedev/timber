@@ -602,10 +602,11 @@ still runs when the minute is over is ended, with each process it started.
 So a program must stand being run twice with the same variables: a try that
 failed may have reached the tool.
 
-The version's files, in `TIMBER_FILES`, are written before the program first
-runs, and have a minute of their own. Where they are not read in it, the
-program is not run for that state, the run names the files as why, and the
-next state waits for the same read.
+The version's files, in `TIMBER_FILES`, are read before the program first
+runs, in a minute of their own. Where they are not read in it, the program is
+not run for that state, the run says so, and the next state reads them again.
+Tools are told one after another, so each can hold a deploy for two minutes at
+most for one state.
 
 No tool changes a deploy. Where a tool took nothing, the version is deployed,
 the report is signed, and the answer and the exit are as they would be. The
@@ -615,6 +616,11 @@ words, and no later run tells it:
 ```console
 timber apply: tracker was not told that the deploy of 1.2.0 to site/production started: 503
 ```
+
+Where a tool took `started` and not how the deploy ended, the line adds that
+it still shows the deploy as started. timber takes the tool's key out of those
+words, the whole of it and each of its longer lines, but not another form of
+it, such as base64, so a program must not print its key.
 
 The key is read from the installation's place, apart from the keys of the
 deploy: no report names it, and the target is not handed it. Where it is
