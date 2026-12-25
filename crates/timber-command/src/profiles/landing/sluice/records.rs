@@ -4,8 +4,14 @@
 //! from a pool, whose payload is an in-toto statement of one run. Its
 //! subjects are the run's results and their files: for each result, one
 //! named `<check>@<system>` with the key as its sha256 digest, then one for
-//! each file that the result names ([`files`]). Its predicate holds each
-//! result, the signer's claims of the run, and its combination.
+//! each file that the result names ([`files`](super::files)).
+//!
+//! The statement is of one of two types, and each reads to one [`Run`]:
+//! in-toto's Test Result ([`test_result`]), or sluice's own form of before
+//! ([`own`]), whose predicate holds each result, the signer's claims of
+//! the run, and its combination. A signer's ref is only added to, and a
+//! replay rests on a pass that was signed before, so the form of before
+//! stays read.
 //!
 //! Each result of the combination that landed a revision is one verdict,
 //! carrying the record's envelope whole. A result sluice marks replayed
@@ -19,31 +25,27 @@ use std::collections::BTreeMap;
 use std::ffi::OsStr;
 
 use serde::Deserialize;
+use timber_seams::catalogue::TEST_RESULT;
 use timber_seams::{
     BuildId, Check, Envelope, Outcome, SeamError, SeamResult, SignerId, Source, Verdict, IN_TOTO,
 };
 
-use super::files::{self, Files, Pushed};
-use super::{dsse, Sluice};
+use super::files::{Files, Pushed};
+use super::{dsse, own, test_result, Sluice};
 use crate::profiles::run::GIT_REPOSITORY_ENV;
 
 /// The type every in-toto statement names itself by.
-const STATEMENT: &str = "https://in-toto.io/Statement/v1";
-
-/// The predicate type of a sluice run.
-const RUN: &str = "https://agentplot.github.io/sluice/run/v1";
+pub(super) const STATEMENT: &str = "https://in-toto.io/Statement/v1";
 
 /// Where each signer's records are, on the remote.
 pub(super) const RUNS: &str = "refs/sluice/runs/";
 
+/// The type of a statement, read alone and before the rest, since it says
+/// what the rest must be.
 #[derive(Deserialize)]
-struct Statement {
-    #[serde(rename = "_type")]
-    statement: String,
-    subject: Vec<Subject>,
-    #[serde(rename = "predicateType")]
+#[serde(rename_all = "camelCase")]
+struct Typed {
     predicate_type: String,
-    predicate: Run,
 }
 
 /// A subject of a run's statement: a result's check, or a file it names.
@@ -53,32 +55,25 @@ pub(super) struct Subject {
     pub digest: BTreeMap<String, String>,
 }
 
-/// What this profile reads of a run: its results, the system it ran on,
-/// its combination, and whether it pushed the files that its results
-/// name; every other field is sluice's own.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+/// What this profile reads of a run: its combination, the repository's own
+/// name for the system it ran on, its results, and whether it pushed the
+/// files that its results name.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Run {
-    pub results: Vec<RunResult>,
-    pub claims: Claims,
     pub combination: String,
-    #[serde(default)]
+    pub system: String,
+    pub results: Vec<RunResult>,
     pub pushed: Pushed,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+/// A run's result for one check.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct RunResult {
     pub check: String,
     pub key: String,
-    pub outcome: Outcome,
-    #[serde(default)]
-    pub replayed: bool,
-    #[serde(default)]
+    /// What the run observed; none for a replay, which is no observation.
+    pub observed: Option<Outcome>,
     pub files: Files,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub(super) struct Claims {
-    pub system: String,
 }
 
 /// A run record as read: its envelope whole, every signature found under
@@ -106,11 +101,15 @@ pub(super) fn found(remote: &str, signer: &str, path: &str) -> String {
 /// The record `bytes` hold, found under `signer`'s ref at `path` on
 /// `remote`; unreadable naming the ref and the path, with the parser's
 /// words, when they are neither a bare DSSE envelope nor a bundle of
-/// [`dsse::BUNDLE`] holding one, the envelope holds no run's statement, or
-/// the run breaks sluice's form of the files that it names ([`files`]).
-/// sluice writes no such file, so one is a record changed by hand, which
-/// is never answered as no verdict
+/// [`dsse::BUNDLE`] holding one, the envelope holds no run's statement, the
+/// statement is of neither type that a run is signed under, or the run
+/// breaks its form ([`own`], [`test_result`], [`files`](super::files)).
+/// sluice writes no such file, so one is a record changed by hand, which is
+/// never answered as no verdict
 /// (absent-refused-and-unreadable-are-three-answers).
+///
+/// A statement whose type does not read is read as sluice's own form, whose
+/// reader says what is wrong with it.
 pub(super) fn record(
     source: &Source,
     remote: &str,
@@ -126,35 +125,42 @@ pub(super) fn record(
                 envelope.payload_type
             ));
         }
-        let statement: Statement = serde_json::from_slice(&envelope.payload)
-            .map_err(|e| format!("the envelope holds no run's statement: {e}"))?;
-        if statement.statement != STATEMENT {
-            return Err(format!(
-                "the statement is {}, not {STATEMENT}",
-                statement.statement
-            ));
-        }
-        if statement.predicate_type != RUN {
-            return Err(format!(
-                "the statement's predicate is {}, not a run",
-                statement.predicate_type
-            ));
-        }
-        let run = statement.predicate;
-        if files::subjects(&run)? != statement.subject {
-            return Err("the statement's subjects are not its results and their files".into());
-        }
+        let payload = envelope.payload.as_slice();
+        // The bytes after the statement are for the reader of its type to
+        // refuse, so they are not looked at here.
+        let typed = Typed::deserialize(&mut serde_json::Deserializer::from_slice(payload)).ok();
+        let run = match typed.as_ref().map(|typed| typed.predicate_type.as_str()) {
+            Some(TEST_RESULT) => test_result::read(payload)?,
+            Some(own::RUN) | None => own::read(payload)?,
+            Some(other) => return Err(of_another_type(other)),
+        };
         Ok(Record { envelope, run })
     };
     read().map_err(|why| SeamError::unreadable(source, found(remote, signer, path), Some(why)))
 }
 
-/// The verdict `result` of the record `held` is.
-fn verdict(remote: &str, held: &Held, result: &RunResult) -> Verdict {
+/// Refuses a statement whose `_type`, `statement`, is not in-toto's.
+pub(super) fn is_in_totos(statement: &str) -> Result<(), String> {
+    if statement == STATEMENT {
+        return Ok(());
+    }
+    Err(format!("the statement is {statement}, not {STATEMENT}"))
+}
+
+/// Why a statement of the type `other`, neither of the two, is no run.
+pub(super) fn of_another_type(other: &str) -> String {
+    format!(
+        "the statement's predicate is {other}, and must be {TEST_RESULT} or {}",
+        own::RUN
+    )
+}
+
+/// The verdict that `result` of the record `held` is, observed as `outcome`.
+fn verdict(remote: &str, held: &Held, result: &RunResult, outcome: Outcome) -> Verdict {
     Verdict {
         check: Check::new(result.check.clone()),
         build: BuildId::new(result.key.clone()),
-        outcome: result.outcome,
+        outcome,
         signer: SignerId::new(held.signer.clone()),
         envelope: held.record.envelope.clone(),
         found: found(remote, &held.signer, &held.path),
@@ -182,10 +188,9 @@ pub(super) fn verdicts(
             continue;
         }
         for result in &run.results {
-            if result.replayed {
-                replayed.push((result.key.as_str(), run.claims.system.as_str()));
-            } else {
-                verdicts.push(verdict(remote, held, result));
+            match result.observed {
+                Some(outcome) => verdicts.push(verdict(remote, held, result, outcome)),
+                None => replayed.push((result.key.as_str(), run.system.as_str())),
             }
         }
     }
@@ -195,13 +200,12 @@ pub(super) fn verdicts(
     let all = all()?;
     for (key, system) in replayed {
         for held in &all {
-            if held.record.run.claims.system != system {
+            if held.record.run.system != system {
                 continue;
             }
             for result in &held.record.run.results {
-                let ran_and_passed =
-                    !result.replayed && result.key == key && result.outcome == Outcome::Pass;
-                let carried = verdict(remote, held, result);
+                let ran_and_passed = result.key == key && result.observed == Some(Outcome::Pass);
+                let carried = verdict(remote, held, result, Outcome::Pass);
                 if ran_and_passed && !verdicts.contains(&carried) {
                     verdicts.push(carried);
                 }
@@ -323,7 +327,8 @@ pub(super) mod tests {
     use serde_json::{json, Value};
     use timber_seams::Seam;
 
-    use super::super::fixtures::{NAMED, NAMED_STATEMENT, POOL};
+    use super::super::fixtures::{NAMED, NAMED_STATEMENT, POOL, TEST_RESULT_STATEMENT};
+    use super::super::own::RUN;
     use super::*;
 
     const REMOTE: &str = "origin";
@@ -373,7 +378,12 @@ pub(super) mod tests {
 
     /// `statement` in a host's envelope, signed with a key named `keyid`.
     pub fn signed(statement: &Value, keyid: &str) -> Vec<u8> {
-        let payload = serde_json::to_vec(statement).unwrap();
+        signed_payload(&serde_json::to_vec(statement).unwrap(), keyid)
+    }
+
+    /// `payload`, the bytes of a statement, in a host's envelope, signed with
+    /// a key named `keyid`.
+    pub fn signed_payload(payload: &[u8], keyid: &str) -> Vec<u8> {
         serde_json::to_vec(&json!({
             "payload": STANDARD.encode(payload),
             "payloadType": IN_TOTO,
@@ -388,11 +398,56 @@ pub(super) mod tests {
         signed(&statement(combination, system, results), keyid)
     }
 
+    /// The run of [`run`] as in-toto's Test Result, for results that name no
+    /// file.
+    fn run_as_a_test_result(
+        combination: &str,
+        system: &str,
+        results: &[Value],
+        keyid: &str,
+    ) -> Vec<u8> {
+        let name = |r: &Value| format!("{}@{system}", r["check"].as_str().unwrap());
+        let ran = |outcome: &str| -> Vec<String> {
+            let ran = results.iter().filter(|r| r["replayed"] != true);
+            ran.filter(|r| r["outcome"] == outcome).map(name).collect()
+        };
+        let mut statement = statement(combination, system, results);
+        for (subject, result) in statement["subject"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .zip(results)
+        {
+            if result["replayed"] == true {
+                subject["annotations"] = json!({ "replayed": true });
+            }
+        }
+        let failed = ran("fail");
+        statement["predicateType"] = json!(TEST_RESULT);
+        statement["predicate"] = json!({
+            "result": if failed.is_empty() { "PASSED" } else { "FAILED" },
+            "configuration": [
+                { "name": "combination", "digest": { "gitCommit": combination } },
+                { "name": "executor", "content": "cHJvY2Vzcw==" },
+            ],
+            "passedTests": ran("pass"),
+            "warnedTests": [],
+            "failedTests": failed,
+        });
+        signed(&statement, keyid)
+    }
+
     /// Why `statement`, signed, does not read, once the refusal is seen to
     /// name its record; or the run it holds.
     pub fn read(statement: &Value) -> Result<Run, String> {
+        read_payload(&serde_json::to_string(statement).unwrap())
+    }
+
+    /// [`read`] of a statement by its text, which can name a member twice.
+    pub fn read_payload(payload: &str) -> Result<Run, String> {
         let path = "c0ffee/linux-x64/0123456789abcdef.json";
-        match record(&source(), REMOTE, "box", path, &signed(statement, "k")) {
+        let bytes = signed_payload(payload.as_bytes(), "k");
+        match record(&source(), REMOTE, "box", path, &bytes) {
             Ok(record) => Ok(record.run),
             Err(SeamError::Unreadable(u)) => {
                 assert_eq!(u.source, source());
@@ -570,6 +625,69 @@ pub(super) mod tests {
         );
     }
 
+    /// A replay in either form is carried as the one pass on its key and its
+    /// system, signed in the other form, with that pass's own envelope. A
+    /// pass on another system, and a Test Result of another combination
+    /// under the landing's path, give nothing.
+    #[test]
+    fn a_replay_rests_on_a_pass_in_either_form() {
+        type Form = fn(&str, &str, &[Value], &str) -> Vec<u8>;
+        let forms: [(Form, Form); 2] = [(run_as_a_test_result, run), (run, run_as_a_test_result)];
+        let ran = [result("app:test", "4863a9af", "pass", false)];
+        for (replays, passes) in forms {
+            let replay = held(
+                "box",
+                "c0ffee/linux-x64/1111111111111111.json",
+                &replays(
+                    "c0ffee",
+                    "linux-x64",
+                    &[result("app:test", "4863a9af", "pass", true)],
+                    "SHA256:b0x",
+                ),
+            );
+            let pass = held(
+                "forge",
+                "beef00/linux-x64/2222222222222222.json",
+                &passes("beef00", "linux-x64", &ran, "SHA256:f0rge"),
+            );
+            let elsewhere = held(
+                "forge",
+                "beef00/macos-arm64/3333333333333333.json",
+                &passes("beef00", "macos-arm64", &ran, "SHA256:f0rge"),
+            );
+            let other = held(
+                "box",
+                "c0ffee/linux-x64/4444444444444444.json",
+                &run_as_a_test_result(
+                    "beef00",
+                    "linux-x64",
+                    &[result("app:lint", "6de6b709", "pass", false)],
+                    "SHA256:b0x",
+                ),
+            );
+            let every = vec![replay.clone(), pass.clone(), elsewhere, other.clone()];
+            let read = verdicts(REMOTE, "c0ffee", &[replay, other], || Ok(every)).unwrap();
+            let [carried] = <[Verdict; 1]>::try_from(read).expect("the one pass");
+            assert_eq!(
+                (
+                    carried.check.as_str(),
+                    carried.build.as_str(),
+                    carried.outcome,
+                    carried.signer.as_str(),
+                    carried.found.as_str()
+                ),
+                (
+                    "app:test",
+                    "4863a9af",
+                    Outcome::Pass,
+                    "forge",
+                    "origin refs/sluice/runs/forge:beef00/linux-x64/2222222222222222.json"
+                )
+            );
+            assert_eq!(carried.envelope, pass.record.envelope);
+        }
+    }
+
     /// A pool's bundle and a host's bare envelope of the same statement
     /// and signature read to the same run and the same envelope, but for
     /// the bundle that the pool's signature carries.
@@ -589,10 +707,10 @@ pub(super) mod tests {
         assert_eq!(
             (
                 result.check.as_str(),
-                result.outcome,
-                pool.run.claims.system.as_str()
+                result.observed,
+                pool.run.system.as_str()
             ),
-            ("cli:dist-aarch64-linux", Outcome::Pass, "linux-arm64")
+            ("cli:dist-aarch64-linux", Some(Outcome::Pass), "linux-arm64")
         );
         let mut unbundled = pool.envelope.clone();
         unbundled.signatures[0].material = None;
@@ -621,20 +739,19 @@ pub(super) mod tests {
             .run
             .results
             .iter()
-            .map(|r| (r.check.as_str(), r.outcome, r.replayed, r.files.clone()))
+            .map(|r| (r.check.as_str(), r.observed, r.files.clone()))
             .collect();
         assert_eq!(
             read,
             [
                 (
                     "cli:build",
-                    Outcome::Pass,
-                    false,
+                    Some(Outcome::Pass),
                     serde_json::from_value(named).unwrap()
                 ),
-                ("cli:lint", Outcome::Pass, false, Files::default()),
-                ("cli:test", Outcome::Fail, false, Files::default()),
-                ("site:archive", Outcome::Pass, true, Files::default()),
+                ("cli:lint", Some(Outcome::Pass), Files::default()),
+                ("cli:test", Some(Outcome::Fail), Files::default()),
+                ("site:archive", None, Files::default()),
             ]
         );
         assert_eq!(
@@ -706,6 +823,8 @@ pub(super) mod tests {
     #[test]
     fn a_malformed_record_is_unreadable_naming_its_ref_and_path() {
         let path = "c0ffee/linux-x64/0123456789abcdef.json";
+        let mut later: Value = serde_json::from_str(TEST_RESULT_STATEMENT).unwrap();
+        later["predicateType"] = json!("https://in-toto.io/attestation/test-result/v0.2");
         let cases: Vec<(Vec<u8>, &str)> = vec![
             (b"changed by hand".to_vec(), "the record is not a DSSE envelope"),
             (
@@ -736,6 +855,12 @@ pub(super) mod tests {
                     b["dsseEnvelope"]["signatures"] = json!([signature.clone(), signature]);
                 }),
                 "the bundle's envelope holds 2 signatures, not one",
+            ),
+            (
+                signed(&later, "k"),
+                "the statement's predicate is https://in-toto.io/attestation/test-result/v0.2, \
+                 and must be https://in-toto.io/attestation/test-result/v0.1 or \
+                 https://agentplot.github.io/sluice/run/v1",
             ),
         ];
         for (bytes, why) in cases {

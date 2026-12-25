@@ -1,10 +1,14 @@
 //! The files that a signed run names and its word of whether it pushed
-//! them: the one reader of a result's `files` and a run's `pushed`.
+//! them, held to one form whichever type the run is signed under: the one
+//! reader of a result's `files` and of `pushed`.
 //!
-//! sluice owns this form, and its change
+//! sluice owns this form. Its change
 //! `sluice-reads-a-signed-run-that-names-its-files` fixes it at commit
-//! 905d7231a. A result that ran and passed may name each file that its
-//! check made, by the result's key, with the SHA-256 of the file's bytes
+//! 905d7231a for sluice's own type, whose result holds its `files` and whose
+//! run holds `pushed`. In a Test Result ([`super::test_result`]) a file is
+//! the subject alone, and `pushed` is a mark on the executor. A result that
+//! ran and passed may name each file that its check made, by the result's
+//! key, with the SHA-256 of the file's bytes
 //! (a-pass-names-the-digest-of-each-file-its-check-made). A run that names
 //! a file says whether it pushed its files
 //! (a-run-ends-with-the-push-of-its-cache-entries). The run's statement
@@ -26,10 +30,39 @@ use super::records::{Run, RunResult, Subject};
 #[serde(transparent)]
 pub(super) struct Files(BTreeMap<String, String>);
 
+impl Files {
+    /// Takes the file `name` with its `digest`, the subject after those
+    /// taken before it, for `check`; or refuses one that is named twice or
+    /// out of the byte order of the names. [`subjects`] holds each to the
+    /// rest of the form.
+    pub(super) fn add(&mut self, check: &str, name: &str, digest: &str) -> Result<(), String> {
+        if self.0.contains_key(name) {
+            return Err(format!(
+                "{check} names the file {name} twice, and must name it once"
+            ));
+        }
+        let last = self.0.last_key_value().map(|(last, _)| last.as_str());
+        if let Some(last) = last.filter(|last| *last > name) {
+            return Err(format!(
+                "{check} names the file {name} after {last}, and must name its files in the \
+                 byte order of their names"
+            ));
+        }
+        self.0.insert(name.into(), digest.into());
+        Ok(())
+    }
+}
+
 /// Whether the run pushed the files that it names, where it says.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(transparent)]
 pub(super) struct Pushed(Option<bool>);
+
+impl From<Option<bool>> for Pushed {
+    fn from(said: Option<bool>) -> Pushed {
+        Pushed(said)
+    }
+}
 
 /// The subjects that the statement of `run` must have: for each result in
 /// order, its check's, and then one for each file that it names. Or the
@@ -40,7 +73,7 @@ pub(super) fn subjects(run: &Run) -> Result<Vec<Subject>, String> {
     for result in &run.results {
         held_to_the_form(result)?;
         subjects.push(subject(
-            format!("{}@{}", result.check, run.claims.system),
+            format!("{}@{}", result.check, run.system),
             &result.key,
         ));
         for (file, digest) in &result.files.0 {
@@ -65,11 +98,10 @@ pub(super) fn subjects(run: &Run) -> Result<Vec<Subject>, String> {
 fn held_to_the_form(result: &RunResult) -> Result<(), String> {
     let check = &result.check;
     if let Some(file) = result.files.0.keys().next() {
-        if result.replayed {
-            return Err(format!("{check} was replayed and names the file {file}"));
-        }
-        if result.outcome != Outcome::Pass {
-            return Err(format!("{check} failed and names the file {file}"));
+        match result.observed {
+            None => return Err(format!("{check} was replayed and names the file {file}")),
+            Some(Outcome::Fail) => return Err(format!("{check} failed and names the file {file}")),
+            Some(Outcome::Pass) => {}
         }
     }
     for (file, digest) in &result.files.0 {
@@ -121,6 +153,7 @@ fn subject(name: String, digest: &str) -> Subject {
 mod tests {
     use serde_json::{json, Value};
 
+    use super::super::own;
     use super::super::records::tests::{read, statement};
     use super::*;
 
@@ -159,9 +192,9 @@ mod tests {
         let mut null = plain();
         null["pushed"] = Value::Null;
         for predicate in [plain(), empty, null] {
-            let run: Run = serde_json::from_value(predicate.clone()).unwrap();
+            let run: own::Run = serde_json::from_value(predicate.clone()).unwrap();
             assert_eq!(
-                subjects(&run),
+                subjects(&run.into()),
                 Ok(vec![
                     subject("app:build@linux-x64".into(), KEY),
                     subject("app:test@linux-x64".into(), "6de6b709"),
@@ -173,7 +206,7 @@ mod tests {
             let mut predicate = plain();
             predicate["results"][0]["files"] = files;
             assert!(
-                serde_json::from_value::<Run>(predicate.clone()).is_err(),
+                serde_json::from_value::<own::Run>(predicate.clone()).is_err(),
                 "{predicate}"
             );
         }

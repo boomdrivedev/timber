@@ -26,7 +26,9 @@
 mod commit;
 mod dsse;
 mod files;
+mod own;
 mod records;
+mod test_result;
 
 /// sluice's run records as its signers wrote them, each in one of its two
 /// forms, kept byte for byte.
@@ -68,6 +70,12 @@ mod fixtures {
     /// `crates/sluice/tests/signing/run-with-files/`, change and commit
     /// 905d7231a of sluice.
     pub const NAMED_STATEMENT: &str = include_str!("fixtures/run-with-files/statement.json");
+
+    /// The run of [`NAMED_STATEMENT`] as in-toto's Test Result, signed by
+    /// no signer: a statement in the form that sluice's change
+    /// `sluice-signs-each-run-as-a-test-result` owns. The example that
+    /// sluice signs in that form takes its place.
+    pub const TEST_RESULT_STATEMENT: &str = include_str!("fixtures/test-result/statement.json");
 
     /// The public key of the signer of [`NAMED`].
     pub const NAMED_KEY: &str =

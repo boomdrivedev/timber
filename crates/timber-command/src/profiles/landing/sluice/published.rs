@@ -1,8 +1,9 @@
-//! The verdicts and the version of one signed run in four forms: sluice's
+//! The verdicts and the version of one signed run in five forms: sluice's
 //! example of a run that names its files, that example in a pool's bundle,
-//! that example saying that it did not push them, and that run naming no
-//! file. Each is read by the reader that a publish reads its landing with,
-//! and published over fakes, so a file named, or a word of its push,
+//! that example saying that it did not push them, that run naming no file,
+//! and that run as in-toto's Test Result. Each is read by the reader that a
+//! publish reads its landing with, and published over fakes, so a file
+//! named, a word of its push, or the type that the run is signed under,
 //! changes no verdict and no version.
 
 use std::collections::BTreeMap;
@@ -15,7 +16,7 @@ use timber_seams::{
     Source, Store, Verdict, REPOSITORY_COMPONENT,
 };
 
-use super::fixtures::{NAMED, NAMED_STATEMENT};
+use super::fixtures::{NAMED, NAMED_STATEMENT, TEST_RESULT_STATEMENT};
 use super::records::{self, tests::in_a_pools_bundle, tests::signed};
 
 /// The combination that the example's run names.
@@ -56,13 +57,19 @@ fn naming_no_file() -> Vec<u8> {
     signed(&statement, "k")
 }
 
+/// The run as in-toto's Test Result.
+fn as_a_test_result() -> Vec<u8> {
+    signed(&serde_json::from_str(TEST_RESULT_STATEMENT).unwrap(), "k")
+}
+
 /// Each form of the run, as the record that holds it.
-fn landings() -> [(&'static str, records::Held); 4] {
+fn landings() -> [(&'static str, records::Held); 5] {
     [
         ("the example", NAMED.as_bytes().to_vec()),
         ("its bundle", in_a_pools_bundle(NAMED)),
         ("not pushed", not_pushed()),
         ("naming no file", naming_no_file()),
+        ("a Test Result", as_a_test_result()),
     ]
     .map(|(form, bytes)| {
         let path = format!("{COMBINATION}/linux-x64/0123456789abcdef.json");
