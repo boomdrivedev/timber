@@ -830,8 +830,11 @@ enum Of {
     /// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
     Here,
     /// The policy that a followed publisher landed, which no follower can
-    /// mend: a renamed key is read as made, and any other is unreadable
-    /// (timber-reads-a-renamed-key-as-made-and-refuses-it-where-a-person-writes-it).
+    /// mend: a renamed key is read as made
+    /// (timber-reads-a-renamed-key-as-made-and-refuses-it-where-a-person-writes-it),
+    /// and a key that timber does not know makes the policy unreadable.
+    /// `bound_to` in `[acceptance]` or `[layout]`, which only a channel's
+    /// table names, is refused where its own table is read.
     Followed,
     /// An older revision's, or a checkout's judged apart from its keys: it
     /// reads without the keys that timber does not know.

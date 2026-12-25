@@ -155,11 +155,18 @@ repositories, counted on 2026-12-25, holds either key.
 **A followed publisher's policy** is a third way of asking,
 `Parsed::followed`. The file is the publisher's, so no follower can mend it,
 and it is in force there under the publisher's timber. A renamed key is read
-as made, so the channel binds as the publisher's timber binds it. Each other
-key found refuses it, as in force. A new name beside the old one is such a
-key: a timber of before does not know it, and this one refuses the pair, so
-no publisher whose timber judges keys has such a file in force, and a
-follower counts no move that the publisher refuses.
+as made, so the channel binds as the publisher's timber binds it. A key that
+timber does not know refuses the policy, as in force. A new name beside the
+old one is such a key: a timber of before does not know it, and this one
+refuses the pair, so no publisher whose timber judges keys has such a file in
+force.
+
+`bound_to` in `[acceptance]` or `[layout]`, which only a channel's table
+names, is refused where its own table is read. So in `[acceptance]` it makes
+the acceptance unreadable, and no move counts. In `[layout]` it changes
+nothing, since the check of a followed channel does not read the layout.
+`promotes_from` in either is a key that timber does not know there, and
+refuses the policy.
 
 `keep_days` is read as that many days. It takes a whole number from 0 to
 `u32::MAX`, as today, and any other value stays unreadable, naming
@@ -202,7 +209,7 @@ it takes that one.
 - `BadSoakTime` and `AccessRefusal` carry weir's words. The table and the
   key go before them: `[channels.stable] soak_time: <words>`. Past the hour,
   the words for `access` also say that a yes grants temporary access for at
-  most one hour.
+  most one hour, however long the time written is.
 - A value that is a TOML number hands over its digits and ends `, in quotes`.
   `soak_time` is read as text by serde today, so its two fields take a
   `toml::Value`.

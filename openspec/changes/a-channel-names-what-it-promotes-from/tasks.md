@@ -75,6 +75,8 @@ first, and correct the design where the code has moved.
 - [x] 5.11 Mend what the lint names in the seams after this group. Verify with `sluice exec main -- moon run seams:lint`.
 - [x] 5.12 Mend what the lint names in the parser after this group. Verify with `sluice exec main -- moon run verify:lint`.
 - [x] 5.13 Mend what the lint names in the binary's crate after this group. Verify with `sluice exec main -- moon run command:lint`.
+- [x] 5.14 Say in `followed-moves`, in design 3 and in the comment of `Of::Followed` in `crates/timber-verify/src/policy/mod.rs` that a followed policy refuses a key that timber does not know, and that `bound_to` in `[acceptance]` or `[layout]`, which only a channel's table names, is refused where its own table is read. Test it in `[acceptance]`, which makes the acceptance unreadable, and in `[layout]`, which changes no answer, in `followed/judged/tests.rs`. Verify with `sluice exec main -- moon run verify:test-files -- --lib renamed_key_of_a_followed_policy_`.
+- [x] 5.15 In `crates/timber-seams/src/policy.rs`, tell an access past what the reader can count as past the hour, with why (design 5). Verify with `sluice exec main -- moon run seams:test-files -- --lib policy::tests::length_of_time_access_`.
 
 ## Workflow follow-up
 

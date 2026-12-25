@@ -244,18 +244,19 @@ fn a_bound_channels_version_counts_where_the_bound_channels_move_counts() {
     assert_eq!(followed.moves.len(), 1, "beta's move is none of stable's");
 }
 
-/// The policy that `stable_auto` is, its one channel's table holding the
-/// lines `keys`, followed in place of it: `stable`'s move to what `beta`
-/// held, given.
-fn stable_naming(keys: &str) -> (World, Digest) {
+/// `stable`'s move to what `beta` held, given, followed under `policy`.
+fn stable_under(policy: &str) -> (World, Digest) {
     let (mut world, claim, two) = stable_moved();
     world.moved("beta", &two, None);
     world.records.policies.clear();
-    world.lands(
-        &stable_auto().replace("promotes_from = \"beta\"\n", keys),
-        None,
-    );
+    world.lands(policy, None);
     (world, claim)
+}
+
+/// [`stable_under`] the policy that `stable_auto` is, its one channel's
+/// table holding the lines `keys`.
+fn stable_naming(keys: &str) -> (World, Digest) {
+    stable_under(&stable_auto().replace("promotes_from = \"beta\"\n", keys))
 }
 
 /// A publisher's policy by the name that a key had is read as made: its
@@ -300,6 +301,38 @@ fn renamed_key_of_a_followed_policy_lets_no_unknown_key_through() {
             other => panic!("answered {other:?}, not unreadable"),
         }
     }
+}
+
+/// `bound_to`, which only a channel's table names, is refused of a followed
+/// policy where its own table is read: every move is judged by what
+/// `[acceptance]` requires, so none counts.
+#[test]
+fn renamed_key_of_a_followed_policy_under_acceptance_makes_the_acceptance_unreadable() {
+    let mut world =
+        World::under(&POLICY.replace("[acceptance]\n", "[acceptance]\nbound_to = \"beta\"\n"));
+    let one = world.accepted("0.1.0", 1);
+    let claim = world.moved("beta", &one, None);
+    match world.answer(&claim) {
+        Err(SeamError::Unreadable(u)) => {
+            let said = u.said.unwrap_or_default();
+            assert!(said.contains("[acceptance] names bound_to"), "{said}");
+        }
+        other => panic!("answered {other:?}, not unreadable"),
+    }
+}
+
+/// The check of a followed channel does not read `[layout]`, so `bound_to`
+/// there changes nothing of its answer.
+#[test]
+fn renamed_key_of_a_followed_policy_under_layout_changes_no_answer() {
+    let layout = "[layout]\nrequire = [{ kind = \"provenance\", signers = [\"main\"] }]\n";
+    let answer = |more: &str| {
+        let (world, claim) = stable_under(&format!("{}{layout}{more}", stable_auto()));
+        world.answer(&claim)
+    };
+    let named = answer("bound_to = \"beta\"\n");
+    assert!(named.is_ok(), "{named:?}");
+    assert_eq!(named, answer(""));
 }
 
 #[test]
