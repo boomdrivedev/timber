@@ -58,6 +58,8 @@ timber tells the tool, and GitHub is the first tool it gives.
 - `command-line`: where an apply prints what a tool never took.
 - `actions-workflow`: the job's token where GitHub is told of a deploy.
 - `installation-setup`: the key of a tool is one of the installation's keys.
+- `registry-store`: a credential helper that fails is told with none of what
+  it printed, and a read with an end reads the host's file as any other does.
 - `seam-contracts`: the policy answers the tools that are told, and the
   binding tells them.
 - `seam-fakes`: the fake policy and the fake tools that a test sets.

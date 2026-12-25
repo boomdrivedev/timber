@@ -281,16 +281,22 @@ as started, since no later state corrects it.
 - **WHEN** `tracker` takes `started`, and answers `503` to how the deploy ended
 - **THEN** the run names that state with `503`, and says that `tracker` still shows the deploy as started
 
-### Requirement: No line of a tool's key is in the run's output
+### Requirement: A tool's key and its longer lines are taken out of the tool's words
 
 timber SHALL take the text of a tool's key out of the tool's last words, the
 whole of it and each of its lines of eight characters or more
-(`no-tool-repeats-a-secret-or-a-private-name@05fee066a88b`).
+(`no-tool-repeats-a-secret-or-a-private-name@05fee066a88b`). A shorter line
+of a key SHALL stay, since it is found in common words.
 
 #### Scenario: A key of three lines
 
 - **WHEN** the tool's key is a private key of three lines, and its program fails with the second line on its standard error
 - **THEN** the run's output names what was not told, and holds no line of the key
+
+#### Scenario: A short last line
+
+- **WHEN** the last line of that key is `end`, and its program fails with `bad key: end`
+- **THEN** the run's output holds `bad key: end`
 
 ### Requirement: The key that tells a tool is no key of the deploy
 

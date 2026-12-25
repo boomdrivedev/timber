@@ -185,8 +185,11 @@ had set the end already and only an earlier entry was not marked.
 
 A tool's last words can say its key. The whole of the key is taken out of
 them, and each of its lines of eight characters or more, since a private key
-has several and a program can print one. A shorter line is in words that say
-no key. Another form of the key, such as base64, is not looked for: timber
+has several and a program can print one. A shorter line stays, since a part so
+short is found in common words, and taking it out would break the words that
+say what went wrong. So a program that prints such a line alone, as the last
+line of a private key in base64 can be, shows up to seven characters of the
+key, which give no one the key. Another form of the key, such as base64, is not looked for: timber
 has no list of the forms, and the page says that a program must not print it.
 
 - Not taken: telling in the background while the deploy runs. The states
@@ -220,6 +223,13 @@ helper and each file of a layout is held to it:
 | a request to the registry, its token's among them | the client's own timeout over the whole request, its answer read whole |
 | a credential helper | its process group is ended; its output is read from pipes, since it is a secret |
 | a file of a layout | read in parts, and given up between two |
+
+The client looks the credential up itself where it has an end, and asks
+`docker_credential` where it has none. Both read the file alike: one that the
+crate cannot read is unreadable under an end too, and no helper is run for it.
+A helper that fails is named with nothing that it printed, under either
+lookup, since what it printed can be the registry's secret, which no reader
+of the words could take out.
 
 So the read runs in timber's own thread and is over when its minute is, and
 the command leaves no thread and no process behind. Every other command opens
