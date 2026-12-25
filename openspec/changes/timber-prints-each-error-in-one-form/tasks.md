@@ -79,6 +79,7 @@ design where the code has moved.
 - [x] 10.1 In `crates/timber-command/src/commands/init.rs`, give `--branch=<name>` in `next` and in the words of a file left, for every branch other than `main` (design 4). Let the test that runs the command in `next` hold a name with a dash at its start, one with a space and one with a quote. Verify with `sluice exec main -- moon run command:test-files -- --lib -- init_actions_ error_form_a_file_left_`.
 - [x] 10.2 In `site/src/content/docs/reference/errors.mdx`, give the exit code as the worst of the answers to what was asked, and keep in the table only the commands whose code does not follow from that rule (design 8). Verify with `sluice exec main -- moon run site:test`.
 - [x] 10.3 Run the tests that design 8 names for the first deploy of a site and for each row of that table with `sluice exec main -- moon run command:test-files -- --lib -- a_site_deployed_exits_0_ error_form_of_one_chain_unreadable_ policy_as_text_shows_the_layout_absent_ sync_with_ a_range_holding_ push_with_one_archive_missing_ verify_export_failed_head_ a_key_or_a_sign_in_missing_`.
+- [x] 10.4 In the row of `timber sync` in `site/src/content/docs/reference/errors.mdx` and in the table of design 8, say that a layout left as it was adds the code of the `error` in its `because`. Verify with `sluice exec main -- moon run command:test-files -- --lib -- sync_whose_layout_cannot_be_refreshed_`.
 
 ## Workflow follow-up
 
