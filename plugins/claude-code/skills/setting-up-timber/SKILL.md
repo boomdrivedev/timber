@@ -241,11 +241,15 @@ run says what was not sent.
 
 A `[adapters.<name>.tells.deployment]` program is run as written, with no
 shell, in the checkout. It reads the
-deploy from `TIMBER_STATE` (`started`, `succeeded` or `failed`),
+deploy from `TIMBER_STATE` (`started`, `succeeded`, `failed` or `inactive`),
 `TIMBER_INSTALLATION`, `TIMBER_CHANNEL`, `TIMBER_VERSION`, `TIMBER_DRIVE`,
 `TIMBER_ADDRESS`, `TIMBER_RUN`, `TIMBER_WHY` and `TIMBER_ISSUES`, the keys of
 the version's issues with a space between, each unset where it has no value.
 `TIMBER_WHY` is a line of timber's own, the step that failed and how it ended: the words of the target's program are in the run's output alone.
+`inactive` comes after `succeeded`, for the version that ran before from the
+same channel: `TIMBER_VERSION`, `TIMBER_TAG`, `TIMBER_INDEX` and
+`TIMBER_ISSUES` are that version's, and `TIMBER_FILES` is unset. A tool with
+no such state exits zero for it.
 timber tries for a minute for each state, so the program must stand
 being run twice with the same variables. The version's files are read in a
 minute of their own before it: where they are not, the program is not run

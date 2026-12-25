@@ -584,15 +584,16 @@ credential = "TRACKER"             # the key's name in the installation's place
 | `credentials` | where the program takes a key: `value`, the key's text in a variable, or `path`, the path of a file in memory that holds it |
 | `credential` | where the program takes a key: the variable that the key is handed in |
 
-A deploy of `site/production` runs `tracker deploys add` twice: as it starts,
-and once it succeeded or failed. Each run is in the checkout, with no shell
+A deploy of `site/production` runs `tracker deploys add` as it starts, and
+once it succeeded or failed. Where it succeeded and replaced another version,
+the program runs once more, for the version before. Each run is in the checkout, with no shell
 and no terminal, whether a job, a host or a person makes the deploy. It sees
 [what an apply's run sees](#what-a-run-sees), with these beside
 `TIMBER_VERSION` and the others there:
 
 | variable | what |
 |---|---|
-| `TIMBER_STATE` | `started`, `succeeded` or `failed` |
+| `TIMBER_STATE` | `started`, `succeeded`, `failed` or `inactive` |
 | `TIMBER_INSTALLATION` | `<component>/<installation>`, with the component `repository` where none is declared |
 | `TIMBER_CHANNEL` | the channel that the installation follows |
 | `TIMBER_DRIVE` | the drive that the deploy is recorded in |
@@ -607,6 +608,15 @@ commits name no issue, nor where they cannot be read, which the run says.
 `the target's apply ended with exit code 3 (site/production)`, and GitHub
 shows the same line. It holds no word of the target's program, which may say
 a key: those words are in the output of the run, where `TIMBER_RUN` leads.
+
+Once `1.2.0` succeeded on `site/production`, the program is told `inactive`
+for the version that ran there before from the same channel, such as `1.1.0`.
+`TIMBER_VERSION`, `TIMBER_TAG`, `TIMBER_INDEX` and `TIMBER_ISSUES` are then
+those of `1.1.0`, `TIMBER_FILES` is not set, and nothing names `1.2.0`. The
+version before is the one that the installation's newest report names, so a
+version whose deploy failed is none. A first deploy tells no `inactive`, nor
+does the same version applied again. A tool that has no such state can exit
+zero for it.
 
 timber tries for a minute to tell a tool of one state. A program that exits
 other than zero is run again, after 1, 2, 4, 8 and 16 seconds, and one that
@@ -628,6 +638,9 @@ words, and no later run tells it:
 ```console
 timber apply: tracker was not told that the deploy of 1.2.0 to site/production started: 503
 ```
+
+For `inactive` the line names the version before:
+`tracker was not told that 1.1.0 is inactive on site/production: 503`.
 
 Where a tool took `started` and not how the deploy ended, the line adds that
 it still shows the deploy as started. timber takes the tool's key out of those

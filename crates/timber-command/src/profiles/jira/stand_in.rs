@@ -860,7 +860,7 @@ mod tests {
     fn client(jira: &Jira) -> Key {
         let client = Secret::new(CLIENT.as_bytes().to_vec());
         let client = Credential::read(&client, "").ok().unwrap();
-        jira.client().token(&client, WITHIN).ok().unwrap()
+        jira.client().token(&client, None, WITHIN).ok().unwrap()
     }
 
     fn bulk() -> String {

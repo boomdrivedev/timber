@@ -15,7 +15,7 @@ use super::gh::Payload;
 use super::scripted::{Scripted, Wrong};
 use super::*;
 use crate::profiles::run::stand_in::StandIn;
-use crate::profiles::tools::tests::{bound, deploy, tellers};
+use crate::profiles::tools::tests::{bound, deploy, inactive, tellers};
 
 // Requirement: Only an installation that anyone can open is shown on GitHub
 
@@ -249,6 +249,21 @@ fn deployment_that_succeeded_leaves_the_earlier_ones_inactive_and_others_as_they
         ["INACTIVE", "INACTIVE", "FAILURE", "INACTIVE", "ACTIVE", "ACTIVE", "ACTIVE", "ACTIVE"]
     );
     assert!(github.statuses(3).is_empty() && github.statuses(4).is_empty());
+}
+
+/// The earlier ones are inactive since `succeeded`, so the state asks nothing.
+#[test]
+fn deployment_replaced_is_told_by_no_request_of_its_own() {
+    let github = Scripted::default();
+    github.holds(OF, "site-v1.1.0", Some(payload("1.1.0")), "ACTIVE");
+    let mut telling = telling(&github);
+    told(&mut telling, &DeployState::Started).unwrap();
+    told(&mut telling, &DeployState::Succeeded).unwrap();
+    let held = (github.states(), github.statuses(1), github.statuses(2));
+    github.goes_wrong(Wrong::Status);
+    told(&mut telling, &inactive(Ok(vec![]))).unwrap();
+    let after = (github.states(), github.statuses(1), github.statuses(2));
+    assert_eq!(after, held);
 }
 
 #[test]

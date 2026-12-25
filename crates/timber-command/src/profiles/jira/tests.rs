@@ -54,7 +54,7 @@ fn client_sends_a_key_to_its_own_hosts_alone() {
     let jira = Jira::with(&[]);
     let client = jira.client();
     let account = read(ACCOUNT).basic(SITE);
-    let token = client.token(&read(CLIENT), WITHIN).ok().unwrap();
+    let token = client.token(&read(CLIENT), None, WITHIN).ok().unwrap();
     let asked = jira.asked().len();
     for (host, key) in [("other.example", &account), (SITE, &token)] {
         let refused = client.ask(&get(host, PROJECT, Some(key))).unwrap_err();
@@ -72,7 +72,10 @@ fn client_sends_a_key_to_its_own_hosts_alone() {
 fn client_reads_the_clouds_id_with_no_key_and_asks_a_token_of_one_host() {
     let jira = Jira::with(&[]);
     assert_eq!(jira.client().cloud_id(SITE, WITHIN).as_deref(), Ok(CLOUD));
-    jira.client().token(&read(CLIENT), WITHIN).ok().unwrap();
+    jira.client()
+        .token(&read(CLIENT), None, WITHIN)
+        .ok()
+        .unwrap();
     let asked = jira.asked();
     assert_eq!(asked[0].header("authorization"), None);
     assert_eq!(asked[1].path, format!("/{API}/oauth/token"));
@@ -202,25 +205,33 @@ fn credential_that_an_answer_repeats_is_told_by_its_status() {
         r"\u0068eld/secret",
         encoded.as_str(),
     ] {
-        for body in [
+        let bodies = [
             format!(r#"{{"errorMessages":["denied for {held}"]}}"#),
             format!(r#"{{"message":"denied","{held}":1}}"#),
             format!("<html>{held}</html>"),
-        ] {
+        ];
+        let statuses = [
+            (200, "200 OK"),
+            (400, "400 Bad Request"),
+            (401, "401 Unauthorized"),
+        ];
+        for (body, (status, named)) in bodies.iter().flat_map(|b| statuses.map(|s| (b, s))) {
             let served = Loopback::start({
                 let body = body.clone();
-                move |_| (400, body.clone())
+                move |_| (status, body.clone())
             });
             let client = Client::over(served.address());
             let answered = client.ask(&get(SITE, PROJECT, Some(&key))).unwrap();
             // Only JSON has escapes to read. A page that writes them is no
             // Jira answer, and none of a page is shown.
             if body.starts_with('<') && held.contains('\\') {
-                assert_eq!(answered.said(), "400 Bad Request", "{body}");
+                assert_eq!(answered.said(), named, "{body}");
                 continue;
             }
-            let unshown = "400 Bad Request, and the answer repeats the credential it was sent, \
-                           so its text is not shown";
+            let unshown = format!(
+                "{named}, and the answer repeats the credential it was sent, so its text is not \
+                 shown"
+            );
             assert_eq!(answered.said(), unshown, "{body}");
             assert_eq!(answered.read::<Vec<u8>>().unwrap_err(), unshown, "{body}");
         }
@@ -249,7 +260,7 @@ fn credential_and_its_token_are_in_no_words() {
     let client = Client::over(served.address());
     let credential = read("held-id:held-secret");
     let refused = |status: &str| {
-        let why = client.token(&credential, WITHIN).err().unwrap();
+        let why = client.token(&credential, None, WITHIN).err().unwrap();
         assert!(
             why.starts_with(&format!("the token for deployments: {status}")),
             "{why}"
@@ -258,7 +269,7 @@ fn credential_and_its_token_are_in_no_words() {
     };
     refused("403 Forbidden, and the answer repeats");
     refused("200 OK, and the answer holds no token");
-    let key = client.token(&credential, WITHIN).ok().unwrap();
+    let key = client.token(&credential, None, WITHIN).ok().unwrap();
     for _ in 0..2 {
         let answered = client.ask(&get(API, "/bulk", Some(&key))).unwrap();
         assert!(!answered.said().contains("held-"), "{}", answered.said());

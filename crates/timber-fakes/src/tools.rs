@@ -20,16 +20,19 @@ pub enum ToolsOp {
     Open,
     Tell,
     Untold,
+    BeforeUnread,
 }
 
 /// The words of each tool that takes nothing and of each that is told of no
-/// deploy, each key handed, and what was not told.
+/// deploy, each key handed, what was not told, and each deploy whose version
+/// before could not be read.
 #[derive(Clone, Debug, Default)]
 pub struct ToolsState {
     takes_nothing: BTreeMap<IntegrationName, String>,
     left_out: BTreeMap<IntegrationName, String>,
     handed: BTreeMap<IntegrationName, BTreeMap<CredentialName, Secret>>,
     untold: Vec<Untold>,
+    before_unread: Vec<Untold>,
 }
 
 /// The tools in memory.
@@ -80,6 +83,11 @@ impl FakeTools {
     /// What was not told, in order.
     pub fn untold_lines(&self) -> Vec<Untold> {
         self.state().untold.clone()
+    }
+
+    /// Each tool that was not told which version a deploy replaced, in order.
+    pub fn befores_unread(&self) -> Vec<Untold> {
+        self.state().before_unread.clone()
     }
 
     /// The keys that `integration`'s tool was handed, which the record of
@@ -149,6 +157,14 @@ impl Tools for FakeTools {
         // A record alone, whose answer nothing reads.
         let _ = self.ask(ToolsOp::Untold, json!(untold), "nothing", |state, _| {
             state.untold.push(untold.clone());
+            Ok(())
+        });
+    }
+
+    fn before_unread(&self, untold: &Untold) {
+        let given = json!(untold);
+        let _ = self.ask(ToolsOp::BeforeUnread, given, "nothing", |state, _| {
+            state.before_unread.push(untold.clone());
             Ok(())
         });
     }
@@ -277,6 +293,34 @@ mod tests {
         tools.untold(&untold);
         assert_eq!(tools.untold_lines(), [untold]);
         assert_eq!(tools.calls()[0].op, ToolsOp::Untold);
+    }
+
+    #[test]
+    fn the_fake_tools_record_the_version_before_told_and_unread() {
+        let tools = FakeTools::new();
+        let none = || Ok(Given::none());
+        let mut telling = tools.open(&tracker(), &deploy(), &none).unwrap();
+        let before = timber_seams::Before {
+            version: Version::new("1.1.0"),
+            index: Digest::of(b"before"),
+            tag: "v1.1.0".into(),
+            issues: Ok(vec![]),
+        };
+        let before = Box::new(before);
+        telling.tell(&DeployState::Inactive { before }).unwrap();
+        assert_eq!(tools.told()[0].1, "inactive");
+        let told = tools.calls().pop().unwrap().given;
+        assert_eq!(told["state"]["before"]["version"], "1.1.0");
+        let unread = Untold {
+            integration: IntegrationName::new("tracker"),
+            installation: live(),
+            version: Version::new("1.2.0"),
+            state: None,
+            why: "the drive store is away".into(),
+        };
+        tools.before_unread(&unread);
+        assert_eq!(tools.befores_unread(), [unread]);
+        assert!(tools.untold_lines().is_empty());
     }
 
     /// The calls of two fakes sort into the order in which they were asked.

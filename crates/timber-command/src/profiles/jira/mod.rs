@@ -322,8 +322,14 @@ impl Client {
 
     /// A key made with `credential`, the id and the secret of a client of the
     /// site's, which [`API`] alone is sent and which ends by itself in some
-    /// minutes.
-    pub(crate) fn token(&self, credential: &Credential, within: Duration) -> Result<Key, String> {
+    /// minutes. It holds back `over` too, the token that Jira took no more,
+    /// where there was one, since an answer can still repeat that.
+    pub(crate) fn token(
+        &self,
+        credential: &Credential,
+        over: Option<&Key>,
+        within: Duration,
+    ) -> Result<Key, String> {
         #[derive(Deserialize)]
         struct Token {
             access_token: String,
@@ -342,7 +348,11 @@ impl Client {
             })),
             within,
         };
-        let answered = self.sent(&ask, credential.sent())?;
+        let mut sent = credential.sent();
+        if let Some(over) = over {
+            sent.and(&over.sent);
+        }
+        let answered = self.sent(&ask, sent.clone())?;
         if !answered.is_taken() {
             return Err(format!("{NAMED}: {}", answered.said()));
         }
@@ -357,7 +367,6 @@ impl Client {
             let status = status_line(answered.status);
             format!("{NAMED}: {status}, and the answer holds no token")
         })?;
-        let mut sent = credential.sent();
         sent.and(&Sent::of([token.clone()]));
         Ok(Key {
             hosts: vec![API.into()],

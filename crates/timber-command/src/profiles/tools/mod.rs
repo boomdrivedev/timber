@@ -24,8 +24,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use timber_seams::{
-    CredentialName, Deploy, DeployState, Given, RepositoryName, SeamError, SeamResult, Secret,
-    Stores, Telling, ToolTold, Tools, Untold,
+    CredentialName, Deploy, DeployState, Given, IntegrationName, RepositoryName, SeamError,
+    SeamResult, Secret, Stores, Telling, ToolTold, Tools, Untold, Version,
 };
 
 use crate::credentials::sign_in::trimmed;
@@ -77,11 +77,11 @@ impl Tellers {
 /// How one tool is told one state, once: what a try answers is the tool's
 /// last words. Each try ends within `left`, the time that it has.
 pub(crate) trait Told {
-    /// Has what the tool is told with at hand, or answers that the tool is
-    /// told nothing of the state, and why. It comes before each state and
+    /// Has what the tool is told `state` with at hand, or answers that the
+    /// tool is told nothing of it, and why. It comes before each state and
     /// ends within `left`, a time of its own, so none of the tool's is spent
     /// on it.
-    fn ready(&mut self, _: &dyn Fn() -> Duration) -> Result<(), String> {
+    fn ready(&mut self, _: &DeployState, _: &dyn Fn() -> Duration) -> Result<(), String> {
         Ok(())
     }
 
@@ -107,16 +107,18 @@ struct Tried<'a> {
 impl Telling for Tried<'_> {
     fn tell(&mut self, state: &DeployState) -> Result<(), String> {
         let (clock, limits) = (self.bound.clock.as_ref(), &self.bound.limits);
-        let told = tries(limits, clock, |left| self.told.ready(left))
+        let told = tries(limits, clock, |left| self.told.ready(state, left))
             .and_then(|()| tries(limits, clock, |left| self.told.told(state, left)));
         if *state == DeployState::Started {
             self.started = told.is_ok();
             return told.map_err(|why| without(self.key.as_ref(), &why));
         }
-        // No state comes after this one, so what the tool shows stays.
+        // No later state says how this deploy ended, so what the tool shows
+        // of it stays. `inactive` is of the version before.
+        let ends = !matches!(state, DeployState::Inactive { .. });
         told.map_err(|why| {
             let why = without(self.key.as_ref(), &why);
-            match self.started && !self.told.shows_the_end() {
+            match ends && self.started && !self.told.shows_the_end() {
                 true => format!("{why}; it still shows the deploy as started"),
                 false => why,
             }
@@ -137,13 +139,10 @@ impl Tools for Tellers {
             Some(tell) => {
                 let key = key()?;
                 let secret = text(&key);
-                let program = Program::of(bound, tell, deploy, key)?;
-                if let Err(not) = deploy.version.issues() {
-                    bound.say(&format!(
-                        "{} was told no issues of {}: {not}",
-                        tool.integration,
-                        deploy.version.version()
-                    ));
+                let program = Program::of(bound, tool, tell, deploy, key)?;
+                let version = &deploy.version;
+                if let Err(not) = version.issues() {
+                    bound.say_no_issues(&tool.integration, version.version(), &not);
                 }
                 (Box::new(program), secret)
             }
@@ -174,12 +173,26 @@ impl Tools for Tellers {
     fn untold(&self, untold: &Untold) {
         self.0.say_untold(untold);
     }
+
+    fn before_unread(&self, untold: &Untold) {
+        self.0.say(&format!(
+            "{} was not told which version {} replaced on {}: {}",
+            untold.integration, untold.version, untold.installation, untold.why
+        ));
+    }
 }
 
 impl Bound {
     /// `what` on one line of the run's output.
     fn say(&self, what: &str) {
         (self.says)(&one_line(&format!("timber apply: {what}")));
+    }
+
+    /// That `integration` was told no issues of `version`, since `not`.
+    fn say_no_issues(&self, integration: &IntegrationName, version: &Version, not: &SeamError) {
+        self.say(&format!(
+            "{integration} was told no issues of {version}: {not}"
+        ));
     }
 
     /// What a tool was not told of a deploy, in the run's output.
@@ -192,6 +205,10 @@ impl Bound {
             why,
         } = untold;
         let what = match state {
+            Some(DeployState::Inactive { before }) => format!(
+                "{integration} was not told that {} is inactive on {installation}",
+                before.version
+            ),
             Some(state) => format!(
                 "{integration} was not told that the deploy of {version} to {installation} {}",
                 state.as_str()

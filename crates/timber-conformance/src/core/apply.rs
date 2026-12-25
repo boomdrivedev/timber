@@ -172,6 +172,12 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             cites: &[88],
             run: issues_of_a_commit_that_the_history_lacks,
         },
+        Scenario {
+            name: "the version before told as inactive",
+            plays: None,
+            cites: &[88],
+            run: the_version_before_told_as_inactive,
+        },
     ]
 }
 
@@ -1118,6 +1124,43 @@ fn the_issues_of_a_version_handed_over(world: &FakeWorld) {
     for version in issues_handed(world, &second, vec![named, world.head.clone()]) {
         assert_eq!(version.issues(), Ok(&[issue.clone()][..]));
     }
+}
+
+/// None at the first deploy; at the move back, of the version that ran.
+fn the_version_before_told_as_inactive(world: &FakeWorld) {
+    applying_told(world);
+    let reporter = NamedSigner {
+        id: SignerId::new(HOST),
+        verified_by: format!("{HOST}'s key"),
+        kinds: vec![ClaimKind::Report],
+        checks: vec![],
+        root: None,
+        installations: None,
+    };
+    let layout = Required::Layout {
+        claims: vec![],
+        given: false,
+        signers: vec![reporter],
+    };
+    world.fakes.policy.require(Audience::Layout, layout);
+    ok(applied(world), "the first apply");
+    assert_eq!(told(world), ["started", "succeeded"]);
+    let back = world.promote(&world.promote_ask(STABLE, To::Version(Version::new("0.1.0"))));
+    assert!(
+        matches!(back, Ok(Promoted::Moved { .. })),
+        "stable back to 0.1.0 answered {back:?}"
+    );
+    let answer = ok(applied(world), "the apply of the move back");
+    assert!(answer.applied && answer.report.is_ok(), "{answer:?}");
+    assert_eq!(
+        told(world)[2..],
+        ["started", "succeeded", "inactive"].map(String::from)
+    );
+    let calls = world.fakes.tools.calls();
+    let last = calls.iter().rfind(|c| c.op == ToolsOp::Tell);
+    let last = &last.expect("a state told").given;
+    assert_eq!(last["state"]["before"]["version"], "0.2.0");
+    assert_eq!(last["deploy"]["version"]["version"], "0.1.0");
 }
 
 fn issues_of_a_commit_that_the_history_lacks(world: &FakeWorld) {

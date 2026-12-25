@@ -945,6 +945,8 @@ impl Tools for NoTools {
     }
 
     fn untold(&self, _: &Untold) {}
+
+    fn before_unread(&self, _: &Untold) {}
 }
 
 impl For {

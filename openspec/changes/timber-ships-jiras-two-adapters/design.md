@@ -287,8 +287,9 @@ the same minute. The issues are read by the function of decision 1. `TIMBER_FILE
 is not set: a tool needs no file of a version that runs no more, and its store
 may hold it no longer.
 
-`Untold` names which of three things a tool missed: the deploy, a state, or
-which version the deploy replaced, where the reports cannot be read.
+A tool that does not take `inactive` is named by `Tools::untold`, as for any
+state. Where the reports cannot be read, `Tools::before_unread` names each such
+tool, so `Untold` keeps its form.
 
 Only a tool with a program of the repository's own is told it. GitHub's telling
 marks the older deployments inactive by itself (`github-deployments`), and Jira

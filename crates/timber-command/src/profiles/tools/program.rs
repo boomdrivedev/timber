@@ -1,7 +1,8 @@
 //! A tool told by the program that the repository's definition names, run as
 //! written in the checkout, with no shell and no terminal. The deploy comes
 //! in variables: an apply's own, and [`DRIVE`] to [`ISSUES`], each unset where
-//! it has no value, and none of them the host's.
+//! it has no value, and none of them the host's. At `inactive` those of the
+//! version are the ones of the version before, with no file.
 
 use std::cell::OnceCell;
 use std::ffi::{OsStr, OsString};
@@ -9,7 +10,10 @@ use std::time::Duration;
 
 use serde::Deserialize;
 use tempfile::TempDir;
-use timber_seams::{utc, Deploy, DeployState, Given, Seam, SeamError, SeamResult, Source};
+use timber_seams::{
+    utc, Deploy, DeployState, Digest, Given, IntegrationName, IssueKey, Seam, SeamError,
+    SeamResult, Source, ToolTold, Version,
+};
 
 use super::{exited, key_of, said, Bound, Told};
 use crate::profiles::run::Tool;
@@ -25,6 +29,7 @@ const ADDRESS: &str = "TIMBER_ADDRESS";
 const RUN: &str = "TIMBER_RUN";
 const WHY: &str = "TIMBER_WHY";
 const ISSUES: &str = "TIMBER_ISSUES";
+const FILES: &str = "TIMBER_FILES";
 
 const WORDS: Words = Words {
     file: "file",
@@ -49,9 +54,19 @@ enum How {
     Value,
 }
 
+/// What the program sees of the version that a state is of.
+struct Of<'a> {
+    version: &'a Version,
+    index: &'a Digest,
+    tag: &'a str,
+    /// None where they are not known, which the run says.
+    issues: Option<&'a [IssueKey]>,
+}
+
 /// The program of one tool, for one deploy.
 pub(super) struct Program<'a> {
     bound: &'a Bound,
+    integration: IntegrationName,
     deploy: Deploy,
     tool: Tool,
     args: Vec<String>,
@@ -66,10 +81,11 @@ pub(super) struct Program<'a> {
 }
 
 impl<'a> Program<'a> {
-    /// The program that `tell` names, told of `deploy` with `given`; or why
-    /// it cannot be run.
+    /// The program that `tell` names, by which `told` is told of `deploy`
+    /// with `given`; or why it cannot be run.
     pub fn of(
         bound: &'a Bound,
+        told: &ToolTold,
         tell: &serde_json::Value,
         deploy: &Deploy,
         given: Given,
@@ -92,6 +108,7 @@ impl<'a> Program<'a> {
         }
         Ok(Program {
             bound,
+            integration: told.integration.clone(),
             deploy: deploy.clone(),
             tool: Tool::new(program, source.clone()),
             args: run.collect(),
@@ -121,25 +138,44 @@ impl<'a> Program<'a> {
         Ok(folder)
     }
 
+    /// The version that `state` is of: the one before at `inactive`, and the
+    /// deploy's at any other.
+    fn version_of<'s>(&'s self, state: &'s DeployState) -> Of<'s> {
+        if let DeployState::Inactive { before } = state {
+            return Of {
+                version: &before.version,
+                index: &before.index,
+                tag: &before.tag,
+                issues: before.issues.as_deref().ok(),
+            };
+        }
+        let version = &self.deploy.version;
+        Of {
+            version: version.version(),
+            index: version.index(),
+            tag: version.tag(),
+            issues: version.issues().ok(),
+        }
+    }
+
     /// Each variable that the program is given, beside the host's.
-    fn variables(&self, state: &DeployState, files: &OsStr) -> Vec<(String, OsString)> {
+    fn variables(&self, state: &DeployState, files: Option<&OsStr>) -> Vec<(String, OsString)> {
         let deploy = &self.deploy;
-        let version = &deploy.version;
+        let of = self.version_of(state);
         let why = match state {
             DeployState::Failed { why } => Some(why.to_string()),
-            DeployState::Started | DeployState::Succeeded => None,
+            DeployState::Started | DeployState::Succeeded | DeployState::Inactive { .. } => None,
         };
-        // Issues that are not known are not none, which the run says.
-        let issues = version.issues().ok().filter(|issues| !issues.is_empty());
+        let issues = of.issues.filter(|issues| !issues.is_empty());
         let issues = issues.map(|issues| {
             let issues: Vec<String> = issues.iter().map(ToString::to_string).collect();
             issues.join(" ")
         });
         let at = self.at.get_or_init(|| utc(now()));
         let mut set: Vec<(String, OsString)> = [
-            ("TIMBER_INDEX", Some(version.index().to_string())),
-            ("TIMBER_VERSION", Some(version.version().to_string())),
-            ("TIMBER_TAG", Some(version.tag().to_string())),
+            ("TIMBER_INDEX", Some(of.index.to_string())),
+            ("TIMBER_VERSION", Some(of.version.to_string())),
+            ("TIMBER_TAG", Some(of.tag.to_string())),
             ("TIMBER_AT", Some(at.clone())),
             (DRIVE, Some(self.bound.drive.clone())),
             (INSTALLATION, Some(deploy.installation.to_string())),
@@ -153,7 +189,7 @@ impl<'a> Program<'a> {
         .into_iter()
         .filter_map(|(name, value)| Some((name.to_string(), value?.into())))
         .collect();
-        set.push(("TIMBER_FILES".into(), files.to_os_string()));
+        set.extend(files.map(|files| (FILES.to_string(), files.to_os_string())));
         if let Some((variable, held)) = &self.key {
             set.push((variable.clone(), held.as_os_str().to_os_string()));
         }
@@ -163,8 +199,17 @@ impl<'a> Program<'a> {
 
 impl Told for Program<'_> {
     /// The version's files written, once for the telling: a later state reads
-    /// them again only where no state before it had them.
-    fn ready(&mut self, left: &dyn Fn() -> Duration) -> Result<(), String> {
+    /// them again only where no state before it had them. `inactive` needs
+    /// none, since a store may no longer hold those of the version before;
+    /// the run says here, once, where that version's issues are not known.
+    fn ready(&mut self, state: &DeployState, left: &dyn Fn() -> Duration) -> Result<(), String> {
+        if let DeployState::Inactive { before } = state {
+            if let Err(not) = &before.issues {
+                let (bound, version) = (self.bound, &before.version);
+                bound.say_no_issues(&self.integration, version, not);
+            }
+            return Ok(());
+        }
         if self.files.is_some() {
             return Ok(());
         }
@@ -181,9 +226,14 @@ impl Told for Program<'_> {
     }
 
     fn told(&mut self, state: &DeployState, left: &dyn Fn() -> Duration) -> Result<(), String> {
-        let files = self.files.as_ref();
-        let files = files.ok_or("the version's files are not written")?;
-        let set = self.variables(state, files.path().as_os_str());
+        let files = match state {
+            DeployState::Inactive { .. } => None,
+            _ => {
+                let files = self.files.as_ref();
+                Some(files.ok_or("the version's files are not written")?.path())
+            }
+        };
+        let set = self.variables(state, files.map(|files| files.as_os_str()));
         let set: Vec<(&str, &OsStr)> = set
             .iter()
             .map(|(name, value)| (name.as_str(), value.as_os_str()))

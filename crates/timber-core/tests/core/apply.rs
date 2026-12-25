@@ -3727,6 +3727,7 @@ fn tells_with_the_drive_store_let_go() {
             Ok(Box::new(Telling(telling, self)))
         }
         fn untold(&self, _: &Untold) {}
+        fn before_unread(&self, _: &Untold) {}
     }
     impl timber_seams::Telling for Telling<'_> {
         fn tell(&mut self, state: &timber_seams::DeployState) -> Result<(), String> {
@@ -4039,19 +4040,247 @@ fn tells_number_of_the_move_in_its_channels_chain() {
     let it = applying_told();
     applied(&it.world).unwrap();
     assert_eq!(numbers(&it), [1, 1]);
-    let moved = |version: &str, at: u64| {
-        let to = To::Version(Version::new(version));
-        promoted_by_chuck(&it.world, "lib", stable().name, to, at);
-    };
-    moved("0.1.0", AT + 60);
-    applied(&it.world).unwrap();
-    assert_eq!(numbers(&it), [1, 1, 2, 2]);
-    moved("0.2.0", AT + 120);
+    moved_and_applied(&it, "0.1.0", 60).unwrap();
+    assert_eq!(numbers(&it), [1, 1, 2, 2, 2]);
     let fault = Fault::Unreadable("no such stage".into());
     it.target.fault(TargetOp::Apply, fault, Times::Once);
-    assert!(applied(&it.world).is_err());
+    assert!(moved_and_applied(&it, "0.2.0", 120).is_err());
+    applied_after(&it, 180).unwrap();
+    assert_eq!(numbers(&it), [1, 1, 2, 2, 2, 3, 3, 3, 3, 3]);
+}
+
+// Requirement: A tool's program is told that the version before is inactive
+
+/// Each state that the tools were told, with the version that it is of: the
+/// one before for `inactive`, and the deploy's for any other.
+fn told_of(world: &World) -> Vec<(String, String)> {
+    let calls = world.fakes.tools.calls().into_iter();
+    let tells = calls.filter(|c| c.op == ToolsOp::Tell).map(|c| c.given);
+    let text = |value: &Value| value.as_str().unwrap().to_string();
+    tells
+        .map(|given| {
+            let state = text(&given["state"]["state"]);
+            let version = match state.as_str() {
+                "inactive" => &given["state"]["before"]["version"],
+                _ => &given["deploy"]["version"]["version"],
+            };
+            (state, text(version))
+        })
+        .collect()
+}
+
+/// What [`told_of`] answers for `told`.
+fn states(told: &[(&str, &str)]) -> Vec<(String, String)> {
+    let owned = told.iter().map(|(s, v)| (s.to_string(), v.to_string()));
+    owned.collect()
+}
+
+/// `stable` moved to `version`, `after` seconds past its first move, and
+/// applied as long past the first apply.
+fn moved_and_applied(it: &Applying, version: &str, after: u64) -> SeamResult<Applied> {
+    let to = To::Version(Version::new(version));
+    promoted_by_chuck(&it.world, "lib", stable().name, to, AT + after);
+    applied_after(it, after)
+}
+
+/// The apply asked `after` seconds past the first.
+fn applied_after(it: &Applying, after: u64) -> SeamResult<Applied> {
+    let ask = ApplyAsk {
+        at: APPLIED_AT + after,
+        ..ask()
+    };
+    applied_over(&it.world, &it.world.fakes.seams(), &ask)
+}
+
+/// A report that `cache` ran 0.1.0 from `channel` before the first apply,
+/// signed as `signer` and recorded.
+fn ran_the_first(it: &Applying, channel: &str, signer: &str) {
+    let claim = Reported {
+        installation: cache(),
+        component: ComponentName::new("lib"),
+        channel: ChannelName::new(channel),
+        version: Version::new("0.1.0"),
+        index: it.first.clone(),
+        runs: it.first.clone(),
+        converged_at: timber_seams::utc(AT),
+        at: AT,
+        credentials: Default::default(),
+    }
+    .claim(it.world.start.clone());
+    let theirs = timber_fakes::FakeSigner::new();
+    theirs.hold(&SignerId::new(signer));
+    let envelope = theirs.sign(&claim, &SignerId::new(signer)).unwrap();
+    let report = timber_seams::Record::Report(timber_seams::InstallationReport {
+        installation: cache(),
+        component: ComponentName::new("lib"),
+        channel: ChannelName::new(channel),
+        index: it.first.clone(),
+        envelope,
+    });
+    it.world.fakes.drive_store.record(&report).unwrap();
+}
+
+/// None at the first deploy; then, back and forth, of the version that each
+/// deploy replaced, told last and with the deploy that replaced it.
+#[test]
+fn tells_inactive_of_the_version_before_and_none_at_a_first_deploy() {
+    let it = applying_told();
     applied(&it.world).unwrap();
-    assert_eq!(numbers(&it), [1, 1, 2, 2, 3, 3, 3, 3]);
+    let mut all = states(&[("started", "0.2.0"), ("succeeded", "0.2.0")]);
+    assert_eq!(told_of(&it.world), all);
+    for (version, before, index, after) in [
+        ("0.1.0", "0.2.0", &it.second, 60),
+        ("0.2.0", "0.1.0", &it.first, 120),
+    ] {
+        assert!(moved_and_applied(&it, version, after).unwrap().applied);
+        all.extend(states(&[
+            ("started", version),
+            ("succeeded", version),
+            ("inactive", before),
+        ]));
+        assert_eq!(told_of(&it.world), all);
+        let last = it.world.fakes.tools.calls().pop().unwrap().given;
+        assert_eq!(last["deploy"]["version"]["version"], version);
+        let told = &last["state"]["before"];
+        assert_eq!(told["index"], index.as_str());
+        assert_eq!(told["tag"], format!("lib-v{before}"));
+    }
+    assert_eq!(it.world.fakes.tools.untold_lines(), []);
+}
+
+/// Applied again with its report held, and deployed again where something
+/// else had changed what runs.
+#[test]
+fn tells_inactive_never_for_the_same_version_again() {
+    let it = applying_told();
+    ran_the_first(&it, "stable", GATE);
+    applied(&it.world).unwrap();
+    let mut all = states(&[
+        ("started", "0.2.0"),
+        ("succeeded", "0.2.0"),
+        ("inactive", "0.1.0"),
+    ]);
+    assert_eq!(told_of(&it.world), all);
+    assert!(!applied_after(&it, 60).unwrap().applied);
+    assert_eq!(told_of(&it.world), all);
+    let running = Running {
+        digest: it.first.clone(),
+        converged_at: "2026-01-01T00:00:00Z".into(),
+        note: None,
+    };
+    it.target.runs(&cache(), running);
+    assert!(applied_after(&it, 120).unwrap().applied);
+    all.extend(states(&[("started", "0.2.0"), ("succeeded", "0.2.0")]));
+    assert_eq!(told_of(&it.world), all);
+}
+
+/// A deploy that fails tells none, and the next that succeeds tells of the
+/// version that ran, whether the target failed or no report was recorded.
+#[test]
+fn tells_inactive_after_succeeded_alone() {
+    let fails: [fn(&Applying); 2] = [
+        |it| unread(it, TargetOp::Apply),
+        |it| {
+            let fault = Fault::Refused(WORDS.into());
+            let drive_store = &it.world.fakes.drive_store;
+            drive_store.fault_recording(Recording::Report, fault, Times::Once);
+        },
+    ];
+    for fail in fails {
+        let it = applying_told();
+        ran_the_first(&it, "stable", GATE);
+        fail(&it);
+        drop(applied(&it.world));
+        let failed = states(&[("started", "0.2.0"), ("failed", "0.2.0")]);
+        assert_eq!(told_of(&it.world), failed);
+        applied_after(&it, 60).unwrap();
+        let told = told_of(&it.world);
+        let end = states(&[("succeeded", "0.2.0"), ("inactive", "0.1.0")]);
+        assert_eq!(told[told.len() - 2..], end);
+    }
+}
+
+/// A report from another channel, and one that no signer of the policy's
+/// made, name no version before.
+#[test]
+fn tells_inactive_by_a_counted_report_of_the_same_channel_alone() {
+    for (channel, signer, tells) in [
+        ("stable", GATE, true),
+        ("beta", GATE, false),
+        ("stable", REBUILD, false),
+    ] {
+        let it = applying_told();
+        ran_the_first(&it, channel, signer);
+        applied(&it.world).unwrap();
+        let inactive = told(&it.world).contains(&"inactive".to_string());
+        assert_eq!(inactive, tells, "{channel}, signed as {signer}");
+    }
+}
+
+/// The issues are the version's before, and not the new one's.
+#[test]
+fn tells_inactive_with_the_issues_of_the_version_before() {
+    let it = applying_message("feat: pay by card (SHOP-142)");
+    applied(&it.world).unwrap();
+    moved_and_applied(&it, "0.1.0", 60).unwrap();
+    let last = it.world.fakes.tools.calls().pop().unwrap().given;
+    assert_eq!(last["state"]["before"]["version"], "0.2.0");
+    let issues = &last["state"]["before"]["issues"];
+    assert_eq!(*issues, json!({ "Ok": ["SHOP-142"] }));
+}
+
+/// A tool that timber's own code tells is told none, and nothing is said.
+#[test]
+fn tells_inactive_to_a_repositorys_own_program_alone() {
+    let it = applying();
+    keyed(&it.world, &it.target, &[], &["GITHUB"]);
+    let github = ToolTold {
+        definition: None,
+        ..keyed_tool("github", Some("GITHUB"))
+    };
+    telling(&it, vec![github, tool("tracker")]);
+    ran_the_first(&it, "stable", GATE);
+    applied(&it.world).unwrap();
+    let told = it.world.fakes.tools.told();
+    let to = told.iter().filter(|(_, state)| state == "inactive");
+    let to: Vec<&str> = to.map(|(tool, _)| tool.as_str()).collect();
+    assert_eq!(to, ["tracker"]);
+    assert_eq!(it.world.fakes.tools.untold_lines(), []);
+}
+
+// Requirement: An inactive that was not told changes no deploy
+
+#[test]
+fn tells_inactive_to_a_tool_that_does_not_take_it_and_answers_the_same() {
+    let it = applying_told();
+    ran_the_first(&it, "stable", GATE);
+    it.world.fakes.tools.takes_nothing("tracker", "503");
+    let answer = applied(&it.world).unwrap();
+    assert!(answer.applied && answer.report.is_ok(), "{answer:?}");
+    let last = it.world.fakes.tools.untold_lines().pop().unwrap();
+    let Some(timber_seams::DeployState::Inactive { before }) = &last.state else {
+        panic!("{last:?}")
+    };
+    assert_eq!(before.version.as_str(), "0.1.0");
+    assert_eq!(last.why, "503");
+}
+
+/// The run is told that no one knows which version was replaced, with the
+/// drive store's words.
+#[test]
+fn tells_inactive_of_none_where_the_reports_cannot_be_read() {
+    let it = applying_told();
+    ran_the_first(&it, "stable", GATE);
+    let fault = Fault::Unreadable("the drive store is away".into());
+    let drive_store = &it.world.fakes.drive_store;
+    drive_store.fault(DriveStoreOp::Reports, fault, Times::Once);
+    let answer = applied(&it.world).unwrap();
+    assert!(answer.applied && answer.report.is_ok(), "{answer:?}");
+    assert_eq!(told(&it.world), ["started", "succeeded"]);
+    let [line] = <[Untold; 1]>::try_from(it.world.fakes.tools.befores_unread()).unwrap();
+    assert_eq!(line.version.as_str(), "0.2.0");
+    assert_eq!(it.world.fakes.tools.untold_lines(), []);
+    assert!(line.why.contains("the drive store is away"), "{}", line.why);
 }
 
 // Requirement: A target's report may hold a note

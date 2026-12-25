@@ -12,8 +12,9 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    ChannelId, ChannelName, ComponentName, CredentialName, Ended, Given, InstallationAddress,
-    InstallationName, SeamError, TargetProfile, Verified, Version, REPOSITORY_COMPONENT,
+    ChannelId, ChannelName, ComponentName, CredentialName, Digest, Ended, Given,
+    InstallationAddress, InstallationName, IssueKey, SeamError, SeamResult, TargetProfile,
+    Verified, Version, REPOSITORY_COMPONENT,
 };
 
 text! {
@@ -85,6 +86,14 @@ impl ToolTold {
         self.definition
             .as_ref()
             .is_none_or(|tell| tell.get("credential").is_some())
+    }
+
+    /// Whether a program of the repository's own tells it, and no code of
+    /// timber's. Such a tool alone is told [`DeployState::Inactive`]: GitHub's
+    /// telling marks the older deployments by itself, and Jira has no such
+    /// state.
+    pub fn told_by_a_program(&self) -> bool {
+        self.definition.is_some()
     }
 }
 
@@ -222,22 +231,36 @@ impl Serialize for Failure {
     }
 }
 
-/// How far a deploy is, as a tool is told it.
+/// The version that a deploy replaced on its installation, as the
+/// installation's newest report before the deploy names it, with its tag and
+/// the issues that its commits name, or the answer given in their place.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Before {
+    pub version: Version,
+    pub index: Digest,
+    pub tag: String,
+    pub issues: SeamResult<Vec<IssueKey>>,
+}
+
+/// How far a deploy is, as a tool is told it; and, once it succeeded, that
+/// the version before it is inactive.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum DeployState {
     Started,
     Succeeded,
     Failed { why: Failure },
+    Inactive { before: Box<Before> },
 }
 
 impl DeployState {
-    /// `started`, `succeeded` or `failed`.
+    /// `started`, `succeeded`, `failed` or `inactive`.
     pub fn as_str(&self) -> &'static str {
         match self {
             DeployState::Started => "started",
             DeployState::Succeeded => "succeeded",
             DeployState::Failed { .. } => "failed",
+            DeployState::Inactive { .. } => "inactive",
         }
     }
 }
@@ -273,6 +296,11 @@ pub trait Tools {
 
     /// Shows in the run's output what a tool was not told.
     fn untold(&self, untold: &Untold);
+
+    /// Shows in the run's output that a tool was not told which version the
+    /// deploy replaced, since that could not be read; `untold` names no
+    /// state.
+    fn before_unread(&self, untold: &Untold);
 }
 
 /// One tool told of one deploy, one state at a time.
@@ -363,6 +391,43 @@ mod tests {
             Failure::unreported(&odd).to_string(),
             "the deploy ended with no recorded report (repository/ab)"
         );
+    }
+
+    #[test]
+    fn inactive_is_written_with_the_version_before() {
+        let index = Digest::of(b"index");
+        let before = Before {
+            version: Version::new("1.1.0"),
+            index: index.clone(),
+            tag: "site-v1.1.0".into(),
+            issues: Ok(vec!["SHOP-9".parse().unwrap()]),
+        };
+        let state = DeployState::Inactive {
+            before: Box::new(before),
+        };
+        assert_eq!(state.as_str(), "inactive");
+        assert_eq!(
+            json!(state),
+            json!({
+                "state": "inactive",
+                "before": {
+                    "version": "1.1.0",
+                    "index": index,
+                    "tag": "site-v1.1.0",
+                    "issues": { "Ok": ["SHOP-9"] },
+                },
+            })
+        );
+    }
+
+    #[test]
+    fn inactive_is_told_where_the_repository_defines_the_tell() {
+        assert!(!tracker().told_by_a_program());
+        let told = ToolTold {
+            definition: Some(json!({ "program": ["tracker"] })),
+            ..tracker()
+        };
+        assert!(told.told_by_a_program());
     }
 
     #[test]

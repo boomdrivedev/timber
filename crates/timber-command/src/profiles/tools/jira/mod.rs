@@ -156,8 +156,9 @@ impl<'a> Jira<'a> {
         (number, at)
     }
 
-    /// The deployment of the deploy's move, in `state`.
-    fn deployment(&mut self, state: &DeployState) -> Value {
+    /// The deployment of the deploy's move, in `state`; none for a state that
+    /// Jira does not have.
+    fn deployment(&mut self, state: &DeployState) -> Option<Value> {
         let (number, at) = self.numbered(state);
         let Deploy {
             installation,
@@ -173,10 +174,11 @@ impl<'a> Jira<'a> {
             DeployState::Started => ("in_progress", format!("{version} goes to {installation}")),
             DeployState::Succeeded => ("successful", format!("{installation} runs {version}")),
             DeployState::Failed { why } => ("failed", why.to_string()),
+            DeployState::Inactive { .. } => return None,
         };
         let cut = |text: String| text.chars().take(TEXT).collect::<String>();
         let id = |of: &str| id(&[&self.bound.drive, component, of]);
-        json!({
+        Some(json!({
             "schemaVersion": "1.0",
             "deploymentSequenceNumber": self.deploy.number,
             "updateSequenceNumber": number,
@@ -197,7 +199,7 @@ impl<'a> Jira<'a> {
                 "type": KINDS.iter().find(|kind| **kind == name).unwrap_or(&"unmapped"),
             },
             "associations": [{ "associationType": "issueIdOrKeys", "values": self.issues }],
-        })
+        }))
     }
 
     /// `body` sent with the token that there is, or with a new one where Jira
@@ -225,7 +227,7 @@ impl<'a> Jira<'a> {
                 return Ok(answered);
             }
         }
-        let key = client.token(&self.credential, left())?;
+        let key = client.token(&self.credential, self.token.as_ref(), left())?;
         let answered = ask(&key);
         self.token = Some(key);
         answered
@@ -311,8 +313,11 @@ impl Told for Jira<'_> {
             }
             _ => {}
         }
+        let Some(deployment) = self.deployment(state) else {
+            return Ok(());
+        };
         let body = json!({
-            "deployments": [self.deployment(state)],
+            "deployments": [deployment],
             "providerMetadata": { "product": "timber" },
         });
         let answered = self.sent(&body, left)?;

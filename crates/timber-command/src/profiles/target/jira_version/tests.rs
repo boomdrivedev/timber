@@ -4,6 +4,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
+use base64::Engine as _;
 use serde_json::Value;
 use timber_seams::{
     utc_seconds, ChannelId, ChannelName, ComponentName, InstallationName, IssueKey, Version,
@@ -382,6 +383,30 @@ fn release_that_is_refused_with_the_key_shows_neither_side_of_it() {
     }
 }
 
+/// One that was taken and one that takes the key no more among them.
+#[test]
+fn release_answer_that_repeats_the_key_shows_neither_side_of_it_whatever_its_status() {
+    let (email, token) = ACCOUNT.split_once(':').unwrap();
+    let encoded = base64::engine::general_purpose::STANDARD.encode(ACCOUNT);
+    for (status, named) in [
+        (200, "its id is no number"),
+        (401, "401"),
+        (403, "403"),
+        (500, "500"),
+    ] {
+        for words in [email, token, r"account\u002dtoken", &encoded] {
+            let world = World::with(&["SHOP-9"]);
+            let body = format!(r#"{{"id":"denied for {words}"}}"#);
+            world.jira.fails_each("/rest/api/3/", status, &body);
+            let said = unreadable(world.try_apply(&version("1.2.0", &["SHOP-9"])));
+            assert!(said.contains(named), "{said}");
+            for held in [email, token, &encoded] {
+                assert!(!said.contains(held), "{said}");
+            }
+        }
+    }
+}
+
 // Requirement: A version with no issue is not sent
 
 // Scenario: No commit names an issue
@@ -653,7 +678,6 @@ fn scoped_or_not_a_key_follows_no_redirect() {
 mod group {
     use std::collections::BTreeMap;
 
-    use base64::Engine as _;
     use timber_conformance::seams::target::{self, TargetRig};
     use timber_conformance::Rig;
     use timber_seams::Secret;

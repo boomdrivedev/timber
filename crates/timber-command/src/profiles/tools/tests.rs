@@ -10,11 +10,11 @@ use std::time::Duration;
 use serde_json::json;
 use timber_fakes::{FakeStore, OneStore};
 use timber_seams::{
-    Artifact, ArtifactMeta, ChannelName, ComponentName, CredentialName, Deploy, DeployState,
-    Ecosystem, EcosystemName, Ended, Failure, Fingerprint, Given, IndexMeta, InstallationAddress,
-    InstallationId, InstallationName, IntegrationName, IssueKey, Manifest, RepositoryName, Seam,
-    SeamError, SeamResult, Secret, Source, Step, Store, Stores, TargetProfile, ToolTold, Tools,
-    Verified, Version, FILE,
+    Artifact, ArtifactMeta, Before, ChannelName, ComponentName, CredentialName, Deploy,
+    DeployState, Digest, Ecosystem, EcosystemName, Ended, Failure, Fingerprint, Given, IndexMeta,
+    InstallationAddress, InstallationId, InstallationName, IntegrationName, IssueKey, Manifest,
+    RepositoryName, Seam, SeamError, SeamResult, Secret, Source, Step, Store, Stores,
+    TargetProfile, ToolTold, Tools, Untold, Verified, Version, FILE,
 };
 
 use super::tries::{tries, Clock, Limits};
@@ -675,6 +675,161 @@ fn program_issues_that_cannot_be_read_are_not_set_and_said_once() {
         "{line}"
     );
     assert!(line.contains("commit 4f2a"), "{line}");
+}
+
+// Requirement: The state inactive names the version before
+
+/// `1.1.0` of `site` replaced, its commits naming `issues`.
+pub(crate) fn inactive(issues: SeamResult<Vec<IssueKey>>) -> DeployState {
+    let before = Before {
+        version: Version::new("1.1.0"),
+        index: Digest::of(b"the index of 1.1.0"),
+        tag: "site-v1.1.0".into(),
+        issues,
+    };
+    DeployState::Inactive {
+        before: Box::new(before),
+    }
+}
+
+/// The version's own variables are those of the version before, its files
+/// are none, and the others are as at `succeeded`.
+#[test]
+fn program_inactive_names_the_version_before_and_nothing_of_the_new_one() {
+    let store = FakeStore::new();
+    let (tools, _, lines) = tellers(&store);
+    let program = StandIn::quiet("tracker");
+    let mut deploy = deploy(&store);
+    deploy.version = deploy
+        .version
+        .with_issues(Ok(vec!["SHOP-142".parse().unwrap()]));
+    let new = deploy.version.index().to_string();
+    let tool = tracker(json!({ "program": ["tracker"] }));
+    let state = inactive(Ok(vec!["SHOP-9".parse().unwrap()]));
+    under_env(&[("TIMBER_FILES", "/the/hosts")], || {
+        let mut telling = tools.open(&tool, &deploy, &|| Ok(Given::none())).unwrap();
+        telling.tell(&DeployState::Succeeded).unwrap();
+        telling.tell(&state).unwrap();
+    });
+    let calls = program.calls();
+    let [succeeded, inactive] = calls.as_slice() else {
+        panic!("{calls:?}")
+    };
+    let index = Digest::of(b"the index of 1.1.0").to_string();
+    for (variable, value) in [
+        ("TIMBER_STATE", "inactive"),
+        ("TIMBER_VERSION", "1.1.0"),
+        ("TIMBER_TAG", "site-v1.1.0"),
+        ("TIMBER_INDEX", index.as_str()),
+        ("TIMBER_ISSUES", "SHOP-9"),
+        ("TIMBER_INSTALLATION", "site/production"),
+    ] {
+        let is = inactive.var(variable);
+        assert_eq!(is, Some(OsStr::new(value)), "{variable}");
+    }
+    for variable in ["TIMBER_FILES", "TIMBER_WHY"] {
+        assert_eq!(inactive.var(variable), None, "{variable}");
+    }
+    for variable in [
+        "TIMBER_AT",
+        "TIMBER_DRIVE",
+        "TIMBER_CHANNEL",
+        "TIMBER_ADDRESS",
+        "TIMBER_RUN",
+    ] {
+        let (is, was) = (inactive.var(variable), succeeded.var(variable));
+        assert_eq!(is, was, "{variable}");
+    }
+    let own = inactive.env.iter();
+    let own: Vec<_> = own
+        .filter(|(name, _)| name.to_string_lossy().starts_with("TIMBER_"))
+        .collect();
+    let all = format!("{own:?}");
+    for of_the_new in ["1.2.0", new.as_str(), "SHOP-142"] {
+        assert!(!all.contains(of_the_new), "{of_the_new} in {all}");
+    }
+    assert!(lines.borrow().is_empty(), "{lines:?}");
+}
+
+/// A store whose reads would take longer than the minute is not asked.
+#[test]
+fn program_inactive_reads_no_file() {
+    let store = FakeStore::new();
+    let (bound, clock, _) = bound(&store);
+    let (stores, given) = slow(&store, &clock, [70]);
+    let tools = Tellers::new(Bound { stores, ..bound });
+    let program = StandIn::quiet("tracker");
+    let tool = tracker(json!({ "program": ["tracker"] }));
+    let none = || Ok(Given::none());
+    let mut telling = tools.open(&tool, &deploy(&store), &none).unwrap();
+    telling.tell(&inactive(Ok(vec![]))).unwrap();
+    assert!(given.take().is_empty(), "a file was read");
+    assert_eq!(program.calls()[0].var("TIMBER_ISSUES"), None);
+}
+
+/// Said once, though the program is run again.
+#[test]
+fn program_inactive_says_once_that_issues_were_not_read() {
+    let store = FakeStore::new();
+    let (tools, _, lines) = tellers(&store);
+    let ran = Cell::new(0);
+    let program = StandIn::new("tracker", move |_| {
+        ran.set(ran.get() + 1);
+        Ok(Ran::exited(i32::from(ran.get() == 1), "", "503"))
+    });
+    let tool = tracker(json!({ "program": ["tracker"] }));
+    let none = || Ok(Given::none());
+    let mut telling = tools.open(&tool, &deploy(&store), &none).unwrap();
+    let not = SeamError::unreadable(&Source::new(Seam::History, "git"), "commit 4f2a", None);
+    telling.tell(&inactive(Err(not))).unwrap();
+    assert_eq!(program.calls().len(), 2);
+    assert_eq!(program.calls()[1].var("TIMBER_ISSUES"), None);
+    let lines = lines.take();
+    let [line] = lines.as_slice() else {
+        panic!("{lines:?}")
+    };
+    let words = "timber apply: tracker was told no issues of 1.1.0: ";
+    assert!(line.starts_with(words) && line.contains("4f2a"), "{line}");
+}
+
+/// The tool took `started` and `succeeded`, so it shows no deploy as started.
+#[test]
+fn program_inactive_that_is_not_taken_is_said_with_the_version_before() {
+    let store = FakeStore::new();
+    let (tools, clock, lines) = tellers(&store);
+    let _program = StandIn::new("tracker", |call| {
+        Ok(
+            match call.var("TIMBER_STATE") == Some(OsStr::new("inactive")) {
+                true => Ran::exited(1, "", "503"),
+                false => Ran::exited(0, "", ""),
+            },
+        )
+    });
+    let tool = tracker(json!({ "program": ["tracker"] }));
+    let deploy = deploy(&store);
+    let mut telling = tools.open(&tool, &deploy, &|| Ok(Given::none())).unwrap();
+    telling.tell(&DeployState::Started).unwrap();
+    telling.tell(&DeployState::Succeeded).unwrap();
+    let state = inactive(Ok(vec![]));
+    assert_eq!(telling.tell(&state), Err("503".into()));
+    assert_eq!(clock.waited(), [1, 2, 4, 8, 16], "it had no minute");
+    let untold = |state, why: &str| Untold {
+        integration: tool.integration.clone(),
+        installation: deploy.installation.clone(),
+        version: deploy.version.version().clone(),
+        state,
+        why: why.into(),
+    };
+    tools.untold(&untold(Some(state), "503"));
+    tools.before_unread(&untold(None, "the drive store is away"));
+    assert_eq!(
+        lines.take(),
+        [
+            "timber apply: tracker was not told that 1.1.0 is inactive on site/production: 503",
+            "timber apply: tracker was not told which version 1.2.0 replaced on site/production: \
+             the drive store is away",
+        ]
+    );
 }
 
 // Requirement: The binding tells a tool of a deploy

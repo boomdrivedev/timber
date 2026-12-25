@@ -14,7 +14,7 @@ use timber_seams::{
 use super::*;
 use crate::profiles::jira::stand_in::{Jira as Site, CLIENT, SITE};
 use crate::profiles::run::stand_in::StandIn;
-use crate::profiles::tools::tests::{bound, Paused};
+use crate::profiles::tools::tests::{bound, inactive, Paused};
 use crate::profiles::tools::Tellers;
 use DeployState::{Started, Succeeded};
 
@@ -570,6 +570,8 @@ fn key_and_token_that_jira_repeats_are_in_no_line() {
     let (id, secret) = CLIENT.split_once(':').unwrap();
     for held in [id, secret, "client-token-1", r"client\u002dsecret"] {
         for (status, body) in [
+            (200, json!({ "unknownIssueKeys": "held" })),
+            (401, json!([{ "message": "held" }])),
             (403, json!([{ "message": "held" }])),
             (
                 202,
@@ -586,4 +588,20 @@ fn key_and_token_that_jira_repeats_are_in_no_line() {
             assert!(why.contains("not shown"), "{why}");
         }
     }
+}
+
+// Requirement: Jira is not told that a version is inactive
+
+#[test]
+fn inactive_is_sent_nowhere_and_said_nowhere() {
+    let world = World::new();
+    let states = [Started, Succeeded, inactive(issues(&["SHOP-9"]))];
+    world.told(&production(), &states[..2]);
+    let asked = world.site.asked().len();
+    let world = World::new();
+    world.told(&production(), &states);
+    assert_eq!(world.site.asked().len(), asked);
+    let [held] = <[Value; 1]>::try_from(world.held()).unwrap();
+    assert_eq!(held["state"], "successful");
+    assert!(world.lines.borrow().is_empty(), "{:?}", world.lines);
 }
