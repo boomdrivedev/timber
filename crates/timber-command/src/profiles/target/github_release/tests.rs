@@ -1212,6 +1212,119 @@ fn checksum_file_not_written_is_unreadable_naming_it() {
     assert!(what.contains("list.txt.sha256"), "{what}");
 }
 
+mod checksums {
+    //! Requirements: Each named file has its checksum file beside it; No
+    //! two assets of a release have one name; Apply attaches each asset
+    //! the release does not hold.
+
+    use super::*;
+
+    /// The names of the assets that each upload the scripted GitHub was
+    /// asked for carried.
+    fn uploads(world: &World) -> Vec<Vec<String>> {
+        let asked = world.github.asked().into_iter();
+        asked
+            .filter_map(|asked| match asked {
+                Asked::Upload { assets, .. } => Some(assets),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_draft_tables_release_holds_the_checksum_files() {
+        let world = World::new();
+        let verified = world.version_at("1.4.0");
+        let action = installation("action", draft_table(&[LINUX]));
+        world.target.apply(&action, &verified, &given()).unwrap();
+        let release = world.github.release_of("v1.4.0").unwrap();
+        assert!(release.draft, "{release:?}");
+        let bytes = binary(LINUX, "1.4.0");
+        let holding = Held::of("v1.4.0", "", true)
+            .with(LINUX, &bytes)
+            .with(&checksum_name(LINUX), &line(LINUX, &bytes));
+        assert_eq!(release.assets, holding.assets);
+    }
+
+    #[test]
+    fn a_table_with_no_files_attaches_none() {
+        let world = World::new();
+        let verified = world.version("0.31.0");
+        let github = installation("github", json!({ "credential": CREDENTIAL }));
+        world.target.apply(&github, &verified, &given()).unwrap();
+        let release = world.github.release_of("v0.31.0").unwrap();
+        assert!(release.assets.is_empty(), "{release:?}");
+        assert!(uploads(&world).is_empty());
+    }
+
+    #[test]
+    fn a_checksum_file_of_other_bytes_is_uploaded_alone() {
+        let world = World::new();
+        let verified = world.version("0.31.0");
+        let right = carrying(Held::of("v0.31.0", &notes("0.31.0"), false), "0.31.0");
+        let sum = checksum_name(LINUX);
+        world
+            .github
+            .holds_release("v0.31.0", right.clone().with(&sum, b"other bytes"));
+        world.target.apply(&github(), &verified, &given()).unwrap();
+        assert_eq!(uploads(&world), [[sum]]);
+        let release = world.github.release_of("v0.31.0").unwrap();
+        assert_eq!(release.assets, right.assets);
+    }
+
+    #[test]
+    fn a_release_made_before_checksum_files_takes_them_and_no_other_asset() {
+        let world = World::new();
+        let verified = world.version("0.31.0");
+        let before = Held::of("v0.31.0", &notes("0.31.0"), false)
+            .with(LINUX, &binary(LINUX, "0.31.0"))
+            .with(DARWIN, &binary(DARWIN, "0.31.0"));
+        world.github.holds_release("v0.31.0", before.clone());
+        world.target.apply(&github(), &verified, &given()).unwrap();
+        assert_eq!(
+            uploads(&world),
+            [[checksum_name(LINUX), checksum_name(DARWIN)]]
+        );
+        let release = world.github.release_of("v0.31.0").unwrap();
+        assert_eq!(release.assets, carrying(before, "0.31.0").assets);
+    }
+
+    #[test]
+    fn a_second_apply_uploads_nothing_and_leaves_the_release_as_it_was() {
+        let world = World::new();
+        let verified = world.version("0.31.0");
+        world.target.apply(&github(), &verified, &given()).unwrap();
+        let first = world.github.release_of("v0.31.0");
+        assert_eq!(uploads(&world).len(), 1);
+        world.target.apply(&github(), &verified, &given()).unwrap();
+        assert_eq!(uploads(&world).len(), 1, "{:?}", world.github.asked());
+        assert_eq!(world.github.release_of("v0.31.0"), first);
+        assert_eq!(world.github.latest_tag().as_deref(), Some("v0.31.0"));
+    }
+
+    #[test]
+    fn an_output_named_as_a_checksum_file_that_files_does_not_name_changes_nothing() {
+        let world = World::new();
+        let sum = checksum_name(LINUX);
+        let bytes = binary(LINUX, "0.31.0");
+        let verified = world.publish(Publishing {
+            files: vec![
+                ("file", LINUX, bytes.clone()),
+                ("file", &sum, b"the output's own bytes".to_vec()),
+            ],
+            ..Publishing::of("0.31.0")
+        });
+        world.github.holds_tag(verified.tag(), REVISION);
+        let github = installation("github", table(&[LINUX]));
+        world.target.apply(&github, &verified, &given()).unwrap();
+        let release = world.github.release_of("v0.31.0").unwrap();
+        let holding = Held::of("v0.31.0", "", false)
+            .with(LINUX, &bytes)
+            .with(&sum, &line(LINUX, &bytes));
+        assert_eq!(release.assets, holding.assets);
+    }
+}
+
 mod draft_applies {
     //! Requirements: The table's draft holds an Action's release; A draft
     //! table's apply leaves the release as a person left it; A draft
