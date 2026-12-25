@@ -115,6 +115,23 @@ repository's reader over an index and an artifact's manifest that this build
 wrote, in a temporary folder. No task of moon can run it, since its code is
 another repository's.
 
+### 6. Two checks are run by hand
+
+The merge gate runs neither of these. Both were run on 2026-12-25:
+
+- **Two real registries**, zot and the reference distribution, at
+  `c43872cf6`: `moon run command:test-files -- --features tools --test
+  end_to_end registry_store::` passed 8 of 8 tests.
+  `named_as_timber_writes_in_a_real_registry` among them holds what the
+  store pushes to each to the new types.
+- **The cloud's reader**, of boomdrive-cloud's main at `14df96a7d`, over what
+  this build wrote before its code was committed. `fileEntryOf` found the
+  file in the index and `oneLayerOf` its one layer, whose bytes were the
+  file's. Each type, field and annotation was the same as the lasting form's
+  in `version-files.vector.ts`. That reader opens no cache entry: the
+  entry's bytes were read back from the layout, and its manifest in the
+  stub registry had the type `application/vnd.timber.cache.v1`.
+
 ## Migration Plan
 
 ### The order
@@ -162,13 +179,18 @@ version is finished by a timber that writes the same names. Under the other
 names its index has another digest, and the publish is refused, naming the
 artifact's name and both digests. Nothing is lost by it:
 
+- **The same version is refused each time** that a timber writing the other
+  names is asked for it, and no name is made or moved.
 - **Its landing's own run, run again, finishes it.** That run has the
   workflow of its own commit, so it runs the action's major that it ran
-  before, whose timber writes the same names.
-- **The component's next change passes it.** That landing has a version and
-  an artifact's name of its own, so it publishes under the new names. No
-  person's act is needed
+  before, whose timber writes the same names. Before the switch of step 5,
+  the older timber finishes it so.
+- **The component's next change is published after it.** That landing has a
+  version and an artifact's name of its own, so it publishes under the new
+  names: `lib-v0.2.1` after a stopped `lib-v0.2.0`. No person's act is needed
   (`a-stopped-publish-is-finished-by-its-own-run-or-passed-by-the-next-version`).
+- **The other components publish all the while.** So no repository's
+  publishes stay stopped.
 
 ### Each other repository's own file
 
