@@ -1212,6 +1212,43 @@ fn checksum_file_not_written_is_unreadable_naming_it() {
     assert!(what.contains("list.txt.sha256"), "{what}");
 }
 
+// Requirement: No two assets of a release have one name
+
+#[test]
+fn clashing_files_are_unreadable_naming_both_with_nothing_run() {
+    let sum = checksum_name(LINUX);
+    // In either order, and for a draft table too.
+    for settings in [
+        table(&[LINUX, &sum]),
+        table(&[&sum, DARWIN, LINUX]),
+        draft_table(&[LINUX, &sum]),
+    ] {
+        let world = World::new();
+        let verified = world.publish(Publishing {
+            files: vec![
+                ("file", LINUX, binary(LINUX, "0.31.0")),
+                ("file", DARWIN, binary(DARWIN, "0.31.0")),
+                ("file", &sum, b"the output's own bytes".to_vec()),
+            ],
+            ..Publishing::of("0.31.0")
+        });
+        world.github.holds_tag(verified.tag(), REVISION);
+        let github = installation("github", settings);
+        for (what, said) in [
+            unreadable(world.target.current(&github, &given())),
+            unreadable(world.target.apply(&github, &verified, &given())),
+            unreadable(world.target.report(&github, &given())),
+        ] {
+            assert_eq!(what, "setting files of installation github of flume");
+            assert!(
+                said.contains(&format!("files names both {LINUX} and {sum}")),
+                "{said}"
+            );
+        }
+        assert_eq!(world.github.ran(), Vec::<&str>::new());
+    }
+}
+
 mod checksums {
     //! Requirements: Each named file has its checksum file beside it; No
     //! two assets of a release have one name; Apply attaches each asset

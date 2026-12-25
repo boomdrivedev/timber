@@ -287,14 +287,19 @@ impl GithubRelease {
 
     /// `files` and `draft` as the adapter read the table, of the kinds
     /// the code declares, which the one reader checked its definition
-    /// against.
+    /// against; unreadable where `files` names both an output and the name
+    /// of its checksum file, since the release would hold two assets of one
+    /// name.
     fn settings(handed: &Handed<'_>) -> SeamResult<Settings> {
         let settings = &handed.table.settings;
         match (settings.get("files"), settings.get("draft")) {
-            (Some(Typed::Outputs(files)), Some(Typed::Boolean(draft))) => Ok(Settings {
-                files: files.clone(),
-                draft: *draft,
-            }),
+            (Some(Typed::Outputs(files)), Some(Typed::Boolean(draft))) => {
+                GithubRelease::unclashing(handed, files)?;
+                Ok(Settings {
+                    files: files.clone(),
+                    draft: *draft,
+                })
+            }
             _ => Err(SeamError::unreadable(
                 handed.source,
                 format!("the {PROFILE} table of {}", Named(handed.installation)),
@@ -304,6 +309,26 @@ impl GithubRelease {
                 )),
             )),
         }
+    }
+
+    /// Unreadable naming `files` and both names where `files` names an
+    /// output and that output's name with [`CHECKSUM`] after it.
+    fn unclashing(handed: &Handed<'_>, files: &[OutputName]) -> SeamResult<()> {
+        for file in files {
+            let checksum = checksum_name(file.as_str());
+            if files.iter().any(|other| other.as_str() == checksum) {
+                return Err(SeamError::unreadable(
+                    handed.source,
+                    format!("setting files of {}", Named(handed.installation)),
+                    Some(format!(
+                        "files names both {file} and {checksum}, and timber attaches the \
+                         checksum file of {file} as {checksum}, so the release would hold two \
+                         assets of that name; take {checksum} out of files"
+                    )),
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// Refused, by the adapter, for `said`.
