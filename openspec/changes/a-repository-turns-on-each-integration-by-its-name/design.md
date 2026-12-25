@@ -158,7 +158,10 @@ An integration that is off gives no `InstallationTable`. The module also
 answers the names that its releases would have, for two uses: the refusal
 of a name that an installation has, and the words "is off" where another
 table names such an installation. Its adapter, its `deployments` and its
-credential are not judged while it is off.
+credential are not judged while it is off, and neither is the component of
+a release table, so a component can go before the integration's tables do.
+A misspelled key of its own, such as `adaptr`, is still found by its
+closeness to one, where no release would take it.
 
 ### 5. The job's token
 

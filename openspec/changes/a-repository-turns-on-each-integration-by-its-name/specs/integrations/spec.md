@@ -34,13 +34,19 @@ the table and the key
 
 An integration whose table names `on = false` SHALL declare no installation
 and make no channel, whatever its release tables hold. Its tables SHALL
-still be held to the keys that timber knows. Turned on again, it SHALL
-declare what its tables name.
+still be held to the keys that timber knows. A release table of a component
+that the file does not declare SHALL be left while it is off. Turned on
+again, it SHALL declare what its tables name.
 
 #### Scenario: Off, with its settings kept
 
 - **WHEN** `[integrations.github]` names `on = false` and `[integrations.github.releases.cli]` names `channel = "stable"` and `files`
 - **THEN** the installations answer no `github`, and timber's workflow sets no token for it
+
+#### Scenario: Off, for a component that has gone
+
+- **WHEN** `[integrations.github]` names `on = false` and holds `releases.gone`, and the file declares no component `gone`
+- **THEN** the policy reads, and the installations answer no `github`
 
 #### Scenario: A misspelled key while off
 
