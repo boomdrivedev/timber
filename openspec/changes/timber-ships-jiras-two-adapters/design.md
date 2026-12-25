@@ -188,8 +188,10 @@ The marker says what the installation runs. It is a property of the project,
 which Jira's pages do not show, by the key `timber-` and 32 hexadecimal
 characters of the SHA-256 of `<owner>/<name>/<component>/<installation>`, as
 Dash0's marker is named. Its value is `timber/jira/v1`: the repository, the
-component, the installation, `index`, `version`, `at`, `sent`, `unknown` (the
-keys that Jira does not hold), and `applying`.
+component, the installation, `applied` and `applying`. `applied` holds `index`,
+`version`, `tag`, `at`, `sent`, `unknown` (the first 20 keys that Jira does not
+hold) and `more` (how many there are beside those), since a property holds
+32,768 characters at most. `applying` holds an `index` and a `version`.
 
 The versions alone cannot say what runs, since a version with no issue is not
 sent. With no marker its installation would never converge, and each run would

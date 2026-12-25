@@ -463,15 +463,32 @@ mod tests {
         /// chuck, the member the policy lets claim a promotion, counts for
         /// a person's move.
         fn promoted(&self, channel: &str) {
+            self.moved(channel, ("0.4.0", &self.second), None);
+            self.fakes.policy.require(
+                Audience::Channel(of(channel)),
+                requiring(&[(ClaimKind::Provenance, BUILDER)]),
+            );
+        }
+
+        /// `channel` moved to `to` by chuck, `after` the version that it held
+        /// and the claim of the move before; the move's claim.
+        fn moved(
+            &self,
+            channel: &str,
+            to: (&str, &Digest),
+            after: Option<((&str, &Digest), &Digest)>,
+        ) -> Digest {
+            let moved = |(version, index): (&str, &Digest)| Moved {
+                version: Version::new(version),
+                index: index.clone(),
+            };
+            let predecessor = after.map(|(_, claim)| claim);
             let promotion = Promotion {
                 channel: ChannelName::new(channel),
                 component: ComponentName::new(COMPONENT),
-                to: Moved {
-                    version: Version::new("0.4.0"),
-                    index: self.second.clone(),
-                },
-                from: None,
-                predecessor: None,
+                to: moved(to),
+                from: after.map(|(from, _)| moved(from)),
+                predecessor: predecessor.cloned(),
                 asked_by: None,
                 asker: Some(timber_seams::Asker::Person),
                 cause: None,
@@ -486,14 +503,33 @@ mod tests {
             let envelope = device
                 .sign(&promotion.claim(self.head.clone()), &SignerId::new(CHUCK))
                 .unwrap();
-            self.fakes
-                .drive_store
-                .append(&of(channel), &envelope, None)
-                .unwrap();
-            self.fakes.policy.require(
-                Audience::Channel(of(channel)),
-                requiring(&[(ClaimKind::Provenance, BUILDER)]),
-            );
+            let store = &self.fakes.drive_store;
+            store.append(&of(channel), &envelope, predecessor).unwrap()
+        }
+
+        /// The publish of `version` recorded with one commit, whose message
+        /// is `message`.
+        fn noted(&self, version: &str, index: &Digest, message: &str) {
+            let repo = git2::Repository::open(&self.repo).unwrap();
+            let head = repo.head().unwrap().peel_to_commit().unwrap();
+            let (author, tree) = (head.author(), head.tree().unwrap());
+            let commit = repo.commit(None, &author, &author, message, &tree, &[&head]);
+            let publish = timber_seams::Publish {
+                component: ComponentName::new(COMPONENT),
+                version: Version::new(version),
+                tag: format!("{COMPONENT}-v{version}"),
+                revision: self.head.clone(),
+                branch: Branch::new("main"),
+                index: index.clone(),
+                store: Source::new(Seam::Store, "fake"),
+                notes: Some(timber_seams::NotesFrom {
+                    last: None,
+                    commits: vec![Revision::new(commit.unwrap().to_string())],
+                }),
+                link: None,
+            };
+            let record = timber_seams::Record::Publish(publish);
+            self.fakes.drive_store.record(&record).unwrap();
         }
 
         /// `installation` declared at the head, following `channel`, its
@@ -1218,5 +1254,131 @@ mod tests {
                 assert_eq!(told_by_github(address, credential), [line.as_str()]);
             }
         }
+    }
+
+    // Requirement: Each version that the channel takes is a released version
+    // in Jira, and Jira gets one deployment for each move that is deployed
+
+    /// `jira`, a release that keeps a version in Jira, and `cache`, whose
+    /// deploys Jira is told of, each over the one site: a version taken,
+    /// applied again and moved back.
+    #[test]
+    fn jira_holds_the_version_and_its_deploy_and_follows_the_channel_back() {
+        use profiles::jira::stand_in::{Jira, ACCOUNT, CLIENT, PROJECT, SITE};
+        use profiles::target::jira_version::JiraVersion;
+        use timber_seams::{CredentialName, InstallationId, IntegrationName, ToolTold};
+        let s = Scratch::new();
+        let site = Jira::with(&["SHOP-9", "SHOP-142"]);
+        // The host's reports count, so the second run finds each and signs none.
+        s.fakes.policy.require(
+            Audience::Layout,
+            Required::Layout {
+                claims: vec![],
+                given: false,
+                signers: vec![named(HOST, &[ClaimKind::Report])],
+            },
+        );
+        s.noted("0.3.0", &s.first, "feat: pay by card (SHOP-142)");
+        s.noted("0.4.0", &s.second, "fix: round the total (SHOP-9)");
+        let at = format!("https://{SITE}");
+        let (versions, deploys) = ("JIRA_VERSIONS", "JIRA_DEPLOYS");
+        let release = json!({ "site": at, "project": PROJECT, "credential": versions });
+        s.declares("jira", "beta", "jira_version", release);
+        let address = Some("https://cache.acme.example");
+        s.declares_at("cache", "beta", "fake", json!({}), address);
+        let place = "vault://b.acme.dev/{installation}";
+        let secrets = timber_seams::Secrets::new(place, vec!["access_token".into()]);
+        s.fakes.policy.names_secrets(secrets.unwrap());
+        for installation in ["jira", "cache"] {
+            let kept = format!("vault://b.acme.dev/{COMPONENT}-{installation}");
+            let of = format!("{COMPONENT}/{installation}");
+            s.fakes.kept.keep(&of, &kept);
+        }
+        for (name, text) in [(versions, ACCOUNT), (deploys, CLIENT)] {
+            let name = CredentialName::of(name).unwrap();
+            s.fakes.credentials.holds(&name, text, "a fingerprint");
+        }
+        let told = ToolTold {
+            integration: IntegrationName::new("jira"),
+            adapter: TargetProfile::new("jira"),
+            credential: CredentialName::of(deploys).ok(),
+            definition: None,
+            settings: [("site".to_string(), at)].into(),
+            installations: vec![InstallationId::of(
+                &of("beta"),
+                &InstallationName::new("cache"),
+            )],
+        };
+        s.fakes.policy.tells_at(&s.head, vec![told]);
+
+        let (bound, _, lines) = profiles::tools::tests::bound(&s.fakes.store);
+        let bound = profiles::tools::Bound {
+            jira: site.client(),
+            ..bound
+        };
+        let mut binding = s.binding();
+        binding.seams.tools = Box::new(profiles::tools::Tellers::new(bound));
+        let repository = timber_seams::RepositoryName {
+            owner: "acme".into(),
+            name: "swancloud".into(),
+        };
+        let target = JiraVersion::over(site.client(), repository, || MOMENT);
+        let name = TargetProfile::new("jira_version");
+        binding.seams.targets.insert(name, Box::new(target));
+        let binding = Ok(binding);
+        let applies = |applied: bool| {
+            for installation in ["jira", "cache"] {
+                let (code, printed) = s.run_over(&binding, &["apply", installation, "--json"]);
+                assert_eq!(code, render::OK, "{printed}");
+                let printed: Value = serde_json::from_str(&printed).unwrap();
+                assert_eq!(printed["value"]["applied"], applied, "{printed}");
+            }
+        };
+        // Each deployment's number, version, state and issues, in order.
+        let deployments = || -> Vec<Value> {
+            let holds = site.holds();
+            let mut held: Vec<_> = holds.deployments.iter().collect();
+            held.sort_by_key(|((_, _, number), _)| *number);
+            held.into_iter()
+                .map(|((_, _, number), sent)| {
+                    let issues = &sent["associations"][0]["values"];
+                    json!([number, sent["label"], sent["state"], issues])
+                })
+                .collect()
+        };
+        let released = |version: &str| {
+            let version = site.version(&format!("{COMPONENT}-v{version}"));
+            version.map(|version| version.released)
+        };
+        let (older, newer) = (format!("{COMPONENT}-v0.3.0"), format!("{COMPONENT}-v0.4.0"));
+
+        applies(true);
+        assert_eq!((released("0.3.0"), released("0.4.0")), (None, Some(true)));
+        assert_eq!(site.fixed_in("SHOP-9"), [newer.as_str()]);
+        let taken = json!([1, "0.4.0", "successful", ["SHOP-9"]]);
+        assert_eq!(deployments(), std::slice::from_ref(&taken));
+
+        let writes = site.writes().len();
+        applies(false);
+        assert_eq!(site.writes().len(), writes, "written again");
+
+        let store = &s.fakes.drive_store;
+        let chain = timber_core::channel(store, &of("beta")).unwrap();
+        let timber_core::Channel::At { chain, .. } = chain else {
+            panic!("beta holds no version")
+        };
+        let before = &chain.last().unwrap().0;
+        let after = Some((("0.4.0", &s.second), before));
+        s.moved("beta", ("0.3.0", &s.first), after);
+        applies(true);
+        assert_eq!(
+            (released("0.3.0"), released("0.4.0")),
+            (Some(true), Some(false))
+        );
+        assert_eq!(site.fixed_in("SHOP-142"), [older.as_str()]);
+        assert_eq!(site.fixed_in("SHOP-9"), [newer.as_str()]);
+        let back = json!([2, "0.3.0", "successful", ["SHOP-142"]]);
+        assert_eq!(deployments(), [taken, back]);
+        assert_eq!(lines.take(), [""; 0]);
     }
 }

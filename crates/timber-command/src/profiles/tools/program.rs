@@ -1,6 +1,6 @@
 //! A tool told by the program that the repository's definition names, run as
 //! written in the checkout, with no shell and no terminal. The deploy comes
-//! in variables: an apply's own, and [`DRIVE`] to [`WHY`], each unset where
+//! in variables: an apply's own, and [`DRIVE`] to [`ISSUES`], each unset where
 //! it has no value, and none of them the host's.
 
 use std::cell::OnceCell;
@@ -24,6 +24,7 @@ const STATE: &str = "TIMBER_STATE";
 const ADDRESS: &str = "TIMBER_ADDRESS";
 const RUN: &str = "TIMBER_RUN";
 const WHY: &str = "TIMBER_WHY";
+const ISSUES: &str = "TIMBER_ISSUES";
 
 const WORDS: Words = Words {
     file: "file",
@@ -128,6 +129,12 @@ impl<'a> Program<'a> {
             DeployState::Failed { why } => Some(why.to_string()),
             DeployState::Started | DeployState::Succeeded => None,
         };
+        // Issues that are not known are not none, which the run says.
+        let issues = version.issues().ok().filter(|issues| !issues.is_empty());
+        let issues = issues.map(|issues| {
+            let issues: Vec<String> = issues.iter().map(ToString::to_string).collect();
+            issues.join(" ")
+        });
         let at = self.at.get_or_init(|| utc(now()));
         let mut set: Vec<(String, OsString)> = [
             ("TIMBER_INDEX", Some(version.index().to_string())),
@@ -141,6 +148,7 @@ impl<'a> Program<'a> {
             (ADDRESS, deploy.address.as_ref().map(ToString::to_string)),
             (RUN, self.bound.run.clone()),
             (WHY, why),
+            (ISSUES, issues),
         ]
         .into_iter()
         .filter_map(|(name, value)| Some((name.to_string(), value?.into())))

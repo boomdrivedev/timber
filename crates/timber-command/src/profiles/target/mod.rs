@@ -9,8 +9,8 @@
 //! (each-seam-is-reached-through-one-interface).
 //!
 //! Each target is an adapter by the name an installation's `target` table
-//! names (timber-meets-each-system-through-an-adapter): the two profiles
-//! in code, `clan` and `dash0`, are adapters of timber's own by their
+//! names (timber-meets-each-system-through-an-adapter): the three profiles
+//! in code, `clan`, `dash0` and `jira_version`, are adapters of timber's own by their
 //! names, and [`adapter`] holds the target over a definition in TOML,
 //! timber's own, the host's or the repository's, and the maker of targets
 //! from the repository's. timber ships four definitions, `alchemy`,
@@ -22,6 +22,7 @@ pub mod adapter;
 pub mod dash0;
 pub mod file_artifact;
 pub mod github_release;
+pub mod jira_version;
 pub mod nix_closure;
 pub mod nix_fleet;
 
@@ -37,6 +38,7 @@ use timber_seams::{
 use adapter::definition::Definition;
 use adapter::Adapter;
 use dash0::Dash0;
+use jira_version::JiraVersion;
 use nix_fleet::push::{self, ClanPush};
 
 /// What a target reads a version through, each its own, since a store is
@@ -79,7 +81,8 @@ pub(crate) fn one_store<S: Store + Clone + 'static>(store: S) -> Reaching {
 /// and its files in the store the version's record names, through what
 /// `reaching` binds for it, since a store is not shared
 /// (a-published-version-stays-where-it-was-published): the Dash0 target, which names its markers for
-/// `repository`, the checkout's repository; and the clan push
+/// `repository`, the checkout's repository; the Jira target, which names its
+/// own so and reads no file of a version; and the clan push
 /// profile, which runs the fleet's own tools against `checkout`, the
 /// checkout's path, and keeps its markers under `repository`. A profile
 /// whose repository is unread answers why at every operation that needs
@@ -156,7 +159,7 @@ pub fn read_shipped(name: &str, text: &str) -> SeamResult<Definition> {
     adapter::definition::read(table, name, &origin).map_err(unreadable)
 }
 
-/// The two target profiles timber holds in code, by their names.
+/// The three target profiles timber holds in code, by their names.
 fn code(
     reaching: &dyn Fn() -> SeamResult<Reaching>,
     checkout: &Path,
@@ -166,6 +169,10 @@ fn code(
         (
             TargetProfile::new(dash0::PROFILE),
             Box::new(Dash0::new(reaching()?.stores, repository.clone())) as Box<dyn Target>,
+        ),
+        (
+            TargetProfile::new(jira_version::PROFILE),
+            Box::new(JiraVersion::new(repository.clone())) as Box<dyn Target>,
         ),
         (
             TargetProfile::new(push::PROFILE),
@@ -314,6 +321,7 @@ mod tests {
                 "cloudflare_workers",
                 "dash0",
                 "github_release",
+                "jira_version",
                 "nix_cache"
             ]
         );
