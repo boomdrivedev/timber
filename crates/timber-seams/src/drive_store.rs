@@ -117,6 +117,7 @@ pub struct Promotion {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cause: Option<Cause>,
     pub policy: Satisfied,
+    #[serde(deserialize_with = "crate::moment::seconds")]
     pub at: u64,
 }
 

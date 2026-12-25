@@ -116,15 +116,15 @@ use timber_seams::{
     Check, Claim, ClaimKind, Contents, Digest, Ecosystem, EcosystemName, Envelope, FetchBody, Held,
     Layout, Manifest, Name, NamedSigner, Pin, Pinned, Policy, Projection, Promotion, Request,
     Required, RequiredClaim, Requirement, Revision, Seam, SeamError, SeamResult, Seams, SignerId,
-    Source, Store, Upstream, Version, Why,
+    Source, Store, UnknownKey, Upstream, Version, Why,
 };
 
 use crate::check::{self, channel_of};
-use crate::verify::{tell, tell_run, Told};
 use crate::{
-    answer_json, layout_address, origin, policy_at, sync, Filled, History, Landed, Provenance,
-    RepositoryName, SyncAsk, BOUND,
+    answer_json, layout_address, origin, policy_at, sync, AskedPolicy, Filled, History, Landed,
+    Provenance, RepositoryName, SyncAsk, BOUND,
 };
+use crate::{tell, tell_run, Told};
 
 /// The artifact space, spelled once in the seams and read back there
 /// (an-artifacts-name-points-at-its-versions-index).
@@ -140,14 +140,17 @@ pub type Pinning<T> = SeamResult<SeamResult<T>>;
 
 /// A pin found: the index its name resolved to, the one artifact of the
 /// pin's ecosystem, name and version the index names
-/// (an-artifacts-name-points-at-its-versions-index), and every artifact
+/// (an-artifacts-name-points-at-its-versions-index), every artifact
 /// the index names, in its order, whose build record a `ci` move counts
-/// on (a-given-layout-admits-what-a-counted-move-reached).
+/// on (a-given-layout-admits-what-a-counted-move-reached), and the
+/// revision the index names, none where it names none, which a move's
+/// claim names too (every-claim-names-its-revision-and-its-build).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Located {
     pub index: Digest,
     pub artifact: Artifact,
     pub artifacts: Vec<Artifact>,
+    pub revision: Option<Revision>,
 }
 
 /// `pin` of `ecosystem` resolved to its index and the artifact in it
@@ -193,6 +196,7 @@ pub fn locate(store: &dyn Store, ecosystem: &Ecosystem, pin: &Pinned) -> Pinning
             index,
             artifact: (*artifact).clone(),
             artifacts: meta.artifacts().to_vec(),
+            revision: meta.revision().cloned(),
         })),
         none_or_several => Ok(Err(not_found(format!(
             "{index} names {} artifacts of {ecosystem} {} {}, and a pin takes one",
@@ -545,14 +549,17 @@ pub fn upstream_policy(policy: &dyn Policy, landed: &Landed) -> SeamResult<Optio
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PublicPolicy {
     landed: Option<Landed>,
+    older: bool,
     read: Arc<OnceLock<SeamResult<Option<Own>>>>,
 }
 
 impl PublicPolicy {
-    /// The policy read at `landed` when a public package is first judged.
-    pub fn at(landed: &Landed) -> PublicPolicy {
+    /// The policy read at `landed`, as `asked` reads it, when a public
+    /// package is first judged.
+    pub fn at(landed: &Landed, asked: &AskedPolicy<'_>) -> PublicPolicy {
         PublicPolicy {
             landed: Some(landed.clone()),
+            older: asked.is_older(),
             read: Arc::new(OnceLock::new()),
         }
     }
@@ -562,6 +569,7 @@ impl PublicPolicy {
     pub fn read(own: Option<Own>) -> PublicPolicy {
         PublicPolicy {
             landed: None,
+            older: false,
             read: Arc::new(OnceLock::from(Ok(own))),
         }
     }
@@ -570,6 +578,7 @@ impl PublicPolicy {
     fn get(&self, policy: &dyn Policy) -> SeamResult<Option<Own>> {
         self.read
             .get_or_init(|| match &self.landed {
+                Some(landed) if self.older => upstream_policy(policy.older().as_ref(), landed),
                 Some(landed) => upstream_policy(policy, landed),
                 None => Ok(None),
             })
@@ -584,9 +593,29 @@ pub fn layout_policy_body(claims: &[RequiredClaim]) -> Value {
     json!({ "claims": claims })
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, PartialEq, Eq, Deserialize)]
 struct LayoutPolicyBody {
     claims: Vec<RequiredClaim>,
+}
+
+/// The claims that the layout policy `claim` requires, whatever form it is
+/// in and passing over a member that timber does not know; none for a
+/// claim of another kind, and one whose body is no layout policy's.
+pub(crate) fn layout_policy_claims(claim: &Claim) -> Option<Vec<RequiredClaim>> {
+    if claim.kind != ClaimKind::LayoutPolicy {
+        return None;
+    }
+    let body: LayoutPolicyBody = serde_json::from_value(claim.body.clone()).ok()?;
+    Some(body.claims)
+}
+
+/// Whether two layout policies require the same claims, two that cannot be
+/// read being the same only where their bodies are.
+fn same_layout_policy(a: &Claim, b: &Claim) -> bool {
+    match (layout_policy_claims(a), layout_policy_claims(b)) {
+        (Some(a), Some(b)) => a == b,
+        _ => a.body == b.body,
+    }
 }
 
 /// The signers a consumer reads a claim of `kind`, for `check` where it
@@ -759,7 +788,7 @@ pub fn policy_for(
             continue;
         }
         let told = tell(
-            seams,
+            &seams.signers,
             &counted_by,
             index,
             envelope,
@@ -770,7 +799,10 @@ pub fn policy_for(
         if !told.counts {
             continue;
         }
-        if !found.iter().any(|(_, held)| held.body == claim.body) {
+        if !found
+            .iter()
+            .any(|(_, held)| same_layout_policy(held, &claim))
+        {
             found.push((envelope.digest(), claim));
         }
     }
@@ -832,8 +864,10 @@ fn satisfies(told: &Told, wanted: &RequiredClaim) -> bool {
 /// ([`check::kind`]), read before it is told, so the signer seam is asked
 /// nothing of one that names none (offering-is-never-trusting); then,
 /// told as made by a signer the required claim names, the check's own
-/// tests of its member ([`check::member`]) and its run on `branch`, the
-/// layout's governed branch ([`check::ran`]); and for a `ci` move the
+/// tests of its member ([`check::member`]), its run on `branch`, the
+/// layout's governed branch ([`check::ran`]), and, where the index names
+/// its revision, that the promotion's claim names the same one
+/// ([`check::names_revision`]); and for a `ci` move the
 /// version's build record ([`check::build_record`]) through the same
 /// signers, at the revision the promotion's claim names, over the claims
 /// of each artifact of the index, read from the store only then, so a
@@ -843,9 +877,9 @@ fn satisfies(told: &Told, wanted: &RequiredClaim) -> bool {
 /// The first required claim that none satisfies is refused
 /// [`Why::VersionWanting`], naming it and the signers checked, its words
 /// naming each promotion that counted for nothing for its kind, its
-/// member, its run or its build record, in the words the check of a move
-/// refuses it with. A claim by an expired signer counts, and the answer
-/// names the expired signers whose claims counted
+/// member, its run, its revision or its build record, in the words the
+/// check of a move refuses it with. A claim by an expired signer counts,
+/// and the answer names the expired signers whose claims counted
 /// (a-lapsed-signers-signature-is-made-and-expired). A signer that
 /// cannot say, or a store that cannot answer, is the outer answer; a
 /// claim list the store does not hold is the pin's own, unreadable naming
@@ -886,13 +920,24 @@ pub fn judge(
                             continue;
                         }
                     };
-                    let (told, made) =
-                        tell_run(seams, &wanted.signers, on, envelope, kind, None, None)?;
+                    let (told, made) = tell_run(
+                        &seams.signers,
+                        &wanted.signers,
+                        on,
+                        envelope,
+                        kind,
+                        None,
+                        None,
+                    )?;
                     let (true, Some(made)) = (satisfies(&told, wanted), made) else {
                         continue;
                     };
                     let moved = check::member(&channel_of(&promotion), asker, &made)
-                        .and_then(|()| check::ran(branch, asker, &made));
+                        .and_then(|()| check::ran(branch, asker, &made))
+                        .and_then(|()| match &located.revision {
+                            Some(revision) => check::names_revision(&claim.revision, revision),
+                            None => Ok(()),
+                        });
                     if let Err(not) = moved {
                         uncounted.push(words(not));
                         continue;
@@ -912,7 +957,7 @@ pub fn judge(
                             .map(|(artifact, own)| (artifact, own.as_slice()))
                             .collect();
                         match check::build_record(
-                            seams,
+                            &seams.signers,
                             branch,
                             &claim.revision,
                             &wanted.signers,
@@ -932,7 +977,15 @@ pub fn judge(
                 // A verdict counts only carried with its check, as verify
                 // tells it.
                 if kind == Some(wanted.kind) && wanted.kind != ClaimKind::Verdict {
-                    let told = tell(seams, &wanted.signers, on, envelope, kind, None, None)?;
+                    let told = tell(
+                        &seams.signers,
+                        &wanted.signers,
+                        on,
+                        envelope,
+                        kind,
+                        None,
+                        None,
+                    )?;
                     if satisfies(&told, wanted) {
                         counted = Some(told);
                         break 'attached;
@@ -949,7 +1002,7 @@ pub fn judge(
                         continue;
                     }
                     let told = tell(
-                        seams,
+                        &seams.signers,
                         &wanted.signers,
                         on,
                         &carried.envelope,
@@ -1519,6 +1572,7 @@ fn judged_public(
         index: artifact.digest.clone(),
         artifact: artifact.clone(),
         artifacts: vec![artifact.clone()],
+        revision: None,
     };
     match judge(seams, &ask.branch, &required, &located, &[], &on_artifact)? {
         Ok(expired) => {
@@ -1910,7 +1964,12 @@ fn rebuilt(layouts: &Layouts, ecosystem: &Ecosystem, entry: &HeldEntry) -> SeamR
 /// Absent, refused naming the claim found wanting, or unreadable with the
 /// source's own words, nothing is written. Only the one version, and the
 /// names it requires that the layout lacks, are read from the store.
-pub fn miss(seams: &Seams, layouts: &Layouts, ask: &MissAsk) -> SeamResult<HeldPin> {
+pub fn miss(
+    seams: &Seams,
+    history: &History,
+    layouts: &Layouts,
+    ask: &MissAsk,
+) -> SeamResult<HeldPin> {
     let projection = seams.projection(&ask.ecosystem).ok_or_else(|| {
         SeamError::absent(
             &Source::new(Seam::Host, BOUND),
@@ -1937,7 +1996,8 @@ pub fn miss(seams: &Seams, layouts: &Layouts, ask: &MissAsk) -> SeamResult<HeldP
     }
 
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &ask.revision)?;
-    let own = own_policy(seams.policy.as_ref(), &landed)?;
+    let asked = AskedPolicy::of(seams, history, &landed);
+    let own = own_policy(asked.policy(), &landed)?;
     let render_ask = RenderAsk {
         ecosystem: ask.ecosystem.clone(),
         pins: vec![Pin::Version(ask.pin.clone())],
@@ -1948,7 +2008,7 @@ pub fn miss(seams: &Seams, layouts: &Layouts, ask: &MissAsk) -> SeamResult<HeldP
         when: ask.when,
         upstreams: ask.upstreams.clone(),
         fetcher: ask.fetcher.clone(),
-        public: PublicPolicy::at(&landed),
+        public: PublicPolicy::at(&landed, &asked),
     };
     let (answer, artifact) = judged(seams, &render_ask, &ask.pin)?;
     let held = answer.answer.clone()?;
@@ -2048,6 +2108,10 @@ pub struct CheckoutSynced {
     pub entries: Vec<(BuildId, SeamResult<Filled>)>,
     pub layouts: Vec<(Ecosystem, SeamResult<Refresh>)>,
     pub served: BTreeMap<Ecosystem, SeamResult<String>>,
+    /// Each key that timber does not know and that the policy of an
+    /// older revision was read without, where a layout rests on it
+    /// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+    pub unknown_keys: Vec<UnknownKey>,
 }
 
 impl CheckoutSynced {
@@ -2080,13 +2144,16 @@ impl Serialize for CheckoutSynced {
                 value
             })
             .collect();
-        json!({
+        let mut value = json!({
             "branch": self.branch,
             "revision": self.revision,
             "entries": entries,
             "layouts": layouts,
-        })
-        .serialize(serializer)
+        });
+        if !self.unknown_keys.is_empty() {
+            value["unknown_keys"] = json!(self.unknown_keys);
+        }
+        value.serialize(serializer)
     }
 }
 
@@ -2102,13 +2169,15 @@ impl Serialize for CheckoutSynced {
 /// is pinned, and judges every layout
 /// (the-policy-is-read-from-a-landed-revision). A layout whose pins or
 /// policy cannot be read is left as it was and answered from the
-/// record; every other is rendered.
+/// record; every other is rendered. Beside them, each key that `asked`,
+/// the policy at `landed`, was read without for them.
 pub fn layouts(
     seams: &Seams,
     record: &Layouts,
     landed: &Landed,
+    asked: &AskedPolicy<'_>,
     ask: &CheckoutAsk,
-) -> Vec<(Ecosystem, SeamResult<Refresh>)> {
+) -> (Vec<(Ecosystem, SeamResult<Refresh>)>, Vec<UnknownKey>) {
     let tree = ask.tree.display().to_string();
     let mut pinned: Vec<(Ecosystem, SeamResult<Vec<Pin>>)> = Vec::new();
     for (ecosystem, projection) in &seams.projections {
@@ -2121,12 +2190,18 @@ pub fn layouts(
         .iter()
         .any(|(_, pins)| pins.as_ref().is_ok_and(|p| !p.is_empty()));
     let own = if any {
-        own_policy(seams.policy.as_ref(), landed)
+        own_policy(asked.policy(), landed)
     } else {
         Ok(None)
     };
-    let public = PublicPolicy::at(landed);
-    pinned
+    // The policy once read answers its keys from the same file, and where
+    // it was not read no layout rests on it.
+    let unknown_keys = match &own {
+        Ok(Some(_)) => asked.unknown_keys().unwrap_or_default(),
+        _ => Vec::new(),
+    };
+    let public = PublicPolicy::at(landed, asked);
+    let layouts = pinned
         .into_iter()
         .map(|(ecosystem, pins)| {
             let answer = match (pins.as_ref(), &own) {
@@ -2153,7 +2228,8 @@ pub fn layouts(
             };
             (ecosystem, answer)
         })
-        .collect()
+        .collect();
+    (layouts, unknown_keys)
 }
 
 /// Where the layout of `ecosystem` at `at` is served: its projection
@@ -2224,6 +2300,7 @@ pub fn serves(projection: &dyn Projection, at: &str, base: &str) -> bool {
 /// (publish-refuses-a-revision-that-has-not-landed).
 pub fn sync_checkout(
     seams: &Seams,
+    history: &History,
     record: &Layouts,
     ask: &CheckoutAsk,
 ) -> SeamResult<CheckoutSynced> {
@@ -2236,7 +2313,8 @@ pub fn sync_checkout(
         },
     )?;
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &ask.revision)?;
-    let layouts = layouts(seams, record, &landed, ask);
+    let asked = AskedPolicy::of(seams, history, &landed);
+    let (layouts, unknown_keys) = layouts(seams, record, &landed, &asked, ask);
     let served = layouts
         .iter()
         .filter_map(|(ecosystem, answer)| {
@@ -2255,5 +2333,6 @@ pub fn sync_checkout(
         entries: synced.entries,
         layouts,
         served,
+        unknown_keys,
     })
 }

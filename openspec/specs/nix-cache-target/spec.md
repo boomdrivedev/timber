@@ -128,20 +128,19 @@ channel where the core answers the channel empty (88, 31).
 The apply SHALL write each file the verified version's index holds,
 read through the store by digest, into the apply's folder of files, and
 the script SHALL read the list from that folder by the name `list`
-gives (42, rule core.4). A `list` that is empty, `.` or `..`, or holds a
-`/`, SHALL be refused by the script's words naming it, and an output the
-version holds no file of naming the output and the version, before Nix
-runs.
+gives (42, rule core.4). `list` SHALL be a setting of the type `output`:
+a value that is no output's name, and an output the version holds no file
+of, SHALL each stop the apply naming it, before the script runs.
 
 #### Scenario: A closure output the version lacks
 
 - **WHEN** `list` names `swancloud-srv`, and the version's index carries no file artifact of it
-- **THEN** apply answers unreadable carrying words that name `swancloud-srv` and the version, and neither nix nor attic is run
+- **THEN** apply is refused naming `swancloud-srv` and the version, and no program is run
 
 #### Scenario: A list outside the folder of files
 
 - **WHEN** the table names `list = "../swancloud-srv"`
-- **THEN** apply answers unreadable carrying words that name `../swancloud-srv` and say it is the name of one of the component's outputs, and nix is not run
+- **THEN** apply answers unreadable naming the installation, `list` and `../swancloud-srv`, and no program is run
 
 ### Requirement: Apply pushes each root with its closure through attic
 
@@ -259,7 +258,7 @@ the setting, naming it (C.12; rule core.38).
 
 #### Scenario: No cache named
 
-- **WHEN** `moon run cli:cachix` runs with `TIMBER_TOOLS_CACHIX` unset
+- **WHEN** `moon run command:cachix` runs with `TIMBER_TOOLS_CACHIX` unset
 - **THEN** it fails naming `TIMBER_TOOLS_CACHIX`, and nothing is built or pushed
 
 ### Requirement: The table's build is one attribute of the flake
@@ -302,8 +301,8 @@ are never read as the script's.
 
 #### Scenario: A setting holding a shell's words
 
-- **WHEN** the table names `list = "set; touch owned"`
-- **THEN** apply answers unreadable carrying words that name the output `set; touch owned` and the version, and no file `owned` is made
+- **WHEN** the table names `build = "packages; touch owned"`
+- **THEN** apply answers unreadable carrying words that name the build `packages; touch owned`, and no file `owned` is made
 
 ### Requirement: Apply makes the flake in the checkout at the version's revision
 

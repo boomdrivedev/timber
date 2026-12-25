@@ -1,0 +1,17 @@
+# A policy_landing required by each require, the record of a policy's
+# landing, which the repository's timber workflow alone signs.
+[signers.main]
+workflow = "https://github.com/acme/app/.github/workflows/timber.yml@refs/heads/main"
+kinds = ["provenance"]
+
+[acceptance]
+require = [{ kind = "policy_landing", signers = ["main"] }]
+
+[layout]
+require = [{ kind = "policy_landing", signers = ["main"] }]
+
+[upstream]
+require = [{ kind = "policy_landing", signers = ["main"] }]
+
+[channels.stable]
+require = [{ kind = "policy_landing", signers = ["main"] }]

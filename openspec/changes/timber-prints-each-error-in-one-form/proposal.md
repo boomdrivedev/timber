@@ -87,6 +87,7 @@ None.
   and further members hold, the usage as text, and the form of each time.
 - `versions-question`: the answer's errors and times take the forms, under
   protocol 10.
+- `serving-process`: the process's `hello` names protocol 10.
 - `channel-status`: when status asked, and when a chain or the landing was
   read, as text.
 - `installation-status`: when each installation's run was reported, by its

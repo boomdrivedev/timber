@@ -208,11 +208,14 @@ one JSON object on each line. Its first line, before anything is asked,
 names the protocol:
 
 ```json
-{"hello":"timber","protocol":10}
+{"hello":"timber","protocol":10,"version":"0.51.0","managed":false,"tree":"9f1c…","built_by":"rustc 1.99.1 for aarch64-apple-darwin"}
 ```
 
-The answer has the form below from protocol 10 on, so a tool asks the
-question where `protocol` is 10 or later. It names a drive:
+`version` is the timber that runs, empty where its installer named none, and
+`managed` says whether a service manager started it. `tree` names the files
+that this timber was built from, and `built_by` the compiler and the system
+it was built for. The answer has the form below from protocol 10 on, so a
+tool asks the question where `protocol` is 10 or later. It names a drive:
 
 ```json
 {"question":"versions","drive":"d1"}

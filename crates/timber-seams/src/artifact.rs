@@ -9,7 +9,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::cause::{Cause, Mark};
-use crate::Digest;
+use crate::{Digest, FILE};
 
 text! {
     /// One commit of a repository, by its git id.
@@ -567,6 +567,15 @@ impl IndexMeta {
         &self.artifacts
     }
 
+    /// The artifact the index names for `output` in the ecosystem
+    /// [`FILE`], the file the version holds of it; none where it names
+    /// none.
+    pub fn file_of(&self, output: &OutputName) -> Option<&Artifact> {
+        self.artifacts
+            .iter()
+            .find(|a| a.meta.ecosystem.as_str() == FILE && a.meta.name.as_str() == output.as_str())
+    }
+
     /// The revision the index was published from, none for an index put
     /// before indexes named it.
     pub fn revision(&self) -> Option<&Revision> {
@@ -697,6 +706,34 @@ mod tests {
     /// A part of metadata as given: empty, or a name.
     fn part() -> impl Strategy<Value = String> {
         prop_oneof![1 => Just(String::new()), 3 => arbitrary::word()]
+    }
+
+    #[test]
+    fn an_index_answers_the_file_of_an_output_and_none_it_lacks() {
+        let artifact = |ecosystem: &str, name: &str| Artifact {
+            digest: Digest::of(format!("{ecosystem}/{name}").as_bytes()),
+            meta: ArtifactMeta::new(
+                Ecosystem::new(ecosystem),
+                EcosystemName::new(name),
+                Version::new("1.2.0"),
+            )
+            .unwrap(),
+        };
+        let index = IndexMeta::new(
+            ComponentName::new("site"),
+            Version::new("1.2.0"),
+            vec![
+                artifact("npm", "site.tar.gz"),
+                artifact(FILE, "site.tar.gz"),
+                artifact(crate::NOTES, "docs.tar.gz"),
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            index.file_of(&OutputName::new("site.tar.gz")),
+            Some(&artifact(FILE, "site.tar.gz"))
+        );
+        assert_eq!(index.file_of(&OutputName::new("docs.tar.gz")), None);
     }
 
     proptest! {

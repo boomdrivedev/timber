@@ -9,6 +9,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::catalogue::{self, Layout};
 use crate::{
     canonical, BuildId, Checksum, ComponentName, Digest, Ecosystem, EcosystemName,
     InstallationName, Revision, Upstream, Version, REPOSITORY_COMPONENT,
@@ -20,8 +21,9 @@ pub const IN_TOTO: &str = "application/vnd.in-toto+json";
 /// The type every in-toto statement names itself by.
 pub const STATEMENT: &str = "https://in-toto.io/Statement/v1";
 
-/// What the predicate type of every claim timber's form writes begins
-/// with; the kind and `/v1` follow.
+/// What the predicate type of every claim that timber writes begins with;
+/// the kind and `/v1` follow. It is the form of before: a claim reads
+/// under the type that stays too ([`catalogue`]).
 pub const PREDICATES: &str = "https://agentplot.github.io/timber/claim/";
 
 text! {
@@ -95,10 +97,16 @@ pub enum ClaimKind {
     /// (timber-reads-public-packages-through-a-pull-through-cache,
     /// timber-signs-under-the-public-catalogue-of-claim-kinds).
     Fetch,
+    /// The timber workflow's record that a policy landed, about the policy
+    /// file's digest, which the workflow alone signs and no member: in
+    /// timber's own form since the public catalogue holds no kind for it
+    /// (a-policys-landing-is-recorded-by-the-workflow-run-that-landed-it,
+    /// timber-signs-under-the-public-catalogue-of-claim-kinds).
+    PolicyLanding,
 }
 
 impl ClaimKind {
-    const ALL: [ClaimKind; 13] = [
+    pub const ALL: [ClaimKind; 14] = [
         ClaimKind::Provenance,
         ClaimKind::Verdict,
         ClaimKind::Test,
@@ -112,6 +120,7 @@ impl ClaimKind {
         ClaimKind::Link,
         ClaimKind::PolicyChange,
         ClaimKind::Fetch,
+        ClaimKind::PolicyLanding,
     ];
 
     pub fn name(self) -> &'static str {
@@ -129,17 +138,14 @@ impl ClaimKind {
             ClaimKind::Link => "link",
             ClaimKind::PolicyChange => "policy_change",
             ClaimKind::Fetch => "fetch",
+            ClaimKind::PolicyLanding => "policy_landing",
         }
     }
 
     /// The in-toto predicate type a claim of this kind is written under.
+    /// It is read under the type that stays too ([`catalogue`]).
     pub fn predicate_type(self) -> String {
         format!("{PREDICATES}{}/v1", self.name())
-    }
-
-    fn of_predicate_type(text: &str) -> Option<ClaimKind> {
-        let name = text.strip_prefix(PREDICATES)?.strip_suffix("/v1")?;
-        ClaimKind::ALL.into_iter().find(|k| k.name() == name)
     }
 }
 
@@ -171,6 +177,22 @@ struct Statement {
     #[serde(rename = "predicateType")]
     predicate_type: String,
     predicate: Predicate,
+}
+
+/// A statement without its predicate, whose type says how to read it.
+#[derive(Deserialize)]
+struct Typed {
+    #[serde(rename = "_type")]
+    statement: String,
+    subject: Vec<Subject>,
+    #[serde(rename = "predicateType")]
+    predicate_type: String,
+}
+
+/// A statement's predicate alone, read as `P`.
+#[derive(Deserialize)]
+struct Holding<P> {
+    predicate: P,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -226,12 +248,16 @@ impl Claim {
     /// form, such as another party's, which is carried as made
     /// (timber-signs-only-what-its-own-party-observed) and never read as a
     /// claim of timber's form, and for one holding any number of
-    /// signatures but one.
+    /// signatures but one. A claim reads under the type that stays and
+    /// under timber's type of before alike
+    /// (verify-answers-a-claim-signed-under-timbers-old-type). One of a
+    /// catalogued kind holds the catalogue's whole predicate as its body,
+    /// and names the revision and the build that the predicate does.
     pub fn from_envelope(envelope: &Envelope) -> Option<Claim> {
         if envelope.payload_type != IN_TOTO || envelope.sole().is_none() {
             return None;
         }
-        let statement: Statement = serde_json::from_slice(&envelope.payload).ok()?;
+        let statement: Typed = serde_json::from_slice(&envelope.payload).ok()?;
         if statement.statement != STATEMENT {
             return None;
         }
@@ -239,12 +265,35 @@ impl Claim {
         let [(algorithm, hex)] =
             <[(String, String); 1]>::try_from(subject.digest.into_iter().collect::<Vec<_>>())
                 .ok()?;
+        let (kind, layout) = catalogue::kind_of(&statement.predicate_type)?;
+        let Predicate {
+            revision,
+            build,
+            body,
+        } = match layout {
+            Layout::Own => {
+                serde_json::from_slice::<Holding<Predicate>>(&envelope.payload)
+                    .ok()?
+                    .predicate
+            }
+            Layout::Catalogued => {
+                let body = serde_json::from_slice::<Holding<Value>>(&envelope.payload)
+                    .ok()?
+                    .predicate;
+                let (revision, build) = catalogue::made_for(kind, &body);
+                Predicate {
+                    revision: revision.unwrap_or_else(no_revision),
+                    build,
+                    body,
+                }
+            }
+        };
         Some(Claim {
             subject: Digest::parse(&format!("{algorithm}:{hex}")).ok()?,
-            kind: ClaimKind::of_predicate_type(&statement.predicate_type)?,
-            revision: statement.predicate.revision,
-            build: statement.predicate.build,
-            body: statement.predicate.body,
+            kind,
+            revision,
+            build,
+            body,
         })
     }
 }
@@ -265,13 +314,11 @@ pub struct Link {
 
 /// A link's body: `{ "landing": { "verdicts": [...] } }`.
 #[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct LinkBody {
     landing: LinkLanding,
 }
 
 #[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct LinkLanding {
     verdicts: Vec<Digest>,
 }
@@ -296,17 +343,23 @@ impl Link {
         }
     }
 
-    /// The link `claim` holds, or `None` for a claim of another kind,
-    /// one whose body is not a link's, or one naming a build.
+    /// The link `claim` holds, in timber's layout or in in-toto's, or
+    /// `None` for a claim of another kind, one whose body is not a
+    /// publish's link, or one naming a build.
     pub fn of(claim: &Claim) -> Option<Link> {
         if claim.kind != ClaimKind::Link || claim.build.is_some() {
             return None;
         }
-        let body: LinkBody = serde_json::from_value(claim.body.clone()).ok()?;
+        let verdicts = if claim.body.get("materials").is_some() {
+            catalogue::linked(&claim.body)?
+        } else {
+            let body: LinkBody = serde_json::from_value(claim.body.clone()).ok()?;
+            body.landing.verdicts
+        };
         Some(Link {
             index: claim.subject.clone(),
             revision: claim.revision.clone(),
-            verdicts: body.landing.verdicts,
+            verdicts,
         })
     }
 }
@@ -319,7 +372,6 @@ impl Link {
 /// is about the kept artifact's digest and names no revision and no build
 /// identity: nothing was built, and no landing made it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct FetchBody {
     pub ecosystem: Ecosystem,
     pub name: EcosystemName,
@@ -327,6 +379,7 @@ pub struct FetchBody {
     pub upstream: Upstream,
     pub address: String,
     pub checksum: Checksum,
+    #[serde(deserialize_with = "crate::moment::seconds")]
     pub fetched_at: u64,
 }
 
@@ -372,7 +425,6 @@ pub enum TestOutcome {
 /// (stable-moves-once-every-requirement-of-its-policy-holds). A test
 /// passed only at `PASSED`: a suite that warned is one a person reads.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct TestResult {
     pub result: TestOutcome,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -395,11 +447,15 @@ impl TestResult {
         }
     }
 
-    /// The result `claim` holds, or `None` for a claim of another kind or
-    /// one whose body is not a test's, which reads as no test's.
+    /// The result `claim` holds, in timber's layout or in in-toto's, or
+    /// `None` for a claim of another kind or one whose body is not a
+    /// test's, which reads as no test's.
     pub fn of(claim: &Claim) -> Option<TestResult> {
         if claim.kind != ClaimKind::Test {
             return None;
+        }
+        if catalogue::is_test_result(&claim.body) {
+            return catalogue::tested(&claim.body);
         }
         serde_json::from_value(claim.body.clone()).ok()
     }
@@ -452,7 +508,6 @@ impl fmt::Display for PolicyDigests {
 /// each channel whose counted approvers include its signer
 /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct PolicyChange {
     pub roots: Vec<RootFile>,
 }
@@ -475,6 +530,46 @@ impl PolicyChange {
     /// whose body is not a policy change's, or one naming a build.
     pub fn of(claim: &Claim) -> Option<PolicyChange> {
         if claim.kind != ClaimKind::PolicyChange || claim.build.is_some() {
+            return None;
+        }
+        serde_json::from_value(claim.body.clone()).ok()
+    }
+}
+
+/// The body of the record of a policy's landing: each root file the
+/// policy names, in order by name, and the digest of the envelope of the
+/// record before it, left out of the repository's first record. Its claim
+/// is about the policy file's digest at the landed revision, the digest of
+/// no bytes where the revision holds no policy file, and the timber
+/// workflow signs it
+/// (a-policys-landing-is-recorded-by-the-workflow-run-that-landed-it).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PolicyLanding {
+    pub roots: Vec<RootFile>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub predecessor: Option<Digest>,
+}
+
+impl PolicyLanding {
+    /// The claim about `policy`, the policy file's digest at `revision`,
+    /// of the kind `policy_landing`, with no build identity, whose body
+    /// names each root file and the record before it
+    /// (every-claim-names-its-revision-and-its-build).
+    pub fn claim(&self, policy: Digest, revision: Revision) -> Claim {
+        Claim {
+            subject: policy,
+            kind: ClaimKind::PolicyLanding,
+            revision,
+            build: None,
+            body: serde_json::to_value(self).expect("a policy's landing is plain data"),
+        }
+    }
+
+    /// The body `claim` holds, or `None` for a claim of another kind, a
+    /// member's `policy_change` among them, one whose body is not a policy
+    /// landing's, or one naming a build.
+    pub fn of(claim: &Claim) -> Option<PolicyLanding> {
+        if claim.kind != ClaimKind::PolicyLanding || claim.build.is_some() {
             return None;
         }
         serde_json::from_value(claim.body.clone()).ok()
@@ -876,6 +971,80 @@ mod tests {
         crate::round_trip(acme());
     }
 
+    fn landed(predecessor: Option<Digest>) -> PolicyLanding {
+        PolicyLanding {
+            roots: acme().roots,
+            predecessor,
+        }
+    }
+
+    /// The record of a policy's landing is written under timber's
+    /// predicate type for `policy_landing`, about the policy file's digest
+    /// at its revision, naming each root file and the record before it, and
+    /// reads back the same claim
+    /// (a-policys-landing-is-recorded-by-the-workflow-run-that-landed-it).
+    #[test]
+    fn a_policy_landing_is_written_and_read_back_as_its_own_kind() {
+        let policy = Digest::of(b"[signers.chuck]");
+        let record = landed(Some(Digest::of(b"the record before")));
+        let made = record.claim(policy.clone(), Revision::new("4f2a9c1"));
+        let statement: Value = serde_json::from_slice(&made.payload()).unwrap();
+        assert_eq!(
+            statement["predicateType"],
+            "https://agentplot.github.io/timber/claim/policy_landing/v1"
+        );
+        assert_eq!(
+            statement["subject"],
+            json!([{"digest": {"sha256": policy.hex()}}])
+        );
+        assert_eq!(statement["predicate"]["revision"], "4f2a9c1");
+        assert!(statement["predicate"].get("build").is_none());
+        assert_eq!(
+            statement["predicate"]["body"],
+            json!({
+                "roots": [{
+                    "name": "acme",
+                    "path": ".config/timber/roots/acme.json",
+                    "digest": Digest::of(b"acme's root").to_string(),
+                }],
+                "predecessor": Digest::of(b"the record before").to_string(),
+            })
+        );
+        let back = Claim::from_envelope(&sealed(&made, "timber")).unwrap();
+        assert_eq!(back, made);
+        assert_eq!(PolicyLanding::of(&back), Some(record.clone()));
+        assert_eq!(
+            PolicyLanding::of(&Claim {
+                build: Some(BuildId::new("b7e1")),
+                ..back
+            }),
+            None
+        );
+        crate::round_trip(record);
+    }
+
+    /// The repository's first record names no predecessor: its body holds
+    /// none, and it reads back naming none.
+    #[test]
+    fn a_first_policy_landing_writes_no_predecessor() {
+        let made = landed(None).claim(Digest::of(b""), Revision::new("4f2a9c1"));
+        assert!(made.body.get("predecessor").is_none(), "{}", made.body);
+        let back = Claim::from_envelope(&sealed(&made, "timber")).unwrap();
+        assert_eq!(PolicyLanding::of(&back), Some(landed(None)));
+    }
+
+    /// The workflow's witness of a landing and a member's signature over a
+    /// policy count for different things, so neither reads as the other,
+    /// though their bodies are alike.
+    #[test]
+    fn a_policy_landing_reads_as_no_members_signature_nor_one_as_it() {
+        let (policy, revision) = (Digest::of(b"[signers.chuck]"), Revision::new("4f2a9c1"));
+        let landing = landed(None).claim(policy.clone(), revision.clone());
+        assert_eq!(PolicyChange::of(&landing), None);
+        let signed = acme().claim(policy, revision);
+        assert_eq!(PolicyLanding::of(&signed), None);
+    }
+
     /// A fetch's claim is written under timber's predicate type for
     /// `fetch`, about the kept artifact's digest, naming no revision and
     /// no build identity, and reads back from its signed envelope as the
@@ -986,9 +1155,297 @@ mod tests {
             json!({ "says": "ok" }),
             json!({}),
             json!({ "result": "passed" }),
-            json!({ "result": "PASSED", "says": "ok" }),
         ] {
             assert_eq!(TestResult::of(&tested(body.clone())), None, "{body}");
+        }
+    }
+
+    /// An envelope as timber signed it before the forms that stay, by the
+    /// name of its file, which never changes.
+    fn signed_before(name: &str) -> Claim {
+        let held = match name {
+            "provenance" => include_str!("../tests/signed_before/provenance.json"),
+            "provenance_notes" => include_str!("../tests/signed_before/provenance_notes.json"),
+            "verdict" => include_str!("../tests/signed_before/verdict.json"),
+            "test" => include_str!("../tests/signed_before/test.json"),
+            "review" => include_str!("../tests/signed_before/review.json"),
+            "rebuild" => include_str!("../tests/signed_before/rebuild.json"),
+            "acceptance" => include_str!("../tests/signed_before/acceptance.json"),
+            "promotion" => include_str!("../tests/signed_before/promotion.json"),
+            "carried" => include_str!("../tests/signed_before/carried.json"),
+            "layout_policy" => include_str!("../tests/signed_before/layout_policy.json"),
+            "report" => include_str!("../tests/signed_before/report.json"),
+            "link" => include_str!("../tests/signed_before/link.json"),
+            "policy_change" => include_str!("../tests/signed_before/policy_change.json"),
+            "fetch" => include_str!("../tests/signed_before/fetch.json"),
+            "policy_landing" => include_str!("../tests/signed_before/policy_landing.json"),
+            other => panic!("no envelope of {other}"),
+        };
+        let envelope: Envelope = serde_json::from_str(held).unwrap();
+        Claim::from_envelope(&envelope).unwrap_or_else(|| panic!("{name} is no claim"))
+    }
+
+    const LANDED: &str = "4f2a9c1d5e6b7a8f9012345678901234567890ab";
+    const BUILT: &str = "b7e1c0d2";
+
+    /// Another party's verdict of `check`, as the envelopes signed before
+    /// carry it.
+    fn their_verdict(check: &str, passed: bool) -> Envelope {
+        Envelope {
+            payload_type: IN_TOTO.into(),
+            payload: format!(r#"{{"their":"{check}","run":{passed}}}"#).into_bytes(),
+            signatures: vec![signature(
+                "runner",
+                "SHA256:runner",
+                &(0..64).collect::<Vec<u8>>(),
+            )],
+        }
+    }
+
+    /// Each kind signed before reads as its kind, about its digest, at its
+    /// revision and of its build
+    /// (verify-answers-a-claim-signed-under-timbers-old-type).
+    #[test]
+    fn claim_form_before_each_kind_names_its_digest_revision_and_build() {
+        let (artifact, index, policy) = (
+            Digest::of(b"acme's artifact"),
+            Digest::of(b"acme's index"),
+            Digest::of(b"acme's policy"),
+        );
+        let held = [
+            ("provenance", ClaimKind::Provenance, &artifact, true),
+            ("provenance_notes", ClaimKind::Provenance, &artifact, false),
+            ("verdict", ClaimKind::Verdict, &artifact, true),
+            ("test", ClaimKind::Test, &index, true),
+            ("review", ClaimKind::Review, &index, false),
+            ("rebuild", ClaimKind::Rebuild, &artifact, true),
+            ("acceptance", ClaimKind::Acceptance, &index, false),
+            ("promotion", ClaimKind::Promotion, &index, false),
+            ("carried", ClaimKind::Carried, &artifact, true),
+            ("layout_policy", ClaimKind::LayoutPolicy, &index, false),
+            ("report", ClaimKind::Report, &index, false),
+            ("link", ClaimKind::Link, &index, false),
+            ("policy_change", ClaimKind::PolicyChange, &policy, false),
+            ("fetch", ClaimKind::Fetch, &artifact, false),
+            ("policy_landing", ClaimKind::PolicyLanding, &policy, false),
+        ];
+        for kind in ClaimKind::ALL {
+            assert!(held.iter().any(|(_, k, ..)| *k == kind), "{kind}");
+        }
+        for (name, kind, subject, built) in held {
+            let claim = signed_before(name);
+            assert_eq!((claim.kind, &claim.subject), (kind, subject), "{name}");
+            let revision = if kind == ClaimKind::Fetch { "" } else { LANDED };
+            assert_eq!(claim.revision.as_str(), revision, "{name}");
+            let build = built.then(|| BuildId::new(BUILT));
+            assert_eq!(claim.build, build, "{name}");
+        }
+    }
+
+    /// The facts of each kind that has a type here, as they were signed.
+    #[test]
+    fn claim_form_before_each_body_reads_with_every_fact() {
+        let index = Digest::of(b"acme's index");
+        let landed = Revision::new(LANDED);
+        assert_eq!(
+            TestResult::of(&signed_before("test")),
+            Some(TestResult {
+                result: TestOutcome::Passed,
+                suite: Some(crate::Suite::new("e2e")),
+                installation: Some(InstallationName::new("staging")),
+            })
+        );
+        assert_eq!(
+            Link::of(&signed_before("link")),
+            Some(Link {
+                index: index.clone(),
+                revision: landed.clone(),
+                verdicts: vec![
+                    their_verdict("test", true).digest(),
+                    their_verdict("e2e", false).digest(),
+                ],
+            })
+        );
+        assert_eq!(
+            crate::Promotion::of(&signed_before("promotion")),
+            Some(crate::Promotion {
+                channel: crate::ChannelName::new("stable"),
+                component: ComponentName::new("web"),
+                to: crate::Moved {
+                    version: Version::new("1.4.0"),
+                    index: index.clone(),
+                },
+                from: Some(crate::Moved {
+                    version: Version::new("1.3.0"),
+                    index: Digest::of(b"acme's index before"),
+                }),
+                predecessor: Some(Digest::of(b"acme's promotion before")),
+                asked_by: None,
+                asker: Some(crate::Asker::Ci),
+                cause: Some(crate::Cause::Publish {
+                    revision: landed.clone(),
+                    index: index.clone(),
+                }),
+                policy: crate::Satisfied {
+                    revision: landed,
+                    claims: vec![Digest::of(b"acme's provenance")],
+                },
+                at: 1_766_541_480,
+            })
+        );
+        assert_eq!(
+            FetchBody::of(&signed_before("fetch")),
+            Some(FetchBody {
+                ecosystem: Ecosystem::new("npm"),
+                name: EcosystemName::new("left-pad"),
+                version: Version::new("1.3.0"),
+                upstream: Upstream::new("https://registry.example.com"),
+                address: "https://registry.example.com/left-pad/-/left-pad-1.3.0.tgz".into(),
+                checksum: Checksum::Sha512("ab".repeat(64)),
+                fetched_at: 1_766_541_480,
+            })
+        );
+        assert_eq!(
+            PolicyChange::of(&signed_before("policy_change")),
+            Some(acme())
+        );
+        assert_eq!(
+            PolicyLanding::of(&signed_before("policy_landing")),
+            Some(landed_after(b"acme's record before"))
+        );
+    }
+
+    fn landed_after(before: &[u8]) -> PolicyLanding {
+        landed(Some(Digest::of(before)))
+    }
+
+    /// The facts of each other kind, whose reader is of another crate or
+    /// that has none, stand in its body as they were signed.
+    #[test]
+    fn claim_form_before_each_other_body_holds_every_fact() {
+        let index = Digest::of(b"acme's index");
+        let carried = |check: &str, passed: bool| {
+            json!({
+                "found": {
+                    "seam": "landing",
+                    "revision": LANDED,
+                    "at": format!("origin refs/runs/box:c0ffee/linux-x64/{check}.json"),
+                },
+                "check": check,
+                "build": BUILT,
+                "outcome": if passed { "pass" } else { "fail" },
+                "signer": "runner",
+                "envelope": their_verdict(check, passed),
+            })
+        };
+        for (name, body) in [
+            (
+                "provenance",
+                json!({
+                    "output": "web:package",
+                    "ecosystem": "npm",
+                    "name": "@acme/web",
+                    "version": "1.4.0",
+                    "outcome": "pass",
+                    "carried": [carried("test", true), carried("e2e", false)],
+                }),
+            ),
+            (
+                "provenance_notes",
+                json!({ "notes": {
+                    "component": "web",
+                    "version": "1.4.0",
+                    "last": "web-v1.3.0",
+                    "commits": [LANDED, "77b0e3d5e6b7a8f9012345678901234567890abc"],
+                }}),
+            ),
+            ("verdict", json!({ "check": "test", "outcome": "pass" })),
+            ("review", json!({})),
+            ("rebuild", json!({ "matched": true })),
+            ("acceptance", json!({})),
+            (
+                "carried",
+                json!({
+                    "found": "origin refs/runs/box:c0ffee",
+                    "envelope": their_verdict("test", true),
+                }),
+            ),
+            (
+                "layout_policy",
+                json!({ "claims": [{
+                    "kind": "provenance",
+                    "check": null,
+                    "signers": [{
+                        "id": "host",
+                        "verified_by": "ssh-ed25519 AAAAC3NzaAcme",
+                        "kinds": ["provenance"],
+                        "checks": [],
+                    }],
+                }]}),
+            ),
+            (
+                "report",
+                json!({
+                    "installation": "production",
+                    "component": "web",
+                    "channel": "stable",
+                    "version": "1.4.0",
+                    "index": index,
+                    "runs": Digest::of(b"acme's artifact"),
+                    "converged_at": "2025-12-24T01:59:30Z",
+                    "at": 1_766_541_600,
+                }),
+            ),
+        ] {
+            assert_eq!(signed_before(name).body, body, "{name}");
+        }
+    }
+
+    /// Whether `claim` holds a body of its kind, and the body it holds as
+    /// it writes it.
+    fn read_as_its_kind(claim: &Claim) -> Option<Value> {
+        fn written<T: Serialize>(body: Option<T>) -> Option<Value> {
+            body.map(|b| serde_json::to_value(b).unwrap())
+        }
+        match claim.kind {
+            ClaimKind::Link => written(Link::of(claim)),
+            ClaimKind::Fetch => written(FetchBody::of(claim)),
+            ClaimKind::Test => written(TestResult::of(claim)),
+            ClaimKind::PolicyChange => written(PolicyChange::of(claim)),
+            ClaimKind::PolicyLanding => written(PolicyLanding::of(claim)),
+            ClaimKind::Promotion => written(crate::Promotion::of(claim)),
+            kind => panic!("no reader of {kind} stands here"),
+        }
+    }
+
+    /// A body with one member more reads as the same body without it, and
+    /// one that lacks a member its kind needs reads as no body of its kind
+    /// (a-reader-of-a-signed-claim-passes-over-a-member-it-does-not-know).
+    #[test]
+    fn claim_form_member_added_is_passed_over_and_one_missing_is_not() {
+        for (name, within, needed) in [
+            ("link", "", "landing"),
+            ("link", "/landing", "verdicts"),
+            ("fetch", "", "checksum"),
+            ("test", "", "result"),
+            ("policy_change", "", "roots"),
+            ("policy_landing", "", "roots"),
+            ("policy_landing", "/roots/0", "digest"),
+            ("promotion", "", "policy"),
+            ("promotion", "/to", "version"),
+        ] {
+            let before = signed_before(name);
+            let as_signed = read_as_its_kind(&before);
+            assert!(as_signed.is_some(), "{name}");
+
+            let mut added = before.clone();
+            added.body.pointer_mut(within).unwrap()["added_later"] = json!({ "says": "more" });
+            assert_eq!(read_as_its_kind(&added), as_signed, "{name}{within}");
+
+            let mut missing = before;
+            let members = missing.body.pointer_mut(within).unwrap();
+            assert!(members.as_object_mut().unwrap().remove(needed).is_some());
+            assert_eq!(read_as_its_kind(&missing), None, "{name}{within}/{needed}");
         }
     }
 

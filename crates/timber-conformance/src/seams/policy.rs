@@ -14,7 +14,10 @@
 //! reached from a revision
 //! (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it);
 //! and what the checkout alone declares for timber's workflow
-//! (the-policy-is-read-from-a-landed-revision).
+//! (the-policy-is-read-from-a-landed-revision); and a key that timber does
+//! not know, refused in the policy in force and left out of an older
+//! revision's
+//! (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
 
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -24,8 +27,9 @@ use timber_seams::{
     BuildTask, ChannelId, ChannelName, ChannelPattern, Check, ClaimKind, Component, ComponentName,
     Declarations, DeclaredChannel, DeclaredInstallation, Ecosystem, HeldChannel,
     InstallationAddress, InstallationName, MemberId, NamedSigner, OutputName, Policy,
-    PolicyDigests, PromotionPolicy, Required, RequiredClaim, Revision, Root, Seam, SetupName,
-    SignerId, SoakTime, Suite, TargetProfile, TargetTable, Team, WorkflowPolicy,
+    PolicyDigests, PromotionPolicy, Required, RequiredClaim, Revision, Root, Seam, SeamError,
+    SetupName, SignerId, SoakTime, Suite, TargetProfile, TargetTable, Team, UnknownKey,
+    WorkflowPolicy,
 };
 
 use crate::seams::{absent, unreadable};
@@ -84,6 +88,15 @@ pub trait PolicyRig: Rig {
     /// its components, each output's build task, its version rule and its
     /// projections (a-version-belongs-to-a-declared-component).
     fn declares(&self, declarations: &Declarations) -> Revision;
+
+    /// A landed revision whose policy declares the channel `edge`, manual,
+    /// and holds one key that timber does not know, which is close to one
+    /// that it knows; and that key
+    /// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+    fn unknown_key(&self) -> (Revision, UnknownKey);
+
+    /// A landed revision that holds no policy.
+    fn no_policy(&self) -> Revision;
 
     /// The policy made unreachable, every operation answering unreadable,
     /// and the words it answers with.
@@ -366,6 +379,36 @@ pub fn scenarios() -> Vec<Scenario<dyn PolicyRig>> {
             plays: None,
             cites: &[136],
             run: the_workflows_policy,
+        },
+        Scenario {
+            name: "the signers a revision names",
+            plays: None,
+            cites: &[116, 58, 59],
+            run: the_signers_a_revision_names,
+        },
+        Scenario {
+            name: "a revision with an unknown key",
+            plays: None,
+            cites: &[65, 82, 131, 58],
+            run: a_revision_with_an_unknown_key,
+        },
+        Scenario {
+            name: "a revision with no unknown key",
+            plays: None,
+            cites: &[65, 82, 131],
+            run: a_revision_with_no_unknown_key,
+        },
+        Scenario {
+            name: "one key left out",
+            plays: None,
+            cites: &[65, 58],
+            run: one_key_left_out,
+        },
+        Scenario {
+            name: "the unknown keys of no policy",
+            plays: None,
+            cites: &[65, 58],
+            run: the_unknown_keys_of_no_policy,
         },
     ]
 }
@@ -1056,6 +1099,7 @@ fn the_workflows_policy(rig: &dyn PolicyRig) {
             patterns: vec![pattern],
             installations: vec![cache.answered()],
             action: Some(action),
+            secrets: None,
         },
         "the workflow's policy is not what the checkout declares"
     );
@@ -1414,4 +1458,153 @@ fn no_upstream_policy_written(rig: &dyn PolicyRig) {
     );
     let by: Vec<&str> = by.iter().map(SignerId::as_str).collect();
     an_upstream_policy(&read, true, &by, &signers);
+}
+
+/// Each of two revisions answers its own signers, the later naming the
+/// second alone under another key; a signer that a claim names is the entry
+/// that the claim carries; a revision whose policy names none answers an
+/// empty list, never absent; and a policy that cannot be reached answers
+/// unreadable (a-claim-counts-only-through-a-signer-the-policy-names,
+/// each-check-of-a-move-works-out-the-acceptance).
+fn the_signers_a_revision_names(rig: &dyn PolicyRig) {
+    let mut both = claims();
+    for (claim, id) in both.iter_mut().zip(["laptop", "main"]) {
+        claim.signers[0].id = SignerId::new(id);
+    }
+    let mut later = vec![both[1].clone()];
+    later[0].signers[0].verified_by = "main's new key".into();
+    let named = |claims: &[RequiredClaim]| -> Vec<NamedSigner> {
+        claims.iter().flat_map(|c| c.signers.clone()).collect()
+    };
+    let none = rig.at(&[]);
+    let at = [&both, &later].map(|claims| {
+        let claims = claims.clone();
+        rig.at(&[(Audience::Acceptance, Required::Acceptance { claims })])
+    });
+    for (at, declared) in at.iter().zip([&both, &later]) {
+        let answered = ok(rig.policy().signers(at), "signers");
+        assert_eq!(
+            answered,
+            named(declared),
+            "the policy answered other signers at {at} than its revision names"
+        );
+        let required = ok(
+            rig.policy().policy_for(at, &Audience::Acceptance),
+            "policy-for acceptance",
+        );
+        assert_eq!(
+            named(required.claims()),
+            answered,
+            "a claim carries another entry of its signer than the policy answers at {at}"
+        );
+    }
+    assert_eq!(
+        ok(
+            rig.policy().signers(&none),
+            "signers of a policy naming none"
+        ),
+        [],
+        "a policy that names no signer answered some"
+    );
+    let words = rig.unreachable();
+    unreadable(
+        rig.policy().signers(&at[0]),
+        Seam::Policy,
+        &words,
+        "signers",
+    );
+}
+
+/// `edge`, as the channels answer it.
+fn edge() -> ChannelId {
+    ChannelId::new(None, ChannelName::new("edge"))
+}
+
+/// A revision whose policy holds a key that timber does not know: every
+/// plain answer of it is unreadable naming the key, and as of an older
+/// revision the channels are listed and each other question answered
+/// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+fn a_revision_with_an_unknown_key(rig: &dyn PolicyRig) {
+    let (at, unknown) = rig.unknown_key();
+    let policy = rig.policy();
+    let answers = |policy: &dyn Policy| {
+        [
+            ("channels", policy.channels(&at).map(drop)),
+            (
+                "policy-for edge",
+                policy.policy_for(&at, &Audience::Channel(edge())).map(drop),
+            ),
+            ("installations", policy.installations(&at).map(drop)),
+            ("cache-kept", policy.cache_kept(&at).map(drop)),
+            ("declarations", policy.declarations(&at).map(drop)),
+            ("signers", policy.signers(&at).map(drop)),
+            ("signed-over", policy.signed_over(&at).map(drop)),
+            ("first-counted", policy.first_counted(&at).map(drop)),
+            ("workflow-action", policy.workflow_action(&at).map(drop)),
+        ]
+    };
+    for (asked, answer) in answers(policy) {
+        match answer {
+            Err(SeamError::Unreadable(u)) => {
+                let said = u.said.unwrap_or_default();
+                assert!(
+                    said.contains(&unknown.key),
+                    "{asked} of a policy that holds {} said {said:?}",
+                    unknown.key
+                );
+            }
+            other => panic!(
+                "{asked} of a policy that holds {} answered {other:?}",
+                unknown.key
+            ),
+        }
+    }
+    let older = policy.older();
+    for (asked, answer) in answers(older.as_ref()) {
+        ok(answer, &format!("{asked} as of an older revision"));
+    }
+    let listed = ok(older.channels(&at), "channels as of an older revision");
+    assert!(
+        listed.in_force.iter().any(|c| c.channel == edge()),
+        "the channels as of an older revision lack edge: {listed:?}"
+    );
+}
+
+/// A revision whose policy holds no key that timber does not know answers
+/// the same in both ways.
+fn a_revision_with_no_unknown_key(rig: &dyn PolicyRig) {
+    let at = rig.declaring(&[], &[declared("edge", None, PromotionPolicy::Manual)]);
+    let policy = rig.policy();
+    let older = policy.older();
+    let audience = Audience::Channel(edge());
+    assert_eq!(older.channels(&at), policy.channels(&at));
+    assert_eq!(
+        older.policy_for(&at, &audience),
+        policy.policy_for(&at, &audience)
+    );
+    assert_eq!(older.installations(&at), policy.installations(&at));
+    assert_eq!(older.cache_kept(&at), policy.cache_kept(&at));
+    assert_eq!(older.declarations(&at), policy.declarations(&at));
+    assert_eq!(older.signers(&at), policy.signers(&at));
+    assert_eq!(older.signed_over(&at), policy.signed_over(&at));
+    assert_eq!(older.first_counted(&at), policy.first_counted(&at));
+    assert_eq!(older.workflow_action(&at), policy.workflow_action(&at));
+    ok(policy.channels(&at), "channels");
+    assert_eq!(policy.unknown_keys(&at), Ok(vec![]));
+}
+
+/// The one key that the policy leaves out, with its revision, its table
+/// and the closest known key, answered in both ways.
+fn one_key_left_out(rig: &dyn PolicyRig) {
+    let (at, unknown) = rig.unknown_key();
+    let policy = rig.policy();
+    assert_eq!(policy.unknown_keys(&at), Ok(vec![unknown.clone()]));
+    assert_eq!(policy.older().unknown_keys(&at), Ok(vec![unknown]));
+}
+
+/// A revision that holds no policy leaves nothing out, and is not absent.
+fn the_unknown_keys_of_no_policy(rig: &dyn PolicyRig) {
+    let at = rig.no_policy();
+    assert_eq!(rig.policy().unknown_keys(&at), Ok(vec![]));
+    assert_eq!(rig.policy().older().unknown_keys(&at), Ok(vec![]));
 }

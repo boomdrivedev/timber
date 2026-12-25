@@ -2,10 +2,10 @@
 
 ## Context
 
-See proposal.md for why. The facts below were read on 25 December 2026 at
-the bolt's head 5ed68543a, which has not taken main's followed channels or
-main's protocol 9. Main stood at 84d49ec5f, where the crate `timber` is
-`timber-command`.
+See proposal.md for why. The facts below hold on 25 December 2026 with main
+at 84d49ec5f taken into this change: followed channels, the refusal of a key
+that timber does not know, `timber init`'s setup and protocol 9 among them.
+The commands and the profiles are the crate `timber-command`.
 
 One function gives every answer its JSON: `answer_json`
 (`crates/timber-seams/src/error.rs:30-37`). About 30 places in the core, the
@@ -60,7 +60,7 @@ is a whole number of seconds since the Unix epoch. This is all of them:
 | `at` in `kept` | `read_at` | `Read::Kept` (`timber-seams/src/error.rs`) | `status`, `policy`, the versions question | the plugin; the commands' asks |
 | `at` in a promotion, a chain's or the one to sign | `moved_at` | `Promotion` (`timber-seams/src/drive_store.rs`), a signed body, through `Channel` and `Asked` (`timber-core/src/promotion.rs`) | `status`, `promote` | the plugin |
 | `at` beside `converged_at` | `reported_at` | `Runs`, `RunsOn` (`timber-core/src/status.rs`) | `status`, the versions question | none |
-| `at` in a report | `reported_at` | `Reported` (`timber-core/src/apply.rs`), a signed body, through `Newest` (`timber-core/src/after.rs`) | `follow` | none |
+| `at` in a report | `reported_at` | `Reported` (`timber-verify/src/reports.rs`), a signed body, through `Newest` (`timber-core/src/after.rs`) | `follow` | none |
 | `at` in `last_error` | `failed_at` | `SyncFailure` (`timber-seams/src/drive_store.rs`) | `status` | the plugin; the commands' asks |
 | `since` in `push_refusal` | `refused_at` | `PushRefusal`, the same file | `status` | the plugin; the commands' asks |
 | `fetched` in the refusal `not_landed_as_fetched` | `fetched_at` | `Why` (`timber-seams/src/error.rs`) | each command that reads the landing | the plugin; the commands' asks |
@@ -143,8 +143,9 @@ program would have to parse words.
 
 `SeamError::message()` in `timber-seams` gives timber's reason, then the
 source's words on a new line, byte for byte, then where there is one the
-line on an unrecorded refusal. `render::not` (`crates/timber/src/render.rs`)
-prints that same text with its indent, so text and JSON cannot differ.
+line on an unrecorded refusal. `render::not`
+(`crates/timber-command/src/render.rs`) prints that same text with its
+indent, so text and JSON cannot differ.
 `Display` keeps its form, `…; it said: …`, for the places that need one
 line.
 
@@ -178,9 +179,9 @@ places make one, and most know no command.
 
 ### 5. What a command adds to an error goes into `error`
 
-`file`, `entry` and `claim` (`crates/timber/src/commands/check.rs:126-136`)
-and `left` (`crates/timber/src/commands/init.rs:233-250`) stand beside the
-old `refused` today. They describe the error, as `submitter` describes
+`file`, `entry` and `claim` (`crates/timber-command/src/commands/check.rs`)
+and `left` (`crates/timber-command/src/commands/init.rs`) stood beside the
+old `refused`. They describe the error, as `submitter` describes
 sluice's `claimed`, so they move into it.
 
 ### 6. The socket's protocol becomes 10
@@ -188,12 +189,12 @@ sluice's `claimed`, so they move into it.
 The page `integrations/surfaces` promises that an answer to a question loses
 and changes no field within a protocol. The form of an error and of a time
 changes, so `PROTOCOL`
-(`crates/timber/src/profiles/drive_store/drive/protocol.rs:45`) becomes 10.
-It is 8 on this bolt, and 9 on main is the ask to take over, which the bolt
-takes with main: one number never means two things. A command speaks its own
-version alone, so a command of this version finds a serving process of an
-earlier version unreadable until that process starts again, as at each bump
-before. The commands' own asks keep their form of a refusal, and their answers
+(`crates/timber-command/src/profiles/drive_store/drive/protocol.rs`) becomes
+10. 9 is the `hello` that says which timber runs, who started it, its `tree`
+and its `built_by`, and the ask to take over. The forms of those and of the
+last line stay in 10, so a newer timber of 10 has a process of 9 end and is
+answered by its own, as `serving-process` says. A process of 8 or before
+takes no such ask, and a command finds it unreadable until it starts again. The commands' own asks keep their form of a refusal, and their answers
 hold the times of decision 9.
 
 ### 7. The plugin shows `message`, and drops its own words for `why`
@@ -261,13 +262,10 @@ each sum of today would change with no gain to a reader.
 - [headwater reads `moved_at` as a number, and this version reaches a
   computer before a headwater that reads text] → Each lookup of a timber
   channel fails, with words that say so, and no pin moves. The order below.
-- [Main's timber takes a `hello` of 9 or later as one that takes the ask to
-  take over, and this bolt's process has no such ask yet] → The bolt takes
-  main before it lands, and no version of the bolt without main's ask runs
-  beside main's.
-- [A serving process of an earlier protocol still runs after the switch] → Each
-  command is unreadable and names what the process said. The process starts
-  again with the switch.
+- [A serving process of an earlier protocol still runs after the switch] → One
+  of 9 ends for the newer timber's ask to take over. One of 8 or before leaves
+  each command unreadable, naming what to do, until it ends or starts again
+  with the switch.
 - [The plugin and the running process are of two versions, since herdr
   installs the plugin from the repository] → Answers show as before. An
   error of the other form is shown whole, as an answer of no known form.
@@ -296,32 +294,37 @@ of the build.
 
 ## Facts for the builder to check again
 
-Each holds as written at the head that the Context names. Where the bolt has
-moved since, before the first task:
+Each holds as written at the head that the Context names. Read each again
+where the code has moved since:
 
 1. `answer_json` is still the one place, and its callers: `grep -rn
    answer_json crates/*/src`. A caller that sets a member named `error`
    would clash; none did.
 2. Nothing reads `answer_json`'s output back into a type: `grep -rn
    '"answer"' crates/*/src`. The `answer` of an export's links, which says
-   `holds`, `fails` or `unproved` (`crates/timber-verify/src/export.rs:214`),
-   is another thing and stays.
-3. The number of `PROTOCOL`, 8 here and 9 on main. 10 is the next that
-   neither uses.
+   `holds`, `fails` or `unproved` (`Answer` in
+   `crates/timber-verify/src/export.rs`), is another thing and stays. So does
+   the line that answers a command's ask, `{"answer": {"Ok": …}}`.
+3. The number of `PROTOCOL`, 9 on main. 10 is the next.
 4. The variants of `Why` in the table of decision 4, and that a channel that
    the policy lacks is absent from `Source::new(Seam::Policy, BOUND)`
-   (`crates/timber-core/src/promotion.rs:226`, `status.rs:1073`).
+   (`listed` in `crates/timber-verify/src/landed.rs`, and
+   `crates/timber-core/src/status.rs`). The refusals of a channel's moves
+   checked from their records, `NoSignedHead`, `RecordRun`, `RecordSigner`,
+   `RecordRoots`, `NoPredecessor`, `OtherChannel` and `MoveRevision`, have an
+   empty `next`: no command mends a record that is given.
 5. The example answers that hold an error: under
    `crates/timber-verify/tests/exports/`, `sigstore-in-files` and
-   `unreadable-document`. On main also seven under `tests/channels/`:
+   `unreadable-document`, and seven under `tests/channels/`:
    `a-claim-missing`, `a-persons-move`, `a-policy-file-missing`,
    `a-policy-file-of-other-bytes`, `a-policy-record-missing`,
-   `a-policy-record-of-another-branch` and `an-index-missing`. The bolt has
-   them once it takes main.
-6. `timber-refuses-a-key-that-it-does-not-know` is on main and not in the
-   bolt. It adds refusals to `timber check` and tests of their JSON, which
-   take the new form as the bolt takes main. So does each other test and each
-   `utc` time that main brings.
+   `a-policy-record-of-another-branch` and `an-index-missing`.
+6. What else prints an error through `answer_json`: a key that timber does not
+   know, in `timber check` and wherever a policy is read; the lists `not` of
+   `timber init --json`, each entry an object with `error`; and the module's
+   `moves`. `unknown_keys`, the keys that an older policy was read without, is
+   part of an answer and no error. None of these prints a time: a soak's `ran`
+   is a length of time.
 7. No new reader: search each repository again for `drive-store.sock`,
    `7420` and `timber` with `--json`.
 8. No login command of timber has landed. If one has, its answer keeps

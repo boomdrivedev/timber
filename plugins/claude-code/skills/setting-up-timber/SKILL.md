@@ -167,13 +167,21 @@ system those do not meet. An installation names an adapter and its
 settings, never a command line
 (`timber-meets-each-system-through-an-adapter`).
 
+**`[secrets]`.** `store`, the address of each installation's place of keys,
+with `{installation}` in it for `<component>-<installation>`, and
+`sign_in`, the names of what opens a place, `[]` for a provider with a
+session of its own. A policy with an installation that reads a key and no
+`[secrets]` is refused; a GitHub release in a job reads none. The table
+holds no key and no sign-in itself
+(`a-repository-names-once-where-its-deploys-keys-are`).
+
 **`[workflow]`.** `action`, the full 40-hex commit of timber's action,
 written only while timber's release is stuck, and removed once the next
 version publishes
 (`a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build`).
 
 The list is the one that `File` in
-`crates/timber/src/profiles/policy/file/mod.rs` of timber's repository
+`crates/timber-command/src/profiles/policy/file/mod.rs` of timber's repository
 reads, each table as timber's `policy-file` spec states it. Where the
 binary refuses a key, its words name the table and the form to use.
 
@@ -187,6 +195,12 @@ below that the checkout breaks, for which it reads `.config/sluice.toml`,
 `timber.yml`, `sluice.yml` and each workflow that a signer of the policy
 names. So write no check of the policy or of the workflows of the
 repository's own.
+
+`timber check` names each key of the file that timber does not know, with
+its table and the closest key that timber knows there. Write that key in
+its place where it is what the file means, and take the unknown one away
+where it is not
+(`a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused`).
 
 1. Pin timber with the repository's other tools, and write a task in the
    repository's own runner that runs `timber check`
@@ -310,14 +324,18 @@ branch, declare a channel pattern whose `branches` is `release/*`, as in
 part 3.
 
 `timber init actions` also names each credential that each
-installation's store holds, and prints no value. An apply reads each
+installation's place holds, and prints no value. An apply reads each
 through SecretSpec, by its name of letters, digits and underscores
-(`timber-gets-each-credential-through-secretspec`). The job names that
-store from the variable `SECRETSPEC_PROVIDER` and the token that opens
-it from the secret `OP_SERVICE_ACCOUNT_TOKEN`, as GitHub gives them to
-the installation, and the drive from the variable `TIMBER_DRIVE`. A
-`github_release` target's credential is the job's own token. The stores
-and their values are the operator's.
+(`timber-gets-each-credential-through-secretspec`). The policy's
+`[secrets]` says where the places are and what opens them
+(`a-repository-names-once-where-its-deploys-keys-are`), and the skill
+`setting-up-places` gives the steps to make them. The job takes the
+address from the variable `SECRETSPEC_PROVIDER` and each name in `sign_in`
+from the secret `TIMBER_SIGN_IN_<NAME>`, which `timber init` puts in the
+installation's GitHub environment, and the drive from the variable <!-- boom: allow environment -->
+`TIMBER_DRIVE`. A change of `sign_in` changes the workflow, so write it
+again in the same change. A `github_release` target's credential in the
+job is the job's own token. The places and their values are the operator's.
 
 ## 7. The registry
 

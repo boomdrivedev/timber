@@ -22,7 +22,8 @@ use timber_seams::{
     RepositoryName, Seam, SeamError, SeamResult, Seams, Source, Version,
 };
 
-use crate::status::{by_version, never_absent, versions_held};
+use crate::check::by_version;
+use crate::status::{never_absent, versions_held};
 use crate::{answer_json, Channel, History, Landed, RunsOn, Shown, Status, StatusAsk, BOUND};
 
 /// What a drive's timber store says of its repositories' versions.
