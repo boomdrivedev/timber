@@ -40,7 +40,7 @@ pub(super) fn subjects(run: &Run) -> Result<Vec<Subject>, String> {
     for result in &run.results {
         held_to_the_form(result)?;
         subjects.push(subject(
-            format!("{}@{}", result.check, run.claims.system),
+            format!("{}@{}", result.check, run.system),
             &result.key,
         ));
         for (file, digest) in &result.files.0 {
@@ -65,11 +65,10 @@ pub(super) fn subjects(run: &Run) -> Result<Vec<Subject>, String> {
 fn held_to_the_form(result: &RunResult) -> Result<(), String> {
     let check = &result.check;
     if let Some(file) = result.files.0.keys().next() {
-        if result.replayed {
-            return Err(format!("{check} was replayed and names the file {file}"));
-        }
-        if result.outcome != Outcome::Pass {
-            return Err(format!("{check} failed and names the file {file}"));
+        match result.observed {
+            None => return Err(format!("{check} was replayed and names the file {file}")),
+            Some(Outcome::Fail) => return Err(format!("{check} failed and names the file {file}")),
+            Some(Outcome::Pass) => {}
         }
     }
     for (file, digest) in &result.files.0 {
@@ -121,7 +120,10 @@ fn subject(name: String, digest: &str) -> Subject {
 mod tests {
     use serde_json::{json, Value};
 
-    use super::super::records::tests::{read, statement};
+    use super::super::records::{
+        tests::{read, statement},
+        OwnRun,
+    };
     use super::*;
 
     const KEY: &str = "4863a9af";
@@ -159,9 +161,9 @@ mod tests {
         let mut null = plain();
         null["pushed"] = Value::Null;
         for predicate in [plain(), empty, null] {
-            let run: Run = serde_json::from_value(predicate.clone()).unwrap();
+            let run: OwnRun = serde_json::from_value(predicate.clone()).unwrap();
             assert_eq!(
-                subjects(&run),
+                subjects(&run.into()),
                 Ok(vec![
                     subject("app:build@linux-x64".into(), KEY),
                     subject("app:test@linux-x64".into(), "6de6b709"),
@@ -173,7 +175,7 @@ mod tests {
             let mut predicate = plain();
             predicate["results"][0]["files"] = files;
             assert!(
-                serde_json::from_value::<Run>(predicate.clone()).is_err(),
+                serde_json::from_value::<OwnRun>(predicate.clone()).is_err(),
                 "{predicate}"
             );
         }

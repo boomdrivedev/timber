@@ -43,7 +43,7 @@ struct Statement {
     subject: Vec<Subject>,
     #[serde(rename = "predicateType")]
     predicate_type: String,
-    predicate: Run,
+    predicate: OwnRun,
 }
 
 /// A subject of a run's statement: a result's check, or a file it names.
@@ -53,32 +53,69 @@ pub(super) struct Subject {
     pub digest: BTreeMap<String, String>,
 }
 
-/// What this profile reads of a run: its results, the system it ran on,
-/// its combination, and whether it pushed the files that its results
-/// name; every other field is sluice's own.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+/// What this profile reads of a run: its combination, the repository's own
+/// name for the system it ran on, its results, and whether it pushed the
+/// files that its results name.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Run {
-    pub results: Vec<RunResult>,
-    pub claims: Claims,
     pub combination: String,
-    #[serde(default)]
+    pub system: String,
+    pub results: Vec<RunResult>,
     pub pushed: Pushed,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+/// A run's result for one check.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct RunResult {
     pub check: String,
     pub key: String,
-    pub outcome: Outcome,
-    #[serde(default)]
-    pub replayed: bool,
-    #[serde(default)]
+    /// What the run observed; none for a replay, which is no observation.
+    pub observed: Option<Outcome>,
     pub files: Files,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub(super) struct Claims {
-    pub system: String,
+/// The predicate of a run in sluice's own form, every field that this
+/// profile does not read left out.
+#[derive(Deserialize)]
+pub(super) struct OwnRun {
+    results: Vec<OwnResult>,
+    claims: OwnClaims,
+    combination: String,
+    #[serde(default)]
+    pushed: Pushed,
+}
+
+#[derive(Deserialize)]
+struct OwnResult {
+    check: String,
+    key: String,
+    outcome: Outcome,
+    #[serde(default)]
+    replayed: bool,
+    #[serde(default)]
+    files: Files,
+}
+
+#[derive(Deserialize)]
+struct OwnClaims {
+    system: String,
+}
+
+impl From<OwnRun> for Run {
+    fn from(own: OwnRun) -> Run {
+        let results = own.results.into_iter().map(|result| RunResult {
+            check: result.check,
+            key: result.key,
+            observed: (!result.replayed).then_some(result.outcome),
+            files: result.files,
+        });
+        Run {
+            combination: own.combination,
+            system: own.claims.system,
+            results: results.collect(),
+            pushed: own.pushed,
+        }
+    }
 }
 
 /// A run record as read: its envelope whole, every signature found under
@@ -140,7 +177,7 @@ pub(super) fn record(
                 statement.predicate_type
             ));
         }
-        let run = statement.predicate;
+        let run = Run::from(statement.predicate);
         if files::subjects(&run)? != statement.subject {
             return Err("the statement's subjects are not its results and their files".into());
         }
@@ -149,12 +186,12 @@ pub(super) fn record(
     read().map_err(|why| SeamError::unreadable(source, found(remote, signer, path), Some(why)))
 }
 
-/// The verdict `result` of the record `held` is.
-fn verdict(remote: &str, held: &Held, result: &RunResult) -> Verdict {
+/// The verdict that `result` of the record `held` is, observed as `outcome`.
+fn verdict(remote: &str, held: &Held, result: &RunResult, outcome: Outcome) -> Verdict {
     Verdict {
         check: Check::new(result.check.clone()),
         build: BuildId::new(result.key.clone()),
-        outcome: result.outcome,
+        outcome,
         signer: SignerId::new(held.signer.clone()),
         envelope: held.record.envelope.clone(),
         found: found(remote, &held.signer, &held.path),
@@ -182,10 +219,9 @@ pub(super) fn verdicts(
             continue;
         }
         for result in &run.results {
-            if result.replayed {
-                replayed.push((result.key.as_str(), run.claims.system.as_str()));
-            } else {
-                verdicts.push(verdict(remote, held, result));
+            match result.observed {
+                Some(outcome) => verdicts.push(verdict(remote, held, result, outcome)),
+                None => replayed.push((result.key.as_str(), run.system.as_str())),
             }
         }
     }
@@ -195,13 +231,12 @@ pub(super) fn verdicts(
     let all = all()?;
     for (key, system) in replayed {
         for held in &all {
-            if held.record.run.claims.system != system {
+            if held.record.run.system != system {
                 continue;
             }
             for result in &held.record.run.results {
-                let ran_and_passed =
-                    !result.replayed && result.key == key && result.outcome == Outcome::Pass;
-                let carried = verdict(remote, held, result);
+                let ran_and_passed = result.key == key && result.observed == Some(Outcome::Pass);
+                let carried = verdict(remote, held, result, Outcome::Pass);
                 if ran_and_passed && !verdicts.contains(&carried) {
                     verdicts.push(carried);
                 }
@@ -589,10 +624,10 @@ pub(super) mod tests {
         assert_eq!(
             (
                 result.check.as_str(),
-                result.outcome,
-                pool.run.claims.system.as_str()
+                result.observed,
+                pool.run.system.as_str()
             ),
-            ("cli:dist-aarch64-linux", Outcome::Pass, "linux-arm64")
+            ("cli:dist-aarch64-linux", Some(Outcome::Pass), "linux-arm64")
         );
         let mut unbundled = pool.envelope.clone();
         unbundled.signatures[0].material = None;
@@ -621,20 +656,19 @@ pub(super) mod tests {
             .run
             .results
             .iter()
-            .map(|r| (r.check.as_str(), r.outcome, r.replayed, r.files.clone()))
+            .map(|r| (r.check.as_str(), r.observed, r.files.clone()))
             .collect();
         assert_eq!(
             read,
             [
                 (
                     "cli:build",
-                    Outcome::Pass,
-                    false,
+                    Some(Outcome::Pass),
                     serde_json::from_value(named).unwrap()
                 ),
-                ("cli:lint", Outcome::Pass, false, Files::default()),
-                ("cli:test", Outcome::Fail, false, Files::default()),
-                ("site:archive", Outcome::Pass, true, Files::default()),
+                ("cli:lint", Some(Outcome::Pass), Files::default()),
+                ("cli:test", Some(Outcome::Fail), Files::default()),
+                ("site:archive", None, Files::default()),
             ]
         );
         assert_eq!(
