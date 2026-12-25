@@ -1,89 +1,75 @@
 # Verification
 
-A reading of the change at `10e3f6a07`, with most care for what changed since
-`42e6896bf`. The checks pass, and the two points of the last report are
-mended. Two others in `registry-store` are open, so the change is not
-archived. Both were shown by a throwaway test, which is not kept.
+A second reading of what changed since `3e2e4a518`, in the code of
+`10e3f6a07`. One point is open, so the change is not archived: a cache listing
+that was read before is refused now where the registry's password is a text
+that the page of tags holds. A throwaway test showed it, and is not kept.
 
 ## Found
 
-### 1. A realm whose whole answer is a JSON string has it shown
+### A cache listing is refused for a password that its page holds by chance
 
-The scenario "A realm that answers no token" says that where the realm answers
-200 with neither `token` nor `access_token`, "the answer says that it holds no
-token, and gives no value of it". `authorize`
-(`crates/timber-command/src/profiles/store/registry/client.rs`) says so only
-where the body parses as `Token`. Where it does not, the words are the
-parser's, and they quote a value:
+`cache_entries` (`crates/timber-command/src/profiles/store/registry/mod.rs`)
+asks `withheld` of each page of tags that it read with a 200. A page always
+holds the repository's name and its tags, so a short or common password is
+found in it though the registry repeats nothing. The test took the cache of
+`acme/site`, and a page that names `acme/store/acme/site/cache/moon`:
 
-| The realm's 200 | The answer's words |
-|---|---|
-| `"tok-value"` | ``invalid type: string "tok-value", expected struct Token at line 1 column 11`` |
-| `{"token":424242}` | ``invalid type: integer `424242`, expected a string at line 1 column 15`` |
+| The page's tags | Password `held-secret` | Password `site` |
+|---|---|---|
+| `b7e1`, and `v1_FOREIGN`, which this store could not have written | both entries are listed | the whole listing is unreadable |
+| `b7e1`, and `gone`, whose manifest answers 404 | `gone` is absent | `gone` is unreadable, told as a 200 that repeats the credential |
 
-The first row breaks the scenario as written: a realm that answers its token
-as a bare string has the token printed. The second has a `token`, so the
-scenario does not name it, but the design's reason, that what a realm answered
-can be a token, holds for it too. `withheld` finds neither, since the value is
-not the credential that was sent.
+At `3e2e4a518` the code answered both rows for `site` as for `held-secret`.
+Two things follow:
 
-The mend tells every 200 of a realm that gives no usable token by its status
-alone, with no word of the parser's. A row for each body goes into
-`a_credential_that_a_registry_repeats_is_not_in_its_words`.
+- `timber prune` stops at the first row with nothing removed, since it takes
+  the listing's answer as its own. One tag of another tool is enough.
+- In the second row an absent entry is told as unreadable, and any other
+  error of an entry loses its own words, though the answer that it came from
+  may repeat nothing.
 
-### 2. A credential that a registry repeats in a header is shown in an address
+The requirement in `registry-store` is on the words of an answer. It gives no
+reason to refuse a listing that was read, and neither it nor the design says
+that one is.
 
-`withheld` looks in the body alone. The store follows the `Link` header of a
-page, and names that address in the answer where the next request fails. A
-registry that took the password `held-secret` and answered a page of tags with
-`link: </v2/x?last=held-secret>; rel="next"`, and then 500, gave:
+The mend holds back words and refuses no read: each entry is listed as before,
+and only an error whose own text holds the credential is told by the status,
+with its kind kept, absent among them. The table of
+`each_read_of_an_answer_that_repeats_the_credential_is_told_by_its_status`
+has a row, "an entry's tag", that expects the refusal, so it changes too. Both
+rows above get a test with a short password.
 
-```text
-could not read http://127.0.0.1:10003/v2/x?last=held-secret; it said: down
-```
-
-The requirement says that "No answer of the registry store SHALL repeat" a
-credential that the host's Docker configuration holds. By the code, the same
-holds for each other address that a registry gives, for which no test was run:
-the `Location` of an upload and of a declined mount (`upload_to`), and the
-`realm` of a challenge.
-
-This needs a registry that behaves oddly, and none is known that does. The
-requirement is written with no exception, so either the headers that timber
-takes an address from are held to it too, or its text says which part of an
-answer it is of.
+`versions` asks the same of a page, but only where a tag names no version,
+which was an error before as well. There only the words differ.
 
 ## What holds
 
-- **The last report's points.** Both lookups are handed one text of one file,
-  and a member given twice is unreadable in both. An answer that repeats the
-  credential in its body, plain or in JSON's escapes, is told by its status.
-  The body is private to the client, and each reader of it takes a type.
-- **When an apply tells.** `converge` holds every step after the judging, and
-  its one caller tells how each ended: `succeeded` once the report is
-  recorded, `failed` with a step and an end from a closed list, and nothing
-  where the version ran already. The tools come from the landed head's policy.
-- **The key.** It is read apart from the deploy's keys, and only once the
-  binding knows that it tells the tool. The report and the target get none of
-  it.
-- **The minutes.** The files and the tool each have a minute, the tools are
-  told in turn, and a run that is over its time is ended with its group.
-- **GitHub.** One deployment for each deploy, its statuses, the earlier ones
-  made inactive, others' left, and an address judged by its host before a key
-  is asked for.
-- **Setup and the workflow.** The job's token is named once for GitHub, and
-  another tool's key is in the installation's place.
+- **No way round for a body's words.** `body` is read in `client.rs` alone.
+  `words`, `json`, `cached`, `cache_pushed` and `referrers` each go through
+  `told`. `digest` gives a digest alone, and `bytes_of` the bytes once they
+  are those of the digest asked for. In `mod.rs`, the words made of a value
+  that was read, an account's type and a tag that names no version, are held
+  back too.
+- **Answers with no credential in them.** Where `withheld` finds none, the
+  words are those of before, a realm that answers no token apart, which the
+  spec changes. But for the cache listing, no read under a 200 is refused: a
+  short password in an account's or a package's answer changes no value.
+- **One text, read once.** `credential_at` reads the file once and hands its
+  text to either lookup. By the crate's own source, members that it does not
+  know are passed over in both, and an entry with none of the four members
+  gives no credential in both, so the helper of every registry is asked next.
+- **The spec and the design** say what the code does, but for the listing.
 
-These rest on a reading of the core's apply, telling, workflow and setup code
-and of the command's telling code. Of their tests, only the names were read,
-beside the checks' result. The policy's reader, the conformance groups, the
-fakes, the site's pages and the plugin's skill were not read again, so the
-next verification reads them before it archives.
+Two things are known and are written down for another change, so they are not
+findings: an address that a registry gives in a header is named in an error as
+it was asked, and a realm that answers 200 with a bare JSON string has that
+string quoted by the parser.
 
 ## The checks
 
 - The checks that the repository names passed at `10e3f6a07`: exit 0, 28
-  tasks, 23 of them replayed.
+  tasks, 23 of them replayed. No code changed since.
 - The binary tier and the live test on GitHub were not run for this report.
 
 ## OpenSpec
