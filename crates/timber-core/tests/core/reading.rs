@@ -399,7 +399,8 @@ fn a_reading_carries_the_declarations_and_the_target_it_asked() {
 // the policy holds no `[secrets]`
 
 /// `github`, a GitHub release that `by` runs, and `live` of the target
-/// `fake`, which nothing runs, each naming one credential.
+/// `fake`, which nothing runs, each naming one credential. The target reads
+/// `credential` too, which a release in a job is given.
 fn a_release_and_a_site(by: AppliedBy) -> Judging {
     let release = DeclaredInstallation {
         applied_by: Some(by),
@@ -409,6 +410,7 @@ fn a_release_and_a_site(by: AppliedBy) -> Judging {
         release,
         installation("live", "stable", fake(json!({ "at": "live" }))),
     ]);
+    judging.target.reads(["at", "credential"]);
     for name in ["github", "live"] {
         judging
             .target

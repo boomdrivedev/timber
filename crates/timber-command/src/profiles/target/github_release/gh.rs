@@ -702,7 +702,7 @@ mod tests {
                     ChannelName::new("stable"),
                 ),
                 waits: false,
-                settings: json!({ "credential": "FLUME_RELEASES", "assets": [] }),
+                settings: json!({ "credential": "FLUME_RELEASES", "files": [] }),
             };
             let table = Table::read(&self.definition, &installation, &source()).unwrap();
             let given = handing(&[("FLUME_RELEASES", &format!("{TOKEN}\n"))]);
