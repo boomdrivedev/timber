@@ -126,7 +126,9 @@ pub(super) fn record(
             ));
         }
         let payload = envelope.payload.as_slice();
-        let typed = serde_json::from_slice::<Typed>(payload).ok();
+        // The bytes after the statement are for the reader of its type to
+        // refuse, so they are not looked at here.
+        let typed = Typed::deserialize(&mut serde_json::Deserializer::from_slice(payload)).ok();
         let run = match typed.as_ref().map(|typed| typed.predicate_type.as_str()) {
             Some(TEST_RESULT) => test_result::read(payload)?,
             Some(own::RUN) | None => own::read(payload)?,

@@ -380,6 +380,24 @@ mod tests {
         }
     }
 
+    /// The check of an export hashes each event's `args` as a JSON value, and
+    /// the page runs the same check in a build of its own
+    /// (the-check-of-a-drives-export-is-one-crate-that-the-binary-and-the-page-run).
+    /// `serde_json`'s feature `raw_value`, turned on by any crate of this
+    /// build, reads this object as the JSON in its member's text, `{"n":1}`.
+    #[test]
+    fn an_object_named_as_a_raw_value_reads_as_the_object_it_is() {
+        let name = "$serde_json::private::RawValue";
+        let text = format!(r#"{{"{name}":"{{\"n\":1}}"}}"#);
+        let read: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let members: Vec<_> = read.as_object().unwrap().iter().collect();
+        assert_eq!(
+            members,
+            [(&name.to_string(), &serde_json::json!(r#"{"n":1}"#))],
+            "a crate of this build turns on serde_json's raw_value"
+        );
+    }
+
     #[test]
     fn root_names_the_files_of_its_sigstore_instance_and_binds_every_profile() {
         let (dir, file) = written(

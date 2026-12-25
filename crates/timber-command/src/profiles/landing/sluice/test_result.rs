@@ -17,6 +17,11 @@
 //! payload is read into a JSON value first, which would keep the last of
 //! two members in silence.
 //!
+//! The typed read of the statement passes over an entry of `configuration`
+//! and a mark, whatever each is, and [`parts`] then finds its bytes in the
+//! payload. They are not kept with `serde_json`'s feature `raw_value`, which
+//! changes what every other reader of the program reads into a value.
+//!
 //! The files and the word of their push are read here and held to their
 //! form by [`super::files`], as for sluice's own form.
 
@@ -25,9 +30,8 @@ use std::fmt;
 use std::marker::PhantomData;
 
 use serde::de::value::MapAccessDeserializer;
-use serde::de::{MapAccess, Visitor};
+use serde::de::{IgnoredAny, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
-use serde_json::value::RawValue;
 use timber_seams::Outcome;
 
 use super::files::{self, Files};
@@ -60,21 +64,19 @@ fn given<'de, D: Deserializer<'de>, T: Deserialize<'de>>(from: D) -> Result<Opti
 }
 
 #[derive(Deserialize)]
-struct Statement<'a> {
+struct Statement {
     #[serde(rename = "_type")]
     statement: String,
-    #[serde(borrow)]
-    subject: Vec<Object<Subject<'a>>>,
-    #[serde(borrow)]
-    predicate: Object<TestResult<'a>>,
+    subject: Vec<Object<Subject>>,
+    predicate: Object<TestResult>,
 }
 
 #[derive(Deserialize)]
-struct Subject<'a> {
+struct Subject {
     name: String,
     digest: Object<Sha256>,
-    #[serde(borrow, default, deserialize_with = "given")]
-    annotations: Option<Object<Replayed<'a>>>,
+    #[serde(default, deserialize_with = "given")]
+    annotations: Option<Object<Replayed>>,
 }
 
 /// A subject's digest. in-toto lets it hold one of another algorithm too,
@@ -85,22 +87,21 @@ struct Sha256 {
     sha256: Option<String>,
 }
 
-/// A subject's annotations. The mark is kept as it is written, so that a
-/// refusal can print it.
+/// A subject's annotations: whether the mark stands, once. [`marked`] reads
+/// it from its bytes, so that a refusal can print it.
 #[derive(Deserialize)]
-struct Replayed<'a> {
-    #[serde(borrow, default, deserialize_with = "given")]
-    replayed: Option<&'a RawValue>,
+struct Replayed {
+    #[serde(default, deserialize_with = "given")]
+    replayed: Option<IgnoredAny>,
 }
 
-/// The predicate. An entry of `configuration` is kept as it is written,
-/// since only two of them are read.
+/// The predicate. An entry of `configuration` is passed over here, since
+/// only two of them are read, each by [`entry`].
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct TestResult<'a> {
+struct TestResult {
     result: String,
-    #[serde(borrow)]
-    configuration: Vec<&'a RawValue>,
+    configuration: Vec<IgnoredAny>,
     #[serde(default)]
     passed_tests: Vec<String>,
     #[serde(default)]
@@ -109,11 +110,11 @@ struct TestResult<'a> {
     failed_tests: Vec<String>,
 }
 
-/// The name of an entry of `configuration`, of any shape.
+/// An entry of `configuration`: whether it has a name, of any shape, once.
 #[derive(Deserialize)]
-struct Named<'a> {
-    #[serde(borrow, default)]
-    name: Option<&'a RawValue>,
+struct Named {
+    #[serde(default)]
+    name: Option<IgnoredAny>,
 }
 
 /// The entry `combination`.
@@ -132,16 +133,16 @@ struct GitCommit {
 
 /// The entry `executor`.
 #[derive(Deserialize)]
-struct Executor<'a> {
-    #[serde(borrow, default, deserialize_with = "given")]
-    annotations: Option<Object<Pushed<'a>>>,
+struct Executor {
+    #[serde(default, deserialize_with = "given")]
+    annotations: Option<Object<Pushed>>,
 }
 
-/// The executor's annotations, the mark kept as in [`Replayed`].
+/// The executor's annotations, the mark read as in [`Replayed`].
 #[derive(Deserialize)]
-struct Pushed<'a> {
-    #[serde(borrow, default, deserialize_with = "given")]
-    pushed: Option<&'a RawValue>,
+struct Pushed {
+    #[serde(default, deserialize_with = "given")]
+    pushed: Option<IgnoredAny>,
 }
 
 /// The run that `payload`, a statement of a Test Result, holds; or the first
@@ -150,34 +151,43 @@ pub(super) fn read(payload: &[u8]) -> Result<Run, String> {
     let Object(statement): Object<Statement> = serde_json::from_slice(payload)
         .map_err(|e| format!("the envelope holds no Test Result: {e}"))?;
     records::is_in_totos(&statement.statement)?;
-    let run = run(&statement.predicate.0, &statement.subject)?;
+    let run = run(&statement, payload)?;
     files::subjects(&run)?;
     Ok(run)
 }
 
-/// The run that `read` and its statement's `subjects` hold, its files not
-/// yet held to every point of their form.
-fn run(read: &TestResult, subjects: &[Object<Subject>]) -> Result<Run, String> {
-    let Object(combination): Object<Combination> = entry(&read.configuration, "combination")?;
+/// The run that `statement`, as `payload` gives it, holds, its files not yet
+/// held to every point of their form.
+fn run(statement: &Statement, payload: &[u8]) -> Result<Run, String> {
+    let Object(read) = &statement.predicate;
+    let configuration = at(payload, &["predicate", "configuration"]);
+    let configuration: Vec<&[u8]> = with_bytes(&read.configuration, configuration)
+        .map(|(_, entry)| entry)
+        .collect();
+    let (Object(combination), _): (Object<Combination>, _) = entry(&configuration, "combination")?;
     let combination = combination
         .digest
         .and_then(|Object(digest)| digest.git_commit)
         .ok_or(
             "the entry combination has no gitCommit, and must give the commit that the run tested",
         )?;
-    let Object(executor): Object<Executor> = entry(&read.configuration, "executor")?;
-    let pushed = executor.annotations.and_then(|Object(marks)| marks.pushed);
+    let (Object(executor), bytes): (Object<Executor>, _) = entry(&configuration, "executor")?;
+    let pushed = (executor.annotations)
+        .and_then(|Object(marks)| marks.pushed)
+        .map(|_| at(bytes, &["annotations", "pushed"]));
     let pushed = marked("the entry executor", "pushed", pushed)?;
     let mut outcomes = Outcomes::of(read)?;
 
     let mut on: Option<&str> = None;
     let mut named: BTreeSet<&str> = BTreeSet::new();
     let mut results: Vec<RunResult> = Vec::new();
-    for Object(subject) in subjects {
+    for (Object(subject), bytes) in with_bytes(&statement.subject, at(payload, &["subject"])) {
         let name = subject.name.as_str();
         let digest = (subject.digest.0.sha256.as_ref())
             .ok_or_else(|| format!("the subject {name} has no sha256 digest"))?;
-        let replayed = (subject.annotations.as_ref()).and_then(|Object(marks)| marks.replayed);
+        let replayed = (subject.annotations.as_ref())
+            .and_then(|Object(marks)| marks.replayed)
+            .map(|_| at(bytes, &["annotations", "replayed"]));
         let replayed = marked(&format!("the subject {name}"), "replayed", replayed)?;
         let Some((check, system)) = name.rsplit_once('@') else {
             let Some(made_by) = results.last_mut() else {
@@ -225,16 +235,21 @@ fn run(read: &TestResult, subjects: &[Object<Subject>]) -> Result<Run, String> {
     })
 }
 
-/// The one entry of `configuration` named `name`, read as a `T`.
-fn entry<'a, T: Deserialize<'a>>(configuration: &[&'a RawValue], name: &str) -> Result<T, String> {
+/// The one entry of `configuration` named `name`, read as a `T`, with its
+/// bytes.
+fn entry<'a, T: Deserialize<'a>>(
+    configuration: &[&'a [u8]],
+    name: &str,
+) -> Result<(T, &'a [u8]), String> {
     let mut found = Vec::new();
     for entry in configuration {
         if name_of(entry)?.as_deref() == Some(name) {
-            found.push(entry.get());
+            found.push(*entry);
         }
     }
     match found.as_slice() {
-        [one] => serde_json::from_str(one)
+        [one] => serde_json::from_slice(one)
+            .map(|read| (read, *one))
             .map_err(|e| format!("the entry {name} is not a Test Result's: {e}")),
         _ => Err(format!(
             "configuration holds {} entries named {name}, and must hold one",
@@ -246,28 +261,73 @@ fn entry<'a, T: Deserialize<'a>>(configuration: &[&'a RawValue], name: &str) -> 
 /// The name of `entry`; none where it is no object or has no text as its
 /// name, since such an entry is passed over; or a refusal where it gives its
 /// name twice.
-fn name_of(entry: &RawValue) -> Result<Option<String>, String> {
-    if !entry.get().starts_with('{') {
+fn name_of(entry: &[u8]) -> Result<Option<String>, String> {
+    if !entry.starts_with(b"{") {
         return Ok(None);
     }
-    let named: Named = serde_json::from_str(entry.get())
+    let named: Named = serde_json::from_slice(entry)
         .map_err(|e| format!("an entry of configuration does not read: {e}"))?;
     Ok(named
         .name
-        .and_then(|name| serde_json::from_str(name.get()).ok()))
+        .and_then(|_| serde_json::from_slice(at(entry, &["name"])).ok()))
 }
 
-/// The true or false that the mark `name` of `of` is, none where it is left
-/// out. Any other shape is refused, a null among them.
-fn marked(of: &str, name: &str, mark: Option<&RawValue>) -> Result<Option<bool>, String> {
-    match mark.map(RawValue::get) {
+/// The true or false that the bytes of the mark `name` of `of` are, none
+/// where it is left out. Any other shape is refused, a null among them.
+fn marked(of: &str, name: &str, mark: Option<&[u8]>) -> Result<Option<bool>, String> {
+    match mark {
         None => Ok(None),
-        Some("true") => Ok(Some(true)),
-        Some("false") => Ok(Some(false)),
+        Some(b"true") => Ok(Some(true)),
+        Some(b"false") => Ok(Some(false)),
         Some(other) => Err(format!(
-            "{of} has {name} {other}, and it must be true or false"
+            "{of} has {name} {}, and it must be true or false",
+            String::from_utf8_lossy(other)
         )),
     }
+}
+
+/// The bytes of each value that `whole`, the JSON of a list or an object,
+/// holds: a list's items, or an object's names and members in turn. `whole`
+/// has been read before, so that it is JSON is not told here.
+fn parts(whole: &[u8]) -> Vec<&[u8]> {
+    let between = |b: &u8| matches!(b, b' ' | b'\t' | b'\n' | b'\r' | b',' | b':');
+    let mut parts = Vec::new();
+    let mut rest = whole.trim_ascii_start().get(1..).unwrap_or_default();
+    loop {
+        let start = rest.iter().take_while(|b| between(b)).count();
+        rest = &rest[start..];
+        let mut values = serde_json::Deserializer::from_slice(rest).into_iter::<IgnoredAny>();
+        // The end of the list or the object is no value.
+        let Some(Ok(_)) = values.next() else {
+            return parts;
+        };
+        let (part, after) = rest.split_at(values.byte_offset());
+        parts.push(part);
+        rest = after;
+    }
+}
+
+/// The bytes of the member that `path` leads to from the object `whole`,
+/// each name of it given once; empty, which is no JSON, where it leads to
+/// none.
+fn at<'a>(whole: &'a [u8], path: &[&str]) -> &'a [u8] {
+    path.iter().fold(whole, |object, name| {
+        let named = |key: &[u8]| serde_json::from_slice::<String>(key).is_ok_and(|k| k == *name);
+        parts(object)
+            .as_chunks()
+            .0
+            .iter()
+            .find(|[key, _]| named(key))
+            .map_or(&[], |[_, member]| member)
+    })
+}
+
+/// Each item of `read` with its bytes in `list`, the JSON that it was read
+/// from.
+fn with_bytes<'a, T>(read: &'a [T], list: &'a [u8]) -> impl Iterator<Item = (&'a T, &'a [u8])> {
+    let none: &[u8] = &[];
+    read.iter()
+        .zip(parts(list).into_iter().chain(std::iter::repeat(none)))
 }
 
 /// A system's name as a refusal prints it.
@@ -286,7 +346,7 @@ struct Outcomes<'a>(BTreeMap<&'a str, (&'static str, Outcome)>);
 impl<'a> Outcomes<'a> {
     /// The lists of `read`, which name each check once and none in
     /// `warnedTests`.
-    fn of(read: &'a TestResult<'_>) -> Result<Outcomes<'a>, String> {
+    fn of(read: &'a TestResult) -> Result<Outcomes<'a>, String> {
         if let Some(name) = read.warned_tests.first() {
             return Err(format!(
                 "warnedTests names {name}, and a check must be in passedTests or failedTests"
@@ -783,6 +843,48 @@ mod tests {
         ]);
     }
 
+    #[test]
+    fn bytes_after_a_test_result_are_refused_as_such() {
+        let whole = TEST_RESULT_STATEMENT.trim_end();
+        for after in ["{}", "x", "\n]"] {
+            let said = read_payload(&format!("{whole}{after}")).unwrap_err();
+            assert!(
+                said.starts_with("the envelope holds no Test Result: trailing characters at line "),
+                "{after}: {said}"
+            );
+        }
+        assert_eq!(read_payload(&format!("{whole}\n \t")), read(&example()));
+    }
+
+    /// A mark is told as it is written, and a member's name is what it
+    /// spells.
+    #[test]
+    fn a_mark_keeps_its_text() {
+        for (mark, shown) in [
+            (r#""\u0074rue""#, r#""\u0074rue""#),
+            ("1.0", "1.0"),
+            (r#"{ "of" : [1,  2] }"#, r#"{ "of" : [1,  2] }"#),
+        ] {
+            assert_eq!(
+                rewritten(r#""replayed": true"#, &format!(r#""replayed" : {mark} "#)),
+                Err(format!(
+                    "the subject site:archive@linux-x64 has replayed {shown}, and it must be \
+                     true or false"
+                ))
+            );
+            assert_eq!(
+                rewritten(r#""pushed": true"#, &format!(r#""pushed" : {mark} "#)),
+                Err(format!(
+                    "the entry executor has pushed {shown}, and it must be true or false"
+                ))
+            );
+        }
+        assert_eq!(
+            rewritten(r#""replayed""#, r#""re\u0070layed""#),
+            read(&example())
+        );
+    }
+
     /// Each has the shape that a derived struct reads from a list, or an
     /// `Option` from a null.
     #[test]
@@ -883,6 +985,9 @@ mod tests {
             "{}",
             r#"{ "name": 7 }"#,
             r#"{ "name": null }"#,
+            r#"{ "name": "\ud800" }"#,
+            r#""\ud800""#,
+            "1e999",
             r#"{ "name": "runner", "digest": 7, "digest": [], "annotations": [true] }"#,
             &format!(r#"{{ "name": "runner", "content": "\ud800", "annotations": {deep} }}"#),
         ] {
