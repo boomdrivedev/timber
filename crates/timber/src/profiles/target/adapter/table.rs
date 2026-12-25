@@ -338,7 +338,7 @@ mod tests {
              apply = [[\"alchemy\", \"deploy\", \"--stage\", \"{{{{stage}}}}\"]]\n\
              [settings]\nstage = {{}}\nstack = {{ default = \"{{{{component}}}}-{{{{installation}}}}\" }}\n\
              draft = {{ type = \"boolean\", default = false }}\n\
-             assets = {{ type = \"outputs\", default = [] }}\n"
+             files = {{ type = \"outputs\", default = [] }}\n"
         );
         definition::read(&toml::from_str(&text).unwrap(), "alchemy", ORIGIN).unwrap()
     }
@@ -359,13 +359,13 @@ mod tests {
             stage in "[a-z][a-z0-9-]{0,12}",
             credential in "[A-Za-z_][A-Za-z0-9_]{0,24}",
             draft in proptest::option::of(any::<bool>()),
-            assets in prop::collection::btree_set(
+            files in prop::collection::btree_set(
                 "[A-Za-z0-9_-]([A-Za-z0-9._-]{0,20}[A-Za-z0-9_-])?",
                 0..4,
             ),
         ) {
-            let assets: Vec<String> = assets.into_iter().collect();
-            let mut table = json!({ "stage": stage, "assets": assets, "credential": credential });
+            let files: Vec<String> = files.into_iter().collect();
+            let mut table = json!({ "stage": stage, "files": files, "credential": credential });
             if let Some(draft) = draft {
                 table["draft"] = json!(draft);
             }
@@ -374,8 +374,8 @@ mod tests {
                 Ok(Table {
                     settings: BTreeMap::from([
                         (
-                            "assets".to_string(),
-                            Typed::Outputs(assets.iter().map(|a| OutputName::new(a.as_str())).collect()),
+                            "files".to_string(),
+                            Typed::Outputs(files.iter().map(|a| OutputName::new(a.as_str())).collect()),
                         ),
                         ("draft".to_string(), Typed::Boolean(draft.unwrap_or(false))),
                         ("stack".to_string(), Typed::String("control-plane-production".into())),

@@ -489,13 +489,6 @@ impl Reader<'_> {
                      one credential, never a setting",
                 ));
             }
-            if GIVEN.contains(&name.as_str()) || VERSION.contains(&name.as_str()) || name == ASKING
-            {
-                return Err(self.no(format!(
-                    "names settings.{name}, which timber gives as {{{{{name}}}}}, and a setting \
-                     is named for no placeholder timber gives"
-                )));
-            }
             let keys = setting.as_table().ok_or_else(|| {
                 self.no(format!(
                     "names settings.{name}, which is no table: a setting's table holds at most \
@@ -517,6 +510,17 @@ impl Reader<'_> {
                     ))
                 })?,
             };
+            let given = GIVEN.contains(&name.as_str())
+                || VERSION.contains(&name.as_str())
+                || name == ASKING;
+            // A boolean and a list fill no placeholder, so either may bear
+            // the name of one, as github_release's `files` does.
+            if given && kind.fills() {
+                return Err(self.no(format!(
+                    "names settings.{name}, which timber gives as {{{{{name}}}}}, and a setting \
+                     is named for no placeholder timber gives"
+                )));
+            }
             let default = match keys.get("default") {
                 None => None,
                 Some(default) => Some(self.default(name, kind, default)?),
@@ -1053,6 +1057,34 @@ mod tests {
         toml::from_str(text).unwrap()
     }
 
+    /// A list and a boolean fill no placeholder, so either may bear the name
+    /// of one that timber gives; a run that then names it is refused, as it
+    /// is for each setting of those types.
+    #[test]
+    fn a_setting_that_fills_no_placeholder_may_bear_the_name_of_one() {
+        let settings = "[settings]\nfiles = { type = \"outputs\" }\nat = { type = \"boolean\" }\n";
+        let definition = read(
+            &table(&format!(
+                "apply = [[\"tool\", \"{{{{tag}}}}\"]]\n{settings}"
+            )),
+            "tool",
+            ORIGIN,
+        )
+        .unwrap();
+        assert_eq!(definition.settings["files"].kind, Kind::Outputs);
+        assert_eq!(definition.settings["at"].kind, Kind::Boolean);
+        let said = read(
+            &table(&format!(
+                "apply = [[\"tool\", \"{{{{files}}}}\"]]\n{settings}"
+            )),
+            "tool",
+            ORIGIN,
+        )
+        .unwrap_err();
+        assert!(said.contains("{{files}} in apply"), "{said}");
+        assert!(said.contains("settings.files is of type outputs"), "{said}");
+    }
+
     #[test]
     fn a_definition_reads_in_full() {
         let definition = read(
@@ -1073,7 +1105,7 @@ mod tests {
                 folder = { default = "." }
                 program = { default = "alchemy.run.ts" }
                 draft = { type = "boolean", default = false }
-                assets = { type = "outputs", default = ["web.tar.gz", "web.sha256"] }
+                files = { type = "outputs", default = ["web.tar.gz", "web.sha256"] }
                 pages = { type = "outputs" }
 
                 [read]
@@ -1120,7 +1152,7 @@ mod tests {
                 },
                 settings: BTreeMap::from([
                     (
-                        "assets".into(),
+                        "files".into(),
                         Setting {
                             kind: Kind::Outputs,
                             default: Some(Typed::Outputs(vec![
@@ -1196,7 +1228,7 @@ mod tests {
                 "upload",
                 "[\"gh\", \"release\", \"upload\", \"{{tag}}\", \"{{lacking}}\"]",
             ),
-            ("publish", "[\"gh\", \"{{files}}\"]"),
+            ("publish", "[\"gh\", \"{{index}}\"]"),
             ("write", "[\"gh\", \"{{version}}\"]"),
             ("reference", "[\"gh\", \"refs/tags/{{major}}\"]"),
             (
@@ -1206,7 +1238,7 @@ mod tests {
         ];
         let mut text = "code = \"github_release\"\ncredentials = \"value\"\n\
                         credential = \"GH_TOKEN\"\n\
-                        [settings]\nassets = { type = \"outputs\" }\n\
+                        [settings]\nfiles = { type = \"outputs\" }\n\
                         draft = { type = \"boolean\", default = false }\n[runs]\n"
             .to_string();
         for (role, run) in roles {

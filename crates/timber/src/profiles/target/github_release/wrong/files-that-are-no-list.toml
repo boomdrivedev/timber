@@ -1,0 +1,3 @@
+# Files named by one string in place of a list.
+credential = "FLUME_RELEASES"
+files = "flume.tar.gz"

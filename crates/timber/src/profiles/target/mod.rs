@@ -245,7 +245,7 @@ mod tests {
     #[test]
     fn timbers_own_github_release_is_its_definition() {
         let head = || Ok(Digest::of(b"head"));
-        let table = json!({ "credential": "FLUME_RELEASES", "assets": [] });
+        let table = json!({ "credential": "FLUME_RELEASES", "files": [] });
         let bound_here = |adapters: &[Definition]| {
             bound(&store, Path::new("/work/checkout"), repository(), adapters).unwrap()
         };
@@ -266,7 +266,7 @@ mod tests {
                 u.said.as_deref(),
                 Some(
                     "the table names token, which the github_release adapter does not read; the \
-                     github_release adapter reads assets, draft and credential"
+                     github_release adapter reads draft, files and credential"
                 ),
                 "{u:?}"
             ),

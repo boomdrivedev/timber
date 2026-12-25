@@ -1,3 +1,3 @@
 # An output named by a number.
 stage = "production"
-assets = ["web.tar.gz", 3]
+files = ["web.tar.gz", 3]

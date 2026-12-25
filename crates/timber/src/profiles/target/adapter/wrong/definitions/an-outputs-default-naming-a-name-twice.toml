@@ -2,4 +2,4 @@
 apply = [["flyctl", "deploy"]]
 
 [settings]
-assets = { type = "outputs", default = ["web.tar.gz", "web.tar.gz"] }
+files = { type = "outputs", default = ["web.tar.gz", "web.tar.gz"] }

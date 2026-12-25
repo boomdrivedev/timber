@@ -17,7 +17,7 @@
 //! ```toml
 //! [installations.flume.github]
 //! channel = "stable"
-//! target.github_release = { credential = "FLUME_RELEASES", assets = ["flume-x86_64-linux.tar.gz"] }
+//! target.github_release = { credential = "FLUME_RELEASES", files = ["flume-x86_64-linux.tar.gz"] }
 //! ```
 //!
 //! The token is the installation's, which the core reads through SecretSpec
@@ -27,7 +27,7 @@
 //! it nowhere (timber-keeps-no-credential). Before the code is
 //! handed an apply, the adapter reads the verified version's index, writes
 //! its files and its notes, refused where they are not UTF-8, and finds
-//! each output `assets` names among its files
+//! each output `files` names among its files
 //! (a-reconciler-verifies-before-every-apply,
 //! a-versions-notes-are-rendered-by-the-version-rules-tool).
 //!
@@ -39,7 +39,7 @@
 //!    the verified index refused where it names another publishing
 //!    repository than the checkout's, or none, or no revision
 //!    (an-artifacts-name-points-at-its-versions-index).
-//! 2. The file of each output `assets` names, read from the version's
+//! 2. The file of each output `files` names, read from the version's
 //!    files, and the digest of its bytes. Nothing has reached GitHub yet.
 //! 3. The tag the version was claimed under, read on GitHub and peeled
 //!    to its commit; the version refused where GitHub holds no such tag,
@@ -105,7 +105,7 @@ mod scripted;
 mod tests;
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use timber_core::stored;
 use timber_seams::{
@@ -116,7 +116,7 @@ use timber_seams::{
 use super::adapter::code::{Applied, Code, Declared, Handed, Role};
 use super::adapter::definition::{Kind, Typed};
 use super::adapter::table::Named;
-use gh::{At, Backend, Gh, Latest, HOST};
+use gh::{Asset, At, Backend, Gh, Latest, HOST};
 
 /// The name of the code, and of timber's own definition that names it,
 /// which an installation's `target` table names.
@@ -148,7 +148,7 @@ pub const DECLARED: Declared = Declared {
             true,
         ),
     ],
-    settings: &[("assets", Kind::Outputs), ("draft", Kind::Boolean)],
+    settings: &[("files", Kind::Outputs), ("draft", Kind::Boolean)],
     make: code,
 };
 
@@ -188,18 +188,49 @@ impl Default for GithubRelease {
     }
 }
 
-/// One named output's file among the version's files, as an asset of the
-/// release, and the digest of its bytes.
-struct Read {
-    output: OutputName,
-    file: std::path::PathBuf,
+/// One thing that the release carries: its name on the release, which is
+/// its file's too, since `gh` uploads a file under its own name; the path of
+/// its bytes; and their digest.
+struct Attachment {
+    name: String,
+    file: PathBuf,
     digest: Digest,
+}
+
+impl Attachment {
+    /// The file `name` in `folder`, its bytes read for their digest;
+    /// unreadable naming both where it cannot be read.
+    fn read(source: &Source, folder: &Path, name: &str) -> SeamResult<Attachment> {
+        let file = folder.join(name);
+        let bytes = fs::read(&file).map_err(|e| {
+            SeamError::unreadable(
+                source,
+                format!("the file {name} of the release at {}", file.display()),
+                Some(e.to_string()),
+            )
+        })?;
+        Ok(Attachment {
+            name: name.to_string(),
+            digest: Digest::of(&bytes),
+            file,
+        })
+    }
+
+    /// Whether the release holds this among `assets`, uploaded under its
+    /// name with its bytes' digest.
+    fn held(&self, assets: &[Asset]) -> bool {
+        assets.iter().any(|asset| {
+            asset.name == self.name
+                && asset.state == UPLOADED
+                && asset.digest.as_ref() == Some(&self.digest)
+        })
+    }
 }
 
 /// What an installation's table gives the code: the outputs its release
 /// carries as its assets, and whether it is a GitHub Action's release.
 struct Settings {
-    assets: Vec<OutputName>,
+    files: Vec<OutputName>,
     draft: bool,
 }
 
@@ -218,21 +249,21 @@ impl GithubRelease {
         GithubRelease { backend }
     }
 
-    /// `assets` and `draft` as the adapter read the table, of the kinds
+    /// `files` and `draft` as the adapter read the table, of the kinds
     /// the code declares, which the one reader checked its definition
     /// against.
     fn settings(handed: &Handed<'_>) -> SeamResult<Settings> {
         let settings = &handed.table.settings;
-        match (settings.get("assets"), settings.get("draft")) {
-            (Some(Typed::Outputs(assets)), Some(Typed::Boolean(draft))) => Ok(Settings {
-                assets: assets.clone(),
+        match (settings.get("files"), settings.get("draft")) {
+            (Some(Typed::Outputs(files)), Some(Typed::Boolean(draft))) => Ok(Settings {
+                files: files.clone(),
                 draft: *draft,
             }),
             _ => Err(SeamError::unreadable(
                 handed.source,
                 format!("the {PROFILE} table of {}", Named(handed.installation)),
                 Some(format!(
-                    "the {PROFILE} code reads assets, a list of outputs, and draft, a boolean, \
+                    "the {PROFILE} code reads files, a list of outputs, and draft, a boolean, \
                      and the table gives no such two"
                 )),
             )),
@@ -485,31 +516,25 @@ impl GithubRelease {
         })
     }
 
-    /// The file of each output in `assets`, read from the version's files,
-    /// where the adapter wrote each under its output's name, and the
-    /// digest of its bytes.
-    fn assets(
-        handed: &Handed<'_>,
-        applied: &Applied<'_>,
-        assets: &[OutputName],
-    ) -> SeamResult<Vec<Read>> {
-        let mut read = Vec::new();
-        for output in assets {
-            let file = applied.files.join(output.as_str());
-            let bytes = fs::read(&file).map_err(|e| {
-                SeamError::unreadable(
-                    handed.source,
-                    format!("the file of the output {output} at {}", file.display()),
-                    Some(e.to_string()),
-                )
-            })?;
-            read.push(Read {
-                output: output.clone(),
-                digest: Digest::of(&bytes),
-                file,
-            });
+    /// Each of `attachments` that `held`, the assets of `tag`'s release,
+    /// lacks, uploaded in one run; nothing run where it holds every one, and
+    /// no asset removed.
+    fn attach(
+        &self,
+        at: &At<'_>,
+        tag: &str,
+        held: &[Asset],
+        attachments: &[Attachment],
+    ) -> SeamResult<()> {
+        let lacking: Vec<&Path> = attachments
+            .iter()
+            .filter(|attachment| !attachment.held(held))
+            .map(|attachment| attachment.file.as_path())
+            .collect();
+        if lacking.is_empty() {
+            return Ok(());
         }
-        Ok(read)
+        self.backend.upload(at, tag, &lacking)
     }
 
     /// `v<major>`, the major version tag of `version`: `v` and its major
@@ -629,7 +654,12 @@ impl Code for GithubRelease {
             .then(|| GithubRelease::major(handed, version))
             .transpose()?;
         let revision = GithubRelease::revision(handed, applied.index, version)?;
-        let assets = GithubRelease::assets(handed, applied, &settings.assets)?;
+        // The adapter wrote each output's file under the output's name.
+        let attachments = settings
+            .files
+            .iter()
+            .map(|output| Attachment::read(handed.source, applied.files, output.as_str()))
+            .collect::<SeamResult<Vec<_>>>()?;
         let at = GithubRelease::at(handed);
         self.tagged(handed, version, &revision)?;
         let tag = version.tag();
@@ -640,20 +670,7 @@ impl Code for GithubRelease {
                 Vec::new()
             }
         };
-        let lacking: Vec<&Path> = assets
-            .iter()
-            .filter(|asset| {
-                !held.iter().any(|h| {
-                    h.name == asset.output.as_str()
-                        && h.state == UPLOADED
-                        && h.digest.as_ref() == Some(&asset.digest)
-                })
-            })
-            .map(|asset| asset.file.as_path())
-            .collect();
-        if !lacking.is_empty() {
-            self.backend.upload(&at, tag, &lacking)?;
-        }
+        self.attach(&at, tag, &held, &attachments)?;
         let Some(major) = major else {
             return self.backend.publish(&at, tag);
         };

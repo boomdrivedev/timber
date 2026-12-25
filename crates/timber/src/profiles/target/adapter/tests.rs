@@ -818,7 +818,7 @@ fn credentials_are_the_installations_map_in_order() {
 /// by value in `TOOL_TOKEN`.
 const CODED: &str = "code = \"github_release\"\n\
                      credentials = \"value\"\ncredential = \"TOOL_TOKEN\"\n\
-                     [settings]\nassets = { type = \"outputs\" }\n\
+                     [settings]\nfiles = { type = \"outputs\" }\n\
                      draft = { type = \"boolean\", default = false }\n\
                      [runs]\n\
                      tag = [\"tool\", \"tag\", \"repos/{{repository}}/git/ref/tags/{{ref}}\"]\n\
@@ -847,7 +847,7 @@ fn a_roles_run_fills_a_list_as_arguments_and_answers_any_exit() {
         })
     });
     let definition = definition(CODED);
-    let installation = installation(json!({ "assets": [], "credential": "TOOL" }));
+    let installation = installation(json!({ "files": [], "credential": "TOOL" }));
     let table = Table::read(&definition, &installation, &Source::new(Seam::Target, NAME)).unwrap();
     let given = handing(&[("TOOL", "a-token\n")]);
     let source = Source::new(Seam::Target, NAME);
@@ -937,7 +937,7 @@ fn a_roles_run_fills_a_list_as_arguments_and_answers_any_exit() {
 
 /// A code of the test's own: current and report run `latest` and read
 /// the index it prints, and the moment as `now`; apply runs `create`, then
-/// `upload` with the file of each output `assets` names, and keeps what
+/// `upload` with the file of each output `files` names, and keeps what
 /// the notes' file held and what each operation was handed.
 #[derive(Clone, Default)]
 struct Own {
@@ -947,8 +947,8 @@ struct Own {
 impl Own {
     fn latest(&self, handed: &Handed<'_>) -> SeamResult<Digest> {
         self.seen.borrow_mut().push(format!(
-            "{} in {}, assets {:?}",
-            handed.installation.name, handed.repository, handed.table.settings["assets"]
+            "{} in {}, files {:?}",
+            handed.installation.name, handed.repository, handed.table.settings["files"]
         ));
         let answer = handed.roles.run("latest", &[])?;
         if answer.ran.code != Some(0) {
@@ -988,10 +988,10 @@ impl Code for Own {
         if created.ran.code != Some(0) {
             return Err(created.failed());
         }
-        let Typed::Outputs(assets) = &handed.table.settings["assets"] else {
-            panic!("assets is a list of outputs")
+        let Typed::Outputs(outputs) = &handed.table.settings["files"] else {
+            panic!("files is a list of outputs")
         };
-        let files = assets
+        let files = outputs
             .iter()
             .map(|output| applied.files.join(output.as_str()).display().to_string())
             .collect();
@@ -1029,7 +1029,7 @@ fn a_code_definitions_current_report_and_apply_are_its_codes() {
         one_store(store.clone()),
     )
     .with_code(Box::new(own.clone()));
-    let installation = installation(json!({ "assets": ["web.tar.gz"], "credential": "TOOL" }));
+    let installation = installation(json!({ "files": ["web.tar.gz"], "credential": "TOOL" }));
 
     assert_eq!(
         target.desired(&installation, &|| Ok(index(7))),
@@ -1080,8 +1080,8 @@ fn a_code_definitions_current_report_and_apply_are_its_codes() {
     assert_eq!(
         *own.seen.borrow(),
         [
-            format!("production in acme/web, assets {outputs}"),
-            format!("production in acme/web, assets {outputs}"),
+            format!("production in acme/web, files {outputs}"),
+            format!("production in acme/web, files {outputs}"),
             "apply of 1.2.0 at 1.2.0, notes \"## 1.2.0\\n\"".to_string(),
         ]
     );
@@ -1159,12 +1159,12 @@ fn an_output_the_version_holds_no_file_of_is_refused() {
     let tool = StandIn::quiet("tool");
     let world = World::new(
         "apply = [[\"tool\", \"deploy\", \"{{files}}\"]]\n\
-         [settings]\nassets = { type = \"outputs\" }\n",
+         [settings]\narchives = { type = \"outputs\" }\n",
     );
     let version = world.publish(None, &[("worker", "the worker")], &[]);
-    let refused_of = |assets: Value| {
+    let refused_of = |archives: Value| {
         refused(world.target.apply(
-            &installation(json!({ "assets": assets })),
+            &installation(json!({ "archives": archives })),
             &version,
             &Given::none(),
         ))
@@ -1178,7 +1178,7 @@ fn an_output_the_version_holds_no_file_of_is_refused() {
     world
         .target
         .apply(
-            &installation(json!({ "assets": ["worker"] })),
+            &installation(json!({ "archives": ["worker"] })),
             &version,
             &Given::none(),
         )
@@ -1224,7 +1224,7 @@ fn the_settings_of_both_output_kinds_are_answered_in_order_by_key() {
     let tool = StandIn::quiet("tool");
     let world = World::new(
         "apply = [[\"tool\", \"deploy\", \"{{state}}\"]]\n\
-         [settings]\nstate = {}\nassets = { type = \"outputs\" }\n\
+         [settings]\nstate = {}\nfiles = { type = \"outputs\" }\n\
          archive = { type = \"output\", default = \"{{component}}.tar.gz\" }\n\
          draft = { type = \"boolean\", default = false }\n\
          zips = { type = \"outputs\", default = [] }\n",
@@ -1237,10 +1237,10 @@ fn the_settings_of_both_output_kinds_are_answered_in_order_by_key() {
     assert_eq!(
         world
             .target
-            .outputs(&installation(json!({ "state": "s", "assets": ["b", "a"] }))),
+            .outputs(&installation(json!({ "state": "s", "files": ["b", "a"] }))),
         Ok(vec![
             setting("archive", false, &["web.tar.gz"]),
-            setting("assets", true, &["b", "a"]),
+            setting("files", true, &["b", "a"]),
             setting("zips", false, &[]),
         ])
     );
@@ -1248,9 +1248,9 @@ fn the_settings_of_both_output_kinds_are_answered_in_order_by_key() {
     let (what, _) = unread(
         world
             .target
-            .outputs(&installation(json!({ "state": "s", "assets": "a" }))),
+            .outputs(&installation(json!({ "state": "s", "files": "a" }))),
     );
-    assert_eq!(what, "setting assets of installation production of web");
+    assert_eq!(what, "setting files of installation production of web");
     assert!(tool.calls().is_empty(), "a program was run");
 }
 

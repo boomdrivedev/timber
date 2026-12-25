@@ -1876,6 +1876,64 @@ fn an_installation_carries_the_repositorys_definition_of_its_adapter() {
     assert_eq!(the_target(&repo, &at).definition, None);
 }
 
+// Requirement: A GitHub release's `assets` is read as `files`
+
+/// `[installations.cli.github]`, its `target.github_release` holding
+/// `settings`, beside `adapters`, the file's `[adapters]` as written.
+fn github_of_cli(settings: &str, adapters: &str) -> String {
+    format!(
+        "{}{adapters}\n[installations.cli.github]\nchannel = \"stable\"\n\
+         target.github_release = {{ {settings} }}\n",
+        component("cli")
+    )
+}
+
+/// The old name reads as the new one of the policy in force, of an older
+/// revision and of the checkout, its value as written.
+#[test]
+fn assets_of_a_github_release_are_carried_as_files() {
+    let repo = Repo::new();
+    let text = github_of_cli(
+        "credential = \"CLI_RELEASES\", assets = [\"cli.tar.gz\"]",
+        "",
+    );
+    let at = repo.at(&text);
+    let files = serde_json::json!({ "credential": "CLI_RELEASES", "files": ["cli.tar.gz"] });
+    let target = the_target(&repo, &at);
+    assert_eq!(target.profile, TargetProfile::new("github_release"));
+    assert_eq!(target.settings, files);
+    let policy = repo.policy();
+    let older = policy.older().installations(&at).unwrap();
+    assert_eq!(older, policy.installations(&at).unwrap());
+    let checkout = policy.workflow().unwrap().installations;
+    assert_eq!(checkout, older);
+}
+
+/// A repository's own `github_release` reads its own settings, so its
+/// table is carried as written.
+#[test]
+fn assets_of_the_repositorys_own_github_release_stay_as_written() {
+    let repo = Repo::new();
+    let at = repo.at(&github_of_cli(
+        "assets = [\"cli.tar.gz\"]",
+        "[adapters.github_release]\napply = [[\"tool\"]]\n",
+    ));
+    assert_eq!(
+        the_target(&repo, &at).settings,
+        serde_json::json!({ "assets": ["cli.tar.gz"] })
+    );
+}
+
+#[test]
+fn assets_beside_files_are_unreadable_naming_both() {
+    let repo = Repo::new();
+    let at = repo.at(&github_of_cli("assets = [], files = []", ""));
+    let words = said(repo.policy().installations(&at));
+    for named in ["[installations.cli.github]", "assets", "files"] {
+        assert!(words.contains(named), "{words}");
+    }
+}
+
 /// A target's settings are carried as written, each value as its JSON
 /// one and a date or a time as its text, for the target alone to read
 /// (timber-keeps-no-credential).

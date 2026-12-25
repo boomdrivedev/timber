@@ -1,3 +1,0 @@
-# Assets named by one string in place of a list.
-credential = "FLUME_RELEASES"
-assets = "flume.tar.gz"

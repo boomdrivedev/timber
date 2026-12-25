@@ -186,6 +186,12 @@ follow as for a credential that a table names.
 place of `assets`, and the code's declared settings and its `Settings`
 follow.
 
+`{{files}}` is also what timber gives an apply's runs, the folder of the
+version's files, and the reader of definitions refuses a setting that bears
+the name of such a placeholder. A boolean and a list fill no placeholder, so
+that refusal is for a string and an output alone, and a definition whose
+`files` is a list names no `{{files}}` in its runs. timber's own names none.
+
 `a-github-release-target-runs-gh-with-a-token-read-at-use@c4eaa2fadd46`
 calls the setting `files`. The table of before,
 `target.github_release` under `[installations]`, still reads until each of

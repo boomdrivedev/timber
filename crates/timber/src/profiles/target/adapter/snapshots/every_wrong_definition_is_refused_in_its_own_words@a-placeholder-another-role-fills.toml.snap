@@ -3,4 +3,4 @@ source: crates/timber/src/profiles/target/adapter/definition.rs
 expression: "timber_fakes::wrong::answers([(\"read\".to_string(), read)])"
 input_file: crates/timber/src/profiles/target/adapter/wrong/definitions/a-placeholder-another-role-fills.toml
 ---
-read: [adapters.fly] in the repository's .config/timber.toml names {{ref}} in runs.latest, which is no setting and nothing timber gives: the settings are assets and draft, timber gives every run {{component}}, {{installation}}, {{scratch}}, {{repository}}, {{repository_owner}} and {{repository_name}}, and an apply {{index}}, {{version}}, {{tag}}, {{files}}, {{notes}} and {{at}}, and {{asking}} as a whole argument of its runs
+read: [adapters.fly] in the repository's .config/timber.toml names {{ref}} in runs.latest, which is no setting and nothing timber gives: the settings are draft and files, timber gives every run {{component}}, {{installation}}, {{scratch}}, {{repository}}, {{repository_owner}} and {{repository_name}}, and an apply {{index}}, {{version}}, {{tag}}, {{files}}, {{notes}} and {{at}}, and {{asking}} as a whole argument of its runs

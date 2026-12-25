@@ -57,3 +57,26 @@ naming the definition's table and `release`.
 
 - **WHEN** the policy defines `[adapters.tracker]` with `release`, and `[installations.cli.live]` names `target.tracker = {}`
 - **THEN** an apply of `cli/live` is unreadable naming `[adapters.tracker]` and `release`, and no program is run
+
+### Requirement: A setting that fills a placeholder bears no name that timber gives
+
+A string setting or an output setting that bears the name of a placeholder
+that timber gives, such as `version` or `files`, SHALL make the definition
+unreadable naming the setting. A boolean or a list of outputs, which fills
+no placeholder, MAY bear one; a run of that definition that names the
+placeholder SHALL then make the definition unreadable naming it.
+
+#### Scenario: A list named files
+
+- **WHEN** a definition names `settings.files = { type = "outputs" }`, and no run of it names `{{files}}`
+- **THEN** the definition reads
+
+#### Scenario: A string named version
+
+- **WHEN** a definition names `settings.version = {}`
+- **THEN** the definition is unreadable naming `settings.version`
+
+#### Scenario: A run that names the list
+
+- **WHEN** a definition names `settings.files = { type = "outputs" }` and an apply naming `{{files}}`
+- **THEN** the definition is unreadable naming `{{files}}`

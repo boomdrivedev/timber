@@ -1,4 +1,4 @@
-# A code definition with no assets setting.
+# A code definition with no files setting.
 code = "github_release"
 credentials = "value"
 credential = "GH_TOKEN"

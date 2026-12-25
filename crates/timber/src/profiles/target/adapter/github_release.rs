@@ -45,10 +45,10 @@ mod tests {
             definition.settings,
             BTreeMap::from([
                 (
-                    "assets".to_string(),
+                    "files".to_string(),
                     Setting {
                         kind: Kind::Outputs,
-                        default: None,
+                        default: Some(Typed::Outputs(vec![])),
                     }
                 ),
                 (
@@ -146,7 +146,7 @@ mod tests {
             target.outputs(&installation),
             Ok(vec![OutputSetting {
                 key: key.to_string(),
-                required: true,
+                required: false,
                 names: files.map(OutputName::new).to_vec(),
             }])
         );

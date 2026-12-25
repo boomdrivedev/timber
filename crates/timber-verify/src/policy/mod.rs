@@ -1233,13 +1233,52 @@ fn installation_tables(
     file: &File,
     components: &[ComponentName],
 ) -> Result<Vec<(Option<ComponentName>, String, String, InstallationTable)>, String> {
-    tables(
+    let mut found: Vec<(_, _, String, InstallationTable)> = tables(
         &file.installations,
         "installations",
         "installation",
         &keys::INSTALLATION,
         components,
-    )
+    )?;
+    let own = |adapters: &toml::Value| adapters.get(GITHUB_RELEASE).is_some();
+    if !file.adapters.as_ref().is_some_and(own) {
+        for (_, _, table, installation) in &mut found {
+            assets_as_files(table, &mut installation.target)?;
+        }
+    }
+    Ok(found)
+}
+
+/// timber's own adapter of a GitHub release, whose setting `files` a
+/// repository wrote as `assets` before.
+const GITHUB_RELEASE: &str = "github_release";
+
+/// The `assets` of `target.github_release` in the installation's table
+/// `table` carried as `files`, its value as written, at each revision, so a
+/// version judged under the old name and a head with the new one name one
+/// setting. This departs from
+/// timber-reads-a-renamed-key-as-made-and-refuses-it-where-a-person-writes-it
+/// until each repository that wrote the old name has changed, since a
+/// refusal would stop its workflow. A table with both names is the words
+/// that make the file unreadable.
+fn assets_as_files(table: &str, target: &mut Option<toml::Value>) -> Result<(), String> {
+    let Some(settings) = target
+        .as_mut()
+        .and_then(|target| target.get_mut(GITHUB_RELEASE))
+        .and_then(toml::Value::as_table_mut)
+    else {
+        return Ok(());
+    };
+    let Some(assets) = settings.remove("assets") else {
+        return Ok(());
+    };
+    if settings.contains_key("files") {
+        return Err(format!(
+            "{table} names target.{GITHUB_RELEASE} with assets and files, which are one setting: files took the place of assets, so keep files alone"
+        ));
+    }
+    settings.insert("files".into(), assets);
+    Ok(())
 }
 
 /// Each list of installations a signer of `signers` names is in its form:
