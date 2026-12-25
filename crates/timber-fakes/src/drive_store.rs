@@ -13,8 +13,9 @@ use std::collections::BTreeMap;
 use serde_json::json;
 use timber_seams::{
     ActRefused, Chain, ChannelId, ComponentName, DeclaredPolicy, Digest, DriveStore, Envelope,
-    HeldReport, HeldReports, HeldSignedPolicies, InstallationName, InstallationReport, Publish,
-    Read, Record, RepositoryName, Seam, SeamError, SeamResult, SignedPolicy, StoreSync, Why,
+    HeldReport, HeldReports, HeldSignedPolicies, InstallationName, InstallationReport, NotesFrom,
+    Publish, Read, Record, RepositoryName, Seam, SeamError, SeamResult, SignedPolicy, StoreSync,
+    Why,
 };
 
 use crate::{Fake, Fault, Times, NOW};
@@ -276,6 +277,17 @@ impl FakeDriveStore {
     /// Every publish recorded, in the order recorded, read with no call.
     pub fn publishes_recorded(&self) -> Vec<Publish> {
         self.state().publishes.clone()
+    }
+
+    /// The recorded publish of `index` names from now that its notes were
+    /// rendered from `notes`, as one of another history does, or names
+    /// nothing, as one of before notes.
+    pub fn noted_from(&self, index: &Digest, notes: Option<NotesFrom>) {
+        for publish in &mut self.state().publishes {
+            if publish.index == *index {
+                publish.notes = notes.clone();
+            }
+        }
     }
 
     /// Every policy kept, in the order kept, read with no call.

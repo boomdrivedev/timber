@@ -6,8 +6,8 @@ runs it and nothing passes for want of a match.
 ## 1. A version has issues
 
 - [x] 1.1 `timber-seams`: `IssueKey`, read from its text and refused in another form, ordered by project and number; `Verified::with_issues` and `Verified::issues`, a `Verified` made without them holding none; and its arbitrary value and round trip through JSON. Check: `sluice exec bolt/timber-tells-other-tools-of-its-versions-and-deploys -- moon run seams:test-files -- issue_key_`
-- [ ] 1.2 `timber-core`, a new module `issues`: the keys of a text, over each form of the spec's scenarios, each once and in order. Check: `sluice exec bolt/timber-tells-other-tools-of-its-versions-and-deploys -- moon run core:test-files -- --lib issues::tests::text_`
-- [ ] 1.3 `timber-core`: `apply` hands its target and its tools the issues of the version, from the commits that its publish recorded, or derived again where no record names them, and the unread answer naming the commit where the history lacks one, which stops no apply. Check: `sluice exec bolt/timber-tells-other-tools-of-its-versions-and-deploys -- moon run core:test-files -- --test core apply::issues_`
+- [x] 1.2 `timber-core`, a new module `issues`: the keys of a text, over each form of the spec's scenarios, each once and in order. Check: `sluice exec bolt/timber-tells-other-tools-of-its-versions-and-deploys -- moon run core:test-files -- --lib issues::tests::text_`
+- [x] 1.3 `timber-core`: `apply` hands its target and its tools the issues of the version, from the commits that its publish recorded, or derived again where no record names them, and the unread answer naming the commit where the history lacks one, which stops no apply. Check: `sluice exec bolt/timber-tells-other-tools-of-its-versions-and-deploys -- moon run core:test-files -- --test core apply::issues_`
 - [ ] 1.4 `timber-conformance`: the core's group for apply holds the issues handed to the target and to one tool, and the unread answer in their place. Check: `sluice exec bolt/timber-tells-other-tools-of-its-versions-and-deploys -- moon run conformance:test-files -- --test suite the_core_applies_over_the_fakes`
 
 ## 2. What the seams carry

@@ -85,6 +85,7 @@ use timber_verify::checking::Versions;
 use crate::actions::{settings_of, takes_the_job_token};
 use crate::check::{self, promotion_of, Chained, Subject};
 use crate::counted::{self, Waits};
+use crate::issues;
 use crate::output_settings::{self, Revisions};
 use crate::promotion::{held, listed};
 use crate::telling::Told;
@@ -453,7 +454,12 @@ fn applying(
     // The store the head's record names, which the version was judged in,
     // its report is attached in and the target reads it in
     // (a-published-version-stays-where-it-was-published).
-    let judged_in = gathered.found()?.store;
+    let located = gathered.located()?;
+    let judged_in = located.stored.name.clone();
+    let tag = tag(component, &version);
+    // The issues that the version's commits name, handed over with it. What
+    // cannot be read stops no apply: each target and tool judges it.
+    let issues = issues::of(seams, history, located, &component.name, &tag);
     let judged = Judged {
         seams,
         history,
@@ -465,12 +471,7 @@ fn applying(
         secrets: read.secrets.as_ref(),
         target,
         gathered: &gathered,
-        verified: Verified::new(
-            index.clone(),
-            version.clone(),
-            tag(component, &version),
-            judged_in,
-        ),
+        verified: Verified::new(index.clone(), version.clone(), tag, judged_in).with_issues(issues),
     };
 
     // From here on the version may be named, so each way that the steps

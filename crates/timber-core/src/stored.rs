@@ -10,17 +10,19 @@
 //! version's name. The core needs no test of the drive's kind.
 
 use timber_seams::{
-    version_name, Component, ComponentName, Digest, DriveStore, Name, Publish, Seam, SeamError,
-    SeamResult, Seams, Source, Store, Stores, Version, BOUND,
+    version_name, Component, ComponentName, Digest, DriveStore, Name, NotesFrom, Publish, Seam,
+    SeamError, SeamResult, Seams, Source, Store, Stores, Version, BOUND,
 };
 
 /// A version as its record finds it: its index, the store its record
 /// names as the record keeps it, and that store opened; or, for a version
 /// with no record, the index the bound store names or was given, and the
-/// bound store, named [`BOUND`].
+/// bound store, named [`BOUND`]. `notes` is what the record says that its
+/// notes were rendered from, none where no record says it.
 pub struct Stored<'a> {
     pub index: Digest,
     pub name: Source,
+    pub notes: Option<NotesFrom>,
     store: Held<'a>,
 }
 
@@ -112,6 +114,7 @@ fn opened<'a>(reach: Reach<'_>, record: Publish) -> SeamResult<Stored<'a>> {
     Ok(Stored {
         index: record.index,
         name: record.store,
+        notes: record.notes,
         store: Held::Opened(store),
     })
 }
@@ -130,6 +133,7 @@ fn resolved<'a>(reach: Reach<'a>, name: &Name) -> SeamResult<Stored<'a>> {
     Ok(Stored {
         index,
         name: bound(),
+        notes: None,
         store: Held::Bound(reach.store),
     })
 }
@@ -174,6 +178,7 @@ pub fn of_index_among<'a>(
         None => Ok(Stored {
             index: index.clone(),
             name: bound(),
+            notes: None,
             store: Held::Bound(seams.store.as_ref()),
         }),
     }
@@ -207,12 +212,14 @@ pub fn reopened<'a>(seams: &'a Seams, index: &Digest, name: &Source) -> SeamResu
         return Ok(Stored {
             index: index.clone(),
             name: name.clone(),
+            notes: None,
             store: Held::Bound(seams.store.as_ref()),
         });
     }
     Ok(Stored {
         index: index.clone(),
         name: name.clone(),
+        notes: None,
         store: Held::Opened(seams.stores.open(name)?),
     })
 }

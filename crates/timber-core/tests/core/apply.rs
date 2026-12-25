@@ -3917,3 +3917,99 @@ fn tells_key_of_githubs_is_the_jobs_own_token_in_a_job() {
         assert_eq!(told(&it.world), ["started", "succeeded"]);
     }
 }
+
+// Requirement: The version that an apply hands over carries its issues
+
+/// [`applying_told`] of a head whose commit's message is `message`.
+fn applying_message(message: &str) -> Applying {
+    let world = World::with_head(crate::world::POLICY, message);
+    let it = applying_in(world, &crate::world::store().profile);
+    telling(&it, vec![tool("tracker")]);
+    it
+}
+
+/// The issues with the version that the target was asked to apply, and with
+/// the one of each state that the tool was told, each as its JSON.
+fn issues_handed(it: &Applying) -> Vec<Value> {
+    let mut handed: Vec<Value> = it
+        .target
+        .calls()
+        .iter()
+        .filter(|c| c.op == TargetOp::Apply)
+        .map(|c| c.given["version"]["issues"].clone())
+        .collect();
+    assert_eq!(handed.len(), 1);
+    let tells = it.world.fakes.tools.calls();
+    let tells = tells.iter().filter(|c| c.op == ToolsOp::Tell);
+    handed.extend(tells.map(|c| c.given["deploy"]["version"]["issues"].clone()));
+    assert_eq!(handed.len(), 3);
+    handed
+}
+
+/// The commits that the publish of the head recorded.
+fn noted(it: &Applying) -> timber_seams::NotesFrom {
+    let publishes = it.world.fakes.drive_store.publishes_recorded();
+    let publish = publishes.into_iter().find(|p| p.index == it.second);
+    publish.unwrap().notes.unwrap()
+}
+
+#[test]
+fn issues_of_the_versions_commits_reach_the_target_and_each_tool() {
+    let it = applying_message("feat: pay by card (SHOP-142)\n\nRefs: SHOP-9, SHOP-142");
+    let answer = applied(&it.world).unwrap();
+    assert!(answer.applied && answer.report.is_ok(), "{answer:?}");
+    for handed in issues_handed(&it) {
+        assert_eq!(handed, json!({ "Ok": ["SHOP-9", "SHOP-142"] }));
+    }
+}
+
+/// The recorded commits are read and no other: the head's own message names
+/// an issue that the record leaves out.
+#[test]
+fn issues_are_those_of_the_commits_that_the_publish_recorded() {
+    let it = applying_message("feat: pay by card (SHOP-142)");
+    let earlier = timber_seams::NotesFrom {
+        commits: vec![it.world.start.clone()],
+        ..noted(&it)
+    };
+    it.world
+        .fakes
+        .drive_store
+        .noted_from(&it.second, Some(earlier));
+    applied(&it.world).unwrap();
+    for handed in issues_handed(&it) {
+        assert_eq!(handed, Value::Null);
+    }
+}
+
+#[test]
+fn issues_are_derived_again_where_no_record_names_the_commits() {
+    let it = applying_message("feat: pay by card (SHOP-142)");
+    it.world.fakes.drive_store.noted_from(&it.second, None);
+    applied(&it.world).unwrap();
+    for handed in issues_handed(&it) {
+        assert_eq!(handed, json!({ "Ok": ["SHOP-142"] }));
+    }
+}
+
+/// A commit that the history lacks is named in place of the issues, and the
+/// apply answers as it does with the whole history.
+#[test]
+fn issues_of_a_commit_that_the_history_lacks_are_unread_and_stop_nothing() {
+    let whole = applying_message("feat: pay by card (SHOP-142)");
+    let expected = applied(&whole.world).unwrap();
+    let it = applying_message("feat: pay by card (SHOP-142)");
+    let lacks = Revision::new("0123456789abcdef0123456789abcdef01234567");
+    let mut cut = noted(&it);
+    cut.commits.push(lacks.clone());
+    it.world.fakes.drive_store.noted_from(&it.second, Some(cut));
+    let answer = applied(&it.world).unwrap();
+    assert_eq!((answer.applied, &answer.report.is_ok()), (true, &true));
+    assert_eq!(answer.version, expected.version);
+    for handed in issues_handed(&it) {
+        let unread = &handed["Err"]["unreadable"];
+        assert_eq!(unread["what"], "the issues of lib 0.2.0");
+        let said = unread["said"].as_str().unwrap();
+        assert_eq!(said, format!("the history holds no commit {lacks}"));
+    }
+}
