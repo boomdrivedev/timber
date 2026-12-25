@@ -1,0 +1,31 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/timber-reads-both-forms-before-it-writes-the-new-one",
+  "log": "sluice/log@1",
+  "base": "045ac43ef124d0d26a3584571b45861620d44b18",
+  "verified": true,
+  "covered_by": {
+    "at": "045ac43ef124d0d26a3584571b45861620d44b18",
+    "result": "passed",
+    "ran": 9,
+    "replayed": 35
+  },
+  "window": 2,
+  "next_place": 5,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "045ac43ef124d0d26a3584571b45861620d44b18",
+  "made_from": "main",
+  "kept": "2026-12-25T00:13:17Z",
+  "pool_starts": {
+    "forge": [
+      6,
+      3,
+      4
+    ]
+  }
+}

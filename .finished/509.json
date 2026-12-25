@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 509,
+  "branch": "bolt/timber-reads-both-forms-before-it-writes-the-new-one",
+  "head": "cb3abf1dba099b341b4594066e893413ee4bffce",
+  "from": {
+    "agent": "change/timber-reads-both-forms-of-what-it-signs-and-pushes",
+    "worktree": "change/timber-reads-both-forms-of-what-it-signs-and-pushes",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--timber-reads-both-forms-of-what-it-signs-and-pushes",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-24T23:52:36Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "c223da93b905ebad8f28322974d9fdda437ce690",
+    "on": "b037dae9bc723528c6d6c7a0238a56f543fcc10b",
+    "submissions": [
+      509
+    ]
+  },
+  "result": "passed",
+  "landed_as": "045ac43ef124d0d26a3584571b45861620d44b18",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 1230000,
+  "span": "00-e842b5d37e1c3c2149df00b828ebbc90-cb4984529d4d66e2-01"
+}
