@@ -2,7 +2,8 @@
 //! branch's landed head ([`setup`]). `timber init actions` writes the
 //! workflow `.github/workflows/timber.yml`, under the checkout's root from
 //! the policy in that checkout, committed or not, as GitHub's profile makes
-//! it ([`github::workflow`]), so a new repository lands its policy and its workflow in one merge
+//! it ([`github::workflow`]), so a new repository lands its policy and its
+//! workflow in one merge
 //! (every-merge-and-each-deploy-runs-one-timber-workflow,
 //! the-policy-is-read-from-a-landed-revision). `--branch` names the
 //! branch whose pushes the workflow runs on, and not where the policy is

@@ -34,7 +34,7 @@ the policy says of the installations.
 Out of scope: `crates/timber-core/src/place.rs` says "GitHub" in the words of
 two refusals, and in comments, as `setup.rs` and `apply.rs` do in comments.
 Those words are an apply's, a check's and the setup's, and no part of the
-workflow. They wait on a later change, which no plan holds yet
+workflow. They are planned as work that follows this change
 (`a-change-that-leaves-a-part-of-a-design-out-plans-that-part`).
 
 ## Capabilities
