@@ -462,6 +462,33 @@ mod tests {
     }
 
     #[test]
+    fn format_later_beside_one_that_reads() {
+        let later = r#"{"format": "boomdrive-export/2", "store": "timber_d1", "anchors": []}"#;
+        let json = answer(&verify(
+            &export(&[("timber_d1.json", later.into()), ("boom_d1.json", boom())]),
+            &trust(None),
+            AT_MOMENT,
+        ));
+        assert_eq!(json["answer"], "ok", "{json}");
+        assert_eq!(json["value"]["holds"], false, "{json}");
+        let stores = json["value"]["stores"].as_array().unwrap();
+        assert_eq!(stores[0]["value"]["store"], "boom_d1", "{json}");
+        assert_eq!(stores[0]["value"]["holds"], true, "{json}");
+        let unread = &stores[1]["error"];
+        assert_eq!(unread["kind"], "unreadable", "{json}");
+        assert_eq!(
+            unread["what"], "the export's document timber_d1.json",
+            "{json}"
+        );
+        assert_eq!(
+            unread["said"],
+            "its format is `boomdrive-export/2`, and this timber reads `boomdrive-export/1`: \
+             check the export with a newer timber",
+            "{json}"
+        );
+    }
+
+    #[test]
     fn tells_valid_before_at_the_moment_given() {
         let export = export(&[("timber_d1.json", timber(STAGE))]);
         let trust = trust(Some("20270101Z"));
