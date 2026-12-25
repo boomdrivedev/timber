@@ -7,7 +7,9 @@ pages into `timber-site.tar.gz`, which main's gate builds on the pool, and
 timber's apply of the installation `live`, in `.github/workflows/timber.yml`,
 deploys each version that `beta` takes to the Worker `timber-site`
 through timber's `cloudflare_workers`. `wrangler.jsonc` names the Worker
-and its custom domain, `timber.dev`.
+and its two custom domains, `timber.dev` and `www.timber.dev`, which
+serve the same pages; each page names its canonical address at
+`https://timber.dev`.
 
 ```sh
 devenv shell -- site-dev                      # http://localhost:4321/
