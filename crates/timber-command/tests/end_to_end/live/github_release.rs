@@ -65,6 +65,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde_json::{json, Value};
 use tempfile::TempDir;
 use timber_command::profiles::projection::file::FileProjection;
+use timber_command::profiles::store::recorded::Recorded;
 use timber_command::profiles::target::adapter::{self, definition, Adapter};
 use timber_command::profiles::target::file_artifact::{self, Words};
 use timber_command::profiles::target::{github_release, Reaching};
@@ -1082,7 +1083,9 @@ impl Shown<'_> {
             address: Some(InstallationAddress::new("https://timber.dev")),
             version: self.proof.versions[n].verified.clone(),
         };
-        let mut telling = tellers.open(&github, &deploy, self.proof.given()).unwrap();
+        let mut telling = tellers
+            .open(&github, &deploy, &|| Ok(self.proof.given()))
+            .unwrap();
         for state in [DeployState::Started, ended] {
             assert_eq!(telling.tell(&state), Ok(()), "{n} {state:?}");
         }
@@ -1156,7 +1159,8 @@ fn deployment_of_a_is_inactive_once_bs_succeeded_and_a_failed_c_leaves_b_active(
     };
     let gh = cli();
     let clone = proof._dir.path().join("clone");
-    let stores = Box::new(timber_fakes::OneStore(proof.store.clone()));
+    // GitHub is told with no file of the version, so no store is opened.
+    let stores = Recorded::new(Ok(proof.setting.repository.clone()));
     let bound = Bound {
         github: tools::GITHUB.replace("\"gh\"", &format!("{:?}", gh.display().to_string())),
         ..Bound::here(

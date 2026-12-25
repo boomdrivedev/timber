@@ -22,7 +22,6 @@ struct Held {
     deployments: Vec<(String, Record, Vec<Status>)>,
     made: Vec<New>,
     wrong: Vec<Wrong>,
-    asked: usize,
 }
 
 #[derive(Clone, Default)]
@@ -63,11 +62,6 @@ impl Scripted {
     pub fn statuses(&self, number: u64) -> Vec<Status> {
         self.0.borrow().deployments[number as usize - 1].2.clone()
     }
-
-    /// How many times GitHub was asked anything.
-    pub fn asked(&self) -> usize {
-        self.0.borrow().asked
-    }
 }
 
 impl Held {
@@ -79,8 +73,7 @@ impl Held {
 
 impl Backend for Scripted {
     fn records(&self, of: &str, _: Left<'_>) -> Result<Vec<Record>, String> {
-        let mut held = self.0.borrow_mut();
-        held.asked += 1;
+        let held = self.0.borrow();
         let newest = held.deployments.iter().rev();
         let named = newest.filter(|(name, ..)| name == of);
         Ok(named.map(|(_, record, _)| record.clone()).collect())
@@ -89,7 +82,6 @@ impl Backend for Scripted {
     fn create(&self, new: &New, _: Left<'_>) -> Result<u64, String> {
         let number = self.holds(&new.of, &new.tag, Some(new.payload.clone()), "PENDING");
         let mut held = self.0.borrow_mut();
-        held.asked += 1;
         held.made.push(new.clone());
         if held.takes(Wrong::Lost) {
             return Err("connection reset by peer".into());
@@ -99,7 +91,6 @@ impl Backend for Scripted {
 
     fn status(&self, number: u64, status: &Status, _: Left<'_>) -> Result<(), String> {
         let mut held = self.0.borrow_mut();
-        held.asked += 1;
         if held.takes(Wrong::Status) {
             return Err("gh: Server Error (HTTP 502)".into());
         }

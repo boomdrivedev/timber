@@ -2,7 +2,8 @@
 //! (a-repository-turns-on-named-integrations-each-an-adapter-that-tells-a-tool-of-its-versions-and-deploys):
 //! the program that the repository's definition names, run by [`program`], or
 //! timber's own code for [`github`] where the repository defines none.
-//! Each state is tried for a minute by [`tries`], and what a tool never took
+//! Each state is tried for a minute by [`tries`], once what the tool is told
+//! with is there, which has a minute of its own, and what a tool never took
 //! is one line on standard error, so standard output stays the command's
 //! answer (a-forges-entry-of-a-deploy-decides-nothing).
 //!
@@ -43,7 +44,7 @@ pub struct Bound {
     /// How GitHub is told: the runs of `gh`, as [`GITHUB`] writes them.
     pub github: String,
     /// The opener of the store that a version's files are read from.
-    pub stores: Box<dyn Stores>,
+    pub stores: Apart,
     /// The address of the run that makes the deploy, where it has one.
     pub run: Option<String>,
     /// How long one state is tried, on which clock.
@@ -52,6 +53,10 @@ pub struct Bound {
     /// Shows one line in the run's output.
     pub says: Box<dyn Fn(&str)>,
 }
+
+/// Makes what another thread opens a store with, so a read that does not
+/// end holds no more than its own thread.
+pub type Apart = Box<dyn Fn() -> Box<dyn FnOnce() -> Box<dyn Stores> + Send>>;
 
 /// The maker of tellings that `timber apply` is bound to.
 pub struct Tellers(Bound);
@@ -65,10 +70,18 @@ impl Tellers {
 /// How one tool is told one state, once: what a try answers is the tool's
 /// last words. Each try ends within `left`, the time that it has.
 pub(crate) trait Told {
+    /// Has what the tool is told with at hand, or answers what lacks. It
+    /// comes before each state and out of a time of its own, so none of the
+    /// tool's is spent on it.
+    fn ready(&mut self, _: &dyn Fn() -> Duration) -> Result<(), String> {
+        Ok(())
+    }
+
     fn told(&mut self, state: &DeployState, left: &dyn Fn() -> Duration) -> Result<(), String>;
 }
 
-/// One tool of one apply, told each state for as long as [`Limits`] says.
+/// One tool of one apply, told each state for as long as [`Limits`] says,
+/// once it is [ready](Told::ready) within as long.
 struct Tried<'a> {
     bound: &'a Bound,
     told: Box<dyn Told + 'a>,
@@ -78,7 +91,8 @@ struct Tried<'a> {
 impl Telling for Tried<'_> {
     fn tell(&mut self, state: &DeployState) -> Result<(), String> {
         let (clock, limits) = (self.bound.clock.as_ref(), &self.bound.limits);
-        let told = tries(limits, clock, |left| self.told.told(state, left));
+        let told = tries(limits, clock, |left| self.told.ready(left))
+            .and_then(|()| tries(limits, clock, |left| self.told.told(state, left)));
         told.map_err(|why| without(self.key.as_ref(), &why))
     }
 }
@@ -88,14 +102,22 @@ impl Tools for Tellers {
         &self,
         tool: &ToolTold,
         deploy: &Deploy,
-        key: Given,
+        key: &dyn Fn() -> Result<Given, String>,
     ) -> Result<Box<dyn Telling + '_>, String> {
         let bound = &self.0;
-        let secret = key_of(&key).map(|(_, secret)| trimmed(secret.as_bytes()));
-        let told: Box<dyn Told> = match &tool.definition {
-            Some(tell) => Box::new(Program::of(bound, tell, deploy, key)?),
+        let text = |key: &Given| key_of(key).map(|(_, secret)| trimmed(secret.as_bytes()));
+        let (told, secret): (Box<dyn Told>, _) = match &tool.definition {
+            Some(tell) => {
+                let key = key()?;
+                let secret = text(&key);
+                (Box::new(Program::of(bound, tell, deploy, key)?), secret)
+            }
             None if tool.adapter.as_str() == github::NAME => {
-                Box::new(Github::of(bound, deploy, &key)?)
+                // Asked first, so no key is read for a deploy not shown.
+                let address = github::shown(deploy)?;
+                let key = key()?;
+                let github = Github::of(bound, deploy, address, &key)?;
+                (Box::new(github), text(&key))
             }
             None => return Err(format!("timber tells no {} of a deploy", tool.adapter)),
         };
@@ -184,14 +206,17 @@ impl Bound {
         drive: String,
         checkout: &Path,
         repository: SeamResult<RepositoryName>,
-        stores: Box<dyn Stores>,
+        stores: impl Stores + Clone + Send + 'static,
     ) -> Bound {
         Bound {
             drive,
             checkout: checkout.to_path_buf(),
             repository,
             github: GITHUB.to_string(),
-            stores,
+            stores: Box::new(move || {
+                let stores = stores.clone();
+                Box::new(move || Box::new(stores))
+            }),
             run: run_address(|name| std::env::var(name).ok()),
             limits: Limits::default(),
             clock: Box::new(tries::System::default()),

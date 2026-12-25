@@ -1,18 +1,21 @@
 //! Which address GitHub is told of, and what it holds after each state of a
 //! deploy, over a scripted GitHub.
 
+use std::cell::Cell;
 use std::time::Duration;
 
 use timber_fakes::FakeStore;
 use timber_seams::{
     ComponentName, DeployState, Failure, InstallationAddress, InstallationId, InstallationName,
+    IntegrationName, TargetProfile, ToolTold, Tools,
 };
 
 use super::address::anyone_can_open;
 use super::gh::Payload;
 use super::scripted::{Scripted, Wrong};
 use super::*;
-use crate::profiles::tools::tests::{bound, deploy};
+use crate::profiles::run::stand_in::StandIn;
+use crate::profiles::tools::tests::{bound, deploy, tellers};
 
 // Requirement: Only an installation that anyone can open is shown on GitHub
 
@@ -74,7 +77,9 @@ fn telling(github: &Scripted) -> Github<'static> {
         ..bound(&store).0
     };
     let backend = github.clone();
-    Github::over(&bound, &deploy(&store), || Ok(Box::new(backend))).unwrap()
+    let deploy = deploy(&store);
+    let address = shown(&deploy).unwrap();
+    Github::over(&bound, &deploy, address, Box::new(backend))
 }
 
 fn told(github: &mut Github<'_>, state: &DeployState) -> Result<(), String> {
@@ -275,21 +280,34 @@ fn deployment_left_active_by_a_failed_try_is_made_inactive_at_the_next() {
 #[test]
 fn deployment_of_an_installation_no_one_can_open_is_not_asked_for() {
     let store = FakeStore::new();
-    let bound = bound(&store).0;
-    let github = Scripted::default();
+    let tools = tellers(&store).0;
+    let gh = StandIn::quiet("gh");
+    let github = ToolTold {
+        integration: IntegrationName::new(NAME),
+        adapter: TargetProfile::new(NAME),
+        credential: None,
+        definition: None,
+        installations: vec![],
+    };
+    // What a job without its token and a table without a key both answer.
+    let unasked = Cell::new(true);
+    let key = || {
+        unasked.set(false);
+        Err("[integrations.github] names no credential".to_string())
+    };
     let mut deploy = deploy(&store);
     for (address, words) in [
         (None, "since it names no `address`"),
         (Some("https://deneb"), "since its address https://deneb is"),
     ] {
         deploy.address = address.map(InstallationAddress::new);
-        let backend = github.clone();
-        let opened = Github::over(&bound, &deploy, || Ok(Box::new(backend)));
+        let opened = tools.open(&github, &deploy, &key);
         let why = opened.err().expect("GitHub is told");
         assert!(
             why.contains("site/production") && why.contains(words),
             "{why}"
         );
     }
-    assert_eq!(github.asked(), 0);
+    assert!(unasked.get(), "a key was read for a deploy not shown");
+    assert!(gh.calls().is_empty());
 }

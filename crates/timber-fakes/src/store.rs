@@ -81,6 +81,14 @@ impl FakeStore {
         Fake::with(Seam::Store, StoreState::default())
     }
 
+    /// A store of its own holding `contents`, as [`contents`] answered
+    /// them, so another thread can read what a store held.
+    ///
+    /// [`contents`]: FakeStore::contents
+    pub fn holding(contents: StoreState) -> Self {
+        Fake::with(Seam::Store, contents)
+    }
+
     /// A store holding nothing that answers as `name` in place of
     /// [`PROFILE`], as a second store a version's record names does.
     pub fn named(name: &str) -> Self {

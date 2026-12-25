@@ -108,8 +108,11 @@ impl Tools for FakeTools {
         &self,
         tool: &ToolTold,
         deploy: &Deploy,
-        key: Given,
+        key: &dyn Fn() -> Result<Given, String>,
     ) -> Result<Box<dyn Telling + '_>, String> {
+        // A tool left out has no key asked for.
+        let left_out = self.state().left_out.contains_key(&tool.integration);
+        let key = if left_out { Given::none() } else { key()? };
         let keys: Vec<&CredentialName> = key.names().collect();
         let given = json!({ "tool": tool, "deploy": deploy, "keys": keys });
         let integration = tool.integration.clone();
@@ -227,7 +230,9 @@ mod tests {
         let name = CredentialName::of("TRACKER").unwrap();
         let secret = Secret::new(b"tracker-token-9a8b7c".to_vec());
         let key = Given::none().with(name.clone(), secret.clone(), Fingerprint::new("f"));
-        let mut telling = tools.open(&tracker(), &deploy(), key).unwrap();
+        let mut telling = tools
+            .open(&tracker(), &deploy(), &|| Ok(key.clone()))
+            .unwrap();
         for state in [DeployState::Started, DeployState::Succeeded] {
             telling.tell(&state).unwrap();
         }
@@ -244,11 +249,14 @@ mod tests {
     fn the_fake_tools_take_nothing_where_a_test_says_so() {
         let tools = FakeTools::new();
         tools.takes_nothing("tracker", "503");
-        let mut telling = tools.open(&tracker(), &deploy(), Given::none()).unwrap();
+        let mut telling = tools
+            .open(&tracker(), &deploy(), &|| Ok(Given::none()))
+            .unwrap();
         assert_eq!(telling.tell(&DeployState::Started), Err("503".into()));
         assert_eq!(tools.told().len(), 1);
         tools.leaves_out("tracker", "it has no address");
-        let not = tools.open(&tracker(), &deploy(), Given::none()).err();
+        let unasked = || panic!("a key was asked for a tool left out");
+        let not = tools.open(&tracker(), &deploy(), &unasked).err();
         assert_eq!(not.as_deref(), Some("it has no address"));
     }
 
@@ -273,7 +281,9 @@ mod tests {
     #[test]
     fn the_fake_tools_are_told_in_order_among_the_other_fakes() {
         let (tools, kept) = (FakeTools::new(), crate::FakeKept::new());
-        let mut telling = tools.open(&tracker(), &deploy(), Given::none()).unwrap();
+        let mut telling = tools
+            .open(&tracker(), &deploy(), &|| Ok(Given::none()))
+            .unwrap();
         let installation = timber_seams::Installation {
             name: InstallationName::new("live"),
             channel: timber_seams::ChannelId::new(None, ChannelName::new("stable")),

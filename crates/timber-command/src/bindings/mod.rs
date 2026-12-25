@@ -935,7 +935,12 @@ impl timber_seams::Credentials for NoCredentials {
 struct NoTools(For);
 
 impl Tools for NoTools {
-    fn open(&self, _: &ToolTold, _: &Deploy, _: Given) -> Result<Box<dyn Telling + '_>, String> {
+    fn open(
+        &self,
+        _: &ToolTold,
+        _: &Deploy,
+        _: &dyn Fn() -> Result<Given, String>,
+    ) -> Result<Box<dyn Telling + '_>, String> {
         Err(format!("timber {} tells no tool", self.0.word()))
     }
 
@@ -1486,7 +1491,7 @@ pub fn bind_in(
                     drive.as_str().to_string(),
                     repository,
                     named_repository.clone(),
-                    Box::new(recorded.clone()),
+                    recorded.clone(),
                 ))),
                 _ => Box::new(NoTools(command)),
             },

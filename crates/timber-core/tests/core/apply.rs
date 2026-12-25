@@ -3714,7 +3714,7 @@ fn tells_with_the_drive_store_let_go() {
             &self,
             tool: &ToolTold,
             deploy: &timber_seams::Deploy,
-            key: Given,
+            key: &dyn Fn() -> Result<Given, String>,
         ) -> Result<Box<dyn timber_seams::Telling + '_>, String> {
             let telling = self.inner.open(tool, deploy, key)?;
             Ok(Box::new(Telling(telling, self)))
@@ -3826,6 +3826,22 @@ fn tells_key_that_the_table_does_not_name() {
         why.contains("[integrations.tracker]") && why.contains("credential"),
         "{why}"
     );
+}
+
+/// A tool that the binding tells nothing of this deploy is named with that
+/// alone, whether or not its table names a key, and no key is read for it.
+#[test]
+fn tells_key_of_a_tool_left_out_is_neither_read_nor_named() {
+    let why = "the installation names no address";
+    for credential in [None, Some("TRACKER")] {
+        let it = applying();
+        telling(&it, vec![keyed_tool("tracker", credential)]);
+        keyed(&it.world, &it.target, &[], &["TRACKER"]);
+        it.world.fakes.tools.leaves_out("tracker", why);
+        assert!(applied(&it.world).unwrap().report.is_ok());
+        assert_eq!(untold(&it.world), why);
+        assert!(it.world.fakes.credentials.reads().is_empty());
+    }
 }
 
 /// With no `[secrets]`, with an address that is not the one kept, and with

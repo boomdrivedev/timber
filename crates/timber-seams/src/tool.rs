@@ -252,14 +252,15 @@ pub struct Untold {
 /// (each-seam-is-reached-through-one-interface). It is no seam: the core
 /// reads nothing back from it but whether a tool took what it was told.
 pub trait Tools {
-    /// The telling of `deploy` to `tool`, with `key`, the tool's own and
-    /// none of the deploy's; or why this tool is told nothing of this
-    /// deploy.
+    /// The telling of `deploy` to `tool`; or why this tool is told nothing
+    /// of this deploy. `key` reads the tool's own key, none of the deploy's,
+    /// or answers what lacks. It is asked only for a tool that is told of
+    /// this deploy, so no key is read for one that is not.
     fn open(
         &self,
         tool: &ToolTold,
         deploy: &Deploy,
-        key: Given,
+        key: &dyn Fn() -> Result<Given, String>,
     ) -> Result<Box<dyn Telling + '_>, String>;
 
     /// Shows in the run's output what a tool was not told.

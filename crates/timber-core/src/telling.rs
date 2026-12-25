@@ -93,15 +93,15 @@ impl<'a> Told<'a> {
         self.open = Some(open);
     }
 
-    /// Each tool's telling, those named as untold left out that lack a key
-    /// or that the binding tells nothing of this deploy.
+    /// Each tool's telling, those named as untold left out that the binding
+    /// tells nothing of this deploy or that lack a key. The binding asks for
+    /// the key, once it knows that it tells the tool.
     fn opened(&self) -> Vec<(&'a ToolTold, Box<dyn Telling + 'a>)> {
         let mut open = Vec::new();
         for tool in &self.tools {
             self.seams.drive_store.let_go();
-            let telling = self
-                .key(tool)
-                .and_then(|key| self.seams.tools.open(tool, &self.deploy, key));
+            let key = || self.key(tool);
+            let telling = self.seams.tools.open(tool, &self.deploy, &key);
             match telling {
                 Ok(telling) => open.push((*tool, telling)),
                 Err(why) => self.untold(tool, None, why),

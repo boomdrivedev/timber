@@ -494,6 +494,17 @@ mod tests {
         /// `installation` declared at the head, following `channel`, its
         /// target the profile `profile` with `settings`.
         fn declares(&self, installation: &str, channel: &str, profile: &str, settings: Value) {
+            self.declares_at(installation, channel, profile, settings, None);
+        }
+
+        fn declares_at(
+            &self,
+            installation: &str,
+            channel: &str,
+            profile: &str,
+            settings: Value,
+            address: Option<&str>,
+        ) {
             self.fakes.policy.declares_at(
                 &self.head,
                 DeclaredInstallation {
@@ -508,7 +519,7 @@ mod tests {
                     }),
                     applied_by: None,
                     setup: vec![],
-                    address: None,
+                    address: address.map(timber_seams::InstallationAddress::new),
                     agents: AgentRules::default(),
                 },
             );
@@ -1049,11 +1060,11 @@ mod tests {
         }
     }
 
-    /// `github` told of a deploy with no key named says so once, on one line.
-    #[test]
-    fn untold_tool_with_no_key_is_named_once_with_what_is_missing() {
+    /// `apply cache`, at `address`, on a host whose policy turns `github` on
+    /// for deploys and names no key: the lines on standard error.
+    fn told_by_github_with_no_key(address: Option<&str>) -> Vec<String> {
         let s = Scratch::new();
-        s.declares("cache", "beta", "fake", json!({}));
+        s.declares_at("cache", "beta", "fake", json!({}), address);
         let github = timber_seams::ToolTold {
             integration: timber_seams::IntegrationName::new("github"),
             adapter: TargetProfile::new("github"),
@@ -1070,7 +1081,13 @@ mod tests {
         binding.seams.tools = Box::new(tools);
         let (code, printed) = s.run_over(&Ok(binding), &["apply", "cache"]);
         assert_eq!(code, render::OK, "{printed}");
-        let lines = lines.take();
+        lines.take()
+    }
+
+    /// `github` told of a deploy with no key named says so once, on one line.
+    #[test]
+    fn untold_tool_with_no_key_is_named_once_with_what_is_missing() {
+        let lines = told_by_github_with_no_key(Some("https://acme.example"));
         let [line] = lines.as_slice() else {
             panic!("said {lines:?}")
         };
@@ -1081,5 +1098,24 @@ mod tests {
             ),
             "{line}"
         );
+    }
+
+    /// An installation that GitHub does not show is named with that, once,
+    /// and not with the key that lacks as well.
+    #[test]
+    fn untold_installation_that_github_does_not_show_is_named_for_its_address() {
+        for (address, why) in [
+            (None, "it names no `address`"),
+            (
+                Some("https://site.localhost"),
+                "its address https://site.localhost is not one that anyone can open",
+            ),
+        ] {
+            let line = format!(
+                "timber apply: github was told nothing of the deploy of 0.4.0 to \
+                 swancloud-srv/cache: GitHub shows no deploy of swancloud-srv/cache, since {why}"
+            );
+            assert_eq!(told_by_github_with_no_key(address), [line]);
+        }
     }
 }

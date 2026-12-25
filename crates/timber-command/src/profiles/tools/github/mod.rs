@@ -15,7 +15,7 @@ mod tests;
 
 use std::time::Duration;
 
-use timber_seams::{Deploy, DeployState, Given, REPOSITORY_COMPONENT};
+use timber_seams::{Deploy, DeployState, Given, InstallationAddress, REPOSITORY_COMPONENT};
 
 use super::{key_of, said, Bound, Told};
 use crate::credentials::sign_in::trimmed;
@@ -48,43 +48,54 @@ pub(super) struct Github<'a> {
     active: bool,
 }
 
+/// The address that GitHub shows `deploy` at, one that anyone can open; or
+/// why it shows no deploy of the installation, whatever key there is
+/// (a-forge-shows-a-deploy-only-where-anyone-can-open-it).
+pub(super) fn shown(deploy: &Deploy) -> Result<&InstallationAddress, String> {
+    let installation = &deploy.installation;
+    let Some(address) = &deploy.address else {
+        return Err(format!(
+            "GitHub shows no deploy of {installation}, since it names no `address`"
+        ));
+    };
+    if !anyone_can_open(address.as_str()) {
+        return Err(format!(
+            "GitHub shows no deploy of {installation}, since its address {address} is not \
+             one that anyone can open"
+        ));
+    }
+    Ok(address)
+}
+
 impl<'a> Github<'a> {
-    /// GitHub through `gh`, told of `deploy` with the token in `given`; or
-    /// why it is not told.
-    pub fn of(bound: &'a Bound, deploy: &Deploy, given: &Given) -> Result<Github<'a>, String> {
-        Github::over(bound, deploy, || {
-            let repository = bound.repository.clone().map_err(|not| said(&not))?;
-            let (name, token) = key_of(given).ok_or("it was handed no token")?;
-            let token = trimmed(token.as_bytes());
-            let named = name.to_string();
-            let gh = Gh::new(&bound.github, &bound.checkout, repository, token, named)?;
-            Ok(Box::new(gh))
-        })
+    /// GitHub through `gh`, told of `deploy`, which it shows at `address`,
+    /// with the token in `given`; or why it is not told.
+    pub fn of(
+        bound: &'a Bound,
+        deploy: &Deploy,
+        address: &InstallationAddress,
+        given: &Given,
+    ) -> Result<Github<'a>, String> {
+        let repository = bound.repository.clone().map_err(|not| said(&not))?;
+        let (name, token) = key_of(given).ok_or("it was handed no token")?;
+        let token = trimmed(token.as_bytes());
+        let named = name.to_string();
+        let gh = Gh::new(&bound.github, &bound.checkout, repository, token, named)?;
+        Ok(Github::over(bound, deploy, address, Box::new(gh)))
     }
 
-    /// GitHub as `backend` reaches it, made only for an installation that
-    /// anyone can open.
+    /// GitHub as `backend` reaches it.
     fn over(
         bound: &Bound,
         deploy: &Deploy,
-        backend: impl FnOnce() -> Result<Box<dyn Backend + 'a>, String>,
-    ) -> Result<Github<'a>, String> {
+        address: &InstallationAddress,
+        backend: Box<dyn Backend + 'a>,
+    ) -> Github<'a> {
         let installation = &deploy.installation;
-        let Some(address) = &deploy.address else {
-            return Err(format!(
-                "GitHub shows no deploy of {installation}, since it names no `address`"
-            ));
-        };
-        if !anyone_can_open(address.as_str()) {
-            return Err(format!(
-                "GitHub shows no deploy of {installation}, since its address {address} is not \
-                 one that anyone can open"
-            ));
-        }
         let component = installation.component.as_ref();
         let component = component.map_or(REPOSITORY_COMPONENT, |component| component.as_str());
-        Ok(Github {
-            backend: backend()?,
+        Github {
+            backend,
             of: format!("{component}-{}", installation.name),
             tag: deploy.version.tag().to_string(),
             payload: Payload {
@@ -99,7 +110,7 @@ impl<'a> Github<'a> {
             own: None,
             asked: false,
             active: false,
-        })
+        }
     }
 
     /// Whether `record` is timber's entry of the same drive, installation

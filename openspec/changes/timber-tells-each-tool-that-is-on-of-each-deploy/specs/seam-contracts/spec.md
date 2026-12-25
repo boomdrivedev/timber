@@ -24,7 +24,8 @@ SHALL be ordered by the integration's name
 ### Requirement: The binding tells a tool of a deploy
 
 The binding SHALL hold one maker of tellings, which the core hands a tool, a
-deploy and the tool's key, and which tells that tool one state at a time.
+deploy and the reading of the tool's key, and which tells that tool one state
+at a time. The maker SHALL ask for the key only for a tool that it tells.
 The deploy SHALL name the installation, its channel, its address where it
 has one, and the verified version. The core SHALL tell a tool in no other
 way, and SHALL hand the same maker what a tool never took
@@ -34,6 +35,11 @@ way, and SHALL hand the same maker what a tool never took
 
 - **WHEN** an apply deploys to an installation that two tools are told of
 - **THEN** each tool's telling is handed the same deploy and its own key alone
+
+#### Scenario: A tool that the maker tells nothing of a deploy
+
+- **WHEN** the maker tells a tool nothing of the deploy, whatever its key
+- **THEN** the maker answers why, and the tool's key is not read
 
 ## MODIFIED Requirements
 

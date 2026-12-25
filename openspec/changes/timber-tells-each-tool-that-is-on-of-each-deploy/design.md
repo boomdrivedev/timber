@@ -82,7 +82,10 @@ core compares names and reads no `[integrations]`
 `Seams` gains `tools: Box<dyn Tools>`, beside `adapters`:
 
 - `Tools::open(tool, deploy, key)` answers one `Telling` for one tool and
-  one apply.
+  one apply. `key` is a function that reads the tool's key, and the binding
+  calls it once it knows that it tells this tool of this deploy. So an
+  installation that GitHub does not show is named for its address, and no
+  place is read for a key that nothing uses.
 - `Telling::tell(state)` tells it one state: started, succeeded, or failed
   with why. It returns once the tool took it, or with the last answer when
   the minute is over.
@@ -167,11 +170,25 @@ the whole group at the deadline, so neither a hung program nor a child it
 left holds the apply. The limit and the waits are handed in, so a test
 spends no real minute.
 
+The version's files have a minute of their own before the tool's, by the same
+limit and waits, so files that take long cost the tool none of its time. The
+read runs on a thread of its own, since no store's read can be ended from
+outside: a hung disk, registry or credential helper alike. The apply waits for
+its answer until the minute is over, then names the state as untold for the
+files, and goes on. The read goes on too, and the next state waits for that
+one, so files that take 70 seconds are there for `succeeded` where the deploy
+takes as long. A read that never ends holds its thread alone, which ends with
+the process.
+
 A state that was not taken does not stop the next: `succeeded` is still
 tried after a `started` that failed.
 
 - Not taken: telling in the background while the deploy runs. The states
   could reach a tool out of order, and a job could end before the last one.
+- Not taken: the files read out of the tool's own minute. A tool that is up
+  would lose its time to a slow store.
+- Not taken: a limit on each request to a registry. It bounds neither the
+  whole read nor a store that is no registry.
 - Not taken: ending at once on an answer such as 403. Each tool words a
   refusal its own way, and the rule is one minute.
 
@@ -182,7 +199,7 @@ written, `{{` among them. It runs with no shell, in the checkout, with no
 terminal. The variables are built where an apply's are, so `TIMBER_*` of the
 host never reaches it, and `TIMBER_ADDRESS`, `TIMBER_RUN` and `TIMBER_WHY`
 are unset where there is none. The version's files are written once for a
-`Telling`, before its first try.
+`Telling`, before its first try and outside the minute of it (decision 5).
 
 `timber-verify` holds the table to its form, so a wrong one makes the policy
 unreadable in every reader.
@@ -219,7 +236,8 @@ timber's definition `github_deployment.toml` names each run by its role, as
 
 GitHub's code skips an installation with no address, and one whose host is
 an IP address outside the public ranges, has a single label, or ends in
-`localhost`, `local`, `internal`, `test` or `home.arpa`. It asks no server:
+`localhost`, `local`, `internal`, `test` or `home.arpa`. It does so before it
+asks for its key. It asks no server:
 an address may not answer until the first deploy is done. The run's output
 says that the installation was skipped and why. A program is told of each
 installation, with `TIMBER_ADDRESS` unset where it has none.
@@ -235,6 +253,9 @@ Elsewhere there is none.
 - [A tool that is down adds up to two minutes to a deploy, for each such
   tool] → The line on standard error names the tool, and `on = false` turns
   it off.
+- [A store that answers nothing adds up to one minute for the files at each
+  state, for each tool that a program tells] → The line on standard error
+  names the files, and the state's own minute is not begun.
 - [A run that is killed leaves `in_progress` on GitHub] → The next deploy of
   that installation and channel marks it inactive.
 - [An address behind a sign-in passes the check of its host] → The policy's

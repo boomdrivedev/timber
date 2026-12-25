@@ -94,7 +94,7 @@ GitHub SHALL be told of a deploy only where the installation has an address
 whose host is public: a name of more than one label that does not end in
 `localhost`, `local`, `internal`, `test` or `home.arpa`, or an IP address in
 a public range. For any other the run SHALL say once that GitHub shows no
-deploy of it, and why
+deploy of it, and why, whether or not a key is there, and no key SHALL be read
 (`a-forge-shows-a-deploy-only-where-anyone-can-open-it@878d842c2b62`).
 
 #### Scenario: A public address
@@ -106,6 +106,11 @@ deploy of it, and why
 
 - **WHEN** `api/production` names no `address`
 - **THEN** GitHub is asked nothing, and the run says that `api/production` has no address
+
+#### Scenario: No address and no credential
+
+- **WHEN** `[integrations.github]` names `deployments = true` and no `credential`, and a host deploys to `api/production`, which names no `address`
+- **THEN** the run says once that `api/production` has no address, and names no `credential`
 
 #### Scenario: Addresses of one host or one network
 
@@ -127,7 +132,7 @@ setting of the host's (`timber-keeps-no-credential`).
 
 #### Scenario: On a host with no credential
 
-- **WHEN** the same table stands, and a host deploys
+- **WHEN** the same table stands, and a host deploys to an installation at a public address
 - **THEN** the deploy succeeds, GitHub is asked nothing, and the run names `[integrations.github]` and `credential`
 
 #### Scenario: A job that sets no token

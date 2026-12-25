@@ -215,6 +215,30 @@ SHALL not be sent by a later run, and SHALL not stop the next state.
 - **WHEN** a tool never took `started`, and the deploy succeeds
 - **THEN** the tool is told `succeeded`
 
+### Requirement: The version's files are read before the tool's minute
+
+Before a tool's program is told a state, timber SHALL have the version's files
+written for it, once for a deploy, within a minute that is apart from the
+tool's. A read that failed SHALL be tried again within that minute. Where the
+minute ends first, the apply SHALL go on without waiting for the read, SHALL
+not run the program for that state, and SHALL name the state as untold for the
+files. The next state SHALL wait for the same read.
+
+#### Scenario: Files that take most of a minute
+
+- **WHEN** the read of the version's files takes 55 seconds, and the tool is up
+- **THEN** its program is run with the whole of its own minute, and takes the state
+
+#### Scenario: Files that take longer than a minute
+
+- **WHEN** the read of the version's files takes 70 seconds from the first state, and the deploy takes longer than that
+- **THEN** the apply waits one minute for them, the run names `started` as untold since the files of `1.2.0` were not read in time, and the tool is told how the deploy ended
+
+#### Scenario: Files whose read never ends
+
+- **WHEN** the version's store answers nothing
+- **THEN** the apply waits one minute at each state and goes on, the program is not run, and the exit is that of an apply that no tool is told of
+
 ### Requirement: The run names what a tool never took
 
 Where a tool did not take a state, the apply SHALL hand its binding the
@@ -245,7 +269,9 @@ it. The key SHALL reach the telling alone
 Where a tool needs a key, and the integration's table names no
 `credential`, the policy names no `[secrets]`, the place's address is not
 the one kept, or the place does not hold the key, the apply SHALL go on and
-SHALL not tell that tool. It SHALL name once what is missing.
+SHALL not tell that tool. It SHALL name once what is missing. A tool that is
+told nothing of the deploy whatever its key SHALL be named for that alone,
+with no key read.
 
 #### Scenario: Not in the place
 
