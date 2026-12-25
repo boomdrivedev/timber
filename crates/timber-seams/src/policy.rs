@@ -706,14 +706,25 @@ fn whole_minutes(time: Duration) -> Result<u32, String> {
 }
 
 /// Whether `text` means one time and it is past the hour, written in the
-/// form or not, as `90m` and `1h30m` are.
+/// form or not, as `90m` and `1h30m` are, however long it is.
 fn past_the_hour(text: &str) -> bool {
+    const UNITS: [char; 5] = ['s', 'm', 'h', 'd', 'w'];
     let any = DurationOptions::new();
     let time = parse_duration(text, &any).or_else(|said| match said.suggestion() {
         Some(form) => parse_duration(form, &any),
         None => Err(said),
     });
-    time.is_ok_and(|time| time > HOUR)
+    match time {
+        Ok(time) => time > HOUR,
+        // With no limit given, the reader refuses numbers that each have a
+        // unit, and gives no form to write, only where they are past the
+        // longest time that it holds.
+        Err(_) => text.strip_suffix(UNITS).is_some_and(|parts| {
+            parts
+                .split(UNITS)
+                .all(|number| !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
+        }),
+    }
 }
 
 /// An installation's rules for an agent's act through a connection that
@@ -1742,6 +1753,10 @@ mod tests {
             ("61m", PAST),
             ("1d", PAST),
             ("1h30m", PAST),
+            ("9223372036854775807s", PAST),
+            ("9223372036854775808s", PAST),
+            ("1234567890123456789012345678901234567890m", PAST),
+            ("1m9223372036854775808s", PAST),
             ("0m", RANGE),
             ("59s", RANGE),
             ("01m", "write `1m`"),
