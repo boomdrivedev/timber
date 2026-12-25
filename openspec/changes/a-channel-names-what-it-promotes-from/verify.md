@@ -2,132 +2,95 @@
 
 ## Outcome
 
-Read a second time on 2026-12-25 at `44a785683`, against main at
-`84d49ec5f`. The checks pass, and OpenSpec finds the change valid with every
-task done, but the work falls short. The change goes back to its apply
-stage and is not archived.
+Read on 2026-12-25 at `e8404b19c`, for what changed since `f2c87897b`,
+against main at `84d49ec5f`. The checks pass, and OpenSpec finds the change
+valid with every task done. Two sentences of the change do not hold of the
+code, so it goes back to its apply stage and is not archived. Neither
+touches a policy file that one of our repositories holds.
 
 ## Found work
 
-Main's reader and this one's were each built from their own tree and given
-the same files. "Main" below is `84d49ec5f`.
+1. **A followed policy whose `[layout]` names `bound_to` reads, and the spec
+   says that it does not.** `followed-moves` says that any key but a renamed
+   one "that a policy in force is refused for SHALL leave the policy
+   unreadable". Design 3 says "Each other key found refuses it, as in
+   force", and the comment of `Of::Followed` in
+   `crates/timber-verify/src/policy/mod.rs` says "any other is unreadable".
+   In force, `[layout] bound_to` refuses the whole policy. Followed, it does
+   not: `Of::refuses` asks `Found::left_out`, which is none for
+   `Found::Refused`, and nothing in the followed check reads the layout. In a
+   test of a followed channel, `stable`'s move counted under such a file. The
+   same file with `promotes_from` in `[layout]` was unreadable. With
+   `bound_to` in `[acceptance]`, the acceptance alone is unreadable.
 
-1. **A followed publisher's policy that names `bound_to` no longer reads.**
-   `crates/timber-verify/src/followed/policy.rs:257` reads the newest policy
-   record with `Parsed::new`, so the whole channel is unreadable. Of main's
-   ten example channels under `tests/channels`, whose policies say
-   `bound_to`, the six that main answers `ok` are unreadable here. A follower
-   cannot mend a publisher's file. `followed-moves` says that the check
-   counts each `ci` move that the publisher's check counts, and a publisher
-   on an earlier timber counts these. The new requirement of a refusal in
-   force does not say which way a followed policy goes, so the spec needs to.
-2. **An older revision whose `[acceptance]` or `[layout]` names
-   `promotes_from` no longer reads.** Main leaves the key out, names it, and
-   answers the claims. This one answers `[acceptance] names promotes_from,
-   and only a channel promotes from another`. The key is in `AUDIENCE`'s
-   `refused` in `keys.rs`, which an older revision is held to as well.
-   `renamed_key_under_an_audience_is_refused_by_the_name_written` asserts it
-   of an older revision, against the design's goal that no older revision
-   that reads today stops reading.
-3. **`timber check` passes a `[layout]` that names `promotes_from`.** Main
-   refuses it as an unknown key and exits 3. This one says `reads, and
-   nothing in it is refused` and exits 0, while the policy in force answers
-   the layout unreadable. `[layout]` with `bound_to` passes too, as it does
-   on main. An `[acceptance]` that names both is told of one only.
-4. **Other readings of an older revision that differ from main's.**
-   - Both names in one table: the binding is the same, but main names
-     `promotes_from` as left out and this one names nothing.
-   - `promotes_from` alone in a channel's table: main leaves it out and names
-     it, and this one binds the channel by it. Where its value is no channel,
-     a number, or beside `prereleases = true`, the channels stop reading.
-   - `expire_after` alone: main answers the given thirty days and names the
-     key. This one reads it, and is unreadable where it is no length of time.
-   - A soak time past `i64::MAX` seconds, which design 4 accepts.
-5. **Two refusals of an `access` say to write what is refused next.**
-   `access = 90` says `write `90s`, in quotes`, and `"1m30s"` says
-   `write `90s``. `90s` is then refused as not in whole minutes.
-6. **`timber check` names `bound_to = 3` twice**, once as the renamed key and
-   once as `invalid type: integer `3`, expected a string`.
-7. **No example of a followed policy by the old name is left** under
-   `tests/channels`, so nothing shows finding 1.
-8. In `crates/timber-command/src/render.rs`, the doc comment of
-   `unknown_key_answer_is_a_line_for_each_key_and_none_for_none` stands over
-   the new test before it.
+   Main's reader answers the same of `[layout] bound_to`, so the code agrees
+   with main and the words do not agree with the code. Narrowing the words
+   keeps main's reading: a key that only a channel's table names is refused
+   where its own table is read. No test holds either way today.
+2. **An access past what the reader can count is not told why.** Design 5
+   says that past the hour the words also say that a yes grants temporary
+   access for at most one hour. `9223372036854775808s`, and a number of 40
+   digits with `m`, are told `is over the greatest time, 1h: write a time
+   from 1m to 1h` and no more, while `9223372036854775807s` is told both.
+   `past_the_hour` in `crates/timber-seams/src/policy.rs` reads the text again
+   with no limit of its own, and the reader refuses it there too. Main
+   answered such a text as past the hour. What it says to write is right.
 
 ## What holds
 
-- **The landed policies.** 802 commits that main reaches in the 15
-  repositories with a policy file, 118 distinct texts and heads. Read as an
-  older revision, each gives the same signers, channels, installations,
-  declarations, claims, keeping time and unknown keys as on main. In force,
-  the texts that name `bound_to` are refused, as meant.
-- **`keep_days` at 0, 1 and `u32::MAX`**, alone and beside `expire_after`,
-  and `bound_to` in a component's channel, in `[[component]]`, in
-  `[acceptance]` and in `[layout]`, read at an older revision as on main, but
-  for the unknown keys of finding 4.
-- **Who may sign.** No landed policy lists a member, so none has a first
-  policy that counts, on either side. In made-up histories with a member the
-  first policy is the same revision on both. No store on this computer holds
-  a promotion. The cloud's stores were not read.
-- **The words for an old name.** Each `write ... in its place` and each
-  `remove it` was done and the file read again. It reads, or the next refusal
-  is of a mistake that the old value held as well. `timber check` names three
-  renamed keys and an unknown one in one run.
-- **An access** that reads grants what was written, from `1m` to `1h`.
-  timber holds no signed request, and the `Declared` that it writes, version
-  3, has no access. The cloud's page takes `m` up to 60 or `1h` alone
-  (`accessShape` in `packages/page-socket/src/access-request.ts`), so the
-  change that records an access has to settle `120s` first.
-- **Readers of `days`** in the JSON: none outside timber, on the main of each
-  repository on this computer.
-- **The fixtures** were written by `followed_channels` with
-  `TIMBER_VERIFY_CHANNELS=write`, which signs with keys made in memory. Each
-  policy text is main's with the key renamed, the policies' and moves'
-  payloads are main's but for digests, and so is each `answer.json`. The
-  expected answers in `CASES` did not change.
-- **The page and the skill** show the old name only in the example of its
-  refusal. Each of the seven examples that names a changed key reads.
+"Main" is a build of `84d49ec5f`. Both builds were given the same files.
+
+- **`timber check` over our policy files.** The 15 repositories whose main
+  holds one, each checked out at the main that this computer holds, with and
+  without `--strict-workflows`. For 14 the output and the exit code are
+  main's, byte for byte. `staging-lib` is told of `bound_to` as well, and with
+  `promotes_from` written there the one refusal left is the one that main
+  gives of its `timber.yml`. No file is newly refused for anything but a
+  renamed key. The refusals that both builds give are of those repositories'
+  own files.
+- **Those 15 files read as a followed policy and as an older revision**
+  answer every part as on main.
+- **A followed policy.** `bound_to` and `keep_days` read as on main. An
+  unknown key refuses the policy. Both names in one table refuse it, as on
+  main, in other words. A file that names `promotes_from` or `expire_after`
+  alone reads, which main refuses as unknown. Over main's own wrong policy
+  files, only words differ.
+- **`[acceptance]` and `[layout]`.** At an older revision `bound_to` is
+  refused in main's words, but where its value is no text, which main refused
+  by its type. `promotes_from` there is left out and the claims are answered.
+  In force each is refused, and both in one answer.
+- **The followed channels.** Main's ten examples, whose policies name
+  `bound_to`, answer byte for byte as main wrote them, and so do this
+  change's eleven. `a-channel-bound-by-the-old-name` is main's
+  `a-bound-channels-move`, byte for byte.
+- **The words of a length of time.** `0m`, `60m`, `1h0m`, `0h60m`, `1h60m`,
+  `00m`, `90`, `3600`, `61s`, `3599s`, `1m30s`, `0090s`, `1.5m`, texts of 40
+  digits and others: each value that a refusal says to write is one that the
+  key takes. `1h0m` says to write `1h`.
+- **The merge of the bolt** at `24dad0027` is git's own merge of its two
+  parents, with nothing written by hand.
+- **The page.** `self-hosting.mdx` says what the check reads and how a
+  followed policy and an older revision read, as the code does.
+
+What the verify at `44a785683` held was not read again.
 
 ## The checks
 
-`sluice exec bolt/what-timber-writes-and-signs-has-its-lasting-form`, run
-once, exited 0: `passed: 46 tasks (43 replayed)`. A replayed task's result
-stands for the same inputs. `seams:test`, `verify:test`, `verify:module`,
-`core:test`, `command:test`, `conformance:test`, `conformance:coverage`,
-`fakes:test`, `site:build`, `nix:typecheck`, `root:specs` and
-`root:changes` are among the 46, and so is the lint of each crate.
-
-The run left out the three archives, `cli:dist-*`, and `site:release`,
-which run only on the pool.
+The repository's checks for this head, run once, exited 0: `passed: 35 tasks
+(33 replayed)`. A replayed task's result stands for the same inputs. They
+leave out the archives and the site's release, which run on the pool, and the
+`end_to_end` programs, whose passing rests on tasks.md.
 
 ## OpenSpec
 
-- `openspec instructions apply --json`: 40 of 40 tasks done.
+- `openspec instructions apply --json`: 53 of 53 tasks done.
 - `openspec validate --strict`: the change is valid.
 
 ## The specs
 
-Read against the code, the tests by name and the snapshots of the wrong
-policy files. Each scenario is met as written. The findings above are what
-the scenarios leave out or what a spec beside them says.
-
-| spec | finding | where |
-|---|---|---|
-| `policy-file` | met | `crates/timber-verify/src/policy/keys.rs`, `mod.rs` and `givens.toml`; the tests `renamed_key_*` and `length_of_time_*`; for the first policy, `crates/timber-command/src/profiles/policy/file/tests.rs` |
-| `policy-check` | met | the tests `renamed_key_*` of `crates/timber-command/src/commands/check.rs`, in text and in JSON |
-| `channel-movement` | met | `gate_of`, `laid` and `resolve` of `policy/mod.rs`, with the snapshots of a cycle and of a rebound channel |
-| `policy-moves` | met | only the key in its scenarios changes, and no code of a move does |
-| `cache-keeping` | met | `crates/timber-core/src/prune.rs`; `length_of_time_*` of `tests/core/prune.rs` |
-| `seam-contracts` | met | `SoakTime`, `AccessTime` and `Keeping` of `crates/timber-seams/src/policy.rs` |
-| `command-line` | met | `render::kept`, which `timber policy` and `timber prune` both call |
-
-No policy text in `crates`, `plugins`, `site` or `.config` names `bound_to`
-or `keep_days` but the tests and the page that show the refusal or an older
-revision. `bound_to` stays in the JSON of the answers, as the proposal
-says.
-
-## Not run here
-
-The `end_to_end` programs, tasks 1.9, 1.10, 1.11 and 4.10, are in the tools
-layer, which the checks leave out. Their edits were read, and their passing
-rests on the ticks in tasks.md alone.
+| spec | finding |
+|---|---|
+| `followed-moves` | short of its one requirement, by found work 1; both of its scenarios are met |
+| `policy-check` | met |
+| `policy-file` | met; found work 2 is of design 5, and no scenario names such a number |
+| `channel-movement`, `policy-moves`, `cache-keeping`, `seam-contracts`, `command-line` | met, as the verify before this one found, and unchanged since |
