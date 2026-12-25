@@ -1120,7 +1120,7 @@ mod tests {
     /// An artifact's config is of the set of the artifact's own type.
     #[test]
     fn an_artifact_whose_config_is_of_the_other_set_is_none_in_words() {
-        let [before, stays] = Names::ALL;
+        let (before, stays) = (&Names::BEFORE, &Names::TIMBER);
         for (own, other) in [(before, stays), (stays, before)] {
             let written = super::write(&artifact(), own, &source(), &size).unwrap();
             let mut json: Value = serde_json::from_slice(&written.bytes).unwrap();
