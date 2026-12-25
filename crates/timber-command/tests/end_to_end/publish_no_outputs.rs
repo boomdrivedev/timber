@@ -143,7 +143,8 @@ fn a_repository_that_declares_no_outputs_publishes_with_no_moon() {
 }
 
 /// `aprovers` committed in the policy, which `timber check` refuses in the
-/// checkout and a publish of that head refuses too; its mending committed
+/// checkout and a publish of that head answers it could not read, for the
+/// policy and for the declarations, and exits 3; its mending committed
 /// after it: both revisions publish, the older naming the key and the
 /// mended one naming none.
 #[test]
@@ -164,8 +165,21 @@ fn unknown_key_in_an_older_policy_is_named_by_its_publish() {
     repo.push();
     let (code, refused) = host.timber(&["publish", &older]);
     assert_eq!(code, Some(3), "{refused}");
-    assert_eq!(refused["error"]["kind"], "unreadable", "{refused}");
-    assert!(refused.to_string().contains(words), "{refused}");
+    let what = format!("{} at {older}", scratch::POLICY_FILE);
+    let unread = serde_json::json!({"error": {
+        "kind": "unreadable",
+        "message": format!("the policy (policy file) could not read {what}\n{words}"),
+        "next": [],
+        "source": {"seam": "policy", "profile": "policy file"},
+        "what": what,
+        "said": words,
+    }});
+    assert_eq!(refused["answer"], "ok", "{refused}");
+    assert_eq!(
+        refused["value"],
+        serde_json::json!({"policy": unread, "declarations": unread, "components": []}),
+        "{refused}"
+    );
 
     repo.write(
         scratch::POLICY_FILE,

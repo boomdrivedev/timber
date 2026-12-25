@@ -11,7 +11,7 @@
 //! every name carries it, bound for the repository `timber-checks/store`
 //! under the root the host names, and the store group run there.
 
-use crate::ports;
+use crate::ports::{self, Ports};
 
 use std::cell::Cell;
 use std::fs;
@@ -77,14 +77,10 @@ impl Kind {
 
 pub use ports::unanswered;
 
-/// A port for a registry: below the ephemeral ranges every host hands a
-/// listener on port 0 from (32768 on Linux, 49152 on macOS), so no
-/// listener of a test takes it before the registry binds it.
+/// A port for a registry, which nothing holds.
 fn server_port() -> u16 {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
     loop {
-        let n = NEXT.fetch_add(1, Ordering::Relaxed) + u64::from(std::process::id()) * 131;
-        let port = 30000 + (n % 2700) as u16;
+        let port = Ports::Registry.next();
         if TcpListener::bind(("127.0.0.1", port)).is_ok() {
             return port;
         }

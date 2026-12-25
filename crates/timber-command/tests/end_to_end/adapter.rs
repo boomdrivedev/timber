@@ -34,7 +34,6 @@
 //! (a-tool-holds-no-store-or-connection-while-it-waits-on-a-person).
 
 use std::io::{Read as _, Write as _};
-use std::net::SocketAddr;
 use std::os::fd::{FromRawFd as _, OwnedFd};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
@@ -43,6 +42,7 @@ use std::time::{Duration, Instant};
 use timber_command::commands::serve::{serve_on, Served, Started};
 
 use crate::keyless::StandIn;
+use crate::ports::Ports;
 use crate::scratch;
 
 use std::fs;
@@ -351,12 +351,7 @@ impl Host {
     /// own, ending once nothing asks it for `idle`: once its socket
     /// answers, the thread it serves on.
     fn serving(&self, idle: Duration) -> std::thread::JoinHandle<timber_seams::SeamResult<Served>> {
-        use std::sync::atomic::{AtomicU16, Ordering};
-        static NEXT: AtomicU16 = AtomicU16::new(0);
-        // A port of the test's own, beyond the serving process's tests'.
-        let port =
-            28_000 + (std::process::id() % 400) as u16 * 4 + NEXT.fetch_add(1, Ordering::SeqCst);
-        let address = SocketAddr::from(([127, 0, 0, 1], port));
+        let address = Ports::Adapter.address();
         let host = timber_command::commands::serve::host::Host {
             state: self.drive.join("timber"),
             config: self.config.join("timber/config.toml"),

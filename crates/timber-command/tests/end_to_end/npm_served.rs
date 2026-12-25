@@ -23,6 +23,7 @@
 //! the core's (one-serving-process-answers-a-host). Needs npm, so it is in
 //! the tools layer.
 
+use crate::ports::Ports;
 use crate::scratch;
 
 use std::fs;
@@ -238,15 +239,9 @@ fn host_in(dir: &Path, layout: &Path) -> Host {
     host
 }
 
-/// A port for one test's processes, never the core's: below the range the
-/// system hands to connections, and apart from every port the other
-/// tests' processes take. Each test takes one of its own.
+/// A port for one test's processes, never the core's.
 fn free() -> SocketAddr {
-    use std::sync::atomic::{AtomicU16, Ordering};
-    static NEXT: AtomicU16 = AtomicU16::new(0);
-    let base = 31_000 + (std::process::id() % 400) as u16 * 2;
-    let port = base + NEXT.fetch_add(1, Ordering::SeqCst);
-    SocketAddr::from(([127, 0, 0, 1], port))
+    Ports::NpmServed.address()
 }
 
 /// The served layout's base at `address`, as the process answers it.

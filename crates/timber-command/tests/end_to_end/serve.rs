@@ -118,17 +118,9 @@ fn now() -> u64 {
         .as_secs()
 }
 
-/// A port for one test's process, never the core's: below the range the
-/// system hands to connections, so no connection is given it while the
-/// process starts, and one of its own per test. Nothing binds it to see
-/// it free: a git a test runs at that moment could inherit the socket
-/// and hold the port after it is let go.
+/// A port for one process of a test, never the core's.
 fn free() -> SocketAddr {
-    use std::sync::atomic::{AtomicU16, Ordering};
-    static NEXT: AtomicU16 = AtomicU16::new(0);
-    let base = 20_000 + (std::process::id() % 300) as u16 * 40;
-    let port = base + NEXT.fetch_add(1, Ordering::SeqCst);
-    SocketAddr::from(([127, 0, 0, 1], port))
+    crate::ports::Ports::Serve.address()
 }
 
 /// How long a test waits for the process to say something, so that a fault

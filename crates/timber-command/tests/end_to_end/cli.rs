@@ -349,7 +349,7 @@ fn verify_names_a_listing_that_no_bound_profile_reads() {
         ".config/timber.toml",
         &format!(
             "[signers.{PUBLISHER}]\nssh = \"{}\"\nkinds = [\"provenance\"]\n\n\
-             [signers.x]\nkey = \"hello\"\nkinds = [\"provenance\"]\n\n\
+             [signers.x]\nssh = \"hello\"\nkinds = [\"provenance\"]\n\n\
              [acceptance]\nrequire = [{{ kind = \"provenance\", \
              signers = [\"{PUBLISHER}\", \"x\"] }}]\n",
             public.trim()

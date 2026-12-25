@@ -21,6 +21,7 @@
 
 use crate::keyless::member::{self, Device};
 use crate::keyless::StandIn;
+use crate::ports::Ports;
 use crate::scratch;
 
 use std::cell::RefCell;
@@ -370,15 +371,9 @@ fn host_in(dir: &Path, layout: &Path) -> Host {
     host
 }
 
-/// A port for one test's process, never the core's: below the range the
-/// system hands to connections, and above every port the other tests'
-/// processes take. Each test takes one of its own.
+/// A port for one test's process, never the core's.
 fn free() -> SocketAddr {
-    use std::sync::atomic::{AtomicU16, Ordering};
-    static NEXT: AtomicU16 = AtomicU16::new(0);
-    let base = 30_000 + (std::process::id() % 400) as u16 * 2;
-    let port = base + NEXT.fetch_add(1, Ordering::SeqCst);
-    SocketAddr::from(([127, 0, 0, 1], port))
+    Ports::CargoServed.address()
 }
 
 /// `GET` of `path` asked of the process at `address`: the status and the
