@@ -121,14 +121,15 @@ pub fn workflow(seams: &Seams, branch: &Branch) -> SeamResult<WrittenWorkflow> {
 /// commit of timber's `action` it names, and its `[secrets]`, of which the
 /// file holds the names in `sign_in` alone. [`workflow`] makes it of the
 /// policy in the checkout, and `timber check` of the same policy, to hold
-/// the checkout's file to it. Two installations applied in CI that join
+/// the checkout's file to it. An installation that GitHub Actions does not
+/// run is left out before any is judged. Two that it runs and that join
 /// into one name are refused as [`installations_in_ci`] refuses them: the
 /// job names its set of secrets by the joined name, and GitHub keeps one of
 /// a name in a repository.
 pub fn written_from(
     branch: &Branch,
     patterns: Vec<ChannelPattern>,
-    declared: Vec<DeclaredInstallation>,
+    mut declared: Vec<DeclaredInstallation>,
     targets: Targets<'_>,
     action: Option<&ActionCommit>,
     secrets: Option<&Secrets>,
@@ -140,8 +141,8 @@ pub fn written_from(
     branches.sort_by(|a, b| a.prefix().cmp(b.prefix()));
     branches.dedup_by(|a, b| a.prefix() == b.prefix());
 
-    let mut installations = installations_in_ci(declared, targets, &WORDS)?;
-    installations.retain(|run| runs(Some(&run.applied_by)));
+    declared.retain(|installation| runs(installation.applied_by.as_ref()));
+    let installations = installations_in_ci(declared, targets, &WORDS)?;
 
     let mut job_token: Vec<CredentialName> = installations
         .iter()
