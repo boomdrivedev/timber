@@ -343,7 +343,7 @@ impl Keys {
 /// builds alike.
 fn public_good() -> Envelope {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../timber/tests/keyless/public_good_attestation.sigstore.json");
+        .join("../timber-command/tests/keyless/public_good_attestation.sigstore.json");
     let bundle: Value = serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
     let dsse = &bundle["dsseEnvelope"];
     let decode = |field: &Value| STANDARD.decode(field.as_str().unwrap()).unwrap();
@@ -443,6 +443,20 @@ fn write_every_case() {
         "unreadable-document",
         &[
             ("timber_d1.json", "no JSON\n".to_string()),
+            ("boom_d1.json", text(&keys.boom())),
+        ],
+        &trust,
+    );
+
+    // A document of a later format, beside one that reads.
+    let newer = json!({ "format": "boomdrive-export/2", "store": "timber_d1", "anchors": [] });
+    write_case(
+        "newer-format",
+        &[
+            (
+                "timber_d1.json",
+                format!("{}\n", serde_json::to_string_pretty(&newer).unwrap()),
+            ),
             ("boom_d1.json", text(&keys.boom())),
         ],
         &trust,
