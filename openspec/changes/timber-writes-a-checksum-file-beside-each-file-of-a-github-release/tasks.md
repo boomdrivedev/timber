@@ -17,7 +17,7 @@ in code says its point or names the claim that it rests on.
 
 ## 2. The proof by hand
 
-- [ ] 2.1 In `crates/timber-command/tests/end_to_end/live/github_release.rs`, let `released` and `kept` check that the release holds each output's `<output>.sha256` with the digest of its line, and say so in the module's comment. A person runs it with `moon run command:github-release`, since its token is a file that a person makes (`no-gate-check-needs-a-persons-sign-in`). Verify that it compiles and is clean, with the rest of the crate, with `sluice exec main -- moon run command:lint`, and mend what that names in the files this change touches.
+- [x] 2.1 In `crates/timber-command/tests/end_to_end/live/github_release.rs`, let `released` and `kept` check that the release holds each output's `<output>.sha256` with the digest of its line, and say so in the module's comment. A person runs it with `moon run command:github-release`, since its token is a file that a person makes (`no-gate-check-needs-a-persons-sign-in`). Verify that it compiles and is clean, with the rest of the crate, with `sluice exec main -- moon run command:lint`, and mend what that names in the files this change touches.
 
 ## 3. The spec
 
