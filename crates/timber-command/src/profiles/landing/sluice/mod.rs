@@ -7,12 +7,16 @@
 //! (timber-reads-each-landing-from-its-landing-commit-alone,
 //! timber-reads-sluice-and-moon-and-neither-knows-timber). No record that
 //! sluice keeps of the branch is read, neither on the remote nor in the
-//! host's files. The landing asks sluice to do nothing: it verifies no
-//! signature and signs nothing
+//! host's files. The landing verifies no signature and signs nothing
 //! (a-claim-counts-only-through-a-signer-the-policy-names,
 //! timber-signs-only-what-its-own-party-observed).
 //!
-//! With a remote bound, every operation opens with the remote's listing
+//! It asks sluice to do one thing, to run a check at a landed revision, by
+//! `sluice check` ([`asks`]), and only where a remote is bound, since
+//! sluice signs no result without one and only a signed result counts
+//! (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
+//!
+//! With a remote bound, every read opens with the remote's listing
 //! of each signer's run records, and for landed of the branch's head,
 //! fetches the objects it names in one fetch, and remakes the host's copy
 //! of each whole, so a copy is the listing as of one fetch and says when
@@ -26,6 +30,7 @@
 //! (absent-refused-and-unreadable-are-three-answers). With no remote
 //! bound, the repository's own branch is the landing.
 
+mod asks;
 mod commit;
 mod dsse;
 mod files;
@@ -89,8 +94,8 @@ use std::ffi::OsStr;
 use std::path::PathBuf;
 
 use timber_seams::{
-    Branch, Envelope, IsLanded, Landing, Read, Revision, Seam, SeamError, SeamResult, Source,
-    Verdict, Verdicts,
+    AsksAnswered, Branch, Check, Envelope, IsLanded, Landing, NoAsk, Read, Revision, Seam,
+    SeamError, SeamResult, Source, Verdict, Verdicts,
 };
 
 use super::copy::{Refs, HEADS};
@@ -125,6 +130,7 @@ pub struct Sluice {
     repository: PathBuf,
     remote: Option<String>,
     git: Tool,
+    sluice: Tool,
     /// Each run record read, by the signer whose ref holds it and its
     /// blob, kept for the life of the handle.
     records: RefCell<BTreeMap<(String, String), records::Record>>,
@@ -145,12 +151,14 @@ pub fn as_written(envelope: &Envelope) -> Vec<u8> {
 impl Sluice {
     /// sluice's landings of the repository at `repository`, on `remote`
     /// where one is bound and on the repository's own branches otherwise,
-    /// read with `git` as found on `PATH`.
+    /// read with `git` and asked for checks with `sluice`, each as found on
+    /// `PATH`.
     pub fn new(repository: impl Into<PathBuf>, remote: Option<String>) -> Sluice {
         Sluice {
             repository: repository.into(),
             remote,
             git: Tool::new("git", source()),
+            sluice: Tool::new("sluice", source()),
             records: RefCell::default(),
         }
     }
@@ -158,6 +166,12 @@ impl Sluice {
     /// git run as `program`.
     pub fn git_program(mut self, program: impl Into<PathBuf>) -> Sluice {
         self.git = Tool::new(program, source());
+        self
+    }
+
+    /// sluice run as `program`.
+    pub fn sluice_program(mut self, program: impl Into<PathBuf>) -> Sluice {
+        self.sluice = Tool::new(program, source());
         self
     }
 
@@ -342,6 +356,29 @@ impl Landing for Sluice {
             verdicts,
             read: opened.read,
         })
+    }
+
+    /// Asked of sluice by one run of `sluice check` ([`asks`]) at the
+    /// revision's whole commit, absent where the repository holds none;
+    /// refused with nothing run where no remote is bound, since sluice
+    /// signs no result there.
+    fn ask_checks(
+        &self,
+        branch: &Branch,
+        revision: &Revision,
+        checks: &[Check],
+    ) -> SeamResult<AsksAnswered> {
+        if self.remote.is_none() {
+            let why = asks::not_taken(revision, checks, NoAsk::Unsigned);
+            return Err(SeamError::refused(self.source(), why, None));
+        }
+        let ask = asks::Ask {
+            branch,
+            revision,
+            commit: &self.held_commit(revision)?,
+            checks,
+        };
+        ask.made(&self.sluice, &self.repository)
     }
 }
 

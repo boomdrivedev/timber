@@ -12,6 +12,7 @@
 use crate::scratch;
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 
 use scratch::gate::{Gate, SIGNER};
 use scratch::recorder::{remote_file, Ran, Recorder};
@@ -19,9 +20,15 @@ use scratch::{git_fails, moon_hash, moon_workspace, Scratch, Task, MAIN};
 use timber_command::profiles::landing::sluice::{as_written, Sluice};
 use timber_conformance::seams::landing::{self, LandingRig, Recorded};
 use timber_conformance::{run, Rig};
-use timber_seams::{Branch, IsLanded, Landing, Outcome, Read, Revision, SeamError, Verdict};
+use timber_seams::{
+    AskedCheck, Branch, IsLanded, Landing, Outcome, Read, Revision, SeamError, Verdict,
+};
 
 const SYSTEM: &str = "linux-x64";
+
+/// The stand-in for `sluice` that the rig's landing asks for checks, since
+/// the machine's own may be older than `sluice check` and would run them.
+const ASKED: &str = "sluice-asked";
 
 /// A scratch repository whose `main` sluice lands on the remote, the
 /// recorder of its landings, and the sluice landing over it.
@@ -35,7 +42,8 @@ impl SluiceRig {
     fn new() -> SluiceRig {
         let scratch = Scratch::new();
         let recorder = Recorder::new(&scratch.repo, true, &scratch.path().join("keys"));
-        let landing = Sluice::new(&scratch.repo.path, Some("origin".into()));
+        let landing = Sluice::new(&scratch.repo.path, Some("origin".into()))
+            .sluice_program(scratch.path().join(ASKED));
         SluiceRig {
             scratch,
             recorder,
@@ -108,6 +116,33 @@ impl LandingRig for SluiceRig {
     /// Each signer's results in one run record of the revision itself.
     fn checked(&self, revision: &Revision, results: &[Recorded]) {
         self.record(revision.as_str(), results);
+    }
+
+    fn runs_checks(&self) -> bool {
+        true
+    }
+
+    /// The stand-in written to print sluice's document of `answer`.
+    fn answers(&self, revision: &Revision, answer: &[AskedCheck]) {
+        let document = serde_json::json!({
+            "branch": MAIN,
+            "revision": revision,
+            "checks": answer,
+        });
+        let program = self.scratch.path().join(ASKED);
+        fs::write(
+            &program,
+            format!("#!/bin/sh\ncat <<'END'\n{document}\nEND\n"),
+        )
+        .unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// The stand-in removed, and the operating system's words for a program
+    /// that is not there.
+    fn cannot_be_asked(&self) -> String {
+        fs::remove_file(self.scratch.path().join(ASKED)).unwrap();
+        std::io::Error::from_raw_os_error(2).to_string()
     }
 
     /// A commit no landing made.

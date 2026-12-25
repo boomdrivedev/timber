@@ -418,6 +418,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path};
 
+use jiff::tz::TimeZoneDatabase;
 use serde::Deserialize;
 use sigstore_trust_root::TrustedRoot;
 use timber_seams::{
@@ -430,6 +431,7 @@ use timber_seams::{
     TargetProfile, TargetTable, Team, UnknownKey, WorkflowPolicy,
 };
 use toml::Spanned;
+use weir_cadence::Schedule;
 
 use declarations::{BuildTable, RawComponent, RawProjection, RawRule};
 use keys::{Keys, Unknown};
@@ -559,6 +561,9 @@ const UPSTREAM: &str = "[upstream]";
 /// takes prereleases, who may ask for it, and `followers_see`, the
 /// installations its followers see, as written until [`followers_of`]
 /// reads it (a-follow-carries-where-the-publisher-runs-each-version);
+/// `check_schedule` and `timezone`, when its checks are asked for, as
+/// written until [`check_times_of`] judges them, which nothing else reads
+/// (timber-asks-for-the-checks-that-a-channel-requires-of-a-version);
 /// `on_each_publish`, `held` and `on` are read only to refuse them; and
 /// `branches`, as written until [`pattern_of`] reads it, the branches
 /// whose merges move a channel pattern, which only a pattern's table
@@ -576,6 +581,8 @@ struct ChannelTable {
     held: Option<bool>,
     on: Option<bool>,
     followers_see: Option<toml::Value>,
+    check_schedule: Option<toml::Value>,
+    timezone: Option<toml::Value>,
     branches: Option<toml::Value>,
 }
 
@@ -1892,6 +1899,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
                     id.name
                 ));
             }
+            check_times_of(&full, &id.name, &keys, Some(to))?;
             lines.insert(id, (full, keys.require, followers_see));
             continue;
         }
@@ -1900,6 +1908,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
                 "{full} names approvers, and only a manual channel waits for an approval: no one approves a promotion of an auto channel, and any member that may claim a promotion signs a person's move of it (C.10)"
             ));
         }
+        check_times_of(&full, &id.name, &keys, moves.bound_to.as_ref())?;
         let origin = if table.givens.contains(id.name.as_str()) {
             Origin::Given
         } else {
@@ -2585,6 +2594,59 @@ fn followers_of(
         }
     }
     Ok(seen)
+}
+
+/// The form a channel's `timezone` takes, as an answer that refuses one
+/// says it.
+const ZONE_FORM: &str = "write an IANA name such as \"America/New_York\", or leave it out for UTC";
+
+/// The times that the checks of the channel `name` are asked for, as its
+/// table `table` writes them in `check_schedule` and `timezone`, held to
+/// their form and to a channel that can have them, and then dropped:
+/// nothing of how the channel moves reads them, and timber starts nothing
+/// by them
+/// (timber-asks-for-the-checks-that-a-channel-requires-of-a-version). A
+/// schedule is five-field cron, as weir's cadence reads it; a zone is one
+/// that timber's own copy of the time zone database names, never the
+/// machine's, so each host and the page answer one file alike, and
+/// `Etc/Unknown`, which stands for no zone, is none; and a
+/// channel that promotes from no other, `bound_to` none, takes a version
+/// before any channel holds it, so it has no version to check at a time.
+/// Anything else is the words that make the file unreadable, naming the
+/// table, the key and what was written.
+fn check_times_of(
+    table: &str,
+    name: &ChannelName,
+    keys: &ChannelTable,
+    bound_to: Option<&ChannelName>,
+) -> Result<(), String> {
+    if let Some(written) = &keys.check_schedule {
+        let refused = match written.as_str() {
+            Some(text) => Schedule::parse(text).err().map(|why| why.to_string()),
+            None => Some("it is no text, such as \"0 2 * * *\" for 02:00 each day".into()),
+        };
+        if let Some(why) = refused {
+            return Err(format!(
+                "{table} names check_schedule = {written}, which is no five-field cron: {why}"
+            ));
+        }
+        if bound_to.is_none() {
+            return Err(format!(
+                "{table} names check_schedule, and {name} promotes from no other channel: name that channel in bound_to, or take check_schedule out"
+            ));
+        }
+    }
+    if let Some(written) = &keys.timezone {
+        let zone = written
+            .as_str()
+            .and_then(|text| TimeZoneDatabase::bundled().get(text).ok());
+        if zone.is_none_or(|zone| zone.is_unknown()) {
+            return Err(format!(
+                "{table} names timezone = {written}, and no time zone has that name: {ZONE_FORM}"
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// A target's settings as `target.<adapter>` of the table `table` writes

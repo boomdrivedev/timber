@@ -2556,7 +2556,7 @@ fn refused_for_both(world: &World, answer: SeamResult<impl std::fmt::Debug>) {
         ]
     );
     assert!(
-        words.contains("timber test lib@0.2.0 --for stable"),
+        words.contains("timber qualify 0.2.0 --for stable --component lib"),
         "{words}"
     );
     let refusals = world.fakes.drive_store.refusals_recorded();

@@ -4181,3 +4181,90 @@ fn a_soak_by_another_installations_signer() {
         }])
     );
 }
+
+// Requirement: A channel names the times that its checks are asked for
+
+/// The project of the rule's example: `live`, bound to `beta`, requiring
+/// two checks of `ci`, with `times` among its keys.
+fn live(times: &str) -> String {
+    format!(
+        "[signers.ci]\nssh = \"{LAPTOP_KEY}\"\nkinds = [\"verdict\"]\n\n\
+         [channels.live]\nbound_to = \"beta\"\npolicy = \"manual\"\n{times}\
+         require = [\n\
+         {{ kind = \"check\", check = \"shop:load-test\", signers = [\"ci\"] }},\n\
+         {{ kind = \"check\", check = \"shop:accessibility\", signers = [\"ci\"] }},\n\
+         ]\n"
+    )
+}
+
+/// A channel bound to another names when its checks are asked for, in a
+/// time zone or in none, and is answered as it is without the two keys:
+/// the same channels, and the same policy for it
+/// (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
+#[test]
+fn a_channels_check_schedule_changes_nothing_of_how_it_moves() {
+    let repo = Repo::new();
+    let answers = |times: &str| {
+        let at = repo.at(&live(times));
+        let audience = Audience::Channel(id(None, "live"));
+        let listed = repo.policy().listed(&at).unwrap();
+        let required = repo.policy().policy_for(&at, &audience).unwrap();
+        (listed, required)
+    };
+    let without = answers("");
+    assert!(
+        without.0.contains(&bound(manual(id(None, "live")), "beta")),
+        "{:?}",
+        without.0
+    );
+    for times in [
+        "check_schedule = \"0 2 * * *\"\ntimezone = \"America/New_York\"\n",
+        "check_schedule = \"30 1,13 * * MON-FRI\"\n",
+        "timezone = \"UTC\"\n",
+    ] {
+        assert_eq!(answers(times), without, "{times}");
+    }
+}
+
+/// The given `stable` is bound to `beta` with no word of the file's, so a
+/// table that names `check_schedule` alone is read for it.
+#[test]
+fn a_channels_check_schedule_stands_on_a_given_that_writes_no_binding() {
+    let repo = Repo::new();
+    let at = repo.at("[channels.stable]\ncheck_schedule = \"0 2 * * *\"\n");
+    assert_eq!(repo.policy().listed(&at), Ok(givens(None)));
+}
+
+/// A table that names `check_schedule` alone is a channel's own and no
+/// component's: `edge` is refused by its name, for being bound to none.
+#[test]
+fn a_channels_check_schedule_alone_makes_a_channels_table() {
+    let repo = Repo::new();
+    let at = repo.at("[channels.edge]\ncheck_schedule = \"0 2 * * *\"\n");
+    let refused = repo.policy().listed(&at).unwrap_err().to_string();
+    assert!(
+        refused.contains("[channels.edge] names check_schedule, and edge promotes from no other"),
+        "{refused}"
+    );
+}
+
+/// A line under a channel that an installation makes may name both keys,
+/// and the channel moves as its installation's words say.
+#[test]
+fn a_channels_check_schedule_stands_on_a_line_under_a_made_channel() {
+    let repo = Repo::new();
+    let installations = "[installations.us]\nchannel = \"stable\"\n\n\
+                         [installations.eu]\nchannel = \"stable\"\nafter = [\"us\"]\n\n";
+    let without = repo.at(installations);
+    let with = repo.at(&format!(
+        "{installations}[channels.eu]\ncheck_schedule = \"0 2 * * *\"\ntimezone = \"Europe/Berlin\"\n"
+    ));
+    let listed = repo.policy().listed(&with).unwrap();
+    assert!(
+        listed
+            .iter()
+            .any(|channel| channel.channel == id(None, "eu")),
+        "{listed:?}"
+    );
+    assert_eq!(repo.policy().listed(&without), Ok(listed));
+}

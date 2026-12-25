@@ -467,6 +467,41 @@ fn signers() -> impl Strategy<Value = Vec<SignerId>> {
     prop::collection::vec(signer(), 0..3)
 }
 
+/// A landing's answer to an ask for checks.
+pub(crate) fn asks_answered() -> impl Strategy<Value = AsksAnswered> {
+    use proptest::option::of;
+    let state = || {
+        prop_oneof![
+            Just(AskState::Running),
+            of(words()).prop_map(|why| AskState::Waiting { why }),
+            Just(AskState::Passed),
+            of(words()).prop_map(|why| AskState::Failed { why }),
+        ]
+    };
+    let asked = (check(), state()).prop_map(|(check, state)| AskedCheck { check, state });
+    (word(), prop::collection::vec(asked, 1..3)).prop_map(|(profile, checks)| AsksAnswered {
+        by: Source::new(Seam::Landing, profile),
+        checks,
+    })
+}
+
+/// An ask for checks that was not taken.
+pub(crate) fn not_asked() -> impl Strategy<Value = Why> {
+    let because = prop_oneof![
+        Just(NoAsk::NoAct),
+        Just(NoAsk::Unsigned),
+        Just(NoAsk::CiJob),
+        Just(NoAsk::Refused),
+    ];
+    (revision(), prop::collection::vec(check(), 1..3), because).prop_map(
+        |(revision, checks, because)| Why::NotAsked {
+            revision,
+            checks,
+            because,
+        },
+    )
+}
+
 /// Every refusal the seams answer, each with its fields generated.
 pub(crate) fn why() -> impl Strategy<Value = Why> {
     use proptest::option::of;
@@ -542,6 +577,7 @@ pub(crate) fn why() -> impl Strategy<Value = Why> {
         }),
         prop::collection::vec(component(), 0..3)
             .prop_map(|declared| Why::WhichComponent { declared }),
+        not_asked(),
         (output(), build()).prop_map(|(output, build)| Why::NotInStore { output, build }),
         (repository(), repository()).prop_map(|(from, to)| Why::RootMoved { from, to }),
         Just(Why::Said),

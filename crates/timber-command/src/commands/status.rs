@@ -37,7 +37,7 @@ use timber_core::{
 };
 use timber_seams::{
     AppliedBy, Branch, ChannelName, CloudSync, ComponentName, Digest, InstallationName, Promotion,
-    Read, SeamError, SeamResult, StoreSync,
+    Read, SeamError, SeamResult, Standing, StoreSync,
 };
 
 use crate::commands::now;
@@ -421,8 +421,9 @@ fn channel(out: &mut dyn Write, channel: &ChannelStatus, width: usize) -> io::Re
 /// How each check a channel requires stands, under its line: the newest
 /// version it can take and the revision, with when the landing's results
 /// were fetched and its words beneath where it answered as last fetched;
-/// then a line for each check, passed, failed or missing, with its signer;
-/// or the checks' own answer. Nothing where the channel requires none
+/// then a line for each check, passed, failed or missing, with its signer,
+/// a missing one's ending in the command that asks for it; or the checks'
+/// own answer. Nothing where the channel requires none
 /// (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
 fn checks(out: &mut dyn Write, indent: &str, channel: &ChannelStatus) -> io::Result<()> {
     let checks = match &channel.checks {
@@ -446,7 +447,11 @@ fn checks(out: &mut dyn Write, indent: &str, channel: &ChannelStatus) -> io::Res
         }
     }
     for check in &checks.checks {
-        writeln!(out, "{indent}  {check}")?;
+        write!(out, "{indent}  {check}")?;
+        if let (Standing::Missing { .. }, Some(ask)) = (&check.standing, &checks.ask) {
+            write!(out, ": {ask}")?;
+        }
+        writeln!(out)?;
     }
     Ok(())
 }

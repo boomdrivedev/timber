@@ -1078,19 +1078,22 @@ same way as the policy for one channel, so the two never disagree
 
 #### Checks a channel requires of a version
 
-An entry of the kind `check` requires a check of the version itself, such
-as the slow tests that no merge waits for:
+An entry of the kind `check` requires a check of the version itself. Here
+a shop's `live` takes a version once a load test and an accessibility test
+passed on it:
 
 ```toml
-[signers.forge]             # the build pool, whose results count
+[signers.ci]                # the build pool, whose results count
 workflow = "https://github.com/acme/shop/.github/workflows/sluice.yml@refs/heads/main"
 kinds = ["verdict"]
-checks = ["cli:test-tools", "cli:test-e2e"]
+checks = ["shop:load-test", "shop:accessibility"]
 
-[channels.stable]           # the slow tests passed at the version's revision
+[channels.live]
+bound_to = "beta"
+policy = "manual"
 require = [
-  { kind = "check", check = "cli:test-tools", signers = ["forge"] },
-  { kind = "check", check = "cli:test-e2e", signers = ["forge"] },
+  { kind = "check", check = "shop:load-test", signers = ["ci"] },
+  { kind = "check", check = "shop:accessibility", signers = ["ci"] },
 ]
 ```
 
@@ -1123,16 +1126,18 @@ check, and exits 1. Take the entry out of the policy until you run a
 timber that can keep it.
 
 `timber status` shows, under the line of each channel that requires
-checks, how each one stands, `passed` or `failed` by its signer, or
-`missing`:
+checks, how each one stands: `passed` or `failed` by its signer, or
+`missing`, with the command that asks for it:
 
 ```text
-  stable  0.41.0 (sha256:…), manual, bound to beta
-            checks required of 0.42.0 at 4f2a9c1…:
-              check cli:test-tools passed by forge
-              check cli:test-e2e missing (counted from forge)
-              check cli:test-perf failed by forge
+  live  2.3.0 (sha256:…), manual, bound to beta
+          checks required of 2.4.0 at 4f1c9ae…:
+            check shop:load-test passed by ci
+            check shop:accessibility missing (counted from ci): timber qualify 2.4.0 --for live
 ```
+
+It says passed, failed or missing, and never that a check runs. A
+repository that declares components gets the command with `--component`.
 
 They are the checks of the newest version the channel can take: for a
 channel bound to another, the newest by semantic version that the other
@@ -1140,8 +1145,90 @@ channel ever moved to, and for a channel bound to none, the newest that
 its component published. The revision is the one the record of its
 publish names. Where the landing's remote does not answer, the results
 are shown as last fetched, with when and the remote's words, though no
-move counts them. With `--json` the channel carries them as `checks`; a
-channel that requires no check carries none.
+move counts them. The results that the channel's newest move counted keep
+counting, where an apply would count that move too. With `--json` the
+channel carries them as `checks`, the command as `ask`; a channel that
+requires no check carries none.
+
+##### Asking for the checks
+
+`timber qualify` compares a version with the checks that a channel
+requires, and asks the merge queue to run each one that is missing:
+
+```console
+$ timber qualify 2.4.0 --for live
+shop 2.4.0 at 4f1c9ae… needs 2 checks for live
+  shop:load-test      passed by ci
+  shop:accessibility  missing; asked of sluice, running
+drive local
+```
+
+It waits for none. What the queue answers, that a check runs, waits,
+passed or failed, is not a result: the check stays missing until its
+signer recorded a pass at the version's revision. Run the command again
+to see how the checks stand.
+
+- **A failed check is not asked for.** Its failure stands at that
+  revision, and no later pass there undoes it. The line says that the
+  version cannot meet it, and a later version starts with no check passed.
+  Each missing one is asked for all the same, since you named the version.
+- **`--due` takes the newest version** in place of one that you name: the
+  one whose checks `timber status` shows for the channel. It asks for
+  nothing where a check of that version failed, or where each one passed.
+- **`--component <name>`** names the component, and is needed only where
+  the repository declares several.
+- **It is refused where nothing can run a check:** in a CI job, on a plain
+  git branch, with sluice where the landing names no remote, and where the
+  queue refuses the ask, with the queue's words. The refusal names each
+  check that was missing. With sluice, the host's `sluice` must have the
+  command `sluice check`.
+- **The exit** is 0 where a check failed as where each passed, and 1 for a
+  refusal. The command records nothing and signs nothing.
+
+##### When the checks are asked for
+
+A channel can say when its checks are asked for, beside the checks:
+
+```toml
+[channels.live]
+bound_to = "beta"
+policy = "manual"
+check_schedule = "0 2 * * *"      # 02:00 each night
+timezone = "America/New_York"
+require = [
+  { kind = "check", check = "shop:load-test", signers = ["ci"] },
+  { kind = "check", check = "shop:accessibility", signers = ["ci"] },
+]
+```
+
+| key | what it takes | where it is left out |
+|---|---|---|
+| `check_schedule` | the times that the channel's checks are asked for, in five-field cron: minute, hour, day of month, month, day of week | the checks run when someone asks |
+| `timezone` | the time zone of those times, by its IANA name | UTC |
+
+One schedule holds for all of the channel's checks, since the channel
+takes a version only where each check passed on that one version.
+
+The two keys start nothing by themselves. timber holds no clock: run
+`timber qualify --due --for live` on a schedule of your own. A line of a
+host's crontab does it, in the checkout, at the times of that host's own
+clock:
+
+```text
+0 2 * * *  cd /srv/shop && timber qualify --due --for live
+```
+
+A repository that declares several components has one line for each, with
+`--component`.
+
+timber refuses the file where:
+
+- the times are no five-field cron: `@daily`, six fields, or an hour of
+  25;
+- no time zone has that name;
+- `check_schedule` stands on a channel that is bound to no other: such a
+  channel takes each version first, so no channel before it holds one to
+  check.
 
 ### A change of who signs
 
@@ -1497,16 +1584,16 @@ appends nothing, and asked again it answers the same move but for its
 moment.
 
 A version that lacks a check is refused with the command that asks for
-it, here of the component `cli`:
+it, here of the component `shop`:
 
 ```text
-the policy (bound) refused: 0.42.0 at 4f2a9c1… does not meet each check that cli/stable requires: check cli:test-e2e missing (counted from forge), check cli:test-perf failed by forge; ask for what is missing with `timber test cli@0.42.0 --for stable`
+the policy (bound) refused: 2.4.0 at 4f1c9ae… does not meet each check that shop/live requires: check shop:accessibility missing (counted from ci); ask for what is missing with `timber qualify 2.4.0 --for live --component shop`
 drive local
 ```
 
-A repository that declares no component names the version alone, as in
-`timber test 0.42.0 --for stable`. timber starts no check by itself.
-Where every check not met has failed, the refusal gives no command: that
+A repository that declares no component gets the command without
+`--component`. A promote starts no check by itself (see Checks a channel
+requires of a version above). Where every check not met has failed, the refusal gives no command: that
 version cannot meet them, and a later version starts with no check
 passed. A move that is recorded names each result it counted, and a
 deploy keeps those results: a failure recorded after the move, or a
