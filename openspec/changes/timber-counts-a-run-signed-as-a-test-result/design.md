@@ -140,6 +140,11 @@ which one it is does not matter to timber.
   match by the platform would find none of them. If sluice names the platform
   after the `@` instead, each replay across the two forms loses its pass. This
   is the point on which the two plans must agree first.
+- **The executor's `system` is not compared with it.** Where the two differ,
+  timber reads the subjects' alone, and the refusal of such a record is
+  sluice's. This is safe: the system that a pass counts for comes from the
+  subject's name, which is signed. The executor's word can neither move a pass
+  to another system nor give a replay a pass that it does not have.
 - **The platform is not asked for.** The accepted rule makes sluice write it, and
   sluice's own reader holds a record to that. timber counts nothing with it, and
   a publish that stops over a word that nothing reads helps nobody. Today's
@@ -172,11 +177,30 @@ replays that can come apart.
 
 `record` then runs `files::subjects` over the `Run`, as for the old form, and
 compares the names and digests with the statement's. So a file's name, digest,
-order and check, and the word of the push, are held by the code of today.
+digest and check, and the word of the push, are held by the code of today.
 `Files` and `Pushed` stay private to `files.rs`, which gains the one way to make
-`Files` from names and digests. `record` reads the predicate as JSON first and
-picks the reader by the statement's type, so another type is told as another
-type and never as a bad shape.
+`Files` from subjects. It takes a check's files one by one, in the order in
+which they stand, and names a file that comes twice or out of order.
+
+`record` reads `predicateType` alone first, then hands the whole payload to the
+reader of that type, so another type is told as another type and never as a bad
+shape.
+
+- **sluice's own form has a module of its own, `own.rs`**, with the one typed
+  read of the whole payload that timber has had for it. Its results, its refusals
+  and their places in the payload stay the same, byte for byte. Its structs keep
+  their names, since the parser's words hold them. Where `predicateType` does not
+  read, this reader says what is wrong with the payload.
+- **A Test Result is read typed too**, with no `serde_json::Value` between the
+  bytes and what is judged. A `Value` keeps the last of two members of one name,
+  and a pass could then stand on a member that a second one contradicts. A
+  derived struct also reads a list of its members, and an `Option` reads a null
+  as left out, so each object is read from an object alone, and each member that
+  may be left out is held to its shape where it stands.
+- **An entry of `configuration` and a mark are kept as the bytes that they are**,
+  by `serde_json`'s `raw_value`. An entry's name is read first, and an entry of
+  another name is passed over whatever its shape. The mark is judged where the
+  refusal can name its subject.
 
 ### 5. What a refusal says
 
@@ -197,6 +221,14 @@ stand there:
 - `<list> names <name>, which is no check's subject`
 - `warnedTests names <name>, and a check must be in passedTests or failedTests`
 - `result is <word>, and must be <PASSED|FAILED>, as failedTests names <a|no> check`
+- `<check> names the file <name> twice, and must name it once`
+- `<check> names the file <name> after <name>, and must name its files in the byte order of their names`
+- `<the subject <name>|the entry executor> has <replayed|pushed> <value>, and it must be true or false`
+- `the envelope holds no Test Result: <the parser's words and the place>`, for a
+  member that stands twice or has another shape
+- `the entry <combination|executor> is not a Test Result's: <the parser's words>`
+- `an entry of configuration does not read: <the parser's words>`, for an entry
+  that gives its name twice
 
 An empty system prints as `""`. The refusals of files keep their words.
 

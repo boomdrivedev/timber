@@ -17,6 +17,9 @@ names a test passes only where it reports that test as run.
 - [x] 1.7 Refuse a check with no outcome, a replay in a list, a check in both lists or twice in one, and a listed name that is no check's subject, in design 5's words. A new test runs each case. Check: `moon run command:test-files -- --lib profiles::landing::sluice::test_result::tests::each_check_passed_failed_or_was_replayed`
 - [x] 1.8 Refuse a `result` that disagrees with `failedTests`, a `result` of `WARNED` and a name in `warnedTests`, in design 5's words. A new test runs each case, and reads a run of replays alone with `PASSED`. Check: `moon run command:test-files -- --lib profiles::landing::sluice::test_result::tests::the_result_agrees_with_the_lists`
 - [x] 1.9 Hold a Test Result's files to `files::subjects` (design 4). A new test runs a file before any check, a file of a failed check and of a replayed one, a file named for another key, two files out of the byte order of their names, files with no `pushed`, and `pushed` with no file. Check: `moon run command:test-files -- --lib profiles::landing::sluice::test_result::tests::a_test_results_files_are_held_to_the_same_rules`
+- [ ] 1.10 Read sluice's own form in a module of its own, `own.rs`, by one typed read of the whole payload, and have `record` read `predicateType` alone first and pick the reader by it (design 4). New tests hold the refusals, their places and the odd records that read, in the words of the reader at `5d3f009d2`. Check: `moon run command:test-files -- --lib profiles::landing::sluice::own::`
+- [ ] 1.11 Read a Test Result typed, each object from an object alone and each member once (design 4), with `raw_value` of `serde_json` turned on in the crate. New tests run a member that stands twice, one of another shape, a list and a null among them, and what is passed over in any shape. Check: `moon run command:test-files -- --lib profiles::landing::sluice::test_result::`
+- [ ] 1.12 Name the check and the file where a Test Result gives a file twice or out of the order of the names, in design 5's words. Check: `moon run command:test-files -- --lib profiles::landing::sluice::test_result::tests::a_test_results_files_are_held_to_the_same_rules`
 
 ## 2. What counts
 
@@ -27,3 +30,4 @@ names a test passes only where it reports that test as run.
 
 - [x] 3.1 In `site/src/content/docs/guides/integrations/landings.mdx`, say in sluice's row that a signed result is in-toto's Test Result or sluice's own form of before, that both count alike, and that a replay is marked on its subject. Speak of any project. Check: `moon run site:build`
 - [x] 3.2 Format the crate with `cargo fmt` and fix what its lint names. Check: `moon run command:lint`
+- [ ] 3.3 Format and lint the crate again with the readers of 1.10 to 1.12 in it. Check: `moon run command:lint`

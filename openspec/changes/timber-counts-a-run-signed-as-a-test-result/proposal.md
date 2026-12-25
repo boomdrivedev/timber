@@ -38,6 +38,9 @@ after.
   system.
 - A Test Result that says two things of one check, or names a check and no
   outcome, is unreadable. The refusal names the record and what it must hold.
+- A Test Result in which a member that timber reads stands twice, or has
+  another shape than its own, is unreadable. sluice's own form keeps each
+  answer and each refusal that it has today.
 - A record of any other type stays unreadable, and the refusal names the two
   types that timber reads.
 - The site's page on landings names both forms.
@@ -69,6 +72,7 @@ None.
 - `crates/timber-command`: the sluice landing profile alone,
   `src/profiles/landing/sluice/`.
 - `site`: `src/content/docs/guides/integrations/landings.mdx`.
-- No seam, claim, stored event, setting, command or dependency changes.
+- No seam, claim, stored event, setting, command or dependency changes. The
+  crate turns on `raw_value`, a feature of the `serde_json` that it has.
 - sluice, sluice-action and boomdrive-cloud have lines of their own to change,
   which design.md names with the order.

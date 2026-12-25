@@ -62,6 +62,55 @@ missing or doubled. Any other entry SHALL be passed over.
 - **WHEN** the record lies under a landing's combination and its Test Result names another commit
 - **THEN** it gives no verdict of that landing
 
+### Requirement: A Test Result gives each member once
+
+A Test Result in which a member that timber reads stands twice SHALL be
+unreadable, naming the record and the member. This holds in the statement,
+a subject, its digest and its annotations, in the predicate, and in an
+entry `combination` or `executor`, its digest and its annotations. An entry
+of `configuration` that gives its name twice SHALL be unreadable too. What
+timber passes over MAY stand twice.
+
+#### Scenario: A replay marked true and false
+
+- **WHEN** a subject's `annotations` hold `replayed` true and then `replayed` false
+- **THEN** the record is unreadable, naming `replayed`
+
+#### Scenario: Two lists of failed checks
+
+- **WHEN** the predicate gives `failedTests` with `cli:lint@linux-x64`, and then `failedTests` again
+- **THEN** the record is unreadable, naming `failedTests`
+
+#### Scenario: Two commits of one combination
+
+- **WHEN** the digest of `combination` gives `gitCommit` twice
+- **THEN** the record is unreadable, naming `gitCommit`
+
+### Requirement: Each member of a Test Result has its own shape
+
+Each member of a Test Result that timber reads SHALL have its own shape
+where it stands. The `annotations` of a subject and of the `executor` SHALL
+be an object, and `replayed` and `pushed` SHALL be true or false. A list in
+the place of an object, and a null in the place of any of them, SHALL make
+the record unreadable, naming the record. What timber does not read SHALL be
+passed over whatever its shape, an entry of `configuration` of another name
+among it.
+
+#### Scenario: Annotations that are a list
+
+- **WHEN** a subject's `annotations` are the list `[true]`
+- **THEN** the record is unreadable, saying that an object must stand there
+
+#### Scenario: A mark that is null
+
+- **WHEN** the subject `site:archive@linux-x64` has `replayed` null
+- **THEN** the record is unreadable, naming that subject and saying that `replayed` must be true or false
+
+#### Scenario: An entry of another name
+
+- **WHEN** `configuration` also holds an entry named `runner` whose `digest` is a number and whose `annotations` are a list
+- **THEN** the record reads as it does without that entry
+
 ### Requirement: Each check of a Test Result is a subject on one system
 
 Each check of a Test Result SHALL be a subject named `<check>@<system>`,
@@ -156,6 +205,16 @@ unreadable, naming the record and the file or the check.
 
 - **WHEN** a file follows `cli:test@linux-x64`, which `failedTests` names
 - **THEN** the record is unreadable, naming `cli:test` and the file
+
+#### Scenario: A file named twice
+
+- **WHEN** two subjects after `cli:build@linux-x64` are the same file's
+- **THEN** the record is unreadable, naming `cli:build` and that file
+
+#### Scenario: Files out of order
+
+- **WHEN** two files of `cli:build@linux-x64` are not in the byte order of their names
+- **THEN** the record is unreadable, naming `cli:build` and both files
 
 #### Scenario: Files with no word of the push
 
