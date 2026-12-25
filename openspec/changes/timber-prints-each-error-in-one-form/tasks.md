@@ -41,20 +41,21 @@ design where the code has moved.
 - [x] 4.2 Give the new forms to the tests in `src/commands/serve/`, with an `error_form_` test that a question that does not read is answered with an `error` that names `drive`, and that the connection answers the next one. Verify with `sluice exec main -- moon run cli:test-files -- --lib commands::serve::`.
 - [x] 4.3 In `site/src/content/docs/guides/integrations/surfaces.mdx`, correct the one answer form, the times, the table of `breaking`, the `hello` and "from protocol 8 on". Verify with `sluice exec main -- moon run site:build`.
 - [x] 4.4 Give the new forms to the tests of `crates/timber/tests/end_to_end/` that read a time, `serve.rs`, `prune.rs`, `herdr_documents.rs` and `status_across_machines.rs`, and to those that read an error: `adapter.rs`, `cargo_served.rs`, `credentials.rs`, `npm_served.rs`, `push_after_landing.rs` and `status_across_machines.rs`, and any that `grep -rnE '"(absent|refused|unreadable)"' crates/timber/tests` finds beside them. Verify that they build and lint with `sluice exec main -- moon run cli:lint`, and mend what it names in `crates/timber`.
-- [ ] 4.5 Run the test that reads an error across two machines with `sluice exec main -- moon run cli:test-files -- --features tools --test end_to_end status_across_machines::`.
-- [ ] 4.6 Run the tests of the push that reads one with `sluice exec main -- moon run cli:test-files -- --features tools --test end_to_end push_after_landing::`.
+- [x] 4.5 Run the test that reads an error across two machines with `sluice exec main -- moon run cli:test-files -- --features tools --test end_to_end status_across_machines::`.
+- [x] 4.6 Run the tests of the push that reads one with `sluice exec main -- moon run cli:test-files -- --features tools --test end_to_end push_after_landing::`.
+- [x] 4.7 Run the other tests of 4.4 that read an error or a time with `sluice exec main -- moon run cli:test-files -- --features tools --test end_to_end -- serve:: prune:: adapter:: credentials:: cargo_served:: npm_served::`. Two of them fail on macOS before this change: mend their port and the length of their socket's path.
 
 ## 5. The plugin for herdr
 
-- [ ] 5.1 Write the binary's documents again with `TIMBER_HERDR_DOCS=write`, and give the new forms by hand to the errors and the times in `plugins/herdr/tests/docs/kinds/` and `unreadable/`, one with a `next`. Verify with `sluice exec main -- moon run cli:test-files -- --features tools --test end_to_end herdr_documents::`.
-- [ ] 5.2 In `plugins/herdr/lib/words.jq` and `bin/status.sh`, read `error` and show `kind`, `message` and `next` (design 7), and read each time as text by its new name (design 9). Write the frames again with `TIMBER_HERDR_FRAMES=write` and read each difference. In `tests/run.sh`, correct the lines that expect the old words, and test an error with a command, one with none, a kind that is not known, and a document in another form. Say in the plugin's `README.md` what an error shows. Verify with `sluice exec main -- moon run plugin-herdr:test-sh`.
-- [ ] 5.3 Verify the same under dash with `sluice exec main -- moon run plugin-herdr:test-dash`.
+- [x] 5.1 Write the binary's documents again with `TIMBER_HERDR_DOCS=write`, and give the new forms by hand to the errors and the times in `plugins/herdr/tests/docs/kinds/` and `unreadable/`, one with a `next`. Verify with `sluice exec main -- moon run cli:test-files -- --features tools --test end_to_end herdr_documents::`.
+- [x] 5.2 In `plugins/herdr/lib/words.jq` and `bin/status.sh`, read `error` and show `kind`, `message` and `next` (design 7), and read each time as text by its new name (design 9). Write the frames again with `TIMBER_HERDR_FRAMES=write` and read each difference. In `tests/run.sh`, correct the lines that expect the old words, and test an error with a command, one with none, a kind that is not known, and a document in another form. Say in the plugin's `README.md` what an error shows. Verify with `sluice exec main -- moon run plugin-herdr:test-sh`.
+- [x] 5.3 Verify the same under dash with `sluice exec main -- moon run plugin-herdr:test-dash`.
 
 ## 6. The reference page
 
-- [ ] 6.1 Write `site/src/content/docs/reference/errors.mdx` and its group in the sidebar of `site/astro.config.mjs` (design 8), name the page in `site/README.md`, and link to it from `integrations/surfaces.mdx`. The words and examples speak of any project. Verify with `sluice exec main -- moon run site:build`.
-- [ ] 6.2 In `site/scripts/pages.mjs`, add the fault `errors` for the page `reference/errors/index.html`, and test it in `pages.test.mjs` on a small page that lacks `unreadable`, one that lacks a code, and the built page. Verify with `sluice exec main -- moon run site:test`.
-- [ ] 6.3 Verify that the change's specs still archive with `sluice exec main -- moon run root:changes`.
+- [x] 6.1 Write `site/src/content/docs/reference/errors.mdx` and its group in the sidebar of `site/astro.config.mjs` (design 8), name the page in `site/README.md`, and link to it from `integrations/surfaces.mdx`. The words and examples speak of any project. Verify with `sluice exec main -- moon run site:build`.
+- [x] 6.2 In `site/scripts/pages.mjs`, add the fault `errors` for the page `reference/errors/index.html`, and test it in `pages.test.mjs` on a small page that lacks `unreadable`, one that lacks a code, and the built page. Verify with `sluice exec main -- moon run site:test`.
+- [x] 6.3 Verify that the change's specs still archive with `sluice exec main -- moon run root:changes`.
 
 ## Workflow follow-up
 
