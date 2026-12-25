@@ -228,11 +228,12 @@ name no provider's variable
 
 ### Requirement: The job sets each GitHub release's credential to its own token
 
-After each sign-in, the job SHALL set, in order by name, each credential
-that a `github_release` target applied in `github-actions` names, as
-`${{ github.token }}`, the job's own token. It SHALL name no other
-credential, and the answer SHALL name each installation applied in CI with
-the keys that its place holds and the credentials that are the job's token
+After each sign-in, the job SHALL set, in order by name, each credential of
+a `github_release` target applied in `github-actions`, and
+`TIMBER_GITHUB_TOKEN` where timber's `github` is told of a deploy that runs
+there, as `${{ github.token }}`, the job's own token. It SHALL name no other
+credential. The answer SHALL name each installation applied in CI with the
+keys that its place holds and the credentials that are the job's token
 (`timber-gets-each-credential-through-secretspec@0b5dbea34b20`).
 
 #### Scenario: One installation's place
@@ -259,6 +260,16 @@ the keys that its place holds and the credentials that are the job's token
 
 - **WHEN** `[integrations.github]` holds `releases.cli` and `releases.web`, each run by `github-actions` and naming no `credential`
 - **THEN** the job sets `TIMBER_GITHUB_TOKEN: ${{ github.token }}` once, and the answer names `github` of `cli` and `github` of `web`, each with `TIMBER_GITHUB_TOKEN` as the job's token
+
+#### Scenario: GitHub told of a deploy
+
+- **WHEN** `[integrations.github]` names `deployments = true` and `credential = "DEPLOYS"`, and `site/production` is run by `ci = "github-actions"`
+- **THEN** the job sets `TIMBER_GITHUB_TOKEN: ${{ github.token }}` once and holds no `DEPLOYS`, and the answer names `production` of `site` with `TIMBER_GITHUB_TOKEN` as the job's token
+
+#### Scenario: Another tool told of a deploy
+
+- **WHEN** `[integrations.tracker]` names `deployments = true` and `credential = "TRACKER"`, and `site/production` is run by `ci = "github-actions"`
+- **THEN** the workflow holds no `TRACKER`, and the answer names `production` of `site` with `TRACKER` in its place
 
 ### Requirement: The workflow says that it is written from the policy beside it
 
