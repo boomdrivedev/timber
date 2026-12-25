@@ -918,9 +918,18 @@ require = [
 ]
 ```
 
-A soak time is a whole number from 1 and `m`, `h` or `d`, such as
-`30m`, `48h` or `2d`, a day 24 hours, and is shown as written; `48`,
-`0h` or `1w` is unreadable naming the table and the value. A `report`
+A soak time is a length of time, which every key of the file writes the
+same way: a whole number and one unit, `s`, `m`, `h`, `d`, a day of 24
+hours, or `w`, a week of 7 days, such as `90s`, `48h` or `1w`. A soak time
+is `1s` or more with no greatest time, and is shown as written. A value of
+another form is refused with the one to write, so an hour and a half is
+`90m`:
+
+```text
+[channels.stable] soak_time: `1h30m` has more than one part: write `90m`
+```
+
+A `report`
 naming no `soak_time` is unreadable naming the table, the report and
 `soak_time`: an installation's report is required as a soak, or by the
 channel an `after` makes. The installation a test or a soak names is

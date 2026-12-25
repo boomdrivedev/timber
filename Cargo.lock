@@ -8779,6 +8779,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "weir-duration",
  "zeroize",
 ]
 
@@ -9871,6 +9872,11 @@ dependencies = [
  "weir-sign",
  "zeroize",
 ]
+
+[[package]]
+name = "weir-duration"
+version = "0.0.0"
+source = "git+https://github.com/boomdrivedev/weir?rev=b3a12ed09e39a29def2a326c390894f74bc5ea65#b3a12ed09e39a29def2a326c390894f74bc5ea65"
 
 [[package]]
 name = "weir-git-tree"

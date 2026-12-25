@@ -661,7 +661,7 @@ jobs:
 
     // Requirement: timber check names every renamed key at once
 
-    /// Two channels bound by `bound_to`.
+    /// Two channels bound by `bound_to`, `stable`'s table the last.
     const BOUND_TO: &str = "[channels.web.next]\nbound_to = \"beta\"\n\n\
                             [channels.web.stable]\nbound_to = \"beta\"\n";
 
@@ -682,6 +682,35 @@ jobs:
         let refusals = s.refusals();
         let said: Vec<&Value> = refusals.iter().map(|r| &r["unreadable"]["said"]).collect();
         assert_eq!(said, words.each_ref().map(|words| words.as_str()));
+    }
+
+    /// A soak time of two parts is refused beside the two renamed keys, in
+    /// the text and in the document.
+    #[test]
+    fn renamed_key_beside_a_bad_soak_time_is_three_refusals() {
+        let s = Scratch::of(&format!(
+            "{BOUND_TO}require = [{{ kind = \"report\", installation = \"live\", \
+             soak_time = \"1h30m\", signers = [\"deployer\"] }}]\n\n\
+             [signers.deployer]\nssh = \"ssh-ed25519 DDDD\"\nkinds = [\"report\"]\n\n{}",
+            live("")
+        ));
+        let (code, printed) = s.check();
+        assert_eq!(code, render::UNREADABLE, "{printed}");
+        assert_eq!(printed.lines().count(), 3, "{printed}");
+        assert_eq!(
+            printed
+                .matches("write promotes_from = \"beta\" in its place")
+                .count(),
+            2,
+            "{printed}"
+        );
+        let soak = "[channels.web.stable] soak_time: `1h30m` has more than one part: write `90m`";
+        assert!(printed.contains(soak), "{printed}");
+
+        let refusals = s.refusals();
+        assert_eq!(refusals.len(), 3, "{refusals:?}");
+        let named = refusals.iter().filter(|r| r.to_string().contains(soak));
+        assert_eq!(named.count(), 1, "{refusals:?}");
     }
 
     #[test]

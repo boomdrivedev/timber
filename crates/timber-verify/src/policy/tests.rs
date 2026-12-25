@@ -2379,25 +2379,49 @@ fn prod_with_access(access: &str) -> String {
     )
 }
 
+/// An access in whole minutes, up to the hour, is carried as written,
+/// whatever its unit: `60m` never reads as `1h`.
 #[test]
-fn agents_access_is_carried_as_written() {
+fn length_of_time_access_is_carried_as_written() {
     let repo = Repo::new();
-    for written in ["30m", "60m"] {
+    for (written, minutes) in [("30m", 30), ("60m", 60), ("120s", 2)] {
         let at = repo.at(&prod_with_access(written));
         let answered = repo.policy().installations(&at).unwrap();
-        assert_eq!(
-            answered[0].agents.access.as_ref().map(AccessTime::as_str),
-            Some(written),
-            "carried as written"
-        );
+        let access = answered[0].agents.access.as_ref().unwrap();
+        assert_eq!((access.as_str(), access.minutes()), (written, minutes));
     }
-    let at = repo.at(&prod_with_access("60m"));
-    let answered = repo.policy().installations(&at).unwrap();
-    assert_ne!(
-        answered[0].agents.access.as_ref().map(AccessTime::as_str),
-        Some("1h"),
-        "60m never read as 1h"
-    );
+}
+
+/// Any other access makes the channels and the installations unreadable
+/// naming the table and the key, with what to write.
+#[test]
+fn length_of_time_access_of_another_form_is_unreadable() {
+    const PAST: &str = "is over the greatest time, `1h`: write a time from `1m` to `1h`, \
+                        since a yes grants temporary access for at most one hour";
+    for (written, words) in [
+        ("\"2h\"", format!("`2h` {PAST}")),
+        ("\"61m\"", format!("`61m` {PAST}")),
+        ("\"1d\"", format!("`1d` {PAST}")),
+        (
+            "60",
+            "`60` has no unit: write `60s` or `60m`, in quotes".into(),
+        ),
+        (
+            "\"0m\"",
+            "`0m` is under the least time, `1m`: write a time from `1m` to `1h`".into(),
+        ),
+        (
+            "\"90s\"",
+            "`90s` is not in whole minutes: write `1m` or `2m`".into(),
+        ),
+    ] {
+        let repo = Repo::new();
+        let text = prod_with_access("%").replace("\"%\"", written);
+        let at = repo.at(&text);
+        let words = format!("[installations.prod.agents] access: {words}");
+        assert_eq!(said(repo.policy().channels(&at)), words, "{written}");
+        assert_eq!(said(repo.policy().installations(&at)), words, "{written}");
+    }
 }
 
 #[test]
@@ -3632,31 +3656,73 @@ fn a_soak_in_a_channels_require_names_its_installation_and_its_soak_time() {
     );
 }
 
-/// A soak time is a whole number from 1 and `m`, `h` or `d`, answered as
-/// written; `48` and `0h` are unreadable naming the table and the value.
+/// The file whose `stable` requires a soak of `staging` for the soak time
+/// `time`, as the file writes it.
+fn soaking(time: &str) -> String {
+    with_staging(&format!(
+        "[channels.stable]\nrequire = [{{ kind = \"report\", installation = \"staging\", soak_time = {time}, signers = [\"deployer\"] }}]\n"
+    ))
+}
+
+/// A soak time is a whole number and one unit, answered as written.
 #[test]
-fn a_soak_time_is_a_whole_number_of_minutes_hours_or_days() {
-    let soaking = |time: &str| {
-        required_by(
-            &with_staging(&format!(
-                "[channels.stable]\nrequire = [{{ kind = \"report\", installation = \"staging\", soak_time = \"{time}\", signers = [\"deployer\"] }}]\n"
-            )),
-            "stable",
-        )
-    };
-    let two_days = soaking("2d").unwrap();
-    assert_eq!(two_days, vec![soak_of("staging", "2d")]);
-    let time = two_days[0].soak_time.as_ref().unwrap();
-    assert_eq!((time.as_str(), time.seconds()), ("2d", 172_800));
-    for wrong in ["48", "0h"] {
-        let words = said(soaking(wrong));
-        assert!(
-            words.starts_with(&format!(
-                "[channels.stable] names the soak_time \"{wrong}\""
-            )),
-            "{words}"
+fn length_of_time_soak_is_answered_as_written() {
+    for (written, seconds) in [("2d", 172_800), ("1w", 604_800), ("90s", 90)] {
+        let required = required_by(&soaking(&format!("{written:?}")), "stable").unwrap();
+        assert_eq!(required, vec![soak_of("staging", written)]);
+        let time = required[0].soak_time.as_ref().unwrap();
+        assert_eq!((time.as_str(), time.seconds()), (written, seconds));
+    }
+}
+
+/// Any other value is unreadable naming the table, the key and the value,
+/// with what to write; a number is told that it is written in quotes.
+#[test]
+fn length_of_time_soak_of_another_form_is_unreadable() {
+    for (written, words) in [
+        ("\"1h30m\"", "`1h30m` has more than one part: write `90m`"),
+        (
+            "\"48\"",
+            "`48` has no unit: write `48s`, `48m`, `48h`, `48d` or `48w`",
+        ),
+        (
+            "48",
+            "`48` has no unit: write `48s`, `48m`, `48h`, `48d` or `48w`, in quotes",
+        ),
+        (
+            "\"0h\"",
+            "`0h` is under the least time, `1s`: write `1s` or more",
+        ),
+    ] {
+        assert_eq!(
+            said(required_by(&soaking(written), "stable")),
+            format!("[channels.stable] soak_time: {words}"),
+            "{written}"
         );
     }
+}
+
+/// Each form of a soak time and of an access that timber read before reads
+/// at an older revision as the same time, as it was written.
+#[test]
+fn length_of_time_of_an_older_revision_reads_as_it_was_written() {
+    for (written, seconds) in [("30m", 1_800), ("48h", 172_800), ("2d", 172_800)] {
+        let repo = Repo::new();
+        let at = repo.at(&soaking(&format!("{written:?}")));
+        let policy = repo.policy();
+        let older = policy.older();
+        let stable = Audience::Channel(id(None, "stable"));
+        let required = older.policy_for(&at, &stable).unwrap();
+        let time = required.claims()[0].soak_time.as_ref().unwrap();
+        assert_eq!((time.as_str(), time.seconds()), (written, seconds));
+        assert_eq!(older.unknown_keys(&at), Ok(vec![]));
+    }
+    let repo = Repo::new();
+    let at = repo.at(&prod_with_access("60m"));
+    let policy = repo.policy();
+    let answered = policy.older().installations(&at).unwrap();
+    let access = answered[0].agents.access.as_ref().unwrap();
+    assert_eq!((access.as_str(), access.minutes()), ("60m", 60));
 }
 
 /// A soak's installation is one the file declares in the channel's
@@ -3843,11 +3909,10 @@ fn an_installations_words_outside_c10_are_unreadable() {
         "{channels}"
     );
     let repo = Repo::new();
-    let at = repo.at(&eu_after_us("soak_time = \"1w\"\n"));
-    let words = said(repo.policy().channels(&at));
-    assert!(
-        words.starts_with("[installations.eu] names the soak_time \"1w\""),
-        "{words}"
+    let at = repo.at(&eu_after_us("soak_time = \"1h30m\"\n"));
+    assert_eq!(
+        said(repo.policy().channels(&at)),
+        "[installations.eu] soak_time: `1h30m` has more than one part: write `90m`"
     );
 }
 

@@ -156,7 +156,7 @@ access    = "1h"
 |---|---|
 | `policy` | `auto`, an act that goes at once, or `manual`, an act that waits for an approver's yes; `manual` where it is unwritten |
 | `approvers` | the teams whose members may say yes, each `@<name>`, as every gate names its approvers; the installation's own `approvers` where it is unwritten |
-| `access` | the longest temporary access that a yes may grant: a whole number from 1 and `m` or `h`, such as `"30m"` or `"1h"`, at most one hour; one hour where it is unwritten |
+| `access` | the longest temporary access that a yes may grant: a whole number and one of `s`, `m`, `h`, `d` and `w`, in whole minutes, from `"1m"` to `"1h"`, such as `"30m"`; one hour where it is unwritten |
 
 `approvers` and `access` belong to a manual rule alone, since no one
 says yes to an act that goes at once. An inline table,

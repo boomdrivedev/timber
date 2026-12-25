@@ -294,9 +294,9 @@ pub(crate) fn named_signer() -> impl Strategy<Value = NamedSigner> {
 }
 
 /// A soak time in its form: a whole number from 1, kept to six digits so
-/// its seconds are held, and `m`, `h` or `d`.
+/// its seconds are held, and one of the five units.
 pub(crate) fn soak_time() -> impl Strategy<Value = SoakTime> {
-    "[1-9][0-9]{0,5}[mhd]".prop_map(|text| SoakTime::parse(&text).expect("a soak time's form"))
+    "[1-9][0-9]{0,5}[smhdw]".prop_map(|text| SoakTime::parse(&text).expect("a soak time's form"))
 }
 
 pub(crate) fn suite() -> impl Strategy<Value = Suite> {

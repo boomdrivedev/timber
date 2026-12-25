@@ -202,9 +202,10 @@
 //! or a later one, for that long with no failed apply and no move back
 //! (a-soak-names-an-installation-and-a-duration-in-timber-and-weir,
 //! stable-moves-once-every-requirement-of-its-policy-holds). A soak time
-//! is a whole number from 1 and `m`, `h` or `d`, such as `30m`, `48h` or
-//! `2d`, a day 24 hours, answered as written; any other value is
-//! unreadable naming the table and the value. A report naming no
+//! is a length of time of `1s` or more, a whole number and one of `s`,
+//! `m`, `h`, `d` and `w`, such as `48h`, answered as written; any other
+//! value is unreadable naming the table, the key and the value, with what to
+//! write (a-length-of-time-is-a-whole-number-and-one-unit). A report naming no
 //! `soak_time` is unreadable naming the table, the report and
 //! `soak_time`: a report of each installation an `after` names is
 //! required by the channel it makes alone. A suite, an installation and a
@@ -406,13 +407,13 @@ use std::path::{Component, Path};
 use serde::Deserialize;
 use sigstore_trust_root::TrustedRoot;
 use timber_seams::{
-    given_upstream, AccessRefusal, AccessTime, ActionCommit, AgentRules, AppliedBy, Approvers,
-    AskedOf, Audience, BranchPattern, ChannelId, ChannelName, ChannelPattern, Check, ClaimKind,
-    ComponentName, Declarations, DeclaredChannel, DeclaredInstallation, Digest, HeldChannel,
-    InstallationAddress, InstallationName, Keeping, NamedSigner, OutputName, Policy,
-    PolicyChannels, PromotionPolicy, Required, RequiredClaim, Revision, Root, RootFile, Seam,
-    SeamError, SeamResult, Secrets, SetupName, SignedOver, SignerId, SoakTime, Source, Suite,
-    TargetProfile, TargetTable, Team, UnknownKey, WorkflowPolicy,
+    given_upstream, AccessTime, ActionCommit, AgentRules, AppliedBy, Approvers, AskedOf, Audience,
+    BranchPattern, ChannelId, ChannelName, ChannelPattern, Check, ClaimKind, ComponentName,
+    Declarations, DeclaredChannel, DeclaredInstallation, Digest, HeldChannel, InstallationAddress,
+    InstallationName, Keeping, NamedSigner, OutputName, Policy, PolicyChannels, PromotionPolicy,
+    Required, RequiredClaim, Revision, Root, RootFile, Seam, SeamError, SeamResult, Secrets,
+    SetupName, SignedOver, SignerId, SoakTime, Source, Suite, TargetProfile, TargetTable, Team,
+    UnknownKey, WorkflowPolicy,
 };
 use toml::Spanned;
 
@@ -589,7 +590,7 @@ struct InstallationTable {
     agents: Option<toml::Value>,
     approvers: Option<Vec<String>>,
     require: Option<Vec<Entry>>,
-    soak_time: Option<String>,
+    soak_time: Option<toml::Value>,
 }
 
 /// The file at a revision, parsed whole, with its signers read, by name
@@ -614,7 +615,7 @@ struct Entry {
     check: Option<Check>,
     installation: Option<InstallationName>,
     suite: Option<String>,
-    soak_time: Option<String>,
+    soak_time: Option<toml::Value>,
     signers: Vec<SignerId>,
 }
 
@@ -1785,11 +1786,12 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
                         "{inst_table} names soak_time, and names no after: a soak time is how long each installation an after names runs a version before {name}'s channel moves to it (C.10)"
                     ))
                 }
-                Some(written) => Some(SoakTime::parse(written).map_err(|_| {
-                    format!(
-                        "{inst_table} names the soak_time {written:?}, and a soak time is a whole number from 1 and m, h or d, such as 30m, 48h or 2d"
-                    )
-                })?),
+                Some(written) => Some(time_of(
+                    inst_table,
+                    "soak_time",
+                    written,
+                    SoakTime::parse,
+                )?),
                 None => None,
             };
             let followed = match bound {
@@ -2408,10 +2410,23 @@ fn address_of(
 /// says it (an-agents-act-passes-its-installations-rules).
 const AGENTS_FORM: &str = "the rules for agents' acts are a table of policy, approvers and access";
 
-/// The form an installation's `access` takes, as an answer that refuses
-/// one outside it says it (a-soak-names-an-installation-and-a-duration-in-timber-and-weir).
-const ACCESS_FORM: &str =
-    "an access is a whole number from 1 and m or h, at most one hour, such as 30m or 1h";
+/// The length of time that the table `at` names as `key`, read by `parse`,
+/// whose words say what to write in place of a value that is none
+/// (a-length-of-time-is-a-whole-number-and-one-unit). A value that is no
+/// text, as a bare number, is read as the file writes it, and the words end
+/// with the quotes that it needs.
+fn time_of<T, E: std::fmt::Display>(
+    at: &str,
+    key: &str,
+    value: &toml::Value,
+    parse: impl FnOnce(&str) -> Result<T, E>,
+) -> Result<T, String> {
+    let (read, quotes) = match value {
+        toml::Value::String(text) => (parse(text), ""),
+        other => (parse(&other.to_string()), ", in quotes"),
+    };
+    read.map_err(|said| format!("{at} {key}: {said}{quotes}"))
+}
 
 /// The rules for agents' acts of the installation whose table `table`
 /// names `agents`, the installation's `approvers` being `own`
@@ -2504,17 +2519,7 @@ fn agents_of(
     };
     let access = match keys.get("access") {
         None => None,
-        Some(access) => {
-            let text = access
-                .as_str()
-                .ok_or_else(|| format!("{full} names access = {access}, and {ACCESS_FORM}"))?;
-            Some(AccessTime::parse(text).map_err(|refusal| match refusal {
-                AccessRefusal::Form => format!("{full} names access = {access}, and {ACCESS_FORM}"),
-                AccessRefusal::PastTheHour => format!(
-                    "{full} names access = {access}, and a yes grants temporary access for at most one hour: an access is 60m or 1h at most"
-                ),
-            })?)
-        }
+        Some(access) => Some(time_of(&full, "access", access, AccessTime::parse)?),
     };
     Ok(AgentRules {
         policy,
@@ -2763,11 +2768,7 @@ fn claims_of(
             ));
         }
         let soak_time = match &entry.soak_time {
-            Some(written) => Some(SoakTime::parse(written).map_err(|_| {
-                format!(
-                    "{table} names the soak_time {written:?}, and a soak time is a whole number from 1 and m, h or d, such as 30m, 48h or 2d"
-                )
-            })?),
+            Some(written) => Some(time_of(table, "soak_time", written, SoakTime::parse)?),
             None => None,
         };
         // A fetch is a public package's, which no version of the owner's
