@@ -26,7 +26,7 @@ publish SHALL move no channel, and SHALL tell nothing to move one (20,
 
 #### Scenario: A channel that moves at an asking
 
-- **WHEN** `[channels.lts]` names `promotes_from = "stable"` and `policy = "manual"`, and `timber follow 0.2.0` runs
+- **WHEN** `[channels.lts]` names `bound_to = "stable"` and `policy = "manual"`, and `timber follow 0.2.0` runs
 - **THEN** `beta` moves, `lts` does not and is not answered, and `lts` moves only at a person's move
 
 #### Scenario: A publish with no follow
@@ -80,7 +80,7 @@ one, its semantic version carrying a prerelease part (21).
 
 #### Scenario: A prerelease along its bound channel
 
-- **WHEN** `[channels.alpha]` names `prereleases = true`, `[channels.rc]` names `promotes_from = "alpha"`, and `timber follow 1.3.0-pre.2` runs
+- **WHEN** `[channels.alpha]` names `prereleases = true`, `[channels.rc]` names `bound_to = "alpha"`, and `timber follow 1.3.0-pre.2` runs
 - **THEN** `alpha` moves to it, then `rc` moves to it, and `beta` does not
 
 ### Requirement: The policy's move is checked as every move is
@@ -358,12 +358,12 @@ channel's chain holds none SHALL not be moved or answered (37, 83).
 
 #### Scenario: An auto channel bound to a manual one
 
-- **WHEN** `[channels.lts]` names `promotes_from = "stable"`, `stable` is manual and its chain holds no promotion to `0.2.0`, and `timber follow 0.2.0` runs
+- **WHEN** `[channels.lts]` names `bound_to = "stable"`, `stable` is manual and its chain holds no promotion to `0.2.0`, and `timber follow 0.2.0` runs
 - **THEN** `beta` moves, and `lts` is not answered and its chain holds no new promotion
 
 #### Scenario: A version its bound channel held before
 
-- **WHEN** `[channels.lts]` names `promotes_from = "stable"`, `beta` is at `0.2.0`, a person moved `stable` to `0.2.0`, and `timber follow 0.2.0` runs
+- **WHEN** `[channels.lts]` names `bound_to = "stable"`, `beta` is at `0.2.0`, a person moved `stable` to `0.2.0`, and `timber follow 0.2.0` runs
 - **THEN** `beta` is there already, and `lts` moves to `0.2.0`, naming `ci` as its asker's kind and the publish as its cause
 
 ### Requirement: A policy's move that is refused is recorded
