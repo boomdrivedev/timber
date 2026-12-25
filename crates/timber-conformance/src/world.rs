@@ -666,7 +666,7 @@ impl FakeWorld {
                         let bytes: Vec<u8> = serde_json::from_value(read("bytes")).ok()?;
                         Write::Bytes(Digest::of(&bytes))
                     }
-                    StoreOp::PutArtifact => {
+                    StoreOp::PutArtifact | StoreOp::PutCopy => {
                         Write::Manifest(serde_json::from_value(read("manifest")).ok()?)
                     }
                     StoreOp::Attach => Write::Attach {
@@ -1115,7 +1115,7 @@ impl FakeWorld {
             fetcher: (!upstreams.is_empty()).then(|| SignerId::new(HOST)),
             upstreams,
         };
-        sync_checkout(&self.seams(), &self.layouts(), &ask)
+        sync_checkout(&self.seams(), &self.history(), &self.layouts(), &ask)
     }
 }
 

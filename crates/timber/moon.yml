@@ -122,6 +122,25 @@ tasks:
     inputs: ['$TIMBER_TOOLS_GITHUB_RELEASE', '/devenv.nix', '/devenv.lock']
     env: {CARGO_TARGET_DIR: '$workspaceRoot/target/github-release'}
     tags: [check-github-release]
+  # `timber init` against the repository the host names in
+  # devenv.local.nix (env.TIMBER_TOOLS_SETUP_GITHUB, as
+  # `<owner>/<name>#<token file>`), a repository that no channel depends
+  # on, with the gh the tree pins (TIMBER_TOOLS_GH_CLI) and the keys in a
+  # file of the test's own scratch folder, so no provider's service is
+  # reached, behind the `tools` feature: an installation's place
+  # made, left as it is by a second run and removed, and one that timber
+  # did not mark left. It refuses to run, naming the setting, on a host
+  # that names none. Its token is a file a person makes, which administers
+  # that repository, so it runs outside the gate under a tag of its own,
+  # by hand with `moon run ':#check-setup-github'`, uncached, so each run
+  # reaches GitHub (no-gate-check-needs-a-persons-sign-in).
+  setup-github:
+    extends: 'end-to-end'
+    script: 'cargo test -p timber --features tools --test end_to_end live::setup_github::'
+    inputs: ['$TIMBER_TOOLS_SETUP_GITHUB', '/devenv.nix', '/devenv.lock']
+    env: {CARGO_TARGET_DIR: '$workspaceRoot/target/setup-github'}
+    options: {cache: false}
+    tags: [check-setup-github]
   # The workflow `timber init actions` writes, run on GitHub on a push and a
   # dispatch, in a repository that no channel depends on,
   # `boomdrivedev/<name>#<token file>`. It prints what GitHub did with each

@@ -5,7 +5,8 @@
 //! kept, a mount it may decline, repositories it may make on push or hold
 //! only where made, a tag list it pages, a blob it may serve only beside a
 //! manifest, and a manifest deleted by its digest with every tag at it, or
-//! a delete it refuses. Where a test asks, it plays GitHub's REST API for
+//! a delete it refuses, and a subject's referrers, which it may answer
+//! filtered by the type a request names. Where a test asks, it plays GitHub's REST API for
 //! a namespace: the namespace's type, each repository under it a package
 //! whose versions are its manifests, named by their digests, read page by
 //! page and deleted by their ids with every tag at them, each request kept
@@ -106,6 +107,10 @@ pub(crate) struct Behaviour {
     /// GitHub's registry does in a package its push made
     /// (the-registry-store-on-githubs-registry-asks-to-pull-and-push).
     pub serves_blobs_beside_a_manifest_alone: bool,
+    /// It answers the referrers API, a request that names an artifact type
+    /// with that type's referrers alone, and a put of a referrer with
+    /// `OCI-Subject`; otherwise it answers neither.
+    pub serves_referrers: bool,
     /// It answers a manifest's `DELETE` `UNSUPPORTED`, as the reference
     /// distribution does where deletes are not enabled.
     pub refuses_deletes: bool,
@@ -122,6 +127,7 @@ impl Default for Behaviour {
             page: 100,
             loses_later_pages: false,
             serves_blobs_beside_a_manifest_alone: false,
+            serves_referrers: false,
             refuses_deletes: false,
             github_refuses_deletes: false,
         }
@@ -528,11 +534,18 @@ fn handle(
                 }
             }
             let digest = Digest::of(&body);
+            let subject = serde_json::from_slice::<Value>(&body)
+                .ok()
+                .and_then(|m| m["subject"]["digest"].as_str().map(str::to_string));
             held.manifests.insert(digest.clone(), (media_type, body));
             if Digest::parse(reference).is_err() {
                 held.tags.insert(reference.to_string(), digest.clone());
             }
-            return Reply::new(201).header("docker-content-digest", digest.as_str());
+            let put = Reply::new(201).header("docker-content-digest", digest.as_str());
+            return match subject {
+                Some(subject) if behaviour.serves_referrers => put.header("oci-subject", subject),
+                _ => put,
+            };
         }
         let digest = match Digest::parse(reference) {
             Ok(digest) => Some(digest),
@@ -546,6 +559,38 @@ fn handle(
                 .body(bytes),
             None => Reply::error(404, "MANIFEST_UNKNOWN", "manifest unknown"),
         };
+    }
+    if let Some(subject) = bare
+        .strip_prefix("/referrers/")
+        .filter(|_| behaviour.serves_referrers)
+    {
+        let asked = query(path, "artifactType");
+        let listed: Vec<Value> = state.repositories[&repository]
+            .manifests
+            .iter()
+            .filter_map(|(digest, (media_type, bytes))| {
+                let manifest: Value = serde_json::from_slice(bytes).ok()?;
+                let of_the_type = asked
+                    .as_ref()
+                    .is_none_or(|t| manifest["artifactType"] == t.as_str());
+                (manifest["subject"]["digest"] == subject && of_the_type).then(|| {
+                    json!({
+                        "mediaType": media_type,
+                        "digest": digest,
+                        "size": bytes.len(),
+                        "artifactType": manifest["artifactType"],
+                    })
+                })
+            })
+            .collect();
+        let index = json!({
+            "schemaVersion": 2,
+            "mediaType": "application/vnd.oci.image.index.v1+json",
+            "manifests": listed,
+        });
+        return Reply::new(200)
+            .header("content-type", "application/vnd.oci.image.index.v1+json")
+            .body(index.to_string());
     }
     if bare == "/tags/list" {
         let held = &state.repositories[&repository];

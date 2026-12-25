@@ -13,6 +13,7 @@ pub(crate) mod loopback;
 pub mod policy;
 pub mod projection;
 pub(crate) mod run;
+pub mod setup;
 pub mod signer;
 pub mod store;
 pub mod target;

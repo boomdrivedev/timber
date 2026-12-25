@@ -15,6 +15,7 @@ use timber_seams::{
 };
 
 use super::*;
+use crate::profiles::run::stand_in::StandIn;
 
 /// The policy file `text` at `revision`, with the shipped fragment beneath
 /// it and `acme`'s root at [`ACME`].
@@ -139,6 +140,28 @@ fn chuck_under_acme() -> String {
     )
 }
 
+/// git over a repository that holds `files`, each by its commit and its
+/// path, and whose first-parent line of the policy file is `line`, a
+/// commit to a line, oldest first.
+fn git_holding(files: BTreeMap<String, Vec<u8>>, line: String) -> StandIn {
+    StandIn::new("git", move |call| {
+        let args = call.args_text();
+        Ok(match args[2].as_str() {
+            "rev-parse" => Ran::exited(0, args[5].replace("^{commit}", "\n"), ""),
+            "rev-list" => Ran::exited(0, line.clone(), ""),
+            "ls-tree" => {
+                let id = format!("{}:{}", args[4], args[6]);
+                match files.contains_key(&id) {
+                    true => Ran::exited(0, format!("100644 blob {id}\t{}\0", args[6]), ""),
+                    false => Ran::exited(0, "", ""),
+                }
+            }
+            "cat-file" => Ran::exited(0, files[&args[4]].clone(), ""),
+            other => panic!("git {other} asked"),
+        })
+    })
+}
+
 // Requirement: The profile answers the first policy along the first-parent line
 
 /// The first commit lists `ci`, a workflow's key, alone, and a later
@@ -182,8 +205,6 @@ fn a_malformed_file_before_the_first_member_is_passed_over() {
 /// reading the side branch's commit.
 #[test]
 fn a_member_added_on_a_merged_branch_counts_from_the_merge_commit() {
-    use crate::profiles::run::stand_in::StandIn;
-
     let first = "a".repeat(40);
     let side = "b".repeat(40);
     let merge = "e".repeat(40);
@@ -198,22 +219,7 @@ fn a_member_added_on_a_merged_branch_counts_from_the_merge_commit() {
         files.insert(format!("{commit}:{ACME}"), trusted_root());
     }
     let line = format!("{first}\n{merge}\n");
-    let git = StandIn::new("git", move |call| {
-        let args = call.args_text();
-        Ok(match args[2].as_str() {
-            "rev-parse" => Ran::exited(0, args[5].replace("^{commit}", "\n"), ""),
-            "rev-list" => Ran::exited(0, line.clone(), ""),
-            "ls-tree" => {
-                let id = format!("{}:{}", args[4], args[6]);
-                match files.contains_key(&id) {
-                    true => Ran::exited(0, format!("100644 blob {id}\t{}\0", args[6]), ""),
-                    false => Ran::exited(0, "", ""),
-                }
-            }
-            "cat-file" => Ran::exited(0, files[&args[4]].clone(), ""),
-            other => panic!("git {other} asked"),
-        })
-    });
+    let git = git_holding(files, line);
     let profile = PolicyFile::new("/nowhere");
     assert_eq!(
         Policy::first_counted(&profile, &Revision::new(&merge)).unwrap(),
@@ -236,6 +242,140 @@ fn a_member_added_on_a_merged_branch_counts_from_the_merge_commit() {
         !calls.iter().any(|args| args.contains(&side)),
         "the side branch's commit was read: {calls:?}"
     );
+}
+
+// Requirement: The profile answers the signers the file names
+
+/// What the profile answers for its signers at a revision whose policy
+/// file is `text`, or that holds none, and that revision.
+fn signers_at(text: Option<&str>) -> (Revision, SeamResult<Vec<NamedSigner>>) {
+    let at = "a".repeat(40);
+    let held = text.map(|text| (format!("{at}:{POLICY_FILE}"), text.as_bytes().to_vec()));
+    let _git = git_holding(held.into_iter().collect(), String::new());
+    let at = Revision::new(at);
+    let answer = Policy::signers(&PolicyFile::new("/nowhere"), &at);
+    (at, answer)
+}
+
+fn names(signers: &[NamedSigner]) -> Vec<&str> {
+    signers.iter().map(|s| s.id.as_str()).collect()
+}
+
+/// The file names `main` and then `laptop`, and `beta` asks a verdict of
+/// `laptop`'s: the two are answered in that order, `laptop` as the entry
+/// that the channel's claim carries.
+#[test]
+fn the_signers_are_answered_in_the_files_order() {
+    let text = format!(
+        "{}{}[channels.beta]\nrequire = [{{ kind = \"provenance\", signers = [\"laptop\"] }}]\n",
+        listed_signer("main", &["promotion"], ""),
+        listed_signer("laptop", &["provenance", "review"], ""),
+    );
+    let (at, answer) = signers_at(Some(&text));
+    let signers = answer.unwrap();
+    assert_eq!(names(&signers), ["main", "laptop"]);
+    let beta = read(&text, &at)
+        .unwrap()
+        .policy_for(&Audience::Channel(id(None, "beta")))
+        .unwrap();
+    assert_eq!(beta.claims()[0].signers, signers[1..]);
+}
+
+/// A `[layout]` that cannot be read answers a layout unreadable, and the
+/// signers as they are.
+#[test]
+fn the_signers_are_answered_though_the_layout_cannot_be_read() {
+    let text = format!(
+        "{}[layout]\nrequire = [{{ kind = \"provenance\", signers = [\"nobody\"] }}]\n",
+        listed_signer("main", &["promotion"], ""),
+    );
+    let (at, answer) = signers_at(Some(&text));
+    let layout = read(&text, &at).unwrap().policy_for(&Audience::Layout);
+    assert!(
+        matches!(layout, Err(SeamError::Unreadable(_))),
+        "{layout:?}"
+    );
+    assert_eq!(names(&answer.unwrap()), ["main"]);
+}
+
+#[test]
+fn a_file_that_cannot_be_read_answers_no_signers() {
+    let text = "[signers.main\nssh = ";
+    let (at, answer) = signers_at(Some(text));
+    let Err(SeamError::Unreadable(u)) = answer else {
+        panic!("answered {answer:?}, not unreadable")
+    };
+    assert!(u.what.contains(POLICY_FILE), "{u:?}");
+    assert!(u.what.contains(at.as_str()), "{u:?}");
+    let parsers = text.parse::<toml::Table>().unwrap_err().to_string();
+    assert!(
+        u.said
+            .as_deref()
+            .is_some_and(|said| parsers.contains(said) || said.contains(&parsers)),
+        "{u:?}"
+    );
+}
+
+#[test]
+fn a_revision_with_no_file_answers_no_signer() {
+    assert_eq!(signers_at(None).1, Ok(vec![]));
+}
+
+/// git over a line of two commits, `a…` and `b…`, oldest first, whose
+/// policy files are `first` and `second`, each with `acme`'s root.
+fn a_line(first: String, second: String) -> crate::profiles::run::stand_in::StandIn {
+    let (a, b) = ("a".repeat(40), "b".repeat(40));
+    let line = format!("{a}\n{b}\n");
+    let texts = [(a, first), (b, second)];
+    crate::profiles::run::stand_in::StandIn::new("git", move |call| {
+        let args = call.args_text();
+        Ok(match args[2].as_str() {
+            "rev-parse" => Ran::exited(0, args[5].replace("^{commit}", "\n"), ""),
+            "rev-list" => Ran::exited(0, line.clone(), ""),
+            "ls-tree" => {
+                let id = format!("{}:{}", args[4], args[6]);
+                Ran::exited(0, format!("100644 blob {id}\t{}\0", args[6]), "")
+            }
+            "cat-file" => {
+                let (commit, path) = args[4].split_once(':').expect("a commit and a path");
+                let text = &texts.iter().find(|(at, _)| at == commit).unwrap().1;
+                let bytes = if path == ACME {
+                    trusted_root()
+                } else {
+                    text.clone().into_bytes()
+                };
+                Ran::exited(0, bytes, "")
+            }
+            other => panic!("git {other} asked"),
+        })
+    })
+}
+
+/// The first revision that lists a member is the first policy though its
+/// file holds a key that timber does not know, which a later revision
+/// removes, a misspelled verifier among them; and its keys are answered.
+#[test]
+fn unknown_key_in_the_first_policy_moves_it_to_no_later_revision() {
+    let (first, head) = (Revision::new("a".repeat(40)), Revision::new("b".repeat(40)));
+    for unknown in [
+        "[channels.stable]\naprovers = [\"@release\"]\n",
+        "[signers.main]\nwrokflow = \"acme\"\nkinds = [\"promotion\"]\n",
+    ] {
+        let clean = chuck_under_acme();
+        let _git = a_line(format!("{clean}\n{unknown}"), clean);
+        let profile = PolicyFile::new("/nowhere");
+        assert_eq!(
+            Policy::first_counted(&profile, &head),
+            Ok(Some(first.clone())),
+            "{unknown}"
+        );
+        assert_eq!(profile.unknown_keys(&first).unwrap().len(), 1);
+        assert!(profile.channels(&first).is_err());
+        assert!(Policy::first_counted(&profile, &first).is_err());
+        let older = profile.older();
+        assert_eq!(older.channels(&first), profile.channels(&head));
+        assert_eq!(older.first_counted(&first), Ok(Some(first.clone())));
+    }
 }
 
 // Requirement: timber check reads the checkout's policy alone
@@ -303,7 +443,8 @@ fn landed(text: &str, files: &[(&str, &[u8])]) -> Stated {
             installations: Err(not.clone()),
             acceptance: Err(not.clone()),
             channels: vec![],
-            action: Err(not),
+            action: Err(not.clone()),
+            secrets: Err(not),
         },
     }
 }
@@ -318,6 +459,7 @@ fn refusals(stated: Stated) -> Vec<(String, String)> {
     ];
     refused.extend(stated.channels.into_iter().map(Result::err));
     refused.push(stated.action.err());
+    refused.push(stated.secrets.err());
     refused
         .into_iter()
         .flatten()
@@ -372,6 +514,20 @@ fn stated_in_says_the_revisions_words_of_a_bad_workflow() {
     let said = stated_alike("[workflow]\naction = \"v1\"\n", &[]);
     assert_eq!(said.len(), 1, "{said:?}");
     assert!(said[0].starts_with("[workflow] action"), "{said:?}");
+}
+
+#[test]
+fn stated_in_says_the_revisions_words_of_a_bad_secrets() {
+    let said = stated_alike(
+        "[secrets]\nstore = \"vault://ci:SECRET@vault.acme.dev/kv\"\nsign_in = []\n",
+        &[],
+    );
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(
+        said[0].starts_with("[secrets] store holds a password"),
+        "{said:?}"
+    );
+    assert!(!said[0].contains("SECRET"), "{said:?}");
 }
 
 #[test]

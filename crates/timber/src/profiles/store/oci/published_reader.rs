@@ -137,7 +137,8 @@ fn annotation(annotations: &BTreeMap<String, String>, key: &str) -> Result<Strin
 }
 
 /// An index of one artifact, with a revision, a repository and causes, or
-/// with none of these, saying `breaking`, as this timber writes it.
+/// with none of these, saying `breaking`, as this timber writes it: under
+/// the names of before, the one set that the reader of `v0.28.0` reads.
 fn written(whole: bool, breaking: Option<bool>) -> Vec<u8> {
     let mark = Mark::of([3; 16]);
     let version = Version::new("0.4.0");
@@ -173,9 +174,14 @@ fn written(whole: bool, breaking: Option<bool>) -> Vec<u8> {
             });
     }
     let source = Source::new(Seam::Store, "OCI layout /tmp/layout");
-    super::write(&Manifest::Index(index), &source, &|_| Ok(3))
-        .unwrap()
-        .bytes
+    super::write(
+        &Manifest::Index(index),
+        &super::Names::BEFORE,
+        &source,
+        &|_| Ok(3),
+    )
+    .unwrap()
+    .bytes
 }
 
 proptest! {

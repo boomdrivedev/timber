@@ -34,8 +34,8 @@ use timber_core::paths_hold;
 use timber_seams::{
     Artifact, BuildId, ChannelId, ChannelName, Component, ComponentName, Digest, Ecosystem,
     EcosystemName, Envelope, Given, Held, IndexMeta, Installation, InstallationName, Manifest,
-    Name, Output, OutputName, PackAt, Projection, Put, RepositoryName, Revision, SeamError,
-    SeamResult, Store, Target, Verified, Version,
+    Name, Output, OutputName, OutputSetting, PackAt, Projection, Put, RepositoryName, Revision,
+    SeamError, SeamResult, Store, Target, Verified, Version,
 };
 
 /// The setting a host names its fleet's checkout and throwaway machine by.
@@ -221,6 +221,9 @@ impl Store for Aliased {
     fn put_artifact(&self, manifest: &Manifest) -> SeamResult<Put> {
         self.store().put_artifact(manifest)
     }
+    fn put_copy(&self, manifest: &Manifest, digest: &Digest) -> SeamResult<Put> {
+        self.store().put_copy(manifest, digest)
+    }
     fn attach(&self, subject: &Digest, attestation: &Envelope) -> SeamResult<Put> {
         self.store().attach(subject, attestation)
     }
@@ -400,6 +403,18 @@ impl TargetRig for FleetRig {
         let mut installation = self.next();
         installation.settings["host"] = json!("root@192.0.2.1");
         (installation, "host".into())
+    }
+
+    /// The one closure, which every table names.
+    fn output_settings(&self) -> (Installation, Vec<OutputSetting>) {
+        let mut installation = self.next();
+        installation.settings["closure"] = json!("srv-closure");
+        let setting = OutputSetting {
+            key: "closure".into(),
+            required: true,
+            names: vec![OutputName::new("srv-closure")],
+        };
+        (installation, vec![setting])
     }
 }
 

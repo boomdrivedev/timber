@@ -1,180 +1,123 @@
 //! The binding's reader of an installation's credentials, bound for apply
-//! alone: it finds the installation's store and its token ([`store`]) and
-//! runs timber's own binary as the reader ([`super::reader`]), handing it
-//! the names on its standard input and the token in the one variable the
-//! store reads (timber-gets-each-credential-through-secretspec).
+//! alone: it finds each sign-in of the installation's place ([`SignIns`])
+//! and runs timber's own binary as the reader ([`super::reader`]), handing
+//! it the place's address and the names on its standard input, and each
+//! sign-in in a variable of timber's own name
+//! (timber-gets-each-credential-through-secretspec).
 //!
 //! That run sees no variable that would choose another store, profile or
-//! scope of SecretSpec's, and no token of any store but the installation's
-//! own, so a token of the host's or of the person's is never read in its
-//! place. Whatever stops the read is unreadable, naming the credential,
-//! the installation and where timber looked
+//! scope of SecretSpec's, and no sign-in but the ones found for it. Every
+//! other variable is as the host or the job has it, since a provider may
+//! open its place by one, and timber knows no provider
+//! (a-repository-names-once-where-its-deploys-keys-are). Whatever stops
+//! the read is unreadable, naming the credential, the installation and
+//! where timber looked
 //! (an-apply-that-cannot-read-its-credential-changes-nothing).
+//!
+//! A GitHub release's credential in a job is the job's own token, which it
+//! reads from the job's variable and not through SecretSpec
+//! (a-github-release-target-runs-gh-with-a-token-read-at-use).
 
 use std::ffi::OsStr;
-use std::os::unix::ffi::OsStrExt;
-use std::path::{Path, PathBuf};
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::path::PathBuf;
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use timber_seams::{
-    CredentialName, Credentials, Given, Installation, Seam, SeamError, SeamResult, Secret, Source,
+    CredentialName, Credentials, Given, Installation, Place, Seam, SeamError, SeamResult, Secret,
+    Source,
 };
-use weir_attach::{KeyError, SecretName, SecretStore};
 use zeroize::Zeroizing;
 
 use super::reader::{Answer, Request, WORD};
-use super::store::{self, Found};
-use super::{host, job, scheme, token_variables, ENV, SECRETSPEC_PROVIDER};
+use super::sign_in::{blank, SignIns};
 use crate::profiles::run::Tool;
 use crate::profiles::target::adapter::table::Named;
 
 /// The profile name its answers carry.
 pub const PROFILE: &str = "secretspec";
 
-/// SecretSpec's own variables that choose what is read, and 1Password's
-/// other ways to sign in, which `op` would take before a token.
-const CHOOSING: [&str; 6] = [
-    SECRETSPEC_PROVIDER,
+/// What the reader's run never sees of timber's own variables: SecretSpec's
+/// four that choose what is read, and each sign-in timber did not set for
+/// it.
+const DROPPED: [&str; 5] = [
+    "SECRETSPEC_PROVIDER",
     "SECRETSPEC_PROFILE",
     "SECRETSPEC_SCOPE",
     "SECRETSPEC_REASON",
-    "OP_CONNECT_*",
-    "OP_SESSION_*",
+    "TIMBER_SIGN_IN_*",
 ];
-
-/// Where an installation's store is named.
-pub enum Place {
-    /// In a CI job, by its variables.
-    Job,
-    /// On a host, by SecretSpec's own file, its token kept in weir's store
-    /// under timber's configuration folder.
-    Host {
-        file: Option<PathBuf>,
-        folder: PathBuf,
-        weirs: Box<dyn SecretStore>,
-    },
-}
-
-/// weir's store of this operating system, opened at a read alone, so an
-/// apply whose store takes no token asks it nothing.
-pub struct Weirs;
-
-impl SecretStore for Weirs {
-    fn keep_secret(&self, name: &SecretName, secret: &weir_attach::Secret) -> Result<(), KeyError> {
-        weir_attach::secret_store()?.keep_secret(name, secret)
-    }
-
-    fn read_secret(&self, name: &SecretName) -> Result<Option<weir_attach::Secret>, KeyError> {
-        weir_attach::secret_store()?.read_secret(name)
-    }
-}
 
 /// The reader of credentials over SecretSpec.
 pub struct SecretSpec {
     tool: Tool,
-    place: Place,
+    sign_ins: SignIns,
+}
+
+/// Unreadable naming the credential `name` of `installation`, for `said`.
+fn unread(installation: &Installation, name: &str, said: String) -> SeamError {
+    SeamError::unreadable(
+        &SecretSpec::source(),
+        format!("credential {name} of {}", Named(installation)),
+        Some(said),
+    )
 }
 
 impl SecretSpec {
-    /// The reader over the stores `place` names, running timber's own
-    /// binary at `program`.
-    pub fn new(program: impl Into<PathBuf>, place: Place) -> SecretSpec {
+    /// The reader over the sign-ins that `sign_ins` finds, running timber's
+    /// own binary at `program`.
+    pub fn new(program: impl Into<PathBuf>, sign_ins: SignIns) -> SecretSpec {
         SecretSpec {
             tool: Tool::new(program, SecretSpec::source()),
-            place,
+            sign_ins,
         }
     }
 
-    /// The reader of this process: a job's where `in_job`, and a host's
-    /// otherwise, whose bindings file is `bindings` and whose person's
-    /// home is `home`.
-    pub fn bound(in_job: bool, bindings: &Path, home: Option<&Path>) -> SecretSpec {
-        let place = match in_job {
-            true => Place::Job,
-            false => Place::Host {
-                file: store::file(std::env::var_os("XDG_CONFIG_HOME"), home),
-                folder: bindings.parent().unwrap_or(bindings).to_path_buf(),
-                weirs: Box::new(Weirs),
-            },
-        };
+    /// The reader of this process, over `sign_ins`.
+    pub fn bound(sign_ins: SignIns) -> SecretSpec {
         // An executable that cannot be named is run by its own name, whose
         // failure is the answer.
         let program = std::env::current_exe().unwrap_or_else(|_| "timber".into());
-        SecretSpec::new(program, place)
+        SecretSpec::new(program, sign_ins)
     }
 
     /// The host and this profile, as every answer names them.
     pub fn source() -> Source {
         Source::new(Seam::Host, PROFILE)
     }
-
-    /// The store of `installation`, or why none is found.
-    fn found(&self, installation: &Installation) -> Result<Found, String> {
-        match &self.place {
-            Place::Job => store::in_job(&job::variable),
-            Place::Host {
-                file,
-                folder,
-                weirs,
-            } => {
-                let entry = host::entry(
-                    &installation.channel.component_name().to_string(),
-                    installation.name.as_str(),
-                );
-                let file = file.as_deref().ok_or_else(|| {
-                    format!(
-                        "neither XDG_CONFIG_HOME nor HOME places SecretSpec's own file, which \
-                         names the store {entry}"
-                    )
-                })?;
-                store::on_host(file, folder, &entry, weirs.as_ref())
-            }
-        }
-    }
 }
 
 impl Credentials for SecretSpec {
-    fn read(&self, installation: &Installation, names: &[CredentialName]) -> SeamResult<Given> {
-        let named = Named(installation);
-        let unread = |name: &str, said: String| {
-            SeamError::unreadable(
-                &SecretSpec::source(),
-                format!("credential {name} of {named}"),
-                Some(said),
-            )
-        };
+    fn read(
+        &self,
+        installation: &Installation,
+        place: &Place,
+        names: &[CredentialName],
+    ) -> SeamResult<Given> {
+        let unread = |name: &str, said: String| unread(installation, name, said);
         let Some(first) = names.first() else {
             return Ok(Given::none());
         };
-        let found = self
-            .found(installation)
+        let sign_ins = self
+            .sign_ins
+            .of(installation, &place.sign_in)
             .map_err(|said| unread(first.as_str(), said))?;
         let request = Request {
-            store: found.store.clone(),
-            address: found.address.clone(),
-            in_job: matches!(self.place, Place::Job),
+            address: place.address.clone(),
+            sign_in: place.sign_in.clone(),
+            in_job: self.sign_ins.in_a_job(),
             component: installation.channel.component_name().to_string(),
             installation: installation.name.to_string(),
             names: names.to_vec(),
         };
         let asked = serde_json::to_vec(&request).expect("a request is plain data");
-        // The variables of a store that is the run's own variables are what
-        // it holds, a credential of a token's own name among them.
-        let of_env = scheme(&found.address) == ENV;
-        let held = |variable: &str| of_env && names.iter().any(|name| name.as_str() == variable);
-        let drop: Vec<&str> = CHOOSING
-            .into_iter()
-            .chain(token_variables())
-            .filter(|variable| !held(variable))
-            .collect();
-        let set: Vec<(&str, &OsStr)> = found
-            .token
+        let set: Vec<(&str, &OsStr)> = sign_ins
             .iter()
-            .map(|(variable, token)| (*variable, OsStr::from_bytes(token.as_bytes())))
+            .map(|(variable, value)| (variable.as_str(), OsStr::from_bytes(value.as_bytes())))
             .collect();
         let args = [WORD];
-        let ran = self.tool.fed(None, &args, &drop, &set, &asked)?;
+        let ran = self.tool.fed(None, &args, &DROPPED, &set, &asked)?;
         if ran.code != Some(0) {
             return Err(self.tool.failed(&args, &ran));
         }
@@ -205,6 +148,35 @@ impl Credentials for SecretSpec {
             Ok(given.with(name.clone(), Secret::new(value), fingerprint))
         })
     }
+
+    fn job_token(
+        &self,
+        installation: &Installation,
+        names: &[CredentialName],
+    ) -> SeamResult<Given> {
+        names.iter().try_fold(Given::none(), |given, name| {
+            let token = match self.sign_ins.in_a_job() {
+                true => std::env::var_os(name.as_str())
+                    .map(|token| Secret::new(token.into_vec()))
+                    .filter(|token| !blank(token.as_bytes())),
+                false => None,
+            };
+            let token = token.ok_or_else(|| {
+                let said = match self.sign_ins.in_a_job() {
+                    true => format!(
+                        "it is the job's own token, which GitHub gives to a job alone, and this \
+                         job's variable {name} is unset or empty: timber init actions writes the \
+                         workflow that sets it"
+                    ),
+                    false => "it is the job's own token, which GitHub gives to a job alone, and \
+                              this is no job of GitHub Actions"
+                        .to_string(),
+                };
+                unread(installation, name.as_str(), said)
+            })?;
+            Ok(given.with_job_token(name.clone(), token))
+        })
+    }
 }
 
 #[cfg(test)]
@@ -218,19 +190,7 @@ mod tests {
 
     const TIMBER: &str = "/bin/timber-under-test";
     const TOKEN: &str = "ops_9a8b7c";
-
-    /// weir's store, which gives every name `TOKEN`.
-    struct Keeps;
-
-    impl SecretStore for Keeps {
-        fn keep_secret(&self, _: &SecretName, _: &weir_attach::Secret) -> Result<(), KeyError> {
-            panic!("an apply keeps no token")
-        }
-
-        fn read_secret(&self, _: &SecretName) -> Result<Option<weir_attach::Secret>, KeyError> {
-            weir_attach::Secret::new(TOKEN.as_bytes().to_vec()).map(Some)
-        }
-    }
+    const VAULT: &str = "onepassword://boomdrive-site-live";
 
     fn live() -> Installation {
         Installation {
@@ -261,18 +221,35 @@ mod tests {
         }
     }
 
-    /// What the host whose `site-live` is `address` reads for `live`.
-    fn on_host(address: &str, asked: &[&str]) -> SeamResult<Given> {
-        let dir = tempfile::TempDir::new().unwrap();
-        let file = dir.path().join("config.toml");
-        let text = format!("[defaults.providers]\nsite-live = \"{address}\"\n");
-        std::fs::write(&file, text).unwrap();
-        let place = Place::Host {
-            file: Some(file),
-            folder: "/home/a/.config/timber".into(),
-            weirs: Box::new(Keeps),
+    /// The reader in a job whose one sign-in is `service_account_token`.
+    fn in_a_job() -> SecretSpec {
+        let held = |variable: &str| {
+            (variable == "TIMBER_SIGN_IN_SERVICE_ACCOUNT_TOKEN")
+                .then(|| Secret::new(TOKEN.as_bytes().to_vec()))
         };
-        SecretSpec::new(TIMBER, place).read(&live(), &names(asked))
+        SecretSpec::new(TIMBER, SignIns::Job(Box::new(held)))
+    }
+
+    /// The reader on a host whose weir's store no test here may ask.
+    fn on_a_host() -> SecretSpec {
+        let unasked = || panic!("weir's store was asked for");
+        SecretSpec::new(TIMBER, SignIns::Host(Box::new(unasked)))
+    }
+
+    fn place(address: &str, sign_in: &[&str]) -> Place {
+        Place {
+            address: address.into(),
+            sign_in: sign_in.iter().map(ToString::to_string).collect(),
+        }
+    }
+
+    /// `CLOUDFLARE_SITES` of `live`, read in a job from the vault.
+    fn read_sites() -> SeamResult<Given> {
+        in_a_job().read(
+            &live(),
+            &place(VAULT, &["service_account_token"]),
+            &names(&["CLOUDFLARE_SITES"]),
+        )
     }
 
     fn read_one(name: &str) -> serde_json::Value {
@@ -292,25 +269,20 @@ mod tests {
         }
     }
 
-    // Requirement: The store's token reaches SecretSpec's read alone
+    // Requirement: The sign-in reaches SecretSpec's read alone
 
     #[test]
-    fn the_reader_sees_the_stores_token_and_no_other_and_no_argument_holds_it() {
+    fn the_reader_sees_each_sign_in_in_its_variable_and_no_argument_holds_it() {
         let reader = StandIn::new(TIMBER, answering(read_one("CLOUDFLARE_SITES")));
         let host = [
             ("SECRETSPEC_PROVIDER", "dotenv://the-hosts"),
             ("SECRETSPEC_PROFILE", "the-hosts"),
             ("SECRETSPEC_SCOPE", "the-hosts"),
             ("SECRETSPEC_REASON", "the-hosts"),
-            ("OP_SERVICE_ACCOUNT_TOKEN", "the-hosts"),
-            ("OP_CONNECT_TOKEN", "the-hosts"),
-            ("CLOUDFLARE_API_TOKEN", "the-hosts"),
-            ("DOPPLER_TOKEN", "the-hosts"),
+            ("TIMBER_SIGN_IN_ANOTHER", "the-hosts"),
+            ("TIMBER_SIGN_IN_SERVICE_ACCOUNT_TOKEN", "the-hosts"),
         ];
-        let given = under_env(&host, || {
-            on_host("onepassword://boomdrive-site-live", &["CLOUDFLARE_SITES"])
-        })
-        .unwrap();
+        let given = under_env(&host, read_sites).unwrap();
         let name = &names(&["CLOUDFLARE_SITES"])[0];
         assert_eq!(given.secret(name).unwrap().as_bytes(), b"cf-token\n");
         assert_eq!(given.fingerprints()[name].as_str(), "hmac-sha256:00");
@@ -318,21 +290,19 @@ mod tests {
         let call = reader.calls().remove(0);
         assert_eq!(call.args_text(), [WORD]);
         assert_eq!(
-            call.var("OP_SERVICE_ACCOUNT_TOKEN"),
+            call.var("TIMBER_SIGN_IN_SERVICE_ACCOUNT_TOKEN"),
             Some(OsStr::new(TOKEN))
         );
-        for (variable, _) in host {
-            if variable != "OP_SERVICE_ACCOUNT_TOKEN" {
-                assert_eq!(call.var(variable), None, "{variable}");
-            }
+        for (variable, _) in &host[..5] {
+            assert_eq!(call.var(variable), None, "{variable}");
         }
         let asked: serde_json::Value = serde_json::from_slice(&call.input.unwrap()).unwrap();
         assert_eq!(
             asked,
             json!({
-                "store": "site-live",
-                "address": "onepassword://boomdrive-site-live",
-                "in_job": false,
+                "address": VAULT,
+                "sign_in": ["service_account_token"],
+                "in_job": true,
                 "component": "site",
                 "installation": "live",
                 "names": ["CLOUDFLARE_SITES"],
@@ -340,20 +310,42 @@ mod tests {
         );
     }
 
+    // Requirement: A place with no sign-in is opened by the provider's own
+    // session
+
     #[test]
-    fn a_store_of_the_runs_variables_keeps_a_credential_of_a_tokens_own_name() {
-        let reader = StandIn::new(TIMBER, answering(read_one("CLOUDFLARE_API_TOKEN")));
+    fn a_place_with_no_sign_in_leaves_the_hosts_own_session_to_the_provider() {
+        let reader = StandIn::new(TIMBER, answering(read_one("CLOUDFLARE_SITES")));
         let host = [
-            ("CLOUDFLARE_API_TOKEN", "the run's"),
-            ("DOPPLER_TOKEN", "the run's"),
+            ("AWS_PROFILE", "deploys"),
+            ("TIMBER_SIGN_IN_ANOTHER", "the-hosts"),
         ];
-        under_env(&host, || on_host("env://", &["CLOUDFLARE_API_TOKEN"])).unwrap();
+        under_env(&host, || {
+            let place = place("awssm://eu-west-1", &[]);
+            on_a_host().read(&live(), &place, &names(&["CLOUDFLARE_SITES"]))
+        })
+        .unwrap();
         let call = reader.calls().remove(0);
+        assert_eq!(call.var("AWS_PROFILE"), Some(OsStr::new("deploys")));
+        assert_eq!(call.var("TIMBER_SIGN_IN_ANOTHER"), None);
+    }
+
+    // Requirement: A sign-in that is missing is unreadable, and nothing is
+    // asked
+
+    #[test]
+    fn a_missing_sign_in_runs_no_reader_and_names_the_credential() {
+        let reader = StandIn::quiet(TIMBER);
+        let place = place("vault://kv/site-live", &["role_id"]);
+        let asked = names(&["CLOUDFLARE_SITES", "WORKOS"]);
+        let (what, said) = unreadable(in_a_job().read(&live(), &place, &asked));
         assert_eq!(
-            call.var("CLOUDFLARE_API_TOKEN"),
-            Some(OsStr::new("the run's"))
+            what,
+            "credential CLOUDFLARE_SITES of installation live of site"
         );
-        assert_eq!(call.var("DOPPLER_TOKEN"), None);
+        assert!(said.contains("TIMBER_SIGN_IN_ROLE_ID"), "{said}");
+        assert!(said.contains("timber init"), "{said}");
+        assert!(reader.calls().is_empty(), "the reader was run");
     }
 
     // Requirement: A credential that cannot be read is unreadable, naming
@@ -365,25 +357,22 @@ mod tests {
             TIMBER,
             answering(json!({ "unread": {
                 "name": "CLOUDFLARE_SITES",
-                "place": "onepassword://boomdrive-site-live",
+                "place": VAULT,
                 "said": "the store holds none",
             } })),
         );
-        let (what, said) = unreadable(on_host("op://v", &["CLOUDFLARE_SITES"]));
+        let (what, said) = unreadable(read_sites());
         assert_eq!(
             what,
             "credential CLOUDFLARE_SITES of installation live of site"
         );
-        assert_eq!(
-            said,
-            "onepassword://boomdrive-site-live: the store holds none"
-        );
+        assert_eq!(said, format!("{VAULT}: the store holds none"));
     }
 
     #[test]
     fn a_reader_that_fails_or_answers_another_form_is_unreadable_with_no_value() {
         let failing = StandIn::new(TIMBER, |_| Ok(printed(101, b"", b"it stopped")));
-        let (what, said) = unreadable(on_host("env://", &["CLOUDFLARE_SITES"]));
+        let (what, said) = unreadable(read_sites());
         assert_eq!(
             (what, said),
             (format!("{TIMBER} {WORD}"), "it stopped".into())
@@ -391,27 +380,39 @@ mod tests {
         drop(failing);
         for answer in ["{\"read\": {\"cf-token-9a8b7c\": 1}}", "{\"read\": {}}"] {
             let _reader = StandIn::new(TIMBER, move |_| Ok(printed(0, answer.as_bytes(), b"")));
-            let (what, said) = unreadable(on_host("env://", &["CLOUDFLARE_SITES"]));
+            let (what, said) = unreadable(read_sites());
             assert!(what.contains("CLOUDFLARE_SITES"), "{what}");
             assert!(!said.contains("cf-token-9a8b7c"), "{said}");
         }
     }
 
+    // Requirement: A GitHub release's credential in a job is the job's own
+    // token
+
     #[test]
-    fn a_store_that_is_not_found_runs_no_reader() {
+    fn a_jobs_token_is_read_from_its_variable_with_no_fingerprint() {
         let reader = StandIn::quiet(TIMBER);
-        let place = Place::Host {
-            file: Some("/nonexistent/config.toml".into()),
-            folder: "/home/a/.config/timber".into(),
-            weirs: Box::new(Keeps),
-        };
-        let read = SecretSpec::new(TIMBER, place).read(&live(), &names(&["CLOUDFLARE_SITES"]));
-        let (what, said) = unreadable(read);
-        assert_eq!(
-            what,
-            "credential CLOUDFLARE_SITES of installation live of site"
-        );
-        assert!(said.contains("site-live"), "{said}");
+        let asked = names(&["TIMBER_RELEASES"]);
+        let given = under_env(&[("TIMBER_RELEASES", "ghs_1")], || {
+            in_a_job().job_token(&live(), &asked)
+        })
+        .unwrap();
+        assert_eq!(given.secret(&asked[0]).unwrap().as_bytes(), b"ghs_1");
+        assert!(given.fingerprints().is_empty());
         assert!(reader.calls().is_empty(), "the reader was run");
+    }
+
+    #[test]
+    fn a_blank_token_and_one_outside_a_job_name_the_credential() {
+        let asked = names(&["TIMBER_RELEASES"]);
+        for (reader, token) in [(in_a_job(), " "), (on_a_host(), "ghp_a_persons")] {
+            let answer = under_env(&[("TIMBER_RELEASES", token)], || {
+                reader.job_token(&live(), &asked)
+            });
+            let (what, said) = unreadable(answer);
+            assert!(what.contains("TIMBER_RELEASES"), "{what}");
+            assert!(said.contains("GitHub gives to a job alone"), "{said}");
+            assert!(!said.contains("ghp_a_persons"), "{said}");
+        }
     }
 }

@@ -36,6 +36,7 @@
 use std::io::{self, Write};
 use std::net::SocketAddr;
 use std::path::Path;
+use std::sync::Arc;
 
 use clap::Args;
 use timber_core::render::{Kept, Refreshed};
@@ -47,8 +48,9 @@ use timber_seams::{Branch, Ecosystem, SeamError, SeamResult, Source};
 
 use crate::commands::now;
 use crate::commands::serve::{self, host, host::Host, host::Serving};
-use crate::commands::status::detached;
+use crate::profiles::drive_store::drive::client::detached;
 use crate::profiles::drive_store::drive::open;
+use crate::profiles::drive_store::drive::reach::Reaching;
 use crate::{render, Binding};
 
 #[derive(Debug, Args)]
@@ -71,8 +73,10 @@ pub struct SyncArgs {
 /// from this binary where none answers.
 pub fn run(args: &SyncArgs, binding: &SeamResult<Binding>, at: &Path, out: &mut dyn Write) -> i32 {
     let host = Host::of_environment();
-    let start = || match &host {
-        Ok(host) => detached(host)(),
+    let started = host.as_ref().map(|host| detached(host.state.clone()));
+    let started = started.map_err(SeamError::clone);
+    let start = move || match &started {
+        Ok(start) => start(),
         Err(not) => Err(not.clone()),
     };
     run_on(args, binding, at, out, &host, serve::address(), start)
@@ -90,13 +94,14 @@ pub fn run_on(
     out: &mut dyn Write,
     host: &SeamResult<Host>,
     address: SocketAddr,
-    start: impl FnOnce() -> SeamResult<()>,
+    start: impl Fn() -> SeamResult<()> + Send + Sync + 'static,
 ) -> i32 {
     let (answer, repository) = ask(args, binding, at, host);
+    let reach = |host: &Host| Reaching::new(&host.state, Arc::new(start));
     let serving = answer
         .as_ref()
         .ok()
-        .and_then(|synced| serving(synced, &repository, host, at, address, start));
+        .and_then(|synced| serving(synced, &repository, host, at, address, reach));
     let _ = if args.json {
         let mut value = answer_json(&answer);
         if let Some(serving) = &serving {
@@ -119,8 +124,8 @@ pub fn run_on(
 
 /// Where any layout `synced` answers is served at an address, the
 /// checkout's repository named to `host` and the host's serving process
-/// found at `address`, or `start` run where none answers, as `timber
-/// status --page` does; none where no layout is served, so nothing is
+/// found at `address`, or started, as `reach` gives for the host and as
+/// `timber status --page` does; none where no layout is served, so nothing is
 /// named or started (one-serving-process-answers-a-host).
 fn serving(
     synced: &CheckoutSynced,
@@ -128,7 +133,7 @@ fn serving(
     host: &SeamResult<Host>,
     at: &Path,
     address: SocketAddr,
-    start: impl FnOnce() -> SeamResult<()>,
+    reach: impl FnOnce(&Host) -> Reaching,
 ) -> Option<SeamResult<Serving>> {
     if !synced.served.values().any(Result::is_ok) {
         return None;
@@ -139,7 +144,7 @@ fn serving(
         let history = History::open(at)?;
         let root = history.workdir().unwrap_or_else(|| history.common_dir());
         host::name(host, repository, &root, &open::command_drive(None)?)?;
-        host::find_or_start(address, start)
+        host::reached(address, repository, &reach(host))
     };
     Some(found())
 }
@@ -190,7 +195,7 @@ fn synced(
         upstreams: binding.upstreams.clone(),
         fetcher: binding.signer.clone(),
     };
-    sync_checkout(&binding.seams, &Layouts::at(&history), &ask)
+    sync_checkout(&binding.seams, &history, &Layouts::at(&history), &ask)
 }
 
 /// A pin's code: an answer, or a pin the store does not name, counts as
@@ -429,7 +434,7 @@ fn text(out: &mut dyn Write, answer: &SeamResult<CheckoutSynced>) -> io::Result<
             None => {}
         }
     }
-    Ok(())
+    render::left_out(out, "", &synced.unknown_keys)
 }
 
 /// The host's serving process as sync found or started it, or why it
@@ -613,6 +618,7 @@ mod tests {
             entries: vec![],
             layouts: vec![(eco(), Ok(Refresh::Refreshed(refreshed)))],
             served: Default::default(),
+            unknown_keys: vec![],
         });
         let mut printed = Vec::new();
         text(&mut printed, &answer).unwrap();
@@ -724,6 +730,7 @@ mod tests {
                 entries: vec![],
                 layouts: vec![(eco(), Ok(Refresh::Refreshed(refreshed)))],
                 served: Default::default(),
+                unknown_keys: vec![],
             });
             let mut printed = Vec::new();
             text(&mut printed, &answer).unwrap();
@@ -763,5 +770,125 @@ mod tests {
             "{second_json}"
         );
         assert_eq!((first_code, second_code), (render::OK, render::OK));
+    }
+}
+
+/// The serving process that a sync with a served layout finds, of another
+/// version.
+#[cfg(test)]
+mod serving_reached {
+    use std::collections::BTreeMap;
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    use serde_json::json;
+    use tempfile::TempDir;
+    use timber_seams::Revision;
+
+    use super::*;
+    use crate::profiles::drive_store::drive::client::Starter;
+    use crate::profiles::drive_store::drive::reach::cannot_end;
+    use crate::profiles::drive_store::drive::stand_in::{
+        hearing, hello, refusal, waiting, Does, StandIn,
+    };
+    use crate::profiles::loopback::Loopback;
+
+    /// What a sync of the timber `version` answers of the process, where one
+    /// that says `said` and does `does` runs: the process as it was found,
+    /// how often one was started, and what was said beside the answer.
+    struct Reached {
+        found: SeamResult<Serving>,
+        starts: usize,
+        said: Vec<String>,
+        heard: Vec<String>,
+    }
+
+    fn reached(
+        version: &'static str,
+        said: serde_json::Value,
+        does: impl Fn(&str) -> Does + Send + Sync + 'static,
+    ) -> Reached {
+        let dir = TempDir::new().unwrap();
+        let host = Host::of_state(&dir.path().join("state/timber"));
+        std::fs::create_dir_all(&host.state).unwrap();
+        let checkout: PathBuf = dir.path().join("app");
+        git2::Repository::init(&checkout).unwrap();
+        let address = Loopback::start(|_| {
+            let serving = json!({ "serving": "timber", "revision": "4f2a9c1", "pid": 7 });
+            (200, serving.to_string())
+        });
+        let at: SocketAddr = address
+            .address()
+            .trim_start_matches("http://")
+            .parse()
+            .unwrap();
+        let old = StandIn::start(&host.state, said, None, does);
+        let synced = CheckoutSynced {
+            branch: Branch::new("main"),
+            revision: Revision::new("4f2a9c1"),
+            entries: Vec::new(),
+            layouts: Vec::new(),
+            served: BTreeMap::from([(Ecosystem::new("eco"), Ok("http://at".into()))]),
+            unknown_keys: Vec::new(),
+        };
+        let repository = Ok(RepositoryName {
+            owner: "acme".into(),
+            name: "app".into(),
+        });
+        let starts = Arc::new(AtomicUsize::new(0));
+        let (say, words) = hearing();
+        let reach = |host: &Host| {
+            let (counted, state) = (Arc::clone(&starts), host.state.clone());
+            let kept = std::sync::Mutex::new(Vec::new());
+            let start: Starter = Arc::new(move || {
+                counted.fetch_add(1, Ordering::SeqCst);
+                let next = StandIn::start(&state, hello(9, version, false), None, |_| {
+                    refusal("it is asked nothing")
+                });
+                kept.lock().unwrap().push(next);
+                Ok(())
+            });
+            Reaching::new(&host.state, start)
+                .of_version(version)
+                .waiting(Duration::from_secs(20))
+                .saying(say)
+        };
+        let found = serving(&synced, &repository, &Ok(host), &checkout, at, reach);
+        let said = words.lock().unwrap().clone();
+        Reached {
+            found: found.expect("a layout is served"),
+            starts: starts.load(Ordering::SeqCst),
+            said,
+            heard: old.heard(),
+        }
+    }
+
+    #[test]
+    fn by_a_newer_timber_is_a_process_of_its_own() {
+        let reached = reached("0.51.0", hello(9, "0.50.0", false), |_| waiting(&[]));
+        assert_eq!(reached.found.unwrap().pid, 7);
+        assert_eq!(reached.starts, 1);
+        assert_eq!(reached.heard.len(), 1);
+    }
+
+    #[test]
+    fn by_an_older_timber_is_the_process_as_it_is() {
+        let reached = reached("0.50.0", hello(9, "0.51.0", false), |_| {
+            refusal("it runs on")
+        });
+        assert_eq!(reached.found.unwrap().pid, 7);
+        assert_eq!(reached.starts, 0);
+        assert_eq!(reached.heard, Vec::<String>::new());
+    }
+
+    #[test]
+    fn of_an_older_protocol_is_used_with_the_words() {
+        let reached = reached("0.51.0", hello(8, "", false), |_| {
+            refusal("it reads no such ask")
+        });
+        assert_eq!(reached.found.unwrap().pid, 7);
+        assert_eq!(reached.starts, 0);
+        assert_eq!(reached.said, [cannot_end()]);
     }
 }

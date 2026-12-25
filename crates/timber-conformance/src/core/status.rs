@@ -542,6 +542,7 @@ fn s10_a_channel_read_as_last_read_the_store_unreachable(world: &FakeWorld) {
     for op in [
         StoreOp::PutBytes,
         StoreOp::PutArtifact,
+        StoreOp::PutCopy,
         StoreOp::Attach,
         StoreOp::ClaimsOf,
         StoreOp::Name,
@@ -1505,6 +1506,7 @@ fn s10_the_installations_as_last_fetched_the_store_unreachable(world: &FakeWorld
     for op in [
         StoreOp::PutBytes,
         StoreOp::PutArtifact,
+        StoreOp::PutCopy,
         StoreOp::Attach,
         StoreOp::ClaimsOf,
         StoreOp::Name,

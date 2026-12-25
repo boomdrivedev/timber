@@ -29,7 +29,8 @@
 //! its report as the host's signer, with the store opened and never made
 //! and every target profile built beside it, and a binding it cannot make
 //! is its answer; it alone reads credentials, through [`credentials`].
-//! `timber check` is bound to nothing: it reads the
+//! `init` is bound to the landing, the policy and the targets, with no
+//! store opened. `timber check` is bound to nothing: it reads the
 //! checkout's policy before a merge, and refuses what an apply of it would
 //! (a-plugins-check-is-a-program-that-its-project-pins-and-runs). `timber
 //! serve` is the host's one serving process,
@@ -53,6 +54,7 @@ pub mod commands;
 pub mod credentials;
 pub mod profiles;
 pub mod render;
+pub mod version;
 mod visibility;
 
 /// The revision this binary was built from, which it names with the build
@@ -139,9 +141,15 @@ pub enum Command {
     /// otherwise.
     Prune(commands::prune::PruneArgs),
     /// The host's one serving process: every repository a checkout named,
-    /// each as a page and as JSON, at the core's address, until idle.
+    /// each as a page and as JSON, at the core's address, until idle or for
+    /// as long as the host's service manager keeps it.
     Serve(commands::serve::ServeArgs),
-    /// Write what a repository runs timber by: `init actions` writes
+    /// Set up what each installation's deploy reads its keys by, from the
+    /// policy at the branch's landed head, whose `[secrets]` says where the
+    /// keys are and what opens them: each key its place lacks, asked for
+    /// hidden, and the place's sign-in and address where the deploy runs,
+    /// on GitHub or this machine. It does only what is missing, and makes
+    /// no place that holds keys. `init actions` writes
     /// `.github/workflows/timber.yml` from the policy in this checkout,
     /// one job whose one step is timber's action, run on the pushes of
     /// the branch that `--branch` names.
@@ -160,6 +168,7 @@ impl Command {
             Command::Rebuild(args) => args.drive.as_deref(),
             Command::Status(args) => args.drive.as_deref(),
             Command::Policy(args) => args.drive.as_deref(),
+            Command::Init(args) => args.drive(),
             _ => None,
         }
     }

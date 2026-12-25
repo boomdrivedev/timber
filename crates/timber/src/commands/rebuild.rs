@@ -109,5 +109,5 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Rebuilt>) -> io::Result<()> {
             }
         }
     }
-    Ok(())
+    render::left_out(out, "", &rebuilt.unknown_keys)
 }

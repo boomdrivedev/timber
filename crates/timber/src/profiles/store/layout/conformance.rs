@@ -116,14 +116,14 @@ fn refused(answer: SeamResult<impl std::fmt::Debug>) -> Why {
 
 /// The store group's rig: a new layout in a new temporary directory.
 struct LayoutRig {
-    _dir: TempDir,
+    dir: TempDir,
     layout: Layout,
 }
 
 impl LayoutRig {
     fn new() -> Self {
         let (dir, layout) = fresh();
-        LayoutRig { _dir: dir, layout }
+        LayoutRig { dir, layout }
     }
 }
 
@@ -136,6 +136,10 @@ impl Rig for LayoutRig {
 impl StoreRig for LayoutRig {
     fn store(&self) -> &dyn Store {
         &self.layout
+    }
+
+    fn another(&self) -> Box<dyn Store> {
+        Box::new(Layout::create(self.dir.path().join("another")).expect("a layout made"))
     }
 
     /// The layout's directory removed: every operation answers with what

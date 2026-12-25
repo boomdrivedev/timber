@@ -1,7 +1,7 @@
 //! The conformance suite's host group over the host's bindings file, a
 //! configuration directory in a temporary directory holding sluice's own
-//! `sluice/config.toml` beside it, sluice's records of a scratch
-//! repository's landing kept in the host's own files, and a host key made
+//! `sluice/config.toml` beside it, sluice's landing on a scratch
+//! repository's own branch, and a host key made
 //! fresh (the-host-binds-its-seams-in-one-file). Runs git, so it is in
 //! the binary tier.
 
@@ -78,7 +78,7 @@ impl HostRig for BindingsRig {
     }
 
     /// The layout in the scratch directory, sluice over the repository's
-    /// own files, and `signer` with the key under the home.
+    /// own branches, and `signer` with the key under the home.
     fn write(&self, signer: &SignerId) -> PathBuf {
         let key = self.key_file();
         fs::create_dir_all(key.parent().unwrap()).unwrap();

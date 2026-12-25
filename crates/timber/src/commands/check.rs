@@ -15,7 +15,12 @@
 //! it reads every workflow there, and holds the others to the rules on
 //! their steps, which bind only a repository that asks for them. It reads
 //! nothing else: no bindings file, no key, no credential, no store and no network,
-//! and it runs no program. So it is bound to nothing, and governs nothing:
+//! and it runs no program. An installation that reads a key where the
+//! policy holds no `[secrets]` is refused, whatever runs it; but the
+//! address that `timber init` kept is on GitHub or on the machine that
+//! applies the installation, so a pass says nothing of whether the policy's
+//! address is that one, which each apply asks
+//! (a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42). So it is bound to nothing, and governs nothing:
 //! a publish, a move and an apply read the policy at a landed revision
 //! (the-policy-is-read-from-a-landed-revision). The targets that read each
 //! installation's settings are the repository's definitions and timber's
@@ -203,6 +208,13 @@ fn check(at: &Path, strict: bool) -> Checked {
         read => refused.or(POLICY_FILE, read),
     };
     let mut installations = Vec::new();
+    // Each key that timber does not know, which the parts below are read
+    // without, so one such key hides nothing else that is wrong
+    // (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+    PolicyFile::new(&root)
+        .unknown_in(&root)
+        .into_iter()
+        .for_each(|not| refused.push(Refusal::of_policy(not)));
     if let Some(policy) = &policy {
         match reading(policy.stated.clone(), targets, None) {
             Ok(read) => {
@@ -288,11 +300,12 @@ fn timber_yml(
         refused.broken(workflows::missing(installations, signers));
         return;
     };
-    let (Ok(holds), Ok(patterns), Ok(installations), Ok(action)) = (
+    let (Ok(holds), Ok(patterns), Ok(installations), Ok(action), Ok(secrets)) = (
         &file.holds,
         &policy.patterns,
         &stated.installations,
         &stated.action,
+        &stated.secrets,
     ) else {
         return;
     };
@@ -304,6 +317,7 @@ fn timber_yml(
         installations.clone(),
         targets,
         action.as_ref(),
+        secrets.as_ref(),
     );
     if let Some(written) = refused.or(POLICY_FILE, written) {
         refused.broken(workflows::timber_yml(holds, &written.text));
@@ -514,17 +528,23 @@ jobs:
             let Ok(policy) = PolicyFile::new(at).read_in(at) else {
                 return;
             };
-            let (Ok(patterns), Ok(installations), Ok(action)) = (
+            let (Ok(patterns), Ok(installations), Ok(action), Ok(secrets)) = (
                 policy.patterns,
                 policy.stated.installations,
                 policy.stated.action,
+                policy.stated.secrets,
             ) else {
                 return;
             };
             let main = Branch::new(MAIN);
-            if let Ok(written) =
-                written_from(&main, patterns, installations, targets, action.as_ref())
-            {
+            if let Ok(written) = written_from(
+                &main,
+                patterns,
+                installations,
+                targets,
+                action.as_ref(),
+                secrets.as_ref(),
+            ) {
                 self.put(WORKFLOW, &written.text);
             }
         }
@@ -583,6 +603,61 @@ jobs:
     }
 
     const JENKINS: &str = "runs = { ci = \"jenkins\" }";
+
+    // Requirement: timber check names each key that timber does not know
+
+    const APROVERS: &str = "[channels.web.stable]\naprovers = [\"@release\"]\n";
+
+    const WRITE_APPROVERS: &str = "[channels.web.stable] names aprovers, which timber does not \
+                                   know: write approvers in its place";
+
+    #[test]
+    fn unknown_key_is_refused_beside_a_bad_installation() {
+        let s = Scratch::of(&format!("{APROVERS}\n{}", live(JENKINS)));
+        let (code, printed) = s.check();
+        assert_eq!(code, render::UNREADABLE, "{printed}");
+        assert!(
+            printed.contains(&format!("{POLICY_FILE}: {WRITE_APPROVERS}\n")),
+            "{printed}"
+        );
+        assert!(printed.contains("jenkins"), "{printed}");
+        assert!(!printed.contains("in the checkout: ["), "{printed}");
+
+        let refusals = s.refusals();
+        assert!(refusals.len() > 1, "{refusals:?}");
+        let named: Vec<&Value> = refusals
+            .iter()
+            .filter(|r| r.to_string().contains("aprovers"))
+            .collect();
+        let [one] = named.as_slice() else {
+            panic!("aprovers is named by {named:?}")
+        };
+        assert_eq!(one["unreadable"]["said"], WRITE_APPROVERS, "{one}");
+    }
+
+    #[test]
+    fn unknown_key_of_two_tables_is_two_refusals() {
+        let s = Scratch::of(&format!("{APROVERS}\n[cache]\nkeep_day = 3\n"));
+        let (_, printed) = s.check();
+        for words in [
+            WRITE_APPROVERS,
+            "[cache] names keep_day, which timber does not know: write keep_days in its place",
+        ] {
+            let line = format!("{POLICY_FILE}: {words}");
+            assert_eq!(
+                printed.lines().filter(|l| *l == line).count(),
+                1,
+                "{printed}"
+            );
+        }
+    }
+
+    #[test]
+    fn unknown_key_in_no_table_refuses_nothing() {
+        let s = Scratch::of(&live(""));
+        let (code, printed) = s.check();
+        assert_eq!(code, render::OK, "{printed}");
+    }
 
     // Requirement: timber check reads the checkout alone
 
@@ -1020,25 +1095,106 @@ kinds = [\"verdict\"]
         assert!(printed.contains("timber init actions"), "{printed}");
     }
 
+    /// `b-c` of `a` and `c` of `a-b` join into one name.
     #[test]
     fn two_installations_of_one_name_in_ci_are_refused_as_the_workflow_refuses_them() {
-        let runs = "runs = { ci = \"github-actions\" }\ntarget.cloudflare_workers = { folder = \"site\" }\n";
         let s = Scratch::of("");
-        let api = "[[component]]\nname = \"api\"\noutputs = []\npaths = [\"api/**\"]\nprefix = \"api-v\"\n\n";
+        let component = |name: &str| {
+            format!("[[component]]\nname = \"{name}\"\noutputs = []\npaths = [\"{name}/**\"]\nprefix = \"{name}-v\"\n\n")
+        };
+        let installed = |component: &str, name: &str| {
+            format!(
+                "[installations.{component}.{name}]\nchannel = \"stable\"\n\
+                 runs = {{ ci = \"github-actions\" }}\n\
+                 target.cloudflare_workers = {{ folder = \"site\" }}\n\n"
+            )
+        };
         write(
             &s.at(),
             &format!(
-                "{api}{WEB}{}{}",
-                live(runs),
-                live(runs).replace("web", "api")
+                "{}{}{WEB}{}{}",
+                component("a"),
+                component("a-b"),
+                installed("a", "b-c"),
+                installed("a-b", "c")
             ),
         );
         let (code, printed) = s.check();
         assert_eq!(code, render::REFUSED, "{printed}");
         assert_eq!(printed.lines().count(), 1, "{printed}");
         assert!(printed.starts_with(".config/timber.toml: "), "{printed}");
-        assert!(printed.contains("live of api"), "{printed}");
-        assert!(printed.contains("live of web"), "{printed}");
+        for named in ["b-c of a", "c of a-b", "a-b-c"] {
+            assert!(printed.contains(named), "{printed}");
+        }
+    }
+
+    // Requirement: timber check refuses an installation that reads a key
+    // where the policy holds no `[secrets]`
+
+    /// `github`, a GitHub release that `runs` runs, and `live`, a site of
+    /// GitHub Actions, each naming a credential.
+    fn a_release_and_a_site(runs: &str) -> String {
+        format!(
+            "[installations.web.github]\nchannel = \"stable\"\nruns = {{ {runs} }}\n\
+             target.github_release = {{ assets = [\"web.tar.gz\"], credential = \"GITHUB_TOKEN\" }}\n\n{}",
+            live("runs = { ci = \"github-actions\" }\ntarget.cloudflare_workers = { folder = \"site\", credentials = { CLOUDFLARE_API_TOKEN = \"CF_SITES\" } }")
+        )
+    }
+
+    const IN_A_JOB: &str = "ci = \"github-actions\"";
+
+    fn secrets(sign_in: &str) -> String {
+        format!("[secrets]\nstore = \"awssm://eu-west-1\"\nsign_in = [{sign_in}]\n\n")
+    }
+
+    #[test]
+    fn a_site_that_reads_a_key_with_no_store_is_refused_and_a_release_in_a_job_is_not() {
+        let (code, printed) = Scratch::of(&a_release_and_a_site(IN_A_JOB)).check();
+        assert_eq!(code, render::REFUSED, "{printed}");
+        assert_eq!(printed.lines().count(), 1, "{printed}");
+        assert!(
+            printed.starts_with(".config/timber.toml: ")
+                && printed.contains("web/live reads a key"),
+            "{printed}"
+        );
+        for named in ["[secrets]", "store", "sign_in", "timber init"] {
+            assert!(printed.contains(named), "{printed}");
+        }
+    }
+
+    #[test]
+    fn a_release_that_a_host_runs_with_no_store_is_refused() {
+        let policy = a_release_and_a_site("kind = \"timber/apply\"");
+        let (code, printed) = Scratch::of(&policy).check();
+        assert_eq!(code, render::REFUSED, "{printed}");
+        assert_eq!(printed.lines().count(), 2, "{printed}");
+        assert!(printed.contains("web/github reads a key"), "{printed}");
+    }
+
+    #[test]
+    fn a_store_opened_by_no_sign_in_passes() {
+        let policy = format!("{}{}", secrets(""), a_release_and_a_site(IN_A_JOB));
+        let (code, printed) = Scratch::of(&policy).check();
+        assert_eq!(code, render::OK, "{printed}");
+    }
+
+    #[test]
+    fn a_sign_in_that_changed_refuses_the_workflow_written_before_it() {
+        let installed = a_release_and_a_site(IN_A_JOB);
+        let s = Scratch::of(&format!("{}{installed}", secrets("\"access_token\"")));
+        let written = fs::read_to_string(s.at().join(WORKFLOW)).unwrap();
+        assert!(written.contains("TIMBER_SIGN_IN_ACCESS_TOKEN"), "{written}");
+        let (code, printed) = s.check();
+        assert_eq!(code, render::OK, "{printed}");
+
+        let changed = secrets("\"service_account_token\"");
+        write(&s.at(), &format!("{WEB}{changed}{installed}"));
+        let (code, printed) = s.check();
+        assert_eq!(code, render::REFUSED, "{printed}");
+        assert!(
+            printed.starts_with(".github/workflows/timber.yml: jobs.timber.env"),
+            "{printed}"
+        );
     }
 
     // Requirement: Apply reads the whole policy first, as timber check does

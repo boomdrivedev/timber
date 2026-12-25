@@ -1154,6 +1154,7 @@ impl Consumer {
         projection.lockfile(&tree.display().to_string(), &[pinned("1.2.0")]);
         let synced = sync_checkout(
             &world.fakes.seams(),
+            &history,
             &Layouts::at(&history),
             &CheckoutAsk {
                 branch: main,

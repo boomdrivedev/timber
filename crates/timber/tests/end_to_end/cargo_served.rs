@@ -39,7 +39,7 @@ use ssh_key::rand_core::OsRng;
 use ssh_key::{Algorithm, LineEnding, PrivateKey};
 use timber::bindings::For;
 use timber::commands::serve::host::{find_or_start, name, Host};
-use timber::commands::serve::serve_on;
+use timber::commands::serve::{serve_on, Started};
 use timber::commands::sync::{run_on, SyncArgs};
 use timber::profiles::projection::cargo::{CargoProjection, ECOSYSTEM};
 use timber::profiles::signer::host_key::HostKey;
@@ -573,7 +573,14 @@ fn a_consumer_with_no_lockfile_builds_from_the_hosts_process_holding_the_newest_
     let host = host_in(&dir.join("host"), &layout_at);
     let address = free();
     let process = host.clone();
-    thread::spawn(move || serve_on(address, &process, Duration::from_secs(60)));
+    thread::spawn(move || {
+        serve_on(
+            address,
+            &process,
+            Duration::from_secs(60),
+            &Started::default(),
+        )
+    });
     find_or_start(address, || Ok(())).expect("the test's process answers");
 
     let consumer = Consumer::new(address, &promoter_public, &device.root());
@@ -856,7 +863,14 @@ fn cargo_builds_a_crates_io_crate_through_the_pull_through_cache() {
     );
     let address = free();
     let process = host.clone();
-    thread::spawn(move || serve_on(address, &process, Duration::from_secs(60)));
+    thread::spawn(move || {
+        serve_on(
+            address,
+            &process,
+            Duration::from_secs(60),
+            &Started::default(),
+        )
+    });
     find_or_start(address, || Ok(())).expect("the test's process answers");
 
     // The consumer: its cargo configuration naming the registry timber and

@@ -17,43 +17,134 @@ use timber_seams::{
 
 /// The media type of an image index.
 pub const IMAGE_INDEX: &str = "application/vnd.oci.image.index.v1+json";
-/// An index's artifact type.
-pub const INDEX_TYPE: &str = "application/vnd.agentplot.timber.index";
 
 /// An index's version, and in a descriptor's annotations its artifact's.
 pub const VERSION: &str = "org.opencontainers.image.version";
-/// An index's component.
-pub const COMPONENT: &str = "io.github.agentplot.timber.component";
-/// An artifact's ecosystem, in its descriptor's annotations.
-pub const ECOSYSTEM: &str = "io.github.agentplot.timber.ecosystem";
-/// An artifact's name in its ecosystem, in its descriptor's annotations.
-pub const NAME: &str = "io.github.agentplot.timber.name";
 /// An index's revision, the key the OCI image specification defines for
 /// a source control revision
 /// (every-claim-names-its-revision-and-its-build,
 /// an-artifacts-name-points-at-its-versions-index).
 pub const REVISION: &str = "org.opencontainers.image.revision";
-/// An index's publishing repository, `owner/name`; never the image
-/// source key, which is a URL and names a host
-/// (an-address-a-client-records-names-no-host-and-no-owner,
-/// an-artifacts-name-points-at-its-versions-index).
-pub const REPOSITORY: &str = "io.github.agentplot.timber.repository";
-/// An index's component's mark
-/// (each-version-carries-the-path-of-what-caused-it).
-pub const MARK: &str = "io.github.agentplot.timber.mark";
-/// The digest of the index of the component's version before an index's
-/// (each-version-carries-the-path-of-what-caused-it).
-pub const PREVIOUS: &str = "io.github.agentplot.timber.previous";
-/// An index's causes, a JSON list of each one's `path` and `version`
-/// (each-version-carries-the-path-of-what-caused-it).
-pub const CAUSES: &str = "io.github.agentplot.timber.causes";
-/// The marks in an index's causes that are a private repository's, a JSON
-/// list (each-version-carries-the-path-of-what-caused-it).
-pub const PRIVATE: &str = "io.github.agentplot.timber.private";
-/// Whether one of the commits of an index's version holds a breaking
-/// change, `true` or `false`; an index put before indexes said it has none
-/// (a-version-that-timber-calls-breaking-is-offered-as-a-major-one).
-pub const BREAKING: &str = "io.github.agentplot.timber.breaking";
+
+/// One set of timber's own names in what a store holds: each type and
+/// each annotation's key. A manifest is read by one set, the set of its
+/// own type, and never by some of each
+/// (timber-reads-a-renamed-key-as-made-and-refuses-it-where-a-person-writes-it).
+#[derive(Debug, PartialEq, Eq)]
+pub struct Names {
+    /// An index's artifact type.
+    pub index: &'static str,
+    /// An artifact's artifact type, before its ecosystem and after it.
+    artifact: (&'static str, &'static str),
+    /// The media type of an artifact's config: its metadata as canonical
+    /// JSON.
+    pub meta: &'static str,
+    /// An attestation's type: the envelope as canonical JSON.
+    pub envelope: &'static str,
+    /// A cache manifest's artifact type: the manifest a registry names
+    /// bytes through, which is no artifact.
+    pub cache: &'static str,
+    /// An index's component.
+    pub component: &'static str,
+    /// An artifact's ecosystem, in its descriptor's annotations.
+    pub ecosystem: &'static str,
+    /// An artifact's name in its ecosystem, in its descriptor's
+    /// annotations.
+    pub name: &'static str,
+    /// An index's publishing repository, `owner/name`; never the image
+    /// source key, which is a URL and names a host
+    /// (an-address-a-client-records-names-no-host-and-no-owner,
+    /// an-artifacts-name-points-at-its-versions-index).
+    pub repository: &'static str,
+    /// An index's component's mark
+    /// (each-version-carries-the-path-of-what-caused-it).
+    pub mark: &'static str,
+    /// The digest of the index of the component's version before an
+    /// index's (each-version-carries-the-path-of-what-caused-it).
+    pub previous: &'static str,
+    /// An index's causes, a JSON list of each one's `path` and `version`
+    /// (each-version-carries-the-path-of-what-caused-it).
+    pub causes: &'static str,
+    /// The marks in an index's causes that are a private repository's, a
+    /// JSON list (each-version-carries-the-path-of-what-caused-it).
+    pub private: &'static str,
+    /// Whether one of the commits of an index's version holds a breaking
+    /// change, `true` or `false`; an index put before indexes said it has
+    /// none (a-version-that-timber-calls-breaking-is-offered-as-a-major-one).
+    pub breaking: &'static str,
+    /// An attestation's entry in a layout's `index.json`: the digest it is
+    /// about.
+    pub subject: &'static str,
+    /// The store name a cache manifest was made for, `cache/<build>` for a
+    /// cache entry, or `moved` for a root's mark
+    /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
+    pub store_name: &'static str,
+}
+
+impl Names {
+    /// The names of before, which timber writes.
+    pub const BEFORE: Names = Names {
+        index: "application/vnd.agentplot.timber.index",
+        artifact: ("application/vnd.agentplot.timber.artifact.", ""),
+        meta: "application/vnd.agentplot.timber.meta.v1+json",
+        envelope: "application/vnd.agentplot.timber.envelope.v1+json",
+        cache: "application/vnd.agentplot.timber.cache.v1",
+        component: "io.github.agentplot.timber.component",
+        ecosystem: "io.github.agentplot.timber.ecosystem",
+        name: "io.github.agentplot.timber.name",
+        repository: "io.github.agentplot.timber.repository",
+        mark: "io.github.agentplot.timber.mark",
+        previous: "io.github.agentplot.timber.previous",
+        causes: "io.github.agentplot.timber.causes",
+        private: "io.github.agentplot.timber.private",
+        breaking: "io.github.agentplot.timber.breaking",
+        subject: "io.github.agentplot.timber.subject",
+        store_name: "io.github.agentplot.timber.store-name",
+    };
+
+    /// The names that stay, which timber reads.
+    pub const TIMBER: Names = Names {
+        index: "application/vnd.timber.index.v1",
+        artifact: ("application/vnd.timber.artifact.", ".v1"),
+        meta: "application/vnd.timber.meta.v1+json",
+        envelope: "application/vnd.timber.envelope.v1+json",
+        cache: "application/vnd.timber.cache.v1",
+        component: "dev.timber.component",
+        ecosystem: "dev.timber.ecosystem",
+        name: "dev.timber.name",
+        repository: "dev.timber.repository",
+        mark: "dev.timber.mark",
+        previous: "dev.timber.previous",
+        causes: "dev.timber.causes",
+        private: "dev.timber.private",
+        breaking: "dev.timber.breaking",
+        subject: "dev.timber.subject",
+        store_name: "dev.timber.store-name",
+    };
+
+    /// Both sets, the one that timber writes first.
+    pub const ALL: [&'static Names; 2] = [&Names::BEFORE, &Names::TIMBER];
+
+    /// The artifact type of an artifact of `ecosystem`.
+    pub fn artifact(&self, ecosystem: &str) -> String {
+        let (before, after) = self.artifact;
+        format!("{before}{ecosystem}{after}")
+    }
+
+    /// Whether `artifact_type` is this set's type of an artifact, of any
+    /// ecosystem.
+    pub fn is_artifact(&self, artifact_type: &str) -> bool {
+        let (before, after) = self.artifact;
+        artifact_type
+            .strip_prefix(before)
+            .is_some_and(|rest| rest.ends_with(after))
+    }
+
+    /// The set whose type of an index is `artifact_type`.
+    pub fn of_index(artifact_type: &str) -> Option<&'static Names> {
+        Names::ALL.into_iter().find(|n| n.index == artifact_type)
+    }
+}
 
 /// An OCI descriptor: what a manifest, an index or `index.json` names a
 /// blob by.
@@ -82,17 +173,26 @@ pub struct ImageIndex {
 }
 
 /// The index `bytes` say, rebuilt from its descriptors' annotations
-/// without opening an artifact; the parser's or timber's words when they
-/// hold no index of this form.
+/// without opening an artifact, by the names of the index's own type
+/// alone; the parser's or timber's words when they hold no index of this
+/// form, or one of another type.
 pub fn read(bytes: &[u8]) -> Result<IndexMeta, String> {
     let index: ImageIndex = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+    let names = Names::of_index(&index.artifact_type).ok_or_else(|| {
+        format!(
+            "its artifact type is {}, and an index's is {} or {}",
+            index.artifact_type,
+            Names::BEFORE.index,
+            Names::TIMBER.index
+        )
+    })?;
     let artifacts = index
         .manifests
         .into_iter()
         .map(|d| {
             let meta = ArtifactMeta::new(
-                Ecosystem::new(annotation(&d.annotations, ECOSYSTEM)?),
-                EcosystemName::new(annotation(&d.annotations, NAME)?),
+                Ecosystem::new(annotation(&d.annotations, names.ecosystem)?),
+                EcosystemName::new(annotation(&d.annotations, names.name)?),
                 Version::new(annotation(&d.annotations, VERSION)?),
             )
             .map_err(|e| format!("the descriptor of {}: {e}", d.digest))?;
@@ -105,13 +205,13 @@ pub fn read(bytes: &[u8]) -> Result<IndexMeta, String> {
     let revision = index.annotations.get(REVISION).cloned().map(Revision::new);
     let repository = index
         .annotations
-        .get(REPOSITORY)
-        .map(|r| repository(r.as_str()))
+        .get(names.repository)
+        .map(|r| repository(names, r.as_str()))
         .transpose()?;
-    let caused = caused(&index.annotations)?;
-    let breaking = breaking(&index.annotations);
+    let caused = caused(names, &index.annotations)?;
+    let breaking = breaking(names, &index.annotations);
     IndexMeta::new(
-        ComponentName::new(annotation(&index.annotations, COMPONENT)?),
+        ComponentName::new(annotation(&index.annotations, names.component)?),
         Version::new(annotation(&index.annotations, VERSION)?),
         artifacts,
     )
@@ -125,14 +225,15 @@ pub fn read(bytes: &[u8]) -> Result<IndexMeta, String> {
 
 /// The repository an index's annotation names, `owner/name` split at its
 /// first `/`; timber's words for one with no `/` or a part empty.
-fn repository(written: &str) -> Result<RepositoryName, String> {
+fn repository(names: &Names, written: &str) -> Result<RepositoryName, String> {
     match written.split_once('/') {
         Some((owner, name)) if !owner.is_empty() && !name.is_empty() => Ok(RepositoryName {
             owner: owner.into(),
             name: name.into(),
         }),
         _ => Err(format!(
-            "its annotation {REPOSITORY} is \"{written}\", and a repository is written owner/name"
+            "its annotation {} is \"{written}\", and a repository is written owner/name",
+            names.repository
         )),
     }
 }
@@ -140,7 +241,7 @@ fn repository(written: &str) -> Result<RepositoryName, String> {
 /// What an index's annotations say of its causes, nothing for those it
 /// lacks; timber's words naming the first that is of another form
 /// (each-version-carries-the-path-of-what-caused-it).
-fn caused(annotations: &BTreeMap<String, String>) -> Result<Caused, String> {
+fn caused(names: &Names, annotations: &BTreeMap<String, String>) -> Result<Caused, String> {
     fn list<T: DeserializeOwned>(
         annotations: &BTreeMap<String, String>,
         key: &str,
@@ -152,14 +253,16 @@ fn caused(annotations: &BTreeMap<String, String>) -> Result<Caused, String> {
         }
     }
     let mark = annotations
-        .get(MARK)
-        .map(|written| Mark::parse(written).map_err(|e| format!("its annotation {MARK}: {e}")))
+        .get(names.mark)
+        .map(|written| {
+            Mark::parse(written).map_err(|e| format!("its annotation {}: {e}", names.mark))
+        })
         .transpose()?;
     Ok(Caused {
         mark,
-        previous: previous(annotations)?,
-        causes: list(annotations, CAUSES)?,
-        private: list(annotations, PRIVATE)?,
+        previous: previous(names, annotations)?,
+        causes: list(annotations, names.causes)?,
+        private: list(annotations, names.private)?,
     })
 }
 
@@ -168,17 +271,20 @@ fn caused(annotations: &BTreeMap<String, String>) -> Result<Caused, String> {
 /// `false`, since only a later timber writes one and no word on a break is
 /// a reason to refuse an index a host installs by
 /// (a-version-that-timber-calls-breaking-is-offered-as-a-major-one).
-fn breaking(annotations: &BTreeMap<String, String>) -> Option<bool> {
-    annotations.get(BREAKING)?.parse().ok()
+fn breaking(names: &Names, annotations: &BTreeMap<String, String>) -> Option<bool> {
+    annotations.get(names.breaking)?.parse().ok()
 }
 
-/// The previous index a manifest's annotations name, none where they name
-/// none; timber's words where it is no digest.
-pub fn previous(annotations: &BTreeMap<String, String>) -> Result<Option<Digest>, String> {
+/// The previous index that the annotations of an index of the set `names`
+/// name, none where they name none; timber's words where it is no digest.
+pub fn previous(
+    names: &Names,
+    annotations: &BTreeMap<String, String>,
+) -> Result<Option<Digest>, String> {
     annotations
-        .get(PREVIOUS)
+        .get(names.previous)
         .map(|written| {
-            Digest::parse(written).map_err(|e| format!("its annotation {PREVIOUS}: {e}"))
+            Digest::parse(written).map_err(|e| format!("its annotation {}: {e}", names.previous))
         })
         .transpose()
 }
@@ -197,26 +303,26 @@ mod tests {
     use super::*;
 
     /// `web` 1.3.0's index of one npm package, in the bytes a store
-    /// profile of the binary writes.
-    fn stored() -> serde_json::Value {
+    /// profile of the binary writes, under `names`.
+    fn stored(names: &Names) -> serde_json::Value {
         json!({
             "schemaVersion": 2,
             "mediaType": "application/vnd.oci.image.index.v1+json",
-            "artifactType": "application/vnd.agentplot.timber.index",
+            "artifactType": names.index,
             "manifests": [{
                 "mediaType": "application/vnd.oci.image.manifest.v1+json",
                 "digest": Digest::of(b"site").to_string(),
                 "size": 412,
-                "artifactType": "application/vnd.agentplot.timber.artifact.npm",
+                "artifactType": names.artifact("npm"),
                 "annotations": {
-                    "io.github.agentplot.timber.ecosystem": "npm",
-                    "io.github.agentplot.timber.name": "@acme/site",
+                    (names.ecosystem): "npm",
+                    (names.name): "@acme/site",
                     "org.opencontainers.image.version": "1.3.0",
                 },
             }],
             "annotations": {
-                "io.github.agentplot.timber.component": "web",
-                "io.github.agentplot.timber.repository": "acme/site",
+                (names.component): "web",
+                (names.repository): "acme/site",
                 "org.opencontainers.image.revision": "4f2a9c1",
                 "org.opencontainers.image.version": "1.3.0",
             },
@@ -249,7 +355,9 @@ mod tests {
                     name: "site".into(),
                 }),
             );
-        assert_eq!(read_json(&stored()), Ok(expected));
+        for names in Names::ALL {
+            assert_eq!(read_json(&stored(names)).as_ref(), Ok(&expected));
+        }
     }
 
     /// An index that names its causes reads back saying them.
@@ -257,19 +365,41 @@ mod tests {
     fn an_indexs_causes_read_back() {
         let (one, three) = (Mark::of([1; 16]), Mark::of([3; 16]));
         let previous = Digest::of(b"1.2.0's index");
-        let mut index = stored();
-        index["annotations"][MARK] = json!(three);
-        index["annotations"][PREVIOUS] = json!(previous);
-        index["annotations"][CAUSES] =
-            json!(json!([{ "path": [one, three], "version": "0.62.1" }]).to_string());
-        index["annotations"][PRIVATE] = json!(json!([three]).to_string());
-        let meta = read_json(&index).unwrap();
-        let cause =
-            timber_seams::cause::Cause::new(Version::new("0.62.1"), vec![one, three.clone()]);
-        assert_eq!(meta.mark(), Some(&three));
-        assert_eq!(meta.previous(), Some(&previous));
-        assert_eq!(meta.causes(), [cause.unwrap()]);
-        assert_eq!(meta.private(), [three]);
+        let cause = timber_seams::cause::Cause::new(
+            Version::new("0.62.1"),
+            vec![one.clone(), three.clone()],
+        )
+        .unwrap();
+        for names in Names::ALL {
+            let mut index = stored(names);
+            index["annotations"][names.mark] = json!(three);
+            index["annotations"][names.previous] = json!(previous);
+            index["annotations"][names.causes] =
+                json!(json!([{ "path": [one, three], "version": "0.62.1" }]).to_string());
+            index["annotations"][names.private] = json!(json!([three]).to_string());
+            let meta = read_json(&index).unwrap();
+            assert_eq!(meta.mark(), Some(&three));
+            assert_eq!(meta.previous(), Some(&previous));
+            assert_eq!(meta.causes(), std::slice::from_ref(&cause));
+            assert_eq!(meta.private(), std::slice::from_ref(&three));
+        }
+    }
+
+    /// A word on a breaking change reads back under either set, and one
+    /// that is neither `true` nor `false` says nothing.
+    #[test]
+    fn a_breaking_change_reads_back() {
+        for names in Names::ALL {
+            for (written, says) in [
+                ("true", Some(true)),
+                ("false", Some(false)),
+                ("perhaps", None),
+            ] {
+                let mut index = stored(names);
+                index["annotations"][names.breaking] = json!(written);
+                assert_eq!(read_json(&index).unwrap().breaking(), says, "{written}");
+            }
+        }
     }
 
     /// A cause of another form makes the index unreadable, naming the
@@ -278,21 +408,32 @@ mod tests {
     #[test]
     fn a_malformed_cause_makes_the_index_unreadable_naming_its_annotation() {
         let mark = "0f".repeat(16);
-        for (key, bad) in [
-            (MARK, "0F".repeat(16)),
-            (PREVIOUS, "sha256:00".into()),
-            (CAUSES, "not json".into()),
-            (CAUSES, r#"{"version":"1.0.0"}"#.into()),
-            (CAUSES, r#"[{"version":"1.0.0"}]"#.into()),
-            (CAUSES, r#"[{"path":[],"version":"1.0.0"}]"#.into()),
-            (CAUSES, r#"[{"path":["0f"],"version":"1.0.0"}]"#.into()),
-            (CAUSES, format!(r#"[{{"path":["{mark}"],"version":""}}]"#)),
-            (PRIVATE, r#"["a name"]"#.into()),
-        ] {
-            let mut index = stored();
-            index["annotations"][key] = json!(bad);
-            let words = read_json(&index).unwrap_err();
-            assert!(words.contains(key), "{bad}: {words}");
+        let bad = |names: &'static Names| {
+            [
+                (names.mark, "0F".repeat(16)),
+                (names.previous, "sha256:00".into()),
+                (names.causes, "not json".into()),
+                (names.causes, r#"{"version":"1.0.0"}"#.into()),
+                (names.causes, r#"[{"version":"1.0.0"}]"#.into()),
+                (names.causes, r#"[{"path":[],"version":"1.0.0"}]"#.into()),
+                (
+                    names.causes,
+                    r#"[{"path":["0f"],"version":"1.0.0"}]"#.into(),
+                ),
+                (
+                    names.causes,
+                    format!(r#"[{{"path":["{mark}"],"version":""}}]"#),
+                ),
+                (names.private, r#"["a name"]"#.into()),
+            ]
+        };
+        for names in Names::ALL {
+            for (key, bad) in bad(names) {
+                let mut index = stored(names);
+                index["annotations"][key] = json!(bad);
+                let words = read_json(&index).unwrap_err();
+                assert!(words.contains(key), "{bad}: {words}");
+            }
         }
     }
 
@@ -302,16 +443,95 @@ mod tests {
         let words = read(b"{}").unwrap_err();
         assert!(words.contains("missing field"), "{words}");
         assert!(read(b"no JSON").is_err());
-        let mut unnamed = stored();
-        unnamed["annotations"]
-            .as_object_mut()
-            .unwrap()
-            .remove(COMPONENT);
-        let words = read_json(&unnamed).unwrap_err();
-        assert!(words.contains(COMPONENT), "{words}");
-        let mut unnamed = stored();
-        unnamed["manifests"][0]["annotations"] = json!({});
-        let words = read_json(&unnamed).unwrap_err();
-        assert!(words.contains(ECOSYSTEM), "{words}");
+        for names in Names::ALL {
+            let mut unnamed = stored(names);
+            unnamed["annotations"]
+                .as_object_mut()
+                .unwrap()
+                .remove(names.component);
+            let words = read_json(&unnamed).unwrap_err();
+            assert!(words.contains(names.component), "{words}");
+            let mut unnamed = stored(names);
+            unnamed["manifests"][0]["annotations"] = json!({});
+            let words = read_json(&unnamed).unwrap_err();
+            assert!(words.contains(names.ecosystem), "{words}");
+        }
+    }
+
+    /// Each name of the set that stays, spelled out.
+    #[test]
+    fn the_names_that_stay_are_spelled_as_they_are_written() {
+        let names = &Names::TIMBER;
+        for (name, spelled) in [
+            (names.index, "application/vnd.timber.index.v1"),
+            (
+                &names.artifact("npm"),
+                "application/vnd.timber.artifact.npm.v1",
+            ),
+            (names.meta, "application/vnd.timber.meta.v1+json"),
+            (names.envelope, "application/vnd.timber.envelope.v1+json"),
+            (names.cache, "application/vnd.timber.cache.v1"),
+            (names.component, "dev.timber.component"),
+            (names.ecosystem, "dev.timber.ecosystem"),
+            (names.name, "dev.timber.name"),
+            (names.repository, "dev.timber.repository"),
+            (names.mark, "dev.timber.mark"),
+            (names.previous, "dev.timber.previous"),
+            (names.causes, "dev.timber.causes"),
+            (names.private, "dev.timber.private"),
+            (names.breaking, "dev.timber.breaking"),
+            (names.subject, "dev.timber.subject"),
+            (names.store_name, "dev.timber.store-name"),
+        ] {
+            assert_eq!(name, spelled);
+        }
+    }
+
+    /// Each type of an artifact is of one set, and no other type of timber's
+    /// is an artifact's.
+    #[test]
+    fn an_artifacts_type_is_of_one_set() {
+        let [before, stays] = Names::ALL;
+        for ecosystem in ["npm", "vnd.acme.v1"] {
+            assert!(before.is_artifact(&before.artifact(ecosystem)));
+            assert!(stays.is_artifact(&stays.artifact(ecosystem)));
+            assert!(!before.is_artifact(&stays.artifact(ecosystem)));
+            assert!(!stays.is_artifact(&before.artifact(ecosystem)));
+        }
+        for names in Names::ALL {
+            for other in [names.index, names.meta, names.envelope, names.cache] {
+                assert!(!before.is_artifact(other) && !stays.is_artifact(other));
+            }
+        }
+    }
+
+    /// An index of one set that says its component under the other's name
+    /// lacks the annotation of its own, and is unreadable naming it.
+    #[test]
+    fn an_index_is_read_by_the_names_of_its_own_type_alone() {
+        let [before, stays] = Names::ALL;
+        for (own, other) in [(stays, before), (before, stays)] {
+            let mut index = stored(own);
+            let annotations = index["annotations"].as_object_mut().unwrap();
+            let component = annotations.remove(own.component).unwrap();
+            annotations.insert(other.component.into(), component);
+            let words = read_json(&index).unwrap_err();
+            assert!(words.ends_with(own.component), "{words}");
+        }
+    }
+
+    /// An index of another type is unreadable naming that type.
+    #[test]
+    fn an_index_of_another_type_is_none_in_words() {
+        for other in [
+            "application/vnd.timber.index.v2",
+            "application/vnd.timber.artifact.npm.v1",
+            "application/vnd.example.index",
+        ] {
+            let mut index = stored(&Names::TIMBER);
+            index["artifactType"] = json!(other);
+            let words = read_json(&index).unwrap_err();
+            assert!(words.contains(other), "{words}");
+        }
     }
 }

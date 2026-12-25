@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use timber_seams::{Digest, SeamError, SeamResult};
 
-use super::oci::{self, Descriptor, ENVELOPE, IMAGE_INDEX, IMAGE_MANIFEST, REF_NAME, SUBJECT};
+use super::oci::{self, Descriptor, Names, IMAGE_INDEX, IMAGE_MANIFEST, REF_NAME};
 use super::{path_text, Layout};
 
 /// `index.json` as the layout holds it: its entries as written, whoever
@@ -43,10 +43,17 @@ impl Entry {
         let Ok(d) = Descriptor::deserialize(value) else {
             return Entry::Other;
         };
-        if let Some(subject) = d.annotations.get(SUBJECT) {
-            return match Digest::parse(subject) {
-                Ok(subject) if d.media_type == ENVELOPE => Entry::Attestation(subject, d),
-                _ => Entry::Other,
+        if Names::ALL
+            .iter()
+            .any(|names| d.annotations.contains_key(names.subject))
+        {
+            // Read by the set of the entry's own media type alone.
+            let subject = oci::of_envelope(&d.media_type)
+                .and_then(|names| d.annotations.get(names.subject))
+                .and_then(|subject| Digest::parse(subject).ok());
+            return match subject {
+                Some(subject) => Entry::Attestation(subject, d),
+                None => Entry::Other,
             };
         }
         if let Some(name) = d.annotations.get(REF_NAME) {

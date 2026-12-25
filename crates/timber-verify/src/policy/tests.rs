@@ -103,22 +103,30 @@ impl Repo {
         Judged {
             repo: self,
             givens: Givens::read(givens),
+            older: false,
         }
     }
 }
 
 /// The policy file judged at each revision of the repository, as the
 /// binary's profile judges the text that git answers.
+#[derive(Clone)]
 struct Judged<'a> {
     repo: &'a Repo,
     givens: SeamResult<Givens>,
+    older: bool,
 }
 
 impl Judged<'_> {
     fn at(&self, revision: &Revision) -> SeamResult<Parsed> {
         let givens = self.givens.clone()?;
         let text = self.repo.text(revision);
-        Parsed::new(
+        let read = if self.older {
+            Parsed::older
+        } else {
+            Parsed::new
+        };
+        read(
             ReadFrom::Revision(revision.clone()),
             givens,
             text,
@@ -148,6 +156,10 @@ impl Policy for Judged<'_> {
         self.at(revision)?.declarations()
     }
 
+    fn signers(&self, revision: &Revision) -> SeamResult<Vec<NamedSigner>> {
+        Ok(self.at(revision)?.signers())
+    }
+
     fn signed_over(&self, revision: &Revision) -> SeamResult<SignedOver> {
         Ok(self.at(revision)?.signed_over())
     }
@@ -159,6 +171,26 @@ impl Policy for Judged<'_> {
 
     fn workflow_action(&self, revision: &Revision) -> SeamResult<Option<ActionCommit>> {
         self.at(revision)?.workflow_action()
+    }
+
+    fn secrets(&self, revision: &Revision) -> SeamResult<Option<Secrets>> {
+        self.at(revision)?.secrets()
+    }
+
+    fn older(&self) -> Box<dyn Policy + '_> {
+        Box::new(Judged {
+            older: true,
+            ..self.clone()
+        })
+    }
+
+    fn unknown_keys(&self, revision: &Revision) -> SeamResult<Vec<UnknownKey>> {
+        let at = Judged {
+            older: true,
+            ..self.clone()
+        }
+        .at(revision)?;
+        at.unknown_keys(revision)
     }
 
     /// The text written and not committed, read as the binary's profile
@@ -782,7 +814,8 @@ proptest! {
 /// layout, and answers the shipped fragment for the rest: `beta` auto,
 /// taking releases alone, and `stable` manual and bound to it, none held
 /// off, moved by no signer; no installation; thirty days' keeping,
-/// given; and the one component under the given rule.
+/// given; and the one component under the given rule, naming the file the
+/// revision lacks.
 #[test]
 fn a_revision_with_no_file_answers_the_givens_alone() {
     let repo = Repo::new();
@@ -820,8 +853,29 @@ fn a_revision_with_no_file_answers_the_givens_alone() {
     );
     assert_eq!(
         policy.declarations(&none),
-        Ok(Declarations::one_component())
+        Ok(Declarations {
+            lacks: Some(".config/timber.toml".into()),
+            ..Declarations::one_component()
+        })
     );
+}
+
+/// A revision whose tree holds the policy file names no file it lacks,
+/// whether the file declares a component or none.
+#[test]
+fn a_revision_with_a_file_names_no_file_it_lacks() {
+    let repo = Repo::new();
+    for text in [
+        "",
+        "[[component]]\nname = \"lib\"\noutputs = []\npaths = [\"lib/**\"]\nprefix = \"lib-v\"\n",
+    ] {
+        let at = repo.at(text);
+        assert_eq!(
+            repo.policy().declarations(&at).map(|d| d.lacks),
+            Ok(None),
+            "{text:?}"
+        );
+    }
 }
 
 /// A `[layout]` written is answered as written, not marked given, with
@@ -2649,6 +2703,53 @@ fn the_workflows_policy_action_outside_its_form_is_unreadable() {
     }
 }
 
+// Requirement: `[secrets]` names where a repository's keys are and what
+// opens them
+
+/// `[secrets]` is answered as written, its names in their order, and none
+/// where the file holds none or the revision holds no file
+/// (a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42).
+#[test]
+fn where_the_keys_are_is_answered_as_written() {
+    let repo = Repo::new();
+    for (store, sign_in) in [
+        (
+            "onepassword+token://acme-{installation}",
+            &["service_account_token"][..],
+        ),
+        ("awssm://eu-west-1", &[]),
+        ("onepassword://work@Production", &["b", "a"]),
+    ] {
+        let at = repo.at(&format!(
+            "[secrets]\nstore = \"{store}\"\nsign_in = {sign_in:?}\n"
+        ));
+        let answer = repo.policy().secrets(&at).unwrap().expect("a store");
+        assert_eq!(answer.store(), store);
+        assert_eq!(answer.sign_in(), sign_in);
+    }
+    let none = repo.at("outputs = []\n");
+    assert_eq!(repo.policy().secrets(&none), Ok(None));
+}
+
+/// What the checkout declares for timber's workflow holds `[secrets]` as
+/// the checkout's file writes it, none where it writes none, and is
+/// unreadable in the words of a revision's where it breaks its form.
+#[test]
+fn the_workflows_policy_says_where_the_keys_are() {
+    let repo = Repo::new();
+    repo.write("[secrets]\nstore = \"awssm://eu-west-1\"\nsign_in = [\"token\"]\n");
+    assert_eq!(
+        repo.policy().workflow().unwrap().secrets,
+        Some(Secrets::new("awssm://eu-west-1", vec!["token".into()]).unwrap())
+    );
+    repo.write("outputs = []\n");
+    assert_eq!(repo.policy().workflow().unwrap().secrets, None);
+    assert_eq!(
+        unreadable_checkout("[secrets]\nstore = \"awssm://eu-west-1\"\nsign_in = \"token\"\n"),
+        "[secrets] sign_in is no list of names"
+    );
+}
+
 fn declared_component(name: &str, outputs: &[&str], paths: &[&str], prefix: &str) -> Component {
     Component {
         name: ComponentName::new(name),
@@ -2678,7 +2779,7 @@ breaking_always_bump_major = false
 
 [projections]
 site = "file"
-cli = { ecosystem = "eco-b", later = "a later reader's" }
+cli = { ecosystem = "eco-b" }
 
 [build.outputs.site]
 task = "web:build"
@@ -2775,6 +2876,9 @@ fn asked(text: &[u8], givens: &str, held: Option<&[u8]>) -> String {
         "declarations".into(),
         at().and_then(|at| at.declarations()).map(drop),
     ));
+    if String::from_utf8_lossy(text).contains("secrets") {
+        asked.push(("secrets".into(), at().and_then(|at| at.secrets()).map(drop)));
+    }
     timber_fakes::wrong::answers(asked)
 }
 
@@ -2795,6 +2899,271 @@ fn each_wrong_policy_file_answers_as_its_snapshot() {
             insta::assert_snapshot!(asked(&text, &givens, held.as_deref()));
         });
     });
+}
+
+// Requirement: A key that timber does not know makes the policy in force
+// unreadable, and an older revision's reads without it
+
+/// `stable` naming `aprovers`, and who `aprovers` names.
+const APROVERS: &str = "[channels.stable]\npolicy = \"manual\"\naprovers = [\"@release\"]\n";
+
+/// The words that refuse [`APROVERS`].
+const WRITE_APPROVERS: &str = "[channels.stable] names aprovers, which timber does not know: \
+                               write approvers in its place";
+
+/// What every answer of `policy` at `at` says, each with what was asked.
+fn every_answer(policy: &dyn Policy, at: &Revision) -> Vec<SeamResult<()>> {
+    vec![
+        policy.policy_for(at, &Audience::Acceptance).map(drop),
+        policy.policy_for(at, &Audience::Layout).map(drop),
+        policy.policy_for(at, &Audience::Upstream).map(drop),
+        policy
+            .policy_for(at, &Audience::Channel(id(None, "stable")))
+            .map(drop),
+        policy.channels(at).map(drop),
+        policy.installations(at).map(drop),
+        policy.cache_kept(at).map(drop),
+        policy.declarations(at).map(drop),
+        policy.signed_over(at).map(drop),
+        policy.workflow_action(at).map(drop),
+        policy.secrets(at).map(drop),
+    ]
+}
+
+/// The one thing said by every answer of the policy in force that `text`
+/// is, naming the file and the revision.
+fn refused_in_force(text: &str) -> String {
+    let repo = Repo::new();
+    let at = repo.at(text);
+    let mut said: Vec<String> = every_answer(&repo.policy(), &at)
+        .into_iter()
+        .map(|answer| match answer {
+            Err(SeamError::Unreadable(u)) => {
+                assert_eq!(u.what, format!("{POLICY_FILE} at {at}"), "{text}");
+                u.said.unwrap_or_default()
+            }
+            other => panic!("{text}: answered {other:?}, not unreadable"),
+        })
+        .collect();
+    said.dedup();
+    assert_eq!(said.len(), 1, "{text}: {said:?}");
+    said.remove(0)
+}
+
+/// A misspelled key refuses every answer at a revision in force, and of
+/// the checkout for timber's workflow.
+#[test]
+fn unknown_key_in_a_channel_refuses_every_answer_in_force() {
+    assert_eq!(refused_in_force(APROVERS), WRITE_APPROVERS);
+    assert_eq!(unreadable_checkout(APROVERS), WRITE_APPROVERS);
+}
+
+/// One answer names every key, a line for each, in the tables' order.
+#[test]
+fn unknown_key_of_two_tables_is_one_answer() {
+    assert_eq!(
+        refused_in_force("[version]\nprefx = \"v\"\n\n[cache]\nkeep_day = 3\n"),
+        "[cache] names keep_day, which timber does not know: write keep_days in its place\n\
+         [version] names prefx, which timber does not know: write prefix in its place"
+    );
+}
+
+/// A definition's keys are judged though no installation names it.
+#[test]
+fn unknown_key_of_an_adapter_no_installation_names_is_refused() {
+    assert_eq!(
+        refused_in_force("[adapters.fly]\nsetings = {}\n"),
+        "[adapters.fly] names setings, which timber does not know: write settings in its place"
+    );
+}
+
+/// As an older revision's, the policy answers as though the key were not
+/// written, and answers the key; and the plain way answers it too.
+#[test]
+fn unknown_key_of_an_older_revision_is_left_out_and_answered() {
+    let repo = Repo::new();
+    let at = repo.at(APROVERS);
+    let without = repo.at("[channels.stable]\npolicy = \"manual\"\n");
+    let policy = repo.policy();
+    let older = policy.older();
+    let stable = Audience::Channel(id(None, "stable"));
+    let read = older.policy_for(&at, &stable).unwrap();
+    assert_eq!(read, policy.policy_for(&without, &stable).unwrap());
+    assert!(matches!(read.approvers(), Some(Approvers::NoneNamed(_))));
+    assert_eq!(older.channels(&at), policy.channels(&without));
+    let left_out = vec![UnknownKey {
+        revision: at.clone(),
+        table: Some("[channels.stable]".into()),
+        key: "aprovers".into(),
+        instead: Some("approvers".into()),
+    }];
+    assert_eq!(older.unknown_keys(&at), Ok(left_out.clone()));
+    assert_eq!(policy.unknown_keys(&at), Ok(left_out));
+    assert_eq!(policy.unknown_keys(&without), Ok(vec![]));
+
+    let none = Repo::new();
+    let empty = none.commit();
+    assert_eq!(none.policy().unknown_keys(&empty), Ok(vec![]));
+}
+
+/// Each table that the parser holds as written reads without its unknown
+/// key where the revision is an older one, so every answer is the one of
+/// the file without the key.
+#[test]
+fn unknown_key_of_each_table_held_as_written_is_left_out() {
+    let member = "[roots.acme]\ntrusted_root = \".config/timber/roots/acme.json\"\n%\n\
+                  [signers.chuck]\npasskey = \"mbr_7Q2@acme\"\nkinds = [\"promotion\"]\n";
+    let live = "[installations.live]\nchannel = \"beta\"\n";
+    let texts = [
+        "%\n[cache]\nkeep_days = 3\n".to_string(),
+        member.to_string(),
+        format!("{}%\n", signers()),
+        format!("{}[acceptance]\nrequire = []\n%\n", signers()),
+        format!(
+            "{}[acceptance]\nrequire = [{{ kind = \"provenance\", signers = [\"laptop\"], % }}]\n",
+            signers()
+        ),
+        "[layout]\nrequire = []\n%\n".into(),
+        "[upstream]\nrequire = []\n%\n".into(),
+        "[cache]\nkeep_days = 3\n%\n".into(),
+        "[channels.edge]\nrequire = []\n%\n".into(),
+        format!("{live}%\n"),
+        format!("{live}runs = {{ ci = \"github-actions\", % }}\n"),
+        format!("{live}[installations.live.agents]\npolicy = \"auto\"\n%\n"),
+        format!("{live}target.fly = {{}}\n[adapters.fly]\n%\n"),
+        format!("[workflow]\naction = \"{}\"\n%\n", "a".repeat(40)),
+        "[secrets]\nstore = \"awssm://eu-west-1\"\nsign_in = []\n%\n".into(),
+        format!("{}\n%\n", component("web").trim_end()),
+        "[version]\n%\n".into(),
+        "[build.outputs.site]\n%\n".into(),
+    ];
+    for text in texts {
+        let repo = Repo::new();
+        let with = repo.at(&text.replace('%', "zzz = \"a\""));
+        let without = repo.at(&text.replace(", %", "").replace('%', ""));
+        let policy = repo.policy();
+        let older = policy.older();
+        assert_eq!(older.unknown_keys(&with).unwrap().len(), 1, "{text}");
+        assert!(policy.channels(&with).is_err(), "{text}");
+        for audience in [
+            Audience::Acceptance,
+            Audience::Layout,
+            Audience::Upstream,
+            Audience::Channel(id(None, "edge")),
+        ] {
+            assert_eq!(
+                older.policy_for(&with, &audience).ok(),
+                policy.policy_for(&without, &audience).ok(),
+                "{text}"
+            );
+        }
+        assert_eq!(older.channels(&with), policy.channels(&without), "{text}");
+        assert_eq!(
+            older.installations(&with),
+            policy.installations(&without),
+            "{text}"
+        );
+        assert_eq!(
+            older.cache_kept(&with),
+            policy.cache_kept(&without),
+            "{text}"
+        );
+        assert_eq!(
+            older.declarations(&with),
+            policy.declarations(&without),
+            "{text}"
+        );
+        assert_eq!(
+            older.workflow_action(&with),
+            policy.workflow_action(&without),
+            "{text}"
+        );
+        assert_eq!(older.secrets(&with), policy.secrets(&without), "{text}");
+        assert_eq!(
+            older.signed_over(&with).unwrap().members,
+            policy.signed_over(&without).unwrap().members,
+            "{text}"
+        );
+    }
+}
+
+/// A misspelled key of `[secrets]` refuses every answer in force, in words
+/// that hold no value of the table, which may be a password; an older
+/// revision's is left out and named, and stops none of its answers but where
+/// the keys are, which is asked of the head alone.
+#[test]
+fn unknown_key_of_secrets_is_refused_in_force_and_named_of_an_older_revision() {
+    let text = "[secrets]\nstroe = \"vault://ci:SECRET@vault.acme.dev\"\nsign_in = []\n\
+                [installations.live]\nchannel = \"beta\"\n";
+    assert_eq!(
+        refused_in_force(text),
+        "[secrets] names stroe, which timber does not know: write store in its place"
+    );
+    let repo = Repo::new();
+    let at = repo.at(text);
+    let policy = repo.policy();
+    let older = policy.older();
+    assert_eq!(older.installations(&at).unwrap().len(), 1);
+    assert_eq!(
+        older.unknown_keys(&at),
+        Ok(vec![UnknownKey {
+            revision: at.clone(),
+            table: Some("[secrets]".into()),
+            key: "stroe".into(),
+            instead: Some("store".into()),
+        }])
+    );
+}
+
+/// A signer whose verifier is misspelled reads at an older revision by the
+/// text it was read by, so what it may claim there stands, and the key is
+/// answered; in force the file is refused.
+#[test]
+fn unknown_key_in_a_verifiers_place_reads_as_the_verifier_at_an_older_revision() {
+    let repo = Repo::new();
+    let text = "[signers.main]\nwrokflow = \"acme\"\nkinds = [\"promotion\"]\n";
+    let at = repo.at(text);
+    let policy = repo.policy();
+    let older = policy.older();
+    let Required::Layout { signers, .. } = older.policy_for(&at, &Audience::Layout).unwrap() else {
+        panic!("no policy for a layout")
+    };
+    assert_eq!(signers.len(), 1);
+    assert_eq!(signers[0].id, SignerId::new("main"));
+    assert_eq!(signers[0].verified_by, "acme");
+    let told = older.unknown_keys(&at).unwrap();
+    assert_eq!(told.len(), 1);
+    assert_eq!(told[0].instead.as_deref(), Some("workflow"));
+    assert_eq!(
+        refused_in_force(text),
+        "[signers.main] names wrokflow, which timber does not know: write workflow in its place"
+    );
+}
+
+/// A file that does not parse is unreadable in the parser's words, read
+/// either way, and has no unknown key to answer.
+#[test]
+fn unknown_key_is_asked_in_vain_of_a_file_that_does_not_parse() {
+    let repo = Repo::new();
+    let text = "[channels\n";
+    let at = repo.at(text);
+    let parser = toml::from_str::<toml::Table>(text).unwrap_err().to_string();
+    let policy = repo.policy();
+    let answers = [
+        policy.older().channels(&at).map(drop),
+        policy.channels(&at).map(drop),
+        policy.unknown_keys(&at).map(drop),
+    ];
+    for answer in answers {
+        let Err(SeamError::Unreadable(u)) = answer else {
+            panic!("answered {answer:?}, not unreadable")
+        };
+        assert_eq!(u.said.as_deref(), Some(parser.as_str()));
+    }
+    assert_eq!(
+        Parsed::unknown_in(&ReadFrom::Checked, text.as_bytes()),
+        vec![]
+    );
 }
 
 // Requirement: A working tree's policy that cannot be read is unreadable

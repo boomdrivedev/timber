@@ -10,7 +10,7 @@
 //! that component's index at that version is one publish, the same a
 //! publish of it records. Where that index names notes, its commits are
 //! those the version rule derives the version from again at the tag's
-//! revision, under the policy there
+//! revision, under the declarations its publish read
 //! (the-version-is-derived-from-history-after-the-landing,
 //! a-versions-notes-are-rendered-by-the-version-rules-tool). Its link is
 //! the first envelope the store holds beside that index, in the store's
@@ -43,11 +43,13 @@ use serde_json::{json, Value};
 use timber_seams::{
     utc, version_name, Branch, Claim, ComponentName, Digest, Held, IndexMeta, InstallationReport,
     Link, Manifest, Publish, Read, Record, Revision, Seam, SeamError, SeamResult, Seams, Source,
-    Version, Why,
+    UnknownKey, Version, Why,
 };
 
 use crate::notes::noted;
-use crate::{acted_reports, answer_json, declared, History, Landed, Reported, Tag, NOTES};
+use crate::{
+    acted_reports, answer_json, declared, AskedPolicy, History, Landed, Reported, Tag, NOTES,
+};
 
 /// What a rebuild's record of one publish or report did: recorded it, or
 /// found it held already and left it as it is.
@@ -77,6 +79,10 @@ pub struct RebuildAsk {
 pub struct Rebuilt {
     pub entries: Vec<(Publish, SeamResult<RecordedAs>)>,
     pub reports: Vec<(InstallationReport, SeamResult<RecordedAs>)>,
+    /// Each key that timber does not know and that the policy of an
+    /// older revision was read without, the one asked for or a version's
+    /// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+    pub unknown_keys: Vec<UnknownKey>,
 }
 
 impl Serialize for Rebuilt {
@@ -105,7 +111,11 @@ impl Serialize for Rebuilt {
                 value
             })
             .collect();
-        json!({ "entries": entries, "reports": reports }).serialize(serializer)
+        let mut value = json!({ "entries": entries, "reports": reports });
+        if !self.unknown_keys.is_empty() {
+            value["unknown_keys"] = json!(self.unknown_keys);
+        }
+        value.serialize(serializer)
     }
 }
 
@@ -121,8 +131,10 @@ impl Serialize for Rebuilt {
 /// policy declares.
 pub fn rebuild(seams: &Seams, history: &History, ask: &RebuildAsk) -> SeamResult<Rebuilt> {
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &ask.revision)?;
-    let declared = declared(seams, &landed)?;
-    let installations = seams.policy.installations(landed.revision())?;
+    let asked = AskedPolicy::of(seams, history, &landed);
+    let declared = declared(asked.policy(), &landed)?;
+    let installations = asked.policy().installations(landed.revision())?;
+    let mut unknown_keys = asked.unknown_keys()?;
     let mut entries = Vec::new();
     let mut reports = Vec::new();
     for component in &declared.components {
@@ -167,7 +179,14 @@ pub fn rebuild(seams: &Seams, history: &History, ask: &RebuildAsk) -> SeamResult
                 .iter()
                 .any(|a| a.meta.ecosystem().as_str() == NOTES)
             {
-                Some(noted(seams, history, &at, &component.name, &tag)?)
+                Some(noted(
+                    seams,
+                    history,
+                    &at,
+                    &component.name,
+                    &tag,
+                    &mut unknown_keys,
+                )?)
             } else {
                 None
             };
@@ -276,7 +295,11 @@ pub fn rebuild(seams: &Seams, history: &History, ask: &RebuildAsk) -> SeamResult
             (report, written)
         })
         .collect();
-    Ok(Rebuilt { entries, reports })
+    Ok(Rebuilt {
+        entries,
+        reports,
+        unknown_keys,
+    })
 }
 
 /// `entry` recorded through the drive store where the drive store holds no publish

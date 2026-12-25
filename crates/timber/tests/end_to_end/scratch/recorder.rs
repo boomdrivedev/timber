@@ -1,13 +1,13 @@
-//! A recorder of sluice's records as sluice v0.37.0 writes them, for a
-//! landing a test must stage with a given build identity, which no real
-//! sluice landing can be told: landing commits carrying `Sluice-Tested`,
-//! the branch's `log.jsonl` and `version` in the commit
-//! `refs/sluice/state/<branch>` names, or in the host's own files, and run
-//! records signed by `ssh-keygen -Y sign -n sluice-run` over DSSE's
+//! A recorder of sluice's landings, for a landing a test must stage with
+//! a given build identity, or a given judging revision, which no real
+//! sluice landing can be told: landing commits on the branch checked out,
+//! each with the revision before it and its entry's head as its parents
+//! and carrying sluice's trailers, `Sluice-Tested` and `Sluice-Judged-At`
+//! among them, and run records as sluice v0.37.0 writes them, signed by `ssh-keygen -Y sign -n sluice-run` over DSSE's
 //! pre-authentication encoding, each signer's key its own and its key id
 //! the key's `SHA256:` fingerprint, added to `refs/sluice/runs/<signer>`.
 
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -102,40 +102,79 @@ struct Signature {
     sig: String,
 }
 
-/// sluice's records of `main` in a repository, kept on its remote or in
-/// the host's own files.
+/// sluice's landings in a repository, on the branch checked out in it, and
+/// its run records on the repository's remote.
 pub struct Recorder {
     repo: Repo,
     remote: bool,
     keys: PathBuf,
-    log: RefCell<String>,
-    version: Cell<u64>,
     next: Cell<u64>,
 }
 
 impl Recorder {
-    /// sluice's records of `repo`'s `main`: on its remote `origin` when
-    /// `remote`, and in the host's own files otherwise; each signer's key
-    /// kept under `keys`.
+    /// sluice's landings in `repo`, each pushed to its remote `origin` when
+    /// `remote`, and on the repository's own branches alone otherwise; each
+    /// signer's key kept under `keys`.
     pub fn new(repo: &Repo, remote: bool, keys: &Path) -> Recorder {
         fs::create_dir_all(keys).unwrap();
         Recorder {
             repo: repo.clone(),
             remote,
             keys: keys.to_path_buf(),
-            log: RefCell::default(),
-            version: Cell::new(0),
             next: Cell::new(1),
         }
     }
 
-    /// A landing of `entries` submissions together, as sluice lands them:
-    /// a candidate combination tested, then one commit per entry on
-    /// `main`, its first parent the one before it, each naming the
-    /// combination; the log's `landing` line before the branch moves, and
-    /// its `landed` line after where `done`.
+    fn number(&self) -> u64 {
+        let n = self.next.get();
+        self.next.set(n + 1);
+        n
+    }
+
+    /// The branch checked out, moved to `to`, and pushed where a remote is
+    /// bound.
+    fn move_to(&self, to: &str) {
+        self.repo.git(&["reset", "-q", "--hard", to]);
+        if self.remote {
+            let branch = self.repo.git(&["symbolic-ref", "--short", "HEAD"]);
+            self.repo.git(&["push", "-q", "origin", &branch]);
+        }
+    }
+
+    /// An entry's head, committed with `message` over the branch's head and
+    /// off its line: everything written, and a file of its own.
+    pub fn entry(&self, message: &str) -> String {
+        let n = self.number();
+        self.repo.write(&format!("entries/{n}.txt"), &n.to_string());
+        self.repo.git(&["add", "-A"]);
+        let tree = self.repo.git(&["write-tree"]);
+        let head = self
+            .repo
+            .git(&["commit-tree", &tree, "-p", "HEAD", "-m", message]);
+        self.repo.git(&["reset", "-q", "--hard", "HEAD"]);
+        head
+    }
+
+    /// A landing of `entries` submissions in one push, as sluice lands
+    /// them, each landing commit naming the revision the push moves the
+    /// branch from as the one whose gate judged it; the branch moved only
+    /// where `done`.
     pub fn land(&self, entries: usize, done: bool) -> Landed {
         let from = self.repo.head();
+        let entries: Vec<String> = (0..entries)
+            .map(|n| self.entry(&format!("feat: entry {n}")))
+            .collect();
+        let entries: Vec<&str> = entries.iter().map(String::as_str).collect();
+        self.land_entries(&entries, done, &[&from])
+    }
+
+    /// A landing of `entries`, each an entry's head, in one push: a
+    /// candidate combination tested, then one commit for each entry, its
+    /// parents the revision before it and the entry's head, carrying
+    /// sluice's trailers and a `Sluice-Judged-At` for each of `judged_at`;
+    /// the branch moved to the last, and pushed where a remote is bound,
+    /// only where `done`.
+    pub fn land_entries(&self, entries: &[&str], done: bool, judged_at: &[&str]) -> Landed {
         let combination = self.repo.git(&[
             "commit-tree",
             "HEAD^{tree}",
@@ -144,85 +183,67 @@ impl Recorder {
             "-m",
             "a candidate",
         ]);
-        let ids: Vec<u64> = (0..entries)
-            .map(|_| {
-                let id = self.next.get();
-                self.next.set(id + 1);
-                id
-            })
+        let judged: String = judged_at
+            .iter()
+            .map(|at| format!("\nSluice-Judged-At: {at}"))
             .collect();
-        self.append(&format!(
-            r#"{{"schema":"sluice/log@1","at":"2026-10-19T12:00:00Z","event":"testing","combination":"{combination}","submissions":{ids:?},"place":"sluice/try/main/{}"}}"#,
-            ids[0]
-        ));
+        let mut before = self.repo.head();
         let mut commits = Vec::new();
-        for id in &ids {
-            self.repo
-                .write(&format!("entries/{id}.txt"), &id.to_string());
-            self.repo.git(&["add", "-A"]);
-            self.repo.git(&[
-                "commit",
-                "-q",
+        for entry in entries {
+            let id = self.number();
+            let tree = self
+                .repo
+                .git(&["merge-tree", "--write-tree", &before, entry]);
+            before = self.repo.git(&[
+                "commit-tree",
+                &tree,
+                "-p",
+                &before,
+                "-p",
+                entry,
                 "-m",
                 &format!(
                     "chore(land): #{id} unit/{id}\n\n\
                      Sluice-Submission: {id}\n\
                      Sluice-From: unit/{id} (unit/{id})\n\
                      Sluice-Tested: {combination}\n\
-                     Sluice-Result: passed (1 run, 0 replayed)"
+                     Sluice-Result: passed (1 run, 0 replayed){judged}"
                 ),
             ]);
-            commits.push(self.repo.head());
-        }
-        let to = commits.last().unwrap().clone();
-        self.append(&format!(
-            r#"{{"schema":"sluice/log@1","at":"2026-10-19T12:00:01Z","event":"landing","ids":{ids:?},"from":"{from}","to":"{to}"}}"#
-        ));
-        if self.remote {
-            self.repo.push();
+            commits.push(before.clone());
         }
         if done {
-            self.append(&format!(
-                r#"{{"schema":"sluice/log@1","at":"2026-10-19T12:00:02Z","event":"landed","ids":{ids:?},"to":"{to}"}}"#
-            ));
+            self.move_to(&before);
         }
-        self.write_state();
         Landed {
             commits,
             combination,
         }
     }
 
-    /// A line added to the log, as sluice appends one.
-    fn append(&self, line: &str) {
-        let mut log = self.log.borrow_mut();
-        log.push_str(line);
-        log.push('\n');
+    /// A commit of one parent and no trailer that an owner pushes onto the
+    /// branch, outside sluice.
+    pub fn owners_push(&self) -> String {
+        let pushed = self.entry("fix: pushed outside sluice");
+        self.move_to(&pushed);
+        pushed
     }
 
-    /// The branch's records written where sluice keeps them: a new root
-    /// commit of `log.jsonl` and `version` at `refs/sluice/state/main` on
-    /// the remote, or the host's own `log.jsonl` under the common
-    /// directory.
-    fn write_state(&self) {
-        let version = self.version.get() + 1;
-        self.version.set(version);
-        if !self.remote {
-            let common =
-                self.repo
-                    .git(&["rev-parse", "--path-format=absolute", "--git-common-dir"]);
-            let dir = Path::new(&common).join("sluice").join(MAIN);
-            fs::create_dir_all(&dir).unwrap();
-            fs::write(dir.join("log.jsonl"), self.log.borrow().as_bytes()).unwrap();
-            fs::write(dir.join("version"), format!("{version}\n")).unwrap();
-            return;
-        }
-        let log = self.blob(self.log.borrow().as_bytes());
-        let version = self.blob(format!("{version}\n").as_bytes());
-        let tree = self.tree(None, &[("log.jsonl", &log), ("version", &version)]);
+    /// The bolt `name` cut at `revision` and checked out, so the next
+    /// landing is the bolt's.
+    pub fn bolt(&self, name: &str, revision: &str) {
+        self.repo.git(&["checkout", "-q", "-b", name, revision]);
+        self.move_to(revision);
+    }
+
+    /// A log of `main` at `refs/sluice/state/main` on the remote, as a
+    /// sluice that pushed its records kept one.
+    pub fn push_log(&self, log: &str) {
+        let log = self.blob(log.as_bytes());
+        let tree = self.tree(None, &[("log.jsonl", &log)]);
         let commit = self
             .repo
-            .git(&["commit-tree", &tree, "-m", &format!("{MAIN} at {version}")]);
+            .git(&["commit-tree", &tree, "-m", "main's records"]);
         self.repo.git(&[
             "push",
             "-q",

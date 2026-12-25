@@ -48,7 +48,7 @@ use timber_seams::{
 use super::definition::{filled, pieces, Definition, Handed, Piece, Run, ASKING};
 use super::table::{Named, Table, TIMBER};
 use crate::credentials::file::{self, File};
-use crate::credentials::store::trimmed;
+use crate::credentials::sign_in::trimmed;
 use crate::profiles::run::{in_terminal, Ran, Tool};
 
 /// The variables of the host's an adapter's run never sees, beside those

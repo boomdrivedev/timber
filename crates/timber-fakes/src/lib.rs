@@ -19,9 +19,11 @@
 //! | the drive store | [`FakeDriveStore`] | per channel and its component, a chain of promotion claims |
 //!
 //! Beside them, [`FakeCredentials`] is the binding's reader of an
-//! installation's credentials, giving the values a test sets, and
-//! [`FakeRoots`] answers the binding's roots: the root a
-//! test binds, none by default, and a store and a drive store per root left.
+//! installation's credentials, giving the values a test sets;
+//! [`FakeRoots`] answers the binding's roots: the root a test binds, none
+//! by default, and a store and a drive store per root left; and
+//! [`FakeKept`] the addresses kept where the binding runs, the one a test
+//! sets for an installation.
 //!
 //! Each fake is a [`Fake`] over its state and the one [`Script`] every
 //! fake shares: every clone is a view of the same state, so a test keeps
@@ -30,6 +32,10 @@
 //! [`Fake::fault`], and reads every operation asked, in order, with
 //! [`Fake::calls`]. [`Fakes`] keeps a handle on each and binds clones of
 //! them as one [`Seams`] (the-host-binds-its-seams-in-one-file).
+//!
+//! [`form`] writes a claim in the form that stays, which timber reads and
+//! does not sign yet, and every fake signer signs in it within
+//! [`form::signed_in`].
 //!
 //! A fake that stamps a moment reads a clock of its own, [`NOW`] until a
 //! test sets another, and never the host's
@@ -46,6 +52,8 @@ use timber_seams::{Ecosystem, Seams, TargetProfile};
 pub mod build;
 pub mod credentials;
 pub mod drive_store;
+pub mod form;
+pub mod kept;
 pub mod landing;
 pub mod merge;
 pub mod policy;
@@ -61,6 +69,8 @@ pub mod wrong;
 pub use build::*;
 pub use credentials::*;
 pub use drive_store::*;
+pub use form::Form;
+pub use kept::*;
 pub use landing::*;
 pub use merge::*;
 pub use policy::*;
@@ -91,6 +101,7 @@ pub struct Fakes {
     pub credentials: FakeCredentials,
     pub roots: FakeRoots,
     pub stores: FakeStores,
+    pub kept: FakeKept,
 }
 
 impl Default for Fakes {
@@ -117,6 +128,7 @@ impl Fakes {
             adapters: FakeAdapters::new(),
             credentials: FakeCredentials::new(),
             roots: FakeRoots::new(),
+            kept: FakeKept::new(),
         }
     }
 
@@ -157,6 +169,7 @@ impl Fakes {
             credentials: Box::new(self.credentials.clone()),
             roots: Box::new(self.roots.clone()),
             stores: Box::new(self.stores.clone()),
+            kept: Box::new(self.kept.clone()),
         }
     }
 }
