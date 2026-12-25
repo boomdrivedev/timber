@@ -67,4 +67,4 @@ the checks and channels of the rule's example: `shop:load-test`,
 ## 9. The gate
 
 - [x] 9.1 In `crates/timber-command/tests/end_to_end/publish_no_outputs.rs`, bring `unknown_key_in_an_older_policy_is_named_by_its_publish` to what `landed-policy` states: in place of the refused publish's `answer`, its `value.policy.answer` and `value.declarations.answer` are `unreadable` and its `value.components` is empty. The rest of the test stays, and no other code changes. Check: `moon run command:test-files -- --features tools --test end_to_end publish_no_outputs::unknown_key_in_an_older_policy_is_named_by_its_publish`.
-- [ ] 9.2 With everything committed, run the whole gate once, and name each red task with the failed test from sluice's own log. Check: `sluice exec bolt/timber-moves-a-channel-only-after-the-checks-it-requires`, with no command after it.
+- [x] 9.2 With everything committed, run the whole gate once, and name each red task with the failed test from sluice's own log. Check: `sluice exec bolt/timber-moves-a-channel-only-after-the-checks-it-requires`, with no command after it.
