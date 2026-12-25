@@ -2,9 +2,10 @@
 
 ## Context
 
-See proposal.md for why. The facts below were read on 24 December 2026 at
-`origin/main` b037dae9b, unless a line says otherwise. The bolt stood at
-5ed68543a, before main's followed channels.
+See proposal.md for why. The facts below were read on 25 December 2026 at
+the bolt's head 5ed68543a, which has not taken main's followed channels or
+main's protocol 9. Main stood at 84d49ec5f, where the crate `timber` is
+`timber-command`.
 
 One function gives every answer its JSON: `answer_json`
 (`crates/timber-seams/src/error.rs:30-37`). About 30 places in the core, the
@@ -25,9 +26,14 @@ check.
 
 | Reader | Where | What an unchanged reader does with the new form |
 |---|---|---|
-| timber-action (c77a558a8) | `action/src/timber.ts:38` the four kinds, `:134-138` `kindOf`, `:141-159` `reasonWords`, `:162-186` `answered` and `parse`; each later `kindOf` and `reasonWords` of that file; `action/src/cache-push.ts:90-94` a `kindOf` of its own, `:102-132` | Takes a whole error as "printed no answer" and an inner one as unreadable, with no reason. The step still fails, by the exit code |
-| headwater (53b672178) | `crates/headwater-lookups/src/timber.rs:279-285` notes, `:308`, `:312`, `:336` the three `ok` tests, `:342-352` `refused` | Still reads each as not `ok`, and prints the whole JSON as the reason |
+| timber-action (00c517a) | `action/src/timber.ts`, `kindOf` and `reasonWords` | Its main reads both forms of an error, and reads no time. The action's version 1 stays on timber 0.24, so a workflow meets the new form first with version 2 |
+| headwater (main bb8544dc) | `crates/headwater-lookups/src/timber.rs`: `ok` reads each error, `head_of` and `held` read `moved_at` with `as_i64` | Reads an error as of no form, with the whole JSON as the reason. Takes a `moved_at` that is text as no moment, so each lookup of a timber channel fails |
 | timber's plugin for herdr, here | `plugins/herdr/lib/words.jq:52-83` `why_words`, `not_lines` and `installations_lines`, and each `.answer` below them; `plugins/herdr/bin/status.sh:48` | Shows a whole error as no answer of timber's |
+
+headwater's own change, `headwaters-rules-take-match-and-a-unit-for-each-time`
+(a226776e, being built), plans the reading of both forms of an error. Its
+design takes the value of an answer that is one as unchanged, so it does not
+plan the text of `moved_at` yet.
 
 A search of `origin/main` found no reader in Boom, Boomdrive, Boomdrive
 Cloud, crew, eddy, Flume, millpond, Rollway, sluice, sluice-action, weir,
@@ -38,10 +44,36 @@ reads the form. The `result` output of timber-action hands timber's JSON on
 as printed, so a workflow of a person's own may read it; no workflow of ours
 does.
 
-Tests in other repositories that hold the old form, for their own changes:
-headwater's `crates/headwater-lookups/tests/lookups.rs:214` and `:267`, and
-`crates/headwater-lookups/tests/answers/timber-status-chain.json:119`,
-`:134` and `:161`.
+Tests in other repositories that hold the old forms, for their own changes:
+headwater's `crates/headwater-lookups/tests/lookups.rs`, its
+`tests/answers/timber-versions.json` and `timber-versions-chain.json`, the
+tests of `timber.rs`, and `crates/headwater-command/tests/support/mod.rs`.
+
+### The times
+
+Every member of today's `--json` that holds a time, but for `converged_at`,
+is a whole number of seconds since the Unix epoch. This is all of them:
+
+| Today | After | The type that writes it | Printed by | Read by |
+|---|---|---|---|---|
+| `asked_at` | the same name | `Overview`, `Repositories` (`timber-core/src/status.rs`) | `status`, both `status.json` | the plugin |
+| `at` in `kept` | `read_at` | `Read::Kept` (`timber-seams/src/error.rs`) | `status`, `policy`, the versions question | the plugin; the commands' asks |
+| `at` in a promotion, a chain's or the one to sign | `moved_at` | `Promotion` (`timber-seams/src/drive_store.rs`), a signed body, through `Channel` and `Asked` (`timber-core/src/promotion.rs`) | `status`, `promote` | the plugin |
+| `at` beside `converged_at` | `reported_at` | `Runs`, `RunsOn` (`timber-core/src/status.rs`) | `status`, the versions question | none |
+| `at` in a report | `reported_at` | `Reported` (`timber-core/src/apply.rs`), a signed body, through `Newest` (`timber-core/src/after.rs`) | `follow` | none |
+| `at` in `last_error` | `failed_at` | `SyncFailure` (`timber-seams/src/drive_store.rs`) | `status` | the plugin; the commands' asks |
+| `since` in `push_refusal` | `refused_at` | `PushRefusal`, the same file | `status` | the plugin; the commands' asks |
+| `fetched` in the refusal `not_landed_as_fetched` | `fetched_at` | `Why` (`timber-seams/src/error.rs`) | each command that reads the landing | the plugin; the commands' asks |
+| `moved_at` | the same name | `HeadMoved`, `MoveTo` (`timber-core/src/versions.rs`) | the versions question | headwater |
+| `rendered_at` | the same name | `Refreshed`, `Kept` (`timber-core/src/render.rs`) | `sync` | none |
+| `pushed` | `pushed_at` | `Fate` (`timber-core/src/prune.rs`) | `prune` | none |
+| `until` | `expires_at` | the same | `prune` | none |
+
+`converged_at` is text already, copied from the report as the target gave it.
+`serving` of `sync` names the serving process, its revision and its process
+ID, and holds no time. An `at` of a layout, a checkout, a channel or an
+export's chain is a place, a version or an event's number, and stays.
+`fetched` of a pin of `sync` is an upstream, and stays.
 
 ## Goals / Non-Goals
 
@@ -50,11 +82,13 @@ headwater's `crates/headwater-lookups/tests/lookups.rs:214` and `:267`, and
 - One form of error wherever `--json`, a page's JSON, the socket's question
   or the module gives one.
 - No loss: each fact that a program reads from an error today, it still can.
+- One form of a time wherever the same places print one.
 
 **Non-Goals:**
 
 - A new form for an answer that is one, or a `format` member on it.
 - A finer word of `kind` for each refusal. The rule fixes timber's three.
+- A new form of what is signed or stored, a time in it too.
 - Reading the old form anywhere in timber or its plugin
   (`until-an-outside-account-holds-data-each-tool-reads-only-the-newest-format`).
 
@@ -119,7 +153,7 @@ those words alone, not `it refused` before them.
 
 | Error | `next` |
 |---|---|
-| absent, from the policy seam as the core names it (`BOUND`): a channel, a component or an installation that the policy does not declare | `timber policy` |
+| absent, from the policy seam as the core names it (`BOUND`): a channel or an installation that the policy does not declare | `timber policy` |
 | refused for `not_approver`, `no_member`, `no_team_member`, `counts_for_no_channel` or `signed_other` | `timber policy`, which says who may sign and what |
 | refused for `channel_at`, `not_head`, `never_held` or `desired` | `timber status` |
 | any other | none |
@@ -130,7 +164,9 @@ it is, which its words name today.
 The commands take no argument, since the error does not know the component,
 the branch or the drive that was asked. The policy file's own absence comes
 from the profile `policy file`, not from `BOUND`, so `timber policy` never
-sends a person back to itself for a missing file.
+sends a person back to itself for a missing file. A component that the policy
+does not declare is absent from the local history (`publish.rs`, `verify.rs`,
+`notes.rs`), beside a tag that is not there, so its `next` is empty.
 
 *Not taken:* a list by hand at each place that makes an error. Some 100
 places make one, and most know no command.
@@ -142,14 +178,18 @@ and `left` (`crates/timber/src/commands/init.rs:233-250`) stand beside the
 old `refused` today. They describe the error, as `submitter` describes
 sluice's `claimed`, so they move into it.
 
-### 6. The socket's protocol becomes 9
+### 6. The socket's protocol becomes 10
 
 The page `integrations/surfaces` promises that an answer to a question loses
-and changes no field within a protocol. An error's form changes, so `PROTOCOL`
-(`crates/timber/src/profiles/drive_store/drive/protocol.rs:45`) becomes 9.
-A command speaks its own version alone, so a command of this version finds a
-serving process of version 8 unreadable until that process starts again, as
-at each bump before. The commands' own asks keep their form.
+and changes no field within a protocol. The form of an error and of a time
+changes, so `PROTOCOL`
+(`crates/timber/src/profiles/drive_store/drive/protocol.rs:45`) becomes 10.
+It is 8 on this bolt, and 9 on main is the ask to take over, which the bolt
+takes with main: one number never means two things. A command speaks its own
+version alone, so a command of this version finds a serving process of an
+earlier version unreadable until that process starts again, as at each bump
+before. The commands' own asks keep their form of a refusal, and their answers
+hold the times of decision 9.
 
 ### 7. The plugin shows `message`, and drops its own words for `why`
 
@@ -180,13 +220,43 @@ then 1, then 4, then 0 (`render.rs`, `worst`). `status` and `policy` exit 0
 once they answer, whatever a part of theirs holds.
 
 `integrations/surfaces.mdx` changes where it describes the one answer form,
-the table of `breaking` and the protocol's number.
+the times, the table of `breaking` and the protocol's number.
+
+### 9. A time is text where it is printed, and seconds everywhere else
+
+The core and the seams count a time in whole seconds, and go on doing so.
+`timber_seams::utc_text` is one serde module over `utc` and `utc_seconds`,
+which write and read `YYYY-MM-DDTHH:MM:SSZ`. A type that is printed names it
+at the field, with the name of the table above. So no command words a time
+itself.
+
+`Read`, `SyncFailure`, `PushRefusal` and `Why` also go over the socket between
+a command and the serving process. They have one form for both, which reads
+back to the same second. No record holds any of the four: a store keeps a
+refusal's words, and the moment of the last read is a file of its own.
+
+`Promotion` and `Reported` are the bodies of signed claims, and their serde
+form is what is signed. It stays. Where the core prints one, it writes the
+body with `at` taken out and the time under its new name. The `statement` that
+`timber promote` hands a member to sign holds the signed bytes as text, and
+they stay too, with their `at` in seconds. `LayoutRecord`, the host's record
+of a layout, keeps its seconds.
+
+*Not taken:* `at` for a promotion's own time, which the rule allows. The same
+moment is `moved_at` in the versions question, and `at` is also the name of a
+channel's place in status.
+
+*Not taken:* a type of its own for a time in the core. Each comparison and
+each sum of today would change with no gain to a reader.
 
 ## Risks / Trade-offs
 
 - [An old timber-action runs this version: a step fails with "printed no
   answer"] → The order below. The step fails and passes nothing.
-- [A serving process of protocol 8 still runs after the switch] → Each
+- [headwater reads `moved_at` as a number, and this version reaches a
+  computer before a headwater that reads text] → Each lookup of a timber
+  channel fails, with words that say so, and no pin moves. The order below.
+- [A serving process of an earlier protocol still runs after the switch] → Each
   command is unreadable and names what the process said. The process starts
   again with the switch.
 - [The plugin and the running process are of two versions, since herdr
@@ -199,13 +269,14 @@ the table of `breaking` and the protocol's number.
 
 ## Migration Plan
 
-1. headwater reads both forms, lands, and each computer takes it.
-2. timber-action reads both forms and is published, and the tag that
-   workflows name, `v1` today, moves to it.
+1. headwater reads both forms of an error, and `moved_at` as a number and as
+   text, lands, and each computer takes it.
+2. timber-action reads both forms of an error on its main. It is published as
+   version 2, which is the first that runs this timber.
 3. This change lands, and timber is published. Not before 1 and 2.
 4. Each computer takes the new timber, its serving process starts again, and
    the plugin for herdr is updated with it.
-5. headwater and timber-action drop the old form, each by its own change,
+5. headwater and timber-action drop the old forms, each by its own change,
    once no computer and no workflow runs an older timber.
 
 No record changes, so the cloud in production has no step. To go back, a
@@ -216,7 +287,8 @@ of the build.
 
 ## Facts for the builder to check again
 
-The build waits, and other changes land first. Before the first task:
+Each holds as written at the head that the Context names. Where the bolt has
+moved since, before the first task:
 
 1. `answer_json` is still the one place, and its callers: `grep -rn
    answer_json crates/*/src`. A caller that sets a member named `error`
@@ -225,11 +297,11 @@ The build waits, and other changes land first. Before the first task:
    '"answer"' crates/*/src`. The `answer` of an export's links, which says
    `holds`, `fails` or `unproved` (`crates/timber-verify/src/export.rs:214`),
    is another thing and stays.
-3. The number of `PROTOCOL`. Take the next free one if it is no longer 8,
-   and correct the versions-question spec to it.
+3. The number of `PROTOCOL`, 8 here and 9 on main. 10 is the next that
+   neither uses.
 4. The variants of `Why` in the table of decision 4, and that a channel that
    the policy lacks is absent from `Source::new(Seam::Policy, BOUND)`
-   (`crates/timber-verify/src/landed.rs:138`, `status.rs:1059`).
+   (`crates/timber-core/src/promotion.rs:226`, `status.rs:1073`).
 5. The example answers that hold an error: under
    `crates/timber-verify/tests/exports/`, `sigstore-in-files` and
    `unreadable-document`. On main also seven under `tests/channels/`:
@@ -237,9 +309,10 @@ The build waits, and other changes land first. Before the first task:
    `a-policy-file-of-other-bytes`, `a-policy-record-missing`,
    `a-policy-record-of-another-branch` and `an-index-missing`. The bolt has
    them once it takes main.
-6. `timber-refuses-a-key-that-it-does-not-know` adds refusals to `timber
-   check` and tests of their JSON. Whichever lands second gives those tests
-   the new form.
+6. `timber-refuses-a-key-that-it-does-not-know` is on main and not in the
+   bolt. It adds refusals to `timber check` and tests of their JSON, which
+   take the new form as the bolt takes main. So does each other test and each
+   `utc` time that main brings.
 7. No new reader: search each repository again for `drive-store.sock`,
    `7420` and `timber` with `--json`.
 8. No login command of timber has landed. If one has, its answer keeps

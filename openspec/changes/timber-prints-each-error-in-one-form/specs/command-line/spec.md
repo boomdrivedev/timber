@@ -64,8 +64,8 @@ words.
 ### Requirement: An error names the commands that help
 
 `next` SHALL be a list of commands, each written as a person types it. It
-SHALL name `timber policy` where the policy declares no such thing or says
-who may sign, and `timber status` where a channel is not at the version that
+SHALL name `timber policy` where the policy declares no such channel or
+installation, or says who may sign, and `timber status` where a channel is not at the version that
 the question expected. It SHALL be empty where timber knows no command that
 helps.
 
@@ -107,3 +107,26 @@ and exit 2, with `--json` among the arguments too.
 
 - **WHEN** the built binary runs `timber status --json --colour`
 - **THEN** standard error names `--colour` and the usage as text, standard output is empty, and it exits 2
+
+### Requirement: Each time in an answer is text in UTC
+
+Each time that `--json` prints SHALL be RFC 3339 text in UTC, in a field
+whose name ends in `_at`, and so SHALL each time of the serving process's
+JSON (`a-recorded-time-is-rfc-3339-in-a-field-named-at`). A signed claim, a
+statement to sign and a record of the host or of a store SHALL keep the form
+they have.
+
+#### Scenario: A move in status
+
+- **WHEN** `timber status --json` answers `beta` moved at 2026-01-01T00:00:02Z
+- **THEN** the promotion at `beta`'s head holds `moved_at` `2026-01-01T00:00:02Z` and no `at`, and the answer's `asked_at` is text in UTC
+
+#### Scenario: A cache entry kept
+
+- **WHEN** `timber prune --json` keeps an entry pushed at 2026-01-01T00:00:00Z for thirty days
+- **THEN** its value holds `pushed_at` `2026-01-01T00:00:00Z` and `expires_at` `2026-01-31T00:00:00Z`
+
+#### Scenario: A move to sign
+
+- **WHEN** `timber promote 0.2.0 --to stable --json` answers with a move for a member to sign
+- **THEN** its `promotion` holds `moved_at` as text, and the `payload` of its `statement` holds the claim with `at` in seconds, as the claim is signed
