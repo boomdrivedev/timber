@@ -66,7 +66,7 @@ None.
 
 ## Impact
 
-- `crates/timber`: the sluice landing profile alone,
+- `crates/timber-command`: the sluice landing profile alone,
   `src/profiles/landing/sluice/`.
 - `site`: `src/content/docs/guides/integrations/landings.mdx`.
 - No seam, claim, stored event, setting, command or dependency changes.

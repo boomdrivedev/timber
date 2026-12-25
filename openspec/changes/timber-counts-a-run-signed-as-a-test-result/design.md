@@ -8,7 +8,7 @@ timber-action `c77a558a8`, boomdrive `ae5227a35`, boomdrive-cloud `fb52d63d8`.
 A builder checks each fact marked **check** again.
 
 - One function reads every run: `records::record`
-  (`crates/timber/src/profiles/landing/sluice/records.rs:112`). `:34` names
+  (`crates/timber-command/src/profiles/landing/sluice/records.rs:112`). `:34` names
   sluice's own type and `:137` refuses any other. **check**
 - `files::subjects` makes the subjects that a run must have, and `record`
   refuses a statement whose subjects are any others. **check**
