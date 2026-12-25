@@ -1,102 +1,59 @@
 # Verify
 
-Read at 0934a813d, against the bolt at 89aaf1a7b, from the common commit
-84d49ec5f. The checks pass and OpenSpec's own commands pass. A second reader
-then read what changed since 813bd97e5, the merge of main among it. Four
-things are open, one of them in the code, so the change is not archived.
+Read at faadba027, against the bolt at 89aaf1a7b, from the common commit
+84d49ec5f. The checks pass, OpenSpec's own commands pass, and each
+requirement and scenario of the specs is met. One case of the errors page is
+wrong, so the change is not archived.
 
 ## What falls short
 
-### 1. `next` of a file left does not run for a branch that starts with a dash
-
-`forced` (`crates/timber-command/src/commands/init.rs`) quotes the branch for
-a shell and sets it after a space. A dash needs no quotes in a shell, and
-timber's own reader takes it for an option. From the built binary:
-
-- `--branch=-x` leaves the file with `next` `timber init actions --branch -x
-  --force`. Run as given, that says `unexpected argument '-x' found` and
-  writes nothing.
-- `--branch=--force` gives `--branch --force --force`, which says `a value is
-  required for '--branch <BRANCH>'`.
-
-The spec says that running the command writes the file asked for. Git takes
-no branch of such a name, and timber does not refuse one. `--branch=<name>`
-with an equals sign is the form that reads. A space, a single quote, a double
-quote, `#` with `$`, and an empty name each gave a command that wrote the file
-of that name, in zsh and in bash.
-
-### 2. The design is wrong on an older pane over a newer process
-
-Under Risks the design says of the plugin and the process at two versions:
-"Answers show as before. An error of the other form is shown whole". The
-plugin of 84d49ec5f was run over the documents of this change, and this one
-over the documents of 84d49ec5f:
-
-- **Older plugin, newer process.** `words.jq` ends with `Cannot index object
-  with null (null)` and gives no line, for one repository in all three
-  documents tried and for the list of all in two of three. One error anywhere
-  in the document is enough, since `.[$kind]` is asked with no `answer`.
-- **Newer plugin, older process.** Every line shows, and an error is shown
-  whole. The times do not hold: a move reads `asked by ci at null`, the
-  landing `as last fetched null`, and the head `as of 1793000100`.
-
-The plugin that stands cannot be mended from here. The design has to say what
-happens, so that whoever updates a computer updates the plugin in the same
-step, as step 4 of the Migration Plan already orders it.
-
-### 3. The design does not say who outside reads the module of timber-verify
-
-The table of readers has no row for it, and names the module as "of the
-export's check" alone, where main has since added `moves`, the check of a
-channel's moves. What was found:
-
-- No other repository's main takes the crate or the module: none names it in
-  code, a manifest or a flake, Boomdrive Cloud among them, whose pages load
-  Boom's and Rollway's modules and not timber's.
-- headwater plans to. Its open change
-  `headwater-reads-each-follow-its-source-names`, at fa875a5a, decision D6 and
-  task 5.1, links the crate `timber-verify` at a named revision of timber for
-  the check of one channel's moves, and shows its words where a move fails. No
-  code of it is written.
-
-The design needs that row, and what changes in the same step: a reader of the
-JSON takes `error` with `kind` and `message` where it would have read
-`answer` and the key of that name; one that links the crate gets
-`SeamError`, whose Rust form is as before, and takes its words from
-`message()`.
-
-### 4. The exit codes on the errors page
+### The errors page gives the wrong exit code for a layout that `timber sync` left as it was
 
 **`site/src/content/docs/reference/errors.mdx`, "The exit codes", and
-decision 8 of the design.** Both say that a command that gives several
-answers exits with the worst of them, and name the commands that differ. The
-page names `status`, `policy`, `sync`, `push`, `prune`, `verify --export` and
-`init`. Five more commands print an `error` inside an answer and do not count
-it in the exit code, and one that is named has a second case:
+decision 8 of the design.** Both say that an `error` on a detail inside an
+answer does not change the exit code, and that the table names each command
+whose code does not follow from the rule. `timber sync` has a case that does
+not follow and is not there:
 
-| command | the `error` that its exit code passes over | where |
-|---|---|---|
-| `timber apply` | `current`, what ran before, and `uncounted`: the exit is the report's alone | `commands/apply.rs:60-63` |
-| `timber promote` | `store`, the channel's name in the store | `commands/promote.rs:98`, `timber-core/src/promotion.rs:114` |
-| `timber follow` | the same `store` of a move made, and each of `reports` that a channel waits on | `commands/follow.rs:87-95`, `timber-core/src/after.rs:303` |
-| `timber verify` | `notes` | `commands/verify.rs:110`, `timber-core/src/verify.rs:63` |
-| `timber publish` | what it says of causes: `unread`, `why` and `visibility` | `commands/publish.rs:87-101` |
-| `timber sync` | a version in `asked` that was judged for a range and refused, where the range holds another | `commands/sync.rs:235-249` |
+- Where a layout cannot be refreshed and the host has a record of it, its
+  own answer is `"answer": "ok"` with `kept`, and the reason stands inside
+  it as `because`, an `error` (decision 1 of the design names it as one
+  "that an answer names beside its value").
+- That error sets the exit code: `Ok(Refresh::Kept(kept)) =>
+  render::code(&kept.because)` (`crates/timber-command/src/commands/sync.rs:225`).
+- `sync_whose_layout_cannot_be_refreshed_prints_what_it_holds_and_the_stores_words_and_exits_3`
+  (`commands/command_line.rs`) holds it: with a store that says `connection
+  refused`, `timber sync` exits 3.
 
-`apply` meets this in ordinary use: the first deploy of a site has no version
-that ran before, so `current` is an `error` and the command exits 0. The test
-`a_site_deployed_exits_0_with_its_report_signed_and_is_not_deployed_again`
-holds that. A program that goes by the page expects 3 there. The others were
-read in the code and not run.
+A program that goes by the page expects 0 there. The code is right, and the
+page is what to correct: the row of `timber sync` has to say that a layout
+left as it was, `kept`, adds the code of the `error` in its `because`. The
+table of decision 8 needs the same row, with that test.
 
-The exit codes are right: the spec `command-line` has "Apply's exit is the
-worst of its parts" as the apply's answer and the report's. The page is what
-to correct. A rule may serve better than a longer list: the exit code is the
-worst of the answers to what was asked, such as each component, each entry or
-the report of an apply, and an `error` on a detail inside an answer does not
-change it.
+This was the only such case found. Each place in
+`crates/timber-command/src/commands` that makes an exit code was read against
+the page: `apply`, `check`, `follow`, `init`, `init actions`, `policy`,
+`promote`, `prune`, `publish`, `push`, `rebuild`, `serve`, `status`, `sync`
+and `verify`. The other rows of the table are right.
 
-## What the second reader held
+## What was mended since 0934a813d
+
+- **The branch in `next` of a file left.** `forced` writes `--branch=<name>`.
+  `error_form_a_file_left_names_the_command_that_writes_its_branch` runs the
+  command in `next` for `main`, `trunk`, `-x`, `--force`, a name with a space
+  and one with a quote, and each writes the file asked for.
+- **The plugin and the process of two versions.** The design's Risks say what
+  each pairing shows.
+- **Who reads the module of `timber-verify`.** The design's table of readers
+  has the row, with headwater's plan.
+- **The exit codes.** The page gives one rule, and the cases that the last
+  report named follow from it or are in its table. Each test that decision 8
+  names exists and passed in the run below.
+
+The bolt's head merges into this one with no conflict. The code that it adds
+prints no error and no time in an old form.
+
+## What the second reader held, at 0934a813d
 
 - **The merge lost nothing.** The edits of this change before the merge and
   after it were compared line by line, with main's rename of the crate
@@ -129,23 +86,12 @@ change it.
 - **An older page open in a browser.** The process's pages are HTML with no
   script and no refresh, so an open one asks nothing and stands as it was
   until the person loads it again.
-- **`errors.mdx`.** Each row that the page has is right, `timber init` among
-  them. The rows that it lacks are finding 4.
 
-## What the last report found
-
-- `surfaces.mdx` names `reported_at` where it describes `runs`: mended.
-- `errors.mdx` gives the codes of `sync`, `push`, `prune`, `verify --export`
-  and `init` as the code does, but for the row on `sync` above: mended for
-  the cases it named.
-- `errors.mdx` shows the two lists of `timber check`: mended, and the built
-  binary prints them so.
-
-## What was read again
+## What was read again, at 0934a813d
 
 - **The file left by `init actions`.** From the built binary in a scratch
-  repository: with `--branch trunk`, `next` and the text both name `timber
-  init actions --branch trunk --force`, exit 1. That command wrote the file
+  repository: with `--branch trunk`, `next` and the text both named the
+  command that writes over the file, exit 1. That command wrote the file
   for `trunk`, exit 0. With no `--branch`, `next` is `timber init actions
   --force`.
 - **What main at 84d49ec5f brought.** The `hello` names protocol 10 with
@@ -229,31 +175,32 @@ from a channel and a component that the policy does not declare.
 
 `sluice exec bolt/what-timber-writes-and-signs-has-its-lasting-form`, run
 once with no command after it, exited 0: `passed: 31 tasks (29 replayed)`,
-`recorded already under their keys for 0934a81`. A replayed task gave the
+`recorded already under their keys for faadba0`. A replayed task gave the
 result recorded for the same inputs. The run left out
 `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux`, `cli:dist-aarch64-darwin`
 and `site:release`, which run only on the pool.
 
 It does not run the binary tier, `check-tools`, which this stage did not run
 either. `error_form_usage_is_text_with_json` is there alone; its command line
-was run by hand, as above.
+was run by hand at 0934a813d, as above.
 
 ## OpenSpec
 
 - `openspec instructions apply --change timber-prints-each-error-in-one-form
-  --json`: `all_done`.
+  --json`: `all_done`, 43 of 43 tasks.
 - `openspec validate timber-prints-each-error-in-one-form --strict`: `Change
   'timber-prints-each-error-in-one-form' is valid`.
 - `openspec archive` was not run.
 
 ## The requirements
 
-Each was read against the code and its tests.
+Each was read against the code and its tests, here or at the heads named
+above, and no code but `forced` has changed since 0934a813d.
 
 | Spec | Requirement | Found |
 |---|---|---|
 | command-line | Every answer is readable by a program on request | met: `answer_json`, and the tests `error_form_json_`, `error_form_of_a_publish_not_landed_` and `error_form_of_one_chain_unreadable_` |
-| command-line | Init actions' answer is readable by a program | met: `init_actions_a_file_left_as_json`, and `error_form_a_file_left_names_the_command_that_writes_its_branch` for another branch; not met for one that starts with a dash, finding 1 |
+| command-line | Init actions' answer is readable by a program | met: `init_actions_a_file_left_as_json`, and `error_form_a_file_left_names_the_command_that_writes_its_branch` for another branch and for one that starts with a dash |
 | command-line | An error's message is the reason in timber's words and the source's | met: `SeamError::message`, which the text prints too |
 | command-line | An error names the commands that help | met: `SeamError::next`, each row of the design's table tested |
 | command-line | An error's further members stand beside its message | met. The tests of `timber check` hold `kind`, `file`, `entry` and `claim`, and none holds a broken rule's `message` and `next`, which the code sets |
@@ -263,7 +210,7 @@ Each was read against the code and its tests.
 | channel-status | the two requirements | met: `asked_at` and `read_at` as text |
 | installation-status | Where each version runs on the command line | met, and the guide says the same |
 | herdr-plugin | the three requirements | met: the cases `errors:` of `tests/run.sh`, under bash and dash |
-| site | The reference page lists each kind of error and each exit code | the tables are met, by the fault `errors` of `pages.mjs`; the sentence on several answers is wrong, above |
+| site | The reference page lists each kind of error and each exit code | the tables are met, by the fault `errors` of `pages.mjs`; the exit code of a layout left as it was is wrong, above |
 
 ## For whoever lands the bolt
 
