@@ -2,24 +2,28 @@
 
 ## ADDED Requirements
 
-### Requirement: What a credential helper printed is in no answer
+### Requirement: No answer repeats a registry's credential
 
-Where a credential helper fails, the registry store's answer SHALL be
-unreadable, naming the registry and the helper, and SHALL hold nothing that
-the helper printed, for a read with an end and for every other
-(`no-tool-repeats-a-secret-or-a-private-name@05fee066a88b`,
-`timber-keeps-no-credential`). A helper that says that it holds no credential
-SHALL be taken as having none.
+No answer of the registry store SHALL repeat what a credential helper printed
+or a credential that the host's Docker configuration holds, for a read with an
+end and for every other: a helper that failed SHALL be named with how it ended
+alone (`no-tool-repeats-a-secret-or-a-private-name@05fee066a88b`,
+`timber-keeps-no-credential`).
 
 #### Scenario: A helper that prints a secret and fails
 
-- **WHEN** the host's Docker configuration names a helper that prints a secret on its standard output and its standard error and exits 3
+- **WHEN** the host's Docker configuration names a helper that prints a secret on its standard output and its standard error and exits 1
 - **THEN** the answer is unreadable, names the registry and the helper, and holds the secret nowhere
 
 #### Scenario: A helper with no credential
 
 - **WHEN** the helper exits 1 and prints `credentials not found in native keychain`
 - **THEN** the registry is asked with no credential
+
+#### Scenario: A registry that repeats the credential
+
+- **WHEN** the registry, or the realm of its token, refuses a request in words that hold the credential it was sent
+- **THEN** the answer holds the registry's words with the credential taken out
 
 ### Requirement: A read with an end reads the Docker configuration as any other
 

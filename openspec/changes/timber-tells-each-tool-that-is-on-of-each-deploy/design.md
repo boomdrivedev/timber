@@ -185,11 +185,11 @@ had set the end already and only an earlier entry was not marked.
 
 A tool's last words can say its key. The whole of the key is taken out of
 them, and each of its lines of eight characters or more, since a private key
-has several and a program can print one. A shorter line stays, since a part so
-short is found in common words, and taking it out would break the words that
-say what went wrong. So a program that prints such a line alone, as the last
-line of a private key in base64 can be, shows up to seven characters of the
-key, which give no one the key. Another form of the key, such as base64, is not looked for: timber
+has several and a program can print one. A line of seven characters or fewer
+can hold the end of a key, as the last line of a private key in base64 does,
+and it stays. A text so short is found in common words, and those would go
+with it, so the line would no longer say what went wrong. What it shows of the
+key is too little to use. Another form of the key, such as base64, is not looked for: timber
 has no list of the forms, and the page says that a program must not print it.
 
 - Not taken: telling in the background while the deploy runs. The states
@@ -229,7 +229,8 @@ The client looks the credential up itself where it has an end, and asks
 crate cannot read is unreadable under an end too, and no helper is run for it.
 A helper that fails is named with nothing that it printed, under either
 lookup, since what it printed can be the registry's secret, which no reader
-of the words could take out.
+of the words could take out. The registry's own words stay, with the
+credential that the request was sent with taken out.
 
 So the read runs in timber's own thread and is over when its minute is, and
 the command leaves no thread and no process behind. Every other command opens

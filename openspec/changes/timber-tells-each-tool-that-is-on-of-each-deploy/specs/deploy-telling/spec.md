@@ -281,12 +281,13 @@ as started, since no later state corrects it.
 - **WHEN** `tracker` takes `started`, and answers `503` to how the deploy ended
 - **THEN** the run names that state with `503`, and says that `tracker` still shows the deploy as started
 
-### Requirement: A tool's key and its longer lines are taken out of the tool's words
+### Requirement: A tool's words hold no key and no line of it of eight characters or more
 
 timber SHALL take the text of a tool's key out of the tool's last words, the
 whole of it and each of its lines of eight characters or more
-(`no-tool-repeats-a-secret-or-a-private-name@05fee066a88b`). A shorter line
-of a key SHALL stay, since it is found in common words.
+(`no-tool-repeats-a-secret-or-a-private-name@05fee066a88b`). A line of
+seven characters or fewer can hold the end of a key, and SHALL stay, since a
+text so short is found in common words.
 
 #### Scenario: A key of three lines
 
