@@ -1,78 +1,51 @@
 # Verification
 
-A second reading of what changed since `3e2e4a518`, in the code of
-`10e3f6a07`. One point is open, so the change is not archived: a cache listing
-that was read before is refused now where the registry's password is a text
-that the page of tags holds. A throwaway test showed it, and is not kept.
-
-## Found
-
-### A cache listing is refused for a password that its page holds by chance
-
-`cache_entries` (`crates/timber-command/src/profiles/store/registry/mod.rs`)
-asks `withheld` of each page of tags that it read with a 200. A page always
-holds the repository's name and its tags, so a short or common password is
-found in it though the registry repeats nothing. The test took the cache of
-`acme/site`, and a page that names `acme/store/acme/site/cache/moon`:
-
-| The page's tags | Password `held-secret` | Password `site` |
-|---|---|---|
-| `b7e1`, and `v1_FOREIGN`, which this store could not have written | both entries are listed | the whole listing is unreadable |
-| `b7e1`, and `gone`, whose manifest answers 404 | `gone` is absent | `gone` is unreadable, told as a 200 that repeats the credential |
-
-At `3e2e4a518` the code answered both rows for `site` as for `held-secret`.
-Two things follow:
-
-- `timber prune` stops at the first row with nothing removed, since it takes
-  the listing's answer as its own. One tag of another tool is enough.
-- In the second row an absent entry is told as unreadable, and any other
-  error of an entry loses its own words, though the answer that it came from
-  may repeat nothing.
-
-The requirement in `registry-store` is on the words of an answer. It gives no
-reason to refuse a listing that was read, and neither it nor the design says
-that one is.
-
-The mend holds back words and refuses no read: each entry is listed as before,
-and only an error whose own text holds the credential is told by the status,
-with its kind kept, absent among them. The table of
-`each_read_of_an_answer_that_repeats_the_credential_is_told_by_its_status`
-has a row, "an entry's tag", that expects the refusal, so it changes too. Both
-rows above get a test with a short password.
-
-`versions` asks the same of a page, but only where a tag names no version,
-which was an error before as well. There only the words differ.
-
-## What holds
-
-- **No way round for a body's words.** `body` is read in `client.rs` alone.
-  `words`, `json`, `cached`, `cache_pushed` and `referrers` each go through
-  `told`. `digest` gives a digest alone, and `bytes_of` the bytes once they
-  are those of the digest asked for. In `mod.rs`, the words made of a value
-  that was read, an account's type and a tag that names no version, are held
-  back too.
-- **Answers with no credential in them.** Where `withheld` finds none, the
-  words are those of before, a realm that answers no token apart, which the
-  spec changes. But for the cache listing, no read under a 200 is refused: a
-  short password in an account's or a package's answer changes no value.
-- **One text, read once.** `credential_at` reads the file once and hands its
-  text to either lookup. By the crate's own source, members that it does not
-  know are passed over in both, and an entry with none of the four members
-  gives no credential in both, so the helper of every registry is asked next.
-- **The spec and the design** say what the code does, but for the listing.
-
-Two things are known and are written down for another change, so they are not
-findings: an address that a registry gives in a header is named in an error as
-it was asked, and a realm that answers 200 with a bare JSON string has that
-string quoted by the parser.
+The work holds at `7abf3f380`, and nothing is open. The code of the whole
+change was read against each requirement of its thirteen specs, with the
+closest reading for what changed since `10e3f6a07`.
 
 ## The checks
 
-- The checks that the repository names passed at `10e3f6a07`: exit 0, 28
-  tasks, 23 of them replayed. No code changed since.
+- `sluice exec bolt/timber-tells-other-tools-of-its-versions-and-deploys`, run
+  once with no command: exit 0, 28 tasks passed, 23 of them replayed from an
+  earlier pass on the same inputs. Among those replayed are each crate's tests
+  and lint.
 - The binary tier and the live test on GitHub were not run for this report.
+  They are no part of those checks. `tasks.md` ticks the binary tier's runs,
+  and holds the live test to compiling alone.
 
 ## OpenSpec
 
-- `openspec instructions apply --json`: 61 of 61 tasks, `all_done`.
+- `openspec instructions apply --json`: 67 of 67 tasks, `all_done`.
 - `openspec validate --strict`: the change is valid.
+
+## What changed since the last report
+
+- **A cache listing is read whatever its page holds of the password.**
+  `cache_entries` lists each entry of a page that it read. Only an entry whose
+  own tag holds the credential is told without the tag, and it stays absent or
+  unreadable as it was. The tests take the passwords `another`, `site` and
+  `held-secret` over one page.
+- **A realm with no usable token is told in one way**, by its status and that
+  the answer holds no token, with no word of the parser. The test takes seven
+  bodies.
+- **An address is named by its scheme, host, port and path.** `Address` keeps
+  its text private to the registry's client, which names it, with no path where
+  that holds a credential that was sent. The headers are read in the client
+  alone. Of the errors of the HTTP library, the ones that quote an address are
+  written again. The tests take a `Link`, the `Location` of an upload and of a
+  declined mount, and a realm, each asked as it was given.
+
+## The requirements
+
+| Spec | Where it is met |
+|---|---|
+| `deploy-telling` | `timber-core`'s `telling.rs` and `apply.rs`, `timber-seams`' `tool.rs` and `timber-command`'s `profiles/tools/`, with the tests `apply::tells_`, `tries_`, `files_`, `program_` and `untold_` |
+| `github-deployments` | `profiles/tools/github/`, with the tests `deployment_`, `address_` and `gh::tests::` |
+| `integrations`, `adapter-definitions`, `policy-file` | `timber-verify`'s `policy/integrations.rs`, `tell.rs` and `keys.rs`, with a wrong file and its snapshot for the refusals, and the reader of a target's definition, which refuses `tells` |
+| `registry-store` | `profiles/store/registry/`, with one table of tests over each read |
+| `actions-workflow`, `installation-setup` | `timber-core`'s `actions.rs` and `setup.rs`, with the tests `actions::tells_` and `setup::tells_` |
+| `command-line`, `installation-apply` | `commands/apply.rs`, with the tests `untold_`, which hold the answer and the exit to those of an apply with no tool |
+| `seam-contracts`, `seam-fakes`, `conformance-suite` | `Policy::tools_told`, `Tools` and `Telling`, the fakes of each, and the groups for the policy and for apply |
+
+The site and the plugin say the same as the specs.
