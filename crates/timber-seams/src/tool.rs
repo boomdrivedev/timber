@@ -1,7 +1,8 @@
 //! The tools that a repository turned on, which an apply tells of each
 //! deploy
 //! (a-repository-turns-on-named-integrations-each-an-adapter-that-tells-a-tool-of-its-versions-and-deploys):
-//! what the policy answers of each. No tool decides anything
+//! what the policy answers of each, the deploy and its states as a tool is
+//! told them, and the binding's way to tell one. No tool decides anything
 //! (a-forges-entry-of-a-deploy-decides-nothing).
 
 use std::fmt;
@@ -9,7 +10,8 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    ChannelId, ComponentName, CredentialName, InstallationName, TargetProfile, REPOSITORY_COMPONENT,
+    ChannelId, ChannelName, ComponentName, CredentialName, Given, InstallationAddress,
+    InstallationName, TargetProfile, Verified, Version, REPOSITORY_COMPONENT,
 };
 
 text! {
@@ -78,6 +80,78 @@ impl ToolTold {
             .as_ref()
             .is_none_or(|tell| tell.get("credential").is_some())
     }
+}
+
+/// The deploy that a tool is told of: its installation, the channel that
+/// the installation follows, its address where it has one, and the version,
+/// which the core verified before it names it to any tool.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Deploy {
+    pub installation: InstallationId,
+    pub channel: ChannelName,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub address: Option<InstallationAddress>,
+    pub version: Verified,
+}
+
+/// How far a deploy is, as a tool is told it; `why` is the first line of
+/// the answer that ended it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum DeployState {
+    Started,
+    Succeeded,
+    Failed { why: String },
+}
+
+impl DeployState {
+    /// `started`, `succeeded` or `failed`.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            DeployState::Started => "started",
+            DeployState::Succeeded => "succeeded",
+            DeployState::Failed { .. } => "failed",
+        }
+    }
+}
+
+/// What a tool was not told of the deploy of `version` to `installation`:
+/// the `state` that it never took, `why` the tool's last words; or, with
+/// no state, that it is told nothing of the deploy, and why. No key's value
+/// is in it (timber-keeps-no-credential).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Untold {
+    pub integration: IntegrationName,
+    pub installation: InstallationId,
+    pub version: Version,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state: Option<DeployState>,
+    pub why: String,
+}
+
+/// The binding's one way to tell a tool of a deploy
+/// (each-seam-is-reached-through-one-interface). It is no seam: the core
+/// reads nothing back from it but whether a tool took what it was told.
+pub trait Tools {
+    /// The telling of `deploy` to `tool`, with `key`, the tool's own and
+    /// none of the deploy's; or why this tool is told nothing of this
+    /// deploy.
+    fn open(
+        &self,
+        tool: &ToolTold,
+        deploy: &Deploy,
+        key: Given,
+    ) -> Result<Box<dyn Telling + '_>, String>;
+
+    /// Shows in the run's output what a tool was not told.
+    fn untold(&self, untold: &Untold);
+}
+
+/// One tool told of one deploy, one state at a time.
+pub trait Telling {
+    /// Tells it `state`, trying for as long as the binding tries; answers
+    /// once the tool took it, or with the tool's last words.
+    fn tell(&mut self, state: &DeployState) -> Result<(), String>;
 }
 
 #[cfg(test)]

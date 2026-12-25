@@ -218,10 +218,11 @@ use std::path::{Path, PathBuf};
 use serde::de::DeserializeOwned;
 use timber_core::{History, RepositoryName};
 use timber_seams::{
-    Adapters, Branch, BuildId, Chain, ChannelId, CredentialName, Digest, DriveStore, Ecosystem,
-    EcosystemName, Envelope, Given, Held, Installation, IsLanded, Landing, Manifest, Name,
-    NamedSigner, Pushed, Put, Revision, RootLeft, Roots, Seam, SeamError, SeamResult, Seams,
-    SignerId, Source, Store, Stores, Target, TargetProfile, Upstream, Verdicts, Version, Why,
+    Adapters, Branch, BuildId, Chain, ChannelId, CredentialName, Deploy, Digest, DriveStore,
+    Ecosystem, EcosystemName, Envelope, Given, Held, Installation, IsLanded, Landing, Manifest,
+    Name, NamedSigner, Pushed, Put, Revision, RootLeft, Roots, Seam, SeamError, SeamResult, Seams,
+    SignerId, Source, Store, Stores, Target, TargetProfile, Telling, ToolTold, Tools, Untold,
+    Upstream, Verdicts, Version, Why,
 };
 
 use crate::credentials::job;
@@ -929,6 +930,17 @@ impl timber_seams::Credentials for NoCredentials {
     }
 }
 
+/// The tools of every command but apply, which tells none of a deploy.
+struct NoTools(For);
+
+impl Tools for NoTools {
+    fn open(&self, _: &ToolTold, _: &Deploy, _: Given) -> Result<Box<dyn Telling + '_>, String> {
+        Err(format!("timber {} tells no tool", self.0.word()))
+    }
+
+    fn untold(&self, _: &Untold) {}
+}
+
 impl For {
     /// Whether the command writes the store of the drive's own versions or
     /// cache entries, which an account's drive binds from its sign-in:
@@ -1470,6 +1482,7 @@ pub fn bind_in(
             }),
             stores: Box::new(recorded),
             kept: Box::new(Kept::of(|name| std::env::var_os(name), this_host)),
+            tools: Box::new(NoTools(command)),
         },
         store: named,
         signer: signing.map(Signing::signer),
