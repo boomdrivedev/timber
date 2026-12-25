@@ -602,6 +602,11 @@ still runs when the minute is over is ended, with each process it started.
 So a program must stand being run twice with the same variables: a try that
 failed may have reached the tool.
 
+The version's files, in `TIMBER_FILES`, are written before the program first
+runs, and have a minute of their own. Where they are not read in it, the
+program is not run for that state, the run names the files as why, and the
+next state waits for the same read.
+
 No tool changes a deploy. Where a tool took nothing, the version is deployed,
 the report is signed, and the answer and the exit are as they would be. The
 run names what was not told on its standard error, with the tool's last
