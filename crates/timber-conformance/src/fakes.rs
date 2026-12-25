@@ -21,8 +21,8 @@ use timber_seams::{
     Landing, Left, MemberId, NamedSigner, Outcome, Output, OutputName, OutputSetting, Pinned,
     Policy, PolicyDigests, Projection, PromotionPolicy, Ran, Range, Report, Required,
     RequiredClaim, Requirement, Revision, Root, RootFile, Seam, Seams, Secret, Signature,
-    SignedOver, Signer, SignerId, SoakTime, Source, Store, Target, TargetProfile, UnknownKey,
-    Upstream, Verdict, Verified, Version, WorkflowPolicy, IN_TOTO,
+    SignedOver, Signer, SignerId, SoakTime, Source, Store, Target, TargetProfile, ToolTold,
+    UnknownKey, Upstream, Verdict, Verified, Version, WorkflowPolicy, IN_TOTO,
 };
 
 use crate::seams::adapters::AdaptersRig;
@@ -667,6 +667,16 @@ impl PolicyRig for FakePolicyRig {
         for installation in installations {
             self.policy.declares_at(&at, installation.answered());
         }
+        at
+    }
+
+    /// `tool` set at a new revision and for the checkout, told of the
+    /// installations that it names.
+    fn telling(&self, _: &ComponentName, _: &[InstallationName], tool: &ToolTold) -> Revision {
+        let at = revision(&self.revisions);
+        self.policy.tells_at(&at, vec![tool.clone()]);
+        self.policy
+            .in_checkout(|checkout| checkout.tools = vec![tool.clone()]);
         at
     }
 

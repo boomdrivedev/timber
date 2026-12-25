@@ -905,7 +905,10 @@ impl Policy for Asked<'_> {
 mod tests {
     use super::*;
     use crate::{Fault, Times};
-    use timber_seams::{AgentRules, Approvers, ChannelName, Digest, RootFile, SignerId};
+    use timber_seams::{
+        AgentRules, Approvers, ChannelName, CredentialName, Digest, InstallationId,
+        InstallationName, IntegrationName, RootFile, SignerId, TargetProfile,
+    };
 
     fn chuck() -> NamedSigner {
         NamedSigner {
@@ -915,6 +918,20 @@ mod tests {
             checks: vec![],
             root: None,
             installations: None,
+        }
+    }
+
+    /// A tool told of the deploys of `live` with the key `TRACKER`.
+    fn tracker() -> ToolTold {
+        ToolTold {
+            integration: IntegrationName::new("tracker"),
+            adapter: TargetProfile::new("tracker"),
+            credential: Some(CredentialName::of("TRACKER").unwrap()),
+            definition: Some(json!({ "program": ["tracker"] })),
+            installations: vec![InstallationId {
+                component: None,
+                name: InstallationName::new("live"),
+            }],
         }
     }
 
@@ -943,6 +960,43 @@ mod tests {
         let calls = policy.calls();
         assert_eq!(calls[0].op, PolicyOp::SignedOver);
         assert_eq!(calls[0].given, json!({ "revision": "b" }));
+    }
+
+    /// The tools set at a revision are answered there as set, the call
+    /// naming the revision; another revision tells none; and a test scripts
+    /// the answer unreadable.
+    #[test]
+    fn the_tools_told_are_those_set_at_a_revision() {
+        let policy = FakePolicy::new();
+        let (a, b) = (Revision::new("a"), Revision::new("b"));
+        policy.tells_at(&b, vec![tracker()]);
+        assert_eq!(policy.tools_told(&b).unwrap(), [tracker()]);
+        assert_eq!(policy.tools_told(&a).unwrap(), []);
+        let calls = policy.calls();
+        assert_eq!(calls[0].op, PolicyOp::ToolsTold);
+        assert_eq!(calls[0].given, json!({ "revision": "b" }));
+        assert_eq!(calls[1].given, json!({ "revision": "a" }));
+        policy.fault(
+            PolicyOp::ToolsTold,
+            Fault::Unreadable("not read".into()),
+            Times::Once,
+        );
+        assert!(matches!(
+            policy.tools_told(&b),
+            Err(SeamError::Unreadable { .. })
+        ));
+        assert_eq!(policy.tools_told(&b).unwrap(), [tracker()]);
+    }
+
+    /// The tools set for the checkout are the workflow's, and no
+    /// revision's.
+    #[test]
+    fn the_tools_told_by_the_checkout_are_no_revisions() {
+        let policy = FakePolicy::new();
+        assert_eq!(policy.workflow().unwrap().tools, []);
+        policy.in_checkout(|checkout| checkout.tools = vec![tracker()]);
+        assert_eq!(policy.workflow().unwrap().tools, [tracker()]);
+        assert_eq!(policy.tools_told(&Revision::new("b")).unwrap(), []);
     }
 
     /// The first policy a test sets is answered, from one revision over

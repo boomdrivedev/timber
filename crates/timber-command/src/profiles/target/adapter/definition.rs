@@ -886,9 +886,12 @@ pub fn read(table: &toml::Table, name: &str, origin: &str) -> Result<Definition,
         table: format!("[adapters.{name}]"),
         origin,
     };
-    if table.contains_key("release") {
+    if let Some(key) = ["release", "tells"]
+        .into_iter()
+        .find(|key| table.contains_key(*key))
+    {
         return Err(reader.no(format!(
-            "names release, which defines an integration's adapter and no target's: the \
+            "names {key}, which defines an integration's adapter and no target's: the \
              repository's {POLICY_FILE} alone defines one, and an installation's target names \
              none"
         )));
@@ -1048,6 +1051,27 @@ mod tests {
 
     fn table(text: &str) -> toml::Table {
         toml::from_str(text).unwrap()
+    }
+
+    /// `tells` is refused as `release` is, alone or beside a target's keys,
+    /// in the host's bindings file and in a target's definition alike.
+    #[test]
+    fn tells_is_no_key_of_a_targets_definition() {
+        for (origin, beside) in [
+            (ORIGIN, ""),
+            (ORIGIN, "apply = [[\"tracker\", \"add\"]]\n"),
+            ("the host's bindings file", "apply = [[\"tracker\"]]\n"),
+        ] {
+            let text = format!("{beside}[tells.deployment]\nprogram = [\"tracker\"]\n");
+            let said = read(&table(&text), "tracker", origin).unwrap_err();
+            for word in [
+                "[adapters.tracker]",
+                origin,
+                "names tells, which defines an integration's adapter and no target's",
+            ] {
+                assert!(said.contains(word), "{said}");
+            }
+        }
     }
 
     /// A list and a boolean fill no placeholder, so either may bear the name
