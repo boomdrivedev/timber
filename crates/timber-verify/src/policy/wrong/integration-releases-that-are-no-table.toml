@@ -1,0 +1,3 @@
+# releases as a list, where it holds a table for each component.
+[integrations.github]
+releases = ["cli"]

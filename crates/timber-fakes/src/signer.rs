@@ -3,7 +3,8 @@
 //! scripts as a CI job's, signing in a run, and those it scripts as a
 //! member under a root. A signature is the digest of
 //! the signer's id, the payload's type and the payload, so a changed
-//! claim fails verify and no key is used; the run a signature was made in
+//! claim fails verify and no key is used. It signs a claim in the form that
+//! timber signs in, or in the other within [`form::signed_in`]. The run a signature was made in
 //! is carried in its material, which the signature does not cover, so a
 //! test can forge it.
 
@@ -15,6 +16,7 @@ use timber_seams::{
     SeamError, SeamResult, Signature, Signer, SignerId, Why, IN_TOTO,
 };
 
+use crate::form;
 use crate::Fake;
 
 /// The fake signer's operations.
@@ -49,7 +51,7 @@ impl Default for FakeSigner {
     }
 }
 
-fn signature(signer: &SignerId, payload_type: &str, payload: &[u8]) -> Vec<u8> {
+pub(crate) fn signature(signer: &SignerId, payload_type: &str, payload: &[u8]) -> Vec<u8> {
     Digest::of(&canonical(&(signer, payload_type, payload)))
         .as_str()
         .as_bytes()
@@ -152,7 +154,7 @@ impl Signer for FakeSigner {
                 if s.identity.as_ref() != Some(identity) {
                     return Err(SeamError::absent(source, format!("identity {identity}")));
                 }
-                let payload = claim.payload();
+                let payload = form::payload(claim, form::in_force());
                 let key = if s.stray.contains(identity) {
                     SignerId::new(format!("{identity}'s stray key"))
                 } else {

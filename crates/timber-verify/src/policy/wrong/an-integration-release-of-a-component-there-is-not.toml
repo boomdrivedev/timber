@@ -1,0 +1,9 @@
+# A release of a component that the file does not declare.
+[[component]]
+name = "cli"
+outputs = []
+paths = ["cli/**"]
+prefix = "v"
+
+[integrations.github.releases.web]
+channel = "stable"

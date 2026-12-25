@@ -1,0 +1,10 @@
+# A key of what runs a release, misspelled.
+[[component]]
+name = "cli"
+outputs = []
+paths = ["cli/**"]
+prefix = "v"
+
+[integrations.github.releases.cli]
+channel = "stable"
+runs = { cii = "github-actions" }

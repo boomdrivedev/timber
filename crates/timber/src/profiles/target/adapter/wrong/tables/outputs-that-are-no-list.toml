@@ -1,3 +1,0 @@
-# Outputs named by one string in place of a list.
-stage = "production"
-assets = "web.tar.gz"

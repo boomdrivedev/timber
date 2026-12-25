@@ -1,0 +1,646 @@
+//! The keys that timber knows in each table of the policy file, and the one
+//! walk that holds a file to them
+//! (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused): it
+//! gives each key that timber does not know, with the closest key of the
+//! same table where one is close, and leaves the file without them.
+//!
+//! A name that the writer chooses is never judged: a channel's, an
+//! installation's, an integration's, a component's, a signer's, a root's, an
+//! output's, an adapter's, and in an adapter's definition a setting's, a
+//! variable's and a role's. Nor is what an installation writes under
+//! `target`, nor a setting of an integration's table or of a release's,
+//! which its adapter reads, nor a value of a form that the table's reader refuses,
+//! nor a table under `[channels]` or `[installations]` that [`tables`]
+//! refuses.
+//!
+//! [`tables`]: super::tables
+
+use std::fmt;
+
+use timber_seams::{ComponentName, Revision, UnknownKey};
+use toml::{Table, Value};
+
+use super::{table_name, TABLE_OF_BEFORE, TRUSTED_ROOT};
+
+/// The keys of one table: those that timber reads, in the order that an
+/// answer lists them; those that it reads only to refuse them in words of
+/// their own; and those of settings planned and not read yet, which the
+/// change that reads one moves to `read`.
+pub(super) struct Keys {
+    read: &'static [&'static str],
+    refused: &'static [&'static str],
+    not_yet: &'static [&'static str],
+    /// What an answer that lists the keys says after them.
+    also: &'static str,
+}
+
+impl Keys {
+    const fn of(read: &'static [&'static str]) -> Keys {
+        Keys {
+            read,
+            refused: &[],
+            not_yet: &[],
+            also: "",
+        }
+    }
+
+    /// Whether timber reads `key` in this table, if only to refuse it.
+    pub(super) fn knows(&self, key: &str) -> bool {
+        self.reads(key) || self.refused.contains(&key)
+    }
+
+    /// Whether `key` is one that timber reads in this table.
+    pub(super) fn reads(&self, key: &str) -> bool {
+        self.read.contains(&key)
+    }
+
+    /// The key of this table closest to `key` by the edits between them,
+    /// at most a third of `key`'s length and one at least; the first in
+    /// the list of two as close; and none for a setting not read yet.
+    pub(super) fn closest(&self, key: &str) -> Option<&'static str> {
+        if self.not_yet.contains(&key) {
+            return None;
+        }
+        let most = (key.chars().count() / 3).max(1);
+        self.read
+            .iter()
+            .map(|known| (strsim::osa_distance(key, known), *known))
+            .filter(|(edits, _)| *edits <= most)
+            .min_by_key(|(edits, _)| *edits)
+            .map(|(_, known)| known)
+    }
+}
+
+const TOP: Keys = Keys {
+    read: &[
+        "signers",
+        "roots",
+        "acceptance",
+        "layout",
+        "upstream",
+        "cache",
+        "channels",
+        "installations",
+        "integrations",
+        "component",
+        "outputs",
+        "version",
+        "projections",
+        "build",
+        "adapters",
+        "workflow",
+        "secrets",
+    ],
+    refused: &[TABLE_OF_BEFORE],
+    not_yet: &[],
+    also: "",
+};
+
+/// The keys by which a signer's profile verifies it.
+const VERIFIERS: [&str; 4] = ["ssh", "workflow", "passkey", "kms"];
+
+const SIGNER: Keys = Keys::of(&[
+    "ssh",
+    "workflow",
+    "passkey",
+    "kms",
+    "kinds",
+    "checks",
+    "installations",
+]);
+
+const ROOT: Keys = Keys::of(&[TRUSTED_ROOT]);
+
+/// `[acceptance]` and `[layout]`.
+const AUDIENCE: Keys = Keys {
+    read: &["require"],
+    refused: &["bound_to"],
+    not_yet: &[],
+    also: "",
+};
+
+const UPSTREAM: Keys = Keys::of(&["require"]);
+
+/// An entry of a `require`.
+const ENTRY: Keys = Keys::of(&[
+    "kind",
+    "check",
+    "installation",
+    "suite",
+    "soak_time",
+    "signers",
+]);
+
+const CACHE: Keys = Keys::of(&["keep_days"]);
+
+/// A channel's keys, which also mark a table as a channel's own.
+/// `followers_see` is no given's: a fragment knows no repository's
+/// installations. `branches` marks a channel pattern's table, and is
+/// refused on any other (each-bolt-moves-an-alpha-channel-of-its-own).
+pub(super) const CHANNEL: Keys = Keys {
+    read: &[
+        "require",
+        "policy",
+        "bound_to",
+        "prereleases",
+        "approvers",
+        "followers_see",
+        "branches",
+    ],
+    refused: &["on_each_publish", "held", "on"],
+    not_yet: &["approvals"],
+    also: "",
+};
+
+/// An installation's keys, which also mark a table as an installation's
+/// own, by which [`installation_tables`] tells it from a component's.
+///
+/// [`installation_tables`]: super::installation_tables
+pub(super) const INSTALLATION: Keys = Keys {
+    read: &[
+        "channel",
+        "policy",
+        "after",
+        "target",
+        "runs",
+        "setup",
+        "address",
+        "agents",
+        "approvers",
+        "require",
+        "soak_time",
+    ],
+    refused: &[],
+    not_yet: &["approvals"],
+    also: ", and a target's own settings sit in the target's table",
+};
+
+/// An integration's own keys. Each other key of its table is a setting that
+/// its releases take, so the walk judges none of them
+/// ([`integrations`](super::integrations)).
+pub(super) const INTEGRATION: Keys = Keys {
+    read: &["on", "adapter", "runs", "releases"],
+    refused: &["deployments", "credential", "credentials"],
+    not_yet: &[],
+    also: "",
+};
+
+const RUNS: Keys = Keys::of(&["ci", "kind", "schedule"]);
+
+const AGENTS: Keys = Keys {
+    read: &["policy", "approvers", "access"],
+    refused: &["require"],
+    not_yet: &["approvals"],
+    also: "",
+};
+
+const COMPONENT: Keys = Keys::of(&["name", "outputs", "paths", "prefix", "projections"]);
+
+const PROJECTION: Keys = Keys::of(&["ecosystem"]);
+
+const VERSION: Keys = Keys::of(&[
+    "prefix",
+    "initial",
+    "prerelease",
+    "features_always_bump_minor",
+    "breaking_always_bump_major",
+]);
+
+const BUILD: Keys = Keys::of(&["outputs"]);
+
+const OUTPUT: Keys = Keys::of(&["task"]);
+
+const WORKFLOW: Keys = Keys::of(&["action"]);
+
+const SECRETS: Keys = Keys::of(&["store", "sign_in"]);
+
+/// The keys that a target's definition holds, wherever it is written.
+pub const DEFINITION_KEYS: [&str; 12] = [
+    "settings",
+    "credentials",
+    "credential",
+    "drop",
+    "env",
+    "at_revision",
+    "folder",
+    "apply",
+    "asking",
+    "read",
+    "code",
+    "runs",
+];
+
+/// The keys a definition's `read` holds.
+pub const DEFINITION_READ_KEYS: [&str; 3] = ["run", "index", "at"];
+
+/// The keys a definition's `asking` holds.
+pub const DEFINITION_ASKING_KEYS: [&str; 2] = ["terminal", "job"];
+
+/// The keys a definition's setting holds.
+pub const DEFINITION_SETTING_KEYS: [&str; 2] = ["type", "default"];
+
+/// The key of the policy's definition of an integration's adapter: the
+/// adapter that its releases install.
+pub(super) const RELEASE: &str = "release";
+
+/// The keys a definition in the policy holds: a target's, and an
+/// integration's `release`.
+const ADAPTER_KEYS: [&str; 13] = {
+    let mut all = [RELEASE; 13];
+    let mut at = 0;
+    while at < DEFINITION_KEYS.len() {
+        all[at] = DEFINITION_KEYS[at];
+        at += 1;
+    }
+    all
+};
+
+const DEFINITION: Keys = Keys {
+    read: &ADAPTER_KEYS,
+    refused: &[],
+    not_yet: &["tells"],
+    also: "",
+};
+const DEFINITION_READ: Keys = Keys::of(&DEFINITION_READ_KEYS);
+const DEFINITION_ASKING: Keys = Keys::of(&DEFINITION_ASKING_KEYS);
+const DEFINITION_SETTING: Keys = Keys::of(&DEFINITION_SETTING_KEYS);
+
+/// How a key of the file's top level is written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Written {
+    Key,
+    Table,
+    Tables,
+}
+
+impl Written {
+    fn of(value: &Value) -> Written {
+        match value {
+            Value::Table(_) => Written::Table,
+            Value::Array(all) if !all.is_empty() && all.iter().all(Value::is_table) => {
+                Written::Tables
+            }
+            _ => Written::Key,
+        }
+    }
+
+    fn name(self, key: &str) -> String {
+        match self {
+            Written::Key => key.to_string(),
+            Written::Table => format!("[{key}]"),
+            Written::Tables => format!("[[{key}]]"),
+        }
+    }
+}
+
+/// A key that timber does not know: its table as an answer names it, none
+/// at the file's top level, and the closest key where one is close. It
+/// reads as the words of its refusal, which say what to write.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct Unknown {
+    table: Option<String>,
+    key: String,
+    instead: Option<&'static str>,
+    written: Written,
+    not_yet: bool,
+    holds: &'static [&'static str],
+    also: &'static str,
+}
+
+impl Unknown {
+    /// The key as the policy seam answers it of `revision`.
+    pub(super) fn at(&self, revision: &Revision) -> UnknownKey {
+        UnknownKey {
+            revision: revision.clone(),
+            table: self.table.clone(),
+            key: self.key.clone(),
+            instead: self.instead.map(str::to_string),
+        }
+    }
+}
+
+impl fmt::Display for Unknown {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        const NOT_YET: &str = "a setting that this timber does not know yet: remove it until the timber that runs reads it";
+        let (within, key) = match &self.table {
+            Some(table) => (table.as_str(), self.key.clone()),
+            None => ("the file", self.written.name(&self.key)),
+        };
+        if self.not_yet {
+            return match &self.table {
+                Some(table) => write!(f, "{table} names {key}, {NOT_YET}"),
+                None => write!(f, "{key} is {NOT_YET}"),
+            };
+        }
+        write!(f, "{within} names {key}, which timber does not know: ")?;
+        match self.instead {
+            Some(instead) => {
+                let instead = match &self.table {
+                    Some(_) => instead.to_string(),
+                    None => self.written.name(instead),
+                };
+                write!(f, "write {instead} in its place")
+            }
+            None => write!(f, "{within} holds {}{}", joined(self.holds), self.also),
+        }
+    }
+}
+
+/// `keys` as a sentence lists them.
+fn joined(keys: &[&str]) -> String {
+    match keys {
+        [] => String::new(),
+        [one] => (*one).to_string(),
+        [most @ .., last] => format!("{} and {last}", most.join(", ")),
+    }
+}
+
+/// The table `[<section>.<key>]` read as one of `section`'s own where the
+/// file declares no component, and not as a component's, whose every value
+/// is a table and none a key of `keys`.
+pub(super) fn own(table: &Table, keys: &Keys) -> bool {
+    table.is_empty()
+        || table.keys().any(|key| keys.knows(key))
+        || !table.values().all(Value::is_table)
+}
+
+/// Each key of the parsed policy file `file` that timber does not know,
+/// once for each table, in the tables' order by name; `file` left without
+/// them. A signer that no known key verifies keeps the one unknown key
+/// that holds text: it stands where the verifier stands, and the signer
+/// was read by it.
+pub(super) fn walk(file: &mut Table) -> Vec<Unknown> {
+    let mut walk = Walk(Vec::new());
+    walk.file(file);
+    let mut found = walk.0;
+    found.sort();
+    found.dedup();
+    found
+}
+
+struct Walk(Vec<Unknown>);
+
+impl Walk {
+    /// Each key of `table` that `keys` does not hold, found and taken out.
+    fn judge(&mut self, at: Option<&str>, keys: &Keys, table: &mut Table) {
+        self.judge_but(at, keys, table, None);
+    }
+
+    /// [`Walk::judge`], `kept` found and left where it is.
+    fn judge_but(&mut self, at: Option<&str>, keys: &Keys, table: &mut Table, kept: Option<&str>) {
+        let unknown = table.keys().filter(|key| !keys.knows(key));
+        let unknown = unknown.cloned().collect();
+        self.take(at, keys, table, unknown, kept);
+    }
+
+    /// Each key of `table` that `keys` plans and does not read yet, found
+    /// and taken out, and every other left to the adapter that reads the
+    /// table's settings.
+    fn judge_planned(&mut self, at: &str, keys: &Keys, table: &mut Table) {
+        let planned = table
+            .keys()
+            .filter(|key| keys.not_yet.contains(&key.as_str()));
+        let planned = planned.cloned().collect();
+        self.take(Some(at), keys, table, planned, None);
+    }
+
+    /// `unknown`, keys of `table`, found, and taken out but for `kept`.
+    fn take(
+        &mut self,
+        at: Option<&str>,
+        keys: &Keys,
+        table: &mut Table,
+        unknown: Vec<String>,
+        kept: Option<&str>,
+    ) {
+        for key in unknown {
+            self.0.push(Unknown {
+                table: at.map(str::to_string),
+                instead: keys.closest(&key),
+                written: table.get(&key).map_or(Written::Key, Written::of),
+                not_yet: keys.not_yet.contains(&key.as_str()),
+                holds: keys.read,
+                also: keys.also,
+                key: key.clone(),
+            });
+            if kept != Some(key.as_str()) {
+                table.remove(&key);
+            }
+        }
+    }
+
+    fn file(&mut self, file: &mut Table) {
+        self.judge(None, &TOP, file);
+        let components = components(file);
+
+        each(file, "signers", |name, table| {
+            self.signer(&format!("[signers.{name}]"), table);
+        });
+        each(file, "roots", |name, table| {
+            self.judge(Some(&format!("[roots.{name}]")), &ROOT, table);
+        });
+        for (section, keys) in [
+            ("acceptance", &AUDIENCE),
+            ("layout", &AUDIENCE),
+            ("upstream", &UPSTREAM),
+        ] {
+            within(file, section, |table| {
+                self.requiring(&format!("[{section}]"), keys, table);
+            });
+        }
+        for (section, keys) in [
+            ("cache", &CACHE),
+            ("version", &VERSION),
+            ("build", &BUILD),
+            ("workflow", &WORKFLOW),
+            ("secrets", &SECRETS),
+        ] {
+            within(file, section, |table| {
+                self.judge(Some(&format!("[{section}]")), keys, table);
+            });
+        }
+        within(file, "build", |build| {
+            each(build, "outputs", |output, table| {
+                self.judge(Some(&format!("[build.outputs.{output}]")), &OUTPUT, table);
+            });
+        });
+        each(file, "projections", |output, table| {
+            self.judge(Some(&format!("[projections.{output}]")), &PROJECTION, table);
+        });
+        if let Some(Value::Array(all)) = file.get_mut("component") {
+            for component in all.iter_mut().filter_map(Value::as_table_mut) {
+                self.component(component);
+            }
+        }
+        each(file, "adapters", |name, table| {
+            self.definition(name, table);
+        });
+        owned(file, "channels", &CHANNEL, &components, |at, table| {
+            self.requiring(at, &CHANNEL, table);
+        });
+        owned(
+            file,
+            "installations",
+            &INSTALLATION,
+            &components,
+            |at, table| self.installation(at, table),
+        );
+        each(file, "integrations", |name, table| {
+            self.integration(name, table);
+        });
+    }
+
+    fn signer(&mut self, at: &str, table: &mut Table) {
+        let mut unknown = table
+            .iter()
+            .filter(|(key, value)| !SIGNER.knows(key) && value.is_str())
+            .map(|(key, _)| key.clone());
+        let kept = match (unknown.next(), unknown.next()) {
+            (Some(one), None) if !VERIFIERS.iter().any(|v| table.contains_key(*v)) => Some(one),
+            _ => None,
+        };
+        self.judge_but(Some(at), &SIGNER, table, kept.as_deref());
+    }
+
+    /// A table that may name `require`, whose entries are judged too.
+    fn requiring(&mut self, at: &str, keys: &Keys, table: &mut Table) {
+        self.judge(Some(at), keys, table);
+        self.entries(at, table);
+    }
+
+    /// Each entry of the `require` that the table `at` names.
+    fn entries(&mut self, at: &str, table: &mut Table) {
+        if let Some(Value::Array(entries)) = table.get_mut("require") {
+            for entry in entries.iter_mut().filter_map(Value::as_table_mut) {
+                self.judge(Some(&format!("{at} require")), &ENTRY, entry);
+            }
+        }
+    }
+
+    fn installation(&mut self, at: &str, table: &mut Table) {
+        self.judge(Some(at), &INSTALLATION, table);
+        self.installed(at, table);
+    }
+
+    /// An integration's table: what runs its releases, and each release's
+    /// table, held to the tables that it holds as an installation's.
+    fn integration(&mut self, name: &str, table: &mut Table) {
+        within(table, "runs", |runs| {
+            self.judge(Some(&format!("[integrations.{name}.runs]")), &RUNS, runs);
+        });
+        each(table, "releases", |component, release| {
+            let at = format!("[integrations.{name}.releases.{component}]");
+            self.judge_planned(&at, &INSTALLATION, release);
+            self.installed(&at, release);
+        });
+    }
+
+    /// The tables that the installation's table `at` holds.
+    fn installed(&mut self, at: &str, table: &mut Table) {
+        self.entries(at, table);
+        let header = at.strip_suffix(']').unwrap_or(at);
+        for (key, keys) in [("runs", &RUNS), ("agents", &AGENTS)] {
+            within(table, key, |table| {
+                self.judge(Some(&format!("{header}.{key}]")), keys, table);
+            });
+        }
+    }
+
+    fn component(&mut self, table: &mut Table) {
+        let at = match table.get("name").and_then(Value::as_str) {
+            Some(name) => format!("[[component]] {name}"),
+            None => "[[component]]".to_string(),
+        };
+        self.judge(Some(&at), &COMPONENT, table);
+        each(table, "projections", |output, table| {
+            self.judge(
+                Some(&format!("{at} projections.{output}")),
+                &PROJECTION,
+                table,
+            );
+        });
+    }
+
+    fn definition(&mut self, name: &str, table: &mut Table) {
+        self.judge(Some(&format!("[adapters.{name}]")), &DEFINITION, table);
+        // An integration's definition names what runs its releases, and a
+        // target's the runs of its code by their roles.
+        if table.contains_key(RELEASE) {
+            within(table, "runs", |runs| {
+                self.judge(Some(&format!("[adapters.{name}.runs]")), &RUNS, runs);
+            });
+        }
+        each(table, "settings", |setting, table| {
+            self.judge(
+                Some(&format!("[adapters.{name}.settings.{setting}]")),
+                &DEFINITION_SETTING,
+                table,
+            );
+        });
+        for (key, keys) in [("read", &DEFINITION_READ), ("asking", &DEFINITION_ASKING)] {
+            within(table, key, |table| {
+                self.judge(Some(&format!("[adapters.{name}.{key}]")), keys, table);
+            });
+        }
+    }
+}
+
+/// `then` of the table that `table` holds at `key`, where it holds one.
+fn within(table: &mut Table, key: &str, then: impl FnOnce(&mut Table)) {
+    if let Some(Value::Table(held)) = table.get_mut(key) {
+        then(held);
+    }
+}
+
+/// `then` of each table that the table at `key` holds, with its name.
+fn each(table: &mut Table, key: &str, mut then: impl FnMut(&str, &mut Table)) {
+    within(table, key, |held| {
+        for (name, value) in held.iter_mut() {
+            if let Value::Table(value) = value {
+                then(name, value);
+            }
+        }
+    });
+}
+
+/// `then` of each table of `section` that [`tables`] reads as one of
+/// `section`'s own, with its name.
+///
+/// [`tables`]: super::tables
+fn owned(
+    file: &mut Table,
+    section: &str,
+    keys: &Keys,
+    components: &[ComponentName],
+    mut then: impl FnMut(&str, &mut Table),
+) {
+    if components.is_empty() {
+        each(file, section, |name, table| {
+            if own(table, keys) {
+                then(&table_name(section, &None, name), table);
+            }
+        });
+        return;
+    }
+    within(file, section, |held| {
+        for component in components {
+            each(held, component.as_str(), |name, table| {
+                then(&table_name(section, &Some(component.clone()), name), table);
+            });
+        }
+    });
+}
+
+/// The components that the parsed `file` declares.
+fn components(file: &Table) -> Vec<ComponentName> {
+    file.get("component")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|component| component.get("name")?.as_str())
+        .map(ComponentName::new)
+        .collect()
+}
+
+#[cfg(test)]
+mod tests;

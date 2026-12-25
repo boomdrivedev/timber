@@ -331,7 +331,11 @@ impl DriveStore for Watching {
             .filter(|c| {
                 matches!(
                     c.op,
-                    StoreOp::PutBytes | StoreOp::PutArtifact | StoreOp::Attach | StoreOp::Name
+                    StoreOp::PutBytes
+                        | StoreOp::PutArtifact
+                        | StoreOp::PutCopy
+                        | StoreOp::Attach
+                        | StoreOp::Name
                 )
             })
             .count();
@@ -383,6 +387,7 @@ fn s6_a_version_promoted_to_stable(world: &FakeWorld) {
         kinds: vec![ClaimKind::Promotion],
         checks: vec![],
         root: None,
+        installations: None,
     };
     world.fakes.policy.require(
         timber_seams::Audience::Channel(stable()),
@@ -619,6 +624,7 @@ fn a_promotion_found_wanting(world: &FakeWorld) {
         kinds: kinds.to_vec(),
         checks: vec![],
         root: None,
+        installations: None,
     };
     let required = |kind, signers| timber_seams::RequiredClaim {
         kind,
@@ -919,6 +925,7 @@ fn given_stable(world: &FakeWorld) {
         kinds: vec![ClaimKind::Promotion],
         checks: vec![],
         root: None,
+        installations: None,
     };
     world.fakes.policy.require(
         timber_seams::Audience::Channel(stable()),
@@ -1010,6 +1017,7 @@ fn stable_asked_by(world: &FakeWorld, members: &[&str]) {
         kinds,
         checks: vec![],
         root: None,
+        installations: None,
     };
     let member = |id: &str| match id {
         CHUCK => crate::world::chuck(),
@@ -1099,6 +1107,7 @@ fn a_persons_move_of_a_channel_that_names_a_team(world: &FakeWorld) {
                 kinds: vec![ClaimKind::Promotion],
                 checks: vec![],
                 root: None,
+                installations: None,
             }],
             approvers: timber_seams::Approvers::Named(vec![release.clone()]),
         },
@@ -1196,6 +1205,7 @@ pub(crate) fn desk_approves_stable(world: &FakeWorld) {
         kinds: vec![ClaimKind::Promotion],
         checks: vec![],
         root: None,
+        installations: None,
     };
     let rebuild = timber_seams::RequiredClaim {
         kind: ClaimKind::Rebuild,

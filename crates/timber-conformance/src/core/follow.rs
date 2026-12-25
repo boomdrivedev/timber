@@ -837,12 +837,15 @@ fn stable_waits(world: &FakeWorld) {
     let follows = followed_at(world, moment + HOUR);
     assert_eq!(
         answer_of(&follows, &stable),
-        Ok(After::Waits(timber_seams::Waits {
-            version: timber_seams::Version::new(&held[2].0),
-            index: held[2].1.clone(),
-            wanting: crate::core::check::soak_of_staging("48h"),
-            ran: Some(HOUR),
-        })),
+        Ok(After::Waits {
+            waits: timber_seams::Waits {
+                version: timber_seams::Version::new(&held[2].0),
+                index: held[2].1.clone(),
+                wanting: crate::core::check::soak_of_staging("48h"),
+                ran: Some(HOUR),
+            },
+            unknown_keys: vec![]
+        }),
         "stable did not wait naming the newest version and the soak"
     );
     assert!(
@@ -916,6 +919,7 @@ fn eu_after_uss_soak(world: &FakeWorld) {
         runs: indexes[1].clone(),
         converged_at: timber_seams::utc(crate::world::WHEN),
         at: crate::world::WHEN - 300,
+        credentials: Default::default(),
     };
     let theirs = timber_fakes::FakeSigner::new();
     theirs.hold(&SignerId::new(HOST));

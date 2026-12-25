@@ -1,0 +1,4 @@
+# An integration's definition that holds a target's key.
+[adapters.tracker]
+release = "tracker_version"
+apply = [["tracker", "add"]]

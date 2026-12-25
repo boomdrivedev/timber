@@ -1,0 +1,3 @@
+# A key close to one of the integration's own, and no release.
+[integrations.github]
+adaptr = "github"

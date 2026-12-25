@@ -3,19 +3,14 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{ChannelId, Digest, SeamResult, Source, TargetProfile, Version};
+use crate::{
+    ChannelId, CredentialName, Digest, Given, OutputName, SeamResult, Source, TargetProfile,
+    Version,
+};
 
 text! {
     /// An installation, by name.
     InstallationName
-}
-
-text! {
-    /// The name of one of the host's credentials, as an installation's
-    /// target table names it; the host's `[credentials]` gives the path
-    /// of its file, which only the target opens, at use
-    /// (timber-keeps-no-credential).
-    CredentialName
 }
 
 /// One target, the channel it follows with its component
@@ -101,12 +96,28 @@ pub struct Running {
     pub converged_at: String,
 }
 
+/// A setting of an installation that names outputs of its component, as
+/// its target reads it: its key in the installation's table, whether the
+/// table must give it, and the outputs it names, its default's where the
+/// table gives none.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OutputSetting {
+    pub key: String,
+    pub required: bool,
+    pub names: Vec<OutputName>,
+}
+
 /// A target reads no setting but its own: a key of the installation's
 /// settings it does not read answers unreadable naming it, so no
 /// credential sits where the policy is written
 /// (timber-keeps-no-credential). A target that can hold no marker of the
 /// digest it applied answers current and report unreadable with the
 /// reason, never a digest and never converged.
+///
+/// current, apply and report are each handed the credentials that the
+/// target answered for the installation, and reach a credential in no
+/// other way. A target hands each to its tool's runs of that operation
+/// alone, and keeps none after it (timber-keeps-no-credential).
 pub trait Target {
     /// The digest `installation`'s channel names, given `head`, the head
     /// the core read from its chain; absent when the channel is empty.
@@ -115,25 +126,41 @@ pub trait Target {
     /// The digest `installation` runs; unreadable with the reason when its
     /// state cannot be read, or where the target holds no marker of what
     /// it applied, never a guess.
-    fn current(&self, installation: &Installation) -> SeamResult<Digest>;
+    fn current(&self, installation: &Installation, given: &Given) -> SeamResult<Digest>;
 
     /// `installation` converged on `version`, which the reconciler has
     /// verified (a-reconciler-verifies-before-every-apply), or what
     /// stopped it.
-    fn apply(&self, installation: &Installation, version: &Verified) -> SeamResult<()>;
+    fn apply(
+        &self,
+        installation: &Installation,
+        version: &Verified,
+        given: &Given,
+    ) -> SeamResult<()>;
 
     /// What `installation` runs and when it last converged, recorded
     /// where every asker reads it; unreadable with the reason where the
     /// target holds no marker of what it applied.
-    fn report(&self, installation: &Installation) -> SeamResult<Running>;
+    fn report(&self, installation: &Installation, given: &Given) -> SeamResult<Running>;
 
-    /// The name of each of the host's credentials that `installation`'s
+    /// The SecretSpec name of each credential that `installation`'s
     /// settings name, each once, in order by name; none for a target
     /// that takes none. It is read from the target's own settings alone
     /// and opens no credential; where the settings cannot be read it is
     /// unreadable naming the key, as desired is
     /// (timber-keeps-no-credential).
     fn credentials(&self, installation: &Installation) -> SeamResult<Vec<CredentialName>>;
+
+    /// Each setting of `installation` whose value names an output or a
+    /// list of outputs, a list that names none among them, in order by
+    /// key; none for a target no setting of which names an output. It is
+    /// read from the target's own settings alone, runs nothing and opens
+    /// no credential; where the settings cannot be read it is unreadable
+    /// naming the key, as desired is. The core reads each at the revision
+    /// whose gate judged the version's landing
+    /// (the-policy-is-read-from-a-landed-revision), and so names no
+    /// target's key.
+    fn outputs(&self, installation: &Installation) -> SeamResult<Vec<OutputSetting>>;
 }
 
 /// The binding's one maker of targets from the repository's definitions

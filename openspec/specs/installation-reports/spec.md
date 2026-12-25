@@ -52,9 +52,9 @@ again, and none SHALL be made twice.
 A report claim SHALL be about the index digest applied, and name the
 revision the index names (13, rule core.9). Its body SHALL name the
 installation and its component, the channel it follows, the version, the
-digest the target reported, the time the target says it converged, and
+digest the target reported, the time the target says it converged,
 the moment of the apply that made it, read from the asker as a
-promotion's is.
+promotion's is, and the fingerprint of each credential the apply used.
 
 #### Scenario: The report's body
 
@@ -96,24 +96,43 @@ as made (59).
 
 A report SHALL count toward a verdict only where its signer is listed
 in the policy with `report` among the kinds it may claim (116, rule
-core.7). A report signed by any other signer SHALL be kept attached and
-never counted.
+core.7), and, where that signer names installations, only where the
+installation and the component that the report's body names are among
+them (`a-report-signer-that-names-installations-counts-only-for-them`).
+A report signed by any other signer SHALL be kept attached and never
+counted.
 
 #### Scenario: A host the policy does not let report
 
 - **WHEN** the host `desk`, whose `kinds` lack `report`, signs a report of `srv`
 - **THEN** the report stays attached, and no policy counts it
 
+#### Scenario: A report of an installation its signer does not name
+
+- **WHEN** `job` names `staging` alone, and signs a report of `production`
+- **THEN** the report stays attached beside its index, `production`'s newest report is read without it, and `timber verify` lists it as made by `job` and not counted
+
+#### Scenario: The same installation of another component
+
+- **WHEN** `job` names `web.staging` alone, and signs a report of `staging` of `api`
+- **THEN** the report does not count
+
 ### Requirement: No newest report is absent or unreadable, never a guess
 
 Where no report of the installation counts, its newest report SHALL be
-absent naming the installation. Reports that cannot be read SHALL make
-it unreadable naming what could not be read (58).
+absent naming the installation, saying so where the policy lets no
+signer claim a report of it. Reports that cannot be read SHALL make it
+unreadable naming what could not be read (58).
 
 #### Scenario: No report yet
 
 - **WHEN** the drive store holds no counted report of `srv`
 - **THEN** its newest report is absent naming `srv`
+
+#### Scenario: No signer counts for the installation
+
+- **WHEN** the policy's one report signer names `staging` alone, and `production`'s newest report is read
+- **THEN** it is absent naming `production`, saying the policy lets no signer claim a report of it
 
 ### Requirement: Verify lists reports as it lists every claim
 
@@ -187,3 +206,55 @@ from this change on SHALL name `installation`.
 
 - **WHEN** apply converges `srv` and signs its report
 - **THEN** the report's body names `srv` under `installation`
+
+### Requirement: Each reader counts an installation's reports through its own signers
+
+Status, apply, the policy's move and a soak SHALL each count the reports
+of one installation through one set of signers: the report signers that
+name it, and the report signers that name none. A signer that names only
+other installations SHALL not be asked of those reports.
+
+#### Scenario: Staging by the job, production by the Mac
+
+- **WHEN** `job` names `staging`, `mac` names `production`, and each has signed a later report of the other's installation
+- **THEN** status and apply read `staging`'s newest report from `job`'s and `production`'s from `mac`'s
+
+#### Scenario: A channel after an installation nobody may report
+
+- **WHEN** `eu` comes after `us`, and the one report signer names `eu` alone
+- **THEN** `timber follow` holds `eu`'s channel, saying the policy lets no signer claim a report of `us`
+
+#### Scenario: A soak started by a counted report
+
+- **WHEN** `stable` requires a soak of `staging` by `job`, which names `staging`, and `mac`, which names `production`, signed an earlier report of `staging`
+- **THEN** the soak starts at `job`'s report
+
+### Requirement: A report names a fingerprint of each credential, never the credential
+
+A report's body SHALL name, under `credentials`, each key that the apply
+used by its SecretSpec name, with its keyed fingerprint
+(`installation-credentials`), and no `credentials` where it used none. The
+job's own token SHALL not be among them. No report, answer or event SHALL
+hold a credential, a sign-in or the fingerprint's key. A report of before,
+with no `credentials`, SHALL read as made
+(`each-report-names-a-fingerprint-of-each-credential-it-used@d7b5525be1e4`).
+
+#### Scenario: The site's report
+
+- **WHEN** apply converges `live` of `site` with the credential `CLOUDFLARE_SITES`
+- **THEN** the signed body's `credentials` maps `CLOUDFLARE_SITES` to `hmac-sha256:` and 64 hexadecimal digits, and neither the body nor the answer holds the credential
+
+#### Scenario: A target of no credential
+
+- **WHEN** apply converges `srv`, whose target names no credential
+- **THEN** the body holds no `credentials`
+
+#### Scenario: A report of before
+
+- **WHEN** the installation's newest report was signed with no `credentials`
+- **THEN** it is counted as any report is
+
+#### Scenario: A GitHub release in a job
+
+- **WHEN** a job converges `github` with the job's own token as `TIMBER_RELEASES`
+- **THEN** the body holds no `credentials`

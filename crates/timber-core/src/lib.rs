@@ -6,11 +6,11 @@
 //!
 //! | module | what it keeps | claims |
 //! |---|---|---|
-//! | [`landed`] | a revision is read only once the landing seam says its branch landed it, and the policy for an audience only at such a revision | publish-refuses-a-revision-that-has-not-landed, the-policy-is-read-from-a-landed-revision |
-//! | [`history`] | the files, commits and tags of a landed revision, from the local history and the shared one; the record of the roots the repository published under, read from the shared history into a copy that only moves forward and written without force; a commit's message, and the commit as the rule's tool reads it, from the local history alone; a remote's address as written; a branch's head and the newest revision of it a checkout descends from, a revision resolved to its commit, the working tree's root, the common directory every worktree shares, and each worktree's own git directory | the-version-is-derived-from-history-after-the-landing, the-version-is-derived-and-claimed-before-anything-is-packed, every-record-is-readable-with-no-timber-process-running, the-policy-is-read-from-a-landed-revision, one-serving-process-answers-a-host, a-version-belongs-to-a-declared-component, a-versions-notes-are-rendered-by-the-version-rules-tool, every-act-resolves-a-name-to-a-digest-first |
-//! | [`declared`] | the components, each output's build task, the version rule and the projection each output is packed by, as the policy seam answers them at the landed revision | the-policy-is-read-from-a-landed-revision, a-version-belongs-to-a-declared-component |
+//! | [`landed`] | a revision is read only once the landing seam says its branch landed it, and the policy for an audience only at such a revision or at the judging revision its landing names | publish-refuses-a-revision-that-has-not-landed, the-policy-is-read-from-a-landed-revision |
+//! | [`history`] | the files, commits and tags of a landed revision, from the local history and the shared one; the record of the roots the repository published under, read from the shared history into a copy that only moves forward and written without force; each component's mark, made once and read from the shared history ever after; a commit's message, and the commit as the rule's tool reads it, from the local history alone; a remote's address as written; a branch's head and the newest revision of it a checkout descends from, a revision resolved to its commit, the working tree's root, the common directory every worktree shares, and each worktree's own git directory | the-version-is-derived-from-history-after-the-landing, the-version-is-derived-and-claimed-before-anything-is-packed, every-record-is-readable-with-no-timber-process-running, the-policy-is-read-from-a-landed-revision, one-serving-process-answers-a-host, a-version-belongs-to-a-declared-component, a-versions-notes-are-rendered-by-the-version-rules-tool, every-act-resolves-a-name-to-a-digest-first, each-version-carries-the-path-of-what-caused-it |
+//! | [`declared`] | the components, each output's build task, the version rule and the projection each output is packed by, as the policy seam answers them at the landed revision, or for a publish at the revision whose gate judged its landing | the-policy-is-read-from-a-landed-revision, a-version-belongs-to-a-declared-component |
 //! | [`version`] | a version per component from the history alone, the commits it is derived from, the components a landing touched, and the claim of the version's name | the-version-is-derived-from-history-after-the-landing, the-version-is-derived-and-claimed-before-anything-is-packed, a-version-is-derived-for-one-declared-component, a-versions-notes-are-rendered-by-the-version-rules-tool, a-name-moves-only-from-the-digest-it-is-expected-at |
-//! | [`notes`] | a version's notes, the commits it is derived from rendered by the rule's own tool under the template the version's revision holds, the tool's own default where it holds none, and the ecosystem reserved for them; the commits a tagged version's notes were rendered from, derived again at its landed revision | the-version-is-derived-from-history-after-the-landing, every-record-is-readable-with-no-timber-process-running, a-versions-notes-are-rendered-by-the-version-rules-tool |
+//! | [`notes`] | a version's notes, the commits it is derived from rendered by the rule's own tool under the template the version's revision holds, the tool's own default where it holds none, and the ecosystem reserved for them; the commits a tagged version's notes were rendered from, derived again at its landed revision under the declarations its publish read | the-version-is-derived-from-history-after-the-landing, every-record-is-readable-with-no-timber-process-running, a-versions-notes-are-rendered-by-the-version-rules-tool |
 //! | [`provenance`] | the claim each artifact carries: what the host observed of its build, and the landing's verdicts carried as made | timber-signs-only-what-its-own-party-observed, every-claim-names-its-revision-and-its-build |
 //! | [`publish`](mod@publish) | a landed revision offered as a version per component: where the landing carries verdicts its outputs replayed from the cache entries the store holds and one it lacks refused, judged before the name is claimed, each artifact put and attested, the index last and carrying the layout line the publisher's file writes, a repeat ending where the first did, and the answer a program reads | bytes-are-written-only-under-their-own-digest, an-attestation-is-kept-only-beside-its-digest, publish-refuses-a-revision-that-has-not-landed, publish-offers-only-what-the-verdicts-name-and-moves-nothing, every-outputs-outcome-is-read-before-anything-is-offered, a-consumers-layout-policy-comes-from-its-landed-file-or-the-publishers-claim, a-version-is-derived-for-one-declared-component, a-host-pushes-only-the-cache-entries-of-its-own-tasks, a-name-moves-only-from-the-digest-it-is-expected-at, timber-signs-only-what-its-own-party-observed, every-claim-names-its-revision-and-its-build, the-version-is-derived-and-claimed-before-anything-is-packed |
 //! | [`published`] | the host's record of the versions it published, a file per version a reader opens, naming the commits each version's notes were rendered from and never their text | every-record-is-readable-with-no-timber-process-running, timber-keeps-no-credential, a-versions-notes-are-rendered-by-the-version-rules-tool |
@@ -27,6 +27,7 @@
 //! | [`push`](mod@push) | the step after a landing: the cache entry of each build identity a landed revision's passing verdicts name that the checkout it runs in left with a pass, written with the files that run left, and every other answered absent naming the checkout; and the push before a landing: the cache entry of each build identity a checkout's run left with a pass, asking no landing; each offering nothing and keeping nothing | only-a-publish-makes-an-artifact-of-a-cache-entry, a-host-pushes-only-the-cache-entries-of-its-own-tasks, a-name-moves-only-from-the-digest-it-is-expected-at |
 //! | [`prune`](mod@prune) | a repository's cache entries removed once the keeping time the policy gives at a landed revision has passed since their push, an entry with no push moment removed, each entry answered on its own, the landing, the policy and the store's two cache operations asked alone, nothing removed but cache entries and nothing kept | publish-refuses-a-revision-that-has-not-landed, the-version-is-derived-and-claimed-before-anything-is-packed, a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved, prune-removes-each-cache-entry-once-its-keeping-time-has-passed, the-policy-is-read-from-a-landed-revision, the-core-starts-nothing-after-an-offer-or-a-landing |
 //! | [`render`](mod@render) | a consumer layout: each version a checkout's lockfile pins, found by its ecosystem, name and version through the version's index, a name the store does not hold absent, judged under the consumer's layout line, else its publisher's through a signer the host trusts, else the given, rendered at `.timber/layouts/<ecosystem>/` holding only what the policy admits, every read before any write, a layout that cannot be refreshed answered from the host's record of it under the checkout's own git directory; a checkout synced, its cache filled and then each layout its lockfiles pin | a-claim-counts-only-through-a-signer-the-policy-names, a-layout-holds-only-versions-its-policy-satisfies, an-address-a-client-records-names-no-host-and-no-owner, absent-refused-and-unreadable-are-three-answers, every-record-is-readable-with-no-timber-process-running, a-lapsed-signers-signature-is-made-and-expired, a-consumers-layout-policy-comes-from-its-landed-file-or-the-publishers-claim, the-host-binds-its-seams-in-one-file, an-artifacts-name-points-at-its-versions-index, every-act-resolves-a-name-to-a-digest-first, the-policy-is-read-from-a-landed-revision |
+//! | [`cause`] | what caused a version and the way each cause came: the component's last version, the nearest published one on the landed branch's own line; the causes of each version a bump took, back to the one its pin left, each index read once for a publish in the store the commit names; and one pure function that merges the paths, adds the component's mark, keeps a private repository's mark out of a public version and names no cause where it is not sure | each-version-carries-the-path-of-what-caused-it |
 //! | [`check`](mod@check) | the one check of a move, which the policy's move, a person's move and each apply call: a version, by its name resolved first or by the index a chain or reports moved to, its tag's revision landed, judged artifact by artifact against the claims each version requires and then the channel's own at the branch's landed head, each artifact's making told once from its counted provenance, an expired signer's claim counting only where a move counted it, nothing written and no acceptance signed | a-channel-move-is-signed-by-whoever-makes-it, a-claim-counts-only-through-a-signer-the-policy-names, a-version-with-one-refused-artifact-is-refused-whole, the-policy-is-read-from-a-landed-revision, every-act-resolves-a-name-to-a-digest-first, a-versions-notes-are-rendered-by-the-version-rules-tool, a-lapsed-signers-signature-is-made-and-expired, timber-signs-under-the-public-catalogue-of-claim-kinds |
 //! | [`follow`](mod@follow) | the policy's move on a publish, which main's CI job runs as a step of its own: each auto channel of the version's component that the policy's channels answer lists coming after no installation, one bound to none for a release or where it takes prereleases, and one bound to another after the channel it is bound to and only where that channel's chain held the version, left unanswered otherwise, moved to the index the version's name resolved to by the one move every move makes, judged by the one check, signed by the host's signer as one of the channel's promoters naming `ci` and the publish as its cause, the promotion appended to its chain before the name moves, each channel answered and its refusal recorded on its own | a-channel-move-is-signed-by-whoever-makes-it, every-tools-policy-spells-a-gate-with-require-policy-and-approvers, publish-offers-only-what-the-verdicts-name-and-moves-nothing, a-promotion-names-its-askers-kind-and-a-publishs-promotion-names-its-cause, a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved, a-channel-moves-only-from-the-version-it-is-at, a-promotion-is-appended-only-after-its-predecessor-is-the-head, the-policy-is-read-from-a-landed-revision, a-channel-is-its-component-and-its-name, every-act-resolves-a-name-to-a-digest-first, a-name-moves-only-from-the-digest-it-is-expected-at |
 //! | [`counted`] | each channel's counted policy at the landed head: from the repository's first policy, the first on the head's first-parent line that lets a member claim a promotion, moved on by each signed policy the drive store holds that a member among the counted approvers made over a later landed revision the head reaches, in the order recorded; a channel a policy does not declare taking its members as approvers; the head's change of a channel's approvers waiting, with the statement to sign, until a counted approver signs it | a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it, a-channels-line-narrows-who-asks-and-never-widens-who-signs, the-policy-is-read-from-a-landed-revision |
@@ -34,7 +35,9 @@
 //! | [`after`](mod@after) | an installation's newest report: the reports of it the drive store holds, read apart from counting them, and counted through the signers the policy lets claim a report, the one whose apply came last told first and none older than the first that counts; absent where none counts, saying so where the policy lets no signer report, and unreadable naming the chain, the index or the report that could not be read or told; and each channel an `after` makes that comes after an installation, answered on its own: held naming each installation's newest report where they name two indexes or one cannot be found, refused naming the host's signer and the promoters where the host is none of them, and otherwise moved to the one index by the move a promotion makes, as the gate's own act | offering-is-never-trusting, a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved, a-channel-is-its-component-and-its-name, a-channel-moves-only-from-the-version-it-is-at, an-environment-that-waits-converges-only-by-a-promotion, absent-refused-and-unreadable-are-three-answers, status-reads-what-an-environment-runs-from-its-reports, a-claim-counts-only-through-a-signer-the-policy-names, the-asker-of-a-promotion-is-a-signer-the-gate-verified, a-promotion-is-appended-only-after-its-predecessor-is-the-head, a-listed-signer-that-cannot-be-read-is-unreadable, a-channels-head-is-read-from-its-chain, the-core-starts-nothing-after-an-offer-or-a-landing |
 //! | [`soak`](mod@soak) | the one reading of a soak, which every check asks: as of a moment, an installation's counted reports made by then, its failed applies the target gave and the moves back of the channel it follows, and the first counted report after the last of these naming the version or a later one, timed by the time its target says it converged; holding once the soak time has run since, met by that report, wanting with the time run or none, and unreadable naming a report whose time does not parse, or naming the drive store where the policy's move reads its reports as last read | a-soak-counts-the-versions-after-it, a-soak-names-an-installation-and-a-duration-in-timber-and-weir, a-claim-counts-only-through-a-signer-the-policy-names, nothing-acts-on-a-chain-read-as-last-read |
 //! | [`apply`](mod@apply) | one installation the policy declares at the branch's landed head converged on its channel's head, read from the drive store's chain: the target bound for its profile handed that head as desired, nothing applied where it runs it already, and the head's move checked before the target is asked anything, its signer for its kind, where it moves from and the claims its version carries, then the version handed to the target, verified; its report after, and what it ran before, each its own answer; once the report names the index applied, a report claim the host signs attached beside it, made again where the installation's newest report names another index or none and never twice; no name moved and nothing else written | timber-signs-only-what-its-own-party-observed, a-channel-moves-only-from-the-version-it-is-at, a-reconciler-verifies-before-every-apply, the-host-binds-its-seams-in-one-file, every-act-resolves-a-name-to-a-digest-first, every-claim-names-its-revision-and-its-build, absent-refused-and-unreadable-are-three-answers, an-attestation-is-kept-only-beside-its-digest, a-channels-head-is-read-from-its-chain |
-//! | [`actions`](mod@actions) | the one workflow every merge, each deploy the cloud asks for and the deletion of a branch a channel pattern names run, made from the policy at the branch's landed head alone: its triggers from the channel patterns, and its one step reading every credential from the one secret of the dispatch's installation; beside it each installation applied in CI with the credentials its target names; nothing written | every-merge-and-each-deploy-runs-one-timber-workflow, timber-runs-in-a-ci-job-by-its-own-action, the-policy-is-read-from-a-landed-revision, each-bolt-moves-an-alpha-channel-of-its-own, timber-keeps-no-credential, every-surface-renders-the-one-cores-answer |
+//! | [`actions`](mod@actions) | the one workflow every merge, each deploy the cloud asks for and the deletion of a branch a channel pattern names run, made from the policy at the branch's merged head alone: its triggers from the channel patterns, and its variables naming the store of the dispatch's installation and its token; its one step; beside it each installation applied in CI with the credentials its target names; nothing written | every-merge-and-each-deploy-runs-one-timber-workflow, timber-runs-in-a-ci-job-by-its-own-action, the-policy-is-read-from-a-landed-revision, each-bolt-moves-an-alpha-channel-of-its-own, timber-keeps-no-credential, every-surface-renders-the-one-cores-answer |
+//! | [`place`](mod@place) | an installation's place: the name that joins its component's and its own, the address of its keys filled with it, and the refusal of two installations whose joined names are one | a-repository-names-once-where-its-deploys-keys-are, timbers-setup-makes-each-installations-github-environment | <!-- boom: allow environment -->
+//! | [`setup`](mod@setup) | what `timber init` sets up at the branch's landed head: where the keys are, and each installation with what runs its deploy, the address of its place, its keys and the credentials that are the job's own token, a target's failure its installation's own answer; nothing written | timbers-setup-makes-each-installations-github-environment, the-policy-is-read-from-a-landed-revision, every-surface-renders-the-one-cores-answer | <!-- boom: allow environment -->
 //!
 //! Every read and the claim take a [`Landed`], which only the landing
 //! seam's yes makes, and answer a `SeamResult`: absent, refused and unreadable
@@ -63,6 +66,7 @@ pub mod apply;
 pub mod attached;
 pub mod cache;
 pub mod carry;
+pub mod cause;
 pub mod check;
 pub mod copy;
 pub mod counted;
@@ -70,29 +74,32 @@ pub mod declared;
 pub mod follow;
 pub mod history;
 pub mod in_force;
-pub mod landed;
 pub mod notes;
+mod output_settings;
+pub mod place;
 pub mod promotion;
-pub mod provenance;
 pub mod prune;
 pub mod publish;
 pub mod push;
+pub mod reading;
 pub mod record;
 pub mod refused;
 pub mod render;
 pub mod repair;
 pub mod served;
+pub mod setup;
 pub mod shared;
-pub mod soak;
 pub mod status;
 pub mod stored;
 pub mod verify;
 pub mod version;
+pub mod versions;
 
 pub use actions::*;
 pub use after::*;
 pub use apply::*;
 pub use cache::*;
+pub use cause::{last_version, Brought, Last, Takers, Unsaid, Visibility};
 pub use copy::*;
 pub use counted::{Counted, Waits};
 pub use declared::*;
@@ -100,19 +107,19 @@ pub use export::{verify_export, ExportDocument, ExportVerified, HeadKey, StoreVe
 pub use follow::{follow_publish, following, FollowPublish, PublishFollowed};
 pub use history::*;
 pub use in_force::*;
-pub use landed::*;
+pub use place::{address_of, joined_name};
 pub use promotion::*;
-pub use provenance::*;
 pub use prune::*;
 pub use publish::*;
 pub use push::*;
+pub use reading::{reading, AskedFor, FoundTarget, ReadInstallation, Reading, Stated, Targets};
 pub use record::*;
 pub use refused::*;
 pub use render::*;
 pub use repair::*;
 pub use served::*;
+pub use setup::*;
 pub use shared::*;
-pub use soak::{Soak, Soaking};
 pub use status::*;
 pub use verify::*;
 pub use version::*;
@@ -125,7 +132,19 @@ pub use timber_seams::{answer_json, BOUND};
 // The check of a drive's export is timber-verify's, which the page runs as
 // WebAssembly too; the core names it where it always has, so every surface
 // asks the core.
+pub use timber_verify::entries::{Names, SignerEntries};
 pub use timber_verify::export;
+
+// The one judgment of a move and what it stands on are timber-verify's
+// too, which a follower's check runs over signed records; the core names
+// each where it always has.
+pub use timber_verify::landed::{
+    self, also, as_of, channels_at, policy_at, policy_channels_at, At, Judging, Landed,
+};
+pub use timber_verify::provenance::{self, *};
+pub use timber_verify::reports::*;
+pub use timber_verify::soak::{self, Soak, Soaking};
+pub use timber_verify::told::*;
 
 // A layout and a move each judge a version under a policy; the root
 // names the layout's, and every move's is `check::judge`.

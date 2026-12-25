@@ -1,0 +1,14 @@
+$schema: 'https://moonrepo.dev/schemas/project.json'
+
+# timber's Boomdrive plugin: the policy a repository's drive adds, for
+# Boom, and the check of it in shell.
+language: 'bash'
+layer: 'application'
+
+tasks:
+  # The policy whole, its nine gates each requiring #check-timber alone,
+  # read with the shell's taplo and jq.
+  policies:
+    command: 'sh tests/policies.sh'
+    inputs: ['boom/policies/timber.toml', 'tests/policies.sh', '/devenv.nix', '/devenv.lock']
+    tags: [check-fast]

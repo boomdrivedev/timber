@@ -1,3 +1,0 @@
-# One asset named twice.
-credential = "flume-releases"
-assets = ["flume.tar.gz", "flume.tar.gz"]

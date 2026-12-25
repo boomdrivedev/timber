@@ -1,3 +1,0 @@
-# One output named twice.
-stage = "production"
-assets = ["web.tar.gz", "web.tar.gz"]

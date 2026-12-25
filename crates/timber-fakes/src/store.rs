@@ -11,8 +11,8 @@ use std::rc::Rc;
 use serde_json::json;
 use timber_seams::{
     artifact_name, cache_name, canonical, BuildId, Digest, Ecosystem, EcosystemName, Envelope,
-    Held, Manifest, Name, Pushed, Put, Seam, SeamError, SeamResult, Source, Store, Stores, Version,
-    Why, BOUND, CACHE,
+    Held, Manifest, Name, Pushed, Put, RepositoryName, Seam, SeamError, SeamResult, Source, Store,
+    Stores, Version, Why, BOUND, CACHE,
 };
 
 use crate::{Fake, NOW, PROFILE};
@@ -22,6 +22,7 @@ use crate::{Fake, NOW, PROFILE};
 pub enum StoreOp {
     PutBytes,
     PutArtifact,
+    PutCopy,
     Attach,
     ClaimsOf,
     Name,
@@ -95,6 +96,12 @@ impl FakeStore {
             .insert(digest.clone(), Held::Bytes(bytes.to_vec()));
     }
 
+    /// `what` held under `digest`, whatever its own digest is, so a test
+    /// that names an index before it is made gives it one.
+    pub fn hold_at(&self, digest: &Digest, what: Held) {
+        self.state().held.insert(digest.clone(), what);
+    }
+
     /// `name` removed and what it named left held, standing in for a
     /// store's own retention, which removes a cache entry's name behind
     /// timber's back; timber's own removal is
@@ -150,6 +157,27 @@ impl Store for FakeStore {
             json!({ "manifest": manifest }),
             format!("the put of {digest}"),
             |s, _| Ok(s.hold(digest, Held::Manifest(manifest.clone()))),
+        )
+    }
+
+    /// The fake writes one form, so any digest but its own is refused.
+    fn put_copy(&self, manifest: &Manifest, digest: &Digest) -> SeamResult<Put> {
+        let answered = Digest::of(&canonical(manifest));
+        self.ask(
+            StoreOp::PutCopy,
+            json!({ "manifest": manifest, "digest": digest }),
+            format!("the put of {digest}"),
+            |s, source| {
+                if answered != *digest {
+                    let expected = digest.clone();
+                    return Err(SeamError::refused(
+                        source,
+                        Why::OtherBytes { expected, answered },
+                        None,
+                    ));
+                }
+                Ok(s.hold(answered, Held::Manifest(manifest.clone())))
+            },
         )
     }
 
@@ -354,10 +382,20 @@ impl FakeStores {
         self.stores.borrow_mut().insert(name.to_string(), store);
     }
 
+    /// `store` opened for `repository` in the store `name` from now on.
+    pub fn bind_for(&self, name: &str, repository: &RepositoryName, store: FakeStore) {
+        self.bind(&of_repository(name, repository), store);
+    }
+
     /// The store a record naming `name` opens, where one is held.
     pub fn get(&self, name: &str) -> Option<FakeStore> {
         self.stores.borrow().get(name).cloned()
     }
+}
+
+/// The key of `repository`'s store in the store `name`.
+fn of_repository(name: &str, repository: &RepositoryName) -> String {
+    format!("{name} for {repository}")
 }
 
 impl Stores for FakeStores {
@@ -377,6 +415,13 @@ impl Stores for FakeStores {
             )),
         }
     }
+
+    fn open_for(&self, store: &Source, repository: &RepositoryName) -> SeamResult<Box<dyn Store>> {
+        self.open(&Source::new(
+            store.seam,
+            of_repository(&store.profile, repository),
+        ))
+    }
 }
 
 /// An opener holding one store of any kind, opened for every record
@@ -389,5 +434,9 @@ pub struct OneStore<S>(pub S);
 impl<S: Store + Clone + 'static> Stores for OneStore<S> {
     fn open(&self, _: &Source) -> SeamResult<Box<dyn Store>> {
         Ok(Box::new(self.0.clone()))
+    }
+
+    fn open_for(&self, store: &Source, _: &RepositoryName) -> SeamResult<Box<dyn Store>> {
+        self.open(store)
     }
 }

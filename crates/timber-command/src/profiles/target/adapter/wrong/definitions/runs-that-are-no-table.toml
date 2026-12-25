@@ -1,0 +1,9 @@
+# Runs written as a list of runs, as an apply is.
+code = "github_release"
+credentials = "value"
+credential = "GH_TOKEN"
+runs = [["gh", "api", "repos/{{repository}}/releases/latest"]]
+
+[settings]
+files = { type = "outputs" }
+draft = { type = "boolean", default = false }

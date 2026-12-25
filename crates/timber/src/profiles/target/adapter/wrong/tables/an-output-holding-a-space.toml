@@ -1,3 +1,0 @@
-# An output whose name holds a space.
-stage = "production"
-assets = ["web linux"]

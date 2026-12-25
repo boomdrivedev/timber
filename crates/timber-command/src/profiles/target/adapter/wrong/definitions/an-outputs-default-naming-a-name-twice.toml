@@ -1,0 +1,5 @@
+# An outputs setting whose default names one output twice.
+apply = [["flyctl", "deploy"]]
+
+[settings]
+files = { type = "outputs", default = ["web.tar.gz", "web.tar.gz"] }
