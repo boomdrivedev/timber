@@ -1,8 +1,78 @@
 # Verification
 
 The repository's checks and OpenSpec's pass, and the work meets each
-requirement and scenario of the delta. Verified at `69e99d79d` against
-`bolt/what-timber-writes-and-signs-has-its-lasting-form`, at `5ed68543a`.
+requirement of the delta. One point outside the delta falls short: the feature
+`raw_value` changes how the rest of the command reads JSON. So the change is not
+archived. The checks and both readings are of `69e99d79d`, against
+`bolt/what-timber-writes-and-signs-has-its-lasting-form` at `5ed68543a`.
+
+## What falls short
+
+### 1. `raw_value` changes what other code reads
+
+`timber-command` alone turns the feature on, and Cargo joins it into every
+crate of the command's build. With it, `serde_json` reads an object whose first
+member is named `$serde_json::private::RawValue` into a `Value` as the JSON that
+the member's text holds, and not as that object (`value/de.rs:131` at 1.0.154).
+
+The check of a drive's export reads each event's `args` as a `Value` and hashes
+it (`timber_verify::export::leaf`). The page's module is built from that crate
+without the feature. The leaf of one event, measured in both builds:
+
+| `args` | `timber-verify` alone, as for the page | built with the command |
+|---|---|---|
+| `{"n":1}` | `e2fb6558...` | `e2fb6558...` |
+| `{"$serde_json::private::RawValue":"{\"n\":1}"}` | `4b1691d2...` | `e2fb6558...` |
+
+So the command takes an export whose `args` were rewritten to the second form as
+the event that was signed, and the page refuses it. The rewritten form reads to
+the arguments that were signed and to no others, so it forges no content. Yet
+the two run one check (`the-check-of-a-drives-export-is-one-crate-that-the-binary-and-the-page-run@cc369e9fa298`)
+and now differ on such a file. `Claim::from_envelope` reads a signed body as a
+`Value` too.
+
+The name `$serde_json::private::Number` parts the two builds in the same way
+already, by `arbitrary_precision`, which `keeper-secrets-manager-core` turns on.
+That is not of this change.
+
+What must hold: the build of the command reads every other JSON as it did, so
+the readers of a Test Result do without `raw_value`. The design's part 4 and the
+proposal's Impact, which name the feature, change with it.
+
+### 2. Two small points of words
+
+- Bytes after a Test Result are refused in sluice's own form's words, and with
+  the wrong fault: "the envelope holds no run's statement: missing field
+  `results`". The fault is the bytes that follow. The record is refused and named.
+- The design's part 4 says "a file's name, digest, digest and check". The second
+  "digest" stands where "order" was.
+
+## The second reading, of what changed since `7f7995013`
+
+Measured with tests that are not kept, one of them over the reader of
+`5d3f009d2` beside the one of now.
+
+- **sluice's own form.** 66 payloads: `predicateType` twice, in each pair of
+  types and at both ends, missing, of another shape, spelled with an escape,
+  first and last; bytes after the statement; a byte order mark; cut short; not
+  UTF-8. 56 gave the same answer, words and place. The other 10 are statements
+  of the Test Result's type or of another, whose refusal is this change's own.
+- **A failure or a replay read as a pass.** None found. A member spelled with an
+  escape is the same member, so once it counts and twice it is refused. Two
+  entries named `combination`, one spelled with an escape, are two. A `name`
+  that is null, a number, a list or an object is of another entry, and is passed
+  over. `passedTests` and `failedTests` that are null are refused. A value
+  a million lists deep, or five million characters long, is passed over. A member
+  of another name, `failed_tests` or `Replayed`, is passed over, as in-toto asks
+  of a field that a reader does not know.
+- **A refusal's lines.** sluice's own form prints a `_type`, an outcome, a
+  check's name and a type with their line breaks and control characters, before
+  this change and now: two lines, and an escape character that reaches the
+  terminal. A Test Result's names print the same way, and a mark written over
+  three lines prints as three. A mark's text keeps its escapes and prints on one
+  line. Neither form cuts a long value. So a record can write a line of its own
+  in either form, and the Test Result gives it nothing new.
+- **The four new tasks and the two new requirements** say what the code does.
 
 ## The checks
 
