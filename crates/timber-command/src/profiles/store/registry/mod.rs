@@ -1151,6 +1151,23 @@ impl Registry {
         Ok(Pushed { digest, at })
     }
 
+    /// `not`, the answer of an entry of `repository` whose tag holds the
+    /// registry's credential, of the same kind and with `words` in place of
+    /// its own, which name the tag
+    /// (no-tool-repeats-a-secret-or-a-private-name,
+    /// absent-refused-and-unreadable-are-three-answers).
+    fn unnamed_entry(&self, repository: &str, not: SeamError, words: String) -> SeamError {
+        let what = format!("a cache entry of {}/{repository}", self.host);
+        match not {
+            SeamError::Absent(_) => SeamError::absent(
+                &self.source,
+                format!("{what}, whose tag is not shown: {words}"),
+            ),
+            SeamError::Refused(_) => SeamError::refused(&self.source, Why::Said, Some(words)),
+            SeamError::Unreadable(_) => SeamError::unreadable(&self.source, what, Some(words)),
+        }
+    }
+
     /// The cache manifest `manifest` of `repository`, which the entry of
     /// `build` names, deleted by its digest through the distribution
     /// protocol, every tag at it with it: done where the registry takes
@@ -2168,6 +2185,8 @@ impl Store for Registry {
     /// manifest's bytes and moment, or its own answer where the tag names
     /// another manifest or one that cannot be read
     /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
+    /// A page that was read is listed whatever text it holds, and an entry's
+    /// own answer names no tag that holds the registry's credential.
     /// A repository the registry does not hold lists none.
     fn cache_entries(&self) -> SeamResult<Vec<(BuildId, SeamResult<Pushed>)>> {
         #[derive(Deserialize)]
@@ -2201,22 +2220,20 @@ impl Store for Registry {
             let page: Tags = answered
                 .json()
                 .map_err(|words| SeamError::unreadable(&self.source, &url, Some(words)))?;
-            let withheld = answered.withheld();
-            let unread =
-                |words: &String| SeamError::unreadable(&self.source, &url, Some(words.clone()));
             for written in page.tags.unwrap_or_default() {
                 if tag::is_referrers(&written) {
                     continue;
                 }
-                let read = tag::read(&written);
-                if let (None, Some(words)) = (&read, &withheld) {
-                    return Err(unread(words));
-                }
-                let build = BuildId::new(read.unwrap_or_else(|| written.clone()));
-                // Its error names the tag, which is the page's text too.
-                let entry = self.cache_entry(&repository, &written);
-                let entry = entry.map_err(|not| withheld.as_ref().map_or(not, unread));
-                entries.push((build, entry));
+                let build = tag::read(&written).unwrap_or_else(|| written.clone());
+                let entry = self.cache_entry(&repository, &written).map_err(|not| {
+                    // Its words name the tag, which is the page's text.
+                    let withheld = answered.withheld_in(&written);
+                    match withheld.or_else(|| answered.withheld_in(&build)) {
+                        Some(words) => self.unnamed_entry(&repository, not, words),
+                        None => not,
+                    }
+                });
+                entries.push((BuildId::new(build), entry));
             }
             match answered.header("link").and_then(next) {
                 Some(link) => url = self.absolute(&link),
@@ -3069,7 +3086,10 @@ mod tests {
             let name = EcosystemName::new("site");
             store.versions(&Ecosystem::new("npm"), &name).err()
         };
-        let entries: Read = |store, _| store.cache_entries().err();
+        let entries: Read = |store, _| match store.cache_entries() {
+            Ok(listed) => listed.into_iter().find_map(|(_, entry)| entry.err()),
+            Err(not) => Some(not),
+        };
         let account: Read = |store, api| {
             let bearer = store.client.token().unwrap().map(|t| format!("Bearer {t}"));
             store.namespace(api, "acme", bearer.as_deref()).err()
@@ -3175,6 +3195,109 @@ mod tests {
                         assert!(words.contains(told), "{what}, {status}: {words}");
                     }
                 }
+            }
+        }
+    }
+
+    /// The entries that a registry lists to a store whose password is
+    /// `password`, by build identity: `b7e1`, which is held, `v1_FOREIGN` and
+    /// `x_held-secret`, tags of another tool at a manifest that is no cache
+    /// manifest, and `gone` and `held-secret`, whose manifests answer 404.
+    fn listed_under(
+        password: &str,
+    ) -> (
+        String,
+        std::collections::BTreeMap<String, SeamResult<Pushed>>,
+    ) {
+        let held = format!(
+            r#"{{"artifactType":"{}","layers":[{{"mediaType":"{OCTETS}","digest":"{}","size":1}}]}}"#,
+            Names::BEFORE.cache,
+            Digest::of(b"built")
+        );
+        let port = served::serve(move |request| {
+            let headers = request.headers();
+            let path = request.path();
+            let (status, body) = match path.rsplit('/').next().unwrap() {
+                _ if !headers.iter().any(|(name, _)| name == "authorization") => (
+                    "401 Unauthorized\r\nwww-authenticate: Basic realm=\"r\"",
+                    "",
+                ),
+                "list" => (
+                    "200 OK",
+                    r#"{"name":"acme/store/acme/site/cache/moon","tags":["b7e1","v1_FOREIGN","x_held-secret","gone","held-secret"]}"#,
+                ),
+                "b7e1" => ("200 OK", held.as_str()),
+                "v1_FOREIGN" | "x_held-secret" => ("200 OK", r#"{"schemaVersion":2}"#),
+                _ => ("404 Not Found", ""),
+            };
+            Some(
+                format!(
+                    "HTTP/1.1 {status}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .into_bytes(),
+            )
+        });
+        let host = format!("127.0.0.1:{port}");
+        let login = login_to(&host, password);
+        let store = Registry::new(&format!("{host}/acme/store"))
+            .unwrap()
+            .for_repository(Ok(RepositoryName {
+                owner: "acme".into(),
+                name: "site".into(),
+            }))
+            .bound_for("moon", false);
+        (host, logged_in(&login, || listed(&store)))
+    }
+
+    /// A password that the page holds by chance, in the repository's name or
+    /// in a tag, refuses no listing and changes no entry whose tag does not
+    /// hold it (absent-refused-and-unreadable-are-three-answers).
+    #[test]
+    fn a_cache_listing_is_read_whatever_its_page_holds_of_the_password() {
+        for password in ["another", "site", "held-secret"] {
+            let (host, entries) = listed_under(password);
+            assert_eq!(entries.len(), 5, "{password}: {entries:?}");
+            assert_eq!(
+                entries["b7e1"],
+                Ok(Pushed {
+                    digest: Digest::of(b"built"),
+                    at: None
+                }),
+                "{password}"
+            );
+            let of = |tag: &str| format!("the cache entry {tag} of {host}/{CACHE_OF_SITE}");
+            match &entries["gone"] {
+                Err(SeamError::Absent(a)) => assert_eq!(a.what, of("gone"), "{password}"),
+                other => panic!("{password}: {other:?}"),
+            }
+            match &entries["v1_FOREIGN"] {
+                Err(SeamError::Unreadable(u)) => {
+                    assert_eq!(u.what, of("v1_FOREIGN"), "{password}");
+                    let said = u.said.as_deref().unwrap();
+                    assert!(said.contains("no cache manifest"), "{password}: {said}");
+                }
+                other => panic!("{password}: {other:?}"),
+            }
+        }
+    }
+
+    /// An entry whose tag holds the credential keeps its kind of answer, and
+    /// its words name no tag (no-tool-repeats-a-secret-or-a-private-name).
+    #[test]
+    fn a_cache_entry_whose_tag_holds_the_credential_is_told_without_the_tag() {
+        let (_, entries) = listed_under("held-secret");
+        let (gone, foreign) = (&entries["held-secret"], &entries["x_held-secret"]);
+        assert!(matches!(gone, Err(SeamError::Absent(_))), "{gone:?}");
+        assert!(
+            matches!(foreign, Err(SeamError::Unreadable(_))),
+            "{foreign:?}"
+        );
+        for entry in [gone, foreign] {
+            let words = entry.as_ref().unwrap_err().to_string();
+            assert!(!words.contains("held-secret"), "{words}");
+            for told in ["200 OK", "repeats the credential"] {
+                assert!(words.contains(told), "{words}");
             }
         }
     }

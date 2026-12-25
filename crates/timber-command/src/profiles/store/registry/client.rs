@@ -77,17 +77,29 @@ impl Answered {
     /// (no-tool-repeats-a-secret-or-a-private-name). None where it holds
     /// none.
     pub(super) fn withheld(&self) -> Option<String> {
-        let holds = |text: &str| {
-            let mut sent = self.sent.iter().filter(|sent| !sent.is_empty());
-            sent.any(|sent| text.contains(sent.as_str()))
-        };
         let body = String::from_utf8_lossy(&self.body);
-        (holds(&body) || strings(&body).any(|text| holds(&text))).then(|| {
-            format!(
-                "{}, and the answer repeats the credential it was sent, so its text is not shown",
-                self.status_line()
-            )
-        })
+        let holds = self.repeated_in(&body) || strings(&body).any(|text| self.repeated_in(&text));
+        holds.then(|| self.unshown())
+    }
+
+    /// What is said in place of `text`, read from an answer that was taken,
+    /// where `text` itself holds the credential; none where it holds none,
+    /// whatever the rest of the answer holds.
+    pub(super) fn withheld_in(&self, text: &str) -> Option<String> {
+        self.repeated_in(text).then(|| self.unshown())
+    }
+
+    /// Whether `text` holds the credential that the request was sent with.
+    fn repeated_in(&self, text: &str) -> bool {
+        let mut sent = self.sent.iter().filter(|sent| !sent.is_empty());
+        sent.any(|sent| text.contains(sent.as_str()))
+    }
+
+    fn unshown(&self) -> String {
+        format!(
+            "{}, and the answer repeats the credential it was sent, so its text is not shown",
+            self.status_line()
+        )
     }
 
     fn status_line(&self) -> String {
