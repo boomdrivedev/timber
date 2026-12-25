@@ -70,6 +70,10 @@ design where the code has moved.
 - [x] 8.1 In `site/src/content/docs/guides/integrations/surfaces.mdx`, name `reported_at` where the page describes each version's `runs` in `timber status --json`. Verify with `sluice exec main -- moon run site:build`.
 - [x] 8.2 In `site/src/content/docs/reference/errors.mdx`, give the exit codes as the commands give them, the commands that differ from the worst of their answers among them, and the lists that `timber check` prints (design 8). Verify with `sluice exec main -- moon run site:test`.
 
+## 9. The command that helps where a file is left
+
+- [x] 9.1 In `crates/timber-command/src/commands/init.rs`, name the branch asked for in `next` and in the words of a file left (design 4). Test that the command in `next`, run as it is given, writes the file asked for, on `main`, on another branch and on one whose name a shell would not read plainly. Verify with `sluice exec main -- moon run command:test-files -- --lib -- init_actions_ error_form_a_file_left_`.
+
 ## Workflow follow-up
 
 - Before the bolt lands, whoever lands it checks that headwater reads both

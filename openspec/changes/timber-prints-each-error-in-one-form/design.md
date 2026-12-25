@@ -164,10 +164,14 @@ those words alone, not `it refused` before them.
 | refused for `channel_at`, `not_head`, `never_held` or `desired` | `timber status` |
 | any other | none |
 
-`timber init actions` adds `timber init actions --force` for a file left as
-it is, which its words name today.
+`timber init actions` adds the command that writes over a file left as it is,
+and its words name the same one: `timber init actions --force`, or `timber
+init actions --branch <name> --force` where another branch than `main` was
+asked for, its name quoted for a shell where it needs that. `--branch` is the
+one option that changes which file timber writes, so the command writes the
+file that was asked for.
 
-The commands take no argument, since the error does not know the component,
+The other commands take no argument, since the error does not know the component,
 the branch or the drive that was asked. The policy file's own absence comes
 from the profile `policy file`, not from `BOUND`, so `timber policy` never
 sends a person back to itself for a missing file. A component that the policy

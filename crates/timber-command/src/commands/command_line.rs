@@ -5100,6 +5100,42 @@ fn init_actions_a_file_left_as_json() {
     );
 }
 
+/// The command in `next`, run as it is given, writes the file of the branch
+/// asked for, and the text names that command too.
+#[test]
+fn error_form_a_file_left_names_the_command_that_writes_its_branch() {
+    for branch in ["main", "trunk", "release/o'brien"] {
+        let asked = ["init", "actions", "--branch", branch];
+        let host = Host::new();
+        assert_eq!(host.run(&asked).0, 0);
+        let wanted = fs::read_to_string(workflow(&host)).unwrap();
+        fs::write(workflow(&host), "name: release\n").unwrap();
+
+        let (code, said) = host.run(&asked);
+        assert_eq!(code, 1, "{said}");
+        let (code, printed) = host.run(&[&asked[..], &["--json"]].concat());
+        assert_eq!(code, 1, "{printed}");
+        let printed: Value = serde_json::from_str(&printed).unwrap();
+        let next = printed["error"]["next"].as_array().unwrap();
+        assert_eq!(next.len(), 1, "{printed}");
+        let next = next[0].as_str().unwrap();
+        for words in [&said, printed["error"]["message"].as_str().unwrap()] {
+            assert!(words.contains(&format!("; {next} writes")), "{words}");
+        }
+
+        let typed = shlex::split(next).unwrap();
+        assert_eq!(typed[0], "timber", "{next}");
+        let typed: Vec<&str> = typed[1..].iter().map(String::as_str).collect();
+        let (code, written) = host.run(&typed);
+        assert_eq!(code, 0, "{written}");
+        assert_eq!(
+            fs::read_to_string(workflow(&host)).unwrap(),
+            wanted,
+            "{next}"
+        );
+    }
+}
+
 // Requirement: Init sets up each installation
 
 /// Every file under `at`, with its bytes, git's own folder left out.

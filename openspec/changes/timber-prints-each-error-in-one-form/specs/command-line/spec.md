@@ -28,7 +28,8 @@ naming which of the four answers it is: for an answer, the file's path,
 whether it was written or left as timber writes it, and each
 installation applied in CI with the credentials its store holds; for a
 refusal, its words, a file left as it is naming its path and the line it
-is left for.
+is left for. For a file left, its `next` and its words SHALL name the
+command that writes the file asked for, with the branch as it was asked.
 
 #### Scenario: A written file as JSON
 
@@ -39,6 +40,11 @@ is left for.
 
 - **WHEN** `timber init actions --json` leaves a file that differs at its line 3
 - **THEN** it prints one JSON document whose `error` has the `kind` `refused`, the `next` `["timber init actions --force"]`, and `left` with the path, and line 3 with what it holds and what timber writes there, and exits 1
+
+#### Scenario: A file left for another branch
+
+- **WHEN** `timber init actions --branch trunk` leaves a file that differs, with `--json` and without
+- **THEN** `next` is `["timber init actions --branch trunk --force"]`, the text names that command, and running it writes the file that `timber init actions --branch trunk` writes where there is none
 
 ## ADDED Requirements
 
