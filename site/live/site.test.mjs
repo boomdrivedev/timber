@@ -10,6 +10,7 @@ import { faults } from "../scripts/pages.mjs";
 import { pricing, signUp } from "../src/app.ts";
 
 const apex = "https://timber.dev/";
+const www = "https://www.timber.dev/";
 
 // bun test's default of 5 seconds is too short for a request over the
 // network.
@@ -30,14 +31,15 @@ const answered = (address, response) =>
     response.headers.has("location") ? ` to ${response.headers.get("location")}` : ""
   }`;
 
-// The `href` of each stylesheet that `html` links, resolved against the apex.
-const stylesheets = (html) => {
+// The `href` of each stylesheet that the page `html` links, resolved
+// against the page's `address`.
+const stylesheets = (address, html) => {
   const found = [];
   new HTMLRewriter()
     .on('link[rel="stylesheet"]', {
       element(el) {
         const href = el.getAttribute("href");
-        if (href) found.push(new URL(href, apex).href);
+        if (href) found.push(new URL(href, address).href);
       },
     })
     .transform(html);
@@ -67,15 +69,15 @@ const routeLinks = (html) => {
   return found;
 };
 
-test(
-  "timber.dev serves the start page",
-  async () => {
-    const response = await ask(apex);
-    expect(answered(apex, response)).toBe(`${apex}: 200`);
+test.each([apex, www])(
+  "%s serves the start page",
+  async (address) => {
+    const response = await ask(address, { redirect: "manual" });
+    expect(answered(address, response)).toBe(`${address}: 200`);
     const html = await response.text();
     expect(faults("index.html", html).map((f) => f.message)).toEqual([]);
 
-    const sheets = stylesheets(html);
+    const sheets = stylesheets(address, html);
     expect(sheets).not.toEqual([]);
     const answers = await Promise.all(
       sheets.map(async (sheet) => answered(sheet, await ask(sheet))),
@@ -88,11 +90,7 @@ test(
 test(
   "every other address leads to timber.dev",
   async () => {
-    const others = [
-      "http://timber.dev/",
-      "https://www.timber.dev/",
-      "https://boomdrivedev.github.io/timber/",
-    ];
+    const others = ["http://timber.dev/", "https://boomdrivedev.github.io/timber/"];
     const answers = await Promise.all(
       others.map(async (address) => answered(address, await ask(address, { redirect: "manual" }))),
     );
