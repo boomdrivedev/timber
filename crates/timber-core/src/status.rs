@@ -66,12 +66,14 @@ use timber_seams::{
     AppliedBy, Audience, Branch, ChannelId, ChannelName, CheckStanding, ClaimKind, Component,
     ComponentName, DeclaredChannel, DeclaredInstallation, Digest, DriveStore, InstallationName,
     NamedSigner, Publish, Read, Revision, Seam, SeamError, SeamResult, Seams, SetupName, SignerId,
-    Source, StoreSync, Team, Version,
+    Source, StoreSync, Team, UnknownKey, Version,
 };
 
+use crate::check::by_version;
+use crate::checks::{self, Requiring};
 use crate::{
-    answer_json, channel, channels_at, checks, declared, kept_reports, newest_of, notes, policy_at,
-    reporters, Channel, History, Landed, Noted, RepositoryName, Tag, BOUND, LOCAL,
+    also, answer_json, channel, channels_at, declared, kept_reports, newest_of, notes, policy_at,
+    reporters, Channel, History, Landed, Noted, RepositoryName, SignerEntries, Tag, BOUND, LOCAL,
 };
 
 /// What status is asked: every version this host published, or those of
@@ -154,6 +156,18 @@ pub fn status(
     history: &History,
     ask: &StatusAsk,
 ) -> SeamResult<Status> {
+    versions_held(drive_store, ask, |entry, noted| {
+        notes_of(history, entry, noted)
+    })
+}
+
+/// The versions `ask` names, as [`status`] orders and answers them, the
+/// notes of each whose publish names any as `notes_of` gives them.
+pub(crate) fn versions_held(
+    drive_store: &dyn DriveStore,
+    ask: &StatusAsk,
+    notes_of: impl Fn(&Publish, &Noted) -> SeamResult<String>,
+) -> SeamResult<Status> {
     let mut entries: Vec<Publish> = drive_store
         .published(ask.component.as_ref())?
         .into_iter()
@@ -180,10 +194,7 @@ pub fn status(
     let mut components: Vec<Versions> = Vec::new();
     for entry in entries {
         let shown = Shown {
-            notes: entry
-                .notes
-                .as_ref()
-                .map(|noted| notes_of(history, &entry, noted)),
+            notes: entry.notes.as_ref().map(|noted| notes_of(&entry, noted)),
             runs: None,
             entry,
         };
@@ -196,20 +207,6 @@ pub fn status(
         }
     }
     Ok(Status { components })
-}
-
-/// Semantic version precedence, a version the rules do not read after
-/// every one they do, by its text.
-pub(crate) fn by_version(a: &Version, b: &Version) -> std::cmp::Ordering {
-    match (
-        semver::Version::parse(a.as_str()),
-        semver::Version::parse(b.as_str()),
-    ) {
-        (Ok(a), Ok(b)) => a.cmp_precedence(&b).then_with(|| a.cmp(&b)),
-        (Ok(_), Err(_)) => std::cmp::Ordering::Less,
-        (Err(_), Ok(_)) => std::cmp::Ordering::Greater,
-        (Err(_), Err(_)) => a.cmp(b),
-    }
 }
 
 /// `entry`'s notes, the commits `noted` names read from the local history
@@ -259,6 +256,12 @@ pub struct Overview {
     pub installations: SeamResult<Installations>,
     #[serde(serialize_with = "one_answer")]
     pub published: SeamResult<Status>,
+    /// Each key that timber does not know and that an older policy was read
+    /// without: at a version's own revision, for its notes, or at the one a
+    /// channel's move names, for the check results that move counted
+    /// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unknown_keys: Vec<UnknownKey>,
 }
 
 /// The channels the policy declares at `revision`, the branch's landed
@@ -437,7 +440,8 @@ fn channels_part(seams: &Seams, heads: &Heads, changelog: &mut Changelog<'_>) ->
                 ChannelStatus {
                     declared: declared.clone(),
                     at: at.clone(),
-                    checks: channel_checks(seams, heads, declared, at).transpose(),
+                    checks: channel_checks(seams, heads, declared, at, &mut changelog.unknown_keys)
+                        .transpose(),
                     notes,
                 }
             })
@@ -448,16 +452,19 @@ fn channels_part(seams: &Seams, heads: &Heads, changelog: &mut Changelog<'_>) ->
 /// How each check that the policy at the landed head requires for
 /// `declared` stands for the newest version it can take, judged as a move
 /// judges it ([`checks::judged`]), what `at`'s head counted counting where
-/// the head is that version, so status and an apply agree; `None`, with
+/// the head is that version, through its signer's entry at the revision that
+/// move names, so status and an apply agree; `None`, with
 /// nothing of the record or the landing asked, where it requires none.
 fn channel_checks(
     seams: &Seams,
     heads: &Heads,
     declared: &DeclaredChannel,
     at: &SeamResult<Channel>,
+    unknown_keys: &mut Vec<UnknownKey>,
 ) -> SeamResult<Option<ChannelChecks>> {
+    let policy = seams.policy.as_ref();
     let required = policy_at(
-        seams.policy.as_ref(),
+        policy,
         &heads.landed,
         &Audience::Channel(declared.channel.clone()),
     )?;
@@ -467,12 +474,25 @@ fn channel_checks(
     }
     let newest = newest_for(seams.drive_store.as_ref(), heads, declared)?;
     let counted = match at {
-        Ok(Channel::At { head, .. }) if head.to.index == newest.index => {
-            head.policy.claims.as_slice()
-        }
-        _ => &[],
+        Ok(Channel::At { head, .. }) if head.to.index == newest.index => Some(&head.policy),
+        _ => None,
     };
-    let judged = checks::judged(seams, required, &newest.revision, counted)?;
+    let mut entries = SignerEntries::at_head(policy, &heads.head, &heads.head)?;
+    if let Some(satisfied) = counted {
+        let branch = heads.landed.branch();
+        let landed = Landed::check(seams.landing.as_ref(), branch, &satisfied.revision)?;
+        entries.counted_by(policy, &landed, &satisfied.claims)?;
+        also(unknown_keys, entries.unknown_keys().to_vec());
+    }
+    let requiring = Requiring {
+        signers: &seams.signers,
+        entries: &entries,
+        required,
+        read_at: &heads.head,
+        revision: &newest.revision,
+        counted: counted.map_or(&[], |satisfied| satisfied.claims.as_slice()),
+    };
+    let judged = checks::judged(&requiring, |_| seams.landing.checks_at(&newest.revision))?;
     Ok(judged.map(|judged| ChannelChecks {
         version: newest.version,
         revision: newest.revision,
@@ -533,7 +553,8 @@ fn newest_for(
 /// components the policy at the landed head declares, read once, each
 /// component's tags that head reaches, read once, and each component's
 /// version's notes, rendered once and shared by every channel that
-/// moved to it
+/// moved to it, with each key that the policy at a version's own revision
+/// was read without
 /// (a-versions-notes-are-rendered-by-the-version-rules-tool).
 struct Changelog<'a> {
     seams: &'a Seams,
@@ -542,6 +563,7 @@ struct Changelog<'a> {
     components: SeamResult<Vec<Component>>,
     tags: BTreeMap<ComponentName, SeamResult<Vec<Tag>>>,
     rendered: BTreeMap<(ComponentName, Version), SeamResult<String>>,
+    unknown_keys: Vec<UnknownKey>,
 }
 
 impl<'a> Changelog<'a> {
@@ -552,9 +574,10 @@ impl<'a> Changelog<'a> {
             seams,
             history,
             head,
-            components: declared(seams, head).map(|d| d.components),
+            components: declared(seams.policy.as_ref(), head).map(|d| d.components),
             tags: BTreeMap::new(),
             rendered: BTreeMap::new(),
+            unknown_keys: Vec::new(),
         }
     }
 
@@ -580,6 +603,7 @@ impl<'a> Changelog<'a> {
                     &tags,
                     &declared,
                     version,
+                    &mut self.unknown_keys,
                 )
             })
             .map_err(|not| never_absent(&what, not));
@@ -624,7 +648,7 @@ impl<'a> Changelog<'a> {
 /// rebuild recovers the commits they were rendered from: its tag among
 /// `tags`, those the landed `head` reaches, its revision landed on
 /// `head`'s branch, the commits the version rule derives there under the
-/// policy there, rendered by the rule's tool under the template there
+/// declarations its publish read, rendered by the rule's tool under the template there
 /// (the-version-is-derived-from-history-after-the-landing,
 /// every-record-is-readable-with-no-timber-process-running,
 /// a-versions-notes-are-rendered-by-the-version-rules-tool). A tag the
@@ -639,6 +663,7 @@ fn tagged(
     tags: &SeamResult<Vec<Tag>>,
     component: &Component,
     version: &Version,
+    unknown_keys: &mut Vec<UnknownKey>,
 ) -> SeamResult<String> {
     let name = format!("{}{version}", component.prefix);
     let tag = tags
@@ -657,7 +682,7 @@ fn tagged(
             )
         })?;
     let at = Landed::check(seams.landing.as_ref(), head.branch(), &tag.revision)?;
-    let noted = notes::noted(seams, history, &at, &component.name, tag)?;
+    let noted = notes::noted(seams, history, &at, &component.name, tag, unknown_keys)?;
     let rendered = notes::render(
         history,
         &component.name,
@@ -674,7 +699,7 @@ fn tagged(
 /// them; an absent answer on the way is unreadable naming the notes,
 /// with what was absent
 /// (absent-refused-and-unreadable-are-three-answers).
-fn never_absent(what: &str, not: SeamError) -> SeamError {
+pub(crate) fn never_absent(what: &str, not: SeamError) -> SeamError {
     match not {
         SeamError::Absent(a) => {
             let source = a.source.clone();
@@ -693,17 +718,16 @@ fn never_absent(what: &str, not: SeamError) -> SeamError {
 /// landed head or the policy's channels cannot be read, both parts are that
 /// answer.
 pub fn overview(seams: &Seams, history: &History, ask: &OverviewAsk) -> Overview {
-    let (channels, installations) = match heads(seams, history, ask) {
-        Err(not) => (Err(not.clone()), Err(not)),
+    let (channels, installations, unknown_keys) = match heads(seams, history, ask) {
+        Err(not) => (Err(not.clone()), Err(not), Vec::new()),
         Ok(heads) => {
             let mut changelog = Changelog::new(seams, history, &heads.landed);
             let channels = channels_part(seams, &heads, &mut changelog);
             let installations = installations(seams, ask, &heads, &mut changelog);
-            (Ok(channels), installations)
+            (Ok(channels), installations, changelog.unknown_keys)
         }
     };
-    let mut published = status(seams.drive_store.as_ref(), history, &record_ask(ask));
-    where_each_runs(&mut published, &installations);
+    let published = published_beside(seams.drive_store.as_ref(), history, ask, &installations);
     Overview {
         branch: ask.branch.clone(),
         asked_at: ask.at,
@@ -711,7 +735,39 @@ pub fn overview(seams: &Seams, history: &History, ask: &OverviewAsk) -> Overview
         sync: seams.drive_store.sync(),
         installations,
         published,
+        unknown_keys,
     }
+}
+
+/// The versions part of [`overview`] alone: the versions the drive store
+/// holds the publishes of, each with its notes and with each installation
+/// that runs it, or with the landing's or the policy's answer in place of
+/// that list where the installations cannot be read
+/// (a-follow-carries-where-the-publisher-runs-each-version). A version's
+/// notes come from here for every reader.
+pub fn published_versions(
+    seams: &Seams,
+    history: &History,
+    ask: &OverviewAsk,
+) -> SeamResult<Status> {
+    let installations = heads(seams, history, ask).and_then(|heads| {
+        let mut changelog = Changelog::new(seams, history, &heads.landed);
+        installations(seams, ask, &heads, &mut changelog)
+    });
+    published_beside(seams.drive_store.as_ref(), history, ask, &installations)
+}
+
+/// The versions `ask` names, each with what runs it as `installations`
+/// answers it.
+fn published_beside(
+    drive_store: &dyn DriveStore,
+    history: &History,
+    ask: &OverviewAsk,
+    installations: &SeamResult<Installations>,
+) -> SeamResult<Status> {
+    let mut published = status(drive_store, history, &record_ask(ask));
+    where_each_runs(&mut published, installations);
+    published
 }
 
 /// Each version of `published`, where it is answered, given the
@@ -766,8 +822,7 @@ pub fn overview_kept(
     ask: &OverviewAsk,
 ) -> Overview {
     let installations = Err(not.clone());
-    let mut published = status(drive_store, history, &record_ask(ask));
-    where_each_runs(&mut published, &installations);
+    let published = published_beside(drive_store, history, ask, &installations);
     Overview {
         branch: ask.branch.clone(),
         asked_at: ask.at,
@@ -775,6 +830,7 @@ pub fn overview_kept(
         sync: drive_store.sync(),
         installations,
         published,
+        unknown_keys: Vec::new(),
     }
 }
 
@@ -788,6 +844,7 @@ pub fn overview_unbound(not: SeamError, ask: &OverviewAsk) -> Overview {
         sync: Err(not.clone()),
         installations: Err(not.clone()),
         published: Err(not),
+        unknown_keys: Vec::new(),
     }
 }
 
@@ -1181,7 +1238,7 @@ fn runs(
 ) -> SeamResult<Runs> {
     let reporters = reporters.as_ref().map_err(SeamError::clone)?;
     let (reports, read) = kept_reports(
-        seams.drive_store.as_ref(),
+        &crate::check::Chained(seams.drive_store.as_ref()),
         &declared.name,
         &declared.channel.component_name(),
     )?;

@@ -1,0 +1,77 @@
+//! What a check of a move is given: a version's index and claims, the
+//! channels' chains and an installation's reports and refusals, the policy
+//! seam, and the signers it tells each claim by. timber's own checks give
+//! a version's store and the drive store, and a follower gives the signed
+//! records it was handed, so the two run the one judgment
+//! (a-follower-counts-a-followed-move-only-where-the-publishers-check-would).
+//! Each read is asked call by call, as the judgment reaches it.
+
+use timber_seams::{
+    ActRefused, Chain, ChannelId, Check, ComponentName, Digest, Envelope, HeldReports, IndexMeta,
+    InstallationName, Policy, Read, Revision, SeamResult, Signer, Verdicts,
+};
+
+use crate::landed::{Judging, Landed};
+
+/// A version's index and the claims attached to a digest of it, read and
+/// never written.
+pub trait Versions {
+    /// The index at `digest`; unreadable where what is there is none.
+    fn index(&self, digest: &Digest) -> SeamResult<IndexMeta>;
+    /// Each attestation attached to `digest`, an index or an artifact.
+    fn claims_of(&self, digest: &Digest) -> SeamResult<Vec<Envelope>>;
+    /// The judging revision of the version's landed revision, where the
+    /// claims each version requires are read
+    /// (each-check-of-a-move-works-out-the-acceptance,
+    /// the-policy-is-read-from-a-landed-revision); none where there is no
+    /// landing to ask, as a follower has none, and they are then read at
+    /// the head the check is given.
+    fn judging(&self) -> SeamResult<Option<Judging>> {
+        Ok(None)
+    }
+    /// `revision`, which a move names as its policy's, as landed on the
+    /// branch, so the policy may be read there; refused naming both where
+    /// the branch has not landed it, and none where there is no landing to
+    /// ask, as a follower has none, and a claim that move counted is then
+    /// told by its signer's entry at the head
+    /// (each-check-of-a-move-works-out-the-acceptance,
+    /// the-policy-is-read-from-a-landed-revision).
+    fn landed(&self, _revision: &Revision) -> SeamResult<Option<Landed>> {
+        Ok(None)
+    }
+    /// Every signed result recorded at `revision` itself, and how they were
+    /// read, asked for `checks`, which a channel requires of the version
+    /// (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
+    /// It has no answer of its own here: records that cannot show that no
+    /// result was left out refuse it, naming the checks, since one left out
+    /// could be a failure
+    /// (a-follower-counts-a-move-only-under-a-head-that-proves-it-holds-every-record).
+    fn checks_at(&self, revision: &Revision, checks: &[Check]) -> SeamResult<Verdicts>;
+}
+
+/// The channels' chains and what the installations did, as the drive store
+/// answers them ([`DriveStore`](timber_seams::DriveStore)), read and never
+/// written.
+pub trait Chains {
+    /// `channel`'s chain, oldest first.
+    fn chain(&self, channel: &ChannelId) -> SeamResult<Chain>;
+    /// The reports held of `installation` of `component`.
+    fn reports(
+        &self,
+        installation: &InstallationName,
+        component: &ComponentName,
+    ) -> SeamResult<HeldReports>;
+    /// Every act refused.
+    fn refusals(&self) -> SeamResult<Vec<ActRefused>>;
+    /// Whether these are read from their source or as last read.
+    fn read(&self) -> SeamResult<Read>;
+}
+
+/// The view every check of a move judges over.
+#[derive(Clone, Copy)]
+pub struct Checking<'a> {
+    pub versions: &'a dyn Versions,
+    pub chains: &'a dyn Chains,
+    pub policy: &'a dyn Policy,
+    pub signers: &'a [Box<dyn Signer>],
+}

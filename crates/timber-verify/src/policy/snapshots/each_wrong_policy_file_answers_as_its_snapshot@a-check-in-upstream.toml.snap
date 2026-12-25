@@ -1,0 +1,8 @@
+---
+source: crates/timber-verify/src/policy/tests.rs
+expression: "asked(&text, &givens, held.as_deref())"
+input_file: crates/timber-verify/src/policy/wrong/a-check-in-upstream.toml
+---
+acceptance: the policy (policy file) holds no policy for acceptance in .config/timber.toml
+layout, channels, the channel beta, the channel stable, installations, cache, declarations: answered
+upstream packages: the policy (policy file) could not read .config/timber.toml at c0ffee0000000000000000000000000000000000; it said: [upstream] requires a check, and a check is required by a channel alone: [upstream] is judged of a version's files, and a check is of the version; name it in a channel's require

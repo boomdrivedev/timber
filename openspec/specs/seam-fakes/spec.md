@@ -667,7 +667,7 @@ record each call and let a test script its answer unreadable.
 
 #### Scenario: A commit set
 
-- **WHEN** a test sets `ac1f56638787cfcb935fb41984584ae95ca201f5` as timber's action's commit, and the core makes the workflow
+- **WHEN** a test sets `ac1f56638787cfcb935fb41984584ae95ca201f5` as timber's action's commit, and an apply reads the policy
 - **THEN** the fake policy answers that commit, and its calls name the revision
 
 ### Requirement: The fake landing answers scripted results at a revision
@@ -686,3 +686,111 @@ made unreachable, as it answers its other operations.
 
 - **WHEN** checks-at answered once and the fake landing is then made unreachable with the words `no route`
 - **THEN** checks-at answers the same results as last fetched, with `no route`
+
+### Requirement: The fakes answer the store and the kept address a test sets
+
+The fake policy SHALL answer, at every revision or at one, the store and the
+sign-in names that a test sets, and none where it sets none. A fake SHALL answer
+the kept address that a test sets for an installation, and none where it
+sets none. Each SHALL record its calls and let a test script its answer
+unreadable.
+
+#### Scenario: A store and an address set
+
+- **WHEN** a test sets the store `awssm://eu-west-1` and the same address as kept for `site/live`, and the core applies `site/live`
+- **THEN** each fake answers what was set, and the calls name the revision and the installation
+
+### Requirement: The fake landing names the judging revision a test scripts
+
+The fake landing SHALL answer, for a revision a test lands on a branch
+naming a judging revision, landed with that judging revision, and for a
+revision landed naming none, landed with none, as last fetched as well
+as from itself (C.5). It SHALL check no history: the test chooses the
+revision it names.
+
+#### Scenario: A landing scripted with its judging revision
+
+- **WHEN** a test lands `7b0e3d9` on `main` naming `4f2a9c1` as its judging revision, and landed is asked of `7b0e3d9`
+- **THEN** the fake landing answers landed with the judging revision `4f2a9c1`
+
+#### Scenario: A landing scripted with none
+
+- **WHEN** a test lands `4f2a9c1` on `main` naming no judging revision, and landed is asked of it
+- **THEN** the fake landing answers landed with no judging revision
+
+#### Scenario: The judging revision as last fetched
+
+- **WHEN** the fake landing answers a revision landed with its judging revision, is made unreachable, and is asked again
+- **THEN** it answers landed with the same judging revision from the copy
+
+### Requirement: The fake policy answers the workflow's policy that a test sets
+
+The fake policy SHALL answer, for timber's workflow, the channel
+patterns, the installations, the commit of timber's action and the store
+that a test sets for the checkout, and none of each where the test sets none. It
+SHALL answer none of what a test sets at a revision there. It SHALL
+record each call and let a test script its answer unreadable.
+
+#### Scenario: A commit set
+
+- **WHEN** a test sets `ac1f56638787cfcb935fb41984584ae95ca201f5` as timber's action's commit, and the core makes the workflow
+- **THEN** the fake policy answers that commit, and its calls hold the one ask, which names no revision
+
+#### Scenario: An installation at a revision alone
+
+- **WHEN** a test declares an installation at a revision, and sets nothing for the checkout
+- **THEN** the workflow's policy names no installation
+
+### Requirement: The fake target answers the output settings a test sets
+
+The fake target SHALL answer, of an installation, each setting a test
+says names outputs, with the outputs the handed settings give it, a
+string one and a list each, and whether the test says it is required. It
+SHALL answer unreadable naming a required one that the settings do not
+give, none for another left out, and none where a test sets none. It
+SHALL record the asking as it records each other.
+
+#### Scenario: A list and a string
+
+- **WHEN** a test says `files` and `archive` name outputs, and the target is asked of settings naming `files = ["a", "b"]` and `archive = "c"`
+- **THEN** it answers `archive` with `c`, and `files` with `a` and `b`
+
+#### Scenario: A required one left out
+
+- **WHEN** a test says `files` names outputs and is required, and the target is asked of settings with no `files`
+- **THEN** it answers unreadable naming `files`
+
+#### Scenario: Nothing set
+
+- **WHEN** a test sets no output setting, and the target is asked
+- **THEN** it answers none
+
+### Requirement: The fake policy answers the signers a test sets
+
+The fake policy SHALL answer the signers a test sets at a revision, else
+those it sets at every revision, and else each signer that the policies
+it holds for that revision name, once each with all they let it claim.
+It SHALL record each call and let a test script its answer unreadable.
+
+#### Scenario: Signers set at a revision
+
+- **WHEN** a test sets `laptop` and `main` at every revision and `main` alone at `7b0e3d9`
+- **THEN** the fake policy answers `main` alone at `7b0e3d9`, and both at any other revision
+
+#### Scenario: No signers set
+
+- **WHEN** a test sets no signers, and requires provenance by `host` for acceptance and names `host` a promoter of `beta`
+- **THEN** the fake policy answers `host` once, as one that may claim a provenance and a promotion
+
+### Requirement: The fake policy answers the unknown keys a test sets
+
+The fake policy SHALL hold the unknown keys that a test sets at a revision.
+Asked of that revision in the plain way, each answer SHALL be unreadable
+naming the first of them. Asked as of an older revision, each answer SHALL
+be what the test set for the revision, and the unknown keys SHALL be those
+set.
+
+#### Scenario: A key set at one revision
+
+- **WHEN** a test sets one unknown key at a revision and none at another
+- **THEN** the channels of the first are unreadable naming the key, those of the first as of an older revision are answered, and the second is answered in both ways

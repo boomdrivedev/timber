@@ -11,9 +11,12 @@ code cite by number. Nothing new goes into the statement
 (`new-design-goes-into-boom-not-blueprints`).
 
 The code takes sluice's shape
-(`the-scaffold-is-sluices-and-the-binary-names-its-revision`): six
-crates under `crates/`, the sixth the check of a drive's export, which
-the page runs as WebAssembly, with sluice's gate and flake.
+(`the-scaffold-is-sluices-and-the-binary-names-its-revision`): seven
+crates under `crates/`, with sluice's gate and flake. `timber-verify` is
+the check of a drive's export, the check of a move and the policy file's
+reading, which the page runs as WebAssembly. `timber-command` is the whole
+command line, and `timber` the program, which holds the id of its files
+and nothing else, so a commit compiles no library again: put no code there.
 The language is Rust. Every cargo and moon command that builds, checks or
 tests runs as `sluice exec main -- <command>`, which gives it the devenv
 shell's tools; any other runs inside `devenv shell`.
@@ -84,17 +87,22 @@ built on its own system on timber's pool, the two Linux ones on its
 Linux runners and the macOS one on its Mac, and the site's archive
 `site:release` on the pool, so a bolt's merge builds the same files as a
 merge into main (`a-bolts-merge-builds-the-same-files-as-a-merge-into-main`).
-Main's gate adds the flake, `nix:build`, on deneb. Run the gate's layers
-before a submit with `sluice exec main`. The slow layers, `check-tools`
-and each live check's tag, are run by hand, through `sluice exec` too.
+Main's gate adds the flake, `nix:build`, on deneb. No gate requires
+`check-timber`, `timber check` over timber's own checkout: `timber.yml`
+hands its credentials through the action's input, which the installed
+timber reads, and `timber check` asks for the form that `timber init
+actions` writes. Run the gate's layers before a submit with
+`sluice exec main`. The slow layers, `check-tools` and each live check's
+tag, are run by hand, through `sluice exec` too.
 
 | layer | what | about |
 |---|---|---|
-| `check-static` | each project's format, lint and typecheck, the root's read of each crate's license by cargo-deny, the flake's evaluation against no store and the commit messages since the newest tag among them: `sluice exec main -- moon run ':#check-static'` | the gate |
+| `check-static` | each project's format, lint and typecheck, a crate's lint, Clippy, being its type check too, the root's read of each crate's license by cargo-deny, the flake's evaluation against no store and the commit messages since the newest tag among them: `sluice exec main -- moon run ':#check-static'` | the gate |
 | `check-fast` | format, lint, each crate's unit and seam tests, the site's build and the check of its pages: `sluice exec main -- moon run ':#check-fast'` | the gate, about two minutes |
+| `check-timber` | `timber check --strict-workflows`, built from the tree, over timber's own `.config/timber.toml` and every workflow: `sluice exec main -- moon run cli:policy` | by hand; it refuses `timber.yml`'s credentials today |
 | `check-tools` | the binary tier, each crate's `end_to_end` program: the binary, git, moon, sluice, OpenSSH, npm, Nix and registries in scratch repositories: `sluice exec main -- moon run ':#check-tools'` | by hand |
 | `check-binary` | the release's archives, `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux` and `cli:dist-aarch64-darwin`, each on its own system, the macOS one on the pool's Mac, `pool-macos-arm64`: deneb builds no archive | every gate, on the pool |
-| `check-flake` | the flake's `default` package built, and its binary held to the commit: `sluice exec main -- moon run nix:build`, on a clean tree | main's gate, on deneb, and by hand |
+| `check-flake` | the flake's `default` package built, its binary held to the commit, and its log held to timber's own crates, since `libraries`, a Nix build of its own, holds every other one compiled: `sluice exec main -- moon run nix:build`, on a clean tree | main's gate, on deneb, and by hand |
 
 ## The site
 

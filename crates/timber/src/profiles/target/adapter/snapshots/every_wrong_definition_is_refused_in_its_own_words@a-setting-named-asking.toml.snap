@@ -1,6 +1,0 @@
----
-source: crates/timber/src/profiles/target/adapter/definition.rs
-expression: "crate::wrong::answers([(\"read\".to_string(), read)])"
-input_file: crates/timber/src/profiles/target/adapter/wrong/definitions/a-setting-named-asking.toml
----
-read: [adapters.fly] in the repository's .config/timber.toml names settings.asking, which timber gives as {{asking}}, and a setting is named for no placeholder timber gives

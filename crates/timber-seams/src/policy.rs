@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     ChannelId, ChannelName, Check, ClaimKind, ComponentName, Declarations, Digest,
-    InstallationName, NamedSigner, PolicyDigests, Revision, RootFile, SeamResult,
+    InstallationName, NamedSigner, PolicyDigests, Revision, RootFile, SeamResult, Secrets,
 };
 
 /// Whom a policy is for: the claims each version requires, which every
@@ -778,6 +778,30 @@ pub struct DeclaredInstallation {
     pub agents: AgentRules,
 }
 
+/// What the policy in a checkout declares for timber's workflow,
+/// `.github/workflows/timber.yml`, which is made in that checkout and
+/// lands with it (the-policy-is-read-from-a-landed-revision): its channel
+/// patterns, its installations, the commit of timber's action it
+/// names while timber's release is stuck
+/// (a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build), and
+/// where the repository's keys are, whose `sign_in` the job is handed
+/// (a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42). It
+/// carries no signer, claim or gate, so nothing judges a landing by it.
+/// An answer with no commit writes no `action` key, one with no store of
+/// keys no `secrets` key, and a key left out reads as none.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WorkflowPolicy {
+    /// Every channel pattern, ordered by name and then component.
+    pub patterns: Vec<ChannelPattern>,
+    /// Every installation, ordered by component and then name.
+    pub installations: Vec<DeclaredInstallation>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub action: Option<ActionCommit>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub secrets: Option<Secrets>,
+}
+
 /// How long a repository keeps its cache entries from their push, in
 /// whole days, and whether that is the givens' time, thirty days, where
 /// the policy file writes none
@@ -823,6 +847,26 @@ impl SignedOver {
     }
 }
 
+/// A key of the policy at `revision` that timber does not know: the table
+/// that holds it, as an answer names it, none at the file's top level; the
+/// key; and `instead`, the closest key that timber knows there, where one
+/// is close
+/// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnknownKey {
+    pub revision: Revision,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub table: Option<String>,
+    pub key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instead: Option<String>,
+}
+
+/// The repository's policy. Asked of a revision in the plain way, each
+/// answer is of the policy in force, unreadable where the revision's holds
+/// a key that timber does not know; [`Policy::older`] gives the answers of
+/// an older revision, which leave such a key out
+/// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
 pub trait Policy {
     /// The claims `audience` requires, read from the repository at
     /// `revision`, a landed revision of the branch the policy governs
@@ -861,7 +905,9 @@ pub trait Policy {
     /// its components, each output's build task where one is named, the
     /// version rule and each component's projections;
     /// [`Declarations::one_component`] where it declares no component
-    /// (a-version-belongs-to-a-declared-component). The core and the
+    /// (a-version-belongs-to-a-declared-component), naming in `lacks` the
+    /// policy file a revision that holds none lacks, as the profile names
+    /// it, and none for a revision that holds one. The core and the
     /// build take them from this answer, and only the policy profile
     /// reads them
     /// (`the-policy-seam-answers-the-repositorys-declarations`).
@@ -874,6 +920,14 @@ pub trait Policy {
     /// checkout; unreadable where the policy is
     /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
     fn signed_over(&self, revision: &Revision) -> SeamResult<SignedOver>;
+
+    /// Each signer the policy at `revision` names, with its verifier and
+    /// what it may claim, once each, in the order the policy names them,
+    /// as every other answer of that revision carries it; an empty list,
+    /// never absent, where it names none or the revision holds no policy
+    /// (a-claim-counts-only-through-a-signer-the-policy-names,
+    /// each-check-of-a-move-works-out-the-acceptance).
+    fn signers(&self, revision: &Revision) -> SeamResult<Vec<NamedSigner>>;
 
     /// The repository's first policy reached from `revision`, a landed
     /// revision: the oldest revision on its first-parent line, `revision`
@@ -889,6 +943,89 @@ pub trait Policy {
     /// none or the revision holds no policy
     /// (a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build).
     fn workflow_action(&self, revision: &Revision) -> SeamResult<Option<ActionCommit>>;
+
+    /// Where the repository's keys are at `revision`, a landed revision:
+    /// the address and the names of what opens it; none, never absent,
+    /// where the policy names none or the revision holds no policy
+    /// (a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42).
+    fn secrets(&self, revision: &Revision) -> SeamResult<Option<Secrets>>;
+
+    /// This policy, its answers of a revision given as of an older one,
+    /// one that is no longer its branch's head: each key that timber does
+    /// not know is left out, and the rest answers as though it were not
+    /// written. For a revision that holds none, each answer is the plain
+    /// one
+    /// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+    fn older(&self) -> Box<dyn Policy + '_>;
+
+    /// Each key of the policy at `revision` that timber does not know,
+    /// once for each table, in the tables' order by name; an empty list,
+    /// never absent, where it holds none or the revision holds no policy.
+    fn unknown_keys(&self, revision: &Revision) -> SeamResult<Vec<UnknownKey>>;
+
+    /// What the policy in the checkout, committed or not, declares for
+    /// timber's workflow. It is the one answer that is for the checkout
+    /// and for no revision
+    /// (the-policy-is-read-from-a-landed-revision); empty, never absent,
+    /// where the checkout holds no policy, and unreadable or refused
+    /// where the same policy's channels, installations or declarations
+    /// would be at a revision.
+    fn workflow(&self) -> SeamResult<WorkflowPolicy>;
+}
+
+/// A policy borrowed, which answers as the policy does.
+impl<P: Policy + ?Sized> Policy for &P {
+    fn policy_for(&self, revision: &Revision, audience: &Audience) -> SeamResult<Required> {
+        (**self).policy_for(revision, audience)
+    }
+
+    fn channels(&self, revision: &Revision) -> SeamResult<PolicyChannels> {
+        (**self).channels(revision)
+    }
+
+    fn installations(&self, revision: &Revision) -> SeamResult<Vec<DeclaredInstallation>> {
+        (**self).installations(revision)
+    }
+
+    fn cache_kept(&self, revision: &Revision) -> SeamResult<Keeping> {
+        (**self).cache_kept(revision)
+    }
+
+    fn declarations(&self, revision: &Revision) -> SeamResult<Declarations> {
+        (**self).declarations(revision)
+    }
+
+    fn signed_over(&self, revision: &Revision) -> SeamResult<SignedOver> {
+        (**self).signed_over(revision)
+    }
+
+    fn signers(&self, revision: &Revision) -> SeamResult<Vec<NamedSigner>> {
+        (**self).signers(revision)
+    }
+
+    fn first_counted(&self, revision: &Revision) -> SeamResult<Option<Revision>> {
+        (**self).first_counted(revision)
+    }
+
+    fn workflow_action(&self, revision: &Revision) -> SeamResult<Option<ActionCommit>> {
+        (**self).workflow_action(revision)
+    }
+
+    fn secrets(&self, revision: &Revision) -> SeamResult<Option<Secrets>> {
+        (**self).secrets(revision)
+    }
+
+    fn older(&self) -> Box<dyn Policy + '_> {
+        (**self).older()
+    }
+
+    fn unknown_keys(&self, revision: &Revision) -> SeamResult<Vec<UnknownKey>> {
+        (**self).unknown_keys(revision)
+    }
+
+    fn workflow(&self) -> SeamResult<WorkflowPolicy> {
+        (**self).workflow()
+    }
 }
 
 #[cfg(test)]
@@ -903,9 +1040,10 @@ mod tests {
         /// Each answer of the policy a surface prints or a claim carries,
         /// what an audience requires, the claims it requires, the
         /// channels in force and the givens held off with how each moves,
-        /// how long cache entries are kept and what runs an apply, reads
-        /// back from its JSON; and a channel is bound only to a channel of
-        /// its own component, the one its `bound_to` names
+        /// how long cache entries are kept, what runs an apply and what a
+        /// checkout declares for timber's workflow, reads back from its
+        /// JSON; and a channel is bound only to a channel of its own
+        /// component, the one its `bound_to` names
         /// (a-channel-is-its-component-and-its-name,
         /// a-consumers-layout-policy-comes-from-its-landed-file-or-the-publishers-claim).
         #[test]
@@ -916,6 +1054,7 @@ mod tests {
             keeping in arbitrary::keeping(),
             applied_by in arbitrary::applied_by(),
             over in arbitrary::signed_over(),
+            workflow in arbitrary::workflow_policy(),
         ) {
             for declared in channels.in_force.iter().chain(channels.held.iter().map(|h| &h.channel)) {
                 let bound = declared.bound_channel();
@@ -943,6 +1082,11 @@ mod tests {
             round_trip(applied_by);
             prop_assert_eq!(over.digests().policy, over.policy.clone());
             round_trip(over);
+            round_trip(workflow);
+            prop_assert_eq!(
+                serde_json::from_value::<WorkflowPolicy>(json!({})).unwrap(),
+                WorkflowPolicy::default()
+            );
         }
 
         /// How a channel moves is read from the channels answer alone: on
@@ -1273,6 +1417,7 @@ mod tests {
             kinds,
             checks: vec![],
             root: None,
+            installations: None,
         };
         let ci = signer("ci", vec![ClaimKind::Fetch]);
         let laptop = signer("laptop", vec![ClaimKind::Provenance]);
