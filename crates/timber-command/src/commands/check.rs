@@ -48,15 +48,14 @@ use std::path::Path;
 use clap::Args;
 use serde::Serialize;
 use serde_json::{json, Value};
-use timber_core::{
-    answer_json, reading, written_from, History, ReadInstallation, Targets, WORKFLOW,
-};
+use timber_core::{answer_json, reading, History, ReadInstallation, Targets};
 use timber_seams::{
     Branch, ComponentName, InstallationName, RequiredClaim, Seam, SeamError, SeamResult, Source,
     TargetProfile, Why,
 };
 
 use crate::profiles::policy::file::{InCheckout, PolicyFile, POLICY_FILE};
+use crate::profiles::workflow::github::{written_from, WORKFLOW};
 use crate::{bindings, render};
 use release::{Broken, Parts};
 
@@ -390,9 +389,9 @@ mod tests {
     use tempfile::TempDir;
     use timber_fakes::{FakeSigner, Fakes, TargetOp};
     use timber_seams::{
-        Artifact, ArtifactMeta, Asker, Cause, ChannelId, ChannelName, Claim, ClaimKind, Digest,
-        DriveStore, Ecosystem, EcosystemName, IndexMeta, Manifest, Moved, Promotion, Revision,
-        Satisfied, Signer, SignerId, Store, Version,
+        AppliedBy, Artifact, ArtifactMeta, Asker, Cause, ChannelId, ChannelName, Claim, ClaimKind,
+        Digest, DriveStore, Ecosystem, EcosystemName, IndexMeta, Manifest, Moved, Promotion,
+        Revision, Satisfied, Signer, SignerId, Store, Version,
     };
 
     use super::*;
@@ -1095,6 +1094,43 @@ kinds = [\"verdict\"]
         assert!(printed.contains("timber init actions"), "{printed}");
     }
 
+    // Requirement: The GitHub profile alone writes the workflow
+
+    /// The policy names every part that the text is made from, and the file
+    /// that `timber init actions` writes of it is the one the check wants.
+    #[test]
+    fn init_actions_and_the_check_read_one_text() {
+        let policy = format!(
+            "[workflow]\naction = \"80a7b3ab2dbf9746b7fea6bd0ac36c1e24b8348b\"\n\n{}\
+             [channels.web.\"alpha/*\"]\nbranches = \"bolt/*\"\n\n{}",
+            secrets("\"access_token\""),
+            a_release_and_a_site(IN_A_JOB)
+        );
+        let s = Scratch::of(&policy);
+        let _ = fs::remove_file(s.at().join(WORKFLOW));
+
+        let mut fakes = Fakes::new();
+        let release = fakes.target(&TargetProfile::new("github_release"));
+        release.credentials(&InstallationName::new("github"), ["GITHUB_TOKEN"]);
+        release.credentials_given_by(AppliedBy::Ci("github-actions".into()));
+        let site = fakes.target(&TargetProfile::new("cloudflare_workers"));
+        site.credentials(&InstallationName::new("live"), ["CF_SITES"]);
+        let (code, printed) = over(&s, &fakes, &["init", "actions"]);
+        assert_eq!(code, render::OK, "{printed}");
+        let written = fs::read_to_string(s.at().join(WORKFLOW)).unwrap();
+        for held in [
+            "'bolt/**'",
+            "timber-action@80a7b3ab",
+            "TIMBER_SIGN_IN_ACCESS_TOKEN",
+            "GITHUB_TOKEN: ${{ github.token }}",
+        ] {
+            assert!(written.contains(held), "{held} is not in\n{written}");
+        }
+
+        let (code, printed) = s.check();
+        assert_eq!(code, render::OK, "{printed}");
+    }
+
     /// `b-c` of `a` and `c` of `a-b` join into one name.
     #[test]
     fn two_installations_of_one_name_in_ci_are_refused_as_the_workflow_refuses_them() {
@@ -1199,10 +1235,16 @@ kinds = [\"verdict\"]
 
     // Requirement: Apply reads the whole policy first, as timber check does
 
-    /// `timber apply live` in the checkout of `s`, over `fakes` and the real
-    /// policy file, git answered in the process: the exit code and the
-    /// document.
+    /// `timber apply live` in the checkout of `s`, as [`over`] runs it: the
+    /// exit code and the document.
     fn apply(s: &Scratch, fakes: &Fakes) -> (i32, String) {
+        over(s, fakes, &["apply", "live", "--component", "web", "--json"])
+    }
+
+    /// `args` as the command line runs them in the checkout of `s`, over
+    /// `fakes` and the real policy file, git answered in the process: the
+    /// exit code and what it printed.
+    fn over(s: &Scratch, fakes: &Fakes, args: &[&str]) -> (i32, String) {
         let mut seams = fakes.seams();
         seams.policy = Box::new(PolicyFile::new(s.at()));
         let binding = Ok(Binding {
@@ -1215,7 +1257,7 @@ kinds = [\"verdict\"]
             shared: std::sync::Arc::new(timber_fakes::FakeSharedHistory),
             merges: std::sync::Arc::new(timber_fakes::FakeTreeMerge::default()),
         });
-        let args = ["timber", "apply", "live", "--component", "web", "--json"];
+        let args = std::iter::once("timber").chain(args.iter().copied());
         let cli = Cli::try_parse_from(args).unwrap();
         let _git = crate::profiles::landing::checkout::git();
         let mut out = Vec::new();
