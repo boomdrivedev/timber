@@ -20,7 +20,6 @@ What timber writes in a registry or an OCI layout. `<ecosystem>` is `npm`, `oci`
 - `dev.timber.breaking`: the annotation that says whether a version breaks something.
 - `dev.timber.subject`: the annotation that names, in a layout's `index.json`, the digest an attestation is about.
 - `dev.timber.store-name`: the annotation that names what a cache manifest was made for.
-- `put-copy`: the store's operation that holds a copied manifest under the digest that it already has.
 
 ## Why
 
@@ -30,22 +29,21 @@ another organization, `application/vnd.agentplot.timber.…` and
 accepted decision
 `the-tool-is-named-timber-and-its-family-boomdrive@60db57e938cf` gives each
 its lasting form. What is pushed can never change, so the names change
-before anybody outside our tools pushes or reads them.
+before anybody outside our tools pushes or reads them. Every timber from
+`v0.36.0` reads both sets of names, so the writing can move now.
 
 ## What Changes
 
 - **timber writes the new names alone**: in each manifest, index,
   attestation, cache manifest and layout entry that it makes.
-- **What it pushed before still reads as made**
-  (`timber-reads-a-renamed-key-as-made-and-refuses-it-where-a-person-writes-it@fa16ad0b5081`):
-  versions, artifacts, attestations and cache entries, by the names of
-  before. Their bytes, digests and tags stay.
-- **A copy keeps the digest.** A version pushed under the names of before
-  copies to another registry, layout or root in its own bytes, as when a
-  repository moves to another owner or name.
-- **An attestation is held once**, whichever name it was pushed under.
-- **BREAKING** for an older timber: it reads nothing that is pushed under
-  the new names. The design gives the order in which each tool moves.
+- **What was pushed before still reads as made**, and its bytes, digests and
+  tags stay
+  (`timber-reads-a-renamed-key-as-made-and-refuses-it-where-a-person-writes-it@fa16ad0b5081`).
+  Tests hold it over the bytes that a timber of before this change wrote.
+- **The site's page of stores** has a table of each name.
+- **BREAKING** for a timber older than `v0.36.0`: it reads nothing that is
+  pushed under the new names. The design gives the order in which each tool
+  moves.
 
 Out of scope:
 
@@ -62,20 +60,15 @@ None.
 
 ### Modified Capabilities
 
-- `layout-store`: the names that a manifest, an index and a layout's entry carry, and the reading of those of before.
-- `registry-store`: the names of referrers and cache manifests, and how each listing finds both.
+- `layout-store`: the names that a manifest, an index and a layout's entry carry.
+- `registry-store`: the name that a cache manifest carries.
 - `version-causes`: the names of the annotations of a version's causes.
-- `store-copy`: a copy keeps the names, and so the digest, of what it copies.
-- `seam-contracts`: the store's operations gain put-copy.
 
 ## Impact
 
-- `crates/timber/src/profiles/store/` (`oci.rs`, the layout, the registry),
-  `crates/timber-seams/src/store.rs`, `crates/timber-core/src/copy.rs`,
-  their tests, and `site/src/content/docs/guides/integrations/stores.mdx`.
-- boomdrive-cloud's registry Worker reads two of the annotations and must
-  read both names in production first.
+- `crates/timber-command/src/profiles/store/` (`oci.rs`, the layout, the
+  registry), `crates/timber-verify/src/index.rs`, their tests, and
+  `site/src/content/docs/guides/integrations/stores.mdx`.
+- boomdrive-cloud's registry Worker reads two of the annotations, and reads
+  both names since `e188a0697`. That version must be in production first.
 - timber-action's pinned timber is the first writer in CI, and moves last.
-- The accepted `the-registry-profile-takes-one-repository-and-a-cache-manifest@03e73882194c`
-  spells two of the old types. A new version of it, with the names alone
-  changed, waits in Boom.

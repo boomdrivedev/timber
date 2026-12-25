@@ -4,8 +4,8 @@
 
 ### Requirement: What timber writes carries its own name and a version
 
-Each media type and artifact type of timber's own in a manifest, an index
-or an entry of `index.json` SHALL be `application/vnd.timber.<what>.v1`,
+Each media type and artifact type of timber's own in a manifest, an index,
+a referrer or an entry of `index.json` SHALL be `application/vnd.timber.<what>.v1`,
 with `+json` where it is the media type of JSON bytes, and each annotation
 of its own `dev.timber.<name>`. No new write SHALL use another name of its
 own (`the-tool-is-named-timber-and-its-family-boomdrive`).
@@ -24,29 +24,6 @@ own (`the-tool-is-named-timber-and-its-family-boomdrive`).
 
 - **WHEN** an attestation is attached in a layout
 - **THEN** its entry's media type is `application/vnd.timber.envelope.v1+json`, and its annotation `dev.timber.subject` names the digest it is about
-
-### Requirement: What was put under the names of before reads as made
-
-read, claims-of and a name's resolve SHALL answer a manifest, an index and
-an attestation under the names `application/vnd.agentplot.timber.…` and
-`io.github.agentplot.timber.…` as made. One manifest SHALL be read by one
-set of names, the set of its own type
-(`timber-reads-a-renamed-key-as-made-and-refuses-it-where-a-person-writes-it`).
-
-#### Scenario: A layout of a published timber
-
-- **WHEN** a layout that a published timber wrote, with a version of two artifacts and an attestation on each, is opened and read
-- **THEN** its index, both artifacts and each attestation are answered as put, and no file of the layout changes
-
-#### Scenario: One index, both sets of names
-
-- **WHEN** an index of the type `application/vnd.timber.index.v1` names its component only as `io.github.agentplot.timber.component`
-- **THEN** it is unreadable, naming the annotation `dev.timber.component` that it lacks
-
-#### Scenario: An attestation attached again
-
-- **WHEN** an attestation that a layout holds under the names of before is attached again to its digest
-- **THEN** it is answered held already, `index.json` does not change, and claims-of answers it once
 
 ## MODIFIED Requirements
 
@@ -89,8 +66,9 @@ An index that says nothing of it SHALL carry no such annotation
 
 read SHALL answer an index that carries an annotation it does not know as
 it answers that index without it. A value of `dev.timber.breaking`, or of
-its name of before, that is neither `true` nor `false` SHALL read as
-saying nothing, and SHALL leave the index readable.
+`io.github.agentplot.timber.breaking` in an index of that set of names,
+that is neither `true` nor `false` SHALL read as saying nothing, and SHALL
+leave the index readable.
 
 #### Scenario: A published timber reads the new word
 
@@ -99,5 +77,5 @@ saying nothing, and SHALL leave the index readable.
 
 #### Scenario: A value of a later timber
 
-- **WHEN** an index whose annotation `dev.timber.breaking` is `perhaps` is read
+- **WHEN** an index of either set of names whose annotation for a breaking change is `perhaps` is read
 - **THEN** the index is answered, and it says nothing of a breaking change

@@ -2,25 +2,23 @@
 
 ## Context
 
-See proposal.md for why and for each name. Read at `5ed68543a`, which was
-`origin/main` on 2026-12-24.
+See proposal.md for why and for each name. Read at `84d49ec5f`, which was
+`origin/main` on 2026-12-25.
 
-`crates/timber/src/profiles/store/oci.rs:31-89` holds every name as a
-constant. The layout profile and the registry profile both write through
-it, so one artifact has one digest in each. The build identity, the tags
-and the names in the store hold none of these types.
+`crates/timber-verify/src/index.rs` holds every name in the struct `Names`,
+in two sets, `Names::BEFORE` and `Names::TIMBER`. The layout profile and the
+registry profile both write through
+`crates/timber-command/src/profiles/store/oci.rs`, so one artifact has one
+digest in each. Both read each manifest by the set of its own type, and both
+copy a manifest at the digest that it has, with `put_copy`. The build
+identity, the tags and the names in the store hold none of these types.
 
 Two facts shape the design:
 
 - **A name is part of the digest.** The same artifact written under the
-  new names has another digest. A copy reads a manifest and writes it
-  again (`crates/timber-core/src/copy.rs:88-131`), and `same` refuses
-  another digest. So with new names alone, no version published so far
-  could be copied to another registry, layout or root. `carry.rs:297` is the
-  one caller in a command: the first publish after a repository moves to
-  another owner or name copies each version.
-- **An older timber does not know the new types.** It reads them as another
-  tool's bytes. That settles the order of the rollout below.
+  new names has another digest.
+- **A timber older than `v0.36.0` does not know the new types.** It reads them
+  as another tool's bytes. That settles the order of the rollout below.
 
 ### Who writes and who reads today
 
@@ -28,7 +26,7 @@ Two facts shape the design:
 |---|---|---|
 | timber, every command on a computer | reports, moves, rebuilds and kept public packages; cache entries with `timber push`; versions with `timber publish` | versions, attestations, cache entries |
 | timber-action `v1`, which pins timber `v0.24.6` (`action/release.json:2`) | versions and attestations; its `push` action writes cache entries | the same |
-| boomdrive-cloud, the registry Worker | nothing of its own | two annotations, for a public file's address |
+| boomdrive-cloud, the registry Worker | nothing of its own | two annotations of either set, for a public file's address |
 
 The other repositories name none of these types. This was searched at each
 `origin/main` on this computer, with `vnd.agentplot`,
@@ -56,7 +54,7 @@ The other repositories name none of these types. This was searched at each
 
 **Goals:**
 
-- Each name stands in one place of the code, beside its name of before.
+- Every write uses the set `Names::TIMBER`.
 - What is pushed stays as it is: no digest, tag or byte changes.
 
 **Non-Goals:**
@@ -67,25 +65,13 @@ The other repositories name none of these types. This was searched at each
 
 ## Decisions
 
-### 1. Two sets of names, and a manifest is read by its own
+### 1. Each write names the set `Names::TIMBER`
 
-`oci.rs` holds a struct `Names`, one field for each name, and two constants
-of it: the new set, which every write uses, and the set of before. The set
-of a manifest is that of its own type: the artifact type of an index or an
-artifact, the type of a referrer, the media type of a layout's attestation
-entry. An artifact's config must have the media type of the same set. The
-annotations are then looked up in that set alone, and a refusal names the
-annotation of that set.
-
-- Not taken: each annotation looked up under one name and then the other.
-  An index with some of each would read, though no timber wrote it.
-- Not taken: only the new names. The rule
-  `timber-reads-a-renamed-key-as-made-and-refuses-it-where-a-person-writes-it`
-  has timber read what it pushed.
-  `until-an-outside-account-holds-data-each-tool-reads-only-the-newest-format`
-  is about the versions of an event or a format; the accepted
-  `the-tool-is-named-timber-and-its-family-boomdrive` settles this case by
-  name.
+The writers are five: `put_artifact` and `attach` in the layout, and
+`put_artifact`, `attach` and the cache manifest in the registry. Each gives
+`Names::TIMBER`. `Names::ALL` lists that set first, as the one that timber
+writes, and `oci::write_at` tries it first, so a refusal of `put_copy` names
+the digest under it as the one that timber would write.
 
 ### 2. `+json` stands on the media types of JSON blobs alone
 
@@ -93,88 +79,53 @@ An artifact's config and an envelope are JSON blobs, so their media types
 end in `+json`. The index's, the artifact's and the cache manifest's are
 artifact types: they say what a manifest stands for, and its own media type,
 OCI's, already says that it is JSON. The envelope's one name serves as both,
-as today. No type takes a parameter
+as before. No type takes a parameter
 (`no-media-type-the-registry-profile-writes-carries-a-parameter`).
 
-The ecosystem stands inside the artifact type, before `.v1`. timber never
-reads the ecosystem from the type, so an ecosystem that holds a dot does no
-harm.
-
-### 3. Copying writes the form whose digest is asked
-
-The store seam gains `put_copy(manifest, digest)`. The layout and the
-registry write the manifest under each set of names in turn, in memory,
-and hold the one whose digest is the one asked. Where neither has it, the
-answer is refused with `Why::OtherBytes`, naming both digests, before
-anything is written. `copy.rs` uses it for each artifact and the index.
-The carry of a repository to another owner or name goes through it. The
-registry's own copies between its repositories (`hold`, `carry`) take the
-bytes as they are, and need nothing.
-
-It is a method that each store must have, with no default. A store that
-wraps another and forgets to pass it on would write the new form and fail
-only on a version of before. The compiler finds each one.
-
-- Not taken: the names kept in `IndexMeta` and `ArtifactMeta`. The config's
-  bytes are `ArtifactMeta`'s JSON, and a repeat publish compares two of
-  them, so a field there would reach far beyond the store.
-- Not taken: a store that hands out raw manifests. The seam's `read`
-  answers bytes or a manifest, and each caller would have to choose.
-
-### 4. How each read finds both
-
-- **The versions of a name** are tags in a registry and names in a layout.
-  Neither holds a type, so the list holds both as it is.
-- **A read by digest** asks whether the type is timber's, in three places:
-  `registry/mod.rs:1477` and `:1550`, and `layout/index.rs:57`. One function,
-  `is_timbers`, answers yes for both sets.
-- **The repositories that hold an index** come from its annotations
-  (`holders_of_index`), read by the index's own set.
-- **Attestations in a registry**: today the request names the type,
-  `referrers/<digest>?artifactType=…` (`registry/mod.rs:1669`), and a
-  registry may answer that type alone. Boomdrive Cloud's does
-  (`workers/registry/src/drive-registry.ts:678-680`). The request names no
-  type now, and timber picks its own from the answer, as it already does.
-  That is one request for both sets. A tag's list holds every type already.
-- **Attestations in a layout** are entries with a subject annotation, read
-  by the set of the entry's media type.
-- **Cache entries** go through `oci::cached`, which resolve, the listing
-  and the removal share. It knows both types. The moment is under OCI's own
-  annotation, which does not change.
-- **The index of the version before** is an annotation that `oci::named`
-  reads by the manifest's set.
-
-### 5. One envelope is held once
+### 3. One envelope is held once
 
 An envelope has its own digest, but its referrer has another under each set
-of names. So before attach pushes, it asks for the new referrer and then
-for that of before, by digest. Where either is held it answers held
-already, and lists that one in the referrers tag where a registry needs it.
-This costs one `HEAD` for each new attestation and repository. claims-of
-gives each envelope once, by the digest of its layer, for the case where an
-older and a newer timber both push one.
+of names. `attach` asks for the referrer under the names that it writes and
+then for the one of before, by digest, and answers held already for either.
 
-### 6. The proof that the form of before is right
+An index of before takes a new attestation under the new names, as any
+subject does. The referrers of one subject can be of both sets.
 
-Two tests hold digests that a published timber wrote: `PUT_BEFORE` in
-`oci.rs`, and the one in
+### 4. The proof that what was pushed before reads as made
+
+`crates/timber-command/tests/pushed_before/` holds the bytes that the timber
+of `84d49ec5f` writes for one version with a report on its index, and for one
+cache entry: one file for a layout and one for a registry. They were written
+before the code changed, and they never change. Each file holds every blob as
+text, so no formatter of the tree touches a byte that a digest is of. The
+tests load them and ask the store what a computer asks: the version by its
+name, its artifact and bytes, the report, and the cache entry with its moment.
+
+`PUT_BEFORE` in `oci.rs`, and the digest in
 `an_index_naming_neither_keeps_the_digest_it_had_before_indexes_named_them`
-in `layout/mod.rs`. Both stay, asked of the set of before. Each also gets
-the digest of the new form. `oci/published_reader.rs` never changes in what
-it copies; its test writes under the set of before, which is what the reader
-of `v0.28.0` meets.
+in `layout/mod.rs`, stay and are asked of the set of before.
+`oci/published_reader.rs` never changes in what it copies: the reader of
+`v0.28.0` reads the set of before alone.
+
+### 5. The cloud reads what this build writes
+
+`workers/registry/test/version-files.vector.ts` of boomdrive-cloud holds one
+version in each set as fixed text. A person or an agent runs that
+repository's reader over an index and an artifact's manifest that this build
+wrote, in a temporary folder. No task of moon can run it, since its code is
+another repository's.
 
 ## Migration Plan
 
 ### The order
 
-1. **The cloud reads both, in production.** Nothing depends on step 2.
-2. **timber's version with this change is published.** timber's own workflow
+1. **The cloud reads both, in production.**
+2. **Each computer of a drive runs a timber that reads both**, `v0.36.0` or
+   later. This comes before step 3 without exception. Every computer is
+   checked with `timber --version`.
+3. **timber's version with this change is published.** timber's own workflow
    runs `timber-action@v1`, which holds the older timber, so this version's
-   index has the names of before and every computer can install it.
-3. **Each computer takes that version**, in one Boomdrive set. This comes
-   before step 4 without exception. Every computer is checked with
-   `timber --version`.
+   index has the names of before. Each computer takes it, in any order.
 4. **timber-action pins that version, and `v1` moves to it.** From then on
    CI pushes the new names. It is the last step.
 
@@ -196,41 +147,23 @@ Registries need no step.
 - **The registry Worker and a new version**: the address of a public file
   answers 404.
 
-### While the computers move, in step 3
-
-An updated computer writes the new names at once. Its reports and moves
-reach the others through the drive's store, not the registry, so nothing
-waits. Until the last computer is done, no person runs `timber push`,
-`timber publish`, `timber rebuild`, or an install that keeps a public
-package for the first time, on an updated computer.
-
-One landing cannot close this gap. Two would: a first version of timber
-that reads both names and writes those of before, and a second that writes
-the new. The planner can split the change there: every task but the writing
-side of 1.1 and 2.2 goes into the first. The recommendation is one landing,
-since a person starts each of those four acts and there are few computers.
-
 ### Going back
 
-After step 4, a computer or an action that goes back to an older timber
-cannot read what was pushed since. So step 4 goes back only to a timber
-with this change.
+A computer or an action goes back only to a timber that reads both,
+`v0.36.0` or later. An older one cannot read what was pushed since.
+
+A publish that stopped after it named an artifact and before it named its
+version is finished by a timber that writes the same names. Under the other
+names its index has another digest, and the publish is refused, naming both.
+So no publish is left unfinished when step 4 moves `v1`.
 
 ### Each other repository's own file
 
 None is changed here.
 
-- **boomdrive-cloud**, step 1:
-  - `workers/registry/src/version-files.ts:24` and `:27`: the two
-    annotations become `dev.timber.ecosystem` and `dev.timber.name`, each
-    with its name of before beside it. `:82-85`, the filter in
-    `fileEntryOf`, matches an entry by one set or the other.
-  - `openspec/specs/public-files/spec.md:48`: the same two names.
-  - `workers/registry/test/versions.ts:21`, `:23`, `:24`, `:75`, `:76` and
-    `:81`: the forms its tests push, one of each set.
-  - Its `artifact_type` column and the referrers filter take any type, and
-    no count and no cleaning asks for one of timber's.
-- **boomdrive**, step 3: `flake.nix:299` and the node `timber` of
+- **boomdrive-cloud**, step 1: its main reads both since `e188a0697`
+  (`packages/store-tables/src/timber-names.ts`).
+- **boomdrive**, steps 2 and 3: the input `timber` of `flake.nix` and the node `timber` of
   `flake.lock` name the new version.
 - **timber-action**, step 4: `action/release.json:2-6`, the tag and the
   three digests. The workflows of the other repositories name `@v1` and do
@@ -238,38 +171,31 @@ None is changed here.
 
 ## What a builder checks again
 
-The code can move before the build. Check each of these at the head that
-the build starts from, and correct this design where one differs:
+The code can move before the build. Each of these holds at `84d49ec5f`:
 
-- the constants, and that no name was added since:
-  `grep -rnE 'vnd\.agentplot|io\.github\.agentplot' crates site openspec/specs`;
-- the three uses of `is_timbers`, the referrers request and `oci::cached`'s
-  callers (decision 4);
-- that `copy.rs` still reads and writes a manifest again (decision 3), and
-  who else calls `put_artifact` with a manifest that it read;
-- that a repeat publish keeps the held index and puts no artifact again
+- every name stands in `crates/timber-verify/src/index.rs`, in two sets, and
+  none was added since:
+  `grep -rnE 'vnd\.agentplot|io\.github\.agentplot' crates site openspec/specs`
+  finds, outside it, tests, the published reader's copy, the specs that this
+  change modifies and the site's page;
+- `is_timbers` has three uses, `registry/mod.rs:1477` and `:1554` and
+  `layout/index.rs:64`, and it, the referrers request, which names no type,
+  and `oci::cached` read both sets;
+- `copy.rs:116` and `:125` alone put a manifest that was read from a store,
+  through `put_copy`;
+- a repeat publish keeps the held index and puts no artifact again
   (`publish.rs`, `again`), so a version of before stays at its digest;
-- that `status` and a move read reports and chains from the drive's store
-  (`apply.rs`, `promotion.rs`, `kept`);
-- timber-action's pinned version, and boomdrive's;
-- whether `timber-signs-each-claim-under-a-type-that-stays` landed: the
+- `status` and a move read reports and chains from the drive's store;
+- timber-action's `v1` pins `v0.24.6`, and boomdrive's main pins `v0.24.4`;
+- `timber-signs-each-claim-under-a-type-that-stays` has not landed: the
   annotation `in-toto.io/predicate-type` holds the claim's type, which this
   change leaves alone;
-- that the new version of
-  `the-registry-profile-takes-one-repository-and-a-cache-manifest`,
-  `1555793adfd0`, is accepted. Until then the accepted `03e73882194c` spells
-  the two old types, and the later accepted
-  `the-tool-is-named-timber-and-its-family-boomdrive@60db57e938cf` gives the
-  new ones.
+- the claim `the-registry-profile-takes-one-repository-and-a-cache-manifest`
+  is accepted at `1555793adfd0`, with the new types.
 
 The harm to moon's cache was read in the code and not run.
 
 ## Risks / Trade-offs
 
-- [A registry answers the referrers of every tool] → timber reads each page
-  and keeps its own. A subject has few referrers.
-- [An index with an annotation that timber does not read cannot be copied]
-  → as today. The refusal now comes before anything of that index is
-  written.
 - [The names of before stay in the code] → in one constant, for as long as a
   registry holds a version pushed under them.
