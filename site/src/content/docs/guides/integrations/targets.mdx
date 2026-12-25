@@ -1157,7 +1157,7 @@ others:
 |---|---|
 | `api` | the address of Dash0's API, `https://` and a host, since the token is sent there |
 | `dataset` | the dataset's identifier: no whitespace, no `/`, not beginning `-` |
-| `credential` | optional where `github-actions` runs the release, the job's own token by the name `TIMBER_GITHUB_TOKEN` where it is not written; required elsewhere: the SecretSpec name, in the installation's store, of a token that may write the dataset |
+| `credential` | the SecretSpec name, in the installation's store, of a token that may write the dataset |
 | `dashboards` | one or more of the component's outputs whose files are dashboard files, each once |
 
 ```toml
@@ -1423,7 +1423,7 @@ The target reads three settings, and no others:
 
 | key | what |
 |---|---|
-| `credential` | the SecretSpec name of a token that may write the repository's releases: in a job, a variable that holds the job's own token, and elsewhere, a key that the installation's place holds |
+| `credential` | optional where `github-actions` runs the release, the job's own token by the name `TIMBER_GITHUB_TOKEN` where it is not written; required elsewhere: the SecretSpec name of a token that may write the repository's releases: in a job, a variable that holds the job's own token, and elsewhere, a key that the installation's place holds |
 | `files` | optional, `[]` where it is not written, for a release of notes alone; the component's outputs the release carries, each once |
 | `draft` | optional, `false` where it is not written; `true` for a GitHub Action's release, which an apply leaves a draft for a person to publish (see [An Action's release](#an-actions-release)) |
 
