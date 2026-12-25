@@ -1,4 +1,5 @@
 {
+  "format": "boomdrive-export/1",
   "store": "timber_d1",
   "class": "TimberStore",
   "events": [
