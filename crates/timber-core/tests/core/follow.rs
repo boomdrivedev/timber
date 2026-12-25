@@ -18,7 +18,7 @@ use timber_seams::{
 
 /// The identity the host signs promotions as, which the policy names
 /// for acceptance and promotion.
-const GATE: &str = "gate";
+pub(crate) const GATE: &str = "gate";
 
 /// The signer each channel an `after` makes lets claim a report.
 pub(crate) const DEPLOYER: &str = "deployer";

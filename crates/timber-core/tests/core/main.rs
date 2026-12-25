@@ -25,6 +25,7 @@ mod promotion;
 mod prune;
 mod publish;
 mod push;
+mod qualify;
 mod reading;
 mod record;
 mod render;

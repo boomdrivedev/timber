@@ -63,21 +63,20 @@ use std::collections::BTreeMap;
 use serde::{Serialize, Serializer};
 use timber_seams::{
     Act, Asker, Audience, Branch, ChannelId, ChannelName, Component, ComponentName, CredentialName,
-    Digest, Envelope, Fingerprint, Given, Held, Installation, InstallationName, InstallationReport,
-    Manifest, MemberId, Moved, Record, Revision, Running, Seam, SeamError, SeamResult, Seams,
-    SignerId, Source, Store, UnknownKey, Verified, Version, Why,
+    Digest, Fingerprint, Given, Held, Installation, InstallationName, InstallationReport, Manifest,
+    MemberId, Moved, Record, Revision, Running, Seam, SeamError, SeamResult, Seams, SignerId,
+    Source, Store, UnknownKey, Verified, Version, Why,
 };
 use timber_verify::checking::Versions;
 
 use crate::actions::takes_the_job_token;
-use crate::check::{self, promotion_of, Chained, Subject};
+use crate::check::{self, Chained, Subject};
 use crate::counted::{self, Waits};
 use crate::output_settings::{self, Revisions};
-use crate::promotion::{held, listed};
+use crate::promotion::{head_move, held, listed, HeadMove};
 use crate::{
     acted_reports, also, answer_json, chosen, newest_of, policy_at, reading, recorded, reporters,
-    AskedFor, History, Landed, Promotion, ReadInstallation, Refusing, Reported, Stated, Targets,
-    BOUND, LOCAL,
+    AskedFor, History, Landed, ReadInstallation, Refusing, Reported, Stated, Targets, BOUND, LOCAL,
 };
 use crate::{place, stored};
 
@@ -170,41 +169,17 @@ fn drive_store() -> Source {
     Source::new(Seam::DriveStore, BOUND)
 }
 
-/// The head of `channel`'s chain as the drive store holds it now: its
-/// envelope, the promotion it holds, and the promotion before it, none
-/// where the head is the chain's first; absent naming the channel where
+/// The move at the head of `channel`'s chain as the drive store holds it
+/// now; absent naming the channel where
 /// the drive store holds none, and unreadable naming the chain, with the
 /// drive store's words, where the drive store answered it as last read
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
 /// a-channels-head-is-read-from-its-chain).
-fn head_of(seams: &Seams, channel_id: &ChannelId) -> SeamResult<Head> {
+fn head_of(seams: &Seams, channel_id: &ChannelId) -> SeamResult<HeadMove> {
     let chain = held(seams.drive_store.as_ref(), channel_id)?;
-    let Some((envelope, before)) = chain.split_last() else {
-        return Err(SeamError::absent(
-            &drive_store(),
-            format!("head of the chain of {channel_id}"),
-        ));
-    };
-    let (promotion, revision) = check::move_of(channel_id, envelope)?;
-    Ok(Head {
-        promotion,
-        revision,
-        before: match before.last() {
-            Some(envelope) => Some(promotion_of(channel_id, envelope)?),
-            None => None,
-        },
-        envelope: envelope.clone(),
+    head_move(channel_id, &chain)?.ok_or_else(|| {
+        SeamError::absent(&drive_store(), format!("head of the chain of {channel_id}"))
     })
-}
-
-/// The head of a channel's chain, the move an apply runs: its envelope,
-/// its promotion and the revision its claim names, and the promotion
-/// before it in the chain.
-struct Head {
-    envelope: Envelope,
-    revision: Revision,
-    promotion: Promotion,
-    before: Option<Promotion>,
 }
 
 /// The installation `ask` names converged on its channel's head, in this

@@ -604,14 +604,14 @@ fn recording(
 /// the component, absent naming both where it lists none
 /// (a-channel-is-its-component-and-its-name), and its policy at the
 /// head, absent where none is declared for it.
-struct Found {
-    at_head: Landed,
-    component: Component,
-    listed: DeclaredChannel,
-    required: Required,
+pub(crate) struct Found {
+    pub at_head: Landed,
+    pub component: Component,
+    pub listed: DeclaredChannel,
+    pub required: Required,
 }
 
-fn found(
+pub(crate) fn found(
     seams: &Seams,
     history: &History,
     branch: &Branch,
@@ -1263,9 +1263,19 @@ pub fn mirror(seams: &Seams, channel: &ChannelId) -> SeamResult<Mirrored> {
 /// certificate named when its bundle was read, and no signer is reached
 /// to tell it (the-asker-of-a-promotion-is-a-signer-the-gate-verified).
 pub fn channel(drive_store: &dyn DriveStore, channel: &ChannelId) -> SeamResult<Channel> {
+    Ok(channel_and_head(drive_store, channel)?.0)
+}
+
+/// `channel` as [`channel`] answers it, and beside it the move at its
+/// chain's head as its signer made it, both from one read of the chain; no
+/// move where the chain is empty.
+pub(crate) fn channel_and_head(
+    drive_store: &dyn DriveStore,
+    channel: &ChannelId,
+) -> SeamResult<(Channel, Option<HeadMove>)> {
     let chain = match drive_store.chain(channel) {
         Ok(chain) => chain,
-        Err(SeamError::Absent(_)) => return Ok(Channel::Empty { read: Read::Source }),
+        Err(SeamError::Absent(_)) => return Ok((Channel::Empty { read: Read::Source }, None)),
         Err(not) => return Err(not),
     };
     let mut read = Vec::new();
@@ -1279,12 +1289,43 @@ pub fn channel(drive_store: &dyn DriveStore, channel: &ChannelId) -> SeamResult<
         }
         read.push((envelope.digest(), promotion));
     }
-    Ok(match read.last() {
+    let head = head_move(channel, &chain.claims)?;
+    let at = match read.last() {
         None => Channel::Empty { read: chain.read },
         Some((_, head)) => Channel::At {
             head: head.clone(),
             chain: read,
             read: chain.read,
         },
-    })
+    };
+    Ok((at, head))
+}
+
+/// The move at the head of a channel's chain: its envelope, its promotion
+/// as its signer made it, the revision its claim names, and the promotion
+/// before it in the chain, none where it is the first.
+pub(crate) struct HeadMove {
+    pub envelope: Envelope,
+    pub revision: Revision,
+    pub promotion: Promotion,
+    pub before: Option<Promotion>,
+}
+
+/// The move at the head of `claims`, the chain of `channel`, none where it
+/// holds none; unreadable naming the claim where one of the two read holds
+/// no promotion of timber's form.
+pub(crate) fn head_move(channel: &ChannelId, claims: &[Envelope]) -> SeamResult<Option<HeadMove>> {
+    let Some((envelope, before)) = claims.split_last() else {
+        return Ok(None);
+    };
+    let (promotion, revision) = check::move_of(channel, envelope)?;
+    Ok(Some(HeadMove {
+        promotion,
+        revision,
+        before: before
+            .last()
+            .map(|envelope| promotion_of(channel, envelope))
+            .transpose()?,
+        envelope: envelope.clone(),
+    }))
 }

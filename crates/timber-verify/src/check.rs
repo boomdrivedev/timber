@@ -869,11 +869,43 @@ pub struct Counted {
     pub claims: Vec<Digest>,
 }
 
+/// The place of a move in its channel's chain, as [`placed`] checks it: the
+/// channel as the policy lists it, the move's promotion and the revision
+/// that its claim names, and the promotion before it in the chain, none
+/// where it is the first.
+#[derive(Clone, Copy)]
+pub struct Placing<'a> {
+    pub listed: &'a DeclaredChannel,
+    pub promotion: &'a Promotion,
+    pub revision: &'a Revision,
+    pub before: Option<&'a Promotion>,
+}
+
+/// `moved` is where a move of its channel can be, checked in this order:
+/// from where the claim before it moved the channel to ([`moves_from`]),
+/// for a bound channel to a version its bound channel held ([`held_by`]),
+/// and to a version whose revision its claim names ([`names_revision`]),
+/// as `found`, asked once the two before hold, finds the version, which is
+/// the answer. [`head`] asks it of each move that is checked, and status of
+/// the move whose results it counts, so the two tell one place alike
+/// (a-channel-moves-only-from-the-version-it-is-at,
+/// a-channel-is-its-component-and-its-name,
+/// every-claim-names-its-revision-and-its-build).
+pub fn placed(
+    chains: &dyn Chains,
+    moved: &Placing<'_>,
+    found: &dyn Fn() -> SeamResult<Found>,
+) -> SeamResult<Found> {
+    moves_from(&moved.listed.channel, moved.before, moved.promotion)?;
+    held_by(chains, moved.listed, &moved.promotion.to.index)?;
+    let found = found()?;
+    names_revision(moved.revision, &found.revision)?;
+    Ok(found)
+}
+
 /// `head`, a move whose signer is told, checked as every check of a move
-/// checks it, in this order: made in the run its kind asks ([`ran`]), from
-/// where the claim before it moved the channel to ([`moves_from`]), for a
-/// bound channel to a version its bound channel held ([`held_by`]), to a
-/// version whose revision its claim names ([`names_revision`]) and whose
+/// checks it, in this order: made in the run its kind asks ([`ran`]), at a
+/// place in its chain that a move can be at ([`placed`]), to a version whose
 /// build record it asks ([`Judging::built_for`]), and the version judged
 /// against the claims each version requires and the channel's own, as of
 /// the moment the move names, a claim the move counted counting though its
@@ -890,10 +922,13 @@ pub struct Counted {
 pub fn head(checking: &Checking<'_>, head: &Head<'_>) -> SeamResult<Counted> {
     let (branch, promotion) = (head.at_head.branch(), head.promotion);
     ran(branch, head.asker, head.made)?;
-    moves_from(&head.listed.channel, head.before, promotion)?;
-    held_by(checking.chains, head.listed, &promotion.to.index)?;
-    let found = (head.found)()?;
-    names_revision(head.revision, &found.revision)?;
+    let moved = Placing {
+        listed: head.listed,
+        promotion,
+        revision: head.revision,
+        before: head.before,
+    };
+    let found = placed(checking.chains, &moved, head.found)?;
     let judging = Judging::read(
         checking,
         Reading {
