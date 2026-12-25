@@ -10,7 +10,7 @@ use timber_seams::{
     SeamError, SeamResult, Seams, Secrets, Source, Why, INSTALLATION_IN_STORE,
 };
 
-use crate::actions::in_github_actions;
+use crate::actions::in_ci;
 use crate::BOUND;
 
 /// `<component>-<installation>`, the component the one `channel` is of,
@@ -79,7 +79,7 @@ pub(crate) fn no_store(
     applied_by: Option<&AppliedBy>,
 ) -> SeamError {
     let of = named(channel, installation);
-    let run = if in_github_actions(applied_by) {
+    let run = if in_ci(applied_by) {
         IN_A_JOB
     } else {
         "run timber init on the machine that applies it"
@@ -89,8 +89,8 @@ pub(crate) fn no_store(
     ))
 }
 
-/// Where the setup of an installation that a job of `github-actions` runs
-/// is run.
+/// Where the setup of an installation that a job of a CI service runs is
+/// run.
 const IN_A_JOB: &str = "run timber init on a machine that is signed in to GitHub";
 
 /// The place of `installation`, as `secrets`, the policy's at the landed
@@ -111,7 +111,7 @@ pub(crate) fn checked(
     applied_by: Option<&AppliedBy>,
 ) -> SeamResult<Place> {
     let of = named(&installation.channel, &installation.name);
-    let in_a_job = in_github_actions(applied_by);
+    let in_a_job = in_ci(applied_by);
     let run = if in_a_job {
         IN_A_JOB
     } else {

@@ -115,7 +115,7 @@ fn a_github_release_has_no_key() {
     let [github] = answer.installations.as_slice() else {
         panic!("{answer:?}")
     };
-    assert!(github.in_github_actions());
+    assert_eq!(github.applied_by, in_ci());
     assert_eq!(
         github.credentials,
         Ok(Credentials {
@@ -197,7 +197,6 @@ fn two_keys_are_answered_in_order() {
     let answer = asked(&world).unwrap();
     let production = &answer.installations[0];
     assert_eq!(production.applied_by, kind);
-    assert!(!production.in_github_actions());
     assert_eq!(
         production.credentials,
         Ok(Credentials {

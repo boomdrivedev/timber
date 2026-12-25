@@ -14,7 +14,7 @@ use timber_seams::{
     AppliedBy, Branch, ComponentName, InstallationName, Revision, SeamResult, Seams, Secrets,
 };
 
-use crate::actions::{credentials_of, in_github_actions, Credentials};
+use crate::actions::{credentials_of, Credentials};
 use crate::place::{address_of, joined_name, one_of_each_joined_name};
 use crate::{declared, History, Landed, Targets};
 
@@ -39,13 +39,6 @@ pub struct SetupInstallation {
     pub applied_by: Option<AppliedBy>,
     pub address: Option<String>,
     pub credentials: SeamResult<Credentials>,
-}
-
-impl SetupInstallation {
-    /// Whether a job of `github-actions` runs its deploy.
-    pub fn in_github_actions(&self) -> bool {
-        in_github_actions(self.applied_by.as_ref())
-    }
 }
 
 /// Every installation of the policy at `revision`, the branch's landed

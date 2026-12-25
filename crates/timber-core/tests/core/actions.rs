@@ -8,7 +8,8 @@
 
 use serde_json::{json, Value};
 use timber_core::{
-    actions, written_from, ActionsAsk, ActionsWorkflow, Targets, WorkflowInstallation,
+    actions, installations_in_ci, written_from, ActionsAsk, ActionsWorkflow, InstallationRun,
+    Targets,
 };
 use timber_fakes::{FakeTarget, Fault, PolicyOp, Times};
 use timber_seams::{
@@ -523,9 +524,10 @@ fn actions_one_installations_credential() {
     let workflow = asked(&world).unwrap();
     assert_eq!(
         workflow.installations,
-        [WorkflowInstallation {
+        [InstallationRun {
             component: Some(ComponentName::new("flake")),
             name: InstallationName::new("cache-darwin"),
+            applied_by: in_ci().unwrap(),
             credentials: vec![CredentialName::of("CACHIX_BOOMDRIVE").unwrap()],
             job_token: vec![],
         }]
@@ -578,18 +580,20 @@ fn actions_two_installations_each_its_credentials() {
     assert_eq!(
         workflow.installations,
         [
-            WorkflowInstallation {
+            InstallationRun {
                 component: Some(ComponentName::new("api")),
                 name: InstallationName::new("preview"),
+                applied_by: in_ci().unwrap(),
                 credentials: vec![
                     CredentialName::of("AWS_STAGING").unwrap(),
                     CredentialName::of("CF_PRODUCTION").unwrap(),
                 ],
                 job_token: vec![],
             },
-            WorkflowInstallation {
+            InstallationRun {
                 component: Some(ComponentName::new("site")),
                 name: InstallationName::new("live"),
+                applied_by: in_ci().unwrap(),
                 credentials: vec![CredentialName::of("CF_PRODUCTION").unwrap()],
                 job_token: vec![],
             },
@@ -620,6 +624,39 @@ fn actions_an_installation_a_host_applies() {
         workflow.text
     );
     assert!(target.calls().is_empty(), "the target was asked");
+}
+
+// Requirement: The core gives the installations and what runs each one
+
+#[test]
+fn installations_in_ci_name_what_runs_each() {
+    let mut world = World::new();
+    naming(&mut world, "cloudflare", "live", &["CF_PRODUCTION"]);
+    let host = naming(&mut world, "dash0", "deneb", &["DASH0_DASHBOARDS"]);
+    let kind = Some(AppliedBy::Kind("timber/apply".into()));
+    let declared = vec![
+        installation(Some("site"), "live", "cloudflare", json!({}), in_ci()),
+        installation(Some("dashboards"), "deneb", "dash0", json!({}), kind),
+        installation(Some("api"), "preview", "cloudflare", json!({}), in_ci()),
+    ];
+    let seams = world.fakes.seams();
+    let given = installations_in_ci(declared, Targets::bound_in(&seams)).unwrap();
+    let named: Vec<(Option<&str>, &str, &AppliedBy)> = given
+        .iter()
+        .map(|run| {
+            let component = run.component.as_ref().map(ComponentName::as_str);
+            (component, run.name.as_str(), &run.applied_by)
+        })
+        .collect();
+    let service = AppliedBy::Ci("github-actions".into());
+    assert_eq!(
+        named,
+        [
+            (Some("api"), "preview", &service),
+            (Some("site"), "live", &service),
+        ]
+    );
+    assert!(host.calls().is_empty(), "the host's target was asked");
 }
 
 /// The GitHub release target's profile, as an installation's table names
@@ -653,9 +690,10 @@ fn actions_a_github_releases_credential() {
     let workflow = asked(&world).unwrap();
     assert_eq!(
         workflow.installations,
-        [WorkflowInstallation {
+        [InstallationRun {
             component: Some(ComponentName::new("timber")),
             name: InstallationName::new("github"),
+            applied_by: in_ci().unwrap(),
             credentials: vec![],
             job_token: vec![CredentialName::of("TIMBER_RELEASES").unwrap()],
         }]

@@ -26,8 +26,11 @@ use std::path::Path;
 use clap::{Args, Subcommand};
 use serde::Serialize;
 use serde_json::{json, Value};
-use timber_core::{actions, answer_json, ActionsAsk, WorkflowInstallation, WORKFLOW};
-use timber_seams::{Branch, Seam, SeamError, SeamResult, Source, Why};
+use timber_core::{actions, answer_json, ActionsAsk, InstallationRun, WORKFLOW};
+use timber_seams::{
+    Branch, ComponentName, CredentialName, InstallationName, Seam, SeamError, SeamResult, Source,
+    Why,
+};
 
 use crate::{render, Binding};
 use reading::{Differs, Reading};
@@ -80,6 +83,28 @@ pub struct Initialized {
     pub written: bool,
     pub branch: Branch,
     pub installations: Vec<WorkflowInstallation>,
+}
+
+/// One installation applied in CI as the command answers it: the keys that
+/// its own place holds, and each credential that the job gives as its own
+/// token.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct WorkflowInstallation {
+    pub component: Option<ComponentName>,
+    pub name: InstallationName,
+    pub credentials: Vec<CredentialName>,
+    pub job_token: Vec<CredentialName>,
+}
+
+impl From<InstallationRun> for WorkflowInstallation {
+    fn from(run: InstallationRun) -> Self {
+        WorkflowInstallation {
+            component: run.component,
+            name: run.name,
+            credentials: run.credentials,
+            job_token: run.job_token,
+        }
+    }
 }
 
 /// What the command did, or the file it left because it differs.
@@ -162,7 +187,7 @@ fn ask(args: &ActionsArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResu
         path: WORKFLOW.into(),
         written,
         branch: workflow.branch,
-        installations: workflow.installations,
+        installations: workflow.installations.into_iter().map(Into::into).collect(),
     }))
 }
 
@@ -190,7 +215,7 @@ fn installation_words(installation: &WorkflowInstallation) -> String {
         Some(component) => format!("{} of {component}", installation.name),
         None => installation.name.to_string(),
     };
-    let listed = |names: &[timber_seams::CredentialName]| -> String {
+    let listed = |names: &[CredentialName]| -> String {
         let names: Vec<&str> = names.iter().map(|name| name.as_str()).collect();
         match names.as_slice() {
             [first @ .., last] if !first.is_empty() => format!("{} and {last}", first.join(", ")),

@@ -24,7 +24,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use timber_core::{ACTION_REPOSITORY, GITHUB_ACTIONS, WORKFLOW};
+use timber_core::{ACTION_REPOSITORY, WORKFLOW};
 use timber_seams::{
     AppliedBy, DeclaredInstallation, NamedSigner, Seam, SeamError, SeamResult, Source,
 };
@@ -33,6 +33,7 @@ use yaml_rust2::{Yaml, YamlLoader};
 use super::release::{key, listed, signs_as_timber_yml, workflow_path, Broken};
 use super::scripts::{commands, runs_by, Start};
 use crate::profiles::policy::file::in_working_tree;
+use crate::profiles::workflow::github::GITHUB_ACTIONS;
 
 /// The folder GitHub reads a repository's workflows from.
 pub const WORKFLOWS: &str = ".github/workflows";

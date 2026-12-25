@@ -47,10 +47,6 @@ use crate::Targets;
 /// Where the workflow is written, under the checkout's root.
 pub const WORKFLOW: &str = ".github/workflows/timber.yml";
 
-/// The CI service whose installations' applies this workflow runs: the
-/// cloud dispatches this job for them alone.
-pub const GITHUB_ACTIONS: &str = "github-actions";
-
 /// timber's action, the job's one step
 /// (timber-runs-in-a-ci-job-by-its-own-action), at its major version
 /// where the policy names no commit of it.
@@ -66,15 +62,16 @@ pub struct ActionsAsk {
     pub branch: Branch,
 }
 
-/// One installation whose apply runs in `github-actions`, of its
-/// component where it is one's, and the credentials its target names,
-/// each once in order by name: in `credentials`, each key that its place
-/// holds; in `job_token`, each that the job gives as its own token, a
-/// `github_release` target's; none where it names no target.
+/// One installation that a CI service runs, of its component where it is
+/// one's; what runs it; and the credentials its target names, each once in
+/// order by name: in `credentials`, each key that its place holds; in
+/// `job_token`, each that what runs it gives, as the target says; none
+/// where it names no target.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct WorkflowInstallation {
+pub struct InstallationRun {
     pub component: Option<ComponentName>,
     pub name: InstallationName,
+    pub applied_by: AppliedBy,
     pub credentials: Vec<CredentialName>,
     pub job_token: Vec<CredentialName>,
 }
@@ -92,7 +89,7 @@ pub struct ActionsWorkflow {
     pub branch: Branch,
     pub branches: Vec<BranchPattern>,
     pub action: Option<ActionCommit>,
-    pub installations: Vec<WorkflowInstallation>,
+    pub installations: Vec<InstallationRun>,
     pub text: String,
 }
 
@@ -101,7 +98,7 @@ pub struct ActionsWorkflow {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WrittenWorkflow {
     pub branches: Vec<BranchPattern>,
-    pub installations: Vec<WorkflowInstallation>,
+    pub installations: Vec<InstallationRun>,
     pub text: String,
 }
 
@@ -163,25 +160,7 @@ pub fn written_from(
     branches.sort_by(|a, b| a.prefix().cmp(b.prefix()));
     branches.dedup_by(|a, b| a.prefix() == b.prefix());
 
-    let mut in_ci: Vec<_> = declared
-        .into_iter()
-        .filter(|declared| in_github_actions(declared.applied_by.as_ref()))
-        .collect();
-    in_ci.sort_by(|a, b| (&a.channel.component, &a.name).cmp(&(&b.channel.component, &b.name)));
-    one_of_each_joined_name(&in_ci)?;
-
-    let mut installations = Vec::with_capacity(in_ci.len());
-    for declared in in_ci {
-        let component = declared.channel.component.clone();
-        let name = declared.name.clone();
-        let Credentials { keys, job_token } = credentials_of(targets, declared)?;
-        installations.push(WorkflowInstallation {
-            component,
-            name,
-            credentials: keys,
-            job_token,
-        });
-    }
+    let installations = installations_in_ci(declared, targets)?;
 
     let mut job_token: Vec<CredentialName> = installations
         .iter()
@@ -198,6 +177,45 @@ pub fn written_from(
     })
 }
 
+/// Each of `declared` that a CI service runs, by component and then name,
+/// with what runs it and the credentials its target answers, the target
+/// found among `targets` as an apply finds it. A refused, unreadable or
+/// absent answer of a target is the answer, and no target after it is
+/// asked. Two of them whose component and name join into one name, whatever
+/// its case, are refused naming each and the name, before any target is
+/// asked: each has a place of its own by the joined name. An installation
+/// that no CI service runs is not among them, and its target is asked
+/// nothing.
+pub fn installations_in_ci(
+    declared: Vec<DeclaredInstallation>,
+    targets: Targets<'_>,
+) -> SeamResult<Vec<InstallationRun>> {
+    let mut run: Vec<_> = declared
+        .into_iter()
+        .filter(|declared| in_ci(declared.applied_by.as_ref()))
+        .collect();
+    run.sort_by(|a, b| (&a.channel.component, &a.name).cmp(&(&b.channel.component, &b.name)));
+    one_of_each_joined_name(&run)?;
+
+    let mut installations = Vec::with_capacity(run.len());
+    for declared in run {
+        let Some(applied_by) = declared.applied_by.clone() else {
+            continue;
+        };
+        let component = declared.channel.component.clone();
+        let name = declared.name.clone();
+        let Credentials { keys, job_token } = credentials_of(targets, declared)?;
+        installations.push(InstallationRun {
+            component,
+            name,
+            applied_by,
+            credentials: keys,
+            job_token,
+        });
+    }
+    Ok(installations)
+}
+
 /// The credentials an installation's target names, each once in order by
 /// name, parted into its keys and the job's own token.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -206,10 +224,9 @@ pub struct Credentials {
     pub job_token: Vec<CredentialName>,
 }
 
-/// Whether a job of `github-actions` runs the deploy that `applied_by`
-/// runs.
-pub(crate) fn in_github_actions(applied_by: Option<&AppliedBy>) -> bool {
-    matches!(applied_by, Some(AppliedBy::Ci(ci)) if ci == GITHUB_ACTIONS)
+/// Whether a CI service runs what `applied_by` runs.
+pub(crate) fn in_ci(applied_by: Option<&AppliedBy>) -> bool {
+    matches!(applied_by, Some(AppliedBy::Ci(_)))
 }
 
 /// Whether `names`, the credentials that `target` answers for an
