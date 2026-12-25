@@ -17,7 +17,7 @@ use std::path::Path;
 
 use clap::Args;
 use timber_core::{prune, Fate, PruneAsk, Pruned};
-use timber_seams::{Branch, BuildId, Read, SeamError, SeamResult};
+use timber_seams::{Branch, BuildId, SeamError, SeamResult};
 
 use crate::commands::now;
 use crate::{render, Binding};
@@ -81,8 +81,7 @@ fn worst(entries: &[(BuildId, SeamResult<Fate>)]) -> i32 {
 }
 
 /// The branch, the revision and the keeping time, a line of each branch's
-/// newest landing, saying when the landings were fetched and the remote's
-/// words where they were read as last fetched, then a line per entry:
+/// newest landing, then a line per entry:
 /// removed with its push moment, gone already, kept until its time
 /// passes, kept named by the newest landing of each branch that names
 /// it, or why not.
@@ -103,12 +102,6 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Pruned>) -> io::Result<()> {
             "written"
         }
     )?;
-    if let Read::Kept { at, said } = &pruned.read {
-        writeln!(out, "newest landings as last fetched {}", render::utc(*at))?;
-        for line in said.lines() {
-            writeln!(out, "  {line}")?;
-        }
-    }
     if pruned.landings.is_empty() {
         writeln!(out, "no branch has a newest landing")?;
     }
@@ -187,7 +180,6 @@ mod tests {
                     revision: Revision::new("4f2a9c1"),
                 },
             ],
-            read: Read::Source,
             unknown_keys: vec![],
             entries,
         };

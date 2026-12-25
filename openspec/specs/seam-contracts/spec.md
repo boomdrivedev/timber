@@ -2256,6 +2256,25 @@ SHALL not be answered.
 - **WHEN** the landing has landed nothing, and newest is asked
 - **THEN** it answers no branch, which is neither absent nor unreadable
 
+### Requirement: The cache is kept only by landings read from their source
+
+The landing MAY answer newest and verdicts-of from its copy as last
+fetched, saying so. What names the cache entries to keep or carry SHALL
+take neither answer so read, and SHALL answer unreadable with the
+remote's words and when the copy was fetched (77,
+`each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store`).
+With no remote bound, the repository itself is the source.
+
+#### Scenario: Newest answered from the copy
+
+- **WHEN** newest is answered from the copy, and the entries that the newest landings name are asked for
+- **THEN** the answer is unreadable with the remote's words and the time of the copy, and no verdicts are asked
+
+#### Scenario: Verdicts answered from the copy
+
+- **WHEN** newest is answered from the remote, and the verdicts of one of its revisions from the copy
+- **THEN** the answer is unreadable, naming that revision, with the remote's words and the time of the copy
+
 ### Requirement: The policy answers where a repository's keys are
 
 The policy SHALL answer, for a landed revision, the address where the

@@ -10,7 +10,7 @@
 //! the keeping time the policy gives at a landed revision has passed
 //! since its push, but each that a passing verdict of a branch's newest
 //! landing names, however old, reads those landings before the store,
-//! and removes nothing accepted or released, no record of a claimed
+//! removes nothing where they were read as last fetched, and removes nothing accepted or released, no record of a claimed
 //! version and no drive store
 //! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed,
 //! each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store,
@@ -19,7 +19,8 @@
 //! the carry after a move of the store, which puts each entry a branch's
 //! newest landing names into the store bound from the store the newest
 //! record names, reading that store only for an entry the bound store
-//! lacks
+//! lacks, and carries nothing where those landings were read as last
+//! fetched
 //! (each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store).
 
 use timber_core::{
@@ -162,6 +163,12 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             run: prune_reads_the_newest_landings_before_the_store,
         },
         Scenario {
+            name: "a prune whose landings are read as last fetched",
+            plays: None,
+            cites: &[145, 54, 77],
+            run: a_prune_whose_landings_are_read_as_last_fetched,
+        },
+        Scenario {
             name: "a move carries each entry a newest landing names",
             plays: None,
             cites: &[52, 16, 58],
@@ -184,6 +191,18 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             plays: None,
             cites: &[52, 16, 58],
             run: a_store_left_that_cannot_be_read,
+        },
+        Scenario {
+            name: "a move whose landings are read as last fetched",
+            plays: None,
+            cites: &[52, 58, 77],
+            run: a_move_whose_landings_are_read_as_last_fetched,
+        },
+        Scenario {
+            name: "one landing's verdicts read as last fetched",
+            plays: None,
+            cites: &[52, 145, 77],
+            run: one_landings_verdicts_read_as_last_fetched,
         },
     ]
 }
@@ -1506,4 +1525,162 @@ fn a_store_left_that_cannot_be_read(world: &FakeWorld) {
         Some(FIRST),
         "the newest publish names another store than the store left"
     );
+}
+
+/// The words the landing's remote fails with.
+const HUNG_UP: &str = "remote hung up";
+
+/// `bolt/x`, which sorts before `main`, landed with a passing verdict on
+/// a build of its own; the verdict.
+fn bolt_lands(world: &FakeWorld) -> Verdict {
+    let revision = Revision::new(format!("{:040x}", 0xb0172));
+    let build = BuildId::new("bolt-site");
+    let verdict = world.verdict(&revision, "site:make", &build, Outcome::Pass, LANDING);
+    world.fakes.landing.land(&Branch::new("bolt/x"), &revision);
+    world.fakes.landing.verdict(&revision, verdict.clone());
+    verdict
+}
+
+/// `answer` is unreadable for the landing, with its remote's words and
+/// the time of its copy.
+fn as_last_fetched<T: std::fmt::Debug>(answer: SeamResult<T>) {
+    assert!(
+        matches!(&answer, Err(SeamError::Unreadable(u))
+            if u.source.seam == timber_seams::Seam::Landing
+                && u.said.as_deref() == Some(HUNG_UP)
+                && u.what.contains(&timber_seams::utc(timber_fakes::NOW))),
+        "landings read as last fetched were acted on: {answer:?}"
+    );
+}
+
+/// Prune at the head ends as [`as_last_fetched`] says, the store asked
+/// nothing.
+fn prune_removes_nothing(world: &FakeWorld) {
+    let since = world.fakes.store.calls().len();
+    let ask = PruneAsk {
+        branch: world.main.clone(),
+        revision: world.head.clone(),
+        now: NOW,
+    };
+    as_last_fetched(prune(&world.seams(), &world.history(), &ask));
+    let asked: Vec<StoreOp> = world.fakes.store.calls()[since..]
+        .iter()
+        .map(|c| c.op)
+        .collect();
+    assert!(asked.is_empty(), "prune asked the store {asked:?}");
+}
+
+/// The publish of the head ends as [`as_last_fetched`] says: neither the
+/// bound store nor `left` is asked for an entry, no tag is claimed, and
+/// the newest publish recorded still names the store left.
+fn publish_carries_nothing(world: &FakeWorld, left: &FakeStore) {
+    let held = world.fakes.store.contents();
+    let since = (world.fakes.store.calls().len(), left.calls().len());
+    let tags = (world.repo().tags(), world.shared().tags());
+    as_last_fetched(world.publish(&world.ask(&world.head)));
+    assert!(
+        !world.fakes.store.calls()[since.0..]
+            .iter()
+            .any(|c| c.given.to_string().contains("cache/")),
+        "the bound store was asked for an entry"
+    );
+    assert_eq!(left.calls().len(), since.1, "the store left was asked");
+    assert_eq!(world.fakes.store.contents(), held, "something was carried");
+    assert_eq!(
+        (world.repo().tags(), world.shared().tags()),
+        tags,
+        "a tag was claimed"
+    );
+    let publishes = ok(
+        timber_seams::DriveStore::published(&world.fakes.drive_store, None),
+        "the publishes",
+    );
+    assert_eq!(
+        publishes.last().map(|p| p.store.profile.as_str()),
+        Some(FIRST),
+        "a publish was recorded"
+    );
+}
+
+/// `bolt/x` landed after the landing last answered, a passing verdict
+/// naming an entry past its time, and the remote then does not answer:
+/// prune answers that, and removes neither that entry nor any other; once
+/// the remote answers, the entry is kept, named by `bolt/x`
+/// (each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store).
+fn a_prune_whose_landings_are_read_as_last_fetched(world: &FakeWorld) {
+    let old = NOW - 31 * DAY;
+    pushed_at(world, Some(old), Some(old));
+    ok(
+        timber_seams::Landing::newest(&world.fakes.landing),
+        "the newest landings",
+    );
+    let bolts = bolt_lands(world);
+    world.pushed(std::slice::from_ref(&bolts));
+    world.fakes.store.pushed(&bolts.build, Some(old));
+    world.fakes.landing.unreachable(HUNG_UP);
+
+    prune_removes_nothing(world);
+    assert_eq!(listed(world).len(), 3, "an entry was removed");
+
+    world.fakes.landing.reachable();
+    let pruned = pruned(world, &world.head);
+    assert!(
+        matches!(fate(&pruned, &bolts.build), Ok(Fate::Named { .. })),
+        "the entry bolt/x's newest landing names was not kept: {pruned:?}"
+    );
+    assert_eq!(listed(world), [bolts.build], "the store lists otherwise");
+}
+
+/// The store moved, `bolt/x` landed after the landing last answered, and
+/// the remote then does not answer: the publish answers that, carries
+/// nothing and records nothing; the next, once the remote answers, carries
+/// every entry, `bolt/x`'s among them
+/// (each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store).
+fn a_move_whose_landings_are_read_as_last_fetched(world: &FakeWorld) {
+    let (left, site, server) = moved_from_first(world);
+    ok(
+        timber_seams::Landing::newest(&world.fakes.landing),
+        "the newest landings",
+    );
+    let bolts = bolt_lands(world);
+    world.pushed_into(&left, std::slice::from_ref(&bolts));
+    world.fakes.landing.unreachable(HUNG_UP);
+
+    publish_carries_nothing(world, &left);
+
+    world.fakes.landing.reachable();
+    let publish = ok(world.publish(&world.ask(&world.head)), "the publish");
+    let moved = publish.moved.expect("the next publish read no move");
+    for build in [&site, &server, &bolts.build] {
+        assert!(
+            moved
+                .entries
+                .iter()
+                .any(|(b, e)| b == build && matches!(e, MovedEntry::Carried { .. })),
+            "{build} was not carried: {moved:?}"
+        );
+    }
+}
+
+/// The remote answers the newest landings and the verdicts of `bolt/x`'s,
+/// and then no longer, so the verdicts of `main`'s alone are read as last
+/// fetched: prune removes nothing, and a publish after a move carries and
+/// records nothing
+/// (each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store).
+fn one_landings_verdicts_read_as_last_fetched(world: &FakeWorld) {
+    let (left, _, _) = moved_from_first(world);
+    bolt_lands(world);
+    let landing = &world.fakes.landing;
+    let old = BuildId::new("old-site");
+    let entry = world.verdict(&world.head, "site:make", &old, Outcome::Pass, LANDING);
+    world.pushed(&[entry]);
+    world.fakes.store.pushed(&old, None);
+
+    landing.unreachable_after(LandingOp::VerdictsOf, HUNG_UP);
+    prune_removes_nothing(world);
+    assert_eq!(listed(world), [old], "an entry was removed");
+
+    landing.reachable();
+    landing.unreachable_after(LandingOp::VerdictsOf, HUNG_UP);
+    publish_carries_nothing(world, &left);
 }

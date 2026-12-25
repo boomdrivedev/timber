@@ -62,13 +62,15 @@ impl Held {
 }
 
 /// What the landing holds; its copy, what it held when it last answered
-/// and when, by the fakes' clock, [`NOW`]; and the words it answers with
-/// once unreachable.
+/// and when, by the fakes' clock, [`NOW`]; the words it answers with
+/// once unreachable; and the operation whose next answer from the remote
+/// is the last, with the words it is unreachable with from then on.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LandingState {
     held: Held,
     copy: Option<(Held, u64)>,
     unreachable: Option<String>,
+    unreachable_after: Option<(LandingOp, String)>,
 }
 
 impl LandingState {
@@ -78,6 +80,7 @@ impl LandingState {
     /// never answered.
     fn read<T>(
         &mut self,
+        op: LandingOp,
         source: &Source,
         what: String,
         answer: impl Fn(&Held) -> T,
@@ -85,6 +88,9 @@ impl LandingState {
         match (&self.unreachable, &self.copy) {
             (None, _) => {
                 self.copy = Some((self.held.clone(), NOW));
+                if let Some((_, words)) = self.unreachable_after.take_if(|(last, _)| *last == op) {
+                    self.unreachable = Some(words);
+                }
                 Ok((answer(&self.held), Read::Source))
             }
             (Some(words), Some((copy, at))) => Ok((
@@ -159,6 +165,21 @@ impl FakeLanding {
     pub fn unreachable(&self, words: impl Into<String>) {
         self.state().unreachable = Some(words.into());
     }
+
+    /// The landing's remote answers the next asking of `op`, and then no
+    /// longer answers, for `words`, as [`FakeLanding::unreachable`] says:
+    /// a remote that fails between two reads of one act.
+    pub fn unreachable_after(&self, op: LandingOp, words: impl Into<String>) {
+        self.state().unreachable_after = Some((op, words.into()));
+    }
+
+    /// The landing's remote answers again: every question is answered
+    /// from what the landing holds.
+    pub fn reachable(&self) {
+        let mut state = self.state();
+        state.unreachable = None;
+        state.unreachable_after = None;
+    }
 }
 
 impl Landing for FakeLanding {
@@ -166,7 +187,9 @@ impl Landing for FakeLanding {
         let given = json!({ "branch": branch, "revision": revision });
         let what = format!("branch {branch}");
         self.ask(LandingOp::Landed, given, what.clone(), |s, source| {
-            let (landed, read) = s.read(source, what, |h| h.landed(branch, revision))?;
+            let (landed, read) = s.read(LandingOp::Landed, source, what, |h| {
+                h.landed(branch, revision)
+            })?;
             Ok(IsLanded {
                 landed: landed.is_some(),
                 judging: landed.flatten(),
@@ -179,7 +202,9 @@ impl Landing for FakeLanding {
         let given = json!({ "revision": revision });
         let what = format!("the verdicts of {revision}");
         self.ask(LandingOp::VerdictsOf, given, what.clone(), |s, source| {
-            let (verdicts, read) = s.read(source, what, |h| h.verdicts(revision))?;
+            let (verdicts, read) = s.read(LandingOp::VerdictsOf, source, what, |h| {
+                h.verdicts(revision)
+            })?;
             Ok(Verdicts { verdicts, read })
         })
     }
@@ -187,7 +212,7 @@ impl Landing for FakeLanding {
     fn newest(&self) -> SeamResult<Newest> {
         let what = "each branch's newest landing".to_string();
         self.ask(LandingOp::Newest, json!({}), what.clone(), |s, source| {
-            let (landings, read) = s.read(source, what, Held::newest)?;
+            let (landings, read) = s.read(LandingOp::Newest, source, what, Held::newest)?;
             Ok(Newest { landings, read })
         })
     }
@@ -247,6 +272,28 @@ mod tests {
                 }
             }
         );
+    }
+
+    /// The remote answers newest and then no longer: the verdicts are
+    /// answered from the copy; once it answers again, a revision landed
+    /// meanwhile is answered from the landing itself.
+    #[test]
+    fn the_fake_landing_cut_off_after_one_answer_and_back() {
+        let landing = landed();
+        landing.unreachable_after(LandingOp::Newest, "remote hung up");
+        assert!(answer(&landing, "4f2a9c1").landed);
+        assert_eq!(landing.newest().unwrap().read, Read::Source);
+        let kept = Read::Kept {
+            at: NOW,
+            said: "remote hung up".into(),
+        };
+        let of = Revision::new("7b0e3d9");
+        assert_eq!(landing.verdicts_of(&of).unwrap().read, kept);
+        landing.land(&Branch::new("main"), &Revision::new("b0172a"));
+        assert!(!answer(&landing, "b0172a").landed);
+        landing.reachable();
+        assert!(answer(&landing, "b0172a").landed);
+        assert_eq!(landing.newest().unwrap().read, Read::Source);
     }
 
     fn answer(landing: &FakeLanding, revision: &str) -> IsLanded {

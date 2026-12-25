@@ -9,8 +9,8 @@
 //! time, read from the policy at that revision, and nothing is removed
 //! while it is not known; then each branch's newest landing and the
 //! verdicts of each, read through [`named`], and the store asked nothing
-//! while they cannot be read; then the store's cache entries, each
-//! answered on its own: an entry the store could not read carried as
+//! while they cannot be read from the landing's source; then the store's
+//! cache entries, each answered on its own: an entry the store could not read carried as
 //! answered and never removed, an entry whose build identity a passing
 //! verdict of a branch's newest landing names kept naming each such
 //! branch, an entry with no push moment removed, since it was pushed
@@ -36,8 +36,7 @@
 use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
-    Branch, BuildId, Keeping, NewestLanding, Read, Revision, SeamError, SeamResult, Seams,
-    UnknownKey,
+    Branch, BuildId, Keeping, NewestLanding, Revision, SeamError, SeamResult, Seams, UnknownKey,
 };
 
 use crate::{answer_json, named, AskedPolicy, History, Landed};
@@ -80,8 +79,8 @@ pub enum Fate {
 }
 
 /// What a prune answers: the branch, the landed revision and the
-/// keeping time read there, each branch's newest landing it kept by and
-/// how those were read, and each entry the store listed, in its order,
+/// keeping time read there, each branch's newest landing it kept by, read
+/// from the landing's source, and each entry the store listed, in its order,
 /// with its own answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pruned {
@@ -89,7 +88,6 @@ pub struct Pruned {
     pub revision: Revision,
     pub keeping: Keeping,
     pub landings: Vec<NewestLanding>,
-    pub read: Read,
     /// Each key that timber does not know and that the policy of an
     /// older revision was read without
     /// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
@@ -117,7 +115,6 @@ impl Serialize for Pruned {
             "revision": self.revision,
             "keeping": self.keeping,
             "landings": self.landings,
-            "read": self.read,
             "entries": entries_json(&self.entries),
         });
         if !self.unknown_keys.is_empty() {
@@ -133,8 +130,8 @@ impl Serialize for Pruned {
 /// names, kept however old, as the module says; refused naming the branch
 /// and the revision where the branch has not landed it, and the policy's,
 /// the landing's or the store's own answer where the keeping time, the
-/// newest landings and their verdicts, or the listing cannot be had,
-/// nothing removed and, but for the listing, the store asked nothing
+/// newest landings and their verdicts from its source, or the listing
+/// cannot be had, nothing removed and, but for the listing, the store asked nothing
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed,
 /// each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store).
 pub fn prune(seams: &Seams, history: &History, ask: &PruneAsk) -> SeamResult<Pruned> {
@@ -177,7 +174,6 @@ pub fn prune(seams: &Seams, history: &History, ask: &PruneAsk) -> SeamResult<Pru
         revision: landed.revision().clone(),
         keeping,
         landings: named.newest(),
-        read: named.read,
         unknown_keys,
         entries,
     })

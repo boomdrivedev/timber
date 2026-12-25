@@ -1044,6 +1044,31 @@ store left and the next publish carries again (58, 59).
 - **WHEN** a carry is refused after it carried one of two entries, the store left then answers, and the next publish runs
 - **THEN** the first entry is answered held already, the second carried, and the version published
 
+### Requirement: A carry acts on no landing read as last fetched
+
+Where the store moved and the landing answers the newest landings, or
+the verdicts of any one of them, from its copy as last fetched, the
+publish SHALL answer unreadable with the remote's words and when the
+copy was fetched, before the carry asks either store. No tag SHALL be
+claimed and no publish recorded, so the next publish carries again (52,
+77,
+`each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store`).
+
+#### Scenario: A branch landed since the copy
+
+- **WHEN** the newest record names `first`, the publish binds `second`, `bolt/x` lands after the landing last answered, and the remote then does not answer
+- **THEN** the publish answers unreadable with the remote's words, `second` holds no entry, and the newest record still names `first`
+
+#### Scenario: The next publish once the remote answers
+
+- **WHEN** a carry ended so, the remote then answers, and the next publish runs
+- **THEN** it carries every entry the newest landings name, `bolt/x`'s among them
+
+#### Scenario: One revision's verdicts from the copy after a move
+
+- **WHEN** the newest landings are read from the remote, and the verdicts of one of them from the copy
+- **THEN** the publish answers unreadable with the remote's words, and nothing is carried or recorded
+
 ### Requirement: A publish answers the cache entries it carried
 
 A publish's answer SHALL name the store left and the store bound, and

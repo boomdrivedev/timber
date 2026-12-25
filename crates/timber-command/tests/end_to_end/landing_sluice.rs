@@ -18,9 +18,14 @@ use scratch::recorder::{remote_file, Ran, Recorder};
 use scratch::{git_fails, moon_hash, moon_workspace, Scratch, Task, MAIN};
 use timber_command::profiles::landing::sluice::{as_written, Sluice};
 use timber_conformance::seams::landing::{self, LandingRig, Recorded};
+use timber_conformance::world::{history_at, FakeWorld};
 use timber_conformance::{run, Rig};
+use timber_core::{cache_name, prune, publish, Fate, MovedEntry, PruneAsk};
+use timber_fakes::FakeStore;
 use timber_seams::{
-    Branch, IsLanded, Landing, NewestLanding, Outcome, Read, Revision, SeamError, Verdict,
+    Branch, BuildId, Check, ComponentName, Digest, DriveStore, IsLanded, Landing, NewestLanding,
+    Outcome, Read, Record, Revision, Seam, SeamError, Seams, SignerId, Source, Store, Verdict,
+    Version,
 };
 
 const SYSTEM: &str = "linux-x64";
@@ -584,6 +589,103 @@ fn newest_as_last_fetched_holds_every_branch_or_is_unreadable() {
     assert!(
         matches!(partial, Err(SeamError::Unreadable(_))),
         "{partial:?}"
+    );
+}
+
+/// `bolt/x` landed after timber last read the remote, which is then gone:
+/// prune removes nothing, and the publish after a move of the store
+/// carries and records nothing, each with git's words; once the remote is
+/// back, the publish carries `bolt/x`'s entry with `main`'s, and prune
+/// keeps it
+/// (each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store).
+#[test]
+fn nothing_is_carried_or_pruned_by_landings_as_last_fetched() {
+    const FIRST: &str = "first";
+    let rig = SluiceRig::new();
+    let passed = |build: &str| Recorded {
+        check: Check::new("site:make"),
+        build: BuildId::new(build),
+        outcome: Outcome::Pass,
+        signer: SignerId::new("box"),
+    };
+    let (mains, bolts) = ("a".repeat(64), "b".repeat(64));
+    let landed = rig.landed(&[passed(&mains)]);
+    let world = FakeWorld::new();
+    let seams = || Seams {
+        landing: Box::new(rig.landing.clone()),
+        ..world.seams()
+    };
+    let history = history_at(&rig.scratch.repo.path).unwrap();
+    let left = world.fakes.stores.add(FIRST);
+    let entry = |store: &FakeStore, build: &str| {
+        let bytes = store.put_bytes(build.as_bytes()).unwrap().digest;
+        let name = cache_name(&BuildId::new(build));
+        store.name(&name, &bytes, None).unwrap();
+    };
+    entry(&left, &mains);
+    entry(&left, &bolts);
+    let recorded = timber_seams::Publish {
+        component: ComponentName::new("site"),
+        version: Version::new("0.1.0"),
+        tag: "v0.1.0".into(),
+        revision: landed.clone(),
+        branch: main_branch(),
+        index: Digest::of(b"the index of 0.1.0"),
+        store: Source::new(Seam::Store, FIRST),
+        notes: None,
+        link: None,
+    };
+    let drive_store = &world.fakes.drive_store;
+    drive_store.record(&Record::Publish(recorded)).unwrap();
+    let publishes = drive_store.published(None).unwrap();
+    let publish = || publish(&seams(), &history, &world.ask(&landed));
+    let prune = || {
+        let ask = PruneAsk {
+            branch: main_branch(),
+            revision: landed.clone(),
+            now: u64::MAX,
+        };
+        prune(&seams(), &history, &ask)
+    };
+
+    assert!(read(&rig.landing, MAIN, landed.as_str()).0);
+    assert_eq!(newest(&rig.landing).len(), 1);
+    rig.landed_on(&Branch::new("bolt/x"), &[passed(&bolts)]);
+    let gone = rig.scratch.path().join("gone.git");
+    fs::rename(&rig.scratch.remote, &gone).unwrap();
+
+    let refused = |not: Option<SeamError>| match not {
+        Some(SeamError::Unreadable(u)) => {
+            assert_eq!(u.source.seam, Seam::Landing, "{u:?}");
+            assert!(u.what.contains("as last fetched at"), "{u:?}");
+            assert!(u.said.is_some_and(|said| !said.is_empty()));
+        }
+        other => panic!("landings as last fetched were acted on: {other:?}"),
+    };
+    let (held, asked) = (world.fakes.store.contents(), left.calls().len());
+    refused(publish().err());
+    refused(prune().err());
+    assert_eq!(world.fakes.store.contents(), held);
+    assert_eq!(left.calls().len(), asked, "the store left was asked");
+    assert_eq!(drive_store.published(None).unwrap(), publishes);
+
+    fs::rename(&gone, &rig.scratch.remote).unwrap();
+    let moved = publish().unwrap().moved.expect("no move was read");
+    let carried: Vec<&str> = moved
+        .entries
+        .iter()
+        .filter(|(_, entry)| matches!(entry, MovedEntry::Carried { .. }))
+        .map(|(build, _)| build.as_str())
+        .collect();
+    assert_eq!(carried, [mains.as_str(), bolts.as_str()]);
+    let kept = prune().unwrap();
+    assert!(
+        kept.entries.len() == 2
+            && kept
+                .entries
+                .iter()
+                .all(|(_, fate)| matches!(fate, Ok(Fate::Named { .. }))),
+        "{kept:?}"
     );
 }
 

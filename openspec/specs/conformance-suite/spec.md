@@ -1451,7 +1451,8 @@ The core's cache group SHALL hold, below its line, scenarios citing
 145, 22, 34 and 54: an entry past its time removed and one within kept;
 an entry with no moment removed; the keeping time read from the policy
 at the landed revision; an entry a branch's newest landing names kept
-however old; and a version published and promoted read back whole after
+however old; nothing removed where the newest landings, or one landing's
+verdicts, were read as last fetched; and a version published and promoted read back whole after
 its entries are removed.
 
 #### Scenario: The cache group over the fakes
@@ -2419,7 +2420,8 @@ The core's cache group SHALL hold, over the fakes, scenarios citing 52,
 newest landing names into the bound store, an entry the bound store
 holds answered held already with the store left not read, an entry
 neither store holds answered not held, and a store left that cannot be
-read ending the publish with its answer, no publish recorded.
+read, or newest landings or verdicts read as last fetched, ending the
+publish with that answer, no publish recorded.
 
 #### Scenario: The carry over the fakes
 

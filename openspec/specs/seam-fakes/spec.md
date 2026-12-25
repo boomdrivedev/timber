@@ -195,6 +195,17 @@ landing itself.
 - **WHEN** the fake landing is made unreachable before it answered anything, and landed and verdicts-of are asked
 - **THEN** both answer unreadable with the words it was made unreachable with
 
+### Requirement: The fake landing is cut off and reached again
+
+A test SHALL be able to make the fake landing unreachable after its next
+answer of one operation, as a remote that fails between two reads of one
+act, and to make it reachable again (77).
+
+#### Scenario: Cut off between two reads
+
+- **WHEN** the fake landing is to be unreachable after it answers newest, newest and then verdicts-of are asked, it is made reachable, and verdicts-of is asked again
+- **THEN** newest is read from the landing itself, the first verdicts from the copy, and the second from the landing itself
+
 ### Requirement: The fake projection serves its layouts
 
 The fake projection SHALL serve a layout it rendered: a request whose

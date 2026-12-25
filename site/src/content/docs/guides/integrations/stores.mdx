@@ -334,8 +334,10 @@ one the store left does not hold is named in the answer and carried
 nowhere. Keep the store left readable, with its credential at hand,
 until that publish has run: where it cannot be read, the publish ends
 with its answer, records no publish, and the next publish carries
-again. The publish's text says `carried the cache from <from> to <to>`
-with how many entries it carried and found held already (52).
+again. So does a publish whose landing's remote does not answer: a list
+of landings as last fetched may lack a branch that landed since. The
+publish's text says `carried the cache from <from> to <to>` with how
+many entries it carried and found held already (52).
 
 ## Keeping cache entries
 
@@ -357,10 +359,12 @@ landing with the same inputs takes that pass again and publishes from
 the entry. A bolt held longer than the keeping time keeps its entries
 for as long as it lives; once it is deleted, they go at their time.
 Prune asks the landing for each branch's newest landing and its
-verdicts before it asks the store anything, and where it cannot read
-them it removes nothing. Its text names each branch's newest landing,
-and each entry kept so as `<build> kept, named by the newest landing
-of <branches>` (145).
+verdicts before it asks the store anything. Where it cannot read them,
+or the landing's remote does not answer and only the copy as last
+fetched is left, it removes nothing, and answers with the remote's words
+and when the copy was fetched. Run it again once the remote answers. Its
+text names each branch's newest landing, and each entry kept so as
+`<build> kept, named by the newest landing of <branches>` (145).
 
 Each member says when an entry was pushed and removes one its own way
 (record 0045, beside records 0040 to 0042):

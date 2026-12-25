@@ -1,17 +1,18 @@
 //! Which cache entries each branch's newest landing names, over the fake
 //! landing: each passing verdict of each branch's newest revision,
 //! nothing of a failing verdict or of an older landing, and the first
-//! answer that cannot be read the whole answer
+//! answer that cannot be read, or was read as last fetched, the whole
+//! answer
 //! (each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store).
 
 use std::collections::BTreeSet;
 
 use serde_json::json;
 use timber_core::{named, NamedLanding};
-use timber_fakes::{FakeLanding, FakeSigner, Fault, LandingOp, Times};
+use timber_fakes::{FakeLanding, FakeSigner, Fault, LandingOp, Times, NOW};
 use timber_seams::{
-    Branch, BuildId, Check, Claim, ClaimKind, Digest, Outcome, Read, Revision, SeamError, Signer,
-    SignerId, Verdict,
+    utc, Branch, BuildId, Check, Claim, ClaimKind, Digest, Outcome, Revision, Seam, SeamError,
+    Signer, SignerId, Source, Verdict,
 };
 
 /// A verdict of `test` on `build` at `revision`, signed as the landing
@@ -73,7 +74,6 @@ fn named_takes_each_passing_verdict_of_each_branchs_newest_landing() {
             },
         ]
     );
-    assert_eq!(named.read, Read::Source);
     assert_eq!(
         named.builds(&BuildId::new("shared")),
         [bolt.clone(), main.clone()]
@@ -154,5 +154,48 @@ fn named_answers_the_first_verdicts_that_cannot_be_read() {
     assert_eq!(
         unread.calls().iter().map(|c| c.op).collect::<Vec<_>>(),
         [LandingOp::Newest]
+    );
+}
+
+/// Newest landings read as last fetched, and the verdicts of one revision
+/// read so after the newest landings came from the remote, are each
+/// unreadable with the remote's words and the time of the copy, and
+/// nothing is asked after either.
+#[test]
+fn named_answers_nothing_read_as_last_fetched() {
+    let landing = FakeLanding::new();
+    landing.land(&Branch::new("main"), &Revision::new("m1"));
+    landing.land(&Branch::new("bolt/x"), &Revision::new("b1"));
+    named(&landing).unwrap();
+    let refused = |what: &str, asked: &[LandingOp]| {
+        let since = landing.calls().len();
+        assert_eq!(
+            named(&landing),
+            Err(SeamError::unreadable(
+                &Source::new(Seam::Landing, "bound"),
+                format!(
+                    "{what}, which the landing answers as last fetched at {}",
+                    utc(NOW)
+                ),
+                Some("remote hung up".into()),
+            ))
+        );
+        let calls = landing.calls();
+        let ops: Vec<LandingOp> = calls[since..].iter().map(|c| c.op).collect();
+        assert_eq!(ops, asked);
+    };
+
+    landing.unreachable("remote hung up");
+    refused("each branch's newest landing", &[LandingOp::Newest]);
+
+    landing.reachable();
+    landing.unreachable_after(LandingOp::VerdictsOf, "remote hung up");
+    refused(
+        "the verdicts of m1",
+        &[
+            LandingOp::Newest,
+            LandingOp::VerdictsOf,
+            LandingOp::VerdictsOf,
+        ],
     );
 }
