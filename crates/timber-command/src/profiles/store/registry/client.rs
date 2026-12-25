@@ -25,7 +25,7 @@ use std::time::Duration;
 use base64::Engine as _;
 use docker_credential::{CredentialRetrievalError, DockerCredential};
 use serde::Deserialize;
-use serde_json::{Map, Value};
+use serde_json::{json, Value};
 use timber_seams::{SeamError, SeamResult, Source, Why};
 use ureq::http::{HeaderMap, Method, Request, StatusCode};
 
@@ -446,7 +446,8 @@ impl Client {
     /// configuration and the helper it names, read now and kept nowhere;
     /// none where the configuration names none for the registry. A
     /// configuration or helper that cannot be read is unreadable naming
-    /// the credential, in the reader's words.
+    /// the credential, in the reader's words, and one that failed is told
+    /// with none of what it printed.
     fn credential(&self) -> SeamResult<Option<DockerCredential>> {
         let named = std::env::var_os("DOCKER_CONFIG").filter(|d| !d.is_empty());
         // A test that read the host's configuration would ask the helper
@@ -481,7 +482,7 @@ impl Client {
             {
                 Ok(None)
             }
-            Err(e) => Err(unread(e.to_string())),
+            Err(e) => Err(unread(unfound(&e))),
         }
     }
 
@@ -489,29 +490,41 @@ impl Client {
     /// registry, as `docker_credential` finds it, but with a helper ended
     /// `left` from now, which that crate cannot do: the registry's own
     /// helper first, then what the file itself holds, then the helper of
-    /// every registry. The words are of a helper that did not run to its
-    /// end.
+    /// every registry. A file that the crate cannot read is unreadable here
+    /// too, whichever of the three would answer. The words are of a helper
+    /// that did not run to its end.
     fn within(
         &self,
         file: &Path,
         left: Duration,
     ) -> Result<Result<DockerCredential, CredentialRetrievalError>, String> {
+        /// The file, its helpers in the form that the crate holds them to
+        /// and its entries left to the crate.
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Config {
+            auths: Option<Value>,
+            creds_store: Option<String>,
+            cred_helpers: Option<BTreeMap<String, String>>,
+        }
         let read = std::fs::read(file).ok();
-        let config = read.and_then(|text| serde_json::from_slice::<Map<String, Value>>(&text).ok());
-        let Some(mut config) = config else {
+        let config = read.and_then(|text| serde_json::from_slice::<Config>(&text).ok());
+        let Some(config) = config else {
             return Ok(Err(CredentialRetrievalError::ConfigReadError));
         };
-        let own = config.remove("credHelpers");
-        let own = own.as_ref().and_then(|own| own.get(&self.host)?.as_str());
-        if let Some(helper) = own.filter(|helper| !helper.is_empty()) {
-            return self.helped(helper, left);
-        }
-        let every = config.remove("credsStore");
-        let itself = Value::Object(config).to_string();
+        // With no helper in it, the crate runs none.
+        let itself = json!({ "auths": config.auths }).to_string();
         let held = docker_credential::get_credential_from_reader(itself.as_bytes(), &self.host);
-        match (held, every.as_ref().and_then(Value::as_str)) {
+        if held == Err(CredentialRetrievalError::ConfigReadError) {
+            return Ok(held);
+        }
+        let own = config.cred_helpers.unwrap_or_default().remove(&self.host);
+        if let Some(helper) = own.filter(|helper| !helper.is_empty()) {
+            return self.helped(&helper, left);
+        }
+        match (held, config.creds_store) {
             (Err(CredentialRetrievalError::NoCredentialConfigured), Some(helper)) => {
-                self.helped(helper, left)
+                self.helped(&helper, left)
             }
             (held, _) => Ok(held),
         }
@@ -549,6 +562,19 @@ impl Client {
             }
             Err(_) => Err(CredentialRetrievalError::MalformedHelperResponse),
         })
+    }
+}
+
+/// Why a lookup found no credential. A helper that failed is named with
+/// nothing that it printed, since that can be the credential
+/// (no-tool-repeats-a-secret-or-a-private-name).
+fn unfound(error: &CredentialRetrievalError) -> String {
+    match error {
+        CredentialRetrievalError::HelperFailure { helper, .. } => format!(
+            "the credential helper {helper} did not exit with 0; what it printed is not shown, \
+             since it can hold a secret"
+        ),
+        error => error.to_string(),
     }
 }
 
@@ -817,6 +843,110 @@ pub(super) mod tests {
         let not = under_docker_config(dir.path(), || client.credential()).unwrap_err();
         assert!(not.to_string().contains("the credential for reg.example"));
         assert_eq!(ended.calls().len(), 1);
+    }
+
+    /// What the client finds for `reg.example` with a minute left, where the
+    /// configuration is `config` and each helper it can name answers `ran`,
+    /// with how many helpers were run.
+    fn found_within_a_minute(
+        config: &str,
+        ran: crate::profiles::run::Ran,
+    ) -> (SeamResult<Option<DockerCredential>>, usize) {
+        use crate::profiles::run::stand_in::StandIn;
+        let source = Source::new(timber_seams::Seam::Store, "OCI registry stub");
+        let mut client = Client::new("reg.example", &source);
+        client.end = End::after(Duration::from_secs(60));
+        let helpers = ["docker-credential-own", "docker-credential-every"].map(|helper| {
+            let ran = ran.clone();
+            StandIn::new(helper, move |_| Ok(ran.clone()))
+        });
+        let dir = tempfile::TempDir::new().unwrap();
+        std::fs::write(dir.path().join("config.json"), config).unwrap();
+        let found = under_docker_config(dir.path(), || client.credential());
+        (found, helpers.iter().map(|h| h.calls().len()).sum())
+    }
+
+    /// A helper that prints a secret and fails is named, and neither of its
+    /// outputs is in the answer, whichever lookup ran it.
+    #[test]
+    fn a_credential_helper_that_fails_is_told_without_what_it_printed() {
+        use crate::profiles::run::Ran;
+        let ran = Ran::exited(3, "printed-secret", "said-secret");
+        for (config, helper) in [
+            (r#"{"credHelpers":{"reg.example":"own"}}"#, "own"),
+            (r#"{"credsStore":"every"}"#, "every"),
+        ] {
+            let (found, asked) = found_within_a_minute(config, ran.clone());
+            let said = found.unwrap_err().to_string();
+            assert!(said.contains("the credential for reg.example"), "{said}");
+            assert!(
+                said.contains(&format!("docker-credential-{helper} did not exit with 0")),
+                "{said}"
+            );
+            assert!(!said.contains("-secret"), "{said}");
+            assert_eq!(asked, 1);
+        }
+        // With no end the crate runs the helper, and fails with this.
+        let said = unfound(&CredentialRetrievalError::HelperFailure {
+            helper: "docker-credential-own".into(),
+            stdout: "printed-secret".into(),
+            stderr: "said-secret".into(),
+        });
+        assert!(said.contains("docker-credential-own"), "{said}");
+        assert!(!said.contains("-secret"), "{said}");
+        let none = Ran::exited(1, "credentials not found in native keychain\n", "");
+        let (found, _) = found_within_a_minute(r#"{"credsStore":"every"}"#, none);
+        assert_eq!(found.unwrap(), None);
+    }
+
+    /// With an end a configuration is read as `docker_credential` reads it:
+    /// one of a wrong form is unreadable, and no helper is run.
+    #[test]
+    fn a_docker_configuration_is_read_alike_with_and_without_an_end() {
+        use crate::profiles::run::Ran;
+        let ran = Ran::exited(0, r#"{"Username":"helper","Secret":"a"}"#, "");
+        for config in [
+            "no JSON",
+            "[]",
+            r#"{"credsStore":5}"#,
+            r#"{"credHelpers":"own"}"#,
+            r#"{"credHelpers":{"reg.example":5}}"#,
+            r#"{"credHelpers":{"reg.example":"own","other.example":5}}"#,
+            r#"{"credHelpers":{"reg.example":"own"},"credsStore":5}"#,
+            r#"{"credHelpers":{"reg.example":"own"},"auths":5}"#,
+            r#"{"credHelpers":{"reg.example":"own"},"auths":{"other.example":{"auth":5}}}"#,
+        ] {
+            let crates =
+                docker_credential::get_credential_from_reader(config.as_bytes(), "reg.example");
+            assert_eq!(
+                crates,
+                Err(CredentialRetrievalError::ConfigReadError),
+                "{config}"
+            );
+            let (found, asked) = found_within_a_minute(config, ran.clone());
+            let said = found.unwrap_err().to_string();
+            assert!(said.contains("Unable to read config"), "{config}: {said}");
+            assert_eq!(asked, 0, "{config}");
+        }
+        // None of these runs a helper, so the crate can be asked the same.
+        let auth = base64::engine::general_purpose::STANDARD.encode("file:held");
+        for config in [
+            format!(r#"{{"auths":{{"https://reg.example/v1/":{{"auth":"{auth}"}}}}}}"#),
+            r#"{"auths":{"reg.example":{"identitytoken":"held"}}}"#.to_string(),
+            r#"{"auths":{"reg.example":{"username":"file","password":"held"}}}"#.to_string(),
+            format!(
+                r#"{{"credHelpers":{{"reg.example":""}},"auths":{{"reg.example":{{"auth":"{auth}"}}}}}}"#
+            ),
+        ] {
+            let crates =
+                docker_credential::get_credential_from_reader(config.as_bytes(), "reg.example");
+            let (found, asked) = found_within_a_minute(&config, ran.clone());
+            assert_eq!(found.unwrap(), Some(crates.unwrap()), "{config}");
+            assert_eq!(asked, 0, "{config}");
+        }
+        let empty = Ran::exited(0, "", "");
+        let (found, _) = found_within_a_minute(r#"{"credsStore":"every"}"#, empty);
+        assert!(found.unwrap_err().to_string().contains("malformed"));
     }
 
     #[test]

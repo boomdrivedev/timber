@@ -321,7 +321,8 @@ fn files(dir: &std::path::Path) -> Vec<(std::path::PathBuf, Vec<u8>)> {
 /// the registry's words; through a Docker credential helper the host's
 /// configuration names, asked once and challenged once, every operation
 /// answers, and neither the configuration nor anything beside it holds
-/// the secret (timber-keeps-no-credential).
+/// the secret (timber-keeps-no-credential). A helper that prints the secret
+/// and fails is named, and the answer holds none of what it printed.
 fn behind_a_credential_helper(kind: Kind) {
     let server = Server::asking(kind);
     let proxy = Proxy::before(&server);
@@ -359,11 +360,30 @@ fn behind_a_credential_helper(kind: Kind) {
         proxy.port
     );
     fs::write(config.path().join("config.json"), &written).unwrap();
-    std::env::set_var("DOCKER_CONFIG", config.path());
     let mut paths = vec![helpers.path().to_path_buf()];
     paths.extend(std::env::split_paths(&path));
     std::env::set_var("PATH", std::env::join_paths(paths).unwrap());
 
+    let fails = helpers.path().join("docker-credential-timber-fails");
+    fs::write(
+        &fails,
+        "#!/bin/sh\necho 'out-of-the-helper'\necho 'err-of-the-helper' >&2\nexit 3\n",
+    )
+    .unwrap();
+    fs::set_permissions(&fails, fs::Permissions::from_mode(0o755)).unwrap();
+    let failing = TempDir::new().unwrap();
+    fs::write(
+        failing.path().join("config.json"),
+        r#"{"credsStore":"timber-fails"}"#,
+    )
+    .unwrap();
+    std::env::set_var("DOCKER_CONFIG", failing.path());
+    let not = proxy.store(&repository).put_bytes(BYTES).unwrap_err();
+    let said = not.to_string();
+    assert!(said.contains("docker-credential-timber-fails"), "{said}");
+    assert!(!said.contains("of-the-helper"), "{said}");
+
+    std::env::set_var("DOCKER_CONFIG", config.path());
     let store = proxy.store(&repository);
     proxy.passed();
     let answers = (
