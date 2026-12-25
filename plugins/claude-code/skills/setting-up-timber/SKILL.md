@@ -181,8 +181,33 @@ host runs, by `runs = { kind = "<kind>" }`, names its `credential`.
 `[integrations.<name>]` itself is optional: `on = false` turns the tool off
 and keeps its tables, `adapter` names the tool where `<name>` does not,
 `runs` is what runs its releases, and any setting of a release there is
-taken by each release that does not name it. A `channel` or a `credential`
-there is refused, since a release's table holds its own.
+taken by each release that does not name it. A `channel` there is refused,
+since a release's table holds its own.
+
+`deployments` in `[integrations.<name>]` tells the tool of each deploy, as it
+starts and as it ends: `true` for each installation that is no release, or
+`{ only = ["site/production"] }` for those it names. `credential` beside it
+names the key that tells the tool, in the place of each such installation. A
+tool that is down changes no deploy: the run names on its standard error what
+the tool never took.
+
+```toml
+[integrations.tracker]
+deployments = { only = ["site/production"] }
+credential = "TRACKER"
+
+[adapters.tracker.tells.deployment]
+program = ["tracker", "deploys", "add"]
+credentials = "value"            # or "path", of a file in memory
+credential = "TRACKER_TOKEN"     # the variable that holds the key
+```
+
+The program is run as written, with no shell, in the checkout. It reads the
+deploy from `TIMBER_STATE` (`started`, `succeeded` or `failed`),
+`TIMBER_INSTALLATION`, `TIMBER_CHANNEL`, `TIMBER_VERSION`, `TIMBER_DRIVE`,
+`TIMBER_ADDRESS`, `TIMBER_RUN` and `TIMBER_WHY`, each unset where it has no
+value. timber tries for a minute for each state, so the program must stand
+being run twice with the same variables.
 
 **`[adapters.<name>]`.** The repository's own definition of an adapter:
 the program the apply runs, as a list of runs with no shell, its
@@ -192,9 +217,10 @@ own adapters, such as `github_release`, `cloudflare_workers`,
 system those do not meet. An installation names an adapter and its
 settings, never a command line
 (`timber-meets-each-system-through-an-adapter`). A definition with
-`release`, the adapter that each release of an integration installs, is
-an integration's: it holds `release` and, where it gives them, `runs`, what
-runs a release where no table says, and no installation's target names it.
+`release`, the adapter that each release of an integration installs, or
+`tells.deployment`, the program that tells a tool of a deploy, is an
+integration's: it holds those and, beside `release`, `runs`, what runs a
+release where no table says, and no installation's target names it.
 
 **`[secrets]`.** `store`, the address of each installation's place of keys,
 with `{installation}` in it for `<component>-<installation>`, and
