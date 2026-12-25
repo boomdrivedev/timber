@@ -4,11 +4,15 @@
 //! (a-soak-counts-the-versions-after-it,
 //! a-soak-names-an-installation-and-a-duration-in-timber-and-weir).
 
+use std::collections::BTreeMap;
+
+use crate::world::Keyed;
+use timber_core::check::Chained;
 use timber_core::soak::{judged, Soak, Soaking};
-use timber_core::Reported;
-use timber_fakes::{FakeDriveStore, FakeSigner, Fakes};
+use timber_core::{Landed, Names, Reported, SignerEntries};
+use timber_fakes::{FakeDriveStore, FakePolicy, FakeSigner, Fakes};
 use timber_seams::{
-    Act, ActRefused, Asker, Chain, ChannelId, ChannelName, ClaimKind, ComponentName,
+    Act, ActRefused, Asker, Branch, Chain, ChannelId, ChannelName, ClaimKind, ComponentName,
     DeclaredPolicy, Digest, DriveStore, Envelope, HeldReports, HeldSignedPolicies,
     InstallationName, InstallationReport, Moved, NamedSigner, Promotion, Publish, Read, Record,
     Revision, Satisfied, Seam, SeamError, SeamResult, Seams, Signer, SignerId, SoakTime, Source,
@@ -206,16 +210,67 @@ fn soaked_by(
     at: u64,
     acted: bool,
 ) -> Result<Soak, SeamError> {
+    soaked_through(
+        seams,
+        (reporters, &entries_at(&head(), &head())),
+        version,
+        soak_time,
+        at,
+        acted,
+    )
+}
+
+/// The landed head's revision, and the one a move counted a report at.
+fn head() -> Revision {
+    Revision::new("7b0e3d9")
+}
+
+fn before() -> Revision {
+    Revision::new("4f2a9c1")
+}
+
+/// The entries at `head` of a policy whose requirement was read there, the
+/// deployer listed under one key before and another at the head.
+fn entries_at(head: &Revision, read_at: &Revision) -> SignerEntries {
+    SignerEntries::at_head(&deployer_rekeyed(), head, read_at).unwrap()
+}
+
+/// The policy that lists the deployer under one key before the head and
+/// another at it.
+fn deployer_rekeyed() -> FakePolicy {
+    let policy = FakePolicy::new();
+    let mut listed = reporters();
+    policy.signers_at(&before(), &listed);
+    listed[0].verified_by = "deployer's new key".into();
+    policy.signers_at(&head(), &listed);
+    policy
+}
+
+/// The soak judged at the head, each report told through `reporters`, read
+/// there, by `entries`.
+fn soaked_through(
+    seams: &Seams,
+    (reporters, entries): (&[NamedSigner], &SignerEntries),
+    version: &str,
+    soak_time: &str,
+    at: u64,
+    acted: bool,
+) -> Result<Soak, SeamError> {
     let (installation, component, follows) = (staging(), lib(), beta());
     let version = Version::new(version);
     let soak_time = SoakTime::parse(soak_time).unwrap();
     judged(
-        seams,
+        &Chained(seams.drive_store.as_ref()),
+        &seams.signers,
         &Soaking {
             installation: &installation,
             component: &component,
             follows: &follows,
-            reporters,
+            reporters: Names {
+                signers: reporters,
+                read_at: &head(),
+            },
+            entries,
             version: &version,
             soak_time: &soak_time,
             at,
@@ -525,4 +580,62 @@ fn the_policys_move_on_a_chain_or_refusals_as_last_read_is_unreadable_naming_the
             "{kept:?}"
         );
     }
+}
+
+// Requirement: An apply counts a claim its move counted through the entry
+// at the move's revision
+
+/// The seams of `fakes`, whose signer's signature of `report` verifies
+/// under the deployer's older key alone.
+fn under_the_older_key(fakes: &Fakes, report: &Digest) -> Seams {
+    Seams {
+        signers: vec![Box::new(Keyed {
+            inner: fakes.signer.clone(),
+            under: BTreeMap::from([(report.clone(), reporters()[0].verified_by.clone())]),
+        })],
+        ..fakes.seams()
+    }
+}
+
+/// The deployer as a requirement read at the head names it, under its new
+/// key.
+fn at_the_head() -> Vec<NamedSigner> {
+    timber_seams::Policy::signers(&deployer_rekeyed(), &head()).unwrap()
+}
+
+/// The head lists the deployer under a new key, and a move counted the
+/// report that the older one signed: the report is told by the entry at the
+/// move's revision, and the soak holds, met by it.
+#[test]
+fn a_report_a_move_counted_is_told_by_the_moves_revision() {
+    let fakes = Fakes::new();
+    let report = reported(&fakes, "1.4.1", MONDAY, DEPLOYER);
+    let main = Branch::new("main");
+    fakes.landing.land(&main, &before());
+    let landed = Landed::check(&fakes.landing, &main, &before()).unwrap();
+    let mut entries = entries_at(&head(), &head());
+    entries
+        .counted_by(&deployer_rekeyed(), &landed, std::slice::from_ref(&report))
+        .unwrap();
+    let seams = under_the_older_key(&fakes, &report);
+    let through = (&at_the_head()[..], &entries);
+    assert_eq!(
+        soaked_through(&seams, through, "1.4.1", "24h", MONDAY + DAY, false),
+        Ok(Soak::Holds { report })
+    );
+}
+
+/// No move counted the report, so it is told by the head's entry, under
+/// whose key it was not signed, and starts no soak.
+#[test]
+fn a_report_no_move_counted_is_told_by_the_head() {
+    let fakes = Fakes::new();
+    let report = reported(&fakes, "1.4.1", MONDAY, DEPLOYER);
+    let entries = entries_at(&head(), &head());
+    let seams = under_the_older_key(&fakes, &report);
+    let through = (&at_the_head()[..], &entries);
+    assert_eq!(
+        soaked_through(&seams, through, "1.4.1", "24h", MONDAY + DAY, false),
+        Ok(Soak::Wanting { ran: None })
+    );
 }

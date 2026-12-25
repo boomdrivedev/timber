@@ -6,12 +6,12 @@
 //! moved repository's first publish carrying its history, and a publish
 //! under a root left refused, are the conformance suite's scenarios.
 
-use crate::world::World;
+use crate::world::{two_components, World};
 use proptest::prelude::*;
 use serde_json::json;
 use timber_core::carry::{self, ChannelCarried, Marked, Root, Rooted, VersionCarried};
-use timber_core::{Landed, ROOT_REF};
-use timber_fakes::{DriveStoreOp, FakeDriveStore, FakeStore, RootsOp, StoreOp};
+use timber_core::{Landed, Published, ROOT_REF};
+use timber_fakes::{DriveStoreOp, FakeDriveStore, FakeStore, PolicyOp, RootsOp, StoreOp};
 use timber_seams::{
     channel_name, moved_name, AgentRules, Approvers, Artifact, ArtifactMeta, Audience, ChannelId,
     ChannelName, Claim, ClaimKind, ComponentName, DeclaredInstallation, Digest, DriveStore,
@@ -498,23 +498,38 @@ fn a_carry_finding_two_heads_is_refused_as_a_fork() {
     );
 }
 
-/// The world's landed head and what its policy declares there.
-fn landed(world: &World) -> (Landed, timber_seams::Declarations) {
-    let landed = Landed::check(&world.fakes.landing, &world.main, &world.head).unwrap();
-    (landed, world.declared.clone())
+/// The world's landed head.
+fn landed(world: &World) -> Landed {
+    Landed::check(&world.fakes.landing, &world.main, &world.head).unwrap()
 }
 
+/// What a read of the root wrote of it; the declarations it read are
+/// handed back only where it carried.
 fn rooted(world: &World) -> SeamResult<Option<Rooted>> {
-    let (landed, declared) = landed(world);
-    carry::root(&world.fakes.seams(), &world.history(), &landed, &declared)
+    let landed = landed(world);
+    let seams = world.fakes.seams();
+    let read = carry::root(
+        &seams,
+        &world.history(),
+        seams.policy.as_ref(),
+        seams.policy.as_ref(),
+        &landed,
+        &landed.judging(),
+    )?;
+    assert_eq!(
+        read.declared.is_some(),
+        matches!(read.rooted, Some(Rooted::Carried(_))),
+        "{read:?}"
+    );
+    Ok(read.rooted)
 }
 
 fn record(world: &World) -> Vec<RepositoryName> {
-    world.history().roots(&landed(world).0).unwrap()
+    world.history().roots(&landed(world)).unwrap()
 }
 
 fn recorded(world: &World, root: &RepositoryName) {
-    world.history().record_root(&landed(world).0, root).unwrap();
+    world.history().record_root(&landed(world), root).unwrap();
 }
 
 fn lib(channel: &str) -> ChannelId {
@@ -729,4 +744,52 @@ fn a_moved_repositorys_drive_store_is_handed_its_roots_and_the_carry_appends_not
         .find(|c| c.op == timber_fakes::DriveStoreOp::Across)
         .unwrap();
     assert_eq!(again.given["roots"], handed.given["roots"]);
+}
+
+/// A moved repository's first publish, its landing naming a judging
+/// revision that declares `lib` alone: the declarations are asked once, at
+/// that revision, before anything else of the policy, and what is carried
+/// and published is `lib`'s
+/// (a-publish-records-its-landings-policy-after-its-root-and-before-its-components).
+#[test]
+fn a_carry_reads_the_declarations_at_the_judging_revision_before_the_policy() {
+    let world = World::new();
+    moved(&world);
+    let mut lib_alone = two_components();
+    lib_alone.components.truncate(1);
+    world
+        .fakes
+        .policy
+        .declares_at_revision(&world.start, lib_alone);
+    world
+        .fakes
+        .landing
+        .land_judged(&world.main, &world.head, &world.start);
+
+    let publish = world.publish(&world.ask()).unwrap();
+    let asked = world.fakes.policy.calls();
+    assert_eq!(asked[0].op, PolicyOp::Declarations, "{asked:?}");
+    assert_eq!(asked[0].given["revision"], world.start.as_str());
+    assert_eq!(
+        asked
+            .iter()
+            .filter(|c| c.op == PolicyOp::Declarations)
+            .count(),
+        1,
+        "the declarations were asked again: {asked:?}"
+    );
+    let Some(Rooted::Carried(carried)) = &publish.rooted else {
+        panic!("the move was not carried: {publish:?}")
+    };
+    let carried: Vec<&str> = carried.versions.iter().map(|v| v.name.as_str()).collect();
+    assert_eq!(carried, ["lib:lib-v0.1.0"]);
+    let declarations = publish.declarations.as_ref().unwrap();
+    assert_eq!(declarations.revision, world.start);
+    assert!(
+        matches!(
+            &publish.components[..],
+            [(lib, Ok(Published::Version { .. }))] if lib.as_str() == "lib"
+        ),
+        "{publish:?}"
+    );
 }

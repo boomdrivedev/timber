@@ -18,6 +18,6 @@ tasks:
     env: {CARGO_TARGET_DIR: '$workspaceRoot/target/coverage'}
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true, outputStyle: 'buffer'}
-  # Builds `coverage`, as `test` does. cli:test-files shares the folder.
+  # Builds `coverage`, as `test` does. command:test-files shares the folder.
   test-files:
     env: {CARGO_TARGET_DIR: '$workspaceRoot/target/test-files'}

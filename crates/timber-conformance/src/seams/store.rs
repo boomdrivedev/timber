@@ -16,9 +16,10 @@ use serde_json::json;
 use timber_core::{follow, Followed};
 use timber_fakes::FakeDriveStore;
 use timber_seams::{
-    cache_name, upstream_name, ArtifactMeta, BuildId, ChannelId, ChannelName, Claim, ClaimKind,
-    Digest, DriveStore, Ecosystem, EcosystemName, Envelope, Held, Manifest, Name, Pushed, Revision,
-    Seam, SeamError, SeamResult, Signature, SignerId, Store, Version, Why, IN_TOTO,
+    cache_name, upstream_name, Artifact, ArtifactMeta, BuildId, ChannelId, ChannelName, Claim,
+    ClaimKind, ComponentName, Digest, DriveStore, Ecosystem, EcosystemName, Envelope, Held,
+    IndexMeta, Manifest, Name, Pushed, Revision, Seam, SeamError, SeamResult, Signature, SignerId,
+    Store, Version, Why, IN_TOTO, REPOSITORY_COMPONENT,
 };
 
 use crate::seams::unreadable;
@@ -35,6 +36,10 @@ pub const NEVER_PUT: &[u8] = b"bytes no scenario puts";
 /// A store, made new for each scenario.
 pub trait StoreRig: Rig {
     fn store(&self) -> &dyn Store;
+
+    /// Another store of the profile, holding nothing, which a scenario
+    /// copies into.
+    fn another(&self) -> Box<dyn Store>;
 
     /// The store made unreachable, every operation answering unreadable,
     /// and the words it answers with, which the profile carries
@@ -163,6 +168,18 @@ pub fn scenarios() -> Vec<Scenario<dyn StoreRig>> {
             plays: None,
             cites: &[3, 8],
             run: an_upstream_name_at_an_artifact,
+        },
+        Scenario {
+            name: "a manifest put as a copy at its digest",
+            plays: None,
+            cites: &[1, 67],
+            run: a_manifest_put_as_a_copy_at_its_digest,
+        },
+        Scenario {
+            name: "a manifest put as a copy at a digest that is no form's",
+            plays: None,
+            cites: &[1, 67],
+            run: a_manifest_put_as_a_copy_at_a_digest_that_is_no_forms,
         },
     ]
 }
@@ -459,6 +476,82 @@ fn a_store_that_cannot_be_reached(rig: &dyn StoreRig) {
         "resolve",
     );
     unreadable(store.put_bytes(BYTES), Seam::Store, &words, "put-bytes");
+    let manifest = Manifest::Artifact {
+        meta: meta("1.0.0"),
+        layers: vec![],
+    };
+    unreadable(
+        store.put_copy(&manifest, &digest),
+        Seam::Store,
+        &words,
+        "put-copy",
+    );
+}
+
+/// An artifact and an index that put-artifact held in one store, each read
+/// there and put as a copy in another at the digest it has: held at that
+/// digest, not already, and already the second time, and read back the same
+/// (bytes-are-written-only-under-their-own-digest).
+fn a_manifest_put_as_a_copy_at_its_digest(rig: &dyn StoreRig) {
+    let (from, to) = (rig.store(), rig.another());
+    let artifact = artifact(from, "1.0.0");
+    let index = IndexMeta::new(
+        ComponentName::new(REPOSITORY_COMPONENT),
+        Version::new("1.0.0"),
+        vec![Artifact {
+            digest: artifact.clone(),
+            meta: meta("1.0.0"),
+        }],
+    )
+    .expect("the index names its artifact");
+    let index = ok(from.put_artifact(&Manifest::Index(index)), "put-artifact").digest;
+    ok(to.put_bytes(BYTES), "put-bytes");
+    for digest in [artifact, index] {
+        let Held::Manifest(manifest) = ok(from.read(&digest), "read") else {
+            panic!("read of the manifest put at {digest} answered bytes")
+        };
+        for held_already in [false, true] {
+            let put = ok(to.put_copy(&manifest, &digest), "put-copy");
+            assert_eq!(put.digest, digest, "put-copy named another digest");
+            assert_eq!(put.held_already, held_already, "put-copy answered {put:?}");
+        }
+        assert_eq!(
+            ok(to.read(&digest), "read of the copy"),
+            Held::Manifest(manifest)
+        );
+    }
+}
+
+/// A manifest put as a copy at the digest of other bytes: refused naming
+/// that digest and the one the store writes the manifest under, and neither
+/// is held (bytes-are-written-only-under-their-own-digest).
+fn a_manifest_put_as_a_copy_at_a_digest_that_is_no_forms(rig: &dyn StoreRig) {
+    let store = rig.another();
+    let manifest = Manifest::Artifact {
+        meta: meta("1.0.0"),
+        layers: vec![ok(store.put_bytes(BYTES), "put-bytes").digest],
+    };
+    let other = Digest::of(NEVER_PUT);
+    let answered = match store.put_copy(&manifest, &other) {
+        Err(SeamError::Refused(refused)) => match refused.why {
+            Why::OtherBytes { expected, answered } => {
+                assert_eq!(refused.source.seam, Seam::Store);
+                assert_eq!(expected, other, "the refusal names another digest");
+                answered
+            }
+            why => panic!("put-copy at another digest was refused for {why:?}"),
+        },
+        answer => panic!("put-copy at another digest answered {answer:?}"),
+    };
+    for digest in [&other, &answered] {
+        let read = store.read(digest);
+        assert!(is_absent(&read), "read of {digest} answered {read:?}");
+    }
+    let put = ok(store.put_artifact(&manifest), "put-artifact");
+    assert_eq!(
+        put.digest, answered,
+        "the refusal names no digest of the store's"
+    );
 }
 
 /// A promotion of `subject` to the channel `stable`, as the gate signs

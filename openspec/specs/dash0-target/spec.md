@@ -305,7 +305,7 @@ SHALL run it, since its token is a file a person makes (rule core.38).
 
 #### Scenario: Run without the setting
 
-- **WHEN** `moon run cli:dash0` runs with `TIMBER_TOOLS_DASH0` unset
+- **WHEN** `moon run command:dash0` runs with `TIMBER_TOOLS_DASH0` unset
 - **THEN** it fails naming `TIMBER_TOOLS_DASH0`, and nothing reaches Dash0
 
 ### Requirement: The Dash0 target is a target profile an installation names by `dash0`

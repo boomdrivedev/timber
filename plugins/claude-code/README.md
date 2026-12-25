@@ -3,7 +3,8 @@
 Keeps a Claude Code session publishing a timber repository only through
 `timber publish`: an ecosystem's own publish command is refused before
 it runs, and the refusal names `timber publish` for a landed revision
-instead. Its two skills teach an agent timber's rules and its setup.
+instead. Its three skills teach an agent timber's rules, its
+setup, and the places of a repository's keys.
 
 ```
 /plugin marketplace add boomdrivedev/timber
@@ -41,7 +42,7 @@ each of which is the core's to derive.
 
 ## Skills
 
-Two skills, each a `SKILL.md` under `skills/`, teach an agent timber's
+Three skills, each a `SKILL.md` under `skills/`, teach an agent timber's
 rules, each rule beside the name of the claim it rests on, so they hold
 in a session that reads nothing else.
 
@@ -62,6 +63,13 @@ each table of the policy, that `timber init actions` writes the workflow
 whole from the policy in the checkout, so that both land in one change
 and no one edits the workflow by hand, and that a job learns its registry
 when it signs in.
+
+`setting-up-places` teaches how to make the place that holds each
+installation's keys and the sign-in that reads it, for 1Password, Bitwarden
+Secrets Manager, HashiCorp Vault and AWS Secrets Manager, how to name them
+in the policy's `[secrets]`, and to leave each key and sign-in to `timber
+init`, which asks for them at a terminal, hidden, and never to ask for one
+in the conversation.
 
 `plugin-claude-code:validate` reads the skills in the pinned Claude
 Code's strict validation, and `plugin-claude-code:skills`

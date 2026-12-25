@@ -37,7 +37,8 @@ network and run no program
 
 `timber check` SHALL read the policy's declarations, its channels and
 installations, the claims that `[acceptance]` and each followed channel
-require, its `[workflow]` table and each installation's target, and SHALL
+require, its `[workflow]` and `[secrets]` tables and each installation's
+target, and SHALL
 refuse each part that cannot be read. It SHALL answer every part it
 refuses, each once, and a part that is refused SHALL hide no other.
 
@@ -104,6 +105,31 @@ that names neither SHALL pass, since nothing applies it.
 
 - **WHEN** the installation `staging` of `web` names `channel = "beta"` alone
 - **THEN** it exits 0
+
+### Requirement: timber check refuses an installation that reads a key where the policy holds no `[secrets]`
+
+Where the policy holds no `[secrets]`, `timber check` SHALL refuse each
+installation whose target names a key, whatever runs its apply and where
+nothing does, in the words its apply gives
+(`a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42`). A
+GitHub release's credential in a job of `github-actions` is the job's own
+token, and no key. It SHALL say nothing of the address that `timber init`
+kept, which it does not read.
+
+#### Scenario: A release in a job beside a site
+
+- **WHEN** the policy holds no `[secrets]`, `github` is a GitHub release run by `ci = "github-actions"`, and `live` names a credential of `cloudflare_workers`
+- **THEN** it refuses `live` alone, naming `[secrets]` and `timber init`
+
+#### Scenario: A release that a host runs
+
+- **WHEN** the policy holds no `[secrets]`, and `github`, a GitHub release with a credential, is run by a kind
+- **THEN** it refuses `github`
+
+#### Scenario: A provider with a session of its own
+
+- **WHEN** `[secrets]` names a `store` and `sign_in = []`
+- **THEN** nothing is refused for it
 
 ### Requirement: Each refusal of timber check is one the reader can act on
 
@@ -179,6 +205,11 @@ layout SHALL not count. The step's input `registry` SHALL pass where it is
 
 - **WHEN** `timber.yml` holds what `timber init actions` writes, with comments of its own and `registry: ${{ vars.TIMBER_REGISTRY }}`
 - **THEN** nothing of it is refused
+
+#### Scenario: A sign-in that changed
+
+- **WHEN** `timber init actions` wrote `timber.yml` from a policy whose `sign_in` is `["access_token"]`, and the policy's `sign_in` is then `["service_account_token"]`
+- **THEN** nothing is refused before the change, and after it `timber.yml` is refused, naming the job's `env`
 
 #### Scenario: A second step
 
@@ -483,3 +514,21 @@ timber's site SHALL give the list.
 
 - **WHEN** a step runs `echo "moon run app:test"` below the comment `# cargo test`, and others run `npm install eslint` and `nix build .#app`
 - **THEN** nothing of the steps is refused
+
+### Requirement: timber check names every key that timber does not know
+
+`timber check` SHALL refuse each unknown key of the working tree's policy
+file as a refusal of its own, in the words that a read of the policy in
+force gives, naming no revision. It SHALL judge the rest of the file as
+though those keys were not written, so an unknown key hides no other
+refusal.
+
+#### Scenario: A misspelled key and a bad installation
+
+- **WHEN** `[channels.stable]` names `aprovers`, and `[installations.live]` names `runs = { ci = "jenkins" }`
+- **THEN** it answers two refusals, one naming `aprovers` and `approvers`, and one naming `runs.ci`, and exits as for any refusal
+
+#### Scenario: A file with no unknown key
+
+- **WHEN** every key of the file is one that timber knows
+- **THEN** it answers as it does without this requirement
