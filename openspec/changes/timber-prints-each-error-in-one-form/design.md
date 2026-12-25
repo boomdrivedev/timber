@@ -222,8 +222,20 @@ exits 2.
 | 4 | absent |
 
 Where a command gives several answers, its code is the worst of them: 3,
-then 1, then 4, then 0 (`render.rs`, `worst`). `status` and `policy` exit 0
-once they answer, whatever a part of theirs holds.
+then 1, then 4, then 0 (`render.rs`, `worst`). These commands differ, and the
+page says so:
+
+- `status` and `policy` exit 0 once they answer, whatever a part of theirs
+  holds.
+- `sync`, `push` and `prune` count a cache entry that is absent as an answer,
+  and `sync` a pin that the store does not name, so neither adds a 4.
+- `verify --export` exits 1 where a store does not hold, with `"answer":
+  "ok"` and no `error`.
+- `init` exits 1 where a key or a sign-in is missing, with `"answer": "ok"`.
+
+The document of `--json` holds an answer or an error. `check` alone prints
+two lists in their place, `refusals`, each entry with its `error`, and
+`installations`, and the page shows them.
 
 `integrations/surfaces.mdx` changes where it describes the one answer form,
 the times, the table of `breaking` and the protocol's number.

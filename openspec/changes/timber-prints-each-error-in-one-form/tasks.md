@@ -68,6 +68,7 @@ design where the code has moved.
 ## 8. What the pages say
 
 - [x] 8.1 In `site/src/content/docs/guides/integrations/surfaces.mdx`, name `reported_at` where the page describes each version's `runs` in `timber status --json`. Verify with `sluice exec main -- moon run site:build`.
+- [x] 8.2 In `site/src/content/docs/reference/errors.mdx`, give the exit codes as the commands give them, the commands that differ from the worst of their answers among them, and the lists that `timber check` prints (design 8). Verify with `sluice exec main -- moon run site:test`.
 
 ## Workflow follow-up
 
