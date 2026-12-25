@@ -9,10 +9,10 @@ design where the code has moved.
 
 ## 1. The form
 
-- [ ] 1.1 In `crates/timber-seams/src/error.rs`, add `SeamError::message()` and `SeamError::next()` (design 3, 4). Test the message of each kind with and without the source's words, words that end with and without a line's end, an unrecorded refusal, and each row of design 4's table. Verify with `sluice exec main -- moon run seams:test-files -- --lib error::tests::error_form_reason_`.
-- [ ] 1.2 In the same file, let `answer_json` give `error` with `kind`, `message`, `next` and the reason's own members (design 1, 2), and rewrite its comment. Replace the property `answer_json_names_each_answer_that_is_not_one` with `error_form_json_`: for any error, one key `error`, no `answer`, the right `kind`, the reason's members as serde writes them, and the source's words whole in `message`. Verify with `sluice exec main -- moon run seams:test-files -- --lib error::tests::error_form_json_`.
-- [ ] 1.3 Add `utc_text` to `error.rs`, over `utc` and `utc_seconds`, and give `Read::Kept`, `Why::NotLandedAsFetched`, `SyncFailure` and `PushRefusal` the names and the text of the design's table (design 9). Test that each writes text under its new name, reads back to the same second, and refuses a number. Verify with `sluice exec main -- moon run seams:test-files -- --lib time_form_`.
-- [ ] 1.4 Lint the crate with `sluice exec main -- moon run seams:lint`, and mend what it names in `crates/timber-seams`.
+- [x] 1.1 In `crates/timber-seams/src/error.rs`, add `SeamError::message()` and `SeamError::next()` (design 3, 4). Test the message of each kind with and without the source's words, words that end with and without a line's end, an unrecorded refusal, and each row of design 4's table. Verify with `sluice exec main -- moon run seams:test-files -- --lib error::tests::error_form_reason_`.
+- [x] 1.2 In the same file, let `answer_json` give `error` with `kind`, `message`, `next` and the reason's own members (design 1, 2), and rewrite its comment. Replace the property `answer_json_names_each_answer_that_is_not_one` with `error_form_json_`: for any error, one key `error`, no `answer`, the right `kind`, the reason's members as serde writes them, and the source's words whole in `message`. Verify with `sluice exec main -- moon run seams:test-files -- --lib error::tests::error_form_json_`.
+- [x] 1.3 Add `utc_text` to `error.rs`, over `utc` and `utc_seconds`, and give `Read::Kept`, `Why::NotLandedAsFetched`, `SyncFailure` and `PushRefusal` the names and the text of the design's table (design 9). Test that each writes text under its new name, reads back to the same second, and refuses a number. Verify with `sluice exec main -- moon run seams:test-files -- --lib time_form_`.
+- [x] 1.4 Lint the crate with `sluice exec main -- moon run seams:lint`, and mend what it names in `crates/timber-seams`.
 
 ## 2. The core and the module
 
