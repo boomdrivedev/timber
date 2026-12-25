@@ -90,13 +90,20 @@ the installations that were checked, and is empty where anything is refused.
 | 3 | unreadable |
 | 4 | absent |
 
-A command that gives several answers, such as one for each component, exits
-with the worst of them: 3, then 1, then 4, then 0. These commands differ:
+The exit code is the worst of the answers to what was asked, such as each
+component, each entry or the report of an apply: 3, then 1, then 4, then 0.
+An `error` on a detail inside an answer does not change it. On the first
+deploy of a site, for example, the answer can hold an `error` for what ran
+there before, and the command still exits 0.
+
+The exit code of these commands does not follow from that rule alone:
 
 | command | how its exit code differs |
 |---|---|
 | `timber status`, `timber policy` | 0 once they answer, whatever a part of the answer holds |
-| `timber sync`, `timber push`, `timber prune` | a cache entry that is not there counts as an answer, and so does a pinned package that the store does not hold in `timber sync`: they add no 4 to the exit code, and the JSON still holds an `error` of the kind `absent` for each |
+| `timber sync` | a cache entry that is not there adds no 4, and neither does a pinned package that the store does not name; a version that was judged for a range and refused adds no 1 where the range holds another version. The JSON holds an `error` for each |
+| `timber push` | a build whose archive is not there adds no 4, and the JSON holds an `error` of the kind `absent` for it |
+| `timber prune` | a cache entry that goes away while `timber prune` reads the store adds no 4 |
 | `timber verify --export` | 1 where the history of a store does not hold, with `"answer": "ok"` and no `error`, since the check itself was made |
 | `timber init` | 1 where a key or a sign-in is still missing, with `"answer": "ok"`: the answer names what is missing |
 
