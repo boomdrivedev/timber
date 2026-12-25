@@ -1,9 +1,12 @@
 //! The files that a signed run names and its word of whether it pushed
-//! them: the one reader of a result's `files` and a run's `pushed`.
+//! them, held to one form whichever type the run is signed under: the one
+//! reader of a result's `files` and of `pushed`.
 //!
-//! sluice owns this form, and its change
+//! sluice owns this form. Its change
 //! `sluice-reads-a-signed-run-that-names-its-files` fixes it at commit
-//! 905d7231a. A result that ran and passed may name each file that its
+//! 905d7231a for sluice's own type, whose result holds its `files` and whose
+//! run holds `pushed`. In a Test Result ([`super::test_result`]) a file is
+//! the subject alone, and `pushed` is a mark on the executor. A result that ran and passed may name each file that its
 //! check made, by the result's key, with the SHA-256 of the file's bytes
 //! (a-pass-names-the-digest-of-each-file-its-check-made). A run that names
 //! a file says whether it pushed its files
@@ -25,6 +28,14 @@ use super::records::{Run, RunResult, Subject};
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(transparent)]
 pub(super) struct Files(BTreeMap<String, String>);
+
+impl Files {
+    /// Takes the file `name` with its `digest`, of any form: [`subjects`]
+    /// holds each to the form, and to being named once.
+    pub(super) fn add(&mut self, name: &str, digest: &str) {
+        self.0.insert(name.into(), digest.into());
+    }
+}
 
 /// Whether the run pushed the files that it names, where it says.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
