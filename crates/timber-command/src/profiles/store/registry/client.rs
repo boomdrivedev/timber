@@ -19,13 +19,14 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use base64::Engine as _;
 use docker_credential::{CredentialRetrievalError, DockerCredential};
-use serde::Deserialize;
-use serde_json::{json, Value};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
 use timber_seams::{SeamError, SeamResult, Source, Why};
 use ureq::http::{HeaderMap, Method, Request, StatusCode};
 
@@ -64,13 +65,65 @@ impl Answered {
     }
 
     /// `words` of the answer with the credential that it was sent taken out
-    /// (no-tool-repeats-a-secret-or-a-private-name).
+    /// (no-tool-repeats-a-secret-or-a-private-name). Every form is looked for
+    /// in the registry's own text, so two that overlap leave no part of
+    /// either, and none is looked for in what is put in its place.
     fn without(&self, words: &str) -> String {
-        let sent = self.sent.iter().filter(|sent| !sent.is_empty());
-        sent.fold(words.to_string(), |words, sent| {
-            words.replace(sent.as_str(), "(the credential)")
-        })
+        let mut told = String::with_capacity(words.len());
+        let mut out_to = 0;
+        for (at, c) in words.char_indices() {
+            let rest = &words[at..];
+            let sent = self.sent.iter().filter(|sent| !sent.is_empty());
+            if let Some(length) = sent.filter_map(|sent| repeated(rest, sent)).max() {
+                if at >= out_to {
+                    told.push_str("(the credential)");
+                }
+                out_to = out_to.max(at + length);
+            }
+            if at >= out_to {
+                told.push(c);
+            }
+        }
+        told
     }
+}
+
+/// How much of the start of `text` is `sent`, as it was sent or as a JSON
+/// text can write it, with any of its characters escaped; none where `text`
+/// does not start with it.
+fn repeated(text: &str, sent: &str) -> Option<usize> {
+    let plain = text.starts_with(sent).then_some(sent.len());
+    let written = sent.chars().try_fold(0, |at, c| {
+        let (read, length) = json_char(&text[at..])?;
+        (read == c).then_some(at + length)
+    });
+    plain.max(written)
+}
+
+/// The character that the start of `text` writes inside a JSON string, and
+/// how much of `text` writes it: itself, or an escape of two characters, of
+/// six, or of twelve for a surrogate pair.
+fn json_char(text: &str) -> Option<(char, usize)> {
+    let first = text.chars().next()?;
+    if first != '\\' {
+        return Some((first, first.len_utf8()));
+    }
+    [2, 6, 12].into_iter().find_map(|length| {
+        let escape = format!("\"{}\"", text.get(..length)?);
+        let read: String = serde_json::from_str(&escape).ok()?;
+        Some((read.chars().next()?, length))
+    })
+}
+
+/// The host's Docker configuration file: under `named`, what `DOCKER_CONFIG`
+/// holds, or under `home` where that is not set or is empty, as Docker
+/// itself takes it.
+fn configuration(named: Option<OsString>, home: Option<OsString>) -> Option<PathBuf> {
+    let dir = match named.filter(|named| !named.is_empty()) {
+        Some(named) => PathBuf::from(named),
+        None => PathBuf::from(home?).join(".docker"),
+    };
+    Some(dir.join("config.json"))
 }
 
 /// The credential in an `Authorization` header's value: what follows its
@@ -483,20 +536,17 @@ impl Client {
     /// the credential, in the reader's words, and one that failed is told
     /// with none of what it printed.
     fn credential(&self) -> SeamResult<Option<DockerCredential>> {
-        let named = std::env::var_os("DOCKER_CONFIG").filter(|d| !d.is_empty());
+        let named = std::env::var_os("DOCKER_CONFIG");
         // A test that read the host's configuration would ask the helper
         // it names, the keychain among them, which no gate check may
         // (no-gate-check-needs-a-persons-sign-in): each names a
         // configuration of its own.
         #[cfg(test)]
         assert!(
-            named.is_some(),
+            named.as_ref().is_some_and(|named| !named.is_empty()),
             "a test reached the host's Docker configuration; run it under_docker_config"
         );
-        let file = named
-            .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".docker")))
-            .map(|dir| dir.join("config.json"));
+        let file = configuration(named, std::env::var_os("HOME"));
         let Some(file) = file.filter(|f| f.exists()) else {
             return Ok(None);
         };
@@ -505,7 +555,14 @@ impl Client {
             SeamError::unreadable(&self.source, what, Some(said))
         };
         let asked = match self.end.left().map_err(|e| unread(e.to_string()))? {
-            None => docker_credential::get_credential(&self.host),
+            // Handed the file, since the crate looks for it otherwise.
+            None => match std::fs::File::open(&file) {
+                Ok(file) => {
+                    let file = std::io::BufReader::new(file);
+                    docker_credential::get_credential_from_reader(file, &self.host)
+                }
+                Err(_) => Err(CredentialRetrievalError::ConfigReadError),
+            },
             Some(left) => self.within(&file, left).map_err(unread)?,
         };
         match asked {
@@ -532,14 +589,21 @@ impl Client {
         file: &Path,
         left: Duration,
     ) -> Result<Result<DockerCredential, CredentialRetrievalError>, String> {
-        /// The file, its helpers in the form that the crate holds them to
-        /// and its entries left to the crate.
+        /// The file, in the form that the crate holds it to, a member that
+        /// is given twice among it.
         #[derive(Deserialize)]
         #[serde(rename_all = "camelCase")]
         struct Config {
-            auths: Option<Value>,
+            auths: Option<BTreeMap<String, Entry>>,
             creds_store: Option<String>,
             cred_helpers: Option<BTreeMap<String, String>>,
+        }
+        #[derive(Deserialize, Serialize)]
+        struct Entry {
+            auth: Option<String>,
+            username: Option<String>,
+            password: Option<String>,
+            identitytoken: Option<String>,
         }
         let read = std::fs::read(file).ok();
         let config = read.and_then(|text| serde_json::from_slice::<Config>(&text).ok());
@@ -549,9 +613,6 @@ impl Client {
         // With no helper in it, the crate runs none.
         let itself = json!({ "auths": config.auths }).to_string();
         let held = docker_credential::get_credential_from_reader(itself.as_bytes(), &self.host);
-        if held == Err(CredentialRetrievalError::ConfigReadError) {
-            return Ok(held);
-        }
         let own = config.cred_helpers.unwrap_or_default().remove(&self.host);
         if let Some(helper) = own.filter(|helper| !helper.is_empty()) {
             return self.helped(&helper, left);
@@ -1045,6 +1106,23 @@ pub(super) mod tests {
                 password("file", "held"),
                 0,
             ),
+            (
+                r#"{"auths":{"reg.example":{"auth":"b3RoZXI6b2xk","auth":"ZmlsZTpoZWxk"}}}"#.into(),
+                unread(),
+                0,
+            ),
+            (
+                format!(r#"{{"auths":{{"reg.example":{{"auth":5}},"reg.example":{auth}}}}}"#),
+                unread(),
+                0,
+            ),
+            (
+                format!(
+                    r#"{{"auths":{{"reg.example":{{"identitytoken":"old"}},"reg.example":{auth}}}}}"#
+                ),
+                password("file", "held"),
+                0,
+            ),
             (format!("{{{every}}}"), Err("response malformed"), 1),
             (format!("{{{own}}}"), Err("response malformed"), 1),
         ] {
@@ -1063,6 +1141,60 @@ pub(super) mod tests {
                 assert_eq!(endless, within, "{config}");
             }
         }
+    }
+
+    /// Both lookups are handed the one file that this names, so an empty
+    /// `DOCKER_CONFIG` is no folder to either.
+    #[test]
+    fn a_docker_configuration_is_read_alike_where_docker_config_is_empty() {
+        let at = |named: Option<&str>, home: Option<&str>| {
+            configuration(named.map(Into::into), home.map(Into::into))
+        };
+        let home = Some(PathBuf::from("/home/.docker/config.json"));
+        assert_eq!(at(None, Some("/home")), home);
+        assert_eq!(at(Some(""), Some("/home")), home);
+        assert_eq!(at(Some(""), None), None);
+        let named = Some(PathBuf::from("/named/config.json"));
+        assert_eq!(at(Some("/named"), Some("/home")), named);
+    }
+
+    /// Each form that a JSON text can give the credential is taken out, and
+    /// each is looked for in the registry's own text alone.
+    #[test]
+    fn a_credential_that_a_registry_repeats_is_not_in_its_words_as_json_writes_it() {
+        let gone = "denied for (the credential)";
+        for (password, words, told) in [
+            (r#"p"q&secret"#, r#"denied for p\"q&secret"#, gone),
+            (r#"p"q&secret"#, r#"denied for p\"q\u0026secret"#, gone),
+            ("p<q-secret", r"denied for p\u003cq-secret", gone),
+            ("p>q-secret", r"denied for p\u003Eq-secret", gone),
+            ("p/q-secret", r"denied for p\/q-secret", gone),
+            (r"p\q-secret", r"denied for p\\q-secret", gone),
+            (r"p\q-secret", r"denied for p\q-secret", gone),
+            ("pé😀secret", r"denied for p\u00e9\ud83d\ude00secret", gone),
+            ("pé😀secret", "denied for pé😀secret", gone),
+            ("p<q-secret", r"denied for p\u003cq", r"denied for p\u003cq"),
+            ("p<q-secret", r"denied \u00", r"denied \u00"),
+            ("e", "denied", "d(the credential)ni(the credential)d"),
+        ] {
+            let user = format!("user:{password}");
+            let basic = base64::engine::general_purpose::STANDARD.encode(user);
+            let answered = Answered {
+                status: StatusCode::FORBIDDEN,
+                headers: HeaderMap::new(),
+                body: words.into(),
+                sent: credential_in(&format!("Basic {basic}")),
+            };
+            assert_eq!(answered.words(), told, "{password}: {words}");
+        }
+        // Two forms that overlap leave no part of either.
+        let answered = Answered {
+            status: StatusCode::FORBIDDEN,
+            headers: HeaderMap::new(),
+            body: b"say abcdef now".to_vec(),
+            sent: vec!["bcdef".into(), "abc".into()],
+        };
+        assert_eq!(answered.words(), "say (the credential) now");
     }
 
     /// A registry, or the realm of its token, that repeats what it was sent
