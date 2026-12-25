@@ -45,13 +45,44 @@ The site's page on landings names both forms.
    `an_object_named_as_a_raw_value_reads_as_the_object_it_is` holds the command's
    build to that, whichever crate would turn it on. The reader finds the bytes of
    an entry and of a mark with the parser as it stands (`parts` and `at` in
-   `test_result.rs`). It looks up a member by its first name only after a typed
-   read has refused that member twice, so no second one is passed over in
-   silence. The code was read for this; no comparison with another reader was
-   run.
+   `test_result.rs`). The second reading below compares it with the reader that
+   it replaced.
 2. **Bytes after a Test Result** are refused for that reason, as "the envelope
    holds no Test Result: trailing characters".
 3. The design's part 4 says "a file's name, digest, order and check".
+
+## The second reading, of what changed since `dc0ad8bdf`
+
+Measured outside the tree, with the reader of `b2fccf4ec` beside the one of
+`dc0ad8bdf`, to which the parser itself gives the bytes. Both ran on
+`serde_json` 1.0.154.
+
+- **The bytes found are the ones that the typed read counted.** 1,381,800
+  generated payloads: strings that hold brackets, commas, quotes and
+  backslashes, names written with an escape, numbers beside a bracket, white
+  space at each place, empty lists and objects, nesting to 300, members out of
+  order and twice, and half of them with bytes changed at random. Both readers
+  read the same 497,347 to the same run, 438,845 replays among them, and refused
+  882,920 in the same words. The other 1,533 are not UTF-8. The reader of before
+  refused bytes that are not UTF-8 in an entry or a mark. The one of now passes
+  over them in what it does not read, as it does elsewhere in a statement. Each
+  such payload that it read gave the run that the reader of before gives with
+  those bytes replaced. No failure and no replay was read as a pass.
+- **Long and deep entries.** An entry a million lists deep, alone or in a named
+  entry, one of five million characters, and a hundred thousand entries were each
+  passed over, in 46 ms or less.
+- **The time is in proportion to the length.** Replays with other marks beside:
+  9.9, 20.0 and 40.7 ms for 10,000, 20,000 and 40,000 subjects. Passes with a
+  file each: 14.0, 28.3 and 59.2 ms for 10,000, 20,000 and 40,000 checks.
+- **`raw_value` is in no build.** `cargo tree` gives `serde_json` without it for
+  the program on the three targets of the archives and on both Linux targets of
+  the flake, and for the workspace with its tests. The new test runs in the
+  gate's `command:test`, on the host's target. It does not run in a released
+  build, so a crate that only another target takes would escape it. There is
+  none today.
+- **Tasks 1.13, 1.14 and 3.4 and the design's part 4** say what the code does.
+  One sentence of the design is loose: the read of the whole payload refuses
+  `replayed` twice, and `pushed` twice is refused by the read of its entry.
 
 ## Beside the work
 
