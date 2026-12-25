@@ -419,6 +419,10 @@ fn a_bump_and_a_fix_name_both() {
         Some(SeamError::Unreadable(u)) => assert_eq!(u.said.as_deref(), Some("connection refused")),
         other => panic!("a store that did not answer gave {other:?}"),
     }
+    let said = serde_json::to_value(&made.said).unwrap();
+    let error = &said["takes"][0]["unread"]["error"];
+    assert_eq!(error["kind"], "unreadable", "{said}");
+    assert_eq!(error["said"], "connection refused", "{said}");
 }
 
 #[test]

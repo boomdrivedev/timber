@@ -1,0 +1,117 @@
+---
+title: Errors and exit codes
+description: The one form in which timber prints an error with --json, the kinds of an error, and what each exit code says.
+---
+
+A command says what came of it twice: in its exit code, and in what it
+prints. With `--json` it prints one JSON document. That document holds an
+answer or an error, never both. Only `timber check` prints
+[lists](#the-lists-of-timber-check) in place of the two.
+
+## An answer
+
+An answer is `"answer": "ok"` with its `value`:
+
+```json
+{
+  "answer": "ok",
+  "value": { "…": "…" }
+}
+```
+
+## An error
+
+An error is one object, `error`, and there is no `answer` beside it:
+
+```json
+{
+  "error": {
+    "kind": "refused",
+    "message": "the landing (branch, origin) refused: main has not landed 4f2a9c1",
+    "next": [],
+    "source": { "seam": "landing", "profile": "branch, origin" },
+    "why": { "not_landed": { "branch": "main", "revision": "4f2a9c1" } },
+    "said": null
+  },
+  "drive": "local"
+}
+```
+
+| member | what it holds |
+|---|---|
+| `kind` | the word that names the error for a program, one of the three below |
+| `message` | the reason, for a person: timber's words, then on a new line the words of the store, the signer or another source that answered, unchanged |
+| `next` | the commands that help, each as you type it, such as `timber policy`; an empty list where timber knows none |
+| `source` | what answered: its part of timber, `seam`, and which one it is, `profile` |
+| `what` | what is absent, or could not be read |
+| `why` | why it was refused, for a program: one word, or one key that names the reason, with its details |
+| `said` | the source's own words, where it gave any |
+
+A program goes by `kind`, and by `why` where it has to tell one refusal
+from another. It never reads `message`, whose words can change. An error can
+hold more members than these, so a program passes over one that it does not
+know. What stands beside `error`, such as `drive`, names what was asked and
+not what went wrong.
+
+An error can stand inside an answer too, in place of the one part that could
+not be had. A status whose one channel cannot be read still answers, with an
+`error` where that channel's version would be.
+
+## The lists of `timber check`
+
+`timber check --json` can refuse many things at once, so its document holds
+two lists, and neither `answer` nor `error` beside them:
+
+```json
+{
+  "refusals": [{ "error": { "kind": "refused", "…": "…" } }],
+  "installations": []
+}
+```
+
+Each of `refusals` holds an `error` in the form above. `installations` names
+the installations that were checked, and is empty where anything is refused.
+
+## The kinds
+
+| `kind` | what it means | exit code |
+|---|---|---|
+| `absent` | the thing asked for is not there | 4 |
+| `refused` | a rule or a source said no, and asking again changes nothing until something else does | 1 |
+| `unreadable` | the answer could not be had, so nobody knows yet: ask again | 3 |
+
+## The exit codes
+
+| code | what it says |
+|---|---|
+| 0 | an answer |
+| 1 | refused |
+| 2 | timber could not read the command line |
+| 3 | unreadable |
+| 4 | absent |
+
+The exit code is the worst of the answers to what was asked, such as each
+component, each entry or the report of an apply: 3, then 1, then 4, then 0.
+An `error` on a detail inside an answer does not change it. On the first
+deploy of a site, for example, the answer can hold an `error` for what ran
+there before, and the command still exits 0.
+
+The exit code of these commands does not follow from that rule alone:
+
+| command | how its exit code differs |
+|---|---|
+| `timber status`, `timber policy` | 0 once they answer, whatever a part of the answer holds |
+| `timber sync` | a cache entry that is not there adds no 4, and neither does a pinned package that the store does not name; a version that was judged for a range and refused adds no 1 where the range holds another version. A layout that could not be refreshed and is left as it was does count: its answer is `ok` with `kept`, and the `error` in its `because` gives the code. The JSON holds an `error` for each |
+| `timber push` | a build whose archive is not there adds no 4, and the JSON holds an `error` of the kind `absent` for it |
+| `timber prune` | a cache entry that goes away while `timber prune` reads the store adds no 4 |
+| `timber verify --export` | 1 where the history of a store does not hold, with `"answer": "ok"` and no `error`, since the check itself was made |
+| `timber init` | 1 where a key or a sign-in is still missing, with `"answer": "ok"`: the answer names what is missing |
+
+Where timber cannot read the command line, it prints what is wrong and the
+command's usage as text on standard error, with `--json` too, and prints
+nothing on standard output.
+
+## Times
+
+Each time in the JSON is text in UTC, such as `2026-01-01T00:00:02Z`, in a
+field whose name ends in `_at`.

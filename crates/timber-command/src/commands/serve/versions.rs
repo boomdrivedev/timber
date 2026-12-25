@@ -770,7 +770,7 @@ mod tests {
             json!({ "answer": "ok", "value": [{
                 "installation": "site",
                 "converged_at": "2026-12-05T14:02:11Z",
-                "at": AT + 100,
+                "reported_at": crate::render::utc(AT + 100),
             }] }),
             "{answer}"
         );

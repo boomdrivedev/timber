@@ -23,7 +23,7 @@ use timber_core::{
 use timber_fakes::form::signed_in;
 use timber_fakes::{DriveStoreOp, FakeDriveStore, FakeSigner, FakeStore, Form, SignerOp, StoreOp};
 use timber_seams::{
-    channel_name, Act, Approvers, AskedOf, Asker, Audience, Branch, Cause, Chain, ChannelId,
+    channel_name, utc, Act, Approvers, AskedOf, Asker, Audience, Branch, Cause, Chain, ChannelId,
     ChannelName, Claim, ClaimKind, ComponentName, Digest, DriveStore, Envelope, Held,
     InstallationName, MemberId, Moved, NamedSigner, Outcome, OutputName, Policy, Promotion, Read,
     Report, Required, RequiredClaim, Revision, Satisfied, Seam, SeamError, SeamResult, Signature,
@@ -38,7 +38,7 @@ const GATE: &str = "gate";
 const REBUILD: &str = "rebuild";
 
 /// The moment every promotion here is asked at.
-const AT: u64 = 1_767_225_600;
+pub(crate) const AT: u64 = 1_767_225_600;
 
 fn named(id: &str, kinds: &[ClaimKind]) -> NamedSigner {
     NamedSigner {
@@ -102,17 +102,17 @@ fn stable() -> ChannelId {
 }
 
 /// Two published versions of `lib` and their indexes.
-struct Two {
-    world: World,
-    first: Digest,
-    second: Digest,
+pub(crate) struct Two {
+    pub(crate) world: World,
+    pub(crate) first: Digest,
+    pub(crate) second: Digest,
 }
 
 /// `lib` published at `start` as 0.1.0 and at the head as 0.2.0, each
 /// index carrying the gate's acceptance and the second signer's rebuild,
 /// the policy for `stable` requiring both, and the host's signer holding
 /// the gate's identity.
-fn two() -> Two {
+pub(crate) fn two() -> Two {
     two_recorded_as(&world::store().profile)
 }
 
@@ -244,7 +244,7 @@ fn copy_of(store: &FakeStore) -> FakeStore {
     copy
 }
 
-fn ask(to: To) -> PromoteAsk {
+pub(crate) fn ask(to: To) -> PromoteAsk {
     PromoteAsk {
         branch: Branch::new("main"),
         component: Some(ComponentName::new("lib")),
@@ -255,17 +255,17 @@ fn ask(to: To) -> PromoteAsk {
     }
 }
 
-fn to(version: &str) -> To {
+pub(crate) fn to(version: &str) -> To {
     To::Version(Version::new(version))
 }
 
 /// The person's move `ask` asks, signed by `chuck` and recorded.
-fn promoted(world: &World, ask: &PromoteAsk) -> SeamResult<Promoted> {
+pub(crate) fn promoted(world: &World, ask: &PromoteAsk) -> SeamResult<Promoted> {
     world.chuck_moves(ask)
 }
 
 /// The move `ask` asks, as the ask answers it, nothing signed.
-fn asked(world: &World, ask: &PromoteAsk) -> SeamResult<Asked> {
+pub(crate) fn asked(world: &World, ask: &PromoteAsk) -> SeamResult<Asked> {
     promote(&world.fakes.seams(), &world.history(), ask)
 }
 
@@ -1198,7 +1198,7 @@ fn a_channel_read_as_last_read_says_when_with_the_drive_stores_words_in_the_form
     assert_eq!(said, "fatal: unable to access");
     assert_eq!(
         serde_json::to_value(answer.as_ref().unwrap()).unwrap(),
-        json!({ "state": "empty", "read": { "kept": { "at": at, "said": said } } })
+        json!({ "state": "empty", "read": { "kept": { "read_at": utc(*at), "said": said } } })
     );
     assert_eq!(
         serde_json::to_value(Channel::Empty { read: Read::Source }).unwrap(),
@@ -1218,7 +1218,7 @@ fn a_channel_read_as_last_read_says_when_with_the_drive_stores_words_in_the_form
     let json = serde_json::to_value(channel(&world.fakes.drive_store, &stable()).unwrap()).unwrap();
     assert_eq!(json["state"], "at", "{json}");
     assert_eq!(json["head"]["to"]["version"], "0.2.0", "{json}");
-    assert!(json["read"]["kept"]["at"].is_u64(), "{json}");
+    assert!(json["read"]["kept"]["read_at"].is_string(), "{json}");
 }
 
 #[test]

@@ -24,8 +24,8 @@ use serde_json::json;
 use tempfile::TempDir;
 use timber_core::{
     artifact_name, judge, layout_policy_body, locate, miss, place, policy_for, readers, refresh,
-    render, sync_checkout, Carried, CheckoutAsk, Layouts, Located, MissAsk, Own, PolicyOf,
-    Provenance, PublicPolicy, Refresh, RenderAsk, RepositoryName, Under, CACHE,
+    render, sync_checkout, Carried, CheckoutAsk, CheckoutSynced, Layouts, Located, MissAsk, Own,
+    PolicyOf, Provenance, PublicPolicy, Refresh, RenderAsk, RepositoryName, Under, CACHE,
 };
 use timber_fakes::form::signed_in;
 use timber_fakes::{
@@ -1215,7 +1215,7 @@ fn given_by_trusted(ids: &[&str]) -> (PolicyOf, Vec<RequiredClaim>) {
 /// A checkout's working tree and its record, each in a temporary
 /// directory, over fakes binding the ecosystem's projection, with
 /// `pkg 1.1.0` published and moved by main's CI job.
-struct Checkout {
+pub(crate) struct Checkout {
     fakes: Fakes,
     projection: FakeProjection,
     _dir: TempDir,
@@ -1227,7 +1227,7 @@ struct Checkout {
 }
 
 impl Checkout {
-    fn new() -> Checkout {
+    pub(crate) fn new() -> Checkout {
         let mut fakes = Fakes::new();
         let projection = fakes.projection(&eco());
         let dir = TempDir::new().unwrap();
@@ -1330,7 +1330,7 @@ fn a_render_that_fails_leaves_the_record_as_it_was() {
 /// `pkg 1.1.0`, which main's CI job moved, `lib 2.0.0`, which it did not,
 /// and `left-pad 1.3.0`, which the store does not name, rendered under
 /// a promotion at `when`; the record read back as JSON.
-fn rendered_with_one_of_each(checkout: &Checkout, when: u64) -> serde_json::Value {
+pub(crate) fn rendered_with_one_of_each(checkout: &Checkout, when: u64) -> serde_json::Value {
     let pins = [
         pin("pkg", "1.1.0"),
         pin("lib", "2.0.0"),
@@ -1577,7 +1577,7 @@ fn a_checkout_is_synced_its_cache_and_then_each_layout_under_the_policy_at_the_l
         (&json!("pkg"), &json!("ok"))
     );
     assert_eq!(
-        (&pins[1]["name"], &pins[1]["answer"]),
+        (&pins[1]["name"], &pins[1]["error"]["kind"]),
         (&json!("left-pad"), &json!("absent"))
     );
 }
@@ -1631,17 +1631,20 @@ fn unknown_key_asked_of_a_sync_is_unread_at_the_head_and_named_below_it() {
     assert!(missed(3).is_ok());
 }
 
-#[test]
-fn a_policy_that_cannot_be_read_leaves_every_layout_as_it_was() {
-    let checkout = Checkout::new();
+/// `checkout` synced at `when`, and synced again once its policy cannot be
+/// read, which keeps its layout.
+pub(crate) fn refreshed_then_kept(
+    checkout: &Checkout,
+    when: u64,
+) -> (CheckoutSynced, CheckoutSynced) {
     checkout.landed(vec![promotion()], Some(&[pin("pkg", "1.1.0")]));
     let seams = checkout.fakes.seams();
     let history = checkout.history();
-    sync_checkout(
+    let refreshed = sync_checkout(
         &seams,
         &history,
         &checkout.layouts,
-        &checkout.checkout_ask(1, vec![]),
+        &checkout.checkout_ask(when, vec![]),
     )
     .unwrap();
     checkout.fakes.policy.fault(
@@ -1649,13 +1652,20 @@ fn a_policy_that_cannot_be_read_leaves_every_layout_as_it_was() {
         Fault::Unreadable("the policy file does not parse".into()),
         Times::Once,
     );
-    let synced = sync_checkout(
+    let kept = sync_checkout(
         &seams,
         &history,
         &checkout.layouts,
-        &checkout.checkout_ask(2, vec![]),
+        &checkout.checkout_ask(when + 1, vec![]),
     )
     .unwrap();
+    (refreshed, kept)
+}
+
+#[test]
+fn a_policy_that_cannot_be_read_leaves_every_layout_as_it_was() {
+    let checkout = Checkout::new();
+    let (_, synced) = refreshed_then_kept(&checkout, 1);
     let [(_, Ok(Refresh::Kept(kept)))] = synced.layouts.as_slice() else {
         panic!("an unread policy answered {:?}", synced.layouts)
     };

@@ -180,8 +180,8 @@ impl Fixed {
             Value::Array(items) => items.iter_mut().for_each(|item| self.value(item)),
             Value::Object(fields) => {
                 for (key, field) in fields.iter_mut() {
-                    if key == "asked_at" && field.is_u64() {
-                        *field = Value::from(ASKED);
+                    if key == "asked_at" && field.is_string() {
+                        *field = Value::from(timber_seams::utc(ASKED));
                     } else {
                         self.value(field);
                     }
@@ -366,7 +366,7 @@ fn the_documents_the_plugin_renders_are_the_binarys_own() {
 
     let rows = root["value"]["repositories"].as_array().unwrap();
     assert_eq!(rows.len(), 2, "{root}");
-    assert_eq!(rows[0]["answer"], "unreadable", "{root}");
+    assert_eq!(rows[0]["error"]["kind"], "unreadable", "{root}");
     assert_eq!(rows[1]["value"]["repository"]["name"], "widget", "{root}");
     let channels = &repository["value"]["channels"]["value"]["channels"];
     assert_eq!(
@@ -387,7 +387,7 @@ fn the_documents_the_plugin_renders_are_the_binarys_own() {
         "{repository}"
     );
     assert_eq!(
-        repository["value"]["published"]["answer"], "absent",
+        repository["value"]["published"]["error"]["kind"], "absent",
         "{repository}"
     );
 
@@ -579,7 +579,7 @@ fn the_installations_the_plugin_renders_are_the_binarys_own() {
     };
     assert_eq!(state("srv")["value"], "behind", "{repository}");
     assert_eq!(state("desk")["value"], "waiting", "{repository}");
-    assert_eq!(state("db")["answer"], "absent", "{repository}");
+    assert_eq!(state("db")["error"]["kind"], "absent", "{repository}");
     let srv = part["installations"]
         .as_array()
         .unwrap()

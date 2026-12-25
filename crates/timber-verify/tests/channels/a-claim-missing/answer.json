@@ -18,8 +18,10 @@
         "index": "sha256:40eec86999ea80d21472d12d6c9b995401c48f79631044ab02c4d59286bc1e57"
       },
       {
-        "answer": "refused",
-        "refused": {
+        "error": {
+          "kind": "refused",
+          "message": "the policy (bound) refused: no verdict of cli:test counts under the policy, which lets gate, forge make it\nthe artifact sha256:a5164f1414557dd15405f8a7d2cccf35953cccd905709dd48ce62037b69d8043 lacks verdict of cli:test: no claim attached counts for it",
+          "next": [],
           "source": {
             "seam": "policy",
             "profile": "bound"

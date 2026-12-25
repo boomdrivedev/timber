@@ -433,7 +433,7 @@ fn an_installation_is_applied_through_the_repositorys_definition() {
     assert!(value.get("member").is_none(), "{applied}");
     assert_eq!(value["version"], version.as_str(), "{applied}");
     assert_eq!(value["index"], index.as_str(), "{applied}");
-    assert_eq!(value["current"]["answer"], "unreadable", "{applied}");
+    assert_eq!(value["current"]["error"]["kind"], "unreadable", "{applied}");
     assert_eq!(value["running"]["answer"], "ok", "{applied}");
     assert_eq!(
         value["running"]["value"]["digest"],

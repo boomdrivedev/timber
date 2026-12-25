@@ -129,6 +129,26 @@ pub use version::*;
 // names them where it always has.
 pub use timber_seams::{answer_json, BOUND};
 
+/// An error that an answer names beside its value, in the one form of an
+/// error (every-tool-prints-an-error-in-one-json-form).
+pub(crate) fn one_error<S: serde::Serializer>(
+    not: &timber_seams::SeamError,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serde::Serialize::serialize(&answer_json(&Err::<(), _>(not.clone())), serializer)
+}
+
+/// [`one_error`] of an error that may be none, which is null.
+pub(crate) fn an_error<S: serde::Serializer>(
+    not: &Option<timber_seams::SeamError>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    match not {
+        Some(not) => one_error(not, serializer),
+        None => serializer.serialize_none(),
+    }
+}
+
 // The check of a drive's export is timber-verify's, which the page runs as
 // WebAssembly too; the core names it where it always has, so every surface
 // asks the core.

@@ -31,5 +31,6 @@ mod setup;
 mod soak;
 mod status;
 mod stored;
+mod times;
 mod verify;
 mod version;

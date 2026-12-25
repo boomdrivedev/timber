@@ -1398,7 +1398,7 @@ pub(super) mod tests {
         );
         assert_eq!(entry["versions"][0]["version"], "0.2.0", "{answer}");
         assert_eq!(
-            entry["versions"][0]["notes"]["answer"], "absent",
+            entry["versions"][0]["notes"]["error"]["kind"], "absent",
             "{answer}"
         );
         let published = ask(
@@ -1412,15 +1412,19 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn question_with_no_drive_is_unreadable_and_leaves_the_connection_open() {
+    fn error_form_of_a_question_with_no_drive_leaves_the_connection_open() {
         let state = TempDir::new().unwrap();
         let leading = Arc::new(Leading::new(state.path(), None).unwrap());
         recorded(&leading, "local", "0.2.0");
         let mut connection = connected(&leading);
         let answer = put(&mut connection, r#"{"question":"versions"}"#);
-        assert_eq!(answer["answer"], "unreadable", "{answer}");
-        let said = answer["unreadable"]["said"].as_str().unwrap();
+        assert_eq!(answer["error"]["kind"], "unreadable", "{answer}");
+        let said = answer["error"]["said"].as_str().unwrap();
         assert!(said.contains("drive"), "{said}");
+        let message = answer["error"]["message"].as_str().unwrap();
+        assert!(message.ends_with(said), "{answer}");
+        assert_eq!(answer["error"]["next"], json!([]), "{answer}");
+        assert!(answer.get("answer").is_none(), "{answer}");
         let line = r#"{"question":"versions","drive":"local"}"#;
         assert_eq!(put(&mut connection, line)["answer"], "ok");
     }
@@ -1433,8 +1437,8 @@ pub(super) mod tests {
         for (drive, named) in [("a b", "a b"), ("", "")] {
             let line = json!({ "question": "versions", "drive": drive }).to_string();
             let answer = put(&mut connection, &line);
-            assert_eq!(answer["answer"], "refused", "{answer}");
-            let said = answer["refused"]["said"].as_str().unwrap();
+            assert_eq!(answer["error"]["kind"], "refused", "{answer}");
+            let said = answer["error"]["said"].as_str().unwrap();
             assert!(said.contains(named), "{said}");
         }
         assert_eq!(leading.drives(), Vec::<String>::new());
@@ -1452,11 +1456,8 @@ pub(super) mod tests {
         let mut connection = connected(&leading);
         let line = r#"{"question":"versions","drive":"d1","event":2}"#;
         let answer = put(&mut connection, line);
-        assert_eq!(answer["answer"], "unreadable", "{answer}");
-        assert_eq!(
-            answer["unreadable"]["what"],
-            "event 2 of the store timber_d1"
-        );
+        assert_eq!(answer["error"]["kind"], "unreadable", "{answer}");
+        assert_eq!(answer["error"]["what"], "event 2 of the store timber_d1");
         recorded(&leading, "d1", "0.2.0");
         assert_eq!(put(&mut connection, line)["answer"], "ok");
     }

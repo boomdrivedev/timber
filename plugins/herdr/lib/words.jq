@@ -1,5 +1,5 @@
 # The pane's words: how each document the serving process answers, and
-# each answer in the one form, is rendered, as lines {text, row}, row
+# each answer or error in the one form, is rendered, as lines {text, row}, row
 # naming the row of every repository a line belongs to. It formats; it
 # never counts, takes a head from a chain, compares versions or turns
 # one answer into another (every-surface-renders-the-one-cores-answer).
@@ -7,9 +7,6 @@
 # A text as the frame shows it: control characters, which would move the
 # pane's cursor, taken out, and a tab a space.
 def clean: tostring | gsub("\t"; " ") | gsub("[[:cntrl:]]"; "");
-
-# A moment, in seconds since the Unix epoch, in UTC as the core names one.
-def utc: if type == "number" then todate else clean end;
 
 # A digest shown short: its algorithm and the first 12 of its hex; the
 # whole digest is in the JSON.
@@ -28,38 +25,24 @@ def name_of: "\(.owner | clean)/\(.name | clean)";
 # store.
 def source_words: "the \(.seam | clean | gsub("_"; " ")) (\(.profile | clean))";
 
-# A value of a refusal's why: text as it is, a digest short, none for
-# nothing, a list joined, and an object's fields each named, a moment
-# in UTC.
-def plain: if type == "string" then short
-  elif . == null then "none"
-  elif type == "array" then (if length == 0 then "none" else map(plain) | join(", ") end)
-  elif type == "object" then [to_entries[]
-    | "\(.key | gsub("_"; " ")) \(if (.key == "at" or .key == "fetched") and (.value | type) == "number" then .value | utc else .value | plain end)"]
-    | join(", ")
-  else tostring end;
-
-# Why the source refused, as the core's answer names it: its kind, then
-# each of its fields; a refusal that names nothing beyond the source's
-# words says only that it refused
-# (absent-refused-and-unreadable-are-three-answers).
-def why_words: if . == "said" then "it refused"
-  elif type == "string" then gsub("_"; " ")
-  elif type == "object" and length == 1 then to_entries[0] | "\(.key | gsub("_"; " ")): \(.value | plain)"
-  else plain end;
-
-# An answer that is not a value, as lines: $lead, then its own leading
-# word, absent, refused or unreadable, and what it was, then the
-# source's own words verbatim, a line of the frame each, under $indent
-# (absent-refused-and-unreadable-are-three-answers).
+# An error, as lines: $lead, then its kind, absent, refused or unreadable,
+# and its message, a line of the frame for each of the message's, whose
+# later ones, the source's own words verbatim, stand under $indent; then
+# each command that helps, to be read and never run. A kind that this pane
+# does not know is said, and its message shown
+# (absent-refused-and-unreadable-are-three-answers,
+# every-tool-prints-an-error-in-one-json-form).
 def not_lines($lead; $indent):
-  .answer as $kind | (.[$kind] // {}) as $not
-  | (if $kind == "absent" then "absent — \($not.source | source_words) holds no \($not.what | clean)"
-     elif $kind == "refused" then "refused — \($not.source | source_words) refused: \($not.why | why_words)"
-     elif $kind == "unreadable" then "unreadable — \($not.source | source_words) could not read \($not.what | clean)"
-     else "an answer of no kind timber gives: \(tojson | clean)" end) as $first
-  | [{text: $lead + $first}]
-    + [($not.said // null) | strings | rtrimstr("\n") | split("\n") | .[] | {text: "\($indent)  \(clean)"}];
+  if (.error | type) != "object" then
+    [{text: "\($lead)an answer of no kind timber gives: \(tojson | clean)"}]
+  else .error as $not
+  | (if $not.kind == "absent" or $not.kind == "refused" or $not.kind == "unreadable"
+     then $not.kind else "an error of no known kind" end) as $kind
+  | ($not.message // "" | tostring | rtrimstr("\n") | split("\n")) as $message
+  | [{text: "\($lead)\($kind) — \($message[0] // "" | clean)"}]
+    + [$message[1:][] | {text: "\($indent)  \(clean)"}]
+    + [($not.next // [])[] | {text: "\($indent)  next: \(clean)"}]
+  end;
 
 # The installations' four counts under their four words
 # (status-reads-what-an-environment-runs-from-its-reports).
@@ -73,7 +56,7 @@ def installations_lines($lead; $indent):
 # at, empty, or the leading word of its own answer.
 def head_inline:
   "\(.component | clean) \(.channel | clean) "
-  + (.at | if .answer != "ok" then .answer
+  + (.at | if .answer != "ok" then .error.kind // "no answer" | clean
      elif .value.state == "at" then .value.version | clean
      elif .value.state == "empty" then "empty"
      else .value | tojson | clean end);
@@ -100,7 +83,7 @@ def every($cursor):
   else .value as $v
   | ($v.repositories | length) as $count
   | ([$v.repositories[] | select(.answer == "ok") | .value.repository | name_of | length] | max // 0) as $width
-  | [{text: "timber · \(if $count == 0 then "no repository" elif $count == 1 then "1 repository" else "\($count) repositories" end) · as of \($v.asked_at | utc)"}, {text: ""}]
+  | [{text: "timber · \(if $count == 0 then "no repository" elif $count == 1 then "1 repository" else "\($count) repositories" end) · as of \($v.asked_at | clean)"}, {text: ""}]
     + if $count == 0 then
         [{text: "This host knows no repository yet. A repository appears once a timber"},
          {text: "command run in a checkout of it names it, as timber status --page does."}]
@@ -120,7 +103,7 @@ def openable: if .answer == "ok" then .value.repositories[] | select(.answer == 
 # remote's words.
 def landing_lines:
   if type == "object" and has("kept") then
-    [{text: "landing: as last fetched \(.kept.at | utc)"}] + [.kept.said | strings | rtrimstr("\n") | split("\n") | .[] | {text: "  \(clean)"}]
+    [{text: "landing: as last fetched \(.kept.read_at | clean)"}] + [.kept.said | strings | rtrimstr("\n") | split("\n") | .[] | {text: "  \(clean)"}]
   else [] end;
 
 # How a channel moves, as the command line says it, from the channel's
@@ -132,7 +115,7 @@ def moves_words: (if .policy != null then ", \(.policy | clean)" else "" end)
 
 # A chain read as the host last read it says when, the source's words
 # beneath.
-def read_words: if type == "object" and has("kept") then ", as last read \(.kept.at | utc)" else "" end;
+def read_words: if type == "object" and has("kept") then ", as last read \(.kept.read_at | clean)" else "" end;
 def read_lines: if type == "object" and has("kept") then [.kept.said | strings | rtrimstr("\n") | split("\n") | .[] | {text: "    \(clean)"}] else [] end;
 
 # One promotion of a chain: the version it moved the channel to and
@@ -140,7 +123,7 @@ def read_lines: if type == "object" and has("kept") then [.kept.said | strings |
 # (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved).
 def promoted_line:
   .[0] as $claim | .[1]
-  | {text: "  ← \(.to.version | clean)\(if .from == null then ", the first" else " from \(.from.version | clean)" end), asked by \(.asked_by | clean) at \(.at | utc), claim \($claim | short)"};
+  | {text: "  ← \(.to.version | clean)\(if .from == null then ", the first" else " from \(.from.version | clean)" end), asked by \(.asked_by | clean) at \(.moved_at | clean), claim \($claim | short)"};
 
 # The notes of every version a channel's chain moved it to, newest first
 # as its chain is shown, each by its version and index: as rendered, or
@@ -221,7 +204,7 @@ def installation_lines:
      else
        ($e.runs | if .answer == "ok" then
          .value as $r
-         | [{text: "  runs \($r.version | clean) \($r.index | short) since \($r.converged_at | clean)\($r.read | if type == "object" and has("kept") then ", reports as last fetched \(.kept.at | utc)" else "" end)"}]
+         | [{text: "  runs \($r.version | clean) \($r.index | short) since \($r.converged_at | clean)\($r.read | if type == "object" and has("kept") then ", reports as last fetched \(.kept.read_at | clean)" else "" end)"}]
            + ($r.read | read_lines)
        else not_lines("  runs: "; "  ") end)
        + ($e.should | if .answer == "ok" then [{text: "  should run \(.value | head_words)"}] else not_lines("  should run: "; "  ") end)
@@ -273,11 +256,11 @@ def store_lines($d):
     else .value as $c
     | [{text: "\($named): \(if $c.connected then "connected" else "not connected" end), \($c.waiting) \(if $c.waiting == 1 then "event" else "events" end) waiting to go"}]
       + (if $c.last_error == null then [] else
-          [{text: "  last failed \($c.last_error.at | utc)"}] + [$c.last_error.words | said_lines("  ")] end)
+          [{text: "  last failed \($c.last_error.failed_at | clean)"}] + [$c.last_error.words | said_lines("  ")] end)
       + (if $c.token_refusal == null then [] else
           [{text: "  the cloud refuses the token"}] + [$c.token_refusal | said_lines("  ")] end)
       + (if $c.push_refusal == null then [] else
-          [{text: "  the cloud refuses a push of \($c.push_refusal.event | clean), since \($c.push_refusal.since | utc)"}]
+          [{text: "  the cloud refuses a push of \($c.push_refusal.event | clean), since \($c.push_refusal.refused_at | clean)"}]
           + [$c.push_refusal.reason | said_lines("  ")] end)
     end;
 
@@ -290,13 +273,13 @@ def one($repo):
   if .answer != "ok" then [{text: $repo}, {text: ""}] + not_lines(""; "")
   else . as $d | .value as $o
   | (if $o.channels.answer == "ok" then
-      [{text: "\($repo) · \($o.branch | clean) at \($o.channels.value.revision | rev), as of \($o.asked_at | utc)"}]
+      [{text: "\($repo) · \($o.branch | clean) at \($o.channels.value.revision | rev), as of \($o.asked_at | clean)"}]
       + ($o.channels.value.landing | landing_lines)
       + [{text: ""}]
       + (if ($o.channels.value.channels | length) == 0 then [{text: "The policy declares no channel."}]
          else [$o.channels.value.channels[] | channel_lines[]] end)
     else
-      [{text: "\($repo) · \($o.branch | clean), as of \($o.asked_at | utc)"}, {text: ""}]
+      [{text: "\($repo) · \($o.branch | clean), as of \($o.asked_at | clean)"}, {text: ""}]
       + ($o.channels | not_lines("channels: "; ""))
     end)
   + [{text: ""}] + ($o.sync | store_lines($d))

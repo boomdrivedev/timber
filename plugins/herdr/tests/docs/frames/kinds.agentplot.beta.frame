@@ -1,13 +1,14 @@
 agentplot/beta · main, as of 2026-10-26T07:35:00Z
 
-channels: refused — the landing (branch, origin) refused: not landed as fetched: branch main, revision eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee, fetched 2026-10-26T07:34:10Z
+channels: refused — the landing (branch, origin) refused: main had not landed eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee as last fetched 2026-10-26T07:34:10Z; ask again once the landing's remote answers
   ssh: connect to host example.com port 22: Connection refused
 
 drive local, store timber_local
   unreadable — the drive store (drive, timber_local) could not read the sync of timber_local
     database disk image is malformed
 
-installations: absent — the target (unread) holds no installation of agentplot/beta
+installations: absent — the policy (bound) holds no installation of agentplot/beta
+  next: timber policy
 
 published on this host: unreadable — the drive store (drive, timber_local) could not read the publishes of any component
   database disk image is malformed

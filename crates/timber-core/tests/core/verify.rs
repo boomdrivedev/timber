@@ -826,7 +826,7 @@ fn notes_whose_bytes_are_not_text_are_unreadable_naming_the_digest() {
     assert!(u.what.contains(notes.as_str()), "{u:?}");
     assert!(u.said.as_deref().unwrap().contains(bytes.as_str()), "{u:?}");
     let json = serde_json::to_value(&verified).unwrap();
-    assert_eq!(json["notes"]["answer"], "unreadable");
+    assert_eq!(json["notes"]["error"]["kind"], "unreadable");
 }
 
 // Requirement: Verify finds the version's index by its record first

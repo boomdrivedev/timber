@@ -6,8 +6,10 @@
     "policy": "sha256:4c8e5e8fede5c58cf4aa4063b882529aedb17621680c5598d951b3f67d9d7550",
     "moves": [
       {
-        "answer": "refused",
-        "refused": {
+        "error": {
+          "kind": "refused",
+          "message": "the policy (bound) refused: the person's move sha256:d1fa685368b22f54443f96c49249d5f882e3fd5b81611b5bc118630f0dc36f50 counts only under a head of the publisher's store and ledger, signed by a machine that the publisher's policy names, and no such head is given",
+          "next": [],
           "source": {
             "seam": "policy",
             "profile": "bound"

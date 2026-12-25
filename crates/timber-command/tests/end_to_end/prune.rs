@@ -195,6 +195,6 @@ fn prune_prints_its_answer_as_json() {
     assert_eq!(entry["build"], "b7e1");
     assert_eq!(entry["answer"], "ok");
     assert_eq!(entry["value"]["fate"], "removed");
-    assert_eq!(entry["value"]["pushed"], old);
+    assert_eq!(entry["value"]["pushed_at"], timber_seams::utc(old));
     assert!(host.listed().is_empty());
 }

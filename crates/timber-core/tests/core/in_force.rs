@@ -198,7 +198,7 @@ fn the_policy_in_force_at_the_landed_head_shows_each_part() {
     let json = answer_json(&Ok::<_, SeamError>(answer));
     let value = &json["value"];
     assert_eq!(value["acceptance"]["answer"], "ok", "{json}");
-    assert_eq!(value["layout"]["answer"], "absent", "{json}");
+    assert_eq!(value["layout"]["error"]["kind"], "absent", "{json}");
     assert_eq!(
         value["cache"],
         serde_json::json!({ "answer": "ok", "value": { "days": 7, "given": false } }),

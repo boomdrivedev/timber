@@ -2,7 +2,7 @@
   "answer": "ok",
   "value": {
     "branch": "main",
-    "asked_at": 1793000100,
+    "asked_at": "2026-10-26T07:35:00Z",
     "channels": {
       "answer": "ok",
       "value": {
@@ -39,7 +39,7 @@
                       "sha256:4444444444444444444444444444444444444444444444444444444444444444"
                     ]
                   },
-                  "at": 1793000001
+                  "moved_at": "2026-10-26T07:33:21Z"
                 },
                 "chain": [
                   [
@@ -61,7 +61,7 @@
                           "sha256:5555555555555555555555555555555555555555555555555555555555555555"
                         ]
                       },
-                      "at": 1793000000
+                      "moved_at": "2026-10-26T07:33:20Z"
                     }
                   ],
                   [
@@ -86,7 +86,7 @@
                           "sha256:4444444444444444444444444444444444444444444444444444444444444444"
                         ]
                       },
-                      "at": 1793000001
+                      "moved_at": "2026-10-26T07:33:21Z"
                     }
                   ]
                 ],
@@ -98,8 +98,10 @@
                 "version": "0.1.0",
                 "index": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
                 "notes": {
-                  "answer": "unreadable",
-                  "unreadable": {
+                  "error": {
+                    "kind": "unreadable",
+                    "message": "the history (git, local) could not read the notes of repository 0.1.0\nthe history holds no tag v0.1.0 reached from 1111111111111111111111111111111111111111",
+                    "next": [],
                     "source": {
                       "seam": "history",
                       "profile": "git, local"
@@ -113,8 +115,10 @@
                 "version": "0.2.0",
                 "index": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
                 "notes": {
-                  "answer": "unreadable",
-                  "unreadable": {
+                  "error": {
+                    "kind": "unreadable",
+                    "message": "the history (git, local) could not read the notes of repository 0.2.0\nthe history holds no tag v0.2.0 reached from 1111111111111111111111111111111111111111",
+                    "next": [],
                     "source": {
                       "seam": "history",
                       "profile": "git, local"
@@ -162,8 +166,10 @@
       }
     },
     "published": {
-      "answer": "absent",
-      "absent": {
+      "error": {
+        "kind": "absent",
+        "message": "the drive store (drive, timber_local) holds no publishes of any component",
+        "next": [],
         "source": {
           "seam": "drive_store",
           "profile": "drive, timber_local"

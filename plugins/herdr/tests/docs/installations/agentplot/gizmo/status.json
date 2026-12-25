@@ -2,7 +2,7 @@
   "answer": "ok",
   "value": {
     "branch": "main",
-    "asked_at": 1793000100,
+    "asked_at": "2026-10-26T07:35:00Z",
     "channels": {
       "answer": "ok",
       "value": {
@@ -39,7 +39,7 @@
                       "sha256:4444444444444444444444444444444444444444444444444444444444444444"
                     ]
                   },
-                  "at": 1793000001
+                  "moved_at": "2026-10-26T07:33:21Z"
                 },
                 "chain": [
                   [
@@ -61,7 +61,7 @@
                           "sha256:5555555555555555555555555555555555555555555555555555555555555555"
                         ]
                       },
-                      "at": 1793000000
+                      "moved_at": "2026-10-26T07:33:20Z"
                     }
                   ],
                   [
@@ -86,7 +86,7 @@
                           "sha256:4444444444444444444444444444444444444444444444444444444444444444"
                         ]
                       },
-                      "at": 1793000001
+                      "moved_at": "2026-10-26T07:33:21Z"
                     }
                   ]
                 ],
@@ -140,7 +140,7 @@
                       "sha256:5555555555555555555555555555555555555555555555555555555555555555"
                     ]
                   },
-                  "at": 1793000000
+                  "moved_at": "2026-10-26T07:33:20Z"
                 },
                 "chain": [
                   [
@@ -162,7 +162,7 @@
                           "sha256:5555555555555555555555555555555555555555555555555555555555555555"
                         ]
                       },
-                      "at": 1793000000
+                      "moved_at": "2026-10-26T07:33:20Z"
                     }
                   ]
                 ],
@@ -228,8 +228,10 @@
               }
             },
             "runs": {
-              "answer": "absent",
-              "absent": {
+              "error": {
+                "kind": "absent",
+                "message": "the store (bound) holds no a counted report of installation db of repository",
+                "next": [],
                 "source": {
                   "seam": "store",
                   "profile": "bound"
@@ -238,8 +240,10 @@
               }
             },
             "state": {
-              "answer": "absent",
-              "absent": {
+              "error": {
+                "kind": "absent",
+                "message": "the store (bound) holds no a counted report of installation db of repository",
+                "next": [],
                 "source": {
                   "seam": "store",
                   "profile": "bound"
@@ -282,7 +286,7 @@
                 "version": "0.1.0",
                 "index": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
                 "converged_at": "2026-10-26T07:34:00Z",
-                "at": 1793000050,
+                "reported_at": "2026-10-26T07:34:10Z",
                 "claim": "sha256:8888888888888888888888888888888888888888888888888888888888888888",
                 "signer": "deployer",
                 "read": "source"
@@ -313,7 +317,7 @@
                 "version": "0.1.0",
                 "index": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
                 "converged_at": "2026-10-26T07:34:00Z",
-                "at": 1793000050,
+                "reported_at": "2026-10-26T07:34:10Z",
                 "claim": "sha256:9999999999999999999999999999999999999999999999999999999999999999",
                 "signer": "deployer",
                 "read": "source"
@@ -344,8 +348,10 @@
       }
     },
     "published": {
-      "answer": "absent",
-      "absent": {
+      "error": {
+        "kind": "absent",
+        "message": "the drive store (drive, timber_local) holds no publishes of any component",
+        "next": [],
         "source": {
           "seam": "drive_store",
           "profile": "drive, timber_local"
