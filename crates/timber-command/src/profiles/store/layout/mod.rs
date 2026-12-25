@@ -266,7 +266,7 @@ impl Store for Layout {
     /// there.
     fn put_artifact(&self, manifest: &Manifest) -> SeamResult<Put> {
         let marker = self.opened()?;
-        let written = oci::write(manifest, &Names::BEFORE, &self.source, &|d| {
+        let written = oci::write(manifest, &Names::TIMBER, &self.source, &|d| {
             self.blob_size(d)
         })?;
         self.put_written(&marker, written)
@@ -288,7 +288,7 @@ impl Store for Layout {
     /// (an-attestation-is-kept-only-beside-its-digest). Held already where
     /// an entry of either set of names holds it.
     fn attach(&self, subject: &Digest, attestation: &Envelope) -> SeamResult<Put> {
-        self.attach_under(&Names::BEFORE, subject, attestation)
+        self.attach_under(&Names::TIMBER, subject, attestation)
     }
 
     /// Every envelope whose entry names `digest` as its subject, each once,
@@ -571,31 +571,136 @@ pub(super) mod tests {
     #[test]
     fn an_index_naming_neither_keeps_the_digest_it_had_before_indexes_named_them() {
         let (_dir, layout) = fresh();
-        let index = Manifest::Index(site_index(&layout));
-        let put = layout.put_artifact(&index).unwrap();
-        // The digest under timber's annotation keys, which no index was
-        // written under before
-        // (the-tool-is-named-timber-and-its-family-boomdrive).
+        // The version as a timber of before put it, its artifact's digest
+        // among its bytes.
+        let artifact = Manifest::Artifact {
+            meta: meta("site"),
+            layers: vec![layout.put_bytes(b"site").unwrap().digest],
+        };
+        let artifact = put_under(&layout, &Names::BEFORE, &artifact);
+        let index = Manifest::Index(
+            IndexMeta::new(
+                ComponentName::new("acme"),
+                Version::new("1.3.0"),
+                vec![Artifact {
+                    digest: artifact,
+                    meta: meta("site"),
+                }],
+            )
+            .unwrap(),
+        );
+        let digest = put_under(&layout, &Names::BEFORE, &index);
         assert_eq!(
-            put.digest.as_str(),
+            digest.as_str(),
             "sha256:5abd65dc3fa3f89148bdd482e0ae6f006ec77f62795050006a81d87c255b45b7"
         );
-        let annotations = annotations_of(&layout, &put.digest);
+        let keys = |digest: &Digest| -> Vec<String> {
+            let annotations = annotations_of(&layout, digest);
+            annotations.as_object().unwrap().keys().cloned().collect()
+        };
         assert_eq!(
-            annotations.as_object().unwrap().keys().collect::<Vec<_>>(),
+            keys(&digest),
             [
                 "io.github.agentplot.timber.component",
                 "org.opencontainers.image.version"
             ]
         );
-        assert_eq!(layout.read(&put.digest), Ok(Held::Manifest(index.clone())));
+        let read = layout.read(&digest).unwrap();
+        assert_eq!(read, Held::Manifest(index.clone()));
+        assert_eq!(layout.put_copy(&index, &digest).unwrap().digest, digest);
 
-        // The same index's digest under the names that stay, over an
-        // artifact at the digest it has here.
-        let stays = put_under(&layout, &Names::TIMBER, &index);
+        // The same index as timber writes it.
+        let ours = layout.put_artifact(&index).unwrap().digest;
         assert_eq!(
-            stays.as_str(),
+            ours.as_str(),
             "sha256:cc56d08c87e34386e5db45ec146494d6d71134efde5d09a6dadb3be83ef0c7a4"
+        );
+        assert_eq!(
+            keys(&ours),
+            ["dev.timber.component", "org.opencontainers.image.version"]
+        );
+    }
+
+    /// An index with every fact that one can name, its artifact, an
+    /// attestation and a cache entry put: no file of the layout holds a name
+    /// of before, and each has the name that timber writes.
+    #[test]
+    fn a_layout_holds_no_name_of_before_in_what_it_writes() {
+        let (_dir, layout) = fresh();
+        let mark = timber_seams::Mark::of([3; 16]);
+        let cause =
+            timber_seams::cause::Cause::new(Version::new("1.3.0"), vec![mark.clone()]).unwrap();
+        let index = site_index(&layout)
+            .published_from(
+                timber_seams::Revision::new("4f2a9c1"),
+                Some(timber_seams::RepositoryName {
+                    owner: "acme".into(),
+                    name: "site".into(),
+                }),
+            )
+            .caused(timber_seams::Caused {
+                mark: Some(mark.clone()),
+                previous: Some(Digest::of(b"1.2.0's index")),
+                causes: vec![cause],
+                private: vec![mark],
+            })
+            .says_breaking(Some(true));
+        let artifact = index.artifacts()[0].digest.clone();
+        let index = layout.put_artifact(&Manifest::Index(index)).unwrap().digest;
+        layout.attach(&index, &claim("it passed")).unwrap();
+        let entry = layout.put_bytes(b"a cache entry").unwrap().digest;
+        layout.name(&Name::new("cache/b7e1"), &entry, None).unwrap();
+
+        for (path, bytes) in files(&layout) {
+            let text = String::from_utf8(bytes).unwrap();
+            for before in ["vnd.agentplot.", "io.github.agentplot."] {
+                assert!(!text.contains(before), "{}: {text}", path.display());
+            }
+        }
+        let json = |digest: &Digest| -> serde_json::Value {
+            serde_json::from_slice(&layout.read_blob(digest).unwrap()).unwrap()
+        };
+        let artifact = json(&artifact);
+        assert_eq!(
+            artifact["artifactType"],
+            "application/vnd.timber.artifact.npm.v1"
+        );
+        assert_eq!(
+            artifact["config"]["mediaType"],
+            "application/vnd.timber.meta.v1+json"
+        );
+        assert_eq!(
+            json(&index)["artifactType"],
+            "application/vnd.timber.index.v1"
+        );
+        let annotations = annotations_of(&layout, &index);
+        let own: Vec<&str> = annotations
+            .as_object()
+            .unwrap()
+            .keys()
+            .filter_map(|key| key.strip_prefix("dev.timber."))
+            .collect();
+        assert_eq!(
+            own,
+            [
+                "breaking",
+                "causes",
+                "component",
+                "mark",
+                "previous",
+                "private",
+                "repository"
+            ]
+        );
+        let (_, manifests) = held(&layout);
+        let attested = manifests.as_array().unwrap().iter();
+        let attested: Vec<_> = attested
+            .filter(|e| e["mediaType"] == "application/vnd.timber.envelope.v1+json")
+            .collect();
+        assert_eq!(attested.len(), 1, "{manifests}");
+        assert_eq!(
+            attested[0]["annotations"],
+            serde_json::json!({"dev.timber.subject": index})
         );
     }
 
@@ -638,7 +743,7 @@ pub(super) mod tests {
             let Held::Manifest(artifact) = artifact else {
                 panic!("the artifact was read as bytes")
             };
-            // The index names the artifact under the names of before.
+            // The index names the artifact at the digest that `from` put it at.
             to.put_artifact(&artifact).unwrap();
             for manifest in [&artifact, &index] {
                 let at = put_under(&from, names, manifest);
@@ -767,6 +872,30 @@ pub(super) mod tests {
         }
     }
 
+    /// One subject of either set of names, with a claim held under each: both
+    /// are answered, each once.
+    #[test]
+    fn a_subject_with_a_claim_under_each_set_answers_both_once() {
+        for names in [&Names::BEFORE, &Names::TIMBER] {
+            let (_dir, layout) = fresh();
+            let subject = put_under(&layout, names, &Manifest::Index(site_index(&layout)));
+            let (first, second) = (claim("it passed"), claim("the gate accepted it"));
+            for (held_as, claim) in [(&Names::BEFORE, &first), (&Names::TIMBER, &second)] {
+                let put = layout.attach_under(held_as, &subject, claim).unwrap();
+                assert!(!put.held_already);
+            }
+            let (_, manifests) = held(&layout);
+            for held_as in [&Names::BEFORE, &Names::TIMBER] {
+                let entries = manifests.as_array().unwrap().iter();
+                let of_the_set = entries.filter(|e| e["mediaType"] == held_as.envelope);
+                assert_eq!(of_the_set.count(), 1, "{manifests}");
+            }
+            let answered = layout.claims_of(&subject).unwrap();
+            assert_eq!(answered.len(), 2, "{answered:?}");
+            assert!(answered.contains(&first) && answered.contains(&second));
+        }
+    }
+
     /// An attestation's entry is read by the set of its own media type.
     #[test]
     fn an_entry_with_its_subject_under_the_other_set_is_no_attestation() {
@@ -827,7 +956,7 @@ pub(super) mod tests {
         assert_eq!(entries[0]["mediaType"], oci::IMAGE_MANIFEST);
         assert_eq!(
             entries[0]["artifactType"],
-            "application/vnd.agentplot.timber.artifact.npm"
+            "application/vnd.timber.artifact.npm.v1"
         );
     }
 

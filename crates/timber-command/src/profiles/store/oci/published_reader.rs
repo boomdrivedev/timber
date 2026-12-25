@@ -137,8 +137,9 @@ fn annotation(annotations: &BTreeMap<String, String>, key: &str) -> Result<Strin
 }
 
 /// An index of one artifact, with a revision, a repository and causes, or
-/// with none of these, saying `breaking`, as this timber writes it: under
-/// the names of before, the one set that the reader of `v0.28.0` reads.
+/// with none of these, saying `breaking`, under the names of before: the one
+/// set that the reader of `v0.28.0` reads, and one that this timber writes
+/// only for a copy.
 fn written(whole: bool, breaking: Option<bool>) -> Vec<u8> {
     let mark = Mark::of([3; 16]);
     let version = Version::new("0.4.0");

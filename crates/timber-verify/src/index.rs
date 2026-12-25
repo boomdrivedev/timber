@@ -82,7 +82,8 @@ pub struct Names {
 }
 
 impl Names {
-    /// The names of before, which timber writes.
+    /// The names of before, which timber reads, and writes only for a copy
+    /// that keeps its digest.
     pub const BEFORE: Names = Names {
         index: "application/vnd.agentplot.timber.index",
         artifact: ("application/vnd.agentplot.timber.artifact.", ""),
@@ -102,7 +103,7 @@ impl Names {
         store_name: "io.github.agentplot.timber.store-name",
     };
 
-    /// The names that stay, which timber reads.
+    /// The names that stay, which timber writes.
     pub const TIMBER: Names = Names {
         index: "application/vnd.timber.index.v1",
         artifact: ("application/vnd.timber.artifact.", ".v1"),
@@ -123,7 +124,7 @@ impl Names {
     };
 
     /// Both sets, the one that timber writes first.
-    pub const ALL: [&'static Names; 2] = [&Names::BEFORE, &Names::TIMBER];
+    pub const ALL: [&'static Names; 2] = [&Names::TIMBER, &Names::BEFORE];
 
     /// The artifact type of an artifact of `ecosystem`.
     pub fn artifact(&self, ecosystem: &str) -> String {
@@ -182,8 +183,8 @@ pub fn read(bytes: &[u8]) -> Result<IndexMeta, String> {
         format!(
             "its artifact type is {}, and an index's is {} or {}",
             index.artifact_type,
-            Names::BEFORE.index,
-            Names::TIMBER.index
+            Names::TIMBER.index,
+            Names::BEFORE.index
         )
     })?;
     let artifacts = index
@@ -491,7 +492,7 @@ mod tests {
     /// is an artifact's.
     #[test]
     fn an_artifacts_type_is_of_one_set() {
-        let [before, stays] = Names::ALL;
+        let (before, stays) = (&Names::BEFORE, &Names::TIMBER);
         for ecosystem in ["npm", "vnd.acme.v1"] {
             assert!(before.is_artifact(&before.artifact(ecosystem)));
             assert!(stays.is_artifact(&stays.artifact(ecosystem)));
@@ -509,7 +510,7 @@ mod tests {
     /// lacks the annotation of its own, and is unreadable naming it.
     #[test]
     fn an_index_is_read_by_the_names_of_its_own_type_alone() {
-        let [before, stays] = Names::ALL;
+        let (before, stays) = (&Names::BEFORE, &Names::TIMBER);
         for (own, other) in [(stays, before), (before, stays)] {
             let mut index = stored(own);
             let annotations = index["annotations"].as_object_mut().unwrap();

@@ -807,7 +807,7 @@ impl Registry {
         digest: &Digest,
         size: u64,
     ) -> SeamResult<Vec<u8>> {
-        let bytes = oci::cache(&Names::BEFORE, digest, size, name, (self.clock)());
+        let bytes = oci::cache(&Names::TIMBER, digest, size, name, (self.clock)());
         let at = Digest::of(&bytes);
         if self.manifest_head(repository, at.as_str())?.is_none() {
             self.put_bytes_in(repository, EMPTY_JSON)?;
@@ -1908,7 +1908,7 @@ impl Store for Registry {
         let component = self.component_of(manifest)?;
         let written = oci::write(
             manifest,
-            &Names::BEFORE,
+            &Names::TIMBER,
             &self.source,
             &self.size_in(own, manifest),
         )?;
@@ -1963,8 +1963,8 @@ impl Store for Registry {
             artifact_type: None,
             annotations: Default::default(),
         };
-        let referrer = oci::referrer(described.clone(), attestation, &Names::BEFORE);
-        let other = oci::referrer(described, attestation, &Names::TIMBER);
+        let referrer = oci::referrer(described.clone(), attestation, &Names::TIMBER);
+        let other = oci::referrer(described, attestation, &Names::BEFORE);
         let mut held_already = true;
         let mut asked: Vec<&String> = Vec::new();
         for repository in &holders {
@@ -3836,12 +3836,12 @@ mod tests {
         let ours = oci::referrer(
             subject_of(&site, own, &index),
             &claim("it passed"),
-            &Names::BEFORE,
+            &Names::TIMBER,
         );
         let second = oci::referrer(
             subject_of(&site, own, &index),
             &claim("the gate accepted it"),
-            &Names::BEFORE,
+            &Names::TIMBER,
         );
         let theirs = second.descriptor().digest;
         let (gate, over, first) = (store(&stub), tag.clone(), std::cell::Cell::new(true));
@@ -3898,7 +3898,7 @@ mod tests {
         let ours = oci::referrer(
             subject_of(&site, own, &index),
             &claim("it passed"),
-            &Names::BEFORE,
+            &Names::TIMBER,
         );
         let (gate, over) = (store(&stub), tag.clone());
         site.between_put_and_read_back(move |at| {
@@ -4000,8 +4000,8 @@ mod tests {
             artifact_type: None,
             annotations: Default::default(),
         };
-        let referrer = oci::referrer(described.clone(), &acceptance, &Names::BEFORE);
-        let other = oci::referrer(described, &acceptance, &Names::TIMBER);
+        let referrer = oci::referrer(described.clone(), &acceptance, &Names::TIMBER);
+        let other = oci::referrer(described, &acceptance, &Names::BEFORE);
         assert!(!site
             .attach_in(own, &version.index, &referrer, &other)
             .unwrap());
@@ -4756,6 +4756,38 @@ mod tests {
         }
     }
 
+    /// An index, an artifact, a claim on each and a cache entry put by the
+    /// store: each manifest it pushed has a type of timber's own names, and
+    /// none holds a name of before.
+    #[test]
+    fn named_as_timber_writes_with_no_name_of_before() {
+        let stub = Stub::start(Behaviour::default(), &[]);
+        let site = store(&stub).bound_for("moon", false);
+        attested(&site, "web", &[("npm", "site")]);
+        let entry = site.put_bytes(b"a cache entry").unwrap().digest;
+        site.name(&Name::new("cache/b7e1"), &entry, None).unwrap();
+        let mut types = std::collections::BTreeSet::new();
+        for repository in stub.repositories() {
+            for (_, bytes) in stub.held(&repository).unwrap().manifests.values() {
+                let text = std::str::from_utf8(bytes).unwrap();
+                for before in ["vnd.agentplot.", "io.github.agentplot."] {
+                    assert!(!text.contains(before), "{text}");
+                }
+                let manifest: serde_json::Value = serde_json::from_slice(bytes).unwrap();
+                types.extend(manifest["artifactType"].as_str().map(str::to_string));
+            }
+        }
+        assert_eq!(
+            types.into_iter().collect::<Vec<_>>(),
+            [
+                "application/vnd.timber.artifact.npm.v1",
+                "application/vnd.timber.cache.v1",
+                "application/vnd.timber.envelope.v1+json",
+                "application/vnd.timber.index.v1",
+            ]
+        );
+    }
+
     // Requirement: An attestation is found under either name
 
     /// The path of `acme/site`'s own repository.
@@ -4962,12 +4994,15 @@ mod tests {
         let site = store(stub).bound_for("moon", false);
         let entries = ["cache/b7e1", "cache/c8f2"].map(Name::new);
         let bytes = [&b"before"[..], &b"stays"[..]].map(|b| site.put_bytes(b).unwrap().digest);
-        site.name(&entries[0], &bytes[0], None).unwrap();
-        let place = site.place(&entries[1]).unwrap();
-        site.mount(&place.repository, &bytes[1], OWN).unwrap();
-        let manifest = oci::cache(&Names::TIMBER, &bytes[1], 5, &entries[1], AT);
-        site.put_manifest(&place.repository, &place.tag, IMAGE_MANIFEST, &manifest)
-            .unwrap();
+        let held = [(&Names::BEFORE, 6), (&Names::TIMBER, 5)];
+        for ((names, size), (entry, digest)) in held.iter().zip(entries.iter().zip(&bytes)) {
+            let place = site.place(entry).unwrap();
+            site.put_bytes_in(&place.repository, EMPTY_JSON).unwrap();
+            site.mount(&place.repository, digest, OWN).unwrap();
+            let manifest = oci::cache(names, digest, *size, entry, AT);
+            site.put_manifest(&place.repository, &place.tag, IMAGE_MANIFEST, &manifest)
+                .unwrap();
+        }
         (store(stub).bound_for("moon", false), bytes)
     }
 
@@ -5016,6 +5051,54 @@ mod tests {
             ));
             assert_eq!(site.resolve(&name(left)), Ok(bytes[left].clone()));
         }
+    }
+
+    /// An entry's name at a manifest of before is moved from the bytes that
+    /// it is at, and from no others, to a manifest of the names that timber
+    /// writes; the entry then resolves and is listed with its new moment.
+    #[test]
+    fn named_a_cache_entry_of_before_is_moved_to_the_names_timber_writes() {
+        let stub = Stub::start(Behaviour::default(), &[]);
+        let (_, [before, _]) = a_cache_entry_of_each(&stub);
+        let (entry, later) = (Name::new("cache/b7e1"), AT + 60);
+        let (manifest, bytes) = tagged(&stub, CACHE_OF_SITE, "b7e1");
+        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(json["artifactType"], Names::BEFORE.cache);
+
+        let push = pushing_at(&stub, later);
+        let moved = push.put_bytes(b"made again").unwrap().digest;
+        for other in [None, Some(&manifest)] {
+            match push.name(&entry, &moved, other) {
+                Err(SeamError::Refused(r)) => {
+                    assert_eq!(
+                        r.why,
+                        Why::NameAt {
+                            at: Some(before.clone())
+                        }
+                    );
+                }
+                answer => panic!("a move expecting {other:?} answered {answer:?}"),
+            }
+        }
+        assert_eq!(tagged(&stub, CACHE_OF_SITE, "b7e1").0, manifest);
+        push.name(&entry, &moved, Some(&before)).unwrap();
+
+        let (_, bytes) = tagged(&stub, CACHE_OF_SITE, "b7e1");
+        let text = String::from_utf8(bytes.clone()).unwrap();
+        assert!(!text.contains("agentplot"), "{text}");
+        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(json["artifactType"], Names::TIMBER.cache);
+        assert_eq!(json["annotations"][Names::TIMBER.store_name], "cache/b7e1");
+
+        let sync = store(&stub).bound_for("moon", false);
+        assert_eq!(sync.resolve(&entry), Ok(moved.clone()));
+        assert_eq!(
+            listed(&sync)["b7e1"],
+            Ok(Pushed {
+                digest: moved,
+                at: Some(later)
+            })
+        );
     }
 
     // Requirement: A version is listed and read under either set of names
@@ -5108,7 +5191,7 @@ mod tests {
     fn named_copy_of_neither_set_is_refused_by_a_registry_with_nothing_written() {
         let stub = Stub::start(Behaviour::default(), &[]);
         let site = store(&stub);
-        let index = version_under(&site, &Names::BEFORE, "web", "1.3.0");
+        let index = version_under(&site, &Names::TIMBER, "web", "1.3.0");
         let Held::Manifest(manifest) = site.read(&index).unwrap() else {
             panic!("the index was read as bytes")
         };
@@ -5200,7 +5283,7 @@ mod tests {
         let (artifact, index) = site_in(&layout, &Names::BEFORE);
         let at = put_with_an_unread_annotation(&layout, &Names::BEFORE, &index);
         layout.name(&Name::new("v1.3.0"), &at, None).unwrap();
-        let ours = put_under(&layout, &Names::BEFORE, &index);
+        let ours = put_under(&layout, &Names::TIMBER, &index);
         match copied(&layout, &site) {
             Err(SeamError::Refused(r)) => assert_eq!(
                 r.why,

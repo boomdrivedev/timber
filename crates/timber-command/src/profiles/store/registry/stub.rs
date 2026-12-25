@@ -199,6 +199,13 @@ impl Stub {
             .cloned()
     }
 
+    /// `repository` holding `held` and nothing else, as an earlier timber
+    /// left it.
+    pub(crate) fn hold(&self, repository: &str, held: Held) {
+        let mut state = self.state.lock().unwrap();
+        state.repositories.insert(repository.to_string(), held);
+    }
+
     /// `tag` of `repository` put at `digest`, as another tool would.
     pub(crate) fn tag(&self, repository: &str, tag: &str, digest: &Digest) {
         self.state
