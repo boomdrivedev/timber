@@ -4,6 +4,7 @@
 
 use serde_json::json;
 use timber_core::{setup, Credentials, SetupAsk, SetupInstallations};
+use timber_fakes::CI_WORDS;
 use timber_seams::{
     AgentRules, AppliedBy, ChannelId, ChannelName, Component, ComponentName, CredentialName,
     Declarations, DeclaredInstallation, InstallationName, SeamError, SeamResult, Secrets,
@@ -243,9 +244,11 @@ fn two_names_that_join_alike_are_refused_whatever_runs_them() {
             "installation b-c of a",
             &format!("installation {name} of {component}"),
             "a-b-c",
+            CI_WORDS.shares,
         ] {
             assert!(said.contains(named), "{said} does not name {named}");
         }
+        assert!(!said.contains("GitHub"), "{said}");
         assert!(target.calls().is_empty(), "a target was asked");
     }
 }

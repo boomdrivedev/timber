@@ -68,7 +68,7 @@ pub fn setup(seams: &Seams, history: &History, ask: &SetupAsk) -> SeamResult<Set
     declared(seams.policy.as_ref(), &landed)?;
     installations
         .sort_by(|a, b| (&a.channel.component, &a.name).cmp(&(&b.channel.component, &b.name)));
-    one_of_each_joined_name(&installations)?;
+    one_of_each_joined_name(&installations, &seams.ci)?;
     let secrets = seams.policy.secrets(landed.revision())?;
 
     let installations = installations

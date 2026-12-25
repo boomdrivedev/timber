@@ -18,9 +18,9 @@
 use std::collections::BTreeMap;
 
 use timber_seams::{
-    ActionCommit, Adapters, Audience, ChannelId, ComponentName, Declarations, DeclaredInstallation,
-    Installation, InstallationName, Policy, Required, Revision, Seam, SeamError, SeamResult, Seams,
-    Secrets, Source, Target, TargetProfile, TargetTable,
+    ActionCommit, Adapters, Audience, ChannelId, CiWords, ComponentName, Declarations,
+    DeclaredInstallation, Installation, InstallationName, Policy, Required, Revision, Seam,
+    SeamError, SeamResult, Seams, Secrets, Source, Target, TargetProfile, TargetTable,
 };
 
 use crate::actions::given_by_its_run;
@@ -199,11 +199,12 @@ pub struct ReadInstallation<'a> {
 /// `asked`, the one asked for alone, since another's keys are none of that
 /// apply's, and with none, each, whatever runs it. It is read of the
 /// policy alone: the address kept where an apply runs is that apply's to
-/// ask.
+/// ask. `ci` is what the refusal says of the CI service it is of.
 pub fn reading<'a>(
     stated: Stated,
     targets: Targets<'a>,
     asked: Option<AskedFor<'_>>,
+    ci: &CiWords,
 ) -> Result<Reading<'a>, Vec<SeamError>> {
     let mut refused = Refused::default();
     let declarations = refused.or(stated.declarations);
@@ -230,6 +231,7 @@ pub fn reading<'a>(
                     &declared.channel,
                     &declared.name,
                     declared.applied_by.as_ref(),
+                    ci,
                 )));
             }
             ReadInstallation {

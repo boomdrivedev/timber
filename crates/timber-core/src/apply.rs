@@ -295,6 +295,7 @@ fn applying(
             component: ask.component.as_ref(),
             installation: &ask.installation,
         }),
+        &seams.ci,
     )
     .map_err(|refused| first_of(refused, &head))?;
 

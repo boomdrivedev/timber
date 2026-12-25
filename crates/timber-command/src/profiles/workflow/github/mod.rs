@@ -140,7 +140,7 @@ pub fn written_from(
     branches.sort_by(|a, b| a.prefix().cmp(b.prefix()));
     branches.dedup_by(|a, b| a.prefix() == b.prefix());
 
-    let mut installations = installations_in_ci(declared, targets)?;
+    let mut installations = installations_in_ci(declared, targets, &WORDS)?;
     installations.retain(|run| runs(Some(&run.applied_by)));
 
     let mut job_token: Vec<CredentialName> = installations

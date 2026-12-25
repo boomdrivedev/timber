@@ -55,7 +55,7 @@ use timber_seams::{
 };
 
 use crate::profiles::policy::file::{InCheckout, PolicyFile, POLICY_FILE};
-use crate::profiles::workflow::github::{written_from, WORKFLOW};
+use crate::profiles::workflow::github::{written_from, WORDS, WORKFLOW};
 use crate::{bindings, render};
 use release::{Broken, Parts};
 
@@ -215,7 +215,7 @@ fn check(at: &Path, strict: bool) -> Checked {
         .into_iter()
         .for_each(|not| refused.push(Refusal::of_policy(not)));
     if let Some(policy) = &policy {
-        match reading(policy.stated.clone(), targets, None) {
+        match reading(policy.stated.clone(), targets, None, &WORDS) {
             Ok(read) => {
                 installations = read
                     .installations
@@ -1250,11 +1250,12 @@ kinds = [\"verdict\"]
     }
 
     /// `args` as the command line runs them in the checkout of `s`, over
-    /// `fakes` and the real policy file, git answered in the process: the
-    /// exit code and what it printed.
+    /// `fakes`, the real policy file and the GitHub profile's words, git
+    /// answered in the process: the exit code and what it printed.
     fn over(s: &Scratch, fakes: &Fakes, args: &[&str]) -> (i32, String) {
         let mut seams = fakes.seams();
         seams.policy = Box::new(PolicyFile::new(s.at()));
+        seams.ci = WORDS;
         let binding = Ok(Binding {
             drive: crate::profiles::drive_store::drive::open::local(),
             seams,
