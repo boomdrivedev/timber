@@ -1,0 +1,992 @@
+//! `timber apply <installation>`: one installation converged on its
+//! channel's head, the claims the channel's policy requires of the head's
+//! index judged before its target is handed the version, and the report
+//! of what the host observed it run after signed as the host and attached
+//! beside the index (timber-signs-only-what-its-own-party-observed,
+//! a-channel-moves-only-from-the-version-it-is-at,
+//! a-reconciler-verifies-before-every-apply). It is bound as status is,
+//! with the host's signer to sign that report, the store opened and never
+//! made and every target profile built beside it, the repository's
+//! installations picking among them
+//! (the-host-binds-its-seams-in-one-file); timber keeps no credential
+//! that reaches a target (timber-keeps-no-credential).
+//!
+//! An apply moves no channel and tells nothing after its report: a
+//! channel an `after` makes moves only at `timber follow`, the policy's
+//! move (an-after-channel-moves-only-to-what-every-environment-last-reported,
+//! the-core-starts-nothing-after-an-offer-or-a-landing). Its exit is the
+//! worst of the apply's and the report's
+//! (absent-refused-and-unreadable-are-three-answers).
+
+use std::io::{self, Write};
+use std::path::Path;
+
+use clap::Args;
+use timber_core::{answer_json, apply, Applied, ApplyAsk};
+use timber_seams::{Asker, Branch, ComponentName, InstallationName, SeamError, SeamResult};
+
+use crate::commands::now;
+use crate::{render, unsigned, Binding};
+
+#[derive(Debug, Args)]
+pub struct ApplyArgs {
+    /// The installation to converge, as the policy file declares it.
+    pub installation: String,
+    /// The component the installation is of; needed only where more than
+    /// one is declared.
+    #[arg(long)]
+    pub component: Option<String>,
+    /// The branch whose landed head holds the policy that declares the
+    /// installation.
+    #[arg(long, default_value = "main")]
+    pub branch: String,
+    /// The drive whose store this command reads and records in; by
+    /// default the drive `TIMBER_DRIVE` names, else `local`.
+    #[arg(long)]
+    pub drive: Option<String>,
+    /// Print the answer as one JSON document.
+    #[arg(long)]
+    pub json: bool,
+}
+
+pub fn run(args: &ApplyArgs, binding: &SeamResult<Binding>, at: &Path, out: &mut dyn Write) -> i32 {
+    let answer = ask(args, binding, at);
+    let drive = binding.as_ref().ok().map(|b| &b.drive);
+    let _ = if args.json {
+        json(out, &answer, drive)
+    } else {
+        text(out, &answer).and_then(|()| render::drive_line(out, drive))
+    };
+    match &answer {
+        Ok(applied) => render::exit(&applied.report),
+        Err(not) => render::code(not),
+    }
+}
+
+fn ask(args: &ApplyArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResult<Applied> {
+    let binding = binding.as_ref().map_err(SeamError::clone)?;
+    let signer = binding.signer.clone().ok_or_else(unsigned)?;
+    let history = binding.history(at)?;
+    let ask = ApplyAsk {
+        branch: Branch::new(&args.branch),
+        component: args.component.as_ref().map(ComponentName::new),
+        installation: InstallationName::new(&args.installation),
+        signer,
+        at: now(),
+    };
+    apply(&binding.seams, &history, &ask)
+}
+
+/// The answer as one JSON document: the apply's, in the core's one form.
+fn json(
+    out: &mut dyn Write,
+    answer: &SeamResult<Applied>,
+    drive: Option<&weir_resident::store::DriveId>,
+) -> io::Result<()> {
+    let mut value = answer_json(answer);
+    render::in_drive(&mut value, drive);
+    render::document(out, &value)
+}
+
+/// One part of the answer under its label: its value, or its own answer
+/// on the lines beneath with the source's words unchanged
+/// (absent-refused-and-unreadable-are-three-answers).
+fn part<T>(
+    out: &mut dyn Write,
+    label: &str,
+    answer: &SeamResult<T>,
+    shown: impl Fn(&T) -> String,
+) -> io::Result<()> {
+    match answer {
+        Ok(value) => writeln!(out, "  {label}: {}", shown(value)),
+        Err(not) => {
+            writeln!(out, "  {label}:")?;
+            render::not(out, "    ", not)
+        }
+    }
+}
+
+/// The installation, its component and channel, the version and index
+/// its chain's head names and whether it was applied, and beneath it the
+/// change of who signs the channel that waits, where one does
+/// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it); then the head's
+/// move, its asker's kind, the signer it was told by and, for a person's
+/// move, the member that signer is; then what the
+/// installation ran before and what the target's report says it runs
+/// after, each its digest or its unread answer; and the report claim's
+/// digest, or the answer given in its place, and beneath it, where the
+/// report counts for nothing, the signer the policy lets claim no report of
+/// the installation, or the policy's answer where it cannot say
+/// (a-report-signer-that-names-installations-counts-only-for-them).
+fn text(out: &mut dyn Write, answer: &SeamResult<Applied>) -> io::Result<()> {
+    let applied = match answer {
+        Ok(applied) => applied,
+        Err(not) => return render::not(out, "", not),
+    };
+    let done = if applied.applied {
+        "applied"
+    } else {
+        "running it already, nothing applied"
+    };
+    writeln!(
+        out,
+        "{} of {} follows {}: {} ({}) {done}",
+        applied.installation, applied.component, applied.channel, applied.version, applied.index
+    )?;
+    if let Some(waits) = &applied.waits {
+        render::waits(out, "  ", &applied.channel, waits)?;
+    }
+    render::left_out(out, "  ", &applied.unknown_keys)?;
+    let kind = match applied.asker {
+        Asker::Person => "a person's move",
+        Asker::Ci => "the policy's move",
+    };
+    match &applied.member {
+        Some(member) => writeln!(out, "  {kind} by {}, the member {member}", applied.signer)?,
+        None => writeln!(out, "  {kind} by {}", applied.signer)?,
+    }
+    part(out, "before", &applied.current, ToString::to_string)?;
+    part(out, "runs", &applied.running, |running| {
+        format!("{}, converged {}", running.digest, running.converged_at)
+    })?;
+    part(out, "report", &applied.report, ToString::to_string)?;
+    match &applied.uncounted {
+        None => Ok(()),
+        Some(Ok(signer)) => writeln!(
+            out,
+            "    not counted: the policy lets {signer} claim no report of {} of {}",
+            applied.installation, applied.component
+        ),
+        Some(Err(not)) => {
+            writeln!(out, "    whether it counts:")?;
+            render::not(out, "      ", not)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+    use std::fs;
+    use std::path::PathBuf;
+
+    use clap::Parser;
+    use serde_json::{json, Value};
+    use tempfile::TempDir;
+    use timber_core::answer_json;
+    use timber_fakes::{FakeSigner, FakeTarget, Fakes, TargetOp, NO_MARKER};
+    use timber_seams::{
+        AgentRules, Approvers, Artifact, ArtifactMeta, AskedOf, Audience, ChannelId, ChannelName,
+        Claim, ClaimKind, DeclaredInstallation, Digest, DriveStore, Ecosystem, EcosystemName,
+        IndexMeta, Manifest, Moved, NamedSigner, Promotion, Required, RequiredClaim, Revision,
+        Running, Satisfied, Seam, Signer, SignerId, Source, Store, TargetProfile, TargetTable,
+        Version, FILE,
+    };
+
+    use super::*;
+    use crate::commands::MOMENT;
+    use crate::profiles::run::stand_in::StandIn;
+    use crate::profiles::run::{Call, Ran};
+    use crate::{profiles, Cli};
+
+    /// The repository's one component.
+    const COMPONENT: &str = "swancloud-srv";
+
+    /// The policy file declaring it, its one output packed as a file.
+    const POLICY: &str = "[[component]]\nname = \"swancloud-srv\"\noutputs = \
+                          [\"swancloud-srv\"]\npaths = [\"machines/**\"]\nprefix = \
+                          \"swancloud-srv-v\"\nprojections = { swancloud-srv = \"file\" }\n";
+
+    /// What [`POLICY`] declares, as the fake policy answers it.
+    fn declared() -> timber_seams::Declarations {
+        let component = timber_seams::ComponentName::new(COMPONENT);
+        let output = timber_seams::OutputName::new(COMPONENT);
+        timber_seams::Declarations {
+            components: vec![timber_seams::Component {
+                name: component.clone(),
+                outputs: vec![output.clone()],
+                paths: vec!["machines/**".into()],
+                prefix: "swancloud-srv-v".into(),
+            }],
+            projections: BTreeMap::from([(
+                component,
+                BTreeMap::from([(output, timber_seams::Ecosystem::new("file"))]),
+            )]),
+            ..timber_seams::Declarations::one_component()
+        }
+    }
+
+    /// The builder, whose provenance of each artifact every channel here
+    /// requires.
+    const BUILDER: &str = "builder";
+
+    /// The host, which signed the promotions, among every channel's
+    /// promoters here.
+    const HOST: &str = "host";
+
+    /// When the fake target's apply converges.
+    const CONVERGED: &str = "2026-11-05T09:00:00Z";
+
+    /// A repository at `repo` on `main` with [`POLICY`] committed by the
+    /// fixed author at the moment the commands ask, made in the test's own
+    /// process; its head.
+    fn landed(repo: &Path) -> Revision {
+        let git = git2::Repository::init_opts(
+            repo,
+            git2::RepositoryInitOptions::new().initial_head("main"),
+        )
+        .unwrap();
+        fs::create_dir_all(repo.join(".config")).unwrap();
+        fs::write(repo.join(".config/timber.toml"), POLICY).unwrap();
+        let mut index = git.index().unwrap();
+        index.add_path(Path::new(".config/timber.toml")).unwrap();
+        index.write().unwrap();
+        let tree = git.find_tree(index.write_tree().unwrap()).unwrap();
+        let at = git2::Time::new(i64::try_from(MOMENT).unwrap(), 0);
+        let author = git2::Signature::new("A. Uthor", "author@example.com", &at).unwrap();
+        let head = git
+            .commit(
+                Some("HEAD"),
+                &author,
+                &author,
+                "feat: the machine\n",
+                &tree,
+                &[],
+            )
+            .unwrap();
+        Revision::new(head.to_string())
+    }
+
+    fn of(channel: &str) -> ChannelId {
+        ChannelId::new(
+            Some(ComponentName::new(COMPONENT)),
+            ChannelName::new(channel),
+        )
+    }
+
+    fn named(id: &str, kinds: &[ClaimKind]) -> NamedSigner {
+        NamedSigner {
+            id: SignerId::new(id),
+            verified_by: format!("{id}'s key"),
+            kinds: kinds.to_vec(),
+            checks: vec![],
+            root: None,
+            installations: None,
+        }
+    }
+
+    /// `chuck`, the member `mbr_7Q2` under `acme`, who signs a person's
+    /// move on their own device.
+    const CHUCK: &str = "chuck";
+
+    /// The root `acme`, as a policy over the fakes holds it.
+    fn acme() -> timber_seams::Root {
+        timber_seams::Root {
+            name: "acme".into(),
+            bytes: b"acme's trusted root".to_vec(),
+        }
+    }
+
+    /// A channel's policy requiring a claim of each `(kind, signer)`,
+    /// promoted by the host and the builder, main's CI job, which builds
+    /// each version in a run on `main`, and moved by a person through
+    /// `chuck`, the one member it lets claim a promotion.
+    fn requiring(claims: &[(ClaimKind, &str)]) -> Required {
+        Required::Channel {
+            claims: claims
+                .iter()
+                .map(|(kind, signer)| RequiredClaim {
+                    kind: *kind,
+                    check: None,
+                    installation: None,
+                    suite: None,
+                    soak_time: None,
+                    signers: vec![named(signer, &[*kind])],
+                    asked_of: AskedOf::Every,
+                })
+                .collect(),
+            bound_to: None,
+            promoted_by: vec![
+                named(HOST, &[ClaimKind::Promotion]),
+                named(BUILDER, &[ClaimKind::Provenance, ClaimKind::Promotion]),
+            ],
+            approvers: Approvers::NoneNamed(vec![NamedSigner {
+                verified_by: "mbr_7Q2@acme".into(),
+                root: Some(acme()),
+                ..named(CHUCK, &[ClaimKind::Promotion])
+            }]),
+        }
+    }
+
+    /// Every file under `dir` with its bytes.
+    fn files(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+        let mut found = BTreeMap::new();
+        let mut walk = vec![dir.to_path_buf()];
+        while let Some(at) = walk.pop() {
+            for entry in fs::read_dir(&at).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    walk.push(path);
+                } else {
+                    found.insert(path.clone(), fs::read(&path).unwrap());
+                }
+            }
+        }
+        found
+    }
+
+    /// A repository on `main` declaring `swancloud-srv`, landed; the fakes
+    /// holding its 0.3.0 and 0.4.0, each artifact carrying the builder's
+    /// provenance; `beta` and `stable` each promoted to 0.4.0 by the host,
+    /// among their promoters; and the fake target
+    /// bound under `fake`, `cache` running 0.3.0 on it.
+    struct Scratch {
+        dir: TempDir,
+        repo: PathBuf,
+        head: Revision,
+        fakes: Fakes,
+        target: FakeTarget,
+        first: Digest,
+        second: Digest,
+    }
+
+    impl Scratch {
+        fn new() -> Scratch {
+            let dir = TempDir::new().unwrap();
+            let repo = dir.path().join("repo");
+            let head = landed(&repo);
+            let mut fakes = Fakes::new();
+            fakes.policy.declares(declared());
+            fakes.landing.land(&Branch::new("main"), &head);
+            fakes.signer.hold(&SignerId::new(HOST));
+            fakes.signer.member(
+                &SignerId::new(CHUCK),
+                &timber_seams::MemberId::new("mbr_7Q2"),
+                &acme(),
+            );
+            let target = fakes.target(&TargetProfile::new("fake"));
+            let mut scratch = Scratch {
+                dir,
+                repo,
+                head,
+                fakes,
+                target,
+                first: Digest::of(b"none yet"),
+                second: Digest::of(b"none yet"),
+            };
+            scratch.first = scratch.published("0.3.0");
+            scratch.second = scratch.published("0.4.0");
+            for channel in ["beta", "stable"] {
+                scratch.promoted(channel);
+            }
+            scratch.target.runs(
+                &InstallationName::new("cache"),
+                Running {
+                    digest: scratch.first.clone(),
+                    converged_at: "2026-01-01T00:00:00Z".into(),
+                },
+            );
+            scratch.target.at(CONVERGED);
+            scratch
+        }
+
+        /// `swancloud-srv` at `version` tagged at the head and put in the
+        /// fake store, its one artifact the file of the output that
+        /// [`POLICY`] declares, carrying the builder's provenance; the
+        /// index's digest.
+        fn published(&self, version: &str) -> Digest {
+            let repo = git2::Repository::open(&self.repo).unwrap();
+            let head = repo
+                .find_object(git2::Oid::from_str(self.head.as_str()).unwrap(), None)
+                .unwrap();
+            repo.tag_lightweight(&format!("swancloud-srv-v{version}"), &head, false)
+                .unwrap();
+            let store = &self.fakes.store;
+            let version = Version::new(version);
+            let meta = ArtifactMeta::new(
+                Ecosystem::new(FILE),
+                EcosystemName::new(COMPONENT),
+                version.clone(),
+            )
+            .unwrap();
+            let layer = store
+                .put_bytes(format!("{COMPONENT} {version}").as_bytes())
+                .unwrap()
+                .digest;
+            let digest = store
+                .put_artifact(&Manifest::Artifact {
+                    meta: meta.clone(),
+                    layers: vec![layer],
+                })
+                .unwrap()
+                .digest;
+            let index = IndexMeta::new(
+                ComponentName::new(COMPONENT),
+                version,
+                vec![Artifact {
+                    digest: digest.clone(),
+                    meta,
+                }],
+            )
+            .unwrap()
+            .published_from(self.head.clone(), None);
+            let index = store.put_artifact(&Manifest::Index(index)).unwrap().digest;
+            let builder = SignerId::new(BUILDER);
+            let signer = FakeSigner::new();
+            signer.hold(&builder);
+            signer.in_run(&builder, Some(&Branch::new("main")));
+            let claim = Claim {
+                subject: digest.clone(),
+                kind: ClaimKind::Provenance,
+                revision: self.head.clone(),
+                build: None,
+                body: json!(null),
+            };
+            store
+                .attach(&digest, &signer.sign(&claim, &builder).unwrap())
+                .unwrap();
+            index
+        }
+
+        /// `channel` moved to 0.4.0, its first promotion, by a person's
+        /// move `chuck` signed on their own device, in no run, its policy
+        /// requiring the builder's provenance and naming no approvers, so
+        /// chuck, the member the policy lets claim a promotion, counts for
+        /// a person's move.
+        fn promoted(&self, channel: &str) {
+            let promotion = Promotion {
+                channel: ChannelName::new(channel),
+                component: ComponentName::new(COMPONENT),
+                to: Moved {
+                    version: Version::new("0.4.0"),
+                    index: self.second.clone(),
+                },
+                from: None,
+                predecessor: None,
+                asked_by: None,
+                asker: Some(timber_seams::Asker::Person),
+                cause: None,
+                policy: Satisfied {
+                    revision: self.head.clone(),
+                    claims: vec![],
+                },
+                at: 1_793_000_000,
+            };
+            let device = FakeSigner::new();
+            device.hold(&SignerId::new(CHUCK));
+            let envelope = device
+                .sign(&promotion.claim(self.head.clone()), &SignerId::new(CHUCK))
+                .unwrap();
+            self.fakes
+                .drive_store
+                .append(&of(channel), &envelope, None)
+                .unwrap();
+            self.fakes.policy.require(
+                Audience::Channel(of(channel)),
+                requiring(&[(ClaimKind::Provenance, BUILDER)]),
+            );
+        }
+
+        /// `installation` declared at the head, following `channel`, its
+        /// target the profile `profile` with `settings`.
+        fn declares(&self, installation: &str, channel: &str, profile: &str, settings: Value) {
+            self.fakes.policy.declares_at(
+                &self.head,
+                DeclaredInstallation {
+                    name: InstallationName::new(installation),
+                    channel: of(channel),
+                    waits: false,
+                    approvers: vec![],
+                    target: Some(TargetTable {
+                        profile: TargetProfile::new(profile),
+                        settings,
+                        definition: None,
+                    }),
+                    applied_by: None,
+                    setup: vec![],
+                    address: None,
+                    agents: AgentRules::default(),
+                },
+            );
+        }
+
+        fn binding(&self) -> Binding {
+            Binding {
+                drive: crate::profiles::drive_store::drive::open::local(),
+                seams: self.fakes.seams(),
+                store: Source::new(Seam::Store, "layout /srv/timber/layout"),
+                signer: Some(SignerId::new(HOST)),
+                trust: vec![],
+                upstreams: Default::default(),
+                shared: std::sync::Arc::new(timber_fakes::FakeSharedHistory),
+                merges: std::sync::Arc::new(timber_fakes::FakeTreeMerge::default()),
+            }
+        }
+
+        /// `args` asked through `run` over `binding`, git's reads of the
+        /// checkout for a binding answered in the process: the exit code
+        /// and what it printed.
+        fn run_over(&self, binding: &SeamResult<Binding>, args: &[&str]) -> (i32, String) {
+            let cli = Cli::try_parse_from(std::iter::once("timber").chain(args.iter().copied()))
+                .expect("the arguments parse");
+            let _git = crate::profiles::landing::checkout::git();
+            let mut out = Vec::new();
+            let code = crate::run(&cli, binding, &self.repo, &mut out);
+            (code, String::from_utf8(out).unwrap())
+        }
+
+        /// `args` asked through `run` over the fakes.
+        fn run(&self, args: &[&str]) -> (i32, String) {
+            self.run_over(&Ok(self.binding()), args)
+        }
+
+        /// What the target was asked of what it runs, or to apply, in
+        /// order: every operation but the credentials its settings name,
+        /// by which the reading of the policy judges those settings, and
+        /// which of them name outputs.
+        fn ops(&self) -> Vec<TargetOp> {
+            let calls = self.target.calls().into_iter().map(|c| c.op);
+            calls
+                .filter(|op| !matches!(op, TargetOp::Credentials | TargetOp::Outputs))
+                .collect()
+        }
+
+        /// The digests of the report claims attached to `index`, in the
+        /// order attached.
+        fn reports_on(&self, index: &Digest) -> Vec<Digest> {
+            self.fakes
+                .store
+                .claims_of(index)
+                .unwrap()
+                .iter()
+                .filter(|e| Claim::from_envelope(e).is_some_and(|c| c.kind == ClaimKind::Report))
+                .map(|e| e.digest())
+                .collect()
+        }
+    }
+
+    /// The source a JSON answer that is not `ok` names.
+    fn source_of(printed: &Value) -> Value {
+        let answer = printed["answer"].as_str().expect("an answer");
+        assert_ne!(answer, "ok", "{printed}");
+        printed[answer]["source"].clone()
+    }
+
+    // Requirement: Apply converges one installation
+
+    #[test]
+    fn an_installation_applied_prints_it_its_channel_the_version_its_index_and_the_report() {
+        let s = Scratch::new();
+        s.declares("cache", "beta", "fake", json!({}));
+        let (code, printed) = s.run(&["apply", "cache", "--component", COMPONENT]);
+        assert_eq!(code, render::OK, "{printed}");
+        let lines: Vec<&str> = printed.lines().collect();
+        assert_eq!(
+            lines,
+            [
+                format!(
+                    "cache of swancloud-srv follows beta: 0.4.0 ({}) applied",
+                    s.second
+                ),
+                "  a person's move by chuck, the member mbr_7Q2".into(),
+                format!("  before: {}", s.first),
+                format!("  runs: {}, converged {CONVERGED}", s.second),
+                format!("  report: {}", s.reports_on(&s.second)[0]),
+                "    not counted: the policy lets host claim no report of cache of swancloud-srv"
+                    .into(),
+                "drive local".into(),
+            ],
+            "{printed}"
+        );
+        assert_eq!(
+            s.ops(),
+            [
+                TargetOp::Desired,
+                TargetOp::Current,
+                TargetOp::Apply,
+                TargetOp::Report
+            ]
+        );
+    }
+
+    #[test]
+    fn json_prints_the_cores_answer_value_for_value() {
+        let s = Scratch::new();
+        s.declares("cache", "beta", "fake", json!({}));
+        let (code, printed) = s.run(&["apply", "cache", "--component", COMPONENT, "--json"]);
+        assert_eq!(code, render::OK, "{printed}");
+        let mut printed: Value = serde_json::from_str(&printed).unwrap();
+        assert!(
+            printed["value"].get("after").is_none(),
+            "the apply names a move after its report: {printed}"
+        );
+        // The one thing beside the core's answer: the drive whose store the
+        // apply recorded its report in.
+        let drive = printed.as_object_mut().unwrap().remove("drive");
+        assert_eq!(drive, Some(json!("local")));
+        let core: SeamResult<Applied> = Ok(Applied {
+            installation: InstallationName::new("cache"),
+            component: ComponentName::new(COMPONENT),
+            channel: ChannelName::new("beta"),
+            version: Version::new("0.4.0"),
+            index: s.second.clone(),
+            asker: Asker::Person,
+            signer: SignerId::new(CHUCK),
+            member: Some(timber_seams::MemberId::new("mbr_7Q2")),
+            applied: true,
+            current: Ok(s.first.clone()),
+            running: Ok(Running {
+                digest: s.second.clone(),
+                converged_at: CONVERGED.into(),
+            }),
+            report: Ok(s.reports_on(&s.second)[0].clone()),
+            uncounted: Some(Ok(SignerId::new(HOST))),
+            waits: None,
+            unknown_keys: vec![],
+        });
+        assert_eq!(printed, answer_json(&core));
+    }
+
+    // Requirement: Apply's answer says where its report does not count
+
+    /// The host may claim a report of `cache`: the text ends at the
+    /// report's digest and the JSON names nothing uncounted. It names
+    /// another installation: both name it, and the exit is the same.
+    #[test]
+    fn an_apply_whose_report_does_not_count_names_its_signer_and_exits_0() {
+        for (named_in_policy, counts) in [("cache", true), ("staging", false)] {
+            let s = Scratch::new();
+            s.declares("cache", "beta", "fake", json!({}));
+            s.fakes.policy.require(
+                Audience::Layout,
+                Required::Layout {
+                    claims: vec![],
+                    given: false,
+                    signers: vec![NamedSigner {
+                        installations: Some(vec![format!("{COMPONENT}.{named_in_policy}")]),
+                        ..named(HOST, &[ClaimKind::Report])
+                    }],
+                },
+            );
+            let (code, printed) = s.run(&["apply", "cache"]);
+            assert_eq!(code, render::OK, "{printed}");
+            let line =
+                "    not counted: the policy lets host claim no report of cache of swancloud-srv";
+            assert_eq!(printed.lines().any(|l| l == line), !counts, "{printed}");
+            assert_eq!(printed.contains("not counted"), !counts, "{printed}");
+
+            let (code, printed) = s.run(&["apply", "cache", "--json"]);
+            assert_eq!(code, render::OK, "{printed}");
+            let printed: Value = serde_json::from_str(&printed).unwrap();
+            assert_eq!(
+                printed["value"].get("uncounted"),
+                (!counts)
+                    .then(|| json!({ "answer": "ok", "value": HOST }))
+                    .as_ref(),
+                "{printed}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_target_that_keeps_no_marker_prints_its_unread_reason_and_exits_unreadable() {
+        let s = Scratch::new();
+        s.declares("cache", "beta", "fake", json!({}));
+        s.target.holds_no_marker();
+        let (code, printed) = s.run(&["apply", "cache"]);
+        assert_eq!(code, render::UNREADABLE, "{printed}");
+        let lines: Vec<&str> = printed.lines().collect();
+        assert_eq!(
+            lines,
+            [
+                format!(
+                    "cache of swancloud-srv follows beta: 0.4.0 ({}) applied",
+                    s.second
+                ),
+                "  a person's move by chuck, the member mbr_7Q2".into(),
+                "  before:".to_string(),
+                "    the target (fake) could not read what cache runs".to_string(),
+                NO_MARKER.to_string(),
+                "  runs:".to_string(),
+                "    the target (fake) could not read what cache runs".to_string(),
+                NO_MARKER.to_string(),
+                "  report:".to_string(),
+                "    the target (fake) could not read what cache runs".to_string(),
+                NO_MARKER.to_string(),
+                "drive local".to_string(),
+            ],
+            "{printed}"
+        );
+    }
+
+    #[test]
+    fn an_installation_running_the_head_already_says_so_and_applies_nothing() {
+        let s = Scratch::new();
+        s.declares("cache", "beta", "fake", json!({}));
+        assert_eq!(s.run(&["apply", "cache"]).0, render::OK);
+        let (code, printed) = s.run(&["apply", "cache"]);
+        assert_eq!(code, render::OK, "{printed}");
+        assert_eq!(
+            printed.lines().next(),
+            Some(
+                format!(
+                    "cache of swancloud-srv follows beta: 0.4.0 ({}) running it already, \
+                     nothing applied",
+                    s.second
+                )
+                .as_str()
+            ),
+            "{printed}"
+        );
+        let applies = s.ops().iter().filter(|op| **op == TargetOp::Apply).count();
+        assert_eq!(applies, 1, "applied again");
+    }
+
+    #[test]
+    fn a_claim_found_wanting_prints_the_refusal_naming_it_exits_1_and_applies_nothing() {
+        let s = Scratch::new();
+        s.declares("prod", "stable", "fake", json!({}));
+        s.fakes.policy.require(
+            Audience::Channel(of("stable")),
+            requiring(&[
+                (ClaimKind::Provenance, BUILDER),
+                (ClaimKind::Rebuild, "box"),
+            ]),
+        );
+        let (code, printed) = s.run(&["apply", "prod"]);
+        assert_eq!(code, render::REFUSED, "{printed}");
+        assert!(printed.contains("no rebuild"), "{printed}");
+        assert!(printed.contains("box"), "{printed}");
+        assert!(!s.ops().contains(&TargetOp::Apply), "applied");
+
+        let (code, printed) = s.run(&["apply", "prod", "--json"]);
+        assert_eq!(code, render::REFUSED, "{printed}");
+        let printed: Value = serde_json::from_str(&printed).unwrap();
+        assert_eq!(
+            printed["refused"]["why"]["wanting"]["kind"], "rebuild",
+            "{printed}"
+        );
+        assert!(!s.ops().contains(&TargetOp::Apply), "applied");
+    }
+
+    // Requirement: Apply binds the repository's targets
+
+    #[test]
+    fn an_installation_naming_the_nix_cache_reaches_it_and_timber_writes_nothing() {
+        let s = Scratch::new();
+        s.declares(
+            "cache",
+            "beta",
+            "nix_cache",
+            json!({ "attic": "fleet:swancloud", "closures": [COMPONENT] }),
+        );
+        let mut binding = s.binding();
+        let reaching = || {
+            Ok(profiles::target::Reaching {
+                stores: Box::new(timber_fakes::OneStore(s.fakes.store.clone())),
+                drive_store: Box::new(s.fakes.drive_store.clone()),
+                store: Box::new(s.fakes.store.clone()),
+            })
+        };
+        let repository = timber_seams::RepositoryName {
+            owner: "afterthought".into(),
+            name: "swancloud".into(),
+        };
+        binding.seams.targets =
+            profiles::target::bound(&reaching, &s.repo, Ok(repository), &[]).unwrap();
+        let before = files(s.dir.path());
+        let (_, printed) = s.run_over(&Ok(binding), &["apply", "cache", "--json"]);
+        let printed: Value = serde_json::from_str(&printed).unwrap();
+        assert_eq!(
+            source_of(&printed),
+            serde_json::to_value(Source::new(Seam::Target, "nix_cache")).unwrap(),
+            "{printed}"
+        );
+        assert_eq!(files(s.dir.path()), before, "timber wrote a file");
+    }
+
+    // Requirement: Apply passes over another installation's adapter that
+    // its host lacks
+
+    /// `cache` on a channel with no chain names a setting that timber's own
+    /// `nix_cache` does not read: with timber's own bound, the apply stops
+    /// at the setting; with the host's `[adapters.nix_cache]`, which reads
+    /// it, bound over it, the policy reads and the apply goes on to the
+    /// chain.
+    #[test]
+    fn the_hosts_definition_of_nix_cache_reads_the_settings_of_the_installation_asked_for() {
+        let s = Scratch::new();
+        s.declares("cache", "edge", "nix_cache", json!({ "bucket": "fleet" }));
+        let host = profiles::target::adapter::definition::read(
+            &toml::from_str("apply = [[\"push\", \"{{bucket}}\"]]\n[settings]\nbucket = {}\n")
+                .unwrap(),
+            "nix_cache",
+            "/home/a/.config/timber/config.toml",
+        )
+        .unwrap();
+        let applied_with = |adapters: &[_]| -> Value {
+            let mut binding = s.binding();
+            binding.seams.targets = profiles::target::bound(
+                &|| Ok(profiles::target::one_store(s.fakes.store.clone())),
+                &s.repo,
+                Ok(timber_seams::RepositoryName {
+                    owner: "afterthought".into(),
+                    name: "swancloud".into(),
+                }),
+                adapters,
+            )
+            .unwrap();
+            let (_, printed) = s.run_over(&Ok(binding), &["apply", "cache", "--json"]);
+            serde_json::from_str(&printed).unwrap()
+        };
+        let own = applied_with(&[]);
+        assert_eq!(source_of(&own)["seam"], "target", "{own}");
+        assert!(own.to_string().contains("bucket"), "{own}");
+        let hosts = applied_with(&[host]);
+        assert_eq!(source_of(&hosts)["seam"], "drive_store", "{hosts}");
+    }
+
+    /// A site's deploy, of the version's file that its installation names in
+    /// `archive`, that ends well is read back: the apply exits 0 with
+    /// its report signed, and a second apply of the index it runs deploys
+    /// nothing and answers the same report.
+    #[test]
+    fn a_site_deployed_exits_0_with_its_report_signed_and_is_not_deployed_again() {
+        let s = Scratch::new();
+        s.declares(
+            "live",
+            "beta",
+            "cloudflare_workers",
+            json!({ "archive": COMPONENT }),
+        );
+        let mark = std::rc::Rc::new(std::cell::RefCell::new(None::<String>));
+        let kept = mark.clone();
+        let bun = StandIn::new("bun", move |call: &Call| {
+            let args = call.args_text();
+            Ok(match (args[0].as_str(), args.get(2)) {
+                ("-e", Some(index)) => {
+                    *kept.borrow_mut() = Some(index.clone());
+                    Ran::exited(0, "", "")
+                }
+                ("-e", None) => match &*kept.borrow() {
+                    Some(index) => {
+                        let read = json!({ "index": index, "at": CONVERGED });
+                        Ran::exited(0, read.to_string(), "")
+                    }
+                    None => Ran::exited(1, "", "This Worker does not exist on your account.\n"),
+                },
+                _ => Ran::exited(0, "", ""),
+            })
+        });
+        let _mkdir = StandIn::quiet("mkdir");
+        let _tar = StandIn::quiet("tar");
+        let mut binding = s.binding();
+        let reaching = || {
+            Ok(profiles::target::Reaching {
+                stores: Box::new(timber_fakes::OneStore(s.fakes.store.clone())),
+                drive_store: Box::new(s.fakes.drive_store.clone()),
+                store: Box::new(s.fakes.store.clone()),
+            })
+        };
+        let repository = timber_seams::RepositoryName {
+            owner: "afterthought".into(),
+            name: "swancloud".into(),
+        };
+        binding.seams.targets =
+            profiles::target::bound(&reaching, &s.repo, Ok(repository), &[]).unwrap();
+        let binding = Ok(binding);
+        let deploys = || {
+            let calls = bun.calls();
+            calls.iter().filter(|c| c.args_text()[0] == "x").count()
+        };
+
+        let (code, printed) = s.run_over(&binding, &["apply", "live", "--json"]);
+        assert_eq!(code, render::OK, "{printed}");
+        let first: Value = serde_json::from_str(&printed).unwrap();
+        assert_eq!(first["value"]["applied"], true, "{printed}");
+        assert!(
+            printed.contains("This Worker does not exist on your account."),
+            "{printed}"
+        );
+        assert_eq!(
+            mark.borrow().as_deref(),
+            Some(s.second.to_string().as_str())
+        );
+        assert_eq!(s.reports_on(&s.second).len(), 1, "{printed}");
+        assert_eq!(deploys(), 1);
+
+        let (code, printed) = s.run_over(&binding, &["apply", "live", "--json"]);
+        assert_eq!(code, render::OK, "{printed}");
+        let second: Value = serde_json::from_str(&printed).unwrap();
+        assert_eq!(second["value"]["applied"], false, "{printed}");
+        assert_eq!(second["value"]["report"], first["value"]["report"]);
+        assert_eq!(s.reports_on(&s.second).len(), 1, "{printed}");
+        assert_eq!(deploys(), 1, "deployed again");
+    }
+
+    // Requirement: Apply counts a person's head through the counted
+    // approvers
+
+    /// `beta`'s change of approvers adding `alice` waits at the head, its
+    /// counted approver `chuck` at a first policy before it: an apply of
+    /// `cache`, whose head `chuck` signed, prints the change beneath its
+    /// first line, and its JSON carries it.
+    #[test]
+    fn an_apply_while_a_change_waits_names_it_beneath_its_first_line_and_in_its_json() {
+        let s = Scratch::new();
+        s.declares("cache", "beta", "fake", json!({}));
+        let first = Revision::new(format!("{:040x}", 1));
+        s.fakes.landing.land(&Branch::new("main"), &first);
+        s.fakes.policy.first_policy(&first);
+        let Required::Channel {
+            claims,
+            bound_to,
+            promoted_by,
+            approvers,
+        } = requiring(&[(ClaimKind::Provenance, BUILDER)])
+        else {
+            unreachable!("a channel's policy")
+        };
+        let mut listed = approvers.signers().to_vec();
+        listed.push(NamedSigner {
+            verified_by: "mbr_alice@acme".into(),
+            root: Some(acme()),
+            ..named("alice", &[ClaimKind::Promotion])
+        });
+        s.fakes.policy.require_at(
+            &s.head,
+            Audience::Channel(of("beta")),
+            Required::Channel {
+                claims,
+                bound_to,
+                promoted_by,
+                approvers: Approvers::NoneNamed(listed),
+            },
+        );
+        let (code, printed) = s.run(&["apply", "cache", "--component", COMPONENT]);
+        assert_eq!(code, render::OK, "{printed}");
+        let lines: Vec<&str> = printed.lines().collect();
+        assert_eq!(
+            lines[1],
+            format!(
+                "  a change of who signs beta waits at {}, the policy {}: adds alice; signed by one of chuck",
+                s.head,
+                timber_seams::SignedOver::nothing().policy
+            ),
+            "{printed}"
+        );
+        let (code, printed) = s.run(&["apply", "cache", "--component", COMPONENT, "--json"]);
+        assert_eq!(code, render::OK, "{printed}");
+        let printed: Value = serde_json::from_str(&printed).unwrap();
+        assert_eq!(
+            printed["value"]["waits"]["revision"],
+            s.head.as_str(),
+            "{printed}"
+        );
+        assert_eq!(
+            printed["value"]["waits"]["adds"],
+            json!(["alice"]),
+            "{printed}"
+        );
+    }
+}

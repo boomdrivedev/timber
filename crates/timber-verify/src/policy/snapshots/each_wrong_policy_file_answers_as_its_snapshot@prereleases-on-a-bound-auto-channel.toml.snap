@@ -1,0 +1,8 @@
+---
+source: crates/timber-verify/src/policy/tests.rs
+expression: "asked(&text, &givens, held.as_deref())"
+input_file: crates/timber-verify/src/policy/wrong/prereleases-on-a-bound-auto-channel.toml
+---
+acceptance: the policy (policy file) holds no policy for acceptance in .config/timber.toml
+layout, upstream packages, cache, declarations: answered
+channels, the channel beta, installations: the policy (policy file) could not read .config/timber.toml at c0ffee0000000000000000000000000000000000; it said: [channels.next] names prereleases, and only an auto channel bound to no other takes prereleases: this one is bound to beta and takes only what beta held (37, C.10)

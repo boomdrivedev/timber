@@ -10,9 +10,9 @@ use timber_core::{
 use timber_fakes::{FakePolicy, Fault, PolicyOp, Times, PROFILE};
 use timber_seams::{
     ActionCommit, Approvers, AskedOf, Audience, ChannelId, ChannelName, ClaimKind, ComponentName,
-    DeclaredChannel, DeclaredInstallation, HeldChannel, Keeping, Policy, PolicyChannels,
-    PromotionPolicy, Required, RequiredClaim, Revision, Seam, SeamError, SeamResult, Seams, Source,
-    Why,
+    DeclaredChannel, DeclaredInstallation, HeldChannel, Keeping, NamedSigner, Policy,
+    PolicyChannels, PromotionPolicy, Required, RequiredClaim, Revision, Seam, SeamError,
+    SeamResult, Seams, SignerId, Source, Why,
 };
 
 /// The channel `name` of `component`, as the world declares components
@@ -101,6 +101,7 @@ fn listed(
             revision: head,
             approvers: required.approvers().cloned().unwrap(),
             waits: None,
+            unknown_keys: vec![],
         }),
         required,
     }
@@ -220,13 +221,13 @@ fn the_policy_in_force_at_the_landed_head_shows_each_part() {
 
 /// The fake policy, answering the policy for `channel` unreadable with
 /// `said`, as a profile whose one table cannot be read would.
-struct OneUnreadable {
-    inner: FakePolicy,
+struct OneUnreadable<'a> {
+    inner: Box<dyn Policy + 'a>,
     channel: ChannelId,
     said: &'static str,
 }
 
-impl Policy for OneUnreadable {
+impl Policy for OneUnreadable<'_> {
     fn policy_for(&self, revision: &Revision, audience: &Audience) -> SeamResult<Required> {
         if *audience == Audience::Channel(self.channel.clone()) {
             return Err(SeamError::unreadable(
@@ -253,6 +254,11 @@ impl Policy for OneUnreadable {
     fn declarations(&self, revision: &Revision) -> SeamResult<timber_seams::Declarations> {
         self.inner.declarations(revision)
     }
+
+    fn signers(&self, revision: &Revision) -> SeamResult<Vec<timber_seams::NamedSigner>> {
+        self.inner.signers(revision)
+    }
+
     fn signed_over(&self, revision: &Revision) -> SeamResult<timber_seams::SignedOver> {
         self.inner.signed_over(revision)
     }
@@ -263,6 +269,22 @@ impl Policy for OneUnreadable {
 
     fn workflow_action(&self, revision: &Revision) -> SeamResult<Option<ActionCommit>> {
         self.inner.workflow_action(revision)
+    }
+
+    fn secrets(&self, revision: &Revision) -> SeamResult<Option<timber_seams::Secrets>> {
+        self.inner.secrets(revision)
+    }
+
+    fn older(&self) -> Box<dyn Policy + '_> {
+        Box::new(OneUnreadable {
+            inner: self.inner.older(),
+            channel: self.channel.clone(),
+            said: self.said,
+        })
+    }
+
+    fn unknown_keys(&self, revision: &Revision) -> SeamResult<Vec<timber_seams::UnknownKey>> {
+        self.inner.unknown_keys(revision)
     }
 
     fn workflow(&self) -> SeamResult<timber_seams::WorkflowPolicy> {
@@ -289,7 +311,7 @@ fn a_part_that_cannot_be_read_leaves_the_rest_standing() {
     declare(&world.fakes.policy);
     let mut seams = world.fakes.seams();
     seams.policy = Box::new(OneUnreadable {
-        inner: world.fakes.policy.clone(),
+        inner: Box::new(world.fakes.policy.clone()),
         channel: of("lib", "edge"),
         said: "edge's table cannot be read",
     });
@@ -442,4 +464,148 @@ fn signed_policies_read_as_last_read_are_shown_so() {
         .find(|c| c.channel.channel == of("lib", "stable"))
         .unwrap();
     assert!(stable.counted.unwrap().waits.is_some());
+}
+
+// Requirement: Policy shows the acceptance that judges the landed head's
+// version
+
+fn signer(id: &str) -> NamedSigner {
+    NamedSigner {
+        id: SignerId::new(id),
+        verified_by: format!("{id}'s key"),
+        kinds: vec![ClaimKind::Provenance, ClaimKind::Review],
+        checks: vec![],
+        root: None,
+        installations: None,
+    }
+}
+
+fn claim(kind: ClaimKind, signers: &[&str]) -> RequiredClaim {
+    RequiredClaim {
+        kind,
+        check: None,
+        installation: None,
+        suite: None,
+        soak_time: None,
+        signers: signers.iter().map(|id| signer(id)).collect(),
+        asked_of: AskedOf::Every,
+    }
+}
+
+/// The start requires `claims` of each version and judged the head, which
+/// requires a review by `main` besides and lists `listed` alone.
+fn judged_at_the_start(claims: Vec<RequiredClaim>, listed: &[&str]) -> World {
+    let world = World::new();
+    declare(&world.fakes.policy);
+    world
+        .fakes
+        .landing
+        .land_judged(&world.main, &world.head, &world.start);
+    let mut at_head = claims.clone();
+    at_head.push(claim(ClaimKind::Review, &["main"]));
+    for (at, claims) in [(&world.start, claims), (&world.head, at_head)] {
+        world
+            .fakes
+            .policy
+            .require_at(at, Audience::Acceptance, Required::Acceptance { claims });
+    }
+    let listed: Vec<NamedSigner> = listed.iter().map(|id| signer(id)).collect();
+    world.fakes.policy.signers_at(&world.head, &listed);
+    world
+}
+
+#[test]
+fn a_landing_that_adds_a_claim_shows_the_acceptance_that_judged_it() {
+    let provenance = claim(ClaimKind::Provenance, &["main"]);
+    let world = judged_at_the_start(vec![provenance.clone()], &["main"]);
+    let answer = asked(&world, &world.fakes.seams()).unwrap();
+    assert_eq!(
+        (&answer.revision, &answer.acceptance_at),
+        (&world.head, &world.start)
+    );
+    let claims = vec![provenance];
+    assert_eq!(answer.acceptance, Ok(Required::Acceptance { claims }));
+}
+
+#[test]
+fn a_head_that_names_no_judging_revision_shows_its_own_acceptance() {
+    let world = World::new();
+    declare(&world.fakes.policy);
+    let answer = asked(&world, &world.fakes.seams()).unwrap();
+    assert_eq!(answer.acceptance_at, world.head);
+    assert_eq!(answer.acceptance, Ok(acceptance()));
+}
+
+#[test]
+fn a_signer_the_head_no_longer_lists_is_left_out() {
+    let provenance = claim(ClaimKind::Provenance, &["laptop", "main"]);
+    let world = judged_at_the_start(vec![provenance], &["main"]);
+    let answer = asked(&world, &world.fakes.seams()).unwrap();
+    let claims = vec![claim(ClaimKind::Provenance, &["main"])];
+    assert_eq!(answer.acceptance, Ok(Required::Acceptance { claims }));
+}
+
+#[test]
+fn a_claim_whose_every_signer_the_head_dropped_is_shown_with_none() {
+    let provenance = claim(ClaimKind::Provenance, &["laptop"]);
+    let world = judged_at_the_start(vec![provenance], &["main"]);
+    let answer = asked(&world, &world.fakes.seams()).unwrap();
+    let claims = vec![claim(ClaimKind::Provenance, &[])];
+    assert_eq!(answer.acceptance, Ok(Required::Acceptance { claims }));
+}
+
+#[test]
+fn a_judging_revision_with_no_acceptance_is_absent_naming_it() {
+    let world = World::new();
+    world
+        .fakes
+        .landing
+        .land_judged(&world.main, &world.head, &world.start);
+    let own = acceptance();
+    let policy = &world.fakes.policy;
+    policy.require_at(&world.head, Audience::Acceptance, own);
+    policy.require(Audience::Layout, layout());
+    let answer = asked(&world, &world.fakes.seams()).unwrap();
+    let Err(SeamError::Absent(a)) = &answer.acceptance else {
+        panic!("acceptance answered {:?}", answer.acceptance)
+    };
+    assert!(a.what.contains(world.start.as_str()), "{}", a.what);
+    assert_eq!(answer.layout, Ok(layout()));
+    assert!(answer.channels.is_ok());
+}
+
+/// The judging revision's policy holds a key that timber does not know:
+/// acceptance is read without it, and the answer names it.
+#[test]
+fn unknown_key_at_the_judging_revision_is_named_beside_acceptance() {
+    let provenance = claim(ClaimKind::Provenance, &["main"]);
+    let world = judged_at_the_start(vec![provenance.clone()], &["main"]);
+    let clean = asked(&world, &world.fakes.seams()).unwrap();
+    assert_eq!(clean.unknown_keys, []);
+    let keys = crate::world::misspelled(&world.fakes.policy, &world.start);
+    let answer = asked(&world, &world.fakes.seams()).unwrap();
+    let claims = vec![provenance];
+    assert_eq!(answer.acceptance, Ok(Required::Acceptance { claims }));
+    assert_eq!(answer.unknown_keys, keys);
+}
+
+/// The head's signers cannot be read: acceptance alone is unreadable.
+#[test]
+fn signers_that_cannot_be_read_leave_the_other_parts_standing() {
+    let provenance = claim(ClaimKind::Provenance, &["main"]);
+    let world = judged_at_the_start(vec![provenance], &["main"]);
+    world.fakes.policy.require(Audience::Layout, layout());
+    let words = "[signers] cannot be read";
+    world.fakes.policy.fault(
+        PolicyOp::Signers,
+        Fault::Unreadable(words.into()),
+        Times::UntilHealed,
+    );
+    let answer = asked(&world, &world.fakes.seams()).unwrap();
+    let Err(SeamError::Unreadable(u)) = &answer.acceptance else {
+        panic!("acceptance answered {:?}", answer.acceptance)
+    };
+    assert_eq!(u.said.as_deref(), Some(words));
+    assert_eq!(answer.layout, Ok(layout()));
+    assert!(answer.cache.is_ok() && answer.channels.is_ok());
 }

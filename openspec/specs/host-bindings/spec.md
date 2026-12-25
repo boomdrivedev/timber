@@ -440,7 +440,7 @@ answered unreadable with git's words (58, 59).
 #### Scenario: A repository sluice gates
 
 - **WHEN** the repository's `HEAD` commit holds `.config/sluice.toml` and the file names no `[landing]`
-- **THEN** a revision is landed when sluice's log for the branch holds its landing, and publish carries sluice's verdicts
+- **THEN** a revision is landed when it is one of sluice's landing commits on the branch's first-parent line, and publish carries sluice's verdicts
 
 #### Scenario: A repository with no sluice
 
@@ -782,7 +782,7 @@ publish-offers-only-what-the-verdicts-name-and-moves-nothing).
 #### Scenario: Verify after listing the made key
 
 - **WHEN** the built binary then runs `timber verify <that version> --json` on the same host
-- **THEN** every provenance is made by the host's name and counts under the acceptance policy, read at that version's revision
+- **THEN** every provenance is made by the host's name and counts under the acceptance policy, read at the revision whose gate judged that version's landing, a revision at which the policy lists the host's key
 
 ### Requirement: A `[signing]` table that names a workflow outside its form is unreadable
 

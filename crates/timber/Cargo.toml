@@ -2,131 +2,19 @@
 name = "timber"
 edition.workspace = true
 license.workspace = true
-description = "Build once, sign everything, promote with proof, in your own account."
-build = "build.rs"
+description = "Build once, sign everything, promote with proof, in your own account: the program, which holds the tree id of its files and its build and hands them to timber-command, the library that holds the command line, so a commit compiles this package alone again"
 
+# The program holds no test of its own, and Cargo would make an empty one.
 [[bin]]
 name = "timber"
 path = "src/main.rs"
+test = false
 
 [dependencies]
-timber-seams = { path = "../timber-seams" }
-timber-verify = { path = "../timber-verify" }
-timber-core = { path = "../timber-core" }
-anyhow.workspace = true
-aws-config.workspace = true
-aws-sdk-kms.workspace = true
-aws-smithy-http-client.workspace = true
-base64.workspace = true
-clap.workspace = true
-docker_credential.workspace = true
-# The file in memory that a credential handed by its path lies in.
-file-lease.workspace = true
-flate2.workspace = true
-glob.workspace = true
-hmac.workspace = true
-libc.workspace = true
-nodejs-semver.workspace = true
-p256.workspace = true
-passkey-types.workspace = true
-coset.workspace = true
-# Every store of SecretSpec's but its keychain's, which each credential of
-# an apply is read through
-# (timber-gets-each-credential-through-secretspec).
-secretspec.workspace = true
-# The passkey signer reads its extension from a member's certificate.
-x509-cert.workspace = true
-serde.workspace = true
-serde_json.workspace = true
-sha1.workspace = true
-# `timber check` over the files beside the policy: sluice's own reader of
-# `.config/sluice.toml`, and each workflow's YAML and its scripts' words.
-sluice-core.workspace = true
-sluice-seams.workspace = true
-yaml-rust2.workspace = true
-shlex.workspace = true
-sha2.workspace = true
-# sigstore-rust's crates with their own default features, which the
-# workspace leaves out: aws-lc's backend signs and verifies here.
-sigstore-sign = { workspace = true, features = [
-  "rustls",
-  "browser",
-  "tuf",
-  "aws-lc-rs",
-] }
-sigstore-trust-root = { workspace = true, features = [
-  "tuf",
-  "rustls",
-  "aws-lc-rs",
-] }
-sigstore-types.workspace = true
-sigstore-verify = { workspace = true, features = ["rustls", "aws-lc-rs"] }
-# The workflow identity signer's tries of a signature whose service could
-# not be reached, on the family's backoff.
-backon.workspace = true
-ssh-key.workspace = true
-tar.workspace = true
-tempfile.workspace = true
-tokio.workspace = true
-toml.workspace = true
-ureq.workspace = true
-url.workspace = true
-toml_edit.workspace = true
-semver.workspace = true
-# timber's store for each drive: weir's opening of it, and LiveStore's
-# client, schema and sync that its tables and events are written in.
-weir-resident.workspace = true
-weir-attach.workspace = true
-weir-bounded.workspace = true
-time.workspace = true
-tokio-util.workspace = true
-# The check of each event against its version, which the generated events
-# call.
-weir-instance.workspace = true
-zeroize.workspace = true
-livestore.workspace = true
-livestore-schema.workspace = true
-livestore-sync.workspace = true
+timber-command = { path = "../timber-command" }
 
-# The binary tier, the test program `end_to_end`: the tests that run the
-# binary or a real tool, `check-tools`, and the live runs, each under a
-# tag of its own, which `cargo test` without the feature compiles to
-# nothing.
-[features]
-tools = []
-
-[dev-dependencies]
-# weir's check, which holds the generated events to what weir's generator
-# writes from the schema, so the gate needs no `weir` binary and no Node:
-# examples/schema-generated.rs runs it for cli:schema-generated, and the
-# drive profile's unit test through the same file.
-weir-schema.workspace = true
-# The resident's test kit: the drive store's unit tests open it in the
-# kit's state folder on tokio's paused clock
-# (weir-residents-kit-makes-a-unit-test-the-easy-test).
-weir-resident = { workspace = true, features = ["kit"] }
-timber-fakes = { path = "../timber-fakes" }
-git2.workspace = true
-timber-conformance = { path = "../timber-conformance" }
-aws-credential-types.workspace = true
-aws-smithy-http-client = { workspace = true, features = ["test-util"] }
-http.workspace = true
-insta.workspace = true
-proptest.workspace = true
-tempfile.workspace = true
-# The stand-in of the cloud's object that two jobs of one drive sync with.
-tungstenite.workspace = true
-# The stand-in member's device: a passkey in software, on passkey-rs's
-# own cryptography.
-passkey-authenticator.workspace = true
-passkey-crypto.workspace = true
-# The tests of `verify --export` sign each head of the exports they write
-# as the cloud's object signs one.
-ed25519-dalek.workspace = true
-signed_note.workspace = true
-
-[lib]
-doctest = false
+[build-dependencies]
+weir-git-tree.workspace = true
 
 [lints]
 workspace = true

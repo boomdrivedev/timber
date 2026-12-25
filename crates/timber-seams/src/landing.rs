@@ -25,10 +25,17 @@ pub struct Verdict {
     pub found: String,
 }
 
-/// Whether a branch has landed a revision, and how that was read.
+/// Whether a branch has landed a revision, and how that was read. A yes
+/// names the judging revision, the one whose gate judged the landing, on
+/// the landed commit's first-parent line, or none where the landed commit
+/// names none; a no names none
+/// (the-policy-is-read-from-a-landed-revision). The JSON leaves `judging`
+/// out where it is none, and reads back none where it is left out.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IsLanded {
     pub landed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub judging: Option<Revision>,
     pub read: Read,
 }
 
@@ -50,11 +57,45 @@ pub struct Verdicts {
 /// the copy holds nothing to answer from, the answer is unreadable with
 /// the remote's words, never not landed and never an empty set.
 pub trait Landing {
-    /// Whether `branch` has landed `revision`.
+    /// Whether `branch` has landed `revision`; with a yes, the revision
+    /// whose gate judged the landing, on the landed commit's first-parent
+    /// line, or none where the commit names none, and with a no, none
+    /// (the-policy-is-read-from-a-landed-revision).
     fn landed(&self, branch: &Branch, revision: &Revision) -> SeamResult<IsLanded>;
 
     /// Every verdict the landing recorded for `revision`, as it
     /// recorded them; empty when it recorded none, which is neither
     /// absent nor unreadable.
     fn verdicts_of(&self, revision: &Revision) -> SeamResult<Verdicts>;
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_landed_answer_reads_back_with_its_judging_revision() {
+        let answer = IsLanded {
+            landed: true,
+            judging: Some(Revision::new("4f2a9c1")),
+            read: Read::Source,
+        };
+        let written = serde_json::to_value(&answer).unwrap();
+        assert_eq!(written["judging"], json!("4f2a9c1"), "{written}");
+        assert_eq!(serde_json::from_value::<IsLanded>(written).unwrap(), answer);
+    }
+
+    #[test]
+    fn an_answer_without_judging_reads_back_as_one_that_names_none() {
+        let answer = IsLanded {
+            landed: true,
+            judging: None,
+            read: Read::Source,
+        };
+        let written = serde_json::to_value(&answer).unwrap();
+        assert_eq!(written.get("judging"), None, "{written}");
+        assert_eq!(serde_json::from_value::<IsLanded>(written).unwrap(), answer);
+    }
 }
