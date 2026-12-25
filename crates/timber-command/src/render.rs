@@ -284,8 +284,6 @@ mod tests {
         }
     }
 
-    /// A key of a table with a closest known one, and one at the file's top
-    /// level with none: a line each; and no key, no line.
     #[test]
     fn length_of_time_keeping_is_shown_in_the_largest_unit_that_holds_it() {
         for (seconds, shown) in [
@@ -300,6 +298,8 @@ mod tests {
         }
     }
 
+    /// A key of a table with a closest known one, and one at the file's top
+    /// level with none: a line each; and no key, no line.
     #[test]
     fn unknown_key_answer_is_a_line_for_each_key_and_none_for_none() {
         let key = |table: Option<&str>, key: &str, instead: Option<&str>| UnknownKey {
