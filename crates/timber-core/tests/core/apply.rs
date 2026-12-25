@@ -3224,6 +3224,60 @@ fn tells_each_tool_that_names_the_installation_and_no_other() {
     );
 }
 
+// Requirement: The landed head names the tools that a deploy tells
+
+/// The version's judging revision gives the same tool another program and
+/// another key, and turns on one more, as the checkout's own file does: each
+/// key is there to be read, and the landed head's alone is.
+#[test]
+fn tells_the_landed_heads_tool_and_not_the_judging_revisions_or_the_checkouts() {
+    let it = applying();
+    let world = &it.world;
+    let judging = Revision::new(JUDGING);
+    world
+        .fakes
+        .landing
+        .land_judged(&world.main, &world.head, &judging);
+    it.target.names_outputs("files", false);
+    let policy = &world.fakes.policy;
+    policy.declares_at(&judging, cache_on(stable(), Some("fake")));
+    let landed = keyed_tool("tracker", Some("TRACKER"));
+    let another = ToolTold {
+        definition: Some(json!({
+            "program": ["elsewhere"], "credentials": "value", "credential": "TOKEN",
+        })),
+        ..keyed_tool("tracker", Some("OTHER"))
+    };
+    let others = vec![another, keyed_tool("chat", Some("CHAT"))];
+    telling(&it, vec![landed.clone()]);
+    policy.tells_at(&judging, others.clone());
+    policy.in_checkout(|checkout| checkout.tools = others);
+    let held = ["CF_PRODUCTION", "CHAT", "OTHER", "TRACKER"];
+    keyed(world, &it.target, &["CF_PRODUCTION"], &held);
+
+    assert!(applied(world).unwrap().report.is_ok());
+
+    let judged = policy.calls();
+    let judged = judged.iter().any(|c| c.given["revision"] == json!(judging));
+    assert!(judged, "the judging revision was never read");
+    let calls = world.fakes.tools.calls();
+    let opened: Vec<&Value> = calls
+        .iter()
+        .filter(|c| c.op == ToolsOp::Open)
+        .map(|c| &c.given["tool"])
+        .collect();
+    assert_eq!(opened, [&json!(landed)]);
+    let states = [("tracker", "started"), ("tracker", "succeeded")];
+    assert_eq!(
+        world.fakes.tools.told(),
+        states.map(|(tool, state)| (tool.to_string(), state.to_string()))
+    );
+    assert_eq!(handed_to(world, "tracker"), ["TRACKER"]);
+    let reads = world.fakes.credentials.reads();
+    let names: Vec<String> = reads.iter().map(|r| r.names[0].to_string()).collect();
+    assert_eq!(names, ["CF_PRODUCTION", "TRACKER"]);
+}
+
 // Requirement: A deploy starts once its version is judged
 
 /// A head refused for its claims names no version that a tool may be told.

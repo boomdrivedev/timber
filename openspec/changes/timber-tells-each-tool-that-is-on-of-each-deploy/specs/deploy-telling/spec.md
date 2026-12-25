@@ -29,6 +29,20 @@ and neither SHALL a publish or a follow, since none is a deploy
 - **WHEN** `[integrations.github]` names `deployments = true` and holds `releases.cli`, and an apply of `cli/github` makes a release
 - **THEN** no tool is told of it
 
+### Requirement: The landed head names the tools that a deploy tells
+
+An apply SHALL read each tool that it tells, with its definition and the name
+of its key, at the default branch's landed head alone, and SHALL take none of
+them from the version's judging revision or from the checkout's own file. So
+no branch sends a tool's key or a deploy's news to another server
+(`a-repository-turns-on-named-integrations-each-an-adapter-that-tells-a-tool-of-its-versions-and-deploys@9fecc35b2274`,
+`the-policy-is-read-from-a-landed-revision`).
+
+#### Scenario: A branch names another tool
+
+- **WHEN** the landed head turns on `tracker` with the credential `TRACKER`, the version's judging revision names another program and the credential `OTHER` for `tracker`, and the checkout's own file turns on `chat` in its place
+- **THEN** the apply tells `tracker` alone, by the landed head's program, with the key `TRACKER`, and reads no `OTHER`
+
 ### Requirement: A deploy starts once its version is judged
 
 An apply SHALL tell `started` after the head's move and its version are

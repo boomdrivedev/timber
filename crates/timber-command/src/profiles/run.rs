@@ -665,7 +665,7 @@ mod tests {
         )
     }
 
-    const LONG: Duration = Duration::from_secs(60);
+    const LONG: Duration = Duration::from_secs(20);
 
     #[test]
     fn deadline_not_reached_answers_what_it_printed_and_its_exit() {
@@ -686,11 +686,11 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let pid = folder.path().join("pid");
         let script = format!(
-            "sleep 60 & echo $! > '{}'; echo waiting >&2; wait",
+            "sleep 20 & echo $! > '{}'; echo waiting >&2; wait",
             pid.display()
         );
         let from = std::time::Instant::now();
-        let ended = deadline(&script, Duration::from_secs(1)).unwrap_err();
+        let ended = deadline(&script, Duration::from_secs(2)).unwrap_err();
         assert!(from.elapsed() < LONG, "the limit did not end it");
         assert_eq!(ended.kind(), std::io::ErrorKind::TimedOut);
         assert_eq!(
