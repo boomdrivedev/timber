@@ -2,19 +2,18 @@
 
 ## Context
 
-See proposal.md for why. The facts below were read on 24 December 2026 at
-`origin/main` b037dae9b. The bolt stood at 5ed68543a, before main's followed
-channels; `crates/timber-verify/src/export.rs` is the same file at both.
+See proposal.md for why. The facts below were read on 25 December 2026 at the
+bolt's head c59d24cc2, which holds `origin/main` 84d49ec5f.
 
 ### How a document is read today
 
 `Document` (`crates/timber-verify/src/export.rs:55-72`) is a serde struct that
 refuses an unknown member. `Document::read` (`:77-79`) parses the bytes into it
 in one step and gives serde's words where that fails. `ExportDocument::read`
-(`:1046`) keeps those words, and `verify_export` (`:1120-1130`) answers the
-store unreadable, with the file's name and the words in `said`. The command
-line and the module both come through `ExportDocument::read`, so the format is
-read in one place for both.
+(`:1046-1051`) keeps those words, and `verify_export` (`:1121-1132`) answers the
+store unreadable, with the file's name and the words in `error.said`. The
+command line and the module both come through `ExportDocument::read`, so the
+format is read in one place for both.
 
 The leaf of an event and each signed head cover the events alone. No signature
 covers the document, so `format` can be added to an example with its heads as
@@ -24,10 +23,10 @@ they are, and its answer does not change.
 
 | Who | Where | Today |
 |---|---|---|
-| The writer: Boomdrive Cloud | none yet | Not built. `workers/control-plane/src/transparency-log/export.ts` (main fb52d63d8) anchors an account's newest head for an export and writes no document; its comment, `:10-11`, leaves the document to the export's own change |
-| Reader: `timber verify --export` | `crates/timber/src/commands/verify.rs`, over `timber_core::export` | Built |
+| The writer: Boomdrive Cloud | none yet | Not built. `workers/control-plane/src/transparency-log/export.ts` (main 14df96a7d) anchors an account's newest head for an export and writes no document; its comment, `:10-11`, leaves the document to the export's own change |
+| Reader: `timber verify --export` | `crates/timber-command/src/commands/verify.rs`, over `timber_core::export` | Built |
 | Reader: the WebAssembly module | `crates/timber-verify/src/module.rs`, the flake's package `timber-verify-wasm` | Built. No page loads it yet |
-| Tests that write a document | `crates/timber-verify/tests/verify/exports.rs`, `src/export.rs`, `src/module.rs`; `crates/timber/src/commands/command_line.rs` | Built |
+| Tests that write a document | `crates/timber-verify/tests/verify/exports.rs`, `src/export.rs`, `src/module.rs`; `crates/timber-command/src/commands/command_line.rs` | Built |
 
 A search of `origin/main` for the module, its package, `verify --export` and
 the form's name found no reader or writer in Boom, Boomdrive, Boomdrive Cloud,
@@ -191,35 +190,35 @@ each export, naming `format` as an unknown field.
 - [An existing test passes for the wrong reason: a document with no `format` now
   fails before the member that the test is about] → Task 1.1 and task 2.1 give
   those documents a format and hold the answer to the member's name.
-- [`timber-prints-each-error-in-one-form` writes again each `answer.json` that
-  holds an error, and changes the tests beside these] → Whichever lands second
-  writes `newer-format/answer.json` in the form that then stands. The words in
-  `said` are the same in both.
 
 ## Facts for the builder to check again
 
 1. `crates/timber-verify/src/export.rs` still has `Document` at `:55`, its
-   `read` at `:77`, and one call of it, in `ExportDocument::read` at `:1046`:
-   `grep -rn "Document::read" crates`.
+   `read` at `:77`, and one call of it outside the tests, in
+   `ExportDocument::read` at `:1049`: `grep -rn "Document::read" crates`.
 2. The places that build a `Document` are `export.rs:1293`, `:1700` and
-   `:2394`, `module.rs:228` (`:291` at `origin/main`),
+   `:2395`, which takes the rest of another, `module.rs:291`,
    `tests/verify/exports.rs:252` and
-   `crates/timber/src/commands/command_line.rs:3726`. The `Document` under
-   `crates/timber/src/profiles/target/dash0/` is another type.
+   `crates/timber-command/src/commands/command_line.rs:3899`. The `Document`
+   under `crates/timber-command/src/profiles/target/dash0/` is another type.
 3. The inline documents in `export.rs`'s tests are at `:1232`, `:1234`,
-   `:1249`, `:1269`, `:1274-1276` and `:1281`, and the one in
+   `:1249`, `:1269`, `:1274-1276`, `:1281` and `:2483`, and the one in
    `command_line.rs` is in
-   `verify_export_unreadable_document_exits_3_naming_it`, near `:3899`.
+   `verify_export_unreadable_document_exits_3_naming_it`, at `:4067`.
 4. There are ten documents under `crates/timber-verify/tests/exports/`:
    `ls crates/timber-verify/tests/exports/*/export/*.json`. An example that
    main gained since takes the line too.
 5. `timber_core::export` is still `timber_verify::export` under another name
    (`crates/timber-core/src/lib.rs`).
-6. Whether `timber-prints-each-error-in-one-form` has landed in the bolt:
-   `grep -n '"error"\|"answer"' crates/timber-seams/src/error.rs`. Where it has,
-   a test reads the words at `error.said`, not `unreadable.said`.
-7. The formatter still passes over the examples (`treefmt.nix`), so the added
-   line keeps the bytes given here.
+6. An error is printed in one form, `{"error": {"kind": "unreadable", …}}`
+   (`crates/timber-seams/src/error.rs:51`), so a test reads the words at
+   `error.said`.
+7. The formatter still passes over the examples (`treefmt.nix`, `biome.json`), so
+   the added line keeps the bytes given here.
 8. No export has been written: Boomdrive Cloud's main still has no writer
    (`git grep -n "boomdrive-export" origin/main` there). Where it has one, stop
    short and say what it writes.
+9. The writer of the examples reads the public-good bundle at
+   `crates/timber/tests/keyless/` (`tests/verify/exports.rs:344-345`), and the
+   file is at `crates/timber-command/tests/keyless/`. The write fails until the
+   path names it.

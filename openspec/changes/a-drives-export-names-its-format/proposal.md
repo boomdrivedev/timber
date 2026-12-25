@@ -50,8 +50,8 @@ Out of scope:
   says what it must write.
 - **Members for the signers' keys and the anchors.** They wait on a new
   version of the accepted rule, and take the next format.
-- **The JSON form of an error**, which waits on
-  `timber-prints-each-error-in-one-form`. This change gives the words alone.
+- **The JSON form of an error.** An unreadable document is answered in the
+  one form of an error. This change gives the words in `said` alone.
 
 ## Capabilities
 
@@ -70,7 +70,7 @@ None.
 
 - `crates/timber-verify`: `src/export.rs`, the tests of `src/module.rs`, the
   example exports and the test that writes them.
-- `crates/timber`: the tests of `verify --export` in
+- `crates/timber-command`: the tests of `verify --export` in
   `src/commands/command_line.rs`. The command's own code stays.
 - `site/src/content/docs/how-it-works.mdx`.
 - No other repository has a line to change today.
