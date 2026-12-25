@@ -71,4 +71,8 @@ None.
   `site/src/content/docs/guides/integrations/stores.mdx`.
 - boomdrive-cloud's registry Worker reads two of the annotations, and reads
   both names since `e188a0697`. That version must be in production first.
-- timber-action's pinned timber is the first writer in CI, and moves last.
+- timber-action's version 2 pins the first timber that writes the new names
+  in CI. Its `v1` takes no timber of `0.25.0` or later, and stays as it is.
+- Each repository's `timber.yml`, and the push step of its `sluice.yml`, name
+  `@v2` last: after every computer of the drive runs `v0.36.0` or later and
+  the cloud that reads both names is in production.

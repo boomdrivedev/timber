@@ -25,7 +25,7 @@ Two facts shape the design:
 | Repository | Writes | Reads |
 |---|---|---|
 | timber, every command on a computer | reports, moves, rebuilds and kept public packages; cache entries with `timber push`; versions with `timber publish` | versions, attestations, cache entries |
-| timber-action `v1`, which pins timber `v0.24.6` (`action/release.json:2`) | versions and attestations; its `push` action writes cache entries | the same |
+| timber-action `v1`, which pins timber `v0.24.6` (`action/release.json:2`) and takes no timber of `0.25.0` or later | versions and attestations; its `push` action writes cache entries | the same |
 | boomdrive-cloud, the registry Worker | nothing of its own | two annotations of either set, for a public file's address |
 
 The other repositories name none of these types. This was searched at each
@@ -121,13 +121,18 @@ another repository's.
 
 1. **The cloud reads both, in production.**
 2. **Each computer of a drive runs a timber that reads both**, `v0.36.0` or
-   later. This comes before step 3 without exception. Every computer is
+   later. This comes before step 5 without exception. Every computer is
    checked with `timber --version`.
 3. **timber's version with this change is published.** timber's own workflow
    runs `timber-action@v1`, which holds the older timber, so this version's
    index has the names of before. Each computer takes it, in any order.
-4. **timber-action pins that version, and `v1` moves to it.** From then on
-   CI pushes the new names. It is the last step.
+4. **timber-action's version 2 pins that version.** `v1` stays at its older
+   timber, since it takes none of `0.25.0` or later. No workflow changes with
+   this step.
+5. **Each repository's workflows name `@v2`**: `timber.yml` in its one step,
+   and `sluice.yml` in its push step. This comes after steps 1 and 2 without
+   exception. From then on that repository's CI pushes the new names. It is
+   the last step.
 
 Registries need no step.
 
@@ -140,7 +145,7 @@ Registries need no step.
   timber takes the cache manifest for the bytes, and `timber sync` writes
   that JSON into moon's outputs as the archive of the build
   (`projection/moon_cache/mod.rs`, `fill`). moon then holds a broken
-  archive until a person deletes the file. This is why step 4 waits for
+  archive until a person deletes the file. This is why step 5 waits for
   every computer.
 - **An older timber and a new attestation**: it does not see it, so a check
   that needs it refuses.
@@ -154,8 +159,16 @@ A computer or an action goes back only to a timber that reads both,
 
 A publish that stopped after it named an artifact and before it named its
 version is finished by a timber that writes the same names. Under the other
-names its index has another digest, and the publish is refused, naming both.
-So no publish is left unfinished when step 4 moves `v1`.
+names its index has another digest, and the publish is refused, naming the
+artifact's name and both digests. Nothing is lost by it:
+
+- **Its landing's own run, run again, finishes it.** That run has the
+  workflow of its own commit, so it runs the action's major that it ran
+  before, whose timber writes the same names.
+- **The component's next change passes it.** That landing has a version and
+  an artifact's name of its own, so it publishes under the new names. No
+  person's act is needed
+  (`a-stopped-publish-is-finished-by-its-own-run-or-passed-by-the-next-version`).
 
 ### Each other repository's own file
 
@@ -166,8 +179,11 @@ None is changed here.
 - **boomdrive**, steps 2 and 3: the input `timber` of `flake.nix` and the node `timber` of
   `flake.lock` name the new version.
 - **timber-action**, step 4: `action/release.json:2-6`, the tag and the
-  three digests. The workflows of the other repositories name `@v1` and do
-  not change.
+  three digests, in its version 2.
+- **Each repository with a workflow of timber's**, step 5: the line of
+  `timber.yml` that names `boomdrivedev/timber-action@v1`, and the line of
+  `sluice.yml` that names `boomdrivedev/timber-action/push@v1`, where it has
+  one, name `@v2`.
 
 ## What a builder checks again
 
