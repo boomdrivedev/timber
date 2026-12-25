@@ -180,13 +180,14 @@ fn write(path: &Path, bytes: &[u8]) -> SeamResult<()> {
 
 /// The command that writes over a file left, as a person types it: the
 /// branch asked for is named in it, since it alone of the options changes
-/// the file that timber writes.
+/// the file that timber writes. The equals sign has a name that starts with
+/// a dash read as the branch and not as an option.
 fn forced(args: &ActionsArgs) -> String {
     if args.branch == BRANCH {
         return "timber init actions --force".into();
     }
     let branch = shlex::try_quote(&args.branch).expect("an argument holds no NUL");
-    format!("timber init actions --branch {branch} --force")
+    format!("timber init actions --branch={branch} --force")
 }
 
 /// The words of a file left because it differs.

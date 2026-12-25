@@ -5104,8 +5104,22 @@ fn init_actions_a_file_left_as_json() {
 /// asked for, and the text names that command too.
 #[test]
 fn error_form_a_file_left_names_the_command_that_writes_its_branch() {
-    for branch in ["main", "trunk", "release/o'brien"] {
-        let asked = ["init", "actions", "--branch", branch];
+    for (branch, command) in [
+        ("main", "timber init actions --force"),
+        ("trunk", "timber init actions --branch=trunk --force"),
+        ("-x", "timber init actions --branch=-x --force"),
+        ("--force", "timber init actions --branch=--force --force"),
+        (
+            "two words",
+            "timber init actions --branch='two words' --force",
+        ),
+        (
+            "release/o'brien",
+            "timber init actions --branch=\"release/o'brien\" --force",
+        ),
+    ] {
+        let named = format!("--branch={branch}");
+        let asked = ["init", "actions", &named];
         let host = Host::new();
         assert_eq!(host.run(&asked).0, 0);
         let wanted = fs::read_to_string(workflow(&host)).unwrap();
@@ -5119,6 +5133,7 @@ fn error_form_a_file_left_names_the_command_that_writes_its_branch() {
         let next = printed["error"]["next"].as_array().unwrap();
         assert_eq!(next.len(), 1, "{printed}");
         let next = next[0].as_str().unwrap();
+        assert_eq!(next, command);
         for words in [&said, printed["error"]["message"].as_str().unwrap()] {
             assert!(words.contains(&format!("; {next} writes")), "{words}");
         }
