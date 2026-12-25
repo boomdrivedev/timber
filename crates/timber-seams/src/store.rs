@@ -42,6 +42,15 @@ pub trait Store {
     /// store names it by thereafter.
     fn put_artifact(&self, manifest: &Manifest) -> SeamResult<Put>;
 
+    /// `manifest`, read from a store that holds it under `digest`, held
+    /// here under that digest: in a form the store writes or reads whose
+    /// bytes have it, answered as [`Store::put_artifact`] answers. Where
+    /// no such form has it, refused naming both digests, with nothing
+    /// written (bytes-are-written-only-under-their-own-digest). It has no
+    /// default, so a store that passes its operations on to another passes
+    /// this one on too.
+    fn put_copy(&self, manifest: &Manifest, digest: &Digest) -> SeamResult<Put>;
+
     /// `attestation` held beside `subject`, readable by
     /// [`Store::claims_of`], answering the attestation's own digest;
     /// absent when the subject is not held, since an attestation is

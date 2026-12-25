@@ -2,8 +2,8 @@
 
 ## Purpose
 What timber's tree, its packages and its CI say of timber's version: the
-tree carries none, the flake's packages name none, CI holds the binary
-to the revision it was built from, and timber makes no version, tag or
+tree carries none, the flake's packages name none, the gate holds the
+binary to the files it was built from, and timber makes no version, tag or
 release of its own, since timber's publish names and tags each version.
 
 ## Requirements
@@ -25,15 +25,22 @@ requires, SHALL give `unversioned`
 ### Requirement: The flake's packages name no version
 
 timber's flake's packages `default` and `timber-verify-wasm` SHALL name
-no version and read none from `Cargo.toml`. `default` SHALL give its
-build the flake's revision as `TIMBER_REVISION`, which
-`timber --version` names
+no version and read none from `Cargo.toml`. The build of `default` SHALL
+work out the tree id of the flake's source, by `source-tree.sh` of the
+crate `weir-git-tree`, as `TIMBER_TREE`, which `timber --version` names.
+No package SHALL read the flake's commit, so two commits of the same
+files give one store path
 (`a-build-names-its-revision-and-takes-nothing-from-outside-its-tree`).
 
 #### Scenario: Each system's packages
 
 - **WHEN** `nix:test` evaluates the flake's packages for each system it gives
-- **THEN** `default` is named `timber`, gives no `version` and gives `TIMBER_REVISION` the flake's revision, and `timber-verify-wasm` gives no `version` ("The packages name no version" in `nix/tests/version.nix`)
+- **THEN** `default` is named `timber`, gives no `version`, takes `TIMBER_TREE` from the script over the flake's source, and `timber-verify-wasm` gives no `version` ("The packages name no version" in `nix/tests/version.nix`)
+
+#### Scenario: Two commits of the same files
+
+- **WHEN** `nix:test` evaluates the flake over one source at two commits, and with changes not committed
+- **THEN** `default` is one derivation ("Two commits of the same files are one package" in `nix/tests/version.nix`)
 
 ### Requirement: timber makes no version, tag or release of its own
 
@@ -94,16 +101,52 @@ it (`whatever-installs-timber-writes-timber-version-beside-its-binary`).
 - **WHEN** `nix:test` evaluates `packages.<system>.default.withVersion "0.88"`
 - **THEN** the evaluation fails, naming `0.88`
 
-### Requirement: nix:build holds the flake's binary to the commit it built
+### Requirement: nix:build holds the flake's binary to the files it was built from
 
 `nix:build`, tagged `check-flake`, SHALL build the flake's `default`
 package with `nix build .#default` and fail unless the binary's
-`timber --version` names the commit built as its revision. It SHALL
-read no version of the package
-(`timbers-binary-names-its-revision-and-its-build`). Main's gate SHALL
+`timber --version` names the tree id that git gives the commit built. It
+SHALL read no version of the package
+(`a-build-names-its-revision-and-takes-nothing-from-outside-its-tree`). Main's gate SHALL
 require it, on deneb.
 
 #### Scenario: The build task
 
 - **WHEN** `nix/moon.yml` is read
-- **THEN** the task `build` runs `nix build .#default` and fails unless `timber --version` begins `timber revision $(git rev-parse HEAD), built by `, and it runs no `nix eval` of the package's version
+- **THEN** the task `build` runs `nix build .#default` and fails unless `timber --version` begins `timber tree $(git rev-parse 'HEAD^{tree}'), built by `, and it runs no `nix eval` of the package's version
+
+### Requirement: The package compiles timber's own crates alone
+
+The flake SHALL compile every crate that timber takes from others in a
+Nix build of its own, `packages.<system>.default.libraries`, which
+depends on neither timber's own code nor the flake's revision and holds
+nothing of timber's own crates. The package's build SHALL start from it
+and refer to neither it nor the crates' sources.
+
+#### Scenario: A line of timber's code changes
+
+- **WHEN** `nix:test` evaluates the package for two trees that differ in one line of a crate and in the revision
+- **THEN** `libraries` is one derivation in both, and the package is another in each ("The libraries of a change to timber's own code" in `nix/tests/libraries.nix`)
+
+#### Scenario: Cargo.lock changes
+
+- **WHEN** `nix:test` evaluates the package for a tree whose `Cargo.lock` differs
+- **THEN** `libraries` is another derivation
+
+### Requirement: nix:build fails where a library is compiled again
+
+`nix:build` SHALL read the log of the package's build and fail, naming
+each crate, where it compiled one that is not timber's. It SHALL keep
+the libraries that it last built by one link outside the checkout, in
+Nix's cache folder, so a clean-up of the store leaves them and takes the
+ones before them. The package itself SHALL NOT make this check.
+
+#### Scenario: A library in the log
+
+- **WHEN** the log of the package's build has the line `Compiling serde v1.0.229`
+- **THEN** `nix:build` fails, naming `serde`
+
+#### Scenario: The kept libraries
+
+- **WHEN** `nix:build` has run
+- **THEN** `timber-libraries` in Nix's cache folder links to the libraries it used, and Nix counts the link as their root

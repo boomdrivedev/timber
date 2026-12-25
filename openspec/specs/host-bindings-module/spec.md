@@ -201,7 +201,7 @@ does not bind, as the settings name each table (118; records 0013,
   `nix/tests/files/fleet.toml` as a host's bindings file, with a home of
   the test's own
 - **THEN** it gives, as written (`the_modules_files_are_read_as_written`
-  in `crates/timber/src/bindings/tests.rs`):
+  in `crates/timber-command/src/bindings/tests.rs`):
   - for the laptop, `[store] layout` at the home's
     `.local/share/timber/layout`, `[landing] branch` with no remote, the
     host key signer `host-a` with its key at the home's
