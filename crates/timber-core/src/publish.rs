@@ -1,6 +1,6 @@
 //! `timber publish`: one landed revision turned into a version of each
-//! component it publishes, in this order: landed, declared, rooted, the
-//! policy, then for each component judged and built, claimed, packed, put,
+//! component it publishes, in this order: landed, rooted, the policy,
+//! declared, then for each component judged and built, claimed, packed, put,
 //! attested, indexed, linked, named, recorded, answered
 //! (publish-refuses-a-revision-that-has-not-landed,
 //! publish-offers-only-what-the-verdicts-name-and-moves-nothing,
@@ -11,13 +11,22 @@
 //! and a moved repository's history carried to the root bound before
 //! anything is built. The policy is the channels and the installations
 //! the landed revision declares, handed to the drive store as the landing's
-//! policy before any component is derived, whatever the publish then
+//! policy before the declarations are read, whatever the publish then
 //! offers (timbers-records-are-events-of-its-store-for-each-drive); one
 //! that cannot be read or held is answered apart and stops no component,
 //! and the publish starts nothing it names
-//! (the-core-starts-nothing-after-an-offer-or-a-landing). Where the
+//! (the-core-starts-nothing-after-an-offer-or-a-landing). Declared is
+//! what the landing is published under: the declarations at its judging
+//! revision, the one whose gate judged it as its landing names it, or its
+//! own where its landing names none
+//! (the-policy-is-read-from-a-landed-revision,
+//! a-publish-records-its-landings-policy-after-its-root-and-before-its-components).
+//! A carry alone reads them earlier, and hands them on. A judging revision
+//! that holds no policy file declares no component, and declarations that
+//! cannot be read or are refused are answered apart: each publishes no
+//! component, and the policy recorded stands. Where the
 //! repository's file writes a policy for
-//! layouts at the landed revision, the index carries it as the
+//! layouts at the judging revision, the index carries it as the
 //! publisher's layout-policy claim, attached before anything is named
 //! (a-consumers-layout-policy-comes-from-its-landed-file-or-the-publishers-claim,
 //! an-attestation-is-kept-only-beside-its-digest); the given is never
@@ -45,29 +54,35 @@
 //! a-host-pushes-only-the-cache-entries-of-its-own-tasks). A landing
 //! with no verdicts builds on the publishing host: the build ensures every
 //! output and reports each. A component that declares no outputs asks the
-//! build nothing. A publish offers and does nothing more: it never
+//! build nothing. The index names what caused the version and the way it
+//! came (each-version-carries-the-path-of-what-caused-it), read once the
+//! outputs are offered. A publish offers and does nothing more: it never
 //! accepts, promotes, moves a channel or reaches a target.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
+use timber_seams::cause::Cause;
 use timber_seams::{
-    artifact_name, version_name, Act, Artifact, ArtifactMeta, Audience, Branch, BuildId,
-    CacheEntry, Claim, ClaimKind, Component, ComponentName, Declarations, DeclaredPolicy, Digest,
-    Ecosystem, EcosystemName, Envelope, Held, IndexMeta, Link, Manifest, Name, Outcome, Output,
-    OutputName, OutputTask, PackAt, Projection, Record, Report, RepositoryName, Required, Revision,
-    Seam, SeamError, SeamResult, Seams, SignerId, Source, Verdict, Version, Why,
+    artifact_name, version_name, Act, Artifact, ArtifactMeta, Audience, Branch, BuildId, Bump,
+    CacheEntry, Caused, Claim, ClaimKind, Component, ComponentName, Declarations, DeclaredPolicy,
+    Digest, Ecosystem, EcosystemName, Envelope, Held, IndexMeta, Link, Manifest, Mark, Name,
+    Outcome, Output, OutputName, OutputTask, PackAt, Policy, Projection, Record, Report,
+    RepositoryName, Required, Revision, Seam, SeamError, SeamResult, Seams, SignerId, Source,
+    Takes, UnknownKey, Verdict, Version, Why,
 };
 
 use crate::cache::{cache_name, fill};
 use crate::carry::{self, Rooted};
+use crate::cause::{combine, last_version, Takers, Unsaid, Visibility};
 use crate::notes::{self, Rendered};
 use crate::stored;
 use crate::{
-    answer_json, claim, declared, derive, layout_policy_body, noted_of, paths_hold, policy_at,
-    recorded, touched, Carried, Derived, History, Landed, Provenance, Refusing, Tag, Versioned,
-    BOUND, LOCAL, NOTES, REPOSITORY,
+    also, answer_json, claim, declared_judged, derive, layout_policy_body, layout_policy_claims,
+    noted_of, paths_hold, policy_at, recorded, touched, AskedPolicy, At, Carried, DeclaredAt,
+    Derived, History, Judging, Landed, Provenance, Refusing, Tag, Versioned, BOUND, LOCAL, NOTES,
+    REPOSITORY,
 };
 
 /// What a publish is asked: the revision, the branch that landed it, the
@@ -80,7 +95,11 @@ use crate::{
 /// landing's cache entries are rendered into
 /// (a-host-pushes-only-the-cache-entries-of-its-own-tasks), and the moment
 /// of the act, in seconds since the Unix epoch, which a refusal is
-/// recorded at, so the core reads no clock.
+/// recorded at, so the core reads no clock; and, for what caused each
+/// version (each-version-carries-the-path-of-what-caused-it), the random
+/// digits that the mark of a component with none is made from, so the core
+/// makes nothing by chance, and whether anyone can read the repository, or
+/// why that is not known.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ask {
     pub branch: Branch,
@@ -90,18 +109,29 @@ pub struct Ask {
     pub store: Source,
     pub tree: String,
     pub at: u64,
+    pub fresh_mark: Mark,
+    pub visibility: SeamResult<Visibility>,
 }
 
 /// A publish's answer: the root it recorded or the history it carried,
 /// none where it wrote nothing of a root; the policy it handed the
-/// drive store, or why it handed none; then per component, in the order the
-/// policy declares them, what it published or why it did not; neither
-/// the policy's answer nor one component's stops the next
-/// (a-version-is-derived-for-one-declared-component).
+/// drive store, or why it handed none; the declarations it published
+/// under, or why it read none, and then no component; the keys that either
+/// policy was read without; then per component,
+/// in the order they declare them, what it published or why it did not;
+/// neither the policy's answer nor one component's stops the next
+/// (a-version-is-derived-for-one-declared-component,
+/// a-publish-records-its-landings-policy-after-its-root-and-before-its-components).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Publish {
     pub rooted: Option<Rooted>,
     pub policy: SeamResult<DeclaredPolicy>,
+    pub declarations: SeamResult<DeclaredAt>,
+    /// Each key that timber does not know and that the policy of an older
+    /// revision was read without: the landing's own, and its judging
+    /// revision's
+    /// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+    pub unknown_keys: Vec<UnknownKey>,
     pub components: Vec<(ComponentName, SeamResult<Published>)>,
 }
 
@@ -130,6 +160,10 @@ pub enum Published {
         #[serde(skip_serializing_if = "Option::is_none")]
         notes: Option<PublishedNotes>,
         store: Source,
+        /// What caused the version
+        /// (each-version-carries-the-path-of-what-caused-it).
+        #[serde(flatten)]
+        caused: Said,
     },
     /// The landing leaves every path of the component as the revision of
     /// `last`, the tag it is unchanged since, holds it, and no tag names
@@ -139,6 +173,46 @@ pub enum Published {
         component: ComponentName,
         last: Option<String>,
     },
+}
+
+/// What a publish says of what caused a version
+/// (each-version-carries-the-path-of-what-caused-it).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Said {
+    /// The causes as the version's index names them.
+    pub causes: Vec<Cause>,
+    /// Whether the version is a cause itself; none for an index held
+    /// already that names no cause.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub own: Option<bool>,
+    /// Each version its bumps took; none told for an index held already,
+    /// for which no commit is read.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub takes: Vec<Taken>,
+    /// Each merge that git could not make again, counted as a change of
+    /// the version's own.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unmerged: Vec<Unmerged>,
+    /// Why the index names no cause.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unsaid: Option<Unsaid>,
+}
+
+/// A version that a bump took, and why what caused it is not known, which
+/// makes the bump a change of the new version's own.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Taken {
+    #[serde(flatten)]
+    pub takes: Takes,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unread: Option<SeamError>,
+}
+
+/// A merge that git could not make again, and its answer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Unmerged {
+    pub revision: Revision,
+    pub why: SeamError,
 }
 
 /// An artifact a publish offered: its digest, its bytes' digest, its
@@ -196,10 +270,14 @@ impl Serialize for Publish {
             .collect();
         let mut value = json!({
             "policy": answer_json(&self.policy),
+            "declarations": answer_json(&self.declarations),
             "components": components,
         });
         if let Some(rooted) = &self.rooted {
             value["rooted"] = json!(rooted);
+        }
+        if !self.unknown_keys.is_empty() {
+            value["unknown_keys"] = json!(self.unknown_keys);
         }
         value.serialize(serializer)
     }
@@ -216,7 +294,7 @@ fn bound(seam: Seam) -> Source {
 /// the-version-is-derived-from-history-after-the-landing,
 /// the-version-is-derived-and-claimed-before-anything-is-packed). The
 /// landing is asked first and its no ends the publish before anything
-/// else is read; then, once the policy's declarations are read, the root:
+/// else is read; then the root:
 /// a move read and a moved repository's history carried before any
 /// component is derived, built, claimed or offered, its refusal the
 /// publish's; then the policy the landed revision declares, its channels
@@ -224,13 +302,18 @@ fn bound(seam: Seam) -> Source {
 /// and answered apart: one that cannot be read or held stops no component
 /// and is recorded as no refusal
 /// (timbers-records-are-events-of-its-store-for-each-drive,
-/// absent-refused-and-unreadable-are-three-answers); then each component
-/// the ask names, or the landing touched, is published in the order the
-/// policy declares them. Each version's index carries its link to its
+/// absent-refused-and-unreadable-are-three-answers); then the
+/// declarations are read at the judging revision the landing names, or at
+/// the landed one where it names none, unless a carry read them already,
+/// and one that declares no component, or whose declarations cannot be
+/// read, publishes none; then each component
+/// the ask names, or the landing touched, is published in the order they
+/// declare them, one the ask names and they lack absent. Each version's index carries its link to its
 /// landing, signed after the layout policy and before any name is made
 /// (every-publish-signs-a-link-to-its-landing). Each version
 /// published is recorded through the drive store with its link once its name
-/// moved to its index, and each refusal, of the publish or of one component, is
+/// moved to its index, and each refusal, of the publish, of its declarations
+/// or of one component, is
 /// recorded as a refusal of the act `publish` after its answer is made
 /// ([`recorded`]; timbers-records-are-events-of-its-store-for-each-drive).
 pub fn publish(seams: &Seams, history: &History, ask: &Ask) -> SeamResult<Publish> {
@@ -247,38 +330,108 @@ pub fn publish(seams: &Seams, history: &History, ask: &Ask) -> SeamResult<Publis
 /// The publish `ask` names, its whole refusal unrecorded.
 fn publishing(seams: &Seams, history: &History, ask: &Ask) -> SeamResult<Publish> {
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &ask.revision)?;
-    let declared = declared(seams, &landed)?;
-    let rooted = carry::root(seams, history, &landed, &declared)?;
-    let policy = policy(seams, &landed);
-    let versions: Vec<Derived> = match &ask.component {
-        Some(name) => {
-            let component = declared
-                .components
-                .iter()
-                .find(|c| c.name == *name)
-                .ok_or_else(|| {
-                    SeamError::absent(
-                        &Source::history(LOCAL),
-                        format!("component {name} in the policy at {}", ask.revision),
-                    )
-                })?;
-            vec![derive(history, &landed, &declared.rule, component)?]
+    let judging = landed.judging();
+    let asked = AskedPolicy::of(seams, history, &landed);
+    let judged = AskedPolicy::of(seams, history, &judging);
+    let root = carry::root(
+        seams,
+        history,
+        asked.policy(),
+        judged.policy(),
+        &landed,
+        &judging,
+    )?;
+    // The keys that each policy was read without, asked with it, so a
+    // policy that cannot be read stops only what rests on it
+    // (a-publish-records-its-landings-policy-after-its-root-and-before-its-components).
+    let mut unknown_keys = Vec::new();
+    let policy = asked.unknown_keys().and_then(|keys| {
+        also(&mut unknown_keys, keys);
+        policy(seams, asked.policy(), &landed)
+    });
+    let declared = match root.declared {
+        Some(declared) => Ok(declared),
+        None => recorded(
+            seams.drive_store.as_ref(),
+            declared_judged(judged.policy(), &judging),
+            Refusing {
+                branch: Some(ask.branch.clone()),
+                revision: Some(ask.revision.clone()),
+                component: ask.component.clone(),
+                ..Refusing::of(Act::Publish, ask.at)
+            },
+        ),
+    };
+    let declared = declared.and_then(|declared| {
+        also(&mut unknown_keys, judged.unknown_keys()?);
+        Ok(declared)
+    });
+    let (declarations, components) = match declared {
+        Ok(declared) => {
+            let components = match &declared.declarations {
+                Some(d) => components(
+                    seams,
+                    history,
+                    ask,
+                    (&landed, &judging),
+                    (judged.policy(), d),
+                )?,
+                None => Vec::new(),
+            };
+            (Ok(declared.at), components)
         }
-        None => touched(history, &landed, &declared)?,
+        Err(not) => (Err(not), Vec::new()),
+    };
+    Ok(Publish {
+        rooted: root.rooted,
+        policy,
+        declarations,
+        unknown_keys,
+        components,
+    })
+}
+
+/// Each component the ask names, or the landing touched, published under
+/// `declared`, the declarations that `policy` gives at `judging`, in the
+/// order they declare them; the one the ask names absent, naming the judging
+/// revision, where they declare no such component. What the landing changed
+/// and each version's history are read at the landed revision.
+fn components(
+    seams: &Seams,
+    history: &History,
+    ask: &Ask,
+    (landed, judging): (&Landed, &Judging),
+    (policy, declared): (&dyn Policy, &Declarations),
+) -> SeamResult<Vec<(ComponentName, SeamResult<Published>)>> {
+    let versions: Vec<Derived> = match &ask.component {
+        Some(name) => match declared.components.iter().find(|c| c.name == *name) {
+            Some(component) => vec![derive(history, landed, &declared.rule, component)?],
+            None => {
+                let absent = SeamError::absent(
+                    &Source::history(LOCAL),
+                    format!("component {name} in the policy at {}", judging.revision()),
+                );
+                return Ok(vec![(name.clone(), Err(absent))]);
+            }
+        },
+        None => touched(history, landed, declared)?,
     };
 
     let mut run = Run {
         seams,
         history,
         ask,
-        landed: &landed,
-        declared: &declared,
+        landed,
+        judging,
+        declared,
+        policy,
         verdicts: None,
         filled: BTreeMap::new(),
         layout: None,
         repository: None,
+        takers: Takers::new(seams.stores.as_ref()),
     };
-    let components = versions
+    Ok(versions
         .into_iter()
         .map(|derived| match derived {
             Derived::Unchanged {
@@ -314,12 +467,7 @@ fn publishing(seams: &Seams, history: &History, ask: &Ask) -> SeamResult<Publish
                 (versioned.component, answer)
             }
         })
-        .collect();
-    Ok(Publish {
-        rooted,
-        policy,
-        components,
-    })
+        .collect())
 }
 
 /// `component` answered unchanged since `last`, the tag whose revision
@@ -340,7 +488,7 @@ fn publishing(seams: &Seams, history: &History, ask: &Ask) -> SeamResult<Publish
 /// drive store or of the bound store is the component's.
 fn unchanged(seams: &Seams, component: &ComponentName, last: Option<Tag>) -> SeamResult<Published> {
     if let Some(tag) = &last {
-        if !published(seams, component, tag)? {
+        if published_index(seams, component, tag)?.is_none() {
             return Err(SeamError::refused(
                 &bound(Seam::Store),
                 Why::Unpublished {
@@ -357,22 +505,31 @@ fn unchanged(seams: &Seams, component: &ComponentName, last: Option<Tag>) -> Sea
     })
 }
 
-/// Whether the version of `component` claimed as `tag` is published: by its
-/// record in the drive store, else by a name the bound store holds.
-fn published(seams: &Seams, component: &ComponentName, tag: &Tag) -> SeamResult<bool> {
+/// The index of the version of `component` claimed as `tag`, where it is
+/// published: its record's in the drive store, with no registry read, else
+/// the one that a name of the bound store is at; none where neither shows
+/// it.
+pub(crate) fn published_index(
+    seams: &Seams,
+    component: &ComponentName,
+    tag: &Tag,
+) -> SeamResult<Option<Digest>> {
     let recorded = stored::records(seams, component)?
-        .iter()
-        .any(|p| p.tag == tag.name && p.revision == tag.revision);
-    if recorded {
-        return Ok(true);
+        .into_iter()
+        .rev()
+        .find(|p| p.tag == tag.name && p.revision == tag.revision);
+    if let Some(record) = recorded {
+        return Ok(Some(record.index));
     }
-    let held = |name| match seams.store.resolve(&name) {
-        Ok(_) => Ok(true),
-        Err(SeamError::Absent(_)) => Ok(false),
-        Err(not) => Err(not),
-    };
     let bare = version_name(&ComponentName::new(REPOSITORY), &tag.name);
-    Ok(held(version_name(component, &tag.name))? || held(bare)?)
+    for name in [version_name(component, &tag.name), bare] {
+        match seams.store.resolve(&name) {
+            Ok(index) => return Ok(Some(index)),
+            Err(SeamError::Absent(_)) => {}
+            Err(not) => return Err(not),
+        }
+    }
+    Ok(None)
 }
 
 /// The policy the landed revision declares, its channels and its
@@ -386,11 +543,11 @@ fn published(seams: &Seams, component: &ComponentName, tag: &Tag) -> SeamResult<
 /// the policy seam's or the drive store's answer where it cannot be read or
 /// held. It starts nothing the policy names
 /// (the-core-starts-nothing-after-an-offer-or-a-landing).
-fn policy(seams: &Seams, landed: &Landed) -> SeamResult<DeclaredPolicy> {
+fn policy(seams: &Seams, asked: &dyn Policy, landed: &Landed) -> SeamResult<DeclaredPolicy> {
     let revision = landed.revision();
-    let channels = seams.policy.channels(revision)?;
-    let installations = seams.policy.installations(revision)?;
-    let acceptance = match seams.policy.policy_for(revision, &Audience::Acceptance) {
+    let channels = asked.channels(revision)?;
+    let installations = asked.installations(revision)?;
+    let acceptance = match asked.policy_for(revision, &Audience::Acceptance) {
         Ok(required) => required.claims().to_vec(),
         Err(SeamError::Absent(_)) => Vec::new(),
         Err(not) => return Err(not),
@@ -401,36 +558,38 @@ fn policy(seams: &Seams, landed: &Landed) -> SeamResult<DeclaredPolicy> {
         &channels,
         &installations,
         &acceptance,
-        |channel| {
-            seams
-                .policy
-                .policy_for(revision, &Audience::Channel(channel.clone()))
-        },
+        |channel| asked.policy_for(revision, &Audience::Channel(channel.clone())),
     )?;
     seams.drive_store.record(&Record::Policy(policy.clone()))?;
     Ok(policy)
 }
 
-/// One publish's state across its components: the landing's verdicts,
-/// read once for the revision; whether the cache entry of each build
+/// One publish's state across its components: the policy at the judging
+/// revision, as the publish reads it; the landing's verdicts, read once for the
+/// revision; whether the cache entry of each build
 /// identity an output came from was rendered from the store, each resolved
 /// and rendered once, and only where there are verdicts
 /// (a-host-pushes-only-the-cache-entries-of-its-own-tasks); the policy
-/// for layouts, read once at it where an index is put
+/// for layouts, read once at the judging revision where an index is put
 /// (a-consumers-layout-policy-comes-from-its-landed-file-or-the-publishers-claim),
-/// and the publishing repository, read once before the first pack
+/// the publishing repository, read once before the first pack
 /// (every-claim-names-its-revision-and-its-build,
-/// an-artifacts-name-points-at-its-versions-index).
+/// an-artifacts-name-points-at-its-versions-index), and the reader of
+/// what each bump took, which reads each index once
+/// (each-version-carries-the-path-of-what-caused-it).
 struct Run<'a> {
     seams: &'a Seams,
     history: &'a History,
     ask: &'a Ask,
     landed: &'a Landed,
+    judging: &'a Judging,
     declared: &'a Declarations,
+    policy: &'a dyn Policy,
     verdicts: Option<SeamResult<Vec<Verdict>>>,
     filled: BTreeMap<BuildId, SeamResult<bool>>,
     layout: Option<SeamResult<Required>>,
     repository: Option<SeamResult<Option<RepositoryName>>>,
+    takers: Takers<'a>,
 }
 
 /// An output with what the build reported or restored of it, the
@@ -602,9 +761,10 @@ impl<'a> Run<'a> {
             .clone()
     }
 
-    /// The layout line the repository's file writes at the landed
-    /// revision, signed as the party running the publish about `index`,
-    /// naming the revision and no build identity, and attached to it
+    /// The layout line the repository's file writes at the judging
+    /// revision (the-policy-is-read-from-a-landed-revision), signed as the
+    /// party running the publish about `index`,
+    /// naming the landed revision and no build identity, and attached to it
     /// (timber-signs-only-what-its-own-party-observed,
     /// every-claim-names-its-revision-and-its-build,
     /// a-consumers-layout-policy-comes-from-its-landed-file-or-the-publishers-claim,
@@ -612,13 +772,14 @@ impl<'a> Run<'a> {
     /// file with no layout line answers, and a revision with no policy
     /// file attach nothing: a consumer lays the given beneath itself. A
     /// policy that cannot be read stops the publish before the name
-    /// moves. An index already carrying a layout-policy claim of the same
-    /// body has nothing signed.
+    /// moves. An index already carrying a layout-policy claim that requires
+    /// the same claims, in either form, has nothing signed.
     fn layout_policy(&mut self, index: &Digest) -> SeamResult<()> {
-        let (seams, landed) = (self.seams, self.landed);
+        let (seams, landed, judging) = (self.seams, self.landed, self.judging);
+        let policy = self.policy;
         let required = self
             .layout
-            .get_or_insert_with(|| policy_at(seams.policy.as_ref(), landed, &Audience::Layout))
+            .get_or_insert_with(|| policy_at(policy, judging, &Audience::Layout))
             .clone();
         let required = match required {
             Ok(Required::Layout { given: true, .. }) | Err(SeamError::Absent(_)) => return Ok(()),
@@ -631,7 +792,10 @@ impl<'a> Run<'a> {
             .claims_of(index)?
             .iter()
             .filter_map(Claim::from_envelope)
-            .any(|c| c.kind == ClaimKind::LayoutPolicy && c.subject == *index && c.body == body);
+            .any(|c| {
+                c.subject == *index
+                    && layout_policy_claims(&c).is_some_and(|claims| claims == required.claims())
+            });
         if carried {
             return Ok(());
         }
@@ -834,7 +998,7 @@ impl<'a> Run<'a> {
         }
 
         let (artifacts, (notes, answered)) = match held {
-            Some((index, artifacts)) => {
+            Some((index, meta, artifacts)) => {
                 let (artifacts, notes) =
                     self.again(versioned, &outputs, &packed, &rendered, &artifacts)?;
                 self.layout_policy(&index)?;
@@ -851,10 +1015,16 @@ impl<'a> Run<'a> {
                     link,
                     artifacts,
                     notes,
+                    named_in(&meta),
                 );
             }
             None => self.offer(versioned, &outputs, &packed, &rendered, &claimed.revision)?,
         };
+
+        // What caused the version, read once everything it holds is
+        // offered, so a mark is made only where an index follows
+        // (each-version-carries-the-path-of-what-caused-it).
+        let (caused, mut said) = self.caused(component, &versioned.version)?;
 
         // The index last, naming the notes after the outputs' artifacts,
         // then the version's name moved from nothing to it
@@ -873,7 +1043,10 @@ impl<'a> Run<'a> {
         .map_err(|bad| {
             SeamError::refused(&bound(Seam::Projection), Why::Said, Some(bad.to_string()))
         })?
-        .published_from(claimed.revision.clone(), repository);
+        .published_from(claimed.revision.clone(), repository)
+        .caused(caused)
+        .says_breaking(Some(versioned.breaking()));
+        said.causes = meta.causes().to_vec();
         let index = self
             .seams
             .store
@@ -892,7 +1065,78 @@ impl<'a> Run<'a> {
             link,
             artifacts,
             Some(answered),
+            said,
         )
+    }
+
+    /// What the index of `component`'s new version says of its causes, and
+    /// what the publish says of them beside it
+    /// (each-version-carries-the-path-of-what-caused-it): its mark, made
+    /// now where the shared history holds none, and the index of its last
+    /// version; then, of each commit since that changed its paths, a bump
+    /// where the commit's tree is the one its trailers name, bringing what
+    /// each version it took brought, and a change of the version's own
+    /// otherwise. A commit that adds to its bump is both. A version taken
+    /// whose causes are not all known is a change of its own too, and so
+    /// is the component's first version. A mark or a commit that cannot be
+    /// read stops the component before its index is put.
+    fn caused(&mut self, component: &Component, version: &Version) -> SeamResult<(Caused, Said)> {
+        let fresh = mark_of(&self.ask.fresh_mark, &component.name);
+        let mark = self.history.mark(self.landed, &component.name, &fresh)?;
+        let last = last_version(self.seams, self.history, self.landed, component)?;
+
+        let mut said = Said::default();
+        let mut own = last.is_none();
+        let mut brought = Vec::new();
+        let changes = match &last {
+            Some(last) => {
+                self.history
+                    .changes_since(self.landed, &last.tag.revision, &component.paths)?
+            }
+            None => Vec::new(),
+        };
+        for change in changes {
+            let bump = Bump::of_message(&change.commit.message);
+            if bump.as_ref().is_none_or(|bump| bump.tree != change.tree) {
+                own = true;
+                said.unmerged.extend(change.unmerged.map(|why| Unmerged {
+                    revision: change.commit.revision,
+                    why,
+                }));
+            }
+            for takes in bump.into_iter().flat_map(|bump| bump.takes) {
+                if said.takes.iter().any(|taken| taken.takes == takes) {
+                    continue;
+                }
+                let unread = match self.takers.brought(&takes) {
+                    Ok(theirs) => {
+                        brought.push(theirs);
+                        None
+                    }
+                    Err(not) => {
+                        own = true;
+                        Some(not)
+                    }
+                };
+                said.takes.push(Taken { takes, unread });
+            }
+        }
+
+        let (causes, private) = match combine(version, own, &brought, &mark, &self.ask.visibility) {
+            Ok(named) => named,
+            Err(unsaid) => {
+                said.unsaid = Some(unsaid);
+                Default::default()
+            }
+        };
+        said.own = Some(own || causes.iter().any(|c| c.key() == (&mark, version)));
+        let caused = Caused {
+            mark: Some(mark),
+            previous: last.map(|last| last.index),
+            causes,
+            private,
+        };
+        Ok((caused, said))
     }
 
     /// Each packed artifact named `artifact/<ecosystem>/<name>@<version>` at
@@ -934,9 +1178,9 @@ impl<'a> Run<'a> {
         Ok(())
     }
 
-    /// The index a held name names and each artifact it names, with the
-    /// digests of its bytes, as the store holds them.
-    fn held(&self, index: &Digest) -> SeamResult<(Digest, Vec<(Artifact, Vec<Digest>)>)> {
+    /// The index a held name names, what it says and each artifact it
+    /// names, with the digests of its bytes, as the store holds them.
+    fn held(&self, index: &Digest) -> SeamResult<HeldIndex> {
         let not_a = |what: &str, digest: &Digest| {
             SeamError::unreadable(
                 &self.ask.store,
@@ -956,7 +1200,7 @@ impl<'a> Run<'a> {
             };
             artifacts.push((artifact.clone(), layers));
         }
-        Ok((index.clone(), artifacts))
+        Ok((index.clone(), meta, artifacts))
     }
 
     /// A repeat publish's packs, and the notes rendered again, compared
@@ -1206,6 +1450,7 @@ impl<'a> Run<'a> {
         (envelope, link): (Envelope, Attached),
         artifacts: Vec<PublishedArtifact>,
         notes: Option<PublishedNotes>,
+        caused: Said,
     ) -> SeamResult<Published> {
         let store = self.ask.store.clone();
         self.seams
@@ -1232,8 +1477,39 @@ impl<'a> Run<'a> {
             artifacts,
             notes,
             store,
+            caused,
         })
     }
+}
+
+/// An index held already: its digest, what it says, and each artifact it
+/// names with the digests of its bytes.
+type HeldIndex = (Digest, IndexMeta, Vec<(Artifact, Vec<Digest>)>);
+
+/// What a publish says of the causes of a version whose index is held
+/// already: those it names, and no commit or version taken read for them.
+fn named_in(index: &IndexMeta) -> Said {
+    let causes = index.causes().to_vec();
+    let own = index.mark().filter(|_| !causes.is_empty()).map(|mark| {
+        causes
+            .iter()
+            .any(|cause| cause.key() == (mark, index.version()))
+    });
+    Said {
+        causes,
+        own,
+        ..Said::default()
+    }
+}
+
+/// The mark made for `component` where it has none, out of the publish's
+/// one set of random digits: two components published at once get two, and
+/// neither says its component's name, since the digits are written nowhere
+/// (each-version-carries-the-path-of-what-caused-it).
+fn mark_of(fresh: &Mark, component: &ComponentName) -> Mark {
+    let digest = Digest::of(format!("{fresh} {component}").as_bytes()).to_string();
+    let digits = digest.trim_start_matches("sha256:");
+    Mark::parse(&digits[..32]).expect("a digest is written in hexadecimal digits")
 }
 
 /// What a first publish offered: each output's artifact with its

@@ -1,15 +1,20 @@
 //! Which signer the policy names made each attestation on a version, over
 //! a version published in the test.
 
+use serde_json::json;
+
 use crate::world;
 
-use crate::world::{build_of, World, HOST, LANDING};
+use crate::world::{build_of, World, FORGE, HOST, LANDING, TOOLS};
 use timber_core::{verify, Published, Told, Verified, VerifiedNotes, VerifyAsk, NOTES};
-use timber_fakes::{Fault, PolicyOp, SignerOp, Times};
+use timber_fakes::form::signed_in;
+use timber_fakes::{DriveStoreOp, FakeSigner, Fault, Form, PolicyOp, SignerOp, Times};
 use timber_seams::{
-    Approvers, AskedOf, Audience, ChannelId, ChannelName, Check, ClaimKind, ComponentName, Digest,
-    Held, IndexMeta, Manifest, Name, NamedSigner, Outcome, Required, RequiredClaim, Seam,
-    SeamError, SeamResult, SignerId, Store, Version, Why,
+    Approvers, AskedOf, Asker, Audience, Cause, ChannelId, ChannelName, Check, ClaimKind,
+    ComponentName, DeclaredInstallation, Digest, DriveStore, Held, IndexMeta, InstallationName,
+    Manifest, Moved, Name, NamedSigner, Outcome, Promotion, Required, RequiredClaim, Revision,
+    Satisfied, Seam, SeamError, SeamResult, Signer, SignerId, Standing, Store, TargetProfile,
+    TargetTable, Version, Why,
 };
 
 fn named(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
@@ -19,6 +24,7 @@ fn named(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
         kinds: kinds.to_vec(),
         checks: checks.iter().map(|c| Check::new(*c)).collect(),
         root: None,
+        installations: None,
     }
 }
 
@@ -59,7 +65,14 @@ fn published() -> (World, Published) {
 /// [`published`], the publish recorded as made into the store `name`,
 /// which the fakes open as their bound store, where the bytes went.
 fn published_recorded_as(name: &str) -> (World, Published) {
+    published_after(name, |_| {})
+}
+
+/// [`published_recorded_as`], `before` changing the world ahead of the
+/// publish.
+fn published_after(name: &str, before: impl FnOnce(&World)) -> (World, Published) {
     let world = World::new();
+    before(&world);
     world.fakes.stores.bind(name, world.fakes.store.clone());
     for o in ["lib-pack", "lib-docs"] {
         let build = build_of(o, &world.head);
@@ -183,11 +196,13 @@ fn several_components_and_none_named_is_refused_naming_them() {
     );
 }
 
-// Requirement: Verify reads the policy at the version's landed revision
+// Requirement: Verify reads each audience's policy at the revision that
+// judges the version
 
 #[test]
 fn no_policy_for_the_audience_is_absent_naming_it_and_the_revision() {
     let (world, _) = published();
+    let later = world.next("chore: change the policy");
     let Err(SeamError::Absent(a)) = verified(
         &world,
         &VerifyAsk {
@@ -198,8 +213,53 @@ fn no_policy_for_the_audience_is_absent_naming_it_and_the_revision() {
         panic!("a version was verified under no policy")
     };
     assert!(a.what.contains("beta"), "{}", a.what);
-    assert!(a.what.contains(world.head.as_str()), "{}", a.what);
+    assert!(a.what.contains(later.as_str()), "{}", a.what);
     assert_eq!(a.source.seam, Seam::Policy);
+}
+
+/// `0.2.0`'s landing names a judging revision: acceptance is asked once,
+/// there, and the answer names it.
+#[test]
+fn acceptance_is_read_at_the_judging_revision_the_landing_names() {
+    let (world, _) = published();
+    world
+        .fakes
+        .landing
+        .land_judged(&world.main, &world.head, &world.start);
+    let before = world.fakes.policy.calls().len();
+    let verified = verified(&world, &ask("0.2.0")).unwrap();
+    assert_eq!(verified.revision, world.head);
+    assert_eq!(verified.policy_at, world.start);
+    let asked: Vec<_> = world.fakes.policy.calls()[before..]
+        .iter()
+        .filter(|c| c.op == PolicyOp::PolicyFor)
+        .map(|c| (c.given["audience"].clone(), c.given["revision"].clone()))
+        .collect();
+    assert_eq!(asked, [(json!(Audience::Acceptance), json!(world.start))]);
+    assert!(provenances(&verified).iter().all(|told| told.counts));
+}
+
+/// `beta`'s own claims are read at the head, though `0.2.0`'s landing names
+/// a judging revision.
+#[test]
+fn a_channels_policy_is_read_at_the_landed_head() {
+    let (world, _) = published();
+    world
+        .fakes
+        .landing
+        .land_judged(&world.main, &world.head, &world.start);
+    let later = world.next("chore: beta is declared");
+    let of = Audience::Channel(lib("beta"));
+    world
+        .fakes
+        .policy
+        .require_at(&later, of.clone(), moved_by_host());
+    let ask = VerifyAsk {
+        audience: Audience::Channel(ChannelId::new(None, ChannelName::new("beta"))),
+        ..ask("0.2.0")
+    };
+    let verified = verified(&world, &ask).unwrap();
+    assert_eq!((verified.policy_at, verified.audience), (later, of));
 }
 
 #[test]
@@ -224,6 +284,7 @@ fn a_channel_named_alone_is_the_versions_components() {
     )
     .unwrap();
     assert_eq!(verified.audience, Audience::Channel(libs.clone()));
+    assert_eq!(verified.policy_at, world.head);
     // The publish asked the policy for a layout before verify asked.
     let asked = world.fakes.policy.calls();
     let policy_for = asked
@@ -235,6 +296,357 @@ fn a_channel_named_alone_is_the_versions_components() {
         policy_for.given["audience"],
         serde_json::to_value(Audience::Channel(libs)).unwrap()
     );
+}
+
+// Requirement: Verify counts a claim through the entry of the move that
+// counted it
+// Requirement: Verify takes a counting revision only from a move that counts
+
+/// `lib`'s channel `name`.
+fn lib(name: &str) -> ChannelId {
+    ChannelId::new(Some(ComponentName::new("lib")), ChannelName::new(name))
+}
+
+/// A channel that asks no claim of its own, moved by the host in main's CI
+/// job's run, and by `chuck` as a person.
+fn moved_by_host() -> Required {
+    Required::Channel {
+        claims: vec![],
+        bound_to: None,
+        promoted_by: vec![named(HOST, &[ClaimKind::Promotion], &[])],
+        approvers: Approvers::NoneNamed(vec![world::chuck()]),
+    }
+}
+
+/// The publisher, listed under `key`.
+fn publisher(key: &str) -> NamedSigner {
+    NamedSigner {
+        verified_by: key.into(),
+        ..named(HOST, &[ClaimKind::Provenance], &[])
+    }
+}
+
+/// `lib`'s channel `name` moved to `published`'s version at `at` by
+/// `signer`, in a run on main, its move counting `claims` under the policy
+/// at `policy`, appended with no check of it.
+fn moved(
+    world: &World,
+    (name, signer): (&str, &str),
+    published: &Published,
+    (policy, claims): (&Revision, &[Digest]),
+    at: u64,
+) {
+    let (version, index) = world::version_of(published);
+    let promotion = Promotion {
+        channel: ChannelName::new(name),
+        component: ComponentName::new("lib"),
+        to: Moved {
+            version: version.clone(),
+            index: index.clone(),
+        },
+        from: None,
+        predecessor: None,
+        asked_by: Some(SignerId::new(signer)),
+        asker: Some(Asker::Ci),
+        cause: Some(Cause::Publish {
+            revision: world.head.clone(),
+            index: index.clone(),
+        }),
+        policy: Satisfied {
+            revision: policy.clone(),
+            claims: claims.to_vec(),
+        },
+        at,
+    };
+    let signer = SignerId::new(signer);
+    let theirs = FakeSigner::new();
+    theirs.hold(&signer);
+    theirs.in_run(&signer, Some(&world.main));
+    let claim = promotion.claim(world.head.clone());
+    let envelope = theirs.sign(&claim, &signer).unwrap();
+    let drive_store = &world.fakes.drive_store;
+    drive_store.append(&lib(name), &envelope, None).unwrap();
+}
+
+/// `0.2.0` published, `beta` and `stable` declared, no channel moved, and
+/// each provenance's envelope.
+fn unmoved() -> (World, Published, Vec<Digest>) {
+    let (world, published) = published();
+    for name in ["beta", "stable"] {
+        let of = Audience::Channel(lib(name));
+        world.fakes.policy.require(of, moved_by_host());
+        world.fakes.policy.auto(&lib(name), false);
+    }
+    let verified = verified(&world, &ask("0.2.0")).unwrap();
+    let claims = provenances(&verified)
+        .iter()
+        .map(|told| told.envelope.clone())
+        .collect();
+    (world, published, claims)
+}
+
+/// A policy landed after the moves that lists the publisher no more.
+fn publisher_dropped(world: &World) {
+    let later = world.next("chore: drop the publisher");
+    let landing = named(LANDING, &[ClaimKind::Verdict], &["test"]);
+    world.fakes.policy.signers_at(&later, &[landing]);
+}
+
+/// Whether the provenances of `0.2.0` count, all alike, each then made by
+/// the publisher and by no named signer otherwise; told over `seams`.
+fn provenance_counts(world: &World, seams: &timber_seams::Seams) -> bool {
+    let verified = verify(seams, &world.history(), &ask("0.2.0")).unwrap();
+    let provenances = provenances(&verified);
+    let counts = provenances[0].counts;
+    for told in provenances {
+        let made_by = counts.then(|| SignerId::new(HOST));
+        assert_eq!((told.counts, &told.made_by), (counts, &made_by), "{told:?}");
+    }
+    counts
+}
+
+#[test]
+fn a_dropped_signers_claim_a_move_counted_counts() {
+    let (world, published, claims) = unmoved();
+    moved(
+        &world,
+        ("beta", HOST),
+        &published,
+        (&world.head, &claims),
+        1,
+    );
+    publisher_dropped(&world);
+    assert!(provenance_counts(&world, &world.fakes.seams()));
+}
+
+#[test]
+fn a_dropped_signers_claim_no_move_counted_does_not() {
+    let (world, _, _) = unmoved();
+    publisher_dropped(&world);
+    assert!(!provenance_counts(&world, &world.fakes.seams()));
+}
+
+// Requirement: A move that was made keeps the results it names
+
+/// `beta`, which requires [`TOOLS`] from [`FORGE`], moved to 0.2.0 on a
+/// pass that the version carries too, and a policy landed since that lists
+/// `forge` no more, or under another key: an apply, status and verify each
+/// count the pass that the move counted through `forge`'s entry at the
+/// revision the move names, and none counts it where no move did. The fake
+/// policy's requirement names `forge` still, which a policy file that lists
+/// no `forge` cannot.
+#[test]
+fn a_required_checks_result_a_move_counted_counts_once_its_signer_is_gone() {
+    let edge = InstallationName::new("edge");
+    let requires = |key: &str| {
+        let mut check = world::required_check(TOOLS);
+        check.signers[0].verified_by = key.into();
+        let listed = check.signers[0].clone();
+        let Required::Channel {
+            bound_to,
+            promoted_by,
+            approvers,
+            ..
+        } = moved_by_host()
+        else {
+            unreachable!("beta's policy is a channel's")
+        };
+        let required = Required::Channel {
+            claims: vec![check],
+            bound_to,
+            promoted_by,
+            approvers,
+        };
+        (listed, required)
+    };
+    let landing = || named(LANDING, &[ClaimKind::Verdict], &["test"]);
+    for (listed_since, counted) in [(false, true), (true, true), (false, false)] {
+        let mut pass = None;
+        let (mut world, published) = published_after(&world::store().profile, |world| {
+            let build = build_of("lib-pack", &world.head);
+            let result = world.verdict(TOOLS, &build, Outcome::Pass, FORGE);
+            world.fakes.landing.check(&world.head, result.clone());
+            pass = Some(result.envelope.digest());
+        });
+        let pass = pass.expect("the result is recorded");
+        let nothing = Required::Acceptance { claims: vec![] };
+        world.fakes.policy.require(Audience::Acceptance, nothing);
+        let of = Audience::Channel(lib("beta"));
+        let (then, required) = requires("forge's key");
+        world.fakes.policy.require(of.clone(), required);
+        world.fakes.policy.auto(&lib("beta"), false);
+        world
+            .fakes
+            .policy
+            .signers_at(&world.head, &[publisher("host's key"), landing(), then]);
+        let claims = if counted { vec![pass.clone()] } else { vec![] };
+        moved(
+            &world,
+            ("beta", HOST),
+            &published,
+            (&world.head, &claims),
+            1,
+        );
+
+        let later = world.next("chore: change the policy");
+        let (since, required) = requires("forge's new key");
+        world.fakes.policy.require_at(&later, of.clone(), required);
+        let mut listed = vec![publisher("host's key"), landing()];
+        listed.extend(listed_since.then_some(since));
+        world.fakes.policy.signers_at(&later, &listed);
+        world.fakes.policy.declares_at(
+            &later,
+            DeclaredInstallation {
+                name: edge.clone(),
+                channel: lib("beta"),
+                waits: false,
+                approvers: vec![],
+                target: Some(TargetTable {
+                    profile: TargetProfile::new("fake"),
+                    settings: json!({}),
+                    definition: None,
+                }),
+                applied_by: None,
+                setup: vec![],
+                address: None,
+                agents: Default::default(),
+            },
+        );
+        world.fakes.target(&TargetProfile::new("fake"));
+        let seams = world::seams_keyed(&world, &[(pass.clone(), "forge's key")]);
+        let history = world.history();
+
+        let applied = timber_core::apply(
+            &seams,
+            &history,
+            &timber_core::ApplyAsk {
+                branch: world.main.clone(),
+                component: Some(ComponentName::new("lib")),
+                installation: edge.clone(),
+                signer: SignerId::new(HOST),
+                at: timber_fakes::NOW,
+            },
+        );
+        match (counted, applied) {
+            (true, answer) => assert!(answer.is_ok(), "{answer:?}"),
+            (false, Err(SeamError::Refused(r))) => {
+                assert!(matches!(r.why, Why::ChecksWanting { .. }), "{r:?}");
+            }
+            (false, other) => panic!("{other:?}"),
+        }
+
+        let shown = timber_core::overview(
+            &seams,
+            &history,
+            &timber_core::OverviewAsk {
+                branch: world.main.clone(),
+                component: None,
+                revision: None,
+                at: timber_fakes::NOW,
+            },
+        );
+        let channels = shown.channels.expect("the channels are read").channels;
+        let beta = channels.iter().find(|c| c.name().as_str() == "beta");
+        let checks = beta.and_then(|c| c.checks.clone()).expect("beta's checks");
+        let standing = checks.unwrap().checks.remove(0).standing;
+        let passed = matches!(&standing, Standing::Passed { envelope, .. } if *envelope == pass);
+        assert_eq!(passed, counted, "{standing:?}");
+
+        let ask = VerifyAsk {
+            audience: of,
+            ..ask("0.2.0")
+        };
+        let verified = verify(&seams, &history, &ask).unwrap();
+        let told = carried(&verified);
+        let told: Vec<_> = told.iter().filter(|t| t.envelope == pass).collect();
+        assert!(!told.is_empty(), "the version carries the result");
+        assert!(told.iter().all(|t| t.counts == counted), "{told:?}");
+    }
+}
+
+/// `beta` counted the provenance under one key of the publisher's and
+/// `stable` under another: the entry of whichever moved last tells it.
+#[test]
+fn the_newest_move_that_counted_a_claim_names_its_entry() {
+    for (beta_at, stable_at) in [(1, 2), (2, 1)] {
+        let (world, published, claims) = unmoved();
+        let first = world.next("chore: a key");
+        let second = world.next("chore: another key");
+        for (at, key) in [(&first, "beta's key"), (&second, "stable's key")] {
+            world.fakes.policy.signers_at(at, &[publisher(key)]);
+        }
+        moved(
+            &world,
+            ("beta", HOST),
+            &published,
+            (&first, &claims),
+            beta_at,
+        );
+        moved(
+            &world,
+            ("stable", HOST),
+            &published,
+            (&second, &claims),
+            stable_at,
+        );
+        publisher_dropped(&world);
+        let under = |key| {
+            let under: Vec<(Digest, &str)> = claims.iter().map(|c| (c.clone(), key)).collect();
+            provenance_counts(&world, &world::seams_keyed(&world, &under))
+        };
+        let stable_last = stable_at > beta_at;
+        assert_eq!(under("stable's key"), stable_last);
+        assert_eq!(under("beta's key"), !stable_last);
+    }
+}
+
+/// A promotion by none of `beta`'s promoters names a revision that listed
+/// the publisher still: it is passed over.
+#[test]
+fn a_forged_move_revives_no_dropped_signer() {
+    let (world, published, claims) = unmoved();
+    let head = (&world.head, &claims[..]);
+    moved(&world, ("beta", "stranger"), &published, head, 1);
+    publisher_dropped(&world);
+    assert!(!provenance_counts(&world, &world.fakes.seams()));
+}
+
+/// `stable` moved by a member's signature, as a person's move is made.
+#[test]
+fn a_persons_move_that_counted_a_claim_names_its_entry() {
+    let (world, _, _) = unmoved();
+    let provenance = acceptance().claims()[..1].to_vec();
+    let acceptance = Required::Acceptance { claims: provenance };
+    world.fakes.policy.require(Audience::Acceptance, acceptance);
+    world
+        .chuck_moves(&timber_core::PromoteAsk {
+            branch: world.main.clone(),
+            component: Some(ComponentName::new("lib")),
+            channel: ChannelName::new("stable"),
+            to: timber_core::To::Version(Version::new("0.2.0")),
+            from: None,
+            at: timber_fakes::NOW,
+        })
+        .unwrap();
+    publisher_dropped(&world);
+    assert!(provenance_counts(&world, &world.fakes.seams()));
+}
+
+#[test]
+fn a_chain_that_cannot_be_read_is_unreadable() {
+    let (world, _, _) = unmoved();
+    world.fakes.drive_store.fault(
+        DriveStoreOp::Chain,
+        Fault::Unreadable("connection refused".into()),
+        Times::UntilHealed,
+    );
+    match verified(&world, &ask("0.2.0")) {
+        Err(SeamError::Unreadable(u)) => {
+            assert_eq!(u.source.seam, Seam::DriveStore);
+            assert_eq!(u.said.as_deref(), Some("connection refused"));
+        }
+        other => panic!("answered {other:?}, not unreadable"),
+    }
 }
 
 // Requirement: Each attestation is told by the signer that made it
@@ -283,6 +695,89 @@ fn a_provenance_and_its_carried_verdicts_are_told_by_their_signers() {
     assert_eq!(links.len(), 1, "{:?}", verified.claims);
     assert_eq!(links[0].on, *index);
     assert_eq!(links[0].envelope, link.envelope);
+}
+
+// Requirement: A report counts only through a signer the policy lets
+// claim one
+
+/// `job` may claim a report of `staging` of `lib` alone: of its three
+/// reports beside the version's index, verify counts the one of `staging`
+/// of `lib`, and lists the others, of `production` and of another
+/// component's `staging`, as made by it and not counted, as it does one
+/// whose body is no report's.
+#[test]
+fn a_report_of_an_installation_its_signer_does_not_name() {
+    let (world, published) = published();
+    let (_, index) = world::version_of(&published);
+    let job = NamedSigner {
+        installations: Some(vec!["lib.staging".into()]),
+        ..named("job", &[ClaimKind::Report], &[])
+    };
+    let Required::Acceptance { mut claims } = acceptance() else {
+        unreachable!("acceptance's policy")
+    };
+    claims.push(RequiredClaim {
+        kind: ClaimKind::Report,
+        check: None,
+        installation: None,
+        suite: None,
+        soak_time: None,
+        signers: vec![job],
+        asked_of: AskedOf::Every,
+    });
+    world
+        .fakes
+        .policy
+        .require(Audience::Acceptance, Required::Acceptance { claims });
+
+    let signer = timber_fakes::FakeSigner::new();
+    let id = SignerId::new("job");
+    signer.hold(&id);
+    let attached = |body: serde_json::Value| {
+        let claim = timber_seams::Claim {
+            subject: index.clone(),
+            kind: ClaimKind::Report,
+            revision: world.head.clone(),
+            build: None,
+            body,
+        };
+        let envelope = signer.sign(&claim, &id).unwrap();
+        world.fakes.store.attach(index, &envelope).unwrap();
+        envelope.digest()
+    };
+    let report = |component: &str, installation: &str| {
+        attached(serde_json::json!({
+            "installation": installation,
+            "component": component,
+            "channel": "stable",
+            "version": "0.2.0",
+            "index": index,
+            "runs": index,
+            "converged_at": "2026-12-22T09:00:00Z",
+            "at": 1_796_029_200,
+        }))
+    };
+    let made = [
+        (report("lib", "staging"), Some("staging"), true),
+        (report("lib", "production"), Some("production"), false),
+        (report("api", "staging"), Some("staging"), false),
+        (attached(serde_json::json!({ "of": index })), None, false),
+    ];
+
+    let verified = verified(&world, &ask("0.2.0")).unwrap();
+    for (envelope, installation, counts) in made {
+        let told = verified
+            .claims
+            .iter()
+            .find(|t| t.envelope == envelope)
+            .unwrap_or_else(|| panic!("no report {envelope}: {:?}", verified.claims));
+        assert_eq!(told.made_by, Some(id.clone()));
+        assert_eq!(
+            told.installation,
+            installation.map(timber_seams::InstallationName::new)
+        );
+        assert_eq!(told.counts, counts, "{told:?}");
+    }
 }
 
 // Requirement: A listing that no bound signer profile reads is unreadable
@@ -532,4 +1027,107 @@ fn a_version_with_no_record_reads_the_bound_store_as_before() {
         world::resolved_since(&world.fakes.store, before),
         vec!["lib:lib-v0.2.0".to_string()]
     );
+}
+
+// Requirement: An older policy is read without the keys that timber does
+// not know
+
+/// A version whose own revision's policy holds a key that timber does not
+/// know is verified under a clean head, and the answer names the key.
+#[test]
+fn unknown_key_version_is_verified_under_a_clean_head_and_named() {
+    let (world, _) = published();
+    let clean = verified(&world, &ask("0.2.0")).unwrap();
+    assert_eq!(clean.unknown_keys, []);
+    let json = serde_json::to_value(&clean).unwrap();
+    assert_eq!(json.get("unknown_keys"), None, "{json}");
+
+    let keys = world::misspelled(&world.fakes.policy, &world.head);
+    world.next("fix: the key");
+    let older = verified(&world, &ask("0.2.0")).unwrap();
+    assert_eq!(older.unknown_keys, keys);
+    assert_eq!(older.claims, clean.claims);
+    let json = serde_json::to_value(&older).unwrap();
+    assert_eq!(json["unknown_keys"][0]["key"], "aprovers", "{json}");
+}
+
+/// A head whose policy holds such a key makes the verify unreadable,
+/// whatever the version's own revision holds.
+#[test]
+fn unknown_key_version_at_a_head_with_one_is_unreadable() {
+    let (world, _) = published();
+    let head = world.next("feat: lib grows more");
+    world::misspelled(&world.fakes.policy, &head);
+    match verified(&world, &ask("0.2.0")) {
+        Err(SeamError::Unreadable(u)) => {
+            assert!(u.said.is_some_and(|s| s.contains("aprovers")))
+        }
+        other => panic!("the verify answered {other:?}"),
+    }
+}
+
+/// `0.2.0`'s judging revision holds such a key: acceptance is read there
+/// without it, and the answer names it.
+#[test]
+fn unknown_key_at_the_judging_revision_is_named_by_verify() {
+    let (world, _) = published();
+    let landing = &world.fakes.landing;
+    landing.land_judged(&world.main, &world.head, &world.start);
+    let keys = world::misspelled(&world.fakes.policy, &world.start);
+    let verified = verified(&world, &ask("0.2.0")).unwrap();
+    assert_eq!(verified.policy_at, world.start);
+    assert_eq!(verified.unknown_keys, keys);
+    assert!(provenances(&verified).iter().all(|told| told.counts));
+}
+
+/// The revision that a move names holds such a key: the signers' entries
+/// are read there without it, and the answer names it.
+#[test]
+fn unknown_key_at_a_moves_revision_is_named_by_verify() {
+    let (world, published, claims) = unmoved();
+    let at = world.next("chore: a key");
+    world
+        .fakes
+        .policy
+        .signers_at(&at, &[publisher("beta's key")]);
+    let keys = world::misspelled(&world.fakes.policy, &at);
+    moved(&world, ("beta", HOST), &published, (&at, &claims), 1);
+    publisher_dropped(&world);
+    let verified = verified(&world, &ask("0.2.0")).unwrap();
+    assert_eq!(verified.unknown_keys, keys);
+    assert!(provenances(&verified).iter().all(|told| told.counts));
+}
+
+// Requirement: A claim counts alike in either form
+
+/// One version's claims, in each form, are told alike: the same kinds by
+/// the same signers, each counting, a carried verdict told by its own
+/// signature under the provenance that carries it.
+#[test]
+fn claim_form_verifies_a_version_of_each_form_alike() {
+    let [before, stays] = Form::ALL.map(|form| {
+        let (world, _) = signed_in(form, published);
+        let verified = verified(&world, &ask("0.2.0")).unwrap();
+        for told in &verified.claims {
+            let tested = told.check == Some(Check::new("test"));
+            if tested || told.kind == Some(ClaimKind::Provenance) {
+                assert!(told.counts, "{form:?}: {told:?}");
+            }
+        }
+        assert!(!carried(&verified).is_empty(), "{form:?}");
+        verified
+            .claims
+            .iter()
+            .map(|told| {
+                (
+                    told.kind,
+                    told.check.clone(),
+                    told.made_by.clone(),
+                    told.counts,
+                    told.carried_in.is_some(),
+                )
+            })
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(before, stays);
 }

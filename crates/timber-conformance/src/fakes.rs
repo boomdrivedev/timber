@@ -11,17 +11,18 @@ use std::time::Duration;
 use serde_json::json;
 use timber_fakes::{
     BuildOp, DriveStoreOp, FakeAdapters, FakeDriveStore, FakePolicy, FakeProjection, FakeSigner,
-    FakeTarget, Fakes, Fault, PolicyOp, ProjectionOp, SignerOp, StoreOp, Times, PROFILE,
+    FakeStore, FakeTarget, Fakes, Fault, PolicyOp, ProjectionOp, SignerOp, StoreOp, Times, PROFILE,
 };
 use timber_seams::{
-    Adapters, Approvers, Artifact, ArtifactMeta, AskedOf, Audience, Branch, Build, BuildId,
-    BuildTask, ChannelId, ChannelName, Checksum, Claim, ClaimKind, ComponentName, CredentialName,
-    Declarations, DeclaredChannel, Digest, DriveStore, Ecosystem, EcosystemName, Envelope,
-    Fingerprint, Given, HeldChannel, Installation, InstallationName, Landing, Left, MemberId,
-    NamedSigner, Outcome, Output, OutputName, Pinned, Policy, PolicyDigests, Projection,
-    PromotionPolicy, Ran, Range, Report, Required, RequiredClaim, Requirement, Revision, Root,
-    RootFile, Seam, Seams, Secret, Signature, SignedOver, Signer, SignerId, SoakTime, Source,
-    Store, Target, TargetProfile, Upstream, Verdict, Verified, Version, IN_TOTO,
+    ActionCommit, Adapters, Approvers, Artifact, ArtifactMeta, AskedOf, Audience, Branch, Build,
+    BuildId, BuildTask, ChannelId, ChannelName, ChannelPattern, Checksum, Claim, ClaimKind,
+    ComponentName, CredentialName, Declarations, DeclaredChannel, Digest, DriveStore, Ecosystem,
+    EcosystemName, Envelope, Fingerprint, Given, HeldChannel, Installation, InstallationName,
+    Landing, Left, MemberId, NamedSigner, Outcome, Output, OutputName, OutputSetting, Pinned,
+    Policy, PolicyDigests, Projection, PromotionPolicy, Ran, Range, Report, Required,
+    RequiredClaim, Requirement, Revision, Root, RootFile, Seam, Seams, Secret, Signature,
+    SignedOver, Signer, SignerId, SoakTime, Source, Store, Target, TargetProfile, UnknownKey,
+    Upstream, Verdict, Verified, Version, WorkflowPolicy, IN_TOTO,
 };
 
 use crate::seams::adapters::AdaptersRig;
@@ -87,12 +88,25 @@ impl StoreRig for FakeStoreRig {
         &self.fakes.store
     }
 
+    fn another(&self) -> Box<dyn Store> {
+        Box::new(FakeStore::new())
+    }
+
     fn unreachable(&self) -> String {
         use StoreOp::*;
         let store = &self.fakes.store;
         unreachable(
             |op, f, t| store.fault(op, f, t),
-            &[PutBytes, PutArtifact, Attach, ClaimsOf, Name, Resolve, Read],
+            &[
+                PutBytes,
+                PutArtifact,
+                PutCopy,
+                Attach,
+                ClaimsOf,
+                Name,
+                Resolve,
+                Read,
+            ],
         )
     }
 
@@ -239,8 +253,8 @@ impl FakeLandingRig {
         }
     }
 
-    /// The same fake, saying it records no verdicts, as a plain branch
-    /// records none.
+    /// The same fake, saying it records no verdicts and its landing names
+    /// no judging revision, as a plain branch does.
     pub fn recording_none() -> Self {
         FakeLandingRig {
             records: false,
@@ -336,6 +350,18 @@ impl LandingRig for FakeLandingRig {
         }
     }
 
+    /// A revision landed naming the one landed before it.
+    fn judged(&self) -> Result<(Revision, Revision), &'static str> {
+        if !self.records {
+            return Err("the landing names no judging revision");
+        }
+        let (judging, at) = (self.landed(&[]), revision(&self.revisions));
+        self.fakes
+            .landing
+            .land_judged(&self.branch(), &at, &judging);
+        Ok((at, judging))
+    }
+
     fn not_landed(&self) -> Revision {
         revision(&self.revisions)
     }
@@ -427,6 +453,7 @@ pub fn member(id: &SignerId, member: &MemberId, root: &Root) -> NamedSigner {
         kinds: vec![ClaimKind::Promotion],
         checks: vec![],
         root: Some(root.clone()),
+        installations: None,
     }
 }
 
@@ -459,6 +486,7 @@ pub fn named(id: &SignerId) -> NamedSigner {
         ],
         checks: vec![],
         root: None,
+        installations: None,
     }
 }
 
@@ -553,6 +581,35 @@ impl Rig for FakePolicyRig {
 }
 
 impl PolicyRig for FakePolicyRig {
+    /// `edge` declared at a new revision, whose table names `aprovers`.
+    fn unknown_key(&self) -> (Revision, UnknownKey) {
+        let edge = Audience::Channel(ChannelId::new(None, ChannelName::new("edge")));
+        let at = self.at(&[(
+            edge,
+            Required::Channel {
+                claims: vec![],
+                bound_to: None,
+                promoted_by: vec![],
+                approvers: Approvers::NoneNamed(vec![]),
+            },
+        )]);
+        let key = UnknownKey {
+            revision: at.clone(),
+            table: Some("[channels.edge]".into()),
+            key: "aprovers".into(),
+            instead: Some("approvers".into()),
+        };
+        self.policy.unknown_at(
+            &at,
+            &[(key.table.as_deref(), &key.key, key.instead.as_deref())],
+        );
+        (at, key)
+    }
+
+    fn no_policy(&self) -> Revision {
+        revision(&self.revisions)
+    }
+
     fn policy(&self) -> &dyn Policy {
         &self.policy
     }
@@ -619,6 +676,23 @@ impl PolicyRig for FakePolicyRig {
         at
     }
 
+    /// The three set for the checkout alone.
+    fn checkout_declares(
+        &self,
+        pattern: &ChannelPattern,
+        installation: &Declares,
+        action: &ActionCommit,
+    ) {
+        self.policy.in_checkout(|checkout| {
+            *checkout = WorkflowPolicy {
+                patterns: vec![pattern.clone()],
+                installations: vec![installation.answered()],
+                action: Some(action.clone()),
+                secrets: None,
+            }
+        });
+    }
+
     /// Each of `installations` scripted as [`PolicyRig::installations`]
     /// scripts it, each channel they name and `channel` held at the
     /// revision, requiring nothing, and `seen` scripted as the
@@ -659,9 +733,12 @@ impl PolicyRig for FakePolicyRig {
                 PolicyOp::Installations,
                 PolicyOp::CacheKept,
                 PolicyOp::Declarations,
+                PolicyOp::Signers,
                 PolicyOp::SignedOver,
                 PolicyOp::FirstCounted,
                 PolicyOp::WorkflowAction,
+                PolicyOp::UnknownKeys,
+                PolicyOp::Workflow,
             ],
         )
     }
@@ -794,6 +871,7 @@ fn listed(id: &str, kind: ClaimKind) -> NamedSigner {
         kinds: vec![kind],
         checks: vec![],
         root: None,
+        installations: None,
     }
 }
 
@@ -996,8 +1074,9 @@ impl ProjectionRig for FakeProjectionRig {
     }
 }
 
-/// The fake target, which reads `at` of an installation's settings and
-/// no other key, and holds a marker of what it applied or holds none.
+/// The fake target, which reads `at`, `archive` and `files` of an
+/// installation's settings and no other key, the last two naming outputs,
+/// and holds a marker of what it applied or holds none.
 pub struct FakeTargetRig {
     pub target: FakeTarget,
     marker: bool,
@@ -1009,15 +1088,19 @@ impl FakeTargetRig {
     /// read.
     pub const REASON: &'static str = "the marker of what was applied is gone";
 
-    /// The one settings key the fake target reads, and the key the rig's
-    /// foreign settings add.
-    pub const READS: &'static str = "at";
+    /// The settings keys the fake target reads: `at`, the place that each
+    /// installation of the rig gives, and `archive` and `files`, which name
+    /// outputs, `files` required. And the key the rig's foreign settings
+    /// add, which it does not read.
+    pub const READS: [&'static str; 3] = ["at", "archive", "files"];
     pub const FOREIGN: &'static str = "token";
 
     /// A fake target that holds a marker of what it applied.
     pub fn new() -> Self {
         let target = FakeTarget::new();
-        target.reads([Self::READS]);
+        target.reads(Self::READS);
+        target.names_outputs("archive", false);
+        target.names_outputs("files", true);
         FakeTargetRig {
             target,
             marker: true,
@@ -1046,7 +1129,7 @@ impl FakeTargetRig {
             name,
             channel: ChannelId::new(None, ChannelName::new(format!("channel-{n}"))),
             waits: false,
-            settings: json!({ Self::READS: format!("place-{n}") }),
+            settings: json!({ "at": format!("place-{n}") }),
         }
     }
 }
@@ -1106,6 +1189,24 @@ impl TargetRig for FakeTargetRig {
         let mut installation = self.next();
         installation.settings[Self::FOREIGN] = json!("a credential");
         (installation, Self::FOREIGN.into())
+    }
+
+    fn output_settings(&self) -> (Installation, Vec<OutputSetting>) {
+        let mut installation = self.next();
+        installation.settings["files"] = json!(["app-arm64.tar.gz", "app-x64.tar.gz"]);
+        installation.settings["archive"] = json!("site.tar.gz");
+        let setting = |key: &str, required, names: &[&str]| OutputSetting {
+            key: key.into(),
+            required,
+            names: names.iter().map(|name| OutputName::new(*name)).collect(),
+        };
+        (
+            installation,
+            vec![
+                setting("archive", false, &["site.tar.gz"]),
+                setting("files", true, &["app-arm64.tar.gz", "app-x64.tar.gz"]),
+            ],
+        )
     }
 
     fn given(&self, _installation: &Installation) -> Given {
@@ -1231,12 +1332,25 @@ impl StoreRig for OtherBytesRig {
         &self.fakes.store
     }
 
+    fn another(&self) -> Box<dyn Store> {
+        Box::new(FakeStore::new())
+    }
+
     fn unreachable(&self) -> String {
         use StoreOp::*;
         let store = &self.fakes.store;
         unreachable(
             |op, f, t| store.fault(op, f, t),
-            &[PutBytes, PutArtifact, Attach, ClaimsOf, Name, Resolve, Read],
+            &[
+                PutBytes,
+                PutArtifact,
+                PutCopy,
+                Attach,
+                ClaimsOf,
+                Name,
+                Resolve,
+                Read,
+            ],
         )
     }
 

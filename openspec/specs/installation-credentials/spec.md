@@ -36,13 +36,13 @@ no words, since it may be the credential
 
 ### Requirement: SecretSpec reads each credential by a declaration timber builds
 
-timber SHALL read each credential through SecretSpec's Rust library, by
-a declaration it builds from the installation's target table: the
-project `timber`, the profile `default` and each name the table gives.
-It SHALL read no `secretspec.toml`, and no variable of SecretSpec's but
-the job's `SECRETSPEC_PROVIDER` SHALL choose a project, a profile, a
-scope or a store
-(`timber-gets-each-credential-through-secretspec@d5d0a6b47446`).
+timber SHALL read each key through SecretSpec's Rust library, by a
+declaration it builds from the policy: the project `timber`, the profile
+`default`, each name that the installation's target table gives, and the
+address and the sign-in of its place. It SHALL read no `secretspec.toml`,
+and no variable of SecretSpec's SHALL choose a project, a profile, a scope
+or a store
+(`timber-gets-each-credential-through-secretspec@0b5dbea34b20`).
 
 #### Scenario: No list in the repository
 
@@ -64,91 +64,6 @@ store, since a key kept on a machine is weir's to keep
 
 - **WHEN** the installation's store is `keyring://`
 - **THEN** apply answers unreadable naming the credential with SecretSpec's words, and no keychain is read through SecretSpec
-
-### Requirement: A host reads the store that SecretSpec's own file names
-
-On a host, outside a CI job, the installation's store SHALL be the entry
-`<component>-<installation>` of `[defaults.providers]` in SecretSpec's
-own file, naming any store SecretSpec reads. A host whose file names no
-such entry SHALL answer unreadable naming the credential, the file and
-the entry, and no other store SHALL be read in its place.
-
-#### Scenario: The site's store on a host
-
-- **WHEN** `live` of `site` is applied on a host whose `~/.config/secretspec/config.toml` names `site-live = "onepassword+token://boomdrive-site-live"` under `[defaults.providers]`
-- **THEN** its credentials are read from the vault `boomdrive-site-live`
-
-#### Scenario: No entry for the installation
-
-- **WHEN** the file names a default provider and no `site-live`
-- **THEN** apply answers unreadable naming `CLOUDFLARE_SITES`, the file and `site-live`, the default provider is not read, and nothing is applied
-
-### Requirement: A host's store token comes from weir's store
-
-Where the store that a host's entry names is opened by a token, timber
-SHALL read that token from weir's store for the one read of an apply,
-under the tool `timber`, timber's configuration folder and a name made
-from the entry's. A token that weir's store lacks or cannot give SHALL
-answer unreadable naming the credential, weir's store and the entry, and
-SecretSpec SHALL not be asked. A token in the host's variables SHALL not
-be read in its place.
-
-#### Scenario: The vault's token
-
-- **WHEN** weir's store holds a token for `site-live`, whose store is 1Password, and `live` is applied
-- **THEN** SecretSpec reads with that token in `OP_SERVICE_ACCOUNT_TOKEN`
-
-#### Scenario: No token kept
-
-- **WHEN** weir's store holds none for `site-live`, and the host's own `OP_SERVICE_ACCOUNT_TOKEN` is set
-- **THEN** apply answers unreadable naming `CLOUDFLARE_SITES`, weir's store and `site-live`, and `op` is not run
-
-#### Scenario: A store that takes no token
-
-- **WHEN** the entry `site-live` names a `dotenv://` file
-- **THEN** the credentials are read, and weir's store is not asked
-
-### Requirement: A CI job reads the store its variables name
-
-In a GitHub Actions job, the installation's store SHALL be the one
-`SECRETSPEC_PROVIDER` names, and its token the one in the store's own
-variable, such as `OP_SERVICE_ACCOUNT_TOKEN`. SecretSpec's own file and
-weir's store SHALL not be read. An unset or empty variable of either
-SHALL answer unreadable naming the credential and the variable, with
-nothing applied.
-
-#### Scenario: The site's store in a job
-
-- **WHEN** a job applies `live` with `SECRETSPEC_PROVIDER` `onepassword+token://boomdrive-site-live` and `OP_SERVICE_ACCOUNT_TOKEN` set
-- **THEN** `CLOUDFLARE_SITES` is read from that vault with that token
-
-#### Scenario: No store named
-
-- **WHEN** the job's `SECRETSPEC_PROVIDER` is empty
-- **THEN** apply answers unreadable naming `CLOUDFLARE_SITES` and `SECRETSPEC_PROVIDER`, and nothing is applied
-
-#### Scenario: No token
-
-- **WHEN** `SECRETSPEC_PROVIDER` names a 1Password vault and `OP_SERVICE_ACCOUNT_TOKEN` is empty
-- **THEN** apply answers unreadable naming `CLOUDFLARE_SITES` and `OP_SERVICE_ACCOUNT_TOKEN`, and `op` is not run
-
-### Requirement: The store's token reaches SecretSpec's read alone
-
-The store's token SHALL reach the one process in which SecretSpec reads,
-and the store's own tool that SecretSpec runs. In a job, timber SHALL
-take the variable out of its own variables before it runs any program.
-The token SHALL be in no argument, no file, no answer and no variable of
-any other program (`timber-keeps-no-credential@9f1fbdd83602`).
-
-#### Scenario: The target's tool sees no store token
-
-- **WHEN** a job with `OP_SERVICE_ACCOUNT_TOKEN` set applies an installation through a stand-in tool
-- **THEN** the store's tool sees the token, and no run of the target's tool or of git sees `OP_SERVICE_ACCOUNT_TOKEN`
-
-#### Scenario: A host's token
-
-- **WHEN** a host's apply reads the token of `site-live` from weir's store
-- **THEN** no run of the target's tool sees it, and no argument of any program holds it
 
 ### Requirement: Each read says its reason and its caller
 
@@ -210,19 +125,159 @@ naming the key and the store. The key SHALL be in no answer
 - **WHEN** a job's token may only read a vault that lacks `TIMBER_FINGERPRINT_KEY`
 - **THEN** apply answers unreadable naming `TIMBER_FINGERPRINT_KEY` and the vault, and nothing is applied
 
-### Requirement: A store of the run's own variables needs no kept key
+### Requirement: An apply reads each key at the address the policy gives
 
-Where the installation's store is SecretSpec's `env`, the variables of
-the one run, and they hold no `TIMBER_FINGERPRINT_KEY`, SecretSpec SHALL
-make the key for that run alone, since the store keeps nothing after it.
-Where they hold one, it SHALL be the key.
+An apply SHALL read each key at the address of its installation's place, as
+`[secrets]` at the landed head gives it and once it is held to the kept one
+(`installation-apply`). It SHALL read no other place, and no entry of
+SecretSpec's own file SHALL name one, on a host or in a CI job
+(`timber-gets-each-credential-through-secretspec@0b5dbea34b20`).
 
-#### Scenario: A job's own token
+#### Scenario: The site's place
 
-- **WHEN** a job applies `github` with `SECRETSPEC_PROVIDER` `env://`, `TIMBER_RELEASES` set and no `TIMBER_FINGERPRINT_KEY`
-- **THEN** the credential is read, and the report names a keyed fingerprint of `TIMBER_RELEASES`
+- **WHEN** the policy's store is `onepassword+token://acme-{installation}`, and `live` of `site` names `CLOUDFLARE_SITES`
+- **THEN** `CLOUDFLARE_SITES` is read from the vault `acme-site-live`
 
-#### Scenario: A key among the variables
+#### Scenario: An entry in SecretSpec's own file
 
-- **WHEN** two jobs apply with `env://`, one `TIMBER_FINGERPRINT_KEY` and one value of a credential
-- **THEN** both reports name the same fingerprint
+- **WHEN** a host's own file of SecretSpec's names `site-live = "dotenv:///srv/other.env"` and a default provider, and the policy's store gives another address
+- **THEN** each key is read at the policy's address, and neither of the file's is read
+
+### Requirement: SecretSpec is handed the place's sign-in by its own name
+
+Where `sign_in` names what opens the place, timber SHALL hand SecretSpec
+each one's value under the name that `sign_in` gives, for the one read. A
+sign-in so handed SHALL be used in place of any that the provider would
+find by itself. A name that SecretSpec's provider does not take SHALL
+answer unreadable with SecretSpec's words
+(`a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42`).
+
+#### Scenario: One sign-in
+
+- **WHEN** `sign_in` is `["service_account_token"]`, the place is a 1Password vault, and the installation's sign-in is `ops_a`
+- **THEN** the provider's program is run with the token `ops_a`
+
+#### Scenario: Another in the variables
+
+- **WHEN** the apply's own variables hold `OP_SERVICE_ACCOUNT_TOKEN=ops_b` beside that sign-in
+- **THEN** the provider's program is run with `ops_a`, and never with `ops_b`
+
+#### Scenario: A name the provider does not take
+
+- **WHEN** `sign_in` is `["access_token"]`, and the place is a 1Password vault
+- **THEN** apply answers unreadable naming the credential, with SecretSpec's words that name `access_token` and `service_account_token`, and nothing is applied
+
+### Requirement: A job's sign-in comes from its variables
+
+In a GitHub Actions job, timber SHALL take each name of `sign_in` from the
+job's variable `TIMBER_SIGN_IN_<NAME>`, the name in capitals, which GitHub
+fills from the installation's own secrets. It SHALL ask weir's store
+nothing.
+
+#### Scenario: A job's token
+
+- **WHEN** a job applies `live` of `site` with `TIMBER_SIGN_IN_SERVICE_ACCOUNT_TOKEN` set, and `sign_in` is `["service_account_token"]`
+- **THEN** SecretSpec opens the place with that value, and weir's store is not asked
+
+### Requirement: A host's sign-in comes from weir's store
+
+On a host, outside a CI job, timber SHALL read each name of `sign_in` from
+weir's store, where `timber init` kept it on that host for the repository
+and the installation, for the one read of an apply. A variable of the
+host's SHALL not be read in its place
+(`a-key-on-the-machine-is-weirs-and-a-key-in-a-vault-comes-through-secretspec@aea8219f2ebd`).
+
+#### Scenario: What the setup kept
+
+- **WHEN** `timber init` kept the sign-in `access_token` of `docs/live` on a host, and that host applies `docs/live`
+- **THEN** SecretSpec opens the place with the value that was kept
+
+#### Scenario: A variable of the host's
+
+- **WHEN** a host's shell sets `TIMBER_SIGN_IN_ACCESS_TOKEN`, and weir's store holds no `access_token` for `docs/live`
+- **THEN** apply answers unreadable, and the variable's value reaches no program that reads a key
+
+### Requirement: A sign-in that is missing is unreadable, and nothing is asked
+
+Where a name of `sign_in` has no value where the apply runs, or one of
+whitespace alone, apply SHALL answer unreadable naming the credential, the
+installation, the sign-in, where timber looked for it, and `timber init`.
+SecretSpec SHALL not be asked, so no session of a person's or of the
+machine's is used in its place
+(`an-apply-that-cannot-read-its-credential-changes-nothing@3d131708456e`).
+
+#### Scenario: A job with none
+
+- **WHEN** a job applies `live` with `TIMBER_SIGN_IN_SERVICE_ACCOUNT_TOKEN` empty and `OP_SERVICE_ACCOUNT_TOKEN` set
+- **THEN** apply answers unreadable naming `CLOUDFLARE_SITES`, `TIMBER_SIGN_IN_SERVICE_ACCOUNT_TOKEN` and `timber init`, the provider's program is not run, and nothing is applied
+
+#### Scenario: One of two on a host
+
+- **WHEN** `sign_in` is `["role_id", "secret_id"]`, and weir's store holds the first alone for `docs/live`
+- **THEN** apply answers unreadable naming `secret_id` and weir's store, and SecretSpec is not asked
+
+### Requirement: A place with no sign-in is opened by the provider's own session
+
+Where `sign_in` is empty, timber SHALL hand SecretSpec no sign-in and look
+for none. The provider SHALL open the place as it does by itself, by the
+session, the role or the variables that the host or the job has, which
+timber SHALL leave as they are.
+
+#### Scenario: A role of the machine's
+
+- **WHEN** the policy holds `store = "awssm://eu-west-1"` and `sign_in = []`, and a host applies with `AWS_PROFILE` set
+- **THEN** the process in which SecretSpec reads has that `AWS_PROFILE`, and weir's store is asked for no sign-in
+
+#### Scenario: A file
+
+- **WHEN** the policy holds `store = "dotenv:///srv/keys/{installation}"` and `sign_in = []`
+- **THEN** each key is read from the installation's file
+
+### Requirement: timber names no provider and no provider's variable
+
+No code of timber SHALL name a provider of a repository's keys, or a
+variable that a provider reads. An address of another provider SHALL need
+no change of timber
+(`a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42`).
+
+#### Scenario: Two providers
+
+- **WHEN** a repository's `[secrets]` moves from a 1Password vault with `sign_in = ["service_account_token"]` to a Vault mount with `sign_in = ["role_id", "secret_id"]`, and `timber init` ran after
+- **THEN** the same timber hands SecretSpec the two sign-ins by those names, and reads each key from the mount
+
+### Requirement: The sign-in reaches SecretSpec's read alone
+
+A sign-in SHALL reach the one process in which SecretSpec reads, and the
+provider's own program that SecretSpec runs. In a job, timber SHALL take
+every variable `TIMBER_SIGN_IN_*` out of its own before it runs any
+program. A sign-in SHALL be in no argument, no file, no answer and no
+variable of any other program (`timber-keeps-no-credential@9f1fbdd83602`).
+
+#### Scenario: The target's tool sees no sign-in
+
+- **WHEN** a job with `TIMBER_SIGN_IN_SERVICE_ACCOUNT_TOKEN` set applies an installation through a stand-in tool
+- **THEN** the provider's program sees the token, and no run of the target's tool or of git holds its value or its variable
+
+#### Scenario: A host's sign-in
+
+- **WHEN** a host's apply reads the sign-in of `docs/live` from weir's store
+- **THEN** no run of the target's tool sees it, and no argument of any program holds it
+
+### Requirement: A GitHub release's credential in a job is the job's own token
+
+The credential of a `github_release` target that `github-actions` runs
+SHALL be the job's own token, read from the job's variable of the
+credential's name and not through SecretSpec, with no fingerprint. With
+none there, or outside a job, apply SHALL answer unreadable naming the
+credential and that GitHub gives it to a job
+(`a-github-release-target-runs-gh-with-a-token-read-at-use@c4eaa2fadd46`).
+
+#### Scenario: A release in a job
+
+- **WHEN** a job applies `github` with `TIMBER_RELEASES` set to the job's token, and the policy holds no `[secrets]`
+- **THEN** the release is made with that token, and SecretSpec is asked nothing
+
+#### Scenario: The same installation by hand
+
+- **WHEN** a person applies `github`, run by `ci = "github-actions"`, on their own machine
+- **THEN** apply answers unreadable naming `TIMBER_RELEASES` and that it is the job's own token, and nothing is applied

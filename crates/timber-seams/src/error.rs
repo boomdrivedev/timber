@@ -608,6 +608,47 @@ pub enum Why {
     /// `index`, which the record names
     /// (a-published-version-stays-where-it-was-published).
     Unserved { store: String, index: Digest },
+    /// `what`, a person's move by its digest or a soak by its installation,
+    /// counts only under a head of the publisher's store and ledger, signed
+    /// by a machine that the publisher's policy names, and the records
+    /// given hold no such head
+    /// (a-follower-counts-a-move-only-under-a-head-that-proves-it-holds-every-record,
+    /// a-follower-counts-only-what-a-signature-or-an-anchored-head-proves).
+    NoSignedHead { what: String },
+    /// The policy record `record` was signed by the timber workflow in
+    /// `ran`, none where it was made in no run, and not in a run on
+    /// `branch`, the governed branch
+    /// (a-policys-landing-is-recorded-by-the-workflow-run-that-landed-it).
+    RecordRun {
+        record: Digest,
+        branch: Branch,
+        ran: Option<Ran>,
+    },
+    /// The policy record `record` was not signed by `workflow`, the
+    /// repository's timber workflow, which alone may sign it
+    /// (a-policys-landing-is-recorded-by-the-workflow-run-that-landed-it).
+    RecordSigner { record: Digest, workflow: String },
+    /// The policy record `record` and the policy file it names differ on
+    /// the root `root`: one names it and the other does not, or each names
+    /// it with another path
+    /// (another-systems-root-counts-only-where-the-policy-names-it).
+    RecordRoots { record: Digest, root: String },
+    /// `of`, a move or a policy record, names `missing` as the one before
+    /// it, and `missing` is not among the records given
+    /// (a-promotion-is-appended-only-after-its-predecessor-is-the-head).
+    NoPredecessor { of: Digest, missing: Digest },
+    /// The move `claim`, given among the moves of `asked`, is a move of
+    /// `names`, which `asked` is not bound to
+    /// (a-channel-is-its-component-and-its-name).
+    OtherChannel {
+        claim: Digest,
+        names: ChannelId,
+        asked: ChannelId,
+    },
+    /// A move's claim names the revision `named`, and its version's is
+    /// `revision`, the one its tag names
+    /// (every-claim-names-its-revision-and-its-build).
+    MoveRevision { named: Revision, revision: Revision },
     /// A refusal that names nothing beyond the source's own words.
     Said,
 }
@@ -1174,6 +1215,48 @@ impl fmt::Display for Why {
                 f,
                 "the store {store} serves no {index}, which the version's record names"
             ),
+            Why::NoSignedHead { what } => write!(
+                f,
+                "{what} counts only under a head of the publisher's store and ledger, signed by a machine that the publisher's policy names, and no such head is given"
+            ),
+            Why::RecordRun {
+                record,
+                branch,
+                ran,
+            } => {
+                match ran {
+                    Some(ran) => write!(f, "the policy record {record} was made in {ran}")?,
+                    None => write!(f, "the policy record {record} was made in no run")?,
+                }
+                write!(
+                    f,
+                    ", and a policy record counts only made in a run on {branch}"
+                )
+            }
+            Why::RecordSigner { record, workflow } => write!(
+                f,
+                "the policy record {record} was not signed by {workflow}, which alone may sign it"
+            ),
+            Why::RecordRoots { record, root } => write!(
+                f,
+                "the policy record {record} and the policy file it names differ on the root {root}"
+            ),
+            Why::NoPredecessor { of, missing } => write!(
+                f,
+                "{of} names {missing} as the one before it, which is not given"
+            ),
+            Why::OtherChannel {
+                claim,
+                names,
+                asked,
+            } => write!(
+                f,
+                "the move {claim} is of {names}, and the moves asked are those of {asked}"
+            ),
+            Why::MoveRevision { named, revision } => write!(
+                f,
+                "the move names the revision {named}, and its version's is {revision}"
+            ),
             Why::Said => write!(f, "it refused"),
         }
     }
@@ -1394,6 +1477,81 @@ mod tests {
             "chuck's signed policy counts for no channel: no change waits"
         );
         for why in [kind, other, waiting, none] {
+            crate::round_trip(why);
+        }
+    }
+
+    /// Each refusal of the check of a channel's moves from their records
+    /// reads back from its JSON and names, in words, what it names
+    /// (a-follower-counts-a-followed-move-only-where-the-publishers-check-would).
+    #[test]
+    fn each_refusal_of_a_followed_move_reads_back_naming_what_it_names() {
+        let (record, before) = (Digest::of(b"a record"), Digest::of(b"the one before"));
+        let run = Ran {
+            branch: Some(Branch::new("dev")),
+            revision: Revision::new("4f2a9c1"),
+        };
+        for (why, words) in [
+            (
+                Why::NoSignedHead {
+                    what: format!("the person's move {record}"),
+                },
+                format!("the person's move {record} counts only under a head of the publisher's store and ledger, signed by a machine that the publisher's policy names, and no such head is given"),
+            ),
+            (
+                Why::RecordRun {
+                    record: record.clone(),
+                    branch: Branch::new("main"),
+                    ran: Some(run.clone()),
+                },
+                format!("the policy record {record} was made in {run}, and a policy record counts only made in a run on main"),
+            ),
+            (
+                Why::RecordRun {
+                    record: record.clone(),
+                    branch: Branch::new("main"),
+                    ran: None,
+                },
+                format!("the policy record {record} was made in no run, and a policy record counts only made in a run on main"),
+            ),
+            (
+                Why::RecordSigner {
+                    record: record.clone(),
+                    workflow: "https://github.com/acme/app/.github/workflows/timber.yml@refs/heads/main".into(),
+                },
+                format!("the policy record {record} was not signed by https://github.com/acme/app/.github/workflows/timber.yml@refs/heads/main, which alone may sign it"),
+            ),
+            (
+                Why::RecordRoots {
+                    record: record.clone(),
+                    root: "acme".into(),
+                },
+                format!("the policy record {record} and the policy file it names differ on the root acme"),
+            ),
+            (
+                Why::NoPredecessor {
+                    of: record.clone(),
+                    missing: before.clone(),
+                },
+                format!("{record} names {before} as the one before it, which is not given"),
+            ),
+            (
+                Why::OtherChannel {
+                    claim: record.clone(),
+                    names: ChannelId::new(None, crate::ChannelName::new("edge")),
+                    asked: stable(),
+                },
+                format!("the move {record} is of edge, and the moves asked are those of stable"),
+            ),
+            (
+                Why::MoveRevision {
+                    named: Revision::new("7b0e3d9"),
+                    revision: Revision::new("4f2a9c1"),
+                },
+                "the move names the revision 7b0e3d9, and its version's is 4f2a9c1".into(),
+            ),
+        ] {
+            assert_eq!(why.to_string(), words);
             crate::round_trip(why);
         }
     }

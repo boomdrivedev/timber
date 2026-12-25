@@ -22,7 +22,7 @@
 # system, naming both, and packs nothing; fails unless the zig and
 # cargo-zigbuild it runs are the pinned releases
 # (`tools-at-their-pinned-versions`); and fails unless the binary it built
-# names its revision and, on Linux, asks for no program interpreter, or,
+# names its tree and, on Linux, asks for no program interpreter, or,
 # on macOS, links no library outside /usr/lib and /System.
 #
 # Usage: sh crates/timber/dist.sh x86_64-linux|aarch64-linux|aarch64-darwin
@@ -93,10 +93,8 @@ cargo zigbuild --release --locked -p timber --target "$target"
 built=$CARGO_TARGET_DIR/$target/release
 
 line=$("$built/timber" --version)
-case $line in
-"timber revision "*) ;;
-*) fail "the timber it built says $line, where it names its revision" ;;
-esac
+printf '%s\n' "$line" | grep -Eq '^timber tree [0-9a-f]{40}, built by ' ||
+  fail "the timber it built says $line, where it names its tree; it packed nothing"
 case $system in
 *-linux)
   if readelf -l "$built/timber" | grep -q 'INTERP'; then

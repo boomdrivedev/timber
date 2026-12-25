@@ -29,7 +29,8 @@ installation's `target`. Where the policy at the landed head carries the
 repository's definition of the adapter the target names, the core SHALL
 ask the binding's maker for a target from it; otherwise it SHALL find
 the target bound by that name, and absent naming the adapter where none
-is (92). In each case no target SHALL be asked anything before.
+is (92). In each case no target SHALL be asked before what it runs, or
+to apply.
 
 #### Scenario: A target profile no binding holds
 
@@ -77,14 +78,13 @@ refused naming both, and nothing SHALL be applied (40, rule core.16).
 
 ### Requirement: Apply judges the head's claims before it hands over the version
 
-The core SHALL judge (`move-checks`) the claims each version requires
-and then those the policy for the installation's channel requires, at
-the landed head, of the head's index, once every other check of its
-move is made and before the target is handed anything; a claim found
-wanting SHALL refuse the apply naming that claim, the target asked to
-apply nothing (42, 58, rule core.29,
-`a-reconciler-verifies-before-every-apply`). No apply path SHALL skip
-the judgment.
+The core SHALL judge (`move-checks`) the head's index by the claims each
+version requires, and then by those the policy for the installation's
+channel requires at the landed head, once every other check of its move
+is made and before the target is handed anything. A claim found wanting
+SHALL refuse the apply naming it, the target asked to apply nothing
+(42, 58, rule core.29, `a-reconciler-verifies-before-every-apply`). No
+apply path SHALL skip the judgment.
 
 #### Scenario: A head whose claim is wanting
 
@@ -93,7 +93,7 @@ the judgment.
 
 #### Scenario: A head wanting a claim each version requires
 
-- **WHEN** `[acceptance]` requires provenance by `laptop` of each version, and the index `stable`'s head names carries an acceptance the gate signed before and no provenance by `laptop`
+- **WHEN** `[acceptance]` at the judging revision of the version `stable`'s head names requires provenance by `laptop`, and the index carries an acceptance the gate signed before and no provenance by `laptop`
 - **THEN** the apply is refused naming the provenance and `laptop`, and the target was asked to apply nothing
 
 ### Requirement: Apply hands the target the verified version
@@ -442,6 +442,172 @@ its first line and in its JSON
 - **WHEN** the same change waits, and the head of `stable`'s chain is a move `alice` signed
 - **THEN** the apply is refused naming `alice`, `chuck` and the change that waits, and the target is asked nothing
 
+### Requirement: Apply refuses an address that is not the kept one
+
+Where the policy at the landed head names a store, and the target names a
+credential that is a key, the core SHALL compare the address of the
+installation's place with the one kept where the apply runs, once desired
+answered the head and before a credential is read or current is asked.
+Where they differ, or none is kept, it SHALL refuse, with nothing applied
+and no report signed
+(`a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42`).
+
+#### Scenario: The kept address
+
+- **WHEN** the policy's store gives `site/live` the address that the setup kept
+- **THEN** the apply goes on as before
+
+#### Scenario: Another address in the file
+
+- **WHEN** the setup kept `vault://a.acme.dev/kv` for `site/live`, and the landed policy's store is `vault://b.acme.dev/kv`
+- **THEN** the apply is refused, no credential is read, the target is asked neither current, apply nor report, and no report is signed
+
+#### Scenario: None kept
+
+- **WHEN** no address is kept for `site/live` where the apply runs
+- **THEN** the apply is refused, and no credential is read
+
+#### Scenario: A kept address that cannot be read
+
+- **WHEN** weir's store answers that it cannot be read
+- **THEN** the apply is unreadable in its words, and no credential is read
+
+### Requirement: The refusal of an address says what to run
+
+The refusal SHALL name the installation, the file's address, the kept one
+or that none is kept, and `timber init` as what to run, and where: at a
+sign-in to GitHub for an installation that `github-actions` runs, and
+otherwise on the machine that applies it.
+
+#### Scenario: A deploy on GitHub
+
+- **WHEN** the address of `site/live`, run by `ci = "github-actions"`, differs from the kept one
+- **THEN** the refusal names `site/live`, both addresses and `timber init`
+
+#### Scenario: A deploy on a host
+
+- **WHEN** `docs/live` is run by a kind, and this host keeps no address for it
+- **THEN** the refusal names `docs/live`, the file's address, that this machine keeps none, and `timber init` on this machine
+
+### Requirement: An apply that reads no key needs no kept address
+
+An apply whose target names no credential, or only the job's own token,
+SHALL need no store and SHALL ask for no kept address. A `github_release` target's
+credential SHALL be the job's own token where `github-actions` runs the
+installation, and a key elsewhere.
+
+#### Scenario: A target of no credential
+
+- **WHEN** the policy names a store, no address is kept, and the target names no credential
+- **THEN** the apply goes on as before
+
+#### Scenario: A GitHub release in a job
+
+- **WHEN** `github`, run by `ci = "github-actions"`, names a `github_release` target with a credential, and no address is kept
+- **THEN** the apply goes on as before
+
+#### Scenario: A GitHub release on a host
+
+- **WHEN** `github`, run by a kind, names a `github_release` target with a credential, the policy names a store, and no address is kept
+- **THEN** the apply is refused
+
+### Requirement: The kept address is read where the apply runs
+
+In a GitHub Actions job the kept address SHALL be the job's variable
+`SECRETSPEC_PROVIDER`, an empty one being none. On any other host it SHALL
+be the one in weir's store that `timber init` kept on that host for the
+installation. A job SHALL not read weir's store, and a host SHALL not read
+the variable.
+
+#### Scenario: A job
+
+- **WHEN** a job applies `site/live` with `SECRETSPEC_PROVIDER` empty
+- **THEN** no address is kept, and weir's store is not asked
+
+#### Scenario: A host with the variable set
+
+- **WHEN** a host applies `docs/live` with `SECRETSPEC_PROVIDER` set in its shell, and weir's store holds no address for it
+- **THEN** no address is kept
+
+### Requirement: Apply reads the whole policy first, as timber check does
+
+Once the branch's head is landed, the core's apply SHALL run the reading
+of `policy-check` over the policy at that head, before it looks for the
+installation, reads a chain, opens a credential or asks a target what it
+runs. Where the reading refuses, apply SHALL answer its first refusal, in
+the words `timber check` gives of the same file.
+
+#### Scenario: The same policy, the same words
+
+- **WHEN** `[installations.web.live]` of a policy names `runs = { ci = "jenkins" }`, `timber check` reads it in the checkout, and an apply of `live` reads it landed
+- **THEN** each refuses naming `[installations.web.live]`, the words of one are the words of the other, and the apply asked the drive store, the store, the signer and the target nothing
+
+#### Scenario: Another installation's settings
+
+- **WHEN** an apply of `live` of `web` is asked, and the installation `docs` of `web` gives `cloudflare_workers` a setting it does not read
+- **THEN** apply answers unreadable naming `docs` and the setting, and nothing is applied
+
+#### Scenario: A workflow table that cannot be read
+
+- **WHEN** an apply of `live` is asked, and `[workflow]` names `action = "v1"`
+- **THEN** apply answers unreadable naming `[workflow]`, and no chain is read
+
+### Requirement: Apply passes over another installation's adapter that its host lacks
+
+Where an installation other than the one asked for names an adapter that
+neither the repository nor the binding gives, apply SHALL read no settings
+of it and go on, since the host that applies it may define the adapter.
+The host's own definition of a name SHALL be what reads the settings of an
+installation that names it.
+
+#### Scenario: Another host's adapter
+
+- **WHEN** an apply of `live` is asked, and `lab` names `target.fly`, which the repository does not define and this host does not bind
+- **THEN** `live` is applied
+
+#### Scenario: The host's definition reads its settings
+
+- **WHEN** the host defines `[adapters.nix_cache]` with a setting `bucket`, and the installation asked for gives it
+- **THEN** the reading refuses nothing
+
+### Requirement: Reading a target's settings asks it nothing of what it runs
+
+The reading SHALL judge an installation's settings by asking its target
+the credentials they name, which opens none. That question alone SHALL be
+no ask of a target where a spec says a target is asked nothing, or is
+asked something first: such words are of its desired, its current, its
+report and its apply.
+
+#### Scenario: A chain that cannot be read
+
+- **WHEN** the policy reads, and the drive store answers the chain of `live`'s channel as last read
+- **THEN** apply answers unreadable, and the target was asked for no desired, current, report or apply
+
+### Requirement: Apply's answer says where its report does not count
+
+Where an apply signed a report and the policy at the landed head does not
+let the host's signer claim a report of that installation, apply's answer
+SHALL name the signer as one whose report is not counted, beside the
+report's digest. The report SHALL be signed, recorded and attached as any
+is (`a-report-is-signed-only-by-the-applying-host-beside-its-index`), and
+the exit SHALL not change. Where the policy cannot say, the answer SHALL
+carry its words (58).
+
+#### Scenario: Production applied by staging's signer
+
+- **WHEN** the host signs as `job`, which names `staging` alone, and applies `production`
+- **THEN** `production` converges, its report is attached beside its index, and the text and the JSON name `job` as a signer whose report of `production` is not counted, with exit 0
+
+#### Scenario: A report that counts
+
+- **WHEN** the host signs as `mac`, which names `production`, and applies `production`
+- **THEN** the answer names the report's digest and nothing uncounted
+
+#### Scenario: Applied again
+
+- **WHEN** `job` applies `production` a second time, and no counted report names the head's index
+- **THEN** the target is asked no apply, a report is signed again, and the answer names `job` as before
+
 ### Requirement: Apply reads every credential before the target's tool starts
 
 Once the head's claims are judged and desired answered the head, the
@@ -465,3 +631,165 @@ store (`an-apply-that-cannot-read-its-credential-changes-nothing@3d131708456e`).
 
 - **WHEN** the target names no credential
 - **THEN** the apply runs with no store read and no fingerprint key made
+
+### Requirement: An apply that reads a key needs `[secrets]`
+
+Where the target names a credential that is a key, and the policy at the
+landed head holds no `[secrets]`, apply SHALL be refused naming the
+installation, `[secrets]`, its `store` and its `sign_in`, and `timber init`
+as what to run once they are landed. The reading of the whole policy SHALL
+refuse it for the installation asked for alone, in the words `timber check`
+gives, before a chain is read
+(`a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42`).
+
+#### Scenario: No table
+
+- **WHEN** `site/live` names the credential `CLOUDFLARE_SITES`, and the landed policy holds no `[secrets]`
+- **THEN** the apply is refused naming `site/live`, `[secrets]` and `timber init`, the target is asked no desired, current, apply or report, and the kept address is not asked for
+
+#### Scenario: Another installation reads a key
+
+- **WHEN** the landed policy holds no `[secrets]`, `github`, a GitHub release run by `github-actions`, is applied, and `live` beside it names a key
+- **THEN** `github` is applied, and an apply of `live` is refused
+
+#### Scenario: No table and no key
+
+- **WHEN** the landed policy holds no `[secrets]`, and the target names no credential
+- **THEN** the apply goes on, and nothing is refused
+
+### Requirement: Apply reads `[secrets]` at the landed head alone
+
+Apply SHALL take the address of an installation's place and its sign-in
+from the policy at the branch's landed head, whatever the judging revision
+of the version applied says
+(`a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42`).
+
+#### Scenario: Another store at the judging revision
+
+- **WHEN** the version's judging revision names the store `vault://a.acme.dev/kv`, and the landed head names `vault://b.acme.dev/kv`, the kept address
+- **THEN** the credentials are read from `vault://b.acme.dev/kv`
+
+#### Scenario: A misspelled key of an older table
+
+- **WHEN** the judging revision's `[secrets]` holds `stroe`, and the landed head's reads
+- **THEN** the version is applied, and the answer names `stroe` among the keys left out
+
+### Requirement: Apply reads each setting that names an output at the judging revision
+
+Where the judging revision of the version applied declares the
+installation with the target the landed head gives it, the core SHALL
+hand the target each setting that names an output as that revision gives
+it, and each other setting as the head gives it. The judging revision is
+the one the version's landing names, or the version's own where it names
+none (`the-policy-is-read-from-a-landed-revision@8dc9c8ac3849`).
+
+#### Scenario: A landing that adds a file to a GitHub release
+
+- **WHEN** a landing adds the output `app-arm64.tar.gz` and names it among the files that `github` of `app` attaches, beside `app-x64.tar.gz`, the landing's judging revision names `app-x64.tar.gz` alone, and the landing's version is applied to `github`
+- **THEN** the target is handed `app-x64.tar.gz` alone, and the release is made
+
+#### Scenario: One output's name
+
+- **WHEN** `live` of `site` names `archive = "site.tar.gz"` at the judging revision and `archive = "pages.tar.gz"` at the head, both with `cloudflare_workers`
+- **THEN** the target is handed the archive `site.tar.gz`
+
+#### Scenario: A setting the judging revision leaves to its default
+
+- **WHEN** `live` of `site` names no `archive` at the judging revision and `archive = "pages.tar.gz"` at the head
+- **THEN** the target is handed no `archive`, and reads its default, `site.tar.gz`
+
+#### Scenario: Each other setting at the head
+
+- **WHEN** `deneb` of `dashboards` names the dataset `old` and the dashboards `overview` at the judging revision, and the dataset `new` and the dashboards `overview` and `queue` at the head
+- **THEN** the target is handed the dataset `new` and the dashboards `overview`
+
+#### Scenario: A landing that names no judging revision
+
+- **WHEN** the version's landing names no judging revision, and the head changes the list of `cache` of `flake` after that version's revision
+- **THEN** the target is handed the list as the version's own revision gives it
+
+#### Scenario: A target whose settings name no output
+
+- **WHEN** the installation's target answers that no setting of it names an output
+- **THEN** the policy's installations are asked at the landed head alone
+
+### Requirement: Apply reads the output settings at the head where the judging revision has none
+
+Where the judging revision declares no such installation of the
+component, or declares it with another target, the core SHALL hand the
+target the settings that name outputs as the landed head gives them. A
+setting that the target requires, and that the judging revision's table
+does not give, SHALL be read at the head too.
+
+#### Scenario: An installation that a landing adds
+
+- **WHEN** a landing adds the installation `docs` of `site`, whose judging revision does not declare it, and `docs` is applied
+- **THEN** the target is handed the archive as the head gives it
+
+#### Scenario: Another target at the judging revision
+
+- **WHEN** the judging revision declares `live` of `site` with `alchemy`, and the head declares it with `cloudflare_workers`
+- **THEN** every setting is handed as the head gives it
+
+#### Scenario: No policy file at the judging revision
+
+- **WHEN** the judging revision holds no policy file
+- **THEN** every setting is handed as the head gives it
+
+#### Scenario: A required setting that is renamed
+
+- **WHEN** the head's target requires `files`, the head names `files = ["app.tar.gz"]`, and the judging revision's table names `assets = ["app.tar.gz"]` and no `files`
+- **THEN** the target is handed `files = ["app.tar.gz"]` and no `assets`
+
+### Requirement: Output settings that cannot be read stop the apply
+
+Where the policy at the judging revision cannot be read, or gives an
+output setting that the head's target cannot read, apply SHALL answer
+unreadable, naming that revision, with the policy's or the target's words
+(58, 59). It SHALL not read the setting at the head in its place, and the
+target SHALL be asked for no desired, current, report or apply.
+
+#### Scenario: A judging revision whose policy cannot be read
+
+- **WHEN** the policy answers the installations at the judging revision unreadable
+- **THEN** apply answers unreadable with those words, and the target is asked to apply nothing
+
+#### Scenario: A value of another form
+
+- **WHEN** the judging revision's table gives an output setting a value that the head's target cannot read
+- **THEN** apply answers unreadable naming the installation, the setting and the judging revision, and the target is asked to apply nothing
+
+### Requirement: Apply answers absent where the version lacks an output its settings name
+
+Before the target is handed the version, the core SHALL find in the
+version's index the file of each output that the settings name. Where the
+index holds none, apply SHALL answer absent, naming the output, the
+version, the installation, the setting and the revision the setting was
+read at, and the target SHALL be asked to apply nothing (42,
+`a-github-release-target-runs-gh-with-a-token-read-at-use@c4eaa2fadd46`).
+
+#### Scenario: An added installation ahead of its output
+
+- **WHEN** a landing adds the output `docs.tar.gz` and the installation `docs` that names it, and `docs` is applied while its channel's head is a version without that output
+- **THEN** apply answers absent naming `docs.tar.gz`, the version, `docs` and the landed head, and the target is asked to apply nothing
+
+#### Scenario: A release that attaches no file
+
+- **WHEN** a GitHub release's list of files is empty
+- **THEN** apply answers no absence for it, and the target is asked to apply
+
+#### Scenario: An installation that runs the version already
+
+- **WHEN** the target's current answers the version's index, and the settings, read at the head, name an output the version lacks
+- **THEN** apply answers that the installation runs that version, as before, and not absent
+
+### Requirement: An acceptance landed after a move stops no apply
+
+An apply SHALL ask the version at its channel's head no claim that
+`[acceptance]` adds in a landing after the version's own
+(`each-check-of-a-move-works-out-the-acceptance`).
+
+#### Scenario: A check added after the move
+
+- **WHEN** `stable` moved to `0.2.0`, and the branch then lands a revision whose `[acceptance]` adds a verdict `0.2.0` lacks
+- **THEN** an apply of an installation on `stable` hands the target `0.2.0`

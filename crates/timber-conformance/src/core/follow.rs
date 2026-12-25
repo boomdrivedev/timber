@@ -843,13 +843,16 @@ fn stable_waits(world: &FakeWorld) {
     let follows = followed_at(world, moment + HOUR);
     assert_eq!(
         answer_of(&follows, &stable),
-        Ok(After::Waits(timber_seams::Waits {
-            version: timber_seams::Version::new(&held[2].0),
-            index: held[2].1.clone(),
-            wanting: crate::core::check::soak_of_staging("48h"),
-            ran: Some(HOUR),
-            checks: vec![],
-        })),
+        Ok(After::Waits {
+            waits: timber_seams::Waits {
+                version: timber_seams::Version::new(&held[2].0),
+                index: held[2].1.clone(),
+                wanting: crate::core::check::soak_of_staging("48h"),
+                ran: Some(HOUR),
+                checks: vec![],
+            },
+            unknown_keys: vec![]
+        }),
         "stable did not wait naming the newest version and the soak"
     );
     assert!(
@@ -1091,7 +1094,7 @@ fn a_channel_waits_on_its_checks(world: &FakeWorld) {
         matches!(moved, Ok(After::Promoted(Promoted::Moved { .. }))),
         "beta did not move: {moved:?}"
     );
-    let Ok(After::Waits(waits)) = waits else {
+    let Ok(After::Waits { waits, .. }) = waits else {
         panic!("stable did not wait on its check: {waits:?}")
     };
     assert_eq!((&waits.version, &waits.index), (version, index));

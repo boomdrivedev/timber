@@ -1,0 +1,7 @@
+---
+source: crates/timber-verify/src/policy/tests.rs
+expression: "asked(&text, &givens, held.as_deref())"
+input_file: crates/timber-verify/src/policy/wrong/a-report-required-by-name.toml
+---
+acceptance: the policy (policy file) could not read .config/timber.toml at c0ffee0000000000000000000000000000000000; it said: [acceptance] requires a report naming no soak_time: a report is required of an installation as a soak, naming the installation and its soak_time, or by the channel an after makes, of the installations it names (C.10)
+layout, upstream packages, channels, the channel beta, the channel stable, installations, cache, declarations: answered

@@ -140,6 +140,31 @@ nothing of that move.
 - **WHEN** `stable` holds `0.2.0`, the landed policy comes to require `cli:test-e2e`, and no result of it is recorded at the revision
 - **THEN** the apply is refused naming `cli:test-e2e` missing, as for any claim a landed policy comes to require
 
+### Requirement: A result is told by its signer's entry where it counted
+
+Each result SHALL be told by its signer's entry in the policy at the
+landed head, as a new move counts it, and a result that the channel's
+move counted by the entry at the revision that move names as its
+policy's. An apply, status and verify SHALL then count that result
+although the head lists the signer under another key, where the
+channel's requirement at the head names it
+(`each-check-of-a-move-works-out-the-acceptance`).
+
+#### Scenario: A signer listed under a new key after the move
+
+- **WHEN** `stable` moved to `0.2.0` counting `forge`'s pass of `cli:test-tools`, and the head then lists `forge` under another key
+- **THEN** an apply of an installation on `stable` counts `0.2.0`, status shows the check passed by `forge`, and verify counts the pass where the version carries it
+
+#### Scenario: A requirement that names another signer
+
+- **WHEN** `stable` moved to `0.2.0` counting `forge`'s pass, and the head's policy then lists no `forge` and requires the check from `box`, which recorded none
+- **THEN** an apply is refused naming the check missing, counted from `box`
+
+#### Scenario: A pass no move counted
+
+- **WHEN** the head lists `forge` under another key than the one that signed its pass, and no move counted the pass
+- **THEN** the check is missing
+
 ### Requirement: Results that cannot be read are never a missing check
 
 Where the landing cannot answer the results at the version's revision, a

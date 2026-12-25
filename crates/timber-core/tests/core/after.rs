@@ -47,6 +47,7 @@ fn named(id: &str, kinds: &[ClaimKind]) -> NamedSigner {
         kinds: kinds.to_vec(),
         checks: vec![],
         root: None,
+        installations: None,
     }
 }
 
@@ -131,13 +132,20 @@ fn kept(fakes: &Fakes, made: &Applied) -> Newest {
         By::Desk => DESK,
         By::Kms => KMS,
     };
+    recorded(fakes, report, signer)
+}
+
+/// `report` signed as `signer` signs, [`KMS`] by its key service, and
+/// recorded through the drive store as an apply records it; the report and
+/// its envelope's digest.
+fn recorded(fakes: &Fakes, report: Reported, signer: &str) -> Newest {
     let theirs = FakeSigner::new();
     let id = SignerId::new(signer);
     theirs.hold(&id);
     let mut envelope = theirs
         .sign(&report.claim(Revision::new("4f2a9c1")), &id)
         .unwrap();
-    if made.by == By::Kms {
+    if signer == KMS {
         for signature in &mut envelope.signatures {
             signature.keyid = KEY.into();
             signature.sig = b"a P-256 signature".to_vec();
@@ -273,8 +281,10 @@ proptest! {
                     panic!("no counted report answered {answer:?}")
                 };
                 prop_assert!(a.what.contains("installation srv of lib"), "{}", a.what);
-                prop_assert!(
-                    !a.what.contains("the policy lets no signer claim a report"),
+                // desk, listed beside them, may claim no report.
+                prop_assert_eq!(
+                    a.what.contains("the policy lets no signer claim a report"),
+                    !deployer_reports && !kms_reports,
                     "{}", a.what
                 );
                 prop_assert_eq!(asked.get(), 0);
@@ -314,6 +324,143 @@ fn reports_the_drive_store_answers_as_last_read_are_unreadable_naming_the_store_
             assert_eq!(u.source.seam, Seam::DriveStore);
             assert!(u.what.contains("as last read"), "{}", u.what);
             assert_eq!(u.said.unwrap().as_bytes(), WORDS.as_bytes());
+        }
+        other => panic!("answered {other:?}, not unreadable"),
+    }
+}
+
+// Requirement: Each reader counts an installation's reports through its
+// own signers; No newest report is absent or unreadable, never a guess
+
+/// `id`, which may claim a report of each of `installations` alone.
+fn naming(id: &str, installations: &[&str]) -> NamedSigner {
+    NamedSigner {
+        installations: Some(installations.iter().map(ToString::to_string).collect()),
+        ..named(id, &[ClaimKind::Report])
+    }
+}
+
+/// `signer`'s report that `installation` of `component` runs `version`,
+/// from an apply `hours` after [`AT`], recorded.
+fn running(
+    fakes: &Fakes,
+    signer: &str,
+    (component, installation): (&str, &str),
+    version: &str,
+    hours: u64,
+) -> Newest {
+    let report = Reported {
+        installation: InstallationName::new(installation),
+        component: ComponentName::new(component),
+        channel: ChannelName::new("stable"),
+        version: Version::new(version),
+        index: index(version),
+        runs: index(version),
+        converged_at: "2026-11-01T09:00:00Z".into(),
+        at: AT + hours * HOUR,
+        credentials: Default::default(),
+    };
+    recorded(fakes, report, signer)
+}
+
+/// The newest report of `installation` of `component` through `reporters`,
+/// with the signer that counted it.
+fn newest_by(
+    seams: &timber_seams::Seams,
+    (component, installation): (&str, &str),
+    reporters: &[NamedSigner],
+) -> SeamResult<(Newest, String)> {
+    newest(
+        seams,
+        &InstallationName::new(installation),
+        &ComponentName::new(component),
+        reporters,
+    )
+    .map(|counted| (counted.newest, counted.signer.to_string()))
+}
+
+#[test]
+fn newest_through_the_installations_signers_passes_over_a_later_report_by_anothers() {
+    let fakes = Fakes::new();
+    let by_job = running(&fakes, "job", ("lib", "srv"), "0.1.0", 0);
+    let by_mac = running(&fakes, "mac", ("lib", "srv"), "0.2.0", 1);
+    let (job, mac) = (naming("job", &["lib.srv"]), naming("mac", &["lib.eu"]));
+    let seams = fakes.seams();
+    assert_eq!(
+        newest_by(&seams, ("lib", "srv"), &[job.clone(), mac]),
+        Ok((by_job, "job".into()))
+    );
+    // One that names no installation counts for each.
+    assert_eq!(
+        newest_by(
+            &seams,
+            ("lib", "srv"),
+            &[job, named("mac", &[ClaimKind::Report])]
+        ),
+        Ok((by_mac, "mac".into()))
+    );
+}
+
+#[test]
+fn newest_through_the_installations_signers_tells_two_components_apart() {
+    let fakes = Fakes::new();
+    let of_web = running(&fakes, "job", ("web", "srv"), "0.1.0", 0);
+    running(&fakes, "job", ("lib", "srv"), "0.2.0", 1);
+    let reporters = [naming("job", &["web.srv"])];
+    let seams = fakes.seams();
+    assert_eq!(
+        newest_by(&seams, ("web", "srv"), &reporters),
+        Ok((of_web, "job".into()))
+    );
+    assert!(matches!(
+        newest_by(&seams, ("lib", "srv"), &reporters),
+        Err(SeamError::Absent(_))
+    ));
+}
+
+#[test]
+fn newest_through_the_installations_signers_says_where_none_may_report_it() {
+    let fakes = Fakes::new();
+    running(&fakes, "job", ("lib", "srv"), "0.1.0", 0);
+    let seams = fakes.seams();
+    let absent = |reporters: &[NamedSigner]| match newest_by(&seams, ("lib", "srv"), reporters) {
+        Err(SeamError::Absent(a)) => a.what,
+        other => panic!("answered {other:?}, not absent"),
+    };
+    let what = "a counted report of installation srv of lib";
+    assert_eq!(
+        absent(&[naming("job", &["lib.eu"])]),
+        format!("{what}: the policy lets no signer claim a report of it")
+    );
+    for none_may in [vec![], vec![named(DESK, &[ClaimKind::Review])]] {
+        assert_eq!(
+            absent(&none_may),
+            format!("{what}: the policy lets no signer claim a report")
+        );
+    }
+    // One that may report it, and did not.
+    assert_eq!(absent(&[naming("mac", &["lib.srv"])]), what);
+}
+
+#[test]
+fn newest_through_the_installations_signers_asks_no_listing_of_anothers() {
+    let fakes = Fakes::new();
+    let of_srv = running(&fakes, "job", ("lib", "srv"), "0.1.0", 0);
+    running(&fakes, "mac", ("lib", "eu"), "0.1.0", 0);
+    let mac = NamedSigner {
+        verified_by: "hello".into(),
+        ..naming("mac", &["lib.eu"])
+    };
+    fakes.signer.not_read("hello");
+    let reporters = [naming("job", &["lib.srv"]), mac];
+    let seams = fakes.seams();
+    assert_eq!(
+        newest_by(&seams, ("lib", "srv"), &reporters),
+        Ok((of_srv, "job".into()))
+    );
+    match newest_by(&seams, ("lib", "eu"), &reporters) {
+        Err(SeamError::Unreadable(u)) => {
+            assert!(u.what.contains("the listing hello"), "{}", u.what);
         }
         other => panic!("answered {other:?}, not unreadable"),
     }
@@ -435,7 +582,7 @@ mod on_checks {
     fn stable_waits_then_moves_on_checks_alone_once_they_pass() {
         let (world, held, _) = four_on_beta();
         let before = counts(&world);
-        let Ok(After::Waits(waits)) = stable_followed(&world) else {
+        let Ok(After::Waits { waits, .. }) = stable_followed(&world) else {
             panic!("stable did not wait")
         };
         assert_eq!(waits.index, held[3].index);

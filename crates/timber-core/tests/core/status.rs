@@ -12,7 +12,8 @@ use timber_core::{
     Logged, Noted, Overview, OverviewAsk, Published, RepositoryName, RunsOn, Shown, StatusAsk,
     LOCAL, NOTES,
 };
-use timber_fakes::{DriveStoreOp, FakeSigner, Fault, LandingOp, StoreOp, Times, NOW};
+use timber_fakes::form::signed_in;
+use timber_fakes::{DriveStoreOp, FakeSigner, Fault, Form, LandingOp, StoreOp, Times, NOW};
 use timber_seams::{
     AppliedBy, Approvers, Audience, Branch, ChannelId, ChannelName, ComponentName, Digest,
     DriveStore, Envelope, Held, Manifest, Moved, Promotion, PromotionPolicy, Publish, Read, Record,
@@ -706,6 +707,7 @@ fn deployer() -> timber_seams::NamedSigner {
         kinds: vec![timber_seams::ClaimKind::Report],
         checks: vec![],
         root: None,
+        installations: None,
     }
 }
 
@@ -1421,6 +1423,65 @@ fn a_remotes_address_is_read_as_written_with_no_rewrite_applied() {
 // Requirement: The reports are fetched into the host's copy
 
 /// The signer whose reports the policy lets count.
+/// `job` names `staging` and `mac` names `production`, and each signed a
+/// later report of the other's: each installation runs what its own
+/// signer reported last.
+#[test]
+fn status_reads_each_installation_through_its_signers() {
+    let world = World::new();
+    let naming = |id: &str, installation: &str| timber_seams::NamedSigner {
+        id: SignerId::new(id),
+        verified_by: format!("{id}'s key"),
+        installations: Some(vec![format!("lib.{installation}")]),
+        ..deployer()
+    };
+    world.fakes.policy.require(
+        Audience::Layout,
+        Required::Layout {
+            claims: vec![],
+            given: false,
+            signers: vec![naming("job", "staging"), naming("mac", "production")],
+        },
+    );
+    declare(&world, &stable(), None);
+    declares(&world, "staging", &stable(), false, &[]);
+    declares(&world, "production", &stable(), false, &[]);
+    let chain = held_chain(&world, &stable(), &["0.3.0", "0.4.0"]);
+    let (third, fourth) = (&chain[0].1.to.index, &chain[1].1.to.index);
+    let report = |signer: &str, installation: &str, version, at| {
+        reported_by(&world, signer, (installation, &stable()), version, at).digest()
+    };
+    let staging = report("job", "staging", ("0.4.0", fourth), AT);
+    report("mac", "staging", ("0.3.0", third), AT + 1);
+    let production = report("mac", "production", ("0.3.0", third), AT);
+    report("job", "production", ("0.4.0", fourth), AT + 1);
+
+    let answer = asked(&world, &ask(&world));
+    for (name, version, claim, signer, state) in [
+        (
+            "staging",
+            "0.4.0",
+            staging,
+            "job",
+            timber_core::State::Converged,
+        ),
+        (
+            "production",
+            "0.3.0",
+            production,
+            "mac",
+            timber_core::State::Behind,
+        ),
+    ] {
+        let status = one(&answer, name);
+        let runs = status.runs.as_ref().expect("a counted report");
+        assert_eq!(runs.version, Version::new(version), "{name}");
+        assert_eq!(runs.claim, claim, "{name}");
+        assert_eq!(runs.signer, SignerId::new(signer), "{name}");
+        assert_eq!(status.state, Ok(state), "{name}");
+    }
+}
+
 const DEPLOYER: &str = "deployer";
 
 fn inst(name: &str) -> timber_seams::InstallationName {
@@ -2097,4 +2158,184 @@ fn a_channels_checks_as_last_fetched_are_shown_with_when_and_the_landings_words(
         checks.checks[0].to_string(),
         "check cli:test-tools passed by forge"
     );
+}
+
+// The versions part alone, as another tool on the host is answered it
+
+/// The versions part alone is the one the whole of status holds, over one
+/// binding: each version with its notes and what runs it.
+#[test]
+fn published_alone_is_the_part_the_whole_of_status_holds() {
+    let world = World::new();
+    let [_, (newer, index)] = running(&world, &["production"]);
+    reported_converged(
+        &world,
+        DEPLOYER,
+        ("production", &stable()),
+        (newer.as_str(), &index),
+        ("2026-12-05T14:02:11Z", ELEVEN),
+    );
+    let noted = published(&world).0;
+    let whole = asked(&world, &ask(&world));
+    let alone =
+        timber_core::published_versions(&world.fakes.seams(), &world.history(), &ask(&world));
+    assert_eq!(alone, whole.published);
+    assert_eq!(
+        runs_of(&whole, &newer),
+        Some(Ok(vec![runs_on(
+            "production",
+            "2026-12-05T14:02:11Z",
+            ELEVEN
+        )]))
+    );
+    let shown = alone.unwrap().components.remove(0).versions;
+    let shown = shown.iter().find(|s| s.entry.version == noted).unwrap();
+    assert!(matches!(shown.notes, Some(Ok(_))), "{shown:?}");
+}
+
+/// A landing that cannot be read is what runs each version, and leaves each
+/// version's notes answered.
+#[test]
+fn published_alone_answers_the_notes_where_the_landing_cannot_be_read() {
+    let world = World::new();
+    published(&world);
+    let words = "fatal: unable to access 'https://example.com/o/r.git/'";
+    world.fakes.landing.fault(
+        LandingOp::Landed,
+        Fault::Unreadable(words.into()),
+        Times::Once,
+    );
+    let alone =
+        timber_core::published_versions(&world.fakes.seams(), &world.history(), &ask(&world));
+    let shown = alone.unwrap().components.remove(0).versions.remove(0);
+    assert!(matches!(shown.notes, Some(Ok(_))), "{shown:?}");
+    let Some(Err(SeamError::Unreadable(u))) = shown.runs else {
+        panic!("a landing that cannot be read answered {:?}", shown.runs)
+    };
+    assert_eq!(u.said.as_deref(), Some(words));
+}
+
+/// Where nothing can render them, the publishes carry one answer as their
+/// notes, where they name any, and as what runs them, and never absent.
+#[test]
+fn published_unrendered_carries_one_answer_and_never_an_absent_one() {
+    let world = World::new();
+    kept(&world, entry("lib", "0.1.0", world.start.as_str()));
+    let (version, _) = published(&world);
+    let not = SeamError::absent(&Source::new(Seam::Host, "serve"), "checkout of o/r");
+    let answer = timber_core::versions::unrendered(&world.fakes.drive_store, &not).unwrap();
+    let [before, noted] = &answer.components[0].versions[..] else {
+        panic!("{answer:?}")
+    };
+    assert_eq!(before.notes, None, "a publish that names no notes");
+    assert_eq!(noted.entry.version, version);
+    let notes = noted.notes.clone().unwrap().unwrap_err();
+    for (what, answered) in [
+        (format!("the notes of lib {version}"), notes),
+        (
+            format!("what runs lib {version}"),
+            noted.runs.clone().unwrap().unwrap_err(),
+        ),
+        (
+            "what runs lib 0.1.0".into(),
+            before.runs.clone().unwrap().unwrap_err(),
+        ),
+    ] {
+        let SeamError::Unreadable(u) = answered else {
+            panic!("{what} answered {answered:?}")
+        };
+        assert_eq!(u.what, what);
+        assert_eq!(u.said, Some(not.to_string()));
+    }
+}
+
+// Requirement: An older policy is read without the keys that timber does
+// not know
+
+/// `srv` one version behind `stable`: the notes of the version between are
+/// rendered under that version's own policy, read without its unknown key,
+/// and status names the key once.
+#[test]
+fn unknown_key_version_between_shows_its_notes_and_is_named() {
+    let world = World::new();
+    let revisions = released(&world, &["0.2.0", "0.3.0", "0.4.0"]);
+    let keys = world::misspelled(&world.fakes.policy, &revisions[1]);
+    let answer = behind(&world, &["0.2.0", "0.4.0"], "0.2.0");
+    let between = between_of(&answer);
+    assert_eq!(between.versions.len(), 2, "{between:?}");
+    for version in &between.versions {
+        assert!(version.notes.is_ok(), "{version:?}");
+    }
+    assert_eq!(answer.unknown_keys, keys);
+    let json = serde_json::to_value(&answer).unwrap();
+    assert_eq!(json["unknown_keys"][0]["key"], "aprovers", "{json}");
+}
+
+/// A head whose policy holds such a key leaves the channels and the
+/// installations unreadable, and names no key it was read without.
+#[test]
+fn unknown_key_version_at_the_head_leaves_the_channels_unreadable() {
+    let world = World::new();
+    declare(&world, &stable(), None);
+    world::misspelled(&world.fakes.policy, &world.head);
+    let answer = asked(&world, &ask(&world));
+    assert!(matches!(answer.channels, Err(SeamError::Unreadable(_))));
+    assert!(matches!(
+        answer.installations,
+        Err(SeamError::Unreadable(_))
+    ));
+    assert_eq!(answer.unknown_keys, []);
+}
+
+// Requirement: A time in a claim reads as text or as seconds
+
+/// The JSON answers that print a claim's moment, status's whole and an
+/// installation's newest report, over a chain and a report signed in
+/// `form`. Each envelope's digest, which its form changes, is replaced by
+/// the envelope's place.
+fn printed_over(form: Form) -> (serde_json::Value, serde_json::Value) {
+    signed_in(form, || {
+        let world = World::new();
+        let [_, (newer, index)] = running(&world, &["srv"]);
+        let report = reported_converged(
+            &world,
+            DEPLOYER,
+            ("srv", &stable()),
+            (newer.as_str(), &index),
+            ("2026-12-05T14:02:11Z", ELEVEN),
+        );
+        let chain = world.fakes.drive_store.chain(&stable()).unwrap();
+        let envelopes: Vec<Envelope> = chain.claims.into_iter().chain([report]).collect();
+        let placed = |answer: serde_json::Value| -> serde_json::Value {
+            let mut text = answer.to_string();
+            for (at, envelope) in envelopes.iter().enumerate() {
+                text = text.replace(envelope.digest().as_str(), &format!("envelope {at}"));
+            }
+            serde_json::from_str(&text).unwrap()
+        };
+        let newest = timber_core::newest(
+            &world.fakes.seams(),
+            &inst("srv"),
+            &ComponentName::new("lib"),
+            &[deployer()],
+        );
+        (
+            placed(serde_json::to_value(asked(&world, &ask(&world))).unwrap()),
+            placed(timber_core::answer_json(&newest)),
+        )
+    })
+}
+
+#[test]
+fn claim_form_changes_no_json_answer_that_prints_a_claims_moment() {
+    let (status, newest) = printed_over(Form::Before);
+    let head = &status["channels"]["value"]["channels"][0]["at"]["value"]["head"];
+    assert_eq!(head["at"], AT + 1, "{status}");
+    assert_eq!(head["predecessor"], "envelope 0", "{status}");
+    assert_eq!(
+        newest["value"]["newest"]["report"]["at"], ELEVEN,
+        "{newest}"
+    );
+
+    assert_eq!(printed_over(Form::Stays), (status, newest));
 }

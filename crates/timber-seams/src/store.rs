@@ -8,8 +8,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    BuildId, Digest, Ecosystem, EcosystemName, Envelope, Held, Manifest, Name, SeamResult, Source,
-    Version,
+    BuildId, Digest, Ecosystem, EcosystemName, Envelope, Held, Manifest, Name, RepositoryName,
+    SeamResult, Source, Version,
 };
 
 /// What a put answers: the digest the store holds what it was given
@@ -41,6 +41,15 @@ pub trait Store {
     /// An artifact's manifest, or an index's, held under the digest the
     /// store names it by thereafter.
     fn put_artifact(&self, manifest: &Manifest) -> SeamResult<Put>;
+
+    /// `manifest`, read from a store that holds it under `digest`, held
+    /// here under that digest: in a form the store writes or reads whose
+    /// bytes have it, answered as [`Store::put_artifact`] answers. Where
+    /// no such form has it, refused naming both digests, with nothing
+    /// written (bytes-are-written-only-under-their-own-digest). It has no
+    /// default, so a store that passes its operations on to another passes
+    /// this one on too.
+    fn put_copy(&self, manifest: &Manifest, digest: &Digest) -> SeamResult<Put>;
 
     /// `attestation` held beside `subject`, readable by
     /// [`Store::claims_of`], answering the attestation's own digest;
@@ -103,4 +112,10 @@ pub trait Stores {
     /// making nothing; unreadable naming it where it names no store this
     /// opener binds.
     fn open(&self, store: &Source) -> SeamResult<Box<dyn Store>>;
+
+    /// The store `store` names, opened as [`Stores::open`] opens it but
+    /// for `repository` in place of the checkout's own, so a version of
+    /// another repository is read where that one put it
+    /// (each-version-carries-the-path-of-what-caused-it).
+    fn open_for(&self, store: &Source, repository: &RepositoryName) -> SeamResult<Box<dyn Store>>;
 }
