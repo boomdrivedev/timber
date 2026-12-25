@@ -2,7 +2,7 @@
   "answer": "ok",
   "value": {
     "branch": "main",
-    "asked_at": 1793000100,
+    "asked_at": "2026-10-26T07:35:00Z",
     "channels": {
       "answer": "ok",
       "value": {
@@ -19,15 +19,17 @@
         "waiting": 1,
         "last_error": {
           "words": "dial tcp: connection refused",
-          "at": 1792999000
+          "failed_at": "2026-10-26T07:16:40Z"
         },
         "token_refusal": "the token has expired",
         "push_refusal": null
       }
     },
     "installations": {
-      "answer": "unreadable",
-      "unreadable": {
+      "error": {
+        "kind": "unreadable",
+        "message": "the target (kubernetes, prod) could not read the installations of agentplot/gamma\nUnauthorized\n",
+        "next": [],
         "source": {
           "seam": "target",
           "profile": "kubernetes, prod"
