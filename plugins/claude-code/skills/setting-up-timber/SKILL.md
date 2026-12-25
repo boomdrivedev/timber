@@ -202,7 +202,16 @@ credentials = "value"            # or "path", of a file in memory
 credential = "TRACKER_TOKEN"     # the variable that holds the key
 ```
 
-The program is run as written, with no shell, in the checkout. It reads the
+`deployments` in `[integrations.github]` shows each deploy on GitHub as a
+deployment of the version's tag, and needs no definition. In a job it takes
+the job's own token, so write the workflow again with `timber init actions
+--force` in the same change. A host's deploy needs a `credential`, a token with
+GitHub's Deployments permission. GitHub shows only an installation whose
+`address` has a public host. Name the others in `only` where one of them is
+behind a sign-in, since timber cannot see that.
+
+A `[adapters.<name>.tells.deployment]` program is run as written, with no
+shell, in the checkout. It reads the
 deploy from `TIMBER_STATE` (`started`, `succeeded` or `failed`),
 `TIMBER_INSTALLATION`, `TIMBER_CHANNEL`, `TIMBER_VERSION`, `TIMBER_DRIVE`,
 `TIMBER_ADDRESS`, `TIMBER_RUN` and `TIMBER_WHY`, each unset where it has no
@@ -391,7 +400,8 @@ installation's GitHub environment, and the drive from the variable <!-- boom: al
 `TIMBER_DRIVE`. A change of `sign_in` changes the workflow, so write it
 again in the same change. A GitHub release's credential in the job is the
 job's own token: `TIMBER_GITHUB_TOKEN`, one line for every release that
-names no `credential`, or the name that a table gives. The places and their values are the operator's.
+names no `credential`, or the name that a table gives. The same line tells
+GitHub of each deploy, where `[integrations.github]` names `deployments`. The places and their values are the operator's.
 
 ## 7. The registry
 

@@ -6,8 +6,9 @@ description: Set up where a timber repository's deploys keep their keys. Use whe
 # Setting up each installation's place
 
 An installation is one place a repository deploys to. Its keys, the
-credentials its target names, are in one **place** at a secrets provider: a
-vault, a project or a path. A deploy opens its place with a **sign-in**. A
+credentials its target names and the key of each tool that is told of its
+deploys, are in one **place** at a secrets provider: a vault, a project or a
+path. A deploy opens its place with a **sign-in**. A
 person makes both, once, and `timber init` does the rest.
 
 ## Never take a secret into the conversation
@@ -39,8 +40,8 @@ person makes both, once, and `timber init` does the rest.
    `sign_in` is `[]` for a provider that opens with none. Each credential a
    target names is a key's name: letters, digits and `_`, not beginning
    with a digit.
-3. Make one place for each installation whose target names a credential,
-   under its filled name. Show the person each command that makes something
+3. Make one place for each installation that has a key, under its filled
+   name. Show the person each command that makes something
    at their provider, and run it once they agree.
 4. Have the person make a sign-in for each place that reads **that place
    alone**. timber cannot tell one that reads more.

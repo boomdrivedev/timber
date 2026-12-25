@@ -1451,6 +1451,46 @@ a table that names both is refused. A release's table takes `files` alone. A
 definition of a host's or a repository's that names
 `code = "github_release"` names the setting `files`.
 
+### Deployments on GitHub
+
+GitHub shows each deploy of the repository's installations once the policy
+turns that on:
+
+```toml
+[integrations.github]
+deployments = true                 # or { only = ["site/production"] }
+credential = "GITHUB_DEPLOYS"      # only where a host or a person deploys
+```
+
+Each deploy is one deployment of the version's tag, under the name
+`<component>-<installation>`, such as `site-production`. It is in progress
+once the deploy started; then it is a success, with a link to the
+installation's `address`, or a failure, with the first 140 characters of why.
+In GitHub Actions each links to the run. Once a deploy succeeded, the earlier
+ones of the same installation and channel are inactive. timber leaves each
+deployment that another tool made.
+
+GitHub shows only an installation that anyone can open: one whose
+[`address`](#an-installations-address) has a public host. One with no
+address is left out, and so is one whose host is a single label, a private
+IP address, or a name that ends in `localhost`, `local`, `internal`, `test` or
+`home.arpa`. The run says which it left out and why. timber cannot see that an
+address is behind a sign-in, so leave such an installation out yourself: name
+the others in `only`.
+
+In a GitHub Actions job, timber uses the job's own token, whatever
+`credential` says. Run `timber init actions --force`, and land the workflow in
+the same change: it adds the line that hands the token over. Without that
+line the deploy goes on, and the run says that GitHub was not told.
+
+On any other machine the token is the key that `credential` names, in the
+installation's place. It needs GitHub's **Deployments** permission, read and
+write, on this repository. A token without it changes no deploy: the run
+prints GitHub's own words.
+
+A run that is killed leaves its deployment in progress, until the next deploy
+of that installation and channel succeeds.
+
 ### The release and its settings
 
 The GitHub release target, `github_release`, makes or updates the

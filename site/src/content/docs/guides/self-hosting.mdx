@@ -1744,7 +1744,7 @@ workflow runs on, `main` where it is left out. Every other command reads
 the policy as the branch landed it. The file is one job
 whose one step is timber's action, and no other step. The same policy
 writes the same bytes, naming no revision, host, drive or installation,
-and no credential but a GitHub release's. For a policy declaring the one component `flake`, the
+and no credential but the job's own token. For a policy declaring the one component `flake`, the
 channel pattern `alpha/*` moved by each `bolt/*`, `[secrets]` with
 `sign_in = ["service_account_token"]`, and the installation
 `cache-darwin` applied by `ci = "github-actions"`, whose Nix cache table
@@ -1858,8 +1858,8 @@ It is handed the address of the place that holds them and each sign-in that
 opens it, and the apply reads each key from there (see
 [each installation's credentials](#each-installations-credentials)).
 `timber init actions` names each installation applied by
-`ci = "github-actions"`, with each credential its target's table names,
-and prints no value:
+`ci = "github-actions"`, with each credential that its target's table names
+and the key of each tool that is told of its deploys, and prints no value:
 
 ```console
 $ timber init actions
@@ -1895,7 +1895,20 @@ to the token. The command says so:
   github of cli: TIMBER_GITHUB_TOKEN is the job's own token, which no place holds
 ```
 
-So the first release of a repository changes the file, and so does the
+The same line lets timber show each deploy as a deployment on GitHub, where
+the policy turns that on:
+
+```toml
+[integrations.github]
+deployments = true
+```
+
+The job tells GitHub with its own token, which its `deployments: write` lets
+do so, whatever `credential` the table names
+([what GitHub shows](/guides/integrations/targets/#deployments-on-github)).
+
+So the first release of a repository changes the file, and so do the first
+`deployments` of GitHub and the
 move of a table that named a `credential` under `[installations]`
 ([how to move it](/guides/integrations/targets/#from-the-table-under-installations)):
 run `timber init actions --force` in the same change.
@@ -1916,8 +1929,10 @@ differs, what it holds and what timber writes there;
 
 ### Each installation's place
 
-An installation's keys, the credentials its target names, are in one place
-at a provider: a vault, a project or a path. A person makes each place and
+An installation's keys are the credentials that its target names and the
+`credential` of each integration that is told of its deploys. A credential
+that is the job's own token is none of them. They are in one place at a
+provider: a vault, a project or a path. A person makes each place and
 the sign-in that reads it, once. The policy says where the places are:
 
 ```toml
@@ -1944,8 +1959,8 @@ Bitwarden Secrets Manager, Vault and AWS Secrets Manager.
 Once the policy lands, a person signs in to the provider and runs `timber
 init` in the checkout, at a terminal. It covers each installation of the
 policy at `main`'s landed head, and does only what is missing, so it is run
-again after any change of the policy. For an installation whose target
-names a credential, each one its key, it does this in order:
+again after any change of the policy. For an installation that has a key, it
+does this in order:
 
 1. It reads through SecretSpec, by the person's own session, which keys the
    place holds. Where it cannot read the place it does nothing more for
@@ -1988,8 +2003,8 @@ sign-in goes to the repository's GitHub environment {/* boom: allow environment 
 default branch alone. It holds each sign-in as the secret
 `TIMBER_SIGN_IN_<NAME>`, such as `TIMBER_SIGN_IN_SERVICE_ACCOUNT_TOKEN`; the
 address in the variable `SECRETSPEC_PROVIDER`; and timber's mark, the
-variable `TIMBER_INSTALLATION`. An installation whose target names no key,
-or only the job's own token, has one with its mark alone. The reviewers and
+variable `TIMBER_INSTALLATION`. An installation with no key, or with only the
+job's own token, has one with its mark alone. The reviewers and
 the wait that a person sets there stay. A marked one that no installation
 of the policy needs is removed, and the keys at the provider are left.
 Where the repository has no variable `TIMBER_DRIVE`, the command sets it to
@@ -2007,7 +2022,9 @@ kept. So a change of the policy alone never sends a sign-in to another
 server. The refusal names both addresses. Check the policy's, then run
 `timber init`: on a machine signed in to GitHub for a deploy in GitHub
 Actions, and on the host itself for a deploy it runs. A policy with no
-`[secrets]` is refused too, naming the table.
+`[secrets]` is refused too, naming the table. The key of a tool that is told
+of the deploy stops no apply: where it cannot be read, the deploy goes on, and
+the run names the tool that it did not tell.
 
 **Changing the provider.** Make the places at the new one, change the two
 lines of `[secrets]`, land them, then run `timber init` where each deploy
@@ -2021,7 +2038,7 @@ sign-in on GitHub that `sign_in` no longer names.
 **What it refuses.** Each is one installation's answer, and the others are
 set up:
 
-- An installation whose target names a key, where the policy holds no
+- An installation that has a key, where the policy holds no
   `[secrets]`.
 - A GitHub environment of the installation's joined name without timber's {/* boom: allow environment */}
   mark, which it never changes: delete it, or set its `TIMBER_INSTALLATION`
