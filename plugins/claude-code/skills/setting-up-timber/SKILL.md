@@ -158,6 +158,32 @@ folder = "site"
 credentials = { CLOUDFLARE_API_TOKEN = "CF_STAGING" }
 ```
 
+**`[integrations.<name>]`.** A tool that the repository turns on by its
+name, with a table for each component that has releases there. timber gives
+one, `github`: a GitHub release of each version that the channel takes
+(`a-repository-turns-on-named-integrations-each-an-adapter-that-tells-a-tool-of-its-versions-and-deploys`).
+Write this table, and not a `target.github_release` under
+`[installations]`, which still reads for the repositories that have one.
+
+```toml
+[integrations.github.releases.api]
+channel = "stable"
+files = ["api-x86_64-linux.tar.gz"]
+```
+
+`[integrations.<name>.releases.<component>]` is the installation `<name>` of
+`<component>`, and `<component>` is `repository` where none is declared. It
+holds the keys of an installation but `target`, and beside them the settings
+of the release: for GitHub, `files`, the outputs that it carries, `draft` and
+`credential`. GitHub Actions runs it with the job's own token,
+`TIMBER_GITHUB_TOKEN`, so it names no `runs` and no `credential`; one that a
+host runs, by `runs = { kind = "<kind>" }`, names its `credential`.
+`[integrations.<name>]` itself is optional: `on = false` turns the tool off
+and keeps its tables, `adapter` names the tool where `<name>` does not,
+`runs` is what runs its releases, and any setting of a release there is
+taken by each release that does not name it. A `channel` or a `credential`
+there is refused, since a release's table holds its own.
+
 **`[adapters.<name>]`.** The repository's own definition of an adapter:
 the program the apply runs, as a list of runs with no shell, its
 `settings`, its credentials and how to read what runs. timber gives its
@@ -165,7 +191,10 @@ own adapters, such as `github_release`, `cloudflare_workers`,
 `nix_cache` and `alchemy`, and a repository defines one only for a
 system those do not meet. An installation names an adapter and its
 settings, never a command line
-(`timber-meets-each-system-through-an-adapter`).
+(`timber-meets-each-system-through-an-adapter`). A definition with
+`release`, the adapter that each release of an integration installs, is
+an integration's: it holds `release` and, where it gives them, `runs`, what
+runs a release where no table says, and no installation's target names it.
 
 **`[secrets]`.** `store`, the address of each installation's place of keys,
 with `{installation}` in it for `<component>-<installation>`, and
@@ -334,8 +363,9 @@ address from the variable `SECRETSPEC_PROVIDER` and each name in `sign_in`
 from the secret `TIMBER_SIGN_IN_<NAME>`, which `timber init` puts in the
 installation's GitHub environment, and the drive from the variable <!-- boom: allow environment -->
 `TIMBER_DRIVE`. A change of `sign_in` changes the workflow, so write it
-again in the same change. A `github_release` target's credential in the
-job is the job's own token. The places and their values are the operator's.
+again in the same change. A GitHub release's credential in the job is the
+job's own token: `TIMBER_GITHUB_TOKEN`, one line for every release that
+names no `credential`, or the name that a table gives. The places and their values are the operator's.
 
 ## 7. The registry
 

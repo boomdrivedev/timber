@@ -208,7 +208,7 @@ credential has nowhere in the repository's file to sit (45).
 
 A version carries the outputs that the policy named when its landing was
 judged, so an apply reads each setting that names an output, such as a
-GitHub release's `assets` or Dash0's `dashboards`, at the revision whose
+GitHub release's `files` or Dash0's `dashboards`, at the revision whose
 gate judged that landing. It reads every other setting, a credential's
 name or an address among them, at the governed branch's landed head.
 
@@ -338,6 +338,10 @@ setting's type, and the default of a string or an output may name
 `{{component}}` and `{{installation}}`. A placeholder names a string
 setting or an output setting alone; a boolean or a list of outputs goes
 into no argument, and is read by timber's code.
+
+A list may bear the name of a placeholder that timber gives, as
+`github_release`'s `files` does, since it fills none; a string or an output
+may not.
 
 Give a setting that names one output the type `output`:
 
@@ -513,6 +517,40 @@ where its read finds it; an apply hands it `TIMBER_INDEX` and
 A definition with no `read` holds no marker: current and report answer
 unread, saying the adapter reads nothing of what runs, and every apply
 runs its runs again (119).
+
+### An integration's definition
+
+A definition with `release` is an integration's adapter, and no target's.
+timber gives one, `github`:
+
+```toml
+[adapters.github]
+release = "github_release"
+runs = { ci = "github-actions" }
+```
+
+`release` is the adapter that each release of an integration installs, and
+`runs` is what runs a release where neither its table nor its integration
+says. It holds no other key. A repository that writes a tool's own
+definition can so turn that tool on by name:
+
+```toml
+[adapters.tracker]                 # the integration's adapter
+release = "tracker_version"
+
+[adapters.tracker_version]         # the target that each release installs
+credentials = "value"
+apply = [["tracker", "add-version", "{{component}}", "{{version}}"]]
+
+[integrations.tracker.releases.cli]
+channel = "stable"
+runs = { ci = "github-actions" }
+credentials = { TRACKER_TOKEN = "TRACKER" }
+```
+
+The repository's `[adapters.<name>]` stands over timber's own whole. A
+host's file defines none, since every reader of the policy reads what an
+integration declares, and none has that file: `release` there is refused.
 
 ### Timber's code
 
@@ -1119,7 +1157,7 @@ others:
 |---|---|
 | `api` | the address of Dash0's API, `https://` and a host, since the token is sent there |
 | `dataset` | the dataset's identifier: no whitespace, no `/`, not beginning `-` |
-| `credential` | the SecretSpec name, in the installation's store, of a token that may write the dataset |
+| `credential` | optional where `github-actions` runs the release, the job's own token by the name `TIMBER_GITHUB_TOKEN` where it is not written; required elsewhere: the SecretSpec name, in the installation's store, of a token that may write the dataset |
 | `dashboards` | one or more of the component's outputs whose files are dashboard files, each once |
 
 ```toml
@@ -1244,13 +1282,117 @@ remove there.
 
 ## A GitHub release
 
+A repository turns GitHub's releases on in `.config/timber.toml`, by the
+name `github`, with one table for each component that has releases:
+
+```toml
+[integrations.github.releases.cli]
+channel = "stable"
+files = ["cli-x86_64-linux.tar.gz", "cli-aarch64-darwin.tar.gz"]
+```
+
+Each version that `stable` of `cli` takes then has a GitHub release, made
+in GitHub Actions with the job's own token, that carries those files. After
+you add the table, run `timber init actions --force`, and land the workflow
+in the same change.
+
+### The integration's tables
+
+A table `[integrations.<name>.releases.<component>]` is the installation
+`<name>` of `<component>`, here `cli/github`, as though `[installations]`
+declared it: `timber status` lists it, and `timber apply github --component
+cli` applies it again. In a repository that declares no component,
+`<component>` is `repository`.
+
+The table holds:
+
+- each key of an installation but `target`: `channel`, `policy`,
+  `approvers`, `after`, `require`, `runs` and the others, with the meaning
+  that they have under `[installations]`;
+- each setting of the adapter that makes the release: for GitHub,
+  `files`, `draft` and `credential`, [below](#the-release-and-its-settings).
+
+The integration's own table, `[integrations.<name>]`, is optional. It holds:
+
+| key | what |
+|---|---|
+| `on` | optional, `true` where it is not written; `false` turns the integration off and keeps its tables |
+| `adapter` | optional, `<name>` where it is not written: the adapter that defines the tool, so one tool can be turned on twice under two names |
+| `runs` | optional: what runs each of its releases that names no `runs`; for `github`, `{ ci = "github-actions" }` where neither names one |
+| any setting of a release | taken by each of its releases that does not name that setting |
+
+So a second table of one tool, whose release a host makes with a token of
+its own, is:
+
+```toml
+[integrations.mirror]
+adapter = "github"
+runs = { kind = "timber/apply" }
+
+[integrations.mirror.releases.cli]
+channel = "beta"
+credential = "MIRROR_RELEASES"
+```
+
+A release that `github-actions` runs needs no `credential`: it takes the
+job's own token, as `TIMBER_GITHUB_TOKEN`. A release that a host runs names
+its `credential`, a key that the installation's place holds, since no job
+gives it a token.
+
+To turn an integration off, write `on = false`. It then declares no
+installation. A signer's `installations`, a channel's `followers_see`, an
+`after` or a `require` that still names one of its releases is refused, and
+the words say that the integration is off.
+
+timber refuses these, naming the table and the key:
+
+- a key of an installation, such as `channel`, in `[integrations.<name>]`,
+  since a release's table holds it;
+- `credential` or `credentials` in `[integrations.<name>]`, since a
+  release's table names its own;
+- `deployments` in `[integrations.<name>]`, since no adapter tells a tool of
+  a deploy;
+- a setting in `[integrations.<name>]` that has no release to take it;
+- `target` in a release's table, since the integration's adapter gives it;
+- a component that the file does not declare, and an adapter that neither
+  timber nor the repository defines;
+- a release whose name an `[installations]` table of the same component has.
+
+### From the table under `[installations]`
+
+A GitHub release was an installation with a target of its own before, and
+that table still reads:
+
+```toml
+[installations.cli.github]
+channel = "stable"
+runs = { ci = "github-actions" }
+target.github_release = { credential = "CLI_RELEASES", assets = ["cli-x86_64-linux.tar.gz"] }
+```
+
+To move a repository from it:
+
+1. Name the table `[integrations.github.releases.cli]`. Its installation
+   keeps its name, so its reports go on.
+2. Write `files` for `assets`, in the table itself and not under `target`.
+3. Remove `runs` and `credential`, where `github-actions` runs it.
+4. Run `timber init actions --force`, and land both files in one change.
+
+The setting `files` was named `assets`. Under `[installations]`, `assets`
+reads as `files`, unless the repository defines `github_release` itself, and
+a table that names both is refused. A release's table takes `files` alone. A
+definition of a host's or a repository's that names
+`code = "github_release"` names the setting `files`.
+
+### The release and its settings
+
 The GitHub release target, `github_release`, makes or updates the
 GitHub release of a version's tag in the checkout's repository on
 github.com, with [`gh`](https://cli.github.com), GitHub's own CLI. The
 release's text is the version's notes, and its assets are the outputs
-the installation's table names (C.12, 134). A repository whose releases
+the release's table names (C.12, 134). A repository whose releases
 carry its binaries declares each binary as an output, packed by the
-file projection as any file is, and an installation that follows the
+file projection as any file is, and a release that follows the
 channel the authors promote releases to.
 
 `github_release` is a definition timber ships, read and bound as any
@@ -1271,32 +1413,31 @@ drop = ["GH_*", "GITHUB_*"]
 env = { GH_CONFIG_DIR = "{{scratch}}", GH_PROMPT_DISABLED = "1", GH_NO_UPDATE_NOTIFIER = "1" }
 
 [adapters.github_release.settings]
-assets = { type = "outputs" }
+files = { type = "outputs", default = [] }
 draft = { type = "boolean", default = false }
 
 # … and under [adapters.github_release.runs], each run of gh by its role
 ```
 
-The installation's `github_release` table names three keys, two of them
-required, and no others:
+The target reads three settings, and no others:
 
 | key | what |
 |---|---|
 | `credential` | the SecretSpec name of a token that may write the repository's releases: in a job, a variable that holds the job's own token, and elsewhere, a key that the installation's place holds |
-| `assets` | the component's outputs the release carries, each once, `[]` for a release of notes alone |
+| `files` | optional, `[]` where it is not written, for a release of notes alone; the component's outputs the release carries, each once |
 | `draft` | optional, `false` where it is not written; `true` for a GitHub Action's release, which an apply leaves a draft for a person to publish (see [An Action's release](#an-actions-release)) |
 
 ```toml
-[installations.flume.github]
+[integrations.github.releases.flume]
 channel = "stable"
-target.github_release = { credential = "FLUME_RELEASES", assets = ["flume-aarch64-darwin.tar.gz", "flume-aarch64-linux.tar.gz", "flume-x86_64-linux.tar.gz"] }
+files = ["flume-aarch64-darwin.tar.gz", "flume-aarch64-linux.tar.gz", "flume-x86_64-linux.tar.gz"]
 ```
 
 Each asset is the output's file, uploaded under the output's name, so a
 release that carries `flume-x86_64-linux.tar.gz` names its output so.
 An asset's name is letters, digits, `.`, `-` and `_`, neither beginning
 nor ending with `.`, since GitHub renames any other, and a later apply
-finds each asset by the name it asked for. Any other key, a key
+finds each asset by the name it asked for. Any other key, a required key
 missing, or one of another form is unreadable at every operation,
 naming the installation, the key and the three the table reads, and
 nothing runs. There is no key for a token, a path, a host or a
@@ -1306,7 +1447,7 @@ repository (45).
 
 In a GitHub Actions job the token is the job's own. The workflow
 `timber init actions` writes sets it in the variable the table's
-`credential` names, `FLUME_RELEASES` above. The apply reads it there and
+`credential` names, or in `TIMBER_GITHUB_TOKEN` where it names none. The apply reads it there and
 not through SecretSpec, so it needs no `[secrets]`, and no report names a
 fingerprint of it. Where a kind runs the installation, its place holds a
 token under that name. An installation run by `ci = "github-actions"` is
@@ -1316,7 +1457,7 @@ gives that token to a job.
 `gh` reads no token file, so the definition hands the credential by
 value in `GH_TOKEN`: its trailing whitespace trimmed, to the runs of
 `gh` of current, apply and report alone, in no argument, no answer and
-no file (64). `gh` never sees the variable `FLUME_RELEASES`. Where the
+no file (64). `gh` never sees the variable `TIMBER_GITHUB_TOKEN`. Where the
 place or the job cannot give the token, the apply is unreadable naming the
 credential and where it was looked for, and nothing runs. desired reads no credential.
 
@@ -1348,7 +1489,7 @@ steps, and stops at the first that fails, answering it:
    files and its notes, the artifact its index names in the ecosystem
    `notes`, each by digest into a folder of the apply's own. An index
    naming no notes, and notes that are not UTF-8, are each refused,
-   naming the version and what it lacks. An output `assets` names of
+   naming the version and what it lacks. An output `files` names of
    which the index names no file stops the apply [before these
    steps](#the-revision-each-setting-is-read-at).
 3. The code refuses an index that names another publishing repository
@@ -1412,7 +1553,7 @@ An apply removes no asset, no release and no tag, and moves no
 version's tag; a table that sets `draft = true` moves `v<major>` alone,
 and deletes it never. A release is one version's, so an asset the
 version does not name was put there by hand or by an apply under an
-earlier `assets`, and it stays. A release's text or title edited by
+earlier `files`, and it stays. A release's text or title edited by
 hand is written back by the next apply.
 
 ### An Action's release
@@ -1423,9 +1564,9 @@ name it by its major version tag, as `uses: <owner>/<action>@v1`. A
 table that sets `draft = true` holds such a release:
 
 ```toml
-[installations.timber-action.marketplace]
+[integrations.github.releases.timber-action]
 channel = "stable"
-target.github_release = { credential = "TIMBER_ACTION_RELEASES", assets = [], draft = true }
+draft = true
 ```
 
 Its apply runs steps 1 to 7 as for any table, then two steps of its own

@@ -1884,12 +1884,21 @@ with an empty `sign_in`, or no `[secrets]`, gets no such line.
 
 A `github_release` target releases in the repository's own GitHub, which
 the job's own token reaches with its `contents: write`, so it needs no
-place. The job sets the credential the table names to that token, a line
-`<NAME>: ${{ github.token }}` after the sign-ins. The command says so:
+place. A release whose table names no `credential`, such as
+`[integrations.github.releases.cli]`, takes that token as
+`TIMBER_GITHUB_TOKEN`: the job has the one line
+`TIMBER_GITHUB_TOKEN: ${{ github.token }}` after the sign-ins, for however
+many releases. Where a table names a `credential`, the job sets that name
+to the token. The command says so:
 
 ```console
-  github: TIMBER_RELEASES is the job's own token, which no place holds
+  github of cli: TIMBER_GITHUB_TOKEN is the job's own token, which no place holds
 ```
+
+So the first release of a repository changes the file, and so does the
+move of a table that named a `credential` under `[installations]`
+([how to move it](/guides/integrations/targets/#from-the-table-under-installations)):
+run `timber init actions --force` in the same change.
 
 Keep no variable `SECRETSPEC_PROVIDER` and no secret `TIMBER_SIGN_IN_*` of
 the whole repository or organization: a job of an installation with none of
