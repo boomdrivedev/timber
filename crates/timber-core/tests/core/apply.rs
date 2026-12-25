@@ -11,8 +11,8 @@ use serde_json::{json, Value};
 use timber_core::{answer_json, apply, Applied, ApplyAsk, PromoteAsk, Published, Reported, To};
 use timber_fakes::form::signed_in;
 use timber_fakes::{
-    Call, DriveStoreOp, FakeTarget, Fault, Form, LandingOp, PolicyOp, SignerOp, StoreOp, TargetOp,
-    Times, ToolsOp,
+    Call, DriveStoreOp, FakeTarget, Fault, Form, LandingOp, PolicyOp, Recording, SignerOp, StoreOp,
+    TargetOp, Times, ToolsOp,
 };
 use timber_seams::{
     channel_name, AgentRules, AppliedBy, Approvers, AskedOf, Audience, Branch, ChannelId,
@@ -20,8 +20,8 @@ use timber_seams::{
     DriveStore, Envelope, Given, Head, Installation, InstallationAddress, InstallationId,
     InstallationName, IntegrationName, MemberId, NamedSigner, Outcome, OutputName, OutputSetting,
     Report, RepositoryName, Required, RequiredClaim, Revision, Root, Running, Seam, SeamError,
-    SeamResult, Seams, Secrets, Signer, SignerId, Source, Store, Stores, Target, TargetProfile,
-    TargetTable, ToolTold, Untold, Verified, Version, Why,
+    SeamResult, Seams, Secrets, Signer, SignerId, Source, Step, Store, Stores, Target,
+    TargetProfile, TargetTable, ToolTold, Untold, Verified, Version, Why,
 };
 
 /// The identity the host signs promotions and its reports as, which the
@@ -3145,7 +3145,7 @@ fn why(world: &World) -> Vec<String> {
 }
 
 /// `started` before the target is asked to apply, and `succeeded` after the
-/// report is attached, each with the deploy.
+/// report is recorded, each with the deploy.
 #[test]
 fn tells_started_before_the_target_and_succeeded_after_the_report() {
     let it = applying_told();
@@ -3158,9 +3158,9 @@ fn tells_started_before_the_target_and_succeeded_after_the_report() {
         .filter(|(_, c)| c.op == TargetOp::Apply)
         .map(|(at, _)| at)
         .collect());
-    let attach = fakes.store.in_order().into_iter();
-    let attach = at(attach
-        .filter(|(_, c)| c.op == StoreOp::Attach)
+    let record = fakes.drive_store.in_order().into_iter();
+    let record = at(record
+        .filter(|(_, c)| c.op == DriveStoreOp::Record)
         .map(|(at, _)| at)
         .collect());
     let tells: Vec<(u64, Value)> = fakes
@@ -3175,7 +3175,7 @@ fn tells_started_before_the_target_and_succeeded_after_the_report() {
     };
     assert_eq!(first["state"]["state"], "started");
     assert_eq!(last["state"]["state"], "succeeded");
-    assert!(*started < apply && apply < attach && attach < *succeeded);
+    assert!(*started < apply && apply < record && record < *succeeded);
     for given in [first, last] {
         let deploy = &given["deploy"];
         assert_eq!(
@@ -3293,7 +3293,7 @@ fn tells_nothing_where_the_version_is_not_judged() {
     assert_eq!(it.world.fakes.tools.calls(), []);
 }
 
-// Requirement: A deploy succeeded once its report is signed
+// Requirement: A deploy succeeded once its report is recorded
 
 /// Applied again, with its report held, there was no deploy.
 #[test]
@@ -3360,7 +3360,7 @@ fn tells_failed_where_the_deploy_signs_no_report() {
     let answer = applied_over(&it.world, &seams, &ask()).unwrap();
     assert!(answer.applied && answer.report.is_err(), "{answer:?}");
     assert_eq!(told(&it.world), ["started", "failed"]);
-    let line = "the deploy ended with no signed report (lib/cache)";
+    let line = "the deploy ended with no recorded report (lib/cache)";
     assert_eq!(why(&it.world), [line]);
 }
 
@@ -3398,38 +3398,237 @@ fn tells_failed_where_the_versions_store_does_not_open_again() {
     assert!(not.to_string().contains(WORDS), "{not}");
     assert_eq!(ops(&it.target), [], "the target was asked");
     assert_eq!(told(&it.world), ["failed"]);
-    let line = "the opening of the version's store was refused (lib/cache)";
+    let line = "the read of the version's store was refused (lib/cache)";
     assert_eq!(why(&it.world), [line]);
 }
 
-/// A report that is signed and recorded, its attach refused, is told as
-/// that, and the apply that attaches it corrects the `failed`; an attach
-/// refused again tells nothing, since the version runs.
+/// The version runs and its report counts once it is recorded, so a refused
+/// attach is told as no failure and is the apply's own answer; the apply
+/// that attaches the same report tells nothing.
 #[test]
-fn tells_failed_where_the_report_is_not_attached_and_succeeded_once_it_is() {
+fn tells_succeeded_once_where_the_store_refuses_the_report() {
     let it = applying_told();
-    let refuse = |times| {
-        let fault = Fault::Refused(WORDS.into());
-        it.world.fakes.store.fault(StoreOp::Attach, fault, times);
-    };
-    refuse(Times::Once);
+    refuses_the_attach(&it);
     let lost = applied(&it.world).unwrap();
-    assert!(lost.applied && lost.report.is_err(), "{lost:?}");
-    assert_eq!(told(&it.world), ["started", "failed"]);
-    let line = "the attach of the signed report was refused (lib/cache)";
-    assert_eq!(why(&it.world), [line]);
-
-    refuse(Times::Once);
-    assert!(applied(&it.world).unwrap().report.is_err());
-    assert_eq!(told(&it.world), ["started", "failed"]);
+    let not = lost.report.unwrap_err().to_string();
+    assert!(lost.applied && not.contains(WORDS), "{not}");
+    assert!(reports_on(&it.world, &it.second).is_empty());
+    assert_eq!(told(&it.world), ["started", "succeeded"]);
 
     let again = applied(&it.world).unwrap();
-    assert!(!again.applied && again.report.is_ok(), "{again:?}");
-    assert_eq!(told(&it.world), ["started", "failed", "succeeded"]);
+    let kept = it.world.fakes.drive_store.reports_recorded();
+    let [kept] = <[_; 1]>::try_from(kept).unwrap();
+    assert_eq!(again.report, Ok(kept.envelope.digest()));
+    assert_eq!(reports_on(&it.world, &it.second), [kept.envelope]);
     assert_eq!(signed(&it.world).len(), 1, "a report was signed twice");
+    assert_eq!(told(&it.world), ["started", "succeeded"]);
+}
 
-    applied(&it.world).unwrap();
-    assert_eq!(told(&it.world), ["started", "failed", "succeeded"]);
+/// The store of `it`'s version refusing its next attach.
+fn refuses_the_attach(it: &Applying) {
+    let fault = Fault::Refused(WORDS.into());
+    let store = &it.world.fakes.store;
+    store.fault(StoreOp::Attach, fault, Times::Once);
+}
+
+/// The step after `step` in the order of an apply, the first after none. It
+/// names each step, so one that is added has its place here, and with it
+/// its row in the table of ends.
+fn step_after(step: Option<Step>) -> Option<Step> {
+    match step {
+        None => Some(Step::Store),
+        Some(Step::Store) => Some(Step::Settings),
+        Some(Step::Settings) => Some(Step::Desired),
+        Some(Step::Desired) => Some(Step::Keys),
+        Some(Step::Keys) => Some(Step::Files),
+        Some(Step::Files) => Some(Step::Apply),
+        Some(Step::Apply) => None,
+    }
+}
+
+/// One end of an apply after its version is judged: what brings it about,
+/// over a world of its own, and each state told, with why it failed.
+struct End {
+    is: &'static str,
+    brought: fn(&Applying, &mut Seams),
+    told: &'static [&'static str],
+    why: Option<&'static str>,
+}
+
+/// `op` of `it`'s target not read, once.
+fn unread(it: &Applying, op: TargetOp) {
+    it.target
+        .fault(op, Fault::Unreadable(WORDS.into()), Times::Once);
+}
+
+/// Every end after the judging, each told as its row says: one for each step
+/// that can stop the apply, and one for each way that its report ends, for a
+/// version just deployed and for one that ran already.
+#[test]
+fn tells_each_end_after_the_judging_by_its_row() {
+    const NONE: &str = "the deploy ended with no recorded report (lib/cache)";
+    let ends = [
+        End {
+            is: "the version's store does not open again",
+            brought: |it, seams| {
+                let inner = it.world.fakes.stores.clone();
+                let opened = Cell::new(false);
+                seams.stores = Box::new(OpensOnce { inner, opened });
+            },
+            told: &["failed"],
+            why: Some("the read of the version's store was refused (lib/cache)"),
+        },
+        End {
+            is: "the settings are not read",
+            brought: |it, _| unread(it, TargetOp::Outputs),
+            told: &["failed"],
+            why: Some("the read of the target's settings did not finish (lib/cache)"),
+        },
+        End {
+            is: "the target does not say what should run",
+            brought: |it, _| unread(it, TargetOp::Desired),
+            told: &["failed"],
+            why: Some("the check of the channel's version did not finish (lib/cache)"),
+        },
+        End {
+            is: "a key lacks",
+            brought: |it, _| keyed(&it.world, &it.target, &["CF_PRODUCTION"], &[]),
+            told: &["failed"],
+            why: Some("the read of the deploy's keys did not finish (lib/cache)"),
+        },
+        End {
+            is: "the version lacks a file",
+            brought: |it, _| {
+                let lacking = cache_of(json!({ "files": ["lib-new"] }));
+                it.target.names_outputs("files", true);
+                let world = &it.world;
+                world.fakes.policy.declares_at(&world.head, lacking);
+            },
+            told: &["failed"],
+            why: Some("the check of the version's files found something missing (lib/cache)"),
+        },
+        End {
+            is: "the target's apply fails",
+            brought: |it, _| unread(it, TargetOp::Apply),
+            told: &["started", "failed"],
+            why: Some("the target's apply did not finish (lib/cache)"),
+        },
+        End {
+            is: "deployed, the target's report not read",
+            brought: |it, _| unread(it, TargetOp::Report),
+            told: &["started", "failed"],
+            why: Some(NONE),
+        },
+        End {
+            is: "deployed, the target's report naming another index",
+            brought: |it, seams| {
+                let inner = it.target.clone();
+                let reports = it.first.clone();
+                let other = ReportsOther { inner, reports };
+                seams.targets.insert(fake(), Box::new(other));
+            },
+            told: &["started", "failed"],
+            why: Some(NONE),
+        },
+        End {
+            is: "deployed, the signer refusing",
+            brought: |it, _| {
+                let fault = Fault::Refused(WORDS.into());
+                let signer = &it.world.fakes.signer;
+                signer.fault(SignerOp::Sign, fault, Times::Once);
+            },
+            told: &["started", "failed"],
+            why: Some(NONE),
+        },
+        End {
+            is: "deployed and signed, the drive store refusing the record",
+            brought: |it, _| {
+                let fault = Fault::Refused(WORDS.into());
+                let drive_store = &it.world.fakes.drive_store;
+                drive_store.fault_recording(Recording::Report, fault, Times::Once);
+            },
+            told: &["started", "failed"],
+            why: Some(NONE),
+        },
+        End {
+            is: "deployed and recorded, the attach refused",
+            brought: |it, _| refuses_the_attach(it),
+            told: &["started", "succeeded"],
+            why: None,
+        },
+        End {
+            is: "deployed, the report attached",
+            brought: |_, _| {},
+            told: &["started", "succeeded"],
+            why: None,
+        },
+        End {
+            is: "running already, a missing report signed",
+            brought: |it, _| runs_the_head(it),
+            told: &["succeeded"],
+            why: None,
+        },
+        End {
+            is: "running already, a missing report recorded and its attach refused",
+            brought: |it, _| {
+                runs_the_head(it);
+                refuses_the_attach(it);
+            },
+            told: &["succeeded"],
+            why: None,
+        },
+        End {
+            is: "running already, its report held",
+            brought: |it, _| drop(applied(&it.world).unwrap()),
+            told: &[],
+            why: None,
+        },
+        End {
+            is: "running already, a recorded report attached",
+            brought: |it, _| {
+                refuses_the_attach(it);
+                applied(&it.world).unwrap();
+            },
+            told: &[],
+            why: None,
+        },
+        End {
+            is: "running already, a recorded report's attach refused again",
+            brought: |it, _| {
+                refuses_the_attach(it);
+                applied(&it.world).unwrap();
+                refuses_the_attach(it);
+            },
+            told: &[],
+            why: None,
+        },
+        End {
+            is: "running already, no report made",
+            brought: |it, _| {
+                runs_the_head(it);
+                unread(it, TargetOp::Report);
+            },
+            told: &[],
+            why: None,
+        },
+    ];
+    let mut step = step_after(None);
+    while let Some(named) = step {
+        let line = format!("{named} ");
+        let has = |end: &End| end.why.is_some_and(|why| why.starts_with(&line));
+        assert!(ends.iter().any(has), "no end is of {named}");
+        step = step_after(step);
+    }
+    for end in ends {
+        let it = applying_told();
+        let mut seams = it.world.fakes.seams();
+        (end.brought)(&it, &mut seams);
+        let (states, whys) = (told(&it.world).len(), why(&it.world).len());
+        let answer = applied_over(&it.world, &seams, &ask());
+        let is = end.is;
+        assert_eq!(told(&it.world)[states..], *end.told, "{is}: {answer:?}");
+        assert_eq!(why(&it.world)[whys..], *end.why.as_slice(), "{is}");
+    }
 }
 
 /// Where the version runs already, a report that cannot be made is no

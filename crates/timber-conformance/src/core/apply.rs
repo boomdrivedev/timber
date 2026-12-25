@@ -24,7 +24,9 @@ use std::rc::Rc;
 
 use serde_json::json;
 use timber_core::{apply, Applied, ApplyAsk, Promoted, Published, To};
-use timber_fakes::{Call, FakeStore, FakeTarget, Fault, StoreOp, TargetOp, Times, ToolsOp};
+use timber_fakes::{
+    Call, DriveStoreOp, FakeStore, FakeTarget, Fault, StoreOp, TargetOp, Times, ToolsOp,
+};
 use timber_seams::{
     AgentRules, AppliedBy, Approvers, AskedOf, Asker, Audience, ChannelId, ChannelName, ClaimKind,
     ComponentName, CredentialName, DeclaredInstallation, Digest, Given, Head, Installation,
@@ -1024,10 +1026,10 @@ fn a_deploy_told_in_order(world: &FakeWorld) {
             all.push((at, "the target's apply".into()));
         }
     }
-    let attached = world.fakes.store.in_order();
-    let attached = attached.iter().rfind(|(_, c)| c.op == StoreOp::Attach);
-    if let Some((at, _)) = attached {
-        all.push((*at, "the report's attach".into()));
+    let recorded = world.fakes.drive_store.in_order();
+    let recorded = recorded.iter().rfind(|(_, c)| c.op == DriveStoreOp::Record);
+    if let Some((at, _)) = recorded {
+        all.push((*at, "the report's record".into()));
     }
     all.sort();
     let order: Vec<&str> = all.iter().map(|(_, what)| what.as_str()).collect();
@@ -1036,7 +1038,7 @@ fn a_deploy_told_in_order(world: &FakeWorld) {
         [
             "\"started\"",
             "the target's apply",
-            "the report's attach",
+            "the report's record",
             "\"succeeded\"",
         ],
         "the deploy was told in another order"

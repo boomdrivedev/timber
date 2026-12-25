@@ -27,7 +27,7 @@ timber tells the tool, and GitHub is the first tool it gives.
   refused by name.
 - `timber apply`, on whatever machine it runs, tells each such tool that the
   deploy started, succeeded or failed. It succeeded only once its report is
-  signed and attached.
+  signed and recorded.
 - timber's own adapter `github` tells GitHub: a deployment of the version's
   tag for each deploy, only for an installation whose address anyone can
   open, with the earlier ones of that installation and channel inactive.

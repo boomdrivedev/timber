@@ -61,19 +61,20 @@ tool, since it knows no version that it may name
 - **WHEN** the head's move is refused for its signer
 - **THEN** no tool is told anything
 
-### Requirement: A deploy succeeded once its report is signed
+### Requirement: A deploy succeeded once its report is recorded
 
-An apply SHALL tell `succeeded` only after its report is signed and
-attached. An apply that finds the version running and its report held SHALL
-tell nothing. One that finds the version running, and signs a report that was
-missing or attaches one that an earlier apply signed, SHALL tell `succeeded`
-(`timbers-forge-entry-names-the-version-it-applied`,
-`timber-records-a-report-before-it-attaches-it`).
+An apply SHALL tell `succeeded` once it signed its report and the drive store
+recorded it, whether or not the store then takes the attach. An apply that
+finds the version running and its report recorded SHALL tell nothing. One
+that finds the version running and records a report that was missing SHALL
+tell `succeeded`
+(`timbers-forge-entry-names-the-version-it-applied@d6d3ced141a1`,
+`timber-records-a-report-before-it-attaches-it@138b591e69d1`).
 
 #### Scenario: After the report
 
 - **WHEN** an apply deploys `1.2.0` and signs its report
-- **THEN** each tool is told `succeeded` after the report is attached
+- **THEN** each tool is told `succeeded` after the report is signed and recorded
 
 #### Scenario: Applied again
 
@@ -85,17 +86,21 @@ missing or attaches one that an earlier apply signed, SHALL tell `succeeded`
 - **WHEN** the installation runs the head already, no report names it, and the apply signs one
 - **THEN** each tool is told `succeeded` alone
 
-#### Scenario: A report attached again
+#### Scenario: A report that the store refuses
 
-- **WHEN** an earlier apply signed and recorded its report, the store refused the attach, and the next apply finds the version running and attaches that report
-- **THEN** each tool is told `succeeded` alone, and no second report is signed
+- **WHEN** an apply deploys `1.2.0` and records its report, and the store refuses the attach
+- **THEN** each tool is told `started` and `succeeded`, once each, and the apply's answer holds the store's words
+
+#### Scenario: A recorded report attached later
+
+- **WHEN** the store refused the attach of a recorded report, and the next apply finds the version running and attaches that report
+- **THEN** no tool is told anything, and no second report is signed
 
 ### Requirement: A deploy that is refused or fails is told as failed
 
 Once its version is judged, an apply that is refused or fails, or that
-deploys and signs or attaches no report, SHALL tell `failed` with why. An
-apply that finds the version running, and does not attach its report, SHALL
-tell nothing.
+deploys and records no report, SHALL tell `failed` with why. An apply that
+finds the version running SHALL tell no `failed`.
 
 #### Scenario: A target that fails
 
@@ -107,26 +112,21 @@ tell nothing.
 - **WHEN** the version is judged, and a key that the target names is not in the installation's place
 - **THEN** each tool is told `failed` and no `started`, with `the read of the deploy's keys did not finish (site/production)`
 
-#### Scenario: No report signed
+#### Scenario: No report recorded
 
-- **WHEN** the target's apply ends, and its report names another index
-- **THEN** each tool is told `failed` with `the deploy ended with no signed report (site/production)`
-
-#### Scenario: A signed report that is not attached
-
-- **WHEN** the target's apply ends, its report is signed and recorded, and the store refuses the attach
-- **THEN** each tool is told `failed` with `the attach of the signed report was refused (site/production)`
+- **WHEN** the target's apply ends, and its report names another index, or the drive store refuses to record the signed report
+- **THEN** each tool is told `failed` with `the deploy ended with no recorded report (site/production)`
 
 #### Scenario: The version's store does not open again
 
 - **WHEN** the version is judged, and its store refuses to be opened after
-- **THEN** each tool is told `failed` and no `started`, with `the opening of the version's store was refused (site/production)`, and the target is asked nothing
+- **THEN** each tool is told `failed` and no `started`, with `the read of the version's store was refused (site/production)`, and the target is asked nothing
 
 ### Requirement: Why a deploy failed is a line of timber's own
 
 The line that is told with `failed` SHALL be one of a closed list, in
 timber's own words, and the same for each tool. It SHALL name the step that
-failed and how it ended, or that no report was signed, and the installation.
+failed and how it ended, or that no report was recorded, and the installation.
 It SHALL hold no command, path, address or word of a program, and no control
 character (`no-tool-repeats-a-secret-or-a-private-name@05fee066a88b`).
 
@@ -144,13 +144,12 @@ character (`no-tool-repeats-a-secret-or-a-private-name@05fee066a88b`).
 
 The line SHALL name a step and an end from these lists. The steps are:
 
-- the opening of the version's store
+- the read of the version's store
 - the read of the target's settings
 - the check of the channel's version
 - the read of the deploy's keys
 - the check of the version's files
 - the target's apply
-- the attach of the signed report
 
 The ends of a step are:
 

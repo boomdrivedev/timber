@@ -55,7 +55,7 @@ impl<'a> Told<'a> {
         self.tell(&DeployState::Started);
     }
 
-    /// The deploy succeeded, its report signed and attached.
+    /// The deploy succeeded, its report signed and recorded.
     pub(crate) fn succeeded(&mut self) {
         self.tell(&DeployState::Succeeded);
     }

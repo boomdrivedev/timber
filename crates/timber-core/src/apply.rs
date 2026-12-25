@@ -60,13 +60,14 @@
 //!
 //! Once the version is judged, apply tells each tool that the policy turned
 //! on for the installation of its deploy: `started` just before the target
-//! is handed the version, `succeeded` once it attached the report, one that
-//! an earlier apply signed among them, and `failed` where it ends any other
-//! way, with the step and how it ended in timber's own words, and none of the
-//! answer's (Failure). Before the judging it tells nothing, since the
-//! version's name is only a claim until then, and where the installation ran
-//! the version already and its report is held there was no deploy to tell of.
-//! No tool changes the deploy, the answer or the report
+//! is handed the version, `succeeded` once it signed and recorded the
+//! report, whether or not the store then takes it
+//! (timber-records-a-report-before-it-attaches-it), and `failed` where it
+//! ends any other way, with the step and how it ended in timber's own words,
+//! and none of the answer's (Failure). Before the judging it tells nothing,
+//! since the version's name is only a claim until then, and where the
+//! installation ran the version already and its report is recorded there was
+//! no deploy to tell of. No tool changes the deploy, the answer or the report
 //! (a-forges-entry-of-a-deploy-decides-nothing).
 
 use std::collections::BTreeMap;
@@ -489,18 +490,18 @@ fn applying(
         },
     );
     let converged = converge(&judged, installation, &mut told);
-    match converged.as_ref().map(|c| (&c.reported, c.already)) {
+    match &converged {
         Err(stopped) => told.failed(stopped.step, &stopped.not),
-        Ok((Err(Unreported::Unsigned(_)), false)) => told.unreported(),
-        Ok((Err(Unreported::Unattached(not)), false)) => told.failed(Step::Attach, not),
-        Ok((Ok(Report { attached: true, .. }), _)) => told.succeeded(),
-        Ok((Ok(_), _) | (Err(_), true)) => {}
+        Ok(Converged { recorded: true, .. }) => told.succeeded(),
+        Ok(Converged { already: false, .. }) => told.unreported(),
+        Ok(Converged { already: true, .. }) => {}
     }
     let Converged {
         installation,
         already,
         current,
         running,
+        recorded: _,
         reported,
     } = converged.map_err(|stopped| stopped.not)?;
 
@@ -510,9 +511,7 @@ fn applying(
         }
         _ => None,
     };
-    let report = reported
-        .map(|report| report.claim)
-        .map_err(Unreported::answer);
+    let report = reported.map(|report| report.claim);
     Ok(Applied {
         installation: installation.name,
         component: component.name.clone(),
@@ -550,13 +549,15 @@ struct Judged<'a> {
 
 /// What the steps after the judging came to: the installation as the target
 /// was handed it, whether it ran the version already, what the target
-/// answered before and after, and the report made of it.
+/// answered before and after, the report made of it, and whether this apply
+/// recorded one, which stands where its attach then fails.
 struct Converged {
     installation: Installation,
     already: bool,
     current: SeamResult<Digest>,
     running: SeamResult<Running>,
-    reported: Result<Report, Unreported>,
+    recorded: bool,
+    reported: SeamResult<Report>,
 }
 
 /// The step that ended an apply after its version was judged, and its
@@ -676,6 +677,7 @@ fn converge(
     // report claim the host makes of it
     // (timber-signs-only-what-its-own-party-observed).
     let running = target.report(installation, &given);
+    let mut recorded = false;
     let reported = reported(
         &Observed {
             judged,
@@ -685,12 +687,14 @@ fn converge(
             credentials: given.fingerprints(),
         },
         &running,
+        &mut recorded,
     );
     Ok(Converged {
         installation: handed.installation,
         already,
         current,
         running,
+        recorded,
         reported,
     })
 }
@@ -707,35 +711,11 @@ struct Observed<'a, 'j> {
     credentials: BTreeMap<CredentialName, Fingerprint>,
 }
 
-/// The report claim an apply answers, whether this apply signed it, and
-/// whether it attached it, its own or one that an earlier apply signed and
-/// recorded; neither where it found it held already.
+/// The report claim an apply answers, and whether this apply signed it, or
+/// found it held already.
 struct Report {
     claim: Digest,
     signed: bool,
-    attached: bool,
-}
-
-/// Why an apply answers no report, with the answer that stopped it.
-enum Unreported {
-    /// No report was signed and recorded.
-    Unsigned(SeamError),
-    /// The report is signed and recorded, and the store did not take it.
-    Unattached(SeamError),
-}
-
-impl Unreported {
-    fn answer(self) -> SeamError {
-        match self {
-            Unreported::Unsigned(not) | Unreported::Unattached(not) => not,
-        }
-    }
-}
-
-impl From<SeamError> for Unreported {
-    fn from(not: SeamError) -> Unreported {
-        Unreported::Unsigned(not)
-    }
 }
 
 /// `ask`'s identity, which signed this apply's report of `installation` of
@@ -771,8 +751,14 @@ fn uncounted(
 /// digest of its newest report where that names the head, nothing signed,
 /// and its answer where it cannot be read. What stops the signer or the
 /// store is the answer, in its own words
-/// (absent-refused-and-unreadable-are-three-answers).
-fn reported(c: &Observed<'_, '_>, running: &SeamResult<Running>) -> Result<Report, Unreported> {
+/// (absent-refused-and-unreadable-are-three-answers). `recorded` is set once
+/// the drive store holds the report that this apply signed, which counts
+/// from then on, whatever its attach answers.
+fn reported(
+    c: &Observed<'_, '_>,
+    running: &SeamResult<Running>,
+    recorded: &mut bool,
+) -> SeamResult<Report> {
     let Judged {
         seams,
         ask,
@@ -792,8 +778,7 @@ fn reported(c: &Observed<'_, '_>, running: &SeamResult<Running>) -> Result<Repor
                 running.digest, index
             ),
             None,
-        )
-        .into());
+        ));
     }
 
     // Where nothing was applied: the newest report, among those that
@@ -815,23 +800,18 @@ fn reported(c: &Observed<'_, '_>, running: &SeamResult<Running>) -> Result<Repor
                     .attached
                     .iter()
                     .find(|r| r.envelope.digest() == counted.newest.claim);
-                let mut attached = false;
                 if let Some(kept) = kept {
                     if !store.claims_of(index)?.contains(&kept.envelope) {
-                        store
-                            .attach(index, &kept.envelope)
-                            .map_err(Unreported::Unattached)?;
-                        attached = true;
+                        store.attach(index, &kept.envelope)?;
                     }
                 }
                 return Ok(Report {
                     claim: counted.newest.claim,
                     signed: false,
-                    attached,
                 });
             }
             Ok(_) | Err(SeamError::Absent(_)) => {}
-            Err(not) => return Err(not.into()),
+            Err(not) => return Err(not),
         }
     }
 
@@ -850,8 +830,7 @@ fn reported(c: &Observed<'_, '_>, running: &SeamResult<Running>) -> Result<Repor
                 &Source::new(Seam::Store, BOUND),
                 format!("{} as an index", index),
                 Some(format!("{} holds no index", index)),
-            )
-            .into())
+            ))
         }
     };
     let claim = Reported {
@@ -883,13 +862,11 @@ fn reported(c: &Observed<'_, '_>, running: &SeamResult<Running>) -> Result<Repor
             index: index.clone(),
             envelope: envelope.clone(),
         }))?;
-    store
-        .attach(index, &envelope)
-        .map_err(Unreported::Unattached)?;
+    *recorded = true;
+    store.attach(index, &envelope)?;
     Ok(Report {
         claim: envelope.digest(),
         signed: true,
-        attached: true,
     })
 }
 

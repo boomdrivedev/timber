@@ -142,15 +142,15 @@ fn deployment_that_failed_says_why_in_140_characters() {
     told(&mut telling, &failed()).unwrap();
     assert_eq!(github.states(), ["FAILURE"]);
     let last = github.statuses(1).pop().unwrap();
-    let line = "the deploy ended with no signed report (site/production)";
+    let line = "the deploy ended with no recorded report (site/production)";
     assert_eq!(last.description.as_deref(), Some(line));
     assert_eq!(last.log_url.as_deref(), Some(RUN));
 
     told(&mut telling, &failed_to(&"é".repeat(200))).unwrap();
     let last = github.statuses(1).pop().unwrap();
     let cut = format!(
-        "the deploy ended with no signed report (site/{}",
-        "é".repeat(95)
+        "the deploy ended with no recorded report (site/{}",
+        "é".repeat(93)
     );
     assert_eq!(last.description, Some(cut));
 }

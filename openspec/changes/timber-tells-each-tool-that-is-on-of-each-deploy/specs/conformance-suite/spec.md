@@ -17,14 +17,14 @@ policy names none, over the fake policy and over the policy file.
 ### Requirement: Telling of a deploy over the fakes
 
 The core's group for apply SHALL hold an apply to telling `started` before
-the target is asked and `succeeded` after the report is attached, to
+the target is asked and `succeeded` after the report is recorded, to
 `failed` where the target fails, and to one answer whether or not a tool
 takes anything.
 
 #### Scenario: A deploy told in order
 
 - **WHEN** an apply deploys to an installation that one tool is told of
-- **THEN** the fakes record `started`, the target's apply, the report's attach and `succeeded`, in that order
+- **THEN** the fakes record `started`, the target's apply, the report's record and `succeeded`, in that order
 
 #### Scenario: A tool that takes nothing
 

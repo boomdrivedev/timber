@@ -95,11 +95,11 @@ pub struct Deploy {
     pub version: Verified,
 }
 
-/// A step of a deploy after its version is judged, by the name that timber
-/// gives it.
+/// A step of a deploy after its version is judged, up to the target's own
+/// apply, by the name that timber gives it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
-    /// The opening of the store that the version's record names.
+    /// The store that the version's record names, opened again.
     Store,
     /// The settings of the target that name outputs.
     Settings,
@@ -111,21 +111,17 @@ pub enum Step {
     Files,
     /// The target's apply.
     Apply,
-    /// The attach of the report, signed and recorded, beside the version's
-    /// index.
-    Attach,
 }
 
 impl fmt::Display for Step {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Step::Store => "the opening of the version's store",
+            Step::Store => "the read of the version's store",
             Step::Settings => "the read of the target's settings",
             Step::Desired => "the check of the channel's version",
             Step::Keys => "the read of the deploy's keys",
             Step::Files => "the check of the version's files",
             Step::Apply => "the target's apply",
-            Step::Attach => "the attach of the signed report",
         })
     }
 }
@@ -167,7 +163,7 @@ impl fmt::Display for End {
 pub struct Failure {
     installation: InstallationId,
     /// The step that failed and how it ended; none where the target's apply
-    /// ended well and no report of it was signed.
+    /// ended well and no report of it was recorded.
     ended: Option<(Step, End)>,
 }
 
@@ -190,7 +186,7 @@ impl Failure {
     }
 
     /// The target's apply to `installation` ended well, and the deploy has no
-    /// signed report.
+    /// recorded report.
     pub fn unreported(installation: &InstallationId) -> Failure {
         Failure {
             installation: installation.clone(),
@@ -205,7 +201,7 @@ impl fmt::Display for Failure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.ended {
             Some((step, end)) => write!(f, "{step} {end}")?,
-            None => f.write_str("the deploy ended with no signed report")?,
+            None => f.write_str("the deploy ended with no recorded report")?,
         }
         let installation = self.installation.to_string();
         write!(f, " ({})", installation.replace(char::is_control, ""))
@@ -316,13 +312,12 @@ mod tests {
         let source = Source::new(Seam::Target, WORDS);
         let unread = |ended| SeamError::unreadable(&source, WORDS, Some(WORDS.into())).ended(ended);
         let steps = [
-            (Step::Store, "the opening of the version's store"),
+            (Step::Store, "the read of the version's store"),
             (Step::Settings, "the read of the target's settings"),
             (Step::Desired, "the check of the channel's version"),
             (Step::Keys, "the read of the deploy's keys"),
             (Step::Files, "the check of the version's files"),
             (Step::Apply, "the target's apply"),
-            (Step::Attach, "the attach of the signed report"),
         ];
         let limit = Ended::Limit(Duration::from_secs(90));
         let ends = [
@@ -356,7 +351,7 @@ mod tests {
         };
         assert_eq!(
             Failure::unreported(&odd).to_string(),
-            "the deploy ended with no signed report (repository/ab)"
+            "the deploy ended with no recorded report (repository/ab)"
         );
     }
 
