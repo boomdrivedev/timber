@@ -1,0 +1,200 @@
+//! What the setup does to the repository as a whole: the places that no
+//! installation needs, and its variable `TIMBER_DRIVE`.
+
+use timber_seams::{SeamError, Source};
+
+use super::fakes::{address, github, installation, kind, World, NAME, SIGN_IN};
+use super::{set_up, DriveVariable, SetUp, Systems};
+use crate::profiles::setup::DRIVE_VARIABLE;
+
+const KEY: &str = "CLOUDFLARE_API";
+
+/// `site/live` ready on GitHub, so what is written is the repository's.
+fn ready() -> World {
+    let at = address("site-live");
+    World::new()
+        .holding(&at, &[KEY])
+        .ready("site-live", "site/live", &at)
+}
+
+fn sets_up(world: &World, drive: &str) -> SetUp {
+    world.sets_up(
+        vec![installation("site/live", github(), &[KEY])],
+        drive,
+        false,
+    )
+}
+
+fn none() -> Vec<String> {
+    Vec::new()
+}
+
+#[test]
+fn a_drive_not_named_is_named() {
+    let world = ready();
+    let made = sets_up(&world, "d1");
+    assert_eq!(made.drive_variable, Some(Ok(DriveVariable::Made)));
+    assert_eq!(world.writes(), ["variable TIMBER_DRIVE: d1"]);
+    let again = sets_up(&world, "d1");
+    assert_eq!(again.drive_variable, Some(Ok(DriveVariable::There)));
+    assert_eq!(world.writes(), none());
+}
+
+#[test]
+fn another_drives_is_left_and_both_are_named() {
+    let world = ready();
+    world
+        .variables
+        .borrow_mut()
+        .insert(DRIVE_VARIABLE.into(), "d2".into());
+    let made = sets_up(&world, "d1");
+    let Some(Err(SeamError::Refused(r))) = made.drive_variable else {
+        panic!("answered {:?}, not refused", made.drive_variable)
+    };
+    let said = r.said.unwrap();
+    assert!(said.contains("d1") && said.contains("d2"), "{said}");
+    assert_eq!(world.variables.borrow()[DRIVE_VARIABLE], "d2");
+    assert_eq!(world.writes(), none());
+}
+
+#[test]
+fn the_drive_local_is_never_written() {
+    let world = ready();
+    let made = sets_up(&world, "local");
+    assert_eq!(made.drive_variable, Some(Ok(DriveVariable::NotNamed)));
+    assert_eq!(world.writes(), none());
+}
+
+#[test]
+fn with_none_in_github_actions_no_drive_is_named() {
+    let at = address("site-live");
+    let world = World::new().holding(&at, &[KEY]).on_host("site/live", &at);
+    let made = world.sets_up(vec![installation("site/live", kind(), &[KEY])], "d1", false);
+    assert_eq!(made.drive_variable, None);
+    assert_eq!(world.writes(), none());
+}
+
+#[test]
+fn a_marked_one_gone_is_removed_and_its_keys_left() {
+    let preview = address("site-preview");
+    let world = ready()
+        .holding(&preview, &[KEY])
+        .ready("site-preview", "site/preview", &preview)
+        .place("github-pages", &[], &[]);
+    let made = sets_up(&world, "local");
+    let removed = made.removed.unwrap();
+    assert_eq!(removed.len(), 1);
+    assert_eq!(
+        (removed[0].name.as_str(), removed[0].mark.as_str()),
+        ("site-preview", "site/preview")
+    );
+    assert_eq!(world.writes(), ["removal of site-preview"]);
+    assert!(world.held.borrow().contains_key(&preview));
+    assert!(world.places.borrow().contains_key("github-pages"));
+}
+
+#[test]
+fn a_name_taken_over_is_removed_with_its_sign_in_and_made_anew() {
+    let at = address("a-b-c");
+    let world = World::new()
+        .holding(&at, &[KEY])
+        .ready("a-b-c", "a/b-c", &at);
+    let taken = || vec![installation("a-b/c", github(), &[KEY])];
+    let made = world.sets_up(taken(), "local", false);
+    assert_eq!(made.removed.unwrap()[0].mark, "a/b-c");
+    let sign_in = made.installations[0].sign_in.as_ref().unwrap();
+    assert_eq!(sign_in.missing, [NAME]);
+    assert!(world.places.borrow()["a-b-c"].1.secrets.is_empty());
+}
+
+#[test]
+fn a_name_taken_over_whose_removal_failed_is_refused_and_nothing_asked() {
+    let at = address("a-b-c");
+    let world = World::new()
+        .holding(&at, &[KEY])
+        .ready("a-b-c", "a/b-c", &at)
+        .giving(&[Some(SIGN_IN)])
+        .refusing("write removal", "HTTP 403: no");
+    let made = world.sets_up(vec![installation("a-b/c", github(), &[KEY])], "local", true);
+    let [SeamError::Refused(r)] = made.installations[0].not.as_slice() else {
+        panic!("answered {made:?}, not refused")
+    };
+    let said = r.said.as_deref().unwrap();
+    assert!(said.contains("a/b-c"), "{said}");
+    assert_eq!(world.asks(), none());
+}
+
+#[test]
+fn the_last_installations_place_is_removed_too() {
+    let world = ready();
+    let made = world.sets_up(vec![], "d1", false);
+    assert_eq!(made.removed.unwrap().len(), 1);
+    assert_eq!(world.writes(), ["removal of site-live"]);
+}
+
+#[test]
+fn a_removal_refused_is_its_own_answer() {
+    let world = ready().refusing("write removal", "HTTP 403: no");
+    let made = world.sets_up(vec![], "d1", false);
+    let removed = made.removed.unwrap();
+    assert!(matches!(&removed[0].answer, Err(SeamError::Refused(_))));
+    assert!(world.places.borrow().contains_key("site-live"));
+}
+
+#[test]
+fn places_that_cannot_be_read_remove_none_and_stop_those_on_github_alone() {
+    let world = ready()
+        .holding(&address("docs-live"), &[KEY])
+        .on_host("docs/live", &address("docs-live"))
+        .refusing("read places", "HTTP 403: no");
+    let made = world.sets_up(
+        vec![
+            installation("docs/live", kind(), &[KEY]),
+            installation("site/live", github(), &[KEY]),
+        ],
+        "local",
+        false,
+    );
+    assert!(made.removed.is_err());
+    assert!(made.installations[0].not.is_empty());
+    assert_eq!(made.installations[1].not.len(), 1);
+    assert_eq!(world.writes(), none());
+}
+
+#[test]
+fn a_repository_of_no_name_refuses_each_installation_that_needs_one() {
+    let world = World::new().holding(&address("site-live"), &[KEY]);
+    let why = SeamError::absent(&Source::history("local"), "the repository's name");
+    let mut site = installation("site/live", kind(), &[KEY]);
+    site.address = Some(address("site-live"));
+    let made = set_up(
+        &Systems {
+            keys: &world,
+            forge: Err(why.clone()),
+            local: Err(why.clone()),
+            prompt: None,
+        },
+        &timber_core::SetupInstallations {
+            branch: timber_seams::Branch::new("main"),
+            revision: timber_seams::Revision::new("a".repeat(40)),
+            secrets: world.secrets.borrow().clone(),
+            installations: vec![site, installation("docs/live", kind(), &[])],
+        },
+        &weir_resident::store::DriveId::new("local").unwrap(),
+        false,
+    );
+    assert_eq!(made.installations[0].not, [why]);
+    assert!(made.installations[1].not.is_empty());
+    assert_eq!(world.take(), none());
+}
+
+/// A policy that cannot be read is the whole answer, over the binding's
+/// own fakes, and no system of the setup's is reached: a unit test that
+/// started `gh` would panic.
+#[test]
+fn a_policy_that_cannot_be_read_removes_nothing() {
+    use crate::commands::command_line::over_an_unreadable_policy;
+    let (code, printed) = over_an_unreadable_policy(&["init"]);
+    assert_eq!(code, crate::render::UNREADABLE, "{printed}");
+    assert!(printed.contains("the policy's own words"), "{printed}");
+}

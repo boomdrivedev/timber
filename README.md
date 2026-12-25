@@ -104,7 +104,7 @@ neither of them knows timber exists.
 
 | path | what |
 |---|---|
-| `crates/` | timber's six crates: the command line, the core, the seams, the check of a drive's export, the fakes and the conformance suite |
+| `crates/` | timber's seven crates: the program, the command line, the core, the seams, the check of a drive's export, the fakes and the conformance suite |
 | `plugins/` | the Claude Code plugin and the herdr pane |
 | `nix/` | the flake's `services.timber` modules for nix-darwin and NixOS, and their checks, evaluated against no store |
 | `openspec/specs/` | what each built part must do, changed only through an OpenSpec change |
@@ -122,7 +122,8 @@ devenv shell -- site-dev              # http://localhost:4321/
 timber's publish names each version of timber from the Conventional
 Commits that main landed, under `cliff.toml`, and tags the commit main
 landed. timber's tree names no version, and its binary names the
-revision it was built from. Main's gate builds the three archives, the
+files it was built from, by git's id of their tree, and no commit, so two
+commits of the same files give the same binary. Main's gate builds the three archives, the
 Linux ones `timber-x86_64-linux.tar.gz` and `timber-aarch64-linux.tar.gz`
 and the macOS one `timber-aarch64-darwin.tar.gz`, each on its own system
 on timber's pool of GitHub runners, and the site's archive. The one job of `.github/workflows/timber.yml` publishes each

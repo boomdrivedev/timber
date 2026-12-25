@@ -421,3 +421,63 @@ fn a_verdict_under_a_key_services_key_is_unreadable_naming_the_key() {
         other => panic!("answered {other:?}, not unreadable"),
     }
 }
+
+// Requirement: A followed channel reads in either form
+
+/// A channel whose first policy record, move, index and claims are in one
+/// form and its second ones in the other: both moves count, oldest first.
+#[test]
+fn claim_form_a_channel_that_changes_form_counts_both_moves() {
+    use timber_fakes::Form::{Before, Stays};
+    for (first_as, second_as) in [(Before, Stays), (Stays, Before), (Stays, Stays)] {
+        let mut world = World::empty();
+        world.form = first_as;
+        let record = world.lands(POLICY, None);
+        let one = world.accepted("0.1.0", 1);
+        let first = world.moved("beta", &one, None);
+        world.form = second_as;
+        let later = world.lands(&stable_auto(), Some(&record));
+        let two = world.accepted("0.2.0", 2);
+        let second = world.moved("beta", &two, Some((&first, &one)));
+
+        let followed = world.followed().unwrap();
+        assert_eq!(followed.record, later);
+        let told: Vec<_> = followed.moves.iter().map(|told| &told.claim).collect();
+        assert_eq!(told, [&first, &second], "{first_as:?} then {second_as:?}");
+        for (told, provenance) in followed.moves.iter().zip(&world.records.claims) {
+            let met = told.answer.clone().unwrap().claims;
+            assert!(met.contains(&provenance.digest()), "{met:?}");
+            assert_eq!(met.len(), 2, "the provenance and the verdict it carries");
+        }
+    }
+}
+
+/// An index of the type that stays which names no component under the name
+/// that stays is unreadable, naming that annotation, though it names one
+/// under the name of before.
+#[test]
+fn claim_form_an_index_that_lacks_an_annotation_is_unreadable_naming_it() {
+    use crate::index::Names;
+    let mut world = World::under(POLICY);
+    world.form = timber_fakes::Form::Stays;
+    let mut one = world.accepted("0.1.0", 1);
+    let held = world.records.indexes.remove(&one.to.index).unwrap();
+    let mut index: serde_json::Value = serde_json::from_slice(&held.0).unwrap();
+    let annotations = index["annotations"].as_object_mut().unwrap();
+    let component = annotations.remove(Names::TIMBER.component).unwrap();
+    annotations.insert(Names::BEFORE.component.into(), component);
+    let bytes = serde_json::to_vec(&index).unwrap();
+    one.to.index = Digest::of(&bytes);
+    world
+        .records
+        .indexes
+        .insert(one.to.index.clone(), Bytes(bytes));
+    let claim = world.moved("beta", &one, None);
+    match world.answer(&claim) {
+        Err(SeamError::Unreadable(u)) => {
+            let said = u.said.unwrap_or_default();
+            assert!(said.contains(Names::TIMBER.component), "{said}");
+        }
+        other => panic!("an index with no component answered {other:?}"),
+    }
+}

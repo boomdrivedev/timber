@@ -98,22 +98,36 @@ names a version as a package writes it, since the tree's names none
 - **WHEN** `plugin-claude-code:validate` and `root:marketplace` run over the tree, whose plugin manifest names no version
 - **THEN** each validates a scratch copy whose manifest names `0.1.0` and passes, and the tree's manifest still names no version
 
-### Requirement: The plugin teaches an agent timber's rules with two skills
+### Requirement: A skill gives the steps of a provider
 
-The plugin SHALL hold two skills, each a folder of `skills/` holding its
-`SKILL.md`: `using-timber` and `setting-up-timber`. The pinned Claude
+The plugin SHALL hold a skill for the setup of a repository's places. For
+each provider it covers it SHALL give the lines of `[secrets]`, how a
+person or an agent makes each place, and how they make a sign-in that reads
+that place alone. It SHALL then have them run `timber init`. It SHALL tell
+an agent never to ask for a key or a sign-in in the conversation, since
+`timber init` asks for each at a terminal, hidden.
+
+#### Scenario: The skill is found
+
+- **WHEN** the pinned Claude Code validates the plugin with `--strict`
+- **THEN** the skill `setting-up-places` is read with its name and its description, and passes
+
+### Requirement: The plugin teaches an agent timber's rules and its setup with three skills
+
+The plugin SHALL hold three skills, each a folder of `skills/` holding its
+`SKILL.md`: `using-timber`, `setting-up-timber` and `setting-up-places`. The pinned Claude
 Code's strict validation of the plugin SHALL pass with them, and no task
 SHALL read the words of a skill (`no-task-reads-markdown`).
 
 #### Scenario: The skills validated
 
 - **WHEN** `plugin-claude-code:validate` runs over the plugin's folder
-- **THEN** the pinned Claude Code's `plugin validate --strict` passes, with the folders `skills/using-timber` and `skills/setting-up-timber` in the copy it validates
+- **THEN** the pinned Claude Code's `plugin validate --strict` passes, with the folders `skills/using-timber`, `skills/setting-up-timber` and `skills/setting-up-places` in the copy it validates
 
 #### Scenario: Each skill at its path
 
 - **WHEN** `plugin-claude-code:skills` lists the files of `skills/`
-- **THEN** it finds `using-timber/SKILL.md` and `setting-up-timber/SKILL.md`, reads neither, and passes
+- **THEN** it finds `using-timber/SKILL.md`, `setting-up-timber/SKILL.md` and `setting-up-places/SKILL.md`, reads none, and passes
 
 #### Scenario: A skill missing
 

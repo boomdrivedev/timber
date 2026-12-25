@@ -9,7 +9,9 @@
 //!
 //! 1. The installation's reports the drive store holds, made by then, by
 //!    the moment its apply names, each counted through the signers the
-//!    required soak names, which the policy lets claim a report
+//!    required soak names, which the policy lets claim a report, by the
+//!    entry the landed head gives each, or the move that counted the
+//!    report already ([`SignerEntries`])
 //!    (a-claim-counts-only-through-a-signer-the-policy-names).
 //! 2. Its ends by then: each refusal of the act `apply` naming the
 //!    installation and its component whose refusing source's seam is the
@@ -46,17 +48,18 @@
 use serde::Serialize;
 use timber_seams::{
     utc, Act, Chain, ChannelId, Claim, ClaimKind, ComponentName, Digest, InstallationName,
-    NamedSigner, Promotion, Read, Seam, SeamError, SeamResult, Signer, SoakTime, Source, Version,
-    BOUND,
+    Promotion, Read, Seam, SeamError, SeamResult, Signer, SoakTime, Source, Version, BOUND,
 };
 
 use crate::checking::Chains;
+use crate::entries::{Names, SignerEntries};
 use crate::reports::{acted_reports, kept_reports, ReportClaim};
 use crate::told::tell;
 
 /// What a soak is judged as of: the installation and its component, the
 /// channel it follows, its own where it has one, the signers the required
-/// soak counts a report through, the version judged, the soak time, the
+/// soak counts a report through and the entry each is told by
+/// ([`SignerEntries`]), the version judged, the soak time, the
 /// moment judged as of, in seconds since the Unix epoch, and whether the
 /// policy's move asks, which reads the reports from the drive store's
 /// source alone.
@@ -65,7 +68,8 @@ pub struct Soaking<'a> {
     pub installation: &'a InstallationName,
     pub component: &'a ComponentName,
     pub follows: &'a ChannelId,
-    pub reporters: &'a [NamedSigner],
+    pub reporters: Names<'a>,
+    pub entries: &'a SignerEntries,
     pub version: &'a Version,
     pub soak_time: &'a SoakTime,
     pub at: u64,
@@ -97,6 +101,7 @@ pub fn judged(
         component,
         follows,
         reporters,
+        entries,
         version,
         soak_time,
         at,
@@ -167,7 +172,7 @@ pub fn judged(
     for (_, started) in after {
         let told = tell(
             signers,
-            reporters,
+            &entries.of(reporters, &started.envelope),
             &started.index,
             &started.envelope,
             Some(ClaimKind::Report),

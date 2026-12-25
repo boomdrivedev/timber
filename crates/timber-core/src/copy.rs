@@ -113,7 +113,7 @@ pub fn copy(from: End, to: End, name: &Name) -> SeamResult<Copied> {
                 held_already: put.held_already,
             });
         }
-        let put = to.store.put_artifact(&manifest)?;
+        let put = to.store.put_copy(&manifest, &artifact.digest)?;
         written.push(CopiedDigest {
             what: CopiedKind::Artifact,
             digest: same(to, &artifact.digest, put.digest)?,
@@ -122,7 +122,7 @@ pub fn copy(from: End, to: End, name: &Name) -> SeamResult<Copied> {
         attach(from, to, &artifact.digest, &mut written)?;
     }
 
-    let put = to.store.put_artifact(&Manifest::Index(meta))?;
+    let put = to.store.put_copy(&Manifest::Index(meta), &index)?;
     written.push(CopiedDigest {
         what: CopiedKind::Index,
         digest: same(to, &index, put.digest)?,
@@ -383,6 +383,13 @@ mod tests {
         }
         fn put_artifact(&self, manifest: &Manifest) -> SeamResult<Put> {
             let put = self.0.put_artifact(manifest)?;
+            Ok(Put {
+                digest: Digest::of(b"skewed"),
+                ..put
+            })
+        }
+        fn put_copy(&self, manifest: &Manifest, digest: &Digest) -> SeamResult<Put> {
+            let put = self.0.put_copy(manifest, digest)?;
             Ok(Put {
                 digest: Digest::of(b"skewed"),
                 ..put

@@ -43,7 +43,7 @@ use crate::counted::{self, Counted, Waits};
 use crate::stored;
 use crate::After;
 use crate::{
-    answer_json, chosen, declared, follow, policy_at, recorded, Followed, History, Landed,
+    also, answer_json, chosen, declared, follow, policy_at, recorded, Followed, History, Landed,
     Refusing, BOUND,
 };
 
@@ -97,7 +97,8 @@ pub enum Asked {
         statement: Statement,
         #[serde(skip_serializing_if = "Option::is_none")]
         waits: Option<Waits>,
-        /// Each key that the counted policy was read without.
+        /// Each key that a policy below the head, the counted one or the
+        /// one at the judging revision, was read without.
         #[serde(skip_serializing_if = "Vec::is_empty")]
         unknown_keys: Vec<UnknownKey>,
     },
@@ -112,7 +113,8 @@ pub enum Asked {
         store: SeamResult<Mirrored>,
         #[serde(skip_serializing_if = "Option::is_none")]
         waits: Option<Waits>,
-        /// Each key that the counted policy was read without.
+        /// Each key that a policy below the head, the counted one or the
+        /// one at the judging revision, was read without.
         #[serde(skip_serializing_if = "Vec::is_empty")]
         unknown_keys: Vec<UnknownKey>,
     },
@@ -162,7 +164,8 @@ pub enum Promoted {
         store: SeamResult<Mirrored>,
         #[serde(skip_serializing_if = "Option::is_none")]
         waits: Option<Waits>,
-        /// Each key that the counted policy was read without.
+        /// Each key that a policy below the head, the counted one or the
+        /// one at the judging revision, was read without.
         #[serde(skip_serializing_if = "Vec::is_empty")]
         unknown_keys: Vec<UnknownKey>,
     },
@@ -175,7 +178,8 @@ pub enum Promoted {
         store: SeamResult<Mirrored>,
         #[serde(skip_serializing_if = "Option::is_none")]
         waits: Option<Waits>,
-        /// Each key that the counted policy was read without.
+        /// Each key that a policy below the head, the counted one or the
+        /// one at the judging revision, was read without.
         #[serde(skip_serializing_if = "Vec::is_empty")]
         unknown_keys: Vec<UnknownKey>,
     },
@@ -331,6 +335,7 @@ fn asking(
         &found.required,
     )?;
     check::members_for(m.listed, &counted.required(m.required))?;
+    let mut unknown_keys = counted.unknown_keys;
 
     let prepared = match prepare(seams, history, &m, refusing)? {
         // The channel there already: nothing to sign, and nothing appended
@@ -339,13 +344,14 @@ fn asking(
         Ready::There { kept, at } => {
             let channel = &m.listed.channel;
             kept.bring(seams.drive_store.as_ref(), channel)?;
+            also(&mut unknown_keys, kept.unknown_keys);
             return Ok(Asked::There {
                 channel: channel.name.clone(),
                 component: m.component.name.clone(),
                 at,
                 store: mirror(seams, channel),
                 waits: counted.waits,
-                unknown_keys: counted.unknown_keys,
+                unknown_keys,
             });
         }
         Ready::Judged(prepared) => prepared,
@@ -372,6 +378,7 @@ fn asking(
         at: m.at,
     };
     let payload = promotion.claim(prepared.revision).payload();
+    also(&mut unknown_keys, prepared.kept.unknown_keys);
     Ok(Asked::Move {
         channel: promotion.channel.clone(),
         component: promotion.component.clone(),
@@ -385,7 +392,7 @@ fn asking(
         },
         promotion,
         waits: counted.waits,
-        unknown_keys: counted.unknown_keys,
+        unknown_keys,
     })
 }
 
@@ -405,7 +412,7 @@ fn asking(
 /// the channel ([`check::moves_from`]); for a bound channel a version its
 /// bound channel held ([`check::held_by`]), and for one bound to no other
 /// the version's build record ([`Judging::built_for`]); and the index the
-/// move names judged under the policy at the landed head, no name
+/// move names judged ([`Judging::judge`]), no name
 /// resolved. The chain the store's claims project brought, the envelope
 /// appended as the member made it, never signed again or countersigned,
 /// before the store is written, and the store brought to the promotion chain last
@@ -535,7 +542,7 @@ fn recording(
 
     // The version: for a bound channel one its bound channel held, for one
     // bound to no other its build record, and the index the move names
-    // judged at the landed head, no name resolved.
+    // judged, no name resolved.
     check::held_by(
         &Chained(seams.drive_store.as_ref()),
         &found.listed,
@@ -550,12 +557,12 @@ fn recording(
             at_head: &found.at_head,
             component: &found.component,
             subject: &subject,
-            counted: &[],
+            counted: None,
             at: promotion.at,
             acted: false,
         },
     );
-    check::names_revision(&revision, &gathered.located()?.revision)?;
+    check::names_revision(&revision, gathered.located()?.landed.revision())?;
     let judging = gathered.read()?;
     judging.built_for(
         &seams.signers,
@@ -567,6 +574,8 @@ fn recording(
     judging
         .judge(&gathered.checking(), &found.required)?
         .counted()?;
+    let mut unknown_keys = counted.unknown_keys;
+    also(&mut unknown_keys, judging.unknown_keys);
 
     // Held by the drive store as made, before the store is written, after the
     // chain the store's claims project where the drive store held none of it.
@@ -585,7 +594,7 @@ fn recording(
         policy: promotion.policy,
         store,
         waits: counted.waits,
-        unknown_keys: counted.unknown_keys,
+        unknown_keys,
     })
 }
 
@@ -689,13 +698,15 @@ enum Ready {
 
 /// A version the policy's move judged and found wanting: the version and
 /// index judged, the first artifact wanting, the first claim it wants in
-/// the policy's order, and why.
+/// the policy's order, why, and each key that a policy below the head was
+/// read without.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Wants {
     pub to: Moved,
     pub artifact: Digest,
     pub wanting: RequiredClaim,
     pub why: WhyWanting,
+    pub unknown_keys: Vec<UnknownKey>,
 }
 
 impl Wants {
@@ -712,22 +723,29 @@ impl Wants {
     /// on the move on requirements, or where the claim asks something of an
     /// installation, naming the version, the claim and, for a soak, the
     /// time it ran; refused naming the claim otherwise, as every check
-    /// refuses a version wanting one ([`check::refused`]). A wait signs,
+    /// refuses a version wanting one ([`check::refused`]). A version whose
+    /// provenance names another policy than the one it is judged by is
+    /// refused always, since no later claim mends it
+    /// (each-check-of-a-move-works-out-the-acceptance). A wait signs,
     /// appends and records nothing (57).
     pub(crate) fn answered(self, every: bool) -> SeamResult<After> {
-        if !every && !self.of_installation() {
+        let another_policy = matches!(self.why, WhyWanting::OtherPolicy { .. });
+        if another_policy || (!every && !self.of_installation()) {
             return Err(check::refused(&self.artifact, &self.wanting, &self.why));
         }
         let ran = match self.why {
             WhyWanting::Soaking { ran } => ran,
             _ => None,
         };
-        Ok(After::Waits(timber_seams::Waits {
-            version: self.to.version,
-            index: self.to.index,
-            wanting: self.wanting,
-            ran,
-        }))
+        Ok(After::Waits {
+            waits: timber_seams::Waits {
+                version: self.to.version,
+                index: self.to.index,
+                wanting: self.wanting,
+                ran,
+            },
+            unknown_keys: self.unknown_keys,
+        })
     }
 }
 
@@ -768,7 +786,7 @@ fn prepare(
     // brought into the drive store with the move
     // (timbers-gate-brings-a-channels-attached-chain-before-its-first-append).
     carry::hand_roots(seams, history, m.at_head)?;
-    let kept = kept(seams, history, m.at_head, m.listed, m.required, None)?;
+    let mut kept = kept(seams, history, m.at_head, m.listed, m.required, None)?;
     let last = match kept.chain.last() {
         Some(envelope) => Some((envelope.digest(), promotion_of(channel, envelope)?)),
         None => None,
@@ -808,12 +826,13 @@ fn prepare(
             at_head: m.at_head,
             component,
             subject: &subject,
-            counted: &[],
+            counted: None,
             at: m.at,
             acted: matches!(m.asked, Asking::Policy { .. }),
         },
     );
     let judging = gathered.read()?;
+    also(&mut kept.unknown_keys, judging.unknown_keys.clone());
     let revision = judging.revision.clone();
     let to = Moved {
         version: judging.version.clone(),
@@ -886,6 +905,7 @@ fn prepare(
                 artifact,
                 wanting,
                 why,
+                unknown_keys: kept.unknown_keys,
             }))
         }
     };
@@ -1046,7 +1066,9 @@ pub(crate) struct Kept {
     pub chain: Vec<Envelope>,
     attached: Vec<attached::Link>,
     /// Each key that the counted policy was read without, where the walk
-    /// worked one out to count a person's move among those claims.
+    /// worked one out to count a person's move among those claims, and, once
+    /// the version is read ([`prepare`]), those of the policy at its judging
+    /// revision.
     unknown_keys: Vec<UnknownKey>,
 }
 

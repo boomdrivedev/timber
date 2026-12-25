@@ -20,7 +20,9 @@ use timber_seams::{
 };
 
 use crate::repair::{from_source, head_of};
-use crate::{channels_at, copy, End, History, Landed, BOUND};
+use crate::{
+    channels_at, copy, declared_judged, End, History, JudgedDeclarations, Judging, Landed, BOUND,
+};
 
 /// What a publish answers of its root: the root the record named first,
 /// or the history carried to the root bound.
@@ -33,27 +35,47 @@ pub enum Rooted {
     Carried(Carried),
 }
 
-/// A move read, once per publish, after the landing check and the
-/// policy's declarations and before any component is derived. The root
+/// What a read of a publish's root answers: what it recorded or carried of
+/// the root, none where it wrote nothing; and the declarations a carry
+/// read, which the publish goes on with and asks no second time, none
+/// where no carry ran.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RootRead {
+    pub rooted: Option<Rooted>,
+    pub declared: Option<JudgedDeclarations>,
+}
+
+/// A move read, once per publish, after the landing check and before the
+/// landing's policy is recorded or any component is derived. The root
 /// the store is bound for first, none ending it with nothing read or
 /// written; then the bound root's mark, a mark there refusing the publish
 /// naming where that root went; then the record of claimed versions:
 /// empty, the bound root recorded; its last root the bound one, compared
-/// lowercased, nothing; another, the history carried from that root,
-/// every version each declared component's tags reach at the landed
-/// revision and every channel in force or followed by an installation,
+/// lowercased, nothing; another, the history carried from that root. Only
+/// a carry reads the declarations, at `judging`, `landed`'s judging
+/// revision, and before anything else of the policy: every version each
+/// component they declare has a tag of that the landed revision reaches,
+/// none where they declare no component, and every channel in force or followed by an installation,
 /// the drive store handed the record's roots and the bound one before the
 /// carry reads a chain, and the bound root recorded only after the carry
-/// answers.
+/// answers. The channels and installations are `policy`'s, at `landed`, and
+/// the declarations `judged`'s, at `judging`, each the policy in force or an
+/// older revision's as the publish reads it
+/// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
 pub fn root(
     seams: &Seams,
     history: &History,
     policy: &dyn Policy,
+    judged: &dyn Policy,
     landed: &Landed,
-    declared: &Declarations,
-) -> SeamResult<Option<Rooted>> {
+    judging: &Judging,
+) -> SeamResult<RootRead> {
+    let uncarried = |rooted| RootRead {
+        rooted,
+        declared: None,
+    };
     let Some(bound) = seams.roots.bound()? else {
-        return Ok(None);
+        return Ok(uncarried(None));
     };
     let bound = bound.lowercased();
     let source = Source::new(Seam::Store, BOUND);
@@ -67,15 +89,19 @@ pub fn root(
     let Some(last) = recorded.last().map(RepositoryName::lowercased) else {
         history.record_root(landed, &bound)?;
         seams.drive_store.across(std::slice::from_ref(&bound));
-        return Ok(Some(Rooted::Recorded { root: bound }));
+        return Ok(uncarried(Some(Rooted::Recorded { root: bound })));
     };
     if last == bound {
         seams.drive_store.across(&recorded);
-        return Ok(None);
+        return Ok(uncarried(None));
     }
 
+    let declared = declared_judged(judged, judging)?;
     let left = seams.roots.left(&last)?;
-    let versions = versions_of(history, landed, declared)?;
+    let versions = match &declared.declarations {
+        Some(declarations) => versions_of(history, landed, declarations)?,
+        None => Vec::new(),
+    };
     let channels = channels_of(policy, landed)?;
     let mut roots = recorded;
     roots.push(bound.clone());
@@ -97,7 +123,10 @@ pub fn root(
         &channels,
     )?;
     history.record_root(landed, &bound)?;
-    Ok(Some(Rooted::Carried(carried)))
+    Ok(RootRead {
+        rooted: Some(Rooted::Carried(carried)),
+        declared: Some(declared),
+    })
 }
 
 /// The drive store handed the roots the record of claimed versions names at
@@ -114,8 +143,8 @@ pub fn hand_roots(seams: &Seams, history: &History, landed: &Landed) -> SeamResu
     Ok(())
 }
 
-/// The store name of every version the record claims, per component the
-/// policy declares at the landed revision, each tag carrying its prefix
+/// The store name of every version the record claims, per component of
+/// `declared`, each tag carrying its prefix
 /// that the landed revision reaches, in version order
 /// (the-version-is-derived-and-claimed-before-anything-is-packed).
 fn versions_of(

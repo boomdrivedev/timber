@@ -21,7 +21,7 @@ use crate::checking::Chains;
 /// digest the target reported it runs and the time the target says it
 /// converged, and `at`, the moment of the apply that made it, in seconds
 /// since the Unix epoch, by which an installation's newest report is
-/// ordered. `credentials` names the fingerprint of each credential the
+/// ordered; it reads as RFC 3339 text too, and is written as seconds. `credentials` names the fingerprint of each credential the
 /// apply used, by its name, and is left out where the apply used none, so
 /// a report with none is as one made before it
 /// (each-report-names-a-fingerprint-of-each-credential-it-used).
@@ -35,6 +35,7 @@ pub struct Reported {
     pub index: Digest,
     pub runs: Digest,
     pub converged_at: String,
+    #[serde(deserialize_with = "timber_seams::moment::seconds")]
     pub at: u64,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub credentials: BTreeMap<CredentialName, Fingerprint>,
@@ -200,6 +201,36 @@ mod tests {
             Reported::of(&report_of(body("installation"))),
             Some(reported)
         );
+    }
+
+    /// A report's moment reads as text in any zone and as seconds, and is
+    /// written as seconds, byte for byte as before; a member added is
+    /// passed over.
+    #[test]
+    fn claim_form_reads_a_reports_moment_and_passes_over_a_member() {
+        let signed = report_of(body("installation"));
+        let reported = Reported::of(&signed).expect("a report of before");
+        assert_eq!(reported.at, 1_700_000_000);
+        for at in ["2023-11-14T22:13:20Z", "2023-11-15T00:13:20+02:00"] {
+            let mut later = body("installation");
+            later["at"] = json!(at);
+            later["added_later"] = json!({ "says": "more" });
+            let read = Reported::of(&report_of(later)).expect("a report of the form that stays");
+            assert_eq!(read, reported, "{at}");
+            let written = read.claim(Revision::new("4f2a9c1"));
+            assert_eq!(written.body["at"], 1_700_000_000);
+            assert_eq!(
+                written.payload(),
+                reported.claim(Revision::new("4f2a9c1")).payload()
+            );
+        }
+    }
+
+    #[test]
+    fn claim_form_reads_no_report_whose_moment_is_no_time() {
+        let mut other = body("installation");
+        other["at"] = json!("yesterday");
+        assert_eq!(Reported::of(&report_of(other)), None);
     }
 
     #[test]

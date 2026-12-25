@@ -29,10 +29,9 @@ use timber_seams::{
 };
 
 use crate::check;
-use crate::declared::also;
 use crate::promotion::Statement;
 use crate::tell_run;
-use crate::{channels_at, policy_at, recorded, History, Landed, Refusing, BOUND};
+use crate::{also, as_of, channels_at, policy_at, recorded, History, Landed, Refusing, BOUND};
 
 /// A channel's counted policy at the landed head: the revision it was read
 /// at, its approvers of the channel as read there, and the head's change of
@@ -212,11 +211,7 @@ pub fn counted_from(
 /// does not know in an earlier policy never changes who may sign
 /// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
 fn at<'a>(seams: &'a Seams, at_head: &Landed, revision: &Revision) -> Box<dyn Policy + 'a> {
-    if revision == at_head.revision() {
-        Box::new(seams.policy.as_ref())
-    } else {
-        seams.policy.older()
-    }
+    as_of(seams.policy.as_ref(), at_head.revision(), revision)
 }
 
 /// The approvers of `channel` at `revision` where `policy`, a signed

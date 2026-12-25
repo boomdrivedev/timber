@@ -1,6 +1,0 @@
----
-source: crates/timber/src/profiles/target/adapter/definition.rs
-expression: "timber_fakes::wrong::answers([(\"read\".to_string(), read)])"
-input_file: crates/timber/src/profiles/target/adapter/wrong/definitions/a-placeholder-naming-a-boolean.toml
----
-read: [adapters.fly] in the repository's .config/timber.toml names {{draft}} in apply, and settings.draft is of type boolean, and a placeholder names a string setting alone
