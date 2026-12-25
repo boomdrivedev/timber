@@ -1470,6 +1470,7 @@ pub fn bind_in(
             }),
             stores: Box::new(recorded),
             kept: Box::new(Kept::of(|name| std::env::var_os(name), this_host)),
+            ci: profiles::workflow::github::WORDS,
         },
         store: named,
         signer: signing.map(Signing::signer),

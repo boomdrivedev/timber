@@ -50,6 +50,25 @@ pub struct Seams {
     /// apply holds the policy's to
     /// (a-repository-names-once-where-its-deploys-keys-are).
     pub kept: Box<dyn KeptAddresses>,
+    /// The CI service that the binding knows, and what the core's refusals
+    /// say of it, since the core names none
+    /// (the-core-names-no-outside-system).
+    pub ci: CiWords,
+}
+
+/// A CI service, and what the core's refusals say of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CiWords {
+    /// The service, as the policy's `runs` names it.
+    pub service: &'static str,
+    /// The machine on which a person runs the setup of an installation that
+    /// the service runs, after "run timber init on".
+    pub setup_on: &'static str,
+    /// That the service keeps no address for an installation.
+    pub keeps_none: &'static str,
+    /// What two installations of one joined name would share on the service,
+    /// after "one place for their keys and".
+    pub shares: &'static str,
 }
 
 impl Seams {

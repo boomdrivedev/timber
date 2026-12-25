@@ -41,7 +41,7 @@ mod tests;
 
 use timber_core::{installations_in_ci, InstallationRun, Targets};
 use timber_seams::{
-    sign_in_variable, ActionCommit, AppliedBy, Branch, BranchPattern, ChannelPattern,
+    sign_in_variable, ActionCommit, AppliedBy, Branch, BranchPattern, ChannelPattern, CiWords,
     CredentialName, DeclaredInstallation, SeamResult, Seams, Secrets, WorkflowPolicy,
 };
 
@@ -51,6 +51,20 @@ pub const WORKFLOW: &str = ".github/workflows/timber.yml";
 /// The CI service whose installations' applies the workflow runs, as the
 /// policy names it: the cloud dispatches the workflow's job for them alone.
 pub const GITHUB_ACTIONS: &str = "github-actions";
+
+/// GitHub Actions, and what the core's refusals say of it, since the core
+/// names no forge (the-core-names-no-outside-system,
+/// each-tool-takes-github-where-it-already-makes-a-choice): where a person
+/// runs the setup and which address is kept
+/// (a-repository-names-once-where-its-deploys-keys-are), and what two
+/// installations of one joined name would share
+/// (timbers-setup-makes-each-installations-github-environment). <!-- boom: allow environment -->
+pub const WORDS: CiWords = CiWords {
+    service: GITHUB_ACTIONS,
+    setup_on: "a machine that is signed in to GitHub",
+    keeps_none: "GitHub keeps none for it",
+    shares: "one on GitHub",
+};
 
 /// timber's action, the job's one step
 /// (timber-runs-in-a-ci-job-by-its-own-action), at its major version
