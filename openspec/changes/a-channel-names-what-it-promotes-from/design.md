@@ -47,10 +47,10 @@ Groups 1 to 3 do not wait.
 
 | key | read today at | today | least | greatest |
 |---|---|---|---|---|
-| `soak_time`, in an entry of a channel's or an installation's `require` | `policy/mod.rs:2672` | `m h d`, from 1 | `1s` | none |
-| `soak_time`, in `[installations.x]` with `after` | `policy/mod.rs:1678` | the same | `1s` | none |
-| `access`, in `[installations.x.agents]` | `policy/mod.rs:2417` | `m h`, 1 minute to 1 hour | `1m` | `1h`, whole minutes |
-| `keep_days`, in `[cache]` | `policy/mod.rs:1304` | a number of days, from 0 | `0s`, as `expire_after` | none |
+| `soak_time`, in an entry of a channel's or an installation's `require` | `policy/mod.rs:2758` | `m h d`, from 1 | `1s` | none |
+| `soak_time`, in `[installations.x]` with `after` | `policy/mod.rs:1775` | the same | `1s` | none |
+| `access`, in `[installations.x.agents]` | `policy/mod.rs:2500` | `m h`, 1 minute to 1 hour | `1m` | `1h`, whole minutes |
+| `keep_days`, in `[cache]` | `policy/mod.rs:1379` | a number of days, from 0 | `0s`, as `expire_after` | none |
 
 `none` means that the key sets no limit. The reader holds at most
 `i64::MAX` seconds. An adapter's own settings under `target.<adapter>` are
@@ -275,7 +275,7 @@ with it.
   the file holds one.
 - Every place that writes the old keys in a policy's text, in Rust strings
   too: `git grep -nE 'bound_to ?= ?|keep_days' -- crates plugins site .config`,
-  and `key("bound_to")` in `crates/timber/tests/end_to_end/policy_file.rs`.
+  and `key("bound_to")` in `crates/timber-command/tests/end_to_end/policy_file.rs`.
 - Whether timber still writes version 3 of `Declared`. If it writes one that
   holds a soak time as text, a new unit reaches a pattern that refuses it:
   stop short, naming it.
