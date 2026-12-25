@@ -5,11 +5,17 @@
 //! more file; and a branch's, which turns on a second integration that has
 //! not landed (the-policy-is-read-from-a-landed-revision). The reader's
 //! judgment of each table is its unit tests'.
+//!
+//! And the built binary telling a tool of its deploys: a repository whose
+//! policy defines `tracker`, a program that writes the variables it was
+//! handed to a file for each state, over the installation, the store and
+//! the job of [`credentials`](crate::credentials). Needs moon.
 
 use serde_json::{json, Value};
 use timber_command::profiles::policy::file::PolicyFile;
 use timber_seams::{InstallationName, Policy, Revision};
 
+use crate::credentials::{World, FILES, NAME, VALUE};
 use crate::scratch::{Scratch, MAIN, POLICY_FILE};
 
 const CLI: &str = "\
@@ -93,5 +99,114 @@ fn a_release_is_read_at_each_landed_revision_and_a_branchs_is_not_the_heads() {
     assert_eq!(
         declared(&policy, &branch),
         [release("github", both), release("mirror", Value::Null)]
+    );
+}
+
+/// `tracker` told of each deploy of `live` alone, with a key.
+const TRACKER: &str = "
+[integrations.tracker]
+deployments = { only = [\"repository/live\"] }
+credential = \"TRACKER\"
+
+[adapters.tracker.tells.deployment]
+program = [\"sh\", \"tracker.sh\", \"{{version}}\"]
+credentials = \"value\"
+credential = \"TRACKER_TOKEN\"
+";
+
+/// The tracker: its variables and its one argument kept by the state.
+const TELL: &str = "env > \"SCRATCH/told.$TIMBER_STATE\"
+echo \"argument $1\" >> \"SCRATCH/told.$TIMBER_STATE\"
+";
+
+const TOKEN: &str = "trk_5c6d7e";
+
+/// The variables that a job of GitHub Actions gives its run's address by.
+const RUN: [(&str, &str); 3] = [
+    ("GITHUB_SERVER_URL", "https://github.com"),
+    ("GITHUB_REPOSITORY", "acme/site"),
+    ("GITHUB_RUN_ID", "7"),
+];
+
+/// The world of a repository that turned `tracker` on, whose place holds
+/// the target's key and `more`.
+fn tracked(more: &str) -> World {
+    let world = World::with(Some(FILES), &[], TRACKER, &[("tracker.sh", TELL)]);
+    world.holds("live", &format!("{NAME}={VALUE}\n{more}"));
+    world
+}
+
+/// What `tracker` was handed for `state`, a line for each variable; none
+/// where it was not told it.
+fn told(world: &World, state: &str) -> Option<Vec<String>> {
+    let text = world.read(&format!("told.{state}"));
+    (!text.is_empty()).then(|| text.lines().map(str::to_string).collect())
+}
+
+#[test]
+fn tells_a_tool_that_a_deploy_started_and_succeeded() {
+    let world = tracked(&format!("TRACKER={TOKEN}\n"));
+    let (code, applied, said) = world.applied("live", &RUN);
+    assert_eq!(code, Some(0), "{applied}{said}");
+    let version = applied["value"]["version"].as_str().unwrap();
+    for state in ["started", "succeeded"] {
+        let told = told(&world, state).unwrap_or_else(|| panic!("not told {state}: {said}"));
+        for line in [
+            format!("TIMBER_STATE={state}"),
+            format!("TIMBER_VERSION={version}"),
+            "TIMBER_INSTALLATION=repository/live".into(),
+            "TIMBER_CHANNEL=beta".into(),
+            "TIMBER_RUN=https://github.com/acme/site/actions/runs/7".into(),
+            format!("TRACKER_TOKEN={TOKEN}"),
+            "argument {{version}}".into(),
+        ] {
+            assert!(told.contains(&line), "no {line} in {told:?}");
+        }
+        assert!(told.iter().any(|line| line.starts_with("TIMBER_DRIVE=")));
+        assert!(!told.iter().any(|line| line.contains(VALUE)), "{told:?}");
+    }
+    assert_eq!(told(&world, "failed"), None);
+    assert!(!said.contains("timber apply:"), "{said}");
+    let handed = world.read("live.variables");
+    assert!(
+        !handed.contains(TOKEN),
+        "the target was handed the tool's key"
+    );
+}
+
+/// The deploy's state file is a folder, so the target's program fails.
+#[test]
+fn tells_a_tool_that_a_deploy_failed_and_why() {
+    let world = tracked(&format!("TRACKER={TOKEN}\n"));
+    std::fs::create_dir(world.at.join("live")).unwrap();
+    let (code, answered, said) = world.applied("live", &RUN);
+    assert_ne!(code, Some(0), "{answered}");
+    assert!(told(&world, "started").is_some(), "{said}");
+    assert_eq!(told(&world, "succeeded"), None);
+    let failed = told(&world, "failed").unwrap_or_else(|| panic!("not told failed: {said}"));
+    let why = failed.iter().find(|line| line.starts_with("TIMBER_WHY="));
+    let why = why.unwrap_or_else(|| panic!("no TIMBER_WHY in {failed:?}"));
+    assert!(why.contains("deploy.sh"), "{why}");
+}
+
+#[test]
+fn tells_no_tool_whose_key_is_in_no_place_and_deploys() {
+    let world = tracked("");
+    let (code, applied, said) = world.applied("live", &RUN);
+    assert_eq!(code, Some(0), "{applied}{said}");
+    assert_eq!(applied["value"]["applied"], true, "{applied}");
+    for state in ["started", "succeeded", "failed"] {
+        assert_eq!(told(&world, state), None, "told {state}");
+    }
+    let named: Vec<&str> = said
+        .lines()
+        .filter(|line| line.starts_with("timber apply: tracker"))
+        .collect();
+    let [line] = named.as_slice() else {
+        panic!("named {} times: {said}", named.len())
+    };
+    assert!(
+        line.contains("repository/live") && line.contains("TRACKER"),
+        "{line}"
     );
 }
