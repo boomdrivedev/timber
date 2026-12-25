@@ -7,8 +7,10 @@
 use crate::world::{acme, build_of, chuck, seams_keyed, version_of, World, CHUCK, MEMBER};
 use serde_json::{json, Value};
 use timber_core::{answer_json, apply, Applied, ApplyAsk, PromoteAsk, Published, Reported, To};
+use timber_fakes::form::signed_in;
 use timber_fakes::{
-    Call, DriveStoreOp, FakeTarget, Fault, LandingOp, PolicyOp, SignerOp, StoreOp, TargetOp, Times,
+    Call, DriveStoreOp, FakeTarget, Fault, Form, LandingOp, PolicyOp, SignerOp, StoreOp, TargetOp,
+    Times,
 };
 use timber_seams::{
     channel_name, AgentRules, Approvers, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim,
@@ -954,7 +956,11 @@ fn an_apply_moves_no_name_appends_nothing_and_writes_only_its_report_beside_the_
         .filter(|c| {
             matches!(
                 c.op,
-                StoreOp::PutBytes | StoreOp::PutArtifact | StoreOp::Attach | StoreOp::Name
+                StoreOp::PutBytes
+                    | StoreOp::PutArtifact
+                    | StoreOp::PutCopy
+                    | StoreOp::Attach
+                    | StoreOp::Name
             )
         })
         .map(|c| (c.op, c.given["subject"].clone()))
@@ -2858,4 +2864,123 @@ fn lacking_output_leaves_a_converged_installation_converged() {
     let answer = applied(&world).unwrap();
     assert!(!answer.applied, "{answer:?}");
     assert_eq!(answer.current, Ok(second));
+}
+
+// Requirement: A claim counts alike in either form
+
+/// A version whose every claim is in `signed`, applied by a timber that
+/// signs in `applied_in`: the version counts, its report is signed once,
+/// and the next apply, of the other form, reads it as the newest.
+#[test]
+fn claim_form_applies_a_version_of_each_form_and_reports_it_once() {
+    for signed_as in Form::ALL {
+        for applied_as in Form::ALL {
+            let at = signed_in(signed_as, applying);
+            let answer = signed_in(applied_as, || applied(&at.world));
+            let report = answer.as_ref().unwrap().report.clone();
+            handed_the_second(answer, &at);
+            let [envelope] = <[Envelope; 1]>::try_from(reports_on(&at.world, &at.second)).unwrap();
+            assert_eq!(report, Ok(envelope.digest()));
+            assert_eq!(
+                Claim::from_envelope(&envelope)
+                    .and_then(|c| Reported::of(&c))
+                    .map(|r| r.at),
+                Some(APPLIED_AT)
+            );
+
+            for form in Form::ALL {
+                let again = signed_in(form, || applied(&at.world)).unwrap();
+                assert!(!again.applied, "{again:?}");
+                assert_eq!(again.report, report, "answered another report");
+            }
+            assert_eq!(reports_on(&at.world, &at.second).len(), 1);
+        }
+    }
+}
+
+/// `staging`'s report of 0.2.0 at `index`, converged and applied at
+/// `converged`, signed by the deployer and recorded; its envelope's digest.
+fn staging_ran(world: &World, index: &Digest, converged: u64) -> Digest {
+    let claim = Reported {
+        installation: InstallationName::new("staging"),
+        component: ComponentName::new("lib"),
+        channel: ChannelName::new("beta"),
+        version: Version::new("0.2.0"),
+        index: index.clone(),
+        runs: index.clone(),
+        converged_at: timber_seams::utc(converged),
+        at: converged,
+        credentials: Default::default(),
+    }
+    .claim(world.head.clone());
+    let deployer = SignerId::new("deployer");
+    let theirs = timber_fakes::FakeSigner::new();
+    theirs.hold(&deployer);
+    let envelope = theirs.sign(&claim, &deployer).unwrap();
+    let digest = envelope.digest();
+    world
+        .fakes
+        .drive_store
+        .record(&timber_seams::Record::Report(
+            timber_seams::InstallationReport {
+                installation: InstallationName::new("staging"),
+                component: ComponentName::new("lib"),
+                channel: ChannelName::new("beta"),
+                index: index.clone(),
+                envelope,
+            },
+        ))
+        .unwrap();
+    digest
+}
+
+/// `staging` ran 0.2.0 for two hours, reported in one form and again ten
+/// minutes ago in the other, recorded in the other order: the soak starts
+/// at the first by its moment, whichever form it is in, and the newest
+/// report is the second.
+#[test]
+fn claim_form_soaks_over_reports_of_both_forms() {
+    for (first_as, again_as) in [(Form::Before, Form::Stays), (Form::Stays, Form::Before)] {
+        let deployer = named("deployer", &[ClaimKind::Report]);
+        let mut reports = None;
+        let at = applying_after(|world, index| {
+            world.fakes.policy.declares_at(
+                &world.head,
+                DeclaredInstallation {
+                    name: InstallationName::new("staging"),
+                    ..cache_on(of("lib", "beta"), None)
+                },
+            );
+            world.fakes.policy.require(
+                Audience::Channel(stable()),
+                Required::Channel {
+                    claims: vec![RequiredClaim {
+                        installation: Some(InstallationName::new("staging")),
+                        soak_time: Some(timber_seams::SoakTime::parse("1h").unwrap()),
+                        ..wanted(ClaimKind::Report, vec![deployer.clone()])
+                    }],
+                    bound_to: None,
+                    promoted_by: vec![gate(), builder()],
+                    approvers: Approvers::NoneNamed(vec![chuck()]),
+                },
+            );
+            let again = signed_in(again_as, || staging_ran(world, index, AT - 600));
+            let first = signed_in(first_as, || staging_ran(world, index, AT - 2 * 3_600));
+            reports = Some((first, again));
+        });
+        let (first, again) = reports.unwrap();
+        let chain = at.world.fakes.drive_store.chain(&stable()).unwrap().claims;
+        let head = Claim::from_envelope(chain.last().unwrap()).unwrap();
+        let head = timber_seams::Promotion::of(&head).unwrap();
+        assert!(head.policy.claims.contains(&first), "{:?}", head.policy);
+        let newest = timber_core::newest(
+            &at.world.fakes.seams(),
+            &InstallationName::new("staging"),
+            &ComponentName::new("lib"),
+            std::slice::from_ref(&deployer),
+        )
+        .unwrap();
+        assert_eq!(newest.newest.claim, again);
+        handed_the_second(applied(&at.world), &at);
+    }
 }

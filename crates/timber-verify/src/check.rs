@@ -37,7 +37,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
-use serde_json::Value;
+use timber_seams::catalogue;
 use timber_seams::{
     Approvers, Asker, Audience, Branch, Cause, ChannelId, Claim, ClaimKind, ComponentName,
     DeclaredChannel, Digest, Envelope, Moved, NamedSigner, Outcome, OutputName, Policy, Promotion,
@@ -1497,7 +1497,7 @@ impl Judging {
                 }
                 if wanted.kind == ClaimKind::Rebuild
                     && (self.offerers(bound, artifact, own, named)?.contains(&maker)
-                        || claim.body.get("matched") != Some(&Value::Bool(true)))
+                        || !catalogue::matched(&claim))
                 {
                     near.get_or_insert(WhyWanting::Unmatched { signer: maker });
                     continue;
@@ -1668,11 +1668,12 @@ fn publishers(each_version: &[RequiredClaim]) -> Vec<NamedSigner> {
 /// its reach, and not expired unless among `counted`
 /// (a-claim-counts-only-through-a-signer-the-policy-names,
 /// a-lapsed-signers-signature-is-made-and-expired): rendered
-/// where such a provenance counts and none that counts names a build,
-/// built otherwise, so a policy that asks no provenance judges every
+/// where such a provenance counts and each that counts is of notes that
+/// timber rendered ([`provenance::is_of_notes`]), another builder's never
+/// being one, built otherwise, so a policy that asks no provenance judges every
 /// artifact as built (every-claim-names-its-revision-and-its-build,
 /// a-versions-notes-are-rendered-by-the-version-rules-tool). Beside it,
-/// the output that every such provenance naming a build reads and names,
+/// the output that every other such provenance reads and names,
 /// with each of those provenances; none where none counts, where one
 /// reads no output, or where two name different outputs
 /// (the-policy-names-the-artifacts-each-claim-is-asked-of).
@@ -1709,11 +1710,11 @@ fn made(
         if !told.counts || (told.expired && !counted.contains(&told.envelope)) {
             continue;
         }
-        if claim.build.is_some() {
-            built.push((envelope.digest(), Provenance::of(&claim).map(|p| p.output)));
+        if provenance::is_of_notes(&claim) {
+            rendered = true;
             continue;
         }
-        rendered = true;
+        built.push((envelope.digest(), Provenance::of(&claim).map(|p| p.output)));
     }
     if let Some((_, first)) = built.first() {
         let first = first.clone();

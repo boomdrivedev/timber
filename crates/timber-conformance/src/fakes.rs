@@ -11,7 +11,7 @@ use std::time::Duration;
 use serde_json::json;
 use timber_fakes::{
     BuildOp, DriveStoreOp, FakeAdapters, FakeDriveStore, FakePolicy, FakeProjection, FakeSigner,
-    FakeTarget, Fakes, Fault, PolicyOp, ProjectionOp, SignerOp, StoreOp, Times, PROFILE,
+    FakeStore, FakeTarget, Fakes, Fault, PolicyOp, ProjectionOp, SignerOp, StoreOp, Times, PROFILE,
 };
 use timber_seams::{
     ActionCommit, Adapters, Approvers, Artifact, ArtifactMeta, AskedOf, Audience, Branch, Build,
@@ -88,12 +88,25 @@ impl StoreRig for FakeStoreRig {
         &self.fakes.store
     }
 
+    fn another(&self) -> Box<dyn Store> {
+        Box::new(FakeStore::new())
+    }
+
     fn unreachable(&self) -> String {
         use StoreOp::*;
         let store = &self.fakes.store;
         unreachable(
             |op, f, t| store.fault(op, f, t),
-            &[PutBytes, PutArtifact, Attach, ClaimsOf, Name, Resolve, Read],
+            &[
+                PutBytes,
+                PutArtifact,
+                PutCopy,
+                Attach,
+                ClaimsOf,
+                Name,
+                Resolve,
+                Read,
+            ],
         )
     }
 
@@ -1313,12 +1326,25 @@ impl StoreRig for OtherBytesRig {
         &self.fakes.store
     }
 
+    fn another(&self) -> Box<dyn Store> {
+        Box::new(FakeStore::new())
+    }
+
     fn unreachable(&self) -> String {
         use StoreOp::*;
         let store = &self.fakes.store;
         unreachable(
             |op, f, t| store.fault(op, f, t),
-            &[PutBytes, PutArtifact, Attach, ClaimsOf, Name, Resolve, Read],
+            &[
+                PutBytes,
+                PutArtifact,
+                PutCopy,
+                Attach,
+                ClaimsOf,
+                Name,
+                Resolve,
+                Read,
+            ],
         )
     }
 

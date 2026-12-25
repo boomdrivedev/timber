@@ -1061,7 +1061,11 @@ mod on_publish {
             .filter(|c| {
                 matches!(
                     c.op,
-                    StoreOp::PutBytes | StoreOp::PutArtifact | StoreOp::Attach | StoreOp::Name
+                    StoreOp::PutBytes
+                        | StoreOp::PutArtifact
+                        | StoreOp::PutCopy
+                        | StoreOp::Attach
+                        | StoreOp::Name
                 )
             })
             .map(|c| format!("store {:?}", c.op))

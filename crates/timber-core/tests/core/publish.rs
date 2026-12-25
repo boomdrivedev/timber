@@ -15,8 +15,10 @@ use serde_json::Value;
 use timber_core::{
     answer_json, publish, Ask, Attached, Declares, Publish, Published, BOUND, NOTES,
 };
+use timber_fakes::form::signed_in;
 use timber_fakes::{
-    BuildOp, DriveStoreOp, FakeProjection, Fault, PolicyOp, SignerOp, StoreOp, Times, NOW,
+    BuildOp, DriveStoreOp, FakeDriveStore, FakeProjection, Fault, Form, PolicyOp, SignerOp,
+    StoreOp, Times, NOW,
 };
 use timber_seams::DriveStore as _;
 use timber_seams::{
@@ -54,7 +56,11 @@ fn puts(world: &World) -> Vec<StoreOp> {
         .filter(|op| {
             matches!(
                 op,
-                StoreOp::PutBytes | StoreOp::PutArtifact | StoreOp::Attach | StoreOp::Name
+                StoreOp::PutBytes
+                    | StoreOp::PutArtifact
+                    | StoreOp::PutCopy
+                    | StoreOp::Attach
+                    | StoreOp::Name
             )
         })
         .collect()
@@ -157,7 +163,11 @@ fn none_offered_since(world: &World, since: usize) {
         .filter(|op| {
             matches!(
                 op,
-                StoreOp::PutBytes | StoreOp::PutArtifact | StoreOp::Attach | StoreOp::Name
+                StoreOp::PutBytes
+                    | StoreOp::PutArtifact
+                    | StoreOp::PutCopy
+                    | StoreOp::Attach
+                    | StoreOp::Name
             )
         })
         .collect();
@@ -807,9 +817,10 @@ fn a_version_held_under_its_bare_tag_is_named_the_new_way_at_the_same_index() {
     assert_eq!(second, first);
     let calls = world.fakes.store.calls()[before..].to_vec();
     assert!(
-        !calls
-            .iter()
-            .any(|c| matches!(c.op, StoreOp::PutBytes | StoreOp::PutArtifact)),
+        !calls.iter().any(|c| matches!(
+            c.op,
+            StoreOp::PutBytes | StoreOp::PutArtifact | StoreOp::PutCopy
+        )),
         "something was put: {calls:?}"
     );
     assert_eq!(
@@ -2245,4 +2256,91 @@ fn unknown_key_in_an_older_policy_is_named_beside_its_publish() {
     assert_eq!(clean.unknown_keys, []);
     let json = serde_json::to_value(&clean).unwrap();
     assert_eq!(json.get("unknown_keys"), None, "{json}");
+}
+
+// Requirement: A repeat publish takes a claim of either form as made
+
+/// `lib` published by a timber that signs in `form`, with the landing's
+/// verdicts on each output's build and a layout line.
+fn published_in(form: Form) -> (World, Published) {
+    signed_in(form, || {
+        let world = World::new();
+        for o in ["lib-pack", "lib-docs"] {
+            let build = world::build_of(o, &world.head);
+            for check in ["test", "lint"] {
+                world.verdict(check, &build, timber_seams::Outcome::Pass, world::LANDING);
+            }
+        }
+        world.tasks_passed(&["lib-pack", "lib-docs"]);
+        world.pushed(&["lib-pack", "lib-docs"]);
+        layout(&world, vec![required(ClaimKind::Provenance, HOST)], false);
+        let published = world.publish_one(&world.ask_for("lib")).unwrap();
+        (world, published)
+    })
+}
+
+/// A version published in either form and published again in the other
+/// carries one link and one layout policy, and the answer names that link.
+#[test]
+fn claim_form_repeat_publish_signs_neither_the_link_nor_the_layout_policy_again() {
+    for (first_as, again_as) in [
+        (Form::Before, Form::Stays),
+        (Form::Stays, Form::Before),
+        (Form::Stays, Form::Stays),
+    ] {
+        let (world, published) = published_in(first_as);
+        let (_, index) = version_of(&published);
+        let held = world.fakes.store.claims_of(index).unwrap();
+        let signs = || {
+            let calls = world.fakes.signer.calls();
+            calls.iter().filter(|c| c.op == SignerOp::Sign).count()
+        };
+        let before = signs();
+
+        let again = signed_in(again_as, || world.publish_one(&world.ask_for("lib"))).unwrap();
+        assert_eq!(signs(), before, "{first_as:?} then {again_as:?}");
+        assert_eq!(world.fakes.store.claims_of(index).unwrap(), held);
+        assert_eq!(layout_policies(&world, &again).len(), 1);
+        let [(envelope, link)] = <[_; 1]>::try_from(links(&world, &again)).unwrap();
+        assert!(!link.verdicts.is_empty(), "the link names no verdict");
+        assert_eq!(answered_link(&again).envelope, envelope.digest());
+        assert_eq!(answered_link(&again), answered_link(&published));
+    }
+}
+
+/// A layout policy that requires other claims is no such policy: the
+/// repeat signs its own.
+#[test]
+fn claim_form_repeat_publish_signs_a_layout_policy_of_other_claims() {
+    for form in Form::ALL {
+        let (world, _) = published_in(form);
+        layout(&world, vec![required(ClaimKind::Review, "desk")], false);
+        let again = world.publish_one(&world.ask_for("lib")).unwrap();
+        assert_eq!(layout_policies(&world, &again).len(), 2, "{form:?}");
+    }
+}
+
+/// The drive's record rebuilt from the store takes a link of either form.
+#[test]
+fn claim_form_repeat_record_takes_a_link_of_each_form() {
+    for form in Form::ALL {
+        let (world, published) = published_in(form);
+        let anew = FakeDriveStore::new();
+        let mut seams = world.fakes.seams();
+        seams.drive_store = Box::new(anew.clone());
+        timber_core::rebuild(
+            &seams,
+            &world.history(),
+            &timber_core::RebuildAsk {
+                branch: world.main.clone(),
+                revision: world.head.clone(),
+                store: world::store(),
+            },
+        )
+        .unwrap();
+        let [(envelope, _)] = <[_; 1]>::try_from(links(&world, &published)).unwrap();
+        let recorded = anew.published(Some(&ComponentName::new("lib"))).unwrap();
+        let version = recorded.last().expect("the version is recorded");
+        assert_eq!(version.link.as_ref(), Some(&envelope), "{form:?}");
+    }
 }

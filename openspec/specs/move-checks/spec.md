@@ -140,18 +140,23 @@ required claim names, within its reach (9, 13, 80, 116, core.7).
 
 ### Requirement: An artifact's making is told by its publisher's provenance
 
-A check SHALL judge an artifact as rendered when a provenance attached
-to the artifact itself, naming the version's revision, counts through a
-signer the claims each version requires name for a required provenance
-(core.7), and no provenance that so counts names a build identity (13,
-134). Every other artifact SHALL be judged as built. A check SHALL tell
-each artifact's making once, before any claim is counted, from the
-claims attached and the policy alone (29).
+A check SHALL judge an artifact as rendered when provenance attached to
+it, naming the version's revision, counts through a signer the claims
+each version requires name for a provenance (core.7), and each that so
+counts is of timber's build type for notes or, in the form of before,
+names no build identity (13, 134). Every other artifact SHALL be judged
+as built. A check SHALL tell each artifact's making once, before any
+claim is counted, from the claims attached and the policy alone (29).
 
 #### Scenario: The notes judged as rendered
 
 - **WHEN** a version's notes carry `host`'s provenance naming no build, and the claims each version requires are provenance from `host`
 - **THEN** the notes are judged against the claims asked of every artifact alone
+
+#### Scenario: The notes in SLSA's layout
+
+- **WHEN** a version's notes carry `host`'s provenance of the build type `https://timber.dev/build/notes/v1`
+- **THEN** they are judged as rendered, as in the form of before
 
 #### Scenario: A build-less provenance from a signer the policy does not name
 
@@ -230,7 +235,8 @@ never as a refusal (58, 59).
 
 A required rebuild claim SHALL count only where its maker is a signer
 other than the one whose provenance the artifact carries and the claim
-says the digests matched; no check SHALL make a rebuild (30).
+says the digests matched, in either form; no check SHALL make a rebuild
+(30).
 
 #### Scenario: A rebuild by the offering host
 
@@ -1110,3 +1116,19 @@ among them, through the entry at the landed head
 
 - **WHEN** the head's promotion names as its policy's a revision the landing says the branch has not landed
 - **THEN** the apply is refused naming the branch and that revision, and the target is asked to apply nothing
+
+### Requirement: Another builder's provenance makes no artifact rendered
+
+A provenance in SLSA's layout whose build type is not timber's for notes
+SHALL leave its artifact judged as built, whether or not it names an
+invocation's id (29).
+
+#### Scenario: A provenance with no invocation's id
+
+- **WHEN** an artifact's only counted provenance names the build type `https://example.com/build/v1` and no invocation's id, and a verdict of `test` is asked of built artifacts
+- **THEN** the move is refused naming the artifact and the required verdict
+
+#### Scenario: A member added by the other builder
+
+- **WHEN** that provenance also holds a member `output` or `notes` at its top
+- **THEN** the move is refused naming the artifact and the required verdict

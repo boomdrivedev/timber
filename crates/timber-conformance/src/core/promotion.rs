@@ -331,7 +331,11 @@ impl DriveStore for Watching {
             .filter(|c| {
                 matches!(
                     c.op,
-                    StoreOp::PutBytes | StoreOp::PutArtifact | StoreOp::Attach | StoreOp::Name
+                    StoreOp::PutBytes
+                        | StoreOp::PutArtifact
+                        | StoreOp::PutCopy
+                        | StoreOp::Attach
+                        | StoreOp::Name
                 )
             })
             .count();

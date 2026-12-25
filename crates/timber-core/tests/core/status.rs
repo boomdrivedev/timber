@@ -12,7 +12,8 @@ use timber_core::{
     Logged, Noted, Overview, OverviewAsk, Published, RepositoryName, RunsOn, Shown, StatusAsk,
     LOCAL, NOTES,
 };
-use timber_fakes::{DriveStoreOp, FakeSigner, Fault, LandingOp, StoreOp, Times, NOW};
+use timber_fakes::form::signed_in;
+use timber_fakes::{DriveStoreOp, FakeSigner, Fault, Form, LandingOp, StoreOp, Times, NOW};
 use timber_seams::{
     AppliedBy, Approvers, Audience, Branch, ChannelId, ChannelName, ComponentName, Digest,
     DriveStore, Envelope, Held, Manifest, Moved, Promotion, PromotionPolicy, Publish, Read, Record,
@@ -2028,4 +2029,57 @@ fn unknown_key_version_at_the_head_leaves_the_channels_unreadable() {
         Err(SeamError::Unreadable(_))
     ));
     assert_eq!(answer.unknown_keys, []);
+}
+
+// Requirement: A time in a claim reads as text or as seconds
+
+/// The JSON answers that print a claim's moment, status's whole and an
+/// installation's newest report, over a chain and a report signed in
+/// `form`. Each envelope's digest, which its form changes, is replaced by
+/// the envelope's place.
+fn printed_over(form: Form) -> (serde_json::Value, serde_json::Value) {
+    signed_in(form, || {
+        let world = World::new();
+        let [_, (newer, index)] = running(&world, &["srv"]);
+        let report = reported_converged(
+            &world,
+            DEPLOYER,
+            ("srv", &stable()),
+            (newer.as_str(), &index),
+            ("2026-12-05T14:02:11Z", ELEVEN),
+        );
+        let chain = world.fakes.drive_store.chain(&stable()).unwrap();
+        let envelopes: Vec<Envelope> = chain.claims.into_iter().chain([report]).collect();
+        let placed = |answer: serde_json::Value| -> serde_json::Value {
+            let mut text = answer.to_string();
+            for (at, envelope) in envelopes.iter().enumerate() {
+                text = text.replace(envelope.digest().as_str(), &format!("envelope {at}"));
+            }
+            serde_json::from_str(&text).unwrap()
+        };
+        let newest = timber_core::newest(
+            &world.fakes.seams(),
+            &inst("srv"),
+            &ComponentName::new("lib"),
+            &[deployer()],
+        );
+        (
+            placed(serde_json::to_value(asked(&world, &ask(&world))).unwrap()),
+            placed(timber_core::answer_json(&newest)),
+        )
+    })
+}
+
+#[test]
+fn claim_form_changes_no_json_answer_that_prints_a_claims_moment() {
+    let (status, newest) = printed_over(Form::Before);
+    let head = &status["channels"]["value"]["channels"][0]["at"]["value"]["head"];
+    assert_eq!(head["at"], AT + 1, "{status}");
+    assert_eq!(head["predecessor"], "envelope 0", "{status}");
+    assert_eq!(
+        newest["value"]["newest"]["report"]["at"], ELEVEN,
+        "{newest}"
+    );
+
+    assert_eq!(printed_over(Form::Stays), (status, newest));
 }
