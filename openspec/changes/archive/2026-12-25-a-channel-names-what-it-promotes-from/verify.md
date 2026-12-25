@@ -85,3 +85,24 @@ The build answered, for an access of:
 | `1mm`, `m1`, `1M`, `s`, no text | not a whole number and one unit |
 
 No text under the hour was told as past it.
+
+## Joined with the one form of an error
+
+On 2026-12-25 the change `timber-prints-each-error-in-one-form`, at
+`1381c5749`, was merged in. Three files conflicted. `render.rs` and the
+`command-line` spec keep what each side added, and `end_to_end/serve.rs`
+takes the serving process's hello at protocol 10, with `promotes_from` still
+in its policy.
+
+What this change added was read against the one form, `error` with `kind`,
+`message` and `next`:
+
+| looked at | found |
+|---|---|
+| the tests of `timber check` over a wrong policy file | one, `renamed_key_of_two_channels_is_two_refusals`, read the older form and now reads `error`; the others read the text, which is the same |
+| the snapshots of the wrong policy files | they hold the reader's words and no JSON, so none changed and none was taken anew |
+| the example channels of `timber-verify` | each answer that is an error holds the new form, with the keys and digests of `promotes_from`; the kept channel of `bound_to` answers `ok` and did not change |
+| the tests of `timber policy --json` and `timber prune --json` | `cache` holds `seconds` and `given`; an entry holds `pushed_at` as text in UTC; `layout`, where absent, holds `error` |
+| the pages and the skill that this change edited | they show an error as text only, and the page of errors names no key of the policy file |
+
+No behaviour changed but that form.
