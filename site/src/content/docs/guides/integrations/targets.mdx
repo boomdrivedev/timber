@@ -246,7 +246,7 @@ An installation that runs the version already is left as it is.
 | a Nix binary cache, through Attic or Cachix | push: the version's list of store paths made with one `nix build` of the flake at the version's revision, checked against the list, and pushed to the cache with `attic push` or `cachix push`, with the cache's own credential; current and report unread, since a cache keeps no marker; see below | built, `nix_cache` |
 | Dash0's dashboards | push: each dashboard the version holds applied to one dataset by its fixed identifier with Dash0's own CLI, from the host that holds the dataset's write token, and each one an earlier version applied that this one does not hold removed; a marker dashboard in the dataset; see below | built, `dash0` |
 | a stage of an Alchemy program | push: `alchemy deploy` of the program at the version's revision to the stage the installation names, its credentials handed by value; current is the stack's output, where the program records what it runs; see below | built, `alchemy` |
-| a GitHub release | push: the release of the version's tag made or updated in the checkout's repository with `gh`, GitHub's own CLI, its notes as the release's text and the outputs the table names as its assets, from the host that holds a token that may write its releases; current is the release GitHub marks latest; a table with `draft = true`, for a GitHub Action, leaves the release a draft and sets `v<major>`, and its current is what `v<major>` names; see below | built, `github_release` |
+| a GitHub release | push: the release of the version's tag made or updated in the checkout's repository with `gh`, GitHub's own CLI, its notes as the release's text and the outputs the table names as its assets, each with its checksum file `<file>.sha256`, from the host that holds a token that may write its releases; current is the release GitHub marks latest; a table with `draft = true`, for a GitHub Action, leaves the release a draft and sets `v<major>`, and its current is what `v<major>` names; see below | built, `github_release` |
 
 A target's credential is the installation's own, and timber keeps none.
 The installation's table names it by a SecretSpec name, letters, digits
@@ -1360,6 +1360,27 @@ in GitHub Actions with the job's own token, that carries those files. After
 you add the table, run `timber init actions --force`, and land the workflow
 in the same change.
 
+Each file has its checksum file beside it, `<file>.sha256`, with no setting.
+The release above holds `cli-x86_64-linux.tar.gz.sha256` and
+`cli-aarch64-darwin.tar.gz.sha256` too. A checksum file holds one line, as
+`shasum -a 256 <file>` prints it: the SHA-256 of the file's bytes, two spaces
+and the file's name. For a file `list.txt` it is:
+
+```text
+5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03  list.txt
+```
+
+proto and mise check the archive by it as they install a tool from the
+release.
+
+A table whose `files` names both `<file>` and `<file>.sha256` is refused,
+since the release would hold two assets of one name. Take the second out of
+`files`: timber makes it.
+
+A release that an earlier timber made has no checksum files. `timber apply`
+of its installation adds them, and uploads no file that the release holds
+already.
+
 ### The integration's tables
 
 A table `[integrations.<name>.releases.<component>]` is the installation
@@ -1531,7 +1552,7 @@ The target reads three settings, and no others:
 | key | what |
 |---|---|
 | `credential` | optional where `github-actions` runs the release, the job's own token by the name `TIMBER_GITHUB_TOKEN` where it is not written; required elsewhere: the SecretSpec name of a token that may write the repository's releases: in a job, a variable that holds the job's own token, and elsewhere, a key that the installation's place holds |
-| `files` | optional, `[]` where it is not written, for a release of notes alone; the component's outputs the release carries, each once |
+| `files` | optional, `[]` where it is not written, for a release of notes alone; the component's outputs the release carries, each once, and each with its checksum file `<file>.sha256`, which `files` does not name |
 | `draft` | optional, `false` where it is not written; `true` for a GitHub Action's release, which an apply leaves a draft for a person to publish (see [An Action's release](#an-actions-release)) |
 
 ```toml
@@ -1612,9 +1633,9 @@ steps, and stops at the first that fails, answering it:
 6. Where there is none, it makes one as a draft, titled by the tag, the
    notes its text: `gh release create <tag> --verify-tag --draft`.
 7. It uploads, in one `gh release upload <tag> --clobber`, each named
-   asset the release holds no uploaded asset of with the digest of the
-   output's bytes, replacing one of that name; none where every one is
-   held.
+   asset, and each one's checksum file `<file>.sha256`, that the release
+   holds no uploaded asset of with the digest of its bytes, replacing one
+   of that name; none where every one is held.
 8. It publishes the release last, the notes its text and the tag its
    title, not a prerelease, and marked latest: `gh release edit <tag>
    --verify-tag --draft=false --prerelease=false --latest`.

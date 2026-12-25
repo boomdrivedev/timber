@@ -94,6 +94,21 @@ fn binary(output: &str, version: &str) -> Vec<u8> {
     format!("{output} at {version}").into_bytes()
 }
 
+/// The line of the checksum file of `name`, whose bytes are `bytes`.
+fn line(name: &str, bytes: &[u8]) -> Vec<u8> {
+    format!("{}  {name}\n", Digest::of(bytes).hex()).into_bytes()
+}
+
+/// `held` holding each of the Linux and Darwin binaries of `version` and
+/// its checksum file.
+fn carrying(held: Held, version: &str) -> Held {
+    [LINUX, DARWIN].into_iter().fold(held, |held, output| {
+        let bytes = binary(output, version);
+        held.with(output, &bytes)
+            .with(&checksum_name(output), &line(output, &bytes))
+    })
+}
+
 /// A store that answers a read of a digest it was told stands for another
 /// with what that other holds, so the target group can hand the target a
 /// version at a digest of its own choosing, as the core hands one after
@@ -852,11 +867,9 @@ mod applies {
     }
 
     /// The release of `tag` holding each named asset of `version`'s
-    /// bytes, published or a draft.
+    /// bytes and its checksum file, published or a draft.
     fn holding(tag: &str, version: &str, draft: bool) -> Held {
-        Held::of(tag, &notes(version), draft)
-            .with(LINUX, &binary(LINUX, version))
-            .with(DARWIN, &binary(DARWIN, version))
+        carrying(Held::of(tag, &notes(version), draft), version)
     }
 
     #[test]
@@ -873,7 +886,10 @@ mod applies {
                     tag: "v0.31.0".into(),
                     notes: notes("0.31.0"),
                 },
-                upload("v0.31.0", &[LINUX, DARWIN]),
+                upload(
+                    "v0.31.0",
+                    &[LINUX, &checksum_name(LINUX), DARWIN, &checksum_name(DARWIN),],
+                ),
                 publish("v0.31.0", "0.31.0"),
             ]
         );
@@ -912,8 +928,9 @@ mod applies {
 
     proptest! {
         /// An apply makes a release only where the tag has none, uploads
-        /// in one run each asset the table names that the release holds
-        /// in no uploaded asset of the version's bytes, removes none, and
+        /// in one run each asset the table names, and each one's checksum
+        /// file, that the release holds in no uploaded asset of the
+        /// version's bytes or of their line, removes none, and
         /// publishes the release last, marked latest: from no release, a
         /// draft an earlier apply left, or a release published, whatever
         /// of its assets it holds, none to every one
@@ -923,20 +940,29 @@ mod applies {
         fn an_apply_uploads_each_named_asset_the_release_lacks_and_removes_none(
             release in prop::option::of(any::<bool>()),
             named in prop::sample::subsequence(vec![LINUX, DARWIN], 0..=2),
-            assets in prop::array::uniform2(before()),
+            assets in prop::array::uniform4(before()),
             by_hand in any::<bool>(),
         ) {
             let world = World::new();
             let verified = world.version("0.31.0");
+            // Each file and its checksum file, in the order of `assets`.
+            let all: Vec<(String, Vec<u8>)> = [LINUX, DARWIN]
+                .into_iter()
+                .flat_map(|output| {
+                    let bytes = binary(output, "0.31.0");
+                    let sum = (checksum_name(output), line(output, &bytes));
+                    [(output.to_string(), bytes), sum]
+                })
+                .collect();
             let held = release.map(|draft| {
                 let mut held = Held::of("v0.31.0", &notes("0.31.0"), draft);
-                for (asset, before) in [LINUX, DARWIN].into_iter().zip(assets) {
+                for ((asset, made), before) in all.iter().zip(assets) {
                     let bytes = match before {
                         Before::Lacking => continue,
-                        Before::Other => b"other bytes".to_vec(),
-                        _ => binary(asset, "0.31.0"),
+                        Before::Other => b"other bytes",
+                        _ => made.as_slice(),
                     };
-                    held = held.with(asset, &bytes);
+                    held = held.with(asset, bytes);
                     let kept = held.assets.get_mut(asset).unwrap();
                     match before {
                         Before::Starter => kept.state = "starter".into(),
@@ -955,10 +981,18 @@ mod applies {
             let installation = installation("github", table(&named));
             prop_assert_eq!(world.target.apply(&installation, &verified, &given()), Ok(()));
 
-            let uploaded = |asset: &str| {
-                held.is_some() && assets[usize::from(asset == DARWIN)] == Before::Uploaded
-            };
-            let lacking: Vec<&str> = named.iter().copied().filter(|&a| !uploaded(a)).collect();
+            let attached: Vec<(&(String, Vec<u8>), Before)> = all
+                .iter()
+                .zip(assets)
+                .filter(|((asset, _), _)| {
+                    named.iter().any(|&n| *asset == n || *asset == checksum_name(n))
+                })
+                .collect();
+            let lacking: Vec<&str> = attached
+                .iter()
+                .filter(|(_, before)| held.is_none() || *before != Before::Uploaded)
+                .map(|((asset, _), _)| asset.as_str())
+                .collect();
             let mut ran = vec!["tag", "release"];
             if held.is_none() {
                 ran.push("create");
@@ -972,8 +1006,8 @@ mod applies {
                 prop_assert!(world.github.asked().contains(&upload("v0.31.0", &lacking)));
             }
             let mut after = held.unwrap_or_else(|| Held::of("v0.31.0", &notes("0.31.0"), true));
-            for asset in &named {
-                after = after.with(asset, &binary(asset, "0.31.0"));
+            for ((asset, made), _) in &attached {
+                after = after.with(asset, made);
             }
             after.draft = false;
             prop_assert_eq!(world.github.release_of("v0.31.0"), Some(after.updated(CLOCK)));
@@ -1151,6 +1185,183 @@ fn attachments_with_no_file_are_unreadable_naming_it_with_nothing_asked() {
     assert_eq!(world.github.ran(), Vec::<&str>::new());
 }
 
+// Requirement: A checksum file holds what shasum prints
+
+#[test]
+fn checksum_line_is_what_shasum_prints() {
+    let (files, sums) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    fs::write(files.path().join(LIST), "hello\n").unwrap();
+    let list = Attachment::read(&source(), files.path(), LIST).unwrap();
+    let sum = list.checksum(&source(), sums.path()).unwrap();
+    assert_eq!(sum.name, "list.txt.sha256");
+    assert_eq!(sum.file, sums.path().join("list.txt.sha256"));
+    let line = b"5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03  list.txt\n";
+    assert_eq!(fs::read(&sum.file).unwrap(), line);
+    assert_eq!(sum.digest, Digest::of(line));
+}
+
+#[test]
+fn checksum_file_not_written_is_unreadable_naming_it() {
+    let files = tempfile::tempdir().unwrap();
+    fs::write(files.path().join(LIST), "hello\n").unwrap();
+    let list = Attachment::read(&source(), files.path(), LIST).unwrap();
+    let (what, _) = unreadable(
+        list.checksum(&source(), &files.path().join("no-folder"))
+            .map(|sum| sum.name),
+    );
+    assert!(what.contains("list.txt.sha256"), "{what}");
+}
+
+// Requirement: No two assets of a release have one name
+
+#[test]
+fn clashing_files_are_unreadable_naming_both_with_nothing_run() {
+    let sum = checksum_name(LINUX);
+    // In either order, and for a draft table too.
+    for settings in [
+        table(&[LINUX, &sum]),
+        table(&[&sum, DARWIN, LINUX]),
+        draft_table(&[LINUX, &sum]),
+    ] {
+        let world = World::new();
+        let verified = world.publish(Publishing {
+            files: vec![
+                ("file", LINUX, binary(LINUX, "0.31.0")),
+                ("file", DARWIN, binary(DARWIN, "0.31.0")),
+                ("file", &sum, b"the output's own bytes".to_vec()),
+            ],
+            ..Publishing::of("0.31.0")
+        });
+        world.github.holds_tag(verified.tag(), REVISION);
+        let github = installation("github", settings);
+        for (what, said) in [
+            unreadable(world.target.current(&github, &given())),
+            unreadable(world.target.apply(&github, &verified, &given())),
+            unreadable(world.target.report(&github, &given())),
+        ] {
+            assert_eq!(what, "setting files of installation github of flume");
+            assert!(
+                said.contains(&format!("files names both {LINUX} and {sum}")),
+                "{said}"
+            );
+        }
+        assert_eq!(world.github.ran(), Vec::<&str>::new());
+    }
+}
+
+mod checksums {
+    //! Requirements: Each named file has its checksum file beside it; No
+    //! two assets of a release have one name; Apply attaches each asset
+    //! the release does not hold.
+
+    use super::*;
+
+    /// The names of the assets that each upload the scripted GitHub was
+    /// asked for carried.
+    fn uploads(world: &World) -> Vec<Vec<String>> {
+        let asked = world.github.asked().into_iter();
+        asked
+            .filter_map(|asked| match asked {
+                Asked::Upload { assets, .. } => Some(assets),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_draft_tables_release_holds_the_checksum_files() {
+        let world = World::new();
+        let verified = world.version_at("1.4.0");
+        let action = installation("action", draft_table(&[LINUX]));
+        world.target.apply(&action, &verified, &given()).unwrap();
+        let release = world.github.release_of("v1.4.0").unwrap();
+        assert!(release.draft, "{release:?}");
+        let bytes = binary(LINUX, "1.4.0");
+        let holding = Held::of("v1.4.0", "", true)
+            .with(LINUX, &bytes)
+            .with(&checksum_name(LINUX), &line(LINUX, &bytes));
+        assert_eq!(release.assets, holding.assets);
+    }
+
+    #[test]
+    fn a_table_with_no_files_attaches_none() {
+        let world = World::new();
+        let verified = world.version("0.31.0");
+        let github = installation("github", json!({ "credential": CREDENTIAL }));
+        world.target.apply(&github, &verified, &given()).unwrap();
+        let release = world.github.release_of("v0.31.0").unwrap();
+        assert!(release.assets.is_empty(), "{release:?}");
+        assert!(uploads(&world).is_empty());
+    }
+
+    #[test]
+    fn a_checksum_file_of_other_bytes_is_uploaded_alone() {
+        let world = World::new();
+        let verified = world.version("0.31.0");
+        let right = carrying(Held::of("v0.31.0", &notes("0.31.0"), false), "0.31.0");
+        let sum = checksum_name(LINUX);
+        world
+            .github
+            .holds_release("v0.31.0", right.clone().with(&sum, b"other bytes"));
+        world.target.apply(&github(), &verified, &given()).unwrap();
+        assert_eq!(uploads(&world), [[sum]]);
+        let release = world.github.release_of("v0.31.0").unwrap();
+        assert_eq!(release.assets, right.assets);
+    }
+
+    #[test]
+    fn a_release_made_before_checksum_files_takes_them_and_no_other_asset() {
+        let world = World::new();
+        let verified = world.version("0.31.0");
+        let before = Held::of("v0.31.0", &notes("0.31.0"), false)
+            .with(LINUX, &binary(LINUX, "0.31.0"))
+            .with(DARWIN, &binary(DARWIN, "0.31.0"));
+        world.github.holds_release("v0.31.0", before.clone());
+        world.target.apply(&github(), &verified, &given()).unwrap();
+        assert_eq!(
+            uploads(&world),
+            [[checksum_name(LINUX), checksum_name(DARWIN)]]
+        );
+        let release = world.github.release_of("v0.31.0").unwrap();
+        assert_eq!(release.assets, carrying(before, "0.31.0").assets);
+    }
+
+    #[test]
+    fn a_second_apply_uploads_nothing_and_leaves_the_release_as_it_was() {
+        let world = World::new();
+        let verified = world.version("0.31.0");
+        world.target.apply(&github(), &verified, &given()).unwrap();
+        let first = world.github.release_of("v0.31.0");
+        assert_eq!(uploads(&world).len(), 1);
+        world.target.apply(&github(), &verified, &given()).unwrap();
+        assert_eq!(uploads(&world).len(), 1, "{:?}", world.github.asked());
+        assert_eq!(world.github.release_of("v0.31.0"), first);
+        assert_eq!(world.github.latest_tag().as_deref(), Some("v0.31.0"));
+    }
+
+    #[test]
+    fn an_output_named_as_a_checksum_file_that_files_does_not_name_changes_nothing() {
+        let world = World::new();
+        let sum = checksum_name(LINUX);
+        let bytes = binary(LINUX, "0.31.0");
+        let verified = world.publish(Publishing {
+            files: vec![
+                ("file", LINUX, bytes.clone()),
+                ("file", &sum, b"the output's own bytes".to_vec()),
+            ],
+            ..Publishing::of("0.31.0")
+        });
+        world.github.holds_tag(verified.tag(), REVISION);
+        let github = installation("github", table(&[LINUX]));
+        world.target.apply(&github, &verified, &given()).unwrap();
+        let release = world.github.release_of("v0.31.0").unwrap();
+        let holding = Held::of("v0.31.0", "", false)
+            .with(LINUX, &bytes)
+            .with(&sum, &line(LINUX, &bytes));
+        assert_eq!(release.assets, holding.assets);
+    }
+}
+
 mod draft_applies {
     //! Requirements: The table's draft holds an Action's release; A draft
     //! table's apply leaves the release as a person left it; A draft
@@ -1169,7 +1380,7 @@ mod draft_applies {
         assert_eq!(release.notes, notes("1.4.0"));
         assert_eq!(
             release.assets.keys().collect::<Vec<_>>(),
-            [DARWIN, LINUX],
+            [DARWIN, &checksum_name(DARWIN), LINUX, &checksum_name(LINUX)],
             "{release:?}"
         );
         assert!(!world.github.published("v1.4.0"));
@@ -1182,9 +1393,7 @@ mod draft_applies {
         for latest in ["v1.4.0", "v1.3.0"] {
             let world = World::new();
             let verified = world.version_at("1.4.0");
-            let mut theirs = Held::of("v1.4.0", "edited by hand", false)
-                .with(LINUX, &binary(LINUX, "1.4.0"))
-                .with(DARWIN, &binary(DARWIN, "1.4.0"));
+            let mut theirs = carrying(Held::of("v1.4.0", "edited by hand", false), "1.4.0");
             theirs.title = "Version 1.4.0".into();
             world.github.holds_release("v1.4.0", theirs);
             world.github.marks_latest(latest);

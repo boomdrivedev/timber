@@ -26,6 +26,10 @@
 //! leaves it, and C applied: C's tag has one release, published, latest,
 //! holding both assets.
 //!
+//! Each release checked, of either test, holds each output's checksum file
+//! too, `<output>.sha256`, by the digest of its line: the output's SHA-256,
+//! two spaces, its name and a newline.
+//!
 //! The second applies D, E and D again through an installation whose
 //! table sets `draft = true`, as a GitHub Action's release is held. After
 //! each, the release is still a draft, `v0` names the applied version's
@@ -228,6 +232,30 @@ struct Made {
     revision: Revision,
     notes: String,
     outputs: Vec<(&'static str, Vec<u8>)>,
+}
+
+impl Made {
+    /// `release` holds each output uploaded under its name with its bytes'
+    /// digest, and its `<output>.sha256` with the digest of its line, as
+    /// `shasum -a 256` prints it.
+    fn attached(&self, release: &Value, after: &str) {
+        let assets = release["assets"].as_array().unwrap();
+        for (output, bytes) in &self.outputs {
+            let digest = Digest::of(bytes);
+            let line = format!("{}  {output}\n", digest.hex());
+            for (name, digest) in [
+                (output.to_string(), digest),
+                (format!("{output}.sha256"), Digest::of(line.as_bytes())),
+            ] {
+                let asset = assets
+                    .iter()
+                    .find(|a| a["name"] == name)
+                    .unwrap_or_else(|| panic!("{after}: the release holds no {name}: {release}"));
+                assert_eq!(asset["state"], "uploaded", "{after}: {asset}");
+                assert_eq!(asset["digest"], digest.as_str(), "{after}: {asset}");
+            }
+        }
+    }
 }
 
 /// The repository the run stands on: the setting and its token, the
@@ -631,8 +659,8 @@ impl Proof {
 
     /// Version `n`'s release, applied through a draft table, is a draft
     /// where `draft` and published otherwise, as it was before, titled by
-    /// its tag, its text the version's notes, holding each output under
-    /// its name; [`MAJOR`] names the version's commit; current answers its
+    /// its tag, its text the version's notes, holding each output and its
+    /// checksum file; [`MAJOR`] names the version's commit; current answers its
     /// index, and report its index and its release's `updated_at`.
     fn kept(&self, installation: &Installation, n: usize, draft: bool, after: &str) {
         let version = &self.versions[n];
@@ -643,18 +671,7 @@ impl Proof {
         assert_eq!(release["name"], tag, "{after}: {release}");
         let body = release["body"].as_str().unwrap().replace("\r\n", "\n");
         assert_eq!(body.trim_end(), version.notes.trim_end(), "{after}");
-        let assets = release["assets"].as_array().unwrap();
-        for (output, bytes) in &version.outputs {
-            let asset = assets
-                .iter()
-                .find(|a| a["name"] == *output)
-                .unwrap_or_else(|| panic!("{after}: the release holds no {output}: {release}"));
-            assert_eq!(
-                asset["digest"],
-                Digest::of(bytes).as_str(),
-                "{after}: {asset}"
-            );
-        }
+        version.attached(&release, after);
         assert_eq!(
             self.major_commit(),
             Ok(Some(version.revision.to_string())),
@@ -683,8 +700,8 @@ impl Proof {
     }
 
     /// Version `n`'s release is published, not a prerelease, titled by
-    /// its tag, its text the version's notes, holding each output under
-    /// its name with its bytes' digest, and GitHub marks it latest;
+    /// its tag, its text the version's notes, holding each output and its
+    /// checksum file, and GitHub marks it latest;
     /// current and report answer its index.
     fn released(&self, installation: &Installation, n: usize, after: &str) {
         let version = &self.versions[n];
@@ -695,19 +712,7 @@ impl Proof {
         assert_eq!(release["name"], tag, "{after}: {release}");
         let body = release["body"].as_str().unwrap().replace("\r\n", "\n");
         assert_eq!(body.trim_end(), version.notes.trim_end(), "{after}");
-        let assets = release["assets"].as_array().unwrap();
-        for (output, bytes) in &version.outputs {
-            let asset = assets
-                .iter()
-                .find(|a| a["name"] == *output)
-                .unwrap_or_else(|| panic!("{after}: the release holds no {output}: {release}"));
-            assert_eq!(asset["state"], "uploaded", "{after}: {asset}");
-            assert_eq!(
-                asset["digest"],
-                Digest::of(bytes).as_str(),
-                "{after}: {asset}"
-            );
-        }
+        version.attached(&release, after);
         assert_eq!(self.latest().as_deref(), Some(tag), "{after}");
         let index = version.verified.index();
         assert_eq!(
