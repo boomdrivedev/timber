@@ -120,8 +120,8 @@ landings names both forms.
    member left out.
 3. **The refusals of sluice's own form** have their words and places again, and
    the odd records that read before read. `a_fault_is_told_with_its_place` and
-   `what_read_before_a_test_result_was_read_still_reads` hold them. The reader
-   of before was compared by reading its code and not run again.
+   `what_read_before_a_test_result_was_read_still_reads` hold them. The second
+   reading above ran the reader of before beside it.
 4. **A file named twice or out of order** in a Test Result is named, with its
    check.
 
