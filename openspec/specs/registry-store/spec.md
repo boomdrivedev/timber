@@ -145,7 +145,7 @@ answer it as one, and claims-of SHALL never list it (53, core.30).
 #### Scenario: A cache entry named and resolved
 
 - **WHEN** bytes are put and a name is made from nothing at their digest
-- **THEN** resolve answers the bytes' digest, and the tag is at a manifest of the cache-entry type whose one layer is those bytes, annotated `dev.timber.store-name` with the name and `org.opencontainers.image.created` with the moment the store put it
+- **THEN** resolve answers the bytes' digest, and the tag is at a manifest of the cache-entry type whose one layer is those bytes, annotated `io.github.agentplot.timber.store-name` with the name and `org.opencontainers.image.created` with the moment the store put it
 
 #### Scenario: The same bytes named twice
 
