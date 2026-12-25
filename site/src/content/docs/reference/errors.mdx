@@ -101,7 +101,7 @@ The exit code of these commands does not follow from that rule alone:
 | command | how its exit code differs |
 |---|---|
 | `timber status`, `timber policy` | 0 once they answer, whatever a part of the answer holds |
-| `timber sync` | a cache entry that is not there adds no 4, and neither does a pinned package that the store does not name; a version that was judged for a range and refused adds no 1 where the range holds another version. The JSON holds an `error` for each |
+| `timber sync` | a cache entry that is not there adds no 4, and neither does a pinned package that the store does not name; a version that was judged for a range and refused adds no 1 where the range holds another version. A layout that could not be refreshed and is left as it was does count: its answer is `ok` with `kept`, and the `error` in its `because` gives the code. The JSON holds an `error` for each |
 | `timber push` | a build whose archive is not there adds no 4, and the JSON holds an `error` of the kind `absent` for it |
 | `timber prune` | a cache entry that goes away while `timber prune` reads the store adds no 4 |
 | `timber verify --export` | 1 where the history of a store does not hold, with `"answer": "ok"` and no `error`, since the check itself was made |

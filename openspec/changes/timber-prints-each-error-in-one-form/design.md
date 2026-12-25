@@ -29,7 +29,7 @@ followed channel's moves.
 |---|---|---|
 | timber-action (00c517a) | `action/src/timber.ts`, `kindOf` and `reasonWords` | Its main reads both forms of an error, and reads no time. The action's version 1 stays on timber 0.24, so a workflow meets the new form first with version 2 |
 | headwater (main bb8544dc) | `crates/headwater-lookups/src/timber.rs`: `ok` reads each error, `head_of` and `held` read `moved_at` with `as_i64` | Reads an error as of no form, with the whole JSON as the reason. Takes a `moved_at` that is text as no moment, so each lookup of a timber channel fails |
-| timber's plugin for herdr, here | `plugins/herdr/lib/words.jq:52-83` `why_words`, `not_lines` and `installations_lines`, and each `.answer` below them; `plugins/herdr/bin/status.sh:48` | Shows a whole error as no answer of timber's |
+| timber's plugin for herdr, here | `plugins/herdr/lib/words.jq:52-83` `why_words`, `not_lines` and `installations_lines`, and each `.answer` below them; `plugins/herdr/bin/status.sh:48` | Shows a document that is itself an error as no answer of timber's, and gives no line of an answer that holds an error |
 | the module of `timber-verify` and its crate | no program of another repository's main | None reads it. headwater's open change `headwater-reads-each-follow-its-source-names` plans to link the crate for the check of one channel's moves, so it is built against this form |
 
 headwater's own change, `headwaters-rules-take-match-and-a-unit-for-each-time`
@@ -246,6 +246,7 @@ cases have none of their own:
 | `sync` | an absent cache entry adds no 4 | `sync_with_one_entry_gone_prints_one_rendered_and_one_absent_and_exits_0` |
 | `sync` | a pin that the store does not name adds no 4 | no test alone: `sync_with_a_version_refused_prints_the_cores_answer_and_exits_1` has such a pin beside a refused one, whose 1 is worse than a 4 |
 | `sync` | a version judged for a range and refused adds no 1 where the range holds another | `a_range_holding_an_older_admitted_version_beside_a_refused_newer_one_exits_0`, and `a_range_holding_none_counts_the_refused_version_against_the_exit` for the range that holds none (`commands/sync.rs`) |
+| `sync` | a layout left as it was, whose answer is `ok` with `kept`, adds the code of the `error` in its `because` | `sync_whose_layout_cannot_be_refreshed_prints_what_it_holds_and_the_stores_words_and_exits_3` |
 | `push` | an absent archive adds no 4 | `push_with_one_archive_missing_prints_one_written_and_one_absent_and_exits_0` |
 | `prune` | an entry gone between the store's list and its read adds no 4 | no test: `worst` in `commands/prune.rs` passes over it. An entry gone by its removal is the answer `gone_already`, and no error |
 | `verify --export` | 1 where a store does not hold, with `"answer": "ok"` and no `error` | `verify_export_failed_head_exits_1_naming_it` |
@@ -297,8 +298,9 @@ each sum of today would change with no gain to a reader.
   each command unreadable, naming what to do, until it ends or starts again
   with the switch.
 - [The plugin and the running process are of two versions] → An older plugin
-  over this process gives no line once a document holds an error anywhere in
-  it. This plugin over an older process shows each line and an error whole,
+  over this process gives no line of an answer that holds an error anywhere
+  in it, and shows a document that is itself an error as it came, as no answer
+  of timber's. This plugin over an older process shows each line and an error whole,
   and a time as `null` or as a number of seconds. A computer takes the plugin
   and timber together, since Boomdrive's flake gives both from its one input
   `timber`, so the two differ only until the process starts again. Where a
