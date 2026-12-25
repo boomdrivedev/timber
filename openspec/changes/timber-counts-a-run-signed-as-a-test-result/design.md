@@ -177,14 +177,14 @@ replays that can come apart.
 
 `record` then runs `files::subjects` over the `Run`, as for the old form, and
 compares the names and digests with the statement's. So a file's name, digest,
-digest and check, and the word of the push, are held by the code of today.
+order and check, and the word of the push, are held by the code of today.
 `Files` and `Pushed` stay private to `files.rs`, which gains the one way to make
 `Files` from subjects. It takes a check's files one by one, in the order in
 which they stand, and names a file that comes twice or out of order.
 
-`record` reads `predicateType` alone first, then hands the whole payload to the
-reader of that type, so another type is told as another type and never as a bad
-shape.
+`record` reads `predicateType` alone first, whatever follows the statement, then
+hands the whole payload to the reader of that type, so another type is told as
+another type and never as a bad shape.
 
 - **sluice's own form has a module of its own, `own.rs`**, with the one typed
   read of the whole payload that timber has had for it. Its results, its refusals
@@ -197,10 +197,16 @@ shape.
   derived struct also reads a list of its members, and an `Option` reads a null
   as left out, so each object is read from an object alone, and each member that
   may be left out is held to its shape where it stands.
-- **An entry of `configuration` and a mark are kept as the bytes that they are**,
-  by `serde_json`'s `raw_value`. An entry's name is read first, and an entry of
-  another name is passed over whatever its shape. The mark is judged where the
-  refusal can name its subject.
+- **Each entry of `configuration` is read by a typed read of its own**, from its
+  bytes in the payload. The read of the whole payload passes over the entries and
+  the marks, and refuses a mark that stands twice. An entry's name is then read
+  first, and an entry of another name is passed over whatever its shape. A mark
+  is judged from its bytes, where the refusal can name its subject and print the
+  mark as it is written.
+- **The bytes are found with the parser that the crate has**, as it stands, so
+  every other JSON that the command reads reads as it did. The check of a drive's
+  export hashes a JSON value, and the page runs that check in a build of its own,
+  so a test holds the command's build to the same reading.
 
 ### 5. What a refusal says
 
@@ -225,7 +231,7 @@ stand there:
 - `<check> names the file <name> after <name>, and must name its files in the byte order of their names`
 - `<the subject <name>|the entry executor> has <replayed|pushed> <value>, and it must be true or false`
 - `the envelope holds no Test Result: <the parser's words and the place>`, for a
-  member that stands twice or has another shape
+  member that stands twice or has another shape, or for bytes after the statement
 - `the entry <combination|executor> is not a Test Result's: <the parser's words>`
 - `an entry of configuration does not read: <the parser's words>`, for an entry
   that gives its name twice

@@ -72,7 +72,6 @@ None.
 - `crates/timber-command`: the sluice landing profile alone,
   `src/profiles/landing/sluice/`.
 - `site`: `src/content/docs/guides/integrations/landings.mdx`.
-- No seam, claim, stored event, setting, command or dependency changes. The
-  crate turns on `raw_value`, a feature of the `serde_json` that it has.
+- No seam, claim, stored event, setting, command or dependency changes.
 - sluice, sluice-action and boomdrive-cloud have lines of their own to change,
   which design.md names with the order.
