@@ -666,21 +666,42 @@ impl AccessTime {
     }
 
     fn read(text: &str) -> Result<u32, AccessRefusal> {
-        let time = parse_duration(text, &ACCESS).map_err(|said| {
-            AccessRefusal(if past_the_hour(text) {
-                format!("{said}, since a yes grants temporary access for at most one hour")
-            } else {
-                said.to_string()
-            })
-        })?;
-        let minutes = u32::try_from(time.as_secs() / 60).expect("an hour at most");
-        if time.as_secs() % 60 != 0 {
-            return Err(AccessRefusal(format!(
-                "`{text}` is not in whole minutes: write `{minutes}m` or `{}m`",
-                minutes + 1
-            )));
+        let refused =
+            |wrong: &str, write: String| AccessRefusal(format!("`{text}` {wrong}: write {write}"));
+        match parse_duration(text, &ACCESS) {
+            Ok(time) => {
+                whole_minutes(time).map_err(|write| refused("is not in whole minutes", write))
+            }
+            Err(said) => {
+                // The reader gives the one form that means what was written,
+                // which may be of seconds that are no whole minutes.
+                let between = said
+                    .suggestion()
+                    .and_then(|form| parse_duration(form, &ACCESS).ok())
+                    .and_then(|time| whole_minutes(time).err());
+                Err(match between {
+                    Some(write) if text.bytes().all(|b| b.is_ascii_digit()) => {
+                        refused("has no unit, and an access is in whole minutes", write)
+                    }
+                    Some(write) => refused("is not in whole minutes", write),
+                    None if past_the_hour(text) => AccessRefusal(format!(
+                        "{said}, since a yes grants temporary access for at most one hour"
+                    )),
+                    None => AccessRefusal(said.to_string()),
+                })
+            }
         }
+    }
+}
+
+/// The minutes of `time`, an hour at most, where it is whole minutes, and
+/// otherwise the two to write that it is between.
+fn whole_minutes(time: Duration) -> Result<u32, String> {
+    let minutes = u32::try_from(time.as_secs() / 60).expect("an hour at most");
+    if time.as_secs().is_multiple_of(60) {
         Ok(minutes)
+    } else {
+        Err(format!("`{minutes}m` or `{}m`", minutes + 1))
     }
 }
 
@@ -1126,6 +1147,60 @@ mod tests {
                 && number.chars().all(|c| c.is_ascii_digit());
             prop_assert_eq!(SoakTime::parse(&text).is_ok(), form);
             prop_assert_eq!(serde_json::from_value::<SoakTime>(json!(text)).is_ok(), form);
+        }
+    }
+
+    /// A text written for a length of time, right or not: a number with a
+    /// needless zero, with no unit, of two parts, past either limit, or of
+    /// no form.
+    fn written_for_a_time() -> impl Strategy<Value = String> {
+        let part = || {
+            (
+                prop::sample::select(vec!["", "", "", "0"]),
+                prop_oneof![0u64..100, 0u64..4000, Just(u64::MAX)],
+                prop::sample::select(vec!["s", "m", "h", "d", "w", ""]),
+            )
+                .prop_map(|(zero, number, unit)| format!("{zero}{number}{unit}"))
+        };
+        prop_oneof![
+            4 => part(),
+            3 => (part(), part()).prop_map(|(a, b)| a + &b),
+            1 => "(?s:.{0,8})",
+        ]
+    }
+
+    /// Each text that the refusal `said` tells a person to write.
+    fn told_to_write(said: &str) -> Vec<String> {
+        let (_, write) = said.rsplit_once(": write ").expect("says what to write");
+        let told: Vec<String> = write
+            .split('`')
+            .skip(1)
+            .step_by(2)
+            .map(String::from)
+            .collect();
+        assert!(!told.is_empty(), "{said}");
+        told
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(4096))]
+
+        /// Whatever the refusal of a soak time or of an access tells a
+        /// person to write is taken once it is written.
+        #[test]
+        fn length_of_time_refused_is_taken_as_the_refusal_says_to_write_it(
+            text in written_for_a_time(),
+        ) {
+            if let Err(said) = SoakTime::parse(&text) {
+                for write in told_to_write(&said.to_string()) {
+                    prop_assert!(SoakTime::parse(&write).is_ok(), "{said}");
+                }
+            }
+            if let Err(said) = AccessTime::parse(&text) {
+                for write in told_to_write(&said.to_string()) {
+                    prop_assert!(AccessTime::parse(&write).is_ok(), "{said}");
+                }
+            }
         }
     }
 
@@ -1655,7 +1730,14 @@ mod tests {
         const PAST: &str = "write a time from `1m` to `1h`, since a yes grants temporary access \
                             for at most one hour";
         for (text, write) in [
-            ("90s", "write `1m` or `2m`"),
+            ("90s", "is not in whole minutes: write `1m` or `2m`"),
+            ("1m30s", "is not in whole minutes: write `1m` or `2m`"),
+            ("090s", "is not in whole minutes: write `1m` or `2m`"),
+            (
+                "90",
+                "has no unit, and an access is in whole minutes: write `1m` or `2m`",
+            ),
+            ("60", "has no unit: write `60s` or `60m`"),
             ("2h", PAST),
             ("61m", PAST),
             ("1d", PAST),
