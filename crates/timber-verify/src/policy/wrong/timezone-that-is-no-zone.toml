@@ -1,0 +1,5 @@
+# A time zone by a city's name, which no time zone has.
+[channels.live]
+bound_to = "beta"
+check_schedule = "0 2 * * *"
+timezone = "New York"
