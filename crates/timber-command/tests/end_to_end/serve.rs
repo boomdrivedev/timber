@@ -734,7 +734,11 @@ fn another_tool_asks_a_drives_versions_on_the_socket() {
     let mut asker = UnixStream::connect(publishing.host.state.join("drive-store.sock")).unwrap();
     let mut lines = BufReader::new(asker.try_clone().unwrap());
     let hello = answered(&mut lines);
-    assert_eq!(hello, json!({ "hello": "timber", "protocol": 8 }));
+    // This test's own process serves, which no program gave its build.
+    assert_eq!(
+        hello,
+        json!({ "hello": "timber", "protocol": 8, "tree": "unknown", "built_by": "unknown" })
+    );
 
     let question = |event: u64| json!({ "question": "versions", "drive": "local", "event": event });
     writeln!(asker, "{}", question(event)).unwrap();
