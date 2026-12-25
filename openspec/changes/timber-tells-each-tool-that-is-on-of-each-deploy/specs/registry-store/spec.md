@@ -25,6 +25,11 @@ alone (`no-tool-repeats-a-secret-or-a-private-name@05fee066a88b`,
 - **WHEN** the registry, or the realm of its token, refuses a request in words that hold the credential it was sent
 - **THEN** the answer holds the registry's words with the credential taken out
 
+#### Scenario: A registry that repeats the credential in JSON's escapes
+
+- **WHEN** the password is `p<q-secret`, and the registry refuses a request with `denied for p\u003cq-secret` in its JSON
+- **THEN** the answer holds the registry's words with the credential taken out
+
 ### Requirement: A read with an end reads the Docker configuration as any other
 
 The registry store SHALL find the same credential in the host's Docker
@@ -40,3 +45,13 @@ form SHALL be unreadable in both, with no helper run.
 
 - **WHEN** the configuration names the registry's own helper, and its `auths` is no table
 - **THEN** the answer is unreadable, and the helper is not run
+
+#### Scenario: A member given twice
+
+- **WHEN** the registry's entry in `auths` gives `auth` twice, or `auths` gives the registry twice and one of the two is of a wrong form
+- **THEN** the answer is unreadable, whether or not the read has an end
+
+#### Scenario: An empty DOCKER_CONFIG
+
+- **WHEN** `DOCKER_CONFIG` is set and empty
+- **THEN** the credential is that of `.docker/config.json` under `HOME`, whether or not the read has an end

@@ -225,12 +225,16 @@ helper and each file of a layout is held to it:
 | a file of a layout | read in parts, and given up between two |
 
 The client looks the credential up itself where it has an end, and asks
-`docker_credential` where it has none. Both read the file alike: one that the
-crate cannot read is unreadable under an end too, and no helper is run for it.
+`docker_credential` where it has none. Both read one file, `config.json` under
+`DOCKER_CONFIG`, or under `.docker` of `HOME` where that is not set or is
+empty, as Docker does. Both read it alike: one that the crate cannot read, as
+an entry that gives a member twice, is unreadable under an end too, and no
+helper is run for it.
 A helper that fails is named with nothing that it printed, under either
 lookup, since what it printed can be the registry's secret, which no reader
 of the words could take out. The registry's own words stay, with the
-credential that the request was sent with taken out.
+credential that the request was sent with taken out, as it was sent and as a
+JSON text can write it, since a registry's error is JSON.
 
 So the read runs in timber's own thread and is over when its minute is, and
 the command leaves no thread and no process behind. Every other command opens
