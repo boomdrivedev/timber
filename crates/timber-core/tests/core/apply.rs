@@ -3330,6 +3330,42 @@ fn tells_failed_with_the_first_line_of_the_targets_answer() {
     assert!(why.ends_with("no such stage"), "{why}");
 }
 
+// Requirement: No tool is told a key of the deploy
+
+/// The target's words hold each key that the apply read, the target's own
+/// two and the tool's: the tool is told the key's name in its place, and the
+/// answer is the target's own.
+#[test]
+fn tells_failed_without_a_key_that_the_apply_read() {
+    let it = applying();
+    telling(&it, vec![keyed_tool("tracker", Some("TRACKER"))]);
+    let names = ["AWS_STAGING", "CF_PRODUCTION"];
+    let held = ["AWS_STAGING", "CF_PRODUCTION", "TRACKER"];
+    keyed(&it.world, &it.target, &names, &held);
+    let [aws, cf, tracker] = held.map(|name| credential(name).0);
+    let words = format!("401 for {cf}, {aws} and {tracker}\nand a trace");
+    let fault = Fault::Unreadable(words.clone());
+    it.target.fault(TargetOp::Apply, fault, Times::Once);
+    let not = applied(&it.world).unwrap_err();
+    assert!(not.to_string().contains(&words), "{not}");
+    let [why] = <[_; 1]>::try_from(why(&it.world)).unwrap();
+    let plain = "401 for (CF_PRODUCTION), (AWS_STAGING) and (TRACKER)";
+    assert!(why.ends_with(plain), "{why}");
+}
+
+/// A carriage return and a terminal's codes in the target's first line.
+#[test]
+fn tells_failed_in_one_plain_line() {
+    let it = applying_told();
+    let words = "one\rtwo \u{1b}[31mred\u{7}\nand a trace";
+    let fault = Fault::Unreadable(words.into());
+    it.target.fault(TargetOp::Apply, fault, Times::Once);
+    applied(&it.world).unwrap_err();
+    let [why] = <[_; 1]>::try_from(why(&it.world)).unwrap();
+    assert!(why.ends_with("one two [31mred"), "{why:?}");
+    assert!(!why.contains(char::is_control), "{why:?}");
+}
+
 /// Between the judging and the target, a refusal is told with no
 /// `started`.
 #[test]

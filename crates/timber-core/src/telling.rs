@@ -6,8 +6,8 @@
 //! (a-forges-entry-of-a-deploy-decides-nothing).
 
 use timber_seams::{
-    AppliedBy, Deploy, DeployState, Given, Installation, SeamError, SeamResult, Seams, Secrets,
-    Telling, ToolTold, Untold,
+    one_line, without, AppliedBy, Deploy, DeployState, Given, Installation, SeamError, SeamResult,
+    Seams, Secrets, Telling, ToolTold, Untold,
 };
 
 use crate::actions::job_token_of;
@@ -24,6 +24,9 @@ pub(crate) struct Told<'a> {
     /// Each tool that is told, opened at the first state, so an apply that
     /// has nothing to tell reads no key and names nothing that lacks.
     open: Option<Vec<(&'a ToolTold, Box<dyn Telling + 'a>)>>,
+    /// Each key that the apply read, its target's and its tools', which are
+    /// taken out of why a deploy failed.
+    read: Vec<Given>,
 }
 
 impl<'a> Told<'a> {
@@ -47,7 +50,13 @@ impl<'a> Told<'a> {
             applied_by,
             deploy,
             open: None,
+            read: Vec::new(),
         }
+    }
+
+    /// The apply read `keys`, which its target is handed.
+    pub(crate) fn read(&mut self, keys: &Given) {
+        self.read.push(keys.clone());
     }
 
     /// The deploy starts.
@@ -60,9 +69,23 @@ impl<'a> Told<'a> {
         self.tell(&DeployState::Succeeded);
     }
 
-    /// The deploy ended with `not`, whose first line is told.
+    /// The deploy ended with `not`, whose first line is told as one plain
+    /// line. It can hold what the target's program said, so each key that the
+    /// apply read is taken out first, its name in its place, before any tool
+    /// cuts the line (no-tool-repeats-a-secret-or-a-private-name).
     pub(crate) fn failed(&mut self, not: &SeamError) {
-        let why = not.to_string().lines().next().unwrap_or_default().into();
+        if self.tools.is_empty() {
+            return;
+        }
+        // The tools' own keys are read as they are opened.
+        let open = self.taken();
+        self.open = Some(open);
+        let keys = self.read.iter().flat_map(|given| {
+            let named = given.names().map(|name| (name, given.secret(name)));
+            named.filter_map(|(name, key)| Some((key?, format!("({name})"))))
+        });
+        let said = without(keys, &not.to_string());
+        let why = one_line(said.lines().next().unwrap_or_default());
         self.tell(&DeployState::Failed { why });
     }
 
@@ -73,10 +96,7 @@ impl<'a> Told<'a> {
         if self.tools.is_empty() {
             return;
         }
-        let mut open = match self.open.take() {
-            Some(open) => open,
-            None => self.opened(),
-        };
+        let mut open = self.taken();
         for (tool, telling) in &mut open {
             self.seams.drive_store.let_go();
             if let Err(why) = telling.tell(state) {
@@ -86,17 +106,27 @@ impl<'a> Told<'a> {
         self.open = Some(open);
     }
 
+    /// The tools that are told, taken out of `open`, opened where they were
+    /// not yet.
+    fn taken(&mut self) -> Vec<(&'a ToolTold, Box<dyn Telling + 'a>)> {
+        match self.open.take() {
+            Some(open) => open,
+            None => self.opened(),
+        }
+    }
+
     /// Each tool's telling, those named as untold left out that lack a key
     /// or that the binding tells nothing of this deploy.
-    fn opened(&self) -> Vec<(&'a ToolTold, Box<dyn Telling + 'a>)> {
+    fn opened(&mut self) -> Vec<(&'a ToolTold, Box<dyn Telling + 'a>)> {
         let mut open = Vec::new();
-        for tool in &self.tools {
+        for tool in self.tools.clone() {
             self.seams.drive_store.let_go();
-            let telling = self
-                .key(tool)
-                .and_then(|key| self.seams.tools.open(tool, &self.deploy, key));
+            let telling = self.key(tool).and_then(|key| {
+                self.read.push(key.clone());
+                self.seams.tools.open(tool, &self.deploy, key)
+            });
             match telling {
-                Ok(telling) => open.push((*tool, telling)),
+                Ok(telling) => open.push((tool, telling)),
                 Err(why) => self.untold(tool, None, why),
             }
         }

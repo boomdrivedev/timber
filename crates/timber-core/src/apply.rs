@@ -61,7 +61,8 @@
 //! Once the version is judged, apply tells each tool that the policy turned
 //! on for the installation of its deploy: `started` just before the target
 //! is handed the version, `succeeded` once the report is signed, and
-//! `failed` where it ends any other way. Before the judging it tells
+//! `failed` where it ends any other way, with why, each key that the apply read
+//! taken out of it. Before the judging it tells
 //! nothing, since the version's name is only a claim until then, and where
 //! the installation ran the version already and its report is held there was
 //! no deploy to tell of. No tool changes the deploy, the answer or the
@@ -629,6 +630,8 @@ fn converge(
         let place = place::checked(seams, judged.secrets, installation, judged.applied_by)?;
         seams.credentials.read(installation, &place, &names)?
     };
+
+    told.read(&given);
 
     let current = target.current(installation, &given);
     let already = current.as_ref() == Ok(index);

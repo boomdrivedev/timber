@@ -189,6 +189,63 @@ fn tells_a_tool_that_a_deploy_failed_and_why() {
     assert!(why.contains("deploy.sh"), "{why}");
 }
 
+/// `filed`, an installation whose adapter hands its program the key by a
+/// path, and `tracker` told of it and of `live`, which is handed the value.
+const FILED: &str = "
+[adapters.filed]
+credentials = \"path\"
+apply = [[\"sh\", \"deploy.sh\", \"{{state}}\"]]
+
+[adapters.filed.settings]
+state = {}
+
+[adapters.filed.read]
+run = [[\"sh\", \"read.sh\", \"{{state}}\"]]
+index = \"/timber/index\"
+at = \"/timber/at\"
+
+[installations.filed]
+channel = \"beta\"
+
+[installations.filed.target.filed]
+state = \"filed.state\"
+credentials = { DEPLOY_TOKEN = \"SITE_TOKEN\" }
+";
+
+/// A deploy that fails and says its key first, by its value or from its
+/// file, among a terminal's codes and a carriage return.
+const LEAKS: &str = "key=$DEPLOY_TOKEN
+[ ! -r \"$key\" ] || key=$(cat \"$key\")
+printf '\\033[31mrefused\\033[0m %s\\rtwice\\nand a trace\\n' \"$key\" >&2
+exit 1
+";
+
+#[test]
+fn tells_a_tool_why_without_a_key_that_the_target_printed() {
+    let tables = TRACKER.replace(
+        "\"repository/live\"",
+        "\"repository/live\", \"repository/filed\"",
+    );
+    let files = [("tracker.sh", TELL), ("deploy.sh", LEAKS)];
+    let world = World::with(Some(FILES), &[], &format!("{tables}{FILED}"), &files);
+    for installation in ["live", "filed"] {
+        let keys = format!("{NAME}={VALUE}\nTRACKER={TOKEN}\n");
+        world.holds(installation, &keys);
+        let (code, answered, said) = world.applied(installation, &RUN);
+        assert_ne!(code, Some(0), "{answered}");
+        let failed = told(&world, "failed").unwrap_or_else(|| panic!("not told failed: {said}"));
+        let of = format!("TIMBER_INSTALLATION=repository/{installation}");
+        assert!(failed.contains(&of), "{failed:?}");
+        assert!(!failed.concat().contains(VALUE), "{failed:?}");
+        let why = failed.iter().find(|line| line.starts_with("TIMBER_WHY="));
+        let why = why.unwrap_or_else(|| panic!("no TIMBER_WHY in {failed:?}"));
+        assert!(
+            why.ends_with("[31mrefused [0m (SITE_TOKEN) twice"),
+            "{why:?}"
+        );
+    }
+}
+
 #[test]
 fn tells_no_tool_whose_key_is_in_no_place_and_deploys() {
     let world = tracked("");

@@ -92,7 +92,7 @@ answer. An apply that finds the version running SHALL tell no `failed`.
 #### Scenario: A target that fails
 
 - **WHEN** the target's apply answers unreadable with `no such stage` and further lines
-- **THEN** each tool is told `failed` with the answer's first line, and the apply's answer is the target's, verbatim
+- **THEN** each tool is told `failed` with the answer's first line as one plain line, and the apply's answer is the target's, verbatim
 
 #### Scenario: An apply's key that is missing
 
@@ -103,6 +103,24 @@ answer. An apply that finds the version running SHALL tell no `failed`.
 
 - **WHEN** the target's apply ends, and its report names another index
 - **THEN** each tool is told `failed`
+
+### Requirement: No tool is told a key of the deploy
+
+An apply SHALL take each key that it read out of the line that it tells with
+`failed`, the target's keys and the tools' alike, the key's name in its place,
+before any tool is told the line or cuts it. The line SHALL be one plain line:
+each run of whitespace and control characters in it SHALL be one space
+(`no-tool-repeats-a-secret-or-a-private-name`).
+
+#### Scenario: A target that prints its key
+
+- **WHEN** the target's program is handed `SITE_TOKEN` by value or by path, fails, and prints the key on the first line of its standard error
+- **THEN** each tool is told `failed` with `(SITE_TOKEN)` where the key was, and no variable of a tool's program holds the key
+
+#### Scenario: A line that moves a terminal
+
+- **WHEN** the first line of the target's answer holds a carriage return and a terminal's escape codes
+- **THEN** each tool is told the line with a space for each and no control character
 
 ### Requirement: No tool decides anything
 

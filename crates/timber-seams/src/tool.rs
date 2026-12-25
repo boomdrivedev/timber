@@ -82,6 +82,14 @@ impl ToolTold {
     }
 }
 
+/// `text` on one line, each run of whitespace and control characters one
+/// space, so a program's words neither break a line nor move a terminal.
+pub fn one_line(text: &str) -> String {
+    let words = text.split(|c: char| c.is_whitespace() || c.is_control());
+    let words: Vec<&str> = words.filter(|word| !word.is_empty()).collect();
+    words.join(" ")
+}
+
 /// The deploy that a tool is told of: its installation, the channel that
 /// the installation follows, its address where it has one, and the version,
 /// which the core verified before it names it to any tool.

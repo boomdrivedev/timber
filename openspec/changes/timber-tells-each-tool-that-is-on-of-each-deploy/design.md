@@ -111,6 +111,14 @@ that, the name of the version is only a claim. From there on:
 | finds the version running, its report held | nothing: no deploy was made |
 | finds the version running and signs the report that was missing | `succeeded`, which corrects an earlier `failed` |
 
+The first line of the answer can hold what the target's program printed, a
+key among it. So the core takes each key that the apply read out of the
+answer, the target's and the tools', and puts the key's name in its place.
+It does so before it takes the first line and before any tool cuts it. A key
+of several lines is taken out whole and by each line of 8 characters or more.
+The line is then made plain, each run of whitespace and control characters one
+space. The apply's own answer stays the target's.
+
 The steps after the judging move into a function of their own, so one place
 sees each way that they end. The drive store is let go before each telling,
 as before the target's apply

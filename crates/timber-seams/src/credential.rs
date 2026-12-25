@@ -9,6 +9,7 @@
 //! holds each for the one run and writes it nowhere
 //! (timber-keeps-no-credential).
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt;
 
@@ -150,6 +151,41 @@ impl Given {
     }
 }
 
+/// How long a line of a key of several lines is, at least, to be taken out
+/// by itself: a shorter one, as a brace alone, is no secret and may be any
+/// word.
+const LINE: usize = 8;
+
+/// `words` with each of `keys` taken out wherever a program said it, the
+/// words beside the key in its place: the whole key, without the whitespace
+/// around it, and each line of a key of several, since a program may say one
+/// alone (no-tool-repeats-a-secret-or-a-private-name). The longest goes
+/// first, so a key that holds another leaves no part of itself.
+pub fn without<'a>(keys: impl IntoIterator<Item = (&'a Secret, String)>, words: &str) -> String {
+    let keys: Vec<(Cow<'a, str>, String)> = keys
+        .into_iter()
+        .map(|(key, instead)| (String::from_utf8_lossy(key.as_bytes()), instead))
+        .collect();
+    let mut parts: Vec<(&str, &str)> = Vec::new();
+    for (key, instead) in &keys {
+        let lines = key.lines().map(str::trim);
+        let lines = lines.filter(|line| line.len() >= LINE);
+        let whole = Some(key.trim()).filter(|key| !key.is_empty());
+        parts.extend(
+            whole
+                .into_iter()
+                .chain(lines)
+                .map(|part| (part, instead.as_str())),
+        );
+    }
+    parts.sort_by_key(|(part, _)| std::cmp::Reverse(part.len()));
+    parts
+        .into_iter()
+        .fold(words.to_string(), |words, (part, instead)| {
+            words.replace(part, instead)
+        })
+}
+
 /// The binding's one reader of an installation's credentials.
 pub trait Credentials {
     /// Each of `names`, a key read from `place`, the place of
@@ -194,6 +230,37 @@ mod tests {
             let digit_first = format!("1{name}");
             prop_assert!(CredentialName::of(digit_first).is_err());
         }
+    }
+
+    fn out_of(keys: &[(&str, &str)], words: &str) -> String {
+        let keys: Vec<(Secret, String)> = keys
+            .iter()
+            .map(|(key, instead)| (Secret::new(key.as_bytes().to_vec()), instead.to_string()))
+            .collect();
+        without(
+            keys.iter().map(|(key, instead)| (key, instead.clone())),
+            words,
+        )
+    }
+
+    // Requirement: No tool is told a key of the deploy
+    #[test]
+    fn without_a_key_no_part_of_it_is_left() {
+        let words = "401 for tok_1f2e3d, tok_1f2e3d";
+        assert_eq!(
+            out_of(&[("tok_1f2e3d\n", "(A)")], words),
+            "401 for (A), (A)"
+        );
+        let held = [("tok", "(A)"), ("tok_1f2e3d", "(B)")];
+        assert_eq!(out_of(&held, "tok_1f2e3d and tok"), "(B) and (A)");
+        let lines = "{\n  \"private\": \"5c6d7e\"\n}\n";
+        assert_eq!(
+            out_of(&[(lines, "(A)")], &format!("read {lines}.")),
+            "read (A)\n."
+        );
+        let one = "read { \"private\": \"5c6d7e\" }";
+        assert_eq!(out_of(&[(lines, "(A)")], one), "read { (A) }");
+        assert_eq!(out_of(&[(" \n", "(A)")], "no key"), "no key");
     }
 
     // Requirement: A target names a credential by its SecretSpec name
