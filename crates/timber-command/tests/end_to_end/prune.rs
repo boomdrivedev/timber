@@ -241,7 +241,6 @@ fn prune_keeps_nothing_a_landing_with_no_verdicts_names() {
             { "branch": "next", "revision": head },
         ])
     );
-    assert_eq!(value["read"], "source");
     assert_eq!(value["entries"][0]["value"]["fate"], "removed");
     assert!(host.listed().is_empty());
 }

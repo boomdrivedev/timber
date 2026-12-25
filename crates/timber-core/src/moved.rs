@@ -12,7 +12,8 @@
 //! (a-name-moves-only-from-the-digest-it-is-expected-at); an entry the
 //! store left lacks is not held, and the carry goes on. An entry carried
 //! is its bytes, then its name made from nothing. Any other answer of
-//! either store, the opening of the store left among them, is the
+//! either store, the opening of the store left among them, and landings or
+//! verdicts read as last fetched, before either store is asked, is the
 //! publish's answer before any tag is claimed: no publish is recorded, so
 //! the newest record still names the store left and the next publish
 //! carries again.
@@ -86,8 +87,8 @@ impl Serialize for Moved {
 /// otherwise each build identity a passing verdict of a branch's newest
 /// landing names, in order, carried into the bound store as the module
 /// says. Any answer of the drive store but its publishes or absent, of
-/// the landing but its newest landings and their verdicts, and of either
-/// store but held, absent or a name made, is the answer.
+/// the landing but its newest landings and their verdicts read from its
+/// source ([`named`]), and of either store but held, absent or a name made, is the answer.
 pub fn moved(seams: &Seams, to: &Source) -> SeamResult<Option<Moved>> {
     let from = match seams.drive_store.published(None) {
         Ok(publishes) => match publishes.last() {

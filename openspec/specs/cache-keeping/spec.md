@@ -114,6 +114,24 @@ nothing and nothing removed.
 - **WHEN** the landing answers the newest landing of `main` and of `bolt/x`, and the verdicts of `bolt/x`'s unreadable
 - **THEN** prune answers that unreadable answer, and the store was asked nothing
 
+### Requirement: Prune acts on no landing read as last fetched
+
+Where the landing answers the newest landings, or the verdicts of any
+one of them, from its copy as last fetched, prune SHALL answer
+unreadable with the remote's words and when the copy was fetched, the
+store asked nothing and nothing removed (145, 77,
+`each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store`).
+
+#### Scenario: Newest landings from the copy
+
+- **WHEN** `bolt/x` lands after the landing last answered, a passing verdict names an entry pushed thirty-one days before prune runs, and the remote then does not answer
+- **THEN** prune answers unreadable with the remote's words and the time of the copy, and the store was asked nothing and still holds the entry
+
+#### Scenario: One revision's verdicts from the copy
+
+- **WHEN** the newest landings of `main` and `bolt/x` and the verdicts of `bolt/x`'s are read from the remote, and the verdicts of `main`'s from the copy
+- **THEN** prune answers unreadable with the remote's words, and the store was asked nothing
+
 ### Requirement: An entry a branch's newest landing names is kept
 
 Prune SHALL keep each cache entry whose build identity a passing verdict

@@ -69,8 +69,12 @@ landed as last fetched, naming the branch, the revision and when the
 copy was fetched, with the remote's words, and saying to ask again once
 the remote answers; a program tells it apart by
 `refused.why.not_landed_as_fetched` in the JSON. timber never asks
-again by itself. A question the copy cannot answer, because nothing of
-it was ever fetched, is unreadable with the remote's words.
+again by itself. The branches' newest landings and their verdicts from
+the copy are never acted on: `timber prune` then removes nothing, and
+the first publish after a move of the store ends and carries nothing,
+each unreadable with the remote's words. A question the copy cannot
+answer, because nothing of it was ever fetched, is unreadable with the
+remote's words.
 
 The copy is timber's own refs in the repository, beside its own and
 never in place of them: `refs/timber/landing/heads/<branch>` for the

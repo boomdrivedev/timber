@@ -16,7 +16,7 @@ use timber_core::{cache_name, prune, Fate, PruneAsk};
 use timber_fakes::{FakeSigner, FakeStore, Fakes, Fault, LandingOp, PolicyOp, StoreOp, Times};
 use timber_seams::{
     Branch, BuildId, Check, Claim, ClaimKind, Digest, Ecosystem, EcosystemName, Envelope, Held,
-    Keeping, Manifest, Name, NewestLanding, Outcome, Pushed, Put, Read, Revision, Seam, SeamError,
+    Keeping, Manifest, Name, NewestLanding, Outcome, Pushed, Put, Revision, Seam, SeamError,
     SeamResult, Signer, SignerId, Source, Store, TargetProfile, Verdict, Version, Why,
 };
 
@@ -356,7 +356,6 @@ proptest! {
                 NewestLanding { branch: main.clone(), revision: revision.clone() },
             ]
         );
-        prop_assert_eq!(&pruned.read, &Read::Source);
 
         let passed = |at: Option<u64>| at.is_none_or(|at| at.saturating_add(kept_for) <= NOW);
         let mut removals = Vec::new();

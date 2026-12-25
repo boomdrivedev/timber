@@ -6,12 +6,17 @@
 //! prune-removes-each-cache-entry-once-its-keeping-time-has-passed). A
 //! failing verdict, and a verdict of an older landing alone, names
 //! nothing. Prune keeps what it names, and the first publish after the
-//! store moves carries it; both read it here and nowhere else.
+//! store moves carries it; both read it here and nowhere else. Both act on
+//! what a list leaves out, and a list as last fetched leaves out what
+//! landed since, so it is answered from the landing's source alone.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
-use timber_seams::{Branch, BuildId, Landing, NewestLanding, Outcome, Read, Revision, SeamResult};
+use timber_seams::{
+    utc, Branch, BuildId, Landing, NewestLanding, Outcome, Read, Revision, Seam, SeamError,
+    SeamResult, Source, BOUND,
+};
 
 /// A branch's newest landing and the build identity of each passing
 /// verdict the landing recorded for it.
@@ -22,12 +27,11 @@ pub struct NamedLanding {
     pub builds: BTreeSet<BuildId>,
 }
 
-/// Each branch's newest landing, by branch, with the builds it names, and
-/// how the newest landings were read.
+/// Each branch's newest landing, by branch, with the builds it names, each
+/// read from the landing's source.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Named {
     pub landings: Vec<NamedLanding>,
-    pub read: Read,
 }
 
 impl Named {
@@ -63,16 +67,18 @@ impl Named {
 /// Each branch's newest landing, asked of `landing`, and the verdicts of
 /// each, asked in branch order and once for each revision, since branches
 /// cut from one landing share it, keeping the build identity of each that
-/// passed; the first answer of either that is not one is the whole
-/// answer.
+/// passed; the first answer of either that is not one, or that was read as
+/// last fetched ([`from_the_source`]), is the whole answer.
 pub fn named(landing: &dyn Landing) -> SeamResult<Named> {
     let newest = landing.newest()?;
+    from_the_source(&newest.read, || "each branch's newest landing".into())?;
     let mut landings = Vec::new();
     let mut passed: BTreeMap<Revision, BTreeSet<BuildId>> = BTreeMap::new();
     for NewestLanding { branch, revision } in newest.landings {
         if !passed.contains_key(&revision) {
-            let builds = landing
-                .verdicts_of(&revision)?
+            let recorded = landing.verdicts_of(&revision)?;
+            from_the_source(&recorded.read, || format!("the verdicts of {revision}"))?;
+            let builds = recorded
                 .verdicts
                 .into_iter()
                 .filter(|verdict| verdict.outcome == Outcome::Pass)
@@ -87,8 +93,24 @@ pub fn named(landing: &dyn Landing) -> SeamResult<Named> {
             builds,
         });
     }
-    Ok(Named {
-        landings,
-        read: newest.read,
-    })
+    Ok(Named { landings })
+}
+
+/// Nothing where `read` says that the landing answered from its source;
+/// unreadable naming `what`, with when the copy was fetched and the
+/// remote's words, where it answered as last fetched
+/// (each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store).
+fn from_the_source(read: &Read, what: impl FnOnce() -> String) -> SeamResult<()> {
+    match read {
+        Read::Source => Ok(()),
+        Read::Kept { at, said } => Err(SeamError::unreadable(
+            &Source::new(Seam::Landing, BOUND),
+            format!(
+                "{}, which the landing answers as last fetched at {}",
+                what(),
+                utc(*at)
+            ),
+            Some(said.clone()),
+        )),
+    }
 }
