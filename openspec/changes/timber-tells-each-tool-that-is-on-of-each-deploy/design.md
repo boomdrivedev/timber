@@ -1,0 +1,224 @@
+# Design
+
+## Context
+
+- `timber apply` is one process on any machine: a job of GitHub Actions, a
+  kind's host or a person's terminal. The core's `apply` makes each step
+  through the binding's seams and knows no tool by name, but for the token
+  that a GitHub job gives.
+- `[integrations]` is read in `timber-verify` into installations, one for
+  each release table. A definition of an integration holds `release` and
+  `runs`. timber's own is `integrations.toml`.
+- A definition's runs go through `profiles/run.rs`, whose `Tool` waits for a
+  program with no limit.
+- `publish` pushes each version's tag to the repository, so a deployment on
+  GitHub can name it.
+
+## Goals / Non-Goals
+
+**Goals:**
+
+- One path tells every tool, whether a program or timber's own code.
+- A tool that is down, slow or refusing cannot change what is deployed, the
+  answer, the exit or the report.
+
+**Non-Goals:**
+
+- A queue, or a second telling from another run.
+- A read of what a tool holds to decide anything.
+
+## The file
+
+```toml
+# .config/timber.toml
+[integrations.github]
+deployments = true                        # each installation
+credential  = "GITHUB_DEPLOYS"            # read where no GitHub job runs the deploy
+
+[integrations.tracker]
+deployments = { only = ["site/production"] }
+credential  = "TRACKER"
+
+[adapters.tracker.tells.deployment]
+program     = ["tracker", "deploys", "add"]
+credentials = "value"
+credential  = "TRACKER_TOKEN"             # the variable that holds the key
+```
+
+A deploy of `site/production` then runs `tracker deploys add` twice, first
+with `TIMBER_STATE=started` and then with `succeeded` or `failed`.
+
+```mermaid
+sequenceDiagram
+  participant A as timber apply
+  participant T as each tool that is told
+  participant I as the installation
+  A->>A: judge the version, read the apply's keys
+  A->>T: started
+  A->>I: deploy
+  A->>A: read what runs, sign the report
+  A->>T: succeeded, with the address
+  Note over A,T: a refusal or a failure on the way: failed, with why
+```
+
+## Decisions
+
+### 1. The policy works out who is told
+
+The policy seam answers, for a revision, each integration that is on and
+names deploys: its name, its adapter, its `credential`, the repository's own
+definition of the tell where there is one, and the installations it is told
+of. The reader leaves releases out of `true` and refuses one in `only`. The
+core compares names and reads no `[integrations]`
+(`the-core-names-no-channel-and-only-the-policy-profile-reads-the-policy`).
+`WorkflowPolicy` and the core's `Stated` carry the same list, so
+`timber check`, `timber init` and `timber init actions` see it too.
+
+- Not taken: a list of tools on each `DeclaredInstallation`. Each tool's
+  credential and definition would be repeated for each installation.
+
+### 2. One interface of the binding tells
+
+`Seams` gains `tools: Box<dyn Tools>`, beside `adapters`:
+
+- `Tools::open(tool, deploy, key)` answers one `Telling` for one tool and
+  one apply.
+- `Telling::tell(state)` tells it one state: started, succeeded, or failed
+  with why. It returns once the tool took it, or with the last answer when
+  the minute is over.
+- `Tools::untold(..)` is handed what a tool never took, which the command
+  prints and the fakes record.
+
+`Deploy` holds the installation, its channel, its address and the verified
+version. The binding adds the drive and the run's address, which it knows
+and the core does not. A `Telling` lives for the apply, so GitHub's code
+keeps the number of the deployment it made.
+
+- Not taken: a member of `Applied` for what was not told. A refused apply
+  answers no `Applied`, so the words would need a second way out. One line on
+  standard error serves both, and standard output keeps one JSON document.
+
+### 3. Where an apply tells
+
+Nothing is told until the head's move and its version are judged: before
+that, the name of the version is only a claim. From there on:
+
+| What the apply does | What each tool is told |
+|---|---|
+| hands the version to the target | `started`, just before |
+| signs its report | `succeeded` |
+| refuses or fails, or signs no report of what it deployed | `failed`, with the first line of the answer |
+| finds the version running, its report held | nothing: no deploy was made |
+| finds the version running and signs the report that was missing | `succeeded`, which corrects an earlier `failed` |
+
+The steps after the judging move into a function of their own, so one place
+sees each way that they end. The drive store is let go before each telling,
+as before the target's apply
+(`a-tool-holds-no-store-or-connection-while-it-waits-on-a-person`).
+
+### 4. The key is a second reading
+
+The core reads the tool's key through the same `place::checked` and
+`Credentials::read` as the apply's, into a `Given` of its own. The report
+takes its fingerprints from the apply's `Given` alone, so the tool's key
+cannot reach it. Each thing that can lack is the tool's own untold line: no
+`credential` in the table, no `[secrets]`, an address that is not the one
+kept, a key that the place does not hold.
+
+Where `github-actions` runs the deploy and the adapter is timber's own
+`github`, the key is `TIMBER_GITHUB_TOKEN`, the job's own token, whatever
+`credential` the table names. So one table serves a job and a host.
+
+### 5. A minute for each state, and the child ends with it
+
+Each `tell` has one minute in all: a try, then further tries after waits of
+1, 2, 4, 8 and 16 seconds. `Tool` gains a run with a deadline. It starts the
+child in a process group of its own, writes its output to files, and ends
+the whole group at the deadline, so neither a hung program nor a child it
+left holds the apply. The limit and the waits are handed in, so a test
+spends no real minute.
+
+A state that was not taken does not stop the next: `succeeded` is still
+tried after a `started` that failed.
+
+- Not taken: telling in the background while the deploy runs. The states
+  could reach a tool out of order, and a job could end before the last one.
+- Not taken: ending at once on an answer such as 403. Each tool words a
+  refusal its own way, and the rule is one minute.
+
+### 6. A program is a list of strings with no placeholders
+
+The program's news comes in variables, so its arguments are given as
+written, `{{` among them. It runs with no shell, in the checkout, with no
+terminal. The variables are built where an apply's are, so `TIMBER_*` of the
+host never reaches it, and `TIMBER_ADDRESS`, `TIMBER_RUN` and `TIMBER_WHY`
+are unset where there is none. The version's files are written once for a
+`Telling`, before its first try.
+
+`timber-verify` holds the table to its form, so a wrong one makes the policy
+unreadable in every reader.
+
+### 7. GitHub's tell is code over runs of `gh`
+
+timber's definition `github_deployment.toml` names each run by its role, as
+`github_release.toml` does, with the same `drop` and `GH_CONFIG_DIR`:
+
+| Role | What it asks |
+|---|---|
+| `records` | GraphQL: the newest 100 deployments of one GitHub environment, with number, state, tag and payload <!-- boom: allow environment --> |
+| `create` | `POST repos/{{repository}}/deployments`, its body from a file |
+| `status` | `POST repos/{{repository}}/deployments/{{number}}/statuses`, its body from a file |
+
+- `started` creates the deployment and sets `in_progress`.
+- `succeeded` and `failed` set the status of the deployment this apply made.
+  With none, `failed` makes one, so an active entry of the same version is
+  never marked failed by a run that deployed nothing. `succeeded` takes the
+  newest entry of the same version, or makes one.
+- After `succeeded`, each other entry whose payload names the same drive,
+  component, installation and channel, and that is neither inactive nor
+  failed, is marked `inactive`.
+- `auto_inactive` is false on each status, since GitHub's own marking looks
+  at the GitHub environment alone and skips production. <!-- boom: allow environment -->
+- A later try of `started` first looks for an entry of this version with no
+  status, so an answer lost on the way leaves no second entry.
+- A status's description holds 140 characters, GitHub's limit.
+
+- Not taken: the REST list. It gives no state, so each entry would need a
+  second call.
+
+### 8. An address that anyone can open is judged by its host
+
+GitHub's code skips an installation with no address, and one whose host is
+an IP address outside the public ranges, has a single label, or ends in
+`localhost`, `local`, `internal`, `test` or `home.arpa`. It asks no server:
+an address may not answer until the first deploy is done. The run's output
+says that the installation was skipped and why. A program is told of each
+installation, with `TIMBER_ADDRESS` unset where it has none.
+
+### 9. The run's address
+
+In GitHub Actions it is
+`$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID`.
+Elsewhere there is none.
+
+## Risks / Trade-offs
+
+- [A tool that is down adds up to two minutes to a deploy, for each such
+  tool] → The line on standard error names the tool, and `on = false` turns
+  it off.
+- [A run that is killed leaves `in_progress` on GitHub] → The next deploy of
+  that installation and channel marks it inactive.
+- [An address behind a sign-in passes the check of its host] → The policy's
+  writer leaves that installation out with `only`. The page says so.
+- [A token without the Deployments permission fails each time] → GitHub's
+  own words are printed. The page names the permission.
+- [A program may be run again after a try that did reach the tool] → The page
+  says that a program must stand being run twice with the same variables.
+
+## Migration Plan
+
+Nothing changes until a repository writes `deployments`. A repository that
+turns GitHub on runs `timber init actions --force` in the same change, which
+adds `TIMBER_GITHUB_TOKEN` to the job. Without it the deploy goes on, and the
+run says that GitHub was not told. An older timber refuses `deployments` by
+name, so the key lands once the timber that runs reads it.
