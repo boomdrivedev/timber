@@ -58,6 +58,10 @@ export default defineConfig({
             },
           ],
         },
+        {
+          label: "Reference",
+          items: [{ label: "Errors and exit codes", link: "/reference/errors/" }],
+        },
         { label: "Design", link: "/design/" },
         { label: "Roadmap", link: "/roadmap/" },
       ],

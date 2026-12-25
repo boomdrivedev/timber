@@ -1,9 +1,7 @@
 $schema: 'https://moonrepo.dev/schemas/project.json'
 
 language: 'rust'
-# The last two are for the tests alone: the bindings files that the flake's
-# module renders, and the herdr plugin's documents.
-dependsOn: [seams, verify, core, fakes, conformance, {id: 'nix', scope: 'development'}, {id: 'plugin-herdr', scope: 'development'}]
+dependsOn: [seams, verify, core, command]
 
 # Each task but `test` that builds the binary builds it in a target folder of
 # its own (root:targets): cargo writes it again at each build, and a gate runs
@@ -12,18 +10,11 @@ dependsOn: [seams, verify, core, fakes, conformance, {id: 'nix', scope: 'develop
 tasks:
   lint:
     command: 'cargo clippy -p timber --all-targets --all-features -- -D warnings'
-    inputs: ['/crates/timber/**/*', '/crates/timber-seams/**/*', '/crates/timber-verify/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/crates/timber-conformance/**/*', '/nix/tests/files/**/*', '/.config/timber.toml', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    inputs: ['/crates/timber/**/*', '!/crates/timber/dist/**/*', '/crates/timber-command/**/*', '/crates/timber-seams/**/*', '/crates/timber-verify/**/*', '/crates/timber-core/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
-  # timber's store's events are what weir's generator writes from the
-  # published schema set the shell pins, byte for byte. The check is
-  # examples/schema-generated.rs.
-  schema-generated:
-    command: 'cargo run --quiet --locked -p timber --example schema-generated'
-    inputs: ['/crates/timber-verify/src/events/**/*', '/crates/timber/examples/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    env: {CARGO_TARGET_DIR: '$workspaceRoot/target/schema-generated'}
-    tags: [check-fast, check-static]
-    options: {runFromWorkspaceRoot: true}
+  test-files:
+    env: {CARGO_TARGET_DIR: '$workspaceRoot/target/test-files'}
   # timber's own policy, workflows and gates, by the `timber check` of the
   # tree, since the policy may use a key that no released timber reads yet. No
   # gate requires it yet (.config/sluice.toml).
@@ -41,115 +32,6 @@ tasks:
     env: {CARGO_TARGET_DIR: '$workspaceRoot/target/policy'}
     tags: [check-timber]
     options: {runFromWorkspaceRoot: true}
-  # Added to what .moon/tasks/rust.yml gives: the drive profile's test reads
-  # the published schema set the shell pins, and the policy file profile's
-  # reads timber's own policy.
-  test:
-    inputs: ['examples/**/*', '/.config/timber.toml', '/devenv.nix', '/devenv.lock']
-  # `moon run cli:test-files -- --features tools --test end_to_end <filter>`
-  # narrows the binary tier. conformance:test-files shares the folder.
-  test-files:
-    env: {CARGO_TARGET_DIR: '$workspaceRoot/target/test-files'}
-  # What each task that runs the program `tests/end_to_end` reads, which it
-  # extends with what its own tests read. It runs nothing. A task whose tests
-  # run a program the shell pins adds devenv.nix and devenv.lock, never a
-  # variable the shell sets from them: moon counts a task with such an input
-  # as affected by every change.
-  end-to-end:
-    inputs: ['@group(sources)', 'tests/**/*', '!tests/profiles/**/*', 'project://^?group=sources', '/Cargo.toml', '/Cargo.lock', '/rust-toolchain.toml']
-    options: {runFromWorkspaceRoot: true}
-  # The binary tier, its `live` runs left out. moon and cargo are pinned by
-  # .prototools, and the other programs by devenv.nix and devenv.lock. The
-  # host's Nix is pinned by no file of the tree.
-  tools:
-    extends: 'end-to-end'
-    script: 'cargo test -p timber --features tools --test end_to_end -- --skip live::'
-    inputs: ['project://plugin-herdr?group=documents', '/.prototools', '/devenv.nix', '/devenv.lock']
-    env: {CARGO_TARGET_DIR: '$workspaceRoot/target/tools'}
-    tags: [check-tools]
-  # Each task from here to `cachix` runs against a live service that the host
-  # names in devenv.local.nix, and refuses to run on a host that names none.
-  # It needs a person's credential, so it runs by hand, by its tag. This one:
-  # the registry store and the cache manifest against an ECR repository.
-  tools-ecr:
-    extends: 'end-to-end'
-    script: 'cargo test -p timber --features tools --test end_to_end live::registry_ecr::'
-    inputs: ['$TIMBER_TOOLS_ECR', '/devenv.nix', '/devenv.lock']
-    env: {CARGO_TARGET_DIR: '$workspaceRoot/target/tools-ecr'}
-    tags: [check-ecr]
-  # Against a repository of GitHub's registry, `ghcr.io/<owner>/<path>`, with
-  # the credential of the host's Docker configuration.
-  tools-ghcr:
-    extends: 'end-to-end'
-    script: 'cargo test -p timber --features tools --test end_to_end live::registry_ghcr::'
-    inputs: ['$TIMBER_TOOLS_GHCR']
-    env: {CARGO_TARGET_DIR: '$workspaceRoot/target/tools-ghcr'}
-    tags: [check-ghcr]
-  # Against two KMS keys, the second a stranger's, with a live AWS session.
-  kms:
-    extends: 'end-to-end'
-    script: 'cargo test -p timber --features tools --test end_to_end live::kms_account::'
-    inputs: ['$TIMBER_TOOLS_KMS_KEY', '$TIMBER_TOOLS_KMS_STRANGER']
-    env: {CARGO_TARGET_DIR: '$workspaceRoot/target/kms'}
-    tags: [check-kms]
-  # Against Sigstore's public-good instance, whose public log keeps each run.
-  # Only a GitHub Actions job with `id-token: write` can run it.
-  keyless:
-    extends: 'end-to-end'
-    script: 'cargo test -p timber --features tools --test end_to_end live::keyless_instance::'
-    inputs: ['$ACTIONS_ID_TOKEN_REQUEST_URL', '$GITHUB_WORKFLOW_REF', '$GITHUB_REF', '$GITHUB_SHA']
-    env: {CARGO_TARGET_DIR: '$workspaceRoot/target/keyless'}
-    tags: [check-keyless]
-  # Against a throwaway machine of a clan fleet, `<checkout>#<machine>`, which
-  # it switches.
-  fleet:
-    extends: 'end-to-end'
-    script: 'cargo test -p timber --features tools --test end_to_end live::nix_fleet_push::'
-    inputs: ['$TIMBER_TOOLS_FLEET', '/devenv.nix', '/devenv.lock']
-    env: {CARGO_TARGET_DIR: '$workspaceRoot/target/fleet'}
-    tags: [check-fleet]
-  # Against a throwaway dataset, `<api>#<dataset>#<token file>`.
-  dash0:
-    extends: 'end-to-end'
-    script: 'cargo test -p timber --features tools --test end_to_end live::dash0::'
-    inputs: ['$TIMBER_TOOLS_DASH0', '/devenv.nix', '/devenv.lock']
-    env: {CARGO_TARGET_DIR: '$workspaceRoot/target/dash0'}
-    tags: [check-dash0]
-  # Against a throwaway repository, `<owner>/<name>#<token file>`.
-  github-release:
-    extends: 'end-to-end'
-    script: 'cargo test -p timber --features tools --test end_to_end live::github_release::'
-    inputs: ['$TIMBER_TOOLS_GITHUB_RELEASE', '/devenv.nix', '/devenv.lock']
-    env: {CARGO_TARGET_DIR: '$workspaceRoot/target/github-release'}
-    tags: [check-github-release]
-  # The workflow `timber init actions` writes, run on GitHub on a push and a
-  # dispatch, in a repository that no channel depends on,
-  # `boomdrivedev/<name>#<token file>`. It prints what GitHub did with each
-  # run.
-  actions-workflow:
-    extends: 'end-to-end'
-    script: 'cargo test -p timber --features tools --test end_to_end live::actions_workflow:: -- --nocapture'
-    inputs: ['$TIMBER_TOOLS_ACTIONS_WORKFLOW', '/devenv.nix', '/devenv.lock']
-    env: {CARGO_TARGET_DIR: '$workspaceRoot/target/actions-workflow'}
-    tags: [check-actions-workflow]
-  # A job's publish to the registry that staging's sign-in names, run on
-  # GitHub on a push of a repository registered with a staging drive.
-  # Uncached, so each run reaches GitHub. It needs a released timber-action
-  # that carries the trade's version 2.
-  sign-in-registry:
-    extends: 'end-to-end'
-    script: 'cargo test -p timber --features tools --test end_to_end live::sign_in_registry:: -- --nocapture'
-    inputs: ['$TIMBER_TOOLS_SIGN_IN_REPOSITORY', '$TIMBER_TOOLS_SIGN_IN_REGISTRY', '$TIMBER_TOOLS_SIGN_IN_TOKEN', '/devenv.nix', '/devenv.lock']
-    env: {CARGO_TARGET_DIR: '$workspaceRoot/target/sign-in-registry'}
-    options: {cache: false}
-    tags: [check-sign-in-registry]
-  # Against a throwaway public cache, `<cache>#<token file>`.
-  cachix:
-    extends: 'end-to-end'
-    script: 'cargo test -p timber --features tools --test end_to_end live::cachix::'
-    inputs: ['$TIMBER_TOOLS_CACHIX', '/devenv.nix', '/devenv.lock']
-    env: {CARGO_TARGET_DIR: '$workspaceRoot/target/cachix'}
-    tags: [check-cachix]
   # The release's archives. Each refuses a host of another system. Their
   # inputs are the paths of the component `timber` in .config/timber.toml, so
   # a landing that makes a version builds them again. The pool builds them

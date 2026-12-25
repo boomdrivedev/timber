@@ -27,24 +27,25 @@
 //! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
 
 use serde::{Serialize, Serializer};
+use serde_json::{json, Value};
 use timber_seams::{
-    channel_name, Act, Asker, Audience, Branch, Cause, Chain, ChannelId, ChannelName, Claim,
+    channel_name, utc, Act, Asker, Audience, Branch, Cause, Chain, ChannelId, ChannelName, Claim,
     ClaimKind, Component, ComponentName, DeclaredChannel, Digest, DriveStore, Envelope, Moved,
     Read, Required, RequiredClaim, Revision, Satisfied, Seam, SeamError, SeamResult, Seams,
-    SignerId, Source, Version, Why, IN_TOTO,
+    SignerId, Source, UnknownKey, Version, Why, IN_TOTO,
 };
 
 pub use timber_seams::Promotion;
 
 use crate::attached;
 use crate::carry;
-use crate::check::{self, Count, Judging, Subject, WhyWanting};
+use crate::check::{self, promotion_of, Chained, Count, Gathered, Subject, WhyWanting};
 use crate::counted::{self, Counted, Waits};
 use crate::stored;
 use crate::After;
 use crate::{
-    answer_json, channels_at, chosen, declared, follow, policy_at, recorded, Followed, History,
-    Landed, Refusing, BOUND,
+    also, answer_json, chosen, declared, follow, policy_at, recorded, Followed, History, Landed,
+    Refusing, BOUND,
 };
 
 /// Where a promotion moves its channel: to a version of its component,
@@ -93,10 +94,15 @@ pub enum Asked {
         from: Option<Moved>,
         predecessor: Option<Digest>,
         policy: Satisfied,
+        #[serde(serialize_with = "one_promotion")]
         promotion: Promotion,
         statement: Statement,
         #[serde(skip_serializing_if = "Option::is_none")]
         waits: Option<Waits>,
+        /// Each key that a policy below the head, the counted one or the
+        /// one at the judging revision, was read without.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        unknown_keys: Vec<UnknownKey>,
     },
     /// The channel's head is at `at` already, and there is nothing to
     /// sign: the chain the store's claims project brought, and the store
@@ -109,6 +115,10 @@ pub enum Asked {
         store: SeamResult<Mirrored>,
         #[serde(skip_serializing_if = "Option::is_none")]
         waits: Option<Waits>,
+        /// Each key that a policy below the head, the counted one or the
+        /// one at the judging revision, was read without.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        unknown_keys: Vec<UnknownKey>,
     },
 }
 
@@ -156,6 +166,10 @@ pub enum Promoted {
         store: SeamResult<Mirrored>,
         #[serde(skip_serializing_if = "Option::is_none")]
         waits: Option<Waits>,
+        /// Each key that a policy below the head, the counted one or the
+        /// one at the judging revision, was read without.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        unknown_keys: Vec<UnknownKey>,
     },
     /// The channel's head is at `at` already, and nothing was appended.
     There {
@@ -166,6 +180,10 @@ pub enum Promoted {
         store: SeamResult<Mirrored>,
         #[serde(skip_serializing_if = "Option::is_none")]
         waits: Option<Waits>,
+        /// Each key that a policy below the head, the counted one or the
+        /// one at the judging revision, was read without.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        unknown_keys: Vec<UnknownKey>,
     },
 }
 
@@ -191,7 +209,9 @@ pub enum Channel {
         read: Read,
     },
     At {
+        #[serde(serialize_with = "one_promotion")]
         head: Promotion,
+        #[serde(serialize_with = "each_promotion")]
         chain: Vec<(Digest, Promotion)>,
         read: Read,
     },
@@ -205,28 +225,55 @@ fn one_answer<S: Serializer>(
     answer_json(answer).serialize(serializer)
 }
 
+/// A promotion as an answer shows it: the claim's body, which is signed
+/// with its moment `at` in seconds, with that moment as text in UTC under
+/// `moved_at` in its place.
+fn promotion_json(promotion: &Promotion) -> Value {
+    timed(json!(promotion), "moved_at", promotion.at)
+}
+
+fn one_promotion<S: Serializer>(promotion: &Promotion, serializer: S) -> Result<S::Ok, S::Error> {
+    promotion_json(promotion).serialize(serializer)
+}
+
+/// Each promotion of a chain beside its claim's digest.
+fn each_promotion<S: Serializer>(
+    chain: &[(Digest, Promotion)],
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.collect_seq(
+        chain
+            .iter()
+            .map(|(claim, promotion)| (claim, promotion_json(promotion))),
+    )
+}
+
+/// `body`, a signed claim's body as JSON, as an answer shows it: its own
+/// moment `at`, in seconds since the Unix epoch, taken out, and `at` given
+/// as text in UTC under `name`
+/// (a-recorded-time-is-rfc-3339-in-a-field-named-at). What is signed keeps
+/// its form.
+pub(crate) fn timed(mut body: Value, name: &str, at: u64) -> Value {
+    if let Value::Object(members) = &mut body {
+        members.remove("at");
+        members.insert(name.into(), Value::String(utc(at)));
+    }
+    body
+}
+
 fn drive_store_source() -> Source {
     Source::new(Seam::DriveStore, BOUND)
 }
 
 /// The channel named `name` of `component` as the policy lists it at
-/// `landed`; absent naming both where it lists none
-/// (a-channel-is-its-component-and-its-name).
+/// `landed` ([`landed::listed`](crate::landed::listed)).
 pub(crate) fn listed(
     seams: &Seams,
     landed: &Landed,
     name: &ChannelName,
     component: &ComponentName,
 ) -> SeamResult<DeclaredChannel> {
-    channels_at(seams.policy.as_ref(), landed)?
-        .into_iter()
-        .find(|c| c.channel.name == *name && c.channel.component_name() == *component)
-        .ok_or_else(|| {
-            SeamError::absent(
-                &Source::new(Seam::Policy, BOUND),
-                format!("channel {name} of {component} at {}", landed.revision()),
-            )
-        })
+    crate::landed::listed(seams.policy.as_ref(), landed, name, component)
 }
 
 /// The claims of `channel`'s chain as the drive store holds them now, none
@@ -251,24 +298,6 @@ pub(crate) fn held(drive_store: &dyn DriveStore, channel: &ChannelId) -> SeamRes
         Err(SeamError::Absent(_)) => Ok(Vec::new()),
         Err(not) => Err(not),
     }
-}
-
-/// The promotion `envelope` holds, unreadable naming its digest where it
-/// holds no promotion claim of timber's form.
-pub(crate) fn promotion_of(channel: &ChannelId, envelope: &Envelope) -> SeamResult<Promotion> {
-    Claim::from_envelope(envelope)
-        .as_ref()
-        .and_then(Promotion::of)
-        .ok_or_else(|| {
-            let digest = envelope.digest();
-            SeamError::unreadable(
-                &drive_store_source(),
-                format!("the claim {digest} of the chain of {channel}"),
-                Some(format!(
-                    "{digest} holds no promotion claim of timber's form"
-                )),
-            )
-        })
 }
 
 /// A person's move asked, in this order: the channel found among those
@@ -346,6 +375,7 @@ fn asking(
         &found.required,
     )?;
     check::members_for(m.listed, &counted.required(m.required))?;
+    let mut unknown_keys = counted.unknown_keys;
 
     let prepared = match prepare(seams, history, &m, refusing)? {
         // The channel there already: nothing to sign, and nothing appended
@@ -354,12 +384,14 @@ fn asking(
         Ready::There { kept, at } => {
             let channel = &m.listed.channel;
             kept.bring(seams.drive_store.as_ref(), channel)?;
+            also(&mut unknown_keys, kept.unknown_keys);
             return Ok(Asked::There {
                 channel: channel.name.clone(),
                 component: m.component.name.clone(),
                 at,
                 store: mirror(seams, channel),
                 waits: counted.waits,
+                unknown_keys,
             });
         }
         Ready::Judged(prepared) => prepared,
@@ -386,6 +418,7 @@ fn asking(
         at: m.at,
     };
     let payload = promotion.claim(prepared.revision).payload();
+    also(&mut unknown_keys, prepared.kept.unknown_keys);
     Ok(Asked::Move {
         channel: promotion.channel.clone(),
         component: promotion.component.clone(),
@@ -399,6 +432,7 @@ fn asking(
         },
         promotion,
         waits: counted.waits,
+        unknown_keys,
     })
 }
 
@@ -418,7 +452,7 @@ fn asking(
 /// the channel ([`check::moves_from`]); for a bound channel a version its
 /// bound channel held ([`check::held_by`]), and for one bound to no other
 /// the version's build record ([`Judging::built_for`]); and the index the
-/// move names judged under the policy at the landed head, no name
+/// move names judged ([`Judging::judge`]), no name
 /// resolved. The chain the store's claims project brought, the envelope
 /// appended as the member made it, never signed again or countersigned,
 /// before the store is written, and the store brought to the promotion chain last
@@ -432,9 +466,9 @@ fn asking(
 /// that promotion and the head, and the appends before it stand
 /// (each-promotion-of-one-act-is-appended-after-its-own-predecessor).
 pub fn record_signed(seams: &Seams, history: &History, ask: &RecordAsk) -> SeamResult<Promoted> {
-    let promotion = Claim::from_envelope(&ask.envelope)
-        .as_ref()
-        .and_then(Promotion::of);
+    let signed = Claim::from_envelope(&ask.envelope)
+        .and_then(|claim| Some((Promotion::of(&claim)?, claim.revision)));
+    let promotion = signed.as_ref().map(|(promotion, _)| promotion);
     let refusing = Refusing {
         branch: Some(ask.branch.clone()),
         revision: history.head(&ask.branch).ok(),
@@ -444,7 +478,7 @@ pub fn record_signed(seams: &Seams, history: &History, ask: &RecordAsk) -> SeamR
         index: promotion.as_ref().map(|p| p.to.index.clone()),
         ..Refusing::of(Act::Promote, ask.at)
     };
-    let answer = recording(seams, history, ask, promotion);
+    let answer = recording(seams, history, ask, signed);
     recorded(seams.drive_store.as_ref(), answer, refusing)
 }
 
@@ -454,10 +488,10 @@ fn recording(
     seams: &Seams,
     history: &History,
     ask: &RecordAsk,
-    promotion: Option<Promotion>,
+    signed: Option<(Promotion, Revision)>,
 ) -> SeamResult<Promoted> {
     let envelope = &ask.envelope;
-    let Some(promotion) = promotion else {
+    let Some((promotion, revision)) = signed else {
         let digest = envelope.digest();
         return Err(SeamError::unreadable(
             &drive_store_source(),
@@ -548,33 +582,40 @@ fn recording(
 
     // The version: for a bound channel one its bound channel held, for one
     // bound to no other its build record, and the index the move names
-    // judged at the landed head, no name resolved.
+    // judged, no name resolved.
     check::held_by(
-        seams.drive_store.as_ref(),
+        &Chained(seams.drive_store.as_ref()),
         &found.listed,
         &promotion.to.index,
     )?;
-    let judging = Judging::read(
+    let subject = Subject::At(promotion.to.clone());
+    let gathered = Gathered::of(
         seams,
         history,
         &check::Asked {
             branch: &ask.branch,
             at_head: &found.at_head,
             component: &found.component,
-            subject: &Subject::At(promotion.to.clone()),
-            counted: &[],
+            subject: &subject,
+            counted: None,
             at: promotion.at,
             acted: false,
         },
-    )?;
+    );
+    check::names_revision(&revision, gathered.located()?.landed.revision())?;
+    let judging = gathered.read()?;
     judging.built_for(
-        seams,
+        &seams.signers,
         &ask.branch,
         &found.listed,
         &found.required,
         Asker::Person,
     )?;
-    judging.judge(seams, &found.required)?.counted()?;
+    judging
+        .judge(&gathered.checking(), &found.required)?
+        .counted()?;
+    let mut unknown_keys = counted.unknown_keys;
+    also(&mut unknown_keys, judging.unknown_keys);
 
     // Held by the drive store as made, before the store is written, after the
     // chain the store's claims project where the drive store held none of it.
@@ -593,6 +634,7 @@ fn recording(
         policy: promotion.policy,
         store,
         waits: counted.waits,
+        unknown_keys,
     })
 }
 
@@ -618,7 +660,7 @@ fn found(
 ) -> SeamResult<Found> {
     let head = history.head(branch)?;
     let at_head = Landed::check(seams.landing.as_ref(), branch, &head)?;
-    let declared = declared(seams, &at_head)?;
+    let declared = declared(seams.policy.as_ref(), &at_head)?;
     let component = chosen(&declared, component, &head)?.clone();
     let listed = listed(seams, &at_head, channel, &component.name)?;
     let audience = Audience::Channel(listed.channel.clone());
@@ -696,13 +738,15 @@ enum Ready {
 
 /// A version the policy's move judged and found wanting: the version and
 /// index judged, the first artifact wanting, the first claim it wants in
-/// the policy's order, and why.
+/// the policy's order, why, and each key that a policy below the head was
+/// read without.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Wants {
     pub to: Moved,
     pub artifact: Digest,
     pub wanting: RequiredClaim,
     pub why: WhyWanting,
+    pub unknown_keys: Vec<UnknownKey>,
 }
 
 impl Wants {
@@ -719,22 +763,29 @@ impl Wants {
     /// on the move on requirements, or where the claim asks something of an
     /// installation, naming the version, the claim and, for a soak, the
     /// time it ran; refused naming the claim otherwise, as every check
-    /// refuses a version wanting one ([`check::refused`]). A wait signs,
+    /// refuses a version wanting one ([`check::refused`]). A version whose
+    /// provenance names another policy than the one it is judged by is
+    /// refused always, since no later claim mends it
+    /// (each-check-of-a-move-works-out-the-acceptance). A wait signs,
     /// appends and records nothing (57).
     pub(crate) fn answered(self, every: bool) -> SeamResult<After> {
-        if !every && !self.of_installation() {
+        let another_policy = matches!(self.why, WhyWanting::OtherPolicy { .. });
+        if another_policy || (!every && !self.of_installation()) {
             return Err(check::refused(&self.artifact, &self.wanting, &self.why));
         }
         let ran = match self.why {
             WhyWanting::Soaking { ran } => ran,
             _ => None,
         };
-        Ok(After::Waits(timber_seams::Waits {
-            version: self.to.version,
-            index: self.to.index,
-            wanting: self.wanting,
-            ran,
-        }))
+        Ok(After::Waits {
+            waits: timber_seams::Waits {
+                version: self.to.version,
+                index: self.to.index,
+                wanting: self.wanting,
+                ran,
+            },
+            unknown_keys: self.unknown_keys,
+        })
     }
 }
 
@@ -775,7 +826,7 @@ fn prepare(
     // brought into the drive store with the move
     // (timbers-gate-brings-a-channels-attached-chain-before-its-first-append).
     carry::hand_roots(seams, history, m.at_head)?;
-    let kept = kept(seams, history, m.at_head, m.listed, m.required, None)?;
+    let mut kept = kept(seams, history, m.at_head, m.listed, m.required, None)?;
     let last = match kept.chain.last() {
         Some(envelope) => Some((envelope.digest(), promotion_of(channel, envelope)?)),
         None => None,
@@ -807,7 +858,7 @@ fn prepare(
     refusing.version = Some(match &subject {
         Subject::Named(version) | Subject::At(Moved { version, .. }) => version.clone(),
     });
-    let judging = Judging::read(
+    let gathered = Gathered::of(
         seams,
         history,
         &check::Asked {
@@ -815,11 +866,13 @@ fn prepare(
             at_head: m.at_head,
             component,
             subject: &subject,
-            counted: &[],
+            counted: None,
             at: m.at,
             acted: matches!(m.asked, Asking::Policy { .. }),
         },
-    )?;
+    );
+    let judging = gathered.read()?;
+    also(&mut kept.unknown_keys, judging.unknown_keys.clone());
     let revision = judging.revision.clone();
     let to = Moved {
         version: judging.version.clone(),
@@ -855,7 +908,7 @@ fn prepare(
     // A bound channel takes only what its bound channel, of its own
     // component, held, as every check of a move tells it
     // ([`check::held_by`]; a-channel-is-its-component-and-its-name).
-    check::held_by(seams.drive_store.as_ref(), m.listed, &to.index)?;
+    check::held_by(&Chained(seams.drive_store.as_ref()), m.listed, &to.index)?;
 
     // For the policy's move, and a person's of a channel bound to no
     // other, the version's build record: each artifact built by one of the
@@ -867,7 +920,7 @@ fn prepare(
         Asking::Person { .. } => Asker::Person,
         Asking::Policy { .. } => Asker::Ci,
     };
-    judging.built_for(seams, m.branch, m.listed, m.required, kind)?;
+    judging.built_for(&seams.signers, m.branch, m.listed, m.required, kind)?;
 
     // The version judged artifact by artifact against the claims each
     // version requires and then the channel's own, as every check judges
@@ -880,7 +933,7 @@ fn prepare(
         }
         Asking::Person { .. } => m.required.clone(),
     };
-    let claims = match judging.judge(seams, &under)? {
+    let claims = match judging.judge(&gathered.checking(), &under)? {
         Count::Counted { claims } => claims,
         Count::Wanting {
             artifact,
@@ -892,6 +945,7 @@ fn prepare(
                 artifact,
                 wanting,
                 why,
+                unknown_keys: kept.unknown_keys,
             }))
         }
     };
@@ -965,6 +1019,7 @@ pub(crate) fn moved(
                 at,
                 store: mirror(seams, channel),
                 waits: None,
+                unknown_keys: kept.unknown_keys,
             }));
         }
         Ready::Judged(prepared) => prepared,
@@ -1003,7 +1058,14 @@ pub(crate) fn moved(
     // A host can name in `[signing]` a signer whose listing its key or
     // identity does not match, and a move's run is known only once it is
     // signed (a-channel-move-is-signed-by-whoever-makes-it).
-    let (asker, made) = check::signed(seams, m.listed, m.required, &envelope, &promotion, None)?;
+    let (asker, made) = check::signed(
+        &seams.signers,
+        m.listed,
+        m.required,
+        &envelope,
+        &promotion,
+        None,
+    )?;
     check::ran(m.branch, asker, &made)?;
 
     // Held by the drive store before the store is written, after the chain
@@ -1031,6 +1093,7 @@ pub(crate) fn moved(
         policy: promotion.policy,
         store,
         waits: None,
+        unknown_keys: prepared.kept.unknown_keys,
     }))
 }
 
@@ -1042,6 +1105,11 @@ pub(crate) fn moved(
 pub(crate) struct Kept {
     pub chain: Vec<Envelope>,
     attached: Vec<attached::Link>,
+    /// Each key that the counted policy was read without, where the walk
+    /// worked one out to count a person's move among those claims, and, once
+    /// the version is read ([`prepare`]), those of the policy at its judging
+    /// revision.
+    unknown_keys: Vec<UnknownKey>,
 }
 
 impl Kept {
@@ -1099,12 +1167,14 @@ pub(crate) fn kept(
         return Ok(Kept {
             chain,
             attached: Vec::new(),
+            unknown_keys: Vec::new(),
         });
     }
     let Some(attached) = attached::walk(seams.store.as_ref(), channel)? else {
         return Ok(Kept {
             chain,
             attached: Vec::new(),
+            unknown_keys: Vec::new(),
         });
     };
     let mut worked: Option<Counted> = None;
@@ -1137,7 +1207,7 @@ pub(crate) fn kept(
             )?
         } else {
             check::signed(
-                seams,
+                &seams.signers,
                 listed,
                 required,
                 &link.envelope,
@@ -1150,6 +1220,7 @@ pub(crate) fn kept(
     Ok(Kept {
         chain: attached.iter().map(|link| link.envelope.clone()).collect(),
         attached,
+        unknown_keys: worked.map_or_else(Vec::new, |counted| counted.unknown_keys),
     })
 }
 

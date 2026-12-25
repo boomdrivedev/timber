@@ -1119,7 +1119,7 @@ fn missed(world: &FakeWorld, revision: &Revision, version: &str, when: u64) -> S
         upstreams: Default::default(),
         fetcher: None,
     };
-    miss(&world.seams(), &world.layouts(), &ask)
+    miss(&world.seams(), &world.history(), &world.layouts(), &ask)
 }
 
 /// The versions the world's file layout's record holds, in its order.
@@ -1513,7 +1513,11 @@ fn a_first_fetch_over_the_fakes(world: &FakeWorld) {
         .filter(|c| {
             matches!(
                 c.op,
-                StoreOp::PutBytes | StoreOp::PutArtifact | StoreOp::Attach | StoreOp::Name
+                StoreOp::PutBytes
+                    | StoreOp::PutArtifact
+                    | StoreOp::PutCopy
+                    | StoreOp::Attach
+                    | StoreOp::Name
             )
         })
         .map(|c| (c.op, c.given["name"].clone()))

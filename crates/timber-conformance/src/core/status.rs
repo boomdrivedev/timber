@@ -35,7 +35,7 @@ use timber_core::{
 };
 use timber_fakes::{DriveStoreOp, Fault, SignerOp, StoreOp, Times};
 use timber_seams::{
-    channel_name, AgentRules, Approvers, Audience, Branch, ChannelId, ChannelName, ClaimKind,
+    channel_name, utc, AgentRules, Approvers, Audience, Branch, ChannelId, ChannelName, ClaimKind,
     ComponentName, DeclaredInstallation, Digest, Held, IndexMeta, InstallationName, Manifest, Name,
     NamedSigner, PromotionPolicy, Read, Required, Revision, Seam, SeamError, Signer, SignerId,
     Store, TargetProfile, TargetTable, Team, Version, Why,
@@ -542,6 +542,7 @@ fn s10_a_channel_read_as_last_read_the_store_unreachable(world: &FakeWorld) {
     for op in [
         StoreOp::PutBytes,
         StoreOp::PutArtifact,
+        StoreOp::PutCopy,
         StoreOp::Attach,
         StoreOp::ClaimsOf,
         StoreOp::Name,
@@ -810,7 +811,7 @@ fn the_landing_read_as_last_fetched(world: &FakeWorld) {
     assert_eq!(channels.revision, world.head);
     let json = serde_json::to_value(&again).expect("status serializes");
     let landing = &json["channels"]["value"]["landing"]["kept"];
-    assert_eq!(landing["at"], *at, "{json}");
+    assert_eq!(landing["read_at"], utc(*at), "{json}");
     assert_eq!(landing["said"], WORDS, "{json}");
 }
 
@@ -1505,6 +1506,7 @@ fn s10_the_installations_as_last_fetched_the_store_unreachable(world: &FakeWorld
     for op in [
         StoreOp::PutBytes,
         StoreOp::PutArtifact,
+        StoreOp::PutCopy,
         StoreOp::Attach,
         StoreOp::ClaimsOf,
         StoreOp::Name,

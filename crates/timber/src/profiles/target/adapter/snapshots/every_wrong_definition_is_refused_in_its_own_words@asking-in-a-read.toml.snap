@@ -1,6 +1,0 @@
----
-source: crates/timber/src/profiles/target/adapter/definition.rs
-expression: "crate::wrong::answers([(\"read\".to_string(), read)])"
-input_file: crates/timber/src/profiles/target/adapter/wrong/definitions/asking-in-a-read.toml
----
-read: [adapters.fly] in the repository's .config/timber.toml names {{asking}} in read, and {{asking}} stands as a whole argument of an apply's run alone, filling one argument for each item of asking.terminal or asking.job

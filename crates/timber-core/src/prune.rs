@@ -14,12 +14,12 @@
 //! answered absent is gone already, which another prune or the store's
 //! own retention did.
 //!
-//! Prune asks the landing, the policy and the store's two cache
-//! operations alone: no drive store, signer, projection or target, and no
-//! other operation of the store. It removes cache entries and nothing
+//! Prune asks the landing, the policy, the history for its branch's head
+//! and the store's two cache operations alone: no drive store, signer,
+//! projection or target, and no other operation of the store. It removes cache entries and nothing
 //! else, the store seam having no removal that names another name, so
-//! anything accepted or released stays, and it reads and writes no git
-//! ref, so the record of claimed versions
+//! anything accepted or released stays, and it reads no git ref but the
+//! branch and writes none, so the record of claimed versions
 //! (the-version-is-derived-and-claimed-before-anything-is-packed) and the
 //! promotion chain
 //! (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved) are
@@ -29,9 +29,9 @@
 
 use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
-use timber_seams::{Branch, BuildId, Keeping, Revision, SeamError, SeamResult, Seams};
+use timber_seams::{Branch, BuildId, Keeping, Revision, SeamError, SeamResult, Seams, UnknownKey};
 
-use crate::{answer_json, Landed};
+use crate::{answer_json, AskedPolicy, History, Landed};
 
 /// The seconds of a day of the keeping time.
 const DAY: u64 = 86_400;
@@ -48,18 +48,30 @@ pub struct PruneAsk {
 }
 
 /// What became of one cache entry the store listed, each moment in
-/// seconds since the Unix epoch
+/// seconds since the Unix epoch, and in its JSON text in UTC, `pushed_at`
+/// and `expires_at`
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "fate", rename_all = "snake_case")]
 pub enum Fate {
     /// Removed: pushed at `pushed`, or, where none, before push moments
     /// were written.
-    Removed { pushed: Option<u64> },
+    Removed {
+        #[serde(rename = "pushed_at", with = "timber_seams::utc_text::option")]
+        pushed: Option<u64>,
+    },
     /// Listed, and gone by the time it was removed.
-    GoneAlready { pushed: Option<u64> },
+    GoneAlready {
+        #[serde(rename = "pushed_at", with = "timber_seams::utc_text::option")]
+        pushed: Option<u64>,
+    },
     /// Kept: pushed at `pushed`, its time passing at `until`.
-    Kept { pushed: u64, until: u64 },
+    Kept {
+        #[serde(rename = "pushed_at", with = "timber_seams::utc_text")]
+        pushed: u64,
+        #[serde(rename = "expires_at", with = "timber_seams::utc_text")]
+        until: u64,
+    },
 }
 
 /// What a prune answers: the branch, the landed revision and the
@@ -70,6 +82,10 @@ pub struct Pruned {
     pub branch: Branch,
     pub revision: Revision,
     pub keeping: Keeping,
+    /// Each key that timber does not know and that the policy of an
+    /// older revision was read without
+    /// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+    pub unknown_keys: Vec<UnknownKey>,
     pub entries: Vec<(BuildId, SeamResult<Fate>)>,
 }
 
@@ -88,13 +104,16 @@ fn entries_json(entries: &[(BuildId, SeamResult<Fate>)]) -> Vec<Value> {
 
 impl Serialize for Pruned {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        json!({
+        let mut value = json!({
             "branch": self.branch,
             "revision": self.revision,
             "keeping": self.keeping,
             "entries": entries_json(&self.entries),
-        })
-        .serialize(serializer)
+        });
+        if !self.unknown_keys.is_empty() {
+            value["unknown_keys"] = json!(self.unknown_keys);
+        }
+        value.serialize(serializer)
     }
 }
 
@@ -105,9 +124,11 @@ impl Serialize for Pruned {
 /// store's own answer where the keeping time or the listing cannot be
 /// had, nothing removed
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
-pub fn prune(seams: &Seams, ask: &PruneAsk) -> SeamResult<Pruned> {
+pub fn prune(seams: &Seams, history: &History, ask: &PruneAsk) -> SeamResult<Pruned> {
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &ask.revision)?;
-    let keeping = seams.policy.cache_kept(landed.revision())?;
+    let asked = AskedPolicy::of(seams, history, &landed);
+    let keeping = asked.policy().cache_kept(landed.revision())?;
+    let unknown_keys = asked.unknown_keys()?;
     let kept_for = u64::from(keeping.days) * DAY;
     let store = seams.store.as_ref();
     let entries = store
@@ -134,6 +155,7 @@ pub fn prune(seams: &Seams, ask: &PruneAsk) -> SeamResult<Pruned> {
         branch: ask.branch.clone(),
         revision: landed.revision().clone(),
         keeping,
+        unknown_keys,
         entries,
     })
 }

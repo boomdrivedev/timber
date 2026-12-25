@@ -9,7 +9,7 @@ use timber_fakes::{
 };
 use timber_seams::{
     AgentRules, AppliedBy, Approvers, Audience, ChannelId, ChannelName, ComponentName,
-    DeclaredInstallation, InstallationName, Required, Revision, Seam, SeamError, Target,
+    DeclaredInstallation, InstallationName, Required, Revision, Seam, SeamError, Secrets, Target,
     TargetProfile, TargetTable,
 };
 
@@ -55,7 +55,7 @@ fn in_ci(installation: DeclaredInstallation) -> DeclaredInstallation {
     }
 }
 
-/// A policy, the target bound as `fake`, which reads the setting `at`
+/// A policy, the target bound as `fake` and `github_release`, which reads the setting `at`
 /// alone, and the maker.
 struct Judging {
     policy: FakePolicy,
@@ -83,11 +83,12 @@ impl Judging {
     }
 
     fn read(&self, asked: Option<&str>) -> Answer {
-        let bound = [(
-            TargetProfile::new("fake"),
-            Box::new(self.target.clone()) as Box<dyn Target>,
-        )]
-        .into();
+        let bound = ["fake", "github_release"]
+            .map(|name| {
+                let target = Box::new(self.target.clone()) as Box<dyn Target>;
+                (TargetProfile::new(name), target)
+            })
+            .into();
         let targets = Targets {
             bound: &bound,
             adapters: &self.adapters,
@@ -172,6 +173,7 @@ fn each_part_is_asked_once_and_each_channel_followed_once() {
         PolicyOp::Declarations,
         PolicyOp::Installations,
         PolicyOp::WorkflowAction,
+        PolicyOp::Secrets,
     ] {
         assert_eq!(calls.iter().filter(|c| c.op == op).count(), 1, "{op:?}");
     }
@@ -391,4 +393,74 @@ fn a_reading_carries_the_declarations_and_the_target_it_asked() {
         read.installations[0].target,
         Some(FoundTarget::Bound(_))
     ));
+}
+
+// Requirement: timber check refuses an installation that reads a key where
+// the policy holds no `[secrets]`
+
+/// `github`, a GitHub release that `by` runs, and `live` of the target
+/// `fake`, which nothing runs, each naming one credential.
+fn a_release_and_a_site(by: AppliedBy) -> Judging {
+    let release = DeclaredInstallation {
+        applied_by: Some(by),
+        ..installation("github", "beta", table("github_release", json!({})))
+    };
+    let judging = Judging::of([
+        release,
+        installation("live", "stable", fake(json!({ "at": "live" }))),
+    ]);
+    for name in ["github", "live"] {
+        judging
+            .target
+            .credentials(&InstallationName::new(name), ["A_KEY"]);
+    }
+    judging
+}
+
+#[test]
+fn a_key_with_no_store_is_refused_but_for_a_release_in_a_job() {
+    let judging = a_release_and_a_site(AppliedBy::Ci("github-actions".into()));
+    let refused = judging.refused(None);
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    for named in ["web/live", "[secrets]", "store", "sign_in", "timber init"] {
+        assert!(what(&refused[0]).contains(named), "{refused:?}");
+    }
+    assert_eq!(judging.refused(Some("live")), refused, "other words");
+    assert_eq!(
+        judging.read(Some("github")),
+        read(&[("github", true), ("live", true)])
+    );
+}
+
+#[test]
+fn a_release_that_a_host_runs_reads_a_key() {
+    let judging = a_release_and_a_site(AppliedBy::Kind("timber/apply".into()));
+    let refused = judging.refused(None);
+    assert_eq!(refused.len(), 2, "{refused:?}");
+    assert!(what(&refused[0]).contains("web/github"), "{refused:?}");
+    assert_eq!(judging.refused(Some("github")), refused[..1]);
+}
+
+#[test]
+fn a_store_opened_by_no_sign_in_is_one() {
+    let judging = a_release_and_a_site(AppliedBy::Kind("timber/apply".into()));
+    let secrets = Secrets::new("awssm://eu-west-1", vec![]).unwrap();
+    judging.policy.names_secrets(secrets);
+    assert_eq!(
+        judging.read(None),
+        read(&[("github", true), ("live", true)])
+    );
+}
+
+/// What cannot be read of `[secrets]` is its own refusal, and says nothing
+/// of the installations that read a key.
+#[test]
+fn a_store_that_cannot_be_read_is_refused_once() {
+    let judging = a_release_and_a_site(AppliedBy::Kind("timber/apply".into()));
+    judging.policy.fault(
+        PolicyOp::Secrets,
+        Fault::Unreadable(WORDS.into()),
+        Times::Once,
+    );
+    assert_eq!(judging.refused(None).len(), 1);
 }

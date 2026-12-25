@@ -39,5 +39,6 @@ in
     ./verify-wasm.nix
     ./version.nix
     ./package.nix
+    ./libraries.nix
   ];
 }

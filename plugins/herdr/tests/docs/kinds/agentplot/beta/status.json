@@ -2,10 +2,12 @@
   "answer": "ok",
   "value": {
     "branch": "main",
-    "asked_at": 1793000100,
+    "asked_at": "2026-10-26T07:35:00Z",
     "channels": {
-      "answer": "refused",
-      "refused": {
+      "error": {
+        "kind": "refused",
+        "message": "the landing (branch, origin) refused: main had not landed eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee as last fetched 2026-10-26T07:34:10Z; ask again once the landing's remote answers\nssh: connect to host example.com port 22: Connection refused",
+        "next": [],
         "source": {
           "seam": "landing",
           "profile": "branch, origin"
@@ -14,15 +16,17 @@
           "not_landed_as_fetched": {
             "branch": "main",
             "revision": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
-            "fetched": 1793000050
+            "fetched_at": "2026-10-26T07:34:10Z"
           }
         },
         "said": "ssh: connect to host example.com port 22: Connection refused"
       }
     },
     "sync": {
-      "answer": "unreadable",
-      "unreadable": {
+      "error": {
+        "kind": "unreadable",
+        "message": "the drive store (drive, timber_local) could not read the sync of timber_local\ndatabase disk image is malformed",
+        "next": [],
         "source": {
           "seam": "drive_store",
           "profile": "drive, timber_local"
@@ -32,18 +36,24 @@
       }
     },
     "installations": {
-      "answer": "absent",
-      "absent": {
+      "error": {
+        "kind": "absent",
+        "message": "the policy (bound) holds no installation of agentplot/beta",
+        "next": [
+          "timber policy"
+        ],
         "source": {
-          "seam": "target",
-          "profile": "unread"
+          "seam": "policy",
+          "profile": "bound"
         },
         "what": "installation of agentplot/beta"
       }
     },
     "published": {
-      "answer": "unreadable",
-      "unreadable": {
+      "error": {
+        "kind": "unreadable",
+        "message": "the drive store (drive, timber_local) could not read the publishes of any component\ndatabase disk image is malformed",
+        "next": [],
         "source": {
           "seam": "drive_store",
           "profile": "drive, timber_local"

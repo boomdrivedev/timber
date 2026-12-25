@@ -117,6 +117,7 @@ pub struct Promotion {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cause: Option<Cause>,
     pub policy: Satisfied,
+    #[serde(deserialize_with = "crate::moment::seconds")]
     pub at: u64,
 }
 
@@ -528,20 +529,23 @@ pub struct CloudSync {
 }
 
 /// One failure of a store's sync: its own words, and when, in seconds
-/// since the Unix epoch.
+/// since the Unix epoch and `failed_at` in its JSON.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SyncFailure {
     pub words: String,
+    #[serde(rename = "failed_at", with = "crate::utc_text")]
     pub at: u64,
 }
 
 /// The cloud's refusal of a store's push: the event refused, as the
 /// store's schema names it, the cloud's reason, and since when, in seconds
-/// since the Unix epoch, so it says how long the events have waited.
+/// since the Unix epoch and `refused_at` in its JSON, so it says how long
+/// the events have waited.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PushRefusal {
     pub event: String,
     pub reason: String,
+    #[serde(rename = "refused_at", with = "crate::utc_text")]
     pub since: u64,
 }
 

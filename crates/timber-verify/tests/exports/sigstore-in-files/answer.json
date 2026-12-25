@@ -1,6 +1,8 @@
 {
-  "answer": "unreadable",
-  "unreadable": {
+  "error": {
+    "kind": "unreadable",
+    "message": "the host (trust) could not read trust, [sigstore]\n[sigstore] names the files of a Sigstore instance, and the module reads no file: it verifies under Sigstore's public-good instance alone",
+    "next": [],
     "source": {
       "seam": "host",
       "profile": "trust"

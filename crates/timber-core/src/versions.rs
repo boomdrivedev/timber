@@ -22,7 +22,8 @@ use timber_seams::{
     RepositoryName, Seam, SeamError, SeamResult, Seams, Source, Version,
 };
 
-use crate::status::{by_version, never_absent, versions_held};
+use crate::check::by_version;
+use crate::status::{never_absent, versions_held};
 use crate::{answer_json, Channel, History, Landed, RunsOn, Shown, Status, StatusAsk, BOUND};
 
 /// What a drive's timber store says of its repositories' versions.
@@ -52,11 +53,12 @@ pub struct ChannelHead {
 }
 
 /// The version a channel is at, and the moment of the move that brought it
-/// there, in seconds since the Unix epoch.
+/// there, in seconds since the Unix epoch, as text in UTC in its JSON.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct HeadMoved {
     pub version: Version,
     pub index: Digest,
+    #[serde(with = "timber_seams::utc_text")]
     pub moved_at: u64,
 }
 
@@ -81,10 +83,11 @@ pub struct VersionHeld {
 }
 
 /// One move of a channel to a version, at its moment, in seconds since the
-/// Unix epoch.
+/// Unix epoch, as text in UTC in its JSON.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct MoveTo {
     pub channel: ChannelName,
+    #[serde(with = "timber_seams::utc_text")]
     pub moved_at: u64,
 }
 
@@ -544,19 +547,21 @@ mod tests {
                 "drive": "d1",
                 "repositories": [{
                     "repository": { "owner": "acme", "name": "app" },
-                    "read": { "kept": { "at": 1_767_225_800, "said": "connection refused" } },
+                    "read": { "kept": { "read_at": "2026-01-01T00:03:20Z", "said": "connection refused" } },
                     "channels": [
                         { "component": "lib", "channel": "next", "head": {
                             "answer": "ok",
                             "value": {
                                 "version": "0.2.0",
                                 "index": index("0.2.0").to_string(),
-                                "moved_at": 1_767_225_602,
+                                "moved_at": "2026-01-01T00:00:02Z",
                             },
                         } },
                         { "component": "lib", "channel": "slow", "head": {
-                            "answer": "refused",
-                            "refused": {
+                            "error": {
+                                "kind": "refused",
+                                "message": "the drive store (bound) refused: it refused\nthe chain cannot be told",
+                                "next": [],
                                 "source": source,
                                 "why": "said",
                                 "said": "the chain cannot be told",
@@ -569,16 +574,25 @@ mod tests {
                             "version": "0.0.1",
                             "index": index("0.0.1").to_string(),
                             "moves": [],
-                            "notes": { "answer": "unreadable", "unreadable": {
+                            "notes": { "error": {
+                                "kind": "unreadable",
+                                "message": "the drive store (bound) could not read the notes of lib 0.0.1\nthe store holds no publish of lib 0.0.1",
+                                "next": [],
                                 "source": source,
                                 "what": "the notes of lib 0.0.1",
                                 "said": "the store holds no publish of lib 0.0.1",
                             } },
-                            "breaking": { "answer": "absent", "absent": {
+                            "breaking": { "error": {
+                                "kind": "absent",
+                                "message": "the drive store (bound) holds no the word on whether lib 0.0.1 breaks something",
+                                "next": [],
                                 "source": source,
                                 "what": "the word on whether lib 0.0.1 breaks something",
                             } },
-                            "runs": { "answer": "unreadable", "unreadable": {
+                            "runs": { "error": {
+                                "kind": "unreadable",
+                                "message": "the drive store (bound) could not read what runs lib 0.0.1\nthe store holds no publish of lib 0.0.1",
+                                "next": [],
                                 "source": source,
                                 "what": "what runs lib 0.0.1",
                                 "said": "the store holds no publish of lib 0.0.1",
@@ -590,7 +604,10 @@ mod tests {
                             "index": index("0.1.0").to_string(),
                             "tag": "lib-v0.1.0",
                             "moves": [],
-                            "notes": { "answer": "absent", "absent": {
+                            "notes": { "error": {
+                                "kind": "absent",
+                                "message": "the drive store (bound) holds no the notes of lib 0.1.0",
+                                "next": [],
                                 "source": source,
                                 "what": "the notes of lib 0.1.0",
                             } },
@@ -602,13 +619,13 @@ mod tests {
                             "version": "0.2.0",
                             "index": index("0.2.0").to_string(),
                             "tag": "lib-v0.2.0",
-                            "moves": [{ "channel": "next", "moved_at": 1_767_225_602 }],
+                            "moves": [{ "channel": "next", "moved_at": "2026-01-01T00:00:02Z" }],
                             "notes": { "answer": "ok", "value": "what it brings\n" },
                             "breaking": { "answer": "ok", "value": true },
                             "runs": { "answer": "ok", "value": [{
                                 "installation": "site",
                                 "converged_at": "2026-12-05T14:02:11Z",
-                                "at": 1_767_225_700,
+                                "reported_at": "2026-01-01T00:01:40Z",
                             }] },
                         },
                     ],

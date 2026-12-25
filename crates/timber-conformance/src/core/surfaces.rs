@@ -13,8 +13,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde_json::Value;
 use timber_core::{answer_json, overview, OverviewAsk, NOTES};
 use timber_seams::{
-    AskedOf, Audience, Branch, Check, ClaimKind, Digest, Held, Manifest, NamedSigner, Required,
-    RequiredClaim, Revision, SeamError, SignerId, Store, Version,
+    utc_seconds, AskedOf, Audience, Branch, Check, ClaimKind, Digest, Held, Manifest, NamedSigner,
+    Required, RequiredClaim, Revision, SeamError, SignerId, Store, Version,
 };
 
 use crate::core::publish::{one, passing, VERSION};
@@ -212,7 +212,8 @@ fn the_command_line_and_the_page_answer_the_channels(surface: &dyn Surface) {
     });
     let after = now();
     let asked = through["value"]["asked_at"]
-        .as_u64()
+        .as_str()
+        .and_then(utc_seconds)
         .unwrap_or_else(|| panic!("{} answered no moment asked: {through}", surface.name()));
     assert!(
         (before..=after).contains(&asked),
@@ -283,7 +284,8 @@ fn the_command_line_and_the_page_answer_each_promotions_notes(surface: &dyn Surf
         branch: world.main.clone(),
     });
     let asked = through["value"]["asked_at"]
-        .as_u64()
+        .as_str()
+        .and_then(utc_seconds)
         .unwrap_or_else(|| panic!("{} answered no moment asked: {through}", surface.name()));
     let history = world.history();
     let core = overview(
@@ -329,7 +331,8 @@ fn alike_at_the_moment_asked(surface: &dyn Surface) -> Value {
         branch: world.main.clone(),
     });
     let asked = through["value"]["asked_at"]
-        .as_u64()
+        .as_str()
+        .and_then(utc_seconds)
         .unwrap_or_else(|| panic!("{} answered no moment asked: {through}", surface.name()));
     let history = world.history();
     let core = overview(

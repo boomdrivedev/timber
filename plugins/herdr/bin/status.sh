@@ -37,15 +37,15 @@ cursor=1
 # The first line of the frame drawn, moved by scrolling.
 top=0
 
-# The document at the path $1 in $pane/doc, as the process answered it
-# in the one form; otherwise what answered in its place, said.
+# The document at the path $1 in $pane/doc, as the process answered it, an
+# answer or an error in the one form; otherwise what answered in its place, said.
 document() {
   ask "$1" "$pane/doc"
   if [ "$rc" != 0 ]; then
     unasked "$1" "$pane/doc"
     return 1
   fi
-  jq -e 'type == "object" and (.answer | type == "string")' "$pane/doc" >/dev/null 2>&1 && return 0
+  jq -e 'type == "object" and ((.answer | type == "string") or (.error | type == "object"))' "$pane/doc" >/dev/null 2>&1 && return 0
   echo "http://$address$1 answered HTTP $code, which is no answer of timber's:"
   verbatim <"$pane/doc"
   return 1

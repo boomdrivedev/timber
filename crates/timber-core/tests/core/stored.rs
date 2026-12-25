@@ -148,6 +148,9 @@ impl Store for Unbound {
     fn put_artifact(&self, _: &Manifest) -> SeamResult<Put> {
         Unbound::absent()
     }
+    fn put_copy(&self, _: &Manifest, _: &Digest) -> SeamResult<Put> {
+        Unbound::absent()
+    }
     fn attach(&self, _: &Digest, _: &Envelope) -> SeamResult<Put> {
         Unbound::absent()
     }

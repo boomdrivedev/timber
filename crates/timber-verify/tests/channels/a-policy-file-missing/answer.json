@@ -1,0 +1,12 @@
+{
+  "error": {
+    "kind": "absent",
+    "message": "the policy (policy records) holds no .config/timber.toml at 0000000000000000000000000000000000000001, sha256:4c8e5e8fede5c58cf4aa4063b882529aedb17621680c5598d951b3f67d9d7550",
+    "next": [],
+    "source": {
+      "seam": "policy",
+      "profile": "policy records"
+    },
+    "what": ".config/timber.toml at 0000000000000000000000000000000000000001, sha256:4c8e5e8fede5c58cf4aa4063b882529aedb17621680c5598d951b3f67d9d7550"
+  }
+}

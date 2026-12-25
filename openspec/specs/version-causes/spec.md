@@ -48,12 +48,12 @@ index is put, and the other components SHALL go on.
 
 ### Requirement: An index names its mark, the version before it and its causes
 
-A new version's index SHALL name, in annotations under
-`io.github.agentplot.timber.`: its component's mark as `mark`; the digest
-of the index of the component's last version, where there is one, as
-`previous`; and its causes as `causes`, a JSON list of objects, each with
-`version` and `path`, the path a list of marks. An index with none of
-these SHALL read and be written as before.
+A new version's index SHALL name, in annotations under `dev.timber.`: its
+component's mark as `mark`; the digest of the index of the component's
+last version, where there is one, as `previous`; and its causes as
+`causes`, a JSON list of objects, each with `version` and `path`, the path
+a list of marks. An index with none of these SHALL carry none of the
+annotations. The names of before SHALL read as made.
 
 #### Scenario: The annotations read back
 
@@ -62,13 +62,18 @@ these SHALL read and be written as before.
 
 #### Scenario: An index put before this
 
-- **WHEN** an index with none of the four annotations is read and put again
+- **WHEN** an index with none of the four annotations is read and put as a copy
 - **THEN** its digest is the one it had
 
 #### Scenario: A mark or a list that is not one
 
 - **WHEN** an index's `causes` is no JSON list of that form, or a mark in it is not 32 lowercase hexadecimal digits
 - **THEN** the index is unreadable naming the annotation
+
+#### Scenario: Causes under the names of before
+
+- **WHEN** an index that a published timber put names its mark, its previous index and its causes under `io.github.agentplot.timber.`
+- **THEN** read answers each, and a later version's index names that index as its `dev.timber.previous`
 
 ### Requirement: The causes stand under the publish's signature
 
@@ -327,9 +332,9 @@ no remote or one at a path. Any other answer SHALL leave it unknown.
 ### Requirement: A private repository's version says which marks are private
 
 The index of a private repository's version SHALL name, as
-`io.github.agentplot.timber.private`, each mark in its paths that is a
-private repository's, its component's own among them. The index of a
-public repository's version SHALL hold no such annotation.
+`dev.timber.private`, each mark in its paths that is a private
+repository's, its component's own among them. The index of a public
+repository's version SHALL hold no such annotation.
 
 #### Scenario: A private version of a public cause
 
@@ -379,3 +384,16 @@ and make no mark.
 
 - **WHEN** a version that took `tool` `0.2.0` is published again, and `tool`'s registry no longer answers
 - **THEN** the answer names the same index and the same causes, and `tool`'s registry is asked nothing
+
+### Requirement: An index's causes read under either set of names
+
+read SHALL answer an index's mark, its previous index, its causes and its
+private marks from the annotations `dev.timber.mark`,
+`dev.timber.previous`, `dev.timber.causes` and `dev.timber.private` where
+the index has the type `application/vnd.timber.index.v1`, as it answers
+them under the names of before.
+
+#### Scenario: Causes under each set of names
+
+- **WHEN** the same index naming a mark, a previous index, two causes and a private mark is held under each set of names
+- **THEN** a read of each answers the same four
