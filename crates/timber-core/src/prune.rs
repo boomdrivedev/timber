@@ -48,18 +48,30 @@ pub struct PruneAsk {
 }
 
 /// What became of one cache entry the store listed, each moment in
-/// seconds since the Unix epoch
+/// seconds since the Unix epoch, and in its JSON text in UTC, `pushed_at`
+/// and `expires_at`
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "fate", rename_all = "snake_case")]
 pub enum Fate {
     /// Removed: pushed at `pushed`, or, where none, before push moments
     /// were written.
-    Removed { pushed: Option<u64> },
+    Removed {
+        #[serde(rename = "pushed_at", with = "timber_seams::utc_text::option")]
+        pushed: Option<u64>,
+    },
     /// Listed, and gone by the time it was removed.
-    GoneAlready { pushed: Option<u64> },
+    GoneAlready {
+        #[serde(rename = "pushed_at", with = "timber_seams::utc_text::option")]
+        pushed: Option<u64>,
+    },
     /// Kept: pushed at `pushed`, its time passing at `until`.
-    Kept { pushed: u64, until: u64 },
+    Kept {
+        #[serde(rename = "pushed_at", with = "timber_seams::utc_text")]
+        pushed: u64,
+        #[serde(rename = "expires_at", with = "timber_seams::utc_text")]
+        until: u64,
+    },
 }
 
 /// What a prune answers: the branch, the landed revision and the

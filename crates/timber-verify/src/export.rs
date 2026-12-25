@@ -2490,7 +2490,7 @@ mod tests {
         assert!(u.said.as_ref().unwrap().contains("missing field"), "{u:?}");
         assert!(part(&answer, 1).holds);
         let json = serde_json::to_value(&answer).unwrap();
-        assert_eq!(json["stores"][0]["answer"], "unreadable", "{json}");
+        assert_eq!(json["stores"][0]["error"]["kind"], "unreadable", "{json}");
         assert_eq!(json["stores"][1]["answer"], "ok", "{json}");
     }
 

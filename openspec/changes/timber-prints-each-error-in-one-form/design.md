@@ -120,6 +120,11 @@ What a caller sets beside the answer, such as `drive`, `store`, `component`,
 `channel`, `build` or `serving`, stays beside it: it names the row or the
 document, not the error.
 
+An error that an answer names beside its value takes the form too, in place
+of `{"unreadable": {…}}`: `because` of a layout that `timber sync` kept, and
+`unread`, `why` and `visibility` of what `timber publish` says of a version's
+causes. Each holds `{"error": {…}}`.
+
 *Not taken:* an `error` at the top of a document only, with the old form
 inside. Then one document would hold two forms.
 
@@ -256,6 +261,10 @@ each sum of today would change with no gain to a reader.
 - [headwater reads `moved_at` as a number, and this version reaches a
   computer before a headwater that reads text] → Each lookup of a timber
   channel fails, with words that say so, and no pin moves. The order below.
+- [Main's timber takes a `hello` of 9 or later as one that takes the ask to
+  take over, and this bolt's process has no such ask yet] → The bolt takes
+  main before it lands, and no version of the bolt without main's ask runs
+  beside main's.
 - [A serving process of an earlier protocol still runs after the switch] → Each
   command is unreadable and names what the process said. The process starts
   again with the switch.

@@ -589,7 +589,10 @@ fn npm_installs_the_family_from_the_hosts_process_alone_and_its_lockfile_names_n
             (
                 a["name"].as_str().unwrap(),
                 a["version"].as_str().unwrap(),
-                a["answer"].as_str().unwrap(),
+                a.get("answer")
+                    .unwrap_or(&a["error"]["kind"])
+                    .as_str()
+                    .unwrap(),
             )
         })
         .collect();
@@ -602,7 +605,7 @@ fn npm_installs_the_family_from_the_hosts_process_alone_and_its_lockfile_names_n
         ],
         "{layout_answer:#}"
     );
-    let refusal = layout_answer["asked"][0]["refused"].to_string();
+    let refusal = layout_answer["asked"][0]["error"].to_string();
     assert!(
         refusal.contains("provenance") && refusal.contains(PUBLISHER),
         "the refusal names no claim found wanting: {refusal}"

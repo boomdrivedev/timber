@@ -228,15 +228,20 @@ fn text(out: &mut dyn Write, done: &SeamResult<Done>) -> io::Result<()> {
 }
 
 /// What the command did as one JSON document: the answer in the core's
-/// one form, a file left a refusal with its words, beside which `left`
-/// names the path, the line, what it holds and what timber writes there.
+/// one form, a file left a refusal with its words as the message, the
+/// command that writes it over as what helps, and `left`, which names the
+/// path, the line, what it holds and what timber writes there.
 fn json_of(out: &mut dyn Write, done: &SeamResult<Done>) -> io::Result<()> {
     let value: Value = match done {
         Ok(Done::Answered(made)) => answer_json::<&Initialized>(&Ok(made)),
         Ok(Done::Left(differs)) => {
-            let refused = SeamError::refused(&checkout(), Why::Said, Some(left_words(differs)));
+            let words = left_words(differs);
+            let refused = SeamError::refused(&checkout(), Why::Said, Some(words.clone()));
             let mut value = answer_json::<()>(&Err(refused));
-            value["left"] = json!({
+            let error = &mut value["error"];
+            error["message"] = json!(words);
+            error["next"] = json!(["timber init actions --force"]);
+            error["left"] = json!({
                 "path": WORKFLOW,
                 "line": differs.line,
                 "holds": differs.had,

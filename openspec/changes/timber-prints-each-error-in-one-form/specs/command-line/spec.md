@@ -59,15 +59,15 @@ words.
 #### Scenario: The same reason in text
 
 - **WHEN** a publish of a revision not landed is asked with `--json` and without
-- **THEN** `message` is the text that the command prints without `--json`, but for its last line's end
+- **THEN** `message` is the text that the command prints without `--json`, before the line that names the drive
 
 ### Requirement: An error names the commands that help
 
 `next` SHALL be a list of commands, each written as a person types it. It
 SHALL name `timber policy` where the policy declares no such channel or
-installation, or says who may sign, and `timber status` where a channel is not at the version that
-the question expected. It SHALL be empty where timber knows no command that
-helps.
+installation, or says who may sign, and `timber status` where a channel is
+not at the version that the question expected. It SHALL be empty where timber
+knows no command that helps.
 
 #### Scenario: A channel that the policy does not declare
 

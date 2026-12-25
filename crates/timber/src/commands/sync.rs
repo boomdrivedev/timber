@@ -645,7 +645,7 @@ mod tests {
         let value: serde_json::Value = serde_json::from_slice(&json).unwrap();
         let layout = &value["value"]["layouts"][0]["value"]["refreshed"];
         assert_eq!(layout["asked"][0]["version"], "1.2.0", "{layout}");
-        assert_eq!(layout["asked"][0]["answer"], "refused", "{layout}");
+        assert_eq!(layout["asked"][0]["error"]["kind"], "refused", "{layout}");
         assert_eq!(
             (
                 &layout["ranges"][0]["name"],

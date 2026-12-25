@@ -94,30 +94,14 @@ pub fn drive_line(out: &mut dyn Write, drive: Option<&DriveId>) -> io::Result<()
     }
 }
 
-/// `not` as a person reads it: timber's reason, then the source's own
-/// words on a line of their own, unchanged
+/// `not` as a person reads it: the `message` of its JSON, timber's own
+/// lines after `indent` and the source's own words unchanged
 /// (absent-refused-and-unreadable-are-three-answers).
 pub fn not(out: &mut dyn Write, indent: &str, not: &SeamError) -> io::Result<()> {
-    let mut reason = not.clone();
-    let said = match &mut reason {
-        SeamError::Absent(_) => None,
-        SeamError::Refused(r) => r.said.take(),
-        SeamError::Unreadable(u) => u.said.take(),
-    };
-    writeln!(out, "{indent}{reason}")?;
-    if let Some(said) = said {
-        out.write_all(said.as_bytes())?;
-        if !said.ends_with('\n') {
-            writeln!(out)?;
-        }
-    }
-    if let SeamError::Refused(r) = not {
-        if let Some(words) = &r.unrecorded {
-            writeln!(
-                out,
-                "{indent}the drive store did not record the refusal: {words}"
-            )?;
-        }
+    let message = not.message_under(indent);
+    out.write_all(message.as_bytes())?;
+    if !message.ends_with('\n') {
+        writeln!(out)?;
     }
     Ok(())
 }
@@ -214,7 +198,7 @@ pub fn ids<T: std::fmt::Display>(ids: &[T]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use timber_seams::{ClaimKind, Digest, InstallationName, SignerId};
+    use timber_seams::{ClaimKind, Digest, InstallationName, Seam, SignerId, Source, Why};
 
     use super::*;
 
@@ -230,6 +214,37 @@ mod tests {
             counts,
             checked: vec![SignerId::new("deployer"), SignerId::new("gate")],
             carried_in: None,
+        }
+    }
+
+    /// The text of an answer that is not one is the `message` of its JSON,
+    /// ended with a line's end, and an indent stands before timber's own
+    /// lines alone.
+    #[test]
+    fn error_form_text_is_the_message_of_the_json() {
+        let store = Source::new(Seam::Store, "fake");
+        for said in [None, Some("denied\nby rule 4"), Some("denied\n")] {
+            let mut refused = SeamError::refused(&store, Why::Said, said.map(Into::into));
+            if let SeamError::Refused(r) = &mut refused {
+                r.unrecorded = Some("disk full".into());
+            }
+            let text = |indent: &str, answer: &SeamError| {
+                let mut out = Vec::new();
+                not(&mut out, indent, answer).unwrap();
+                String::from_utf8(out).unwrap()
+            };
+            let json = answer_json::<()>(&Err(refused.clone()));
+            let message = json["error"]["message"].as_str().unwrap();
+            assert_eq!(text("", &refused), format!("{message}\n"));
+            let words = said.map_or(String::new(), |s| format!("{}\n", s.trim_end()));
+            assert_eq!(
+                text("  ", &refused),
+                format!(
+                    "  the store (fake) refused: {}\n{words}  \
+                     the drive store did not record the refusal: disk full\n",
+                    Why::Said
+                )
+            );
         }
     }
 

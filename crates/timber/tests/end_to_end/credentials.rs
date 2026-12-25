@@ -311,7 +311,7 @@ impl World {
         let (code, answered) = self.timber(&["apply", "live"], variables);
         let said = answered.to_string();
         assert_ne!(code, Some(0), "{said}");
-        assert_eq!(answered["answer"], "unreadable", "{said}");
+        assert_eq!(answered["error"]["kind"], "unreadable", "{said}");
         for name in names {
             assert!(said.contains(name), "no {name} in {said}");
         }

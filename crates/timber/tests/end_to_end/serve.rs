@@ -733,7 +733,7 @@ fn another_tool_asks_a_drives_versions_on_the_socket() {
     let mut asker = UnixStream::connect(publishing.host.state.join("drive-store.sock")).unwrap();
     let mut lines = BufReader::new(asker.try_clone().unwrap());
     let hello = answered(&mut lines);
-    assert_eq!(hello, json!({ "hello": "timber", "protocol": 8 }));
+    assert_eq!(hello, json!({ "hello": "timber", "protocol": 10 }));
 
     let question = |event: u64| json!({ "question": "versions", "drive": "local", "event": event });
     writeln!(asker, "{}", question(event)).unwrap();
@@ -749,6 +749,7 @@ fn another_tool_asks_a_drives_versions_on_the_socket() {
     assert_eq!(beta["channel"]["name"], "beta", "{status}");
     let moved = &beta["at"]["value"]["head"];
     assert_eq!(moved["to"]["version"], json!(version), "{status}");
+    assert!(moved["moved_at"].is_string(), "{status}");
     assert_eq!(
         entry["channels"],
         json!([{
@@ -757,7 +758,7 @@ fn another_tool_asks_a_drives_versions_on_the_socket() {
             "head": { "answer": "ok", "value": {
                 "version": moved["to"]["version"],
                 "index": moved["to"]["index"],
-                "moved_at": moved["at"],
+                "moved_at": moved["moved_at"],
             } },
         }]),
         "{answer}"
@@ -772,7 +773,7 @@ fn another_tool_asks_a_drives_versions_on_the_socket() {
             "version": shown["version"],
             "index": shown["index"],
             "tag": shown["tag"],
-            "moves": [{ "channel": "beta", "moved_at": moved["at"] }],
+            "moves": [{ "channel": "beta", "moved_at": moved["moved_at"] }],
             "notes": shown["notes"],
             "breaking": { "answer": "ok", "value": false },
             "runs": shown["runs"],

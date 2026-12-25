@@ -35,14 +35,20 @@ pub const SOCKET: &str = "drive-store.sock";
 /// source, which a command or a serving process of version 6 cannot read,
 /// and is spoken on `drive-store.sock`. Version 8 answers a [`Question`],
 /// which a serving process of version 7 reads as an ask that does not read.
+/// Version 9 is the ask to take over, on the branch `main`. Version 10 gives
+/// an error of an answer to a question as one object `error`
+/// (every-tool-prints-an-error-in-one-json-form), and each time of an answer
+/// as text in UTC, in a field whose name ends in `_at`
+/// (a-recorded-time-is-rfc-3339-in-a-field-named-at), neither of which a
+/// command of an earlier version can read.
 ///
 /// A command speaks its own version alone. A question's form stays in each
 /// later version, so another tool asks it of any serving process whose
-/// `hello` names 8 or later. An answer to a question can gain a field within
+/// `hello` names 10 or later. An answer to a question can gain a field within
 /// a version, and loses and changes none, so an asker passes over a field
 /// that it does not know, and one that the process does not give yet says
 /// nothing.
-pub const PROTOCOL: u32 = 8;
+pub const PROTOCOL: u32 = 10;
 
 /// The serving process's first line: timber's name and the protocol's
 /// version.
@@ -170,12 +176,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_hello_names_protocol_8() {
+    fn the_hello_names_protocol_10() {
         assert_eq!(
             serde_json::to_value(Hello::ours()).unwrap(),
-            serde_json::json!({ "hello": "timber", "protocol": 8 })
+            serde_json::json!({ "hello": "timber", "protocol": 10 })
         );
-        for before in [1, 2, 3, 4, 5, 6, 7] {
+        for before in [1, 2, 3, 4, 5, 6, 7, 8, 9] {
             let hello: Hello = serde_json::from_value(
                 serde_json::json!({ "hello": "timber", "protocol": before }),
             )

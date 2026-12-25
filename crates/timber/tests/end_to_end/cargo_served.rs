@@ -514,8 +514,8 @@ fn refreshed(answer: &Value) -> &Value {
 
 /// The refusal `answer` gives, as the answer a person reads.
 fn refusal(answer: &Value) -> SeamError {
-    assert_eq!(answer["answer"], "refused", "{answer}");
-    SeamError::Refused(serde_json::from_value::<Refusal>(answer["refused"].clone()).unwrap())
+    assert_eq!(answer["error"]["kind"], "refused", "{answer}");
+    SeamError::Refused(serde_json::from_value::<Refusal>(answer["error"].clone()).unwrap())
 }
 
 /// The versions the index file at `path` lists, as Cargo reads its lines.
@@ -631,7 +631,7 @@ fn a_consumer_with_no_lockfile_builds_from_the_hosts_process_holding_the_newest_
     let asked = layout_answer["asked"].as_array().unwrap();
     let refused: Vec<(&str, &str)> = asked
         .iter()
-        .filter(|a| a["answer"] == "refused")
+        .filter(|a| a["error"]["kind"] == "refused")
         .map(|a| (a["name"].as_str().unwrap(), a["version"].as_str().unwrap()))
         .collect();
     assert_eq!(
@@ -641,7 +641,7 @@ fn a_consumer_with_no_lockfile_builds_from_the_hosts_process_holding_the_newest_
     );
     let wanting: Vec<SeamError> = asked
         .iter()
-        .filter(|a| a["answer"] == "refused")
+        .filter(|a| a["error"]["kind"] == "refused")
         .map(refusal)
         .collect();
     for not in &wanting {

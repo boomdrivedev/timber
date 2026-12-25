@@ -14,7 +14,7 @@ use timber_core::{
 };
 use timber_fakes::{DriveStoreOp, FakeSigner, Fault, LandingOp, StoreOp, Times, NOW};
 use timber_seams::{
-    AppliedBy, Approvers, Audience, Branch, ChannelId, ChannelName, ComponentName, Digest,
+    utc, AppliedBy, Approvers, Audience, Branch, ChannelId, ChannelName, ComponentName, Digest,
     DriveStore, Envelope, Held, Manifest, Moved, Promotion, PromotionPolicy, Publish, Read, Record,
     Required, Revision, Satisfied, Seam, SeamError, SeamResult, SetupName, Signer, SignerId,
     Source, Store, TargetProfile, Version, Why,
@@ -153,7 +153,10 @@ fn a_version_with_no_notes_shows_none_and_one_whose_commit_is_gone_shows_them_un
         .flat_map(|c| c["versions"].as_array().unwrap())
         .collect();
     assert!(versions[0].get("notes").is_none(), "{json}");
-    assert_eq!(versions[1]["notes"]["answer"], "unreadable", "{json}");
+    assert_eq!(
+        versions[1]["notes"]["error"]["kind"], "unreadable",
+        "{json}"
+    );
     assert_eq!(versions[1]["revision"], world.start.as_str());
 }
 
@@ -231,7 +234,7 @@ fn beta() -> ChannelId {
     of("lib", "beta")
 }
 
-fn stable() -> ChannelId {
+pub(crate) fn stable() -> ChannelId {
     of("lib", "stable")
 }
 
@@ -326,7 +329,7 @@ fn promoted_to(world: &World, channel: &ChannelId, moves: &[Moved]) -> Vec<(Dige
     chain
 }
 
-fn ask(world: &World) -> OverviewAsk {
+pub(crate) fn ask(world: &World) -> OverviewAsk {
     OverviewAsk {
         branch: world.main.clone(),
         component: None,
@@ -335,7 +338,7 @@ fn ask(world: &World) -> OverviewAsk {
     }
 }
 
-fn asked(world: &World, ask: &OverviewAsk) -> Overview {
+pub(crate) fn asked(world: &World, ask: &OverviewAsk) -> Overview {
     let history = world.history();
     overview(&world.fakes.seams(), &history, ask)
 }
@@ -391,7 +394,7 @@ fn every_channel_is_at_its_version_or_empty_with_the_chain_that_put_it_there() {
 
     // Each inner answer is in the one form every surface renders.
     let json = serde_json::to_value(&answer).unwrap();
-    assert_eq!(json["asked_at"], AT + 100);
+    assert_eq!(json["asked_at"], utc(AT + 100));
     assert_eq!(json["channels"]["answer"], "ok", "{json}");
     let listed = &json["channels"]["value"]["channels"];
     assert_eq!(listed[0]["channel"]["name"], "beta", "{json}");
@@ -404,7 +407,7 @@ fn every_channel_is_at_its_version_or_empty_with_the_chain_that_put_it_there() {
     assert_eq!(listed[1]["bound_to"], "beta", "{json}");
     assert_eq!(listed[1]["at"]["value"]["state"], "at", "{json}");
     assert_eq!(listed[1]["at"]["value"]["head"]["to"]["version"], "0.2.0");
-    assert_eq!(json["published"]["answer"], "absent", "{json}");
+    assert_eq!(json["published"]["error"]["kind"], "absent", "{json}");
 }
 
 /// A member's move: a person's move whose body names no one who asked,
@@ -524,7 +527,7 @@ fn a_landing_that_cannot_be_read_is_the_channels_unreadable_answer_and_the_rest_
         "a chain or a report was asked with the landing unread"
     );
     let json = serde_json::to_value(&answer).unwrap();
-    assert_eq!(json["channels"]["answer"], "unreadable", "{json}");
+    assert_eq!(json["channels"]["error"]["kind"], "unreadable", "{json}");
 }
 
 // Requirement: Status says when the landing was fetched
@@ -692,7 +695,7 @@ fn a_tag_the_history_does_not_hold_leaves_that_versions_notes_unreadable_and_the
     assert!(stable.notes[1].notes.is_ok(), "{:?}", stable.notes[1]);
     let json = serde_json::to_value(&answer).unwrap();
     let notes = &json["channels"]["value"]["channels"][0]["notes"];
-    assert_eq!(notes[0]["notes"]["answer"], "unreadable", "{json}");
+    assert_eq!(notes[0]["notes"]["error"]["kind"], "unreadable", "{json}");
     assert_eq!(notes[1]["notes"]["answer"], "ok", "{json}");
 }
 
@@ -1536,7 +1539,7 @@ fn reported_by(
 
 /// A report as [`reported_by`] makes one, its target saying it converged
 /// at `converged_at`.
-fn reported_converged(
+pub(crate) fn reported_converged(
     world: &World,
     signer: &str,
     (installation, channel): (&str, &ChannelId),
@@ -1641,7 +1644,7 @@ const ELEVEN: u64 = 1_796_468_400;
 /// promoted to 0.3.0 and then 0.4.0, each published from the landed
 /// head, and each of `installations` following `stable`: each version
 /// with its index.
-fn running(world: &World, installations: &[&str]) -> [(Version, Digest); 2] {
+pub(crate) fn running(world: &World, installations: &[&str]) -> [(Version, Digest); 2] {
     lets_report(world);
     declare(world, &stable(), None);
     for name in installations {
@@ -1723,8 +1726,8 @@ fn where_a_version_runs_names_each_installation_its_newest_counted_report_names(
     assert_eq!(
         versions[1]["runs"],
         serde_json::json!({ "answer": "ok", "value": [
-            { "installation": "production", "converged_at": "2026-12-05T14:02:11Z", "at": ELEVEN },
-            { "installation": "staging", "converged_at": "2026-12-04T09:00:00Z", "at": TEN },
+            { "installation": "production", "converged_at": "2026-12-05T14:02:11Z", "reported_at": utc(ELEVEN) },
+            { "installation": "staging", "converged_at": "2026-12-04T09:00:00Z", "reported_at": utc(TEN) },
         ] }),
         "{json}"
     );
