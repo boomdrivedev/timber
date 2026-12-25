@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/timber-takes-the-tree-of-a-store-from-weir",
+  "log": "sluice/log@1",
+  "base": "579461d32cf1b62586809570cb820b8f0f8ae5d5",
+  "verified": false,
+  "window": 2,
+  "next_place": 9,
+  "next_candidate": 3,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "579461d32cf1b62586809570cb820b8f0f8ae5d5",
+  "made_from": "main",
+  "kept": "2026-12-25T17:03:41Z",
+  "pool_starts": {
+    "forge": [
+      6,
+      4,
+      4,
+      5,
+      3,
+      4
+    ]
+  }
+}

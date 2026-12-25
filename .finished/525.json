@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 525,
+  "branch": "bolt/timber-takes-the-tree-of-a-store-from-weir",
+  "head": "a9bf057cb0a436d5fdb94bddb1ccd747fd5ae5e8",
+  "from": {
+    "agent": "change/timber-verify-builds-a-stores-tree-with-weirs-crate",
+    "worktree": "change/timber-verify-builds-a-stores-tree-with-weirs-crate",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--timber-verify-builds-a-stores-tree-with-weirs-crate",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-25T12:22:31Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "1249bf47009ce1409a7528cf20b55810e9279c40",
+    "on": "84d49ec5f46fc1a94f3e79a04b171ed58d51ebd1",
+    "submissions": [
+      525
+    ]
+  },
+  "result": "passed",
+  "landed_as": "638f6531ca1ddb48ab77ce864895a98960981f9c",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 1086000,
+  "span": "00-046c3fca2dbd73dec7972980d85589e1-d5c5e8c3b9039431-01"
+}
