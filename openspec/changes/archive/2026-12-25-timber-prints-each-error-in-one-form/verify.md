@@ -1,18 +1,27 @@
 # Verify
 
-Read at 2ca4a1c04, against the bolt at 89aaf1a7b, from the common commit
+Read at 89e23354b, against the bolt at 89aaf1a7b, from the common commit
 84d49ec5f. The checks pass, OpenSpec's own commands pass, and each
 requirement and scenario of the specs is met.
 
-## What was read at 2ca4a1c04
+## What changed since faadba027
 
-Since 695c14d8b only `tasks.md` and this report differ. The task added, 10.4,
-is done: the page's row of `timber sync` and decision 8's table both say that
-a layout left as it was adds the code of the `error` in its `because`, the
-code does so (`exit` in `commands/sync.rs`), and its test passed in the
-checks' result. The code of the form, the message, the commands, the times,
-the protocol, the plugin and the page's check was read again against the
-specs, with no fault found. The bolt's head merges with no conflict.
+Of the code, the plugin and the site, one line: the row of `timber sync` in
+`errors.mdx`. It was read against `commands/sync.rs` and holds, as do the
+rows of decision 8's table that say the same. No word of it was changed.
+
+| The row says | The code |
+|---|---|
+| a cache entry that is not there adds no 4 | `exit` counts an absent entry as an answer |
+| a pinned package that the store does not name adds no 4 | `pin_code` does the same for a pin |
+| a version judged for a range and refused adds no 1 where the range holds another | `layout_code` counts it only where a range of its name holds none |
+| a layout left as it was gives the code of the `error` in its `because`, its answer `ok` with `kept` | `exit` takes the code of `kept.because`. `Refresh::Kept` is written as `kept` inside an `ok` answer, and its `because` as `{"error": {…}}` |
+| the JSON holds an `error` for each | an entry, a pin and a judged version each go through `answer_json` |
+
+Since 695c14d8b only `tasks.md`, with its task 10.4, this report and the
+archive differ. The archive applied the change's specs, and `openspec
+validate --specs --strict` then gave `Totals: 73 passed, 0 failed (73
+items)`.
 
 The sections below give the readings at earlier heads, each under its head,
 and those were not made again.
@@ -182,8 +191,9 @@ from a channel and a component that the policy does not declare.
 ## The checks
 
 `sluice exec bolt/what-timber-writes-and-signs-has-its-lasting-form`, run
-once at 2ca4a1c04 with no command after it, exited 0: `passed: 31 tasks (26
-replayed)`, `recorded 5 results under their keys for 2ca4a1c`. A replayed task gave the
+once at 89e23354b, the archive's commit, with no command after it, exited 0:
+`passed: 32 tasks (28 replayed)`, `recorded 4 results under their keys for
+89e2335`. The commit after it changes this report alone. A replayed task gave the
 result recorded for the same inputs. The run left out
 `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux`, `cli:dist-aarch64-darwin`
 and `site:release`, which run only on the pool.
@@ -198,8 +208,8 @@ was run by hand at 0934a813d, as above.
   --json`: `all_done`, 44 of 44 tasks.
 - `openspec validate timber-prints-each-error-in-one-form --strict`: `Change
   'timber-prints-each-error-in-one-form' is valid`.
-- `openspec archive timber-prints-each-error-in-one-form --yes` applies the
-  specs, in the commit after this report's.
+- `openspec archive timber-prints-each-error-in-one-form --yes` applied 8
+  added and 11 modified requirements, in 89e23354b.
 
 ## The requirements
 
