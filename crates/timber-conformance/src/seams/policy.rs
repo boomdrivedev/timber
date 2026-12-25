@@ -1144,6 +1144,7 @@ fn the_tools_told_of_deploys(rig: &dyn PolicyRig) {
             "credentials": "value",
             "credential": "TRACKER_TOKEN",
         })),
+        settings: Default::default(),
         installations: vec![InstallationId {
             component: Some(site.clone()),
             name: production.clone(),

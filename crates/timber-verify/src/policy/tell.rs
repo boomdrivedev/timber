@@ -1,6 +1,7 @@
 //! `[adapters.<name>.tells.deployment]`, how an integration's adapter tells
 //! its tool of a deploy: in the policy, a program and how it is handed its
-//! key; in timber's own definitions, a code of timber's.
+//! key; in timber's own definitions, a code of timber's, and `settings`, the
+//! keys of the integration's table that it takes beside the key.
 //!
 //! ```toml
 //! [adapters.tracker.tells.deployment]
@@ -46,12 +47,14 @@ pub fn no_variable_of_a_credential(variable: &str) -> Option<String> {
 const HOLDS: &str = "tells holds deployment, the program that tells the tool of a deploy";
 
 /// How an adapter tells its tool of a deploy: `written`, the policy's own
-/// definition as written, none for one of timber's own code; and whether
-/// the telling takes a key.
+/// definition as written, none for one of timber's own code; whether the
+/// telling takes a key; and the settings that one of timber's own code takes
+/// from the integration's table, each required.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Tell {
     pub written: Option<serde_json::Value>,
     pub takes_a_key: bool,
+    pub settings: Vec<String>,
 }
 
 /// The tell that the `tells` of the definition named `adapter` holds;
@@ -72,9 +75,12 @@ pub(super) fn tell_of(adapter: &str, tells: &Value, own: bool) -> Result<Tell, S
         .as_table()
         .ok_or_else(|| format!("{named} names tells.deployment, which is no table: {HOLDS}"))?;
     if own && tell.contains_key("code") {
+        let settings = tell.get("settings").and_then(Value::as_array);
+        let names = settings.into_iter().flatten().filter_map(Value::as_str);
         return Ok(Tell {
             written: None,
             takes_a_key: true,
+            settings: names.map(str::to_string).collect(),
         });
     }
     program_of(&format!("[adapters.{adapter}.tells.deployment]"), tell)
@@ -127,5 +133,6 @@ fn program_of(table: &str, tell: &Table) -> Result<Tell, String> {
     Ok(Tell {
         written: Some(written),
         takes_a_key: credential.is_some(),
+        settings: Vec::new(),
     })
 }

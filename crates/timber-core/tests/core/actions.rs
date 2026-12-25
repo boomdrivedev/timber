@@ -797,6 +797,7 @@ fn told(integration: &str, credential: Option<&str>, definition: Option<Value>) 
         adapter: TargetProfile::new(integration),
         credential: credential.map(|name| CredentialName::of(name).unwrap()),
         definition,
+        settings: Default::default(),
         installations: vec![installation("production"), installation("staging")],
     }
 }
@@ -898,6 +899,30 @@ fn tells_github_of_a_hosts_deploy_with_no_line() {
     let workflow = asked(&deploys(vec![tool])).unwrap();
     assert_eq!(workflow.text, text(&deploys(vec![])));
     assert_eq!(named(&workflow), production(&["CF_PRODUCTION"], &[]));
+}
+
+/// A release into Jira names its own key and an installation that Jira is
+/// told of has Jira's beside its target's, each of the installation's place:
+/// the job's own token serves neither, so the workflow has no line for it.
+#[test]
+fn tells_jira_with_a_key_of_each_place_and_no_token_of_the_job() {
+    let mut world = deploys(vec![told("jira", Some("JIRA_DEPLOYS"), None)]);
+    let release = installation(Some("cli"), "jira", "jira_version", json!({}), in_ci());
+    installed(&world, release);
+    naming(&mut world, "jira_version", "jira", &["JIRA_VERSIONS"]);
+    let workflow = asked(&world).unwrap();
+    assert_eq!(variables(&workflow.text), ADDRESS);
+    let of = |name: &str, keys: &[&str]| {
+        let keys: Vec<String> = keys.iter().map(ToString::to_string).collect();
+        (name.to_string(), keys, vec![])
+    };
+    assert_eq!(
+        named(&workflow),
+        [
+            of("cli/jira", &["JIRA_VERSIONS"]),
+            of("site/production", &["CF_PRODUCTION", "JIRA_DEPLOYS"]),
+        ]
+    );
 }
 
 // Requirement: Two installations applied in CI of one name are refused

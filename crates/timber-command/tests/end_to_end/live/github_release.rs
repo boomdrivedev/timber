@@ -1072,6 +1072,7 @@ impl Shown<'_> {
             adapter: TargetProfile::new("github"),
             credential: None,
             definition: None,
+            settings: Default::default(),
             installations: vec![],
         };
         let deploy = Deploy {

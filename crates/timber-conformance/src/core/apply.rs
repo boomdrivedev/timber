@@ -1015,6 +1015,7 @@ fn applying_told(world: &FakeWorld) -> Digest {
         adapter: TargetProfile::new("tracker"),
         credential: None,
         definition: Some(json!({ "program": ["tracker"] })),
+        settings: Default::default(),
         installations: vec![InstallationId {
             component: None,
             name: cache(),

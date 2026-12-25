@@ -198,6 +198,7 @@ mod tests {
             adapter: TargetProfile::new("tracker"),
             credential: None,
             definition: None,
+            settings: Default::default(),
             installations: vec![live()],
         }
     }

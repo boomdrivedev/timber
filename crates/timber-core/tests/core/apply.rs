@@ -3100,6 +3100,7 @@ fn tool(name: &str) -> ToolTold {
         adapter: TargetProfile::new(name),
         credential: None,
         definition: Some(json!({ "program": [name] })),
+        settings: Default::default(),
         installations: vec![InstallationId {
             component: Some(ComponentName::new("lib")),
             name: cache(),

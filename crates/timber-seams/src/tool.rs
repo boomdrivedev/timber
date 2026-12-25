@@ -5,6 +5,7 @@
 //! told them, and the binding's way to tell one. No tool decides anything
 //! (a-forges-entry-of-a-deploy-decides-nothing).
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::time::Duration;
 
@@ -55,8 +56,10 @@ impl fmt::Display for InstallationId {
 /// An integration that is on and is told of deploys, as the policy answers
 /// it: its name; its adapter; `credential`, the key that timber tells it
 /// with, where its table names one; `definition`, the repository's own
-/// definition of the tell as written, none where timber's own tells it; and
-/// the installations that it is told of, in their order.
+/// definition of the tell as written, none where timber's own tells it;
+/// `settings`, those of the integration's table that timber's own code tells
+/// it with, by their keys; and the installations that it is told of, in their
+/// order.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ToolTold {
     pub integration: IntegrationName,
@@ -65,6 +68,8 @@ pub struct ToolTold {
     pub credential: Option<CredentialName>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub definition: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub settings: BTreeMap<String, String>,
     pub installations: Vec<InstallationId>,
 }
 
@@ -301,6 +306,7 @@ mod tests {
             adapter: TargetProfile::new("tracker"),
             credential: None,
             definition: None,
+            settings: Default::default(),
             installations: vec![InstallationId {
                 component: Some(ComponentName::new("site")),
                 name: InstallationName::new("production"),
@@ -368,6 +374,19 @@ mod tests {
                 "adapter": "tracker",
                 "installations": [{ "component": "site", "name": "production" }],
             })
+        );
+    }
+
+    #[test]
+    fn tools_told_with_settings_are_written_with_them() {
+        let site = ("site".to_string(), "https://acme.atlassian.net".to_string());
+        let told = ToolTold {
+            settings: BTreeMap::from([site]),
+            ..tracker()
+        };
+        assert_eq!(
+            serde_json::to_value(told).unwrap()["settings"],
+            json!({ "site": "https://acme.atlassian.net" })
         );
     }
 

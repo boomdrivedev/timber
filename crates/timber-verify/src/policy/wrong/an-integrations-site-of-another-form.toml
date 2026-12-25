@@ -1,0 +1,4 @@
+# A site with a path, which a key would be sent to.
+[integrations.jira]
+site = "https://acme.atlassian.net/jira"
+deployments = true

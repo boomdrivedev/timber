@@ -1060,6 +1060,7 @@ mod tests {
                 adapter: TargetProfile::new("tracker"),
                 credential: None,
                 definition: Some(json!({ "program": ["tracker"] })),
+                settings: Default::default(),
                 installations: vec![timber_seams::InstallationId::of(
                     &of("beta"),
                     &InstallationName::new("cache"),
@@ -1107,6 +1108,7 @@ mod tests {
             adapter: TargetProfile::new("github"),
             credential: credential.map(|name| timber_seams::CredentialName::of(name).unwrap()),
             definition: None,
+            settings: Default::default(),
             installations: vec![timber_seams::InstallationId::of(
                 &of("beta"),
                 &InstallationName::new("cache"),
@@ -1136,6 +1138,7 @@ mod tests {
             adapter: TargetProfile::new(name),
             credential: None,
             definition: Some(json!({ "program": [name] })),
+            settings: Default::default(),
             installations: vec![timber_seams::InstallationId::of(
                 &of("beta"),
                 &InstallationName::new("cache"),

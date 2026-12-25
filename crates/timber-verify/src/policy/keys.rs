@@ -61,14 +61,18 @@ impl Keys {
         if self.not_yet.contains(&key) {
             return None;
         }
-        let most = (key.chars().count() / 3).max(1);
-        self.read
-            .iter()
-            .map(|known| (strsim::osa_distance(key, known), *known))
-            .filter(|(edits, _)| *edits <= most)
-            .min_by_key(|(edits, _)| *edits)
-            .map(|(_, known)| known)
+        closest(key, self.read.iter().copied())
     }
+}
+
+/// The one of `known` closest to `key`, as [`Keys::closest`] judges it.
+pub(super) fn closest<'a>(key: &str, known: impl Iterator<Item = &'a str>) -> Option<&'a str> {
+    let most = (key.chars().count() / 3).max(1);
+    known
+        .map(|known| (strsim::osa_distance(key, known), known))
+        .filter(|(edits, _)| *edits <= most)
+        .min_by_key(|(edits, _)| *edits)
+        .map(|(_, known)| known)
 }
 
 const TOP: Keys = Keys {

@@ -156,6 +156,7 @@ pub(crate) fn tracker(tell: serde_json::Value) -> ToolTold {
         adapter: TargetProfile::new("tracker"),
         credential: None,
         definition: Some(tell),
+        settings: Default::default(),
         installations: vec![],
     }
 }

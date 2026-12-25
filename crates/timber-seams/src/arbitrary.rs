@@ -1171,14 +1171,16 @@ pub(crate) fn tool_told() -> impl Strategy<Value = ToolTold> {
         word(),
         prop::option::of(credential),
         prop::option::of(definition),
+        prop::collection::btree_map(word(), words(), 0..3),
         prop::collection::vec(of, 0..3),
     )
         .prop_map(
-            |(integration, adapter, credential, definition, of)| ToolTold {
+            |(integration, adapter, credential, definition, settings, of)| ToolTold {
                 integration: IntegrationName::new(integration),
                 adapter: TargetProfile::new(adapter),
                 credential,
                 definition,
+                settings,
                 installations: of
                     .into_iter()
                     .map(|(component, name)| InstallationId { component, name })
