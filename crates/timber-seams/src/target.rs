@@ -4,8 +4,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    ChannelId, CredentialName, Digest, Given, OutputName, SeamResult, Source, TargetProfile,
-    Version,
+    ChannelId, CredentialName, Digest, Given, IssueKey, OutputName, SeamResult, Source,
+    TargetProfile, Version,
 };
 
 text! {
@@ -45,24 +45,53 @@ pub type Head<'a> = &'a dyn Fn() -> SeamResult<Digest>;
 /// (the-version-is-derived-and-claimed-before-anything-is-packed). The
 /// store is the one the version is read in, as the record keeps it, which
 /// the target opens through the binding's opener
-/// (a-published-version-stays-where-it-was-published).
+/// (a-published-version-stays-where-it-was-published). Its issues are those
+/// that its commits name, or the answer given in their place where those
+/// commits cannot be read, which each reader of them judges
+/// (absent-refused-and-unreadable-are-three-answers).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Verified {
     index: Digest,
     version: Version,
     tag: String,
     store: Source,
+    #[serde(default = "no_issue", skip_serializing_if = "is_no_issue")]
+    issues: SeamResult<Vec<IssueKey>>,
+}
+
+fn no_issue() -> SeamResult<Vec<IssueKey>> {
+    Ok(Vec::new())
+}
+
+fn is_no_issue(issues: &SeamResult<Vec<IssueKey>>) -> bool {
+    issues.as_ref().is_ok_and(Vec::is_empty)
 }
 
 impl Verified {
     /// Made by the core alone, after its verify
-    /// (a-reconciler-verifies-before-every-apply).
+    /// (a-reconciler-verifies-before-every-apply), with no issue.
     pub fn new(index: Digest, version: Version, tag: impl Into<String>, store: Source) -> Self {
         Verified {
             index,
             version,
             tag: tag.into(),
             store,
+            issues: no_issue(),
+        }
+    }
+
+    /// It with `issues`, those that its commits name, in order, or the
+    /// answer given in their place.
+    pub fn with_issues(self, issues: SeamResult<Vec<IssueKey>>) -> Self {
+        Verified { issues, ..self }
+    }
+
+    /// The issues that the version's commits name, each once and in order,
+    /// or why those commits cannot be read, which is not that it has none.
+    pub fn issues(&self) -> SeamResult<&[IssueKey]> {
+        match &self.issues {
+            Ok(issues) => Ok(issues),
+            Err(not) => Err(not.clone()),
         }
     }
 
