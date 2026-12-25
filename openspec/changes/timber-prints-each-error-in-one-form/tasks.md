@@ -65,6 +65,10 @@ design where the code has moved.
 - [x] 7.4 Run the tests of the seams, the core and the conformance suite over what main brings with `sluice exec main -- moon run seams:test-files core:test-files conformance:test-files`.
 - [x] 7.5 Give the new forms to main's tests in `crates/timber-command`, `publish_no_outputs.rs` and `followed_channels.rs` among them. Verify with `sluice exec main -- moon run command:test-files`.
 
+## 8. What the pages say
+
+- [x] 8.1 In `site/src/content/docs/guides/integrations/surfaces.mdx`, name `reported_at` where the page describes each version's `runs` in `timber status --json`. Verify with `sluice exec main -- moon run site:build`.
+
 ## Workflow follow-up
 
 - Before the bolt lands, whoever lands it checks that headwater reads both
