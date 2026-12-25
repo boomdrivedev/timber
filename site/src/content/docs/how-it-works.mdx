@@ -194,11 +194,16 @@ said this says nothing, and timber never takes that for a no.
 
 `timber verify --export <folder> --trust <file>` checks an export of
 your drive by itself. The export is a folder of one JSON document for
-each of the drive's stores. Each document names its store and its
-object's class, and holds the store's events in their order, its signed
-tree heads, and the proofs that tie them. The command takes no version,
-reads no bindings file and no policy, and calls no service: it checks
-only what the folder and the trusted root give it.
+each of the drive's stores. Each document names its format, its store and
+its object's class, and holds the store's events in their order, its
+signed tree heads, and the proofs that tie them. The command takes no
+version, reads no bindings file and no policy, and calls no service: it
+checks only what the folder and the trusted root give it.
+
+A document's `format` is `boomdrive-export/1`, and `verify` reads it
+before the rest. It answers an export in a later format with that
+format's name, and says that a newer timber reads it. So a file that you
+kept for years tells you how to read it.
 
 For each store, it checks that:
 

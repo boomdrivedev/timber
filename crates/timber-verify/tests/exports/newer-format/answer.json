@@ -1,0 +1,44 @@
+{
+  "answer": "ok",
+  "value": {
+    "stores": [
+      {
+        "answer": "ok",
+        "value": {
+          "file": "boom_d1.json",
+          "store": "boom_d1",
+          "class": "BoomStore",
+          "chain": {
+            "before": 0,
+            "last": 3,
+            "answer": "holds"
+          },
+          "heads": [
+            {
+              "size": 3,
+              "root": "7f9b42c889b3e9442d28de6ba16ce8dc8799e51778c283afbf63110cc3a3908d",
+              "answer": "holds"
+            }
+          ],
+          "included": [],
+          "steps": "not_checked_here",
+          "holds": true
+        }
+      },
+      {
+        "error": {
+          "kind": "unreadable",
+          "message": "the host (timber_d1.json) could not read the export's document timber_d1.json\nits format is `boomdrive-export/2`, and this timber reads `boomdrive-export/1`: check the export with a newer timber",
+          "next": [],
+          "source": {
+            "seam": "host",
+            "profile": "timber_d1.json"
+          },
+          "what": "the export's document timber_d1.json",
+          "said": "its format is `boomdrive-export/2`, and this timber reads `boomdrive-export/1`: check the export with a newer timber"
+        }
+      }
+    ],
+    "holds": false
+  }
+}

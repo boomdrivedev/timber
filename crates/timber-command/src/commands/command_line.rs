@@ -3878,7 +3878,7 @@ fn signed_head(origin: &str, size: u64, root: [u8; 32], seed: [u8; 32]) -> Strin
 /// another store's are each a note.
 fn write_store(folder: &Path, store: &str, class: &str, events: u64, heads: &[(u64, [u8; 32])]) {
     use crate::profiles::drive_store::drive::events::{v2, Event as Written};
-    use timber_core::export::{chain_of, Document, Event, TIMBER_STORE};
+    use timber_core::export::{chain_of, Document, Event, Format, TIMBER_STORE};
     let written = |number: u64| -> (String, Value) {
         if class != TIMBER_STORE {
             return ("v1.Noted".into(), json!({ "n": number }));
@@ -3897,6 +3897,7 @@ fn write_store(folder: &Path, store: &str, class: &str, events: u64, heads: &[(u
         (started.name().into(), started.args())
     };
     let mut document = Document {
+        format: Format,
         store: store.into(),
         class: class.into(),
         events: (1..=events)
@@ -4069,7 +4070,7 @@ fn verify_export_unreadable_document_exits_3_naming_it() {
     write_store(&export.folder(), "flume_d1", "FlumeStore", 3, &[(3, STAGE)]);
     fs::write(
         export.folder().join("boom_d1.json"),
-        "{\"store\": \"boom_d1\"}",
+        "{\"format\": \"boomdrive-export/1\", \"store\": \"boom_d1\"}",
     )
     .unwrap();
     let (code, printed) = export.verify(&Export::unbound(), &[]);
@@ -4079,6 +4080,7 @@ fn verify_export_unreadable_document_exits_3_naming_it() {
         lines[0].contains("could not read the export's document boom_d1.json"),
         "{printed}"
     );
+    assert!(lines[1].contains("missing field `class`"), "{printed}");
     assert!(
         lines.contains(&"flume_d1 (FlumeStore, flume_d1.json): holds"),
         "{printed}"
@@ -4092,6 +4094,33 @@ fn verify_export_unreadable_document_exits_3_naming_it() {
     let (code, printed) = export.verify(&Export::unbound(), &[]);
     assert_eq!(code, 3, "{printed}");
     assert!(printed.contains("trust.toml, [heads] keys"), "{printed}");
+}
+
+// Requirement: A later format is answered as needing a newer timber
+
+#[test]
+fn verify_export_later_format_exits_3_naming_it() {
+    let export = Export::new();
+    write_store(&export.folder(), "flume_d1", "FlumeStore", 3, &[(3, STAGE)]);
+    fs::write(
+        export.folder().join("timber_d1.json"),
+        r#"{"format": "boomdrive-export/2", "store": "timber_d1", "anchors": []}"#,
+    )
+    .unwrap();
+    let (code, printed) = export.verify(&Export::unbound(), &[]);
+    assert_eq!(code, 3, "{printed}");
+    assert_eq!(
+        printed.lines().collect::<Vec<_>>(),
+        [
+            "flume_d1 (FlumeStore, flume_d1.json): holds",
+            "  its steps are not checked here",
+            "the host (timber_d1.json) could not read the export's document timber_d1.json",
+            "its format is `boomdrive-export/2`, and this timber reads `boomdrive-export/1`: \
+             check the export with a newer timber",
+            "the export does not hold",
+        ],
+        "{printed}"
+    );
 }
 
 // Requirement: The answer names a document by its file name
