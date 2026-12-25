@@ -120,10 +120,20 @@ pub(crate) fn checks_words(checks: &[CheckWanting]) -> String {
         .join(", ")
 }
 
+/// The command that asks for the checks that `version` lacks for `channel`,
+/// naming the component where the channel names one, as it does wherever the
+/// repository declares any.
+pub fn qualify_command(channel: &ChannelId, version: &Version) -> String {
+    let command = format!("timber qualify {version} --for {}", channel.name);
+    match &channel.component {
+        Some(component) => format!("{command} --component {component}"),
+        None => command,
+    }
+}
+
 /// What a person does about `checks`, not met by `version` for `channel`:
-/// the command that asks for the missing ones, naming the version alone
-/// for the component of a repository that declares none; and where each
-/// failed, that the version cannot meet them, since a failure at its
+/// the command that asks for the missing ones ([`qualify_command`]); and
+/// where each failed, that the version cannot meet them, since a failure at its
 /// revision stands.
 pub(crate) fn asks_for(channel: &ChannelId, version: &Version, checks: &[CheckWanting]) -> String {
     let missing = checks
@@ -134,12 +144,6 @@ pub(crate) fn asks_for(channel: &ChannelId, version: &Version, checks: &[CheckWa
             "{version} cannot meet what failed; a later version starts with no check passed"
         );
     }
-    let named = match &channel.component {
-        Some(component) => format!("{component}@{version}"),
-        None => version.to_string(),
-    };
-    format!(
-        "ask for what is missing with `timber test {named} --for {}`",
-        channel.name
-    )
+    let command = qualify_command(channel, version);
+    format!("ask for what is missing with `{command}`")
 }

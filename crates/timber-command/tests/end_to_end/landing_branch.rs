@@ -11,7 +11,7 @@ use crate::scratch::{git_fails, Scratch, MAIN};
 use timber_command::profiles::landing::branch::PlainBranch;
 use timber_conformance::seams::landing::{self, LandingRig, Recorded};
 use timber_conformance::{run, Rig};
-use timber_seams::{Branch, IsLanded, Landing, Read, Revision, SeamError};
+use timber_seams::{AskedCheck, Branch, IsLanded, Landing, Read, Revision, SeamError};
 
 /// Why the branch landing runs no scenario of a judging revision.
 const NAMES_NONE: &str = "a commit's author writes its message, so none names a judging revision";
@@ -86,6 +86,19 @@ impl LandingRig for BranchRig {
 
     fn checked(&self, _: &Revision, results: &[Recorded]) {
         assert!(results.is_empty(), "a plain branch records no results");
+    }
+
+    /// Nothing runs a check on a plain branch, so every ask is refused.
+    fn runs_checks(&self) -> bool {
+        false
+    }
+
+    fn answers(&self, _: &Revision, answer: &[AskedCheck]) {
+        panic!("a plain branch runs no check, and was given {answer:?} to answer");
+    }
+
+    fn cannot_be_asked(&self) -> String {
+        panic!("a plain branch refuses every ask, whatever can be reached");
     }
 
     /// A plain branch's commit names no judging revision, since its

@@ -251,6 +251,36 @@ pub enum Seam {
     Host,
 }
 
+/// Why an ask for checks was not taken.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NoAsk {
+    /// The landing runs no check when asked.
+    NoAct,
+    /// The landing signs no result with no remote bound, so none could
+    /// count.
+    Unsigned,
+    /// timber runs in a CI job.
+    CiJob,
+    /// The landing refused the ask, its words in the refusal's `said`.
+    Refused,
+}
+
+impl fmt::Display for NoAsk {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            NoAsk::NoAct => "it runs no check when asked",
+            NoAsk::Unsigned => {
+                "it signs no result with no remote bound, and only a signed result counts"
+            }
+            NoAsk::CiJob => {
+                "this is a CI job, and a check is asked for from a host: run timber qualify there"
+            }
+            NoAsk::Refused => "it did not take the ask",
+        })
+    }
+}
+
 /// The refusals the seams answer, each naming what its seam's contract
 /// says it names.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -369,6 +399,14 @@ pub enum Why {
         component: ComponentName,
         channel: crate::ChannelName,
         check: Check,
+    },
+    /// `checks` were asked for at `revision`, and none of them was taken,
+    /// for `because`
+    /// (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
+    NotAsked {
+        revision: Revision,
+        checks: Vec<Check>,
+        because: NoAsk,
     },
     /// The repository declares several components, `declared`, and the
     /// question named none of them
@@ -915,6 +953,15 @@ impl fmt::Display for Why {
                 f,
                 "{channel} of {component} requires the check {check}, and timber's store cannot keep a required check yet; take the entry out of the policy until a timber that can"
             ),
+            Why::NotAsked {
+                revision,
+                checks,
+                because,
+            } => write!(
+                f,
+                "no check was asked for at {revision} of {}: {because}",
+                list(checks)
+            ),
             Why::WhichComponent { declared } => write!(
                 f,
                 "several components are declared, {}, and none was named",
@@ -1353,6 +1400,28 @@ mod tests {
             }
         }
 
+        /// An ask that was not taken reads back from its JSON as made, for
+        /// each of the four reasons, and its words name the revision, each
+        /// check and the reason.
+        #[test]
+        fn every_ask_not_taken_reads_back_from_its_json(
+            why in arbitrary::not_asked(),
+            said in proptest::option::of(arbitrary::words()),
+        ) {
+            let not = SeamError::refused(&Source::new(Seam::Landing, "fake"), why.clone(), said);
+            let json = serde_json::to_value(&not).unwrap();
+            prop_assert_eq!(serde_json::from_value::<SeamError>(json).unwrap(), not.clone());
+            let Why::NotAsked { revision, checks, because } = &why else {
+                panic!("{why:?}");
+            };
+            let text = not.to_string();
+            prop_assert!(text.contains(revision.as_str()), "{}", text);
+            prop_assert!(text.contains(&because.to_string()), "{}", text);
+            for check in checks {
+                prop_assert!(text.contains(check.as_str()), "{}", text);
+            }
+        }
+
         /// Every answer that a channel waits reads back from its JSON as
         /// made, writing `ran` only where it names one, and its words name
         /// the version, the index and the requirement, and for a soak the
@@ -1721,7 +1790,7 @@ mod tests {
             "0.42.0 at 4f2a9c1",
             &stable_of("cli").to_string(),
             "check cli:test-e2e missing (counted from forge), check cli:test-perf failed by forge",
-            "`timber test cli@0.42.0 --for stable`",
+            "`timber qualify 0.42.0 --for stable --component cli`",
         ] {
             assert!(words.contains(named), "{named}: {words}");
         }
@@ -1738,7 +1807,7 @@ mod tests {
         let undeclared = refusal(None, vec![missing("cli:test-tools")]);
         let words = undeclared.to_string();
         assert!(
-            words.contains("`timber test 0.42.0 --for stable`"),
+            words.contains("`timber qualify 0.42.0 --for stable`"),
             "{words}"
         );
         crate::round_trip(undeclared);
@@ -1746,7 +1815,7 @@ mod tests {
         let failed_alone = refusal(Some("cli"), vec![failed("cli:test-tools")]);
         let words = failed_alone.to_string();
         assert!(words.contains("cli:test-tools failed by forge"), "{words}");
-        assert!(!words.contains("timber test"), "{words}");
+        assert!(!words.contains("timber qualify"), "{words}");
         assert!(
             words.ends_with("a later version starts with no check passed"),
             "{words}"
