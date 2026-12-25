@@ -22,7 +22,7 @@ in code says its point or names the claim that it rests on.
 ## 3. The spec
 
 - [x] 3.1 Read the change's delta spec against what was built, and amend any requirement or scenario that the build showed wrong, each requirement 500 characters or fewer. Verify with `sluice exec bolt/timber-tells-other-tools-of-its-versions-and-deploys -- moon run root:changes`.
-- [ ] 3.2 With everything committed, run the whole gate once, with no command after it, and mend each red task that this change caused. Verify with `sluice exec bolt/timber-tells-other-tools-of-its-versions-and-deploys`.
+- [x] 3.2 With everything committed, run the whole gate once, with no command after it, and mend each red task that this change caused. Verify with `sluice exec bolt/timber-tells-other-tools-of-its-versions-and-deploys`.
 
 ## Workflow follow-up
 
