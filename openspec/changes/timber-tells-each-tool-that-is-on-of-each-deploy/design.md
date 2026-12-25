@@ -229,12 +229,25 @@ The client looks the credential up itself where it has an end, and asks
 `DOCKER_CONFIG`, or under `.docker` of `HOME` where that is not set or is
 empty, as Docker does. Both read it alike: one that the crate cannot read, as
 an entry that gives a member twice, is unreadable under an end too, and no
-helper is run for it.
+helper is run for it. The file is read once, and either lookup is handed its
+text.
 A helper that fails is named with nothing that it printed, under either
 lookup, since what it printed can be the registry's secret, which no reader
-of the words could take out. The registry's own words stay, with the
-credential that the request was sent with taken out, as it was sent and as a
-JSON text can write it, since a registry's error is JSON.
+of the words could take out.
+
+What a registry, a realm or GitHub's API answered becomes words in one
+function, for a refusal and for a 200 alike. Where the answer holds the
+credential that the request was sent with, none of its text is shown: the words
+are its status, and that it repeats the credential. It holds it where its body
+does as written, or a string or a member's name of its JSON does once the
+escapes are read, in each form that was sent. The body is private to the
+client, so a reader takes a type from the answer, and the compiler finds each
+one. A realm that answers no token is told by its status alone, since what it
+answered can be a token under another name.
+
+- Not taken: the credential replaced inside the answer's text. Each spelling of
+  it needs a case of its own, and a short password leaves a text that no one
+  can read.
 
 So the read runs in timber's own thread and is over when its minute is, and
 the command leaves no thread and no process behind. Every other command opens

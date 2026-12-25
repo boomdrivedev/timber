@@ -6,7 +6,8 @@
 
 No answer of the registry store SHALL repeat what a credential helper printed
 or a credential that the host's Docker configuration holds, for a read with an
-end and for every other: a helper that failed SHALL be named with how it ended
+end and for every other. A helper that failed SHALL be named with how it ended
+alone, and an answer that repeats the credential SHALL be told by its status
 alone (`no-tool-repeats-a-secret-or-a-private-name@05fee066a88b`,
 `timber-keeps-no-credential`).
 
@@ -23,12 +24,22 @@ alone (`no-tool-repeats-a-secret-or-a-private-name@05fee066a88b`,
 #### Scenario: A registry that repeats the credential
 
 - **WHEN** the registry, or the realm of its token, refuses a request in words that hold the credential it was sent
-- **THEN** the answer holds the registry's words with the credential taken out
+- **THEN** the answer gives the status, says that the credential is repeated, and holds none of the registry's text
 
 #### Scenario: A registry that repeats the credential in JSON's escapes
 
 - **WHEN** the password is `p<q-secret`, and the registry refuses a request with `denied for p\u003cq-secret` in its JSON
-- **THEN** the answer holds the registry's words with the credential taken out
+- **THEN** the answer gives the status, says that the credential is repeated, and holds none of the registry's text
+
+#### Scenario: A 200 that cannot be read and repeats the credential
+
+- **WHEN** the registry, the realm or GitHub's API answers a read with 200 and a body of another form that holds the credential
+- **THEN** the answer is told as a refusal that repeats it is
+
+#### Scenario: A realm that answers no token
+
+- **WHEN** the realm answers 200 with neither `token` nor `access_token`
+- **THEN** the answer says that it holds no token, and gives no value of it
 
 ### Requirement: A read with an end reads the Docker configuration as any other
 
