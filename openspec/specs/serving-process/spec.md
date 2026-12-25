@@ -15,14 +15,44 @@ lock (114, 115, 132, core.36).
 `timber serve` SHALL answer HTTP at `127.0.0.1` port `7420`, the
 core's name and port, which no setting, flag or variable moves, on
 every host (114, core.36). It SHALL answer `GET /serving.json` with a
-JSON document naming itself as timber's serving process, its revision
-and its process id, asking no repository, so an asker tells it from
-anything else on the port.
+JSON document naming itself as timber's serving process, its installed
+version where it has one, its tree, its build and its process id, asking
+no repository, so an asker tells it from anything else on the port.
 
 #### Scenario: The address on every host
 
 - **WHEN** `timber serve` runs on a host
-- **THEN** it answers `GET http://127.0.0.1:7420/serving.json` with a document naming timber, its revision and its process id, and no flag or setting is read that would move the address
+- **THEN** it answers `GET http://127.0.0.1:7420/serving.json` with a document naming timber, its tree, its build and its process id, and no flag or setting is read that would move the address
+
+### Requirement: An older and a newer timber read one serving document
+
+`/serving.json` SHALL give the tree under `revision` too, which an asker
+older than the tree needs, and an asker SHALL read a document that gives
+`revision` and no tree.
+
+#### Scenario: An older serving process
+
+- **WHEN** an asker reads `{"serving":"timber","revision":"4f2a9c1","pid":42}`
+- **THEN** it finds timber's serving process, and starts none
+
+### Requirement: The hello tells the serving process's version, tree and build
+
+The serving process's `hello` on `drive-store.sock` SHALL give, beside
+timber's name and the protocol, its installed version where it has one,
+its tree and its build, as `timber --version` prints them
+(`a-tool-reads-its-version-from-the-package-that-installed-it`). A
+command SHALL ask a serving process of its own protocol, whatever its
+version, its tree and its build, and one that gives none of them.
+
+#### Scenario: A serving process of another build
+
+- **WHEN** a command reads a `hello` of its own protocol with another tree, or with no tree
+- **THEN** it asks that process
+
+#### Scenario: A serving process of another protocol
+
+- **WHEN** a command reads a `hello` of an earlier protocol
+- **THEN** the store is unreadable, and the words hold the `hello` as it was said
 
 ### Requirement: The repository is in the path, by its remote's owner and name
 

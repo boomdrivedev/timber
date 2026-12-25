@@ -8,9 +8,10 @@
 # package is built by the compiler the checks ran with. The packages name no
 # version, and the flake reads none from Cargo.toml: no file of the tree
 # carries timber's version, which timber's publish names and tags
-# (no-file-of-a-tree-carries-a-version). The binary names the revision it
-# was built from, which this gives it, and the build that made it, never a
-# version (a-build-names-its-revision-and-takes-nothing-from-outside-its-tree).
+# (no-file-of-a-tree-carries-a-version). The binary names the tree of the files
+# that it was built from, which its build works out from the flake's source,
+# and the build that made it, never a commit, so two commits of the same files
+# are one package (a-build-names-its-revision-and-takes-nothing-from-outside-its-tree).
 # A file package's bytes hold no version, so whatever installs timber writes
 # the version it installed beside the binary
 # (a-tool-reads-its-version-from-the-package-that-installed-it,
@@ -76,7 +77,6 @@
           )
         );
       rustVersion = (builtins.fromTOML (builtins.readFile ./.prototools)).rust;
-      revision = self.rev or self.dirtyRev or "unknown";
       # The git crates, weir's and LiveStore's, which the package and the
       # WebAssembly module each vendor, by the hashes nix/git-crates.nix
       # holds beside the revisions Cargo.lock names, which nix:typecheck
@@ -96,7 +96,6 @@
           # A name and no version: a `pname` needs a `version` beside it.
           default = platform.buildRustPackage (finalAttrs: {
             name = "timber";
-            env.TIMBER_REVISION = revision;
             # The package at `version`, three release numbers: its files
             # copied whole, so bin/timber is the same bytes and no link
             # into a package of no version, and bin/timber.version beside
@@ -127,9 +126,18 @@
             # at each build. In the sandbox on Linux it finds no libclang
             # without the hook. On macOS the package builds as it did, as
             # sluice's flake builds its own.
-            nativeBuildInputs = pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [
-              platform.bindgenHook
-            ];
+            # And git, which works the tree id out.
+            nativeBuildInputs = [
+              pkgs.gitMinimal
+            ]
+            ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [ platform.bindgenHook ];
+            # The tree id of the flake's source, which has no git folder to
+            # ask, by the script of the crate that names a checkout's build
+            # (a-rule-two-tools-apply-has-one-owner).
+            preBuild = ''
+              TIMBER_TREE=$(sh "$cargoDeps/weir-git-tree-0.0.0/source-tree.sh" ${self})
+              export TIMBER_TREE
+            '';
             # The crates build the C libraries their features ask for, as
             # Cargo.lock locks them: rusqlite's `bundled` SQLite, which its
             # `session` feature needs compiled in, and aws-lc-sys's own

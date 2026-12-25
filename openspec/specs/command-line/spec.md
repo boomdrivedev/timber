@@ -379,18 +379,48 @@ report's (58).
 - **WHEN** the update converges but the target's report is unread
 - **THEN** the answer carries the unread report in place of the claim, no channel is moved, and the exit is the unreadable exit
 
-### Requirement: The binary names its revision and its build
+### Requirement: The binary names its installed version, its tree and its build
 
-`timber --version` SHALL print one line,
-`timber revision <revision>, built by <build>`: the revision it was
-built from, and the compiler and target that made it. It SHALL name no
-version, on main or at a release's tag
-(`timbers-binary-names-its-revision-and-its-build`).
+`timber --version` and `timber -V` SHALL print one line, `timber
+<version>, tree <tree>, built by <build>`: the installed version, the
+tree id of the files that it was built from, by the crate
+`weir-git-tree`, and the compiler and target that made it
+(`a-rule-two-tools-apply-has-one-owner`). With no installed version, the
+line SHALL be `timber tree <tree>, built by <build>`.
 
 #### Scenario: The built binary names itself
 
-- **WHEN** the built binary runs `timber --version`
-- **THEN** it prints `timber revision <the revision it was built from>, built by <compiler> for <target>` on one line, names no version, and exits 0
+- **WHEN** the built binary runs `timber --version` with no `timber.version` beside it
+- **THEN** it prints `timber tree <the tree id of its files>, built by <compiler> for <target>` on one line, names no version, and exits 0
+
+### Requirement: The installed version is read beside the executable
+
+timber's installed version SHALL be the one line of the file
+`timber.version` in the folder of its executable, once every link to it
+is followed. A file that is missing, or that holds anything else, gives
+none (`a-tool-reads-its-version-from-the-package-that-installed-it`).
+
+#### Scenario: An installed timber
+
+- **WHEN** `timber.version` beside the executable holds `0.31.0-bolt.a-name.2`, and the program is run through a link from another folder
+- **THEN** its line begins `timber 0.31.0-bolt.a-name.2, tree `
+
+#### Scenario: A file that gives no version
+
+- **WHEN** `timber.version` holds `v0.31.0`, or nothing
+- **THEN** the line begins `timber tree `
+
+### Requirement: The binary's bytes name no commit and no version
+
+timber's binary SHALL hold no commit's id and no version. Two commits of
+the same files SHALL give one compiler and one target the same binary,
+byte for byte, so the binary that the checks made is used again
+(`a-build-names-its-revision-and-takes-nothing-from-outside-its-tree`).
+
+#### Scenario: A commit that changes no file
+
+- **WHEN** the binary is built, a commit that changes no file follows, and the binary is built again
+- **THEN** the two binaries are the same, byte for byte
 
 ### Requirement: Status answers each part on its own, and exits 0 whenever it answers
 

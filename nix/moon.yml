@@ -3,7 +3,7 @@ $schema: 'https://moonrepo.dev/schemas/project.json'
 language: 'nix'
 
 fileGroups:
-  # The bindings files the flake's module renders, which cli's tests read.
+  # The bindings files the flake's module renders, which the command line's tests read.
   sources: ['tests/files/**/*']
 
 tasks:
@@ -24,16 +24,16 @@ tasks:
     inputs: ['/flake.nix', '/flake.lock', '/nix/**/*', '/devenv.nix', '/devenv.lock', '/Cargo.toml', '/Cargo.lock', '/.prototools']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
-  # The binary names the commit it was built from. It needs Nix and a clean
-  # tree, so no workflow runs it.
+  # The binary names the tree of the files it was built from, as git names the
+  # commit's. It needs Nix and a clean tree, so no workflow runs it.
   build:
     script: |
       nix build .#default --print-build-logs
       said="$(./result/bin/timber --version)"
       case "$said" in
-      "timber revision $(git rev-parse HEAD), built by "*) echo "$said" ;;
+      "timber tree $(git rev-parse 'HEAD^{tree}'), built by "*) echo "$said" ;;
       *)
-        echo "timber --version says '$said', not revision $(git rev-parse HEAD) and no version" >&2
+        echo "timber --version says '$said', not tree $(git rev-parse 'HEAD^{tree}') and no version" >&2
         exit 1
         ;;
       esac

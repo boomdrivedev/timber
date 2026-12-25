@@ -284,7 +284,7 @@ person makes (rule core.38).
 
 #### Scenario: Run without the setting
 
-- **WHEN** `moon run cli:github-release` runs with `TIMBER_TOOLS_GITHUB_RELEASE` unset
+- **WHEN** `moon run command:github-release` runs with `TIMBER_TOOLS_GITHUB_RELEASE` unset
 - **THEN** it fails naming `TIMBER_TOOLS_GITHUB_RELEASE`, and nothing reaches GitHub
 
 #### Scenario: A draft table against GitHub

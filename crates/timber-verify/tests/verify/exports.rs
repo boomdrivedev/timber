@@ -331,7 +331,7 @@ impl Keys {
 
 /// The envelope a GitHub Actions job signed under Sigstore's public-good
 /// instance, as timber carries it, signed as `ci`:
-/// `crates/timber/tests/keyless/public_good_attestation.sigstore.json`,
+/// `crates/timber-command/tests/keyless/public_good_attestation.sigstore.json`,
 /// sigstore-verify 0.18's own test bundle
 /// `test_data/bundles/conda-attestation.sigstore.json`
 /// (sigstore/sigstore-rust, Apache-2.0), read as it is. It holds no

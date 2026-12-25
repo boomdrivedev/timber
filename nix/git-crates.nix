@@ -76,6 +76,10 @@
     rev = "ebe2035751ebdc9de8822d6acf0026041dcc35bb";
     hash = "sha256-Yhf0maaEzi58tUEvKhBD/R0/GZpOV8VgcDR7WrRzW9Q=";
   };
+  "weir-git-tree-0.0.0" = {
+    rev = "b3a12ed09e39a29def2a326c390894f74bc5ea65";
+    hash = "sha256-Xxu7ZsHM0ZIUe1WWUMHF48LuhyunyyWsx6e73N4SlaQ=";
+  };
   "weir-instance-0.0.0" = {
     rev = "ebe2035751ebdc9de8822d6acf0026041dcc35bb";
     hash = "sha256-Yhf0maaEzi58tUEvKhBD/R0/GZpOV8VgcDR7WrRzW9Q=";

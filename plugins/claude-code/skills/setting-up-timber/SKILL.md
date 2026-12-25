@@ -173,7 +173,7 @@ version publishes
 (`a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build`).
 
 The list is the one that `File` in
-`crates/timber/src/profiles/policy/file/mod.rs` of timber's repository
+`crates/timber-command/src/profiles/policy/file/mod.rs` of timber's repository
 reads, each table as timber's `policy-file` spec states it. Where the
 binary refuses a key, its words name the table and the form to use.
 

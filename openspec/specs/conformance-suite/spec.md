@@ -1159,7 +1159,7 @@ rule core.38).
 
 #### Scenario: The scripted fleet
 
-- **WHEN** `moon run cli:test` runs
+- **WHEN** `moon run command:test` runs
 - **THEN** the target group passes over the clan push profile with the scripted fleet
 
 ### Requirement: The register after the clan push profile
