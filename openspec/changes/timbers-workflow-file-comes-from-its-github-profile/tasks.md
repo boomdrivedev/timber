@@ -7,7 +7,7 @@ accepts a snapshot anew but 1.1.
 
 ## 1. Record the workflow's bytes
 
-- [ ] 1.1 In `crates/timber-core/tests/core/actions.rs`, add `actions_every_part_at_once`, which snapshots the whole text that today's code writes for the policy of the scenario "Every part at once": the pattern `alpha/*` for `bolt/*`, a commit of timber's action, the sign-in `access_token`, and `github` of `flake`, whose GitHub release names `FLAKE_RELEASES`. Accept the snapshot, read that it holds `delete:`, the job's `if:`, the commit, the sign-in and the token, and commit it before any other code changes. Check: `moon run core:test-files -- --test core actions_every_part_at_once` passes.
+- [x] 1.1 In `crates/timber-core/tests/core/actions.rs`, add `actions_every_part_at_once`, which snapshots the whole text that today's code writes for the policy of the scenario "Every part at once": the pattern `alpha/*` for `bolt/*`, a commit of timber's action, the sign-in `access_token`, and `github` of `flake`, whose GitHub release names `FLAKE_RELEASES`. Accept the snapshot, read that it holds `delete:`, the job's `if:`, the commit, the sign-in and the token, and commit it before any other code changes. Check: `moon run core:test-files -- --test core actions_every_part_at_once` passes.
 
 ## 2. The target says who gives its credentials
 

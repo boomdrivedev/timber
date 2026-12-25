@@ -688,6 +688,36 @@ fn actions_a_github_releases_credential_changes_the_file() {
     assert_eq!(released, text(&github_release()));
 }
 
+// Requirement: A test holds the workflow's bytes
+
+/// `flake`'s `cache-darwin` and `github`, under a policy that names every
+/// part that changes the text: a pattern, a commit of timber's action, a
+/// sign-in and a GitHub release's credential.
+fn every_part() -> World {
+    let mut world = cache_darwin();
+    let settings = json!({ "credential": "FLAKE_RELEASES", "assets": [] });
+    installed(
+        &world,
+        installation(Some("flake"), "github", GITHUB_RELEASE, settings, in_ci()),
+    );
+    naming(&mut world, GITHUB_RELEASE, "github", &["FLAKE_RELEASES"]);
+    patterned(&world, pattern(Some("flake"), "alpha/*", "bolt/*"));
+    world
+        .fakes
+        .policy
+        .in_checkout(|checkout| checkout.action = Some(ActionCommit::new(FIX_BUILD)));
+    opened_by(&world, &["access_token"]);
+    world
+}
+
+#[test]
+fn actions_every_part_at_once() {
+    let text = text(&every_part());
+    insta::with_settings!({description => GROUP}, {
+        insta::assert_snapshot!(text);
+    });
+}
+
 // Requirement: Two installations applied in CI of one name are refused
 
 #[test]
