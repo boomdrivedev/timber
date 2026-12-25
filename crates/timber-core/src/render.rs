@@ -1227,6 +1227,7 @@ impl Serialize for RangeAnswer {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Refreshed {
     pub at: String,
+    #[serde(with = "timber_seams::utc_text")]
     pub rendered_at: u64,
     pub policy: Under,
     pub pins: Vec<PinAnswer>,
@@ -1243,8 +1244,10 @@ pub struct Refreshed {
 pub struct Kept {
     pub at: String,
     pub holds: Vec<HeldEntry>,
+    #[serde(with = "timber_seams::utc_text::option")]
     pub rendered_at: Option<u64>,
     pub policy: Option<Under>,
+    #[serde(serialize_with = "crate::one_error")]
     pub because: SeamError,
 }
 
@@ -1296,7 +1299,8 @@ pub struct RefusedEntry {
 
 /// The host's record of one layout: its ecosystem and place, when it was
 /// rendered and under which policy, each version it holds and each its
-/// policy refused. A pin the store does not name is not kept: the
+/// policy refused. It keeps `rendered_at` in seconds since the Unix epoch, as
+/// it is stored. A pin the store does not name is not kept: the
 /// lockfile and the store answer it again.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LayoutRecord {

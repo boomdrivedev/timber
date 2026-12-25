@@ -651,7 +651,7 @@ mod tests {
         let value: serde_json::Value = serde_json::from_slice(&json).unwrap();
         let layout = &value["value"]["layouts"][0]["value"]["refreshed"];
         assert_eq!(layout["asked"][0]["version"], "1.2.0", "{layout}");
-        assert_eq!(layout["asked"][0]["answer"], "refused", "{layout}");
+        assert_eq!(layout["asked"][0]["error"]["kind"], "refused", "{layout}");
         assert_eq!(
             (
                 &layout["ranges"][0]["name"],
@@ -788,6 +788,7 @@ mod serving_reached {
 
     use super::*;
     use crate::profiles::drive_store::drive::client::Starter;
+    use crate::profiles::drive_store::drive::protocol::PROTOCOL;
     use crate::profiles::drive_store::drive::reach::cannot_end;
     use crate::profiles::drive_store::drive::stand_in::{
         hearing, hello, refusal, waiting, Does, StandIn,
@@ -843,7 +844,7 @@ mod serving_reached {
             let kept = std::sync::Mutex::new(Vec::new());
             let start: Starter = Arc::new(move || {
                 counted.fetch_add(1, Ordering::SeqCst);
-                let next = StandIn::start(&state, hello(9, version, false), None, |_| {
+                let next = StandIn::start(&state, hello(PROTOCOL, version, false), None, |_| {
                     refusal("it is asked nothing")
                 });
                 kept.lock().unwrap().push(next);
@@ -874,7 +875,7 @@ mod serving_reached {
 
     #[test]
     fn by_an_older_timber_is_the_process_as_it_is() {
-        let reached = reached("0.50.0", hello(9, "0.51.0", false), |_| {
+        let reached = reached("0.50.0", hello(PROTOCOL, "0.51.0", false), |_| {
             refusal("it runs on")
         });
         assert_eq!(reached.found.unwrap().pid, 7);

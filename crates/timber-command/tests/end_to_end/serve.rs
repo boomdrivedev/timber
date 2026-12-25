@@ -774,7 +774,7 @@ fn another_tool_asks_a_drives_versions_on_the_socket() {
         hello,
         json!({
             "hello": "timber",
-            "protocol": 9,
+            "protocol": 10,
             "version": "",
             "managed": false,
             "tree": "unknown",
@@ -796,6 +796,7 @@ fn another_tool_asks_a_drives_versions_on_the_socket() {
     assert_eq!(beta["channel"]["name"], "beta", "{status}");
     let moved = &beta["at"]["value"]["head"];
     assert_eq!(moved["to"]["version"], json!(version), "{status}");
+    assert!(moved["moved_at"].is_string(), "{status}");
     assert_eq!(
         entry["channels"],
         json!([{
@@ -804,7 +805,7 @@ fn another_tool_asks_a_drives_versions_on_the_socket() {
             "head": { "answer": "ok", "value": {
                 "version": moved["to"]["version"],
                 "index": moved["to"]["index"],
-                "moved_at": moved["at"],
+                "moved_at": moved["moved_at"],
             } },
         }]),
         "{answer}"
@@ -819,7 +820,7 @@ fn another_tool_asks_a_drives_versions_on_the_socket() {
             "version": shown["version"],
             "index": shown["index"],
             "tag": shown["tag"],
-            "moves": [{ "channel": "beta", "moved_at": moved["at"] }],
+            "moves": [{ "channel": "beta", "moved_at": moved["moved_at"] }],
             "notes": shown["notes"],
             "breaking": { "answer": "ok", "value": false },
             "runs": shown["runs"],
@@ -936,9 +937,10 @@ fn a_process_ends_idle_and_one_a_service_manager_started_does_not() {
     thread::sleep(MOMENTS * 5);
     assert!(!server.is_finished(), "a managed process ended idle");
     assert_eq!(get(address, "/serving.json").0, 200);
+    // This test's own process serves, which no program gave its build.
     let said = json!({
         "hello": "timber",
-        "protocol": 9,
+        "protocol": 10,
         "version": "0.51.0",
         "managed": true,
         "tree": "unknown",

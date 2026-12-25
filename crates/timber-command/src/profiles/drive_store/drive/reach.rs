@@ -705,9 +705,11 @@ mod table {
     #[test]
     fn a_later_protocol_is_unreadable_naming_both_and_the_version_to_run() {
         let command = Command::of("0.51.0", LONG);
-        let process = process(&command, 10, "0.60.0");
+        let process = process(&command, PROTOCOL + 1, "0.60.0");
         let said = command.unreadable();
-        for named in ["protocol 10", "9", "0.60.0"] {
+        let theirs = format!("protocol {}", PROTOCOL + 1);
+        let ours = format!("this timber speaks {PROTOCOL}");
+        for named in [theirs.as_str(), &ours, "0.60.0"] {
             assert!(said.contains(named), "{said}");
         }
         assert!(command.reaching.address(&app()).is_err());

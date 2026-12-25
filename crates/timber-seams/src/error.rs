@@ -24,16 +24,31 @@ pub type SeamResult<T> = Result<T, SeamError>;
 /// names the one bound.
 pub const BOUND: &str = "bound";
 
-/// An answer as a program reads it: `answer` names which of the four it
-/// is, with the value or the reason beside it. Every surface renders
+/// An answer as a program reads it: `answer` `"ok"` with its `value`, or
+/// `error`, one object with no `answer` beside it, which names in `kind`
+/// which of the three it is, in `message` the reason for a person and in
+/// `next` the commands that help, and holds the reason's own members too
+/// (every-tool-prints-an-error-in-one-json-form). Every surface renders
 /// this one form.
 pub fn answer_json<T: Serialize>(answer: &SeamResult<T>) -> Value {
-    match answer {
-        Ok(value) => json!({ "answer": "ok", "value": value }),
-        Err(SeamError::Absent(a)) => json!({ "answer": "absent", "absent": a }),
-        Err(SeamError::Refused(r)) => json!({ "answer": "refused", "refused": r }),
-        Err(SeamError::Unreadable(u)) => json!({ "answer": "unreadable", "unreadable": u }),
+    let not = match answer {
+        Ok(value) => return json!({ "answer": "ok", "value": value }),
+        Err(not) => not,
+    };
+    let members = match not {
+        SeamError::Absent(a) => json!(a),
+        SeamError::Refused(r) => json!(r),
+        SeamError::Unreadable(u) => json!(u),
+    };
+    let mut error = json!({
+        "kind": not.kind(),
+        "message": not.message(),
+        "next": not.next(),
+    });
+    if let (Value::Object(error), Value::Object(members)) = (&mut error, members) {
+        error.extend(members);
     }
+    json!({ "error": error })
 }
 
 /// Why an operation did not answer what was asked: absent, refused or
@@ -87,6 +102,82 @@ impl SeamError {
             SeamError::Unreadable(u) => &u.source,
         }
     }
+
+    /// The word that names it for a program, one of timber's three.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            SeamError::Absent(_) => "absent",
+            SeamError::Refused(_) => "refused",
+            SeamError::Unreadable(_) => "unreadable",
+        }
+    }
+
+    /// Timber's own reason, with none of the source's words.
+    fn reason(&self) -> String {
+        match self {
+            SeamError::Absent(a) => format!("{} holds no {}", a.source, a.what),
+            SeamError::Refused(r) => format!("{} refused: {}", r.source, r.why),
+            SeamError::Unreadable(u) => format!("{} could not read {}", u.source, u.what),
+        }
+    }
+
+    /// The reason for a person: timber's own words, then on a new line the
+    /// source's words, unchanged, where it gave any, and last, where the
+    /// drive store could not record a refusal, a line that says so
+    /// (absent-refused-and-unreadable-are-three-answers).
+    pub fn message(&self) -> String {
+        self.message_under("")
+    }
+
+    /// [`message`](SeamError::message), each of timber's own lines after
+    /// `indent`; the source's words stand as they came.
+    pub fn message_under(&self, indent: &str) -> String {
+        let (said, unrecorded) = match self {
+            SeamError::Absent(_) => (None, None),
+            SeamError::Refused(r) => (r.said.as_deref(), r.unrecorded.as_deref()),
+            SeamError::Unreadable(u) => (u.said.as_deref(), None),
+        };
+        let mut message = format!("{indent}{}", self.reason());
+        let mut line = |text: &str| {
+            if !message.ends_with('\n') {
+                message.push('\n');
+            }
+            message.push_str(text);
+        };
+        if let Some(said) = said.filter(|said| !said.is_empty()) {
+            line(said);
+        }
+        if let Some(words) = unrecorded {
+            line(&format!(
+                "{indent}the drive store did not record the refusal: {words}"
+            ));
+        }
+        message
+    }
+
+    /// The commands that help, each as a person types it, and none where
+    /// timber knows none. `timber policy` shows what the policy declares
+    /// and who may sign, and `timber status` where each channel is.
+    pub fn next(&self) -> Vec<&'static str> {
+        match self {
+            SeamError::Absent(a) if a.source == Source::new(Seam::Policy, BOUND) => {
+                vec!["timber policy"]
+            }
+            SeamError::Refused(r) => match r.why {
+                Why::NotApprover { .. }
+                | Why::NoMember { .. }
+                | Why::NoTeamMember { .. }
+                | Why::CountsForNoChannel { .. }
+                | Why::SignedOther { .. } => vec!["timber policy"],
+                Why::ChannelAt { .. }
+                | Why::NotHead { .. }
+                | Why::NeverHeld { .. }
+                | Why::Desired { .. } => vec!["timber status"],
+                _ => vec![],
+            },
+            SeamError::Absent(_) | SeamError::Unreadable(_) => vec![],
+        }
+    }
 }
 
 /// What was asked is not there: a digest not held, a name naming nothing,
@@ -129,9 +220,13 @@ pub enum Read {
     /// From the source itself.
     Source,
     /// As this host last read or fetched it, at `at`, in seconds since
-    /// the Unix epoch, because the source did not answer, for `said`, its
-    /// own words.
-    Kept { at: u64, said: String },
+    /// the Unix epoch and `read_at` in its JSON, because the source did not
+    /// answer, for `said`, its own words.
+    Kept {
+        #[serde(rename = "read_at", with = "utc_text")]
+        at: u64,
+        said: String,
+    },
 }
 
 /// `seconds` since the Unix epoch as an RFC 3339 time in UTC, the civil
@@ -194,6 +289,40 @@ pub fn utc_seconds(text: &str) -> Option<u64> {
     // A day past its month's end counts on into the next; only a text
     // `utc` writes back the same is one.
     (utc(seconds) == text).then_some(seconds)
+}
+
+/// A moment counted in seconds since the Unix epoch, as JSON holds it: text
+/// in UTC, as [`utc`] writes it and [`utc_seconds`] reads it, in a field
+/// whose name ends in `_at`
+/// (a-recorded-time-is-rfc-3339-in-a-field-named-at). What is signed or
+/// stored keeps the form it has, and does not name this.
+pub mod utc_text {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(seconds: &u64, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&super::utc(*seconds))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u64, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        super::utc_seconds(&text)
+            .ok_or_else(|| serde::de::Error::custom(format!("`{text}` is no time in UTC")))
+    }
+
+    /// The same of a moment that may be none, which is null.
+    pub mod option {
+        use serde::Serializer;
+
+        pub fn serialize<S: Serializer>(
+            seconds: &Option<u64>,
+            serializer: S,
+        ) -> Result<S::Ok, S::Error> {
+            match seconds {
+                Some(seconds) => super::serialize(seconds, serializer),
+                None => serializer.serialize_none(),
+            }
+        }
+    }
 }
 
 /// The seam and the profile bound to it that answered.
@@ -283,12 +412,14 @@ pub enum Why {
     NotLanded { branch: Branch, revision: Revision },
     /// `branch` had not landed `revision` as the host's copy of the
     /// landing was last fetched, at `fetched`, in seconds since the Unix
-    /// epoch, because the landing's remote did not answer; asked again
+    /// epoch and `fetched_at` in its JSON, because the landing's remote did
+    /// not answer; asked again
     /// once it answers, it may have, so nothing of the repository is read
     /// at it now.
     NotLandedAsFetched {
         branch: Branch,
         revision: Revision,
+        #[serde(rename = "fetched_at", with = "utc_text")]
         fetched: u64,
     },
     /// The components `first` and `second` declare one name or one
@@ -1232,16 +1363,11 @@ fn said(f: &mut fmt::Formatter<'_>, said: &Option<String>) -> fmt::Result {
 
 impl fmt::Display for SeamError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.reason())?;
         match self {
-            SeamError::Absent(a) => write!(f, "{} holds no {}", a.source, a.what),
-            SeamError::Refused(r) => {
-                write!(f, "{} refused: {}", r.source, r.why)?;
-                said(f, &r.said)
-            }
-            SeamError::Unreadable(u) => {
-                write!(f, "{} could not read {}", u.source, u.what)?;
-                said(f, &u.said)
-            }
+            SeamError::Absent(_) => Ok(()),
+            SeamError::Refused(r) => said(f, &r.said),
+            SeamError::Unreadable(u) => said(f, &u.said),
         }
     }
 }
@@ -1251,7 +1377,7 @@ mod tests {
     use proptest::prelude::*;
 
     use super::*;
-    use crate::arbitrary;
+    use crate::{arbitrary, PushRefusal, SyncFailure};
 
     const WORDS: &str = "denied: tag \"v1\" is immutable\n\t\u{fc} \u{1f6ab} \\0 ";
 
@@ -1333,19 +1459,77 @@ mod tests {
             crate::round_trip(waits);
         }
 
-        /// An answer that is not one, as a program reads it, names which
-        /// of the three it is, with its reason beside it and no value.
+        /// An answer that is not one, as a program reads it, is one
+        /// object `error` with no `answer`: its kind, its message, which
+        /// holds the source's words whole, the commands that help, and the
+        /// reason's own members as they are written elsewhere
+        /// (every-tool-prints-an-error-in-one-json-form).
         #[test]
-        fn answer_json_names_each_answer_that_is_not_one(not in arbitrary::not()) {
-            let kind = match &not {
-                SeamError::Absent(_) => "absent",
-                SeamError::Refused(_) => "refused",
-                SeamError::Unreadable(_) => "unreadable",
+        fn error_form_json_holds_the_kind_the_message_the_commands_and_the_reason(
+            not in arbitrary::not(),
+        ) {
+            let (kind, said) = match &not {
+                SeamError::Absent(_) => ("absent", None),
+                SeamError::Refused(r) => ("refused", r.said.as_ref()),
+                SeamError::Unreadable(u) => ("unreadable", u.said.as_ref()),
             };
             let json = answer_json(&Err::<&str, _>(not.clone()));
-            prop_assert_eq!(&json["answer"], kind, "{}", json);
-            prop_assert_eq!(&json[kind], &serde_json::to_value(&not).unwrap()[kind], "{}", json);
-            prop_assert_eq!(json.as_object().unwrap().len(), 2, "{}", json);
+            prop_assert_eq!(json.as_object().unwrap().keys().collect::<Vec<_>>(), ["error"]);
+            let mut error = json["error"].as_object().unwrap().clone();
+            prop_assert_eq!(error.remove("kind"), Some(json!(kind)));
+            let message = error.remove("message").unwrap();
+            prop_assert_eq!(&message, &json!(not.message()));
+            if let Some(said) = said {
+                prop_assert!(message.as_str().unwrap().contains(said.as_str()), "{}", message);
+            }
+            prop_assert_eq!(error.remove("next"), Some(json!(not.next())));
+            let members = serde_json::to_value(&not).unwrap()[kind].clone();
+            prop_assert_eq!(Value::Object(error), members);
+        }
+
+        /// Each moment of a seam's answer is text in UTC under a name that
+        /// ends in `_at`, reads back to the same second, and is read from
+        /// no number (a-recorded-time-is-rfc-3339-in-a-field-named-at).
+        #[test]
+        fn time_form_of_each_seams_answer_is_text_that_reads_back(
+            at in arbitrary::moment(),
+            words in "\\PC{0,24}",
+        ) {
+            let kept = Read::Kept { at, said: words.clone() };
+            let failure = SyncFailure { words: words.clone(), at };
+            let refusal = PushRefusal { event: words.clone(), reason: words.clone(), since: at };
+            let fetched = Why::NotLandedAsFetched {
+                branch: Branch::new("main"),
+                revision: Revision::new("4f2a9c1"),
+                fetched: at,
+            };
+            let written = [
+                (serde_json::to_value(&kept).unwrap(), "/kept", "read_at"),
+                (serde_json::to_value(&failure).unwrap(), "", "failed_at"),
+                (serde_json::to_value(&refusal).unwrap(), "", "refused_at"),
+                (serde_json::to_value(&fetched).unwrap(), "/not_landed_as_fetched", "fetched_at"),
+            ];
+            for (json, holder, name) in written {
+                let pointer = format!("{holder}/{name}");
+                prop_assert_eq!(json.pointer(&pointer), Some(&json!(utc(at))), "{}", json);
+                for before in ["at", "since", "fetched"] {
+                    let before = json.pointer(&format!("{holder}/{before}"));
+                    prop_assert!(before.is_none(), "{}", json);
+                }
+                let mut number = json.clone();
+                *number.pointer_mut(&pointer).unwrap() = json!(at);
+                let unread = match name {
+                    "read_at" => serde_json::from_value::<Read>(number).is_err(),
+                    "failed_at" => serde_json::from_value::<SyncFailure>(number).is_err(),
+                    "refused_at" => serde_json::from_value::<PushRefusal>(number).is_err(),
+                    _ => serde_json::from_value::<Why>(number).is_err(),
+                };
+                prop_assert!(unread, "a number read as {}", name);
+            }
+            crate::round_trip(kept);
+            crate::round_trip(failure);
+            crate::round_trip(refusal);
+            crate::round_trip(fetched);
         }
 
         /// A moment reads back from the time in UTC it is written as, and
@@ -1365,6 +1549,136 @@ mod tests {
             if let Some(read) = utc_seconds(&text) {
                 prop_assert_eq!(utc(read), text);
             }
+        }
+    }
+
+    fn refused_by_store(said: Option<&str>, unrecorded: Option<&str>) -> SeamError {
+        SeamError::Refused(Refusal {
+            source: Source::new(Seam::Store, "fake"),
+            why: Why::Said,
+            said: said.map(Into::into),
+            unrecorded: unrecorded.map(Into::into),
+        })
+    }
+
+    /// The message of each kind is timber's reason, then the source's
+    /// words as they came on a line of their own.
+    #[test]
+    fn error_form_reason_is_timbers_words_then_the_sources() {
+        let store = Source::new(Seam::Store, "fake");
+        let absent = SeamError::absent(&store, "version 0.3.0");
+        assert_eq!(
+            absent.message(),
+            "the store (fake) holds no version 0.3.0",
+            "an absence has no words of its source"
+        );
+        assert_eq!(
+            SeamError::unreadable(&store, "the index", None).message(),
+            "the store (fake) could not read the index"
+        );
+        for said in [WORDS, "connection refused", "two\nlines", "ended\n"] {
+            assert_eq!(
+                SeamError::unreadable(&store, "the index", Some(said.into())).message(),
+                format!("the store (fake) could not read the index\n{said}")
+            );
+            assert_eq!(
+                refused_by_store(Some(said), None).message(),
+                format!("{}\n{said}", refused_by_store(None, None).message())
+            );
+        }
+    }
+
+    /// A refusal that the drive store could not record says so last, on a
+    /// line of its own whether or not the source's words end theirs.
+    #[test]
+    fn error_form_reason_says_last_that_a_refusal_was_not_recorded() {
+        let reason = refused_by_store(None, None).message();
+        let line = "the drive store did not record the refusal: disk full";
+        for (said, between) in [
+            (None, "\n"),
+            (Some("no"), "\nno\n"),
+            (Some("no\n"), "\nno\n"),
+        ] {
+            assert_eq!(
+                refused_by_store(said, Some("disk full")).message(),
+                format!("{reason}{between}{line}")
+            );
+        }
+        assert_eq!(
+            refused_by_store(Some("no"), Some("disk full")).message_under("  "),
+            format!("  {reason}\nno\n  {line}"),
+            "an indent stands before timber's own lines alone"
+        );
+    }
+
+    /// An error names the commands that help: the policy's where the policy
+    /// declares no such thing or says who may sign, status's where a
+    /// channel is elsewhere, and none for any other.
+    #[test]
+    fn error_form_reason_names_the_commands_that_help() {
+        let digest = || Digest::of(b"an index");
+        let signer = || SignerId::new("alice");
+        let policy = Source::new(Seam::Policy, BOUND);
+        let store = Source::new(Seam::Store, "fake");
+        let refused = |why| SeamError::refused(&policy, why, None);
+        for not in [
+            SeamError::absent(&policy, "channel stabel of repository at 4f2a9c1"),
+            refused(Why::NotApprover {
+                channel: stable(),
+                asker: signer(),
+                approvers: vec![],
+                waits: None,
+            }),
+            refused(Why::NoMember { channel: stable() }),
+            refused(Why::NoTeamMember {
+                channel: stable(),
+                teams: vec![],
+            }),
+            refused(Why::CountsForNoChannel {
+                signer: signer(),
+                waiting: vec![],
+            }),
+            refused(Why::SignedOther {
+                revision: Revision::new("4f2a9c1"),
+                names: acme(b"one"),
+                is: acme(b"another"),
+            }),
+        ] {
+            assert_eq!(not.next(), ["timber policy"], "{not}");
+        }
+        for why in [
+            Why::ChannelAt {
+                channel: stable(),
+                at: None,
+            },
+            Why::NotHead {
+                head: None,
+                promotion: digest(),
+            },
+            Why::NeverHeld {
+                channel: stable(),
+                bound_to: stable(),
+            },
+            Why::Desired {
+                channel: stable(),
+                head: digest(),
+                desired: digest(),
+            },
+        ] {
+            let not = refused(why);
+            assert_eq!(not.next(), ["timber status"], "{not}");
+        }
+        for not in [
+            SeamError::absent(&Source::new(Seam::Policy, "policy file"), "policy"),
+            SeamError::absent(&store, "version 0.3.0"),
+            SeamError::unreadable(&policy, "the policy", None),
+            refused(Why::Said),
+            refused(Why::NotLanded {
+                branch: Branch::new("main"),
+                revision: Revision::new("4f2a9c1"),
+            }),
+        ] {
+            assert!(not.next().is_empty(), "{not}");
         }
     }
 

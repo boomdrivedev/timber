@@ -202,7 +202,7 @@ pub enum Visibility {
 pub enum Unsaid {
     /// Whether anyone can read the repository is not known, so neither is
     /// whether its marks may stand where anyone reads them.
-    Visibility(SeamError),
+    Visibility(#[serde(serialize_with = "crate::one_error")] SeamError),
     /// The causes, or the marks of one's path, are more than an index
     /// names.
     TooMany,

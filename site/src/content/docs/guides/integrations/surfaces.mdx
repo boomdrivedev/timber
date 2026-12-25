@@ -164,9 +164,9 @@ installation carrying what runs its apply as `applied_by`, one key, `ci`,
 `runs`, and no `applied_by` where it names none. Each channel carries
 `followers_see`, the installations its followers see, and none where it
 names none. Each version published carries `runs` in the one answer
-form: a list of `installation`, `converged_at` and `at`, the moment of
-the apply that reported it, or the installations part's answer where it
-is not answered. Asking reaches no signer and no target and writes
+form: a list of `installation`, `converged_at` and `reported_at`, the
+moment of the apply that reported it, or the installations part's answer
+where it is not answered. Asking reaches no signer and no target and writes
 nothing but the host's copies (60).
 
 ## The pages
@@ -208,13 +208,14 @@ one JSON object on each line. Its first line, before anything is asked,
 names the protocol:
 
 ```json
-{"hello":"timber","protocol":9,"version":"0.51.0","managed":false}
+{"hello":"timber","protocol":10,"version":"0.51.0","managed":false,"tree":"9f1c…","built_by":"rustc 1.99.1 for aarch64-apple-darwin"}
 ```
 
-`version` is the timber that runs, empty where its installer named none,
-and `managed` says whether a service manager started it. The question is
-answered from protocol 8 on, so a tool asks it where `protocol` is 8 or
-later. It names a drive:
+`version` is the timber that runs, empty where its installer named none, and
+`managed` says whether a service manager started it. `tree` names the files
+that this timber was built from, and `built_by` the compiler and the system
+it was built for. The answer has the form below from protocol 10 on, so a
+tool asks the question where `protocol` is 10 or later. It names a drive:
 
 ```json
 {"question":"versions","drive":"d1"}
@@ -252,7 +253,7 @@ than one line here:
               "value": {
                 "version": "0.2.0",
                 "index": "sha256:7c1e…",
-                "moved_at": 1767225602
+                "moved_at": "2026-01-01T00:00:02Z"
               }
             }
           }
@@ -263,7 +264,7 @@ than one line here:
             "version": "0.2.0",
             "index": "sha256:7c1e…",
             "tag": "lib-v0.2.0",
-            "moves": [{ "channel": "next", "moved_at": 1767225602 }],
+            "moves": [{ "channel": "next", "moved_at": "2026-01-01T00:00:02Z" }],
             "notes": { "answer": "ok", "value": "## [0.2.0] - 2026-01-01\n…" },
             "breaking": { "answer": "ok", "value": true },
             "runs": {
@@ -271,8 +272,8 @@ than one line here:
               "value": [
                 {
                   "installation": "site",
-                  "converged_at": "2026-01-01T00:01:40Z",
-                  "at": 1767225700
+                  "converged_at": "2026-01-01T00:01:30Z",
+                  "reported_at": "2026-01-01T00:01:40Z"
                 }
               ]
             }
@@ -287,20 +288,20 @@ than one line here:
 | field | what it says |
 |---|---|
 | `repositories` | each repository that the drive's store records a publish or a move of, by name, or the one that the question names |
-| `read` | how the store was read: `"source"`, or `{"kept":{"at":…,"said":"…"}}` where the store is cut off from the cloud, with the moment it was last read from there and why |
+| `read` | how the store was read: `"source"`, or `{"kept":{"read_at":"…","said":"…"}}` where the store is cut off from the cloud, with the moment it was last read from there and why |
 | `channels` | each channel that has moved, with its component; one that nothing has moved yet is not in the list |
 | `head` | the version the channel is at, its index, and `moved_at`, when it moved there |
 | `versions` | each version, by component and then in version order |
 | `tag` | the version's tag, left out where the store holds no publish of the version |
 | `moves` | each move that brought a channel to the version, oldest first, so a version that a channel has left still says that the channel held it |
-| `notes` | the version's notes, as `timber status` gives them; `absent` where the version has none, and `unreadable` with the reason where they cannot be had |
-| `breaking` | whether the version breaks something, as its index says: `true` or `false`, `absent` where the index says nothing, and `unreadable` with the reason where the index could not be read |
-| `runs` | each installation that runs the version, when it converged, and when that was reported |
+| `notes` | the version's notes, as `timber status` gives them; an `error` of the kind `absent` where the version has none, and of the kind `unreadable` where they cannot be had |
+| `breaking` | whether the version breaks something, as its index says: `true` or `false`, or an `error` of the kind `absent` where the index says nothing, and of the kind `unreadable` where the index could not be read |
+| `runs` | each installation that runs the version, `converged_at`, when it converged, and `reported_at`, when that was reported |
 
 The heads come from the store alone. The notes and `runs` also need a
 checkout of the repository on this computer, which `timber status --page`,
 run in the checkout, names to the serving process. Without one, each of
-them is `unreadable` and says so. `breaking` needs that checkout too, and
+them is an `error` of the kind `unreadable` that says so. `breaking` needs that checkout too, and
 the store that the version was published to, since the word is in the
 version's index there.
 
@@ -310,8 +311,8 @@ What a tool does with `breaking`:
 |---|---|---|
 | `ok` with `true` | a commit of the version holds a breaking change | treats the version as it treats a new major version |
 | `ok` with `false` | no commit of the version holds one | goes by the version's number |
-| `absent` | the index was published before indexes said this | goes by the version's number, and knows that nobody said no |
-| `unreadable` | the store did not answer, or there is no checkout here, or the time ran out | takes the version as not read, and asks again later |
+| an `error`, `absent` | the index was published before indexes said this | goes by the version's number, and knows that nobody said no |
+| an `error`, `unreadable` | the store did not answer, or there is no checkout here, or the time ran out | takes the version as not read, and asks again later |
 
 timber reads each version's index once and keeps it while the serving
 process runs. In one answer it starts reads for up to 20 seconds, the
@@ -323,14 +324,30 @@ An answer can gain a field with no change of `protocol`, so a tool passes
 over a field that it does not know. An answer with no `breaking` comes from
 an older timber, and says nothing of a break.
 
-Each moment is in seconds since the Unix epoch, but `converged_at`, which
-is the time as the installation's target says it.
+Each time is text in UTC, in a field whose name ends in `_at`.
+`converged_at` is the time as the installation's target says it.
 
 The answer, and each `head`, `notes`, `breaking` and `runs` in it, is in
-the one answer form: `ok` with its `value`, or `absent`, `refused` or
-`unreadable`, each with the source's words under its own name. One inside
-that is not `ok` leaves the rest of the answer as it is. Where the whole
-answer is not `ok`, take the drive, or the repository, as not read, and
+one form: `"answer": "ok"` with its `value`, or one object `error` and no
+`answer`. An `error` says its `kind`, `absent`, `refused` or `unreadable`,
+the reason in `message`, and in `next` the commands that help, as
+[Errors and exit codes](/reference/errors/) says:
+
+```json
+{
+  "error": {
+    "kind": "unreadable",
+    "message": "the drive store (bound) could not read the notes of lib 0.1.0\nthe store holds no publish of lib 0.1.0",
+    "next": [],
+    "source": { "seam": "drive_store", "profile": "bound" },
+    "what": "the notes of lib 0.1.0",
+    "said": "the store holds no publish of lib 0.1.0"
+  }
+}
+```
+
+An `error` inside the answer leaves the rest of the answer as it is. Where
+the whole answer is an `error`, take the drive, or the repository, as not read, and
 ask again later: an event that this computer does not hold yet is
 answered so, naming the event, the store and the last event that it
 holds.

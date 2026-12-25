@@ -18,8 +18,10 @@
         "index": "sha256:40eec86999ea80d21472d12d6c9b995401c48f79631044ab02c4d59286bc1e57"
       },
       {
-        "answer": "absent",
-        "absent": {
+        "error": {
+          "kind": "absent",
+          "message": "the store (bound) holds no the index sha256:4b9bac0ef357200840d4a39069ae3daae2b9da5063a454c13e7e20cc8851ec68",
+          "next": [],
           "source": {
             "seam": "store",
             "profile": "bound"

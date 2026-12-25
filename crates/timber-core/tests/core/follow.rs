@@ -103,7 +103,7 @@ pub(crate) struct Two {
 /// gate's acceptance; `stable` promoted by the gate and asked for by
 /// `desk`; `srv` declared at the head, following `stable`; and the host's
 /// signer holding the gate's identity, signing in a run on `main`.
-fn two() -> Two {
+pub(crate) fn two() -> Two {
     two_built(GATE)
 }
 
@@ -178,7 +178,7 @@ fn two_built_as(second_by: &str, name: &str) -> Two {
 }
 
 /// `name` declared at the head, following `stable`, with no target.
-fn declares(world: &World, name: &str) {
+pub(crate) fn declares(world: &World, name: &str) {
     world.fakes.policy.declares_at(
         &world.head,
         DeclaredInstallation {
@@ -352,7 +352,7 @@ pub(crate) fn report(
 }
 
 /// The policy's move on the installations' reports, asked at `at`.
-fn followed(world: &World, at: u64) -> SeamResult<Follows> {
+pub(crate) fn followed(world: &World, at: u64) -> SeamResult<Follows> {
     followed_over(world, &world.fakes.seams(), at)
 }
 
@@ -821,7 +821,7 @@ fn each_channel_and_each_held_report_is_in_the_one_form_naming_it() {
     assert_eq!(reports[0]["answer"], "ok");
     assert_eq!(reports[0]["value"]["claim"], json!(us.claim));
     assert_eq!(reports[1]["installation"], "asia");
-    assert_eq!(reports[1]["answer"], "absent");
+    assert_eq!(reports[1]["error"]["kind"], "absent");
 }
 
 #[test]

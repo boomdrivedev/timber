@@ -2,14 +2,14 @@
   "answer": "ok",
   "value": {
     "branch": "main",
-    "asked_at": 1793000100,
+    "asked_at": "2026-10-26T07:35:00Z",
     "channels": {
       "answer": "ok",
       "value": {
         "revision": "1111111111111111111111111111111111111111",
         "landing": {
           "kept": {
-            "at": 1793000040,
+            "read_at": "2026-10-26T07:34:00Z",
             "said": "fatal: unable to access 'https://example.com/agentplot/alpha.git/': Could not resolve host: example.com"
           }
         },
@@ -45,7 +45,7 @@
                       "sha256:8888888888888888888888888888888888888888888888888888888888888888"
                     ]
                   },
-                  "at": 1793000001
+                  "moved_at": "2026-10-26T07:33:21Z"
                 },
                 "chain": [
                   [
@@ -67,7 +67,7 @@
                           "sha256:7777777777777777777777777777777777777777777777777777777777777777"
                         ]
                       },
-                      "at": 1793000000
+                      "moved_at": "2026-10-26T07:33:20Z"
                     }
                   ],
                   [
@@ -92,7 +92,7 @@
                           "sha256:8888888888888888888888888888888888888888888888888888888888888888"
                         ]
                       },
-                      "at": 1793000001
+                      "moved_at": "2026-10-26T07:33:21Z"
                     }
                   ]
                 ],
@@ -104,8 +104,10 @@
                 "version": "1.1.0",
                 "index": "sha256:9999999999999999999999999999999999999999999999999999999999999999",
                 "notes": {
-                  "answer": "refused",
-                  "refused": {
+                  "error": {
+                    "kind": "refused",
+                    "message": "the landing (branch, origin) refused: main has not landed 2222222222222222222222222222222222222222",
+                    "next": [],
                     "source": {
                       "seam": "landing",
                       "profile": "branch, origin"
@@ -137,8 +139,10 @@
             },
             "policy": "manual",
             "at": {
-              "answer": "refused",
-              "refused": {
+              "error": {
+                "kind": "refused",
+                "message": "the drive store (drive, timber_local) refused: the chain forks: sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc, sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd each name sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb as their predecessor\nerror: two claims name one predecessor\n\tsee the drive store's \u001b[31mlog\u001b[0m\n",
+                "next": [],
                 "source": {
                   "seam": "drive_store",
                   "profile": "drive, timber_local"
@@ -170,7 +174,7 @@
                 "state": "empty",
                 "read": {
                   "kept": {
-                    "at": 1793000030,
+                    "read_at": "2026-10-26T07:33:50Z",
                     "said": "fatal: could not read from remote repository."
                   }
                 }
@@ -185,8 +189,10 @@
             },
             "policy": "auto",
             "at": {
-              "answer": "absent",
-              "absent": {
+              "error": {
+                "kind": "absent",
+                "message": "the drive store (drive, timber_local) holds no chain of app/nightly",
+                "next": [],
                 "source": {
                   "seam": "drive_store",
                   "profile": "drive, timber_local"
@@ -203,8 +209,10 @@
             },
             "policy": "manual",
             "at": {
-              "answer": "unreadable",
-              "unreadable": {
+              "error": {
+                "kind": "unreadable",
+                "message": "the drive store (drive, timber_local) could not read chain of app/canary\nfatal: unable to access 'origin': Could not resolve host",
+                "next": [],
                 "source": {
                   "seam": "drive_store",
                   "profile": "drive, timber_local"
@@ -229,7 +237,7 @@
         "push_refusal": {
           "event": "v1.Refused",
           "reason": "the event is past the size the cloud takes\nfor one event",
-          "since": 1793000000
+          "refused_at": "2026-10-26T07:33:20Z"
         }
       }
     },
@@ -248,8 +256,10 @@
             "waits": false,
             "approvers": [],
             "should": {
-              "answer": "refused",
-              "refused": {
+              "error": {
+                "kind": "refused",
+                "message": "the drive store (drive, timber_local) refused: the chain forks: sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc, sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd each name sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb as their predecessor\nerror: two claims name one predecessor\n\tsee the drive store's \u001b[31mlog\u001b[0m\n",
+                "next": [],
                 "source": {
                   "seam": "drive_store",
                   "profile": "drive, timber_local"
@@ -267,8 +277,10 @@
               }
             },
             "runs": {
-              "answer": "refused",
-              "refused": {
+              "error": {
+                "kind": "refused",
+                "message": "the drive store (drive, timber_local) refused: the chain forks: sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc, sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd each name sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb as their predecessor\nerror: two claims name one predecessor\n\tsee the drive store's \u001b[31mlog\u001b[0m\n",
+                "next": [],
                 "source": {
                   "seam": "drive_store",
                   "profile": "drive, timber_local"
@@ -286,8 +298,10 @@
               }
             },
             "state": {
-              "answer": "refused",
-              "refused": {
+              "error": {
+                "kind": "refused",
+                "message": "the drive store (drive, timber_local) refused: the chain forks: sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc, sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd each name sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb as their predecessor\nerror: two claims name one predecessor\n\tsee the drive store's \u001b[31mlog\u001b[0m\n",
+                "next": [],
                 "source": {
                   "seam": "drive_store",
                   "profile": "drive, timber_local"
@@ -320,8 +334,10 @@
               }
             },
             "runs": {
-              "answer": "absent",
-              "absent": {
+              "error": {
+                "kind": "absent",
+                "message": "the store (bound) holds no a counted report of installation web of app",
+                "next": [],
                 "source": {
                   "seam": "store",
                   "profile": "bound"
@@ -330,8 +346,10 @@
               }
             },
             "state": {
-              "answer": "absent",
-              "absent": {
+              "error": {
+                "kind": "absent",
+                "message": "the store (bound) holds no a counted report of installation web of app",
+                "next": [],
                 "source": {
                   "seam": "store",
                   "profile": "bound"
@@ -396,8 +414,10 @@
                   "profile": "layout /srv/layout"
                 },
                 "notes": {
-                  "answer": "unreadable",
-                  "unreadable": {
+                  "error": {
+                    "kind": "unreadable",
+                    "message": "the history (git, local) could not read commit 4444444444444444444444444444444444444444\nfatal: bad object 4444444444444444444444444444444444444444",
+                    "next": [],
                     "source": {
                       "seam": "history",
                       "profile": "git, local"

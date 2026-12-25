@@ -204,7 +204,10 @@ pub struct Said {
 pub struct Taken {
     #[serde(flatten)]
     pub takes: Takes,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        serialize_with = "crate::an_error",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub unread: Option<SeamError>,
 }
 
@@ -212,6 +215,7 @@ pub struct Taken {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Unmerged {
     pub revision: Revision,
+    #[serde(serialize_with = "crate::one_error")]
     pub why: SeamError,
 }
 

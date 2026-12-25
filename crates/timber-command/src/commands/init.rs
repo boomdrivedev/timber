@@ -57,10 +57,13 @@ impl InitArgs {
     }
 }
 
+/// The branch the workflow runs on where `--branch` names none.
+const BRANCH: &str = "main";
+
 #[derive(Debug, Args)]
 pub struct ActionsArgs {
     /// The branch whose pushes the workflow runs on.
-    #[arg(long, default_value = "main")]
+    #[arg(long, default_value = BRANCH)]
     pub branch: String,
     /// Write timber's file over one that differs.
     #[arg(long)]
@@ -114,9 +117,9 @@ fn run_actions(
 ) -> i32 {
     let done = ask(args, binding, at);
     let _ = if args.json {
-        json_of(out, &done)
+        json_of(out, args, &done)
     } else {
-        text(out, &done)
+        text(out, args, &done)
     };
     match &done {
         Ok(Done::Answered(_)) => render::OK,
@@ -175,10 +178,23 @@ fn write(path: &Path, bytes: &[u8]) -> SeamResult<()> {
     wrote.map_err(|e| SeamError::unreadable(&checkout(), WORKFLOW, Some(e.to_string())))
 }
 
+/// The command that writes over a file left, as a person types it: the
+/// branch asked for is named in it, since it alone of the options changes
+/// the file that timber writes. The equals sign has a name that starts with
+/// a dash read as the branch and not as an option.
+fn forced(args: &ActionsArgs) -> String {
+    if args.branch == BRANCH {
+        return "timber init actions --force".into();
+    }
+    let branch = shlex::try_quote(&args.branch).expect("an argument holds no NUL");
+    format!("timber init actions --branch={branch} --force")
+}
+
 /// The words of a file left because it differs.
-fn left_words(differs: &Differs) -> String {
+fn left_words(args: &ActionsArgs, differs: &Differs) -> String {
     format!(
-        "left {WORKFLOW} as it is: {differs}; timber init actions --force writes timber's file in its place"
+        "left {WORKFLOW} as it is: {differs}; {} writes timber's file in its place",
+        forced(args)
     )
 }
 
@@ -222,7 +238,7 @@ fn installation_words(installation: &WorkflowInstallation) -> String {
 /// applied in CI with the keys its place holds; a file
 /// left because it differs, naming its line; or the answer that was not
 /// one, with the source's own words.
-fn text(out: &mut dyn Write, done: &SeamResult<Done>) -> io::Result<()> {
+fn text(out: &mut dyn Write, args: &ActionsArgs, done: &SeamResult<Done>) -> io::Result<()> {
     match done {
         Ok(Done::Answered(made)) => {
             let did = if made.written {
@@ -236,21 +252,26 @@ fn text(out: &mut dyn Write, done: &SeamResult<Done>) -> io::Result<()> {
             }
             Ok(())
         }
-        Ok(Done::Left(differs)) => writeln!(out, "{}", left_words(differs)),
+        Ok(Done::Left(differs)) => writeln!(out, "{}", left_words(args, differs)),
         Err(not) => render::not(out, "", not),
     }
 }
 
 /// What the command did as one JSON document: the answer in the core's
-/// one form, a file left a refusal with its words, beside which `left`
-/// names the path, the line, what it holds and what timber writes there.
-fn json_of(out: &mut dyn Write, done: &SeamResult<Done>) -> io::Result<()> {
+/// one form, a file left a refusal with its words as the message, the
+/// command that writes it over as what helps, and `left`, which names the
+/// path, the line, what it holds and what timber writes there.
+fn json_of(out: &mut dyn Write, args: &ActionsArgs, done: &SeamResult<Done>) -> io::Result<()> {
     let value: Value = match done {
         Ok(Done::Answered(made)) => answer_json::<&Initialized>(&Ok(made)),
         Ok(Done::Left(differs)) => {
-            let refused = SeamError::refused(&checkout(), Why::Said, Some(left_words(differs)));
+            let words = left_words(args, differs);
+            let refused = SeamError::refused(&checkout(), Why::Said, Some(words.clone()));
             let mut value = answer_json::<()>(&Err(refused));
-            value["left"] = json!({
+            let error = &mut value["error"];
+            error["message"] = json!(words);
+            error["next"] = json!([forced(args)]);
+            error["left"] = json!({
                 "path": WORKFLOW,
                 "line": differs.line,
                 "holds": differs.had,

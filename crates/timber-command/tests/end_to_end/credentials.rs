@@ -337,7 +337,7 @@ impl World {
         let (code, answered) = self.apply("live", variables);
         let said = answered.to_string();
         assert_ne!(code, Some(0), "{said}");
-        assert_eq!(answered["answer"], answer, "{said}");
+        assert_eq!(answered["error"]["kind"], answer, "{said}");
         for name in names {
             assert!(said.contains(name), "no {name} in {said}");
         }

@@ -27,8 +27,9 @@
 //! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
 
 use serde::{Serialize, Serializer};
+use serde_json::{json, Value};
 use timber_seams::{
-    channel_name, Act, Asker, Audience, Branch, Cause, Chain, ChannelId, ChannelName, Claim,
+    channel_name, utc, Act, Asker, Audience, Branch, Cause, Chain, ChannelId, ChannelName, Claim,
     ClaimKind, Component, ComponentName, DeclaredChannel, Digest, DriveStore, Envelope, Moved,
     Read, Required, RequiredClaim, Revision, Satisfied, Seam, SeamError, SeamResult, Seams,
     SignerId, Source, UnknownKey, Version, Why, IN_TOTO,
@@ -93,6 +94,7 @@ pub enum Asked {
         from: Option<Moved>,
         predecessor: Option<Digest>,
         policy: Satisfied,
+        #[serde(serialize_with = "one_promotion")]
         promotion: Promotion,
         statement: Statement,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -207,7 +209,9 @@ pub enum Channel {
         read: Read,
     },
     At {
+        #[serde(serialize_with = "one_promotion")]
         head: Promotion,
+        #[serde(serialize_with = "each_promotion")]
         chain: Vec<(Digest, Promotion)>,
         read: Read,
     },
@@ -219,6 +223,42 @@ fn one_answer<S: Serializer>(
     serializer: S,
 ) -> Result<S::Ok, S::Error> {
     answer_json(answer).serialize(serializer)
+}
+
+/// A promotion as an answer shows it: the claim's body, which is signed
+/// with its moment `at` in seconds, with that moment as text in UTC under
+/// `moved_at` in its place.
+fn promotion_json(promotion: &Promotion) -> Value {
+    timed(json!(promotion), "moved_at", promotion.at)
+}
+
+fn one_promotion<S: Serializer>(promotion: &Promotion, serializer: S) -> Result<S::Ok, S::Error> {
+    promotion_json(promotion).serialize(serializer)
+}
+
+/// Each promotion of a chain beside its claim's digest.
+fn each_promotion<S: Serializer>(
+    chain: &[(Digest, Promotion)],
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.collect_seq(
+        chain
+            .iter()
+            .map(|(claim, promotion)| (claim, promotion_json(promotion))),
+    )
+}
+
+/// `body`, a signed claim's body as JSON, as an answer shows it: its own
+/// moment `at`, in seconds since the Unix epoch, taken out, and `at` given
+/// as text in UTC under `name`
+/// (a-recorded-time-is-rfc-3339-in-a-field-named-at). What is signed keeps
+/// its form.
+pub(crate) fn timed(mut body: Value, name: &str, at: u64) -> Value {
+    if let Value::Object(members) = &mut body {
+        members.remove("at");
+        members.insert(name.into(), Value::String(utc(at)));
+    }
+    body
 }
 
 fn drive_store_source() -> Source {

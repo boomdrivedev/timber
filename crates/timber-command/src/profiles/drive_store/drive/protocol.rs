@@ -43,14 +43,19 @@ pub const SOCKET: &str = "drive-store.sock";
 /// the-service-manager-starts-each-resident). The forms of the `hello`, of
 /// that ask and of the last line stay in each later version, so a timber of
 /// any version from 9 reads them of another.
+/// Version 10 gives an error of an answer to a question as one object
+/// `error` (every-tool-prints-an-error-in-one-json-form), and each time of an
+/// answer as text in UTC, in a field whose name ends in `_at`
+/// (a-recorded-time-is-rfc-3339-in-a-field-named-at), neither of which a
+/// command of an earlier version can read.
 ///
 /// A command speaks its own version alone. A question's form stays in each
 /// later version, so another tool asks it of any serving process whose
-/// `hello` names 8 or later. An answer to a question can gain a field within
+/// `hello` names 10 or later. An answer to a question can gain a field within
 /// a version, and loses and changes none, so an asker passes over a field
 /// that it does not know, and one that the process does not give yet says
 /// nothing.
-pub const PROTOCOL: u32 = 9;
+pub const PROTOCOL: u32 = 10;
 
 /// The first version of the protocol that takes [`TakeOver`].
 pub const TAKES_OVER: u32 = 9;
@@ -242,21 +247,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_hello_names_protocol_9_its_version_who_started_it_and_its_build() {
+    fn the_hello_names_protocol_10_its_version_who_started_it_and_its_build() {
         let line = |hello| serde_json::to_string(&hello).unwrap();
         assert_eq!(
             line(Hello::of("0.51.0", true)),
-            r#"{"hello":"timber","protocol":9,"version":"0.51.0","managed":true,"tree":"unknown","built_by":"unknown"}"#
+            r#"{"hello":"timber","protocol":10,"version":"0.51.0","managed":true,"tree":"unknown","built_by":"unknown"}"#
         );
         assert_eq!(
             line(Hello::of("", false)),
-            r#"{"hello":"timber","protocol":9,"version":"","managed":false,"tree":"unknown","built_by":"unknown"}"#
+            r#"{"hello":"timber","protocol":10,"version":"","managed":false,"tree":"unknown","built_by":"unknown"}"#
         );
     }
 
     #[test]
     fn a_hello_that_gives_less_reads_with_the_rest_empty() {
-        for protocol in [7, 8, 9] {
+        for protocol in [7, 8, 9, 10] {
             let line = format!(r#"{{"hello":"timber","protocol":{protocol}}}"#);
             let hello: Hello = serde_json::from_str(&line).unwrap();
             assert_eq!(

@@ -1,5 +1,7 @@
 // The faults of one built page of the site, read by Bun's HTMLRewriter:
 //
+// - errors: the page of the errors whose tables lack a row of one of the
+//   three kinds with its exit code, or of one of the five exit codes;
 // - address: a canonical link outside https://timber.dev/, an href or src
 //   under /timber/, or the site's old address;
 // - header: a header without Pricing, then Sign up, at the cloud's addresses;
@@ -80,6 +82,12 @@ const questions = [
   { name: "cloud", answers: ["yes", "no"] },
 ];
 
+// The page that lists each kind of error with its exit code, and then each
+// exit code (every-tool-prints-an-error-in-one-json-form).
+const errorsPage = "reference/errors/index.html";
+const kinds = { absent: "4", refused: "1", unreadable: "3" };
+const codes = ["0", "1", "2", "3", "4"];
+
 // A heading's or a link's words: entities read, spaces collapsed.
 const wordsOf = (text) => decode(text).replace(/\s+/g, " ").trim();
 
@@ -108,6 +116,8 @@ export function faults(path, html) {
   const h2s = [];
   const routed = [];
   const radios = [];
+  const rows = [];
+  let cell = null;
   let route = null;
   let heading = null;
   let headerCount = 0;
@@ -179,6 +189,21 @@ export function faults(path, html) {
         radios.push({ name: el.getAttribute("name"), value: el.getAttribute("value") });
       },
     })
+    .on("tr", {
+      element() {
+        rows.push([]);
+      },
+    })
+    .on("tr > td", {
+      element(el) {
+        cell = { text: "" };
+        const open = cell;
+        el.onEndTag(() => {
+          rows.at(-1).push(wordsOf(open.text));
+          cell = null;
+        });
+      },
+    })
     .on("h1", { element: title(h1s) })
     .on("h2", { element: title(h2s) })
     .on(notWords, {
@@ -194,6 +219,7 @@ export function faults(path, html) {
       text(chunk) {
         if (link) link.text += chunk.text;
         if (heading) heading.text += chunk.text;
+        if (cell) cell.text += chunk.text;
         if (!hidden) words += chunk.text;
       },
     })
@@ -254,6 +280,18 @@ export function faults(path, html) {
           "routes",
           `a start page whose question ${name} lacks the answers ${lacking.join(", ")}`,
         );
+      }
+    }
+  }
+  if (path === errorsPage) {
+    for (const [kind, code] of Object.entries(kinds)) {
+      if (!rows.some((row) => row[0] === kind && row.at(-1) === code)) {
+        fault("errors", `tables that hold no row of the kind ${kind} with its exit code, ${code}`);
+      }
+    }
+    for (const code of codes) {
+      if (!rows.some((row) => row[0] === code)) {
+        fault("errors", `tables that hold no row of the exit code ${code}`);
       }
     }
   }

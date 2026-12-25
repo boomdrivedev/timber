@@ -1,5 +1,6 @@
 //! The policy command's main path over the policy file read with git, and
-//! the built binary naming its revision and its build. Each command's
+//! the built binary naming its revision and its build and printing its usage
+//! as text. Each command's
 //! answers asked through `run` over the fakes are the unit tests'
 //! (`src/commands/command_line.rs`), each refusal of the host's bindings
 //! file one case of its table (`src/bindings/wrong/`), and every other
@@ -274,6 +275,22 @@ fn the_binary_names_its_tree_and_its_build() {
     );
 }
 
+// Requirement: A command line that does not read prints its usage as text
+
+#[test]
+fn error_form_usage_is_text_with_json() {
+    let out = Command::new(crate::program::timber())
+        .args(["status", "--json", "--colour"])
+        .output()
+        .unwrap();
+    let said = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(out.status.code(), Some(2), "{said}");
+    assert!(out.stdout.is_empty(), "{:?}", out.stdout);
+    assert!(said.contains("--colour"), "{said}");
+    assert!(said.contains("Usage: timber status"), "{said}");
+    assert!(serde_json::from_str::<Value>(&said).is_err(), "{said}");
+}
+
 /// The identity the host of the test below publishes as.
 const PUBLISHER: &str = "publisher";
 
@@ -375,7 +392,7 @@ fn verify_names_a_listing_that_no_bound_profile_reads() {
 
     let (code, verified) = timber(&["verify", version, "--json"]);
     assert_eq!(code, Some(3), "{verified}");
-    assert_eq!(verified["answer"], "unreadable", "{verified}");
+    assert_eq!(verified["error"]["kind"], "unreadable", "{verified}");
     let words = verified.to_string();
     assert!(words.contains("hello"), "{verified}");
     assert!(words.contains("signer x"), "{verified}");

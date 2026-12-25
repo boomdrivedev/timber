@@ -26,8 +26,10 @@
         }
       },
       {
-        "answer": "unreadable",
-        "unreadable": {
+        "error": {
+          "kind": "unreadable",
+          "message": "the host (timber_d1.json) could not read the export's document timber_d1.json\nexpected ident at line 1 column 2",
+          "next": [],
           "source": {
             "seam": "host",
             "profile": "timber_d1.json"

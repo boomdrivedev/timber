@@ -55,7 +55,7 @@ fn no_example_counts_under_the_public_good_instance() {
         let records = fs::read_to_string(case.join("records.json")).unwrap();
         let answer = timber_verify::module::moves(&records, "", "2026-12-22T00:00:00Z");
         let answer: serde_json::Value = serde_json::from_str(&answer).unwrap();
-        let why = &answer["refused"]["why"]["record_signer"]["record"];
+        let why = &answer["error"]["why"]["record_signer"]["record"];
         assert!(why.is_string(), "{}: {answer}", case.display());
     }
 }

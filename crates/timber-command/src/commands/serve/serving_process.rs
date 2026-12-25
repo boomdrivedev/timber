@@ -407,7 +407,11 @@ fn a_named_repositorys_json_is_its_status_answer_in_its_checkout() {
     world.promote("stable", &["0.1.0", "0.2.0"]);
     let (status, served) = world.json(&format!("{}/status.json", repository.path()));
     assert_eq!(status, 200, "{served}");
-    assert_eq!(served["value"]["asked_at"], MOMENT, "{served}");
+    assert_eq!(
+        served["value"]["asked_at"],
+        crate::render::utc(MOMENT),
+        "{served}"
+    );
     let printed = world.status();
     assert_eq!(unasked(served.clone()), unasked(printed));
     let channels = &served["value"]["channels"]["value"]["channels"];
@@ -543,7 +547,9 @@ fn the_page_and_its_json_say_the_landing_was_read_as_last_fetched_as_the_command
     let (status, served) = world.json(&format!("{}/status.json", repository.path()));
     assert_eq!(status, 200, "{served}");
     let kept = &served["value"]["channels"]["value"]["landing"]["kept"];
-    let at = kept["at"].as_u64().unwrap_or_else(|| panic!("{served}"));
+    let at = kept["read_at"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{served}"));
     let said = kept["said"].as_str().unwrap();
     assert!(
         said.contains("does not appear to be a git repository"),
@@ -555,7 +561,7 @@ fn the_page_and_its_json_say_the_landing_was_read_as_last_fetched_as_the_command
     assert!(
         page.contains(&format!(
             "<p>landing: as last fetched {}</p>\n<pre>{}</pre>",
-            crate::render::utc(at),
+            at,
             escape(said)
         )),
         "{page}"
@@ -602,8 +608,8 @@ fn the_changelog_beside_the_channel_shows_each_promotions_notes_escaped_or_why_t
     let text = notes[0]["notes"]["value"].as_str().unwrap();
     assert!(text.contains("<b>the</b> page & its notes"), "{text}");
     assert_eq!(notes[1]["version"], "0.2.0", "{served}");
-    assert_eq!(notes[1]["notes"]["answer"], "unreadable", "{served}");
-    let said = notes[1]["notes"]["unreadable"]["said"].as_str().unwrap();
+    assert_eq!(notes[1]["notes"]["error"]["kind"], "unreadable", "{served}");
+    let said = notes[1]["notes"]["error"]["said"].as_str().unwrap();
     assert!(said.contains("no tag v0.2.0"), "{said}");
 
     let (status, page) = world.get(&format!("{}/status", repository.path()));
@@ -690,8 +696,8 @@ fn a_repository_none_named_is_404_with_its_absent_answer() {
     world.named();
     let (status, served) = world.json("/agentplot/timber/status.json");
     assert_eq!(status, 404, "{served}");
-    assert_eq!(served["answer"], "absent", "{served}");
-    let what = served["absent"]["what"].as_str().unwrap();
+    assert_eq!(served["error"]["kind"], "absent", "{served}");
+    let what = served["error"]["what"].as_str().unwrap();
     assert!(what.contains("agentplot/timber"), "{what}");
     assert!(what.contains("has named it"), "{what}");
     let (status, page) = world.get("/agentplot/timber/status");
@@ -932,7 +938,11 @@ fn two_repositories_named_are_answered_together_at_the_root() {
     let served: Value = serde_json::from_slice(&response.body).unwrap();
     assert_eq!(response.status, 200, "{served}");
     assert_eq!(served["answer"], "ok", "{served}");
-    assert_eq!(served["value"]["asked_at"], MOMENT, "{served}");
+    assert_eq!(
+        served["value"]["asked_at"],
+        crate::render::utc(MOMENT),
+        "{served}"
+    );
     let rows = served["value"]["repositories"].as_array().unwrap();
     assert_eq!(rows.len(), 2, "{served}");
     assert_eq!(rows[0], first.row(&one));
@@ -968,8 +978,8 @@ fn a_row_whose_checkout_is_gone_is_unreadable_naming_the_path_beside_the_other()
     assert_eq!(status, 200, "{served}");
     let rows = &served["value"]["repositories"];
     assert_eq!(rows[0]["answer"], "ok", "{served}");
-    assert_eq!(rows[1]["answer"], "unreadable", "{served}");
-    let what = rows[1]["unreadable"]["what"].as_str().unwrap();
+    assert_eq!(rows[1]["error"]["kind"], "unreadable", "{served}");
+    let what = rows[1]["error"]["what"].as_str().unwrap();
     assert!(what.contains(&gone.display().to_string()), "{what}");
     let (_, page) = first.get("/");
     assert!(page.contains("href=\"/a/one/status\""), "{page}");
@@ -998,8 +1008,8 @@ fn a_file_of_repositories_that_does_not_parse_is_the_roots_unreadable_answer() {
     .unwrap();
     let (status, served) = world.json("/status.json");
     assert_eq!(status, 500, "{served}");
-    assert_eq!(served["answer"], "unreadable", "{served}");
-    let said = served["unreadable"]["said"].as_str().unwrap();
+    assert_eq!(served["error"]["kind"], "unreadable", "{served}");
+    let said = served["error"]["said"].as_str().unwrap();
     assert!(said.contains("TOML parse error"), "{said}");
     let (status, page) = world.get("/");
     assert_eq!(status, 500);
