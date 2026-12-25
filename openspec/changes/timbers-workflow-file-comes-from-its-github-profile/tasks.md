@@ -2,9 +2,10 @@
 
 Each check runs as
 `sluice exec bolt/timbers-core-names-no-github-in-its-workflow -- <command>`,
-but `git` and `grep`, which run as written, and 4.5, which names its own. A `test-files` task is `cargo test` narrowed to the
-tests named after `--`. Each new test is named for its scenario. No task
-accepts a snapshot anew but 1.1.
+but `git` and `grep`, which run as written, and 4.5, which names its own.
+A `test-files` task is `cargo test` narrowed to the tests named after `--`.
+Each new test is named for its scenario. No task accepts a snapshot anew but
+1.1.
 
 ## 1. Record the workflow's bytes
 
@@ -30,4 +31,4 @@ accepts a snapshot anew but 1.1.
 - [x] 4.2 Hold that the command writes the profile's text and the check reads the same one, by a test `init_actions_and_the_check_read_one_text` in `crates/timber-command/src/commands/check.rs`'s tests, for the scenario "The command and the check read one text": it runs `timber init actions` over the fakes' seams with the scratch folder's `PolicyFile` as the policy, and then the check. Checks: `moon run command:test-files -- --lib init_actions` and `moon run command:test-files -- --lib commands::check::workflows::timber_yml` each pass.
 - [x] 4.3 Run the built binary's own test of the command, which holds the written file, actionlint's pass and the file left on a second run, and change nothing in it. Check: `moon run command:test-files -- --features tools --test end_to_end init_actions::` passes, and `git diff --stat 84d49ec5f -- crates/timber-command/tests/end_to_end/init_actions.rs .github/workflows/timber.yml` prints nothing.
 - [x] 4.4 Rewrite the module docs of `crates/timber-core/src/actions.rs` and its row in the table of `crates/timber-core/src/lib.rs` for what it gives now, and write the profile's docs with the claims that bind the text, moved from the core's. Add the core's test `actions_names_no_github` by design decision 6. Checks: `moon run core:test-files -- --test core actions_names_no_github` passes, and `grep -in github crates/timber-core/src/actions.rs` prints nothing.
-- [ ] 4.5 With everything committed, run the whole gate once. Check: `sluice exec bolt/timbers-core-names-no-github-in-its-workflow`, with no command after it, passes.
+- [x] 4.5 With everything committed, run the whole gate once. Check: `sluice exec bolt/timbers-core-names-no-github-in-its-workflow`, with no command after it, passes.
