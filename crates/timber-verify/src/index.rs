@@ -82,7 +82,7 @@ pub struct Names {
 }
 
 impl Names {
-    /// The names of before, which timber writes.
+    /// The names of before, which timber reads and never writes.
     pub const BEFORE: Names = Names {
         index: "application/vnd.agentplot.timber.index",
         artifact: ("application/vnd.agentplot.timber.artifact.", ""),
@@ -102,7 +102,7 @@ impl Names {
         store_name: "io.github.agentplot.timber.store-name",
     };
 
-    /// The names that stay, which timber reads.
+    /// The names that stay, which timber writes.
     pub const TIMBER: Names = Names {
         index: "application/vnd.timber.index.v1",
         artifact: ("application/vnd.timber.artifact.", ".v1"),
@@ -123,7 +123,7 @@ impl Names {
     };
 
     /// Both sets, the one that timber writes first.
-    pub const ALL: [&'static Names; 2] = [&Names::BEFORE, &Names::TIMBER];
+    pub const ALL: [&'static Names; 2] = [&Names::TIMBER, &Names::BEFORE];
 
     /// The artifact type of an artifact of `ecosystem`.
     pub fn artifact(&self, ecosystem: &str) -> String {
@@ -182,8 +182,8 @@ pub fn read(bytes: &[u8]) -> Result<IndexMeta, String> {
         format!(
             "its artifact type is {}, and an index's is {} or {}",
             index.artifact_type,
-            Names::BEFORE.index,
-            Names::TIMBER.index
+            Names::TIMBER.index,
+            Names::BEFORE.index
         )
     })?;
     let artifacts = index

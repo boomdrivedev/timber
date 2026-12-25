@@ -11,8 +11,8 @@ use std::fs;
 use serde::Deserialize;
 use tempfile::TempDir;
 use timber_seams::{
-    artifact_name, ArtifactMeta, BuildId, Claim, Digest, Ecosystem, EcosystemName, Held, IndexMeta,
-    Manifest, Name, Pushed, RepositoryName, Store, Version,
+    artifact_name, ArtifactMeta, BuildId, Caused, Claim, ComponentName, Digest, Ecosystem,
+    EcosystemName, Held, IndexMeta, Manifest, Name, Pushed, RepositoryName, Store, Version,
 };
 use timber_verify::reports::Reported;
 
@@ -197,4 +197,42 @@ fn a_report_pushed_before_reads_as_before_from_a_registry() {
 #[test]
 fn a_cache_entry_pushed_before_reads_as_before_from_a_registry() {
     reads_the_cache_entry(&store(&registry(false)));
+}
+
+/// The version after one pushed before names it as its previous index,
+/// under the name that timber writes
+/// (each-version-carries-the-path-of-what-caused-it).
+#[test]
+fn a_version_after_one_pushed_before_names_it() {
+    let stub = registry(false);
+    let store = store(&stub);
+    let previous = Digest::parse(INDEX).unwrap();
+    let next = IndexMeta::new(ComponentName::new("lib"), Version::new("0.5.0"), vec![]);
+    let next = next.unwrap().caused(Caused {
+        previous: Some(previous.clone()),
+        ..Default::default()
+    });
+    let next = store.put_artifact(&Manifest::Index(next)).unwrap().digest;
+    let held = stub.held("acme/store/acme/app").unwrap();
+    let bytes: serde_json::Value = serde_json::from_slice(&held.manifests[&next].1).unwrap();
+    assert_eq!(bytes["annotations"]["dev.timber.previous"], INDEX);
+    let Ok(Held::Manifest(Manifest::Index(read))) = store.read(&next) else {
+        panic!("the next version's index was read as another thing")
+    };
+    assert_eq!(read.previous(), Some(&previous));
+}
+
+/// The report attached again is held already, and nothing is pushed.
+#[test]
+fn a_report_pushed_before_is_attached_once() {
+    let index = Digest::parse(INDEX).unwrap();
+    let (_dir, layout) = layout();
+    let stubs = [true, false].map(registry);
+    let stores = stubs.each_ref().map(store);
+    for store in [&layout as &dyn Store, &stores[0], &stores[1]] {
+        version(store);
+        let report = store.claims_of(&index).unwrap().remove(0);
+        assert!(store.attach(&index, &report).unwrap().held_already);
+        assert_eq!(store.claims_of(&index), Ok(vec![report]));
+    }
 }

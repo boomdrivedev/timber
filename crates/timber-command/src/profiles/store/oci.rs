@@ -15,7 +15,7 @@
 //! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 //!
 //! timber's own names in these forms stand in two sets,
-//! [`Names`]: it writes one of them, and reads each manifest by the set of
+//! [`Names`]: it writes [`Names::TIMBER`], and reads each manifest by the set of
 //! the manifest's own type
 //! (timber-reads-a-renamed-key-as-made-and-refuses-it-where-a-person-writes-it).
 
@@ -278,12 +278,12 @@ pub(super) fn write_at(
         asked.borrow_mut().insert(named.clone(), size);
         Ok(size)
     };
-    let ours = write(manifest, &Names::BEFORE, source, &size)?;
+    let ours = write(manifest, &Names::TIMBER, source, &size)?;
     let answered = Digest::of(&ours.bytes);
     if answered == *digest {
         return Ok(ours);
     }
-    let other = write(manifest, &Names::TIMBER, source, &size)?;
+    let other = write(manifest, &Names::BEFORE, source, &size)?;
     if Digest::of(&other.bytes) == *digest {
         return Ok(other);
     }
@@ -413,8 +413,8 @@ pub(super) fn referred(bytes: &[u8]) -> Result<Descriptor, String> {
         return Err(format!(
             "its artifact type is {}, not {} or {}",
             manifest.artifact_type,
-            Names::BEFORE.envelope,
-            Names::TIMBER.envelope
+            Names::TIMBER.envelope,
+            Names::BEFORE.envelope
         ));
     };
     match <[Descriptor; 1]>::try_from(manifest.layers) {
@@ -649,7 +649,8 @@ mod tests {
 
     use super::*;
 
-    const BEFORE: &Names = &Names::BEFORE;
+    /// The set that timber writes.
+    const OURS: &Names = &Names::TIMBER;
 
     fn source() -> Source {
         Source::new(Seam::Store, "OCI layout /tmp/layout")
@@ -670,27 +671,27 @@ mod tests {
         Ok(u64::from_str_radix(&digest.hex()[..2], 16).unwrap())
     }
 
-    /// `manifest` written under the names of before.
+    /// `manifest` written under the names that timber writes.
     fn write(
         manifest: &Manifest,
         source: &Source,
         size: &dyn Fn(&Digest) -> SeamResult<u64>,
     ) -> SeamResult<Written> {
-        super::write(manifest, BEFORE, source, size)
+        super::write(manifest, OURS, source, size)
     }
 
     fn referrer(subject: Descriptor, envelope: &Envelope) -> Referrer {
-        super::referrer(subject, envelope, BEFORE)
+        super::referrer(subject, envelope, OURS)
     }
 
     fn cache(digest: &Digest, size: u64, name: &Name, at: u64) -> Vec<u8> {
-        super::cache(BEFORE, digest, size, name, at)
+        super::cache(OURS, digest, size, name, at)
     }
 
-    /// `manifest` written under the names of before and read back as the
-    /// layout reads it.
+    /// `manifest` written under the names that timber writes and read back
+    /// as the layout reads it.
     fn round_trip(manifest: &Manifest) -> (Written, Manifest) {
-        round_trip_under(BEFORE, manifest)
+        round_trip_under(OURS, manifest)
     }
 
     /// `manifest` written under `names` and read back.
@@ -896,9 +897,9 @@ mod tests {
         assert_eq!(json["mediaType"], IMAGE_MANIFEST);
         assert_eq!(
             json["artifactType"],
-            "application/vnd.agentplot.timber.artifact.npm"
+            "application/vnd.timber.artifact.npm.v1"
         );
-        assert_eq!(json["config"]["mediaType"], BEFORE.meta);
+        assert_eq!(json["config"]["mediaType"], OURS.meta);
         assert_eq!(json["config"]["size"], written.config.unwrap().len());
         assert_eq!(
             json["layers"][1],
@@ -921,30 +922,27 @@ mod tests {
         ));
         let (written, _) = round_trip(&published);
         assert_eq!(written.media_type, IMAGE_INDEX);
-        assert_eq!(written.artifact_type, BEFORE.index);
+        assert_eq!(written.artifact_type, OURS.index);
         let json: Value = serde_json::from_slice(&written.bytes).unwrap();
         assert_eq!(
             json["annotations"],
             json!({
-                (BEFORE.component): "web",
+                (OURS.component): "web",
                 VERSION: "1.3.0",
                 REVISION: "4f2a9c1",
-                (BEFORE.repository): "acme/site",
+                (OURS.repository): "acme/site",
             })
         );
         assert_eq!(json["manifests"][1]["mediaType"], IMAGE_MANIFEST);
         assert_eq!(
             json["manifests"][1]["artifactType"],
-            "application/vnd.agentplot.timber.artifact.oci"
+            "application/vnd.timber.artifact.oci.v1"
         );
-        assert_eq!(
-            json["manifests"][1]["annotations"][BEFORE.name],
-            "acme/site"
-        );
+        assert_eq!(json["manifests"][1]["annotations"][OURS.name], "acme/site");
         let plain = write(&index(), &source(), &size).unwrap();
         let json: Value = serde_json::from_slice(&plain.bytes).unwrap();
         assert!(json["annotations"].get(REVISION).is_none());
-        assert!(json["annotations"].get(BEFORE.repository).is_none());
+        assert!(json["annotations"].get(OURS.repository).is_none());
     }
 
     /// What an index says of two causes, one of them a private
@@ -982,14 +980,14 @@ mod tests {
         assert_eq!(
             json["annotations"],
             json!({
-                (BEFORE.component): "web",
+                (OURS.component): "web",
                 VERSION: "1.3.0",
-                (BEFORE.mark): three,
-                (BEFORE.previous): Digest::of(b"1.2.0's index"),
-                (BEFORE.causes): format!(
+                (OURS.mark): three,
+                (OURS.previous): Digest::of(b"1.2.0's index"),
+                (OURS.causes): format!(
                     r#"[{{"path":["{one}","{three}"],"version":"0.62.1"}},{{"path":["{three}"],"version":"1.3.0"}}]"#
                 ),
-                (BEFORE.private): format!(r#"["{three}"]"#),
+                (OURS.private): format!(r#"["{three}"]"#),
             })
         );
     }
@@ -1016,9 +1014,9 @@ mod tests {
             assert_eq!(
                 json["annotations"],
                 json!({
-                    (BEFORE.component): "web",
+                    (OURS.component): "web",
                     VERSION: "1.3.0",
-                    "io.github.agentplot.timber.breaking": value,
+                    "dev.timber.breaking": value,
                 })
             );
             Digest::of(&written.bytes)
@@ -1028,41 +1026,50 @@ mod tests {
 
     #[test]
     fn breaking_left_unsaid_keeps_the_digest() {
-        let (written, back) = round_trip(&saying(None));
-        assert_eq!(Digest::of(&written.bytes).as_str(), PUT_BEFORE);
-        let json: Value = serde_json::from_slice(&written.bytes).unwrap();
-        assert!(json["annotations"].get(BEFORE.breaking).is_none(), "{json}");
-        let Manifest::Index(meta) = &back else {
-            panic!("an index read back as an artifact")
-        };
-        assert_eq!(meta.breaking(), None);
-        let again = write(&back, &source(), &size).unwrap();
-        assert_eq!(Digest::of(&again.bytes).as_str(), PUT_BEFORE);
+        let before = Digest::parse(PUT_BEFORE).unwrap();
+        for (names, digest) in [
+            (&Names::BEFORE, PUT_BEFORE),
+            (OURS, UNDER_THE_NAMES_THAT_STAY),
+        ] {
+            let (written, back) = round_trip_under(names, &saying(None));
+            assert_eq!(Digest::of(&written.bytes).as_str(), digest);
+            let json: Value = serde_json::from_slice(&written.bytes).unwrap();
+            assert!(json["annotations"].get(names.breaking).is_none(), "{json}");
+            let Manifest::Index(meta) = &back else {
+                panic!("an index read back as an artifact")
+            };
+            assert_eq!(meta.breaking(), None);
+            let copied = write_at(&back, &before, &source(), &size).unwrap();
+            assert_eq!(Digest::of(&copied.bytes), before);
+        }
     }
 
     #[test]
     fn breaking_of_another_value_says_nothing_and_the_index_is_read() {
-        let written = write(&index(), &source(), &size).unwrap();
-        for other in ["perhaps", "", "TRUE", "1"] {
-            let mut json: Value = serde_json::from_slice(&written.bytes).unwrap();
-            json["annotations"][BEFORE.breaking] = json!(other);
-            let read = read(IMAGE_INDEX, &serde_json::to_vec(&json).unwrap()).unwrap();
-            let Read::Index(meta) = read else {
-                panic!("an index read back as an artifact")
-            };
-            assert_eq!(Manifest::Index(meta), saying(None), "{other:?}");
+        for names in Names::ALL {
+            let written = super::write(&index(), names, &source(), &size).unwrap();
+            for other in ["perhaps", "", "TRUE", "1"] {
+                let mut json: Value = serde_json::from_slice(&written.bytes).unwrap();
+                json["annotations"][names.breaking] = json!(other);
+                let read = read(IMAGE_INDEX, &serde_json::to_vec(&json).unwrap()).unwrap();
+                let Read::Index(meta) = read else {
+                    panic!("an index read back as an artifact")
+                };
+                assert_eq!(Manifest::Index(meta), saying(None), "{other:?}");
+            }
         }
     }
 
     #[test]
     fn an_index_put_before_causes_keeps_its_digest() {
-        let written = write(&index(), &source(), &size).unwrap();
-        assert_eq!(Digest::of(&written.bytes).as_str(), PUT_BEFORE);
+        let written = super::write(&index(), &Names::BEFORE, &source(), &size).unwrap();
+        let before = Digest::of(&written.bytes);
+        assert_eq!(before.as_str(), PUT_BEFORE);
         let Read::Index(meta) = read(IMAGE_INDEX, &written.bytes).unwrap() else {
             panic!("an index read back as an artifact")
         };
-        let again = write(&Manifest::Index(meta), &source(), &size).unwrap();
-        assert_eq!(again.bytes, written.bytes);
+        let copied = write_at(&Manifest::Index(meta), &before, &source(), &size).unwrap();
+        assert_eq!(copied.bytes, written.bytes);
     }
 
     /// The digest of [`index`] under the names that stay.
@@ -1074,8 +1081,8 @@ mod tests {
     #[test]
     fn an_index_has_its_digest_under_each_set_of_names() {
         for (names, digest) in [
-            (BEFORE, PUT_BEFORE),
-            (&Names::TIMBER, UNDER_THE_NAMES_THAT_STAY),
+            (&Names::BEFORE, PUT_BEFORE),
+            (OURS, UNDER_THE_NAMES_THAT_STAY),
         ] {
             let (written, back) = round_trip_under(names, &index());
             assert_eq!(Digest::of(&written.bytes).as_str(), digest);
@@ -1134,10 +1141,10 @@ mod tests {
         let written = write(&index(), &source(), &size).unwrap();
         for bad in ["acme", "/site", "acme/"] {
             let mut json: Value = serde_json::from_slice(&written.bytes).unwrap();
-            json["annotations"][BEFORE.repository] = json!(bad);
+            json["annotations"][OURS.repository] = json!(bad);
             let words = read(IMAGE_INDEX, &serde_json::to_vec(&json).unwrap()).unwrap_err();
             assert!(
-                words.contains(BEFORE.repository) && words.contains(bad),
+                words.contains(OURS.repository) && words.contains(bad),
                 "{words}"
             );
         }
@@ -1255,7 +1262,7 @@ mod tests {
         let json: Value = serde_json::from_slice(&written.bytes).unwrap();
         assert_eq!(json["schemaVersion"], 2);
         assert_eq!(json["mediaType"], IMAGE_MANIFEST);
-        assert_eq!(json["artifactType"], BEFORE.envelope);
+        assert_eq!(json["artifactType"], OURS.envelope);
         assert_eq!(
             json["subject"],
             json!({"mediaType": IMAGE_MANIFEST, "digest": Digest::of(b"site"), "size": 412})
@@ -1267,7 +1274,7 @@ mod tests {
         assert_eq!(written.config, b"{}");
         let layers = json["layers"].as_array().unwrap();
         assert_eq!(layers.len(), 1);
-        assert_eq!(layers[0]["mediaType"], BEFORE.envelope);
+        assert_eq!(layers[0]["mediaType"], OURS.envelope);
         assert_eq!(layers[0]["digest"], envelope.digest().as_str());
         assert_eq!(layers[0]["size"], written.layer.len());
         assert_eq!(Digest::of(&written.layer), envelope.digest());
@@ -1277,7 +1284,7 @@ mod tests {
         let descriptor = written.descriptor();
         assert_eq!(descriptor.digest, Digest::of(&written.bytes));
         assert_eq!(descriptor.size, written.bytes.len() as u64);
-        assert_eq!(descriptor.artifact_type.as_deref(), Some(BEFORE.envelope));
+        assert_eq!(descriptor.artifact_type.as_deref(), Some(OURS.envelope));
         assert_eq!(descriptor.annotations[PREDICATE_TYPE], VERDICT);
     }
 
@@ -1348,11 +1355,11 @@ mod tests {
             json!({
                 "schemaVersion": 2,
                 "mediaType": IMAGE_MANIFEST,
-                "artifactType": "application/vnd.agentplot.timber.cache.v1",
+                "artifactType": "application/vnd.timber.cache.v1",
                 "config": {"mediaType": EMPTY, "digest": Digest::of(b"{}"), "size": 2},
                 "layers": [{"mediaType": OCTETS, "digest": digest, "size": 13}],
                 "annotations": {
-                    "io.github.agentplot.timber.store-name": "cache/b7e1",
+                    "dev.timber.store-name": "cache/b7e1",
                     "org.opencontainers.image.created": "2026-10-26T07:33:20Z",
                 },
             })
@@ -1361,8 +1368,8 @@ mod tests {
         assert_eq!(cached(&bytes), Ok(Some(digest.clone())));
         let mark: Value =
             serde_json::from_slice(&cache(&digest, 13, &Name::new("moved"), AT)).unwrap();
-        assert_eq!(mark["annotations"][BEFORE.store_name], "moved");
-        assert!(!is_timbers(BEFORE.cache));
+        assert_eq!(mark["annotations"][OURS.store_name], "moved");
+        assert!(!is_timbers(OURS.cache));
     }
 
     #[test]
@@ -1371,7 +1378,7 @@ mod tests {
         let before = json!({
             "schemaVersion": 2,
             "mediaType": IMAGE_MANIFEST,
-            "artifactType": BEFORE.cache,
+            "artifactType": OURS.cache,
             "config": {"mediaType": EMPTY, "digest": Digest::of(b"{}"), "size": 2},
             "layers": [{"mediaType": OCTETS, "digest": digest, "size": 13}],
         });
@@ -1397,7 +1404,7 @@ mod tests {
         let referrer = referrer(subject(), &statement(VERDICT));
         assert_eq!(cached(&referrer.bytes), Ok(None));
         let layer = json!({"mediaType": OCTETS, "digest": Digest::of(b"a"), "size": 1});
-        let two = json!({"artifactType": BEFORE.cache, "layers": [layer, layer]});
+        let two = json!({"artifactType": OURS.cache, "layers": [layer, layer]});
         let words = cached(&serde_json::to_vec(&two).unwrap()).unwrap_err();
         assert!(words.contains("2 layers"), "{words}");
         assert!(cached(b"not json").is_err());
