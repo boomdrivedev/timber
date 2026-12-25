@@ -170,3 +170,14 @@ revision is then published and judged under its own revision's policy.
 
 - **WHEN** a commit on the plain branch carries `Sluice-Submission` and `Sluice-Judged-At` trailers naming its parent, and landed is asked of it
 - **THEN** it answers landed with no judging revision
+
+### Requirement: A plain branch runs no check when asked
+
+The branch landing SHALL refuse every ask for checks, naming the revision
+and each check and saying that it runs none when asked, whether a remote
+is bound or not and with nothing read.
+
+#### Scenario: An ask
+
+- **WHEN** `shop:accessibility` is asked for at a landed revision
+- **THEN** it is refused naming the landing `branch`, the revision and `shop:accessibility`, and git is not run
