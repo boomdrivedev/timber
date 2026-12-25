@@ -96,6 +96,7 @@ fn named(id: &str, kinds: &[ClaimKind]) -> NamedSigner {
         kinds: kinds.to_vec(),
         checks: vec![],
         root: None,
+        installations: None,
     }
 }
 
@@ -299,6 +300,7 @@ fn a_converged_apply_reports(world: &FakeWorld) {
             runs: second.clone(),
             converged_at: CONVERGED.into(),
             at: WHEN,
+            credentials: Default::default(),
         }),
         "the report says other than what the host observed"
     );

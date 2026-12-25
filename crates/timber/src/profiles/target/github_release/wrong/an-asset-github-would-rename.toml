@@ -1,3 +1,0 @@
-# An asset whose name holds a space.
-credential = "flume-releases"
-assets = ["flume linux"]

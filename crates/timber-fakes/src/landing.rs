@@ -1,9 +1,10 @@
-//! The fake landing: the revisions each branch landed, the verdicts
-//! recorded for each and the results recorded at each, as a test scripts
-//! them, and what it held when it last answered, which it answers as last
-//! fetched once made unreachable.
+//! The fake landing: the revisions each branch landed, the judging
+//! revision each landing names, the verdicts recorded for each and the
+//! results recorded at each, as a test scripts them, and what it held when
+//! it last answered, which it answers as last fetched once made
+//! unreachable.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use serde_json::json;
 use timber_seams::{
@@ -21,20 +22,21 @@ pub enum LandingOp {
     ChecksAt,
 }
 
-/// What each branch landed, the verdicts recorded for each revision, and
-/// apart from them the results recorded at each.
+/// What each branch landed, each revision with the judging revision its
+/// landing names, the verdicts recorded for each revision, and apart from
+/// them the results recorded at each.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Held {
-    landed: BTreeMap<Branch, BTreeSet<Revision>>,
+    landed: BTreeMap<Branch, BTreeMap<Revision, Option<Revision>>>,
     verdicts: BTreeMap<Revision, Vec<Verdict>>,
     checks: BTreeMap<Revision, Vec<Verdict>>,
 }
 
 impl Held {
-    fn landed(&self, branch: &Branch, revision: &Revision) -> bool {
-        self.landed
-            .get(branch)
-            .is_some_and(|l| l.contains(revision))
+    /// The judging revision `revision`'s landing on `branch` names, or
+    /// none; `None` where the branch has not landed it.
+    fn landed(&self, branch: &Branch, revision: &Revision) -> Option<Option<Revision>> {
+        self.landed.get(branch)?.get(revision).cloned()
     }
 
     fn verdicts(&self, revision: &Revision) -> Vec<Verdict> {
@@ -98,14 +100,26 @@ impl FakeLanding {
         Fake::with(Seam::Landing, LandingState::default())
     }
 
-    /// `branch` has landed `revision`.
+    /// `branch` has landed `revision`, its landing naming no judging
+    /// revision.
     pub fn land(&self, branch: &Branch, revision: &Revision) {
+        self.landing(branch, revision, None);
+    }
+
+    /// `branch` has landed `revision`, its landing naming `judging` as the
+    /// revision whose gate judged it, which a test chooses and no history
+    /// is asked of (the-policy-is-read-from-a-landed-revision).
+    pub fn land_judged(&self, branch: &Branch, revision: &Revision, judging: &Revision) {
+        self.landing(branch, revision, Some(judging.clone()));
+    }
+
+    fn landing(&self, branch: &Branch, revision: &Revision, judging: Option<Revision>) {
         self.state()
             .held
             .landed
             .entry(branch.clone())
             .or_default()
-            .insert(revision.clone());
+            .insert(revision.clone(), judging);
     }
 
     /// `verdict` recorded for `revision`, after those recorded before.
@@ -144,7 +158,11 @@ impl Landing for FakeLanding {
         let what = format!("branch {branch}");
         self.ask(LandingOp::Landed, given, what.clone(), |s, source| {
             let (landed, read) = s.read(source, what, |h| h.landed(branch, revision))?;
-            Ok(IsLanded { landed, read })
+            Ok(IsLanded {
+                landed: landed.is_some(),
+                judging: landed.flatten(),
+                read,
+            })
         })
     }
 
@@ -221,6 +239,54 @@ mod tests {
             Read::Kept {
                 at: NOW,
                 said: "no route".into()
+            }
+        );
+    }
+
+    fn answer(landing: &FakeLanding, revision: &str) -> IsLanded {
+        landing
+            .landed(&Branch::new("main"), &Revision::new(revision))
+            .unwrap()
+    }
+
+    /// `7b0e3d9` landed on `main`, naming `4f2a9c1`, which `main` landed
+    /// naming none.
+    fn landed() -> FakeLanding {
+        let landing = FakeLanding::new();
+        let (main, first) = (Branch::new("main"), Revision::new("4f2a9c1"));
+        landing.land(&main, &first);
+        landing.land_judged(&main, &Revision::new("7b0e3d9"), &first);
+        landing
+    }
+
+    #[test]
+    fn a_landing_scripted_with_its_judging_revision() {
+        let answer = answer(&landed(), "7b0e3d9");
+        assert!(answer.landed);
+        assert_eq!(answer.judging, Some(Revision::new("4f2a9c1")));
+    }
+
+    #[test]
+    fn a_landing_scripted_with_none() {
+        let answer = answer(&landed(), "4f2a9c1");
+        assert!(answer.landed);
+        assert_eq!(answer.judging, None);
+    }
+
+    #[test]
+    fn the_judging_revision_as_last_fetched() {
+        let landing = landed();
+        answer(&landing, "7b0e3d9");
+        landing.unreachable("connection refused");
+        assert_eq!(
+            answer(&landing, "7b0e3d9"),
+            IsLanded {
+                landed: true,
+                judging: Some(Revision::new("4f2a9c1")),
+                read: Read::Kept {
+                    at: NOW,
+                    said: "connection refused".into()
+                }
             }
         );
     }

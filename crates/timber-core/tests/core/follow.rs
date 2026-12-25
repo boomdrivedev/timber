@@ -35,6 +35,7 @@ fn named(id: &str, kinds: &[ClaimKind]) -> NamedSigner {
         kinds: kinds.to_vec(),
         checks: vec![],
         root: None,
+        installations: None,
     }
 }
 
@@ -323,6 +324,7 @@ pub(crate) fn report(
         runs: index.clone(),
         converged_at: "2025-12-31T00:00:00Z".into(),
         at,
+        credentials: Default::default(),
     };
     // The revision the index names, as an apply's report names it.
     let revision = if version == "0.1.0" {
@@ -594,6 +596,52 @@ fn reports_the_drive_store_answers_as_last_read_hold_the_channel_unreadable_nami
     assert_eq!(written_since(&world, before), (0, 0));
 }
 
+// Requirement: Each reader counts an installation's reports through its
+// own signers
+
+/// `eu` after `us`, whose reports count through `deployer` alone, which
+/// names `named`, and `deployer`'s report that `us` runs 0.1.0: what the
+/// policy's move answers for `eu`, and the index reported.
+fn eu_after_us_by_a_deployer_naming(named: &str) -> (SeamResult<After>, Digest) {
+    let Two { world, first, .. } = two();
+    declares(&world, "us");
+    let reporter = NamedSigner {
+        installations: Some(vec![named.into()]),
+        ..deployer()
+    };
+    world.fakes.policy.after(
+        &of("eu"),
+        &[inst("us")],
+        &[reporter],
+        bound(vec![], &[gate()], &[]),
+    );
+    move_to(&world, to("0.1.0"), AT);
+    report(&world, DEPLOYER, "us", ("0.1.0", &first), AT + HOUR);
+    (only(followed(&world, AT + HOUR), "eu"), first)
+}
+
+#[test]
+fn an_after_counts_its_installations_signers() {
+    let (answer, _) = eu_after_us_by_a_deployer_naming("lib.eu");
+    let Ok(After::Held { reports }) = answer else {
+        panic!("answered {answer:?}, not held")
+    };
+    let [(us, Err(SeamError::Absent(a)))] = &reports[..] else {
+        panic!("us answered {reports:?}, not absent")
+    };
+    assert_eq!(*us, inst("us"));
+    assert!(
+        a.what.contains("installation us of lib")
+            && a.what
+                .ends_with("the policy lets no signer claim a report of it"),
+        "{}",
+        a.what
+    );
+
+    let (answer, first) = eu_after_us_by_a_deployer_naming("lib.us");
+    assert_eq!(moved_to(&answer), (Version::new("0.1.0"), first));
+}
+
 // Requirement: The policy's move is checked as every move is
 
 #[test]
@@ -737,13 +785,16 @@ fn eu_wanting_the_smoke_check_on_us_waits_on_reports_naming_the_version_and_the_
     let answer = only(followed(&world, AT + HOUR), "eu");
     assert_eq!(
         answer,
-        Ok(After::Waits(timber_seams::Waits {
-            version: Version::new("0.1.0"),
-            index: first,
-            wanting: smoke,
-            ran: None,
-            checks: vec![],
-        }))
+        Ok(After::Waits {
+            waits: timber_seams::Waits {
+                version: Version::new("0.1.0"),
+                index: first,
+                wanting: smoke,
+                ran: None,
+                checks: vec![],
+            },
+            unknown_keys: vec![]
+        })
     );
     assert_eq!(written_since(&world, before), (0, 0));
     assert!(world.fakes.drive_store.refusals_recorded().is_empty());
@@ -774,7 +825,7 @@ fn eu_waits_on_its_checks_on_reports() {
         world::FORGE,
     );
     let before = counts(&world);
-    let Ok(After::Waits(waits)) = only(followed(&world, AT + HOUR), "eu") else {
+    let Ok(After::Waits { waits, .. }) = only(followed(&world, AT + HOUR), "eu") else {
         panic!("eu did not wait")
     };
     assert_eq!(waits.version, Version::new("0.1.0"));
@@ -857,6 +908,7 @@ mod on_publish {
             kinds: kinds.to_vec(),
             checks: checks.iter().map(|c| Check::new(*c)).collect(),
             root: None,
+            installations: None,
         }
     }
 
@@ -1047,7 +1099,11 @@ mod on_publish {
             .filter(|c| {
                 matches!(
                     c.op,
-                    StoreOp::PutBytes | StoreOp::PutArtifact | StoreOp::Attach | StoreOp::Name
+                    StoreOp::PutBytes
+                        | StoreOp::PutArtifact
+                        | StoreOp::PutCopy
+                        | StoreOp::Attach
+                        | StoreOp::Name
                 )
             })
             .map(|c| format!("store {:?}", c.op))
@@ -1073,6 +1129,62 @@ mod on_publish {
             world.fakes.drive_store.calls().len(),
             world.fakes.signer.calls().len(),
         )
+    }
+
+    // Requirement: A check reads the channel's policy at the governed
+    // branch's landed head
+
+    /// A claim that `beta` asks from a revision landed after `0.2.0`'s
+    /// publish refuses its move, the answer naming the later revision as
+    /// the one the channel's policy was read at; the claim added to
+    /// `[acceptance]` there is not asked.
+    #[test]
+    fn a_channels_claim_landed_after_the_publish_refuses_the_policys_move() {
+        let (world, _) = beta_world();
+        let later = world.next("chore: ask a review");
+        let held = timber_seams::Policy::policy_for(
+            &world.fakes.policy,
+            &world.head,
+            &Audience::Acceptance,
+        );
+        let mut claims = held.unwrap().claims().to_vec();
+        claims.push(reviewed());
+        let acceptance = Required::Acceptance { claims };
+        world
+            .fakes
+            .policy
+            .require_at(&later, Audience::Acceptance, acceptance);
+        let answer = followed(&world, "0.2.0").unwrap();
+        assert_eq!(answer.policy_at, later);
+        assert!(moved(&answer.channels[0].1), "{answer:?}");
+
+        let (world, _) = beta_world();
+        let later = world.next("chore: ask a review");
+        world.fakes.policy.require_at(
+            &later,
+            Audience::Channel(beta()),
+            Required::Channel {
+                claims: vec![reviewed()],
+                bound_to: None,
+                promoted_by: vec![host()],
+                approvers: Approvers::NoneNamed(vec![host()]),
+            },
+        );
+        let answer = followed(&world, "0.2.0").unwrap();
+        assert_eq!(answer.policy_at, later);
+        let [(channel, refused)] = <[_; 1]>::try_from(answer.channels).unwrap();
+        assert_eq!(channel, beta());
+        assert!(
+            matches!(
+                refusal(&refused).why,
+                Why::Wanting {
+                    kind: ClaimKind::Review,
+                    ..
+                }
+            ),
+            "{refused:?}"
+        );
+        assert_eq!(chain_of(&world, &beta()), vec![]);
     }
 
     #[test]
@@ -1507,13 +1619,16 @@ mod on_publish {
             answer[1],
             (
                 stable.clone(),
-                Ok(After::Waits(timber_seams::Waits {
-                    version: Version::new("0.2.0"),
-                    index: index.clone(),
-                    wanting: soak,
-                    ran: None,
-                    checks: vec![],
-                }))
+                Ok(After::Waits {
+                    waits: timber_seams::Waits {
+                        version: Version::new("0.2.0"),
+                        index: index.clone(),
+                        wanting: soak,
+                        ran: None,
+                        checks: vec![],
+                    },
+                    unknown_keys: vec![]
+                })
             )
         );
         assert!(world.fakes.drive_store.refusals_recorded().is_empty());
@@ -1534,7 +1649,7 @@ mod on_publish {
         let answer = channels(followed(&world, "0.2.0"));
         assert_eq!(answer[0].0, beta());
         assert!(moved(&answer[0].1), "{answer:?}");
-        let (channel, Ok(After::Waits(waits))) = &answer[1] else {
+        let (channel, Ok(After::Waits { waits, .. })) = &answer[1] else {
             panic!("stable did not wait: {answer:?}")
         };
         assert_eq!(*channel, stable);
@@ -2245,6 +2360,7 @@ pub(crate) mod on_requirements {
             runs: version.index.clone(),
             converged_at: timber_seams::utc(converged),
             at: converged - 300,
+            credentials: Default::default(),
         };
         let envelope = deployer
             .sign(
@@ -2471,13 +2587,16 @@ pub(crate) mod on_requirements {
         let answer = the_one(followed(&world, AT + 20 * HOUR), "stable");
         assert_eq!(
             answer,
-            Ok(After::Waits(timber_seams::Waits {
-                version: Version::new("0.3.0"),
-                index: held[2].index.clone(),
-                wanting: soak_of("staging", "48h"),
-                ran: Some(20 * HOUR),
-                checks: vec![],
-            }))
+            Ok(After::Waits {
+                waits: timber_seams::Waits {
+                    version: Version::new("0.3.0"),
+                    index: held[2].index.clone(),
+                    wanting: soak_of("staging", "48h"),
+                    ran: Some(20 * HOUR),
+                    checks: vec![],
+                },
+                unknown_keys: vec![]
+            })
         );
         assert_eq!(written_since(&world, before), (0, 0));
         assert!(world.fakes.drive_store.refusals_recorded().is_empty());
@@ -2485,22 +2604,74 @@ pub(crate) mod on_requirements {
 
     /// `stable` requiring a review no version `beta` held carries waits on
     /// the move on requirements naming the newest version and the review,
-    /// and no refusal is recorded.
+    /// and the key that its judging revision's policy was read without, and
+    /// no refusal is recorded.
     #[test]
     fn stable_waits_on_a_review_recording_no_refusal() {
         let (world, held) = grown(0);
         let review = wanted(ClaimKind::Review, vec![named("desk", &[ClaimKind::Review])]);
         stable_on(&world, vec![review.clone()], true);
         a_day_apart(&world, &held);
+        let landing = &world.fakes.landing;
+        landing.land_judged(&world.main, &world.head, &world.start);
+        let keys = crate::world::misspelled(&world.fakes.policy, &world.start);
         let answer = the_one(followed(&world, AT + 2 * DAY), "stable");
-        let Ok(After::Waits(waits)) = answer else {
+        let Ok(After::Waits {
+            waits,
+            unknown_keys,
+        }) = answer
+        else {
             panic!("stable answered {answer:?}")
         };
         assert_eq!(
             (waits.version, waits.wanting),
             (Version::new("0.2.0"), review)
         );
+        assert_eq!(unknown_keys, keys);
         assert!(world.fakes.drive_store.refusals_recorded().is_empty());
+    }
+
+    /// `stable` wants a review, on which it would wait, and 0.2.0's
+    /// provenance names a policy other than the one it is judged by: it is
+    /// refused naming the provenance, since no later claim mends it.
+    #[test]
+    fn stable_never_waits_on_a_version_whose_provenance_names_another_policy() {
+        let (world, held) = grown(0);
+        let review = wanted(ClaimKind::Review, vec![named("desk", &[ClaimKind::Review])]);
+        let gates = named(GATE, &[ClaimKind::Provenance]);
+        let provenance = wanted(ClaimKind::Provenance, vec![gates]);
+        stable_on(&world, vec![review, provenance], true);
+        a_day_apart(&world, &held);
+        let Ok(timber_seams::Held::Manifest(timber_seams::Manifest::Index(meta))) =
+            world.fakes.store.read(&held[1].index)
+        else {
+            panic!("no index under {}", held[1].index)
+        };
+        let artifact = &meta.artifacts()[0].digest;
+        let another = Digest::of(b"another policy");
+        let dependency = json!({ "name": "policy", "digest": { "sha256": another.hex() } });
+        let claim = Claim {
+            subject: artifact.clone(),
+            kind: ClaimKind::Provenance,
+            revision: held[1].revision.clone(),
+            build: None,
+            body: json!({ "buildDefinition": { "resolvedDependencies": [dependency] } }),
+        };
+        let gate = SignerId::new(GATE);
+        let envelope = world.fakes.signer.sign(&claim, &gate).unwrap();
+        world.fakes.store.attach(artifact, &envelope).unwrap();
+        let answer = the_one(followed(&world, AT + 2 * DAY), "stable");
+        let why = refused(answer);
+        assert!(
+            matches!(
+                why,
+                Why::Wanting {
+                    kind: ClaimKind::Provenance,
+                    ..
+                }
+            ),
+            "{why:?}"
+        );
     }
 
     /// `eu`, after `us` with a soak time of 1h and requiring a passed test
@@ -2538,13 +2709,16 @@ pub(crate) mod on_requirements {
         let answer = the_one(followed(&world, AT + 600), "eu");
         assert_eq!(
             answer,
-            Ok(After::Waits(timber_seams::Waits {
-                version: Version::new("0.2.0"),
-                index: held[1].index.clone(),
-                wanting: soak_of("us", "1h"),
-                ran: Some(600),
-                checks: vec![],
-            }))
+            Ok(After::Waits {
+                waits: timber_seams::Waits {
+                    version: Version::new("0.2.0"),
+                    index: held[1].index.clone(),
+                    wanting: soak_of("us", "1h"),
+                    ran: Some(600),
+                    checks: vec![],
+                },
+                unknown_keys: vec![]
+            })
         );
         assert!(chain_of(&world, &of("eu")).is_empty());
     }
@@ -2637,13 +2811,16 @@ pub(crate) mod on_requirements {
         let answer = the_one(followed(&world, AT + 600), "eu");
         assert_eq!(
             answer,
-            Ok(After::Waits(timber_seams::Waits {
-                version: Version::new("0.2.0"),
-                index: held[1].index.clone(),
-                wanting: soak_of("us", "2h"),
-                ran: Some(600),
-                checks: vec![],
-            }))
+            Ok(After::Waits {
+                waits: timber_seams::Waits {
+                    version: Version::new("0.2.0"),
+                    index: held[1].index.clone(),
+                    wanting: soak_of("us", "2h"),
+                    ran: Some(600),
+                    checks: vec![],
+                },
+                unknown_keys: vec![]
+            })
         );
         assert_eq!(written_since(&world, before), (0, 0));
         assert!(world.fakes.drive_store.refusals_recorded().is_empty());

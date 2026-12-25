@@ -1,7 +1,7 @@
 # scaffold Specification
 
 ## Purpose
-The shape timber's code takes from sluice: the six crates of its
+The shape timber's code takes from sluice: the seven crates of its
 workspace, each a moon project with a task for each check, the one way
 their dependencies run, and CI's public build of the flake and run of
 the fast layer
@@ -9,43 +9,57 @@ the fast layer
 
 ## Requirements
 
-### Requirement: The workspace has six crates
+### Requirement: The workspace has seven crates
 
-timber's Cargo workspace SHALL have six members, each a folder under
+timber's Cargo workspace SHALL have seven members, each a folder under
 `crates/`: the seams, `timber-seams`; the check of a drive's export,
 `timber-verify`; the core, `timber-core`; the fakes, `timber-fakes`;
-the conformance suite, `timber-conformance`; and the command line,
-`timber`, whose binary is the first surface of the one core
-(`the-scaffold-is-sluices-and-the-binary-names-its-revision`).
+the conformance suite, `timber-conformance`; the command line,
+`timber-command`, the first surface of the one core; and the program,
+`timber` (`the-scaffold-is-sluices-and-the-binary-names-its-revision`).
 
 #### Scenario: The workspace's members
 
 - **WHEN** `cargo metadata --no-deps` reads the workspace
-- **THEN** it gives the packages `timber-seams`, `timber-verify`, `timber-core`, `timber-fakes`, `timber-conformance` and `timber`, each from its folder under `crates/`, and no other
+- **THEN** it gives the packages `timber-seams`, `timber-verify`, `timber-core`, `timber-fakes`, `timber-conformance`, `timber-command` and `timber`, each from its folder under `crates/`, and no other
+
+### Requirement: The program's crate alone reads the id of its files
+
+The program's crate SHALL hold `main.rs`, `build.rs` and one test, and
+its build script alone SHALL read the id of the checkout's files, which
+`main.rs` hands the command line as a value. So a commit compiles no
+library again
+(`a-build-names-its-revision-and-takes-nothing-from-outside-its-tree`).
+
+#### Scenario: A commit of a document alone
+
+- **WHEN** a build has made the binary, a commit changes one file under `design/`, and `cargo build -p timber` runs again
+- **THEN** cargo compiles the package `timber` and no other
 
 ### Requirement: Each crate is a moon project with a task for each check
 
 `.moon/workspace.yml` SHALL list each crate as a project of its own,
-`seams`, `verify`, `core`, `fakes`, `conformance` and `cli`, whose moon
-file declares the language `rust`. Each SHALL have a `typecheck` and a
-`lint` task, each tagged `check-static` and `check-fast`, and the one
-`test` task each Rust project inherits, tagged `check-fast`.
+the program's as `cli`, whose moon file declares the language `rust`. Each SHALL have a `lint` task,
+Clippy, which is its type check too, tagged `check-static` and
+`check-fast`, and the one `test` task each Rust project inherits, tagged
+`check-fast`, and no `cargo check` task.
 `root:format` formats their files with the rest of the tree
 (`each-part-is-a-moon-project`, `one-task-per-check`).
 
 #### Scenario: Each crate's project
 
-- **WHEN** moon gives the projects `seams`, `verify`, `core`, `fakes`, `conformance` and `cli`
-- **THEN** each one's source is its crate's folder and its language `rust`, and it has `typecheck` and `lint`, each tagged `check-static` and `check-fast`, and `test`, tagged `check-fast`
+- **WHEN** moon gives the projects `seams`, `verify`, `core`, `fakes`, `conformance`, `command` and `cli`
+- **THEN** each one's source is its crate's folder and its language `rust`, and it has `lint`, tagged `check-static` and `check-fast`, and `test`, tagged `check-fast`, and no `typecheck`
 
 ### Requirement: The crates' dependencies run one way
 
 Each crate's normal dependencies on timber's crates SHALL run one way,
-from the command line down to the seams. The seams SHALL take none; the
+from the program down to the seams. The seams SHALL take none; the
 check of a drive's export and the fakes, the seams; the core, the seams
 and the check; the conformance suite, the seams, the core and the fakes;
-and the command line, the seams, the check and the core. No crate SHALL
-take the command line.
+the command line, the seams, the check and the core; and the program,
+the command line. No other crate SHALL take the command line, and none
+the program.
 
 #### Scenario: The normal dependencies
 
@@ -62,7 +76,7 @@ check of a drive's export, the core or the command line holds a fake.
 #### Scenario: The dev-dependencies
 
 - **WHEN** `cargo metadata --no-deps` gives each crate's dependencies on timber's crates
-- **THEN** `timber-verify` and `timber-core` take `timber-fakes` as a dev-dependency alone, and `timber` takes `timber-fakes` and `timber-conformance` as dev-dependencies alone
+- **THEN** `timber-verify` and `timber-core` take `timber-fakes` as a dev-dependency alone, `timber-command` takes `timber-fakes` and `timber-conformance` as dev-dependencies alone, and `timber` takes neither
 
 ### Requirement: The gate builds the flake, and no workflow runs a layer of checks
 

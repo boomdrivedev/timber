@@ -10,7 +10,8 @@
 //! a promotion counted only as each apply counts its move, a `ci` move
 //! made in a run on the governed branch with the version's build record
 //! and a `person` move signed by a member, each one that counts for
-//! nothing named beside the refusal.
+//! nothing named beside the refusal, one whose claim names another
+//! revision than its version's among them.
 
 use crate::common;
 use std::fs;
@@ -26,8 +27,9 @@ use timber_core::{
     render, sync_checkout, Carried, CheckoutAsk, Layouts, Located, MissAsk, Own, PolicyOf,
     Provenance, PublicPolicy, Refresh, RenderAsk, RepositoryName, Under, CACHE,
 };
+use timber_fakes::form::signed_in;
 use timber_fakes::{
-    FakeProjection, FakeSigner, Fakes, Fault, PolicyOp, ProjectionOp, StoreOp, Times,
+    FakeProjection, FakeSigner, Fakes, Fault, Form, PolicyOp, ProjectionOp, StoreOp, Times,
 };
 use timber_seams::{
     Artifact, ArtifactMeta, AskedOf, Asker, Audience, Branch, BuildId, Cause, Check, Claim,
@@ -104,6 +106,7 @@ fn published(store: &dyn Store, name: &str, version: &str) -> Located {
         index,
         artifact: ours,
         artifacts,
+        revision: None,
     }
 }
 
@@ -159,6 +162,7 @@ fn named(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
         kinds: kinds.to_vec(),
         checks: checks.iter().map(|c| Check::new(*c)).collect(),
         root: None,
+        installations: None,
     }
 }
 
@@ -205,7 +209,8 @@ fn signed(subject: &Digest, kind: ClaimKind, body: serde_json::Value, signer: &s
 
 /// A promotion about `index`, of `asker`'s kind, none where it names
 /// none, signed as `signer`: the policy's move names the publish of
-/// `index` as its cause. A layout reads its index and its kind alone.
+/// `index` as its cause. A layout reads its index, its kind and its
+/// claim's revision alone.
 fn promoted_as(index: &Digest, asker: Option<Asker>, signer: &str) -> Envelope {
     let promotion = Promotion {
         channel: timber_seams::ChannelName::new("beta"),
@@ -293,6 +298,7 @@ fn trusts(ids: &[&str]) -> Vec<NamedSigner> {
             kinds: vec![],
             checks: vec![],
             root: None,
+            installations: None,
         })
         .collect()
 }
@@ -349,6 +355,7 @@ fn file_signer(id: usize, kinds: u8, checks: u8) -> NamedSigner {
             .map(|(check, _)| Check::new(check))
             .collect(),
         root: None,
+        installations: None,
     }
 }
 
@@ -399,6 +406,50 @@ proptest! {
             prop_assert_eq!(&read, &files);
         }
         prop_assert!(read.iter().all(may), "a reader may not make {:?}: {:?}", kind, read);
+    }
+}
+
+/// The claims a layout requires of `index`, which carries `policies`.
+fn layout_asks(index: &Digest, policies: &[Envelope]) -> Vec<RequiredClaim> {
+    let (policy, claims) = policy_for(
+        &Fakes::new().seams(),
+        None,
+        &trusts(&[CI, HOST]),
+        index,
+        policies,
+    )
+    .unwrap()
+    .unwrap_or_else(|not| panic!("the layout policies answered {not:?}"));
+    assert!(
+        matches!(policy, PolicyOf::Publisher { .. }),
+        "judged under {policy:?}"
+    );
+    claims
+}
+
+/// One layout policy signed in both forms, and one signed again with a
+/// member that timber does not know, at its top or in a claim, are each one
+/// policy.
+#[test]
+fn claim_form_reads_one_layout_policy_signed_twice_as_one() {
+    let index = Digest::of(b"index");
+    let policy = || publishers(&index, &[promotion()], HOST);
+    let (before, stays) = (policy(), signed_in(Form::Stays, policy));
+    assert_ne!(before, stays);
+    let mut body = layout_policy_body(&[promotion()]);
+    body["added_later"] = json!({ "says": "more" });
+    body["claims"][0]["added_later"] = json!(true);
+    let later = signed(&index, ClaimKind::LayoutPolicy, body, CI);
+
+    let alone = layout_asks(&index, std::slice::from_ref(&before));
+    for policies in [
+        vec![stays.clone()],
+        vec![later.clone()],
+        vec![before.clone(), stays.clone()],
+        vec![later.clone(), before.clone()],
+        vec![before, stays, later],
+    ] {
+        assert_eq!(layout_asks(&index, &policies), alone);
     }
 }
 
@@ -584,7 +635,7 @@ proptest! {
                     verified_by: format!("{}'s key", SIGNERS[*signer]),
                     kinds: kinds(*mask),
                     checks: vec![],
-                    root: None,
+                    root: None, installations: None,
                 })
                 .collect(),
             asked_of: AskedOf::Every,
@@ -847,6 +898,7 @@ fn published_with_notes(store: &dyn Store) -> (Located, Artifact) {
         index,
         artifact: ours,
         artifacts,
+        revision: None,
     };
     (located, notes)
 }
@@ -989,6 +1041,73 @@ fn a_members_signature_told_as_made_in_a_run_is_refused_naming_it_and_the_run() 
     );
 }
 
+// Requirement: A move names its version's revision
+// (every-claim-names-its-revision-and-its-build)
+
+/// `pkg 1.1.0` published to `store`, its index naming `revision`, and
+/// located as a pin of it is.
+fn published_at(store: &dyn Store, revision: &str) -> Located {
+    let ours = artifact(store, meta(ECO, "pkg", "1.1.0"));
+    let index = IndexMeta::new(ComponentName::new("pkg"), Version::new("1.1.0"), vec![ours])
+        .unwrap()
+        .with(Some(Revision::new(revision)), None);
+    let index = store.put_artifact(&Manifest::Index(index)).unwrap().digest;
+    let at = pin("pkg", "1.1.0");
+    store
+        .name(&artifact_name(&eco(), &at.name, &at.version), &index, None)
+        .unwrap();
+    locate(store, &eco(), &at).unwrap().unwrap()
+}
+
+#[test]
+fn a_ci_promotion_whose_claim_names_another_revision_is_refused_naming_both() {
+    let fakes = Fakes::new();
+    // Built at the revision the promotion names too, so its revision alone
+    // is what counts it for nothing.
+    let located = published_at(&fakes.store, "7b0e3d9");
+    counted(&fakes.store, &located, "main");
+    let required = files_given(&fakes, &located, vec![main_workflow()]);
+    let words = uncounted(judged_for(&fakes, "main", &required, &located), &["main"]);
+    assert_eq!(words, another_revision("p1b11s4", "7b0e3d9"));
+}
+
+#[test]
+fn a_persons_promotion_whose_claim_names_another_revision_is_refused_naming_both() {
+    let fakes = Fakes::new();
+    let located = published_at(&fakes.store, "7b0e3d9");
+    moved_in(&fakes, &located, Asker::Person, "chuck", None);
+    let chuck = chuck_a_member(&fakes);
+    let required = files_given(&fakes, &located, vec![chuck]);
+    let words = uncounted(judged_for(&fakes, "main", &required, &located), &["chuck"]);
+    assert_eq!(words, another_revision("p1b11s4", "7b0e3d9"));
+}
+
+/// The words an apply refuses a move with whose claim names `named` for a
+/// version at `revision`.
+fn another_revision(named: &str, revision: &str) -> String {
+    Why::MoveRevision {
+        named: Revision::new(named),
+        revision: Revision::new(revision),
+    }
+    .to_string()
+}
+
+#[test]
+fn a_promotion_whose_claim_names_the_indexs_revision_holds_the_version() {
+    let fakes = Fakes::new();
+    let located = published_at(&fakes.store, "p1b11s4");
+    counted(&fakes.store, &located, "main");
+    let required = files_given(&fakes, &located, vec![main_workflow()]);
+    assert_eq!(judged_for(&fakes, "main", &required, &located), Ok(vec![]));
+
+    let fakes = Fakes::new();
+    let located = published_at(&fakes.store, "p1b11s4");
+    moved_in(&fakes, &located, Asker::Person, "chuck", None);
+    let chuck = chuck_a_member(&fakes);
+    let required = files_given(&fakes, &located, vec![chuck]);
+    assert_eq!(judged_for(&fakes, "main", &required, &located), Ok(vec![]));
+}
+
 // Requirement: A promotion that counts for nothing is named beside the
 // refusal; The given where neither writes a layout policy requires a
 // counted move
@@ -1078,6 +1197,7 @@ fn given_by_trusted(ids: &[&str]) -> (PolicyOf, Vec<RequiredClaim>) {
             kinds: vec![ClaimKind::Promotion],
             checks: vec![],
             root: None,
+            installations: None,
         })
         .collect();
     let promotion = RequiredClaim {
@@ -1102,6 +1222,8 @@ struct Checkout {
     tree: PathBuf,
     layouts: Layouts,
     pkg: Located,
+    _fixture: common::Fixture,
+    repo: common::Repo,
 }
 
 impl Checkout {
@@ -1114,7 +1236,11 @@ impl Checkout {
         let layouts = Layouts::open(dir.path().join("git").join("timber").join("layouts"));
         let pkg = published(&fakes.store, "pkg", "1.1.0");
         counted(&fakes.store, &pkg, CI);
+        let fixture = common::Fixture::new();
+        let repo = fixture.repo("repo");
         Checkout {
+            _fixture: fixture,
+            repo,
             fakes,
             projection,
             _dir: dir,
@@ -1122,6 +1248,12 @@ impl Checkout {
             layouts,
             pkg,
         }
+    }
+
+    /// The checkout's history, whose `main` has no head until a test
+    /// commits to it.
+    fn history(&self) -> timber_core::History {
+        self.repo.history()
     }
 
     /// The layout of `pins` asked under the consumer's own policy
@@ -1374,6 +1506,7 @@ fn a_checkout_is_synced_its_cache_and_then_each_layout_under_the_policy_at_the_l
     let since = checkout.fakes.store.calls().len();
     let synced = sync_checkout(
         &checkout.fakes.seams(),
+        &checkout.history(),
         &checkout.layouts,
         &checkout.checkout_ask(1_767_225_600, vec![]),
     )
@@ -1449,19 +1582,80 @@ fn a_checkout_is_synced_its_cache_and_then_each_layout_under_the_policy_at_the_l
     );
 }
 
+/// A sync at the head, whose policy holds a key that timber does not know,
+/// renders no layout under it and names no key; below the head it renders
+/// the layout and names the key, and a miss reads the policy the same.
+#[test]
+fn unknown_key_asked_of_a_sync_is_unread_at_the_head_and_named_below_it() {
+    let checkout = Checkout::new();
+    checkout.landed(vec![promotion()], Some(&[pin("pkg", "1.1.0")]));
+    let keys = crate::world::misspelled(&checkout.fakes.policy, &Revision::new(LANDED));
+    let synced = |when| {
+        sync_checkout(
+            &checkout.fakes.seams(),
+            &checkout.history(),
+            &checkout.layouts,
+            &checkout.checkout_ask(when, vec![]),
+        )
+        .unwrap()
+    };
+    let missed = |when| {
+        miss(
+            &checkout.fakes.seams(),
+            &checkout.history(),
+            &checkout.layouts,
+            &checkout.miss_ask(pin("pkg", "1.1.0"), when, vec![]),
+        )
+    };
+    let head = synced(1);
+    assert!(
+        !matches!(head.layouts[..], [(_, Ok(Refresh::Refreshed(_)))]),
+        "{:?}",
+        head.layouts
+    );
+    assert_eq!(head.unknown_keys, []);
+    assert!(matches!(missed(1), Err(SeamError::Unreadable(_))));
+
+    checkout
+        .repo
+        .commit("fix: the key", &[("README", "mended")]);
+    let below = synced(2);
+    assert!(
+        matches!(below.layouts[..], [(_, Ok(Refresh::Refreshed(_)))]),
+        "{:?}",
+        below.layouts
+    );
+    assert_eq!(below.unknown_keys, keys);
+    let json = serde_json::to_value(&below).unwrap();
+    assert_eq!(json["unknown_keys"][0]["key"], "aprovers", "{json}");
+    assert!(missed(3).is_ok());
+}
+
 #[test]
 fn a_policy_that_cannot_be_read_leaves_every_layout_as_it_was() {
     let checkout = Checkout::new();
     checkout.landed(vec![promotion()], Some(&[pin("pkg", "1.1.0")]));
     let seams = checkout.fakes.seams();
-    sync_checkout(&seams, &checkout.layouts, &checkout.checkout_ask(1, vec![])).unwrap();
+    let history = checkout.history();
+    sync_checkout(
+        &seams,
+        &history,
+        &checkout.layouts,
+        &checkout.checkout_ask(1, vec![]),
+    )
+    .unwrap();
     checkout.fakes.policy.fault(
         PolicyOp::PolicyFor,
         Fault::Unreadable("the policy file does not parse".into()),
         Times::Once,
     );
-    let synced =
-        sync_checkout(&seams, &checkout.layouts, &checkout.checkout_ask(2, vec![])).unwrap();
+    let synced = sync_checkout(
+        &seams,
+        &history,
+        &checkout.layouts,
+        &checkout.checkout_ask(2, vec![]),
+    )
+    .unwrap();
     let [(_, Ok(Refresh::Kept(kept)))] = synced.layouts.as_slice() else {
         panic!("an unread policy answered {:?}", synced.layouts)
     };
@@ -1482,6 +1676,7 @@ fn a_revision_not_landed_is_refused_before_a_lockfile_is_read() {
         .lockfile(&checkout.tree.display().to_string(), &[pin("pkg", "1.1.0")]);
     let answer = sync_checkout(
         &checkout.fakes.seams(),
+        &checkout.history(),
         &checkout.layouts,
         &checkout.checkout_ask(1, vec![]),
     );
@@ -1663,8 +1858,10 @@ fn two_misses_at_once_on_two_threads_leave_both_held() {
                     upstreams: Default::default(),
                     fetcher: None,
                 };
+                let fixture = common::Fixture::new();
+                let history = fixture.repo("repo").history();
                 together.wait();
-                miss(&fakes.seams(), &layouts, &ask).map(|_| ())
+                miss(&fakes.seams(), &history, &layouts, &ask).map(|_| ())
             })
         })
         .collect();
@@ -1730,6 +1927,7 @@ fn a_miss_that_requires_a_name_the_layout_lacks_holds_the_newest_admitted_within
     );
     miss(
         &checkout.fakes.seams(),
+        &checkout.history(),
         &checkout.layouts,
         &checkout.miss_ask(pin("@family/widget", "1.3.0"), 2, vec![]),
     )
@@ -1917,7 +2115,11 @@ mod pull_through {
                 .filter(|op| {
                     matches!(
                         op,
-                        StoreOp::PutBytes | StoreOp::PutArtifact | StoreOp::Attach | StoreOp::Name
+                        StoreOp::PutBytes
+                            | StoreOp::PutArtifact
+                            | StoreOp::PutCopy
+                            | StoreOp::Attach
+                            | StoreOp::Name
                     )
                 })
                 .collect()
@@ -2278,6 +2480,9 @@ mod pull_through {
         fn put_artifact(&self, manifest: &Manifest) -> SeamResult<Put> {
             self.inner.put_artifact(manifest)
         }
+        fn put_copy(&self, manifest: &Manifest, digest: &Digest) -> SeamResult<Put> {
+            self.inner.put_copy(manifest, digest)
+        }
         fn attach(&self, subject: &Digest, attestation: &Envelope) -> SeamResult<Put> {
             self.inner.attach(subject, attestation)
         }
@@ -2434,7 +2639,13 @@ mod pull_through {
             ..checkout.checkout_ask(1, trusts(&[BOX]))
         };
         let since = checkout.fakes.policy.calls().len();
-        let synced = sync_checkout(&checkout.fakes.seams(), &checkout.layouts, &ask).unwrap();
+        let synced = sync_checkout(
+            &checkout.fakes.seams(),
+            &checkout.history(),
+            &checkout.layouts,
+            &ask,
+        )
+        .unwrap();
         let [(_, Ok(Refresh::Refreshed(layout)))] = synced.layouts.as_slice() else {
             panic!("the layout answered {:?}", synced.layouts);
         };
@@ -2594,6 +2805,7 @@ mod pull_through {
         checkout.landed(vec![promotion()], None);
         let held = miss(
             &checkout.fakes.seams(),
+            &checkout.history(),
             &checkout.layouts,
             &checkout.missed_through(left_pad(), 1),
         )
@@ -2628,6 +2840,7 @@ mod pull_through {
         );
         let again = miss(
             &checkout.fakes.seams(),
+            &checkout.history(),
             &checkout.layouts,
             &checkout.missed_through(left_pad(), 2),
         )
@@ -2646,6 +2859,7 @@ mod pull_through {
         checkout.landed(vec![promotion()], None);
         let owners = miss(
             &checkout.fakes.seams(),
+            &checkout.history(),
             &checkout.layouts,
             &checkout.missed_through(pin("pkg", "1.1.0"), 1),
         );
@@ -2656,6 +2870,7 @@ mod pull_through {
         let never = pin("left-pad", "9.9.9");
         let answer = miss(
             &checkout.fakes.seams(),
+            &checkout.history(),
             &checkout.layouts,
             &checkout.missed_through(never, 2),
         );

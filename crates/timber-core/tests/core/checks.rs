@@ -5,11 +5,12 @@
 
 use crate::world::{verdict_at, E2E, FORGE, TOOLS};
 use proptest::prelude::*;
-use timber_core::checks;
+use timber_core::checks::{self, Checks, Requiring};
+use timber_core::SignerEntries;
 use timber_fakes::{Fakes, LandingOp, NOW};
 use timber_seams::{
     AskedOf, BuildId, Check, CheckStanding, ClaimKind, Digest, NamedSigner, Outcome, Read,
-    RequiredClaim, Revision, Seam, SeamError, SignerId, Standing, Verdict,
+    RequiredClaim, Revision, Seam, SeamError, SeamResult, SignerId, Standing, Verdict,
 };
 
 const BOX: &str = "box";
@@ -26,6 +27,7 @@ fn signer(id: &str, checks: &[&str]) -> NamedSigner {
         kinds: vec![ClaimKind::Verdict],
         checks: checks.iter().map(|c| Check::new(*c)).collect(),
         root: None,
+        installations: None,
     }
 }
 
@@ -65,12 +67,32 @@ fn stand(fakes: &Fakes, required: &[RequiredClaim]) -> Vec<CheckStanding> {
     stand_counting(fakes, required, &[])
 }
 
+/// `required`, read at the landed head, judged over `fakes`' landing at
+/// [`revision`], `counted` being what the channel's move counted.
+fn judged(
+    fakes: &Fakes,
+    required: &[RequiredClaim],
+    counted: &[Digest],
+) -> SeamResult<Option<Checks>> {
+    let seams = fakes.seams();
+    let head = Revision::new("9c8b7a6");
+    let requiring = Requiring {
+        signers: &seams.signers,
+        entries: &SignerEntries::at_head(seams.policy.as_ref(), &head, &head)?,
+        required,
+        read_at: &head,
+        revision: &revision(),
+        counted,
+    };
+    checks::judged(&requiring, |_| seams.landing.checks_at(&revision()))
+}
+
 fn stand_counting(
     fakes: &Fakes,
     required: &[RequiredClaim],
     counted: &[Digest],
 ) -> Vec<CheckStanding> {
-    checks::judged(&fakes.seams(), required, &revision(), counted)
+    judged(fakes, required, counted)
         .unwrap()
         .expect("a check is required")
         .standings
@@ -249,6 +271,19 @@ fn an_expired_signers_pass_meets_it_only_where_a_move_counted_it() {
     );
 }
 
+/// A pass that the channel's move counted counts for no requirement that
+/// names another signer since.
+#[test]
+fn a_counted_pass_meets_no_requirement_that_names_another_signer() {
+    let pass = result(&revision(), TOOLS, Outcome::Pass, FORGE, "x86_64-linux");
+    let fakes = holding(std::slice::from_ref(&pass));
+    let of_box = required(ClaimKind::Check, Some(TOOLS), vec![signer(BOX, &[TOOLS])]);
+    let counted = [pass.envelope.digest()];
+    let standings = stand_counting(&fakes, &[of_box], &counted);
+    assert_eq!(standings[0].standing, MISSING);
+    assert_eq!(standings[0].signers, [SignerId::new(BOX)]);
+}
+
 /// One record of a pass of one check and of a pass and a failure of
 /// another, counted for the first, counts for no other: the second stays
 /// failed.
@@ -283,12 +318,7 @@ fn a_record_counted_for_one_check_meets_no_other_that_it_fails() {
 fn the_landing_is_asked_once_and_only_where_a_check_is_required() {
     let fakes = holding(&[]);
     let provenance = required(ClaimKind::Provenance, None, vec![signer(BOX, &[])]);
-    let none = checks::judged(
-        &fakes.seams(),
-        std::slice::from_ref(&provenance),
-        &revision(),
-        &[],
-    );
+    let none = judged(&fakes, std::slice::from_ref(&provenance), &[]);
     assert_eq!(none, Ok(None));
     assert_eq!(fakes.landing.calls().len(), 0);
 
@@ -307,7 +337,7 @@ fn the_landing_is_asked_once_and_only_where_a_check_is_required() {
 fn results_as_last_fetched_prove_no_absence_to_an_act() {
     let unread = Fakes::new();
     unread.landing.unreachable("no route");
-    match checks::judged(&unread.seams(), &[tools()], &revision(), &[]) {
+    match judged(&unread, &[tools()], &[]) {
         Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source.seam, Seam::Landing);
             assert_eq!(u.said.as_deref(), Some("no route"));
@@ -320,12 +350,8 @@ fn results_as_last_fetched_prove_no_absence_to_an_act() {
     tools_stand(&fakes);
     fakes.landing.unreachable("no route");
     let counted = [pass.envelope.digest()];
-    let judged = |counted: &[Digest]| {
-        checks::judged(&fakes.seams(), &[tools()], &revision(), counted)
-            .unwrap()
-            .unwrap()
-    };
-    let kept = judged(&counted);
+    let answered = |counted: &[Digest]| judged(&fakes, &[tools()], counted).unwrap().unwrap();
+    let kept = answered(&counted);
     assert_eq!(
         kept.read,
         Read::Kept {
@@ -337,7 +363,7 @@ fn results_as_last_fetched_prove_no_absence_to_an_act() {
         kept.acted_on(&revision(), &counted).unwrap()[0].standing,
         passed(&pass)
     );
-    match judged(&[]).acted_on(&revision(), &[]) {
+    match answered(&[]).acted_on(&revision(), &[]) {
         Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source.seam, Seam::Landing);
             assert!(
