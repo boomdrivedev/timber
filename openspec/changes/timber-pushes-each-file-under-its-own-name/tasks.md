@@ -20,12 +20,12 @@ filter matched none. "The set of before" is `Names::BEFORE`, and the new one
 
 ## 3. Real registries
 
-- [ ] 3.1 In `crates/timber-command/tests/end_to_end/registry/mod.rs` and `registry_store.rs`, write the new names in `cache_manifest` and `ENVELOPE`, and hold the index, the artifact and the config that the store pushes to each registry to the new types. Verify with `sluice exec <bolt> -- moon run command:test-files -- --features tools --test end_to_end registry_store::`.
+- [x] 3.1 In `crates/timber-command/tests/end_to_end/registry/mod.rs` and `registry_store.rs`, write the new names in `cache_manifest` and `ENVELOPE`, and hold the index, the artifact and the config that the store pushes to each registry to the new types. Verify with `sluice exec <bolt> -- moon run command:test-files -- --features tools --test end_to_end registry_store::`.
 
 ## 4. The cloud's reader
 
-- [ ] 4.1 With this build, write an index with its artifacts and a cache entry into a layout in a temporary folder, and run boomdrive-cloud's reader over them (design 5), and hold each name to those of its `version-files.vector.ts`. Stop short where one differs. No task of moon can run it, since the reader is another repository's: verify with the reader's own `fileEntryOf` and `oneLayerOf`, copied to a temporary folder from that repository's main.
+- [x] 4.1 With this build, write an index with its artifacts and a cache entry into a layout in a temporary folder, and run boomdrive-cloud's reader over them (design 5), and hold each name to those of its `version-files.vector.ts`. Stop short where one differs. No task of moon can run it, since the reader is another repository's: verify with the reader's own `fileEntryOf` and `oneLayerOf`, copied to a temporary folder from that repository's main.
 
 ## 5. The site
 
-- [ ] 5.1 In `site/src/content/docs/guides/integrations/stores.mdx`, write the new names in place of the three annotations of before, and add a short section with a table of every type and annotation of the proposal and what each is for. Say that timber still reads what an earlier version pushed under `application/vnd.agentplot.timber.` and `io.github.agentplot.timber.`, that a copy keeps its digest, and that a timber older than `v0.36.0` reads nothing pushed under the new names, so each computer is updated before the job that publishes. Verify with `sluice exec <bolt> -- moon run site:build`.
+- [x] 5.1 In `site/src/content/docs/guides/integrations/stores.mdx`, write the new names in place of the three annotations of before, and add a short section with a table of every type and annotation of the proposal and what each is for. Say that timber still reads what an earlier version pushed under `application/vnd.agentplot.timber.` and `io.github.agentplot.timber.`, that a copy keeps its digest, and that a timber older than `v0.36.0` reads nothing pushed under the new names, so each computer is updated before the job that publishes. Verify with `sluice exec <bolt> -- moon run site:build`.

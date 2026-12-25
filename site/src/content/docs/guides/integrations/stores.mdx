@@ -57,12 +57,12 @@ The index names the revision it was published from and the publishing
 repository by the owner and name of its landed branch's remote, as the
 remote's address is written, in the annotations
 `org.opencontainers.image.revision` and
-`io.github.agentplot.timber.repository`; an index whose repository has
+`dev.timber.repository`; an index whose repository has
 no such remote names none, and one put before indexes named them keeps
 its bytes and its digest (13).
 
 The index also says whether its version breaks something, in the
-annotation `io.github.agentplot.timber.breaking`. `true` means that one
+annotation `dev.timber.breaking`. `true` means that one
 of the version's commits holds a breaking change, and `false` that none
 does. An index put before indexes said this has no such annotation. It
 says nothing, which is not a no, and it keeps its bytes and its digest.
@@ -175,7 +175,7 @@ channel's name found elsewhere is repaired from the promotion chain (109). A tag
 cache entry's bytes are named through a cache manifest whose one layer
 is the bytes, held in the cache repository, and resolve answers the
 bytes' digest (100); the manifest is annotated with the name it was made
-for, `io.github.agentplot.timber.store-name`, and the moment the store
+for, `dev.timber.store-name`, and the moment the store
 put it, `org.opencontainers.image.created`, so each name has a cache
 manifest of its own (145). A cache
 manifest is no artifact, and claims-of never lists it. The credential is
@@ -227,6 +227,40 @@ asks the store makes none;
 verify and status never make or write one, and answer a layout that is
 not there unreadable naming its path; nothing makes a registry's
 repository.
+
+## The names in a manifest
+
+Each type and annotation of timber's own that a store holds is one of
+these. `<ecosystem>` is `npm`, `oci`, `file` and so on.
+
+| name | what it is for |
+|---|---|
+| `application/vnd.timber.index.v1` | the artifact type of a version's index, the list of its artifacts |
+| `application/vnd.timber.artifact.<ecosystem>.v1` | the artifact type of one artifact of a version |
+| `application/vnd.timber.meta.v1+json` | the media type of an artifact's config: its ecosystem, name and version as JSON |
+| `application/vnd.timber.envelope.v1+json` | the type of an attestation, a signed envelope as JSON |
+| `application/vnd.timber.cache.v1` | the artifact type of the manifest that names a cache entry's bytes |
+| `dev.timber.component` | the component of an index |
+| `dev.timber.ecosystem` | the ecosystem of an artifact, in its index |
+| `dev.timber.name` | the name of an artifact in its ecosystem, in its index |
+| `dev.timber.repository` | the repository that published an index, `owner/name` |
+| `dev.timber.mark` | the mark of the index's component, by which a later version finds what caused it |
+| `dev.timber.previous` | the digest of the index of the component's version before |
+| `dev.timber.causes` | the versions that caused this one, as a JSON list |
+| `dev.timber.private` | which of the marks are a private repository's, as a JSON list |
+| `dev.timber.breaking` | whether the version breaks something, `true` or `false` |
+| `dev.timber.subject` | the digest that an attestation is about, in a layout's `index.json` |
+| `dev.timber.store-name` | the name that a cache manifest was made for |
+
+An earlier version of timber pushed the same things under names that begin
+`application/vnd.agentplot.timber.` and `io.github.agentplot.timber.`.
+timber still reads them, and what is pushed keeps its bytes and its digest.
+A copy to another registry or layout keeps each digest too, under
+whichever names the version was pushed.
+
+A timber older than `v0.36.0` reads nothing that is pushed under the names
+in the table. So update each computer first, and the job that publishes
+last.
 
 ## Which store a drive binds
 
