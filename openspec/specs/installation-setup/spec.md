@@ -425,7 +425,7 @@ the setting, naming it. No gate task SHALL run it
 
 #### Scenario: Run without the setting
 
-- **WHEN** `moon run cli:setup-github` runs with `TIMBER_TOOLS_SETUP_GITHUB` unset
+- **WHEN** `moon run command:setup-github` runs with `TIMBER_TOOLS_SETUP_GITHUB` unset
 - **THEN** it fails naming `TIMBER_TOOLS_SETUP_GITHUB`, and nothing reaches GitHub
 
 #### Scenario: Made, left and removed

@@ -56,7 +56,7 @@ task is missing or reads outside its component's paths.
 --locked` for its system's target in a target folder of its own, and
 pack it alone into `timber-<system>.tar.gz`. Each SHALL refuse another
 system, naming both, and pack nothing. Each SHALL fail unless the binary
-prints its revision line and, on Linux, asks for no program interpreter,
+prints its tree line and, on Linux, asks for no program interpreter,
 or, on macOS, links no library outside `/usr/lib` and `/System`.
 
 #### Scenario: Another system
@@ -67,12 +67,17 @@ or, on macOS, links no library outside `/usr/lib` and `/System`.
 #### Scenario: A Linux archive
 
 - **WHEN** `cli:dist-x86_64-linux` runs on an `x86_64` Linux runner that proto alone set up from `.prototools`
-- **THEN** `timber-x86_64-linux.tar.gz` holds `timber` alone, which asks for no program interpreter and whose `timber --version` begins `timber revision ` and the checkout's HEAD
+- **THEN** `timber-x86_64-linux.tar.gz` holds `timber` alone, which asks for no program interpreter and whose `timber --version` begins `timber tree ` and the tree id of the checkout's files
 
 #### Scenario: The macOS archive
 
 - **WHEN** `cli:dist-aarch64-darwin` runs on an Apple-silicon Mac
-- **THEN** `timber-aarch64-darwin.tar.gz` holds `timber` alone, whose `otool -L` names only libraries under `/usr/lib` and `/System`, and whose `timber --version` begins `timber revision ` and the checkout's HEAD
+- **THEN** `timber-aarch64-darwin.tar.gz` holds `timber` alone, whose `otool -L` names only libraries under `/usr/lib` and `/System`, and whose `timber --version` begins `timber tree ` and the tree id of the checkout's files
+
+#### Scenario: Two commits of the same files
+
+- **WHEN** `cli:dist-<system>` builds one checkout at a commit, and builds it again from nothing at a later commit of the same files
+- **THEN** the two binaries are the same, byte for byte
 
 #### Scenario: A macOS binary that links a library of Nix
 

@@ -11,10 +11,12 @@ code cite by number. Nothing new goes into the statement
 (`new-design-goes-into-boom-not-blueprints`).
 
 The code takes sluice's shape
-(`the-scaffold-is-sluices-and-the-binary-names-its-revision`): six
-crates under `crates/`, the sixth, `timber-verify`, the check of a drive's
-export, the check of a move and the policy file's reading, which the page
-runs as WebAssembly, with sluice's gate and flake.
+(`the-scaffold-is-sluices-and-the-binary-names-its-revision`): seven
+crates under `crates/`, with sluice's gate and flake. `timber-verify` is
+the check of a drive's export, the check of a move and the policy file's
+reading, which the page runs as WebAssembly. `timber-command` is the whole
+command line, and `timber` the program, which holds the id of its files
+and nothing else, so a commit compiles no library again: put no code there.
 The language is Rust. Every cargo and moon command that builds, checks or
 tests runs as `sluice exec main -- <command>`, which gives it the devenv
 shell's tools; any other runs inside `devenv shell`.

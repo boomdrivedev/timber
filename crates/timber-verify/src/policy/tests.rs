@@ -2,7 +2,7 @@
 //! fragment beneath it, the text and each root file held in memory; the
 //! binary's reading of them with git, and the policy seam's contract over
 //! the file, are the binary's tests',
-//! `crates/timber/tests/end_to_end/policy_file.rs`. What these tests hold is what the
+//! `crates/timber-command/tests/end_to_end/policy_file.rs`. What these tests hold is what the
 //! seam's suite does not ask: who may sign a move of a channel over every
 //! file, the given layout, a revision with no file, the givens and a line
 //! under one, the installations' words and the keeping time, and each wrong
