@@ -1,103 +1,76 @@
 # Verification
 
-The repository's checks and OpenSpec's pass, and both findings of the report
-at `7481810bf` are mended. The work falls short of its specs in two other
-places, so the change is not archived. The code verified is that of
-`5d07f0236`, which holds
-`bolt/timber-tells-other-tools-of-its-versions-and-deploys` at `1334fbf1b`
-and `origin/main`. Neither had moved.
-
-## Found
-
-### 1. An installation with no address is not named where GitHub's key lacks
-
-`Told::opened` (`crates/timber-core/src/telling.rs`) reads the tool's key
-before the binding's `open`, and only `Github::over`
-(`crates/timber-command/src/profiles/tools/github/mod.rs`) looks at the
-address. So on a host, with `[integrations.github]` naming
-`deployments = true` alone and an installation with no address, the run says:
-
-> timber apply: github was told nothing of the deploy of 0.4.0 to
-> swancloud-srv/cache: [integrations.github] names no credential, the name of
-> the key that its tool is told with
-
-- `command-line`, "An installation that GitHub does not show", has these
-  conditions and wants a line that says that GitHub shows no deploy of it
-  since it names no `address`.
-- `github-deployments`, "Only an installation that anyone can open is shown on
-  GitHub", wants the same said for any such installation, with no condition on
-  the key.
-- An address that is not public reaches the same order of steps.
-- Where a credential is named, the place is read for a key that nothing uses.
-  A reader who adds the missing key then learns that GitHub shows nothing of
-  this installation anyway.
-
-Shown by the command's own test
-`untold_tool_with_no_key_is_named_once_with_what_is_missing`: its installation
-names no address, and it expects the line on the credential. In a job the
-token is there, and the address is named as specified.
-
-### 2. The read of the version's files spends the tool's minute, and is not ended with it
-
-`Program::told` (`crates/timber-command/src/profiles/tools/program.rs`) reads
-and writes the version's files inside the first try, and gives that read no
-limit. The registry's client is configured with none either.
-
-- **A tool that is up is not told.** Where the files take longer than the
-  minute, the program is started with no time left and is ended at once, and
-  no further try fits. The state is named as untold, though the tool never had
-  a chance to take it. The next state finds the files and is told.
-- **The apply waits past the minute.** A read that is slow or hangs holds it
-  for as long as the read lasts.
-
-Shown by a throwaway test whose store takes 70 seconds to open: the telling
-ended after 70 seconds, with the program run with a limit of 0. The stand-in
-ignores its limit; a real run ends its child at once with no time left.
-
-This breaks "timber tries for a minute to tell a tool of a state": "A try that
-still runs when the minute ends SHALL be ended". The design's decision 6 has
-the files written before the first try. Neither says what bounds that read
-where it is no part of a try, so the mend must say it.
+The repository's checks and OpenSpec's pass, both findings of the report at
+`74fe91042` are mended, and the work meets its specs. The code verified is
+that of `be695e03a`, which holds
+`bolt/timber-tells-other-tools-of-its-versions-and-deploys` at `1334fbf1b`.
 
 ## The findings of the report before
 
-- **A refused attach** tells `succeeded` once, and the next apply, which
-  attaches the same report, tells nothing and signs no second one.
-- **A version's store that does not open again** tells `failed` with "the
-  read of the version's store was refused", and the target is asked nothing.
-- **The apply's answer is that of the base.** The store is still opened first
-  after the judging, before the judging revision, the settings and all that
-  follows. Between them stand only the making of `Judged` and of `Told`,
-  neither of which asks or fails.
-- **A missing report made again for a version that ran already**, recorded and
-  not attached, tells `succeeded`. The row "running already, a missing report
-  recorded and its attach refused" of
-  `tells_each_end_after_the_judging_by_its_row` holds it.
-- `git diff 7481810bf..HEAD`, read whole, holds the mend, its tests and the
-  change's own documents, and nothing else.
+- **An address is named before a key.** `Tools::open` is handed the reading of
+  the key, and GitHub's code looks at the address first
+  (`github::shown`). An installation with no address, or with one that not
+  everyone can open, is named for that once, with no key named, read or looked
+  for. Held by
+  `untold_installation_that_github_does_not_show_is_named_for_its_address`,
+  `deployment_of_an_installation_no_one_can_open_is_not_asked_for` and
+  `tells_key_of_a_tool_left_out_is_neither_read_nor_named`.
+- **The version's files have a minute of their own.** `Told::ready` reads them
+  before the tool's minute begins, and the time that is left is given to the
+  store as an end. Each request to a registry, each run of a credential helper
+  and each file of a layout is held to it. The waits of the registry's client
+  are of its writes alone, so no read waits outside the end. Held by
+  `files_not_read_in_a_minute_are_read_again_for_the_next_state`,
+  `files_that_take_long_spend_none_of_the_tools_minute`,
+  `files_that_are_refused_are_read_again_within_their_minute`,
+  `a_store_whose_end_is_over_reads_nothing`,
+  `a_read_of_a_registry_that_hangs_is_ended_by_the_clients_end`,
+  `a_credential_helper_is_asked_within_the_clients_end` and
+  `deadline_ends_a_fed_run_and_each_process_it_started`.
+
+## The requirements added with the mend
+
+| Requirement | Held by |
+|---|---|
+| Files that were read serve each later state | `files_that_take_long_…`, `program_finds_the_versions_files_written_once_for_each_state` |
+| Tools are told one after another | `untold_states_of_two_tools_hold_the_apply_for_two_minutes_each_at_most`: the target is asked at four minutes, and the end holds two more |
+| The run names what a tool never took, the end alone among it | `untold_end_says_that_the_tool_still_shows_the_deploy_as_started` |
+| No line of a tool's key is in the run's output | `untold_words_hold_no_line_of_a_key_of_three_lines` |
+| The maker asks for the key only for a tool that it tells | `the_fake_tools_record_what_was_not_told`, `tells_key_of_a_tool_left_out_…` |
+
+The credential lookup that has an end was read beside `docker_credential`
+1.4.0, whose order it keeps: the registry's own helper, what the file holds,
+and then the helper of every registry. Every other command opens its stores
+with no end, as before.
+
+`git diff 74fe91042..HEAD` was read for the code, its tests, the pages and the
+change's documents. The rest of the change was verified by the reports before,
+and the mend changes nothing else of it. The core's steps after the judging
+were read again, and stand as the table of the design's decision 3 says.
 
 ## The checks
 
 - `sluice exec bolt/timber-tells-other-tools-of-its-versions-and-deploys`,
-  once with no command after it, on a clean tree at `5d07f0236`: exit 0,
+  once with no command after it, on a clean tree at `be695e03a`: exit 0,
   "passed: 28 tasks (23 replayed)". It left out the three `cli:dist-*`
   archives and `site:release`, which run only in the forge.
-- `… -- moon run command:test-files -- --features tools --test end_to_end integrations::tells_`,
-  once by hand: 4 passed, 0 failed.
-- The two throwaway edits that show the findings were taken out again.
+- The binary tier was not run here, since the checks that the repository names
+  leave it out. Task 8.10 records its run by the apply stage.
 - The live test on GitHub was not run, since it needs a person's token.
 
 ## OpenSpec
 
-- `openspec instructions apply --json`: 39 of 39 tasks, `all_done`.
+- `openspec instructions apply --json`: 49 of 49 tasks, `all_done`.
 - `openspec validate --strict`: the change is valid.
 
 ## To know of
 
-Neither is a shortfall against the specs.
+None is a shortfall against the specs.
 
+- GitHub's code reads the key before it looks at the checkout's repository,
+  which it needs too. An apply whose checkout names no repository ends at its
+  drive store, before any tool is told, so no run shows this.
 - A tool that fails at once is tried six times in about 31 seconds, by the
-  design's decision 5.
-- A tool's own key is taken out of its last words where they hold the whole of
-  it as text. One line of a key of several lines, or the key in another form,
-  would stay in the run's output.
+  design's decision 5. So is a read of the files that is refused at once.
+- Another form of a tool's key, such as base64, is not taken out of its last
+  words. The site says that a program must not print its key.
