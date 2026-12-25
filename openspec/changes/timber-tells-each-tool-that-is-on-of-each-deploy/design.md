@@ -242,10 +242,21 @@ are its status, and that it repeats the credential. It holds it where its body
 does as written, or a string or a member's name of its JSON does once the
 escapes are read, in each form that was sent. The body is private to the
 client, so a reader takes a type from the answer, and the compiler finds each
-one. A realm that answers no token is told by its status alone, since what it
-answered can be a token under another name.
+one. A realm that answers 200 with no token that timber can use is told in one
+way, by its status and that it holds no token, whatever its body is: what it
+answered can be a token, and the parser's words quote what they read.
 
-This holds back words and refuses no read. A page of tags always holds the
+An address that is asked, timber's own or one that a header gives, is a type of
+its own in the registry's client, with no text that any other code can read.
+The client names it by its scheme, host, port and path, and leaves the path out
+where that holds a credential that it has sent, as it is or percent-encoded. A
+seam's answer takes any text for the thing that it names, so the compiler
+cannot hold a caller to the client's name there. It can hold the address back:
+no other code can put one into an answer. The headers are read in the client
+alone too, and the words of its HTTP library that quote an address are written
+again. The address is asked as it was given.
+
+The credential's check holds back words and refuses no read. A page of tags always holds the
 repository's name, so a short password can be in it by chance, and `timber
 prune` needs the listing. Each entry of a page that was read is listed, by its
 tag, which is a value and no words. An entry that is absent or unreadable is

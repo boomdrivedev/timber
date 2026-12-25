@@ -33,8 +33,47 @@ alone (`no-tool-repeats-a-secret-or-a-private-name@05fee066a88b`,
 
 #### Scenario: A 200 that cannot be read and repeats the credential
 
-- **WHEN** the registry, the realm or GitHub's API answers a read with 200 and a body of another form that holds the credential
+- **WHEN** the registry or GitHub's API answers a read with 200 and a body of another form that holds the credential
 - **THEN** the answer is told as a refusal that repeats it is
+
+### Requirement: A realm with no usable token is told in one way
+
+A realm that answers 200 with no token that timber can use SHALL be told by
+its status and that the answer holds no token, whatever its body is
+(`no-tool-repeats-a-secret-or-a-private-name@05fee066a88b`).
+
+#### Scenario: A realm that answers no token
+
+- **WHEN** the realm answers 200 with a bare text, a number under `token`, a list, a body cut short, an empty body, or neither `token` nor `access_token`
+- **THEN** the answer gives the status, says that the answer holds no token, and gives no value of the body and no word of its parser
+
+### Requirement: An address is named by its scheme, host, port and path
+
+The registry store SHALL name each address in an answer, its own or one that a
+header gave, by its scheme, host, port and path, and by no path where that
+holds the credential that was sent
+(`no-tool-repeats-a-secret-or-a-private-name@05fee066a88b`).
+
+#### Scenario: An address with a query
+
+- **WHEN** a page's `Link`, the `Location` of an upload or of a declined mount, or a realm gives an address whose query holds the password, or a key of a signed address, and the address cannot be read
+- **THEN** the address is asked as it was given, and the answer names it with no query
+
+#### Scenario: An address whose path holds the credential
+
+- **WHEN** the path of such an address holds the password, as it is or percent-encoded
+- **THEN** the answer names its scheme, host and port alone
+
+#### Scenario: An address with a user
+
+- **WHEN** such an address gives a user and a password before its host
+- **THEN** the answer names neither
+
+### Requirement: A listing that was read is never refused for what it holds
+
+The registry store SHALL answer a listing that it read, whatever its page
+holds of the registry's credential
+(`absent-refused-and-unreadable-are-three-answers`).
 
 #### Scenario: A page of cache entries that holds the password by chance
 
@@ -45,11 +84,6 @@ alone (`no-tool-repeats-a-secret-or-a-private-name@05fee066a88b`,
 
 - **WHEN** a page of tags lists a tag that holds the credential, and the tag's manifest is gone or is no cache manifest
 - **THEN** the listing is read, the entry is absent or unreadable as for any other tag, and its words name no tag and say that the credential is repeated
-
-#### Scenario: A realm that answers no token
-
-- **WHEN** the realm answers 200 with neither `token` nor `access_token`
-- **THEN** the answer says that it holds no token, and gives no value of it
 
 ### Requirement: A read with an end reads the Docker configuration as any other
 
