@@ -19,12 +19,13 @@ The site SHALL be built for the root of `https://timber.dev`, under no base path
 - **WHEN** `site:build` runs
 - **THEN** it ends with no error, and its check of links finds every internal link of every page at a page it wrote
 
-### Requirement: The custom domain is the Worker's, named in the site's Wrangler configuration
+### Requirement: The custom domains are the Worker's, named in the site's Wrangler configuration
 
 The site's build SHALL write no `CNAME` file. `site/wrangler.jsonc` SHALL
-name the Worker `timber-site` and its one custom domain, `timber.dev`, so
-that Cloudflare gives the Worker the name and its certificate when the
-site deploys (`boomdrives-own-sites-deploy-to-cloudflare-workers-through-timber@239a34727949`,
+name the Worker `timber-site` and its two custom domains, `timber.dev`
+and `www.timber.dev`, so that Cloudflare gives the Worker each name and
+its certificate when the site deploys
+(`boomdrives-own-sites-deploy-to-cloudflare-workers-through-timber@239a34727949`,
 `timber-ships-an-adapter-for-each-place-a-site-is-served@a68585b3d739`).
 No workflow and no setting of GitHub's Pages SHALL deploy the site.
 
@@ -36,7 +37,7 @@ No workflow and no setting of GitHub's Pages SHALL deploy the site.
 #### Scenario: The Pages site's settings
 
 - **WHEN** `site/wrangler.jsonc` is read
-- **THEN** it names `timber-site`, a compatibility date, and the route `timber.dev` as a custom domain, and `.github/workflows/` holds no workflow that deploys to GitHub Pages
+- **THEN** it names `timber-site`, a compatibility date, and the routes `timber.dev` and `www.timber.dev`, each as a custom domain, and `.github/workflows/` holds no workflow that deploys to GitHub Pages
 
 ### Requirement: Every page links to the cloud's pricing and sign-up
 
@@ -90,9 +91,8 @@ The site's moon project SHALL hold the task `test`, tagged `check-fast` alone, w
 `https://timber.dev/` SHALL serve, over HTTPS, the start page that
 timber's apply of `live` last deployed to the Worker `timber-site`, its
 stylesheets answering and no fault of the pages' check in it.
-`http://timber.dev/`, `https://www.timber.dev/` and
-`https://boomdrivedev.github.io/timber/` SHALL each lead there by a
-permanent redirect
+`http://timber.dev/` and `https://boomdrivedev.github.io/timber/` SHALL
+each lead there by a permanent redirect
 (`each-products-site-holds-no-price-and-the-cloud-serves-its-pricing`).
 
 #### Scenario: The apex serves the start page
@@ -102,8 +102,20 @@ permanent redirect
 
 #### Scenario: Every other address leads to the apex
 
-- **WHEN** `site:live` asks each of `http://timber.dev/`, `https://www.timber.dev/` and `https://boomdrivedev.github.io/timber/`, following no redirect
+- **WHEN** `site:live` asks each of `http://timber.dev/` and `https://boomdrivedev.github.io/timber/`, following no redirect
 - **THEN** each answers `301` with the location `https://timber.dev/`
+
+### Requirement: www.timber.dev serves the site too
+
+`https://www.timber.dev/` SHALL serve the pages that `https://timber.dev/`
+serves, from the same Worker and with no redirect, each page's canonical
+address staying under `https://timber.dev/`
+(`each-tools-site-is-served-at-its-own-name-under-boomdrive-dev@bb6f8621e541`).
+
+#### Scenario: www serves the start page
+
+- **WHEN** `site:live` asks `https://www.timber.dev/`, following no redirect
+- **THEN** it answers `200` over a certificate valid for `www.timber.dev`, the page holds no fault of the pages' check, its canonical address being under `https://timber.dev/`, and each stylesheet the page links answers `200` at `www.timber.dev`
 
 ### Requirement: The served site leads to the cloud's pricing and sign-up
 
