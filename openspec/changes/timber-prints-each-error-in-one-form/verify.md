@@ -1,57 +1,52 @@
 # Verify
 
-Read at faadba027, against the bolt at 89aaf1a7b, from the common commit
+Read at 695c14d8b, against the bolt at 89aaf1a7b, from the common commit
 84d49ec5f. The checks pass, OpenSpec's own commands pass, and each
-requirement and scenario of the specs is met. One case of the errors page is
-wrong, so the change is not archived.
+requirement and scenario of the specs is met.
 
-## What falls short
+## The second reading of what changed since 72a522b4e
 
-### The errors page gives the wrong exit code for a layout that `timber sync` left as it was
+**The command that helps where a file is left.** `forced`
+(`crates/timber-command/src/commands/init.rs`) writes `--branch=<name>`, the
+name quoted for a shell, for every branch but `main`.
+`error_form_a_file_left_names_the_command_that_writes_its_branch` runs the
+command in `next` as given for `main`, `trunk`, `-x`, `--force`, a name with a
+space and one with a quote. Each writes the file asked for, and the text names
+the same command.
 
-**`site/src/content/docs/reference/errors.mdx`, "The exit codes", and
-decision 8 of the design.** Both say that an `error` on a detail inside an
-answer does not change the exit code, and that the table names each command
-whose code does not follow from the rule. `timber sync` has a case that does
-not follow and is not there:
+**The exit codes.** Each place in `crates/timber-command/src/commands` that
+makes an exit code was read against the page and decision 8: `apply`,
+`check`, `follow`, `init`, `init actions`, `policy`, `promote`, `prune`,
+`publish`, `push`, `rebuild`, `serve`, `status`, `sync` and `verify`. The rule
+and each row hold, with one case added in 695c14d8b: a layout that `timber
+sync` left as it was answers `ok` with `kept`, and the `error` in its
+`because` gives the exit code (`commands/sync.rs:225`). The page and decision
+8 now say so, and
+`sync_whose_layout_cannot_be_refreshed_prints_what_it_holds_and_the_stores_words_and_exits_3`
+holds it. Two cases have no test of their own, a pin that the store does not
+name in `sync` and an entry gone in `prune`: decision 8 names them, and they
+stay so by the planner's word.
 
-- Where a layout cannot be refreshed and the host has a record of it, its
-  own answer is `"answer": "ok"` with `kept`, and the reason stands inside
-  it as `because`, an `error` (decision 1 of the design names it as one
-  "that an answer names beside its value").
-- That error sets the exit code: `Ok(Refresh::Kept(kept)) =>
-  render::code(&kept.because)` (`crates/timber-command/src/commands/sync.rs:225`).
-- `sync_whose_layout_cannot_be_refreshed_prints_what_it_holds_and_the_stores_words_and_exits_3`
-  (`commands/command_line.rs`) holds it: with a store that says `connection
-  refused`, `timber sync` exits 3.
+**The Risks.** The plugin of 84d49ec5f was run over the documents of this
+change, and this one over the documents of 84d49ec5f:
 
-A program that goes by the page expects 0 there. The code is right, and the
-page is what to correct: the row of `timber sync` has to say that a layout
-left as it was, `kept`, adds the code of the `error` in its `because`. The
-table of decision 8 needs the same row, with that test.
+- The older one gives no line of an answer that holds an error, and renders
+  one that holds none. By its `status.sh`, a document that is itself an error
+  is shown as it came, as no answer of timber's. The design said that it gives
+  no line there too, and was corrected in 695c14d8b.
+- This one shows each line and each error whole, and a time as `null` or as a
+  number of seconds, as the design says.
+- Boomdrive's flake, at 03fcc0839, takes the plugin and timber from its one
+  input `timber`.
 
-This was the only such case found. Each place in
-`crates/timber-command/src/commands` that makes an exit code was read against
-the page: `apply`, `check`, `follow`, `init`, `init actions`, `policy`,
-`promote`, `prune`, `publish`, `push`, `rebuild`, `serve`, `status`, `sync`
-and `verify`. The other rows of the table are right.
+**The table of readers.** No other repository's main links the crate
+`timber-verify` or loads its module. headwater's change
+`headwater-reads-each-follow-its-source-names`, at fa875a5a, plans to link it
+for the check of one channel's moves (its decision D6). headwater's main,
+bb8544dc, reads `moved_at` with `as_i64`, as the table says.
 
-## What was mended since 0934a813d
-
-- **The branch in `next` of a file left.** `forced` writes `--branch=<name>`.
-  `error_form_a_file_left_names_the_command_that_writes_its_branch` runs the
-  command in `next` for `main`, `trunk`, `-x`, `--force`, a name with a space
-  and one with a quote, and each writes the file asked for.
-- **The plugin and the process of two versions.** The design's Risks say what
-  each pairing shows.
-- **Who reads the module of `timber-verify`.** The design's table of readers
-  has the row, with headwater's plan.
-- **The exit codes.** The page gives one rule, and the cases that the last
-  report named follow from it or are in its table. Each test that decision 8
-  names exists and passed in the run below.
-
-The bolt's head merges into this one with no conflict. The code that it adds
-prints no error and no time in an old form.
+The bolt's head merged into faadba027 with no conflict, and the code that it
+adds prints no error and no time in an old form.
 
 ## What the second reader held, at 0934a813d
 
@@ -108,7 +103,7 @@ prints no error and no time in an old form.
 
 ## The second reading, at d324224dc
 
-Not made again at this head, but for what "What was read again" names.
+Not made again since, but for what "What was read again" names.
 
 **What is signed or stored.** Nothing changed.
 
@@ -174,8 +169,8 @@ from a channel and a component that the policy does not declare.
 ## The checks
 
 `sluice exec bolt/what-timber-writes-and-signs-has-its-lasting-form`, run
-once with no command after it, exited 0: `passed: 31 tasks (29 replayed)`,
-`recorded already under their keys for faadba0`. A replayed task gave the
+once with no command after it, exited 0: `passed: 31 tasks (24 replayed)`,
+`recorded 7 results under their keys for 695c14d`. A replayed task gave the
 result recorded for the same inputs. The run left out
 `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux`, `cli:dist-aarch64-darwin`
 and `site:release`, which run only on the pool.
@@ -190,7 +185,8 @@ was run by hand at 0934a813d, as above.
   --json`: `all_done`, 43 of 43 tasks.
 - `openspec validate timber-prints-each-error-in-one-form --strict`: `Change
   'timber-prints-each-error-in-one-form' is valid`.
-- `openspec archive` was not run.
+- `openspec archive timber-prints-each-error-in-one-form --yes` applies the
+  specs, in the commit after this report's.
 
 ## The requirements
 
@@ -210,7 +206,7 @@ above, and no code but `forced` has changed since 0934a813d.
 | channel-status | the two requirements | met: `asked_at` and `read_at` as text |
 | installation-status | Where each version runs on the command line | met, and the guide says the same |
 | herdr-plugin | the three requirements | met: the cases `errors:` of `tests/run.sh`, under bash and dash |
-| site | The reference page lists each kind of error and each exit code | the tables are met, by the fault `errors` of `pages.mjs`; the exit code of a layout left as it was is wrong, above |
+| site | The reference page lists each kind of error and each exit code | met, by the fault `errors` of `pages.mjs` |
 
 ## For whoever lands the bolt
 
