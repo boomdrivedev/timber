@@ -1,63 +1,108 @@
 # Verification
 
-The repository's checks pass, OpenSpec's pass, and the work meets each
-requirement of the twelve specs. Verified at `246eb1619`, which holds
-`bolt/timber-tells-other-tools-of-its-versions-and-deploys` at `1334fbf1b`.
+The repository's checks and OpenSpec's pass, and both findings of the report
+at `468b3f310` are mended. The work falls short in two other ends of an
+apply, so the change is not archived. The code verified is that of
+`246eb1619`, which holds
+`bolt/timber-tells-other-tools-of-its-versions-and-deploys` at `1334fbf1b`
+and `origin/main` at `84d49ec5f`. Neither had moved.
+
+## Found
+
+### 1. A report that is signed and not attached is told as never signed, for good
+
+`reported` (`crates/timber-core/src/apply.rs`) signs the report, records it in
+the drive store and then attaches it. Where the store refuses the attach:
+
+- The tools are told `failed` with "the deploy ended with no signed report".
+  The report is signed and recorded, so the line is false.
+- The next apply finds the version running, attaches the recorded report and
+  answers `signed: false`, for which `applying` tells nothing. So GitHub shows
+  a failure of a version that runs and has its report, until a later deploy.
+
+Shown by a throwaway test over the fakes, with one refused attach: the first
+apply told `started` and `failed`, with one report signed and one recorded;
+the second answered its report and told nothing more. The case itself is
+known: `a_report_the_store_refused_to_hold_is_attached_again_by_the_next_apply_and_signed_once`
+holds it with no tool.
+
+This breaks "A deploy that is refused or fails is told as failed", whose line
+is for a deploy that signs no report. The specs name neither what is told of a
+signed report that was not attached, nor what the apply that attaches it
+tells. The design's table has no line for it either.
+
+### 2. One end after the judging is told to no tool
+
+`applying` opens the version's store again (`stored::reopened`) after
+`check::head` judged the version and before it makes `Told`. Where that open
+fails, the apply ends with the store's answer and no tool is told. The same
+test, with the second open of the store failing: the apply was unreadable, and
+no state was told. "Once its version is judged, an apply that is refused or
+fails … SHALL tell `failed`" does not hold there, and the closed list has no
+step of that name.
+
+## Each end after the judging
+
+| the end | told |
+|---|---|
+| the version's store does not open again | nothing: finding 2 |
+| the settings, the channel's version, the keys, the files or the target's apply stops it | `failed`, with that step and its end |
+| deployed, and the target's report is not read or names another index | `failed`, no signed report |
+| deployed, and the signer or the drive store refuses | `failed`, no signed report |
+| deployed, signed and recorded, and the attach refused | `failed`, no signed report: finding 1 |
+| deployed, and the report attached | `succeeded` |
+| running already, and a missing report signed | `succeeded` |
+| running already, and its report held | nothing, as specified |
+| running already, and a recorded report attached again | nothing: finding 1 |
+| running already, and no report could be made | nothing, as specified |
+
+No end tells two last states.
+
+## What a tool can be told
+
+- **`DeployState`** holds no text but `Failure`'s, which is made from the
+  installation and a step with its end. No word of a target or a tool reaches
+  it.
+- **From the policy's tables**, by design: the installation, its component,
+  the channel and the address. The address is one `https` URL with no user,
+  password, space or control character, read at the landed head.
+- **`TIMBER_RUN`** and GitHub's log address are made from timber's own
+  variables `GITHUB_SERVER_URL`, `GITHUB_REPOSITORY` and `GITHUB_RUN_ID`, as
+  its job gives them. No program that timber runs can change them.
+- **The others**, the drive, the index, the version, its tag and the moment,
+  are timber's own.
+
+So neither `TIMBER_ADDRESS` nor `TIMBER_RUN` can come from a target's or a
+tool's program.
+
+## The apply's answer
+
+How a program ended is in `Unreadable`, in a field that its JSON skips and its
+text does not print, so the answer is word for word the target's in both. The
+binary test holds the JSON over seven targets; the text was read in the code.
 
 ## The checks
 
-`sluice exec bolt/timber-tells-other-tools-of-its-versions-and-deploys`, run
-to its end once with no command after it, on a clean tree at `246eb1619`:
-exit 0, "passed: 28 tasks (23 replayed)". It left out the three `cli:dist-*`
-archives and `site:release`, which run only in the forge.
-
-Not run here, since that run does not name them:
-
-- The binary tier, `check-tools`, with the tests of `integrations::tells_`
-  among it. The tasks record its runs by the build. Its tests were read.
-- The live test on GitHub, which needs a person's token. Its code was read.
+- `sluice exec bolt/timber-tells-other-tools-of-its-versions-and-deploys`,
+  once with no command after it, on a clean tree at `fa070e1e5`:
+  exit 0, "passed: 28 tasks (23 replayed)". It left out the three `cli:dist-*` archives and `site:release`, which run
+  only in the forge.
+- `… -- moon run command:test-files -- --features tools --test end_to_end integrations::tells_`,
+  once by hand: 4 passed, 0 failed, the targets that print their key among
+  them.
+- The live test on GitHub was not run, since it needs a person's token.
 
 ## OpenSpec
 
 - `openspec instructions apply --json`: 31 of 31 tasks, `all_done`.
-- `openspec validate --strict`: "Change
-  'timber-tells-each-tool-that-is-on-of-each-deploy' is valid".
-
-## Requirements read against the work
-
-Each was read against the code and its tests.
-
-- **Why a deploy failed holds no word of a program.** `DeployState::Failed`
-  holds a `Failure`, which is made from the installation and a step with its
-  end, or from the installation alone. Its constructors take no text, and it
-  leaves out a control character of the installation's name. A program's
-  `TIMBER_WHY` and GitHub's description are both that line.
-  `failure_is_a_line_of_a_closed_list_and_no_word_of_the_answer` holds each
-  step with each end, and
-  `tells_no_word_of_a_target_of_any_kind_that_is_handed_a_key` is written to
-  hold it over seven targets that print their key plain and in base64.
-- **Each end after the judging is told once.** `applying` matches what
-  `converge` came to: a step that stopped it is `failed`; a deploy with no
-  signed report is `failed` with that line; a report signed now is
-  `succeeded`; a version that ran already with its report held, or whose
-  report could not be made, is told nothing.
-- **The apply's answer keeps the target's words.** The end of a program is
-  beside them in `Unreadable`, in a field that is left out of its JSON.
-- **No tool changes the deploy.** `Telling::tell` answers `Ok` or the tool's
-  last words, which go to `untold` alone.
-- **The landed head names the tools.** They are read with the policy at the
-  landed head, and from no judging revision or checkout.
-- **A tool's key is its own.** It is read into a `Given` apart from the
-  deploy's, so neither the report nor the target has it.
-- **GitHub's deployments, the policy's reading, the workflow and the setup**
-  do as their specs say, each scenario with a test or a refusal's snapshot.
+- `openspec validate --strict`: the change is valid.
 
 ## To know of
 
 Neither is a shortfall against the specs.
 
-- A tool that fails at once is tried six times in about 31 seconds, since the
-  waits are 1, 2, 4, 8 and 16 seconds. That is the design's decision 5.
-- A tool's own key is taken out of its last words where they hold the whole
-  of it as text. One line of a key of several lines, or the key in another
-  form, would stay in the run's output. It goes to no tool.
+- A tool that fails at once is tried six times in about 31 seconds, by the
+  design's decision 5.
+- A tool's own key is taken out of its last words where they hold the whole of
+  it as text. One line of a key of several lines, or the key in another form,
+  would stay in the run's output.
