@@ -542,12 +542,18 @@ mod tests {
 
         /// What the target was asked of what it runs, or to apply, in
         /// order: every operation but the credentials its settings name,
-        /// by which the reading of the policy judges those settings, and
-        /// which of them name outputs.
+        /// by which the reading of the policy judges those settings, whether
+        /// what runs an installation gives them, and which settings name
+        /// outputs.
         fn ops(&self) -> Vec<TargetOp> {
             let calls = self.target.calls().into_iter().map(|c| c.op);
             calls
-                .filter(|op| !matches!(op, TargetOp::Credentials | TargetOp::Outputs))
+                .filter(|op| {
+                    !matches!(
+                        op,
+                        TargetOp::Credentials | TargetOp::RunGivesCredentials | TargetOp::Outputs
+                    )
+                })
                 .collect()
         }
 

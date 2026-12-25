@@ -23,7 +23,7 @@ use timber_seams::{
     Secrets, Source, Target, TargetProfile, TargetTable,
 };
 
-use crate::actions::takes_the_job_token;
+use crate::actions::given_by_its_run;
 use crate::{place, BOUND};
 
 /// What a policy states of each part an apply reads, each the policy
@@ -306,9 +306,9 @@ fn target<'a>(
         waits: declared.waits,
         settings: table.settings.clone(),
     })?;
+    let given = given_by_its_run(target.target(), &credentials, declared.applied_by.as_ref())?;
     Ok(Some(Found {
         target,
-        reads_a_key: !credentials.is_empty()
-            && !takes_the_job_token(table, declared.applied_by.as_ref()),
+        reads_a_key: !credentials.is_empty() && !given,
     }))
 }

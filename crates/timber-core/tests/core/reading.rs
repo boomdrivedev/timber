@@ -399,7 +399,8 @@ fn a_reading_carries_the_declarations_and_the_target_it_asked() {
 // the policy holds no `[secrets]`
 
 /// `github`, a GitHub release that `by` runs, and `live` of the target
-/// `fake`, which nothing runs, each naming one credential.
+/// `fake`, which nothing runs, each naming one credential, which
+/// `github-actions` gives where it runs the installation.
 fn a_release_and_a_site(by: AppliedBy) -> Judging {
     let release = DeclaredInstallation {
         applied_by: Some(by),
@@ -414,6 +415,9 @@ fn a_release_and_a_site(by: AppliedBy) -> Judging {
             .target
             .credentials(&InstallationName::new(name), ["A_KEY"]);
     }
+    judging
+        .target
+        .credentials_given_by(AppliedBy::Ci("github-actions".into()));
     judging
 }
 
