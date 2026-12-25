@@ -19,14 +19,18 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use base64::Engine as _;
 use docker_credential::{CredentialRetrievalError, DockerCredential};
 use serde::Deserialize;
+use serde_json::{Map, Value};
 use timber_seams::{SeamError, SeamResult, Source, Why};
 use ureq::http::{HeaderMap, Method, Request, StatusCode};
+
+use crate::profiles::run::Tool;
+use crate::profiles::store::End;
 
 /// What the registry answered: its status, headers and whole body.
 #[derive(Debug)]
@@ -191,6 +195,8 @@ pub(super) struct Client {
     host: String,
     source: Source,
     authorization: RefCell<BTreeMap<String, String>>,
+    /// When each request, and each run of a credential helper, is over.
+    pub(super) end: End,
 }
 
 impl Client {
@@ -201,6 +207,7 @@ impl Client {
             host: host.to_string(),
             source: source.clone(),
             authorization: RefCell::new(BTreeMap::new()),
+            end: End::default(),
         }
     }
 
@@ -288,7 +295,8 @@ impl Client {
     }
 
     /// `method` of `url` sent once and its answer read whole, on a new
-    /// connection where `fresh` rather than one the agent keeps.
+    /// connection where `fresh` rather than one the agent keeps, and over by
+    /// the client's end.
     fn exchange(
         &self,
         method: &Method,
@@ -306,8 +314,10 @@ impl Client {
             request = request.header("authorization", authorization);
         }
         let mut response = match body {
-            Some(body) => self.agent.run(self.connected(request.body(body)?, fresh))?,
-            None => self.agent.run(self.connected(request.body(())?, fresh))?,
+            Some(body) => self
+                .agent
+                .run(self.connected(request.body(body)?, fresh)?)?,
+            None => self.agent.run(self.connected(request.body(())?, fresh)?)?,
         };
         let body = response
             .body_mut()
@@ -322,16 +332,21 @@ impl Client {
     }
 
     /// `request`, sent on a new connection where `fresh`: no kept
-    /// connection is young enough for it.
-    fn connected<S: ureq::AsSendBody>(&self, request: Request<S>, fresh: bool) -> Request<S> {
-        if fresh {
-            self.agent
-                .configure_request(request)
-                .max_idle_age(Duration::ZERO)
-                .build()
-        } else {
-            request
+    /// connection is young enough for it; and its answer read whole in the
+    /// time that the client's end leaves.
+    fn connected<S: ureq::AsSendBody>(
+        &self,
+        request: Request<S>,
+        fresh: bool,
+    ) -> Result<Request<S>, ureq::Error> {
+        let mut request = self.agent.configure_request(request);
+        if let Some(left) = self.end.left()? {
+            request = request.timeout_global(Some(left));
         }
+        if fresh {
+            request = request.max_idle_age(Duration::ZERO);
+        }
+        Ok(request.build())
     }
 
     /// What authorizes a `method` request for `repository` that
@@ -447,10 +462,18 @@ impl Client {
             .map(PathBuf::from)
             .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".docker")))
             .map(|dir| dir.join("config.json"));
-        if !file.as_ref().is_some_and(|f| f.exists()) {
+        let Some(file) = file.filter(|f| f.exists()) else {
             return Ok(None);
-        }
-        match docker_credential::get_credential(&self.host) {
+        };
+        let unread = |said: String| {
+            let what = format!("the credential for {}", self.host);
+            SeamError::unreadable(&self.source, what, Some(said))
+        };
+        let asked = match self.end.left().map_err(|e| unread(e.to_string()))? {
+            None => docker_credential::get_credential(&self.host),
+            Some(left) => self.within(&file, left).map_err(unread)?,
+        };
+        match asked {
             Ok(credential) => Ok(Some(credential)),
             Err(CredentialRetrievalError::NoCredentialConfigured) => Ok(None),
             Err(CredentialRetrievalError::HelperFailure { stdout, stderr, .. })
@@ -458,12 +481,74 @@ impl Client {
             {
                 Ok(None)
             }
-            Err(e) => Err(SeamError::unreadable(
-                &self.source,
-                format!("the credential for {}", self.host),
-                Some(e.to_string()),
-            )),
+            Err(e) => Err(unread(e.to_string())),
         }
+    }
+
+    /// The credential that the Docker configuration at `file` gives for the
+    /// registry, as `docker_credential` finds it, but with a helper ended
+    /// `left` from now, which that crate cannot do: the registry's own
+    /// helper first, then what the file itself holds, then the helper of
+    /// every registry. The words are of a helper that did not run to its
+    /// end.
+    fn within(
+        &self,
+        file: &Path,
+        left: Duration,
+    ) -> Result<Result<DockerCredential, CredentialRetrievalError>, String> {
+        let read = std::fs::read(file).ok();
+        let config = read.and_then(|text| serde_json::from_slice::<Map<String, Value>>(&text).ok());
+        let Some(mut config) = config else {
+            return Ok(Err(CredentialRetrievalError::ConfigReadError));
+        };
+        let own = config.remove("credHelpers");
+        let own = own.as_ref().and_then(|own| own.get(&self.host)?.as_str());
+        if let Some(helper) = own.filter(|helper| !helper.is_empty()) {
+            return self.helped(helper, left);
+        }
+        let every = config.remove("credsStore");
+        let itself = Value::Object(config).to_string();
+        let held = docker_credential::get_credential_from_reader(itself.as_bytes(), &self.host);
+        match (held, every.as_ref().and_then(Value::as_str)) {
+            (Err(CredentialRetrievalError::NoCredentialConfigured), Some(helper)) => {
+                self.helped(helper, left)
+            }
+            (held, _) => Ok(held),
+        }
+    }
+
+    /// What the credential helper `helper` holds for the registry, asked
+    /// for at most `left`.
+    fn helped(
+        &self,
+        helper: &str,
+        left: Duration,
+    ) -> Result<Result<DockerCredential, CredentialRetrievalError>, String> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "PascalCase")]
+        struct Answer {
+            username: String,
+            secret: String,
+        }
+        let program = format!("docker-credential-{helper}");
+        let tool = Tool::new(&program, self.source.clone());
+        let ran = tool.fed_within(left, &["get"], self.host.as_bytes())?;
+        if ran.code != Some(0) {
+            return Ok(Err(CredentialRetrievalError::HelperFailure {
+                helper: program,
+                stdout: String::from_utf8_lossy(&ran.stdout).into_owned(),
+                stderr: String::from_utf8_lossy(&ran.stderr).into_owned(),
+            }));
+        }
+        Ok(match serde_json::from_slice(&ran.stdout) {
+            Ok(Answer { username, secret }) if username == "<token>" => {
+                Ok(DockerCredential::IdentityToken(secret))
+            }
+            Ok(Answer { username, secret }) => {
+                Ok(DockerCredential::UsernamePassword(username, secret))
+            }
+            Err(_) => Err(CredentialRetrievalError::MalformedHelperResponse),
+        })
     }
 }
 
@@ -649,6 +734,89 @@ pub(super) mod tests {
             (asked.fetch_add(1, Ordering::SeqCst) < answers)
                 .then(|| answer(&request.head).into_bytes())
         })
+    }
+
+    /// A registry that takes a request and answers nothing: the read is
+    /// given the time that is left and ended by it, and none is sent after.
+    #[test]
+    fn a_read_of_a_registry_that_hangs_is_ended_by_the_clients_end() {
+        let (port, waits) = super::super::served::hanging();
+        let source = Source::new(timber_seams::Seam::Store, "OCI registry stub");
+        let mut client = Client::new(&format!("127.0.0.1:{port}"), &source);
+        let url = format!("http://127.0.0.1:{port}/v2/");
+        client.end = End::after(Duration::from_secs(60));
+        let read = client.send("", Method::GET, &url, &[], None);
+        let Err(SeamError::Unreadable(not)) = read else {
+            panic!("it answered {read:?}")
+        };
+        assert!(not.said.unwrap().contains("timeout"));
+        let [wait] = <[Duration; 1]>::try_from(waits.lock().unwrap().clone()).unwrap();
+        let minute = Duration::from_secs(50)..=Duration::from_secs(60);
+        assert!(minute.contains(&wait), "{wait:?}");
+        client.end = End::after(Duration::ZERO);
+        assert!(client.send("", Method::GET, &url, &[], None).is_err());
+        assert_eq!(waits.lock().unwrap().len(), 1, "a request was sent");
+    }
+
+    /// With an end the client runs the helper itself, in the time that is
+    /// left, and finds what `docker_credential` finds with none.
+    #[test]
+    fn a_credential_helper_is_asked_within_the_clients_end() {
+        use crate::profiles::run::stand_in::StandIn;
+        use crate::profiles::run::Ran;
+        let source = Source::new(timber_seams::Seam::Store, "OCI registry stub");
+        let mut client = Client::new("reg.example", &source);
+        client.end = End::after(Duration::from_secs(60));
+        let auth = base64::engine::general_purpose::STANDARD.encode("file:held");
+        let auths = format!(r#""auths":{{"reg.example":{{"auth":"{auth}"}}}}"#);
+        let password = |user: &str, password: &str| {
+            Some(DockerCredential::UsernamePassword(
+                user.into(),
+                password.into(),
+            ))
+        };
+        let own = r#""credHelpers":{"reg.example":"own"}"#;
+        let every = r#""credsStore":"every""#;
+        for (config, found, asked) in [
+            (
+                format!("{{{auths},{every},{own}}}"),
+                password("own", "a"),
+                1,
+            ),
+            (format!("{{{auths},{every}}}"), password("file", "held"), 0),
+            (
+                format!("{{{every}}}"),
+                Some(DockerCredential::IdentityToken("b".into())),
+                1,
+            ),
+            ("{}".to_string(), None, 0),
+        ] {
+            let own = StandIn::new("docker-credential-own", |_| {
+                Ok(Ran::exited(0, r#"{"Username":"own","Secret":"a"}"#, ""))
+            });
+            let every = StandIn::new("docker-credential-every", |_| {
+                Ok(Ran::exited(0, r#"{"Username":"<token>","Secret":"b"}"#, ""))
+            });
+            let dir = tempfile::TempDir::new().unwrap();
+            std::fs::write(dir.path().join("config.json"), &config).unwrap();
+            let answered = under_docker_config(dir.path(), || client.credential()).unwrap();
+            assert_eq!(answered, found, "{config}");
+            let calls = [own.calls(), every.calls()].concat();
+            assert_eq!(calls.len(), asked, "{config}");
+            for call in calls {
+                assert_eq!(call.args_text(), ["get"]);
+                assert_eq!(call.input.as_deref(), Some(&b"reg.example"[..]));
+                assert!(call.limit.unwrap() <= Duration::from_secs(60));
+            }
+        }
+        let ended = StandIn::new("docker-credential-every", |_| {
+            Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "ended"))
+        });
+        let dir = tempfile::TempDir::new().unwrap();
+        std::fs::write(dir.path().join("config.json"), format!("{{{every}}}")).unwrap();
+        let not = under_docker_config(dir.path(), || client.credential()).unwrap_err();
+        assert!(not.to_string().contains("the credential for reg.example"));
+        assert_eq!(ended.calls().len(), 1);
     }
 
     #[test]

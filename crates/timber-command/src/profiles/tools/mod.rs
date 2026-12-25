@@ -28,6 +28,7 @@ use timber_seams::{
 
 use crate::credentials::sign_in::trimmed;
 use crate::profiles::run::{last_line, Ran};
+use crate::profiles::store::{recorded::Recorded, End};
 use github::Github;
 pub use github::DEFINITION as GITHUB;
 use program::Program;
@@ -44,7 +45,7 @@ pub struct Bound {
     /// How GitHub is told: the runs of `gh`, as [`GITHUB`] writes them.
     pub github: String,
     /// The opener of the store that a version's files are read from.
-    pub stores: Apart,
+    pub stores: Within,
     /// The address of the run that makes the deploy, where it has one.
     pub run: Option<String>,
     /// How long one state is tried, on which clock.
@@ -54,9 +55,8 @@ pub struct Bound {
     pub says: Box<dyn Fn(&str)>,
 }
 
-/// Makes what another thread opens a store with, so a read that does not
-/// end holds no more than its own thread.
-pub type Apart = Box<dyn Fn() -> Box<dyn FnOnce() -> Box<dyn Stores> + Send>>;
+/// The opener of stores whose every read is over in the time given.
+pub type Within = Box<dyn Fn(Duration) -> Box<dyn Stores>>;
 
 /// The maker of tellings that `timber apply` is bound to.
 pub struct Tellers(Bound);
@@ -70,14 +70,21 @@ impl Tellers {
 /// How one tool is told one state, once: what a try answers is the tool's
 /// last words. Each try ends within `left`, the time that it has.
 pub(crate) trait Told {
-    /// Has what the tool is told with at hand, or answers what lacks. It
-    /// comes before each state and out of a time of its own, so none of the
-    /// tool's is spent on it.
+    /// Has what the tool is told with at hand, or answers that the tool is
+    /// told nothing of the state, and why. It comes before each state and
+    /// ends within `left`, a time of its own, so none of the tool's is spent
+    /// on it.
     fn ready(&mut self, _: &dyn Fn() -> Duration) -> Result<(), String> {
         Ok(())
     }
 
     fn told(&mut self, state: &DeployState, left: &dyn Fn() -> Duration) -> Result<(), String>;
+
+    /// Whether the tool shows how the deploy ended, though not all that it
+    /// was told of that came through.
+    fn shows_the_end(&self) -> bool {
+        false
+    }
 }
 
 /// One tool of one apply, told each state for as long as [`Limits`] says,
@@ -86,6 +93,8 @@ struct Tried<'a> {
     bound: &'a Bound,
     told: Box<dyn Told + 'a>,
     key: Option<Secret>,
+    /// Whether the tool took that the deploy started.
+    started: bool,
 }
 
 impl Telling for Tried<'_> {
@@ -93,7 +102,18 @@ impl Telling for Tried<'_> {
         let (clock, limits) = (self.bound.clock.as_ref(), &self.bound.limits);
         let told = tries(limits, clock, |left| self.told.ready(left))
             .and_then(|()| tries(limits, clock, |left| self.told.told(state, left)));
-        told.map_err(|why| without(self.key.as_ref(), &why))
+        if *state == DeployState::Started {
+            self.started = told.is_ok();
+            return told.map_err(|why| without(self.key.as_ref(), &why));
+        }
+        // No state comes after this one, so what the tool shows stays.
+        told.map_err(|why| {
+            let why = without(self.key.as_ref(), &why);
+            match self.started && !self.told.shows_the_end() {
+                true => format!("{why}; it still shows the deploy as started"),
+                false => why,
+            }
+        })
     }
 }
 
@@ -125,6 +145,7 @@ impl Tools for Tellers {
             bound,
             told,
             key: secret,
+            started: false,
         }))
     }
 
@@ -155,12 +176,27 @@ pub(crate) fn key_of(given: &Given) -> Option<(&CredentialName, &Secret)> {
     Some((name, given.secret(name)?))
 }
 
-/// `words` with the text of `key` taken out wherever a tool said it.
+/// How many characters a line of a key has at the least to be taken out by
+/// itself: a shorter one is in words that say no key.
+const LINE: usize = 8;
+
+/// `words` with the text of `key` taken out wherever a tool said it, the
+/// whole and each of its lines of [`LINE`] characters or more
+/// (no-tool-repeats-a-secret-or-a-private-name).
 fn without(key: Option<&Secret>, words: &str) -> String {
-    match key.and_then(|key| std::str::from_utf8(key.as_bytes()).ok()) {
-        Some(key) if !key.is_empty() => words.replace(key, "(its key)"),
-        _ => words.to_string(),
-    }
+    let Some(key) = key else {
+        return words.to_string();
+    };
+    let key = String::from_utf8_lossy(key.as_bytes());
+    let lines = key.lines().map(str::trim);
+    let lines = lines.filter(|line| line.chars().count() >= LINE);
+    let mut parts: Vec<&str> = std::iter::once(key.as_ref()).chain(lines).collect();
+    parts.retain(|part| !part.is_empty());
+    // The longest first, so no part of one is left by another within it.
+    parts.sort_by_key(|part| std::cmp::Reverse(part.len()));
+    parts.iter().fold(words.to_string(), |words, part| {
+        words.replace(part, "(its key)")
+    })
 }
 
 /// `text` on one line, each run of whitespace and control characters one
@@ -206,17 +242,14 @@ impl Bound {
         drive: String,
         checkout: &Path,
         repository: SeamResult<RepositoryName>,
-        stores: impl Stores + Clone + Send + 'static,
+        stores: Recorded,
     ) -> Bound {
         Bound {
             drive,
             checkout: checkout.to_path_buf(),
             repository,
             github: GITHUB.to_string(),
-            stores: Box::new(move || {
-                let stores = stores.clone();
-                Box::new(move || Box::new(stores))
-            }),
+            stores: Box::new(move |limit| Box::new(stores.clone().ending(End::after(limit)))),
             run: run_address(|name| std::env::var(name).ok()),
             limits: Limits::default(),
             clock: Box::new(tries::System::default()),

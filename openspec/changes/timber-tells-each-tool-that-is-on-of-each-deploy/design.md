@@ -170,25 +170,30 @@ the whole group at the deadline, so neither a hung program nor a child it
 left holds the apply. The limit and the waits are handed in, so a test
 spends no real minute.
 
-The version's files have a minute of their own before the tool's, by the same
-limit and waits, so files that take long cost the tool none of its time. The
-read runs on a thread of its own, since no store's read can be ended from
-outside: a hung disk, registry or credential helper alike. The apply waits for
-its answer until the minute is over, then names the state as untold for the
-files, and goes on. The read goes on too, and the next state waits for that
-one, so files that take 70 seconds are there for `succeeded` where the deploy
-takes as long. A read that never ends holds its thread alone, which ends with
-the process.
+The tools are told one after another. A program's tool can take two minutes
+for a state, one for the version's files (decision 6) and one of its own, and
+GitHub one, since it is told with no files. So the bound is for each tool: two
+tools with a program hold an apply for four minutes at most for one state.
+The key is read once, before the first state, as the apply's own keys are,
+and has the limits of its place.
 
 A state that was not taken does not stop the next: `succeeded` is still
-tried after a `started` that failed.
+tried after a `started` that failed. No state comes after `succeeded` or
+`failed`, so where a tool took `started` and not the end, its line adds that
+it still shows the deploy as started. GitHub's code leaves that out where it
+had set the end already and only an earlier entry was not marked.
+
+A tool's last words can say its key. The whole of the key is taken out of
+them, and each of its lines of eight characters or more, since a private key
+has several and a program can print one. A shorter line is in words that say
+no key. Another form of the key, such as base64, is not looked for: timber
+has no list of the forms, and the page says that a program must not print it.
 
 - Not taken: telling in the background while the deploy runs. The states
   could reach a tool out of order, and a job could end before the last one.
-- Not taken: the files read out of the tool's own minute. A tool that is up
-  would lose its time to a slow store.
-- Not taken: a limit on each request to a registry. It bounds neither the
-  whole read nor a store that is no registry.
+- Not taken: the tools told side by side. Each would need a thread and its own
+  hold of the binding, and the lines of the run would mix. An apply has few
+  tools, and one that is up takes a moment.
 - Not taken: ending at once on an answer such as 403. Each tool words a
   refusal its own way, and the rule is one minute.
 
@@ -198,8 +203,32 @@ The program's news comes in variables, so its arguments are given as
 written, `{{` among them. It runs with no shell, in the checkout, with no
 terminal. The variables are built where an apply's are, so `TIMBER_*` of the
 host never reaches it, and `TIMBER_ADDRESS`, `TIMBER_RUN` and `TIMBER_WHY`
-are unset where there is none. The version's files are written once for a
-`Telling`, before its first try and outside the minute of it (decision 5).
+are unset where there is none.
+
+The version's files are read by a step of its own before the tool's minute,
+with a minute and the waits of its own, so a slow store costs the tool none of
+its time. They are the same for each state, so files that were read are kept
+for the `Telling`, and a state reads them again only where none before it had
+them.
+
+The end is given to the store. The opener of a version's store takes the time
+that is left, and each request to a registry, each run of a Docker credential
+helper and each file of a layout is held to it:
+
+| What reads | How it is ended |
+|---|---|
+| a request to the registry, its token's among them | the client's own timeout over the whole request, its answer read whole |
+| a credential helper | its process group is ended; its output is read from pipes, since it is a secret |
+| a file of a layout | read in parts, and given up between two |
+
+So the read runs in timber's own thread and is over when its minute is, and
+the command leaves no thread and no process behind. Every other command opens
+its stores with no end, as before. A disk that hangs inside one read of the
+system is ended by nothing, whichever way were taken.
+
+- Not taken: the read left on a thread that no one waits for. It bounds any
+  store, but a credential helper that hangs would outlive the command, and the
+  next state's read would run beside the first.
 
 `timber-verify` holds the table to its form, so a wrong one makes the policy
 unreadable in every reader.
@@ -250,12 +279,12 @@ Elsewhere there is none.
 
 ## Risks / Trade-offs
 
-- [A tool that is down adds up to two minutes to a deploy, for each such
-  tool] → The line on standard error names the tool, and `on = false` turns
+- [A tool that is down adds up to two minutes to a deploy, one for each state,
+  for each such tool] → The line on standard error names the tool, and `on = false` turns
   it off.
-- [A store that answers nothing adds up to one minute for the files at each
-  state, for each tool that a program tells] → The line on standard error
-  names the files, and the state's own minute is not begun.
+- [A store that answers nothing adds one minute at each state, for each tool
+  that a program tells] → The line on standard error says that the version's
+  files were not read, and the tool's own minute is not begun.
 - [A run that is killed leaves `in_progress` on GitHub] → The next deploy of
   that installation and channel marks it inactive.
 - [An address behind a sign-in passes the check of its host] → The policy's

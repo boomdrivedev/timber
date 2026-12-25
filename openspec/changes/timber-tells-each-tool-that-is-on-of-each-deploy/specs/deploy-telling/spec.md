@@ -217,39 +217,80 @@ SHALL not be sent by a later run, and SHALL not stop the next state.
 
 ### Requirement: The version's files are read before the tool's minute
 
-Before a tool's program is told a state, timber SHALL have the version's files
-written for it, once for a deploy, within a minute that is apart from the
-tool's. A read that failed SHALL be tried again within that minute. Where the
-minute ends first, the apply SHALL go on without waiting for the read, SHALL
-not run the program for that state, and SHALL name the state as untold for the
-files. The next state SHALL wait for the same read.
+Before a tool's program is told a state, timber SHALL read the version's files
+for it, in a minute of their own that ends before the tool's minute begins. A
+read that failed SHALL be tried again within that minute, and one that still
+runs when the minute ends SHALL be ended, with nothing of it left running
+after the command. The program SHALL then not be run for that state.
 
-#### Scenario: Files that take most of a minute
+#### Scenario: Files that take 40 seconds
 
-- **WHEN** the read of the version's files takes 55 seconds, and the tool is up
-- **THEN** its program is run with the whole of its own minute, and takes the state
+- **WHEN** the read of the version's files takes 40 seconds, and the tool is up
+- **THEN** its program is run with the whole of its own minute
 
 #### Scenario: Files that take longer than a minute
 
-- **WHEN** the read of the version's files takes 70 seconds from the first state, and the deploy takes longer than that
-- **THEN** the apply waits one minute for them, the run names `started` as untold since the files of `1.2.0` were not read in time, and the tool is told how the deploy ended
+- **WHEN** the version's store answers nothing for longer than a minute
+- **THEN** the read is ended when its minute is over, the program is not run, and the run says that the tool was told nothing of this state, since the version's files were not read in a minute
 
-#### Scenario: Files whose read never ends
+### Requirement: Files that were read serve each later state
 
-- **WHEN** the version's store answers nothing
-- **THEN** the apply waits one minute at each state and goes on, the program is not run, and the exit is that of an apply that no tool is told of
+The version's files are the same for each state of one apply. So files that
+were read SHALL be kept for its later states, and a state SHALL read them
+again only where no state before it had them.
+
+#### Scenario: Files read for the first state
+
+- **WHEN** the files were read for `started`, and the deploy succeeds
+- **THEN** the program finds the same files for `succeeded`, and the store is not asked again
+
+#### Scenario: The state after files that were not read
+
+- **WHEN** the files were not read for `started`, and the deploy succeeds
+- **THEN** the files are read again in a new minute, and the tool is told `succeeded` where they are read
+
+### Requirement: Tools are told one after another
+
+An apply SHALL tell its tools of a state one after another, in the order of
+their integrations' names. The reading of the files and the telling SHALL
+hold the apply for two minutes at most for each tool and state, and for one
+minute where the tool is told by no program. So two tools SHALL hold it for
+four minutes at most for one state.
+
+#### Scenario: Two tools that hang
+
+- **WHEN** `chat` and `tracker` are on, the files take a whole minute for each, and neither program ends
+- **THEN** the target's apply is asked four minutes after the first tool's turn began, and `succeeded`, whose files are there, holds the apply for two minutes more
 
 ### Requirement: The run names what a tool never took
 
 Where a tool did not take a state, the apply SHALL hand its binding the
 integration, the installation, the version, the state and the tool's last
 words, to be shown in the run's output. The value of a key SHALL be in none
-of them (`timber-keeps-no-credential`).
+of them (`timber-keeps-no-credential`). Where a tool took `started` and not
+how the deploy ended, the run SHALL say that the tool still shows the deploy
+as started, since no later state corrects it.
 
 #### Scenario: Two states not taken
 
 - **WHEN** `tracker` takes neither state of a deploy of `1.2.0` to `site/production`, answering `503`
 - **THEN** two are named, `started` and `succeeded`, each with `tracker`, `site/production`, `1.2.0` and `503`
+
+#### Scenario: The end alone not taken
+
+- **WHEN** `tracker` takes `started`, and answers `503` to how the deploy ended
+- **THEN** the run names that state with `503`, and says that `tracker` still shows the deploy as started
+
+### Requirement: No line of a tool's key is in the run's output
+
+timber SHALL take the text of a tool's key out of the tool's last words, the
+whole of it and each of its lines of eight characters or more
+(`no-tool-repeats-a-secret-or-a-private-name@05fee066a88b`).
+
+#### Scenario: A key of three lines
+
+- **WHEN** the tool's key is a private key of three lines, and its program fails with the second line on its standard error
+- **THEN** the run's output names what was not told, and holds no line of the key
 
 ### Requirement: The key that tells a tool is no key of the deploy
 

@@ -1061,14 +1061,15 @@ mod tests {
     }
 
     /// `apply cache`, at `address`, on a host whose policy turns `github` on
-    /// for deploys and names no key: the lines on standard error.
-    fn told_by_github_with_no_key(address: Option<&str>) -> Vec<String> {
+    /// for deploys with the key `credential`, where it names one: the lines
+    /// on standard error. No place is read for the key.
+    fn told_by_github(address: Option<&str>, credential: Option<&str>) -> Vec<String> {
         let s = Scratch::new();
         s.declares_at("cache", "beta", "fake", json!({}), address);
         let github = timber_seams::ToolTold {
             integration: timber_seams::IntegrationName::new("github"),
             adapter: TargetProfile::new("github"),
-            credential: None,
+            credential: credential.map(|name| timber_seams::CredentialName::of(name).unwrap()),
             definition: None,
             installations: vec![timber_seams::InstallationId::of(
                 &of("beta"),
@@ -1081,13 +1082,72 @@ mod tests {
         binding.seams.tools = Box::new(tools);
         let (code, printed) = s.run_over(&Ok(binding), &["apply", "cache"]);
         assert_eq!(code, render::OK, "{printed}");
+        assert!(s.fakes.credentials.reads().is_empty());
+        assert!(s.fakes.kept.calls().is_empty(), "the place was looked for");
         lines.take()
+    }
+
+    /// Two tools are told one after the other, so at the most a state holds
+    /// the apply for four minutes: for each tool, the minute of the version's
+    /// files and the tool's own. The files are read once for each.
+    #[test]
+    fn untold_states_of_two_tools_hold_the_apply_for_two_minutes_each_at_most() {
+        use profiles::tools::tests::{bound, slow};
+        let s = Scratch::new();
+        s.declares("cache", "beta", "fake", json!({}));
+        let tool = |name: &str| timber_seams::ToolTold {
+            integration: timber_seams::IntegrationName::new(name),
+            adapter: TargetProfile::new(name),
+            credential: None,
+            definition: Some(json!({ "program": [name] })),
+            installations: vec![timber_seams::InstallationId::of(
+                &of("beta"),
+                &InstallationName::new("cache"),
+            )],
+        };
+        let tools = ["chat", "tracker"];
+        s.fakes.policy.tells_at(&s.head, tools.map(tool).to_vec());
+        let (bound, clock, lines) = bound(&s.fakes.store);
+        let (stores, _) = slow(&s.fakes.store, &clock, [60]);
+        let mut binding = s.binding();
+        let bound = profiles::tools::Bound { stores, ..bound };
+        binding.seams.tools = Box::new(profiles::tools::Tellers::new(bound));
+        let began = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let _hang = tools.map(|name| {
+            let (clock, began) = (clock.clone(), began.clone());
+            StandIn::new(name, move |call| {
+                let state = call.var("TIMBER_STATE").unwrap().to_str().unwrap();
+                let at = profiles::tools::tries::Clock::now(&clock).as_secs();
+                began.borrow_mut().push((name, state.to_string(), at));
+                clock.runs(call.limit.unwrap());
+                Err(std::io::Error::from(std::io::ErrorKind::TimedOut))
+            })
+        });
+        let (code, printed) = s.run_over(&Ok(binding), &["apply", "cache"]);
+        assert_eq!(code, render::OK, "{printed}");
+        let began = began.take();
+        let began: Vec<(&str, &str, u64)> = began
+            .iter()
+            .map(|(name, state, at)| (*name, state.as_str(), *at))
+            .collect();
+        assert_eq!(
+            began,
+            [
+                ("chat", "started", 60),
+                ("tracker", "started", 180),
+                ("chat", "succeeded", 240),
+                ("tracker", "succeeded", 300),
+            ]
+        );
+        let ended = profiles::tools::tries::Clock::now(&clock).as_secs();
+        assert_eq!(ended, 360);
+        assert_eq!(lines.take().len(), 4);
     }
 
     /// `github` told of a deploy with no key named says so once, on one line.
     #[test]
     fn untold_tool_with_no_key_is_named_once_with_what_is_missing() {
-        let lines = told_by_github_with_no_key(Some("https://acme.example"));
+        let lines = told_by_github(Some("https://acme.example"), None);
         let [line] = lines.as_slice() else {
             panic!("said {lines:?}")
         };
@@ -1115,7 +1175,9 @@ mod tests {
                 "timber apply: github was told nothing of the deploy of 0.4.0 to \
                  swancloud-srv/cache: GitHub shows no deploy of swancloud-srv/cache, since {why}"
             );
-            assert_eq!(told_by_github_with_no_key(address), [line]);
+            for credential in [None, Some("DEPLOYS")] {
+                assert_eq!(told_by_github(address, credential), [line.as_str()]);
+            }
         }
     }
 }

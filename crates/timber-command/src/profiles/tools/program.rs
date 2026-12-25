@@ -5,13 +5,11 @@
 
 use std::cell::OnceCell;
 use std::ffi::{OsStr, OsString};
-use std::path::Path;
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::Duration;
 
 use serde::Deserialize;
 use tempfile::TempDir;
-use timber_seams::{utc, Deploy, DeployState, Given, Seam, SeamResult, Source, Stores, Verified};
+use timber_seams::{utc, Deploy, DeployState, Given, Seam, SeamError, SeamResult, Source};
 
 use super::{exited, key_of, said, Bound, Told};
 use crate::profiles::run::Tool;
@@ -63,32 +61,7 @@ pub(super) struct Program<'a> {
     source: Source,
     /// The version's files, written before the program is first run.
     files: Option<TempDir>,
-    /// The read of them that goes on, where the last wait for it ended
-    /// first.
-    reading: Option<Reading>,
     at: OnceCell<String>,
-}
-
-/// A read of a version's files on a thread of its own: the folder that it
-/// writes them in, and its answer. A read cannot be ended from outside, so
-/// one that hangs holds its own thread alone, which ends with the process;
-/// and one whose folder is gone ends at its next file.
-struct Reading {
-    folder: TempDir,
-    answer: Receiver<SeamResult<()>>,
-}
-
-/// The files of `version` written in `folder`, read by digest through
-/// `stores`.
-fn write(
-    stores: &dyn Stores,
-    version: &Verified,
-    folder: &Path,
-    source: &Source,
-) -> SeamResult<()> {
-    let store = stores.open(version.store())?;
-    let index = index(store.as_ref(), version, source)?;
-    written(store.as_ref(), &index, folder, WORDS, source)
 }
 
 impl<'a> Program<'a> {
@@ -125,25 +98,26 @@ impl<'a> Program<'a> {
             named,
             source,
             files: None,
-            reading: None,
             at: OnceCell::new(),
         })
     }
 
-    /// A read of the version's files, begun, into a folder of their own.
-    fn begun(&self) -> std::io::Result<Reading> {
-        let folder = tempfile::Builder::new().prefix("timber-files-").tempdir()?;
-        let (tells, answer) = mpsc::channel();
-        let stores = (self.bound.stores)();
-        let (version, source) = (self.deploy.version.clone(), self.source.clone());
-        let at = folder.path().to_path_buf();
-        std::thread::Builder::new()
-            .name("timber-files".into())
-            .spawn(move || {
-                // No one waits for the answer once the telling is over.
-                let _ = tells.send(write(stores().as_ref(), &version, &at, &source));
-            })?;
-        Ok(Reading { folder, answer })
+    /// The version's files in a folder of their own, read by digest from a
+    /// store whose every read is over in `limit`.
+    fn written(&self, limit: Duration) -> SeamResult<TempDir> {
+        let version = &self.deploy.version;
+        let unmade = |e: std::io::Error| {
+            let what = format!("the files of version {}", version.version());
+            SeamError::unreadable(&self.source, what, Some(e.to_string()))
+        };
+        let folder = tempfile::Builder::new()
+            .prefix("timber-files-")
+            .tempdir()
+            .map_err(unmade)?;
+        let store = (self.bound.stores)(limit).open(version.store())?;
+        let index = index(store.as_ref(), version, &self.source)?;
+        written(store.as_ref(), &index, folder.path(), WORDS, &self.source)?;
+        Ok(folder)
     }
 
     /// Each variable that the program is given, beside the host's.
@@ -180,30 +154,21 @@ impl<'a> Program<'a> {
 }
 
 impl Told for Program<'_> {
-    /// The version's files written, once for the telling. A read that is not
-    /// done within `left` goes on, and the next state waits for that one.
+    /// The version's files written, once for the telling: a later state reads
+    /// them again only where no state before it had them.
     fn ready(&mut self, left: &dyn Fn() -> Duration) -> Result<(), String> {
         if self.files.is_some() {
             return Ok(());
         }
-        let files = format!("the files of version {}", self.deploy.version.version());
-        let reading = match self.reading.take() {
-            Some(reading) => reading,
-            None => self.begun().map_err(|e| format!("{files}: {e}"))?,
-        };
-        match reading.answer.recv_timeout(left()) {
-            Ok(Ok(())) => {
-                self.files = Some(reading.folder);
+        const UNTOLD: &str =
+            "it was told nothing of this state, since the version's files were not read";
+        match self.written(left()) {
+            Ok(files) => {
+                self.files = Some(files);
                 Ok(())
             }
-            Ok(Err(not)) => Err(said(&not)),
-            Err(RecvTimeoutError::Timeout) => {
-                self.reading = Some(reading);
-                Err(format!("{files} were not read in time"))
-            }
-            Err(RecvTimeoutError::Disconnected) => {
-                Err(format!("the read of {files} ended with no answer"))
-            }
+            Err(_) if left().is_zero() => Err(format!("{UNTOLD} in a minute")),
+            Err(not) => Err(format!("{UNTOLD}: {}", said(&not))),
         }
     }
 

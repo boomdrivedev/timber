@@ -5,8 +5,6 @@ use std::cell::{Cell, RefCell};
 use std::ffi::OsStr;
 use std::path::Path;
 use std::rc::Rc;
-use std::sync::mpsc::Receiver;
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::json;
@@ -15,11 +13,11 @@ use timber_seams::{
     Artifact, ArtifactMeta, ChannelName, ComponentName, CredentialName, Deploy, DeployState,
     Ecosystem, EcosystemName, Ended, Failure, Fingerprint, Given, IndexMeta, InstallationAddress,
     InstallationId, InstallationName, IntegrationName, Manifest, RepositoryName, Seam, SeamError,
-    Secret, Source, Step, Store, TargetProfile, ToolTold, Tools, Verified, Version, FILE,
+    Secret, Source, Step, Store, Stores, TargetProfile, ToolTold, Tools, Verified, Version, FILE,
 };
 
 use super::tries::{tries, Clock, Limits};
-use super::{run_address, Apart, Bound, Tellers};
+use super::{run_address, Bound, Tellers, Within};
 use crate::credentials::file::stand_in::held;
 use crate::profiles::run::stand_in::{at_terminal, StandIn};
 use crate::profiles::run::{under_env, Ran};
@@ -71,7 +69,10 @@ pub(crate) fn bound(store: &FakeStore) -> (Bound, Paused, Rc<RefCell<Vec<String>
             name: "site".into(),
         }),
         github: super::GITHUB.to_string(),
-        stores: apart(store),
+        stores: Box::new({
+            let store = store.clone();
+            move |_| Box::new(OneStore(store.clone()))
+        }),
         run: None,
         limits: Limits::default(),
         clock: Box::new(clock.clone()),
@@ -80,13 +81,30 @@ pub(crate) fn bound(store: &FakeStore) -> (Bound, Paused, Rc<RefCell<Vec<String>
     (bound, clock, lines)
 }
 
-/// What `store` holds as each read begins, opened by the thread that reads.
-fn apart(store: &FakeStore) -> Apart {
-    let store = store.clone();
-    Box::new(move || {
-        let held = store.contents();
-        Box::new(move || Box::new(OneStore(FakeStore::holding(held))))
-    })
+/// Openers of `store` whose reads take as many seconds of `clock` as `takes`
+/// says in turn, the last one again after, and are over in the time that they
+/// are given; and that time, in seconds, for each.
+pub(crate) fn slow<const N: usize>(
+    store: &FakeStore,
+    clock: &Paused,
+    takes: [u64; N],
+) -> (Within, Rc<RefCell<Vec<u64>>>) {
+    let given = Rc::new(RefCell::new(Vec::new()));
+    let (store, clock, gives) = (store.clone(), clock.clone(), given.clone());
+    let within = Box::new(move |limit: Duration| {
+        let nth = gives.borrow().len().min(N - 1);
+        gives.borrow_mut().push(limit.as_secs());
+        let takes = Duration::from_secs(takes[nth]);
+        clock.runs(takes.min(limit));
+        // One that is over before it read anything finds nothing.
+        let read = if takes <= limit {
+            store.clone()
+        } else {
+            FakeStore::new()
+        };
+        Box::new(OneStore(read)) as Box<dyn Stores>
+    });
+    (within, given)
 }
 
 /// `1.2.0` of `site`, holding one file, in `store`.
@@ -247,111 +265,148 @@ fn tries_of_one_state_not_taken_leave_the_next_its_own_minute() {
 
 // Requirement: The version's files are read before the tool's minute
 
-/// [`apart`] of `store`, each read of which waits until `gate` answers.
-fn held_back(store: &FakeStore, gate: Receiver<()>) -> Apart {
-    let (open, gate) = (apart(store), Arc::new(Mutex::new(gate)));
-    Box::new(move || {
-        let (open, gate) = (open(), gate.clone());
-        Box::new(move || {
-            // An error is a gate that the test let go, which holds no read.
-            let _ = gate.lock().unwrap().recv();
-            open()
-        })
-    })
-}
-
-/// A read that does not end holds the apply for its limit and no longer, the
-/// tool is not run with no time left, and the words name the files. The next
-/// state waits for the same read, and then has all of its own time.
+/// A read that takes longer than the minute is ended by it: the tool is not
+/// run, and the words say what it was not told. The next state reads the
+/// files again, and the tool then has a minute of its own.
 #[test]
-fn files_that_are_not_read_in_time_are_named_and_awaited_by_the_next_state() {
+fn files_not_read_in_a_minute_are_read_again_for_the_next_state() {
     let store = FakeStore::new();
-    let (lets, gate) = std::sync::mpsc::channel();
-    let (bound, ..) = bound(&store);
-    let tools = Tellers::new(Bound {
-        stores: held_back(&store, gate),
-        limits: Limits {
-            limit: Duration::from_millis(50),
-            ..Limits::default()
-        },
-        ..bound
-    });
+    let (bound, clock, _) = bound(&store);
+    let (stores, given) = slow(&store, &clock, [70, 0]);
+    let tools = Tellers::new(Bound { stores, ..bound });
     let program = StandIn::quiet("tracker");
     let tool = tracker(json!({ "program": ["tracker"] }));
-    let deploy = deploy(&store);
     let none = || Ok(Given::none());
-    let mut telling = tools.open(&tool, &deploy, &none).unwrap();
-    let why = telling.tell(&DeployState::Started).unwrap_err();
-    assert_eq!(why, "the files of version 1.2.0 were not read in time");
+    let mut telling = tools.open(&tool, &deploy(&store), &none).unwrap();
+    assert_eq!(
+        telling.tell(&DeployState::Started).unwrap_err(),
+        "it was told nothing of this state, since the version's files were not read in a minute"
+    );
     assert!(program.calls().is_empty(), "it was run with no files");
-
-    // One read alone is let through, so a second one would never end.
-    lets.send(()).unwrap();
-    let mut told = telling.tell(&DeployState::Succeeded);
-    for _ in 0..100 {
-        if told.is_ok() {
-            break;
-        }
-        told = telling.tell(&DeployState::Succeeded);
-    }
-    assert_eq!(told, Ok(()));
-    let call = program.calls().remove(0);
-    assert_eq!(call.limit, Some(Duration::from_millis(50)));
+    assert_eq!(clock.now(), Duration::from_secs(60));
+    telling.tell(&DeployState::Succeeded).unwrap();
+    assert_eq!(program.calls()[0].limit, Some(Duration::from_secs(60)));
+    assert_eq!(given.take(), [60, 60], "each read had a minute");
 }
 
-/// Files that took most of a minute leave the tool the whole of its own.
+/// Files that take 40 seconds leave the tool the whole of its minute, and are
+/// kept for the state after.
 #[test]
 fn files_that_take_long_spend_none_of_the_tools_minute() {
     let store = FakeStore::new();
-    let (tools, clock, _) = tellers(&store);
-    let open = apart(&store);
-    let slow = clock.clone();
-    let tools = Tellers::new(Bound {
-        stores: Box::new(move || {
-            slow.runs(Duration::from_secs(55));
-            open()
-        }),
-        ..tools.0
-    });
+    let (bound, clock, _) = bound(&store);
+    let (stores, given) = slow(&store, &clock, [40]);
+    let tools = Tellers::new(Bound { stores, ..bound });
     let program = StandIn::quiet("tracker");
     let tool = tracker(json!({ "program": ["tracker"] }));
     let none = || Ok(Given::none());
     let mut telling = tools.open(&tool, &deploy(&store), &none).unwrap();
     telling.tell(&DeployState::Started).unwrap();
-    assert_eq!(program.calls()[0].limit, Some(Duration::from_secs(60)));
+    telling.tell(&DeployState::Succeeded).unwrap();
+    for call in program.calls() {
+        assert_eq!(call.limit, Some(Duration::from_secs(60)));
+    }
+    assert_eq!(given.take(), [60], "the files were read again");
 }
 
-/// A read that is refused is tried again as a state is, and its words are
-/// the tool's last ones where it never comes through.
+/// A read that is refused is tried again as a state is, and its words follow
+/// what the tool was not told where it never comes through.
 #[test]
 fn files_that_are_refused_are_read_again_within_their_minute() {
     let store = FakeStore::new();
-    let empty = FakeStore::new();
     let deploy = deploy(&store);
     for (refused, waits) in [(1, 1), (usize::MAX, 5)] {
-        let (tools, clock, _) = tellers(&store);
-        let (none, whole) = (apart(&empty), apart(&store));
+        let (bound, clock, _) = bound(&store);
+        let (empty, whole) = (FakeStore::new(), store.clone());
         let reads = Cell::new(0);
         let tools = Tellers::new(Bound {
-            stores: Box::new(move || {
+            stores: Box::new(move |_| {
                 reads.set(reads.get() + 1);
-                match reads.get() <= refused {
-                    true => none(),
-                    false => whole(),
-                }
+                let held = if reads.get() <= refused {
+                    &empty
+                } else {
+                    &whole
+                };
+                Box::new(OneStore(held.clone()))
             }),
-            ..tools.0
+            ..bound
         });
         let program = StandIn::quiet("tracker");
         let tool = tracker(json!({ "program": ["tracker"] }));
-        let key = || Ok(Given::none());
-        let mut telling = tools.open(&tool, &deploy, &key).unwrap();
+        let none = || Ok(Given::none());
+        let mut telling = tools.open(&tool, &deploy, &none).unwrap();
         let told = telling.tell(&DeployState::Started);
         assert_eq!(told.is_ok(), refused == 1, "{told:?}");
         assert_eq!(program.calls().len(), usize::from(refused == 1));
         assert_eq!(clock.waited().len(), waits);
         if let Err(why) = told {
-            assert!(why.contains("the index of version 1.2.0"), "{why}");
+            let words = "since the version's files were not read: ";
+            assert!(
+                why.contains(words) && why.contains("the index of version 1.2.0"),
+                "{why}"
+            );
+        }
+    }
+}
+
+// Requirement: The run names what a tool never took
+
+/// A tool that took `started` and not how the deploy ended is said to show
+/// it as started still, and one that took neither is not.
+#[test]
+fn untold_end_says_that_the_tool_still_shows_the_deploy_as_started() {
+    let store = FakeStore::new();
+    let still = "503; it still shows the deploy as started";
+    for (takes, end, words) in [
+        (1, DeployState::Succeeded, still),
+        (1, failed(), still),
+        (0, DeployState::Succeeded, "503"),
+    ] {
+        let (tools, ..) = tellers(&store);
+        let ran = Cell::new(0);
+        let _program = StandIn::new("tracker", move |_| {
+            ran.set(ran.get() + 1);
+            Ok(match ran.get() <= takes {
+                true => Ran::exited(0, "", ""),
+                false => Ran::exited(1, "", "503"),
+            })
+        });
+        let tool = tracker(json!({ "program": ["tracker"] }));
+        let none = || Ok(Given::none());
+        let mut telling = tools.open(&tool, &deploy(&store), &none).unwrap();
+        assert_eq!(telling.tell(&DeployState::Started).is_ok(), takes == 1);
+        assert_eq!(telling.tell(&end), Err(words.into()));
+    }
+}
+
+/// Each line of a key of several lines is taken out by itself, but for one
+/// too short to say a key.
+#[test]
+fn untold_words_hold_no_line_of_a_key_of_three_lines() {
+    let store = FakeStore::new();
+    let lines = ["-----BEGIN KEY-----", "MHcCAQEEIBx9a8b7c", "end"];
+    let key = || {
+        let name = CredentialName::of("TRACKER").unwrap();
+        let text = format!("{}\r\n", lines.join("\r\n"));
+        let secret = Secret::new(text.into_bytes());
+        Ok(Given::none().with(name, secret, Fingerprint::new("a fingerprint")))
+    };
+    for how in ["value", "path"] {
+        for (line, shown) in [
+            (lines[0], "bad key: (its key)"),
+            (lines[1], "bad key: (its key)"),
+            (lines[2], "bad key: end"),
+        ] {
+            let (tools, ..) = tellers(&store);
+            let said = format!("bad key: {line}\n");
+            let _program = StandIn::new("tracker", move |_| Ok(Ran::exited(1, "", said.clone())));
+            let tool = tracker(json!({
+                "program": ["tracker"],
+                "credentials": how,
+                "credential": "TRACKER_TOKEN",
+            }));
+            let mut telling = tools.open(&tool, &deploy(&store), &key).unwrap();
+            assert_eq!(telling.tell(&DeployState::Started), Err(shown.into()));
         }
     }
 }

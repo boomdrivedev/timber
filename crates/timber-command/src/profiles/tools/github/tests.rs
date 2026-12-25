@@ -269,9 +269,11 @@ fn deployment_left_active_by_a_failed_try_is_made_inactive_at_the_next() {
     github.holds(OF, "site-v1.1.0", Some(payload("1.1.0")), "ACTIVE");
     let mut telling = telling(&github);
     told(&mut telling, &DeployState::Started).unwrap();
+    assert!(!telling.shows_the_end());
     telling.active = true;
     github.goes_wrong(Wrong::Status);
     assert!(told(&mut telling, &DeployState::Succeeded).is_err());
+    assert!(telling.shows_the_end(), "it is shown as active");
     told(&mut telling, &DeployState::Succeeded).unwrap();
     assert_eq!(github.states()[0], "INACTIVE");
     assert_eq!(github.statuses(2).len(), 1);

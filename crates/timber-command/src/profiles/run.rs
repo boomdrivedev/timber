@@ -137,21 +137,13 @@ fn within(call: &Call, limit: Duration) -> std::io::Result<Ran> {
         .stderr(stderr.try_clone()?)
         .process_group(0)
         .spawn()?;
-    let status = loop {
-        if let Some(status) = child.try_wait()? {
-            break status;
+    let Some(status) = ended(&mut child, until)? else {
+        end_group(&mut child)?;
+        let mut said = OVER.to_string();
+        if let Some(line) = last_line(&printed(&stderr)?) {
+            said = format!("{said}; its last words: {line}");
         }
-        let left = until.saturating_duration_since(std::time::Instant::now());
-        if left.is_zero() {
-            end_group(&child)?;
-            child.wait()?;
-            let mut said = "it had not ended when its time was over, and timber ended it".into();
-            if let Some(line) = last_line(&printed(&stderr)?) {
-                said = format!("{said}; its last words: {line}");
-            }
-            return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, said));
-        }
-        std::thread::sleep(LOOK.min(left));
+        return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, said));
     };
     Ok(Ran {
         code: status.code(),
@@ -161,8 +153,86 @@ fn within(call: &Call, limit: Duration) -> std::io::Result<Ran> {
     })
 }
 
-/// Ends each process of the group that `child`, not yet waited for, leads.
-fn end_group(child: &std::process::Child) -> std::io::Result<()> {
+/// What is said of a run that was ended at its limit.
+const OVER: &str = "it had not ended when its time was over, and timber ended it";
+
+/// How `child` exited, once it did; none where it still runs at `until`.
+fn ended(
+    child: &mut std::process::Child,
+    until: std::time::Instant,
+) -> std::io::Result<Option<std::process::ExitStatus>> {
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Ok(Some(status));
+        }
+        let left = until.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() {
+            return Ok(None);
+        }
+        std::thread::sleep(LOOK.min(left));
+    }
+}
+
+/// `call` run as [`within`] runs it, but fed its input, and with its output
+/// read from pipes and written to no file, since it can be a secret
+/// (timber-keeps-no-credential). The run is over once its output is closed
+/// and it has exited, and its group is ended whole where that is not so at
+/// the limit.
+fn fed_within(call: &Call, limit: Duration) -> std::io::Result<Ran> {
+    use std::io::{Read, Write};
+    use std::os::unix::process::CommandExt;
+
+    let until = std::time::Instant::now() + limit;
+    let mut child = command(call)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .process_group(0)
+        .spawn()?;
+    if let (Some(mut stdin), Some(input)) = (child.stdin.take(), call.input.clone()) {
+        // A program that exits before it read this says why itself.
+        std::thread::spawn(move || stdin.write_all(&input));
+    }
+    let read = |pipe: Option<Box<dyn Read + Send>>| {
+        let (tells, read) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut said = Vec::new();
+            let whole = pipe.map_or(Ok(0), |mut pipe| pipe.read_to_end(&mut said));
+            // No one waits for it once the limit is over.
+            let _ = tells.send(whole.map(|_| said));
+        });
+        read
+    };
+    let stdout = read(child.stdout.take().map(|pipe| Box::new(pipe) as _));
+    let stderr = read(child.stderr.take().map(|pipe| Box::new(pipe) as _));
+    let left = || until.saturating_duration_since(std::time::Instant::now());
+    let said = stdout
+        .recv_timeout(left())
+        .and_then(|stdout| Ok((stdout, stderr.recv_timeout(left())?)));
+    let status = match &said {
+        Ok(_) => ended(&mut child, until)?,
+        Err(_) => None,
+    };
+    let (Ok((stdout, stderr)), Some(status)) = (said, status) else {
+        end_group(&mut child)?;
+        return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, OVER));
+    };
+    Ok(Ran {
+        code: status.code(),
+        status: status.to_string(),
+        stdout: stdout?,
+        stderr: stderr?,
+    })
+}
+
+/// Ends each process of the group that `child`, not yet waited for, leads,
+/// and waits for `child`.
+fn end_group(child: &mut std::process::Child) -> std::io::Result<()> {
+    signal_group(child)?;
+    child.wait().map(|_| ())
+}
+
+fn signal_group(child: &std::process::Child) -> std::io::Result<()> {
     let group = libc::pid_t::try_from(child.id()).map_err(std::io::Error::other)?;
     // SAFETY: `kill` takes two integers and touches no memory. The child is
     // not reaped, so its id names no other process's group.
@@ -206,8 +276,10 @@ pub(crate) fn last_line(said: &[u8]) -> Option<String> {
 /// operating system's error where it cannot start.
 #[cfg(not(test))]
 fn started(call: &Call) -> std::io::Result<Ran> {
-    if let Some(limit) = call.limit {
-        return within(call, limit);
+    match call.limit {
+        Some(limit) if call.input.is_some() => return fed_within(call, limit),
+        Some(limit) => return within(call, limit),
+        None => {}
     }
     let mut command = command(call);
     if call.terminal {
@@ -369,6 +441,21 @@ impl Tool {
         env_set: EnvSet<'_>,
     ) -> Result<Ran, String> {
         let mut call = self.call(Some(dir), args, env_drop, env_set);
+        call.limit = Some(limit);
+        started(&call).map_err(|e| format!("{}: {e}", self.program.display()))
+    }
+
+    /// The tool run where timber runs for at most `limit`, as
+    /// [`within`](Tool::within) runs it, but fed `input`, and with what it
+    /// printed held in memory alone.
+    pub fn fed_within<S: AsRef<OsStr>>(
+        &self,
+        limit: Duration,
+        args: &[S],
+        input: &[u8],
+    ) -> Result<Ran, String> {
+        let mut call = self.call(None, args, &[], &[]);
+        call.input = Some(input.to_vec());
         call.limit = Some(limit);
         started(&call).map_err(|e| format!("{}: {e}", self.program.display()))
     }
@@ -655,7 +742,7 @@ mod tests {
     }
 
     // A stand-in ends no process, so only a real child proves that a limit
-    // ends one: these three start `sh`, apart from
+    // ends one: these start `sh`, apart from
     // timbers-unit-tests-answer-each-program-with-a-stand-in.
 
     /// `script` run by `sh` for at most `limit`, in `/`.
@@ -709,6 +796,42 @@ mod tests {
         // SAFETY: `kill` with no signal asks alone whether the process is there.
         let runs = || unsafe { libc::kill(started, 0) } == 0;
         while runs() {
+            assert!(from.elapsed() < LONG, "the process it started still runs");
+            std::thread::sleep(LOOK);
+        }
+    }
+
+    /// [`deadline`] with `input` fed to the script.
+    fn fed(script: &str, input: &[u8], limit: Duration) -> std::io::Result<Ran> {
+        let sh = tool(Path::new("sh"));
+        let mut call = sh.call(Some(Path::new("/")), &["-c", script], &[], &[]);
+        call.input = Some(input.to_vec());
+        fed_within(&call, limit)
+    }
+
+    #[test]
+    fn deadline_of_a_fed_run_answers_what_it_printed_and_its_exit() {
+        let ran = fed("read -r a; echo \"$a\"; echo no >&2; exit 3", b"reg", LONG).unwrap();
+        assert_eq!(ran, Ran::exited(3, "reg\n", "no\n"));
+    }
+
+    /// A process that the run left holds its output, so it is over at the
+    /// limit, which ends that process too.
+    #[test]
+    fn deadline_ends_a_fed_run_and_each_process_it_started() {
+        let folder = tempfile::tempdir().unwrap();
+        let pid = folder.path().join("pid");
+        let from = std::time::Instant::now();
+        let script = format!("sleep 20 & echo $! > '{}'", pid.display());
+        let ended = fed(&script, b"", Duration::from_secs(1)).unwrap_err();
+        assert_eq!(ended.kind(), std::io::ErrorKind::TimedOut);
+        let started: libc::pid_t = std::fs::read_to_string(&pid)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        // SAFETY: `kill` with no signal asks alone whether the process is there.
+        while unsafe { libc::kill(started, 0) } == 0 {
             assert!(from.elapsed() < LONG, "the process it started still runs");
             std::thread::sleep(LOOK);
         }

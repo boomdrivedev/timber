@@ -90,7 +90,7 @@ impl Layout {
     /// (bytes-are-written-only-under-their-own-digest).
     pub(super) fn read_blob(&self, digest: &Digest) -> SeamResult<Vec<u8>> {
         let path = self.blob_path(digest);
-        let bytes = fs::read(&path).map_err(|e| match e.kind() {
+        let bytes = self.whole(&path).map_err(|e| match e.kind() {
             io::ErrorKind::NotFound => SeamError::absent(&self.source, digest.to_string()),
             _ => self.unreadable(&path, &e),
         })?;

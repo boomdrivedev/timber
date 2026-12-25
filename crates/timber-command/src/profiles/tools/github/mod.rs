@@ -233,4 +233,8 @@ impl Told for Github<'_> {
         let number = self.made(left)?;
         self.set(number, status, left)
     }
+
+    fn shows_the_end(&self) -> bool {
+        self.active
+    }
 }

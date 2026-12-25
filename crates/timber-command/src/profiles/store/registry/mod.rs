@@ -103,6 +103,7 @@ use ureq::http::{Method, StatusCode};
 use super::oci::{
     self, Descriptor, Names, Naming, Referrers, EMPTY_JSON, IMAGE_INDEX, IMAGE_MANIFEST, OCTETS,
 };
+use super::End;
 use client::{encoded, Answered, Client};
 
 /// What a cache entry's name begins with, and the space of repositories
@@ -352,6 +353,13 @@ impl Registry {
                 &format!("the repository {named}"),
             )
         });
+        self
+    }
+
+    /// The registry with each request to it, and each run of a credential
+    /// helper for it, over by `end`.
+    pub(crate) fn ending(mut self, end: End) -> Registry {
+        self.client.end = end;
         self
     }
 
