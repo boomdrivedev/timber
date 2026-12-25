@@ -9,13 +9,16 @@
 //! head key that the trusted root gives, its root held to the tree's
 //! where the events give its size and otherwise tied by a consistency
 //! proof to a head that holds, and each event held alone tied by an
-//! inclusion proof to a head that holds. Of timber's own store, each
-//! signed step's digests are held to the envelope and the index it names,
-//! a promotion's predecessor to a promotion before it, and its signature
-//! told by the signer that the trusted root gives that made it; another
-//! tool's steps are told as not checked here. [`verify_export`] answers
-//! each store of the export, in the order of its document's file name,
-//! and the export holds only where every check of every store holds.
+//! inclusion proof to a head that holds. Each of these is weir's crate
+//! `weir-tree`'s, of which timber holds no copy and whose items this
+//! module gives (a-capability-is-built-once-in-the-context-responsible-for-it).
+//! Of timber's own store, each signed step's digests are held to the
+//! envelope and the index it names, a promotion's predecessor to a
+//! promotion before it, and its signature told by the signer that the
+//! trusted root gives that made it; another tool's steps are told as
+//! not checked here. [`verify_export`] answers each store of the
+//! export, in the order of its document's file name, and the export
+//! holds only where every check of every store holds.
 //!
 //! The check takes the export and the trusted root as data and opens
 //! nothing. It uses no `git2`, reads no file and no clock, and asks no
@@ -26,653 +29,31 @@
 //! it opens (the-page-checks-each-link-of-a-history-as-it-opens), so the
 //! page and the binary run this one check.
 
-use std::collections::BTreeMap;
-use std::fmt;
-
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{json, Value};
-use signed_note::{Note, NoteError, StandardVerifier, Verifier, VerifierList};
 use timber_seams::{
     answer_json, Claim, ClaimKind, Digest, Envelope, Made, NamedSigner, Seam, SeamError,
     SeamResult, Signer, SignerId, Source, BOUND,
 };
 
-use tlog_tiles::Checkpoint;
-
 use crate::events::{v1, v2, v3};
 use livestore_schema::Event as _;
 
-/// A store's document in a drive's export: the store's id, its object's
-/// class, its run of events in their order, the text of each signed head,
-/// and, where it holds them, the subtrees before its first event, the
-/// consistency proofs between heads and the events held alone with their
-/// inclusion proofs. A member of no form makes the document unreadable,
-/// naming the member, so a misspelt member is never dropped.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Document {
-    /// The store's id, as in `timber_<drive>`.
-    pub store: String,
-    /// The class of the store's object, as in `TimberStore`.
-    pub class: String,
-    pub events: Vec<Event>,
-    /// Each signed head as its object keeps it: a C2SP checkpoint as a
-    /// C2SP signed note.
-    pub heads: Vec<String>,
-    /// The root of each perfect subtree of the events before the first,
-    /// the largest first.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub before: Vec<TreeHash>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub consistency: Vec<Consistency>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub included: Vec<Included>,
-}
+pub use weir_tree::{
+    chain_of, leaf, read_head, Answer, ChainVerified, Chained, Consistency, Document, Event,
+    HeadKey, HeadRead, HeadVerified, Included, IncludedVerified, Proved, TreeHash,
+};
 
-impl Document {
-    /// The document whose JSON is `bytes`, or the words why it does not
-    /// read: no JSON, a member it lacks, or a member of no form.
-    pub fn read(bytes: &[u8]) -> Result<Document, String> {
-        serde_json::from_slice(bytes).map_err(|e| e.to_string())
-    }
+/// The domain that the origin of each store's heads begins with, which
+/// weir's crate is given since it names no tool.
+pub const HEADS_DOMAIN: &str = "boomdrive.dev";
 
-    /// The origin of each of its heads, and the key name each is signed
-    /// under: `boomdrive.dev/<class>/<store id>`.
-    pub fn origin(&self) -> String {
-        format!("boomdrive.dev/{}/{}", self.class, self.store)
-    }
-}
-
-/// An event as its store's log records it: its number, the number before
-/// it, its name, its arguments or null, and the client and session that
-/// wrote it. It takes any other field, such as the time its object
-/// stored it, and drops it, since the leaf reads none.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Event {
-    pub number: u64,
-    pub parent: u64,
-    pub name: String,
-    pub args: Value,
-    pub client: String,
-    pub session: String,
-}
-
-/// A consistency proof between the heads at two sizes, in the form of
-/// the object's typed call.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Consistency {
-    pub earlier: u64,
-    pub later: u64,
-    pub proof: Vec<TreeHash>,
-}
-
-/// An event held alone, outside the document's run, with its inclusion
-/// proof at a size, in the form of the object's typed call.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Included {
-    pub event: Event,
-    pub size: u64,
-    pub path: Vec<TreeHash>,
-}
-
-/// A hash of a store's tree, a leaf's or a node's, written as 64
-/// lowercase hex digits.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct TreeHash(pub [u8; 32]);
-
-impl TreeHash {
-    /// The hash `text` writes, or the words why it is none.
-    pub fn parse(text: &str) -> Result<TreeHash, String> {
-        let hex = text.as_bytes();
-        if hex.len() != 64 || !hex.iter().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
-            return Err(format!("`{text}` is no hash in 64 lowercase hex digits"));
-        }
-        let mut bytes = [0; 32];
-        for (byte, pair) in bytes.iter_mut().zip(hex.chunks(2)) {
-            *byte = (digit(pair[0]) << 4) | digit(pair[1]);
-        }
-        Ok(TreeHash(bytes))
-    }
-}
-
-/// The value of one lowercase hex digit.
-fn digit(hex: u8) -> u8 {
-    match hex {
-        b'0'..=b'9' => hex - b'0',
-        _ => hex - b'a' + 10,
-    }
-}
-
-impl fmt::Display for TreeHash {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.iter().try_for_each(|b| write!(f, "{b:02x}"))
-    }
-}
-
-impl fmt::Debug for TreeHash {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(self, f)
-    }
-}
-
-impl Serialize for TreeHash {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_str(self)
-    }
-}
-
-impl<'de> Deserialize<'de> for TreeHash {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let text = String::deserialize(deserializer)?;
-        TreeHash::parse(&text).map_err(serde::de::Error::custom)
-    }
-}
-
-impl From<tlog_tiles::Hash> for TreeHash {
-    fn from(hash: tlog_tiles::Hash) -> TreeHash {
-        TreeHash(hash.0)
-    }
-}
-
-impl From<TreeHash> for tlog_tiles::Hash {
-    fn from(hash: TreeHash) -> tlog_tiles::Hash {
-        tlog_tiles::Hash(hash.0)
-    }
-}
-
-/// The leaf of `event` in its store's tree, as
-/// `a-stores-tree-leaf-is-the-hash-of-its-events-number-parent-name-writer-and-arguments`
-/// fixes it: the SHA-256 of the byte 0 and the RFC 8785 JSON of the
-/// object of six members, `args` the lowercase hex SHA-256 of the
-/// arguments' RFC 8785 JSON, or of `null`, and the event's client, name,
-/// number, parent and session. No other field of the event is read.
-pub fn leaf(event: &Event) -> TreeHash {
-    let args = Digest::of(&rfc_8785(&event.args));
-    let object = json!({
-        "args": args.hex(),
-        "client": event.client,
-        "name": event.name,
-        "number": event.number,
-        "parent": event.parent,
-        "session": event.session,
-    });
-    tlog_tiles::record_hash(&rfc_8785(&object)).into()
-}
-
-/// `value` in RFC 8785's JSON.
-fn rfc_8785(value: &Value) -> Vec<u8> {
-    serde_json_canonicalizer::to_vec(value).expect("a JSON value has an RFC 8785 form")
-}
-
-/// How one check of a store came out: it holds, it is unproved, as a head
-/// that no proof ties to a head that holds, or it fails, with why.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(tag = "answer", content = "why", rename_all = "snake_case")]
-pub enum Answer {
-    Holds,
-    Unproved(String),
-    Fails(String),
-}
-
-impl Answer {
-    pub fn holds(&self) -> bool {
-        *self == Answer::Holds
-    }
-}
-
-/// A store's chain of events: the size that the subtrees before its first
-/// event cover, the last event held in order, and whether it holds; where
-/// it fails at an event, that event.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct ChainVerified {
-    pub before: u64,
-    pub last: u64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub at: Option<u64>,
-    #[serde(flatten)]
-    pub answer: Answer,
-}
-
-/// A store's run of events read in order: its chain, and the root of its
-/// tree at each size from the size that `before` covers to the last
-/// event held in order.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Chained {
-    pub chain: ChainVerified,
-    pub roots: BTreeMap<u64, TreeHash>,
-}
-
-/// `document`'s chain: it holds where its first event is numbered one
-/// more than the size that `before` covers, `before` holds a hash for
-/// each perfect subtree RFC 9162 splits that size into, each later event
-/// is numbered one more than the one before it, and each event names the
-/// number before its own as its parent. Otherwise it fails at the first
-/// event that breaks it, with why, and the roots stop at the event before.
-pub fn chain_of(document: &Document) -> Chained {
-    let mut roots = BTreeMap::new();
-    let Some(first) = document.events.first() else {
-        let answer = if document.before.is_empty() {
-            roots.insert(0, Edge::default().root());
-            Answer::Holds
-        } else {
-            Answer::Fails("it holds subtrees before its events, and no event".into())
-        };
-        let chain = ChainVerified {
-            before: 0,
-            last: 0,
-            at: None,
-            answer,
-        };
-        return Chained { chain, roots };
-    };
-    let fails = |before, last, at, why| ChainVerified {
-        before,
-        last,
-        at: Some(at),
-        answer: Answer::Fails(why),
-    };
-    let Some(before) = first.number.checked_sub(1) else {
-        let chain = fails(0, 0, 0, "event 0 is numbered before event 1".into());
-        return Chained { chain, roots };
-    };
-    let Some(mut edge) = Edge::of(before, &document.before) else {
-        let why = format!(
-            "it holds {} subtrees before event {}, and the {before} events before it split into {}",
-            document.before.len(),
-            first.number,
-            before.count_ones()
-        );
-        let chain = fails(before, before, first.number, why);
-        return Chained { chain, roots };
-    };
-    roots.insert(before, edge.root());
-    let mut last = before;
-    for event in &document.events {
-        if event.number != last + 1 {
-            let why = format!("event {} follows event {last}", event.number);
-            let chain = fails(before, last, event.number, why);
-            return Chained { chain, roots };
-        }
-        if event.parent != last {
-            let why = format!(
-                "event {} names {} as its parent, not {last}",
-                event.number, event.parent
-            );
-            let chain = fails(before, last, event.number, why);
-            return Chained { chain, roots };
-        }
-        edge.push(leaf(event));
-        last = event.number;
-        roots.insert(last, edge.root());
-    }
-    let chain = ChainVerified {
-        before,
-        last,
-        at: None,
-        answer: Answer::Holds,
-    };
-    Chained { chain, roots }
-}
-
-/// The right edge of a store's tree: the root of each perfect subtree of
-/// its leaves, the largest first, as RFC 9162 splits its size. A leaf
-/// pushed joins each subtree of its size, and the tree's root is the
-/// edge folded from the right.
-#[derive(Clone, Debug, Default)]
-struct Edge {
-    size: u64,
-    subtrees: Vec<TreeHash>,
-}
-
-impl Edge {
-    /// The edge of a tree of `size` leaves whose perfect subtrees are
-    /// `subtrees`, or none where their number does not fit that size.
-    fn of(size: u64, subtrees: &[TreeHash]) -> Option<Edge> {
-        (subtrees.len() == size.count_ones() as usize).then(|| Edge {
-            size,
-            subtrees: subtrees.to_vec(),
-        })
-    }
-
-    fn push(&mut self, leaf: TreeHash) {
-        let mut hash = leaf;
-        let mut size = self.size;
-        while size & 1 == 1 {
-            let left = self
-                .subtrees
-                .pop()
-                .expect("a subtree for each bit of the size");
-            hash = tlog_tiles::node_hash(left.into(), hash.into()).into();
-            size >>= 1;
-        }
-        self.subtrees.push(hash);
-        self.size += 1;
-    }
-
-    fn root(&self) -> TreeHash {
-        match self.subtrees.split_last() {
-            None => tlog_tiles::EMPTY_HASH.into(),
-            Some((last, rest)) => rest.iter().rev().fold(*last, |right, left| {
-                tlog_tiles::node_hash((*left).into(), right.into()).into()
-            }),
-        }
-    }
-}
-
-/// The Ed25519 public key of a stage that signs tree heads, as the
-/// trusted root gives it. One key signs every store's heads of its stage,
-/// each under its origin's key name.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct HeadKey(ed25519_dalek::VerifyingKey);
-
-impl HeadKey {
-    /// The key whose 32 bytes `text` writes in base64, or the words why
-    /// it is none.
-    pub fn parse(text: &str) -> Result<HeadKey, String> {
-        let bytes = STANDARD
-            .decode(text)
-            .map_err(|e| format!("`{text}` is no base64: {e}"))?;
-        let bytes: [u8; 32] = bytes.as_slice().try_into().map_err(|_| {
-            format!(
-                "`{text}` is {} bytes, and an Ed25519 public key is 32",
-                bytes.len()
-            )
-        })?;
-        ed25519_dalek::VerifyingKey::from_bytes(&bytes)
-            .map(HeadKey)
-            .map_err(|e| format!("`{text}` is no Ed25519 public key: {e}"))
-    }
-
-    /// The C2SP signed note verifier key of this key under `origin`, the
-    /// key name a head of that origin is signed under.
-    pub fn verifier_key(&self, origin: &str) -> String {
-        signed_note::new_ed25519_verifier_key(origin, &self.0)
-    }
-}
-
-/// A head read: its checkpoint's size and root, where it reads as a
-/// checkpoint of the document's own store, and whether a head key that
-/// the trusted root gives signed it, with why where none did.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct HeadRead {
-    pub size: Option<u64>,
-    pub root: Option<TreeHash>,
-    pub signed: Result<(), String>,
-}
-
-/// `text`, a head of the document whose origin is `origin`, read as a
-/// C2SP checkpoint as a C2SP signed note: no signed note, no checkpoint,
-/// or a checkpoint of another origin is not signed, naming why, and
-/// neither is one that no key of `keys` signed under `origin`.
-pub fn read_head(text: &str, origin: &str, keys: &[HeadKey]) -> HeadRead {
-    let not = |size, root, why: String| HeadRead {
-        size,
-        root,
-        signed: Err(why),
-    };
-    let note = match Note::from_bytes(text.as_bytes()) {
-        Ok(note) => note,
-        Err(e) => return not(None, None, format!("it is no signed note: {e}")),
-    };
-    let checkpoint = match Checkpoint::from_bytes(note.text()) {
-        Ok(checkpoint) => checkpoint,
-        Err(e) => return not(None, None, format!("it is no checkpoint: {e}")),
-    };
-    let size = Some(checkpoint.size());
-    let root = Some(TreeHash::from(*checkpoint.hash()));
-    if checkpoint.origin() != origin {
-        let why = format!(
-            "its origin is {}, not its store's {origin}",
-            checkpoint.origin()
-        );
-        return not(size, root, why);
-    }
-    HeadRead {
-        size,
-        root,
-        signed: signed_by(&note, origin, keys),
-    }
-}
-
-/// Whether one of `keys` signed `note` under the key name `origin`; the
-/// words why where none did, or where a signature under a given key's
-/// name and id does not verify.
-fn signed_by(note: &Note, origin: &str, keys: &[HeadKey]) -> Result<(), String> {
-    let mut verifiers: Vec<Box<dyn Verifier>> = Vec::new();
-    let mut seen: Vec<HeadKey> = Vec::new();
-    for key in keys {
-        if seen.contains(key) {
-            continue;
-        }
-        seen.push(*key);
-        let verifier = StandardVerifier::new(&key.verifier_key(origin))
-            .map_err(|e| format!("no verifier key under {origin}: {e}"))?;
-        verifiers.push(Box::new(verifier));
-    }
-    match note.verify(&VerifierList::new(verifiers)) {
-        Ok(_) => Ok(()),
-        Err(NoteError::UnverifiedNote) => {
-            Err("no head key that the trusted root gives signed it".into())
-        }
-        Err(e) => Err(format!("its signature does not verify: {e}")),
-    }
-}
-
-/// A store's head answered: its size and root where it reads as a
-/// checkpoint, and whether it holds, is unproved or fails, with why. The
-/// heads are answered in the order the document holds them.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct HeadVerified {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub size: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub root: Option<TreeHash>,
-    #[serde(flatten)]
-    pub answer: Answer,
-}
-
-/// An event held alone answered: its number, the size of its proof, and
-/// whether its proof ties its leaf to a head that holds at that size.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct IncludedVerified {
-    pub event: u64,
-    pub size: u64,
-    #[serde(flatten)]
-    pub answer: Answer,
-}
-
-/// A store's chain, each of its heads and each event it holds alone,
-/// answered.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Proved {
-    pub chain: ChainVerified,
-    pub heads: Vec<HeadVerified>,
-    pub included: Vec<IncludedVerified>,
-}
-
-/// `document`'s chain, heads and events held alone, under the head keys
-/// `keys` (each-stores-log-is-proved-by-a-hash-tree). A signed head holds
-/// where the run of events gives its size and its root is the tree's
-/// there, and fails where its root is another. A head whose size the run
-/// does not give holds where a consistency proof ties it, either way
-/// round, to a head that holds; it fails where such a proof does not
-/// check, and is unproved where none ties it. The chain fails where the
-/// subtrees before its first event give a root that no head of their size
-/// holds. An event held alone holds where its inclusion proof ties its
-/// leaf to a head that holds at the proof's size.
+/// `document`'s chain, heads and events held alone, as weir's crate
+/// answers them under the head keys `keys` and [`HEADS_DOMAIN`].
 pub fn proved(document: &Document, keys: &[HeadKey]) -> Proved {
-    let Chained { mut chain, roots } = chain_of(document);
-    let origin = document.origin();
-    let reads: Vec<HeadRead> = document
-        .heads
-        .iter()
-        .map(|text| read_head(text, &origin, keys))
-        .collect();
-
-    // Each signed head whose size the run gives, held to its root there.
-    let mut answers: Vec<Option<Answer>> = reads
-        .iter()
-        .map(|read| match (&read.signed, read.size, read.root) {
-            (Err(why), _, _) => Some(Answer::Fails(why.clone())),
-            (Ok(()), Some(size), Some(root)) => roots.get(&size).map(|given| {
-                if *given == root {
-                    Answer::Holds
-                } else {
-                    Answer::Fails(format!(
-                        "its root is {root}, and the events give {given} at size {size}"
-                    ))
-                }
-            }),
-            (Ok(()), _, _) => Some(Answer::Fails("it is no checkpoint".into())),
-        })
-        .collect();
-
-    // Each other signed head, tied by a consistency proof to a head that
-    // holds, until no more is tied.
-    loop {
-        let held: Vec<(u64, TreeHash)> = held(&reads, &answers);
-        let mut tied = false;
-        for (read, answer) in reads.iter().zip(answers.iter_mut()) {
-            let (None, Some(size), Some(root)) = (&answer, read.size, read.root) else {
-                continue;
-            };
-            let mut checked = None;
-            for proof in &document.consistency {
-                for (other, other_root) in &held {
-                    let result = if proof.earlier == size && proof.later == *other {
-                        consistent(proof, *other_root, root)
-                    } else if proof.later == size && proof.earlier == *other {
-                        consistent(proof, root, *other_root)
-                    } else {
-                        continue;
-                    };
-                    checked = match (checked, result) {
-                        (Some(Answer::Fails(why)), _) => Some(Answer::Fails(why)),
-                        (_, Err(why)) => Some(Answer::Fails(why)),
-                        (_, Ok(())) => Some(Answer::Holds),
-                    };
-                }
-            }
-            if checked.is_some() {
-                *answer = checked;
-                tied = true;
-            }
-        }
-        if !tied {
-            break;
-        }
-    }
-    let heads: Vec<HeadVerified> = reads
-        .iter()
-        .zip(answers)
-        .map(|(read, answer)| HeadVerified {
-            size: read.size,
-            root: read.root,
-            answer: answer.unwrap_or_else(|| {
-                Answer::Unproved("no consistency proof ties it to a head that holds".into())
-            }),
-        })
-        .collect();
-    let held: Vec<(u64, TreeHash)> = heads
-        .iter()
-        .filter(|h| h.answer.holds())
-        .filter_map(|h| Some((h.size?, h.root?)))
-        .collect();
-
-    // The subtrees before the first event, held to a head of their size.
-    if chain.answer.holds() && chain.before > 0 {
-        let root = roots[&chain.before];
-        if !held.contains(&(chain.before, root)) {
-            chain.at = document.events.first().map(|e| e.number);
-            chain.answer = Answer::Fails(format!(
-                "no head that holds at size {} has the root {root} of the subtrees before it",
-                chain.before
-            ));
-        }
-    }
-
-    // Each event held alone, tied to a head that holds at its proof's size.
-    let included = document
-        .included
-        .iter()
-        .map(|alone| {
-            let number = alone.event.number;
-            let at: Vec<TreeHash> = held
-                .iter()
-                .filter(|(size, _)| *size == alone.size)
-                .map(|(_, root)| *root)
-                .collect();
-            let answer = if at.is_empty() {
-                Answer::Fails(format!("no head that holds is at size {}", alone.size))
-            } else {
-                included(alone, &at)
-            };
-            IncludedVerified {
-                event: number,
-                size: alone.size,
-                answer,
-            }
-        })
-        .collect();
-    Proved {
-        chain,
-        heads,
-        included,
-    }
-}
-
-/// The size and root of each head that holds so far.
-fn held(reads: &[HeadRead], answers: &[Option<Answer>]) -> Vec<(u64, TreeHash)> {
-    reads
-        .iter()
-        .zip(answers)
-        .filter(|(_, answer)| answer.as_ref().is_some_and(Answer::holds))
-        .filter_map(|(read, _)| Some((read.size?, read.root?)))
-        .collect()
-}
-
-/// Whether `proof` ties the head at its later size, of root `later`, to
-/// the head at its earlier size, of root `earlier`.
-fn consistent(proof: &Consistency, later: TreeHash, earlier: TreeHash) -> Result<(), String> {
-    let hashes: Vec<tlog_tiles::Hash> = proof.proof.iter().map(|h| (*h).into()).collect();
-    tlog_tiles::check_tree(
-        &hashes,
-        proof.later,
-        later.into(),
-        proof.earlier,
-        earlier.into(),
-    )
-    .map_err(|e| {
-        format!(
-            "the consistency proof from size {} to size {} does not check: {e}",
-            proof.earlier, proof.later
-        )
-    })
-}
-
-/// Whether `alone`'s inclusion proof ties its event's leaf to one of the
-/// roots `at` of the heads that hold at its size.
-fn included(alone: &Included, at: &[TreeHash]) -> Answer {
-    let Some(index) = alone.event.number.checked_sub(1) else {
-        return Answer::Fails("event 0 is numbered before event 1".into());
-    };
-    let path: Vec<tlog_tiles::Hash> = alone.path.iter().map(|h| (*h).into()).collect();
-    let leaf = leaf(&alone.event);
-    let mut why = String::new();
-    for root in at {
-        match tlog_tiles::check_record(&path, alone.size, (*root).into(), index, leaf.into()) {
-            Ok(()) => return Answer::Holds,
-            Err(e) => why = e.to_string(),
-        }
-    }
-    Answer::Fails(format!(
-        "its inclusion proof at size {} does not check: {why}",
-        alone.size
-    ))
+    weir_tree::proved(document, HEADS_DOMAIN, keys)
 }
 
 /// The class of timber's own store, whose steps the check reads.
@@ -1165,7 +546,16 @@ fn store(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
+    use signed_note::{Note, NoteError, StandardVerifier, VerifierList};
+
     use super::*;
+
+    /// `value` in RFC 8785's JSON.
+    fn rfc_8785(value: &Value) -> Vec<u8> {
+        serde_json_canonicalizer::to_vec(value).expect("a JSON value has an RFC 8785 form")
+    }
 
     fn event(number: u64, args: Value) -> Event {
         Event {
@@ -1254,7 +644,10 @@ mod tests {
         let document = Document::read(text.as_bytes()).unwrap();
         assert_eq!(document.store, "timber_d1");
         assert_eq!(document.class, "TimberStore");
-        assert_eq!(document.origin(), "boomdrive.dev/TimberStore/timber_d1");
+        assert_eq!(
+            document.origin(HEADS_DOMAIN),
+            "boomdrive.dev/TimberStore/timber_d1"
+        );
         assert_eq!(document.events.len(), 2);
         assert_eq!(document.heads.len(), 1);
         assert!(document.before.is_empty());
@@ -1407,70 +800,6 @@ mod tests {
         assert!(!from_one.chain.answer.holds());
     }
 
-    #[test]
-    fn chain_root_at_each_size_is_rfc_9162s() {
-        // transparency-dev/merkle at 29b90f24a06d3f3fc564771b568414cb76227931,
-        // testonly/constants.go (Apache-2.0): `LeafInputs`, and
-        // `RootHashes` by size from 0, as boomdrive-cloud's
-        // workers/control-plane/test/store/tree.test.ts copies them.
-        let leaf_inputs = [
-            "",
-            "00",
-            "10",
-            "2021",
-            "3031",
-            "40414243",
-            "5051525354555657",
-            "606162636465666768696a6b6c6d6e6f",
-        ];
-        let root_hashes = [
-            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-            "6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d",
-            "fac54203e7cc696cf0dfcb42c92a1d9dbaf70ad9e621f4bd8d98662f00e3c125",
-            "aeb6bcfe274b70a14fb067a5e5578264db0fa9b51af5e0ba159158f329e06e77",
-            "d37ee418976dd95753c1c73862b9398fa2a2cf9b4ff0fdfe8b30cd95209614b7",
-            "4e3bbb1f7b478dcfe71fb631631519a3bca12c9aefca1612bfce4c13a86264d4",
-            "76e67dadbcdf1e10e1b74ddc608abd2f98dfb16fbce75277b5232a127f2087ef",
-            "ddb89be403809e325750d3d263cd78929c2942b7942a34b77e122c9594a74c8c",
-            "5dc9da79a70659a9ad559cb701ded9a2ab9d823aad2f4960cfe370eff4604328",
-        ];
-        let bytes = |hex: &str| -> Vec<u8> {
-            (0..hex.len())
-                .step_by(2)
-                .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
-                .collect()
-        };
-        let leaves: Vec<TreeHash> = leaf_inputs
-            .iter()
-            .map(|input| tlog_tiles::record_hash(&bytes(input)).into())
-            .collect();
-        let mut edge = Edge::default();
-        assert_eq!(edge.root().to_string(), root_hashes[0]);
-        for (size, leaf) in leaves.iter().enumerate() {
-            edge.push(*leaf);
-            assert_eq!(edge.root().to_string(), root_hashes[size + 1], "{size}");
-        }
-        // The edge of each size, given by its subtrees, gives the same
-        // root and the same roots after it.
-        for size in 0..=leaves.len() {
-            let mut subtrees = Vec::new();
-            let mut at = 0;
-            for bit in (0..u64::BITS).rev() {
-                let width = 1usize << bit;
-                if size & width != 0 {
-                    subtrees.push(mth(&leaves[at..at + width]));
-                    at += width;
-                }
-            }
-            let mut edge = Edge::of(size as u64, &subtrees).unwrap();
-            assert_eq!(edge.root().to_string(), root_hashes[size], "{size}");
-            for (later, leaf) in leaves.iter().enumerate().skip(size) {
-                edge.push(*leaf);
-                assert_eq!(edge.root().to_string(), root_hashes[later + 1], "{size}");
-            }
-        }
-    }
-
     /// The head key of a seed, and a signer of notes by it under `origin`.
     fn signer(seed: [u8; 32], origin: &str) -> (HeadKey, signed_note::StandardSigner) {
         let signing = ed25519_dalek::SigningKey::from_bytes(&seed);
@@ -1482,7 +811,7 @@ mod tests {
             STANDARD.encode(private)
         );
         (
-            HeadKey(signing.verifying_key()),
+            HeadKey::parse(&STANDARD.encode(signing.verifying_key().as_bytes())).unwrap(),
             signed_note::StandardSigner::new(&skey).unwrap(),
         )
     }
@@ -1649,11 +978,13 @@ mod tests {
         .unwrap();
         assert_eq!(key.verifier_key(name), vkey);
         let note = Note::from_bytes(msg.as_bytes()).unwrap();
-        assert_eq!(signed_by(&note, name, &[key]), Ok(()));
-        assert_eq!(
-            signed_by(&note, name, &[stage()]),
-            Err("no head key that the trusted root gives signed it".into())
-        );
+        let verified = |key: HeadKey| {
+            let verifier = StandardVerifier::new(&key.verifier_key(name)).unwrap();
+            note.verify(&VerifierList::new(vec![Box::new(verifier)]))
+                .map(|_| ())
+        };
+        assert!(verified(key).is_ok());
+        assert!(matches!(verified(stage()), Err(NoteError::UnverifiedNote)));
     }
 
     /// The tree over `leaves` as a log keeps it, from which tlog_tiles

@@ -164,7 +164,7 @@ mod tests {
 
     use super::*;
     use crate::events::{self as store, v1, v2};
-    use crate::export::{chain_of, Document, Event};
+    use crate::export::{chain_of, Document, Event, HEADS_DOMAIN};
     use crate::profiles::signer::host_key::{pae, NAMESPACE};
 
     /// The moment of the check: 2026-12-03T12:34:56Z.
@@ -298,7 +298,7 @@ mod tests {
             included: Vec::new(),
         };
         let roots = chain_of(&document).roots;
-        let origin = document.origin();
+        let origin = document.origin(HEADS_DOMAIN);
         document.heads = heads
             .iter()
             .map(|(size, seed)| {
