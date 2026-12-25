@@ -276,6 +276,16 @@ large_enum_variant = "allow"
 # it is as large as they are.
 result_large_err = "allow"
 
+# Line tables for timber's own crates, so a backtrace names each frame's file
+# and line, and no debug info for the others, which makes a clean test build
+# faster and its target folder smaller. For a debugger's variables, build
+# with CARGO_PROFILE_DEV_DEBUG=full.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 # The WebAssembly module's build, which crates/timber-verify/build-wasm.sh
 # builds with (booms-webassembly-judge-is-built-for-size): the release
 # profile, optimised for size, with link-time optimisation in one codegen
