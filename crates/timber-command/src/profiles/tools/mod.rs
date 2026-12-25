@@ -28,6 +28,7 @@ use timber_seams::{
 use crate::credentials::sign_in::trimmed;
 use crate::profiles::run::{last_line, Ran};
 use github::Github;
+pub use github::DEFINITION as GITHUB;
 use program::Program;
 use tries::{tries, Clock, Limits};
 
@@ -39,6 +40,8 @@ pub struct Bound {
     pub checkout: PathBuf,
     /// The checkout's repository, as the binding read it.
     pub repository: SeamResult<RepositoryName>,
+    /// How GitHub is told: the runs of `gh`, as [`GITHUB`] writes them.
+    pub github: String,
     /// The opener of the store that a version's files are read from.
     pub stores: Box<dyn Stores>,
     /// The address of the run that makes the deploy, where it has one.
@@ -187,6 +190,7 @@ impl Bound {
             drive,
             checkout: checkout.to_path_buf(),
             repository,
+            github: GITHUB.to_string(),
             stores,
             run: run_address(|name| std::env::var(name).ok()),
             limits: Limits::default(),

@@ -20,7 +20,7 @@ use crate::profiles::target::adapter::runs::DROPPED;
 use crate::profiles::tools::exited;
 
 /// The definition, as timber ships it.
-const DEFINITION: &str = include_str!("github_deployment.toml");
+pub const DEFINITION: &str = include_str!("github_deployment.toml");
 
 /// How long a run may still take.
 pub(super) type Left<'a> = &'a dyn Fn() -> Duration;
@@ -111,7 +111,10 @@ pub(super) struct Gh {
 }
 
 impl Gh {
+    /// GitHub through the runs that `definition` names, the text of
+    /// [`DEFINITION`]'s form.
     pub fn new(
+        definition: &str,
         checkout: &Path,
         repository: RepositoryName,
         token: Secret,
@@ -125,7 +128,7 @@ impl Gh {
         struct Adapters {
             github_deployment: Definition,
         }
-        let file: File = toml::from_str(DEFINITION).map_err(|e| e.to_string())?;
+        let file: File = toml::from_str(definition).map_err(|e| e.to_string())?;
         Ok(Gh {
             definition: file.adapters.github_deployment,
             checkout: checkout.to_path_buf(),
@@ -329,7 +332,14 @@ mod tests {
         };
         let token = Secret::new(TOKEN.as_bytes().to_vec());
         let named = "TIMBER_GITHUB_TOKEN".to_string();
-        let gh = Gh::new(Path::new("/work/site"), repository, token, named).unwrap();
+        let gh = Gh::new(
+            DEFINITION,
+            Path::new("/work/site"),
+            repository,
+            token,
+            named,
+        )
+        .unwrap();
         let host = [
             ("GH_TOKEN", "the host's"),
             ("GITHUB_TOKEN", "the job's"),

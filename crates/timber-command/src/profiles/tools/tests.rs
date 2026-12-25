@@ -68,6 +68,7 @@ pub(crate) fn bound(store: &FakeStore) -> (Bound, Paused, Rc<RefCell<Vec<String>
             owner: "acme".into(),
             name: "site".into(),
         }),
+        github: super::GITHUB.to_string(),
         stores: Box::new(OneStore(store.clone())),
         run: None,
         limits: Limits::default(),

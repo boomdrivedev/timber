@@ -22,6 +22,8 @@ use crate::credentials::sign_in::trimmed;
 use address::anyone_can_open;
 use gh::{Backend, Gh, Left, New, Payload, Record, Status};
 
+pub use gh::DEFINITION;
+
 /// The adapter that this code tells, where the repository defines none of
 /// its name.
 pub(super) const NAME: &str = "github";
@@ -54,7 +56,8 @@ impl<'a> Github<'a> {
             let repository = bound.repository.clone().map_err(|not| said(&not))?;
             let (name, token) = key_of(given).ok_or("it was handed no token")?;
             let token = trimmed(token.as_bytes());
-            let gh = Gh::new(&bound.checkout, repository, token, name.to_string())?;
+            let named = name.to_string();
+            let gh = Gh::new(&bound.github, &bound.checkout, repository, token, named)?;
             Ok(Box::new(gh))
         })
     }
