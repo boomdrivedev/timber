@@ -64,8 +64,9 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use timber_seams::{
-    CredentialName, Digest, Given, Head, IndexMeta, Installation, OutputSetting, RepositoryName,
-    Revision, Running, Seam, SeamError, SeamResult, Source, Store, Stores, Target, Verified, Why,
+    AppliedBy, CredentialName, Digest, Given, Head, IndexMeta, Installation, OutputSetting,
+    RepositoryName, Revision, Running, Seam, SeamError, SeamResult, Source, Store, Stores, Target,
+    Verified, Why,
 };
 
 use super::super::nix_closure::{self, ClosureFile, StorePath};
@@ -318,6 +319,11 @@ impl Target for ClanPush {
     fn credentials(&self, installation: &Installation) -> SeamResult<Vec<CredentialName>> {
         Table::read(installation, &self.source)?;
         Ok(vec![])
+    }
+
+    /// No: nothing that runs an installation gives its credentials.
+    fn run_gives_credentials(&self, _runs: &AppliedBy) -> SeamResult<bool> {
+        Ok(false)
     }
 
     /// The table's `closure`, which every table gives.

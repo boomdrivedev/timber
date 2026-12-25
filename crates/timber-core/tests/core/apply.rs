@@ -13,12 +13,12 @@ use timber_fakes::{
     Times,
 };
 use timber_seams::{
-    channel_name, AgentRules, Approvers, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim,
-    ClaimKind, ComponentName, CredentialName, DeclaredInstallation, Digest, DriveStore, Envelope,
-    Given, Head, Installation, InstallationName, MemberId, NamedSigner, Outcome, OutputName,
-    OutputSetting, Report, Required, RequiredClaim, Revision, Root, Running, Seam, SeamError,
-    SeamResult, Seams, Secrets, Signer, SignerId, Store, Target, TargetProfile, TargetTable,
-    Verified, Version, Why,
+    channel_name, AgentRules, AppliedBy, Approvers, AskedOf, Audience, Branch, ChannelId,
+    ChannelName, Claim, ClaimKind, ComponentName, CredentialName, DeclaredInstallation, Digest,
+    DriveStore, Envelope, Given, Head, Installation, InstallationName, MemberId, NamedSigner,
+    Outcome, OutputName, OutputSetting, Report, Required, RequiredClaim, Revision, Root, Running,
+    Seam, SeamError, SeamResult, Seams, Secrets, Signer, SignerId, Store, Target, TargetProfile,
+    TargetTable, Verified, Version, Why,
 };
 
 /// The identity the host signs promotions and its reports as, which the
@@ -353,11 +353,16 @@ fn signed(world: &World) -> Vec<Value> {
 
 /// What the fake target was asked of what it runs, or to apply, in order:
 /// every operation but the credentials its settings name, by which the
-/// reading of the policy judges those settings, and which of them name
-/// outputs.
+/// reading of the policy judges those settings, whether what runs an
+/// installation gives them, and which settings name outputs.
 fn asked(target: &FakeTarget) -> Vec<Call<TargetOp>> {
     let mut calls = target.calls();
-    calls.retain(|c| !matches!(c.op, TargetOp::Credentials | TargetOp::Outputs));
+    calls.retain(|c| {
+        !matches!(
+            c.op,
+            TargetOp::Credentials | TargetOp::RunGivesCredentials | TargetOp::Outputs
+        )
+    });
     calls
 }
 
@@ -413,6 +418,10 @@ impl Target for ReadsItself {
         Ok(vec![])
     }
 
+    fn run_gives_credentials(&self, runs: &AppliedBy) -> SeamResult<bool> {
+        self.inner.run_gives_credentials(runs)
+    }
+
     fn outputs(&self, installation: &Installation) -> SeamResult<Vec<OutputSetting>> {
         Target::outputs(&self.inner, installation)
     }
@@ -451,6 +460,10 @@ impl Target for ReportsOther {
 
     fn credentials(&self, _installation: &Installation) -> SeamResult<Vec<CredentialName>> {
         Ok(vec![])
+    }
+
+    fn run_gives_credentials(&self, runs: &AppliedBy) -> SeamResult<bool> {
+        self.inner.run_gives_credentials(runs)
     }
 
     fn outputs(&self, installation: &Installation) -> SeamResult<Vec<OutputSetting>> {
@@ -931,6 +944,10 @@ impl Target for PolicyLost {
 
     fn credentials(&self, _installation: &Installation) -> SeamResult<Vec<CredentialName>> {
         Ok(vec![])
+    }
+
+    fn run_gives_credentials(&self, runs: &AppliedBy) -> SeamResult<bool> {
+        self.inner.run_gives_credentials(runs)
     }
 
     fn outputs(&self, installation: &Installation) -> SeamResult<Vec<OutputSetting>> {
@@ -2764,6 +2781,10 @@ impl Target for JudgedPolicyLost {
 
     fn credentials(&self, installation: &Installation) -> SeamResult<Vec<CredentialName>> {
         Target::credentials(&self.inner, installation)
+    }
+
+    fn run_gives_credentials(&self, runs: &AppliedBy) -> SeamResult<bool> {
+        self.inner.run_gives_credentials(runs)
     }
 
     fn outputs(&self, installation: &Installation) -> SeamResult<Vec<OutputSetting>> {

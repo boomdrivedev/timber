@@ -180,8 +180,8 @@ mod tests {
     use serde_json::json;
     use timber_fakes::FakeStore;
     use timber_seams::{
-        ChannelId, ChannelName, ComponentName, CredentialName, Digest, Given, IndexMeta,
-        Installation, InstallationName, Manifest, Verified, Version,
+        Adapters, AppliedBy, ChannelId, ChannelName, ComponentName, CredentialName, Digest, Given,
+        IndexMeta, Installation, InstallationName, Manifest, Verified, Version,
     };
 
     use super::*;
@@ -291,6 +291,32 @@ mod tests {
                 "{u:?}"
             ),
             other => panic!("the host's github_release answered {other:?}"),
+        }
+    }
+
+    // Requirement: The target says that a GitHub job gives its token
+
+    /// GitHub Actions gives the credentials of `github_release`, timber's
+    /// own and a repository's of that name, and a kind gives none; each
+    /// other target's are always keys.
+    #[test]
+    fn who_gives_the_credentials_of_each_adapter() {
+        let job = AppliedBy::Ci("github-actions".into());
+        let kind = AppliedBy::Kind("timber/apply".into());
+        let bound = bound(&store, Path::new("/work/checkout"), repository(), &[]).unwrap();
+        let name = TargetProfile::new(github_release::PROFILE);
+        let own = &bound[&name];
+        assert_eq!(own.run_gives_credentials(&job), Ok(true));
+        assert_eq!(own.run_gives_credentials(&kind), Ok(false));
+
+        let made = adapter::Made::new(Box::new(store), Path::new("/work/checkout"), repository());
+        let defined = json!({ "apply": [["gh", "release", "view", "{{tag}}"]] });
+        let repositorys = made.defined(&name, &defined).unwrap();
+        assert_eq!(repositorys.run_gives_credentials(&job), Ok(true));
+        assert_eq!(repositorys.run_gives_credentials(&kind), Ok(false));
+
+        for (other, target) in bound.iter().filter(|(other, _)| **other != name) {
+            assert_eq!(target.run_gives_credentials(&job), Ok(false), "{other}");
         }
     }
 

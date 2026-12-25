@@ -1398,6 +1398,11 @@ mod group {
                 .map(|token| Secret::new(token.into_bytes()));
             Some(handed.map(|token| (name.clone(), token)).collect())
         }
+
+        /// GitHub Actions, whose job's own token is the credential.
+        fn credentials_given_by(&self) -> Option<String> {
+            Some("github-actions".into())
+        }
     }
 
     #[test]

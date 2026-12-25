@@ -246,11 +246,16 @@ fn applied(world: &FakeWorld) -> SeamResult<Applied> {
 
 /// What the fake target was asked of what it runs, or to apply, in order:
 /// every operation but the credentials its settings name, by which the
-/// reading of the policy judges those settings, and which of them name
-/// outputs.
+/// reading of the policy judges those settings, whether what runs an
+/// installation gives them, and which settings name outputs.
 pub(super) fn asked(target: &FakeTarget) -> Vec<Call<TargetOp>> {
     let mut calls = target.calls();
-    calls.retain(|c| !matches!(c.op, TargetOp::Credentials | TargetOp::Outputs));
+    calls.retain(|c| {
+        !matches!(
+            c.op,
+            TargetOp::Credentials | TargetOp::RunGivesCredentials | TargetOp::Outputs
+        )
+    });
     calls
 }
 
@@ -299,6 +304,10 @@ impl Target for Watched {
 
     fn credentials(&self, installation: &Installation) -> SeamResult<Vec<CredentialName>> {
         Target::credentials(&self.inner, installation)
+    }
+
+    fn run_gives_credentials(&self, runs: &AppliedBy) -> SeamResult<bool> {
+        self.inner.run_gives_credentials(runs)
     }
 
     fn outputs(&self, installation: &Installation) -> SeamResult<Vec<OutputSetting>> {

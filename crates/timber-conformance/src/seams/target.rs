@@ -5,13 +5,14 @@
 //! keeps them; below the marker, a target that holds no marker of what it
 //! applied, a table holding a key the target does not read, the
 //! credentials the target is handed reaching its tool, each and no other,
-//! and the settings that name outputs
+//! the settings that name outputs, and what gives the credentials where it
+//! runs an installation
 //! (timber-keeps-no-credential,
 //! absent-refused-and-unreadable-are-three-answers).
 
 use timber_seams::{
-    CredentialName, Digest, Given, Installation, OutputSetting, Seam, SeamError, SeamResult,
-    Secret, Source, Target, Verified,
+    AppliedBy, CredentialName, Digest, Given, Installation, OutputSetting, Seam, SeamError,
+    SeamResult, Secret, Source, Target, Verified,
 };
 
 use std::collections::BTreeMap;
@@ -70,6 +71,13 @@ pub trait TargetRig: Rig {
     fn handed(&self) -> Option<BTreeMap<CredentialName, Secret>> {
         None
     }
+
+    /// The one CI service that gives the target's credentials to the
+    /// installations it runs; none by default, for a target whose
+    /// credentials are always keys.
+    fn credentials_given_by(&self) -> Option<String> {
+        None
+    }
 }
 
 pub fn scenarios() -> Vec<Scenario<dyn TargetRig>> {
@@ -116,6 +124,12 @@ pub fn scenarios() -> Vec<Scenario<dyn TargetRig>> {
             plays: None,
             cites: &[45, 58],
             run: the_settings_that_name_outputs,
+        },
+        Scenario {
+            name: "who gives the credentials",
+            plays: None,
+            cites: &[45],
+            run: who_gives_the_credentials,
         },
     ]
 }
@@ -337,5 +351,31 @@ fn the_settings_that_name_outputs(rig: &dyn TargetRig) {
             assert!(u.what.contains(&key), "outputs did not name {key}: {u:?}");
         }
         other => panic!("outputs of a table holding {key} answered {other:?}, not unreadable"),
+    }
+}
+
+/// The CI service that the rig names gives the credentials, and no other
+/// service, no kind and no schedule does, one of the same name among them;
+/// where the rig names none, nothing that runs an installation gives them.
+fn who_gives_the_credentials(rig: &dyn TargetRig) {
+    let gives = |runs: AppliedBy| {
+        ok(
+            rig.target().run_gives_credentials(&runs),
+            "run_gives_credentials",
+        )
+    };
+    let service = rig.credentials_given_by();
+    let name = service.clone().unwrap_or_else(|| "builds".into());
+    assert_eq!(
+        gives(AppliedBy::Ci(name.clone())),
+        service.is_some(),
+        "whether the CI service {name} gives the credentials"
+    );
+    for runs in [
+        AppliedBy::Ci(format!("another-{name}")),
+        AppliedBy::Kind(name.clone()),
+        AppliedBy::Schedule(name),
+    ] {
+        assert!(!gives(runs.clone()), "{runs:?} gives the credentials");
     }
 }
