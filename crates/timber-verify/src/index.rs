@@ -82,7 +82,8 @@ pub struct Names {
 }
 
 impl Names {
-    /// The names of before, which timber reads and never writes.
+    /// The names of before, which timber reads, and writes only for a copy
+    /// that keeps its digest.
     pub const BEFORE: Names = Names {
         index: "application/vnd.agentplot.timber.index",
         artifact: ("application/vnd.agentplot.timber.artifact.", ""),

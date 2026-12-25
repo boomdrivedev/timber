@@ -649,7 +649,7 @@ pub const PUT_AT: u64 = 1_793_000_000;
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 pub fn cache_manifest(bytes: &[u8], name: &str, at: u64) -> Vec<u8> {
     format!(
-        r#"{{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","artifactType":"application/vnd.agentplot.timber.cache.v1","config":{{"mediaType":"application/vnd.oci.empty.v1+json","digest":"{}","size":2}},"layers":[{{"mediaType":"application/octet-stream","digest":"{}","size":{}}}],"annotations":{{"io.github.agentplot.timber.store-name":"{name}","org.opencontainers.image.created":"{}"}}}}"#,
+        r#"{{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","artifactType":"application/vnd.timber.cache.v1","config":{{"mediaType":"application/vnd.oci.empty.v1+json","digest":"{}","size":2}},"layers":[{{"mediaType":"application/octet-stream","digest":"{}","size":{}}}],"annotations":{{"dev.timber.store-name":"{name}","org.opencontainers.image.created":"{}"}}}}"#,
         Digest::of(b"{}"),
         Digest::of(bytes),
         bytes.len(),

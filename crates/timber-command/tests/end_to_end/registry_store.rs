@@ -3,8 +3,8 @@
 //! group over each, and what only a real registry proves beside it, a
 //! signature another tool pushed left as it was, in the referrers API or
 //! the referrers tag, an attestation's referrers tag another writer
-//! put over merged again until it lists the attestation, a version and a
-//! cache entry pushed by hand under each set of timber's names, and a
+//! put over merged again until it lists the attestation, a version pushed
+//! under timber's names, a version and a cache entry pushed by hand under each set of timber's names, and a
 //! registry reached through a Docker credential helper, which no file is written
 //! with. The profile's own cases, its
 //! repositories, tags, cache manifests, a race read back, a mount and a
@@ -24,14 +24,14 @@ use timber_command::profiles::store::registry::Registry;
 use timber_conformance::run;
 use timber_conformance::seams::store::{self, BYTES};
 use timber_seams::{
-    utc_seconds, ArtifactMeta, BuildId, Claim, ClaimKind, Digest, Ecosystem, EcosystemName,
-    Envelope, Held, Manifest, Name, Pushed, Revision, SeamError, SeamResult, Signature, SignerId,
-    Store, Version, IN_TOTO,
+    utc_seconds, Artifact, ArtifactMeta, BuildId, Claim, ClaimKind, ComponentName, Digest,
+    Ecosystem, EcosystemName, Envelope, Held, IndexMeta, Manifest, Name, Pushed, Revision,
+    SeamError, SeamResult, Signature, SignerId, Store, Version, IN_TOTO,
 };
 
 const IMAGE_MANIFEST: &str = "application/vnd.oci.image.manifest.v1+json";
 const IMAGE_INDEX: &str = "application/vnd.oci.image.index.v1+json";
-const ENVELOPE: &str = "application/vnd.agentplot.timber.envelope.v1+json";
+const ENVELOPE: &str = "application/vnd.timber.envelope.v1+json";
 const EMPTY: &str = "application/vnd.oci.empty.v1+json";
 const COSIGN: &str = "application/vnd.dev.cosign.artifact.sig.v1+json";
 
@@ -654,4 +654,65 @@ fn named_timber_reads_from_a_real_registry() {
         name: "dev.timber.name",
         store_name: "dev.timber.store-name",
     });
+}
+
+/// On each registry, an artifact and an index that the store puts are
+/// served under timber's names, each written out here apart from the
+/// profile's own form, and hold no name of before.
+#[test]
+fn named_as_timber_writes_in_a_real_registry() {
+    for kind in [Kind::Zot, Kind::Distribution] {
+        let server = Server::start(kind);
+        let store = server.store();
+        let meta = ArtifactMeta::new(
+            Ecosystem::new("npm"),
+            EcosystemName::new("site"),
+            Version::new("1.3.0"),
+        )
+        .unwrap();
+        let digest = put(&store, "1.3.0");
+        let index = IndexMeta::new(
+            ComponentName::new("repository"),
+            Version::new("1.3.0"),
+            vec![Artifact {
+                digest: digest.clone(),
+                meta,
+            }],
+        );
+        let index = Manifest::Index(index.unwrap().says_breaking(Some(false)));
+        let index = store.put_artifact(&index).unwrap().digest;
+        let served = |digest: &Digest, media_type: &str| -> Value {
+            let (status, bytes) = get(&format!("{}manifests/{digest}", own(&store)), media_type);
+            assert_eq!(status, 200, "{}", kind.name());
+            let text = String::from_utf8(bytes).unwrap();
+            assert!(!text.contains("agentplot"), "{text}");
+            serde_json::from_str(&text).unwrap()
+        };
+
+        let artifact = served(&digest, IMAGE_MANIFEST);
+        let artifact_type = "application/vnd.timber.artifact.npm.v1";
+        assert_eq!(artifact["artifactType"], artifact_type);
+        let config = &artifact["config"]["mediaType"];
+        assert_eq!(config, "application/vnd.timber.meta.v1+json");
+
+        let index = served(&index, IMAGE_INDEX);
+        assert_eq!(index["artifactType"], "application/vnd.timber.index.v1");
+        assert_eq!(
+            index["annotations"],
+            json!({
+                "dev.timber.breaking": "false",
+                "dev.timber.component": "repository",
+                "org.opencontainers.image.version": "1.3.0",
+            })
+        );
+        assert_eq!(index["manifests"][0]["artifactType"], artifact_type);
+        assert_eq!(
+            index["manifests"][0]["annotations"],
+            json!({
+                "dev.timber.ecosystem": "npm",
+                "dev.timber.name": "site",
+                "org.opencontainers.image.version": "1.3.0",
+            })
+        );
+    }
 }
