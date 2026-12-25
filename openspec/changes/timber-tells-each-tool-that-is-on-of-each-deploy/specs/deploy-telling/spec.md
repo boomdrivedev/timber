@@ -86,41 +86,76 @@ tell `succeeded` (`timbers-forge-entry-names-the-version-it-applied`).
 ### Requirement: A deploy that is refused or fails is told as failed
 
 Once its version is judged, an apply that is refused or fails, or that
-deploys and signs no report, SHALL tell `failed` with the first line of its
-answer. An apply that finds the version running SHALL tell no `failed`.
+deploys and signs no report, SHALL tell `failed` with why. An apply that finds
+the version running SHALL tell no `failed`.
 
 #### Scenario: A target that fails
 
 - **WHEN** the target's apply answers unreadable with `no such stage` and further lines
-- **THEN** each tool is told `failed` with the answer's first line as one plain line, and the apply's answer is the target's, verbatim
+- **THEN** each tool is told `failed` with `the target's apply did not finish (site/production)`, and the apply's answer is the target's, verbatim
 
 #### Scenario: An apply's key that is missing
 
 - **WHEN** the version is judged, and a key that the target names is not in the installation's place
-- **THEN** each tool is told `failed` and no `started`
+- **THEN** each tool is told `failed` and no `started`, with `the read of the deploy's keys did not finish (site/production)`
 
 #### Scenario: No report signed
 
 - **WHEN** the target's apply ends, and its report names another index
-- **THEN** each tool is told `failed`
+- **THEN** each tool is told `failed` with `the deploy ended with no signed report (site/production)`
 
-### Requirement: No tool is told a key of the deploy
+### Requirement: Why a deploy failed is a line of timber's own
 
-An apply SHALL take each key that it read out of the line that it tells with
-`failed`, the target's keys and the tools' alike, the key's name in its place,
-before any tool is told the line or cuts it. The line SHALL be one plain line:
-each run of whitespace and control characters in it SHALL be one space
-(`no-tool-repeats-a-secret-or-a-private-name`).
+The line that is told with `failed` SHALL be one of a closed list, in
+timber's own words, and the same for each tool. It SHALL name the step that
+failed and how it ended, or that no report was signed, and the installation.
+It SHALL hold no command, path, address or word of a program, and no control
+character (`no-tool-repeats-a-secret-or-a-private-name@05fee066a88b`).
 
 #### Scenario: A target that prints its key
 
-- **WHEN** the target's program is handed `SITE_TOKEN` by value or by path, fails, and prints the key on the first line of its standard error
-- **THEN** each tool is told `failed` with `(SITE_TOKEN)` where the key was, and no variable of a tool's program holds the key
+- **WHEN** a target's program is handed a key by value or by path, and prints it on the first line of its standard error, plain and in base64, and exits 3
+- **THEN** each tool is told `the target's apply ended with exit code 3 (site/production)`, and no variable of a tool's program and no request to GitHub holds the key in either form
 
-#### Scenario: A line that moves a terminal
+#### Scenario: A program's words that move a terminal
 
 - **WHEN** the first line of the target's answer holds a carriage return and a terminal's escape codes
-- **THEN** each tool is told the line with a space for each and no control character
+- **THEN** the line that each tool is told holds none of them
+
+### Requirement: Each step and each end of a failed deploy has its name
+
+The line SHALL name a step and an end from these lists. The steps are:
+
+- the read of the target's settings
+- the check of the channel's version
+- the read of the deploy's keys
+- the check of the version's files
+- the target's apply
+
+The ends of a step are:
+
+- its program's exit code
+- its time limit, in seconds
+- refused
+- something missing
+- not finished, for any other
+
+#### Scenario: Each end of a step
+
+- **WHEN** a step ends by an exit code, by its time limit, refused, with something missing or not finished
+- **THEN** its line names the step and that end, whatever the answer holds
+
+### Requirement: The apply's own answer keeps the target's words
+
+The apply's answer SHALL stay as its source gave it, word for word, in the
+output of the run, and `TIMBER_RUN` and the log address on GitHub SHALL lead
+to that run where it has an address
+(`absent-refused-and-unreadable-are-three-answers`).
+
+#### Scenario: The words of a target that failed
+
+- **WHEN** a job's deploy fails, and the target's program said why on its standard error
+- **THEN** the output of the run holds its words unchanged, and `TIMBER_RUN` is the address of that run
 
 ### Requirement: No tool decides anything
 

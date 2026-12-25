@@ -107,17 +107,31 @@ that, the name of the version is only a claim. From there on:
 |---|---|
 | hands the version to the target | `started`, just before |
 | signs its report | `succeeded` |
-| refuses or fails, or signs no report of what it deployed | `failed`, with the first line of the answer |
+| refuses or fails, or signs no report of what it deployed | `failed`, with a line of timber's own: the step and how it ended |
 | finds the version running, its report held | nothing: no deploy was made |
 | finds the version running and signs the report that was missing | `succeeded`, which corrects an earlier `failed` |
 
-The first line of the answer can hold what the target's program printed, a
-key among it. So the core takes each key that the apply read out of the
-answer, the target's and the tools', and puts the key's name in its place.
-It does so before it takes the first line and before any tool cuts it. A key
-of several lines is taken out whole and by each line of 8 characters or more.
-The line is then made plain, each run of whitespace and control characters one
-space. The apply's own answer stays the target's.
+Why a deploy failed is a type, `Failure`, and no text: the installation and
+either the step with its end or no signed report. Nothing makes one from
+words, so a new kind of target cannot bring any in.
+
+| The step | How it ended |
+|---|---|
+| the read of the target's settings, the check of the channel's version, the read of the deploy's keys, the check of the version's files, the target's apply | ended with exit code N; was ended at its limit of N seconds; was refused; found something missing; did not finish |
+| after the target's apply | the deploy ended with no signed report |
+
+A failed run's exit code comes beside its words in `Unreadable`, in a field
+that no written form holds, so the apply's answer keeps its form. No target's
+run has a time limit today, and the list has its line for the first that
+does.
+
+The reason is that the answer carries what a program said. It can say its key
+plain, in base64 or in a form that no reader knows, and GitHub shows the
+line to everyone who can read the repository. timber's own words cannot hold
+it, nor a control character
+(`no-tool-repeats-a-secret-or-a-private-name@05fee066a88b`). The program's
+words stay in the output of the run, where `TIMBER_RUN` and GitHub's log
+address lead.
 
 The steps after the judging move into a function of their own, so one place
 sees each way that they end. The drive store is let go before each telling,

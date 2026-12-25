@@ -186,64 +186,153 @@ fn tells_a_tool_that_a_deploy_failed_and_why() {
     let failed = told(&world, "failed").unwrap_or_else(|| panic!("not told failed: {said}"));
     let why = failed.iter().find(|line| line.starts_with("TIMBER_WHY="));
     let why = why.unwrap_or_else(|| panic!("no TIMBER_WHY in {failed:?}"));
-    assert!(why.contains("deploy.sh"), "{why}");
+    let line = "the target's apply ended with exit code 1 (repository/live)";
+    assert_eq!(why, &format!("TIMBER_WHY={line}"));
 }
 
-/// `filed`, an installation whose adapter hands its program the key by a
-/// path, and `tracker` told of it and of `live`, which is handed the value.
-const FILED: &str = "
+/// `tracker` and GitHub told of an installation of each kind of target that
+/// is handed a key: a definition of the repository's by `value` and by
+/// `path`, and each of timber's own.
+const KINDS: &str = "
+[integrations.tracker]
+deployments = { only = [ONLY] }
+credential = \"TRACKER\"
+
+[integrations.github]
+deployments = { only = [ONLY] }
+credential = \"GITHUB_DEPLOYS\"
+
+[adapters.tracker.tells.deployment]
+program = [\"sh\", \"tracker.sh\"]
+credentials = \"value\"
+credential = \"TRACKER_TOKEN\"
+
 [adapters.filed]
 credentials = \"path\"
-apply = [[\"sh\", \"deploy.sh\", \"{{state}}\"]]
-
-[adapters.filed.settings]
-state = {}
-
-[adapters.filed.read]
-run = [[\"sh\", \"read.sh\", \"{{state}}\"]]
-index = \"/timber/index\"
-at = \"/timber/at\"
-
-[installations.filed]
-channel = \"beta\"
-
-[installations.filed.target.filed]
-state = \"filed.state\"
-credentials = { DEPLOY_TOKEN = \"SITE_TOKEN\" }
+apply = [[\"sh\", \"deploy.sh\"]]
 ";
 
-/// A deploy that fails and says its key first, by its value or from its
-/// file, among a terminal's codes and a carriage return.
-const LEAKS: &str = "key=$DEPLOY_TOKEN
+/// Each installation's name, and its target.
+const TARGETS: [(&str, &str); 7] = [
+    (
+        "valued",
+        "scripted = { state = \"none\", credentials = { DEPLOY_TOKEN = \"SITE_TOKEN\" } }",
+    ),
+    (
+        "filed",
+        "filed = { credentials = { DEPLOY_TOKEN = \"SITE_TOKEN\" } }",
+    ),
+    (
+        "alchemy",
+        "alchemy = { stage = \"live\", stack = \"site\", credentials = { CLOUDFLARE_API_TOKEN = \"SITE_TOKEN\" } }",
+    ),
+    (
+        "workers",
+        "cloudflare_workers = { archive = \"site\", credentials = { CLOUDFLARE_API_TOKEN = \"SITE_TOKEN\" } }",
+    ),
+    (
+        "cache",
+        "nix_cache = { cachix = \"acme\", build = \"packages\", list = \"site\", credentials = { CACHIX_AUTH_TOKEN = \"SITE_TOKEN\" } }",
+    ),
+    ("release", "github_release = { credential = \"SITE_TOKEN\" }"),
+    (
+        "dashboards",
+        "dash0 = { api = \"https://api.acme.example\", dataset = \"live\", credential = \"SITE_TOKEN\", dashboards = [\"site\"] }",
+    ),
+];
+
+/// Says the key that it is handed, as text or in a file, on the first line
+/// of its standard error, plain and in base64, among a terminal's codes and
+/// a carriage return, and fails.
+const LEAK: &str = "key=$1
 [ ! -r \"$key\" ] || key=$(cat \"$key\")
-printf '\\033[31mrefused\\033[0m %s\\rtwice\\nand a trace\\n' \"$key\" >&2
-exit 1
+printf '\\033[31mrefused\\033[0m %s\\r%s\\nand a trace\\n' \"$key\" \"$(printf %s \"$key\" | base64)\" >&2
+exit 3
 ";
 
+/// [`VALUE`] in base64.
+const ENCODED: &str = "dG9rXzFmMmUzZA==";
+
+/// The programs of timber's own targets, each saying the key that it is
+/// handed, and GitHub's deployments, whose statuses are kept.
+const PROGRAMS: [(&str, &str); 5] = [
+    ("alchemy", "leak \"$CLOUDFLARE_API_TOKEN\"\n"),
+    ("bun", "leak \"$CLOUDFLARE_API_TOKEN\"\n"),
+    (
+        "sh",
+        "[ \"$3\" != nix_cache ] || leak \"$CACHIX_AUTH_TOKEN\"\nexec /bin/sh \"$@\"\n",
+    ),
+    (
+        "dash0",
+        "while [ $# -gt 0 ]; do
+  [ \"$1\" != --auth-token-file ] || leak \"$2\"
+  shift
+done
+echo '[{\"path\": \"0.yaml\", \"changes\": [{\"op\": \"apply\", \"kind\": \"Dashboard\", \"name\": \"one\", \"originOrId\": \"one\"}]}]'
+",
+    ),
+    (
+        "gh",
+        "for last; do :; done
+case \"$*\" in
+*'deployments('*) echo '{\"data\": {\"repository\": {\"deployments\": {\"nodes\": []}}}}' ;;
+*/statuses*) { cat \"$last\"; echo; } >> 'SCRATCH/asked' && echo '{\"id\": 1}' ;;
+*/deployments*) { cat \"$last\"; echo; } >> 'SCRATCH/asked' && echo '{\"id\": 7}' ;;
+*) leak \"$GH_TOKEN\" ;;
+esac
+",
+    ),
+];
+
+/// A target that says its key reaches the run's output alone: no variable
+/// of a tool's program and no request to GitHub holds it, in any form.
 #[test]
-fn tells_a_tool_why_without_a_key_that_the_target_printed() {
-    let tables = TRACKER.replace(
-        "\"repository/live\"",
-        "\"repository/live\", \"repository/filed\"",
-    );
-    let files = [("tracker.sh", TELL), ("deploy.sh", LEAKS)];
-    let world = World::with(Some(FILES), &[], &format!("{tables}{FILED}"), &files);
-    for installation in ["live", "filed"] {
-        let keys = format!("{NAME}={VALUE}\nTRACKER={TOKEN}\n");
-        world.holds(installation, &keys);
-        let (code, answered, said) = world.applied(installation, &RUN);
-        assert_ne!(code, Some(0), "{answered}");
-        let failed = told(&world, "failed").unwrap_or_else(|| panic!("not told failed: {said}"));
-        let of = format!("TIMBER_INSTALLATION=repository/{installation}");
-        assert!(failed.contains(&of), "{failed:?}");
-        assert!(!failed.concat().contains(VALUE), "{failed:?}");
-        let why = failed.iter().find(|line| line.starts_with("TIMBER_WHY="));
-        let why = why.unwrap_or_else(|| panic!("no TIMBER_WHY in {failed:?}"));
-        assert!(
-            why.ends_with("[31mrefused [0m (SITE_TOKEN) twice"),
-            "{why:?}"
-        );
+fn tells_no_word_of_a_target_of_any_kind_that_is_handed_a_key() {
+    let names = TARGETS.map(|(name, _)| format!("\"repository/{name}\""));
+    let mut tables = KINDS.replace("ONLY", &names.join(", "));
+    for (name, target) in TARGETS {
+        tables.push_str(&format!(
+            "\n[installations.{name}]\nchannel = \"beta\"\n\
+             address = \"https://{name}.acme.example\"\ntarget.{target}\n"
+        ));
     }
+    let deploy = "exec /bin/sh 'SCRATCH/leak.sh' \"$DEPLOY_TOKEN\"\n";
+    let files = [("tracker.sh", TELL), ("deploy.sh", deploy)];
+    let world = World::with(Some(FILES), &[], &tables, &files);
+    let scratch = world.at.display().to_string();
+    world.program("leak.sh", LEAK);
+    for (name, text) in PROGRAMS {
+        let leak = format!("leak() {{ exec /bin/sh '{scratch}/leak.sh' \"$1\"; }}\n");
+        let text = format!("{leak}{}", text.replace("SCRATCH", &scratch));
+        world.program(&format!("bin/{name}"), &text);
+    }
+    let mut wrong = Vec::new();
+    for (name, _) in TARGETS {
+        let keys = format!("{NAME}={VALUE}\nTRACKER={TOKEN}\nGITHUB_DEPLOYS=ghp_4b5c6d\n");
+        world.holds(name, &keys);
+        let (code, answered, said) = world.applied(name, &RUN);
+        assert_ne!(code, Some(0), "{answered}");
+        let answer = answered["unreadable"]["said"].as_str().unwrap_or_default();
+        let whole = format!("\u{1b}[31mrefused\u{1b}[0m {VALUE}\r{ENCODED}\nand a trace");
+        assert_eq!(answer, whole, "{name}: {answered}{said}");
+        let failed = told(&world, "failed").unwrap_or_else(|| panic!("{name}: not told: {said}"));
+        let of = format!("TIMBER_INSTALLATION=repository/{name}");
+        assert!(failed.contains(&of), "{name}: {failed:?}");
+        let why = failed.iter().find(|line| line.starts_with("TIMBER_WHY="));
+        let asked = world.read("asked");
+        let last: Value = serde_json::from_str(asked.lines().last().unwrap()).unwrap();
+        assert_eq!(last["state"], "failure", "{name}: {asked}");
+        let line = format!("the target's apply ended with exit code 3 (repository/{name})");
+        let holds = |text: &str| text.contains(VALUE) || text.contains(ENCODED);
+        if holds(&failed.concat())
+            || holds(&asked)
+            || why != Some(&format!("TIMBER_WHY={line}"))
+            || last["description"] != line
+        {
+            wrong.push(format!("{name}: {why:?}, {}", last["description"]));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 #[test]

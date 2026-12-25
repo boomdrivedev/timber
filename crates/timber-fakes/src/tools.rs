@@ -259,7 +259,9 @@ mod tests {
             integration: IntegrationName::new("tracker"),
             installation: live(),
             version: Version::new("1.2.0"),
-            state: Some(DeployState::Failed { why: "no".into() }),
+            state: Some(DeployState::Failed {
+                why: timber_seams::Failure::unreported(&live()),
+            }),
             why: "503".into(),
         };
         tools.untold(&untold);

@@ -6,12 +6,13 @@
 //! (a-forges-entry-of-a-deploy-decides-nothing).
 
 use std::fmt;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    ChannelId, ChannelName, ComponentName, CredentialName, Given, InstallationAddress,
-    InstallationName, TargetProfile, Verified, Version, REPOSITORY_COMPONENT,
+    ChannelId, ChannelName, ComponentName, CredentialName, Ended, Given, InstallationAddress,
+    InstallationName, SeamError, TargetProfile, Verified, Version, REPOSITORY_COMPONENT,
 };
 
 text! {
@@ -82,14 +83,6 @@ impl ToolTold {
     }
 }
 
-/// `text` on one line, each run of whitespace and control characters one
-/// space, so a program's words neither break a line nor move a terminal.
-pub fn one_line(text: &str) -> String {
-    let words = text.split(|c: char| c.is_whitespace() || c.is_control());
-    let words: Vec<&str> = words.filter(|word| !word.is_empty()).collect();
-    words.join(" ")
-}
-
 /// The deploy that a tool is told of: its installation, the channel that
 /// the installation follows, its address where it has one, and the version,
 /// which the core verified before it names it to any tool.
@@ -102,14 +95,129 @@ pub struct Deploy {
     pub version: Verified,
 }
 
-/// How far a deploy is, as a tool is told it; `why` is the first line of
-/// the answer that ended it.
+/// A step of a deploy after its version is judged, up to the target's own
+/// apply, by the name that timber gives it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    /// The settings of the target that name outputs.
+    Settings,
+    /// The version that the target says the installation should run.
+    Desired,
+    /// The keys that the target is handed.
+    Keys,
+    /// The version's file of each output that the settings name.
+    Files,
+    /// The target's apply.
+    Apply,
+}
+
+impl fmt::Display for Step {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Step::Settings => "the read of the target's settings",
+            Step::Desired => "the check of the channel's version",
+            Step::Keys => "the read of the deploy's keys",
+            Step::Files => "the check of the version's files",
+            Step::Apply => "the target's apply",
+        })
+    }
+}
+
+/// How a step ended that failed: what a [`SeamError`] says of it without
+/// one of its words.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum End {
+    Code(i32),
+    Limit(Duration),
+    Refused,
+    Absent,
+    /// It ended in no way that has a number: its program did not start or
+    /// was ended by a signal, or what it answered could not be read.
+    Unread,
+}
+
+impl fmt::Display for End {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            End::Code(code) => write!(f, "ended with exit code {code}"),
+            End::Limit(limit) => {
+                write!(f, "was ended at its limit of {} seconds", limit.as_secs())
+            }
+            End::Refused => f.write_str("was refused"),
+            End::Absent => f.write_str("found something missing"),
+            End::Unread => f.write_str("did not finish"),
+        }
+    }
+}
+
+/// Why a deploy failed, as each tool is told it: one of a closed list of
+/// lines in timber's own words, with the installation. It is made from no
+/// text, so no command, path, address or word of a program that a target
+/// runs can be in it, and with them no key
+/// (no-tool-repeats-a-secret-or-a-private-name). The apply's own answer
+/// holds those words, in the output of the run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Failure {
+    installation: InstallationId,
+    /// The step that failed and how it ended; none where the target's apply
+    /// ended well and no report of it was signed.
+    ended: Option<(Step, End)>,
+}
+
+impl Failure {
+    /// The deploy to `installation` ended at `step`, which answered `not`.
+    pub fn at(installation: &InstallationId, step: Step, not: &SeamError) -> Failure {
+        let end = match not {
+            SeamError::Absent(_) => End::Absent,
+            SeamError::Refused(_) => End::Refused,
+            SeamError::Unreadable(u) => match u.ended {
+                Some(Ended::Code(code)) => End::Code(code),
+                Some(Ended::Limit(limit)) => End::Limit(limit),
+                None => End::Unread,
+            },
+        };
+        Failure {
+            installation: installation.clone(),
+            ended: Some((step, end)),
+        }
+    }
+
+    /// The target's apply to `installation` ended well, and the deploy has no
+    /// signed report.
+    pub fn unreported(installation: &InstallationId) -> Failure {
+        Failure {
+            installation: installation.clone(),
+            ended: None,
+        }
+    }
+}
+
+/// The one line of it, which holds no control character: one in the
+/// installation's name is left out.
+impl fmt::Display for Failure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.ended {
+            Some((step, end)) => write!(f, "{step} {end}")?,
+            None => f.write_str("the deploy ended with no signed report")?,
+        }
+        let installation = self.installation.to_string();
+        write!(f, " ({})", installation.replace(char::is_control, ""))
+    }
+}
+
+impl Serialize for Failure {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}
+
+/// How far a deploy is, as a tool is told it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum DeployState {
     Started,
     Succeeded,
-    Failed { why: String },
+    Failed { why: Failure },
 }
 
 impl DeployState {
@@ -168,7 +276,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::{arbitrary, round_trip, ChannelName};
+    use crate::{arbitrary, round_trip, ChannelName, Seam, Source, Why};
 
     proptest! {
         #[test]
@@ -191,6 +299,56 @@ mod tests {
                 name: InstallationName::new("production"),
             }],
         }
+    }
+
+    /// Each step and each end gives its line, whatever the answer held: its
+    /// program's words, a path, an address and control characters.
+    #[test]
+    fn failure_is_a_line_of_a_closed_list_and_no_word_of_the_answer() {
+        const WORDS: &str = "/srv/key at https://host.example: key-4f5a6b\r\u{1b}[31m\nmore";
+        let source = Source::new(Seam::Target, WORDS);
+        let unread = |ended| SeamError::unreadable(&source, WORDS, Some(WORDS.into())).ended(ended);
+        let steps = [
+            (Step::Settings, "the read of the target's settings"),
+            (Step::Desired, "the check of the channel's version"),
+            (Step::Keys, "the read of the deploy's keys"),
+            (Step::Files, "the check of the version's files"),
+            (Step::Apply, "the target's apply"),
+        ];
+        let limit = Ended::Limit(Duration::from_secs(90));
+        let ends = [
+            (unread(Some(Ended::Code(3))), "ended with exit code 3"),
+            (unread(Some(limit)), "was ended at its limit of 90 seconds"),
+            (
+                SeamError::refused(&source, Why::Said, Some(WORDS.into())),
+                "was refused",
+            ),
+            (SeamError::absent(&source, WORDS), "found something missing"),
+            (unread(None), "did not finish"),
+        ];
+        let installation = &tracker().installations[0];
+        for (step, named) in steps {
+            for (not, end) in &ends {
+                let failure = Failure::at(installation, step, not);
+                assert_eq!(
+                    failure.to_string(),
+                    format!("{named} {end} (site/production)")
+                );
+                let state = DeployState::Failed {
+                    why: failure.clone(),
+                };
+                let why = failure.to_string();
+                assert_eq!(json!(state), json!({ "state": "failed", "why": why }));
+            }
+        }
+        let odd = InstallationId {
+            component: None,
+            name: InstallationName::new("a\r\u{1b}b"),
+        };
+        assert_eq!(
+            Failure::unreported(&odd).to_string(),
+            "the deploy ended with no signed report (repository/ab)"
+        );
     }
 
     #[test]

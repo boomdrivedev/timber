@@ -124,7 +124,7 @@ impl<'a> Program<'a> {
         let deploy = &self.deploy;
         let version = &deploy.version;
         let why = match state {
-            DeployState::Failed { why } => Some(why.clone()),
+            DeployState::Failed { why } => Some(why.to_string()),
             DeployState::Started | DeployState::Succeeded => None,
         };
         let at = self.at.get_or_init(|| utc(now()));

@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use timber_seams::{SeamError, SeamResult, Source};
+use timber_seams::{Ended, SeamError, SeamResult, Source};
 
 /// The variables that point git at another repository, work tree or
 /// index than the one a profile names, as a hook or a gate running
@@ -425,7 +425,8 @@ impl Tool {
     }
 
     /// Unreadable naming the command `ran` came from, carrying its
-    /// stderr, trimmed, or its exit where it printed nothing.
+    /// stderr, trimmed, or its exit where it printed nothing, and the code
+    /// that it exited with beside them.
     pub fn failed<S: AsRef<OsStr>>(&self, args: &[S], ran: &Ran) -> SeamError {
         let words = String::from_utf8_lossy(&ran.stderr).trim().to_string();
         self.unreadable(
@@ -436,6 +437,7 @@ impl Tool {
                 words
             },
         )
+        .ended(ran.code.map(Ended::Code))
     }
 
     /// Unreadable naming the command run and carrying `said`.
@@ -727,6 +729,7 @@ mod tests {
             panic!("answered {unreadable:?}, not unreadable");
         };
         assert_eq!(u.what, "git -C /gone rev-parse --git-common-dir");
+        assert_eq!(u.ended, Some(Ended::Code(128)));
         assert_eq!(
             said(unreadable),
             "fatal: cannot change to '/gone': No such file or directory"

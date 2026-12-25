@@ -212,7 +212,7 @@ impl World {
     }
 
     /// The `sh` script `text` at `file`, which a person may run.
-    fn program(&self, file: &str, text: &str) -> PathBuf {
+    pub fn program(&self, file: &str, text: &str) -> PathBuf {
         let path = self.write(file, &format!("#!/bin/sh\n{text}"));
         fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
         path

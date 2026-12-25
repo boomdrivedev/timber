@@ -75,10 +75,10 @@ use timber_core::{publish, Ask, History, Published};
 use timber_fakes::{FakeStore, Fakes};
 use timber_seams::{
     version_name, Branch, BuildId, ChannelId, ChannelName, ComponentName, Deploy, DeployState,
-    Digest, Ecosystem, EcosystemName, Envelope, Given, Held, Installation, InstallationAddress,
-    InstallationId, InstallationName, IntegrationName, Manifest, Name, Outcome, OutputName,
-    OutputSetting, Projection, Put, Report, RepositoryName, Revision, Seam, SeamResult, SignerId,
-    Source, Store, Target, TargetProfile, ToolTold, Tools, Verified, Version,
+    Digest, Ecosystem, EcosystemName, Envelope, Failure, Given, Held, Installation,
+    InstallationAddress, InstallationId, InstallationName, IntegrationName, Manifest, Name,
+    Outcome, OutputName, OutputSetting, Projection, Put, Report, RepositoryName, Revision, Seam,
+    SeamResult, SignerId, Source, Store, Target, TargetProfile, ToolTold, Tools, Verified, Version,
 };
 
 use crate::handed::{given, given_from};
@@ -1179,7 +1179,10 @@ fn deployment_of_a_is_inactive_once_bs_succeeded_and_a_failed_c_leaves_b_active(
     ];
     assert_eq!(shown.states(), after_b);
 
-    let why = "the proof's own failure".to_string();
+    let why = Failure::unreported(&InstallationId {
+        component: Some(ComponentName::new(COMPONENT)),
+        name: InstallationName::new(&shown.installation),
+    });
     shown.deployed(&tellers, 2, DeployState::Failed { why });
     let after_c = [vec![(tag(2), "failure".to_string())], after_b.to_vec()].concat();
     assert_eq!(shown.states(), after_c);

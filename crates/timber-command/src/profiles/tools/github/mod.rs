@@ -214,7 +214,7 @@ impl Told for Github<'_> {
             },
             DeployState::Failed { why } => Status {
                 state: "failure",
-                description: Some(why.chars().take(DESCRIPTION).collect()),
+                description: Some(why.to_string().chars().take(DESCRIPTION).collect()),
                 ..Status::default()
             },
             DeployState::Succeeded => return self.succeeded(left),

@@ -215,7 +215,9 @@ shell, in the checkout. It reads the
 deploy from `TIMBER_STATE` (`started`, `succeeded` or `failed`),
 `TIMBER_INSTALLATION`, `TIMBER_CHANNEL`, `TIMBER_VERSION`, `TIMBER_DRIVE`,
 `TIMBER_ADDRESS`, `TIMBER_RUN` and `TIMBER_WHY`, each unset where it has no
-value. timber tries for a minute for each state, so the program must stand
+value. `TIMBER_WHY` is a line of timber's own, the step that failed and how
+it ended: the words of the target's program are in the run's output alone.
+timber tries for a minute for each state, so the program must stand
 being run twice with the same variables.
 
 **`[adapters.<name>]`.** The repository's own definition of an adapter:

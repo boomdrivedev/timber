@@ -61,8 +61,8 @@
 //! Once the version is judged, apply tells each tool that the policy turned
 //! on for the installation of its deploy: `started` just before the target
 //! is handed the version, `succeeded` once the report is signed, and
-//! `failed` where it ends any other way, with why, each key that the apply read
-//! taken out of it. Before the judging it tells
+//! `failed` where it ends any other way, with the step and how it ended in
+//! timber's own words, and none of the answer's (Failure). Before the judging it tells
 //! nothing, since the version's name is only a claim until then, and where
 //! the installation ran the version already and its report is held there was
 //! no deploy to tell of. No tool changes the deploy, the answer or the
@@ -75,7 +75,7 @@ use timber_seams::{
     Act, AppliedBy, Asker, Audience, Branch, ChannelId, ChannelName, Component, ComponentName,
     CredentialName, Deploy, Digest, Envelope, Fingerprint, Given, Held, Installation,
     InstallationId, InstallationName, InstallationReport, Manifest, MemberId, Moved, Record,
-    Revision, Running, Seam, SeamError, SeamResult, Seams, Secrets, SignerId, Source, Store,
+    Revision, Running, Seam, SeamError, SeamResult, Seams, Secrets, SignerId, Source, Step, Store,
     Target, TargetTable, UnknownKey, Verified, Version, Why,
 };
 use timber_verify::checking::Versions;
@@ -491,7 +491,8 @@ fn applying(
     );
     let converged = converge(&judged, installation, &mut told);
     match converged.as_ref().map(|c| (&c.reported, c.already)) {
-        Err(not) | Ok((Err(not), false)) => told.failed(not),
+        Err(stopped) => told.failed(stopped.step, &stopped.not),
+        Ok((Err(_), false)) => told.unreported(),
         Ok((Ok(Report { signed: true, .. }), _)) => told.succeeded(),
         Ok((Ok(_), _) | (Err(_), true)) => {}
     }
@@ -501,7 +502,7 @@ fn applying(
         current,
         running,
         reported,
-    } = converged?;
+    } = converged.map_err(|stopped| stopped.not)?;
 
     let uncounted = match &reported {
         Ok(Report { signed: true, .. }) => {
@@ -558,6 +559,18 @@ struct Converged {
     reported: SeamResult<Report>,
 }
 
+/// The step that ended an apply after its version was judged, and its
+/// answer, which is the apply's.
+struct Stopped {
+    step: Step,
+    not: SeamError,
+}
+
+/// An answer that ends the apply at `step`.
+fn at(step: Step) -> impl Fn(SeamError) -> Stopped {
+    move |not| Stopped { step, not }
+}
+
 /// The steps of an apply after its version is judged, `told` told that the
 /// deploy starts just before the target is handed the version. How they end
 /// is the caller's to tell.
@@ -565,7 +578,7 @@ fn converge(
     judged: &Judged<'_>,
     installation: Installation,
     told: &mut Told<'_>,
-) -> SeamResult<Converged> {
+) -> Result<Converged, Stopped> {
     let Judged {
         seams,
         target,
@@ -585,21 +598,24 @@ fn converge(
         &Revisions {
             policy: seams.policy.as_ref(),
             head: judged.at_head,
-            judging: &gathered.judging()?,
+            judging: &gathered.judging().map_err(at(Step::Settings))?,
         },
         *target,
         installation,
         &table.profile,
-    )?;
+    )
+    .map_err(at(Step::Settings))?;
     let installation = &handed.installation;
 
     // 6: what the target says the installation should run, handed the
     // head, which it must answer
     // (a-channel-moves-only-from-the-version-it-is-at); and what it
     // runs, where nothing is applied if it runs the head already.
-    let desired = target.desired(installation, &|| Ok(index.clone()))?;
+    let desired = target
+        .desired(installation, &|| Ok(index.clone()))
+        .map_err(at(Step::Desired))?;
     if desired != *index {
-        return Err(SeamError::refused(
+        return Err(at(Step::Desired)(SeamError::refused(
             &Source::new(Seam::Target, table.profile.as_str()),
             Why::Desired {
                 channel: installation.channel.clone(),
@@ -607,7 +623,7 @@ fn converge(
                 desired,
             },
             None,
-        ));
+        )));
     }
 
     // 7: the credentials the target names for the installation, each read
@@ -621,17 +637,16 @@ fn converge(
     // held to the one kept where this runs
     // (a-repository-names-once-where-its-deploys-keys-are,
     // timber-gets-each-credential-through-secretspec).
-    let names = target.credentials(installation)?;
+    let names = target.credentials(installation).map_err(at(Step::Keys))?;
     let given = if names.is_empty() {
-        Given::none()
+        Ok(Given::none())
     } else if takes_the_job_token(table, judged.applied_by) {
-        seams.credentials.job_token(installation, &names)?
+        seams.credentials.job_token(installation, &names)
     } else {
-        let place = place::checked(seams, judged.secrets, installation, judged.applied_by)?;
-        seams.credentials.read(installation, &place, &names)?
-    };
-
-    told.read(&given);
+        place::checked(seams, judged.secrets, installation, judged.applied_by)
+            .and_then(|place| seams.credentials.read(installation, &place, &names))
+    }
+    .map_err(at(Step::Keys))?;
 
     let current = target.current(installation, &given);
     let already = current.as_ref() == Ok(index);
@@ -642,10 +657,15 @@ fn converge(
     // wait on a person; its next act opens it again
     // (a-tool-holds-no-store-or-connection-while-it-waits-on-a-person).
     if !already {
-        handed.held(&gathered.index(index)?, verified.store())?;
+        gathered
+            .index(index)
+            .and_then(|held| handed.held(&held, verified.store()))
+            .map_err(at(Step::Files))?;
         told.started();
         seams.drive_store.let_go();
-        target.apply(installation, verified, &given)?;
+        target
+            .apply(installation, verified, &given)
+            .map_err(at(Step::Apply))?;
     }
 
     // 9: what the target reports the installation runs after, and the

@@ -4,7 +4,9 @@
 use std::time::Duration;
 
 use timber_fakes::FakeStore;
-use timber_seams::{DeployState, InstallationAddress};
+use timber_seams::{
+    ComponentName, DeployState, Failure, InstallationAddress, InstallationId, InstallationName,
+};
 
 use super::address::anyone_can_open;
 use super::gh::Payload;
@@ -89,8 +91,18 @@ fn payload(version: &str) -> Payload {
     }
 }
 
-fn failed(why: &str) -> DeployState {
-    DeployState::Failed { why: why.into() }
+fn failed_to(name: &str) -> DeployState {
+    let installation = InstallationId {
+        component: Some(ComponentName::new("site")),
+        name: InstallationName::new(name),
+    };
+    DeployState::Failed {
+        why: Failure::unreported(&installation),
+    }
+}
+
+fn failed() -> DeployState {
+    failed_to("production")
 }
 
 #[test]
@@ -127,11 +139,20 @@ fn deployment_that_failed_says_why_in_140_characters() {
     let github = Scripted::default();
     let mut telling = telling(&github);
     told(&mut telling, &DeployState::Started).unwrap();
-    told(&mut telling, &failed(&"é".repeat(200))).unwrap();
+    told(&mut telling, &failed()).unwrap();
     assert_eq!(github.states(), ["FAILURE"]);
     let last = github.statuses(1).pop().unwrap();
-    assert_eq!(last.description, Some("é".repeat(140)));
+    let line = "the deploy ended with no signed report (site/production)";
+    assert_eq!(last.description.as_deref(), Some(line));
     assert_eq!(last.log_url.as_deref(), Some(RUN));
+
+    told(&mut telling, &failed_to(&"é".repeat(200))).unwrap();
+    let last = github.statuses(1).pop().unwrap();
+    let cut = format!(
+        "the deploy ended with no signed report (site/{}",
+        "é".repeat(95)
+    );
+    assert_eq!(last.description, Some(cut));
 }
 
 #[test]
@@ -163,7 +184,7 @@ fn deployment_whose_status_was_refused_is_given_it_at_the_next_try() {
 fn deployment_refused_before_it_started_is_one_of_its_own() {
     let github = Scripted::default();
     github.holds(OF, "site-v1.2.0", Some(payload("1.2.0")), "ACTIVE");
-    told(&mut telling(&github), &failed("a key is missing")).unwrap();
+    told(&mut telling(&github), &failed()).unwrap();
     assert_eq!(github.states(), ["ACTIVE", "FAILURE"]);
 }
 
@@ -231,7 +252,7 @@ fn deployment_that_failed_leaves_the_one_before_active() {
     github.holds(OF, "site-v1.1.0", Some(payload("1.1.0")), "ACTIVE");
     let mut telling = telling(&github);
     told(&mut telling, &DeployState::Started).unwrap();
-    told(&mut telling, &failed("no such stage")).unwrap();
+    told(&mut telling, &failed()).unwrap();
     assert_eq!(github.states(), ["ACTIVE", "FAILURE"]);
 }
 

@@ -11,9 +11,9 @@ use serde_json::json;
 use timber_fakes::{FakeStore, OneStore};
 use timber_seams::{
     Artifact, ArtifactMeta, ChannelName, ComponentName, CredentialName, Deploy, DeployState,
-    Ecosystem, EcosystemName, Fingerprint, Given, IndexMeta, InstallationAddress, InstallationId,
-    InstallationName, IntegrationName, Manifest, RepositoryName, Seam, Secret, Source, Store,
-    TargetProfile, ToolTold, Tools, Verified, Version, FILE,
+    Ecosystem, EcosystemName, Ended, Failure, Fingerprint, Given, IndexMeta, InstallationAddress,
+    InstallationId, InstallationName, IntegrationName, Manifest, RepositoryName, Seam, SeamError,
+    Secret, Source, Step, Store, TargetProfile, ToolTold, Tools, Verified, Version, FILE,
 };
 
 use super::tries::{tries, Clock, Limits};
@@ -141,8 +141,22 @@ fn key() -> Given {
     )
 }
 
-fn failed(why: &str) -> DeployState {
-    DeployState::Failed { why: why.into() }
+/// The deploy failed: the target's apply exited 3, whose words no tool is
+/// told.
+fn failed() -> DeployState {
+    let not = SeamError::unreadable(
+        &Source::new(Seam::Target, "a profile"),
+        "deploy --key key-4f5a6b",
+        Some("401 for key-4f5a6b".into()),
+    );
+    let installation = InstallationId {
+        component: Some(ComponentName::new("site")),
+        name: InstallationName::new("production"),
+    };
+    let not = not.ended(Some(Ended::Code(3)));
+    DeployState::Failed {
+        why: Failure::at(&installation, Step::Apply, &not),
+    }
 }
 
 // Requirement: timber tries for a minute to tell a tool of a state
@@ -249,7 +263,7 @@ fn program_sees_the_deploy_and_none_of_the_hosts_own_timber_variables() {
     under_env(&host, || {
         let mut telling = tools.open(&tool, &deploy, Given::none()).unwrap();
         telling.tell(&DeployState::Succeeded).unwrap();
-        telling.tell(&failed("no such stage")).unwrap();
+        telling.tell(&failed()).unwrap();
     });
     let calls = program.calls();
     let index = deploy.version.index().to_string();
@@ -277,7 +291,9 @@ fn program_sees_the_deploy_and_none_of_the_hosts_own_timber_variables() {
     assert_eq!(calls[1].var("TIMBER_STATE"), Some(OsStr::new("failed")));
     assert_eq!(
         calls[1].var("TIMBER_WHY"),
-        Some(OsStr::new("no such stage"))
+        Some(OsStr::new(
+            "the target's apply ended with exit code 3 (site/production)"
+        ))
     );
 }
 

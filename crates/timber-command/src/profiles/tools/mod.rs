@@ -21,10 +21,11 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use timber_seams::{
-    one_line, without, CredentialName, Deploy, DeployState, Given, RepositoryName, SeamError,
-    SeamResult, Secret, Stores, Telling, ToolTold, Tools, Untold,
+    CredentialName, Deploy, DeployState, Given, RepositoryName, SeamError, SeamResult, Secret,
+    Stores, Telling, ToolTold, Tools, Untold,
 };
 
+use crate::credentials::sign_in::trimmed;
 use crate::profiles::run::{last_line, Ran};
 use github::Github;
 pub use github::DEFINITION as GITHUB;
@@ -78,8 +79,7 @@ impl Telling for Tried<'_> {
     fn tell(&mut self, state: &DeployState) -> Result<(), String> {
         let (clock, limits) = (self.bound.clock.as_ref(), &self.bound.limits);
         let told = tries(limits, clock, |left| self.told.told(state, left));
-        let key = self.key.iter().map(|key| (key, "(its key)".to_string()));
-        told.map_err(|why| without(key, &why))
+        told.map_err(|why| without(self.key.as_ref(), &why))
     }
 }
 
@@ -91,7 +91,7 @@ impl Tools for Tellers {
         key: Given,
     ) -> Result<Box<dyn Telling + '_>, String> {
         let bound = &self.0;
-        let secret = key_of(&key).map(|(_, secret)| secret.clone());
+        let secret = key_of(&key).map(|(_, secret)| trimmed(secret.as_bytes()));
         let told: Box<dyn Told> = match &tool.definition {
             Some(tell) => Box::new(Program::of(bound, tell, deploy, key)?),
             None if tool.adapter.as_str() == github::NAME => {
@@ -131,6 +131,22 @@ impl Tools for Tellers {
 pub(crate) fn key_of(given: &Given) -> Option<(&CredentialName, &Secret)> {
     let name = given.names().next()?;
     Some((name, given.secret(name)?))
+}
+
+/// `words` with the text of `key` taken out wherever a tool said it.
+fn without(key: Option<&Secret>, words: &str) -> String {
+    match key.and_then(|key| std::str::from_utf8(key.as_bytes()).ok()) {
+        Some(key) if !key.is_empty() => words.replace(key, "(its key)"),
+        _ => words.to_string(),
+    }
+}
+
+/// `text` on one line, each run of whitespace and control characters one
+/// space, so a tool's words neither break a line nor move a terminal.
+fn one_line(text: &str) -> String {
+    let words = text.split(|c: char| c.is_whitespace() || c.is_control());
+    let words: Vec<&str> = words.filter(|word| !word.is_empty()).collect();
+    words.join(" ")
 }
 
 /// What `not` says, on one line.

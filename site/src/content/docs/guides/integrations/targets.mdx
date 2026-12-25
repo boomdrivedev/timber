@@ -589,9 +589,12 @@ and no terminal, whether a job, a host or a person makes the deploy. It sees
 | `TIMBER_DRIVE` | the drive that the deploy is recorded in |
 | `TIMBER_ADDRESS` | the installation's `address` |
 | `TIMBER_RUN` | the address of the run, in GitHub Actions |
-| `TIMBER_WHY` | why the deploy failed, in one line, with the name of a key in place of each key that the apply read |
+| `TIMBER_WHY` | the step that failed and how it ended, in a line of timber's own |
 
-A variable that has no value is not set.
+A variable that has no value is not set. `TIMBER_WHY` reads as
+`the target's apply ended with exit code 3 (site/production)`, and GitHub
+shows the same line. It holds no word of the target's program, which may say
+a key: those words are in the output of the run, where `TIMBER_RUN` leads.
 
 timber tries for a minute to tell a tool of one state. A program that exits
 other than zero is run again, after 1, 2, 4, 8 and 16 seconds, and one that
@@ -1486,7 +1489,8 @@ credential = "GITHUB_DEPLOYS"      # only where a host or a person deploys
 Each deploy is one deployment of the version's tag, under the name
 `<component>-<installation>`, such as `site-production`. It is in progress
 once the deploy started; then it is a success, with a link to the
-installation's `address`, or a failure, with the first 140 characters of why.
+installation's `address`, or a failure, with the step that failed and how it
+ended.
 In GitHub Actions each links to the run. Once a deploy succeeded, the earlier
 ones of the same installation and channel are inactive. timber leaves each
 deployment that another tool made.

@@ -29,7 +29,8 @@ ask for no status check and no merge
 
 The deployment SHALL have the status `in_progress` once the deploy started,
 `success` with the installation's address once it succeeded, and `failure`
-with why, in one line of at most 140 characters, once it failed. Each status
+with why once it failed. Why SHALL be the line that every tool is told, cut
+at 140 characters, and no word of the target's. Each status
 SHALL carry the address of the run where there is one
 (`timbers-forge-entry-names-the-version-it-applied@d6d3ced141a1`).
 
@@ -40,8 +41,13 @@ SHALL carry the address of the run where there is one
 
 #### Scenario: A deploy that fails
 
-- **WHEN** the deploy started, and the target answers with a line of 200 characters
-- **THEN** the deployment has the status `failure` with the first 140 of them
+- **WHEN** the deploy to `site/production` started, and the target's program exits 3 with words of its own
+- **THEN** the deployment has the status `failure` with `the target's apply ended with exit code 3 (site/production)`, and no request to GitHub holds the program's words
+
+#### Scenario: An installation with a long name
+
+- **WHEN** a deploy fails, and its line has more than 140 characters for the installation's name
+- **THEN** the status holds the first 140 of them
 
 ### Requirement: A state with no deployment of its own apply finds or makes one
 

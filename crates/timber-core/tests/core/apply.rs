@@ -3315,55 +3315,18 @@ fn tells_succeeded_alone_where_a_missing_report_is_made() {
 
 // Requirement: A deploy that is refused or fails is told as failed
 
-/// The target's own answer, its first line alone told.
+/// The target's own answer, the step and how it ended alone told.
 #[test]
-fn tells_failed_with_the_first_line_of_the_targets_answer() {
+fn tells_failed_in_timbers_own_words_and_answers_the_targets() {
     let it = applying_told();
-    let words = "no such stage\nand a trace";
+    let words = "401 for key-4f5a6b\r\u{1b}[31mred\nand a trace";
     let fault = Fault::Unreadable(words.into());
     it.target.fault(TargetOp::Apply, fault, Times::Once);
     let not = applied(&it.world).unwrap_err();
     assert!(not.to_string().contains(words), "{not}");
     assert_eq!(told(&it.world), ["started", "failed"]);
     let [why] = <[_; 1]>::try_from(why(&it.world)).unwrap();
-    assert_eq!(Some(why.as_str()), not.to_string().lines().next());
-    assert!(why.ends_with("no such stage"), "{why}");
-}
-
-// Requirement: No tool is told a key of the deploy
-
-/// The target's words hold each key that the apply read, the target's own
-/// two and the tool's: the tool is told the key's name in its place, and the
-/// answer is the target's own.
-#[test]
-fn tells_failed_without_a_key_that_the_apply_read() {
-    let it = applying();
-    telling(&it, vec![keyed_tool("tracker", Some("TRACKER"))]);
-    let names = ["AWS_STAGING", "CF_PRODUCTION"];
-    let held = ["AWS_STAGING", "CF_PRODUCTION", "TRACKER"];
-    keyed(&it.world, &it.target, &names, &held);
-    let [aws, cf, tracker] = held.map(|name| credential(name).0);
-    let words = format!("401 for {cf}, {aws} and {tracker}\nand a trace");
-    let fault = Fault::Unreadable(words.clone());
-    it.target.fault(TargetOp::Apply, fault, Times::Once);
-    let not = applied(&it.world).unwrap_err();
-    assert!(not.to_string().contains(&words), "{not}");
-    let [why] = <[_; 1]>::try_from(why(&it.world)).unwrap();
-    let plain = "401 for (CF_PRODUCTION), (AWS_STAGING) and (TRACKER)";
-    assert!(why.ends_with(plain), "{why}");
-}
-
-/// A carriage return and a terminal's codes in the target's first line.
-#[test]
-fn tells_failed_in_one_plain_line() {
-    let it = applying_told();
-    let words = "one\rtwo \u{1b}[31mred\u{7}\nand a trace";
-    let fault = Fault::Unreadable(words.into());
-    it.target.fault(TargetOp::Apply, fault, Times::Once);
-    applied(&it.world).unwrap_err();
-    let [why] = <[_; 1]>::try_from(why(&it.world)).unwrap();
-    assert!(why.ends_with("one two [31mred"), "{why:?}");
-    assert!(!why.contains(char::is_control), "{why:?}");
+    assert_eq!(why, "the target's apply did not finish (lib/cache)");
 }
 
 /// Between the judging and the target, a refusal is told with no
@@ -3375,6 +3338,8 @@ fn tells_failed_and_no_started_where_a_key_of_the_deploy_lacks() {
     let not = applied(&it.world).unwrap_err();
     assert!(not.to_string().contains("CF_PRODUCTION"), "{not}");
     assert_eq!(told(&it.world), ["failed"]);
+    let keys = "the read of the deploy's keys did not finish (lib/cache)";
+    assert_eq!(why(&it.world), [keys]);
 }
 
 /// Deployed, and the report not signed: the answer is made, and the tool
@@ -3393,6 +3358,8 @@ fn tells_failed_where_the_deploy_signs_no_report() {
     let answer = applied_over(&it.world, &seams, &ask()).unwrap();
     assert!(answer.applied && answer.report.is_err(), "{answer:?}");
     assert_eq!(told(&it.world), ["started", "failed"]);
+    let line = "the deploy ended with no signed report (lib/cache)";
+    assert_eq!(why(&it.world), [line]);
 }
 
 /// Where the version runs already, a report that cannot be made is no
