@@ -1,0 +1,5 @@
+# A key in a variable that a program needs.
+[adapters.tracker.tells.deployment]
+program = ["tracker"]
+credentials = "path"
+credential = "HOME"

@@ -2445,16 +2445,15 @@ timber reads only to refuse SHALL never be named as one to write.
 
 ### Requirement: A setting that timber does not read yet says so
 
-`tells` in an adapter's definition, and `approvals` in a channel's, an
-installation's, a release's or an `agents` table SHALL be refused as unknown keys, in
-words that say that this timber does not know the setting yet, and to
-remove it until the timber that runs reads it. No closest key SHALL be
-named for one.
+`approvals` in a channel's, an installation's, a release's or an `agents`
+table SHALL be refused as an unknown key, in words that say that this timber
+does not know the setting yet, and to remove it until the timber that runs
+reads it. No closest key SHALL be named for it.
 
 #### Scenario: Integrations
 
-- **WHEN** the file defines `[adapters.linear.tells.deployment]`
-- **THEN** the answer names `[adapters.linear]` and `tells`, and says that this timber does not know it yet
+- **WHEN** `[integrations.github.releases.cli]` names `approvals = 2`
+- **THEN** the answer names `[integrations.github.releases.cli]` and `approvals`, and says that this timber does not know it yet
 
 #### Scenario: A number of approvals
 

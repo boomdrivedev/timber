@@ -1,3 +1,6 @@
 # Deploys asked of an adapter that tells of none.
-[integrations.github]
+[adapters.tracker]
+release = "tracker_version"
+
+[integrations.tracker]
 deployments = true

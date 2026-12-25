@@ -1,0 +1,6 @@
+# The repository's own github, which stands over timber's whole.
+[adapters.github]
+release = "our_release"
+
+[integrations.github]
+deployments = true

@@ -1,0 +1,4 @@
+# An integration's tell beside a target's key.
+[adapters.tracker]
+apply = [["tracker", "add"]]
+tells.deployment = { program = ["tracker"] }

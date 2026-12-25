@@ -1,0 +1,3 @@
+# A list of no installation.
+[integrations.github]
+deployments = { only = [] }

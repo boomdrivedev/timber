@@ -3,7 +3,8 @@
 //! of one layer, its file's bytes; a target profile that applies such
 //! files reads the verified version's index with [`index`], finds the
 //! artifact of an output in it with [`IndexMeta::file_of`] or
-//! [`artifact_of`], and reads its bytes with [`bytes`], each through the profile's own store
+//! [`artifact_of`], reads its bytes with [`bytes`] or writes every file with
+//! [`written`], each through the profile's own store
 //! binding by digest (a-reconciler-verifies-before-every-apply,
 //! every-act-resolves-a-name-to-a-digest-first,
 //! bytes-are-written-only-under-their-own-digest). A version's notes are
@@ -18,6 +19,7 @@
 //! and no service.
 
 use std::fmt;
+use std::path::{Component, Path};
 
 use timber_seams::{
     Artifact, Digest, Held, IndexMeta, Manifest, OutputName, SeamError, SeamResult, Source, Store,
@@ -228,6 +230,47 @@ pub fn bytes(
         ));
     }
     Ok(bytes)
+}
+
+/// Each file artifact `index` holds, written under its name in the folder
+/// `files`, its bytes read through `store`, the version's, by digest:
+/// refused naming the artifact where its name is no file's, and unreadable
+/// naming it where the store holds it not.
+pub fn written(
+    store: &dyn Store,
+    index: &IndexMeta,
+    files: &Path,
+    words: Words,
+    source: &Source,
+) -> SeamResult<()> {
+    for artifact in index.artifacts() {
+        if artifact.meta.ecosystem().as_str() != FILE {
+            continue;
+        }
+        let name = artifact.meta.name().as_str();
+        let mut parts = Path::new(name).components();
+        if !matches!(
+            (parts.next(), parts.next()),
+            (Some(Component::Normal(_)), None)
+        ) {
+            return Err(refused(
+                source,
+                format!(
+                    "{} is named {name}, which is no file's name in a folder",
+                    Named(artifact, words)
+                ),
+            ));
+        }
+        let bytes = bytes(store, artifact, words, source)?;
+        std::fs::write(files.join(name), bytes).map_err(|e| {
+            SeamError::unreadable(
+                source,
+                Named(artifact, words).to_string(),
+                Some(e.to_string()),
+            )
+        })?;
+    }
+    Ok(())
 }
 
 fn refused(source: &Source, said: String) -> SeamError {

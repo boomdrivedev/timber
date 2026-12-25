@@ -300,10 +300,11 @@ fn timber_yml(
         refused.broken(workflows::missing(installations, signers));
         return;
     };
-    let (Ok(holds), Ok(patterns), Ok(installations), Ok(action), Ok(secrets)) = (
+    let (Ok(holds), Ok(patterns), Ok(installations), Ok(tools), Ok(action), Ok(secrets)) = (
         &file.holds,
         &policy.patterns,
         &stated.installations,
+        &stated.tools,
         &stated.action,
         &stated.secrets,
     ) else {
@@ -315,6 +316,7 @@ fn timber_yml(
         &Branch::new(MAIN),
         patterns.clone(),
         installations.clone(),
+        tools,
         targets,
         action.as_ref(),
         secrets.as_ref(),
@@ -528,9 +530,10 @@ jobs:
             let Ok(policy) = PolicyFile::new(at).read_in(at) else {
                 return;
             };
-            let (Ok(patterns), Ok(installations), Ok(action), Ok(secrets)) = (
+            let (Ok(patterns), Ok(installations), Ok(tools), Ok(action), Ok(secrets)) = (
                 policy.patterns,
                 policy.stated.installations,
+                policy.stated.tools,
                 policy.stated.action,
                 policy.stated.secrets,
             ) else {
@@ -541,6 +544,7 @@ jobs:
                 &main,
                 patterns,
                 installations,
+                &tools,
                 targets,
                 action.as_ref(),
                 secrets.as_ref(),

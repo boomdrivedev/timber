@@ -1,0 +1,4 @@
+# What runs its releases, and no release.
+[adapters.tracker]
+runs = { ci = "github-actions" }
+tells.deployment = { program = ["tracker"] }

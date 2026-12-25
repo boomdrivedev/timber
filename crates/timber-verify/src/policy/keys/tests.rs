@@ -22,7 +22,7 @@ fn said(text: &str) -> Vec<String> {
 /// Each table that the file is held to: the lines before a key of it, `%`
 /// standing where the key is written, the table as an answer names it, and
 /// its keys.
-const TABLES: [(&str, Option<&str>, &Keys); 33] = [
+const TABLES: [(&str, Option<&str>, &Keys); 36] = [
     ("%", None, &TOP),
     ("[signers.main]\n%", Some("[signers.main]"), &SIGNER),
     ("[roots.acme]\n%", Some("[roots.acme]"), &ROOT),
@@ -87,6 +87,11 @@ const TABLES: [(&str, Option<&str>, &Keys); 33] = [
         &RUNS,
     ),
     (
+        "[integrations.github.deployments]\n%",
+        Some("[integrations.github.deployments]"),
+        &DEPLOYMENTS,
+    ),
+    (
         "[integrations.github.releases.cli.runs]\n%",
         Some("[integrations.github.releases.cli.runs]"),
         &RUNS,
@@ -105,6 +110,16 @@ const TABLES: [(&str, Option<&str>, &Keys); 33] = [
         "[adapters.tracker]\nrelease = \"a\"\n[adapters.tracker.runs]\n%",
         Some("[adapters.tracker.runs]"),
         &RUNS,
+    ),
+    (
+        "[adapters.tracker.tells]\n%",
+        Some("[adapters.tracker.tells]"),
+        &DEFINITION_TELLS,
+    ),
+    (
+        "[adapters.tracker.tells.deployment]\n%",
+        Some("[adapters.tracker.tells.deployment]"),
+        &DEFINITION_TELL,
     ),
     ("[[component]]\n%", Some("[[component]]"), &COMPONENT),
     (
@@ -266,9 +281,9 @@ fn unknown_key_is_refused_in_words_that_say_what_to_write() {
              remove it until the timber that runs reads it".into(),
         ),
         (
-            "[adapters.linear.tells.deployment]\n",
-            "[adapters.linear] names tells, a setting that this timber does not know yet: \
-             remove it until the timber that runs reads it".into(),
+            "[adapters.linear.tells.deployment]\nrun = [\"linear\"]\n",
+            "[adapters.linear.tells.deployment] names run, which timber does not know: \
+             [adapters.linear.tells.deployment] holds program, credentials and credential".into(),
         ),
         (
             "[secrets]\ntoken = \"SECRET\"\n",

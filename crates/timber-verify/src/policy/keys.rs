@@ -179,11 +179,21 @@ pub(super) const INSTALLATION: Keys = Keys {
 /// its releases take, so the walk judges none of them
 /// ([`integrations`](super::integrations)).
 pub(super) const INTEGRATION: Keys = Keys {
-    read: &["on", "adapter", "runs", "releases"],
-    refused: &["deployments", "credential", "credentials"],
+    read: &[
+        "on",
+        "adapter",
+        "runs",
+        "releases",
+        "deployments",
+        "credential",
+    ],
+    refused: &["credentials"],
     not_yet: &[],
     also: "",
 };
+
+/// An integration's `deployments` where it is a table.
+const DEPLOYMENTS: Keys = Keys::of(&["only"]);
 
 const RUNS: Keys = Keys::of(&["ci", "kind", "schedule"]);
 
@@ -243,10 +253,17 @@ pub const DEFINITION_SETTING_KEYS: [&str; 2] = ["type", "default"];
 /// adapter that its releases install.
 pub(super) const RELEASE: &str = "release";
 
+/// The key of the same: what its tool is told of, and by what program.
+pub(super) const TELLS: &str = "tells";
+
+/// The keys that a definition's `tells.deployment` holds.
+pub(super) const TELL_KEYS: [&str; 3] = ["program", "credentials", "credential"];
+
 /// The keys a definition in the policy holds: a target's, and an
-/// integration's `release`.
-const ADAPTER_KEYS: [&str; 13] = {
-    let mut all = [RELEASE; 13];
+/// integration's `release` and `tells`.
+const ADAPTER_KEYS: [&str; 14] = {
+    let mut all = [RELEASE; 14];
+    all[DEFINITION_KEYS.len()] = TELLS;
     let mut at = 0;
     while at < DEFINITION_KEYS.len() {
         all[at] = DEFINITION_KEYS[at];
@@ -255,12 +272,9 @@ const ADAPTER_KEYS: [&str; 13] = {
     all
 };
 
-const DEFINITION: Keys = Keys {
-    read: &ADAPTER_KEYS,
-    refused: &[],
-    not_yet: &["tells"],
-    also: "",
-};
+const DEFINITION: Keys = Keys::of(&ADAPTER_KEYS);
+const DEFINITION_TELLS: Keys = Keys::of(&["deployment"]);
+const DEFINITION_TELL: Keys = Keys::of(&TELL_KEYS);
 const DEFINITION_READ: Keys = Keys::of(&DEFINITION_READ_KEYS);
 const DEFINITION_ASKING: Keys = Keys::of(&DEFINITION_ASKING_KEYS);
 const DEFINITION_SETTING: Keys = Keys::of(&DEFINITION_SETTING_KEYS);
@@ -522,11 +536,15 @@ impl Walk {
         self.installed(at, table);
     }
 
-    /// An integration's table: what runs its releases, and each release's
-    /// table, held to the tables that it holds as an installation's.
+    /// An integration's table: what runs its releases, which deploys its
+    /// tool is told of, and each release's table, held to the tables that it holds as an installation's.
     fn integration(&mut self, name: &str, table: &mut Table) {
         within(table, "runs", |runs| {
             self.judge(Some(&format!("[integrations.{name}.runs]")), &RUNS, runs);
+        });
+        within(table, "deployments", |deployments| {
+            let at = format!("[integrations.{name}.deployments]");
+            self.judge(Some(&at), &DEPLOYMENTS, deployments);
         });
         each(table, "releases", |component, release| {
             let at = format!("[integrations.{name}.releases.{component}]");
@@ -570,6 +588,14 @@ impl Walk {
                 self.judge(Some(&format!("[adapters.{name}.runs]")), &RUNS, runs);
             });
         }
+        within(table, TELLS, |tells| {
+            let at = format!("[adapters.{name}.tells]");
+            self.judge(Some(&at), &DEFINITION_TELLS, tells);
+            within(tells, "deployment", |tell| {
+                let at = format!("[adapters.{name}.tells.deployment]");
+                self.judge(Some(&at), &DEFINITION_TELL, tell);
+            });
+        });
         each(table, "settings", |setting, table| {
             self.judge(
                 Some(&format!("[adapters.{name}.settings.{setting}]")),

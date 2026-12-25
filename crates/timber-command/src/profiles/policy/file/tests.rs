@@ -444,7 +444,8 @@ fn landed(text: &str, files: &[(&str, &[u8])]) -> Stated {
             acceptance: Err(not.clone()),
             channels: vec![],
             action: Err(not.clone()),
-            secrets: Err(not),
+            secrets: Err(not.clone()),
+            tools: Err(not),
         },
     }
 }
@@ -455,6 +456,7 @@ fn refusals(stated: Stated) -> Vec<(String, String)> {
     let mut refused = vec![
         stated.declarations.err(),
         stated.installations.err(),
+        stated.tools.err(),
         stated.acceptance.err(),
     ];
     refused.extend(stated.channels.into_iter().map(Result::err));

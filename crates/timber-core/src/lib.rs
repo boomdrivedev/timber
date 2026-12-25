@@ -91,6 +91,7 @@ pub mod setup;
 pub mod shared;
 pub mod status;
 pub mod stored;
+mod telling;
 pub mod verify;
 pub mod version;
 pub mod versions;

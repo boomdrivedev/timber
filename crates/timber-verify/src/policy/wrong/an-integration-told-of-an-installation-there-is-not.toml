@@ -1,0 +1,12 @@
+# A name misspelled.
+[[component]]
+name = "site"
+outputs = []
+paths = ["site/**"]
+prefix = "v"
+
+[installations.site.production]
+channel = "stable"
+
+[integrations.github]
+deployments = { only = ["site/prod"] }

@@ -520,19 +520,24 @@ runs its runs again (119).
 
 ### An integration's definition
 
-A definition with `release` is an integration's adapter, and no target's.
-timber gives one, `github`:
+A definition with `release` or `tells` is an integration's adapter, and no
+target's. timber gives one, `github`:
 
 ```toml
 [adapters.github]
 release = "github_release"
 runs = { ci = "github-actions" }
+
+[adapters.github.tells.deployment]
+code = "github_deployment"
 ```
 
 `release` is the adapter that each release of an integration installs, and
 `runs` is what runs a release where neither its table nor its integration
-says. It holds no other key. A repository that writes a tool's own
-definition can so turn that tool on by name:
+says. `tells.deployment` is how the tool is told of a deploy, and only
+timber's own names a code there. The definition holds no other key. A
+repository that writes a tool's own definition can so turn that tool on by
+name:
 
 ```toml
 [adapters.tracker]                 # the integration's adapter
@@ -548,9 +553,82 @@ runs = { ci = "github-actions" }
 credentials = { TRACKER_TOKEN = "TRACKER" }
 ```
 
+#### A program that tells a tool of a deploy
+
+A definition's `tells.deployment` names the program that timber runs to tell
+the tool that a deploy started, and how it ended:
+
+```toml
+[adapters.tracker.tells.deployment]
+program = ["tracker", "deploys", "add"]
+credentials = "value"
+credential = "TRACKER_TOKEN"
+
+[integrations.tracker]
+deployments = { only = ["site/production"] }
+credential = "TRACKER"             # the key's name in the installation's place
+```
+
+| key | what |
+|---|---|
+| `program` | the program, found on `PATH`, and its arguments, each given as written: `{{` is no placeholder there |
+| `credentials` | where the program takes a key: `value`, the key's text in a variable, or `path`, the path of a file in memory that holds it |
+| `credential` | where the program takes a key: the variable that the key is handed in |
+
+A deploy of `site/production` runs `tracker deploys add` twice: as it starts,
+and once it succeeded or failed. Each run is in the checkout, with no shell
+and no terminal, whether a job, a host or a person makes the deploy. It sees
+[what an apply's run sees](#what-a-run-sees), with these beside
+`TIMBER_VERSION` and the others there:
+
+| variable | what |
+|---|---|
+| `TIMBER_STATE` | `started`, `succeeded` or `failed` |
+| `TIMBER_INSTALLATION` | `<component>/<installation>`, with the component `repository` where none is declared |
+| `TIMBER_CHANNEL` | the channel that the installation follows |
+| `TIMBER_DRIVE` | the drive that the deploy is recorded in |
+| `TIMBER_ADDRESS` | the installation's `address` |
+| `TIMBER_RUN` | the address of the run, in GitHub Actions |
+| `TIMBER_WHY` | the step that failed and how it ended, in a line of timber's own |
+
+A variable that has no value is not set. `TIMBER_WHY` reads as
+`the target's apply ended with exit code 3 (site/production)`, and GitHub
+shows the same line. It holds no word of the target's program, which may say
+a key: those words are in the output of the run, where `TIMBER_RUN` leads.
+
+timber tries for a minute to tell a tool of one state. A program that exits
+other than zero is run again, after 1, 2, 4, 8 and 16 seconds, and one that
+still runs when the minute is over is ended, with each process it started.
+So a program must stand being run twice with the same variables: a try that
+failed may have reached the tool.
+
+The version's files, in `TIMBER_FILES`, are read before the program first
+runs, in a minute of their own. Where they are not read in it, the program is
+not run for that state, the run says so, and the next state reads them again.
+Tools are told one after another, so each can hold a deploy for two minutes at
+most for one state.
+
+No tool changes a deploy. Where a tool took nothing, the version is deployed,
+the report is signed, and the answer and the exit are as they would be. The
+run names what was not told on its standard error, with the tool's last
+words, and no later run tells it:
+
+```console
+timber apply: tracker was not told that the deploy of 1.2.0 to site/production started: 503
+```
+
+Where a tool took `started` and not how the deploy ended, the line adds that
+it still shows the deploy as started. timber takes the tool's key out of those
+words, the whole of it and each of its longer lines, but not another form of
+it, such as base64, so a program must not print its key.
+
+The key is read from the installation's place, apart from the keys of the
+deploy: no report names it, and the target is not handed it. Where it is
+missing, the deploy goes on, and the run says once what is missing.
+
 The repository's `[adapters.<name>]` stands over timber's own whole. A
 host's file defines none, since every reader of the policy reads what an
-integration declares, and none has that file: `release` there is refused.
+integration declares, and none has that file: `release` and `tells` there are refused.
 
 ### Timber's code
 
@@ -1340,6 +1418,8 @@ The integration's own table, `[integrations.<name>]`, is optional. It holds:
 | `on` | optional, `true` where it is not written; `false` turns the integration off and keeps its tables |
 | `adapter` | optional, `<name>` where it is not written: the adapter that defines the tool, so one tool can be turned on twice under two names |
 | `runs` | optional: what runs each of its releases that names no `runs`; for `github`, `{ ci = "github-actions" }` where neither names one |
+| `deployments` | optional: which deploys the tool is told of, `true` for each installation of the file that is no release, or `{ only = ["<component>/<installation>", …] }` for those alone |
+| `credential` | beside `deployments`: the name of the key that tells the tool, which each such installation's place holds; for `github` in GitHub Actions, the job's own token is taken in its place |
 | any setting of a release | taken by each of its releases that does not name that setting |
 
 So a second table of one tool, whose release a host makes with a token of
@@ -1369,10 +1449,11 @@ timber refuses these, naming the table and the key:
 
 - a key of an installation, such as `channel`, in `[integrations.<name>]`,
   since a release's table holds it;
-- `credential` or `credentials` in `[integrations.<name>]`, since a
-  release's table names its own;
-- `deployments` in `[integrations.<name>]`, since no adapter tells a tool of
-  a deploy;
+- `credentials` in `[integrations.<name>]`, and `credential` where the tool
+  is told of no deploy or takes no key, since a release's table names its
+  own;
+- `deployments` where the integration's adapter has no `tells`, and an
+  installation in `only` that the file does not declare or that is a release;
 - a setting in `[integrations.<name>]` that has no release to take it;
 - `target` in a release's table, since the integration's adapter gives it;
 - a component that the file does not declare, and an adapter that neither
@@ -1404,6 +1485,47 @@ reads as `files`, unless the repository defines `github_release` itself, and
 a table that names both is refused. A release's table takes `files` alone. A
 definition of a host's or a repository's that names
 `code = "github_release"` names the setting `files`.
+
+### Deployments on GitHub
+
+GitHub shows each deploy of the repository's installations once the policy
+turns that on:
+
+```toml
+[integrations.github]
+deployments = true                 # or { only = ["site/production"] }
+credential = "GITHUB_DEPLOYS"      # only where a host or a person deploys
+```
+
+Each deploy is one deployment of the version's tag, under the name
+`<component>-<installation>`, such as `site-production`. It is in progress
+once the deploy started; then it is a success, with a link to the
+installation's `address`, or a failure, with the step that failed and how it
+ended.
+In GitHub Actions each links to the run. Once a deploy succeeded, the earlier
+ones of the same installation and channel are inactive. timber leaves each
+deployment that another tool made.
+
+GitHub shows only an installation that anyone can open: one whose
+[`address`](#an-installations-address) has a public host. One with no
+address is left out, and so is one whose host is a single label, a private
+IP address, or a name that ends in `localhost`, `local`, `internal`, `test` or
+`home.arpa`. The run says which it left out and why. timber cannot see that an
+address is behind a sign-in, so leave such an installation out yourself: name
+the others in `only`.
+
+In a GitHub Actions job, timber uses the job's own token, whatever
+`credential` says. Run `timber init actions --force`, and land the workflow in
+the same change: it adds the line that hands the token over. Without that
+line the deploy goes on, and the run says that GitHub was not told.
+
+On any other machine the token is the key that `credential` names, in the
+installation's place. It needs GitHub's **Deployments** permission, read and
+write, on this repository. A token without it changes no deploy: the run
+prints GitHub's own words.
+
+A run that is killed leaves its deployment in progress, until the next deploy
+of that installation and channel succeeds.
 
 ### The release and its settings
 

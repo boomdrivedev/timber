@@ -3,7 +3,7 @@
 //! `env.TIMBER_TOOLS_GITHUB_RELEASE` of its `devenv.local.nix`, as
 //! `<owner>/<name>#<token file>`, where `<owner>/<name>` is a repository
 //! on github.com no one uses, and `<token file>` a file holding only a
-//! token that may write its contents, which a person makes. The `gh` is
+//! token that may write its contents and its deployments, which a person makes. The `gh` is
 //! the one the tree pins, `TIMBER_TOOLS_GH_CLI`, never the `gh` on a
 //! person's path: the target is the adapter over timber's own
 //! `github_release` definition with each run's program that `gh`, read
@@ -39,7 +39,12 @@
 //! published, and `v0` names its commit. No draft apply marks a release
 //! latest, so the first test's checks of it hold beside the second.
 //!
-//! Every release, tag and branch a run made is removed at its end, and
+//! The third tells GitHub of three deploys through the maker of tellings
+//! that `timber apply` is bound to: A's deployment is active once it
+//! succeeded and inactive once B's did, and C's, which failed, leaves B's
+//! active.
+//!
+//! Every release, deployment, tag and branch a run made is removed at its end, and
 //! `v0` where an apply of the run set it, at one of the run's commits,
 //! through `gh` itself, whatever the run answered.
 //!
@@ -60,18 +65,21 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde_json::{json, Value};
 use tempfile::TempDir;
 use timber_command::profiles::projection::file::FileProjection;
+use timber_command::profiles::store::recorded::Recorded;
 use timber_command::profiles::target::adapter::{self, definition, Adapter};
 use timber_command::profiles::target::file_artifact::{self, Words};
 use timber_command::profiles::target::{github_release, Reaching};
+use timber_command::profiles::tools::{self, Bound, Tellers};
 use timber_conformance::seams::target::{self, TargetRig};
 use timber_conformance::Rig;
 use timber_core::{publish, Ask, History, Published};
 use timber_fakes::{FakeStore, Fakes};
 use timber_seams::{
-    version_name, Branch, BuildId, ChannelId, ChannelName, ComponentName, Digest, Ecosystem,
-    EcosystemName, Envelope, Given, Held, Installation, InstallationName, Manifest, Name, Outcome,
-    OutputName, OutputSetting, Projection, Put, Report, RepositoryName, Revision, Seam, SeamResult,
-    SignerId, Source, Store, Target, Verified, Version,
+    version_name, Branch, BuildId, ChannelId, ChannelName, ComponentName, Deploy, DeployState,
+    Digest, Ecosystem, EcosystemName, Envelope, Failure, Given, Held, Installation,
+    InstallationAddress, InstallationId, InstallationName, IntegrationName, Manifest, Name,
+    Outcome, OutputName, OutputSetting, Projection, Put, Report, RepositoryName, Revision, Seam,
+    SeamResult, SignerId, Source, Store, Target, TargetProfile, ToolTold, Tools, Verified, Version,
 };
 
 use crate::handed::{given, given_from};
@@ -129,7 +137,7 @@ fn setting() -> Setting {
         panic!(
             "the GitHub release run names no repository: set env.{SETTING} in devenv.local.nix \
              to `<owner>/<name>#<token file>`, a throwaway repository on github.com no one uses, \
-             and a file holding only a token that may write its contents"
+             and a file holding only a token that may write its contents and its deployments"
         )
     })
 }
@@ -1047,4 +1055,139 @@ fn a_draft_table_keeps_d_and_e_drafts_moves_v0_with_each_and_leaves_a_published(
         .apply(&installation, a, &proof.given())
         .unwrap_or_else(|not| panic!("the draft apply of A: {not:?}"));
     proof.kept(&installation, 0, false, "the draft apply of A, published");
+}
+
+/// The deployments that a run makes on GitHub, of an installation of the
+/// run's own, removed when it is dropped.
+struct Shown<'a> {
+    proof: &'a Proof,
+    installation: String,
+}
+
+impl Shown<'_> {
+    /// Version `n` told to GitHub as deployed, `ended` at its end.
+    fn deployed(&self, tellers: &Tellers, n: usize, ended: DeployState) {
+        let github = ToolTold {
+            integration: IntegrationName::new("github"),
+            adapter: TargetProfile::new("github"),
+            credential: None,
+            definition: None,
+            installations: vec![],
+        };
+        let deploy = Deploy {
+            installation: InstallationId {
+                component: Some(ComponentName::new(COMPONENT)),
+                name: InstallationName::new(&self.installation),
+            },
+            channel: ChannelName::new("stable"),
+            address: Some(InstallationAddress::new("https://timber.dev")),
+            version: self.proof.versions[n].verified.clone(),
+        };
+        let mut telling = tellers
+            .open(&github, &deploy, &|| Ok(self.proof.given()))
+            .unwrap();
+        for state in [DeployState::Started, ended] {
+            assert_eq!(telling.tell(&state), Ok(()), "{n} {state:?}");
+        }
+    }
+
+    /// Where the deployments are, newest first.
+    fn path(&self) -> String {
+        format!(
+            "repos/{}/deployments?per_page=100&environment={COMPONENT}-{}", // boom: allow environment
+            self.proof.setting.repository, self.installation
+        )
+    }
+
+    /// Each deployment's tag and its newest status, newest first.
+    fn states(&self) -> Vec<(String, String)> {
+        let api = |path: &str| {
+            self.proof
+                .gh_json(&["api", "--hostname", "github.com", path])
+        };
+        let listed = api(&self.path());
+        let of = |deployment: &Value| {
+            let statuses = api(&format!(
+                "repos/{}/deployments/{}/statuses",
+                self.proof.setting.repository, deployment["id"]
+            ));
+            let text = |value: &Value| value.as_str().unwrap().to_string();
+            (text(&deployment["ref"]), text(&statuses[0]["state"]))
+        };
+        listed.as_array().unwrap().iter().map(of).collect()
+    }
+}
+
+impl Drop for Shown<'_> {
+    /// Each deployment made inactive, since GitHub removes no active one,
+    /// and removed, and then the name that GitHub grouped them under.
+    fn drop(&mut self) {
+        let api = ["api", "--hostname", "github.com"];
+        let repository = self.proof.setting.repository.to_string();
+        let listed = self
+            .proof
+            .try_gh(&self.proof.token, &[&api[..], &[&self.path()]].concat())
+            .ok()
+            .and_then(|ran| serde_json::from_slice::<Value>(&ran.stdout).ok());
+        let Some(Value::Array(listed)) = listed else {
+            eprintln!("the deployments of {} were not read", self.installation);
+            return;
+        };
+        for deployment in listed {
+            let path = format!("repos/{repository}/deployments/{}", deployment["id"]);
+            let statuses = format!("{path}/statuses");
+            let inactive = [&api[..], &["-X", "POST", &statuses, "-f", "state=inactive"]].concat();
+            self.proof.removed(&statuses, &inactive);
+            let delete = [&api[..], &["-X", "DELETE", &path]].concat();
+            self.proof.removed(&path, &delete);
+        }
+        let path = format!(
+            "repos/{repository}/environments/{COMPONENT}-{}", // boom: allow environment
+            self.installation
+        );
+        let delete = [&api[..], &["-X", "DELETE", &path]].concat();
+        self.proof.removed(&path, &delete);
+    }
+}
+
+#[test]
+fn deployment_of_a_is_inactive_once_bs_succeeded_and_a_failed_c_leaves_b_active() {
+    let proof = Proof::new();
+    let shown = Shown {
+        proof: &proof,
+        installation: proof.branch.replace('/', "-"),
+    };
+    let gh = cli();
+    let clone = proof._dir.path().join("clone");
+    // GitHub is told with no file of the version, so no store is opened.
+    let stores = Recorded::new(Ok(proof.setting.repository.clone()));
+    let bound = Bound {
+        github: tools::GITHUB.replace("\"gh\"", &format!("{:?}", gh.display().to_string())),
+        ..Bound::here(
+            "drv_proof".into(),
+            &clone,
+            Ok(proof.setting.repository.clone()),
+            stores,
+        )
+    };
+    let tellers = Tellers::new(bound);
+    let tag = |n: usize| proof.versions[n].verified.tag().to_string();
+
+    shown.deployed(&tellers, 0, DeployState::Succeeded);
+    assert_eq!(shown.states(), [(tag(0), "success".into())]);
+
+    shown.deployed(&tellers, 1, DeployState::Succeeded);
+    let after_b = [
+        (tag(1), "success".to_string()),
+        (tag(0), "inactive".to_string()),
+    ];
+    assert_eq!(shown.states(), after_b);
+
+    let why = Failure::unreported(&InstallationId {
+        component: Some(ComponentName::new(COMPONENT)),
+        name: InstallationName::new(&shown.installation),
+    });
+    shown.deployed(&tellers, 2, DeployState::Failed { why });
+    let after_c = [vec![(tag(2), "failure".to_string())], after_b.to_vec()].concat();
+    assert_eq!(shown.states(), after_c);
 }

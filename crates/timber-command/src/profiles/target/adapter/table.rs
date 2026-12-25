@@ -18,15 +18,11 @@ use std::fmt;
 
 use serde_json::Value;
 use timber_seams::{CredentialName, Installation, SeamError, SeamResult, Source};
+use timber_verify::policy::HOST_VARIABLES as HOSTS;
+/// The prefix of the variables timber sets for an apply's runs.
+pub use timber_verify::policy::TIMBER_VARIABLES as TIMBER;
 
 use super::definition::{filled, output, outputs, Definition, Kind, Typed};
-
-/// The variables a run needs as the host gives them, which no credential
-/// stands in.
-pub(super) const HOSTS: [&str; 3] = ["PATH", "HOME", "TMPDIR"];
-
-/// The prefix of the variables timber sets for an apply's runs.
-pub const TIMBER: &str = "TIMBER_";
 
 /// What an installation's table gives the adapter: each setting's value,
 /// of its kind, and each credential's variable with its SecretSpec

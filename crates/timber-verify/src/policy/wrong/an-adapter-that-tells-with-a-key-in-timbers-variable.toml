@@ -1,0 +1,5 @@
+# A key in a variable that timber sets.
+[adapters.tracker.tells.deployment]
+program = ["tracker"]
+credentials = "value"
+credential = "TIMBER_TOKEN"

@@ -1,0 +1,4 @@
+# A target's key in a tell.
+[adapters.tracker.tells.deployment]
+program = ["tracker"]
+drop = ["TRACKER_*"]

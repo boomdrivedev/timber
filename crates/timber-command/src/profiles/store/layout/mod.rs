@@ -42,6 +42,7 @@ mod conformance;
 mod index;
 
 use super::oci::{self, Descriptor, Names, CREATED, OCTETS, REF_NAME};
+use super::End;
 
 /// The layout version this store reads and writes.
 const LAYOUT_VERSION: &str = "1.0.0";
@@ -53,6 +54,7 @@ pub struct Layout {
     root: PathBuf,
     source: Source,
     clock: Clock,
+    end: End,
 }
 
 /// The moment a name is stamped with, in seconds since the Unix epoch:
@@ -89,7 +91,28 @@ impl Layout {
             root: root.to_path_buf(),
             source: Source::new(Seam::Store, format!("OCI layout {}", root.display())),
             clock: Clock::system(),
+            end: End::default(),
         }
+    }
+
+    /// The layout with each read of its files over by `end`.
+    pub fn ending(mut self, end: End) -> Layout {
+        self.end = end;
+        self
+    }
+
+    /// What the file at `path` holds, its read over by the layout's end.
+    fn whole(&self, path: &Path) -> io::Result<Vec<u8>> {
+        const PART: u64 = 1 << 20;
+        if self.end.left()?.is_none() {
+            return fs::read(path);
+        }
+        let mut file = File::open(path)?;
+        let mut bytes = Vec::new();
+        while (&mut file).take(PART).read_to_end(&mut bytes)? > 0 {
+            self.end.left()?;
+        }
+        Ok(bytes)
     }
 
     /// The layout's clock set to `clock`, in seconds since the Unix epoch,

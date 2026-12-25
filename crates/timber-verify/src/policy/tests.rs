@@ -61,7 +61,7 @@ impl Repo {
     }
 
     /// The policy file written, nothing committed.
-    fn write(&self, text: &str) {
+    pub(super) fn write(&self, text: &str) {
         *self.written.borrow_mut() = Some(text.to_string());
     }
 
@@ -175,6 +175,10 @@ impl Policy for Judged<'_> {
 
     fn secrets(&self, revision: &Revision) -> SeamResult<Option<Secrets>> {
         self.at(revision)?.secrets()
+    }
+
+    fn tools_told(&self, revision: &Revision) -> SeamResult<Vec<ToolTold>> {
+        self.at(revision)?.tools_told()
     }
 
     fn older(&self) -> Box<dyn Policy + '_> {
