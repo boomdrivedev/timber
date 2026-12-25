@@ -231,6 +231,11 @@ fn check(at: &Path, strict: bool) -> Checked {
         // What an apply does not ask, and a rule below rests on.
         refused.or(POLICY_FILE, policy.patterns.clone());
         refused.or(POLICY_FILE, policy.signers.clone());
+        // What another command asks of the policy in force, which would
+        // refuse it once it has landed.
+        for not in &policy.beside {
+            refused.push(Refusal::of_policy(not.clone()));
+        }
     }
     rules(&root, policy.as_ref(), targets, strict, &mut refused);
     if refused.0.is_empty() {
@@ -390,10 +395,11 @@ mod tests {
     use tempfile::TempDir;
     use timber_fakes::{FakeSigner, Fakes, TargetOp};
     use timber_seams::{
-        Artifact, ArtifactMeta, Asker, Cause, ChannelId, ChannelName, Claim, ClaimKind, Digest,
-        DriveStore, Ecosystem, EcosystemName, IndexMeta, Manifest, Moved, Promotion, Revision,
-        Satisfied, Signer, SignerId, Store, Version,
+        Artifact, ArtifactMeta, Asker, Audience, Cause, ChannelId, ChannelName, Claim, ClaimKind,
+        Digest, DriveStore, Ecosystem, EcosystemName, IndexMeta, Manifest, Moved, Promotion,
+        Revision, Satisfied, Signer, SignerId, Store, Version,
     };
+    use timber_verify::policy::{Givens, Parsed, ReadFrom};
 
     use super::*;
     use crate::{Binding, Cli};
@@ -741,6 +747,168 @@ jobs:
         );
         let (code, printed) = s.check();
         assert_eq!(code, render::OK, "{printed}");
+    }
+
+    #[test]
+    fn renamed_key_that_holds_no_channel_is_told_once() {
+        for (text, words) in [
+            (
+                "[channels.web.stable]\nbound_to = 3\n",
+                "[channels.web.stable] names bound_to, which is promotes_from now: \
+                 write promotes_from in its place, the name of a channel",
+            ),
+            (
+                "[channels.web.stable]\nbound_to = 3\npromotes_from = \"beta\"\n",
+                "[channels.web.stable] names bound_to, which is promotes_from now: \
+                 remove it, since the table names promotes_from too",
+            ),
+            (
+                "[cache]\nkeep_days = -1\n",
+                "[cache] names keep_days, which is expire_after now: \
+                 write expire_after in its place, a whole number and one unit such as \"30d\"",
+            ),
+        ] {
+            let (_, printed) = Scratch::of(text).check();
+            assert_eq!(printed, format!("{POLICY_FILE}: {words}\n"));
+        }
+    }
+
+    /// Acceptance and the layout name a channel's binding by neither name,
+    /// each key told once, and beside a table that does not read.
+    #[test]
+    fn renamed_key_under_an_audience_is_told_once_for_each_name() {
+        for table in ["[acceptance]", "[layout]"] {
+            let lines = [
+                format!("{POLICY_FILE}: {table} names bound_to, and only a channel is bound to another"),
+                format!("{POLICY_FILE}: {table} names promotes_from, and only a channel promotes from another"),
+            ];
+            for more in ["require = []\n", ""] {
+                let text =
+                    format!("{table}\nbound_to = \"beta\"\npromotes_from = \"beta\"\n{more}");
+                let (code, printed) = Scratch::of(&text).check();
+                assert_eq!(code, render::UNREADABLE, "{printed}");
+                for line in &lines {
+                    let told = printed.lines().filter(|l| l == line).count();
+                    assert_eq!(told, 1, "{line}\n{printed}");
+                }
+                if !more.is_empty() {
+                    assert_eq!(printed.lines().count(), 2, "{printed}");
+                }
+            }
+        }
+    }
+
+    // Requirement: timber check passes no policy that would be refused in
+    // force
+
+    /// The layout, a channel that no installation follows and the keeping
+    /// time, which no apply reads.
+    #[test]
+    fn a_part_that_no_apply_reads_is_refused_where_it_would_be_in_force() {
+        let asks = "require = [{ kind = \"provenance\", signers = [\"laptop\"] }]\n";
+        for (text, named) in [
+            (format!("[layout]\n{asks}"), ["[layout]", "laptop"]),
+            (
+                format!("[channels.web.edge]\npolicy = \"manual\"\n{asks}"),
+                ["[channels.web.edge]", "laptop"],
+            ),
+            (
+                "[cache]\nexpire_after = \"1h30m\"\n".into(),
+                ["expire_after", "`90m`"],
+            ),
+        ] {
+            let (code, printed) = Scratch::of(&text).check();
+            assert_eq!(code, render::UNREADABLE, "{printed}");
+            assert_eq!(printed.lines().count(), 1, "{printed}");
+            assert!(named.iter().all(|n| printed.contains(n)), "{printed}");
+        }
+    }
+
+    /// What the policy in force that `text` is refuses: every answer of it
+    /// at a revision whose other files are each `held`.
+    fn refused_in_force(text: &[u8], held: Option<&[u8]>) -> Vec<SeamError> {
+        let read = Parsed::new(
+            ReadFrom::Checked,
+            Givens::shipped().unwrap(),
+            Some(text.to_vec()),
+            &|_| Ok(held.map(<[u8]>::to_vec)),
+        );
+        let read = match read {
+            Ok(read) => read,
+            Err(not) => return vec![not],
+        };
+        let channels = read.channels();
+        let of_channels = channels.iter().flat_map(|channels| &channels.in_force);
+        let audiences = [Audience::Acceptance, Audience::Layout, Audience::Upstream]
+            .into_iter()
+            .chain(of_channels.map(|c| Audience::Channel(c.channel.clone())));
+        let mut answers: Vec<SeamResult<()>> = audiences
+            .map(|audience| read.policy_for(&audience).map(drop))
+            .collect();
+        answers.extend([
+            channels.map(drop),
+            read.installations().map(drop),
+            read.cache_kept().map(drop),
+            read.declarations().map(drop),
+            read.workflow_action().map(drop),
+            read.secrets().map(drop),
+        ]);
+        answers
+            .into_iter()
+            .filter_map(Result::err)
+            .filter(|not| !matches!(not, SeamError::Absent(_)))
+            .collect()
+    }
+
+    /// Each wrong policy file of the reader's own cases that the policy in
+    /// force refuses is refused by the check, in the same words. The cases
+    /// that it does not refuse are those of a fragment of their own.
+    #[test]
+    fn each_wrong_policy_file_refused_in_force_is_refused_by_the_check() {
+        let cases = Path::new(env!("CARGO_MANIFEST_DIR")).join("../timber-verify/src/policy/wrong");
+        let mut judged = 0;
+        let mut hidden = Vec::new();
+        for case in fs::read_dir(cases).unwrap() {
+            let case = case.unwrap().path();
+            if case.extension().is_none_or(|e| e != "toml") {
+                continue;
+            }
+            let name = case.file_stem().unwrap().to_string_lossy().into_owned();
+            let text = fs::read(&case).unwrap();
+            let held = fs::read(case.with_extension("json")).ok();
+            let refused = refused_in_force(&text, held.as_deref());
+            if refused.is_empty() {
+                assert!(case.with_extension("givens").exists(), "{name} reads");
+                continue;
+            }
+            judged += 1;
+            let dir = TempDir::new().unwrap();
+            git2::Repository::init(dir.path()).unwrap();
+            let put = |path: &str, bytes: &[u8]| {
+                let path = dir.path().join(path);
+                fs::create_dir_all(path.parent().unwrap()).unwrap();
+                fs::write(path, bytes).unwrap();
+            };
+            put(POLICY_FILE, &text);
+            if let Some(held) = &held {
+                put(".config/timber/roots/acme.json", held);
+            }
+            let (code, printed) = check_in(dir.path(), &["check"]);
+            assert_ne!(code, render::OK, "{name} passes");
+            for not in refused {
+                let said = match &not {
+                    SeamError::Unreadable(u) => u.said.clone().unwrap_or_default(),
+                    not => words(POLICY_FILE, not),
+                };
+                for line in said.lines() {
+                    if !printed.contains(line) {
+                        hidden.push(format!("{name}: {line}\n  told {printed}"));
+                    }
+                }
+            }
+        }
+        assert!(judged > 100, "{judged} cases judged");
+        assert!(hidden.is_empty(), "{}", hidden.join("\n"));
     }
 
     // Requirement: timber check reads the checkout alone

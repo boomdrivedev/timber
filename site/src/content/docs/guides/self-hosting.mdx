@@ -1613,7 +1613,8 @@ $ timber check
 
 One run names each of them, beside every other refusal. A revision older
 than the branch's head still reads with the meaning it had, so nothing that
-has landed needs a change.
+has landed needs a change. So does the policy of a publisher that you follow,
+since the file is not yours to change.
 
 It refuses each part of the policy that an apply reads and cannot take:
 
@@ -1629,6 +1630,10 @@ It refuses each part of the policy that an apply reads and cannot take:
   timber defines, a setting that its adapter does not read, and an
   installation that names `runs` and no `target`.
 
+It refuses as well what no apply reads and another command would refuse
+once the file has landed: the claims that `[layout]`, `[upstream]` and a
+channel that no installation follows require, and `[cache]`.
+
 It also refuses each rule of a release, below, that the checkout breaks.
 Three of them, on the steps of other workflows, hold only with
 `--strict-workflows`.
@@ -1636,8 +1641,8 @@ Three of them, on the steps of other workflows, hold only with
 It answers every refusal, each on a line that names the file, the entry
 and why, and exits 0 only where it refuses nothing. `--json` prints them
 as one document. `timber apply` reads the whole policy the same way at the
-branch's landed head, before anything else, and refuses the same policy
-in the same words, so one broken entry stops the apply of every
+branch's landed head, before anything else, and refuses each part that an
+apply reads in the same words, so one broken entry stops the apply of every
 installation.
 
 An adapter that only a host's bindings file defines is absent to the
