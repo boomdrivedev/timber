@@ -26,6 +26,7 @@
 mod commit;
 mod dsse;
 mod files;
+mod own;
 mod records;
 mod test_result;
 

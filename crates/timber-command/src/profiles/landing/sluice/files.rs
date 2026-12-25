@@ -6,8 +6,9 @@
 //! `sluice-reads-a-signed-run-that-names-its-files` fixes it at commit
 //! 905d7231a for sluice's own type, whose result holds its `files` and whose
 //! run holds `pushed`. In a Test Result ([`super::test_result`]) a file is
-//! the subject alone, and `pushed` is a mark on the executor. A result that ran and passed may name each file that its
-//! check made, by the result's key, with the SHA-256 of the file's bytes
+//! the subject alone, and `pushed` is a mark on the executor. A result that
+//! ran and passed may name each file that its check made, by the result's
+//! key, with the SHA-256 of the file's bytes
 //! (a-pass-names-the-digest-of-each-file-its-check-made). A run that names
 //! a file says whether it pushed its files
 //! (a-run-ends-with-the-push-of-its-cache-entries). The run's statement
@@ -30,10 +31,25 @@ use super::records::{Run, RunResult, Subject};
 pub(super) struct Files(BTreeMap<String, String>);
 
 impl Files {
-    /// Takes the file `name` with its `digest`, of any form: [`subjects`]
-    /// holds each to the form, and to being named once.
-    pub(super) fn add(&mut self, name: &str, digest: &str) {
+    /// Takes the file `name` with its `digest`, the subject after those
+    /// taken before it, for `check`; or refuses one that is named twice or
+    /// out of the byte order of the names. [`subjects`] holds each to the
+    /// rest of the form.
+    pub(super) fn add(&mut self, check: &str, name: &str, digest: &str) -> Result<(), String> {
+        if self.0.contains_key(name) {
+            return Err(format!(
+                "{check} names the file {name} twice, and must name it once"
+            ));
+        }
+        let last = self.0.last_key_value().map(|(last, _)| last.as_str());
+        if let Some(last) = last.filter(|last| *last > name) {
+            return Err(format!(
+                "{check} names the file {name} after {last}, and must name its files in the \
+                 byte order of their names"
+            ));
+        }
         self.0.insert(name.into(), digest.into());
+        Ok(())
     }
 }
 
@@ -41,6 +57,12 @@ impl Files {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(transparent)]
 pub(super) struct Pushed(Option<bool>);
+
+impl From<Option<bool>> for Pushed {
+    fn from(said: Option<bool>) -> Pushed {
+        Pushed(said)
+    }
+}
 
 /// The subjects that the statement of `run` must have: for each result in
 /// order, its check's, and then one for each file that it names. Or the
@@ -131,10 +153,8 @@ fn subject(name: String, digest: &str) -> Subject {
 mod tests {
     use serde_json::{json, Value};
 
-    use super::super::records::{
-        tests::{read, statement},
-        OwnRun,
-    };
+    use super::super::own;
+    use super::super::records::tests::{read, statement};
     use super::*;
 
     const KEY: &str = "4863a9af";
@@ -172,7 +192,7 @@ mod tests {
         let mut null = plain();
         null["pushed"] = Value::Null;
         for predicate in [plain(), empty, null] {
-            let run: OwnRun = serde_json::from_value(predicate.clone()).unwrap();
+            let run: own::Run = serde_json::from_value(predicate.clone()).unwrap();
             assert_eq!(
                 subjects(&run.into()),
                 Ok(vec![
@@ -186,7 +206,7 @@ mod tests {
             let mut predicate = plain();
             predicate["results"][0]["files"] = files;
             assert!(
-                serde_json::from_value::<OwnRun>(predicate.clone()).is_err(),
+                serde_json::from_value::<own::Run>(predicate.clone()).is_err(),
                 "{predicate}"
             );
         }

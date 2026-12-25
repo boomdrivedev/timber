@@ -30,7 +30,7 @@ p256.workspace = true
 # (timber-gets-each-credential-through-secretspec).
 secretspec.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
 sha1.workspace = true
 # `timber check` over the files beside the policy: sluice's own reader of
 # `.config/sluice.toml`, and each workflow's YAML and its scripts' words.

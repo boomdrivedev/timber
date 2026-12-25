@@ -1,9 +1,10 @@
 //! The verdicts and the version of one signed run in five forms: sluice's
 //! example of a run that names its files, that example in a pool's bundle,
 //! that example saying that it did not push them, that run naming no file,
-//! and that run as in-toto's Test Result. Each is read by the reader that a publish reads its landing with,
-//! and published over fakes, so a file named, a word of its push, or the
-//! type that the run is signed under, changes no verdict and no version.
+//! and that run as in-toto's Test Result. Each is read by the reader that a
+//! publish reads its landing with, and published over fakes, so a file
+//! named, a word of its push, or the type that the run is signed under,
+//! changes no verdict and no version.
 
 use std::collections::BTreeMap;
 

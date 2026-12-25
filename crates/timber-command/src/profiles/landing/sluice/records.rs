@@ -4,11 +4,11 @@
 //! from a pool, whose payload is an in-toto statement of one run. Its
 //! subjects are the run's results and their files: for each result, one
 //! named `<check>@<system>` with the key as its sha256 digest, then one for
-//! each file that the result names ([`files`]).
+//! each file that the result names ([`files`](super::files)).
 //!
 //! The statement is of one of two types, and each reads to one [`Run`]:
 //! in-toto's Test Result ([`test_result`]), or sluice's own form of before
-//! ([`OwnRun`]), whose predicate holds each result, the signer's claims of
+//! ([`own`]), whose predicate holds each result, the signer's claims of
 //! the run, and its combination. A signer's ref is only added to, and a
 //! replay rests on a pass that was signed before, so the form of before
 //! stays read.
@@ -25,43 +25,27 @@ use std::collections::BTreeMap;
 use std::ffi::OsStr;
 
 use serde::Deserialize;
-use serde_json::Value;
 use timber_seams::catalogue::TEST_RESULT;
 use timber_seams::{
     BuildId, Check, Envelope, Outcome, SeamError, SeamResult, SignerId, Source, Verdict, IN_TOTO,
 };
 
-use super::files::{self, Files, Pushed};
-use super::{dsse, test_result, Sluice};
+use super::files::{Files, Pushed};
+use super::{dsse, own, test_result, Sluice};
 use crate::profiles::run::GIT_REPOSITORY_ENV;
 
 /// The type every in-toto statement names itself by.
-const STATEMENT: &str = "https://in-toto.io/Statement/v1";
-
-/// The predicate type of a run in sluice's own form.
-const RUN: &str = "https://agentplot.github.io/sluice/run/v1";
+pub(super) const STATEMENT: &str = "https://in-toto.io/Statement/v1";
 
 /// Where each signer's records are, on the remote.
 pub(super) const RUNS: &str = "refs/sluice/runs/";
 
+/// The type of a statement, read alone and before the rest, since it says
+/// what the rest must be.
 #[derive(Deserialize)]
-struct Statement {
-    #[serde(rename = "_type")]
-    statement: String,
-    subject: Vec<Stated>,
-    #[serde(rename = "predicateType")]
+#[serde(rename_all = "camelCase")]
+struct Typed {
     predicate_type: String,
-    predicate: Value,
-}
-
-/// A subject as a statement holds it, with the marks beside its name and
-/// its digest, which a Test Result alone is read for.
-#[derive(Deserialize)]
-pub(super) struct Stated {
-    #[serde(flatten)]
-    pub subject: Subject,
-    #[serde(default)]
-    pub annotations: Value,
 }
 
 /// A subject of a run's statement: a result's check, or a file it names.
@@ -92,50 +76,6 @@ pub(super) struct RunResult {
     pub files: Files,
 }
 
-/// The predicate of a run in sluice's own form, every field that this
-/// profile does not read left out.
-#[derive(Deserialize)]
-pub(super) struct OwnRun {
-    results: Vec<OwnResult>,
-    claims: OwnClaims,
-    combination: String,
-    #[serde(default)]
-    pushed: Pushed,
-}
-
-#[derive(Deserialize)]
-struct OwnResult {
-    check: String,
-    key: String,
-    outcome: Outcome,
-    #[serde(default)]
-    replayed: bool,
-    #[serde(default)]
-    files: Files,
-}
-
-#[derive(Deserialize)]
-struct OwnClaims {
-    system: String,
-}
-
-impl From<OwnRun> for Run {
-    fn from(own: OwnRun) -> Run {
-        let results = own.results.into_iter().map(|result| RunResult {
-            check: result.check,
-            key: result.key,
-            observed: (!result.replayed).then_some(result.outcome),
-            files: result.files,
-        });
-        Run {
-            combination: own.combination,
-            system: own.claims.system,
-            results: results.collect(),
-            pushed: own.pushed,
-        }
-    }
-}
-
 /// A run record as read: its envelope whole, every signature found under
 /// the signer whose ref holds it, and the run its statement holds.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -163,9 +103,13 @@ pub(super) fn found(remote: &str, signer: &str, path: &str) -> String {
 /// words, when they are neither a bare DSSE envelope nor a bundle of
 /// [`dsse::BUNDLE`] holding one, the envelope holds no run's statement, the
 /// statement is of neither type that a run is signed under, or the run
-/// breaks its form ([`test_result`], [`files`]). sluice writes no such file, so one is a record changed by hand, which
-/// is never answered as no verdict
+/// breaks its form ([`own`], [`test_result`], [`files`](super::files)).
+/// sluice writes no such file, so one is a record changed by hand, which is
+/// never answered as no verdict
 /// (absent-refused-and-unreadable-are-three-answers).
+///
+/// A statement whose type does not read is read as sluice's own form, whose
+/// reader says what is wrong with it.
 pub(super) fn record(
     source: &Source,
     remote: &str,
@@ -181,39 +125,32 @@ pub(super) fn record(
                 envelope.payload_type
             ));
         }
-        let mut statement: Statement = serde_json::from_slice(&envelope.payload)
-            .map_err(|e| format!("the envelope holds no run's statement: {e}"))?;
-        if statement.statement != STATEMENT {
-            return Err(format!(
-                "the statement is {}, not {STATEMENT}",
-                statement.statement
-            ));
-        }
-        let run = match statement.predicate_type.as_str() {
-            TEST_RESULT => {
-                // in-toto lets a subject have a digest of another algorithm
-                // too, which no run is counted by.
-                for stated in &mut statement.subject {
-                    stated.subject.digest.retain(|named, _| named == "sha256");
-                }
-                test_result::run(statement.predicate, &statement.subject)?
-            }
-            RUN => serde_json::from_value::<OwnRun>(statement.predicate)
-                .map_err(|e| format!("the envelope holds no run's statement: {e}"))?
-                .into(),
-            other => {
-                return Err(format!(
-                    "the statement's predicate is {other}, and must be {TEST_RESULT} or {RUN}"
-                ))
-            }
+        let payload = envelope.payload.as_slice();
+        let typed = serde_json::from_slice::<Typed>(payload).ok();
+        let run = match typed.as_ref().map(|typed| typed.predicate_type.as_str()) {
+            Some(TEST_RESULT) => test_result::read(payload)?,
+            Some(own::RUN) | None => own::read(payload)?,
+            Some(other) => return Err(of_another_type(other)),
         };
-        let stated = statement.subject.iter().map(|stated| &stated.subject);
-        if files::subjects(&run)?.iter().ne(stated) {
-            return Err("the statement's subjects are not its results and their files".into());
-        }
         Ok(Record { envelope, run })
     };
     read().map_err(|why| SeamError::unreadable(source, found(remote, signer, path), Some(why)))
+}
+
+/// Refuses a statement whose `_type`, `statement`, is not in-toto's.
+pub(super) fn is_in_totos(statement: &str) -> Result<(), String> {
+    if statement == STATEMENT {
+        return Ok(());
+    }
+    Err(format!("the statement is {statement}, not {STATEMENT}"))
+}
+
+/// Why a statement of the type `other`, neither of the two, is no run.
+pub(super) fn of_another_type(other: &str) -> String {
+    format!(
+        "the statement's predicate is {other}, and must be {TEST_RESULT} or {}",
+        own::RUN
+    )
 }
 
 /// The verdict that `result` of the record `held` is, observed as `outcome`.
@@ -389,6 +326,7 @@ pub(super) mod tests {
     use timber_seams::Seam;
 
     use super::super::fixtures::{NAMED, NAMED_STATEMENT, POOL, TEST_RESULT_STATEMENT};
+    use super::super::own::RUN;
     use super::*;
 
     const REMOTE: &str = "origin";
@@ -438,7 +376,12 @@ pub(super) mod tests {
 
     /// `statement` in a host's envelope, signed with a key named `keyid`.
     pub fn signed(statement: &Value, keyid: &str) -> Vec<u8> {
-        let payload = serde_json::to_vec(statement).unwrap();
+        signed_payload(&serde_json::to_vec(statement).unwrap(), keyid)
+    }
+
+    /// `payload`, the bytes of a statement, in a host's envelope, signed with
+    /// a key named `keyid`.
+    pub fn signed_payload(payload: &[u8], keyid: &str) -> Vec<u8> {
         serde_json::to_vec(&json!({
             "payload": STANDARD.encode(payload),
             "payloadType": IN_TOTO,
@@ -495,8 +438,14 @@ pub(super) mod tests {
     /// Why `statement`, signed, does not read, once the refusal is seen to
     /// name its record; or the run it holds.
     pub fn read(statement: &Value) -> Result<Run, String> {
+        read_payload(&serde_json::to_string(statement).unwrap())
+    }
+
+    /// [`read`] of a statement by its text, which can name a member twice.
+    pub fn read_payload(payload: &str) -> Result<Run, String> {
         let path = "c0ffee/linux-x64/0123456789abcdef.json";
-        match record(&source(), REMOTE, "box", path, &signed(statement, "k")) {
+        let bytes = signed_payload(payload.as_bytes(), "k");
+        match record(&source(), REMOTE, "box", path, &bytes) {
             Ok(record) => Ok(record.run),
             Err(SeamError::Unreadable(u)) => {
                 assert_eq!(u.source, source());

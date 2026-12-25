@@ -9,27 +9,98 @@
 //! no `@` is a file of the check before it. A check is listed by its
 //! subject's name in `passedTests` or in `failedTests`, or its subject is
 //! marked `replayed` (an-outcome-is-observed-and-a-replay-says-it-is-one).
-//! Everything else is passed over.
+//! Everything else is passed over, whatever its shape.
+//!
+//! What one record says decides whether a version counts, so a member that
+//! is read here and stands twice is refused, and so is a list or a null in
+//! the place of an object, a text, or a true or false. No part of the
+//! payload is read into a JSON value first, which would keep the last of
+//! two members in silence.
 //!
 //! The files and the word of their push are read here and held to their
 //! form by [`super::files`], as for sluice's own form.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+use std::marker::PhantomData;
 
-use serde::Deserialize;
-use serde_json::Value;
+use serde::de::value::MapAccessDeserializer;
+use serde::de::{MapAccess, Visitor};
+use serde::{Deserialize, Deserializer};
+use serde_json::value::RawValue;
 use timber_seams::Outcome;
 
-use super::files::{Files, Pushed};
-use super::records::{Run, RunResult, Stated};
+use super::files::{self, Files};
+use super::records::{self, Run, RunResult};
 
-/// What this reader takes of a Test Result's predicate. An entry of
-/// `configuration` stays JSON, since only two of them are read.
+/// A `T` that is read from an object alone: a derived struct reads a list of
+/// its members too, in their order.
+struct Object<T>(T);
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Object<T> {
+    fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+        struct Members<T>(PhantomData<T>);
+        impl<'de, T: Deserialize<'de>> Visitor<'de> for Members<T> {
+            type Value = Object<T>;
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("an object")
+            }
+            fn visit_map<A: MapAccess<'de>>(self, members: A) -> Result<Object<T>, A::Error> {
+                T::deserialize(MapAccessDeserializer::new(members)).map(Object)
+            }
+        }
+        from.deserialize_map(Members(PhantomData))
+    }
+}
+
+/// A member that may be left out, and that is a `T` where it stands: an
+/// `Option` alone reads a null as left out.
+fn given<'de, D: Deserializer<'de>, T: Deserialize<'de>>(from: D) -> Result<Option<T>, D::Error> {
+    T::deserialize(from).map(Some)
+}
+
+#[derive(Deserialize)]
+struct Statement<'a> {
+    #[serde(rename = "_type")]
+    statement: String,
+    #[serde(borrow)]
+    subject: Vec<Object<Subject<'a>>>,
+    #[serde(borrow)]
+    predicate: Object<TestResult<'a>>,
+}
+
+#[derive(Deserialize)]
+struct Subject<'a> {
+    name: String,
+    digest: Object<Sha256>,
+    #[serde(borrow, default, deserialize_with = "given")]
+    annotations: Option<Object<Replayed<'a>>>,
+}
+
+/// A subject's digest. in-toto lets it hold one of another algorithm too,
+/// which no run is counted by.
+#[derive(Deserialize)]
+struct Sha256 {
+    #[serde(default, deserialize_with = "given")]
+    sha256: Option<String>,
+}
+
+/// A subject's annotations. The mark is kept as it is written, so that a
+/// refusal can print it.
+#[derive(Deserialize)]
+struct Replayed<'a> {
+    #[serde(borrow, default, deserialize_with = "given")]
+    replayed: Option<&'a RawValue>,
+}
+
+/// The predicate. An entry of `configuration` is kept as it is written,
+/// since only two of them are read.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct TestResult {
+struct TestResult<'a> {
     result: String,
-    configuration: Vec<Value>,
+    #[serde(borrow)]
+    configuration: Vec<&'a RawValue>,
     #[serde(default)]
     passed_tests: Vec<String>,
     #[serde(default)]
@@ -38,34 +109,76 @@ struct TestResult {
     failed_tests: Vec<String>,
 }
 
-/// The run that `predicate`, a Test Result's, and its statement's
-/// `subjects` hold; or the first point of the form that they break. The
-/// caller holds the run's files to their form.
-pub(super) fn run(predicate: Value, subjects: &[Stated]) -> Result<Run, String> {
-    let read: TestResult = serde_json::from_value(predicate)
-        .map_err(|e| format!("the statement's predicate is not a Test Result: {e}"))?;
-    let combination = entry(&read.configuration, "combination")?["digest"]["gitCommit"]
-        .as_str()
+/// The name of an entry of `configuration`, of any shape.
+#[derive(Deserialize)]
+struct Named<'a> {
+    #[serde(borrow, default)]
+    name: Option<&'a RawValue>,
+}
+
+/// The entry `combination`.
+#[derive(Deserialize)]
+struct Combination {
+    #[serde(default, deserialize_with = "given")]
+    digest: Option<Object<GitCommit>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GitCommit {
+    #[serde(default, deserialize_with = "given")]
+    git_commit: Option<String>,
+}
+
+/// The entry `executor`.
+#[derive(Deserialize)]
+struct Executor<'a> {
+    #[serde(borrow, default, deserialize_with = "given")]
+    annotations: Option<Object<Pushed<'a>>>,
+}
+
+/// The executor's annotations, the mark kept as in [`Replayed`].
+#[derive(Deserialize)]
+struct Pushed<'a> {
+    #[serde(borrow, default, deserialize_with = "given")]
+    pushed: Option<&'a RawValue>,
+}
+
+/// The run that `payload`, a statement of a Test Result, holds; or the first
+/// point of the form that it breaks.
+pub(super) fn read(payload: &[u8]) -> Result<Run, String> {
+    let Object(statement): Object<Statement> = serde_json::from_slice(payload)
+        .map_err(|e| format!("the envelope holds no Test Result: {e}"))?;
+    records::is_in_totos(&statement.statement)?;
+    let run = run(&statement.predicate.0, &statement.subject)?;
+    files::subjects(&run)?;
+    Ok(run)
+}
+
+/// The run that `read` and its statement's `subjects` hold, its files not
+/// yet held to every point of their form.
+fn run(read: &TestResult, subjects: &[Object<Subject>]) -> Result<Run, String> {
+    let Object(combination): Object<Combination> = entry(&read.configuration, "combination")?;
+    let combination = combination
+        .digest
+        .and_then(|Object(digest)| digest.git_commit)
         .ok_or(
             "the entry combination has no gitCommit, and must give the commit that the run tested",
         )?;
-    let executor = entry(&read.configuration, "executor")?;
-    let pushed: Pushed = annotated("the entry executor", &executor["annotations"], "pushed")?;
-    let mut outcomes = Outcomes::of(&read)?;
+    let Object(executor): Object<Executor> = entry(&read.configuration, "executor")?;
+    let pushed = executor.annotations.and_then(|Object(marks)| marks.pushed);
+    let pushed = marked("the entry executor", "pushed", pushed)?;
+    let mut outcomes = Outcomes::of(read)?;
 
     let mut on: Option<&str> = None;
     let mut named: BTreeSet<&str> = BTreeSet::new();
     let mut results: Vec<RunResult> = Vec::new();
-    for Stated {
-        subject,
-        annotations,
-    } in subjects
-    {
+    for Object(subject) in subjects {
         let name = subject.name.as_str();
-        let digest = subject
-            .digest
-            .get("sha256")
+        let digest = (subject.digest.0.sha256.as_ref())
             .ok_or_else(|| format!("the subject {name} has no sha256 digest"))?;
+        let replayed = (subject.annotations.as_ref()).and_then(|Object(marks)| marks.replayed);
+        let replayed = marked(&format!("the subject {name}"), "replayed", replayed)?;
         let Some((check, system)) = name.rsplit_once('@') else {
             let Some(made_by) = results.last_mut() else {
                 return Err(format!(
@@ -73,7 +186,7 @@ pub(super) fn run(predicate: Value, subjects: &[Stated]) -> Result<Run, String> 
                      made it"
                 ));
             };
-            made_by.files.add(name, digest);
+            made_by.files.add(&made_by.check, name, digest)?;
             continue;
         };
         if !named.insert(name) {
@@ -89,8 +202,6 @@ pub(super) fn run(predicate: Value, subjects: &[Stated]) -> Result<Run, String> 
                 shown(system)
             ));
         }
-        let replayed: Option<bool> =
-            annotated(&format!("the subject {name}"), annotations, "replayed")?;
         results.push(RunResult {
             check: check.into(),
             key: digest.clone(),
@@ -105,38 +216,58 @@ pub(super) fn run(predicate: Value, subjects: &[Stated]) -> Result<Run, String> 
         );
     };
     outcomes.all_taken()?;
-    agrees(&read)?;
+    agrees(read)?;
     Ok(Run {
-        combination: combination.into(),
+        combination,
         system: system.into(),
         results,
-        pushed,
+        pushed: pushed.into(),
     })
 }
 
-/// The one entry of `configuration` named `name`.
-fn entry<'a>(configuration: &'a [Value], name: &str) -> Result<&'a Value, String> {
-    let named: Vec<&Value> = configuration.iter().filter(|e| e["name"] == name).collect();
-    match named.as_slice() {
-        [one] => Ok(one),
+/// The one entry of `configuration` named `name`, read as a `T`.
+fn entry<'a, T: Deserialize<'a>>(configuration: &[&'a RawValue], name: &str) -> Result<T, String> {
+    let mut found = Vec::new();
+    for entry in configuration {
+        if name_of(entry)?.as_deref() == Some(name) {
+            found.push(entry.get());
+        }
+    }
+    match found.as_slice() {
+        [one] => serde_json::from_str(one)
+            .map_err(|e| format!("the entry {name} is not a Test Result's: {e}")),
         _ => Err(format!(
             "configuration holds {} entries named {name}, and must hold one",
-            named.len()
+            found.len()
         )),
     }
 }
 
-/// The true or false that `annotations`, those of `of`, give `name`, none
-/// where they leave it out. A mark of another shape is refused, since a
-/// replay could then be taken for a pass.
-fn annotated<'a, T: Deserialize<'a>>(
-    of: &str,
-    annotations: &'a Value,
-    name: &str,
-) -> Result<T, String> {
-    let given = &annotations[name];
-    T::deserialize(given)
-        .map_err(|_| format!("{of} has {name} {given}, and it must be true or false"))
+/// The name of `entry`; none where it is no object or has no text as its
+/// name, since such an entry is passed over; or a refusal where it gives its
+/// name twice.
+fn name_of(entry: &RawValue) -> Result<Option<String>, String> {
+    if !entry.get().starts_with('{') {
+        return Ok(None);
+    }
+    let named: Named = serde_json::from_str(entry.get())
+        .map_err(|e| format!("an entry of configuration does not read: {e}"))?;
+    Ok(named
+        .name
+        .and_then(|name| serde_json::from_str(name.get()).ok()))
+}
+
+/// The true or false that the mark `name` of `of` is, none where it is left
+/// out. Any other shape is refused, a null among them.
+fn marked(of: &str, name: &str, mark: Option<&RawValue>) -> Result<Option<bool>, String> {
+    match mark.map(RawValue::get) {
+        None => Ok(None),
+        Some("true") => Ok(Some(true)),
+        Some("false") => Ok(Some(false)),
+        Some(other) => Err(format!(
+            "{of} has {name} {other}, and it must be true or false"
+        )),
+    }
 }
 
 /// A system's name as a refusal prints it.
@@ -155,7 +286,7 @@ struct Outcomes<'a>(BTreeMap<&'a str, (&'static str, Outcome)>);
 impl<'a> Outcomes<'a> {
     /// The lists of `read`, which name each check once and none in
     /// `warnedTests`.
-    fn of(read: &'a TestResult) -> Result<Outcomes<'a>, String> {
+    fn of(read: &'a TestResult<'_>) -> Result<Outcomes<'a>, String> {
         if let Some(name) = read.warned_tests.first() {
             return Err(format!(
                 "warnedTests names {name}, and a check must be in passedTests or failedTests"
@@ -225,12 +356,12 @@ fn agrees(read: &TestResult) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
+    use serde_json::{json, Value};
     use timber_seams::{Seam, Source};
 
     use super::super::dsse;
     use super::super::fixtures::{NAMED, TEST_RESULT_STATEMENT};
-    use super::super::records::tests::{in_a_pools_bundle, read, signed};
+    use super::super::records::tests::{in_a_pools_bundle, read, read_payload, signed};
     use super::super::records::{record, Record};
     use super::*;
 
@@ -254,6 +385,22 @@ mod tests {
     /// The refusal of the example with `change` made to it.
     fn refused(change: impl FnOnce(&mut Value)) -> String {
         answered(change).expect_err("the record reads")
+    }
+
+    /// The answer to the example's text with `now` in the place of the first
+    /// `was`, for a member that stands twice or in another shape.
+    fn rewritten(was: &str, now: &str) -> Result<Run, String> {
+        assert!(TEST_RESULT_STATEMENT.contains(was), "{was}");
+        read_payload(&TEST_RESULT_STATEMENT.replacen(was, now, 1))
+    }
+
+    /// Holds each rewriting of the example, `(was, now)`, to a refusal that
+    /// has `why` in its words.
+    fn each_refused(cases: &[(&str, &str, &str)]) {
+        for (was, now, why) in cases {
+            let said = rewritten(was, now).expect_err(now);
+            assert!(said.contains(why), "{now}: {said}");
+        }
     }
 
     fn subjects(statement: &mut Value) -> &mut Vec<Value> {
@@ -510,12 +657,22 @@ mod tests {
 
         let (first, second) = (format!("{BUILD}.Zip"), &built);
         assert!(answered(|s| subjects(s).insert(1, file(&first))).is_ok());
-        for out_of_order_or_twice in [&first, second] {
-            assert_eq!(
-                refused(|s| subjects(s).insert(2, file(out_of_order_or_twice))),
-                "the statement's subjects are not its results and their files"
-            );
-        }
+        assert_eq!(
+            refused(|s| subjects(s).insert(2, file(&first))),
+            format!(
+                "cli:build names the file {first} after {second}, and must name its files in \
+                 the byte order of their names"
+            )
+        );
+        let twice = format!("cli:build names the file {second} twice, and must name it once");
+        assert_eq!(refused(|s| subjects(s).insert(2, file(second))), twice);
+        assert_eq!(
+            refused(|s| {
+                subjects(s).insert(2, file(&format!("{BUILD}.zip")));
+                subjects(s).insert(3, file(second));
+            }),
+            twice
+        );
 
         let unsaid = refused(|s| {
             let executor = &mut configuration(s)[1]["annotations"];
@@ -535,5 +692,234 @@ mod tests {
             }),
             "the run names no file and says whether it pushed them"
         );
+    }
+
+    #[test]
+    fn a_member_that_stands_twice_in_a_test_result_is_refused() {
+        let replayed = r#""annotations": { "replayed": true }"#;
+        let build = r#""name": "cli:build@linux-x64","#;
+        let commit = r#""gitCommit": "f0b4e0048365b49a1ca11509b749ce04bbb4170e""#;
+        each_refused(&[
+            (
+                replayed,
+                r#""annotations": { "replayed": true, "replayed": false }"#,
+                "duplicate field `replayed`",
+            ),
+            (
+                replayed,
+                r#""annotations": { "replayed": true, "replayed": null }"#,
+                "duplicate field `replayed`",
+            ),
+            (
+                replayed,
+                r#""annotations": { "replayed": true }, "annotations": {}"#,
+                "duplicate field `annotations`",
+            ),
+            (
+                build,
+                r#""name": "cli:docs@linux-x64", "name": "cli:build@linux-x64","#,
+                "duplicate field `name`",
+            ),
+            (
+                build,
+                r#""digest": { "sha256": "00" }, "name": "cli:build@linux-x64","#,
+                "duplicate field `digest`",
+            ),
+            (
+                r#""digest": { "sha256""#,
+                r#""digest": { "sha256": "00", "sha256""#,
+                "duplicate field `sha256`",
+            ),
+            (
+                r#""result": "FAILED""#,
+                r#""result": "PASSED", "result": "FAILED""#,
+                "duplicate field `result`",
+            ),
+            (
+                r#""passedTests""#,
+                r#""passedTests": [], "passedTests""#,
+                "duplicate field `passedTests`",
+            ),
+            (
+                r#""failedTests""#,
+                r#""failedTests": ["cli:lint@linux-x64"], "failedTests""#,
+                "duplicate field `failedTests`",
+            ),
+            (
+                r#""warnedTests""#,
+                r#""warnedTests": ["cli:lint@linux-x64"], "warnedTests""#,
+                "duplicate field `warnedTests`",
+            ),
+            (
+                r#""configuration""#,
+                r#""configuration": [], "configuration""#,
+                "duplicate field `configuration`",
+            ),
+            (
+                r#""name": "combination""#,
+                r#""name": "runner", "name": "combination""#,
+                "an entry of configuration does not read: duplicate field `name`",
+            ),
+            (
+                r#""name": "combination","#,
+                r#""name": "combination", "digest": { "gitCommit": "c0ffee" },"#,
+                "the entry combination is not a Test Result's: duplicate field `digest`",
+            ),
+            (
+                commit,
+                &format!(r#""gitCommit": "c0ffee", {commit}"#),
+                "the entry combination is not a Test Result's: duplicate field `gitCommit`",
+            ),
+            (
+                r#""name": "executor","#,
+                r#""name": "executor", "annotations": { "pushed": false },"#,
+                "the entry executor is not a Test Result's: duplicate field `annotations`",
+            ),
+            (
+                r#""pushed": true"#,
+                r#""pushed": false, "pushed": true"#,
+                "the entry executor is not a Test Result's: duplicate field `pushed`",
+            ),
+        ]);
+    }
+
+    /// Each has the shape that a derived struct reads from a list, or an
+    /// `Option` from a null.
+    #[test]
+    fn a_member_of_another_shape_in_a_test_result_is_refused() {
+        let replayed = r#""annotations": { "replayed": true }"#;
+        let commit = r#"{ "gitCommit": "f0b4e0048365b49a1ca11509b749ce04bbb4170e" }"#;
+        let sha256 =
+            r#"{ "sha256": "8819760256c2c828f9a1c02b8f9777612e7213963d15f36459b93c95df283a0d" }"#;
+        let list = "invalid type: sequence, expected an object";
+        each_refused(&[
+            (replayed, r#""annotations": [true]"#, list),
+            (replayed, r#""annotations": [{ "replayed": true }]"#, list),
+            (
+                replayed,
+                r#""annotations": "replayed""#,
+                "invalid type: string \"replayed\", expected an object",
+            ),
+            (
+                replayed,
+                r#""annotations": null"#,
+                "invalid type: null, expected an object",
+            ),
+            (
+                replayed,
+                r#""annotations": { "replayed": null }"#,
+                "the subject site:archive@linux-x64 has replayed null, and it must be true or false",
+            ),
+            (sha256, r#"["00"]"#, list),
+            (sha256, r#"{ "sha256": null }"#, "invalid type: null, expected a string"),
+            (commit, r#"["c0ffee"]"#, list),
+            (commit, r#"{ "gitCommit": null }"#, "invalid type: null, expected a string"),
+            (
+                r#""pushed": true"#,
+                r#""pushed": null"#,
+                "the entry executor has pushed null, and it must be true or false",
+            ),
+            (
+                r#""warnedTests": []"#,
+                r#""warnedTests": null"#,
+                "invalid type: null, expected a sequence",
+            ),
+        ]);
+
+        let mut marks = example();
+        configuration(&mut marks)[1]["annotations"] = json!([true]);
+        let said = read(&marks).unwrap_err();
+        assert!(said.starts_with(&format!(
+            "the entry executor is not a Test Result's: {list}"
+        )));
+        let mut marks = example();
+        configuration(&mut marks)[1]["annotations"] = Value::Null;
+        let said = read(&marks).unwrap_err();
+        assert!(
+            said.contains("invalid type: null, expected an object"),
+            "{said}"
+        );
+
+        // The members of each object as a list, in the order that they are
+        // read in.
+        let as_lists: [fn(&mut Value); 2] = [
+            |s| {
+                let subject = s["subject"][0].take();
+                s["subject"][0] = json!([subject["name"], subject["digest"], {}]);
+            },
+            |s| {
+                let p = s["predicate"].take();
+                s["predicate"] = json!([
+                    p["result"],
+                    p["configuration"],
+                    p["passedTests"],
+                    p["warnedTests"],
+                    p["failedTests"]
+                ]);
+            },
+        ];
+        for as_list in as_lists {
+            let said = refused(as_list);
+            assert!(said.contains(list), "{said}");
+        }
+        assert_eq!(
+            refused(|s| {
+                let entry = configuration(s)[0].take();
+                configuration(s)[0] = json!([entry["name"], entry["digest"]]);
+            }),
+            "configuration holds 0 entries named combination, and must hold one"
+        );
+    }
+
+    #[test]
+    fn what_a_test_result_holds_beside_is_passed_over_in_any_shape() {
+        let whole = read(&example()).unwrap();
+        let deep = format!("{}{}", "[".repeat(200), "]".repeat(200));
+        for entry in [
+            "7",
+            "null",
+            r#""combination""#,
+            r#"["combination"]"#,
+            "{}",
+            r#"{ "name": 7 }"#,
+            r#"{ "name": null }"#,
+            r#"{ "name": "runner", "digest": 7, "digest": [], "annotations": [true] }"#,
+            &format!(r#"{{ "name": "runner", "content": "\ud800", "annotations": {deep} }}"#),
+        ] {
+            let now = format!(r#""configuration": [{entry},"#);
+            assert_eq!(
+                rewritten(r#""configuration": ["#, &now),
+                Ok(whole.clone()),
+                "{entry}"
+            );
+        }
+        for (was, now) in [
+            (
+                r#""result""#,
+                format!(r#""url": 7, "url": {deep}, "result""#),
+            ),
+            (
+                r#""_type""#,
+                r#""more": "\ud800", "more": null, "_type""#.into(),
+            ),
+            (
+                r#""confined""#,
+                r#""cpus": 4, "cpus": null, "confined""#.into(),
+            ),
+            (
+                r#""content""#,
+                r#""digest": 7, "digest": null, "content""#.into(),
+            ),
+            (
+                r#""replayed": true"#,
+                format!(r#""replayed": true, "took": {deep}, "took": 1"#),
+            ),
+            (
+                r#""digest": { "sha256""#,
+                r#""digest": { "sha512": 7, "sha256""#.into(),
+            ),
+        ] {
+            assert_eq!(rewritten(was, &now), Ok(whole.clone()), "{now}");
+        }
     }
 }
