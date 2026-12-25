@@ -1,0 +1,31 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/timber-is-built-once-for-the-same-files",
+  "log": "sluice/log@1",
+  "base": "b848dca3c5e513f419d45473ba33fe8d46ba6086",
+  "verified": true,
+  "covered_by": {
+    "at": "b848dca3c5e513f419d45473ba33fe8d46ba6086",
+    "result": "passed",
+    "ran": 5,
+    "replayed": 41
+  },
+  "window": 2,
+  "next_place": 5,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "b848dca3c5e513f419d45473ba33fe8d46ba6086",
+  "made_from": "main",
+  "kept": "2026-12-25T02:01:39Z",
+  "pool_starts": {
+    "forge": [
+      6,
+      3,
+      4
+    ]
+  }
+}

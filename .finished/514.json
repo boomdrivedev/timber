@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 514,
+  "branch": "bolt/timber-is-built-once-for-the-same-files",
+  "head": "1cd8f992734617a73b67797e4096eadde751378b",
+  "from": {
+    "agent": "chore/timbers-program-names-the-files-it-was-built-from",
+    "worktree": "chore/timbers-program-names-the-files-it-was-built-from",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/chore--timbers-program-names-the-files-it-was-built-from",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-25T01:38:53Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "21ce211c6356754f17edceb9e99efbf5f57bd774",
+    "on": "3616115f0888c92d08b8438f685458fc976d6bf3",
+    "submissions": [
+      514
+    ]
+  },
+  "result": "passed",
+  "landed_as": "b848dca3c5e513f419d45473ba33fe8d46ba6086",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 1355000,
+  "span": "00-8d67a0f0e4b5824fb122da24e8005a01-33030e66923a32bf-01"
+}
