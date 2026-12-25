@@ -18,15 +18,22 @@ workflow's text.
 - The GitHub profile holds each word about GitHub that these refusals say.
 - The binding gives the core those words, and the core puts them in its
   refusals. `timber check`, which has no binding, gives them itself.
-- `place.rs`, `setup.rs` and `apply.rs` of `crates/timber-core/src/` name no
-  GitHub, in code or in comments, and a test holds it.
+- The core says them only of an installation that the service they are for
+  runs. Today it says GitHub's of any CI service, though nobody reads a false
+  one, since the policy's reader refuses every service but `github-actions`.
+- The core's code and comments name no GitHub but in the name of a rule that
+  they cite, and a test holds it.
+- GitHub's workflow is made from the installations that GitHub Actions runs
+  alone, so one of another CI service could not stop it from being written.
 - What a person reads stays the same, word for word. Tests of the command line
   hold each whole sentence, recorded before the code changes.
 
-Out of scope, and waiting on no later change:
+Out of scope:
 
-- `lib.rs` and `output_settings.rs` of the core, whose comments cite claims
-  with GitHub in their names and say nothing of it themselves.
+- The refusal of two installations of one joined name says that they would
+  share "one on GitHub", whatever runs them. That is untrue where a host
+  applies either one, since GitHub then holds nothing for it. This change
+  keeps the sentence, and its mend is a later change of its own.
 - `crates/timber-command/src/credentials/sign_in.rs`, which is in the command
   line and not the core, and says "GitHub" of a job's missing sign-in.
 
@@ -38,6 +45,8 @@ None.
 
 ### Modified Capabilities
 
+- `actions-workflow`: an installation that another CI service runs stops no
+  workflow of GitHub's.
 - `installation-apply`: the whole sentence of each refusal of a key's place is
   held.
 - `installation-setup`: the whole sentence of the refusal of two installations
