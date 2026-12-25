@@ -23,7 +23,7 @@ use timber_seams::{
     canonical, Claim, ClaimKind, Digest, Envelope, Revision, Signature, SignerId, IN_TOTO,
 };
 use timber_verify::events::{self as store, v1, v2};
-use timber_verify::export::{chain_of, Document, Event};
+use timber_verify::export::{chain_of, Document, Event, Format};
 use timber_verify::profiles::signer::host_key::{pae, NAMESPACE};
 
 /// The moment of every case, the one the `timber` crate's unit tests read
@@ -250,6 +250,7 @@ fn document(
     heads: &[(u64, &ed25519_dalek::SigningKey)],
 ) -> Document {
     let mut document = Document {
+        format: Format,
         store: store.into(),
         class: class.into(),
         events,

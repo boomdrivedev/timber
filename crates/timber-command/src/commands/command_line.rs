@@ -3878,7 +3878,7 @@ fn signed_head(origin: &str, size: u64, root: [u8; 32], seed: [u8; 32]) -> Strin
 /// another store's are each a note.
 fn write_store(folder: &Path, store: &str, class: &str, events: u64, heads: &[(u64, [u8; 32])]) {
     use crate::profiles::drive_store::drive::events::{v2, Event as Written};
-    use timber_core::export::{chain_of, Document, Event, TIMBER_STORE};
+    use timber_core::export::{chain_of, Document, Event, Format, TIMBER_STORE};
     let written = |number: u64| -> (String, Value) {
         if class != TIMBER_STORE {
             return ("v1.Noted".into(), json!({ "n": number }));
@@ -3897,6 +3897,7 @@ fn write_store(folder: &Path, store: &str, class: &str, events: u64, heads: &[(u
         (started.name().into(), started.args())
     };
     let mut document = Document {
+        format: Format,
         store: store.into(),
         class: class.into(),
         events: (1..=events)

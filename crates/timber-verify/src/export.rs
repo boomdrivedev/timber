@@ -2,7 +2,9 @@
 //! given (a-drives-export-is-verified-by-timbers-verify,
 //! verify-a-drives-export-with-timbers-open-verifier,
 //! a-bundle-is-verified-under-a-given-root-with-no-service): the form of
-//! a store's document, each event's leaf in its store's tree, and each
+//! a store's document, whose format is read before its other members
+//! (a-drives-export-is-a-folder-of-one-json-document-for-each-store),
+//! each event's leaf in its store's tree, and each
 //! store's chain of events with its tree's root at each size, read from
 //! the tree's right edge (each-stores-log-is-proved-by-a-hash-tree), and
 //! each signed head read as a checkpoint of its own store, signed by a
@@ -44,15 +46,74 @@ use tlog_tiles::Checkpoint;
 use crate::events::{v1, v2, v3};
 use livestore_schema::Event as _;
 
-/// A store's document in a drive's export: the store's id, its object's
-/// class, its run of events in their order, the text of each signed head,
-/// and, where it holds them, the subtrees before its first event, the
-/// consistency proofs between heads and the events held alone with their
-/// inclusion proofs. A member of no form makes the document unreadable,
-/// naming the member, so a misspelt member is never dropped.
+/// The format of a store's document that this timber reads. The number
+/// after the slash goes up when the form of a document changes.
+const FORMAT: &str = "boomdrive-export/1";
+
+/// The member `format` of a store's document. It holds nothing: it is
+/// written as the text [`FORMAT`] and read from that text alone, so no
+/// [`Document`] is of another format.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Format;
+
+impl Format {
+    /// The format that a document's `format` gives, or the words why this
+    /// timber does not read the document: a later format, which a newer
+    /// timber reads, a value that is no format of an export, or none.
+    fn read(value: Option<Value>) -> Result<Format, String> {
+        let held = format!("a document that this timber reads holds `\"format\": \"{FORMAT}\"`");
+        match value {
+            Some(Value::String(text)) if text == FORMAT => Ok(Format),
+            Some(Value::String(text)) if Format::is_later(&text) => Err(format!(
+                "its format is `{text}`, and this timber reads `{FORMAT}`: check the export with \
+                 a newer timber"
+            )),
+            Some(other) => Err(format!(
+                "its format is `{other}`, which is no format of a drive's export: {held}"
+            )),
+            None => Err(format!("it names no format: {held}")),
+        }
+    }
+
+    /// Whether `text` is [`FORMAT`] with a number above its own: digits with
+    /// no leading zero, compared as text, so one of any length is a number.
+    fn is_later(text: &str) -> bool {
+        /// A format's name, and its number by its length and then its digits.
+        fn numbered(format: &str) -> Option<(&str, usize, &str)> {
+            let (name, number) = format.split_once('/')?;
+            let whole = !number.starts_with('0') && number.bytes().all(|b| b.is_ascii_digit());
+            whole.then_some((name, number.len(), number))
+        }
+        match (numbered(text), numbered(FORMAT)) {
+            (Some(theirs), Some(ours)) => theirs.0 == ours.0 && theirs > ours,
+            _ => false,
+        }
+    }
+}
+
+impl Serialize for Format {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(FORMAT)
+    }
+}
+
+impl<'de> Deserialize<'de> for Format {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Format, D::Error> {
+        Format::read(Option::deserialize(deserializer)?).map_err(serde::de::Error::custom)
+    }
+}
+
+/// A store's document in a drive's export: its format, the store's id, its
+/// object's class, its run of events in their order, the text of each
+/// signed head, and, where it holds them, the subtrees before its first
+/// event, the consistency proofs between heads and the events held alone
+/// with their inclusion proofs. A member of no form makes the document
+/// unreadable, naming the member, so a misspelt member is never dropped.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Document {
+    /// The form that the document is in, first in a written document.
+    pub format: Format,
     /// The store's id, as in `timber_<drive>`.
     pub store: String,
     /// The class of the store's object, as in `TimberStore`.
@@ -73,8 +134,18 @@ pub struct Document {
 
 impl Document {
     /// The document whose JSON is `bytes`, or the words why it does not
-    /// read: no JSON, a member it lacks, or a member of no form.
+    /// read: no JSON, a format that this timber does not read, a member it
+    /// lacks, or a member of no form. Its `format` is read first, wherever
+    /// in the text it stands, and a document of another format is judged by
+    /// nothing else, so its owner learns which timber reads it.
     pub fn read(bytes: &[u8]) -> Result<Document, String> {
+        /// The one member read first. Every other is passed over.
+        #[derive(Deserialize)]
+        struct Named {
+            format: Option<Value>,
+        }
+        let named: Named = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+        Format::read(named.format)?;
         serde_json::from_slice(bytes).map_err(|e| e.to_string())
     }
 
@@ -1229,9 +1300,9 @@ mod tests {
 
     #[test]
     fn leaf_drops_a_field_more() {
-        let bare = r#"{"store":"flume_d1","class":"FlumeStore","heads":[],"events":[
+        let bare = r#"{"format":"boomdrive-export/1","store":"flume_d1","class":"FlumeStore","heads":[],"events":[
             {"number":1,"parent":0,"name":"v1.Example","args":{"b":2,"a":"x"},"client":"c1","session":"s1"}]}"#;
-        let timed = r#"{"store":"flume_d1","class":"FlumeStore","heads":[],"events":[
+        let timed = r#"{"format":"boomdrive-export/1","store":"flume_d1","class":"FlumeStore","heads":[],"events":[
             {"number":1,"parent":0,"name":"v1.Example","args":{"b":2,"a":"x"},"client":"c1","session":"s1",
              "createdAt":"2026-12-10T09:00:00Z"}]}"#;
         let bare = Document::read(bare.as_bytes()).unwrap();
@@ -1246,7 +1317,7 @@ mod tests {
 
     #[test]
     fn document_with_only_a_whole_log() {
-        let text = r#"{"store":"timber_d1","class":"TimberStore",
+        let text = r#"{"format":"boomdrive-export/1","store":"timber_d1","class":"TimberStore",
             "events":[
               {"number":1,"parent":0,"name":"v1.Declared","args":null,"client":"c1","session":"s1"},
               {"number":2,"parent":1,"name":"v1.Declared","args":{"a":1},"client":"c1","session":"s1"}],
@@ -1266,22 +1337,116 @@ mod tests {
 
     #[test]
     fn document_with_a_member_of_no_form() {
-        let text = r#"{"store":"timber_d1","class":"TimberStore","events":[],"heads":[],
+        let text = r#"{"format":"boomdrive-export/1","store":"timber_d1","class":"TimberStore",
+            "events":[],"heads":[],
             "tree":[]}"#;
         let why = Document::read(text.as_bytes()).unwrap_err();
         assert!(why.contains("`tree`"), "{why}");
-        for lacking in [
-            r#"{"class":"TimberStore","events":[],"heads":[]}"#,
-            r#"{"store":"timber_d1","events":[],"heads":[]}"#,
-            r#"{"store":"timber_d1","class":"TimberStore","heads":[]}"#,
-            "no JSON",
-        ] {
-            assert!(Document::read(lacking.as_bytes()).is_err(), "{lacking}");
+        for member in ["store", "class", "events", "heads"] {
+            let mut lacking = json!({
+                "format": "boomdrive-export/1",
+                "store": "timber_d1",
+                "class": "TimberStore",
+                "events": [],
+                "heads": [],
+            });
+            lacking.as_object_mut().unwrap().remove(member);
+            let why = Document::read(lacking.to_string().as_bytes()).unwrap_err();
+            assert!(why.contains(&format!("missing field `{member}`")), "{why}");
         }
-        let short = r#"{"store":"timber_d1","class":"TimberStore","events":[],"heads":[],
+        assert!(Document::read(b"no JSON").is_err());
+        let short = r#"{"format":"boomdrive-export/1","store":"timber_d1","class":"TimberStore",
+            "events":[],"heads":[],
             "before":["AB"]}"#;
         let why = Document::read(short.as_bytes()).unwrap_err();
         assert!(why.contains("`AB`"), "{why}");
+    }
+
+    #[test]
+    fn format_begins_a_written_document_and_reads_back() {
+        let document = document(run(1, 2), Vec::new());
+        let written = serde_json::to_string(&document).unwrap();
+        assert!(
+            written.starts_with(r#"{"format":"boomdrive-export/1","store":"#),
+            "{written}"
+        );
+        assert_eq!(Document::read(written.as_bytes()), Ok(document));
+    }
+
+    #[test]
+    fn format_of_a_later_number_names_a_newer_timber() {
+        for later in [
+            "boomdrive-export/2",
+            "boomdrive-export/10",
+            "boomdrive-export/100000000000000000000",
+        ] {
+            let why = format!(
+                "its format is `{later}`, and this timber reads `boomdrive-export/1`: \
+                 check the export with a newer timber"
+            );
+            for text in [
+                // Whole but for its format.
+                format!(
+                    r#"{{"format":"{later}","store":"timber_d1","class":"TimberStore","events":[],"heads":[]}}"#
+                ),
+                // A member of no form, and no `heads`.
+                format!(
+                    r#"{{"format":"{later}","store":"timber_d1","class":"TimberStore","events":[],"anchors":[]}}"#
+                ),
+                // The same, with `format` last.
+                format!(
+                    r#"{{"store":"timber_d1","class":"TimberStore","events":[],"anchors":[],"format":"{later}"}}"#
+                ),
+            ] {
+                assert_eq!(Document::read(text.as_bytes()), Err(why.clone()), "{text}");
+            }
+        }
+    }
+
+    #[test]
+    fn format_of_no_export_gives_the_member_to_hold() {
+        for value in [
+            json!("acme/1"),
+            json!("boomdrive-export/0"),
+            json!("boomdrive-export/01"),
+            json!("boomdrive-export/"),
+            json!("boomdrive-export/2a"),
+            json!(1),
+        ] {
+            let text = json!({
+                "format": value,
+                "store": "timber_d1",
+                "class": "TimberStore",
+                "events": [],
+                "heads": [],
+            });
+            assert_eq!(
+                Document::read(text.to_string().as_bytes()),
+                Err(format!(
+                    "its format is `{value}`, which is no format of a drive's export: a document \
+                     that this timber reads holds `\"format\": \"boomdrive-export/1\"`"
+                )),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn format_that_is_not_there_gives_the_member_to_hold() {
+        for text in [
+            r#"{"store":"timber_d1","class":"TimberStore","events":[],"heads":[]}"#,
+            r#"{"format":null,"store":"timber_d1","class":"TimberStore","events":[],"heads":[]}"#,
+        ] {
+            assert_eq!(
+                Document::read(text.as_bytes()),
+                Err(
+                    "it names no format: a document that this timber reads holds \
+                     `\"format\": \"boomdrive-export/1\"`"
+                        .to_string()
+                ),
+                "{text}"
+            );
+        }
     }
 
     /// The events numbered `from` to `to`, each naming the one before it.
@@ -1291,6 +1456,7 @@ mod tests {
 
     fn document(events: Vec<Event>, before: Vec<TreeHash>) -> Document {
         Document {
+            format: Format,
             store: "flume_d1".into(),
             class: "FlumeStore".into(),
             events,
@@ -1698,6 +1864,7 @@ mod tests {
 
     fn timber(events: Vec<Event>, before: Vec<TreeHash>, heads: Vec<String>) -> Document {
         Document {
+            format: Format,
             store: "timber_d1".into(),
             class: "TimberStore".into(),
             heads,
@@ -2480,7 +2647,10 @@ mod tests {
 
     #[test]
     fn answer_unreadable_document_leaves_the_rest() {
-        let bad = ExportDocument::read("boom_d1.json", b"{\"store\": \"boom_d1\"}");
+        let bad = ExportDocument::read(
+            "boom_d1.json",
+            b"{\"format\": \"boomdrive-export/1\", \"store\": \"boom_d1\"}",
+        );
         let answer = verified(&[timber_export(), bad]);
         assert!(!answer.holds);
         let Err(SeamError::Unreadable(u)) = &answer.stores[0] else {
@@ -2488,7 +2658,10 @@ mod tests {
         };
         assert_eq!(u.what, "the export's document boom_d1.json");
         assert_eq!(u.source, Source::host("boom_d1.json"));
-        assert!(u.said.as_ref().unwrap().contains("missing field"), "{u:?}");
+        assert!(
+            u.said.as_ref().unwrap().contains("missing field `class`"),
+            "{u:?}"
+        );
         assert!(part(&answer, 1).holds);
         let json = serde_json::to_value(&answer).unwrap();
         assert_eq!(json["stores"][0]["error"]["kind"], "unreadable", "{json}");

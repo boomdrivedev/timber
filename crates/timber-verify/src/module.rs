@@ -164,7 +164,7 @@ mod tests {
 
     use super::*;
     use crate::events::{self as store, v1, v2};
-    use crate::export::{chain_of, Document, Event};
+    use crate::export::{chain_of, Document, Event, Format};
     use crate::profiles::signer::host_key::{pae, NAMESPACE};
 
     /// The moment of the check: 2026-12-03T12:34:56Z.
@@ -289,6 +289,7 @@ mod tests {
     /// each of `heads`' sizes signed by its seed, as its text.
     fn document(store: &str, class: &str, events: Vec<Event>, heads: &[(u64, [u8; 32])]) -> String {
         let mut document = Document {
+            format: Format,
             store: store.into(),
             class: class.into(),
             events,
