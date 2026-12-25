@@ -2786,7 +2786,8 @@ fn status_says_the_landing_was_read_as_last_fetched_and_shows_every_channel() {
 }
 
 /// `stable` requires two checks of the version `beta` holds: its line is
-/// followed by the version and each check's standing, `beta`'s by none,
+/// followed by the version and each check's standing, the missing one's
+/// with the command that asks for it, `beta`'s by none,
 /// and the JSON carries the same; read as last fetched, they are printed
 /// with when and the landing's words; and the exit is 0 each time.
 #[test]
@@ -2822,7 +2823,7 @@ fn status_prints_each_required_check_and_carries_it_in_its_json() {
         [
             format!("            checks required of 0.1.0 at {}:", host.head).as_str(),
             "              check cli:test-tools passed by forge",
-            "              check cli:test-e2e missing (counted from forge)",
+            "              check cli:test-e2e missing (counted from forge): timber qualify 0.1.0 --for stable",
         ],
         "{printed}"
     );
@@ -2848,6 +2849,7 @@ fn status_prints_each_required_check_and_carries_it_in_its_json() {
                 { "check": "cli:test-tools", "signers": ["forge"], "standing": "passed", "by": "forge", "envelope": pass },
                 { "check": "cli:test-e2e", "signers": ["forge"], "standing": "missing" },
             ],
+            "ask": "timber qualify 0.1.0 --for stable",
         }}),
         "{json}"
     );
@@ -3392,7 +3394,12 @@ fn check_required(check: &str) -> RequiredClaim {
 /// `check`'s result at the host's head itself, recorded there by `forge`;
 /// its envelope's digest.
 fn check_recorded(host: &Host, check: &str, outcome: Outcome) -> Digest {
-    let id = SignerId::new("forge");
+    check_recorded_by(host, "forge", check, outcome)
+}
+
+/// [`check_recorded`], recorded by `signer`.
+fn check_recorded_by(host: &Host, signer: &str, check: &str, outcome: Outcome) -> Digest {
+    let id = SignerId::new(signer);
     let theirs = timber_fakes::FakeSigner::new();
     theirs.hold(&id);
     let build = BuildId::new(format!("{check} on x86_64-linux"));
@@ -3458,15 +3465,18 @@ fn stable_requiring(component: Option<&str>, checks: &[&str]) -> Host {
 
 /// A move of `stable` to a version that lacks one check and failed another
 /// is refused in text and in JSON naming each, and the command that asks
-/// for the missing one, by the version alone where the repository declares
-/// no component; one whose checks not met all failed names no command; and
+/// for the missing one, naming no component where the repository declares
+/// none; one whose checks not met all failed names no command; and
 /// each exits 1.
 #[test]
 fn promote_names_each_check_missing_and_the_command() {
     let checks = ["cli:test-tools", "cli:test-e2e", "cli:test-perf"];
     for (component, command) in [
-        (Some("cli"), "`timber test cli@0.1.0 --for stable`"),
-        (None, "`timber test 0.1.0 --for stable`"),
+        (
+            Some("cli"),
+            "`timber qualify 0.1.0 --for stable --component cli`",
+        ),
+        (None, "`timber qualify 0.1.0 --for stable`"),
     ] {
         let host = stable_requiring(component, &checks);
         check_recorded(&host, "cli:test-tools", Outcome::Pass);
@@ -3511,11 +3521,171 @@ fn promote_names_each_check_missing_and_the_command() {
         printed.contains("check cli:test-perf failed by forge"),
         "{printed}"
     );
-    assert!(!printed.contains("timber test"), "{printed}");
+    assert!(!printed.contains("timber qualify"), "{printed}");
     assert!(
         printed.contains("a later version starts with no check passed"),
         "{printed}"
     );
+}
+
+// Requirement: The answer gives each check and what the landing said; a CI
+// job asks for no check; a landing that cannot run a check refuses
+
+const LOAD: &str = "shop:load-test";
+const ACCESSIBILITY: &str = "shop:accessibility";
+
+/// 0.1.0 of `shop` published, and its `live` requiring each of `checks`
+/// from `ci`.
+fn live_requiring(checks: &[&str]) -> Host {
+    let host = stable_requiring(Some("shop"), &[]);
+    let from_ci = |check: &&str| {
+        let mut required = check_required(check);
+        required.signers[0].id = SignerId::new("ci");
+        required.signers[0].verified_by = "ci's key".into();
+        required
+    };
+    host.fakes.policy.require(
+        Audience::Channel(ChannelId::new(
+            Some(ComponentName::new("shop")),
+            ChannelName::new("live"),
+        )),
+        Required::Channel {
+            claims: checks.iter().map(from_ci).collect(),
+            bound_to: None,
+            promoted_by: vec![],
+            approvers: Approvers::NoneNamed(vec![chuck()]),
+        },
+    );
+    host
+}
+
+/// `check` answered with `state` where the landing is asked for it.
+fn landing_says(host: &Host, check: &str, state: timber_seams::AskState) {
+    host.fakes.landing.asked(&Check::new(check), state);
+}
+
+#[test]
+fn timber_qualify_prints_each_check_and_what_the_landing_said() {
+    use timber_seams::AskState::{Running, Waiting};
+    let host = live_requiring(&["shop:unit", LOAD, ACCESSIBILITY]);
+    let pass = check_recorded_by(&host, "ci", "shop:unit", Outcome::Pass);
+    landing_says(&host, LOAD, Running);
+    let why = Some("no machine may run it now".to_string());
+    landing_says(&host, ACCESSIBILITY, Waiting { why });
+    let (code, printed) = host.run(&["qualify", "0.1.0", "--for", "live"]);
+    assert_eq!(code, 0, "{printed}");
+    let expected = [
+        format!("shop 0.1.0 at {} needs 3 checks for live", host.head),
+        "  shop:unit           passed by ci".into(),
+        "  shop:load-test      missing; asked of fake, running".into(),
+        "  shop:accessibility  missing; asked of fake, waiting: no machine may run it now".into(),
+        "drive local".into(),
+    ];
+    assert_eq!(printed.lines().collect::<Vec<_>>(), expected);
+
+    let (code, printed) = host.run(&["qualify", "0.1.0", "--for", "live", "--json"]);
+    assert_eq!(code, 0, "{printed}");
+    let printed: Value = serde_json::from_str(&printed).unwrap();
+    let by = json!({ "seam": "landing", "profile": "fake" });
+    assert_eq!(
+        printed,
+        json!({ "answer": "ok", "drive": "local", "value": {
+            "component": "shop",
+            "channel": "live",
+            "version": "0.1.0",
+            "revision": host.head,
+            "checks": [
+                { "check": "shop:unit", "signers": ["ci"], "standing": "passed", "by": "ci", "envelope": pass },
+                { "check": LOAD, "signers": ["ci"], "standing": "missing",
+                  "asked": { "by": by, "state": "running" } },
+                { "check": ACCESSIBILITY, "signers": ["ci"], "standing": "missing",
+                  "asked": { "by": by, "state": "waiting", "why": "no machine may run it now" } },
+            ],
+        }})
+    );
+}
+
+/// A failed check says that the version cannot meet it: with a version
+/// named the missing one is asked for beside it, and with `--due` nothing
+/// is; each exits 0.
+#[test]
+fn timber_qualify_prints_a_failure_as_one_the_version_cannot_meet() {
+    let host = live_requiring(&[LOAD, ACCESSIBILITY]);
+    check_recorded_by(&host, "ci", LOAD, Outcome::Fail);
+    let failed = "  shop:load-test      failed by ci; 0.1.0 cannot meet it";
+    for (which, missing) in [
+        (
+            "0.1.0",
+            "  shop:accessibility  missing; asked of fake, waiting",
+        ),
+        ("--due", "  shop:accessibility  missing"),
+    ] {
+        let (code, printed) = host.run(&["qualify", which, "--for", "live"]);
+        assert_eq!(code, 0, "{printed}");
+        let lines: Vec<&str> = printed.lines().collect();
+        assert_eq!(lines[1..3], [failed, missing], "{which}");
+    }
+}
+
+#[test]
+fn timber_qualify_prints_that_a_channel_requires_no_check() {
+    let host = live_requiring(&[]);
+    let (code, printed) = host.run(&["qualify", "0.1.0", "--for", "live"]);
+    assert_eq!(code, 0, "{printed}");
+    let says = format!(
+        "shop 0.1.0 at {}: live requires no check of a version",
+        host.head
+    );
+    assert_eq!(printed.lines().next(), Some(says.as_str()));
+}
+
+#[test]
+fn timber_qualify_prints_a_refusal_naming_each_check_and_exits_1() {
+    use timber_seams::NoAsk;
+    let host = live_requiring(&[LOAD, ACCESSIBILITY]);
+    let because = [
+        (NoAsk::CiJob, None),
+        (NoAsk::NoAct, None),
+        (NoAsk::Refused, Some("no task of it is shop:load-test")),
+    ];
+    for (because, said) in because {
+        host.fakes.landing.refuse_asks(because, said);
+        let (code, printed) = host.run(&["qualify", "0.1.0", "--for", "live"]);
+        assert_eq!(code, 1, "{printed}");
+        let revision = host.head.as_str();
+        for named in [LOAD, ACCESSIBILITY, revision, said.unwrap_or("fake")] {
+            assert!(printed.contains(named), "{named} is not in {printed}");
+        }
+        assert!(printed.contains(&because.to_string()), "{printed}");
+
+        let (code, printed) = host.run(&["qualify", "0.1.0", "--for", "live", "--json"]);
+        assert_eq!(code, 1, "{printed}");
+        let printed: Value = serde_json::from_str(&printed).unwrap();
+        let not_asked = &printed["refused"]["why"]["not_asked"];
+        assert_eq!(not_asked["because"], json!(because), "{printed}");
+        assert_eq!(not_asked["checks"], json!([LOAD, ACCESSIBILITY]));
+    }
+}
+
+/// Exactly one of a version and `--due`, and the channel, are the command
+/// line, and each wrong one exits 2 as clap ends it, naming what is wrong.
+#[test]
+fn timber_qualify_prints_what_is_wrong_with_its_command_line() {
+    for (args, named) in [
+        (vec!["--for", "live"], "--due"),
+        (
+            vec!["0.1.0", "--due", "--for", "live"],
+            "cannot be used with",
+        ),
+        (vec!["0.1.0"], "--for"),
+        (vec!["--due"], "--for"),
+    ] {
+        let refused = Cli::try_parse_from(["timber", "qualify"].into_iter().chain(args.clone()))
+            .expect_err("a wrong command line parsed");
+        assert_eq!(refused.exit_code(), 2, "{args:?}");
+        let words = refused.to_string();
+        assert!(words.contains(named), "{args:?}: {words}");
+    }
 }
 
 #[test]
