@@ -12,11 +12,34 @@ and Jira is the second tool that timber gives.
 
 | Name | Where | What it is |
 |---|---|---|
-| `jira` | `[integrations.jira]` | timber's own adapter for Jira Cloud |
-| `site` | `[integrations.jira]` | the address of the Jira site, `https://acme.atlassian.net` |
-| `jira_version` | the target of each release of `jira` | the adapter that makes a version in a Jira project |
-| `project` | `[integrations.jira.releases.<component>]` | the key of the Jira project, `SHOP` |
+| `jira` | `[integrations.jira]` | timber's own adapter for a Jira Cloud site |
+| `site` | `[integrations.jira]` | the address of the Jira site |
+| `jira_version` | the target of each release of `jira` | the adapter that keeps a version in a Jira project |
+| `project` | `[integrations.jira.releases.<component>]` | the key of the Jira project, such as `SHOP` |
 | `TIMBER_ISSUES` | the variables of a program that tells a tool | the issue keys that the version's commits name |
+| `note` | what runs, in the answer of `timber apply --json` | a line that says what the target did not do |
+
+`site`, `project`, version, released, fix version, issue and deployment are
+Jira's own words.
+
+## The settings
+
+```toml
+[integrations.jira]
+site        = "https://acme.atlassian.net"
+runs        = { ci = "github-actions" }   # what makes its releases
+deployments = true                        # tell Jira of each deploy
+credential  = "JIRA_DEPLOYS"              # <client id>:<client secret>
+
+[integrations.jira.releases.cli]
+channel    = "stable"
+project    = "SHOP"
+credential = "JIRA_VERSIONS"              # <email>:<API token>
+```
+
+Either half stands without the other: a repository that wants no deploys in
+Jira leaves out `deployments` and its `credential`, and one that wants no
+versions leaves out the release tables and `runs`.
 
 ## What Changes
 
@@ -29,11 +52,12 @@ and Jira is the second tool that timber gives.
   same issues.
 - A version whose commits name no issue is not sent, nor is a deploy of an
   installation with no address. The run says so.
-- Each adapter reads what Jira holds before it writes, so a second run changes
-  nothing.
+- A second run changes nothing. `jira_version` reads what Jira holds before it
+  writes. Jira lets the credential for deploys send and not read, so `jira`
+  names each deployment by the move that it deploys, and Jira keeps one for it.
 - A program that tells another tool gets the issue keys in `TIMBER_ISSUES`.
-- The tests run against a stand-in for Jira's service, and the guide says how a
-  repository turns Jira on.
+- The tests run against a stand-in made from the examples of Jira's
+  documentation, and the guide says how a repository turns Jira on.
 
 ## Capabilities
 
@@ -65,6 +89,8 @@ and Jira is the second tool that timber gives.
 - Code: `timber-seams`, `timber-verify` (the policy file's reading),
   `timber-core` (the issues, `apply`), `timber-fakes`, `timber-conformance`
   and `timber-command` (Jira's client, the target, the telling, the answer).
+- The registry's client and Jira's share one function that holds back an answer
+  which repeats a credential. What the registry's client says stays as it is.
 - timber sends requests to two places that it did not reach before, and only
   where a repository turns Jira on: the site that the policy names, and
   `api.atlassian.com`.

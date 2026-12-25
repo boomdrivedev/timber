@@ -29,7 +29,8 @@ Claims that bind this: the two that the proposal and the specs name,
 **Goals:**
 
 - One reading of a version's issues, which every target and tool is handed.
-- One client for Jira, which both adapters use and one stand-in answers.
+- One client for Jira, which both adapters use and one stand-in answers, and
+  one function for it and the registry's client that holds back a credential.
 - An apply that was cut off is finished by the next one.
 
 **Non-Goals:**
@@ -97,22 +98,50 @@ carried and never named.
 
 A client over `ureq` with no redirect followed, statuses read as answers, and
 an end for each request: 30 seconds for the target, and what is left of the
-minute for the telling. It knows the two hosts and no other address. In a test
-build it can be made over a stand-in, which it asks at
-`<base>/<host>/<path>`, so one loopback plays the site and
-`api.atlassian.com`, and a test sees which host was sent which key.
+minute for the telling. It knows the site and `api.atlassian.com`, and no other
+address. In a test build it can be made over a stand-in, which it asks at
+`<base>/<host>/<path>`, so one loopback plays both, and a test sees which host
+was sent which key.
 
-An answer other than the one expected is told by the request's own name, such
-as `the version cli-v1.2.0`, the status, and the words of `errorMessages`,
-`errors` or `message` on one line. The credential, each side of it, its
-base64 form and the token are taken out. An answer that holds one of them in
-another way is told by its status alone.
+It follows the registry's client. The body of an answer is private to it: a
+reader takes a type from it, and each word made of it goes through one
+function. That function is the registry's own today, inside
+`profiles/store/registry/client.rs`. Both clients need it, so it moves to
+`profiles/sent.rs`, which holds what a request was sent with, finds it in an
+answer as written or in its JSON with the escapes read, and gives the words
+said in its place. The function that names an address by its scheme, host, port
+and path moves with it. The registry's words do not change, and its tests stay
+where they are. What only a registry has, its challenge, its token's realm and
+its `Location`, stays with it.
 
-The stand-in, `profiles/jira/stand_in.rs`, holds projects, versions, issues,
-properties and deployments in memory. It answers as Atlassian's published
-descriptions of the two interfaces say, refuses a request with a field they do
-not name, and can fail the nth request, lose an answer, or answer a deployment
-late.
+What Jira was sent is the credential, each side of it, its base64 form and the
+token made with it. An answer other than the one expected is told by the
+request's own name, such as `the version cli-v1.2.0`, the status, and Jira's
+words from `errorMessages`, `errors` or `message` on one line, or by the status
+alone where it repeats one of them.
+
+The stand-in, `profiles/jira/stand_in.rs`, answers with the examples of Jira's
+documentation, kept as files that each name their page. The description of the
+deployments interface gives examples of its members and none of a whole
+answer, so that file is put together from them. An issue's example shows no fix
+version, so the stand-in takes the example of a version for it. It holds what it
+was sent, refuses a field that the documentation does not name, answers a read
+of a deployment 401, and can fail the nth request or lose an answer.
+
+#### Why no library
+
+| Crate | Last release | Versions | Deployments | What it lacks |
+|---|---|---|---|---|
+| `jira` | 0.6.0, 2026-12-22 | yes | yes | the sign-in by client credentials, and the address that goes with it: it asks `/rest/deployments/0.1`, which takes no such token |
+| `gouqi` | 0.20.0, 2025-10-21 | yes | no | deployments |
+| `jira_v3_openapi` | 1.6.1, 2026-02-09 | yes | no | deployments |
+
+`jira` covers both interfaces and is maintained, but its first release of this
+code is of 2026-09-30, and five more versions since each could break the last.
+Its deployments cannot be asked with the credential that a self-hosted tool
+has. Its errors hold the answer's body and the address, so each would need the
+function above around it. Nine requests with the client that timber has cost
+less than that. It is worth another look once it has that sign-in.
 
 ### 5. `jira_version` is a target in code
 
@@ -186,15 +215,24 @@ test of the core would see it.
 It lives in `profiles/tools/jira/`, picked where the adapter is `jira` and the
 repository defines none. `open` looks at the address and then at the issues
 before it asks for the key, and its refusal is the one line that the run says.
+The minute of a state, its tries, the words for a state never taken and those
+for a tool that still shows `started` are `Tried`'s, as for every tool. It
+needs none of the version's files, so it reads none.
 
 | What | Request |
 |---|---|
 | the site's cloud id, with no key | `GET https://<site>/_edge/tenant_info` |
 | a token, once for an apply, again after a 401 | `POST https://api.atlassian.com/oauth/token` |
-| the deployment held | `GET` by its three numbers below, under `/jira/deployments/0.1/cloud/{cloudId}` |
-| a state | `POST …/bulk` with one deployment |
+| a state | `POST https://api.atlassian.com/jira/deployments/0.1/cloud/{cloudId}/bulk` with one deployment |
 
-A deployment is known by three values:
+**It reads nothing back.** Jira's documentation says of this credential that
+the tool "doesn't have any read access to Jira Cloud", and that it is for
+sending alone. The interface has a read of one deployment, for an app that is
+installed in the site, which timber is not. So this departs from two accepted
+claims, `a-repository-turns-on-named-integrations-each-an-adapter-that-tells-a-tool-of-its-versions-and-deploys@9fecc35b2274`
+and `timber-meets-each-system-through-an-adapter@bf91dc200fd8`, which say that
+the tell of Jira reads what the tool holds before it writes. What they want of
+it, that a second run changes nothing, holds by how a deployment is named:
 
 - `pipelineId`: `timber-` and the hash of the drive, the component and the
   channel. Its name is `<component> <channel>`.
@@ -204,15 +242,19 @@ A deployment is known by three values:
 - `deploymentSequenceNumber`: the move's number in the channel's chain, which
   the core puts in `Deploy.number`. It grows with each move, so Jira orders a
   move back after the version that it left, and a second apply of one move
-  finds the first's deployment.
+  replaces the first's deployment.
 
-`updateSequenceNumber` is the time in milliseconds, or one above what Jira
-holds or this apply sent, where that is greater. Jira takes a deployment first
-and shows it later, so a read may miss the state that this apply sent. The
-telling therefore keeps what Jira accepted, and compares with both.
+Jira replaces a deployment of the same three only by a greater
+`updateSequenceNumber`. That is the time in milliseconds, or one above the last
+state's of this apply where that is greater. It is set once for a state and
+kept for each try.
 
-`failed` with no `started` leaves a deployment that Jira holds as successful:
-the version runs still.
+A `failed` that no `started` came before is not sent. Without a read timber
+cannot tell a move that never ran from one that runs, and the second would be
+shown as failed. The run says it once.
+
+`Failed` holds the closed `Failure`. The deployment's `description` is its line,
+and its `url` the address of the run, or the installation's where there is none.
 
 An answer that rejects the deployment, and names all of its issues as unknown,
 is final. The telling says so once through the binding's `says` and takes the
@@ -220,41 +262,95 @@ later states without a request. That is no failed try, so the minute of
 `deploy-telling` does not apply. Any other rejection is a failed try with
 Jira's words.
 
+*Instead:* read, and go on where Jira refuses. By the documentation every apply
+would make a request that is always refused, and a test would show a path that
+no site takes.
+
 *Instead:* the run's number or the time as the sequence number. A host has no
 run, and a second apply of one move would make a second deployment.
 
-### 9. The credentials
+### 9. Two interfaces, two sign-ins
 
-One entry of the place for each, `<id>:<secret>`, as the claim says. The two
-are not one: the interface for versions takes a person's or a service
-account's API token, and the one for deploys an OAuth credential of the site,
-made under its settings for apps. Both are split at the first `:`.
+| | Versions of a project | Deployments |
+|---|---|---|
+| Interface | the platform's REST API, version 3 | the Deployments API, version 0.1 |
+| `credential` | `<email>:<API token>` | `<client id>:<client secret>` |
+| Sign-in | basic, with each request | client credentials of OAuth 2.0, for a token of 15 minutes |
+| Who makes it | the account that timber writes as, in its Atlassian account's settings | an administrator of the site: Settings, Marketplace apps, OAuth credentials, Create credentials, with an app name, a base URL and a logo |
+| May do at least | browse and administer the project, and edit its issues; a token with scopes: `read:jira-work`, `write:jira-work`, `manage:jira-project` | the permission for deployments, and none for builds or development information |
+| Ends | after a year at most, by a day that its maker sets | the documentation names no end |
+
+Each can be asked with `site`, `project` and `credential`, the settings that
+the accepted rule names. The cloud id that both addresses at
+`api.atlassian.com` need is read from the site, with no key.
+
+A token with no scopes works at the site. One with scopes, which Atlassian
+recommends and which is the only kind of a service account, works at
+`https://api.atlassian.com/ex/jira/{cloudId}` alone, and the site answers it
+401. So the target asks the site first, and there after a 401. One more setting
+would say what timber can find out. The scopes above are by the kind of act and
+hold for each project that the account can reach, so an account that
+administers one project alone is the narrower bound.
+
+An OAuth credential of a service account, or of an app of the developer's
+console, is not the one for deployments: Jira refuses it.
+
+Read on 2026-12-25:
+[versions](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-project-versions/),
+[deployments](https://developer.atlassian.com/cloud/jira/software/rest/api-group-deployments/),
+[the sign-in of self-hosted tools](https://developer.atlassian.com/cloud/jira/software/integrate-jsw-cloud-with-onpremises-tools/),
+[OAuth credentials](https://support.atlassian.com/jira-cloud-administration/docs/integrate-with-self-hosted-tools-using-oauth/),
+[API tokens](https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/) and
+[those of service accounts](https://support.atlassian.com/user-management/docs/manage-api-tokens-for-service-accounts/).
+Both interfaces were read in the OpenAPI descriptions that Atlassian publishes.
 
 ### 10. How it is tested
 
 Each requirement has a unit test over the stand-in or the core's fakes. One
 test of the library's call for `timber apply` binds both adapters to one
 stand-in and runs a release, a deploy, a second run and a move back. The binary
-tier gets none, since the binary reaches Jira's own addresses alone.
+tier gets none, since the binary reaches Jira's own addresses alone. No test
+asks a real site.
+
+In the commands, only `commands/apply.rs` changes, by the line of the note.
+`render.rs` stays as it is.
+
+## What only a person can try
+
+It needs a Jira Cloud site, a project `SHOP` with the issue `SHOP-1`, a version
+of the component `cli` whose commit names `SHOP-1`, an installation `site/production` with an
+`address`, the settings that the proposal shows, and the two credentials in the
+places of `cli/jira` and `site/production`, which `timber init` asks for.
+
+| Command | What Jira then shows |
+|---|---|
+| `timber apply jira --component cli` | the version `cli-v…` released, and it as a fix version of `SHOP-1` |
+| the same again | nothing new, and the run applies nothing |
+| `timber apply production --component site` | one deployment on `SHOP-1`, first in progress and then successful |
+| `timber promote` of `cli` to the version before, and the first command again | the newer version unreleased |
+
+It shows what no stand-in can: that Jira takes both credentials with no more
+rights than decision 9 names, and shows a deployment whose address is on
+another host than the credential's base URL.
 
 ## Risks / Trade-offs
 
-- [The stand-in is made from Atlassian's published descriptions, and no test
-  asks Jira itself] → The words of a refusal name the request and its status,
-  so a difference shows at the first real run, which changes no deploy. The
-  guide names this. A live check is out of scope in the proposal.
-- [The published description lets an OAuth credential read deployments, by the
-  scope `read:deployment-info:jira`. An administrator may make one without it]
-  → The read answers 403, the run names it, and the guide says which
-  permissions to give.
+- [No test asks Jira itself] → A refusal is told by the request's name and its
+  status, so a difference shows at the first real run, which changes no deploy.
+  The heading above says what to try.
+- [A machine whose clock is behind the one that deployed the same move before
+  sends a lower number, and Jira keeps the older state] → It ends with the next
+  move, whose deployment is another. Nothing that runs depends on it.
+- [An API token expires within a year] → The apply names the credential, 401 and
+  that a token expires. The guide says it too.
 - [`jira_version` needs an account that may administer the project, since Jira
-  asks that of whoever makes a version] → The guide says to use a service
-  account that administers that project alone.
+  asks that of whoever makes a version] → The guide says to use an account of its
+  own that administers that project alone.
 - [A project whose issues have no field for fix versions refuses the edit] →
   The apply fails with Jira's words, before the version is released.
 - [A channel that skips a version never ties the issues of the skipped one,
-  since a version's commits begin at the last release] → That is what the
-  brief and the claim say. The deploys of a later version name its own issues.
+  since a version's commits begin at the last release] → The accepted rule ties a
+  version to its own commits.
 - [Two repositories with one tag, `v1.2.0`, collide in one project] → The apply
   is refused naming the other. A component's `prefix` makes the names differ.
 - [A person who deletes timber's line from a version] → The next apply of that

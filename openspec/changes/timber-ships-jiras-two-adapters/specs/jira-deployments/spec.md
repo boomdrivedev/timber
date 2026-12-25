@@ -32,20 +32,30 @@ has none.
 ### Requirement: The deployment's state follows the deploy
 
 The deployment SHALL be `in_progress` once the deploy started, `successful`
-once it succeeded, and `failed`, with the line that every tool is told, once
-it failed. That line SHALL be the only word of a failure that Jira is told. An
-apply that failed before it started SHALL change no deployment that Jira holds
-as successful.
+once it succeeded, and `failed` once it failed, with timber's own line of why
+and the address of the run. Jira SHALL be told no other word of a failure, and
+none of a program's (`deploy-telling`).
 
 #### Scenario: A deploy that fails
 
 - **WHEN** the target's apply exits 3
 - **THEN** the deployment is `failed` with `the target's apply ended with exit code 3 (site/production)`, and no request holds a word of the target's
 
-#### Scenario: Refused before it started
+#### Scenario: The end alone not taken
 
-- **WHEN** Jira holds the move's deployment as successful, and a new apply of it is told as failed with no `started`
-- **THEN** the deployment stays successful
+- **WHEN** Jira takes `in_progress`, and answers 503 for a minute to how the deploy ended
+- **THEN** the run names `jira`, the state and 503, and says that `jira` still shows the deploy as started
+
+### Requirement: A deploy that never started is not in Jira
+
+Jira SHALL be told nothing of an apply that failed before its deploy started,
+and the run SHALL say so once. timber cannot read which deployment Jira holds,
+and the version of that move may run already.
+
+#### Scenario: A key of the deploy is missing
+
+- **WHEN** an apply is told as failed with no `started`
+- **THEN** Jira is sent nothing, a deployment of that move that Jira shows as successful stays so, and the run says that Jira was not told since the deploy did not start
 
 ### Requirement: Jira shows what kind of installation it is by its name
 
@@ -58,22 +68,28 @@ shown by its own name.
 - **WHEN** `1.2.0` is deployed to `site/production` and to `site/eu-west`
 - **THEN** Jira holds the first as production and the second as unmapped, named `site/eu-west`
 
-### Requirement: Jira is read before it is told
+### Requirement: A state that is told twice changes nothing
 
-Before it tells a state, timber SHALL read the deployment that Jira holds for
-that move and installation, and SHALL send nothing where Jira holds that state
-of that version already. What it sends SHALL be numbered above what Jira
-holds, so Jira keeps the newer.
+timber SHALL name a deployment by its installation, its channel and its move,
+so Jira keeps one for each, and SHALL number each state of it above the one
+before. A state that is sent again, since its answer did not arrive, SHALL
+have the number that it had, so Jira leaves what it holds. timber SHALL read
+nothing back, since Jira gives the credential no read.
 
 #### Scenario: An answer lost on the way
 
 - **WHEN** Jira takes `successful`, the answer does not arrive, and timber tries again
-- **THEN** the second try finds the state, sends nothing, and the state counts as told
+- **THEN** Jira is sent the same deployment with the same number, holds one, and the state counts as told
 
 #### Scenario: Applied again
 
 - **WHEN** the installation runs the version already, with its report recorded
 - **THEN** Jira is asked nothing
+
+#### Scenario: A report made again
+
+- **WHEN** an apply finds the version running and signs a report that was missing
+- **THEN** Jira is told `successful` for the deployment of that move, and shows no second one
 
 ### Requirement: A deploy with no address is not told to Jira
 
@@ -127,12 +143,12 @@ Where the version has more than 500 issues, Jira SHALL be told of the first
 
 ### Requirement: Jira is told with the site's own OAuth credential
 
-The key SHALL be `<client id>:<client secret>` of an OAuth credential that the
-site's administrator made, one entry of the installation's place, wherever the
-deploy runs, a job of GitHub Actions among them. timber SHALL send it to
-`https://api.atlassian.com` alone, for a token of a short life, and SHALL send
-the policy's site no key. One of another form SHALL stop the telling with
-nothing sent, naming the form.
+The key SHALL be `<client id>:<client secret>` of an OAuth credential of the
+site's, one entry of the installation's place, wherever the deploy runs. timber
+SHALL send it to `https://api.atlassian.com` alone, for a token of a short
+life, and SHALL send the policy's site no key. One of another form SHALL stop
+the telling with nothing sent, naming the form. No line of the run SHALL hold
+the key, a side of it or the token (`jira-version-target`).
 
 #### Scenario: In a job
 

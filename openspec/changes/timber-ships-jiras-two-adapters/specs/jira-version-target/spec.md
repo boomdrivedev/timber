@@ -32,27 +32,51 @@ three that the target reads, and never the key's value
 
 ### Requirement: One credential holds the account and its token
 
-The credential SHALL be `<email>:<API token>`, one entry of the
-installation's place, and timber SHALL send it to the table's site alone. One
-with no `:`, or with nothing on a side of it, SHALL stop the apply with
-nothing sent, naming the credential and the form. No answer SHALL hold the
-credential, either side of it, or the form that a request carries it in
-(`no-tool-repeats-a-secret-or-a-private-name@05fee066a88b`).
+The credential SHALL be `<email>:<API token>`, one entry of the installation's
+place. timber SHALL send it to the table's site, and where the site answers
+401, as it does to a token with scopes, to
+`https://api.atlassian.com/ex/jira/<cloud id>`, and nowhere else. One with no
+`:`, or with nothing on a side of it, SHALL stop the apply with nothing sent,
+naming the credential and the form.
 
 #### Scenario: A token alone
 
 - **WHEN** the place holds a token with no `:` for `JIRA_VERSIONS`
 - **THEN** the apply is unreadable naming `JIRA_VERSIONS` and `<email>:<API token>`, and Jira is asked nothing
 
-#### Scenario: Jira repeats the key
+#### Scenario: A token with scopes
 
-- **WHEN** Jira answers 401 with words that hold the token
-- **THEN** the apply's answer names the status and holds neither the token nor the email
+- **WHEN** the site answers the first request 401, and `api.atlassian.com` takes the same credential for that site
+- **THEN** the apply goes on there, and the site is sent the credential once
+
+#### Scenario: A token that has expired
+
+- **WHEN** both answer 401
+- **THEN** the apply is unreadable naming `JIRA_VERSIONS`, 401 and that an API token expires, with nothing written
 
 #### Scenario: Jira answers with another address
 
 - **WHEN** the site answers a request with a redirect to another host
 - **THEN** the apply stops naming the status, and that host is sent nothing
+
+### Requirement: No answer of Jira's shows a credential
+
+No answer, error or line of the run SHALL hold a credential, either side of
+it, a token made with it, or the form that a request carries it in. An answer
+of Jira's that repeats one of them, as written or in its JSON with the escapes
+read, SHALL be told by its status alone. An address SHALL be named by its
+scheme, host, port and path alone
+(`no-tool-repeats-a-secret-or-a-private-name@05fee066a88b`).
+
+#### Scenario: Jira repeats the key
+
+- **WHEN** Jira answers 400 with words that hold the token, plain or in JSON's escapes
+- **THEN** the apply's answer names the request and the status, says that the answer's text is not shown, and holds neither the token nor the email
+
+#### Scenario: Jira's own words
+
+- **WHEN** Jira answers 400 with `Field 'fixVersions' cannot be set`, and repeats nothing that it was sent
+- **THEN** the apply's answer holds those words
 
 ### Requirement: Each version that the channel takes is a released version in Jira
 
