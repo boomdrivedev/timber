@@ -59,7 +59,9 @@ not judged here, and none of timber's adapters has a length of time.
 - One place that knows a renamed key, for the refusal, for `timber check`
   and for an older revision alike.
 - No reader of a length of time in timber.
-- No older revision that reads today stops reading.
+- A key by the name it had reads, at an older revision and in a followed
+  publisher's policy, as the timber that landed it read it.
+- `timber check` passes no file that the policy in force would refuse.
 
 **Non-Goals:**
 
@@ -102,7 +104,9 @@ how a value is written anew. `CHANNEL` holds `bound_to`, and `CACHE` holds
 Where the old value has no meaning, such as `keep_days = -1`, the words end
 `write expire_after in its place, a whole number and one unit such as "30d"`.
 A `bound_to` that is no text ends `write promotes_from in its place, the name
-of a channel`.
+of a channel`. The walk leaves these words in the place of such a value, and
+the table's reader refuses it by them, so `timber check` tells it once and an
+older revision is unreadable by the same words.
 
 The walk's findings are one list, so a file's renamed and unknown keys are
 in one answer in force, and one refusal each in `timber check`
@@ -111,11 +115,21 @@ revision's, so it reads the renamed keys and hides no other refusal.
 `Parsed.unknown`, from which `unknown_keys` answers, never holds a renamed
 key: none was left out.
 
-`[acceptance]` and `[layout]` refuse `promotes_from` as they refuse
-`bound_to`, each by the key written: `[acceptance] names promotes_from, and
-only a channel promotes from another`. The words for `bound_to` stay, since
-telling a person to write `promotes_from` there would be refused next. In
-`[upstream]` both are unknown keys.
+In force `[acceptance]` and `[layout]` refuse both names, each by the key
+written: `[acceptance] names promotes_from, and only a channel promotes from
+another`. The words for `bound_to` stay, since telling a person to write
+`promotes_from` there would be refused next. The walk finds both
+(`channels_alone` of `Keys`), so one answer, and one run of `timber check`,
+names both, whatever else of the table does not read. At an older revision
+`promotes_from` there is a key that its timber did not know, left out and
+named, and `bound_to` is refused, as its timber refused it. In `[upstream]`
+both are unknown keys.
+
+`timber check` reads each part that the policy in force would refuse, and not
+only what an apply reads: `InCheckout.beside` holds what is refused of the
+layout, the upstream packages, each channel and the keeping time. One test
+runs the check over every file of `policy/wrong` and holds it to the words of
+the policy in force.
 
 ### 3. An older revision reads both names
 
@@ -128,9 +142,24 @@ bound to no channel, and take a version that `beta` never held. So the walk
 reads it as written. The newest-format rule has this exception for what is
 signed.
 
-Where a table names both, the old name wins, since the timber of that
-revision read it and passed over the other. No file with both is ever in
-force under this change.
+Where a table names both, the old name counts, since the timber of that
+revision read it and passed over the other, and the new name is answered as
+left out. No file with both is ever in force under this change.
+
+A table of an older revision that names `promotes_from` or `expire_after`
+alone is read by it, though a timber before this change left the key out: a
+revision that lands under this timber is an older one tomorrow, and the
+reader cannot tell the two apart. None of the 802 landed policies of our
+repositories, counted on 2026-12-25, holds either key.
+
+**A followed publisher's policy** is a third way of asking,
+`Parsed::followed`. The file is the publisher's, so no follower can mend it,
+and it is in force there under the publisher's timber. A renamed key is read
+as made, so the channel binds as the publisher's timber binds it. Each other
+key found refuses it, as in force. A new name beside the old one is such a
+key: a timber of before does not know it, and this one refuses the pair, so
+no publisher whose timber judges keys has such a file in force, and a
+follower counts no move that the publisher refuses.
 
 `keep_days` is read as that many days. It takes a whole number from 0 to
 `u32::MAX`, as today, and any other value stays unreadable, naming
@@ -163,7 +192,11 @@ it takes that one.
 - `SoakTime::parse` calls it with `min(1s)`, and `AccessTime::parse` with
   `min(1m).max(1h)`. Each keeps the text as written.
 - A time from `1m` to `1h` that is not whole minutes is refused by timber:
-  `90s is not in whole minutes: write 1m or 2m`. `AccessTime::minutes`
+  `90s is not in whole minutes: write 1m or 2m`. So is each text whose one
+  form weir's reader gives in such seconds, as `1m30s` and `090s` in the same
+  words, and `90` in `has no unit, and an access is in whole minutes: write
+  1m or 2m`. One property writes what each refusal of an access and of a soak
+  time says, and reads it again. `AccessTime::minutes`
   answers whole minutes, and a yes must never grant more or less than was
   written.
 - `BadSoakTime` and `AccessRefusal` carry weir's words. The table and the

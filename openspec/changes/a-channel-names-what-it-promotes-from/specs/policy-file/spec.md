@@ -41,9 +41,10 @@ does not know
 
 Asked for the policy of an older revision, the profile SHALL read a key
 by the name it had as the new key, with the meaning it had: `bound_to` as
-`promotes_from`, and `keep_days` as that many days. The key SHALL NOT be
-among the keys left out. Where a table names both, the profile SHALL read
-the name it had, as the timber of that revision did.
+`promotes_from`, and `keep_days` as that many days, and never as a key left
+out. Where a table names both, the name it had SHALL count, as it did for
+the timber of that revision, and the new name SHALL be answered as left
+out. A table that names the new key alone SHALL be read by it.
 
 #### Scenario: A binding at an older revision
 
@@ -54,6 +55,16 @@ the name it had, as the timber of that revision did.
 
 - **WHEN** the policy of an older revision is asked, whose `[channels.beta]` names `bound_to = "edge"`, and the fragment's `beta` is auto and bound to no channel
 - **THEN** `beta` is listed auto and bound to `edge`
+
+#### Scenario: Both names at an older revision
+
+- **WHEN** the policy of an older revision is asked, whose `[channels.stable]` names `bound_to = "edge"` and `promotes_from = "beta"`
+- **THEN** `stable` is bound to `edge`, and `promotes_from` of `[channels.stable]` is answered as left out
+
+#### Scenario: The new name at an older revision
+
+- **WHEN** the policy of an older revision is asked, whose `[channels.stable]` names `promotes_from = "edge"` alone
+- **THEN** `stable` is bound to `edge`, and no key is answered as left out
 
 #### Scenario: A keeping time at an older revision
 
@@ -75,6 +86,34 @@ form that was right is right still.
 
 - **WHEN** the policy of an older revision is asked, whose soak times are `"30m"`, `"48h"` and `"2d"` and whose access is `"60m"`
 - **THEN** they are answered as written, 1800, 172800 and 172800 seconds and sixty minutes
+
+### Requirement: What the refusal of a length of time says to write is taken
+
+Each value that the refusal of a `soak_time` or of an `access` tells a
+person to write SHALL be one that the same key takes
+(`a-length-of-time-is-a-whole-number-and-one-unit`).
+
+#### Scenario: Each value told
+
+- **WHEN** a `soak_time` or an `access` is refused, and each value that the refusal gives to write is written in its place
+- **THEN** each reads
+
+### Requirement: Acceptance and the layout name no channel's binding
+
+`[acceptance]` and `[layout]` in force SHALL be refused for `promotes_from`
+and for `bound_to`, each by the key written. At an older revision
+`promotes_from` there SHALL be left out and named, as a key that the timber
+of that revision did not know.
+
+#### Scenario: Acceptance naming both
+
+- **WHEN** `[acceptance]` in force names `promotes_from` and `bound_to`
+- **THEN** one answer names both keys
+
+#### Scenario: Acceptance naming a channel at an older revision
+
+- **WHEN** the policy of an older revision is asked, whose `[acceptance]` or `[layout]` names `promotes_from = "beta"`
+- **THEN** its claims are answered as though the key were not written, and the key is answered as left out
 
 ## MODIFIED Requirements
 
@@ -100,7 +139,7 @@ claims in the order the verdict reads them, each with its `kind`, its
 
 #### Scenario: Acceptance naming a channel
 
-- **WHEN** `[acceptance]` names `promotes_from`, and again where it names `bound_to`
+- **WHEN** `[acceptance]` or `[layout]` in force names `promotes_from`, and again where it names `bound_to`
 - **THEN** each answer is unreadable, naming the file, the table and the key, and saying that only a channel promotes from another or is bound to one
 
 #### Scenario: A signer no table names
@@ -461,6 +500,11 @@ hour.
 
 - **WHEN** `[installations.prod.agents]` names `policy = "manual"` and `access = "90s"`
 - **THEN** the channels and the installations are unreadable naming `[installations.prod.agents]`, `access` and `90s`, saying that an access is in whole minutes, with `1m` or `2m` to write
+
+#### Scenario: A text that means seconds that are not whole minutes
+
+- **WHEN** `[installations.prod.agents]` names `policy = "manual"` and `access = "1m30s"`, or `access = 90`
+- **THEN** the channels and the installations are unreadable naming `access` and what was written, with `1m` or `2m` to write
 
 ### Requirement: A key that timber does not know makes the policy in force unreadable
 

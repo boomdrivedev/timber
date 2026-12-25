@@ -60,6 +60,22 @@ first, and correct the design where the code has moved.
 - [x] 4.14 Mend what the lint names in the core after this group. Verify with `sluice exec main -- moon run core:lint`.
 - [x] 4.15 Mend what the lint names in the binary's crate after this group. Verify with `sluice exec main -- moon run command:lint`.
 
+## 5. A followed policy, an older revision and the check
+
+- [x] 5.1 In `crates/timber-verify/src/policy/mod.rs` and `followed/policy.rs`, let a followed policy read a renamed key as made and refuse each other key found (design 3). Test in `followed/judged/tests.rs`, with names that begin `renamed_key_of_a_followed_policy_`: a bound channel's move that counts, and one refused for want of the bound channel's; an unknown key, and the new name beside the old one. Verify with `sluice exec main -- moon run verify:test-files -- --lib renamed_key_of_a_followed_policy_`.
+- [x] 5.2 Keep main's own files of `a-bound-channels-move`, byte for byte, as `crates/timber-verify/tests/channels/a-channel-bound-by-the-old-name/`, a case that `followed_channels` holds and never writes, and test that it alone names `bound_to`. Verify with `sluice exec main -- moon run command:test-files -- --test profiles followed_channels::`.
+- [x] 5.3 Verify that each example channel answers as written, the kept one among them: `sluice exec main -- moon run verify:test-files -- --test verify channels::`.
+- [x] 5.4 In `crates/timber-verify/src/policy/keys.rs` and `mod.rs`, refuse `promotes_from` and `bound_to` of `[acceptance]` and `[layout]` in force in one answer, and leave `promotes_from` there out of an older revision and name it; where a table of an older revision names both names of a key, answer the new one as left out; and leave the words of a renamed key's refusal in place of a value with no meaning (design 2, 3). Verify with `sluice exec main -- moon run verify:test-files -- --lib renamed_key_`.
+- [x] 5.5 Test the same of `keep_days`. Verify with `sluice exec main -- moon run verify:test-files -- --lib policy::tests::length_of_time_`.
+- [x] 5.6 Add the cases `layout-naming-both-bindings.toml` and `a-channel-bound-to-a-number.toml` to `crates/timber-verify/src/policy/wrong/`, and write the snapshots whose words change, reading each. Verify with `sluice exec main -- moon run verify:test-files -- --lib policy::tests::each_wrong_policy_file_answers_as_its_snapshot`.
+- [x] 5.7 Let `timber check` refuse what the policy in force would refuse and no apply reads (design 2). Test in `crates/timber-command/src/commands/check.rs` that each file of `policy/wrong` that is refused in force is refused by the check in the same words; that `[acceptance]` and `[layout]` tell each name once; and that `bound_to = 3` and `keep_days = -1` are told once. Verify with `sluice exec main -- moon run command:test-files -- --lib commands::check::tests::`.
+- [x] 5.8 In `crates/timber-seams/src/policy.rs`, tell a text that means seconds of no whole minute what to write in whole minutes (design 5), and test over many texts that what the refusal of an access or of a soak time says to write is taken. Verify with `sluice exec main -- moon run seams:test-files -- --lib policy::tests::length_of_time_`.
+- [x] 5.9 In `crates/timber-command/src/render.rs`, put the doc comment of `unknown_key_answer_is_a_line_for_each_key_and_none_for_none` over its test. Verify with `sluice exec main -- moon run command:test-files -- --lib render::tests::`.
+- [x] 5.10 In `self-hosting.mdx` at "The check of the policy", say what the check reads beside what an apply reads, and that a followed publisher's file still reads. Verify with `sluice exec main -- moon run site:build`.
+- [x] 5.11 Mend what the lint names in the seams after this group. Verify with `sluice exec main -- moon run seams:lint`.
+- [x] 5.12 Mend what the lint names in the parser after this group. Verify with `sluice exec main -- moon run verify:lint`.
+- [x] 5.13 Mend what the lint names in the binary's crate after this group. Verify with `sluice exec main -- moon run command:lint`.
+
 ## Workflow follow-up
 
 - The planner places the landing of `boomdrivedev/staging-lib` that changes

@@ -43,6 +43,11 @@ form. Both have to settle while no outside account holds a file.
   each other refusal.
 - **An older revision reads as it was written**: `bound_to`, `keep_days`,
   and each `soak_time` and `access` that timber read before.
+- **A followed publisher's policy that names `bound_to` or `keep_days`
+  reads**, since a follower cannot mend it.
+- **`timber check` refuses each file that the policy in force would refuse**,
+  in the same words, a layout and a channel that no installation follows
+  among them.
 - **BREAKING: the JSON of a keeping time is `seconds`**, and its text is
   such as `30d`.
 
@@ -69,7 +74,9 @@ None.
 - `policy-file`: `promotes_from`, `expire_after`, the form of `soak_time`
   and `access`, the refusal of a renamed key, and its reading at an older
   revision.
-- `policy-check`: `timber check` names every renamed key at once.
+- `policy-check`: `timber check` names every renamed key at once, and
+  passes no policy that would be refused in force.
+- `followed-moves`: a followed policy reads a renamed key as made.
 - `channel-movement`: a channel's table names `promotes_from`.
 - `policy-moves`: the same, in the tables that its scenarios write.
 - `cache-keeping`: the keeping time is `expire_after`.
