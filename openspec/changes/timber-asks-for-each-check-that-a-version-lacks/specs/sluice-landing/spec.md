@@ -11,8 +11,8 @@ repository does not hold SHALL be absent, with no run.
 
 #### Scenario: Two checks
 
-- **WHEN** `cli:test-tools` and `cli:test-e2e` are asked for at `4f1c9ae` of `main`
-- **THEN** sluice runs once, as `sluice check <the whole commit> --check cli:test-tools --check cli:test-e2e --branch main --json`
+- **WHEN** `shop:load-test` and `shop:accessibility` are asked for at `4f1c9ae` of `main`
+- **THEN** sluice runs once, as `sluice check <the whole commit> --check shop:load-test --check shop:accessibility --branch main --json`
 
 #### Scenario: A revision not held
 
@@ -50,8 +50,8 @@ sluice too old to have `sluice check` among them (58, 59).
 
 #### Scenario: A name that no task has
 
-- **WHEN** sluice exits 2 printing an error document of the kind `refused`, its message `no task of 4f1c9ae has cli:soak`
-- **THEN** the ask is refused naming `cli:soak`, with that message
+- **WHEN** sluice exits 2 printing an error document of the kind `refused`, its message `no task of 4f1c9ae has shop:scan`
+- **THEN** the ask is refused naming `shop:scan`, with that message
 
 #### Scenario: An older sluice
 
@@ -71,5 +71,5 @@ and SHALL not run sluice.
 
 #### Scenario: No remote bound
 
-- **WHEN** the landing is bound to sluice with no remote, and `cli:test-e2e` is asked for
-- **THEN** it is refused naming `cli:test-e2e`, and sluice is not run
+- **WHEN** the landing is bound to sluice with no remote, and `shop:accessibility` is asked for
+- **THEN** it is refused naming `shop:accessibility`, and sluice is not run

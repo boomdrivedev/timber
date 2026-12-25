@@ -12,8 +12,8 @@ SHALL be no verdict, and SHALL change no answer of checks-at.
 
 #### Scenario: Two checks asked for
 
-- **WHEN** `cli:test-tools` and `cli:test-e2e` are asked for, the first starts and no machine may run the second
-- **THEN** the answer gives `cli:test-tools` running and `cli:test-e2e` waiting with why, in that order
+- **WHEN** `shop:load-test` and `shop:accessibility` are asked for, the first starts and no machine may run the second
+- **THEN** the answer gives `shop:load-test` running and `shop:accessibility` waiting with why, in that order
 
 #### Scenario: An answer is no result
 
@@ -36,5 +36,5 @@ refused (58, 59).
 
 #### Scenario: The landing's own refusal
 
-- **WHEN** the landing refuses with the words `no task of 4f1c9ae has cli:soak`
-- **THEN** the refusal names `cli:soak` and carries those words
+- **WHEN** the landing refuses with the words `no task of 4f1c9ae has shop:scan`
+- **THEN** the refusal names `shop:scan` and carries those words

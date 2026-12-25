@@ -5,14 +5,14 @@
 ### Requirement: Status gives the command for a missing check
 
 Where a required check is missing, status SHALL answer with the channel's
-checks the command that asks for it, `timber test <component>@<version>
---for <channel>`, the version alone for the one component of a repository
-that declares none. Where none is missing, it SHALL answer no command.
+checks the command that asks for it, `timber qualify <version> --for
+<channel>`, with `--component <name>` where the channel names a component.
+Where none is missing, it SHALL answer no command.
 
 #### Scenario: A declared component
 
-- **WHEN** `stable` of `cli` requires `cli:test-e2e`, which is missing of `0.42.0`
-- **THEN** its checks carry `timber test cli@0.42.0 --for stable`
+- **WHEN** `live` of `shop` requires `shop:accessibility`, which is missing of `2.4.0`
+- **THEN** its checks carry `timber qualify 2.4.0 --for live --component shop`
 
 #### Scenario: Failed alone
 
@@ -26,8 +26,36 @@ not say that a check runs or waits, and SHALL ask the landing to run none.
 
 #### Scenario: A check that was asked for
 
-- **WHEN** `timber test` asked for `cli:test-e2e`, which now runs, and status is asked
-- **THEN** it shows `cli:test-e2e` missing with the command, says nothing of a run, and the landing is asked for its results alone
+- **WHEN** `timber qualify` asked for `shop:accessibility`, which now runs, and status is asked
+- **THEN** it shows `shop:accessibility` missing with the command, says nothing of a run, and the landing is asked for its results alone
+
+### Requirement: Status counts a move's results only where the move counts
+
+Status SHALL count the results that a channel's newest move names only
+where that move counts by its signature, its run and its place in the
+chain, as an apply checks them by the same code. The results of any other
+move SHALL be judged as if no move had named them. Status SHALL ask no
+version's store for this (`offering-is-never-trusting`).
+
+#### Scenario: A forged move beside a failure
+
+- **WHEN** `ci` passed `shop:load-test` at the revision of `2.4.0` and then failed it there, and `live`'s newest move, to `2.4.0`, names that pass and is signed by one the policy names for no move
+- **THEN** status shows `shop:load-test` failed by `ci`, and an apply refuses the move
+
+#### Scenario: A forged move that names an expired signer's pass
+
+- **WHEN** `ci`'s identity has expired, and `live`'s newest move names its pass of `shop:load-test` and is signed by one the policy names for no move
+- **THEN** status shows `shop:load-test` missing
+
+#### Scenario: A move that counts
+
+- **WHEN** a member whom the policy lets sign it moved `live` to `2.4.0` naming the pass, and `ci` then failed the check there
+- **THEN** status shows `shop:load-test` passed by `ci`
+
+#### Scenario: A move whose signature cannot be told
+
+- **WHEN** the signer seam cannot read what it tells the move's signature by
+- **THEN** `live`'s checks are unreadable with its words, and the rest of status is answered
 
 ## MODIFIED Requirements
 
@@ -41,5 +69,5 @@ command as `ask`, and no `checks` for a channel that requires none (57).
 
 #### Scenario: As text and as JSON
 
-- **WHEN** `timber status` is asked as text and with `--json`, and `stable` requires `cli:test-tools`, passed by `forge`, and `cli:test-e2e`, missing, of `0.42.0`
-- **THEN** the text prints under `stable`'s line `0.42.0`, `cli:test-tools` passed by `forge` and `cli:test-e2e` missing with `timber test cli@0.42.0 --for stable`, the JSON's `checks` carries the same, and `beta` prints and carries none
+- **WHEN** `timber status` is asked as text and with `--json`, and `live` of `shop` requires `shop:load-test`, passed by `ci`, and `shop:accessibility`, missing, of `2.4.0`
+- **THEN** the text prints under `live`'s line `2.4.0`, `shop:load-test` passed by `ci` and `shop:accessibility` missing with `timber qualify 2.4.0 --for live --component shop`, the JSON's `checks` carries the same, and `beta` prints and carries none

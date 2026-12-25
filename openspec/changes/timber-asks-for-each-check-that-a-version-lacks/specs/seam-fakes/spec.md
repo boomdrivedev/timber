@@ -12,7 +12,7 @@ unreadable with its words once made unreachable, never from its copy.
 
 #### Scenario: One check scripted
 
-- **WHEN** a test scripts `cli:test-tools` running, and it is asked for with `cli:test-e2e`
+- **WHEN** a test scripts `shop:load-test` running, and it is asked for with `shop:accessibility`
 - **THEN** the answer gives the first running and the second waiting, and one call names both
 
 #### Scenario: Made unreachable

@@ -10,5 +10,5 @@ is bound or not and with nothing read.
 
 #### Scenario: An ask
 
-- **WHEN** `cli:test-e2e` is asked for at a landed revision
-- **THEN** it is refused naming the landing `branch`, the revision and `cli:test-e2e`, and git is not run
+- **WHEN** `shop:accessibility` is asked for at a landed revision
+- **THEN** it is refused naming the landing `branch`, the revision and `shop:accessibility`, and git is not run
