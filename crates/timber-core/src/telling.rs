@@ -55,7 +55,7 @@ impl<'a> Told<'a> {
         self.tell(&DeployState::Started);
     }
 
-    /// The deploy succeeded, its report signed.
+    /// The deploy succeeded, its report signed and attached.
     pub(crate) fn succeeded(&mut self) {
         self.tell(&DeployState::Succeeded);
     }
@@ -67,7 +67,7 @@ impl<'a> Told<'a> {
         self.tell(&DeployState::Failed { why });
     }
 
-    /// The version was deployed, and no report of it was signed.
+    /// The version was deployed, and no report of it was signed and recorded.
     pub(crate) fn unreported(&mut self) {
         let why = Failure::unreported(&self.deploy.installation);
         self.tell(&DeployState::Failed { why });

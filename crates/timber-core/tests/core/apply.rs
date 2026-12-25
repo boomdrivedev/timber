@@ -4,6 +4,8 @@
 //! second signer's rebuild, `stable` promoted to the second, and the
 //! report the deployer signs once it converged.
 
+use std::cell::Cell;
+
 use crate::world::{acme, build_of, chuck, seams_keyed, version_of, World, CHUCK, MEMBER};
 use serde_json::{json, Value};
 use timber_core::{answer_json, apply, Applied, ApplyAsk, PromoteAsk, Published, Reported, To};
@@ -17,9 +19,9 @@ use timber_seams::{
     ChannelName, Claim, ClaimKind, ComponentName, CredentialName, DeclaredInstallation, Digest,
     DriveStore, Envelope, Given, Head, Installation, InstallationAddress, InstallationId,
     InstallationName, IntegrationName, MemberId, NamedSigner, Outcome, OutputName, OutputSetting,
-    Report, Required, RequiredClaim, Revision, Root, Running, Seam, SeamError, SeamResult, Seams,
-    Secrets, Signer, SignerId, Store, Target, TargetProfile, TargetTable, ToolTold, Untold,
-    Verified, Version, Why,
+    Report, RepositoryName, Required, RequiredClaim, Revision, Root, Running, Seam, SeamError,
+    SeamResult, Seams, Secrets, Signer, SignerId, Source, Store, Stores, Target, TargetProfile,
+    TargetTable, ToolTold, Untold, Verified, Version, Why,
 };
 
 /// The identity the host signs promotions and its reports as, which the
@@ -3360,6 +3362,74 @@ fn tells_failed_where_the_deploy_signs_no_report() {
     assert_eq!(told(&it.world), ["started", "failed"]);
     let line = "the deploy ended with no signed report (lib/cache)";
     assert_eq!(why(&it.world), [line]);
+}
+
+/// The stores of the fakes, each open after the first refused.
+struct OpensOnce {
+    inner: timber_fakes::FakeStores,
+    opened: Cell<bool>,
+}
+
+impl Stores for OpensOnce {
+    fn open(&self, store: &Source) -> SeamResult<Box<dyn Store>> {
+        if self.opened.replace(true) {
+            return Err(SeamError::refused(store, Why::Said, Some(WORDS.into())));
+        }
+        self.inner.open(store)
+    }
+
+    fn open_for(&self, store: &Source, repository: &RepositoryName) -> SeamResult<Box<dyn Store>> {
+        self.inner.open_for(store, repository)
+    }
+}
+
+/// The version's store answered as the judging read it and not again after:
+/// the refusal is the apply's answer, and told as any other step's.
+#[test]
+fn tells_failed_where_the_versions_store_does_not_open_again() {
+    let it = applying_told();
+    let mut seams = it.world.fakes.seams();
+    let stores = OpensOnce {
+        inner: it.world.fakes.stores.clone(),
+        opened: Cell::new(false),
+    };
+    seams.stores = Box::new(stores);
+    let not = applied_over(&it.world, &seams, &ask()).unwrap_err();
+    assert!(not.to_string().contains(WORDS), "{not}");
+    assert_eq!(ops(&it.target), [], "the target was asked");
+    assert_eq!(told(&it.world), ["failed"]);
+    let line = "the opening of the version's store was refused (lib/cache)";
+    assert_eq!(why(&it.world), [line]);
+}
+
+/// A report that is signed and recorded, its attach refused, is told as
+/// that, and the apply that attaches it corrects the `failed`; an attach
+/// refused again tells nothing, since the version runs.
+#[test]
+fn tells_failed_where_the_report_is_not_attached_and_succeeded_once_it_is() {
+    let it = applying_told();
+    let refuse = |times| {
+        let fault = Fault::Refused(WORDS.into());
+        it.world.fakes.store.fault(StoreOp::Attach, fault, times);
+    };
+    refuse(Times::Once);
+    let lost = applied(&it.world).unwrap();
+    assert!(lost.applied && lost.report.is_err(), "{lost:?}");
+    assert_eq!(told(&it.world), ["started", "failed"]);
+    let line = "the attach of the signed report was refused (lib/cache)";
+    assert_eq!(why(&it.world), [line]);
+
+    refuse(Times::Once);
+    assert!(applied(&it.world).unwrap().report.is_err());
+    assert_eq!(told(&it.world), ["started", "failed"]);
+
+    let again = applied(&it.world).unwrap();
+    assert!(!again.applied && again.report.is_ok(), "{again:?}");
+    assert_eq!(told(&it.world), ["started", "failed", "succeeded"]);
+    assert_eq!(signed(&it.world).len(), 1, "a report was signed twice");
+
+    applied(&it.world).unwrap();
+    assert_eq!(told(&it.world), ["started", "failed", "succeeded"]);
 }
 
 /// Where the version runs already, a report that cannot be made is no

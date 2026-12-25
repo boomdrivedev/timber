@@ -51,3 +51,9 @@ runs it and nothing passes for want of a match.
 - [x] 6.4 `timber-command`, the binary tier: a target of each kind that is handed a key, by value and by path, prints it plain and in base64; neither `TIMBER_WHY` nor a request to GitHub holds it, and the apply's answer does. Check: `sluice exec bolt/timber-tells-other-tools-of-its-versions-and-deploys -- moon run command:test-files -- --features tools --test end_to_end integrations::tells_`
 - [x] 6.5 The site and the plugin say what `TIMBER_WHY` holds, and where the program's own words are. Check: `sluice exec bolt/timber-tells-other-tools-of-its-versions-and-deploys -- moon run site:build plugin-claude-code:validate`
 - [x] 6.6 The whole gate once, with everything committed, each red task named with its failed test from sluice's own log. Check: `sluice exec bolt/timber-tells-other-tools-of-its-versions-and-deploys`
+
+## 7. Each end after the judging is told as it was
+
+- [x] 7.1 `timber-seams`: `Step` names the opening of the version's store and the attach of the signed report, each with its line. Check: `sluice exec bolt/timber-tells-other-tools-of-its-versions-and-deploys -- moon run seams:test-files -- failure_is_`
+- [x] 7.2 `timber-core`: the version's store is opened again as the first step that is told, so its failure tells `failed` with that step. Check: `sluice exec bolt/timber-tells-other-tools-of-its-versions-and-deploys -- moon run core:test-files -- --test core apply::tells_failed_where_the_versions_store_`
+- [x] 7.3 `timber-core`: a signed and recorded report whose attach fails tells `failed` with that step; the apply that attaches it tells `succeeded`, one whose attach fails again tells nothing, and the report is signed once. Check: `sluice exec bolt/timber-tells-other-tools-of-its-versions-and-deploys -- moon run core:test-files -- --test core apply::tells_`

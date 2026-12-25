@@ -56,7 +56,7 @@ sequenceDiagram
   A->>A: judge the version, read the apply's keys
   A->>T: started
   A->>I: deploy
-  A->>A: read what runs, sign the report
+  A->>A: read what runs, sign and attach the report
   A->>T: succeeded, with the address
   Note over A,T: a refusal or a failure on the way: failed, with why
 ```
@@ -106,10 +106,11 @@ that, the name of the version is only a claim. From there on:
 | What the apply does | What each tool is told |
 |---|---|
 | hands the version to the target | `started`, just before |
-| signs its report | `succeeded` |
-| refuses or fails, or signs no report of what it deployed | `failed`, with a line of timber's own: the step and how it ended |
+| signs and attaches its report | `succeeded` |
+| refuses or fails, or signs or attaches no report of what it deployed | `failed`, with a line of timber's own: the step and how it ended |
 | finds the version running, its report held | nothing: no deploy was made |
-| finds the version running and signs the report that was missing | `succeeded`, which corrects an earlier `failed` |
+| finds the version running and signs the report that was missing, or attaches the one that an earlier apply signed | `succeeded`, which corrects an earlier `failed` |
+| finds the version running, and its report is not signed or not attached | nothing: no deploy was made |
 
 Why a deploy failed is a type, `Failure`, and no text: the installation and
 either the step with its end or no signed report. Nothing makes one from
@@ -117,8 +118,8 @@ words, so a new kind of target cannot bring any in.
 
 | The step | How it ended |
 |---|---|
-| the read of the target's settings, the check of the channel's version, the read of the deploy's keys, the check of the version's files, the target's apply | ended with exit code N; was ended at its limit of N seconds; was refused; found something missing; did not finish |
-| after the target's apply | the deploy ended with no signed report |
+| the opening of the version's store, the read of the target's settings, the check of the channel's version, the read of the deploy's keys, the check of the version's files, the target's apply, the attach of the signed report | ended with exit code N; was ended at its limit of N seconds; was refused; found something missing; did not finish |
+| after the target's apply, where no report is signed and recorded | the deploy ended with no signed report |
 
 A failed run's exit code comes beside its words in `Unreadable`, in a field
 that no written form holds, so the apply's answer keeps its form. No target's
@@ -133,8 +134,8 @@ it, nor a control character
 words stay in the output of the run, where `TIMBER_RUN` and GitHub's log
 address lead.
 
-The steps after the judging move into a function of their own, so one place
-sees each way that they end. The drive store is let go before each telling,
+The steps after the judging, the opening of the version's store the first,
+are a function of their own, so one place sees each way that they end. The drive store is let go before each telling,
 as before the target's apply
 (`a-tool-holds-no-store-or-connection-while-it-waits-on-a-person`).
 
@@ -230,6 +231,10 @@ Elsewhere there is none.
   it off.
 - [A run that is killed leaves `in_progress` on GitHub] → The next deploy of
   that installation and channel marks it inactive.
+- [A store may take a report and lose its answer: the deploy is told as
+  failed, and the next apply finds the report held and tells nothing] → The
+  next deploy is told as any other. The apply's own answer and `timber status`
+  say what runs.
 - [An address behind a sign-in passes the check of its host] → The policy's
   writer leaves that installation out with `only`. The page says so.
 - [A token without the Deployments permission fails each time] → GitHub's
