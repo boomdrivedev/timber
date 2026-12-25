@@ -19,14 +19,14 @@
 //! another's.
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::Duration;
 
 use base64::Engine as _;
 use docker_credential::{CredentialRetrievalError, DockerCredential};
-use serde::de::DeserializeOwned;
+use serde::de::{DeserializeOwned, IgnoredAny};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use timber_seams::{Digest, SeamError, SeamResult, Source, Why};
@@ -50,9 +50,47 @@ pub(super) struct Answered {
 }
 
 impl Answered {
-    /// The header `name`, where the registry gave it as text.
-    pub(super) fn header(&self, name: &str) -> Option<&str> {
+    /// The header `name`, where the registry gave it as text. It is read
+    /// here alone, so an address in one is taken as an [`Address`].
+    fn header(&self, name: &str) -> Option<&str> {
         self.headers.get(name).and_then(|v| v.to_str().ok())
+    }
+
+    /// The address that `Location` gives, of the registry at `origin` where
+    /// it names no host of its own.
+    pub(super) fn location(&self, origin: &str) -> Option<Address> {
+        let location = self.header("location")?;
+        Some(Address::under(origin, location))
+    }
+
+    /// The address that `Link` gives as the next page's, as
+    /// [`Answered::location`] reads one.
+    pub(super) fn next_page(&self, origin: &str) -> Option<Address> {
+        let next = self.header("link").and_then(next)?;
+        Some(Address::under(origin, &next))
+    }
+
+    /// The digest that the registry names what it answered by.
+    pub(super) fn content_digest(&self) -> Option<Digest> {
+        let digest = self.header("docker-content-digest")?;
+        Digest::parse(digest).ok()
+    }
+
+    /// The media type that the registry gives, less its parameters.
+    pub(super) fn content_type(&self) -> Option<String> {
+        let given = self.header("content-type")?;
+        Some(given.split(';').next().unwrap_or(given).trim().to_string())
+    }
+
+    /// The length that the registry gives.
+    pub(super) fn content_length(&self) -> Option<u64> {
+        self.header("content-length")?.parse().ok()
+    }
+
+    /// Whether the registry says that it lists the manifest put among its
+    /// subject's referrers.
+    pub(super) fn lists_subject(&self) -> bool {
+        self.header("oci-subject").is_some()
     }
 
     /// The registry's own words: its body, or its status line where the
@@ -176,6 +214,97 @@ fn strings(text: &str) -> impl Iterator<Item = String> + '_ {
             return Some(String::from_utf8_lossy(&string).into_owned());
         }
         rest = &rest[1..];
+    })
+}
+
+/// An address that is asked, whether timber made it or a header of an answer
+/// gave it. Its text is read here alone, to ask it, and it is no text to any
+/// other: an answer names it by [`Client::named`], since a query, a user or
+/// a path can hold a secret (no-tool-repeats-a-secret-or-a-private-name).
+pub(super) struct Address(String);
+
+impl Address {
+    /// `location`, or what it names at `origin` where it gives no host.
+    pub(super) fn under(origin: &str, location: &str) -> Address {
+        Address(
+            if location.starts_with("http://") || location.starts_with("https://") {
+                location.to_string()
+            } else if location.starts_with('/') {
+                format!("{origin}{location}")
+            } else {
+                format!("{origin}/{location}")
+            },
+        )
+    }
+
+    /// This address with `query` after the query that it has.
+    pub(super) fn asking(&self, query: &str) -> Address {
+        let sep = if self.0.contains('?') { '&' } else { '?' };
+        Address(format!("{}{sep}{query}", self.0))
+    }
+
+    /// The scheme, the host and the port, and the path; none where it gives
+    /// no scheme or no host. A port that is no number is left out.
+    fn parts(&self) -> Option<(String, &str)> {
+        let (scheme, rest) = self.0.split_once("://")?;
+        let (rest, _) = rest.split_once(['?', '#']).unwrap_or((rest, ""));
+        let (authority, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+        let (_, at) = authority.rsplit_once('@').unwrap_or(("", authority));
+        let host = match at.rsplit_once(':') {
+            // The colons of an IPv6 host that no port follows.
+            Some(_) if at.ends_with(']') => at,
+            Some((_, port)) if port.parse::<u16>().is_ok() => at,
+            Some((host, _)) => host,
+            None => at,
+        };
+        (!scheme.is_empty() && !host.is_empty()).then(|| (format!("{scheme}://{host}"), path))
+    }
+}
+
+/// `text` with each `%` and two hex digits read as its byte, read again
+/// until none is left, as an address that holds another one encodes it.
+fn decoded(text: &str) -> String {
+    let mut read = text.to_string();
+    loop {
+        let mut bytes = Vec::new();
+        let mut rest = read.as_bytes();
+        while let Some((&first, after)) = rest.split_first() {
+            let hex = after.get(..2).filter(|_| first == b'%');
+            let hex = hex.filter(|hex| hex.iter().all(u8::is_ascii_hexdigit));
+            let hex = hex.and_then(|hex| std::str::from_utf8(hex).ok());
+            match hex.and_then(|hex| u8::from_str_radix(hex, 16).ok()) {
+                Some(byte) => {
+                    bytes.push(byte);
+                    rest = &after[2..];
+                }
+                None => {
+                    bytes.push(first);
+                    rest = after;
+                }
+            }
+        }
+        let next = String::from_utf8_lossy(&bytes).into_owned();
+        if next == read {
+            return read;
+        }
+        read = next;
+    }
+}
+
+/// The URL a `Link` header names as the next page.
+fn next(link: &str) -> Option<String> {
+    link.split(',').find_map(|part| {
+        let (target, params) = part.split_once(';')?;
+        params
+            .split(';')
+            .any(|p| p.trim().replace(' ', "") == "rel=\"next\"")
+            .then(|| {
+                target
+                    .trim()
+                    .trim_start_matches('<')
+                    .trim_end_matches('>')
+                    .to_string()
+            })
     })
 }
 
@@ -341,6 +470,10 @@ pub(super) struct Client {
     host: String,
     source: Source,
     authorization: RefCell<BTreeMap<String, String>>,
+    /// Each credential that a request was sent with, in each form that its
+    /// reader can give it back in, which no address in an answer holds. It
+    /// is over with the client, as `authorization` is.
+    sent: RefCell<BTreeSet<String>>,
     /// When each request, and each run of a credential helper, is over.
     pub(super) end: End,
 }
@@ -353,7 +486,43 @@ impl Client {
             host: host.to_string(),
             source: source.clone(),
             authorization: RefCell::new(BTreeMap::new()),
+            sent: RefCell::new(BTreeSet::new()),
             end: End::default(),
+        }
+    }
+
+    /// How every answer names `address`: its scheme, host, port and path, and
+    /// never a user, a password, a query or a fragment; without the path too
+    /// where that holds a credential that was sent, as it is or as an address
+    /// encodes it (no-tool-repeats-a-secret-or-a-private-name).
+    pub(super) fn named(&self, address: &Address) -> String {
+        let Some((host, path)) = address.parts() else {
+            return "an address that gives no scheme or no host".into();
+        };
+        let read = decoded(path);
+        let texts = [path, &read, &read.replace('+', " ")];
+        let sent = self.sent.borrow();
+        let mut sent = sent.iter().filter(|sent| !sent.is_empty());
+        match sent.any(|sent| texts.iter().any(|text| text.contains(sent.as_str()))) {
+            true => host,
+            false => format!("{host}{path}"),
+        }
+    }
+
+    /// The words of `error`, in which an address that could not be asked is
+    /// named as [`Client::named`] names one.
+    fn failed(&self, error: &ureq::Error) -> String {
+        const LOCATION: &str = "location header is malformed: ";
+        match error {
+            ureq::Error::BadUri(_) => "the address cannot be asked".into(),
+            ureq::Error::Protocol(protocol) => {
+                let words = protocol.to_string();
+                match words.strip_prefix(LOCATION) {
+                    Some(given) => format!("{LOCATION}{}", self.named(&Address(given.into()))),
+                    None => error.to_string(),
+                }
+            }
+            _ => error.to_string(),
         }
     }
 
@@ -369,7 +538,7 @@ impl Client {
         &self,
         repository: &str,
         method: Method,
-        url: &str,
+        url: &Address,
         headers: &[(&str, &str)],
         body: Option<&[u8]>,
     ) -> SeamResult<Answered> {
@@ -397,7 +566,7 @@ impl Client {
     pub(super) fn plain(
         &self,
         method: Method,
-        url: &str,
+        url: &Address,
         headers: &[(&str, &str)],
         authorization: Option<&str>,
     ) -> SeamResult<Answered> {
@@ -425,11 +594,13 @@ impl Client {
     fn once(
         &self,
         method: &Method,
-        url: &str,
+        url: &Address,
         headers: &[(&str, &str)],
         body: Option<&[u8]>,
         authorization: Option<&str>,
     ) -> SeamResult<Answered> {
+        let sent = authorization.map(credential_in).unwrap_or_default();
+        self.sent.borrow_mut().extend(sent);
         let read = [Method::GET, Method::HEAD].contains(method);
         match self.exchange(method, url, headers, body, authorization, false) {
             Err(e) if read && closed(&e) => {
@@ -437,7 +608,7 @@ impl Client {
             }
             answered => answered,
         }
-        .map_err(|e| SeamError::unreadable(&self.source, url, Some(e.to_string())))
+        .map_err(|e| SeamError::unreadable(&self.source, self.named(url), Some(self.failed(&e))))
     }
 
     /// `method` of `url` sent once and its answer read whole, on a new
@@ -446,13 +617,13 @@ impl Client {
     fn exchange(
         &self,
         method: &Method,
-        url: &str,
+        url: &Address,
         headers: &[(&str, &str)],
         body: Option<&[u8]>,
         authorization: Option<&str>,
         fresh: bool,
     ) -> Result<Answered, ureq::Error> {
-        let mut request = Request::builder().method(method.clone()).uri(url);
+        let mut request = Request::builder().method(method.clone()).uri(&url.0);
         for (name, value) in headers {
             request = request.header(*name, *value);
         }
@@ -534,20 +705,23 @@ impl Client {
                     .into_iter()
                     .filter_map(|(k, v)| v.as_ref().map(|v| format!("{k}={}", encoded(v))))
                     .collect();
+                let realm = Address(realm.clone());
                 let asked = match credential {
                     Some(DockerCredential::IdentityToken(token)) => {
                         let mut form = query.clone();
                         form.push("grant_type=refresh_token".into());
                         form.push("client_id=timber".into());
                         form.push(format!("refresh_token={}", encoded(&token)));
+                        let sent = [encoded(&token), token];
+                        self.sent.borrow_mut().extend(sent.clone());
                         let mut asked = self.once(
                             &Method::POST,
-                            realm,
+                            &realm,
                             &[("content-type", "application/x-www-form-urlencoded")],
                             Some(form.join("&").as_bytes()),
                             None,
                         )?;
-                        asked.sent = vec![encoded(&token), token];
+                        asked.sent = sent.to_vec();
                         asked
                     }
                     credential => {
@@ -561,13 +735,9 @@ impl Client {
                             }
                             _ => None,
                         };
-                        let sep = if realm.contains('?') { '&' } else { '?' };
-                        let url = if query.is_empty() {
-                            realm.clone()
-                        } else {
-                            format!("{realm}{sep}{}", query.join("&"))
-                        };
-                        self.once(&Method::GET, &url, &[], None, basic.as_deref())?
+                        let asking = (!query.is_empty()).then(|| realm.asking(&query.join("&")));
+                        let url = asking.as_ref().unwrap_or(&realm);
+                        self.once(&Method::GET, url, &[], None, basic.as_deref())?
                     }
                 };
                 if !asked.status.is_success() {
@@ -577,19 +747,20 @@ impl Client {
                         Some(asked.words()),
                     ));
                 }
-                let token: Token = asked
-                    .json()
-                    .map_err(|said| SeamError::unreadable(&self.source, realm, Some(said)))?;
-                match token.token.or(token.access_token) {
-                    Some(token) if !token.is_empty() => Ok(Some(format!("Bearer {token}"))),
-                    _ => Err(SeamError::unreadable(
-                        &self.source,
-                        realm,
-                        Some(format!(
-                            "{}, and the answer holds no token",
-                            asked.status_line()
-                        )),
-                    )),
+                // With no word of the parser's, which quotes what it read: what
+                // a realm answered can be a token under another name.
+                // A list is no token either, though serde reads a struct of one.
+                let table = asked.json::<BTreeMap<String, IgnoredAny>>().is_ok();
+                let token = asked.json::<Token>().ok().filter(|_| table);
+                let token = token.and_then(|token| token.token.or(token.access_token));
+                match token.filter(|token| !token.is_empty()) {
+                    Some(token) => Ok(Some(format!("Bearer {token}"))),
+                    None => {
+                        let said =
+                            format!("{}, and the answer holds no token", asked.status_line());
+                        let realm = self.named(&realm);
+                        Err(SeamError::unreadable(&self.source, realm, Some(said)))
+                    }
                 }
             }
         }
@@ -815,7 +986,9 @@ pub(super) mod tests {
         });
         at.set(port).unwrap();
         let source = Source::new(timber_seams::Seam::Store, "OCI registry stub");
-        let url = format!("http://127.0.0.1:{port}/v2/one/manifests/sha256:00");
+        let url = Address(format!(
+            "http://127.0.0.1:{port}/v2/one/manifests/sha256:00"
+        ));
         let none = tempfile::TempDir::new().unwrap();
         let client = Client::new(&format!("127.0.0.1:{port}"), &source);
         let deleted = under_docker_config(none.path(), || {
@@ -863,7 +1036,7 @@ pub(super) mod tests {
         });
         at.set(port).unwrap();
         let source = Source::new(timber_seams::Seam::Store, "OCI registry stub");
-        let url = format!("http://127.0.0.1:{port}/v2/one/manifests/x");
+        let url = Address(format!("http://127.0.0.1:{port}/v2/one/manifests/x"));
         let none = tempfile::TempDir::new().unwrap();
 
         let client = Client::new(&format!("127.0.0.1:{port}"), &source);
@@ -932,7 +1105,7 @@ pub(super) mod tests {
         let (port, waits) = super::super::served::hanging();
         let source = Source::new(timber_seams::Seam::Store, "OCI registry stub");
         let mut client = Client::new(&format!("127.0.0.1:{port}"), &source);
-        let url = format!("http://127.0.0.1:{port}/v2/");
+        let url = Address(format!("http://127.0.0.1:{port}/v2/"));
         client.end = End::after(Duration::from_secs(60));
         let read = client.send("", Method::GET, &url, &[], None);
         let Err(SeamError::Unreadable(not)) = read else {
@@ -1291,7 +1464,7 @@ pub(super) mod tests {
             let repeats = sent.join(" and ");
             for (status, body, told) in [
                 ("403 Forbidden", format!("denied for {repeats}"), "repeats"),
-                ("200 OK", format!("\"{repeats}\""), "repeats"),
+                ("200 OK", format!("\"{repeats}\""), "no token"),
                 ("200 OK", format!(r#"{{"tokens":"{repeats}"}}"#), "no token"),
             ] {
                 if scheme == "Basic" && told == "no token" {
@@ -1326,7 +1499,7 @@ pub(super) mod tests {
                 std::fs::write(dir.path().join("config.json"), config).unwrap();
                 let source = Source::new(timber_seams::Seam::Store, "OCI registry stub");
                 let client = Client::new(&format!("127.0.0.1:{port}"), &source);
-                let url = format!("http://127.0.0.1:{port}/v2/");
+                let url = Address(format!("http://127.0.0.1:{port}/v2/"));
                 let words = match under_docker_config(dir.path(), || {
                     client.send("", Method::GET, &url, &[], None)
                 }) {
@@ -1339,6 +1512,97 @@ pub(super) mod tests {
                     assert!(!words.contains(secret), "{words}");
                 }
             }
+        }
+    }
+
+    /// Every answer names an address by its scheme, host, port and path, less
+    /// the path where that holds what was sent.
+    #[test]
+    fn an_address_is_named_with_nothing_that_it_can_hide() {
+        let source = Source::new(timber_seams::Seam::Store, "OCI registry stub");
+        let client = Client::new("far", &source);
+        client
+            .sent
+            .borrow_mut()
+            .extend(["p/q secret".into(), String::new()]);
+        for (address, named) in [
+            ("https://far/v2/x", "https://far/v2/x"),
+            ("https://far:5000/v2/x?n=1#there", "https://far:5000/v2/x"),
+            ("https://far?n=/v2/x", "https://far"),
+            ("https://far#a?b", "https://far"),
+            ("https://one:two@far:5000/x", "https://far:5000/x"),
+            ("https://one:t@wo@far/x", "https://far/x"),
+            ("https://far:two/x", "https://far/x"),
+            ("https://[::1]:5000/x", "https://[::1]:5000/x"),
+            ("https://[::1]/x", "https://[::1]/x"),
+            ("https://far/a/p/q secret/b", "https://far"),
+            ("https://far/a/p%2Fq%20secret", "https://far"),
+            ("https://far/a/p%2fq+secret", "https://far"),
+            ("https://far/a/p%252Fq%2520secret", "https://far"),
+            ("https://far/a/100%/b%zz", "https://far/a/100%/b%zz"),
+            ("held", "an address that gives no scheme or no host"),
+            ("https:///x", "an address that gives no scheme or no host"),
+        ] {
+            assert_eq!(client.named(&Address(address.into())), named, "{address}");
+        }
+    }
+
+    /// A realm that answers 200 with no token that timber can use is told in
+    /// one way, whatever it answered: what it answered can be a token
+    /// (no-tool-repeats-a-secret-or-a-private-name).
+    #[test]
+    fn a_realm_that_answers_no_token_is_told_in_one_way() {
+        for body in [
+            r#""tok-value""#,
+            r#"{"token":424242}"#,
+            r#"["tok-value"]"#,
+            r#"{"token":"tok-val"#,
+            r#"{"tokens":"tok-value"}"#,
+            r#"{"token":""}"#,
+            "",
+        ] {
+            let port = super::super::served::serve(move |request| {
+                let headers = request.headers();
+                let host = &headers.iter().find(|(name, _)| name == "host").unwrap().1;
+                let (status, more, body) = match request.path() {
+                    "/token" => ("200 OK", String::new(), body),
+                    _ => {
+                        let realm = format!("Bearer realm=\"http://{host}/token\"");
+                        let more = format!("www-authenticate: {realm}\r\n");
+                        ("401 Unauthorized", more, "")
+                    }
+                };
+                Some(
+                    format!(
+                        "HTTP/1.1 {status}\r\n{more}content-length: {}\r\n\
+                         connection: close\r\n\r\n{body}",
+                        body.len()
+                    )
+                    .into_bytes(),
+                )
+            });
+            let dir = tempfile::TempDir::new().unwrap();
+            std::fs::write(dir.path().join("config.json"), "{}").unwrap();
+            let source = Source::new(timber_seams::Seam::Store, "OCI registry stub");
+            let client = Client::new(&format!("127.0.0.1:{port}"), &source);
+            let url = Address(format!("http://127.0.0.1:{port}/v2/"));
+            let not = under_docker_config(dir.path(), || {
+                client.send("", Method::GET, &url, &[], None).unwrap_err()
+            });
+            let SeamError::Unreadable(told) = not else {
+                panic!("{body}: {not:?}")
+            };
+            assert_eq!(
+                told.what,
+                format!("http://127.0.0.1:{port}/token"),
+                "{body}"
+            );
+            let said = told.said.as_deref();
+            assert_eq!(
+                said,
+                Some("200 OK, and the answer holds no token"),
+                "{body}"
+            );
         }
     }
 
@@ -1369,7 +1633,7 @@ pub(super) mod tests {
             client.send(
                 "",
                 Method::GET,
-                &format!("http://127.0.0.1:{port}/v2/"),
+                &Address(format!("http://127.0.0.1:{port}/v2/")),
                 &[],
                 None,
             )
@@ -1431,7 +1695,7 @@ pub(super) mod tests {
         let (port, asked) = kept(|_, at, _| at > 0);
         let source = Source::new(timber_seams::Seam::Store, "OCI registry stub");
         let client = Client::new(&format!("127.0.0.1:{port}"), &source);
-        let url = |blob: &str| format!("http://127.0.0.1:{port}/v2/acme/blobs/{blob}");
+        let url = |blob: &str| Address(format!("http://127.0.0.1:{port}/v2/acme/blobs/{blob}"));
         for (method, blob) in [(Method::GET, "one"), (Method::GET, "two")] {
             let answered = client.send("acme", method, &url(blob), &[], None).unwrap();
             assert_eq!(answered.status, StatusCode::OK, "{}", answered.words());
@@ -1458,11 +1722,11 @@ pub(super) mod tests {
         let (port, asked) = kept(|_, at, _| at > 0);
         let source = Source::new(timber_seams::Seam::Store, "OCI registry stub");
         let client = Client::new(&format!("127.0.0.1:{port}"), &source);
-        let blob = format!("http://127.0.0.1:{port}/v2/acme/blobs/one");
+        let blob = Address(format!("http://127.0.0.1:{port}/v2/acme/blobs/one"));
         client.send("acme", Method::GET, &blob, &[], None).unwrap();
-        let tag = format!("http://127.0.0.1:{port}/v2/acme/manifests/v1");
+        let tag = Address(format!("http://127.0.0.1:{port}/v2/acme/manifests/v1"));
         match client.send("acme", Method::PUT, &tag, &[], Some(b"{}")) {
-            Err(SeamError::Unreadable(u)) => assert_eq!(u.what, tag),
+            Err(SeamError::Unreadable(u)) => assert_eq!(u.what, tag.0),
             other => panic!("a put whose connection closed answered {other:?}"),
         }
         assert_eq!(
@@ -1479,11 +1743,11 @@ pub(super) mod tests {
         let (port, asked) = kept(|_, _, line| line.contains("/gone"));
         let source = Source::new(timber_seams::Seam::Store, "OCI registry stub");
         let client = Client::new(&format!("127.0.0.1:{port}"), &source);
-        let url = format!("http://127.0.0.1:{port}/v2/acme/blobs/gone");
+        let url = Address(format!("http://127.0.0.1:{port}/v2/acme/blobs/gone"));
         match client.send("acme", Method::GET, &url, &[], None) {
             Err(SeamError::Unreadable(u)) => {
                 assert_eq!(u.source, source);
-                assert_eq!(u.what, url);
+                assert_eq!(u.what, url.0);
                 assert!(u.said.is_some_and(|w| w.starts_with("io: ")));
             }
             other => panic!("a read the far side closed twice answered {other:?}"),
