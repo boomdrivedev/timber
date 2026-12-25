@@ -55,6 +55,8 @@ strsim.workspace = true
 # Reads a host key's listing and verifies its SSH signature.
 ssh-key.workspace = true
 tlog_tiles.workspace = true
+# Reads the keeping time of cache entries as the policy file writes it.
+weir-duration.workspace = true
 # weir's one check of an event against the file of its version, which
 # timber's store's generated events call.
 weir-instance.workspace = true

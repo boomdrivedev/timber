@@ -139,7 +139,7 @@ fn a_head_not_landed_is_refused_before_the_policy_is_asked() {
 fn the_policy_in_force_at_the_landed_head_shows_each_part() {
     let world = World::new();
     declare(&world.fakes.policy);
-    world.fakes.policy.keeps_at(&world.head, 7);
+    world.fakes.policy.keeps_at(&world.head, 604_800);
     let canary = of("lib", "canary");
     world.fakes.policy.holds(
         gate(canary.clone(), PromotionPolicy::Auto, None, true),
@@ -158,7 +158,7 @@ fn the_policy_in_force_at_the_landed_head_shows_each_part() {
     assert_eq!(
         answer.cache,
         Ok(Keeping {
-            days: 7,
+            seconds: 604_800,
             given: false
         }),
         "the keeping time was not asked at the landed head"
@@ -201,7 +201,7 @@ fn the_policy_in_force_at_the_landed_head_shows_each_part() {
     assert_eq!(value["layout"]["error"]["kind"], "absent", "{json}");
     assert_eq!(
         value["cache"],
-        serde_json::json!({ "answer": "ok", "value": { "days": 7, "given": false } }),
+        serde_json::json!({ "answer": "ok", "value": { "seconds": 604_800, "given": false } }),
         "{json}"
     );
     let channels = &value["channels"]["value"];

@@ -254,7 +254,7 @@ fn file(records: &Records, digest: &Digest, record: &Record) -> SeamResult<Parse
             ));
         }
     }
-    Parsed::new(
+    Parsed::followed(
         ReadFrom::Revision(record.revision.clone()),
         Givens::shipped()?,
         text,

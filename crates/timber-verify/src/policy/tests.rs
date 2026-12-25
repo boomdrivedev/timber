@@ -24,7 +24,7 @@ const LAPTOP_KEY: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOv host@laptop";
 /// and bound to stable. The shipped fragment holds none off
 /// (a-channel-is-its-component-and-its-name).
 const HELD: &str = "\n[channels.canary]\nheld = true\npolicy = \"auto\"\nprereleases = true\n\n\
-                    [channels.extended]\nheld = true\npolicy = \"manual\"\nbound_to = \"stable\"\n";
+                    [channels.extended]\nheld = true\npolicy = \"manual\"\npromotes_from = \"stable\"\n";
 
 /// The policy file's text at each revision made, as git answers it, and
 /// the text written and not yet committed; and every other file of each
@@ -847,7 +847,7 @@ fn a_revision_with_no_file_answers_the_givens_alone() {
     assert_eq!(
         policy.cache_kept(&none),
         Ok(Keeping {
-            days: 30,
+            seconds: THIRTY_DAYS,
             given: true
         })
     );
@@ -1098,7 +1098,7 @@ fn a_line_under_a_given_changes_how_it_moves() {
             ],
         ),
         (
-            "[channels.edge]\nrequire = []\n\n[channels.stable]\nbound_to = \"edge\"\n",
+            "[channels.edge]\nrequire = []\n\n[channels.stable]\npromotes_from = \"edge\"\n",
             vec![
                 auto(id(None, "beta")),
                 auto(id(None, "edge")),
@@ -1145,20 +1145,20 @@ fn a_key_the_repository_writes_replaces_the_fragments_alone() {
 /// A held given, auto and taking prereleases, that the repository binds
 /// is read auto and bound with no prereleases, the fragment's left out;
 /// and where the repository writes its own `prereleases` beside
-/// `bound_to`, its table is unreadable naming the table and the key (37,
+/// `promotes_from`, its table is unreadable naming the table and the key (37,
 /// C.10).
 #[test]
 fn a_given_the_repository_binds_takes_no_prereleases_of_the_fragments() {
     let repo = Repo::new();
-    let at = repo.at("[channels.canary]\nbound_to = \"beta\"\n");
+    let at = repo.at("[channels.canary]\npromotes_from = \"beta\"\n");
     let listed = repo.holding().listed(&at);
     let mut in_force = givens(None);
     in_force.push(bound(auto(id(None, "canary")), "beta"));
     assert_eq!(listed, Ok(sorted(in_force)));
 
     for line in [
-        "[channels.canary]\nbound_to = \"beta\"\nprereleases = true\n",
-        "[channels.next]\nbound_to = \"beta\"\nprereleases = true\n",
+        "[channels.canary]\npromotes_from = \"beta\"\nprereleases = true\n",
+        "[channels.next]\npromotes_from = \"beta\"\nprereleases = true\n",
     ] {
         let at = repo.at(line);
         let Err(SeamError::Unreadable(u)) = repo.holding().channels(&at) else {
@@ -1183,7 +1183,7 @@ fn a_given_the_repository_binds_takes_no_prereleases_of_the_fragments() {
 fn two_components_channels_are_listed_by_name_then_component() {
     let repo = Repo::new();
     let at = repo.at(&format!(
-        "{}{}[channels.lib.next]\nbound_to = \"beta\"\npolicy = \"manual\"\n\n\
+        "{}{}[channels.lib.next]\npromotes_from = \"beta\"\npolicy = \"manual\"\n\n\
          [channels.web.edge]\npolicy = \"auto\"\n",
         component("lib"),
         component("web"),
@@ -1198,7 +1198,7 @@ fn two_components_channels_are_listed_by_name_then_component() {
 
 /// A hand-declared channel's table is read in the gate's words: its
 /// `policy`, `auto` where it writes none, its binding where it names
-/// `bound_to`, and its prereleases where it is auto and bound to none
+/// `promotes_from`, and its prereleases where it is auto and bound to none
 /// (every-tools-policy-spells-a-gate-with-require-policy-and-approvers,
 /// a-channel-is-its-component-and-its-name).
 #[test]
@@ -1215,11 +1215,11 @@ fn a_hand_declared_channel_is_read_in_the_gates_words() {
             manual(id(None, "edge")),
         ),
         (
-            "[channels.next]\npolicy = \"manual\"\nbound_to = \"beta\"\n",
+            "[channels.next]\npolicy = \"manual\"\npromotes_from = \"beta\"\n",
             bound(manual(id(None, "next")), "beta"),
         ),
         (
-            "[channels.next]\nbound_to = \"beta\"\n",
+            "[channels.next]\npromotes_from = \"beta\"\n",
             bound(auto(id(None, "next")), "beta"),
         ),
         (
@@ -1283,7 +1283,7 @@ fn prereleases_on_a_channel_that_takes_no_publish_of_its_own_is_unreadable() {
             "[channels.edge]",
         ),
         (
-            "[channels.next]\nbound_to = \"beta\"\npolicy = \"auto\"\nprereleases = true\n",
+            "[channels.next]\npromotes_from = \"beta\"\npolicy = \"auto\"\nprereleases = true\n",
             "[channels.next]",
         ),
     ] {
@@ -1398,7 +1398,7 @@ fn an_auto_channels_person_move_is_signed_by_any_member() {
 #[test]
 fn the_shipped_fragment_gives_beta_auto_and_stable_manual() {
     let shipped = Givens::read(GIVENS).unwrap();
-    assert_eq!(shipped.keep_days, Some(30));
+    assert_eq!(shipped.expire_after, Some(THIRTY_DAYS));
     assert!(shipped.channels.keys().all(|name| !shipped.holds_off(name)));
     let repo = Repo::new();
     let none = repo.commit();
@@ -1671,7 +1671,7 @@ fn a_line_under_a_made_channel_restates_its_policy_and_never_changes_it() {
     let repo = Repo::new();
     let prod = "[installations.prod]\nchannel = \"stable\"\npolicy = \"manual\"\n\n";
     let at = repo.at(&format!(
-        "{}{prod}[channels.prod]\nbound_to = \"stable\"\npolicy = \"manual\"\n\
+        "{}{prod}[channels.prod]\npromotes_from = \"stable\"\npolicy = \"manual\"\n\
          require = [{{ kind = \"verdict\", check = \"cli:test\", signers = [\"box\"] }}]\n",
         signers()
     ));
@@ -2379,25 +2379,54 @@ fn prod_with_access(access: &str) -> String {
     )
 }
 
+/// An access in whole minutes, up to the hour, is carried as written,
+/// whatever its unit: `60m` never reads as `1h`.
 #[test]
-fn agents_access_is_carried_as_written() {
+fn length_of_time_access_is_carried_as_written() {
     let repo = Repo::new();
-    for written in ["30m", "60m"] {
+    for (written, minutes) in [("30m", 30), ("60m", 60), ("120s", 2)] {
         let at = repo.at(&prod_with_access(written));
         let answered = repo.policy().installations(&at).unwrap();
-        assert_eq!(
-            answered[0].agents.access.as_ref().map(AccessTime::as_str),
-            Some(written),
-            "carried as written"
-        );
+        let access = answered[0].agents.access.as_ref().unwrap();
+        assert_eq!((access.as_str(), access.minutes()), (written, minutes));
     }
-    let at = repo.at(&prod_with_access("60m"));
-    let answered = repo.policy().installations(&at).unwrap();
-    assert_ne!(
-        answered[0].agents.access.as_ref().map(AccessTime::as_str),
-        Some("1h"),
-        "60m never read as 1h"
-    );
+}
+
+/// Any other access makes the channels and the installations unreadable
+/// naming the table and the key, with what to write.
+#[test]
+fn length_of_time_access_of_another_form_is_unreadable() {
+    const PAST: &str = "is over the greatest time, `1h`: write a time from `1m` to `1h`, \
+                        since a yes grants temporary access for at most one hour";
+    for (written, words) in [
+        ("\"2h\"", format!("`2h` {PAST}")),
+        ("\"61m\"", format!("`61m` {PAST}")),
+        ("\"1d\"", format!("`1d` {PAST}")),
+        (
+            "60",
+            "`60` has no unit: write `60s` or `60m`, in quotes".into(),
+        ),
+        (
+            "\"0m\"",
+            "`0m` is under the least time, `1m`: write a time from `1m` to `1h`".into(),
+        ),
+        (
+            "\"90s\"",
+            "`90s` is not in whole minutes: write `1m` or `2m`".into(),
+        ),
+        (
+            "90",
+            "`90` has no unit, and an access is in whole minutes: write `1m` or `2m`, in quotes"
+                .into(),
+        ),
+    ] {
+        let repo = Repo::new();
+        let text = prod_with_access("%").replace("\"%\"", written);
+        let at = repo.at(&text);
+        let words = format!("[installations.prod.agents] access: {words}");
+        assert_eq!(said(repo.policy().channels(&at)), words, "{written}");
+        assert_eq!(said(repo.policy().installations(&at)), words, "{written}");
+    }
 }
 
 #[test]
@@ -2558,29 +2587,105 @@ fn followers_see_the_givens_shipped_show_none() {
     }
 }
 
+/// The givens' keeping time, in seconds.
+const THIRTY_DAYS: u64 = 2_592_000;
+
 /// How long the repository keeps its cache entries is `[cache]`'s
-/// `keep_days` as written, from 0, and the fragment's thirty days, given,
-/// where it writes none
+/// `expire_after` as written, in seconds and from none at all, and the
+/// fragment's thirty days, given, where it writes none
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 #[test]
-fn the_keeping_time_is_the_files_or_else_the_givens() {
+fn length_of_time_keeping_is_the_files_or_else_the_givens() {
     let repo = Repo::new();
-    for (text, kept) in [
-        ("[cache]\nkeep_days = 14\n", (14, false)),
-        ("[cache]\nkeep_days = 0\n", (0, false)),
-        ("[cache]\n", (30, true)),
-        ("outputs = []\n", (30, true)),
+    for (text, seconds, given) in [
+        ("[cache]\nexpire_after = \"14d\"\n", 1_209_600, false),
+        ("[cache]\nexpire_after = \"36h\"\n", 129_600, false),
+        ("[cache]\nexpire_after = \"0s\"\n", 0, false),
+        ("[cache]\n", THIRTY_DAYS, true),
+        ("outputs = []\n", THIRTY_DAYS, true),
     ] {
         let at = repo.at(text);
         assert_eq!(
             repo.policy().cache_kept(&at),
-            Ok(Keeping {
-                days: kept.0,
-                given: kept.1
-            }),
+            Ok(Keeping { seconds, given }),
             "{text}"
         );
     }
+}
+
+/// An `expire_after` of another form is unreadable naming the key, with
+/// what to write.
+#[test]
+fn length_of_time_keeping_of_another_form_is_unreadable() {
+    for (written, words) in [
+        ("\"1d12h\"", "`1d12h` has more than one part: write `36h`"),
+        (
+            "30",
+            "`30` has no unit: write `30s`, `30m`, `30h`, `30d` or `30w`, in quotes",
+        ),
+    ] {
+        let repo = Repo::new();
+        let at = repo.at(&format!("[cache]\nexpire_after = {written}\n"));
+        assert_eq!(
+            said(repo.policy().cache_kept(&at)),
+            format!("[cache] expire_after: {words}")
+        );
+    }
+}
+
+/// `keep_days` refuses the policy in force naming the key that it is now,
+/// with the time to write where its value was one.
+#[test]
+fn length_of_time_keeping_by_the_name_it_had_is_refused_in_force() {
+    for (days, words) in [
+        ("14", "write expire_after = \"14d\" in its place"),
+        (
+            "-1",
+            "write expire_after in its place, a whole number and one unit such as \"30d\"",
+        ),
+    ] {
+        assert_eq!(
+            refused_in_force(&format!("[cache]\nkeep_days = {days}\n")),
+            format!("[cache] names keep_days, which is expire_after now: {words}")
+        );
+    }
+}
+
+/// As an older revision's, `keep_days` is that many days, over an
+/// `expire_after` too, which is answered as left out; and one that was no
+/// time stays unreadable by the name written.
+#[test]
+fn length_of_time_keeping_of_an_older_revision_reads_as_it_was_written() {
+    let repo = Repo::new();
+    let policy = repo.policy();
+    let older = policy.older();
+    for text in [
+        "[cache]\nkeep_days = 14\n",
+        "[cache]\nkeep_days = 14\nexpire_after = \"3d\"\n",
+    ] {
+        let at = repo.at(text);
+        assert_eq!(
+            older.cache_kept(&at),
+            Ok(Keeping {
+                seconds: 1_209_600,
+                given: false
+            }),
+            "{text}"
+        );
+        let beside = text.contains("expire_after");
+        let left_out = beside.then(|| left_out_of(&at, "[cache]", "expire_after"));
+        assert_eq!(
+            older.unknown_keys(&at),
+            Ok(left_out.into_iter().collect()),
+            "{text}"
+        );
+    }
+    let at = repo.at("[cache]\nkeep_days = -1\n");
+    assert_eq!(
+        said(older.cache_kept(&at)),
+        "[cache] names keep_days, which is expire_after now: \
+         write expire_after in its place, a whole number and one unit such as \"30d\""
+    );
 }
 
 // Requirement: `[workflow] action` names timber's action's commit while
@@ -2962,8 +3067,8 @@ fn unknown_key_in_a_channel_refuses_every_answer_in_force() {
 #[test]
 fn unknown_key_of_two_tables_is_one_answer() {
     assert_eq!(
-        refused_in_force("[version]\nprefx = \"v\"\n\n[cache]\nkeep_day = 3\n"),
-        "[cache] names keep_day, which timber does not know: write keep_days in its place\n\
+        refused_in_force("[version]\nprefx = \"v\"\n\n[cache]\nexpire_aftr = \"3d\"\n"),
+        "[cache] names expire_aftr, which timber does not know: write expire_after in its place\n\
          [version] names prefx, which timber does not know: write prefix in its place"
     );
 }
@@ -3006,6 +3111,169 @@ fn unknown_key_of_an_older_revision_is_left_out_and_answered() {
     assert_eq!(none.policy().unknown_keys(&empty), Ok(vec![]));
 }
 
+// Requirement: The policy in force refuses a renamed key and names the new
+// one, and an older revision reads it as it was written
+
+/// `bound_to` refuses every answer in force, and of the checkout, naming
+/// the key that it is now and the value to write.
+#[test]
+fn renamed_key_of_a_channel_refuses_every_answer_in_force() {
+    let text = "[channels.stable]\npolicy = \"manual\"\nbound_to = \"beta\"\n";
+    let words = "[channels.stable] names bound_to, which is promotes_from now: \
+                 write promotes_from = \"beta\" in its place";
+    assert_eq!(refused_in_force(text), words);
+    assert_eq!(unreadable_checkout(text), words);
+}
+
+/// One answer names each renamed key and each unknown one, a line for
+/// each.
+#[test]
+fn renamed_key_of_two_channels_and_an_unknown_key_are_one_answer() {
+    assert_eq!(
+        refused_in_force(
+            "[channels.next]\nbound_to = \"beta\"\n\n\
+             [channels.stable]\nbound_to = \"beta\"\naprovers = [\"@release\"]\n"
+        ),
+        format!(
+            "[channels.next] names bound_to, which is promotes_from now: \
+             write promotes_from = \"beta\" in its place\n{WRITE_APPROVERS}\n\
+             [channels.stable] names bound_to, which is promotes_from now: \
+             write promotes_from = \"beta\" in its place"
+        )
+    );
+}
+
+/// A table that names both is told to drop the old one.
+#[test]
+fn renamed_key_beside_the_new_one_is_one_to_remove() {
+    assert_eq!(
+        refused_in_force("[channels.stable]\nbound_to = \"beta\"\npromotes_from = \"beta\"\n"),
+        "[channels.stable] names bound_to, which is promotes_from now: \
+         remove it, since the table names promotes_from too"
+    );
+}
+
+/// As an older revision's, a channel that names `bound_to` is bound as it
+/// was, over a given of the fragment too, and over a `promotes_from` beside
+/// it, which the timber of that revision passed over and which is answered
+/// as left out; and one that names `promotes_from` alone is bound by it.
+#[test]
+fn renamed_key_of_an_older_revision_binds_as_it_was_written() {
+    let edge = || auto(id(None, "edge"));
+    let beta = || auto(id(None, "beta"));
+    let stable = || manual(id(None, "stable"));
+    for (table, in_force) in [
+        (
+            "[channels.stable]\npolicy = \"manual\"\nbound_to = \"edge\"\n",
+            vec![beta(), edge(), bound(stable(), "edge")],
+        ),
+        (
+            "[channels.stable]\npromotes_from = \"edge\"\n",
+            vec![beta(), edge(), bound(stable(), "edge")],
+        ),
+        (
+            "[channels.beta]\nbound_to = \"edge\"\n",
+            vec![bound(beta(), "edge"), edge(), bound(stable(), "beta")],
+        ),
+        (
+            "[channels.stable]\nbound_to = \"edge\"\npromotes_from = \"beta\"\n",
+            vec![beta(), edge(), bound(stable(), "edge")],
+        ),
+    ] {
+        let repo = Repo::new();
+        let at = repo.at(&format!("[channels.edge]\n\n{table}"));
+        let policy = repo.policy();
+        let older = policy.older();
+        assert_eq!(
+            older.channels(&at).map(|channels| channels.in_force),
+            Ok(in_force),
+            "{table}"
+        );
+        let beside = table.contains("bound_to") && table.contains("promotes_from");
+        let left_out = beside.then(|| left_out_of(&at, "[channels.stable]", "promotes_from"));
+        assert_eq!(
+            older.unknown_keys(&at),
+            Ok(left_out.into_iter().collect()),
+            "{table}"
+        );
+    }
+}
+
+/// `[acceptance]` and `[layout]` in force refuse a channel's binding by the
+/// name it has and by the one it had, each naming the key written, and both
+/// in one answer.
+#[test]
+fn renamed_key_under_an_audience_is_refused_by_the_name_written() {
+    let promotes = "promotes_from, and only a channel promotes from another";
+    let bound = "bound_to, and only a channel is bound to another";
+    for table in ["[acceptance]", "[layout]"] {
+        let said = |keys: &str| refused_in_force(&format!("{table}\nrequire = []\n{keys}"));
+        assert_eq!(
+            said("promotes_from = \"beta\"\n"),
+            format!("{table} names {promotes}")
+        );
+        assert_eq!(
+            said("bound_to = \"beta\"\n"),
+            format!("{table} names {bound}")
+        );
+        assert_eq!(
+            said("promotes_from = \"beta\"\nbound_to = 3\n"),
+            format!("{table} names {bound}\n{table} names {promotes}")
+        );
+    }
+}
+
+/// As an older revision's, `promotes_from` there is a key that the timber
+/// of that revision did not know: left out, and named.
+#[test]
+fn renamed_key_under_an_audience_of_an_older_revision_is_left_out_and_named() {
+    for (table, audience) in [
+        ("[acceptance]", Audience::Acceptance),
+        ("[layout]", Audience::Layout),
+    ] {
+        let repo = Repo::new();
+        let without = repo.at(&format!("{table}\nrequire = []\n"));
+        let at = repo.at(&format!(
+            "{table}\nrequire = []\npromotes_from = \"beta\"\n"
+        ));
+        let policy = repo.policy();
+        let older = policy.older();
+        assert_eq!(
+            older.policy_for(&at, &audience),
+            policy.policy_for(&without, &audience)
+        );
+        assert_eq!(
+            older.unknown_keys(&at),
+            Ok(vec![left_out_of(&at, table, "promotes_from")])
+        );
+    }
+}
+
+/// The key `key` of `table`, which the policy at `at` was read without and
+/// which is close to none.
+fn left_out_of(at: &Revision, table: &str, key: &str) -> UnknownKey {
+    UnknownKey {
+        revision: at.clone(),
+        table: Some(table.into()),
+        key: key.into(),
+        instead: None,
+    }
+}
+
+/// A `bound_to` that is no text says nothing of the channel at an older
+/// revision either, so the channels do not read.
+#[test]
+fn renamed_key_that_holds_no_channel_is_unreadable_at_an_older_revision() {
+    let repo = Repo::new();
+    let at = repo.at("[channels.stable]\nbound_to = 3\n");
+    let policy = repo.policy();
+    assert_eq!(
+        said(policy.older().channels(&at)),
+        "[channels.stable] names bound_to, which is promotes_from now: \
+         write promotes_from in its place, the name of a channel"
+    );
+}
+
 /// Each table that the parser holds as written reads without its unknown
 /// key where the revision is an older one, so every answer is the one of
 /// the file without the key.
@@ -3015,7 +3283,7 @@ fn unknown_key_of_each_table_held_as_written_is_left_out() {
                   [signers.chuck]\npasskey = \"mbr_7Q2@acme\"\nkinds = [\"promotion\"]\n";
     let live = "[installations.live]\nchannel = \"beta\"\n";
     let texts = [
-        "%\n[cache]\nkeep_days = 3\n".to_string(),
+        "%\n[cache]\nexpire_after = \"3d\"\n".to_string(),
         member.to_string(),
         format!("{}%\n", signers()),
         format!("{}[acceptance]\nrequire = []\n%\n", signers()),
@@ -3025,7 +3293,7 @@ fn unknown_key_of_each_table_held_as_written_is_left_out() {
         ),
         "[layout]\nrequire = []\n%\n".into(),
         "[upstream]\nrequire = []\n%\n".into(),
-        "[cache]\nkeep_days = 3\n%\n".into(),
+        "[cache]\nexpire_after = \"3d\"\n%\n".into(),
         "[channels.edge]\nrequire = []\n%\n".into(),
         format!("{live}%\n"),
         format!("{live}runs = {{ ci = \"github-actions\", % }}\n"),
@@ -3525,31 +3793,73 @@ fn a_soak_in_a_channels_require_names_its_installation_and_its_soak_time() {
     );
 }
 
-/// A soak time is a whole number from 1 and `m`, `h` or `d`, answered as
-/// written; `48` and `0h` are unreadable naming the table and the value.
+/// The file whose `stable` requires a soak of `staging` for the soak time
+/// `time`, as the file writes it.
+fn soaking(time: &str) -> String {
+    with_staging(&format!(
+        "[channels.stable]\nrequire = [{{ kind = \"report\", installation = \"staging\", soak_time = {time}, signers = [\"deployer\"] }}]\n"
+    ))
+}
+
+/// A soak time is a whole number and one unit, answered as written.
 #[test]
-fn a_soak_time_is_a_whole_number_of_minutes_hours_or_days() {
-    let soaking = |time: &str| {
-        required_by(
-            &with_staging(&format!(
-                "[channels.stable]\nrequire = [{{ kind = \"report\", installation = \"staging\", soak_time = \"{time}\", signers = [\"deployer\"] }}]\n"
-            )),
-            "stable",
-        )
-    };
-    let two_days = soaking("2d").unwrap();
-    assert_eq!(two_days, vec![soak_of("staging", "2d")]);
-    let time = two_days[0].soak_time.as_ref().unwrap();
-    assert_eq!((time.as_str(), time.seconds()), ("2d", 172_800));
-    for wrong in ["48", "0h"] {
-        let words = said(soaking(wrong));
-        assert!(
-            words.starts_with(&format!(
-                "[channels.stable] names the soak_time \"{wrong}\""
-            )),
-            "{words}"
+fn length_of_time_soak_is_answered_as_written() {
+    for (written, seconds) in [("2d", 172_800), ("1w", 604_800), ("90s", 90)] {
+        let required = required_by(&soaking(&format!("{written:?}")), "stable").unwrap();
+        assert_eq!(required, vec![soak_of("staging", written)]);
+        let time = required[0].soak_time.as_ref().unwrap();
+        assert_eq!((time.as_str(), time.seconds()), (written, seconds));
+    }
+}
+
+/// Any other value is unreadable naming the table, the key and the value,
+/// with what to write; a number is told that it is written in quotes.
+#[test]
+fn length_of_time_soak_of_another_form_is_unreadable() {
+    for (written, words) in [
+        ("\"1h30m\"", "`1h30m` has more than one part: write `90m`"),
+        (
+            "\"48\"",
+            "`48` has no unit: write `48s`, `48m`, `48h`, `48d` or `48w`",
+        ),
+        (
+            "48",
+            "`48` has no unit: write `48s`, `48m`, `48h`, `48d` or `48w`, in quotes",
+        ),
+        (
+            "\"0h\"",
+            "`0h` is under the least time, `1s`: write `1s` or more",
+        ),
+    ] {
+        assert_eq!(
+            said(required_by(&soaking(written), "stable")),
+            format!("[channels.stable] soak_time: {words}"),
+            "{written}"
         );
     }
+}
+
+/// Each form of a soak time and of an access that timber read before reads
+/// at an older revision as the same time, as it was written.
+#[test]
+fn length_of_time_of_an_older_revision_reads_as_it_was_written() {
+    for (written, seconds) in [("30m", 1_800), ("48h", 172_800), ("2d", 172_800)] {
+        let repo = Repo::new();
+        let at = repo.at(&soaking(&format!("{written:?}")));
+        let policy = repo.policy();
+        let older = policy.older();
+        let stable = Audience::Channel(id(None, "stable"));
+        let required = older.policy_for(&at, &stable).unwrap();
+        let time = required.claims()[0].soak_time.as_ref().unwrap();
+        assert_eq!((time.as_str(), time.seconds()), (written, seconds));
+        assert_eq!(older.unknown_keys(&at), Ok(vec![]));
+    }
+    let repo = Repo::new();
+    let at = repo.at(&prod_with_access("60m"));
+    let policy = repo.policy();
+    let answered = policy.older().installations(&at).unwrap();
+    let access = answered[0].agents.access.as_ref().unwrap();
+    assert_eq!((access.as_str(), access.minutes()), ("60m", 60));
 }
 
 /// A soak's installation is one the file declares in the channel's
@@ -3736,11 +4046,10 @@ fn an_installations_words_outside_c10_are_unreadable() {
         "{channels}"
     );
     let repo = Repo::new();
-    let at = repo.at(&eu_after_us("soak_time = \"1w\"\n"));
-    let words = said(repo.policy().channels(&at));
-    assert!(
-        words.starts_with("[installations.eu] names the soak_time \"1w\""),
-        "{words}"
+    let at = repo.at(&eu_after_us("soak_time = \"1h30m\"\n"));
+    assert_eq!(
+        said(repo.policy().channels(&at)),
+        "[installations.eu] soak_time: `1h30m` has more than one part: write `90m`"
     );
 }
 

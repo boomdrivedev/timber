@@ -22,11 +22,11 @@ const NOW: u64 = 1_800_000_000;
 /// A day, in seconds.
 const DAY: u64 = 86_400;
 
-/// The keeping time when the policy writes none.
-const GIVEN_DAYS: u32 = 30;
+/// The keeping time when the policy writes none, in seconds.
+const GIVEN: u64 = 30 * DAY;
 
 /// The policy's words where it cannot give the keeping time.
-const POLICY_WORDS: &str = "[cache] names keep, and [cache] holds keep_days alone";
+const POLICY_WORDS: &str = "[cache] names keep, and [cache] holds expire_after alone";
 
 /// The store's words for an entry it cannot read.
 const STORE_WORDS: &str = "the tag x1 names sha256:00, which is no cache manifest";
@@ -62,7 +62,7 @@ enum Moment {
 #[derive(Clone, Copy, Debug)]
 enum Keep {
     Given,
-    Written(u32),
+    Written(u64),
     Unread,
 }
 
@@ -86,7 +86,7 @@ fn moment() -> impl Strategy<Value = Moment> {
 fn keep() -> impl Strategy<Value = Keep> {
     prop_oneof![
         2 => Just(Keep::Given),
-        3 => (0u32..=60).prop_map(Keep::Written),
+        3 => (0..=60 * DAY).prop_map(Keep::Written),
         1 => Just(Keep::Unread),
     ]
 }
@@ -173,6 +173,68 @@ fn entry(store: &FakeStore, build: &BuildId, at: Option<u64>) -> Digest {
     digest
 }
 
+/// What prune answers of entries pushed `ago` seconds before it, in that
+/// order, under a policy that keeps them `kept_for` seconds.
+fn pruned_after(kept_for: u64, ago: &[u64]) -> Vec<Fate> {
+    let fakes = Fakes::new();
+    let (main, revision) = (Branch::new("main"), Revision::new("4f2a9c1"));
+    fakes.landing.land(&main, &revision);
+    fakes.policy.keeps_at(&revision, kept_for);
+    for (n, ago) in ago.iter().enumerate() {
+        entry(
+            &fakes.store,
+            &BuildId::new(format!("b{n:02}")),
+            Some(NOW - ago),
+        );
+    }
+    let fixture = Fixture::new();
+    let ask = PruneAsk {
+        branch: main,
+        revision,
+        now: NOW,
+    };
+    let pruned = prune(&fakes.seams(), &fixture.repo("repo").history(), &ask).unwrap();
+    pruned
+        .entries
+        .into_iter()
+        .map(|(_, fate)| fate.unwrap())
+        .collect()
+}
+
+/// A keeping time of a day and a half keeps an entry until its last second
+/// and removes it from then on.
+#[test]
+fn length_of_time_of_a_day_and_a_half_parts_the_entries_on_each_side() {
+    let kept_for = 36 * 3600;
+    assert_eq!(
+        pruned_after(kept_for, &[kept_for - 1, kept_for]),
+        [
+            Fate::Kept {
+                pushed: NOW - kept_for + 1,
+                until: NOW + 1
+            },
+            Fate::Removed {
+                pushed: Some(NOW - kept_for)
+            },
+        ]
+    );
+}
+
+/// A keeping time of no time at all removes every entry, one pushed at the
+/// moment of the prune too.
+#[test]
+fn length_of_time_of_none_removes_every_entry() {
+    assert_eq!(
+        pruned_after(0, &[0, DAY]),
+        [
+            Fate::Removed { pushed: Some(NOW) },
+            Fate::Removed {
+                pushed: Some(NOW - DAY)
+            },
+        ]
+    );
+}
+
 proptest! {
     /// Whatever the store lists and whatever keeping time the policy
     /// gives, prune refuses a revision its branch has not landed and
@@ -200,11 +262,11 @@ proptest! {
         if landed {
             fakes.landing.land(&main, &revision);
         }
-        let days = match keeping {
-            Keep::Given => GIVEN_DAYS,
-            Keep::Written(days) => {
-                fakes.policy.keeps_at(&revision, days);
-                days
+        let kept_for = match keeping {
+            Keep::Given => GIVEN,
+            Keep::Written(seconds) => {
+                fakes.policy.keeps_at(&revision, seconds);
+                seconds
             }
             Keep::Unread => {
                 fakes.policy.fault(
@@ -212,10 +274,9 @@ proptest! {
                     Fault::Unreadable(POLICY_WORDS.into()),
                     Times::Once,
                 );
-                GIVEN_DAYS
+                GIVEN
             }
         };
-        let kept_for = u64::from(days) * DAY;
 
         let store = &fakes.store;
         let released = store.put_bytes(b"a released version's index").unwrap().digest;
@@ -292,7 +353,7 @@ proptest! {
             return Ok(());
         }
         let pruned = answer.unwrap_or_else(|not| panic!("prune answered {not:?}"));
-        prop_assert_eq!(pruned.keeping, Keeping { days, given: matches!(keeping, Keep::Given) });
+        prop_assert_eq!(pruned.keeping, Keeping { seconds: kept_for, given: matches!(keeping, Keep::Given) });
 
         let passed = |at: Option<u64>| at.is_none_or(|at| at.saturating_add(kept_for) <= NOW);
         let mut removals = Vec::new();

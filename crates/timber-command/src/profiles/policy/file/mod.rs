@@ -190,8 +190,8 @@ impl PolicyFile {
         }
     }
 
-    /// Each key that timber does not know of the policy file in the
-    /// working tree whose root is `checkout`, each a refusal of its own in
+    /// Each key that timber does not know, or that has another name now, of
+    /// the policy file in the working tree whose root is `checkout`, each a refusal of its own in
     /// the words that a read of the policy in force gives, apart from
     /// [`PolicyFile::read_in`], which judges the rest of the file as though
     /// they were not written, and which answers a file that cannot be read
@@ -237,8 +237,18 @@ impl PolicyFile {
         let required =
             |audience: Audience| signers.clone().and_then(|_| read.policy_for(&audience));
         let installations = read.installations();
+        let channels = read.channels();
+        let of_channels = channels.iter().flat_map(|channels| &channels.in_force);
+        let beside = [Audience::Layout, Audience::Upstream]
+            .into_iter()
+            .chain(of_channels.map(|c| Audience::Channel(c.channel.clone())))
+            .filter_map(|audience| required(audience).err())
+            .chain(read.cache_kept().err())
+            .filter(|not| !matches!(not, SeamError::Absent(_)))
+            .collect();
         Ok(InCheckout {
-            patterns: read.channels().map(|channels| channels.patterns),
+            beside,
+            patterns: channels.map(|channels| channels.patterns),
             stated: Stated {
                 declarations: read.declarations(),
                 acceptance: required(Audience::Acceptance),
@@ -298,7 +308,7 @@ impl PolicyFile {
 /// What the policy file of a checkout says, each part the answer the
 /// policy seam gives of it or why there is none
 /// ([`PolicyFile::read_in`]): what an apply reads, the channel patterns,
-/// and the signers in the file's order. Where a signer cannot be read, the
+/// the signers in the file's order, and what is refused of the rest. Where a signer cannot be read, the
 /// claims that acceptance and each channel followed require are unreadable
 /// in the signer's words, since they name signers, and each other part is
 /// answered.
@@ -307,6 +317,10 @@ pub struct InCheckout {
     pub stated: Stated,
     pub patterns: SeamResult<Vec<ChannelPattern>>,
     pub signers: SeamResult<Vec<NamedSigner>>,
+    /// Why each part that no apply reads cannot be read: the claims that
+    /// the layout, upstream packages and each channel require, followed or
+    /// not, and the keeping time. A policy in force is refused for each.
+    pub beside: Vec<SeamError>,
 }
 
 /// The file at `path` in the working tree `checkout`, as git would hold

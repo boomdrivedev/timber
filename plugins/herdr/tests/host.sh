@@ -95,7 +95,7 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 git init -q --bare -b main "$s/remote.git"
 git init -q -b main "$s/repo"
 mkdir -p "$s/repo/.config"
-printf '[channels.beta]\nrequire = []\n\n[channels.stable]\nbound_to = "beta"\nrequire = []\n' >"$s/repo/.config/timber.toml"
+printf '[channels.beta]\nrequire = []\n\n[channels.stable]\npromotes_from = "beta"\nrequire = []\n' >"$s/repo/.config/timber.toml"
 git -C "$s/repo" add -A
 git -C "$s/repo" commit -q -m "feat: the channels"
 named=https://example.com/agentplot/scratch.git

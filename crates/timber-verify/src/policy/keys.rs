@@ -2,7 +2,11 @@
 //! walk that holds a file to them
 //! (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused): it
 //! gives each key that timber does not know, with the closest key of the
-//! same table where one is close, and leaves the file without them.
+//! same table where one is close, and leaves the file without them. A key
+//! that timber knew by another name is found too, with the name it has now
+//! and the value to write, and the file is left with it under that name, so
+//! every reader after the walk knows the new name alone
+//! (timber-reads-a-renamed-key-as-made-and-refuses-it-where-a-person-writes-it).
 //!
 //! A name that the writer chooses is never judged: a channel's, an
 //! installation's, a component's, a signer's, a root's, an output's, an
@@ -23,14 +27,35 @@ use super::{table_name, TABLE_OF_BEFORE, TRUSTED_ROOT};
 
 /// The keys of one table: those that timber reads, in the order that an
 /// answer lists them; those that it reads only to refuse them in words of
-/// their own; and those of settings planned and not read yet, which the
-/// change that reads one moves to `read`.
+/// their own; those that have another name now, whose new name `read`
+/// holds; those that only a channel's table names; and those of settings
+/// planned and not read yet, which the change that reads one moves to
+/// `read`.
 pub(super) struct Keys {
     read: &'static [&'static str],
     refused: &'static [&'static str],
+    renamed: &'static [Renamed],
+    /// Those that a channel's table alone names, each with the words that
+    /// say so. One that `refused` holds too is left for the table's reader
+    /// to refuse at an older revision, as the timber of that revision did;
+    /// any other is left out there, as a key that it did not know.
+    channels_alone: &'static [(&'static str, &'static str)],
     not_yet: &'static [&'static str],
     /// What an answer that lists the keys says after them.
     also: &'static str,
+}
+
+/// A key by the name it had, the name it has now, and how its value is
+/// written anew.
+struct Renamed {
+    was: &'static str,
+    now: &'static str,
+    /// The old value as the new key holds it, and none where it had no
+    /// meaning: the key then stays, holding the words that refuse it, for
+    /// its table's reader to refuse.
+    anew: fn(&Value) -> Option<Value>,
+    /// What the new key takes, for a value that is no text to write.
+    takes: &'static str,
 }
 
 impl Keys {
@@ -38,14 +63,19 @@ impl Keys {
         Keys {
             read,
             refused: &[],
+            renamed: &[],
+            channels_alone: &[],
             not_yet: &[],
             also: "",
         }
     }
 
-    /// Whether timber reads `key` in this table, if only to refuse it.
+    /// Whether timber reads `key` in this table, if only to refuse it or to
+    /// name the key that it is now.
     pub(super) fn knows(&self, key: &str) -> bool {
-        self.read.contains(&key) || self.refused.contains(&key)
+        self.read.contains(&key)
+            || self.refused.contains(&key)
+            || self.renamed.iter().any(|renamed| renamed.was == key)
     }
 
     /// The key of this table closest to `key` by the edits between them,
@@ -85,6 +115,8 @@ const TOP: Keys = Keys {
         "secrets",
     ],
     refused: &[TABLE_OF_BEFORE],
+    renamed: &[],
+    channels_alone: &[],
     not_yet: &["integrations"],
     also: "",
 };
@@ -108,6 +140,11 @@ const ROOT: Keys = Keys::of(&[TRUSTED_ROOT]);
 const AUDIENCE: Keys = Keys {
     read: &["require"],
     refused: &["bound_to"],
+    renamed: &[],
+    channels_alone: &[
+        ("promotes_from", "only a channel promotes from another"),
+        ("bound_to", "only a channel is bound to another"),
+    ],
     not_yet: &[],
     also: "",
 };
@@ -124,7 +161,22 @@ const ENTRY: Keys = Keys::of(&[
     "signers",
 ]);
 
-const CACHE: Keys = Keys::of(&["keep_days"]);
+const CACHE: Keys = Keys {
+    read: &["expire_after"],
+    refused: &[],
+    renamed: &[Renamed {
+        was: "keep_days",
+        now: "expire_after",
+        anew: |value| {
+            let days = u32::try_from(value.as_integer()?).ok()?;
+            Some(Value::String(format!("{days}d")))
+        },
+        takes: "a whole number and one unit such as \"30d\"",
+    }],
+    channels_alone: &[],
+    not_yet: &[],
+    also: "",
+};
 
 /// A channel's keys, which also mark a table as a channel's own.
 /// `followers_see` is no given's: a fragment knows no repository's
@@ -134,13 +186,20 @@ pub(super) const CHANNEL: Keys = Keys {
     read: &[
         "require",
         "policy",
-        "bound_to",
+        "promotes_from",
         "prereleases",
         "approvers",
         "followers_see",
         "branches",
     ],
     refused: &["on_each_publish", "held", "on"],
+    renamed: &[Renamed {
+        was: "bound_to",
+        now: "promotes_from",
+        anew: |value| value.is_str().then(|| value.clone()),
+        takes: "the name of a channel",
+    }],
+    channels_alone: &[],
     not_yet: &["approvals"],
     also: "",
 };
@@ -164,6 +223,8 @@ pub(super) const INSTALLATION: Keys = Keys {
         "soak_time",
     ],
     refused: &[],
+    renamed: &[],
+    channels_alone: &[],
     not_yet: &["approvals"],
     also: ", and a target's own settings sit in the target's table",
 };
@@ -173,6 +234,8 @@ const RUNS: Keys = Keys::of(&["ci", "kind", "schedule"]);
 const AGENTS: Keys = Keys {
     read: &["policy", "approvers", "access"],
     refused: &["require"],
+    renamed: &[],
+    channels_alone: &[],
     not_yet: &["approvals"],
     also: "",
 };
@@ -265,11 +328,31 @@ pub(super) struct Unknown {
     instead: Option<&'static str>,
     written: Written,
     not_yet: bool,
+    /// The words that say so, where only a channel's table names the key.
+    channels_alone: Option<&'static str>,
     holds: &'static [&'static str],
     also: &'static str,
 }
 
 impl Unknown {
+    /// The key `key` of `table`, which `at` names and `keys` holds to its
+    /// keys.
+    fn of(at: Option<&str>, keys: &Keys, table: &Table, key: &str) -> Unknown {
+        let alone = keys.channels_alone.iter().find(|(name, _)| *name == key);
+        Unknown {
+            table: at.map(str::to_string),
+            key: key.to_string(),
+            // A new name beside the old one is one that `keys` reads, and
+            // close to nothing but itself.
+            instead: keys.closest(key).filter(|instead| *instead != key),
+            written: table.get(key).map_or(Written::Key, Written::of),
+            not_yet: keys.not_yet.contains(&key),
+            channels_alone: alone.map(|(_, only)| *only),
+            holds: keys.read,
+            also: keys.also,
+        }
+    }
+
     /// The key as the policy seam answers it of `revision`.
     pub(super) fn at(&self, revision: &Revision) -> UnknownKey {
         UnknownKey {
@@ -294,6 +377,9 @@ impl fmt::Display for Unknown {
                 None => write!(f, "{key} is {NOT_YET}"),
             };
         }
+        if let Some(only) = self.channels_alone {
+            return write!(f, "{within} names {key}, and {only}");
+        }
         write!(f, "{within} names {key}, which timber does not know: ")?;
         match self.instead {
             Some(instead) => {
@@ -304,6 +390,89 @@ impl fmt::Display for Unknown {
                 write!(f, "write {instead} in its place")
             }
             None => write!(f, "{within} holds {}{}", joined(self.holds), self.also),
+        }
+    }
+}
+
+/// A key written by the name it had, in the table `table`. It reads as the
+/// words of its refusal, which say what to write.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct OldName {
+    table: String,
+    was: &'static str,
+    now: &'static str,
+    write: Write,
+}
+
+/// What a person writes for a key by the name it had.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Write {
+    /// The new key with this text, as the file writes it.
+    Text(String),
+    /// The new key, which takes this: the old value says nothing to write.
+    Taking(&'static str),
+    /// Nothing, since the table names the new key too: that one, which a
+    /// timber that read the old name did not know.
+    Nothing(Unknown),
+}
+
+impl fmt::Display for OldName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let OldName {
+            table,
+            was,
+            now,
+            write,
+        } = self;
+        write!(f, "{table} names {was}, which is {now} now: ")?;
+        match write {
+            Write::Text(text) => write!(f, "write {now} = {text} in its place"),
+            Write::Taking(takes) => write!(f, "write {now} in its place, {takes}"),
+            Write::Nothing(_) => write!(f, "remove it, since the table names {now} too"),
+        }
+    }
+}
+
+/// A key that the walk finds: a policy in force is refused for each kind,
+/// in its words.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Found {
+    Unknown(Unknown),
+    OldName(OldName),
+    /// A key that only a channel's table names, left where it is for its
+    /// table's reader to refuse in the same words.
+    Refused(Unknown),
+}
+
+impl Found {
+    /// The key that the file is left without, where there is one: a key
+    /// that timber does not know, or the new name of a key that the table
+    /// names by the old one too.
+    pub(super) fn left_out(&self) -> Option<&Unknown> {
+        match self {
+            Found::Unknown(unknown) => Some(unknown),
+            Found::OldName(OldName {
+                write: Write::Nothing(beside),
+                ..
+            }) => Some(beside),
+            Found::OldName(_) | Found::Refused(_) => None,
+        }
+    }
+
+    /// Its table and its key, by which an answer orders what it names.
+    fn place(&self) -> (Option<&str>, &str) {
+        match self {
+            Found::Unknown(key) | Found::Refused(key) => (key.table.as_deref(), &key.key),
+            Found::OldName(old) => (Some(&old.table), old.was),
+        }
+    }
+}
+
+impl fmt::Display for Found {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Found::Unknown(key) | Found::Refused(key) => key.fmt(f),
+            Found::OldName(old) => old.fmt(f),
         }
     }
 }
@@ -326,24 +495,28 @@ pub(super) fn own(table: &Table, keys: &Keys) -> bool {
         || !table.values().all(Value::is_table)
 }
 
-/// Each key of the parsed policy file `file` that timber does not know,
-/// once for each table, in the tables' order by name; `file` left without
-/// them. A signer that no known key verifies keeps the one unknown key
-/// that holds text: it stands where the verifier stands, and the signer
-/// was read by it.
-pub(super) fn walk(file: &mut Table) -> Vec<Unknown> {
+/// Each key of the parsed policy file `file` that timber does not know or
+/// that has another name now, once for each table, in the tables' order by
+/// name; `file` left without the first, and with each of the second under
+/// its new name, over a value written there, as the timber that knew the
+/// name it had read it, or under the old one, holding the words of its
+/// refusal, where its value had no meaning. A signer that no known key
+/// verifies keeps the one unknown key that holds text: it stands where the
+/// verifier stands, and the signer was read by it.
+pub(super) fn walk(file: &mut Table) -> Vec<Found> {
     let mut walk = Walk(Vec::new());
     walk.file(file);
     let mut found = walk.0;
-    found.sort();
+    found.sort_by(|a, b| (a.place(), a).cmp(&(b.place(), b)));
     found.dedup();
     found
 }
 
-struct Walk(Vec<Unknown>);
+struct Walk(Vec<Found>);
 
 impl Walk {
-    /// Each key of `table` that `keys` does not hold, found and taken out.
+    /// Each key of `table` that `keys` does not hold, found and taken out,
+    /// and each that has another name now, found and written under it.
     fn judge(&mut self, at: Option<&str>, keys: &Keys, table: &mut Table) {
         self.judge_but(at, keys, table, None);
     }
@@ -356,19 +529,52 @@ impl Walk {
             .cloned()
             .collect();
         for key in unknown {
-            self.0.push(Unknown {
-                table: at.map(str::to_string),
-                instead: keys.closest(&key),
-                written: table.get(&key).map_or(Written::Key, Written::of),
-                not_yet: keys.not_yet.contains(&key.as_str()),
-                holds: keys.read,
-                also: keys.also,
-                key: key.clone(),
-            });
+            let found = Unknown::of(at, keys, table, &key);
+            self.0.push(Found::Unknown(found));
             if kept != Some(key.as_str()) {
                 table.remove(&key);
             }
         }
+        for (key, _) in keys.channels_alone {
+            if table.contains_key(*key) {
+                let found = Unknown::of(at, keys, table, key);
+                self.0.push(Found::Refused(found));
+            }
+        }
+        if let Some(at) = at {
+            for renamed in keys.renamed {
+                self.rename(at, keys, renamed, table);
+            }
+        }
+    }
+
+    /// The key of `table` that `renamed` is, where the table names it, found
+    /// and written under its new name, over a value written there. One that
+    /// had no meaning is left holding the words of its refusal.
+    fn rename(&mut self, at: &str, keys: &Keys, renamed: &Renamed, table: &mut Table) {
+        let Some(value) = table.remove(renamed.was) else {
+            return;
+        };
+        let anew = (renamed.anew)(&value);
+        let found = OldName {
+            table: at.to_string(),
+            was: renamed.was,
+            now: renamed.now,
+            write: match &anew {
+                _ if table.contains_key(renamed.now) => {
+                    Write::Nothing(Unknown::of(Some(at), keys, table, renamed.now))
+                }
+                Some(text) => Write::Text(text.to_string()),
+                None => Write::Taking(renamed.takes),
+            },
+        };
+        table.remove(renamed.now);
+        let (key, value) = match anew {
+            Some(anew) => (renamed.now, anew),
+            None => (renamed.was, Value::String(found.to_string())),
+        };
+        table.insert(key.to_string(), value);
+        self.0.push(Found::OldName(found));
     }
 
     fn file(&mut self, file: &mut Table) {

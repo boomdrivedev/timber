@@ -119,13 +119,14 @@ require = [
 ]
 ```
 
-**`[cache]`.** `keep_days`, how long cache entries are kept, given 30.
+**`[cache]`.** `expire_after`, how long cache entries are kept from their
+push, a whole number and one of `s`, `m`, `h`, `d` and `w`, given `"30d"`.
 
 **`[channels.<component>.<name>]`.** A channel of a component, or
 `[channels.<name>]` where no component is declared. timber gives each
 component `beta`, `auto`, and `stable`, `manual` and bound to beta. A
-table names `policy` (`auto` or `manual`), `bound_to`, `require`,
-`approvers` (teams, `@<name>`), `prereleases` and `followers_see`. A
+table names `policy` (`auto` or `manual`), `promotes_from`, the channel
+whose versions it takes, `require`, `approvers` (teams, `@<name>`), `prereleases` and `followers_see`. A
 table whose name ends in `/*` is a channel pattern, a channel for each
 branch that its `branches` names:
 

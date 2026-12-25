@@ -941,8 +941,8 @@ fn an_entry_past_its_keeping_time_removed_one_within_kept(world: &FakeWorld) {
     let (site, server) = pushed_at(world, Some(old), Some(recent));
     let pruned = pruned(world, &world.head);
     assert_eq!(
-        (pruned.keeping.days, pruned.keeping.given),
-        (30, true),
+        (pruned.keeping.seconds, pruned.keeping.given),
+        (30 * DAY, true),
         "the givens' thirty days were not the keeping time"
     );
     assert_eq!(
@@ -992,13 +992,13 @@ fn an_entry_with_no_push_moment_removed(world: &FakeWorld) {
 fn the_keeping_time_read_at_the_landed_revision(world: &FakeWorld) {
     let at = NOW - 8 * DAY;
     let (site, server) = pushed_at(world, Some(at), Some(at));
-    world.fakes.policy.keeps_at(&world.head, 7);
-    world.fakes.policy.keeps_at(&world.start, 60);
+    world.fakes.policy.keeps_at(&world.head, 7 * DAY);
+    world.fakes.policy.keeps_at(&world.start, 60 * DAY);
     let tags = (world.repo().tags(), world.shared().tags());
     let pruned = pruned(world, &world.head);
     assert_eq!(
-        (pruned.keeping.days, pruned.keeping.given),
-        (7, false),
+        (pruned.keeping.seconds, pruned.keeping.given),
+        (7 * DAY, false),
         "the time written at the landed revision was not read"
     );
     for build in [&site, &server] {

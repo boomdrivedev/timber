@@ -40,7 +40,7 @@ const MAIN: &str = "main";
 /// gives the repository's one component, and the channels the fake
 /// policy declares.
 const POLICY: &str = "outputs = [\"site\"]\n\n[projections]\nsite = \"file\"\n\n\
-                      [channels.beta]\nrequire = []\n\n[channels.stable]\nbound_to = \"beta\"\n\
+                      [channels.beta]\nrequire = []\n\n[channels.stable]\npromotes_from = \"beta\"\n\
                       require = []\n";
 
 /// The installations' four counts of none, as a page renders them.

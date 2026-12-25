@@ -275,12 +275,7 @@ fn waiting(out: &mut dyn Write, channels: &[ChannelInForce]) -> io::Result<()> {
 /// prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 fn cache(out: &mut dyn Write, answer: &SeamResult<Keeping>) -> io::Result<()> {
     match answer {
-        Ok(Keeping { days, given }) => writeln!(
-            out,
-            "cache entries are kept {days} {} from their push ({})",
-            if *days == 1 { "day" } else { "days" },
-            if *given { "given" } else { "written" }
-        ),
+        Ok(keeping) => render::kept(out, keeping),
         Err(not) => {
             writeln!(out, "cache entries")?;
             render::not(out, "  ", not)
@@ -459,7 +454,7 @@ mod tests {
 
     fn kept() -> SeamResult<Keeping> {
         Ok(Keeping {
-            days: 30,
+            seconds: 2_592_000,
             given: true,
         })
     }
@@ -516,13 +511,13 @@ mod tests {
     }
 
     #[test]
-    fn the_text_says_how_long_cache_entries_are_kept() {
+    fn length_of_time_keeping_is_in_the_text_beside_who_says_it() {
         let given = shown(Ok(Keeping {
-            days: 30,
+            seconds: 2_592_000,
             given: true,
         }));
         let (above, below) = given
-            .split_once("cache entries are kept 30 days from their push (given)\n")
+            .split_once("cache entries are kept 30d from their push (given)\n")
             .expect(&given);
         assert!(
             above.contains("acceptance") && above.contains("layout"),
@@ -531,18 +526,18 @@ mod tests {
         assert!(below.contains("channels"), "{given}");
 
         let written = shown(Ok(Keeping {
-            days: 1,
+            seconds: 129_600,
             given: false,
         }));
         assert!(
-            written.contains("cache entries are kept 1 day from their push (written)\n"),
+            written.contains("cache entries are kept 36h from their push (written)\n"),
             "{written}"
         );
 
         let not = SeamError::unreadable(
             &Source::new(Seam::Policy, "policy file"),
             ".config/timber.toml at 4f2a9c1",
-            Some("[cache] names keep, and [cache] holds keep_days alone".into()),
+            Some("[cache] names keep, and [cache] holds expire_after alone".into()),
         );
         let unread = shown(Err(not.clone()));
         let mut words = Vec::new();

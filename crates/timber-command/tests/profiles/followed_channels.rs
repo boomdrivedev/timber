@@ -9,8 +9,8 @@
 //! the branch that a job of `acme/shop` would run on, a member's device
 //! signs a person's move and a review, and every key is made in memory and
 //! none is kept (no-credential-in-the-repository). Without it, each case
-//! that the folder holds is one written here, and each one written here is
-//! there, so no example outlives its case.
+//! that the folder holds is one written here or the one [`KEPT`], and each
+//! is there, so no example outlives its case.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -62,7 +62,7 @@ kinds = ["review", "promotion"]
 
 [channels.shop.stable]
 policy = "auto"
-bound_to = "beta"
+promotes_from = "beta"
 
 [acceptance]
 require = [
@@ -86,7 +86,13 @@ const SLUICE: &str = "sluice.yml";
 /// reason's name.
 type Case = (&'static str, fn() -> Shop, &'static [&'static str]);
 
-/// The cases, in the order of their folders' names.
+/// The case that is not written here: `a-bound-channels-move` as an
+/// earlier timber wrote it, byte for byte, whose policy names `bound_to`.
+/// What a publisher signed stays as it was, so nothing here writes it again
+/// (timber-reads-a-renamed-key-as-made-and-refuses-it-where-a-person-writes-it).
+const KEPT: (&str, &[&str]) = ("a-channel-bound-by-the-old-name", &["ok"]);
+
+/// The cases that are written here, in the order of their folders' names.
 const CASES: [Case; 10] = [
     ("a-bound-channels-move", a_bound_channels_move, &["ok"]),
     ("a-claim-missing", a_claim_missing, &["ok", "wanting"]),
@@ -128,8 +134,13 @@ fn each_example_channel_is_one_written_here() {
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
         .collect();
     held.sort();
-    assert_eq!(held, CASES.map(|(case, ..)| case));
-    for (case, _, expected) in CASES {
+    let expected: BTreeMap<_, _> = CASES
+        .map(|(case, _, expected)| (case, expected))
+        .into_iter()
+        .chain([KEPT])
+        .collect();
+    assert_eq!(held, expected.keys().copied().collect::<Vec<_>>());
+    for (case, expected) in expected {
         for file in ["records.json", "sigstore.json", "at", "answer.json"] {
             let path = channels().join(case).join(file);
             let text = std::fs::read_to_string(&path).unwrap_or_default();
@@ -137,6 +148,26 @@ fn each_example_channel_is_one_written_here() {
             assert!(!text.contains("PRIVATE KEY"), "{}", path.display());
         }
         assert_eq!(answered(case), expected, "{case}");
+    }
+}
+
+/// The policy that the kept case's one record names is by the old name, and
+/// each policy written here by the new one.
+#[test]
+fn renamed_key_is_in_the_policy_of_the_kept_case_alone() {
+    for case in CASES.map(|(case, ..)| case).into_iter().chain([KEPT.0]) {
+        let text = std::fs::read_to_string(channels().join(case).join("records.json")).unwrap();
+        let records: Records = serde_json::from_str(&text).unwrap();
+        let named = |key: &str| {
+            let mut files = records.files.values();
+            files.any(|file| String::from_utf8_lossy(&file.0).contains(key))
+        };
+        let kept = case == KEPT.0;
+        assert_eq!(named("bound_to = "), kept, "{case}");
+        // The case with no policy file holds neither name.
+        if case != "a-policy-file-missing" {
+            assert_eq!(named("promotes_from = "), !kept, "{case}");
+        }
     }
 }
 

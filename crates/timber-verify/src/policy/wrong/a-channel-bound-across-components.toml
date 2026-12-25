@@ -12,7 +12,7 @@ paths = ["web/**"]
 prefix = "web-v"
 
 [channels.lib.next]
-bound_to = "edge"
+promotes_from = "edge"
 
 [channels.web.edge]
 require = []

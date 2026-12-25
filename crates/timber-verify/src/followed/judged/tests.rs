@@ -31,7 +31,7 @@ fn with(more: &str) -> String {
 
 /// [`POLICY`] whose `stable` moves by itself to what `beta` held.
 fn stable_auto() -> String {
-    with("[channels.shop.stable]\npolicy = \"auto\"\nbound_to = \"beta\"\n")
+    with("[channels.shop.stable]\npolicy = \"auto\"\npromotes_from = \"beta\"\n")
 }
 
 /// `stable` followed under [`stable_auto`], moved to 0.2.0 once its
@@ -222,7 +222,7 @@ fn a_soak_is_refused_naming_the_installation_and_the_signed_head() {
     let soaking = with(
         "[signers.deployer]\nssh = \"ssh-ed25519 DDDD\"\nkinds = [\"report\"]\n\n\
          [installations.shop.production]\nchannel = \"beta\"\n\n\
-         [channels.shop.stable]\npolicy = \"auto\"\nbound_to = \"beta\"\nrequire = [\n  \
+         [channels.shop.stable]\npolicy = \"auto\"\npromotes_from = \"beta\"\nrequire = [\n  \
          { kind = \"report\", installation = \"production\", soak_time = \"24h\", signers = [\"deployer\"] },\n]\n",
     );
     let (mut world, claim, two) = stable_moved();
@@ -242,6 +242,97 @@ fn a_bound_channels_version_counts_where_the_bound_channels_move_counts() {
     assert!(world.answer(&claim).is_ok());
     let followed = world.followed().unwrap();
     assert_eq!(followed.moves.len(), 1, "beta's move is none of stable's");
+}
+
+/// `stable`'s move to what `beta` held, given, followed under `policy`.
+fn stable_under(policy: &str) -> (World, Digest) {
+    let (mut world, claim, two) = stable_moved();
+    world.moved("beta", &two, None);
+    world.records.policies.clear();
+    world.lands(policy, None);
+    (world, claim)
+}
+
+/// [`stable_under`] the policy that `stable_auto` is, its one channel's
+/// table holding the lines `keys`.
+fn stable_naming(keys: &str) -> (World, Digest) {
+    stable_under(&stable_auto().replace("promotes_from = \"beta\"\n", keys))
+}
+
+/// A publisher's policy by the name that a key had is read as made: its
+/// channel is bound as the publisher's timber binds it, so a move counts
+/// where the bound channel held the version, and only there
+/// (timber-reads-a-renamed-key-as-made-and-refuses-it-where-a-person-writes-it).
+#[test]
+fn renamed_key_of_a_followed_policy_binds_as_the_publishers_timber_does() {
+    let (world, claim) = stable_naming("bound_to = \"beta\"\n");
+    assert!(world.followed().is_ok(), "{:?}", world.followed().err());
+    assert!(world.answer(&claim).is_ok());
+
+    let (mut world, claim) = stable_naming("bound_to = \"beta\"\n[cache]\nkeep_days = 14\n");
+    world.records.moves.pop();
+    assert_eq!(
+        why(world.answer(&claim)),
+        Why::NeverHeld {
+            channel: channel("stable"),
+            bound_to: channel("beta"),
+        }
+    );
+}
+
+/// A key that no timber of the publisher's in force would read refuses the
+/// followed policy whole: an unknown one, and the new name beside the old.
+#[test]
+fn renamed_key_of_a_followed_policy_lets_no_unknown_key_through() {
+    for (keys, named) in [
+        ("bound_to = \"beta\"\naprovers = []\n", "aprovers"),
+        (
+            "bound_to = \"beta\"\npromotes_from = \"beta\"\n",
+            "promotes_from",
+        ),
+    ] {
+        let (world, _) = stable_naming(keys);
+        match world.followed() {
+            Err(SeamError::Unreadable(u)) => {
+                let said = u.said.unwrap_or_default();
+                assert!(said.contains(named), "{said}");
+                assert_eq!(said.lines().count(), 1, "{said}");
+            }
+            other => panic!("answered {other:?}, not unreadable"),
+        }
+    }
+}
+
+/// `bound_to`, which only a channel's table names, is refused of a followed
+/// policy where its own table is read: every move is judged by what
+/// `[acceptance]` requires, so none counts.
+#[test]
+fn renamed_key_of_a_followed_policy_under_acceptance_makes_the_acceptance_unreadable() {
+    let mut world =
+        World::under(&POLICY.replace("[acceptance]\n", "[acceptance]\nbound_to = \"beta\"\n"));
+    let one = world.accepted("0.1.0", 1);
+    let claim = world.moved("beta", &one, None);
+    match world.answer(&claim) {
+        Err(SeamError::Unreadable(u)) => {
+            let said = u.said.unwrap_or_default();
+            assert!(said.contains("[acceptance] names bound_to"), "{said}");
+        }
+        other => panic!("answered {other:?}, not unreadable"),
+    }
+}
+
+/// The check of a followed channel does not read `[layout]`, so `bound_to`
+/// there changes nothing of its answer.
+#[test]
+fn renamed_key_of_a_followed_policy_under_layout_changes_no_answer() {
+    let layout = "[layout]\nrequire = [{ kind = \"provenance\", signers = [\"main\"] }]\n";
+    let answer = |more: &str| {
+        let (world, claim) = stable_under(&format!("{}{layout}{more}", stable_auto()));
+        world.answer(&claim)
+    };
+    let named = answer("bound_to = \"beta\"\n");
+    assert!(named.is_ok(), "{named:?}");
+    assert_eq!(named, answer(""));
 }
 
 #[test]

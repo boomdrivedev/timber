@@ -735,7 +735,7 @@ each check of a move works out from a version's claims whether it
 carries what `[acceptance]` requires, so `acceptance` written in a
 `kinds` or a `require` is unreadable naming its table. `require` names its signers by their `[signers]` names, and a
 name `[signers]` does not hold is refused, naming it; only a channel
-names `bound_to`. The policy is read at the landed revision, never from
+names `promotes_from`. The policy is read at the landed revision, never from
 a checkout (65), but by two commands: `timber check`, which judges the
 checkout's, and `timber init actions`, which writes the workflow from it.
 
@@ -806,7 +806,7 @@ policy = "auto"
 
 [channels.stable]           # manual: a person's move,
 policy = "manual"
-bound_to = "beta"           # to a version beta has held
+promotes_from = "beta"      # to a version beta has held
 ```
 
 So every component has `beta` and `stable` with no line written,
@@ -836,7 +836,7 @@ require = [{ kind = "verdict", check = "core:test", signers = ["box"] }]
 policy = "auto"
 
 [channels.stable]           # the same line rebinds stable to edge
-bound_to = "edge"
+promotes_from = "edge"
 
 [channels.beta]             # beta takes prereleases too
 prereleases = true
@@ -848,8 +848,8 @@ policy = "auto"
 ```
 
 A channel's table spells its gate with `require`, `policy` and
-`approvers`, beside `bound_to` and `prereleases`, the words every tool
-of the family spells a gate with. `policy` is `auto` or `manual`, and
+`approvers`, beside `promotes_from`, the channel whose versions it takes,
+and `prereleases`: the words every tool of the family spells a gate with. `policy` is `auto` or `manual`, and
 `auto` where the table in force writes none, as an installation's is:
 an auto channel moves at `timber follow` once the claims it requires
 are there, and a manual one waits for a person's move. Any other word
@@ -918,9 +918,18 @@ require = [
 ]
 ```
 
-A soak time is a whole number from 1 and `m`, `h` or `d`, such as
-`30m`, `48h` or `2d`, a day 24 hours, and is shown as written; `48`,
-`0h` or `1w` is unreadable naming the table and the value. A `report`
+A soak time is a length of time, which every key of the file writes the
+same way: a whole number and one unit, `s`, `m`, `h`, `d`, a day of 24
+hours, or `w`, a week of 7 days, such as `90s`, `48h` or `1w`. A soak time
+is `1s` or more with no greatest time, and is shown as written. A value of
+another form is refused with the one to write, so an hour and a half is
+`90m`:
+
+```text
+[channels.stable] soak_time: `1h30m` has more than one part: write `90m`
+```
+
+A `report`
 naming no `soak_time` is unreadable naming the table, the report and
 `soak_time`: an installation's report is required as a soak, or by the
 channel an `after` makes. The installation a test or a soak names is
@@ -946,7 +955,7 @@ policy = "auto"             # moves on each release, at timber follow
 
 [channels.next]
 policy = "manual"           # a person's move,
-bound_to = "beta"           # to a version beta has held
+promotes_from = "beta"      # to a version beta has held
 
 [channels.rc]               # a person's move, to any version
 policy = "manual"
@@ -960,7 +969,7 @@ prereleases = true          # prereleases too
 A channel declared by hand is promoted by the signers but members its
 `require` names that may claim `promotion`, as `main` may above. A table
 that names no `policy` is auto, so a channel that waits for a person
-names `policy = "manual"`. A table naming both `bound_to` and
+names `policy = "manual"`. A table naming both `promotes_from` and
 `prereleases` is unreadable, since a bound channel takes no version
 from a publish of its own choosing (37).
 
@@ -1007,7 +1016,7 @@ channel is. Who
 may say yes to a manual installation is its own `approvers`, which the
 channel it makes takes as who may sign a person's move of it. A line
 under a made channel adds claims and may restate its `policy` and its
-`bound_to`; one that names another policy or binding, `prereleases`, or
+`promotes_from`; one that names another policy or binding, `prereleases`, or
 `approvers` is unreadable naming its table, since the installation's
 words say how it moves and who may say yes.
 
@@ -1594,6 +1603,19 @@ answer names the key:
 left out of the policy at 4f2a91c03b7d5e60812f9a4c7be3d1605a8c2e94: [channels.stable] aprovers, which timber does not know (approvers is the closest)
 ```
 
+**Keys that have another name now.** A key by the name it had is refused
+the same way, with the new key and the value to write:
+
+```console
+$ timber check
+.config/timber.toml: [channels.stable] names bound_to, which is promotes_from now: write promotes_from = "beta" in its place
+```
+
+One run names each of them, beside every other refusal. A revision older
+than the branch's head still reads with the meaning it had, so nothing that
+has landed needs a change. So does the policy of a publisher that you follow,
+since the file is not yours to change.
+
 It refuses each part of the policy that an apply reads and cannot take:
 
 - the components and the version rule;
@@ -1608,6 +1630,10 @@ It refuses each part of the policy that an apply reads and cannot take:
   timber defines, a setting that its adapter does not read, and an
   installation that names `runs` and no `target`.
 
+It refuses as well what no apply reads and another command would refuse
+once the file has landed: the claims that `[layout]`, `[upstream]` and a
+channel that no installation follows require, and `[cache]`.
+
 It also refuses each rule of a release, below, that the checkout breaks.
 Three of them, on the steps of other workflows, hold only with
 `--strict-workflows`.
@@ -1615,8 +1641,8 @@ Three of them, on the steps of other workflows, hold only with
 It answers every refusal, each on a line that names the file, the entry
 and why, and exits 0 only where it refuses nothing. `--json` prints them
 as one document. `timber apply` reads the whole policy the same way at the
-branch's landed head, before anything else, and refuses the same policy
-in the same words, so one broken entry stops the apply of every
+branch's landed head, before anything else, and refuses each part that an
+apply reads in the same words, so one broken entry stops the apply of every
 installation.
 
 An adapter that only a host's bindings file defines is absent to the
@@ -2157,13 +2183,15 @@ Actions pool keeps; sluice's template names no timber.
 
 Every landing's run pushes its cache entries, so a store grows with
 every landing until they are removed. A repository's entries are kept
-thirty days from their push unless its policy file says otherwise, in
-whole days from 0 (145):
+thirty days from their push unless its policy file says otherwise (145):
 
 ```toml
 [cache]
-keep_days = 14
+expire_after = "14d"
 ```
+
+`expire_after` is a whole number and one unit, `s`, `m`, `h`, `d` or `w`,
+from `"0s"`, which keeps none, with no greatest time.
 
 `timber prune` removes each entry pushed longer ago than that, read
 from the policy at the branch's landed head, and nothing else: no

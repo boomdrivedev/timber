@@ -1,6 +1,6 @@
 # Prereleases on an auto channel bound to another, which takes only what
 # the channel it is bound to held.
 [channels.next]
-bound_to = "beta"
+promotes_from = "beta"
 policy = "auto"
 prereleases = true

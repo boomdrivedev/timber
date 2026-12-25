@@ -3,7 +3,10 @@
 //! targets, read at a landed revision
 //! (a-channel-is-its-component-and-its-name).
 
+use std::time::Duration;
+
 use serde::{Deserialize, Serialize};
+use weir_duration::{parse_duration, DurationError, DurationOptions};
 
 use crate::{
     ChannelId, ChannelName, Check, ClaimKind, ComponentName, Declarations, Digest,
@@ -90,57 +93,33 @@ text! {
 }
 
 /// How long an installation runs a version, or a later one, before its
-/// soak holds, as the policy writes `soak_time`: a whole number from 1
-/// and `m`, `h` or `d`, a day 24 hours
-/// (a-soak-names-an-installation-and-a-duration-in-timber-and-weir). It
-/// is made only by [`SoakTime::parse`], read from JSON through the same
-/// parse, and written as it was given, so `48h` stays `48h` and is never
-/// `2d`.
+/// soak holds, as the policy writes `soak_time`: a length of time of `1s`
+/// or more (a-soak-names-an-installation-and-a-duration-in-timber-and-weir,
+/// a-length-of-time-is-a-whole-number-and-one-unit). It is made only by
+/// [`SoakTime::parse`], read from JSON through the same parse, and written
+/// as it was given, so `48h` stays `48h` and is never `2d`.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct SoakTime(String);
 
+/// What a soak time may be: a second or more, and no greatest time.
+const SOAK_TIME: DurationOptions = DurationOptions::new().min(Duration::from_secs(1));
+
 impl SoakTime {
-    /// `text` as a soak time where it is one: a digit from 1 to 9, any
-    /// digits, then `m`, `h` or `d`, and nothing else. A number whose
-    /// seconds no 64-bit count holds is none either, since it answers no
-    /// seconds. Any other text is unreadable, naming it.
+    /// `text` as a soak time where it is one, read by the family's one
+    /// reader of a length of time. Any other text is refused in the
+    /// reader's words, which name it and say what to write.
     pub fn parse(text: &str) -> Result<SoakTime, BadSoakTime> {
-        let bad = || BadSoakTime {
-            text: text.to_string(),
-        };
-        let unit = match text.chars().last() {
-            Some('m') => 60,
-            Some('h') => 3600,
-            Some('d') => 86400,
-            _ => return Err(bad()),
-        };
-        // The unit is one ASCII byte, so the number is the text before it.
-        let number = &text[..text.len() - 1];
-        let mut digits = number.chars();
-        let form = digits.next().is_some_and(|c| matches!(c, '1'..='9'))
-            && digits.all(|c| c.is_ascii_digit());
-        if !form {
-            return Err(bad());
-        }
-        number
-            .parse::<u64>()
-            .ok()
-            .and_then(|n| n.checked_mul(unit))
-            .ok_or_else(bad)?;
-        Ok(SoakTime(text.to_string()))
+        parse_duration(text, &SOAK_TIME)
+            .map(|_| SoakTime(text.to_string()))
+            .map_err(BadSoakTime)
     }
 
-    /// The soak time in seconds: a minute 60, an hour 3600 and a day
-    /// 86400.
+    /// The soak time in seconds.
     pub fn seconds(&self) -> u64 {
-        let (number, unit) = self.0.split_at(self.0.len() - 1);
-        let unit = match unit {
-            "m" => 60,
-            "h" => 3600,
-            _ => 86400,
-        };
-        number.parse::<u64>().expect("a soak time is made by parse") * unit
+        parse_duration(&self.0, &SOAK_TIME)
+            .expect("a soak time is made by parse")
+            .as_secs()
     }
 
     /// The soak time as it was written.
@@ -169,19 +148,14 @@ impl From<SoakTime> for String {
     }
 }
 
-/// A text read as a soak time that is not one, named as it was given.
+/// A text read as a soak time that is not one, in the reader's words, which
+/// name it and say what to write.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BadSoakTime {
-    pub text: String,
-}
+pub struct BadSoakTime(DurationError);
 
 impl std::fmt::Display for BadSoakTime {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "`{}` is no soak time: a soak time is a whole number from 1 and `m`, `h` or `d`",
-            self.text
-        )
+        self.0.fmt(f)
     }
 }
 
@@ -646,27 +620,39 @@ text! {
 
 text! {
     /// The longest temporary access that an approver's yes may grant for
-    /// an installation, as the policy writes `access`: a whole number from
-    /// 1 with no leading zero, then `m` or `h`, at most one hour, the text
-    /// as written and never another form of it
-    /// (an-agents-act-passes-its-installations-rules,
+    /// an installation, as the policy writes `access`: a length of time in
+    /// whole minutes, from `1m` to `1h`, the text as written and never
+    /// another form of it
+    /// (a-length-of-time-is-a-whole-number-and-one-unit,
+    /// an-agents-act-passes-its-installations-rules,
     /// a-yes-grants-temporary-access-for-one-task).
     AccessTime
 }
 
-/// Why a text is no access time: it is outside the form, a whole number
-/// from 1 and `m` or `h`; or it is in the form and names more than one
-/// hour, the most that a yes grants
+/// The seconds of a minute, and of the hour that a yes grants at most
 /// (a-yes-grants-temporary-access-for-one-task).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AccessRefusal {
-    Form,
-    PastTheHour,
+const MINUTE: Duration = Duration::from_secs(60);
+const HOUR: Duration = Duration::from_secs(60 * 60);
+
+/// What an access may be, beside whole minutes.
+const ACCESS: DurationOptions = DurationOptions::new().min(MINUTE).max(HOUR);
+
+/// Why a text is no access time, in words that name it and say what to
+/// write; those of a time past the hour also say that a yes grants no more.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AccessRefusal(String);
+
+impl std::fmt::Display for AccessRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
 }
 
+impl std::error::Error for AccessRefusal {}
+
 impl AccessTime {
-    /// `text` as an access time where it is one: in the form
-    /// `^[1-9][0-9]*[mh]$`, and sixty minutes or fewer.
+    /// `text` as an access time where it is one: a length of time in whole
+    /// minutes, from one minute to one hour.
     pub fn parse(text: &str) -> Result<AccessTime, AccessRefusal> {
         AccessTime::read(text).map(|_| AccessTime::new(text))
     }
@@ -680,21 +666,64 @@ impl AccessTime {
     }
 
     fn read(text: &str) -> Result<u32, AccessRefusal> {
-        let (number, per) = match (text.strip_suffix('m'), text.strip_suffix('h')) {
-            (Some(number), _) => (number, 1),
-            (_, Some(number)) => (number, 60),
-            _ => return Err(AccessRefusal::Form),
-        };
-        if number.is_empty()
-            || number.starts_with('0')
-            || !number.bytes().all(|b| b.is_ascii_digit())
-        {
-            return Err(AccessRefusal::Form);
+        let refused =
+            |wrong: &str, write: String| AccessRefusal(format!("`{text}` {wrong}: write {write}"));
+        match parse_duration(text, &ACCESS) {
+            Ok(time) => {
+                whole_minutes(time).map_err(|write| refused("is not in whole minutes", write))
+            }
+            Err(said) => {
+                // The reader gives the one form that means what was written,
+                // which may be of seconds that are no whole minutes.
+                let between = said
+                    .suggestion()
+                    .and_then(|form| parse_duration(form, &ACCESS).ok())
+                    .and_then(|time| whole_minutes(time).err());
+                Err(match between {
+                    Some(write) if text.bytes().all(|b| b.is_ascii_digit()) => {
+                        refused("has no unit, and an access is in whole minutes", write)
+                    }
+                    Some(write) => refused("is not in whole minutes", write),
+                    None if past_the_hour(text) => AccessRefusal(format!(
+                        "{said}, since a yes grants temporary access for at most one hour"
+                    )),
+                    None => AccessRefusal(said.to_string()),
+                })
+            }
         }
-        match number.parse::<u32>().ok().and_then(|n| n.checked_mul(per)) {
-            Some(minutes) if minutes <= 60 => Ok(minutes),
-            _ => Err(AccessRefusal::PastTheHour),
-        }
+    }
+}
+
+/// The minutes of `time`, an hour at most, where it is whole minutes, and
+/// otherwise the two to write that it is between.
+fn whole_minutes(time: Duration) -> Result<u32, String> {
+    let minutes = u32::try_from(time.as_secs() / 60).expect("an hour at most");
+    if time.as_secs().is_multiple_of(60) {
+        Ok(minutes)
+    } else {
+        Err(format!("`{minutes}m` or `{}m`", minutes + 1))
+    }
+}
+
+/// Whether `text` means one time and it is past the hour, written in the
+/// form or not, as `90m` and `1h30m` are, however long it is.
+fn past_the_hour(text: &str) -> bool {
+    const UNITS: [char; 5] = ['s', 'm', 'h', 'd', 'w'];
+    let any = DurationOptions::new();
+    let time = parse_duration(text, &any).or_else(|said| match said.suggestion() {
+        Some(form) => parse_duration(form, &any),
+        None => Err(said),
+    });
+    match time {
+        Ok(time) => time > HOUR,
+        // With no limit given, the reader refuses numbers that each have a
+        // unit, and gives no form to write, only where they are past the
+        // longest time that it holds.
+        Err(_) => text.strip_suffix(UNITS).is_some_and(|parts| {
+            parts
+                .split(UNITS)
+                .all(|number| !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
+        }),
     }
 }
 
@@ -794,12 +823,13 @@ pub struct WorkflowPolicy {
 }
 
 /// How long a repository keeps its cache entries from their push, in
-/// whole days, and whether that is the givens' time, thirty days, where
-/// the policy file writes none
-/// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
+/// seconds, and whether that is the givens' time, thirty days, where the
+/// policy file writes none
+/// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed,
+/// a-length-of-time-is-a-whole-number-and-one-unit).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Keeping {
-    pub days: u32,
+    pub seconds: u64,
     /// The givens' time, where the file writes none.
     pub given: bool,
 }
@@ -1096,14 +1126,14 @@ mod tests {
             round_trip(declared);
         }
 
-        /// Every text of a soak time's form, a whole number from 1 and
-        /// `m`, `h` or `d`, parses, answers its seconds, a day 24 hours,
-        /// and is written and read back from JSON as it was given
-        /// (a-soak-names-an-installation-and-a-duration-in-timber-and-weir).
+        /// Every text of a soak time's form, a whole number from 1 and one
+        /// of the five units, parses, answers its seconds, a day 24 hours
+        /// and a week seven days, and is written and read back from JSON as
+        /// it was given (a-length-of-time-is-a-whole-number-and-one-unit).
         #[test]
-        fn every_soak_time_of_the_form_answers_its_seconds_and_its_written_form(
+        fn length_of_time_soak_of_the_form_answers_its_seconds_and_its_written_form(
             number in 1u64..1_000_000,
-            unit in prop_oneof![Just(('m', 60u64)), Just(('h', 3600)), Just(('d', 86400))],
+            unit in prop::sample::select(&UNITS[..]),
         ) {
             let text = format!("{number}{}", unit.0);
             let soak = SoakTime::parse(&text).unwrap();
@@ -1115,43 +1145,107 @@ mod tests {
         }
 
         /// No text outside a soak time's form makes one, from Rust or from
-        /// JSON, and the answer names the text.
+        /// JSON.
         #[test]
-        fn no_text_outside_the_form_makes_a_soak_time(text in "(?s:.{0,8})") {
+        fn length_of_time_soak_is_made_of_no_other_text(
+            text in prop_oneof!["(?s:.{0,8})", "[0-9]{0,3}[smhdw]?[0-9]{0,2}[smhdwMy ]?"],
+        ) {
             let mut chars = text.chars();
             let unit = chars.next_back();
             let number: String = chars.collect();
-            let form = matches!(unit, Some('m' | 'h' | 'd'))
+            let form = UNITS.iter().any(|(known, _)| unit == Some(*known))
                 && number.chars().next().is_some_and(|c| matches!(c, '1'..='9'))
                 && number.chars().all(|c| c.is_ascii_digit());
-            if !form {
-                let bad = SoakTime::parse(&text).unwrap_err();
-                prop_assert_eq!(&bad.text, &text);
-                let named = format!("`{text}`");
-                prop_assert!(bad.to_string().contains(&named), "{}", bad);
-                prop_assert!(serde_json::from_value::<SoakTime>(json!(text)).is_err());
+            prop_assert_eq!(SoakTime::parse(&text).is_ok(), form);
+            prop_assert_eq!(serde_json::from_value::<SoakTime>(json!(text)).is_ok(), form);
+        }
+    }
+
+    /// A text written for a length of time, right or not: a number with a
+    /// needless zero, with no unit, of two parts, past either limit, or of
+    /// no form.
+    fn written_for_a_time() -> impl Strategy<Value = String> {
+        let part = || {
+            (
+                prop::sample::select(vec!["", "", "", "0"]),
+                prop_oneof![0u64..100, 0u64..4000, Just(u64::MAX)],
+                prop::sample::select(vec!["s", "m", "h", "d", "w", ""]),
+            )
+                .prop_map(|(zero, number, unit)| format!("{zero}{number}{unit}"))
+        };
+        prop_oneof![
+            4 => part(),
+            3 => (part(), part()).prop_map(|(a, b)| a + &b),
+            1 => "(?s:.{0,8})",
+        ]
+    }
+
+    /// Each text that the refusal `said` tells a person to write.
+    fn told_to_write(said: &str) -> Vec<String> {
+        let (_, write) = said.rsplit_once(": write ").expect("says what to write");
+        let told: Vec<String> = write
+            .split('`')
+            .skip(1)
+            .step_by(2)
+            .map(String::from)
+            .collect();
+        assert!(!told.is_empty(), "{said}");
+        told
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(4096))]
+
+        /// Whatever the refusal of a soak time or of an access tells a
+        /// person to write is taken once it is written.
+        #[test]
+        fn length_of_time_refused_is_taken_as_the_refusal_says_to_write_it(
+            text in written_for_a_time(),
+        ) {
+            if let Err(said) = SoakTime::parse(&text) {
+                for write in told_to_write(&said.to_string()) {
+                    prop_assert!(SoakTime::parse(&write).is_ok(), "{said}");
+                }
+            }
+            if let Err(said) = AccessTime::parse(&text) {
+                for write in told_to_write(&said.to_string()) {
+                    prop_assert!(AccessTime::parse(&write).is_ok(), "{said}");
+                }
             }
         }
     }
 
-    /// A week, no minutes, a fraction and a unit with no number are no
-    /// soak time, each named as given; and a soak's claim reads back from
-    /// its JSON naming its soak time, which a claim naming none leaves
-    /// out.
-    #[test]
-    fn a_soak_time_outside_its_form_makes_none() {
-        for text in [
-            "1w", "0m", "1.5h", "h", "", "48", "48H", " 48h", "48h ", "-1h",
-        ] {
-            assert_eq!(
-                SoakTime::parse(text),
-                Err(BadSoakTime { text: text.into() }),
-                "{text}"
-            );
-        }
-        assert_eq!(SoakTime::parse("48h").unwrap().seconds(), 172_800);
-        assert!(SoakTime::parse("99999999999999999999d").is_err());
+    /// Each unit of a length of time, with its seconds.
+    const UNITS: [(char, u64); 5] = [
+        ('s', 1),
+        ('m', 60),
+        ('h', 3600),
+        ('d', 86_400),
+        ('w', 604_800),
+    ];
 
+    /// A text that is no soak time is refused in words that name it and say
+    /// what to write.
+    #[test]
+    fn length_of_time_soak_refused_says_what_to_write() {
+        for (text, write) in [
+            ("1h30m", "write `90m`"),
+            ("0m", "write `1s` or more"),
+            ("1.5h", "write one such as `90m`"),
+            ("048h", "write `48h`"),
+            ("48", "write `48s`, `48m`, `48h`, `48d` or `48w`"),
+        ] {
+            let said = SoakTime::parse(text).unwrap_err().to_string();
+            assert!(said.starts_with(&format!("`{text}` ")), "{said}");
+            assert!(said.ends_with(write), "{said}");
+        }
+        assert!(SoakTime::parse("99999999999999999999d").is_err());
+    }
+
+    /// A soak's claim reads back from its JSON naming its soak time, which
+    /// a claim naming none leaves out.
+    #[test]
+    fn length_of_time_soak_is_named_by_a_soaks_claim_alone() {
         let soak = RequiredClaim {
             kind: ClaimKind::Report,
             check: None,
@@ -1606,29 +1700,72 @@ mod tests {
         );
     }
 
-    /// An access is a whole number from 1 and `m` or `h`, at most one
-    /// hour, and gives its minutes
+    /// A keeping time's JSON is its seconds, a number, and whether it is the
+    /// givens'.
+    #[test]
+    fn length_of_time_keeping_is_written_as_seconds() {
+        let thirty_days = Keeping {
+            seconds: 2_592_000,
+            given: true,
+        };
+        assert_eq!(
+            serde_json::to_value(thirty_days).unwrap(),
+            json!({ "seconds": 2_592_000, "given": true })
+        );
+        round_trip(thirty_days);
+    }
+
+    /// An access is a length of time in whole minutes, from one to sixty,
+    /// kept as written, and gives its minutes
     /// (a-yes-grants-temporary-access-for-one-task).
     #[test]
-    fn agents_access_reads_its_form() {
-        for (text, minutes) in [("30m", 30), ("60m", 60), ("1h", 60)] {
+    fn length_of_time_access_gives_its_minutes() {
+        for (text, minutes) in [
+            ("30m", 30),
+            ("60m", 60),
+            ("1h", 60),
+            ("120s", 2),
+            ("3600s", 60),
+        ] {
             let access = AccessTime::parse(text).unwrap();
             assert_eq!(access.as_str(), text);
             assert_eq!(access.minutes(), minutes, "{text}");
         }
-        for text in ["2h", "61m", "99999999999m"] {
-            assert_eq!(
-                AccessTime::parse(text),
-                Err(AccessRefusal::PastTheHour),
-                "{text}"
-            );
+    }
+
+    /// Any other text is refused in words that name it and say what to
+    /// write, and that a yes grants no more where it is past the hour.
+    #[test]
+    fn length_of_time_access_refused_says_what_to_write() {
+        const RANGE: &str = "write a time from `1m` to `1h`";
+        const PAST: &str = "write a time from `1m` to `1h`, since a yes grants temporary access \
+                            for at most one hour";
+        for (text, write) in [
+            ("90s", "is not in whole minutes: write `1m` or `2m`"),
+            ("1m30s", "is not in whole minutes: write `1m` or `2m`"),
+            ("090s", "is not in whole minutes: write `1m` or `2m`"),
+            (
+                "90",
+                "has no unit, and an access is in whole minutes: write `1m` or `2m`",
+            ),
+            ("60", "has no unit: write `60s` or `60m`"),
+            ("2h", PAST),
+            ("61m", PAST),
+            ("1d", PAST),
+            ("1h30m", PAST),
+            ("9223372036854775807s", PAST),
+            ("9223372036854775808s", PAST),
+            ("1234567890123456789012345678901234567890m", PAST),
+            ("1m9223372036854775808s", PAST),
+            ("0m", RANGE),
+            ("59s", RANGE),
+            ("01m", "write `1m`"),
+            ("", "write one such as `1h`"),
+        ] {
+            let said = AccessTime::parse(text).unwrap_err().to_string();
+            assert!(said.starts_with(&format!("`{text}` ")), "{said}");
+            assert!(said.ends_with(write), "{said}");
         }
-        for text in ["1d", "0m", "01m", "1 h", "h", ""] {
-            assert_eq!(
-                AccessTime::parse(text),
-                Err(AccessRefusal::Form),
-                "{text:?}"
-            );
-        }
+        assert_eq!(AccessTime::new("90s").minutes(), 60);
     }
 }

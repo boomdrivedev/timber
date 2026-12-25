@@ -88,7 +88,7 @@ fn declared(scratch: &Scratch) -> Revision {
     repo.write(
         POLICY_FILE,
         "outputs = [\"site\"]\n\n[projections]\nsite = \"file\"\n\n\
-         [channels.beta]\nrequire = []\n\n[channels.stable]\nbound_to = \"beta\"\nrequire = []\n",
+         [channels.beta]\nrequire = []\n\n[channels.stable]\npromotes_from = \"beta\"\nrequire = []\n",
     );
     let head = Revision::new(repo.commit("feat: the channels"));
     repo.push();
@@ -498,7 +498,7 @@ fn the_installations_the_plugin_renders_are_the_binarys_own() {
         &format!(
             "outputs = [\"site\"]\n\n[projections]\nsite = \"file\"\n\n\
              [signers.deployer]\nssh = \"{}\"\nkinds = [\"report\"]\n\n\
-             [channels.beta]\nrequire = []\n\n[channels.stable]\nbound_to = \"beta\"\nrequire = []\n\n\
+             [channels.beta]\nrequire = []\n\n[channels.stable]\npromotes_from = \"beta\"\nrequire = []\n\n\
              [installations.srv]\nchannel = \"beta\"\n\n\
              [installations.desk]\nchannel = \"beta\"\npolicy = \"manual\"\napprovers = [\"@ops\"]\n\n\
              [installations.db]\nchannel = \"beta\"\n",

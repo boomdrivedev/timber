@@ -1,0 +1,4 @@
+# A channel naming its binding by the name the key had, and by the one it has.
+[channels.stable]
+bound_to = "beta"
+promotes_from = "beta"

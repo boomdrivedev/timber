@@ -306,6 +306,30 @@ fn a_busy_staging_soaks_each_version_on_the_ones_after_it() {
     );
 }
 
+/// A soak time holds from its last second in the units of a second and of
+/// a week too, and not a second before.
+#[test]
+fn length_of_time_in_seconds_or_weeks_holds_from_its_last_second() {
+    let fakes = Fakes::new();
+    let first = reported(&fakes, "1.4.1", MONDAY, DEPLOYER);
+    for (soak_time, seconds) in [("90s", 90), ("1w", 7 * DAY)] {
+        assert_eq!(
+            soak(&fakes, "1.4.1", soak_time, MONDAY + seconds - 1),
+            Ok(Soak::Wanting {
+                ran: Some(seconds - 1)
+            }),
+            "{soak_time}"
+        );
+        assert_eq!(
+            soak(&fakes, "1.4.1", soak_time, MONDAY + seconds),
+            Ok(Soak::Holds {
+                report: first.clone()
+            }),
+            "{soak_time}"
+        );
+    }
+}
+
 /// A version staging never ran, nor any later one, is wanting with no
 /// report that started its soak.
 #[test]

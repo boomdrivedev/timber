@@ -12,6 +12,8 @@ semver = { workspace = true, features = ["serde"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+# Reads a soak time and an access as the policy writes them.
+weir-duration.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]

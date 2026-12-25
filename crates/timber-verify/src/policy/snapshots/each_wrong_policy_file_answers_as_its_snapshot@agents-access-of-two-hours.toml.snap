@@ -5,4 +5,4 @@ input_file: crates/timber-verify/src/policy/wrong/agents-access-of-two-hours.tom
 ---
 acceptance: the policy (policy file) holds no policy for acceptance in .config/timber.toml
 layout, upstream packages, cache, declarations: answered
-channels, the channel beta, installations: the policy (policy file) could not read .config/timber.toml at c0ffee0000000000000000000000000000000000; it said: [installations.prod.agents] names access = "2h", and a yes grants temporary access for at most one hour: an access is 60m or 1h at most
+channels, the channel beta, installations: the policy (policy file) could not read .config/timber.toml at c0ffee0000000000000000000000000000000000; it said: [installations.prod.agents] access: `2h` is over the greatest time, `1h`: write a time from `1m` to `1h`, since a yes grants temporary access for at most one hour
