@@ -351,7 +351,7 @@ above its notes, one line for each installation that runs it, as
 target says it converged, and nothing for a version that runs nowhere or
 whose list is not answered; `--json` SHALL carry each version's `runs`
 in the one answer form, a list of `installation`, `converged_at` and
-`reported_at`, the moment of the apply that reported it (57).
+`at` (57).
 
 #### Scenario: A version on two installations, as text and JSON
 
