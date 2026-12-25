@@ -82,6 +82,12 @@ impl Answered {
         Some(given.split(';').next().unwrap_or(given).trim().to_string())
     }
 
+    /// What is said in place of [`Answered::content_type`] where the header
+    /// that gives it holds the credential that was sent.
+    pub(super) fn type_withheld(&self) -> Option<String> {
+        self.withheld_in(self.header("content-type")?)
+    }
+
     /// The length that the registry gives.
     pub(super) fn content_length(&self) -> Option<u64> {
         self.header("content-length")?.parse().ok()

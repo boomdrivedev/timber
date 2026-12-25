@@ -242,6 +242,24 @@ struct Typed {
     media_type: Option<String>,
     #[serde(default)]
     artifact_type: Option<String>,
+    /// What is said in place of the media type, where a header gave it whose
+    /// text holds the registry's credential.
+    #[serde(skip)]
+    withheld: Option<String>,
+}
+
+impl Typed {
+    /// What `bytes`, the manifest's, say, as [`oci::read`] reads them; a type
+    /// that it does not know is in its words but where it is withheld
+    /// (no-tool-repeats-a-secret-or-a-private-name).
+    fn read(self, bytes: &[u8]) -> Result<oci::Read, String> {
+        let media_type = self.media_type.unwrap_or_default();
+        let known = [IMAGE_MANIFEST, IMAGE_INDEX].contains(&media_type.as_str());
+        oci::read(&media_type, bytes).map_err(|words| match self.withheld {
+            Some(withheld) if !known => format!("its media type is not shown: {withheld}"),
+            _ => words,
+        })
+    }
 }
 
 /// Whether `host`, with its port, is the loopback interface's.
@@ -726,11 +744,13 @@ impl Registry {
         )?;
         match answered.status {
             StatusCode::OK => {
-                let content_type = answered.content_type();
+                let (content_type, withheld) = (answered.content_type(), answered.type_withheld());
                 let bytes = self.same(digest, answered)?;
                 let mut typed: Typed =
                     serde_json::from_slice(&bytes).map_err(|e| self.unread(&url, e.to_string()))?;
-                typed.media_type = typed.media_type.or(content_type);
+                if typed.media_type.is_none() {
+                    (typed.media_type, typed.withheld) = (content_type, withheld);
+                }
                 for (_, named) in oci::named(&bytes).unwrap_or_default() {
                     self.keep(&named, repository);
                 }
@@ -1465,8 +1485,7 @@ impl Registry {
         if !typed.artifact_type.as_deref().is_some_and(oci::is_timbers) {
             return Ok(Vec::new());
         }
-        let media_type = typed.media_type.unwrap_or_default();
-        let oci::Read::Index(meta) = oci::read(&media_type, &bytes).map_err(|words| {
+        let oci::Read::Index(meta) = typed.read(&bytes).map_err(|words| {
             self.unread(
                 &self.url_in(repository, &format!("manifests/{index}")),
                 words,
@@ -1547,8 +1566,7 @@ impl Registry {
                 words,
             )
         };
-        let media_type = typed.media_type.unwrap_or_default();
-        let manifest = match oci::read(&media_type, &bytes).map_err(|w| none(digest, w))? {
+        let manifest = match typed.read(&bytes).map_err(|w| none(digest, w))? {
             oci::Read::Index(index) => Manifest::Index(index),
             oci::Read::Artifact { config, layers } => {
                 let Some(meta) = self.blob(repository, &config)? else {
@@ -3240,12 +3258,16 @@ mod tests {
 
     /// The words of an answer that names an address which a registry gave in
     /// `header`: the next page's `link`, the `location` of an upload or of a
-    /// declined mount, or a challenge's `realm`. The registry is sent the
+    /// declined mount, or a challenge's `realm`; or of a manifest that names
+    /// no media type, whose `type`, or whose `index`'s, the `Content-Type`
+    /// gives. The registry is sent the
     /// password `p/q held-secret`, `ORIGIN` in `given` is its own origin, and
     /// it answers the address 500, or a realm's with no token, or `closes` the
     /// connection. Beside them, that origin and the paths it was asked.
     fn told_of(header: &str, given: &str, closes: bool) -> (String, String, Vec<String>) {
         const IN: &str = "acme/store/acme/site";
+        let typeless = format!(r#"{{"artifactType":"{}"}}"#, Names::BEFORE.index);
+        let manifest = Digest::of(typeless.as_bytes());
         let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let (paths, kind, given) = (asked.clone(), header.to_string(), given.to_string());
         let port = served::serve(move |request| {
@@ -3275,6 +3297,10 @@ mod tests {
                 ("link", _) => {
                     let more = format!("link: <{given}>; rel=\"next\"\r\n");
                     ("200 OK", more, r#"{"tags":[]}"#.into())
+                }
+                ("type" | "index", _) => {
+                    let more = format!("content-type: {given}\r\n");
+                    ("200 OK", more, typeless.clone())
                 }
                 (_, "HEAD") => ("404 Not Found", String::new(), String::new()),
                 (_, "GET") => ("200 OK", String::new(), site),
@@ -3308,6 +3334,8 @@ mod tests {
                 .err(),
             "upload" => store.upload(IN, &digest, b"site").err(),
             "mount" => store.mount(IN, &digest, "acme/store/acme/web").err(),
+            "type" => store.read_in(IN, &manifest).err(),
+            "index" => store.holders_of_index(IN, &manifest).err(),
             _ => store.tag_at(IN, "v1").err(),
         });
         let not = not.unwrap_or_else(|| panic!("{header}: it was taken"));
@@ -3361,6 +3389,38 @@ mod tests {
                     assert!(words.contains(&format!("{origin}{path};")), "{of}");
                 }
             }
+        }
+    }
+
+    /// A media type that no manifest has is quoted where the `Content-Type`
+    /// gives it, and is not shown where that header's text holds the credential
+    /// (no-tool-repeats-a-secret-or-a-private-name).
+    #[test]
+    fn a_media_type_that_a_header_gives_is_shown_without_the_credential() {
+        const SECRET: &str = "p/q held-secret";
+        let known = format!("{IMAGE_INDEX}; of={SECRET}");
+        for read in ["type", "index"] {
+            for (given, quoted) in [
+                (format!("text/{SECRET}"), None),
+                (format!("text/plain; of={SECRET}"), None),
+                ("text/plain; charset=utf-8".into(), Some("text/plain")),
+                ("held/another".into(), Some("held/another")),
+            ] {
+                let (words, ..) = told_of(read, &given, false);
+                let of = format!("{read}, {given}: {words}");
+                assert!(!words.contains("secret"), "{of}");
+                let says = match quoted {
+                    Some(quoted) => format!("{quoted} is no manifest's media type"),
+                    None => "its media type is not shown: 200 OK, and the answer repeats the \
+                             credential"
+                        .into(),
+                };
+                assert!(words.contains(&says), "{of}");
+            }
+            // A type that is known is in no words, and changes none.
+            let (words, ..) = told_of(read, &known, false);
+            assert!(!words.contains("not shown"), "{read}: {words}");
+            assert!(!words.contains("secret"), "{read}: {words}");
         }
     }
 

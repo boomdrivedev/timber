@@ -5,10 +5,11 @@
 ### Requirement: No answer repeats a registry's credential
 
 No answer of the registry store SHALL repeat what a credential helper printed
-or a credential that the host's Docker configuration holds, for a read with an
-end and for every other. A helper that failed SHALL be named with how it ended
-alone, and an answer that repeats the credential SHALL be told by its status
-alone (`no-tool-repeats-a-secret-or-a-private-name@05fee066a88b`,
+or a credential that the host's Docker configuration holds, whether or not the
+read has an end. A helper that failed SHALL be named with how it ended alone,
+and an answer that repeats the credential SHALL be told by its status alone.
+An unknown media type from a `Content-Type` that holds it SHALL be told as not
+shown (`no-tool-repeats-a-secret-or-a-private-name@05fee066a88b`,
 `timber-keeps-no-credential`).
 
 #### Scenario: A helper that prints a secret and fails
