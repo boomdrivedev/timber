@@ -14,19 +14,23 @@
 //! applied by CI, applied as one naming nothing that runs its apply
 //! (an-apply-runs-wherever-the-operator-binds-it), and each setting that
 //! names an output read at the revision whose gate judged the version's
-//! landing (the-policy-is-read-from-a-landed-revision).
+//! landing (the-policy-is-read-from-a-landed-revision); and each tool that
+//! the policy turned on told of the deploy in order, of one that fails too,
+//! with one answer whether or not a tool takes anything
+//! (a-forges-entry-of-a-deploy-decides-nothing).
 
 use std::cell::Cell;
 use std::rc::Rc;
 
 use serde_json::json;
 use timber_core::{apply, Applied, ApplyAsk, Promoted, Published, To};
-use timber_fakes::{Call, FakeStore, FakeTarget, StoreOp, TargetOp};
+use timber_fakes::{Call, FakeStore, FakeTarget, Fault, StoreOp, TargetOp, Times, ToolsOp};
 use timber_seams::{
     AgentRules, AppliedBy, Approvers, AskedOf, Asker, Audience, ChannelId, ChannelName, ClaimKind,
     ComponentName, CredentialName, DeclaredInstallation, Digest, Given, Head, Installation,
-    InstallationName, MemberId, NamedSigner, OutputSetting, Required, RequiredClaim, Running, Seam,
-    SeamError, SeamResult, SignerId, Target, TargetProfile, TargetTable, Verified, Version, Why,
+    InstallationId, InstallationName, IntegrationName, MemberId, NamedSigner, OutputSetting,
+    Required, RequiredClaim, Running, Seam, SeamError, SeamResult, SignerId, Target, TargetProfile,
+    TargetTable, ToolTold, Verified, Version, Why,
 };
 
 use crate::core::publish::{one, passing};
@@ -133,6 +137,24 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             plays: None,
             cites: &[88],
             run: an_output_the_version_lacks,
+        },
+        Scenario {
+            name: "a deploy told in order",
+            plays: None,
+            cites: &[88],
+            run: a_deploy_told_in_order,
+        },
+        Scenario {
+            name: "a deploy that fails told",
+            plays: None,
+            cites: &[88],
+            run: a_deploy_that_fails_told,
+        },
+        Scenario {
+            name: "a tool that takes nothing",
+            plays: None,
+            cites: &[88],
+            run: a_tool_that_takes_nothing,
         },
     ]
 }
@@ -962,4 +984,85 @@ fn an_output_the_version_lacks(world: &FakeWorld) {
         !ops(&target(world)).contains(&TargetOp::Apply),
         "the target was asked to apply"
     );
+}
+
+/// [`applying`], the policy at the head telling `tracker` of `cache`'s
+/// deploys.
+fn applying_told(world: &FakeWorld) {
+    applying(world);
+    let tracker = ToolTold {
+        integration: IntegrationName::new("tracker"),
+        adapter: TargetProfile::new("tracker"),
+        credential: None,
+        definition: Some(json!({ "program": ["tracker"] })),
+        installations: vec![InstallationId {
+            component: None,
+            name: cache(),
+        }],
+    };
+    world.fakes.policy.tells_at(&world.head, vec![tracker]);
+}
+
+/// The states that `tracker` was told, in order.
+fn told(world: &FakeWorld) -> Vec<String> {
+    let told = world.fakes.tools.told();
+    told.into_iter().map(|(_, state)| state).collect()
+}
+
+fn a_deploy_told_in_order(world: &FakeWorld) {
+    applying_told(world);
+    let answer = ok(applied(world), "the apply");
+    assert!(answer.applied && answer.report.is_ok(), "{answer:?}");
+    let mut all: Vec<(u64, String)> = Vec::new();
+    for (at, call) in world.fakes.tools.in_order() {
+        if call.op == ToolsOp::Tell {
+            all.push((at, call.given["state"]["state"].to_string()));
+        }
+    }
+    for (at, call) in target(world).in_order() {
+        if call.op == TargetOp::Apply {
+            all.push((at, "the target's apply".into()));
+        }
+    }
+    let attached = world.fakes.store.in_order();
+    let attached = attached.iter().rfind(|(_, c)| c.op == StoreOp::Attach);
+    if let Some((at, _)) = attached {
+        all.push((*at, "the report's attach".into()));
+    }
+    all.sort();
+    let order: Vec<&str> = all.iter().map(|(_, what)| what.as_str()).collect();
+    assert_eq!(
+        order,
+        [
+            "\"started\"",
+            "the target's apply",
+            "the report's attach",
+            "\"succeeded\"",
+        ],
+        "the deploy was told in another order"
+    );
+}
+
+fn a_deploy_that_fails_told(world: &FakeWorld) {
+    applying_told(world);
+    let fault = Fault::Unreadable("no such stage".into());
+    target(world).fault(TargetOp::Apply, fault, Times::Once);
+    let answer = applied(world);
+    assert!(
+        matches!(&answer, Err(SeamError::Unreadable(u)) if u.said.as_deref() == Some("no such stage")),
+        "the answer is not the target's: {answer:?}"
+    );
+    assert_eq!(told(world), ["started", "failed"]);
+}
+
+fn a_tool_that_takes_nothing(world: &FakeWorld) {
+    let another = FakeWorld::new();
+    applying_told(&another);
+    let quiet = (applied(&another), another.writes().last().cloned());
+    applying_told(world);
+    world.fakes.tools.takes_nothing("tracker", "503");
+    let loud = (applied(world), world.writes().last().cloned());
+    assert_eq!(loud, quiet, "a tool changed the answer or the report");
+    assert_eq!(told(world), ["started", "succeeded"]);
+    assert_eq!(world.fakes.tools.untold_lines().len(), 2);
 }

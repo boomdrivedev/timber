@@ -174,6 +174,7 @@ fn each_part_is_asked_once_and_each_channel_followed_once() {
         PolicyOp::Installations,
         PolicyOp::WorkflowAction,
         PolicyOp::Secrets,
+        PolicyOp::ToolsTold,
     ] {
         assert_eq!(calls.iter().filter(|c| c.op == op).count(), 1, "{op:?}");
     }

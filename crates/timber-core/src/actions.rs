@@ -39,7 +39,7 @@ use serde_json::Value;
 use timber_seams::{
     sign_in_variable, ActionCommit, AppliedBy, Branch, BranchPattern, ChannelPattern,
     ComponentName, CredentialName, DeclaredInstallation, Installation, InstallationName,
-    SeamResult, Seams, Secrets, TargetTable, WorkflowPolicy,
+    SeamResult, Seams, Secrets, TargetTable, ToolTold, WorkflowPolicy,
 };
 
 use crate::place::one_of_each_joined_name;
@@ -64,6 +64,10 @@ pub const ACTION_REPOSITORY: &str = "boomdrivedev/timber-action";
 /// own token: a GitHub release of the checkout's own repository, which
 /// the job's `contents: write` lets the token make.
 pub const GITHUB_RELEASE: &str = "github_release";
+
+/// The adapter of timber's own that tells GitHub of a deploy, in this
+/// workflow's job with the job's own token.
+const GITHUB: &str = "github";
 
 /// What the workflow is asked: the governed branch, whose pushes it runs
 /// on.
@@ -231,6 +235,21 @@ pub(crate) fn takes_the_job_token(table: &TargetTable, applied_by: Option<&Appli
 /// job's own token, by timber's name
 /// (a-repository-turns-on-named-integrations-each-an-adapter-that-tells-a-tool-of-its-versions-and-deploys).
 const JOB_TOKEN: &str = "TIMBER_GITHUB_TOKEN";
+
+/// The name of the job's own token, where it is what tells `tool` of a
+/// deploy that `applied_by` runs, whatever `credential` its table names:
+/// timber's own `github`, where `github-actions` runs the deploy. A
+/// repository's own definition of `github` is a program's, told with its
+/// table's key.
+pub(crate) fn job_token_of(
+    tool: &ToolTold,
+    applied_by: Option<&AppliedBy>,
+) -> Option<CredentialName> {
+    let told = tool.definition.is_none()
+        && tool.adapter.as_str() == GITHUB
+        && in_github_actions(applied_by);
+    told.then(|| CredentialName::of(JOB_TOKEN).expect("the job token's name is a credential's"))
+}
 
 /// The settings that the target `table` names is handed, as written, and
 /// where its credentials are the job's own token

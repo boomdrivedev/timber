@@ -10,15 +10,16 @@ use timber_core::{answer_json, apply, Applied, ApplyAsk, PromoteAsk, Published, 
 use timber_fakes::form::signed_in;
 use timber_fakes::{
     Call, DriveStoreOp, FakeTarget, Fault, Form, LandingOp, PolicyOp, SignerOp, StoreOp, TargetOp,
-    Times,
+    Times, ToolsOp,
 };
 use timber_seams::{
     channel_name, AgentRules, AppliedBy, Approvers, AskedOf, Audience, Branch, ChannelId,
     ChannelName, Claim, ClaimKind, ComponentName, CredentialName, DeclaredInstallation, Digest,
-    DriveStore, Envelope, Given, Head, Installation, InstallationName, MemberId, NamedSigner,
-    Outcome, OutputName, OutputSetting, Report, Required, RequiredClaim, Revision, Root, Running,
-    Seam, SeamError, SeamResult, Seams, Secrets, Signer, SignerId, Store, Target, TargetProfile,
-    TargetTable, Verified, Version, Why,
+    DriveStore, Envelope, Given, Head, Installation, InstallationAddress, InstallationId,
+    InstallationName, IntegrationName, MemberId, NamedSigner, Outcome, OutputName, OutputSetting,
+    Report, Required, RequiredClaim, Revision, Root, Running, Seam, SeamError, SeamResult, Seams,
+    Secrets, Signer, SignerId, Store, Target, TargetProfile, TargetTable, ToolTold, Untold,
+    Verified, Version, Why,
 };
 
 /// The identity the host signs promotions and its reports as, which the
@@ -3077,5 +3078,500 @@ fn claim_form_soaks_over_reports_of_both_forms() {
         .unwrap();
         assert_eq!(newest.newest.claim, again);
         handed_the_second(applied(&at.world), &at);
+    }
+}
+
+// Requirement: The machine that makes a deploy tells each tool of it
+
+/// The address of `cache`, as its table names it.
+const CACHE_ADDRESS: &str = "https://cache.acme.example";
+
+/// An integration told of `cache`'s deploys by a program that takes no key.
+fn tool(name: &str) -> ToolTold {
+    ToolTold {
+        integration: IntegrationName::new(name),
+        adapter: TargetProfile::new(name),
+        credential: None,
+        definition: Some(json!({ "program": [name] })),
+        installations: vec![InstallationId {
+            component: Some(ComponentName::new("lib")),
+            name: cache(),
+        }],
+    }
+}
+
+/// `at`'s policy at the landed head telling `tools`, `cache` at its address.
+fn telling(at: &Applying, tools: Vec<ToolTold>) {
+    let policy = &at.world.fakes.policy;
+    policy.tells_at(&at.world.head, tools);
+    let declared = DeclaredInstallation {
+        address: Some(InstallationAddress::new(CACHE_ADDRESS)),
+        ..cache_on(stable(), Some("fake"))
+    };
+    policy.declares_at(&at.world.head, declared);
+}
+
+/// [`applying`], `tracker` told of `cache`'s deploys.
+fn applying_told() -> Applying {
+    let it = applying();
+    telling(&it, vec![tool("tracker")]);
+    it
+}
+
+/// The states that the tools were told, in order.
+fn told(world: &World) -> Vec<String> {
+    let told = world.fakes.tools.told();
+    told.into_iter().map(|(_, state)| state).collect()
+}
+
+/// `it`'s installation running the head, by no apply of timber's.
+fn runs_the_head(it: &Applying) {
+    let running = Running {
+        digest: it.second.clone(),
+        converged_at: "2026-01-01T00:00:00Z".into(),
+    };
+    it.target.runs(&cache(), running);
+}
+
+/// Why each `failed` was told, in order.
+fn why(world: &World) -> Vec<String> {
+    let calls = world.fakes.tools.calls();
+    let whys = calls
+        .iter()
+        .filter_map(|c| c.given["state"]["why"].as_str());
+    whys.map(str::to_string).collect()
+}
+
+/// `started` before the target is asked to apply, and `succeeded` after the
+/// report is attached, each with the deploy.
+#[test]
+fn tells_started_before_the_target_and_succeeded_after_the_report() {
+    let it = applying_told();
+    let applied = applied(&it.world).unwrap();
+    assert!(applied.report.is_ok(), "{applied:?}");
+    let fakes = &it.world.fakes;
+    let at = |all: Vec<u64>| *all.last().unwrap();
+    let apply = it.target.in_order().into_iter();
+    let apply = at(apply
+        .filter(|(_, c)| c.op == TargetOp::Apply)
+        .map(|(at, _)| at)
+        .collect());
+    let attach = fakes.store.in_order().into_iter();
+    let attach = at(attach
+        .filter(|(_, c)| c.op == StoreOp::Attach)
+        .map(|(at, _)| at)
+        .collect());
+    let tells: Vec<(u64, Value)> = fakes
+        .tools
+        .in_order()
+        .into_iter()
+        .filter(|(_, c)| c.op == ToolsOp::Tell)
+        .map(|(at, c)| (at, c.given))
+        .collect();
+    let [(started, first), (succeeded, last)] = tells.as_slice() else {
+        panic!("told {tells:?}")
+    };
+    assert_eq!(first["state"]["state"], "started");
+    assert_eq!(last["state"]["state"], "succeeded");
+    assert!(*started < apply && apply < attach && attach < *succeeded);
+    for given in [first, last] {
+        let deploy = &given["deploy"];
+        assert_eq!(
+            deploy["installation"],
+            json!({ "component": "lib", "name": "cache" })
+        );
+        assert_eq!(deploy["channel"], "stable");
+        assert_eq!(deploy["address"], CACHE_ADDRESS);
+        assert_eq!(deploy["version"]["version"], "0.2.0");
+        assert_eq!(deploy["version"]["index"], it.second.as_str());
+    }
+    assert_eq!(fakes.tools.untold_lines(), []);
+}
+
+/// Each tool that names the installation, each state to each in turn; one
+/// that leaves it out, or names one of that name in another component, is
+/// asked nothing.
+#[test]
+fn tells_each_tool_that_names_the_installation_and_no_other() {
+    let it = applying();
+    let of = |component: &str, name: &str| ToolTold {
+        installations: vec![InstallationId {
+            component: Some(ComponentName::new(component)),
+            name: InstallationName::new(name),
+        }],
+        ..tool("other")
+    };
+    telling(
+        &it,
+        vec![
+            tool("chat"),
+            of("lib", "docs"),
+            of("web", "cache"),
+            tool("tracker"),
+        ],
+    );
+    applied(&it.world).unwrap();
+    let told = it.world.fakes.tools.told();
+    let told: Vec<(&str, &str)> = told.iter().map(|(i, s)| (i.as_str(), s.as_str())).collect();
+    assert_eq!(
+        told,
+        [
+            ("chat", "started"),
+            ("tracker", "started"),
+            ("chat", "succeeded"),
+            ("tracker", "succeeded"),
+        ]
+    );
+}
+
+// Requirement: A deploy starts once its version is judged
+
+/// A head refused for its claims names no version that a tool may be told.
+#[test]
+fn tells_nothing_where_the_version_is_not_judged() {
+    let it = applying_told();
+    let another = stable_policy("another");
+    let policy = &it.world.fakes.policy;
+    policy.require(Audience::Channel(stable()), another);
+    refused(applied(&it.world));
+    assert_eq!(it.world.fakes.tools.calls(), []);
+}
+
+// Requirement: A deploy succeeded once its report is signed
+
+/// Applied again, with its report held, there was no deploy.
+#[test]
+fn tells_nothing_where_the_version_runs_with_its_report_held() {
+    let it = applying_told();
+    applied(&it.world).unwrap();
+    let before = it.world.fakes.tools.calls().len();
+    assert!(!applied(&it.world).unwrap().applied);
+    assert_eq!(it.world.fakes.tools.calls().len(), before);
+}
+
+/// The missing report made corrects a `failed` that an earlier apply told.
+#[test]
+fn tells_succeeded_alone_where_a_missing_report_is_made() {
+    let it = applying_told();
+    runs_the_head(&it);
+    let applied = applied(&it.world).unwrap();
+    assert!(!applied.applied && applied.report.is_ok(), "{applied:?}");
+    assert_eq!(told(&it.world), ["succeeded"]);
+}
+
+// Requirement: A deploy that is refused or fails is told as failed
+
+/// The target's own answer, its first line alone told.
+#[test]
+fn tells_failed_with_the_first_line_of_the_targets_answer() {
+    let it = applying_told();
+    let words = "no such stage\nand a trace";
+    let fault = Fault::Unreadable(words.into());
+    it.target.fault(TargetOp::Apply, fault, Times::Once);
+    let not = applied(&it.world).unwrap_err();
+    assert!(not.to_string().contains(words), "{not}");
+    assert_eq!(told(&it.world), ["started", "failed"]);
+    let [why] = <[_; 1]>::try_from(why(&it.world)).unwrap();
+    assert_eq!(Some(why.as_str()), not.to_string().lines().next());
+    assert!(why.ends_with("no such stage"), "{why}");
+}
+
+/// Between the judging and the target, a refusal is told with no
+/// `started`.
+#[test]
+fn tells_failed_and_no_started_where_a_key_of_the_deploy_lacks() {
+    let it = applying_told();
+    keyed(&it.world, &it.target, &["CF_PRODUCTION"], &[]);
+    let not = applied(&it.world).unwrap_err();
+    assert!(not.to_string().contains("CF_PRODUCTION"), "{not}");
+    assert_eq!(told(&it.world), ["failed"]);
+}
+
+/// Deployed, and the report not signed: the answer is made, and the tool
+/// told why there is no report.
+#[test]
+fn tells_failed_where_the_deploy_signs_no_report() {
+    let it = applying_told();
+    let mut seams = it.world.fakes.seams();
+    seams.targets.insert(
+        fake(),
+        Box::new(ReportsOther {
+            inner: it.target.clone(),
+            reports: it.first.clone(),
+        }),
+    );
+    let answer = applied_over(&it.world, &seams, &ask()).unwrap();
+    assert!(answer.applied && answer.report.is_err(), "{answer:?}");
+    assert_eq!(told(&it.world), ["started", "failed"]);
+}
+
+/// Where the version runs already, a report that cannot be made is no
+/// deploy that failed.
+#[test]
+fn tells_no_failed_where_the_version_runs() {
+    let it = applying_told();
+    runs_the_head(&it);
+    let fault = Fault::Unreadable("no signer".into());
+    it.world
+        .fakes
+        .signer
+        .fault(SignerOp::Sign, fault, Times::Once);
+    assert!(applied(&it.world).unwrap().report.is_err());
+    assert_eq!(it.world.fakes.tools.calls(), []);
+}
+
+// Requirement: No tool decides anything
+// Requirement: The run names what a tool never took
+
+/// The answer and the report are those of an apply that tells no tool, and
+/// each state is tried and named.
+#[test]
+fn tells_a_tool_that_takes_nothing_and_answers_the_same() {
+    let answer = |it: &Applying| {
+        let answer = answer_json(&applied(&it.world));
+        (answer, signed(&it.world))
+    };
+    let quiet = answer(&applying());
+    let it = applying_told();
+    it.world.fakes.tools.takes_nothing("tracker", "503");
+    assert_eq!(answer(&it), quiet);
+    assert_eq!(told(&it.world), ["started", "succeeded"]);
+    let untold = it.world.fakes.tools.untold_lines();
+    let named: Vec<_> = untold
+        .iter()
+        .map(|u| {
+            (
+                u.integration.as_str(),
+                u.installation.to_string(),
+                u.version.as_str(),
+                u.state.as_ref().map(|s| s.as_str()),
+                u.why.as_str(),
+            )
+        })
+        .collect();
+    let of = |state| {
+        (
+            "tracker",
+            "lib/cache".to_string(),
+            "0.2.0",
+            Some(state),
+            "503",
+        )
+    };
+    assert_eq!(named, [of("started"), of("succeeded")]);
+}
+
+/// A tool that the binding tells nothing of the deploy is named once, and
+/// told no state.
+#[test]
+fn tells_nothing_to_a_tool_the_binding_leaves_out() {
+    let it = applying_told();
+    let why = "the installation names no address";
+    it.world.fakes.tools.leaves_out("tracker", why);
+    assert!(applied(&it.world).unwrap().applied);
+    assert!(told(&it.world).is_empty());
+    let [untold] = <[Untold; 1]>::try_from(it.world.fakes.tools.untold_lines()).unwrap();
+    assert_eq!((untold.state, untold.why.as_str()), (None, why));
+}
+
+/// The drive store is let go before each state is told, as before the
+/// target's apply.
+#[test]
+fn tells_with_the_drive_store_let_go() {
+    struct Told {
+        inner: timber_fakes::FakeTools,
+        seen: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    }
+    struct Telling<'a>(Box<dyn timber_seams::Telling + 'a>, &'a Told);
+    impl timber_seams::Tools for Told {
+        fn open(
+            &self,
+            tool: &ToolTold,
+            deploy: &timber_seams::Deploy,
+            key: Given,
+        ) -> Result<Box<dyn timber_seams::Telling + '_>, String> {
+            let telling = self.inner.open(tool, deploy, key)?;
+            Ok(Box::new(Telling(telling, self)))
+        }
+        fn untold(&self, _: &Untold) {}
+    }
+    impl timber_seams::Telling for Telling<'_> {
+        fn tell(&mut self, state: &timber_seams::DeployState) -> Result<(), String> {
+            self.1.seen.lock().unwrap().push(state.as_str().into());
+            self.0.tell(state)
+        }
+    }
+    let it = applying_told();
+    let seen: std::sync::Arc<std::sync::Mutex<Vec<String>>> = std::sync::Arc::default();
+    let mut seams = it.world.fakes.seams();
+    seams.drive_store = Box::new(LettingGo {
+        store: it.world.fakes.drive_store.clone(),
+        target: it.target.clone(),
+        seen: std::sync::Arc::clone(&seen),
+    });
+    seams.tools = Box::new(Told {
+        inner: it.world.fakes.tools.clone(),
+        seen: std::sync::Arc::clone(&seen),
+    });
+    applied_over(&it.world, &seams, &ask()).unwrap();
+    let seen = seen.lock().unwrap();
+    for state in ["started", "succeeded"] {
+        let at = seen.iter().position(|s| s == state).unwrap();
+        assert!(seen[at - 1].starts_with("let go"), "{seen:?}");
+    }
+}
+
+// Requirement: The key that tells a tool is no key of the deploy
+
+/// `tool` told with a key: `credential` where its table names one.
+fn keyed_tool(name: &str, credential: Option<&str>) -> ToolTold {
+    ToolTold {
+        credential: credential.map(|c| CredentialName::of(c).unwrap()),
+        definition: Some(json!({
+            "program": [name], "credentials": "value", "credential": "TOKEN",
+        })),
+        ..tool(name)
+    }
+}
+
+/// The names of the keys that `integration`'s tool was handed.
+fn handed_to(world: &World, integration: &str) -> Vec<String> {
+    let handed = world.fakes.tools.handed(integration);
+    handed.keys().map(ToString::to_string).collect()
+}
+
+/// The one line of what was not told, which names no state.
+fn untold(world: &World) -> String {
+    let lines = world.fakes.tools.untold_lines();
+    let [line] = <[Untold; 1]>::try_from(lines).unwrap();
+    assert_eq!(line.state, None);
+    assert_eq!(line.integration.as_str(), "tracker");
+    line.why
+}
+
+/// A reading of its own: the report names the deploy's key alone, and
+/// neither the target nor the other tool is handed the tool's.
+#[test]
+fn tells_key_that_reaches_neither_the_report_nor_the_target() {
+    let it = applying();
+    let tools = vec![
+        keyed_tool("chat", Some("CHAT")),
+        keyed_tool("tracker", Some("TRACKER")),
+    ];
+    telling(&it, tools);
+    let held = ["CF_PRODUCTION", "CHAT", "TRACKER"];
+    keyed(&it.world, &it.target, &["CF_PRODUCTION"], &held);
+    let answer = applied(&it.world);
+    assert!(answer.as_ref().unwrap().report.is_ok(), "{answer:?}");
+    let (_, fingerprint) = credential("CF_PRODUCTION");
+    let body = &signed(&it.world)[0]["body"];
+    assert_eq!(body["credentials"], json!({ "CF_PRODUCTION": fingerprint }));
+    let handed: Vec<String> = it.target.handed().keys().map(ToString::to_string).collect();
+    assert_eq!(handed, ["CF_PRODUCTION"]);
+    assert_eq!(handed_to(&it.world, "tracker"), ["TRACKER"]);
+    assert_eq!(handed_to(&it.world, "chat"), ["CHAT"]);
+    let reads = it.world.fakes.credentials.reads();
+    let names: Vec<String> = reads.iter().map(|r| r.names[0].to_string()).collect();
+    assert_eq!(names, held);
+    assert!(reads.iter().all(|r| r.place == reads[0].place), "{reads:?}");
+    assert_eq!(reads.len(), 3, "a key was read for each state");
+}
+
+/// A program that takes no key has none read, whatever the policy says of
+/// its keys.
+#[test]
+fn tells_key_less_program_with_no_read() {
+    let it = applying_told();
+    applied(&it.world).unwrap();
+    assert!(it.world.fakes.credentials.reads().is_empty());
+    assert_eq!(told(&it.world), ["started", "succeeded"]);
+}
+
+// Requirement: A missing key stops the telling alone
+
+#[test]
+fn tells_key_that_the_table_does_not_name() {
+    let it = applying();
+    telling(&it, vec![keyed_tool("tracker", None)]);
+    assert!(applied(&it.world).unwrap().report.is_ok());
+    assert!(told(&it.world).is_empty());
+    let why = untold(&it.world);
+    assert!(
+        why.contains("[integrations.tracker]") && why.contains("credential"),
+        "{why}"
+    );
+}
+
+/// With no `[secrets]`, with an address that is not the one kept, and with
+/// a place that does not hold the key: the deploy succeeds, and one line
+/// says which.
+#[test]
+fn tells_key_that_was_not_read_and_deploys() {
+    type Set = fn(&World, &FakeTarget);
+    let lacks: [(Set, &str); 3] = [
+        (|_, _| {}, "[secrets]"),
+        (
+            |world, _| {
+                names_store(world);
+                world
+                    .fakes
+                    .kept
+                    .keep("lib/cache", "vault://a.acme.dev/lib-cache");
+            },
+            "vault://a.acme.dev/lib-cache",
+        ),
+        (
+            |world, target| keyed(world, target, &[], &[]),
+            "holds no TRACKER",
+        ),
+    ];
+    for (set, word) in lacks {
+        let it = applying();
+        telling(&it, vec![keyed_tool("tracker", Some("TRACKER"))]);
+        set(&it.world, &it.target);
+        let answer = applied(&it.world).unwrap();
+        assert!(answer.applied && answer.report.is_ok(), "{answer:?}");
+        assert!(told(&it.world).is_empty());
+        let why = untold(&it.world);
+        assert!(why.contains("TRACKER") && why.contains(word), "{why}");
+    }
+}
+
+/// timber's own `github` told of a deploy that `applied_by` runs.
+fn told_by_github(applied_by: AppliedBy, definition: Option<Value>) -> Applying {
+    let it = applying();
+    let github = ToolTold {
+        adapter: TargetProfile::new("github"),
+        definition,
+        ..keyed_tool("tracker", Some("DEPLOYS"))
+    };
+    telling(&it, vec![github]);
+    let declared = DeclaredInstallation {
+        applied_by: Some(applied_by),
+        ..cache_on(stable(), Some("fake"))
+    };
+    it.world.fakes.policy.declares_at(&it.world.head, declared);
+    keyed(&it.world, &it.target, &[], &["DEPLOYS", TOKEN]);
+    it
+}
+
+/// In a job the token is the job's own, whatever the table names; on a
+/// host it is the table's, and so it is for a repository's own `github`.
+#[test]
+fn tells_key_of_githubs_is_the_jobs_own_token_in_a_job() {
+    let program = || Some(json!({ "program": ["ours"], "credentials": "path", "credential": "T" }));
+    let kind = || AppliedBy::Kind("timber/apply".into());
+    for (applied_by, definition, name) in [
+        (github_actions(), None, TOKEN),
+        (kind(), None, "DEPLOYS"),
+        (github_actions(), program(), "DEPLOYS"),
+    ] {
+        let it = told_by_github(applied_by, definition);
+        applied(&it.world).unwrap();
+        assert_eq!(handed_to(&it.world, "tracker"), [name]);
+        let reads = it.world.fakes.credentials.reads();
+        assert_eq!(reads.len(), 1);
+        assert_eq!(reads[0].place.is_none(), name == TOKEN);
+        assert_eq!(told(&it.world), ["started", "succeeded"]);
     }
 }

@@ -57,15 +57,25 @@
 //! at the terminal, so the drive store is let go before it, and opened
 //! again as usual for the report after
 //! (a-tool-holds-no-store-or-connection-while-it-waits-on-a-person).
+//!
+//! Once the version is judged, apply tells each tool that the policy turned
+//! on for the installation of its deploy: `started` just before the target
+//! is handed the version, `succeeded` once the report is signed, and
+//! `failed` where it ends any other way. Before the judging it tells
+//! nothing, since the version's name is only a claim until then, and where
+//! the installation ran the version already and its report is held there was
+//! no deploy to tell of. No tool changes the deploy, the answer or the
+//! report (a-forges-entry-of-a-deploy-decides-nothing).
 
 use std::collections::BTreeMap;
 
 use serde::{Serialize, Serializer};
 use timber_seams::{
-    Act, Asker, Audience, Branch, ChannelId, ChannelName, Component, ComponentName, CredentialName,
-    Digest, Envelope, Fingerprint, Given, Held, Installation, InstallationName, InstallationReport,
-    Manifest, MemberId, Moved, Record, Revision, Running, Seam, SeamError, SeamResult, Seams,
-    SignerId, Source, Store, UnknownKey, Verified, Version, Why,
+    Act, AppliedBy, Asker, Audience, Branch, ChannelId, ChannelName, Component, ComponentName,
+    CredentialName, Deploy, Digest, Envelope, Fingerprint, Given, Held, Installation,
+    InstallationId, InstallationName, InstallationReport, Manifest, MemberId, Moved, Record,
+    Revision, Running, Seam, SeamError, SeamResult, Seams, Secrets, SignerId, Source, Store,
+    Target, TargetTable, UnknownKey, Verified, Version, Why,
 };
 use timber_verify::checking::Versions;
 
@@ -74,6 +84,7 @@ use crate::check::{self, promotion_of, Chained, Subject};
 use crate::counted::{self, Waits};
 use crate::output_settings::{self, Revisions};
 use crate::promotion::{held, listed};
+use crate::telling::Told;
 use crate::{
     acted_reports, also, answer_json, chosen, newest_of, policy_at, reading, recorded, reporters,
     AskedFor, History, Landed, Promotion, ReadInstallation, Refusing, Reported, Stated, Targets,
@@ -329,6 +340,7 @@ fn applying(
         unreachable!("the reading answers the installation asked for with its target or refuses it")
     };
     let target = found.target();
+    let address = declared_installation.address;
     let installation = Installation {
         name: declared_installation.name,
         channel: declared_installation.channel,
@@ -440,6 +452,128 @@ fn applying(
     // (a-published-version-stays-where-it-was-published).
     let judged_in = gathered.found()?.store;
     let stored = stored::reopened(seams, &index, &judged_in)?;
+    let judged = Judged {
+        seams,
+        history,
+        ask,
+        at_head: &at_head,
+        component,
+        table: &table,
+        applied_by: applied_by.as_ref(),
+        secrets: read.secrets.as_ref(),
+        target,
+        gathered: &gathered,
+        store: stored.store(),
+        verified: Verified::new(
+            index.clone(),
+            version.clone(),
+            tag(component, &version),
+            judged_in,
+        ),
+    };
+
+    // From here on the version may be named, so each way that the steps
+    // after end is told to the tools that are on for the installation; none
+    // of them reaches the answer.
+    let mut told = Told::of(
+        seams,
+        &read.tools,
+        judged.secrets,
+        installation.clone(),
+        judged.applied_by,
+        Deploy {
+            installation: InstallationId::of(&installation.channel, &installation.name),
+            channel: installation.channel.name.clone(),
+            address,
+            version: judged.verified.clone(),
+        },
+    );
+    let converged = converge(&judged, installation, &mut told);
+    match converged.as_ref().map(|c| (&c.reported, c.already)) {
+        Err(not) | Ok((Err(not), false)) => told.failed(not),
+        Ok((Ok(Report { signed: true, .. }), _)) => told.succeeded(),
+        Ok((Ok(_), _) | (Err(_), true)) => {}
+    }
+    let Converged {
+        installation,
+        already,
+        current,
+        running,
+        reported,
+    } = converged?;
+
+    let uncounted = match &reported {
+        Ok(Report { signed: true, .. }) => {
+            uncounted(seams, &at_head, &component.name, &installation.name, ask)
+        }
+        _ => None,
+    };
+    let report = reported.map(|report| report.claim);
+    Ok(Applied {
+        installation: installation.name,
+        component: component.name.clone(),
+        channel: installation.channel.name,
+        version,
+        index,
+        asker,
+        signer: made.signer,
+        member: made.member,
+        applied: !already,
+        current,
+        running,
+        report,
+        uncounted,
+        waits,
+        unknown_keys,
+    })
+}
+
+/// An apply whose head's move and version are judged: what the steps after
+/// read.
+struct Judged<'a> {
+    seams: &'a Seams,
+    history: &'a History,
+    ask: &'a ApplyAsk,
+    at_head: &'a Landed,
+    component: &'a Component,
+    table: &'a TargetTable,
+    applied_by: Option<&'a AppliedBy>,
+    secrets: Option<&'a Secrets>,
+    target: &'a dyn Target,
+    gathered: &'a check::Gathered<'a>,
+    /// The store the index's record names, its report attached there.
+    store: &'a dyn Store,
+    verified: Verified,
+}
+
+/// What the steps after the judging came to: the installation as the target
+/// was handed it, whether it ran the version already, what the target
+/// answered before and after, and the report made of it.
+struct Converged {
+    installation: Installation,
+    already: bool,
+    current: SeamResult<Digest>,
+    running: SeamResult<Running>,
+    reported: SeamResult<Report>,
+}
+
+/// The steps of an apply after its version is judged, `told` told that the
+/// deploy starts just before the target is handed the version. How they end
+/// is the caller's to tell.
+fn converge(
+    judged: &Judged<'_>,
+    installation: Installation,
+    told: &mut Told<'_>,
+) -> SeamResult<Converged> {
+    let Judged {
+        seams,
+        target,
+        table,
+        gathered,
+        verified,
+        ..
+    } = judged;
+    let index = verified.index();
 
     // 5: the settings that name outputs, as the target says which do,
     // read at the revision whose gate judged the version's landing, where
@@ -449,10 +583,10 @@ fn applying(
     let handed = output_settings::read(
         &Revisions {
             policy: seams.policy.as_ref(),
-            head: &at_head,
+            head: judged.at_head,
             judging: &gathered.judging()?,
         },
-        target,
+        *target,
         installation,
         &table.profile,
     )?;
@@ -463,12 +597,12 @@ fn applying(
     // (a-channel-moves-only-from-the-version-it-is-at); and what it
     // runs, where nothing is applied if it runs the head already.
     let desired = target.desired(installation, &|| Ok(index.clone()))?;
-    if desired != index {
+    if desired != *index {
         return Err(SeamError::refused(
             &Source::new(Seam::Target, table.profile.as_str()),
             Why::Desired {
                 channel: installation.channel.clone(),
-                head: index,
+                head: index.clone(),
                 desired,
             },
             None,
@@ -489,20 +623,15 @@ fn applying(
     let names = target.credentials(installation)?;
     let given = if names.is_empty() {
         Given::none()
-    } else if takes_the_job_token(&table, applied_by.as_ref()) {
+    } else if takes_the_job_token(table, judged.applied_by) {
         seams.credentials.job_token(installation, &names)?
     } else {
-        let place = place::checked(
-            seams,
-            read.secrets.as_ref(),
-            installation,
-            applied_by.as_ref(),
-        )?;
+        let place = place::checked(seams, judged.secrets, installation, judged.applied_by)?;
         seams.credentials.read(installation, &place, &names)?
     };
 
     let current = target.current(installation, &given);
-    let already = current.as_ref() == Ok(&index);
+    let already = current.as_ref() == Ok(index);
 
     // 8: the version the move checked handed to the target, where it
     // runs it not already and holds the file of each output the settings
@@ -510,15 +639,10 @@ fn applying(
     // wait on a person; its next act opens it again
     // (a-tool-holds-no-store-or-connection-while-it-waits-on-a-person).
     if !already {
-        handed.held(&gathered.index(&index)?, &judged_in)?;
-        let verified = Verified::new(
-            index.clone(),
-            version.clone(),
-            tag(component, &version),
-            judged_in,
-        );
+        handed.held(&gathered.index(index)?, verified.store())?;
+        told.started();
         seams.drive_store.let_go();
-        target.apply(installation, &verified, &given)?;
+        target.apply(installation, verified, &given)?;
     }
 
     // 9: what the target reports the installation runs after, and the
@@ -526,60 +650,28 @@ fn applying(
     // (timber-signs-only-what-its-own-party-observed).
     let running = target.report(installation, &given);
     let reported = reported(
-        seams,
-        &Converged {
-            history,
-            at_head: &at_head,
-            component,
+        &Observed {
+            judged,
             installation,
-            profile: table.profile.as_str(),
-            version: &version,
-            index: &index,
-            store: stored.store(),
             already,
             credentials: given.fingerprints(),
         },
         &running,
-        ask,
     );
-    let uncounted = match &reported {
-        Ok(Report { signed: true, .. }) => {
-            uncounted(seams, &at_head, &component.name, &installation.name, ask)
-        }
-        _ => None,
-    };
-    let report = reported.map(|report| report.claim);
-    Ok(Applied {
-        installation: installation.name.clone(),
-        component: component.name.clone(),
-        channel: installation.channel.name.clone(),
-        version,
-        index,
-        asker,
-        signer: made.signer,
-        member: made.member,
-        applied: !already,
+    Ok(Converged {
+        installation: handed.installation,
+        already,
         current,
         running,
-        report,
-        uncounted,
-        waits,
-        unknown_keys,
+        reported,
     })
 }
 
 /// What an apply knew once the target converged, which its report
 /// claim is made of.
-struct Converged<'a> {
-    history: &'a History,
-    at_head: &'a Landed,
-    component: &'a Component,
+struct Observed<'a, 'j> {
+    judged: &'a Judged<'j>,
     installation: &'a Installation,
-    profile: &'a str,
-    version: &'a Version,
-    index: &'a Digest,
-    /// The store the index's record names, its report attached there.
-    store: &'a dyn Store,
     already: bool,
     /// The fingerprint of each key the apply handed its target.
     credentials: BTreeMap<CredentialName, Fingerprint>,
@@ -626,20 +718,24 @@ fn uncounted(
 /// and its answer where it cannot be read. What stops the signer or the
 /// store is the answer, in its own words
 /// (absent-refused-and-unreadable-are-three-answers).
-fn reported(
-    seams: &Seams,
-    c: &Converged<'_>,
-    running: &SeamResult<Running>,
-    ask: &ApplyAsk,
-) -> SeamResult<Report> {
+fn reported(c: &Observed<'_, '_>, running: &SeamResult<Running>) -> SeamResult<Report> {
+    let Judged {
+        seams,
+        ask,
+        component,
+        store,
+        verified,
+        ..
+    } = c.judged;
+    let index = verified.index();
     let installation = &c.installation.name;
     let running = running.as_ref().map_err(SeamError::clone)?;
-    if running.digest != *c.index {
+    if running.digest != *index {
         return Err(SeamError::unreadable(
-            &Source::new(Seam::Target, c.profile),
+            &Source::new(Seam::Target, c.judged.table.profile.as_str()),
             format!(
                 "the report of {installation}, which names {} where {} was applied",
-                running.digest, c.index
+                running.digest, index
             ),
             None,
         ));
@@ -652,21 +748,21 @@ fn reported(
     // refused at the apply that made it, attached again, byte for byte, so
     // none is made twice (timber-records-a-report-before-it-attaches-it).
     if c.already {
-        let reporters = reporters(seams, c.at_head)?;
+        let reporters = reporters(seams, c.judged.at_head)?;
         let reports = acted_reports(
             &Chained(seams.drive_store.as_ref()),
             installation,
-            &c.component.name,
+            &component.name,
         )?;
         match newest_of(seams, &reporters, &reports) {
-            Ok(counted) if counted.newest.report.index == *c.index => {
+            Ok(counted) if counted.newest.report.index == *index => {
                 let kept = reports
                     .attached
                     .iter()
                     .find(|r| r.envelope.digest() == counted.newest.claim);
                 if let Some(kept) = kept {
-                    if !c.store.claims_of(c.index)?.contains(&kept.envelope) {
-                        c.store.attach(c.index, &kept.envelope)?;
+                    if !store.claims_of(index)?.contains(&kept.envelope) {
+                        store.attach(index, &kept.envelope)?;
                     }
                 }
                 return Ok(Report {
@@ -684,25 +780,25 @@ fn reported(
     // an-artifacts-name-points-at-its-versions-index); for an index
     // published before indexes named one, the revision its version's tag
     // names, as a promotion finds it.
-    let revision = match c.store.read(c.index)? {
+    let revision = match store.read(index)? {
         Held::Manifest(Manifest::Index(meta)) => match meta.revision() {
             Some(revision) => revision.clone(),
-            None => tagged(c)?,
+            None => tagged(c.judged)?,
         },
         _ => {
             return Err(SeamError::unreadable(
                 &Source::new(Seam::Store, BOUND),
-                format!("{} as an index", c.index),
-                Some(format!("{} holds no index", c.index)),
+                format!("{} as an index", index),
+                Some(format!("{} holds no index", index)),
             ))
         }
     };
     let claim = Reported {
         installation: installation.clone(),
-        component: c.component.name.clone(),
+        component: component.name.clone(),
         channel: c.installation.channel.name.clone(),
-        version: c.version.clone(),
-        index: c.index.clone(),
+        version: verified.version().clone(),
+        index: index.clone(),
         runs: running.digest.clone(),
         converged_at: running.converged_at.clone(),
         at: ask.at,
@@ -721,12 +817,12 @@ fn reported(
         .drive_store
         .record(&Record::Report(InstallationReport {
             installation: installation.clone(),
-            component: c.component.name.clone(),
+            component: component.name.clone(),
             channel: c.installation.channel.name.clone(),
-            index: c.index.clone(),
+            index: index.clone(),
             envelope: envelope.clone(),
         }))?;
-    c.store.attach(c.index, &envelope)?;
+    store.attach(index, &envelope)?;
     Ok(Report {
         claim: envelope.digest(),
         signed: true,
@@ -744,17 +840,18 @@ fn tag(component: &Component, version: &Version) -> String {
 /// The revision the tag of `c`'s version names, reached from the
 /// branch's landed head; absent naming the tag where none is
 /// (every-claim-names-its-revision-and-its-build).
-fn tagged(c: &Converged<'_>) -> SeamResult<Revision> {
-    let tag = tag(c.component, c.version);
-    c.history
-        .tags(c.at_head, &c.component.prefix)?
+fn tagged(judged: &Judged<'_>) -> SeamResult<Revision> {
+    let tag = judged.verified.tag();
+    judged
+        .history
+        .tags(judged.at_head, &judged.component.prefix)?
         .into_iter()
         .find(|t| t.name == tag)
         .map(|t| t.revision)
         .ok_or_else(|| {
             SeamError::absent(
                 &Source::history(LOCAL),
-                format!("tag {tag} reached from {}", c.at_head.revision()),
+                format!("tag {tag} reached from {}", judged.at_head.revision()),
             )
         })
 }

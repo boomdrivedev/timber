@@ -248,6 +248,7 @@ impl PolicyFile {
                     .collect(),
                 action: read.workflow_action(),
                 secrets: read.secrets(),
+                tools: read.tools_told(),
                 installations,
             },
             signers,

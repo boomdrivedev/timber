@@ -20,7 +20,7 @@ use std::collections::BTreeMap;
 use timber_seams::{
     ActionCommit, Adapters, Audience, ChannelId, ComponentName, Declarations, DeclaredInstallation,
     Installation, InstallationName, Policy, Required, Revision, Seam, SeamError, SeamResult, Seams,
-    Secrets, Source, Target, TargetProfile, TargetTable,
+    Secrets, Source, Target, TargetProfile, TargetTable, ToolTold,
 };
 
 use crate::actions::{settings_of, takes_the_job_token};
@@ -43,6 +43,8 @@ pub struct Stated {
     /// Where the repository's keys are, none where the policy writes no
     /// `[secrets]`.
     pub secrets: SeamResult<Option<Secrets>>,
+    /// Each tool that is told of deploys, and of which.
+    pub tools: SeamResult<Vec<ToolTold>>,
 }
 
 impl Stated {
@@ -59,6 +61,7 @@ impl Stated {
                 .collect(),
             action: policy.workflow_action(revision),
             secrets: policy.secrets(revision),
+            tools: policy.tools_told(revision),
             installations,
         }
     }
@@ -161,10 +164,12 @@ impl<'a> Targets<'a> {
 }
 
 /// A policy in which the reading refused nothing: its declarations, where
-/// its keys are, and each installation it declares with its target.
+/// its keys are, each tool it tells of deploys, and each installation it
+/// declares with its target.
 pub struct Reading<'a> {
     pub declarations: Declarations,
     pub secrets: Option<Secrets>,
+    pub tools: Vec<ToolTold>,
     pub installations: Vec<ReadInstallation<'a>>,
 }
 
@@ -180,6 +185,7 @@ pub struct ReadInstallation<'a> {
 /// in this order: the declarations; the channels and installations; the
 /// claims of acceptance, and then of each channel followed, one the policy
 /// writes none for passed over; the workflow's action; where the keys are;
+/// the tools told of deploys;
 /// and each installation's target, in the installations' order, and that it
 /// reads a key where the policy says nothing of where the keys are. A part
 /// refused hides no other.
@@ -215,6 +221,7 @@ pub fn reading<'a>(
     }
     refused.or(stated.action);
     let secrets = refused.or(stated.secrets);
+    let tools = refused.or(stated.tools);
     let names_no_store = matches!(secrets, Some(None));
     let installations = installations
         .into_iter()
@@ -242,6 +249,7 @@ pub fn reading<'a>(
         Some(declarations) if refused.0.is_empty() => Ok(Reading {
             declarations,
             secrets: secrets.flatten(),
+            tools: tools.unwrap_or_default(),
             installations,
         }),
         _ => Err(refused.0),
