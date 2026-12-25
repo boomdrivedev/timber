@@ -245,6 +245,13 @@ client, so a reader takes a type from the answer, and the compiler finds each
 one. A realm that answers no token is told by its status alone, since what it
 answered can be a token under another name.
 
+This holds back words and refuses no read. A page of tags always holds the
+repository's name, so a short password can be in it by chance, and `timber
+prune` needs the listing. Each entry of a page that was read is listed, by its
+tag, which is a value and no words. An entry that is absent or unreadable is
+told in its own words, and without its tag only where the tag itself holds the
+credential, its kind kept.
+
 - Not taken: the credential replaced inside the answer's text. Each spelling of
   it needs a case of its own, and a short password leaves a text that no one
   can read.

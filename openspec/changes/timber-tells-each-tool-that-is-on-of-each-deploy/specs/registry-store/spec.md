@@ -36,6 +36,16 @@ alone (`no-tool-repeats-a-secret-or-a-private-name@05fee066a88b`,
 - **WHEN** the registry, the realm or GitHub's API answers a read with 200 and a body of another form that holds the credential
 - **THEN** the answer is told as a refusal that repeats it is
 
+#### Scenario: A page of cache entries that holds the password by chance
+
+- **WHEN** the password is `site`, and the page of tags of the cache of `acme/site` lists an entry, a tag that the store could not have written, and a tag whose manifest is gone
+- **THEN** the listing is read, and each of the three is answered as it is for a password that the page does not hold
+
+#### Scenario: A cache entry whose tag holds the credential
+
+- **WHEN** a page of tags lists a tag that holds the credential, and the tag's manifest is gone or is no cache manifest
+- **THEN** the listing is read, the entry is absent or unreadable as for any other tag, and its words name no tag and say that the credential is repeated
+
 #### Scenario: A realm that answers no token
 
 - **WHEN** the realm answers 200 with neither `token` nor `access_token`
