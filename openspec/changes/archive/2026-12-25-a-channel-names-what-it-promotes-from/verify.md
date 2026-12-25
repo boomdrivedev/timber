@@ -101,7 +101,7 @@ What this change added was read against the one form, `error` with `kind`,
 |---|---|
 | the tests of `timber check` over a wrong policy file | one, `renamed_key_of_two_channels_is_two_refusals`, read the older form and now reads `error`; the others look for the words in the text or in the whole refusal, and hold as they are |
 | the snapshots of the wrong policy files | they hold the reader's words and no JSON, so none changed and none was taken anew |
-| the example channels of `timber-verify` | each answer that is an error holds the new form, with the keys and digests of `promotes_from`; the kept channel of `bound_to` answers `ok` and did not change |
+| the example channels of `timber-verify` | each answer that is an error holds the new form; in five, the `message` came in with the digests of the records before `promotes_from`, and now names those of its own, no signed record written again; the kept channel of `bound_to` answers `ok` and did not change |
 | the tests of `timber policy --json` and `timber prune --json` | `cache` holds `seconds` and `given`; an entry holds `pushed_at` as text in UTC; `layout`, where absent, holds `error` |
 | the pages and the skill that this change edited | they show an error as text only, and the page of errors names no key of the policy file |
 
