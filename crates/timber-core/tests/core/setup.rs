@@ -229,6 +229,40 @@ fn a_target_that_cannot_be_read_is_its_installations_answer_alone() {
     );
 }
 
+// Requirement: The core's code names no GitHub
+
+/// The two rules that the core's comments cite whose names hold the word.
+/// A comment that cites a third fails the test until its name is here.
+const CITED: [&str; 2] = [
+    "timbers-setup-makes-each-installations-github-environment", // <!-- boom: allow environment -->
+    "a-github-release-target-runs-gh-with-a-token-read-at-use",
+];
+
+#[test]
+fn the_core_names_no_github_but_in_a_cited_rules_name() {
+    for (file, text) in [
+        ("place.rs", include_str!("../../src/place.rs")),
+        ("setup.rs", include_str!("../../src/setup.rs")),
+        ("apply.rs", include_str!("../../src/apply.rs")),
+        ("lib.rs", include_str!("../../src/lib.rs")),
+        (
+            "output_settings.rs",
+            include_str!("../../src/output_settings.rs"),
+        ),
+    ] {
+        for (at, line) in text.lines().enumerate() {
+            let left = CITED
+                .iter()
+                .fold(line.to_string(), |left, name| left.replace(name, ""));
+            assert!(
+                !left.to_lowercase().contains("github"),
+                "{file}:{} names GitHub: {line}",
+                at + 1
+            );
+        }
+    }
+}
+
 #[test]
 fn two_names_that_join_alike_are_refused_whatever_runs_them() {
     for (component, name) in [("a-b", "c"), ("A-b", "C")] {

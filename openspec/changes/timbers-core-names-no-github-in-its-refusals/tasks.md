@@ -24,4 +24,4 @@ another crate, the task that makes it mends each caller.
 
 ## 3. The core's files name no GitHub
 
-- [ ] 3.1 Rewrite the comments of `place.rs`, `setup.rs` and `apply.rs` of `crates/timber-core/src/` by design decision 3, each citation kept whole on one line. Add `the_core_names_no_github_but_in_a_cited_rules_name` to `crates/timber-core/tests/core/setup.rs`, which reads the five files with `include_str!` and takes out the two names alone. Check: `moon run core:test-files -- --test core the_core_names_no_github_but_in_a_cited_rules_name` passes.
+- [x] 3.1 Rewrite the comments of `place.rs`, `setup.rs` and `apply.rs` of `crates/timber-core/src/` by design decision 3, each citation kept whole on one line. Add `the_core_names_no_github_but_in_a_cited_rules_name` to `crates/timber-core/tests/core/setup.rs`, which reads the five files with `include_str!` and takes out the two names alone. Check: `moon run core:test-files -- --test core the_core_names_no_github_but_in_a_cited_rules_name` passes.

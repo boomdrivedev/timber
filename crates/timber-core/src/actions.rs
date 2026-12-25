@@ -40,9 +40,8 @@ pub struct InstallationRun {
 /// asked. Two of them whose component and name join into one name, whatever
 /// its case, are refused naming each and the name, before any target is
 /// asked, in `ci`'s words of what they would share: each has a place of its
-/// own by the joined name. An installation
-/// that no CI service runs is not among them, and its target is asked
-/// nothing.
+/// own by the joined name. An installation that no CI service runs is not
+/// among them, and its target is asked nothing.
 pub fn installations_in_ci(
     declared: Vec<DeclaredInstallation>,
     targets: Targets<'_>,

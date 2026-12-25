@@ -1,7 +1,7 @@
 //! An installation's place: where its keys are, by the one name that
 //! joins its component's and its own. The filled address, the place of the
-//! installation on GitHub and the refusal of two installations that would
-//! share one all take that name from here
+//! installation on the CI service that runs it and the refusal of two
+//! installations that would share one all take that name from here
 //! (a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42,
 //! timbers-setup-makes-each-installations-github-environment). <!-- boom: allow environment -->
 
@@ -33,7 +33,7 @@ pub fn address_of(
 
 /// Refused where the joined names of two of `installations` are equal
 /// ignoring case, naming each and the name: they would share one place,
-/// and GitHub keeps one of a name in a repository.
+/// and one on the CI service, in the words of `ci`.
 pub(crate) fn one_of_each_joined_name<'a>(
     installations: impl IntoIterator<Item = &'a DeclaredInstallation>,
     ci: &CiWords,

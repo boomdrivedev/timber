@@ -480,8 +480,8 @@ fn applying(
     // once, before the target's tool starts; where one is not read, nothing
     // after is asked
     // (an-apply-that-cannot-read-its-credential-changes-nothing). Those
-    // that the target says its run gives, as a GitHub release's in a job,
-    // are the job's own token
+    // that the target says its run gives, as a release's in a job, are the
+    // job's own token
     // (a-github-release-target-runs-gh-with-a-token-read-at-use). Any other
     // is a key, read from the installation's own place once its address,
     // which the policy gives at the landed head and at no other revision, is
