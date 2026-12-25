@@ -237,11 +237,14 @@ fn host_in(dir: &Path, layout: &Path) -> Host {
     host
 }
 
-/// A port for the test's processes, never the core's: below the range the
+/// A port for one test's processes, never the core's: below the range the
 /// system hands to connections, and apart from every port the other
-/// tests' processes take.
+/// tests' processes take. Each test takes one of its own.
 fn free() -> SocketAddr {
-    let port = 31_000 + (std::process::id() % 400) as u16 * 5 + 2;
+    use std::sync::atomic::{AtomicU16, Ordering};
+    static NEXT: AtomicU16 = AtomicU16::new(0);
+    let base = 31_000 + (std::process::id() % 400) as u16 * 2;
+    let port = base + NEXT.fetch_add(1, Ordering::SeqCst);
     SocketAddr::from(([127, 0, 0, 1], port))
 }
 
@@ -537,8 +540,8 @@ fn npm_installs_the_family_from_the_hosts_process_alone_and_its_lockfile_names_n
     // the host's process.
     let consumer = consumer(&public);
     let at = consumer.repo.path.clone();
-    let host = host_in(&dir.join("host-a"), &layout_at);
-    let npm = Npm::new(dir.join("host-a/npm"), address);
+    let host = host_in(&dir.join("a"), &layout_at);
+    let npm = Npm::new(dir.join("a/npm"), address);
     assert!(!at.join("package-lock.json").exists());
     let mut process = None;
     let (code, answer) = sync(&at, &host, address, || {
@@ -713,8 +716,8 @@ fn npm_installs_the_family_from_the_hosts_process_alone_and_its_lockfile_names_n
     // and integrities, naming no home, checkout or store.
     let elsewhere = consumer.clone_as("elsewhere");
     named(&elsewhere, &consumer.remote);
-    let other = host_in(&dir.join("host-b"), &layout_at);
-    let other_npm = Npm::new(dir.join("host-b/npm"), address);
+    let other = host_in(&dir.join("b"), &layout_at);
+    let other_npm = Npm::new(dir.join("b/npm"), address);
     let mut process = None;
     let (code, answer) = sync(&elsewhere.path, &other, address, || {
         process = Some(started(&other, address));
@@ -728,8 +731,8 @@ fn npm_installs_the_family_from_the_hosts_process_alone_and_its_lockfile_names_n
     for lock in [&written, &theirs] {
         let text = lock.to_string();
         for place in [
-            dir.join("host-a"),
-            dir.join("host-b"),
+            dir.join("a"),
+            dir.join("b"),
             at.clone(),
             elsewhere.path.clone(),
             layout_at.clone(),

@@ -370,11 +370,14 @@ fn host_in(dir: &Path, layout: &Path) -> Host {
     host
 }
 
-/// A port for the test's process, never the core's: below the range the
+/// A port for one test's process, never the core's: below the range the
 /// system hands to connections, and above every port the other tests'
-/// processes take.
+/// processes take. Each test takes one of its own.
 fn free() -> SocketAddr {
-    let port = 30_000 + (std::process::id() % 400) as u16 * 5;
+    use std::sync::atomic::{AtomicU16, Ordering};
+    static NEXT: AtomicU16 = AtomicU16::new(0);
+    let base = 30_000 + (std::process::id() % 400) as u16 * 2;
+    let port = base + NEXT.fetch_add(1, Ordering::SeqCst);
     SocketAddr::from(([127, 0, 0, 1], port))
 }
 
