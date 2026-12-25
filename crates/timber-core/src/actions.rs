@@ -38,7 +38,7 @@ use serde::{Deserialize, Serialize};
 use timber_seams::{
     sign_in_variable, ActionCommit, AppliedBy, Branch, BranchPattern, ChannelPattern,
     ComponentName, CredentialName, DeclaredInstallation, Installation, InstallationName,
-    SeamResult, Seams, Secrets, TargetTable, WorkflowPolicy,
+    SeamResult, Seams, Secrets, Target, WorkflowPolicy,
 };
 
 use crate::place::one_of_each_joined_name;
@@ -58,11 +58,6 @@ pub const ACTION: &str = "boomdrivedev/timber-action@v1";
 
 /// timber's action, which the step names at a commit the policy names.
 pub const ACTION_REPOSITORY: &str = "boomdrivedev/timber-action";
-
-/// The target whose credentials, in this workflow's job, are the job's
-/// own token: a GitHub release of the checkout's own repository, which
-/// the job's `contents: write` lets the token make.
-pub const GITHUB_RELEASE: &str = "github_release";
 
 /// What the workflow is asked: the governed branch, whose pushes it runs
 /// on.
@@ -217,17 +212,24 @@ pub(crate) fn in_github_actions(applied_by: Option<&AppliedBy>) -> bool {
     matches!(applied_by, Some(AppliedBy::Ci(ci)) if ci == GITHUB_ACTIONS)
 }
 
-/// Whether the credentials of the target `table` names are the job's own
-/// token and no key: a `github_release` target's where `github-actions`
-/// runs the installation. On a host there is no such token, so a release's
-/// credential is a key as any other.
-pub(crate) fn takes_the_job_token(table: &TargetTable, applied_by: Option<&AppliedBy>) -> bool {
-    table.profile.as_str() == GITHUB_RELEASE && in_github_actions(applied_by)
+/// Whether `names`, the credentials that `target` answers for an
+/// installation, are given by what runs it, `applied_by`, and so are the
+/// job's own token and no key. The target says it, asked only where it
+/// names a credential and something runs the installation.
+pub(crate) fn given_by_its_run(
+    target: &dyn Target,
+    names: &[CredentialName],
+    applied_by: Option<&AppliedBy>,
+) -> SeamResult<bool> {
+    match applied_by {
+        Some(runs) if !names.is_empty() => target.run_gives_credentials(runs),
+        _ => Ok(false),
+    }
 }
 
 /// The credentials that `declared`'s target answers for it, the target
 /// found as an apply finds it, each the job's own token or a key as
-/// [`takes_the_job_token`] says. None where it names no target.
+/// [`given_by_its_run`] says. None where it names no target.
 pub(crate) fn credentials_of(
     targets: Targets<'_>,
     declared: DeclaredInstallation,
@@ -235,7 +237,6 @@ pub(crate) fn credentials_of(
     let Some(table) = declared.target else {
         return Ok(Credentials::default());
     };
-    let releases = takes_the_job_token(&table, declared.applied_by.as_ref());
     let found = targets.of(&table)?;
     let installation = Installation {
         name: declared.name,
@@ -246,7 +247,8 @@ pub(crate) fn credentials_of(
     let mut credentials = found.target().credentials(&installation)?;
     credentials.sort();
     credentials.dedup();
-    Ok(if releases {
+    let given = given_by_its_run(found.target(), &credentials, declared.applied_by.as_ref())?;
+    Ok(if given {
         Credentials {
             keys: Vec::new(),
             job_token: credentials,

@@ -626,6 +626,13 @@ fn actions_an_installation_a_host_applies() {
 /// it.
 const GITHUB_RELEASE: &str = "github_release";
 
+/// The target bound for a GitHub release, whose installation `name` names
+/// the credentials `names`, which `github-actions` gives.
+fn releasing(world: &mut World, name: &str, names: &[&str]) {
+    let target = naming(world, GITHUB_RELEASE, name, names);
+    target.credentials_given_by(AppliedBy::Ci("github-actions".into()));
+}
+
 /// `timber`'s `github`, run by `github-actions`, whose GitHub release
 /// names `TIMBER_RELEASES`.
 fn github_release() -> World {
@@ -635,7 +642,7 @@ fn github_release() -> World {
         &world,
         installation(Some("timber"), "github", GITHUB_RELEASE, settings, in_ci()),
     );
-    naming(&mut world, GITHUB_RELEASE, "github", &["TIMBER_RELEASES"]);
+    releasing(&mut world, "github", &["TIMBER_RELEASES"]);
     world
 }
 
@@ -700,7 +707,7 @@ fn every_part() -> World {
         &world,
         installation(Some("flake"), "github", GITHUB_RELEASE, settings, in_ci()),
     );
-    naming(&mut world, GITHUB_RELEASE, "github", &["FLAKE_RELEASES"]);
+    releasing(&mut world, "github", &["FLAKE_RELEASES"]);
     patterned(&world, pattern(Some("flake"), "alpha/*", "bolt/*"));
     world
         .fakes
@@ -845,7 +852,7 @@ fn written_from_the_policys_parts_is_what_actions_writes() {
         in_ci(),
     );
     installed(&world, release);
-    naming(&mut world, "github_release", "github", &["FLAKE_RELEASES"]);
+    releasing(&mut world, "github", &["FLAKE_RELEASES"]);
     patterned(&world, pattern(Some("flake"), "alpha/*", "bolt/*"));
     world
         .fakes

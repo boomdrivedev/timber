@@ -2052,7 +2052,8 @@ mod place {
     const OLD: &str = "vault://a.acme.dev/lib-cache";
 
     /// `cache` on a target of `profile`, run by `applied_by`, whose target
-    /// names `keys`, and a policy that names no store.
+    /// names `keys`, and a policy that names no store. `github-actions`
+    /// gives the credentials of the target `github_release` alone.
     fn with_no_store(profile: &str, applied_by: Option<AppliedBy>, keys: &[&str]) -> Applying {
         let mut it = applying();
         let declared = DeclaredInstallation {
@@ -2069,6 +2070,10 @@ mod place {
             },
         );
         it.target.at(CONVERGED);
+        if profile == "github_release" {
+            it.target
+                .credentials_given_by(AppliedBy::Ci("github-actions".into()));
+        }
         credentialed(&it.world, &it.target, keys, keys);
         it
     }

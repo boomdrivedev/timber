@@ -73,12 +73,14 @@ fn declare(
     );
 }
 
-/// The target bound for `profile` names `names` for the installation `name`.
+/// The target bound for `profile` names `names` for the installation
+/// `name`; `github-actions` gives those of `github_release` alone.
 fn names(world: &mut World, profile: &str, name: &str, names: &[&str]) {
-    world
-        .fakes
-        .target(&TargetProfile::new(profile))
-        .credentials(&InstallationName::new(name), names.iter().copied());
+    let target = world.fakes.target(&TargetProfile::new(profile));
+    target.credentials(&InstallationName::new(name), names.iter().copied());
+    if profile == "github_release" {
+        target.credentials_given_by(AppliedBy::Ci("github-actions".into()));
+    }
 }
 
 fn credentials(names: &[&str]) -> Vec<CredentialName> {
