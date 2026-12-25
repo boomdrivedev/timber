@@ -1,108 +1,68 @@
 # Verification
 
-The repository's checks and OpenSpec's pass, but the work falls short in four
-points, so the change is not archived. Verified at `67d83a572` against
+The repository's checks and OpenSpec's pass, and the work meets each
+requirement and scenario of the delta. Verified at `69e99d79d` against
 `bolt/what-timber-writes-and-signs-has-its-lasting-form`, at `5ed68543a`.
 
 ## The checks
 
 `sluice exec bolt/what-timber-writes-and-signs-has-its-lasting-form`, run once
-with no command: exit 0, "passed: 46 tasks (43 replayed)". It left out the three `cli:dist-*` archives and
-`site:release`, which run only in the forge.
+with no command: exit 0, "passed: 46 tasks (43 replayed)". `command:test` was
+among the replays, on the key of this tree, with 1,285 unit tests passed, each
+test that a task names among them. It left out the three `cli:dist-*` archives
+and `site:release`, which run only in the forge.
 
 ## OpenSpec
 
-- `openspec instructions apply --json`: 13 of 13 tasks done.
+- `openspec instructions apply --json`: 17 of 17 tasks done.
 - `openspec validate --strict`: "Change
   'timber-counts-a-run-signed-as-a-test-result' is valid".
 
-## What falls short
+## The requirements
 
-Points 1 to 3 were measured. A test that is not kept ran the reader of
-`5d3f009d2` and the one of `67d83a572` over the same signed bytes. Each run
-below has one check, `a:t` on `x`.
+The tests are under `profiles::landing::sluice::`. Each was read against its
+requirement, with the code that it runs.
 
-### 1. A record in sluice's own form that was unreadable now counts as a pass
+| requirement | held by |
+|---|---|
+| A run signed as a Test Result is read | `one_run_reads_the_same_in_the_two_forms`, `a_test_result_in_a_pools_bundle_reads_and_is_kept_whole` |
+| A record of another type is unreadable | `a_malformed_record_is_unreadable_naming_its_ref_and_path` |
+| A Test Result names one combination and one executor | `a_test_result_names_one_combination_and_one_executor`, `a_replay_rests_on_a_pass_in_either_form` for another combination |
+| A Test Result gives each member once | `a_member_that_stands_twice_in_a_test_result_is_refused` |
+| Each member of a Test Result has its own shape | `a_member_of_another_shape_in_a_test_result_is_refused`, `what_a_test_result_holds_beside_is_passed_over_in_any_shape` |
+| Each check of a Test Result is a subject on one system | `each_check_is_one_subject_on_one_system` |
+| Each check of a Test Result passed, failed or was replayed | `each_check_passed_failed_or_was_replayed` |
+| A Test Result's result agrees with its lists | `the_result_agrees_with_the_lists` |
+| A Test Result's files are held to the same rules | `a_test_results_files_are_held_to_the_same_rules` |
+| The form of a run changes no verdict and no publish | `a_replay_rests_on_a_pass_in_either_form`, both tests of `published.rs` |
 
-`Statement.predicate` is a `serde_json::Value` (`records.rs`), and a `Value`
-keeps the last of two members of one name. The typed reader before refused
-them.
+The fixture is design 2's JSON, compared value by value. The site's page on
+landings names both forms.
 
-| in the predicate | before | now |
-|---|---|---|
-| `"outcome":"pass","replayed":true,"replayed":false` | unreadable, duplicate field `replayed` | a pass |
-| `"outcome":"fail","outcome":"pass"` | unreadable, duplicate field `outcome` | a pass |
-| `results` twice, the first with a failure | unreadable, duplicate field `results` | a pass |
-| `combination` twice, `d1` then `c0` | unreadable, duplicate field `combination` | a pass of `c0` |
+## The points that the verification at `67d83a572` found
 
-### 2. A Test Result gives a pass from the same faults
+1. **sluice's own form with a member twice** is refused again. `own.rs` reads
+   the whole payload in one typed read, into structs with the names, fields and
+   order of those at `84d49ec5f`. `a_member_that_stands_twice_is_refused` holds
+   the four cases that had counted as a pass.
+2. **A Test Result with the same faults** is refused. No part of it is read
+   into a `Value`, each object is read from an object alone, and a null is no
+   member left out.
+3. **The refusals of sluice's own form** have their words and places again, and
+   the odd records that read before read. `a_fault_is_told_with_its_place` and
+   `what_read_before_a_test_result_was_read_still_reads` hold them. The reader
+   of before was compared by reading its code and not run again.
+4. **A file named twice or out of order** in a Test Result is named, with its
+   check.
 
-Each of these reads as a pass of `a:t`, which `passedTests` names:
+The design now says what follows where the executor's `system` differs from the
+subjects': timber reads the subjects' alone, and the refusal is sluice's.
 
-- `annotations` of `{"replayed":true,"replayed":false}`, or of
-  `{"replayed":true,"replayed":null}`
-- `"failedTests":["a:t@x"],"failedTests":[]`, and `result`, `passedTests`,
-  `configuration` or `gitCommit` written twice
-- `annotations` that is a list, `[{"replayed":true}]`, or a text, `"replayed"`
-- `"replayed":null`, which sluice's own form refuses as no boolean
+## Beside the work
 
-The comment of `annotated` says that a mark of another shape is refused,
-"since a replay could then be taken for a pass". These cases pass by it.
-
-### 3. Refusals of sluice's own form changed
-
-Only the unknown type's was to change. These did too:
-
-- Each fault inside the predicate lost its place: "missing field `outcome` at
-  line 1 column 219" is now "missing field `outcome`". The same holds for a
-  value of another type, an unknown outcome and missing `claims`.
-- A fault in a subject's `name` or `digest` gives another column, and a subject
-  of another shape is told as "expected struct Stated", before "expected struct
-  Subject".
-- A record with another `_type` and a bad predicate is now told by its `_type`.
-- Three odd records that read before are now unreadable: a field that timber
-  passes over that holds a lone surrogate or lists 200 deep, and a subject with
-  `annotations` twice. So is a subject written as a list.
-
-### 4. A file named twice, or out of order, is not named
-
-The delta's requirement "A Test Result's files are held to the same rules" has
-the refusal name "the record and the file or the check". For a file named twice
-after one check, and for two files out of the byte order of their names, the
-words are "the statement's subjects are not its results and their files", which
-name neither. The test `a_test_results_files_are_held_to_the_same_rules` holds
-those words. For the file named twice, the standing requirement "Only a check
-that ran and passed names files" asks for the name too.
-
-## What holds
-
-- **Names in the lists** are compared byte for byte. A name in another case, or
-  in another Unicode form, leaves the check with no outcome: unreadable.
-  `replayed` as `"true"` and `annotations` twice are unreadable. `Replayed`, in
-  another case, is a field of another name, passed over in both forms.
-- **A second digest.** With a `sha512` beside each `sha256`, the example gives
-  the same verdicts, version, tag, index and artifact as the other forms, in
-  both tests of `published.rs`. Each verdict carries the envelope whole, so the
-  second digest stays in what is carried and in nothing that is counted.
-  `retain` runs for a Test Result alone. In sluice's own form a second digest is
-  refused in the words of before.
-- **The merge at `5d3f009d2`** made no change of its own: it differs from
-  `84d49ec5f` by this change's five planning files alone. The build after it
-  touched, outside `profiles/landing/sluice/`, one line of the site's page on
-  landings and this change's own files.
-- **sluice's plans** give the form of design 2 with no line changed
-  (`change/sluice-signs-each-run-as-a-test-result` at `a537baf9b`,
-  `change/sluice-reads-a-run-signed-as-a-test-result` at `289cd9225`).
-- Every other requirement and scenario of the delta is met by the code and by
-  the test that its task names. The fixture is design 2's JSON whole.
-
-## Where the executor's `system` differs from the subjects'
-
-timber reads the record, on the subjects' system. sluice's plan refuses it:
-"the subjects are on <a> and the entry executor has the system <b>, and both
-must name one system", and says that this refusal is sluice's alone. timber's
-design says that the system is read from the subject's name alone and that
-`system` is passed over. It does not say what follows where the two differ:
-timber counts a record that sluice leaves out. The delta's rule that an unnamed
-annotation is passed over covers the behaviour, so this is a sentence missing
-from the design and no fault of the code.
+The standing scenario "Subjects that say other than the results" gives one
+sentence for each such refusal: that the subjects are not the run's results and
+their files. It speaks of the files that a result names, which is sluice's own
+form, where that sentence stands. For a Test Result, whose files are subjects
+alone, the delta's own scenarios give other words, and the code says those. The
+scenario does not say that it is of the one form.
