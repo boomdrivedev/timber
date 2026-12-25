@@ -44,7 +44,12 @@ command that writes the file asked for, with the branch as it was asked.
 #### Scenario: A file left for another branch
 
 - **WHEN** `timber init actions --branch trunk` leaves a file that differs, with `--json` and without
-- **THEN** `next` is `["timber init actions --branch trunk --force"]`, the text names that command, and running it writes the file that `timber init actions --branch trunk` writes where there is none
+- **THEN** `next` is `["timber init actions --branch=trunk --force"]`, the text names that command, and running it writes the file that `timber init actions --branch trunk` writes where there is none
+
+#### Scenario: A file left for a branch whose name starts with a dash
+
+- **WHEN** `timber init actions --branch=-x` leaves a file that differs
+- **THEN** `next` is `["timber init actions --branch=-x --force"]`, and running it writes the file that `timber init actions --branch=-x` writes where there is none
 
 ## ADDED Requirements
 

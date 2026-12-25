@@ -21,14 +21,16 @@ not what `--json` prints, and it stays.
 
 The writer is timber: each command's `--json`, `/status.json` and
 `/<owner>/<name>/status.json` of the serving process, the line that answers
-a versions question on `drive-store.sock`, and the module of the export's
-check.
+a versions question on `drive-store.sock`, and the module of `timber-verify`,
+with its `verify`, the check of an export, and its `moves`, the check of a
+followed channel's moves.
 
 | Reader | Where | What an unchanged reader does with the new form |
 |---|---|---|
 | timber-action (00c517a) | `action/src/timber.ts`, `kindOf` and `reasonWords` | Its main reads both forms of an error, and reads no time. The action's version 1 stays on timber 0.24, so a workflow meets the new form first with version 2 |
 | headwater (main bb8544dc) | `crates/headwater-lookups/src/timber.rs`: `ok` reads each error, `head_of` and `held` read `moved_at` with `as_i64` | Reads an error as of no form, with the whole JSON as the reason. Takes a `moved_at` that is text as no moment, so each lookup of a timber channel fails |
 | timber's plugin for herdr, here | `plugins/herdr/lib/words.jq:52-83` `why_words`, `not_lines` and `installations_lines`, and each `.answer` below them; `plugins/herdr/bin/status.sh:48` | Shows a whole error as no answer of timber's |
+| the module of `timber-verify` and its crate | no program of another repository's main | None reads it. headwater's open change `headwater-reads-each-follow-its-source-names` plans to link the crate for the check of one channel's moves, so it is built against this form |
 
 headwater's own change, `headwaters-rules-take-match-and-a-unit-for-each-time`
 (a226776e, being built), plans the reading of both forms of an error. Its
@@ -166,10 +168,12 @@ those words alone, not `it refused` before them.
 
 `timber init actions` adds the command that writes over a file left as it is,
 and its words name the same one: `timber init actions --force`, or `timber
-init actions --branch <name> --force` where another branch than `main` was
-asked for, its name quoted for a shell where it needs that. `--branch` is the
-one option that changes which file timber writes, so the command writes the
-file that was asked for.
+init actions --branch=<name> --force` where another branch than `main` was
+asked for, its name quoted for a shell where it needs that. The equals sign
+is there for every such branch, since timber reads a name that starts with a
+dash as an option where it stands after a space. `--branch` is the one option
+that changes which file timber writes, so the command writes the file that
+was asked for.
 
 The other commands take no argument, since the error does not know the component,
 the branch or the drive that was asked. The policy file's own absence comes
@@ -225,17 +229,27 @@ exits 2.
 | 3 | unreadable |
 | 4 | absent |
 
-Where a command gives several answers, its code is the worst of them: 3,
-then 1, then 4, then 0 (`render.rs`, `worst`). These commands differ, and the
-page says so:
+The exit code is the worst of the answers to what was asked, such as each
+component, each entry or the report of an apply: 3, then 1, then 4, then 0
+(`render.rs`, `worst`). An `error` on a detail inside an answer does not
+change it, such as what ran before a site's first deploy:
+`a_site_deployed_exits_0_with_its_report_signed_and_is_not_deployed_again`
+(`commands/apply.rs`) holds that one. The page gives this rule, and its table
+keeps only the commands whose code does not follow from it. The tests that
+hold them are in `commands/command_line.rs` where no file is named, and two
+cases have none of their own:
 
-- `status` and `policy` exit 0 once they answer, whatever a part of theirs
-  holds.
-- `sync`, `push` and `prune` count a cache entry that is absent as an answer,
-  and `sync` a pin that the store does not name, so neither adds a 4.
-- `verify --export` exits 1 where a store does not hold, with `"answer":
-  "ok"` and no `error`.
-- `init` exits 1 where a key or a sign-in is missing, with `"answer": "ok"`.
+| command | how its code differs | held by |
+|---|---|---|
+| `status` | 0 once it answers, whatever a part of it holds | `error_form_of_one_chain_unreadable_stands_inside_a_status` |
+| `policy` | the same | `policy_as_text_shows_the_layout_absent_beside_the_channels_and_exits_0` |
+| `sync` | an absent cache entry adds no 4 | `sync_with_one_entry_gone_prints_one_rendered_and_one_absent_and_exits_0` |
+| `sync` | a pin that the store does not name adds no 4 | no test alone: `sync_with_a_version_refused_prints_the_cores_answer_and_exits_1` has such a pin beside a refused one, whose 1 is worse than a 4 |
+| `sync` | a version judged for a range and refused adds no 1 where the range holds another | `a_range_holding_an_older_admitted_version_beside_a_refused_newer_one_exits_0`, and `a_range_holding_none_counts_the_refused_version_against_the_exit` for the range that holds none (`commands/sync.rs`) |
+| `push` | an absent archive adds no 4 | `push_with_one_archive_missing_prints_one_written_and_one_absent_and_exits_0` |
+| `prune` | an entry gone between the store's list and its read adds no 4 | no test: `worst` in `commands/prune.rs` passes over it. An entry gone by its removal is the answer `gone_already`, and no error |
+| `verify --export` | 1 where a store does not hold, with `"answer": "ok"` and no `error` | `verify_export_failed_head_exits_1_naming_it` |
+| `init` | 1 where a key or a sign-in is missing, with `"answer": "ok"` | `a_key_or_a_sign_in_missing_exits_1` (`commands/init/setup/answer.rs`) |
 
 The document of `--json` holds an answer or an error. `check` alone prints
 two lists in their place, `refusals`, each entry with its `error`, and
@@ -282,9 +296,13 @@ each sum of today would change with no gain to a reader.
   of 9 ends for the newer timber's ask to take over. One of 8 or before leaves
   each command unreadable, naming what to do, until it ends or starts again
   with the switch.
-- [The plugin and the running process are of two versions, since herdr
-  installs the plugin from the repository] → Answers show as before. An
-  error of the other form is shown whole, as an answer of no known form.
+- [The plugin and the running process are of two versions] → An older plugin
+  over this process gives no line once a document holds an error anywhere in
+  it. This plugin over an older process shows each line and an error whole,
+  and a time as `null` or as a number of seconds. A computer takes the plugin
+  and timber together, since Boomdrive's flake gives both from its one input
+  `timber`, so the two differ only until the process starts again. Where a
+  person installs the plugin with `herdr plugin install`, they update both.
 - [`next` names a command that needs the publisher's checkout, and a
   follower reads it in the module's answer] → `kind` and `message` still
   say what is wrong, and a page may leave `next` out.

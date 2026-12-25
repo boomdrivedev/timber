@@ -74,6 +74,12 @@ design where the code has moved.
 
 - [x] 9.1 In `crates/timber-command/src/commands/init.rs`, name the branch asked for in `next` and in the words of a file left (design 4). Test that the command in `next`, run as it is given, writes the file asked for, on `main`, on another branch and on one whose name a shell would not read plainly. Verify with `sluice exec main -- moon run command:test-files -- --lib -- init_actions_ error_form_a_file_left_`.
 
+## 10. One rule for the exit codes, and one form of the branch
+
+- [x] 10.1 In `crates/timber-command/src/commands/init.rs`, give `--branch=<name>` in `next` and in the words of a file left, for every branch other than `main` (design 4). Let the test that runs the command in `next` hold a name with a dash at its start, one with a space and one with a quote. Verify with `sluice exec main -- moon run command:test-files -- --lib -- init_actions_ error_form_a_file_left_`.
+- [x] 10.2 In `site/src/content/docs/reference/errors.mdx`, give the exit code as the worst of the answers to what was asked, and keep in the table only the commands whose code does not follow from that rule (design 8). Verify with `sluice exec main -- moon run site:test`.
+- [x] 10.3 Run the tests that design 8 names for the first deploy of a site and for each row of that table with `sluice exec main -- moon run command:test-files -- --lib -- a_site_deployed_exits_0_ error_form_of_one_chain_unreadable_ policy_as_text_shows_the_layout_absent_ sync_with_ a_range_holding_ push_with_one_archive_missing_ verify_export_failed_head_ a_key_or_a_sign_in_missing_`.
+
 ## Workflow follow-up
 
 - Before the bolt lands, whoever lands it checks that headwater reads both
