@@ -1,0 +1,3 @@
+# A word, where it is true, false or a table.
+[integrations.github]
+deployments = "all"

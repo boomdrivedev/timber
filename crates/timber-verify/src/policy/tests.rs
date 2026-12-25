@@ -61,7 +61,7 @@ impl Repo {
     }
 
     /// The policy file written, nothing committed.
-    fn write(&self, text: &str) {
+    pub(super) fn write(&self, text: &str) {
         *self.written.borrow_mut() = Some(text.to_string());
     }
 

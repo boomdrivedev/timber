@@ -24,8 +24,8 @@
 //! (an-installations-address-is-declared-in-its-policy), and `require`
 //! and `soak_time`, what the channel it makes requires
 //! (a-canary-waits-for-the-first-installations-smoke-check-and-soak); and of
-//! each `[integrations.<name>]` the installations that its releases are, the
-//! module [`integrations`]
+//! each `[integrations.<name>]` the installations that its releases are, and
+//! the deploys that its tool is told of, the module [`integrations`]
 //! (a-repository-turns-on-named-integrations-each-an-adapter-that-tells-a-tool-of-its-versions-and-deploys). Every key
 //! of every table is held to the keys that timber knows ([`keys`]): the
 //! policy in force ([`Parsed::new`]) is unreadable for a key that it does
@@ -416,15 +416,17 @@ use timber_seams::{
 use toml::Spanned;
 
 use declarations::{BuildTable, RawComponent, RawProjection, RawRule};
-use integrations::{Installed, Off};
+use integrations::{Installed, Off, Turned};
 use keys::{Keys, Unknown};
 pub use keys::{
     DEFINITION_ASKING_KEYS, DEFINITION_KEYS, DEFINITION_READ_KEYS, DEFINITION_SETTING_KEYS,
 };
+pub use tell::{no_variable_of_a_credential, HOST_VARIABLES, TIMBER_VARIABLES};
 
 mod declarations;
 mod integrations;
 mod keys;
+mod tell;
 #[cfg(test)]
 mod tests;
 
@@ -759,12 +761,13 @@ impl Made {
 }
 
 /// The table in force resolved in one pass: every channel by its
-/// identity, and every installation as the policy answers it, by
-/// component and then name.
+/// identity; every installation as the policy answers it, by component and
+/// then name; and each tool told of deploys, by its integration's name.
 struct Resolution {
     channels: BTreeMap<ChannelId, Resolved>,
     installations: Vec<DeclaredInstallation>,
     patterns: Vec<ChannelPattern>,
+    tools: Vec<ToolTold>,
 }
 
 /// The policy seam and the policy file, as every answer of it names them.
@@ -1020,9 +1023,16 @@ impl Parsed {
         }
     }
 
-    /// Each tool that the file tells of deploys.
+    /// Each integration of the file that is on and is told of deploys, by its
+    /// name; none where there is no file; unreadable with the words that the
+    /// installations are unreadable with, where they are.
     pub fn tools_told(&self) -> SeamResult<Vec<ToolTold>> {
-        Ok(Vec::new())
+        let Some(Read { file, .. }) = &self.read else {
+            return Ok(Vec::new());
+        };
+        resolve(&in_force(file, &self.givens))
+            .map(|resolved| resolved.tools)
+            .map_err(|said| self.unreadable(said))
     }
 
     /// What the file declares for timber's workflow: its channel patterns,
@@ -1244,12 +1254,12 @@ fn tables<T: serde::de::DeserializeOwned>(
 /// The installations' tables `file` writes, as [`tables`] finds them, each
 /// with its component, its name and its table's name, and after them each
 /// release's table of an integration that is on, as an installation's; and
-/// the names of those that are off
-/// ([`integrations::releases`]).
+/// what else the integrations say
+/// ([`integrations::turned`]).
 fn installation_tables(
     file: &File,
     components: &[ComponentName],
-) -> Result<(Vec<Installed>, Off), String> {
+) -> Result<(Vec<Installed>, Turned), String> {
     let mut found: Vec<Installed> = tables(
         &file.installations,
         "installations",
@@ -1263,9 +1273,9 @@ fn installation_tables(
             assets_as_files(table, &mut installation.target)?;
         }
     }
-    let (releases, off) = integrations::releases(file, components, &found)?;
+    let (releases, turned) = integrations::turned(file, components, &found)?;
     found.extend(releases);
-    Ok((found, off))
+    Ok((found, turned))
 }
 
 /// timber's own adapter of a GitHub release, whose setting `files` a
@@ -1334,7 +1344,7 @@ fn reporters_installations(file: &File, signers: &[NamedSigner]) -> Result<(), S
     if let Some(words) = before(file, &components) {
         return Err(words);
     }
-    let (installed, off) = installation_tables(file, &components)?;
+    let (installed, turned) = installation_tables(file, &components)?;
     let declared: BTreeSet<String> = installed
         .into_iter()
         .map(|(component, name, ..)| match component {
@@ -1355,7 +1365,7 @@ fn reporters_installations(file: &File, signers: &[NamedSigner]) -> Result<(), S
                 }
                 _ => (None, entry.as_str()),
             };
-            if let Some(why) = off.why(&component, name) {
+            if let Some(why) = turned.off.why(&component, name) {
                 return Err(format!(
                     "[signers.{}] installations names {entry}, {why}",
                     signer.id
@@ -1795,7 +1805,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
     // installations, and the channels their words make
     // (an-environment-that-waits-converges-only-by-a-promotion).
     let adapters = adapters_of(&table.file.adapters)?;
-    let (installations, integrations_off) = installation_tables(table.file, &components)?;
+    let (installations, turned) = installation_tables(table.file, &components)?;
     let mut follows: Vec<(String, Option<ComponentName>, ChannelName)> = Vec::new();
     let mut made: BTreeMap<ChannelId, Made> = BTreeMap::new();
     let mut declared: Vec<DeclaredInstallation> = Vec::new();
@@ -1832,14 +1842,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
             let approvers = approvers_of(inst_table, &inst.approvers)?;
             let agents = agents_of(inst_table, &inst.agents, &approvers)?;
             let bound = if !inst.after.is_empty() {
-                Some(after(
-                    &of,
-                    name,
-                    inst_table,
-                    inst,
-                    scope,
-                    &integrations_off,
-                )?)
+                Some(after(&of, name, inst_table, inst, scope, &turned.off)?)
             } else if manual {
                 Some(channel.clone())
             } else {
@@ -2025,7 +2028,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
                 .iter()
                 .any(|d| d.name == *seen && d.channel.component == id.component);
             if !declares {
-                if let Some(why) = integrations_off.why(&id.component, seen.as_str()) {
+                if let Some(why) = turned.off.why(&id.component, seen.as_str()) {
                     return Err(format!(
                         "{} names {seen} in followers_see, {why}",
                         entry.table
@@ -2067,7 +2070,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
                     .iter()
                     .any(|d| d.name == *installation && d.channel.component == id.component);
                 if !declares {
-                    if let Some(why) = integrations_off.why(&id.component, installation.as_str()) {
+                    if let Some(why) = turned.off.why(&id.component, installation.as_str()) {
                         return Err(format!("{table} requires {asked}, {why}"));
                     }
                     return Err(match &id.component {
@@ -2164,6 +2167,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
         channels: resolved,
         installations: declared,
         patterns,
+        tools: turned.tools,
     })
 }
 

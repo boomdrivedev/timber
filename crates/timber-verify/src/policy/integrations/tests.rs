@@ -2,9 +2,7 @@
 //! whole policy files. What each table that breaks its form answers is a
 //! case of `../wrong/`.
 
-use timber_seams::{
-    AppliedBy, ChannelId, ChannelName, DeclaredInstallation, Policy, TargetProfile,
-};
+use timber_seams::{AppliedBy, ChannelId, ChannelName, DeclaredInstallation, Policy};
 
 use super::super::tests::{component, id, installation, said, Repo};
 use super::*;
@@ -142,14 +140,66 @@ fn definition_that_nothing_gives_is_refused_naming_those_timber_gives() {
     );
 }
 
-/// A definition with `release` holds it and `runs` alone, whether an
-/// integration names it or not.
+/// A definition with `release` or `tells` holds them and `runs` alone,
+/// whether an integration names it or not.
 #[test]
-fn definition_with_a_key_beside_release_is_refused() {
-    refused(
-        "[adapters.tracker]\nrelease = \"tracker_version\"\napply = [[\"tool\"]]\n",
-        &["[adapters.tracker]", "apply", "release"],
+fn definition_with_a_key_beside_release_or_tells_is_refused() {
+    for marked in [
+        "release = \"tracker_version\"",
+        "tells.deployment = { program = [\"tracker\"] }",
+    ] {
+        let named = marked.split([' ', '.']).next().unwrap();
+        refused(
+            &format!("[adapters.tracker]\napply = [[\"tool\"]]\n{marked}\n"),
+            &["[adapters.tracker]", "apply", named],
+        );
+    }
+}
+
+/// A tell reads as it is written, whichever keys it holds.
+#[test]
+fn definition_that_tells_of_deploys_reads_as_written() {
+    for (tell, takes_a_key) in [
+        ("program = [\"tracker\", \"{{version}}\", \"\"]\n", false),
+        (
+            "program = [\"tracker\"]\ncredentials = \"value\"\ncredential = \"TRACKER_TOKEN\"\n",
+            true,
+        ),
+        (
+            "program = [\"tracker\"]\ncredentials = \"path\"\ncredential = \"TRACKER_FILE\"\n",
+            true,
+        ),
+    ] {
+        let text = format!("[adapters.tracker.tells.deployment]\n{tell}");
+        let file = File {
+            adapters: toml::from_str::<Table>(&text).unwrap().remove("adapters"),
+            ..File::none()
+        };
+        let read = definitions(&file).unwrap().remove("tracker").unwrap();
+        assert_eq!((read.release, read.runs), (None, None), "{text}");
+        let tell = read.tells.unwrap();
+        assert_eq!(tell.takes_a_key, takes_a_key, "{text}");
+        let written: Table = serde_json::from_value(tell.written.unwrap()).unwrap();
+        let written = Table::from_iter([("deployment".to_string(), Value::Table(written))]);
+        let written = Table::from_iter([("tells".to_string(), Value::Table(written))]);
+        assert_eq!(
+            toml::from_str::<Table>(&text).unwrap()["adapters"]["tracker"],
+            Value::Table(written)
+        );
+    }
+}
+
+/// Beside `release`, a tell leaves the releases as they are.
+#[test]
+fn definition_with_a_release_and_a_tell_gives_both() {
+    let text = format!(
+        "{}[adapters.tracker]\nrelease = \"tracker_version\"\nruns = {{ ci = \"github-actions\" }}\n\
+         tells.deployment = {{ program = [\"tracker\"] }}\n\n\
+         [integrations.tracker.releases.cli]\nchannel = \"stable\"\n",
+        component("cli")
     );
+    assert_eq!(targets(&text), [of_cli("tracker", "tracker_version")]);
+    assert_eq!(installations(&text)[0].applied_by, github_actions());
 }
 
 #[test]
@@ -428,4 +478,186 @@ fn off_is_named_where_a_table_names_a_release_of_it() {
             "{table}: {words}"
         );
     }
+}
+
+// Requirement: An integration says which deploys its tool is told of
+
+/// The tools that the file `text` tells of deploys, committed, which are
+/// those that it answers written in a checkout.
+fn told(text: &str) -> Vec<ToolTold> {
+    let repo = Repo::new();
+    let at = repo.at(text);
+    let read = repo.policy().tools_told(&at);
+    let told = read.unwrap_or_else(|e| panic!("{text}\n{e:?}"));
+    repo.write(text);
+    assert_eq!(repo.policy().workflow().unwrap().tools, told, "{text}");
+    told
+}
+
+/// Each tool of `text` told of deploys, with the installations it is told
+/// of.
+fn told_of(text: &str) -> Vec<(String, Vec<String>)> {
+    let of = |tool: ToolTold| {
+        let installations = tool.installations.iter().map(ToString::to_string);
+        (tool.integration.to_string(), installations.collect())
+    };
+    told(text).into_iter().map(of).collect()
+}
+
+/// `site/production`, `site/staging` and the release `cli/github`, with
+/// `keys` in `[integrations.github]`.
+fn site_and_a_release(keys: &str) -> String {
+    format!(
+        "{}{}[installations.site.staging]\nchannel = \"beta\"\n\n\
+         [installations.site.production]\nchannel = \"stable\"\n\n\
+         [integrations.github]\n{keys}\n\
+         [integrations.github.releases.cli]\nchannel = \"stable\"\ncredential = \"RELEASES\"\n",
+        component("site"),
+        component("cli")
+    )
+}
+
+fn github_told_of(installations: &[&str]) -> Vec<(String, Vec<String>)> {
+    vec![(
+        "github".into(),
+        installations.iter().map(ToString::to_string).collect(),
+    )]
+}
+
+#[test]
+fn deployments_true_is_each_installation_that_is_no_release() {
+    assert_eq!(
+        told_of(&site_and_a_release("deployments = true\n")),
+        github_told_of(&["site/production", "site/staging"])
+    );
+}
+
+#[test]
+fn deployments_only_is_those_that_it_lists() {
+    for only in [
+        "\"site/production\"",
+        "\"site/production\", \"site/production\"",
+    ] {
+        let text = site_and_a_release(&format!("deployments = {{ only = [{only}] }}\n"));
+        assert_eq!(told_of(&text), github_told_of(&["site/production"]));
+    }
+}
+
+#[test]
+fn deployments_false_or_unwritten_is_none() {
+    for keys in ["", "deployments = false\n"] {
+        assert_eq!(told(&site_and_a_release(keys)), [], "{keys}");
+    }
+    assert_eq!(told(""), []);
+}
+
+/// Off, it is told of none, and an installation that its list names may
+/// have gone.
+#[test]
+fn deployments_of_an_integration_that_is_off_are_none() {
+    for deployments in ["true", "{ only = [\"gone/production\"] }"] {
+        let text = format!(
+            "[installations.live]\nchannel = \"beta\"\n\n\
+             [integrations.github]\non = false\ndeployments = {deployments}\n"
+        );
+        assert_eq!(told(&text), [], "{text}");
+    }
+}
+
+/// With no component declared, an installation is one of `repository`.
+#[test]
+fn deployments_of_a_repository_with_no_component_name_repository() {
+    for deployments in ["true", "{ only = [\"repository/live\"] }"] {
+        let text = format!(
+            "[installations.live]\nchannel = \"beta\"\n\n\
+             [integrations.github]\ndeployments = {deployments}\n"
+        );
+        assert_eq!(told_of(&text), github_told_of(&["repository/live"]));
+        assert_eq!(told(&text)[0].installations[0].component, None);
+    }
+}
+
+// Requirement: timber's github tells of deploys
+
+/// By timber's own code, which takes a key, whether the table names one or
+/// not.
+#[test]
+fn deployments_told_by_timbers_own_github() {
+    let github = |credential: &str| {
+        let keys = format!("deployments = true\n{credential}");
+        told(&site_and_a_release(&keys)).remove(0)
+    };
+    let none = github("");
+    assert_eq!(none.adapter.as_str(), "github");
+    assert_eq!((&none.definition, &none.credential), (&None, &None));
+    assert!(none.takes_a_key());
+    let named = github("credential = \"DEPLOYS\"\n");
+    assert_eq!(named.credential.unwrap().as_str(), "DEPLOYS");
+}
+
+// Requirement: An integration names the key that tells its tool
+
+/// Two tools by their names, the key of each its own table's, and a
+/// release's its own.
+#[test]
+fn deployments_of_two_tools_are_ordered_and_each_is_told_with_its_key() {
+    let text = site_and_a_release("deployments = true\ncredential = \"DEPLOYS\"\n");
+    let text = format!(
+        "{text}\n[adapters.chat.tells.deployment]\nprogram = [\"chat\"]\n\n\
+         [adapters.tracker.tells.deployment]\nprogram = [\"tracker\", \"add\"]\n\
+         credentials = \"value\"\ncredential = \"TRACKER_TOKEN\"\n\n\
+         [integrations.alerts]\nadapter = \"tracker\"\ncredential = \"ALERTS\"\n\
+         deployments = {{ only = [\"site/production\"] }}\n\n\
+         [integrations.chat]\ndeployments = true\n"
+    );
+    let told = told(&text);
+    let of = |tool: &ToolTold| {
+        (
+            tool.integration.to_string(),
+            tool.adapter.to_string(),
+            tool.credential.as_ref().map(ToString::to_string),
+            tool.takes_a_key(),
+        )
+    };
+    assert_eq!(
+        told.iter().map(of).collect::<Vec<_>>(),
+        [
+            (
+                "alerts".into(),
+                "tracker".into(),
+                Some("ALERTS".into()),
+                true
+            ),
+            ("chat".into(), "chat".into(), None, false),
+            (
+                "github".into(),
+                "github".into(),
+                Some("DEPLOYS".into()),
+                true
+            ),
+        ]
+    );
+    assert_eq!(
+        told[0].definition,
+        Some(serde_json::json!({
+            "program": ["tracker", "add"],
+            "credentials": "value",
+            "credential": "TRACKER_TOKEN",
+        }))
+    );
+    assert_eq!(
+        settings(&text, "cli", "github"),
+        serde_json::json!({ "credential": "RELEASES" })
+    );
+}
+
+/// A refusal of `credential` never holds what the table wrote, which may be
+/// the key itself.
+#[test]
+fn deployments_credential_that_is_no_name_is_in_no_words() {
+    let text = "[integrations.github]\ndeployments = true\ncredential = \"ghp-4f2a9c1\"\n";
+    refused(text, &["[integrations.github]", "credential"]);
+    let repo = Repo::new();
+    let at = repo.at(text);
+    assert!(!said(repo.policy().tools_told(&at)).contains("4f2a9c1"));
 }

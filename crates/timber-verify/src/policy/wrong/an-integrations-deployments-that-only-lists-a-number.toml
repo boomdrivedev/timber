@@ -1,0 +1,3 @@
+# An installation that is a number.
+[integrations.github]
+deployments = { only = [1] }

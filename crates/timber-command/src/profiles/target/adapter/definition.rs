@@ -49,12 +49,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use timber_seams::OutputName;
 use timber_verify::policy::{
-    DEFINITION_ASKING_KEYS as ASKING_KEYS, DEFINITION_KEYS as KEYS,
+    no_variable_of_a_credential, DEFINITION_ASKING_KEYS as ASKING_KEYS, DEFINITION_KEYS as KEYS,
     DEFINITION_READ_KEYS as READ_KEYS, DEFINITION_SETTING_KEYS as SETTING_KEYS, POLICY_FILE,
 };
 
 use super::code::{self, Declared, Role, CODES};
-use super::table::{HOSTS, TIMBER};
 
 /// What timber gives every run, beside the settings: the installation's
 /// component, its name, an empty folder of the operation's own, and the
@@ -421,24 +420,11 @@ impl Reader<'_> {
                  credential is handed in, by its path or its value as credentials says",
             ));
         }
-        if variable.is_empty() || variable.contains(['=', '\0']) {
-            return Err(self.no(format!(
-                "names credential = {variable:?}, which is no variable's name"
-            )));
-        }
-        if HOSTS.contains(&variable.as_str()) {
-            return Err(self.no(format!(
-                "names credential = {variable}, which a run needs as the host gives it"
-            )));
+        if let Some(why) = no_variable_of_a_credential(variable) {
+            return Err(self.no(why));
         }
         if env.contains_key(variable) {
             return Err(self.no(format!("names credential = {variable}, which env sets")));
-        }
-        if variable.starts_with(TIMBER) {
-            return Err(self.no(format!(
-                "names credential = {variable}, and a variable beginning {TIMBER} is timber's to \
-                 set"
-            )));
         }
         Ok(Some(variable.clone()))
     }

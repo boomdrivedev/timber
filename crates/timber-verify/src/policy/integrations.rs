@@ -8,6 +8,7 @@
 //!
 //! ```toml
 //! [integrations.github]
+//! deployments = true                  # told of each deploy
 //! draft = true                        # a setting of each release
 //!
 //! [integrations.github.releases.cli]  # the installation cli/github
@@ -26,15 +27,24 @@
 //! release that does not name it. The adapter judges its settings, as it
 //! judges a target's.
 //!
+//! `deployments` says which deploys the tool is told of ([`Deploys`]), by the
+//! `tells.deployment` of its adapter's definition ([`super::tell`]), and
+//! `credential` the key that tells it. What the file says of each tool so
+//! told is [`Turned::tools`].
+//!
 //! An integration with `on = false` declares nothing. The names that its
 //! releases would have stay known ([`Off`]), for the words of a table that
 //! names one.
 
 use std::collections::BTreeMap;
 
-use timber_seams::{ComponentName, REPOSITORY_COMPONENT};
+use timber_seams::{
+    ComponentName, CredentialName, InstallationId, InstallationName, IntegrationName,
+    TargetProfile, ToolTold, REPOSITORY_COMPONENT,
+};
 use toml::{Table, Value};
 
+use super::tell::{tell_of, Tell};
 use super::{applied_by_of, keys, listed, File, InstallationTable, POLICY_FILE};
 
 /// timber's own definitions of integrations' adapters.
@@ -44,10 +54,22 @@ const OWN: &str = include_str!("integrations.toml");
 pub(super) type Installed = (Option<ComponentName>, String, String, InstallationTable);
 
 /// What an integration's adapter gives it: the adapter that its releases
-/// install, none where it makes no release, and what runs one, as written.
+/// install, none where it makes no release; what runs one, as written; and
+/// how it tells its tool of a deploy, none where it tells of none.
+#[derive(Default)]
 struct Definition {
     release: Option<String>,
     runs: Option<Value>,
+    tells: Option<Tell>,
+}
+
+/// What the integrations say beside the releases that they declare: the
+/// names of those that are off, and each tool that is told of deploys, by
+/// its integration's name.
+#[derive(Default)]
+pub(super) struct Turned {
+    pub off: Off,
+    pub tools: Vec<ToolTold>,
 }
 
 /// The names that the releases of each integration that is off would have,
@@ -67,19 +89,20 @@ impl Off {
 }
 
 /// The installation of each release table of `file`'s integrations that are
-/// on, and the names of those that are off; `installed` are the ones that
+/// on, and what else the integrations say; `installed` are the ones that
 /// `[installations]` declares, whose names no release has. The first table
 /// that breaks its form is the words that make the file unreadable.
-pub(super) fn releases(
+pub(super) fn turned(
     file: &File,
     components: &[ComponentName],
     installed: &[Installed],
-) -> Result<(Vec<Installed>, Off), String> {
+) -> Result<(Vec<Installed>, Turned), String> {
     let adapters = definitions(file)?;
     let mut found = Vec::new();
-    let mut off = Off::default();
+    let mut turned = Turned::default();
+    let mut told = Vec::new();
     let Some(integrations) = &file.integrations else {
-        return Ok((found, off));
+        return Ok((found, turned));
     };
     let integrations = integrations.as_table().ok_or(
         "[integrations] is no table, and it holds a table for each integration, [integrations.<name>]",
@@ -107,7 +130,10 @@ pub(super) fn releases(
                 ));
             }
             if !integration.on {
-                off.0.insert((of, name.clone()), integration.table.clone());
+                turned
+                    .off
+                    .0
+                    .insert((of, name.clone()), integration.table.clone());
                 continue;
             }
             let read = integration.release(&adapters, &table, release)?;
@@ -115,11 +141,38 @@ pub(super) fn releases(
         }
         if integration.on {
             integration.judge(&adapters)?;
+            told.push(integration);
         } else {
             integration.judge_off()?;
         }
     }
-    Ok((found, off))
+    let releases = |id: &InstallationId| {
+        let of = (id.component.clone(), id.name.to_string());
+        let table = |(component, name, table, _): &Installed| {
+            (*component == of.0 && *name == of.1).then(|| table.clone())
+        };
+        found.iter().find_map(table).or_else(|| {
+            let table = turned.off.0.get(&of)?;
+            Some(format!("a release's table of {table}"))
+        })
+    };
+    let mut installed: Vec<InstallationId> = installed
+        .iter()
+        .map(|(component, name, ..)| InstallationId {
+            component: component.clone(),
+            name: InstallationName::new(name),
+        })
+        .collect();
+    installed.sort();
+    for integration in told {
+        turned
+            .tools
+            .extend(integration.told(&adapters, &installed, &releases)?);
+    }
+    turned
+        .tools
+        .sort_by(|a, b| a.integration.cmp(&b.integration));
+    Ok((found, turned))
 }
 
 /// The definitions that an integration may name: timber's own, and over
@@ -128,10 +181,9 @@ fn definitions(file: &File) -> Result<BTreeMap<String, Definition>, String> {
     let own: Table = toml::from_str(OWN)
         .map_err(|e| format!("timber's own integrations.toml: {}", e.message()))?;
     let mut read = BTreeMap::new();
-    for adapters in [own.get("adapters"), file.adapters.as_ref()] {
+    for (adapters, own) in [(own.get("adapters"), true), (file.adapters.as_ref(), false)] {
         for (name, definition) in adapters.and_then(Value::as_table).into_iter().flatten() {
-            let table = format!("[adapters.{name}]");
-            read.insert(name.clone(), definition_of(&table, definition)?);
+            read.insert(name.clone(), definition_of(name, definition, own)?);
         }
     }
     Ok(read)
@@ -145,37 +197,50 @@ fn given() -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// What the definition `table` gives an integration. One with no `release`
-/// is a target's, which its target reads, and gives nothing here. One with
-/// `release` holds that name and, where it names it, `runs` in the form of
-/// an installation's.
-fn definition_of(table: &str, definition: &Value) -> Result<Definition, String> {
-    let Some(release) = definition.get(keys::RELEASE) else {
-        return Ok(Definition {
-            release: None,
-            runs: None,
-        });
+/// What the definition of the adapter `name` gives an integration, one of
+/// timber's where `own`. One with neither `release` nor `tells` is a
+/// target's, which its target reads, and gives nothing here. Any other holds
+/// those two and, beside `release`, `runs` in the form of an installation's.
+fn definition_of(name: &str, definition: &Value, own: bool) -> Result<Definition, String> {
+    let table = format!("[adapters.{name}]");
+    let (release, tells) = (definition.get(keys::RELEASE), definition.get(keys::TELLS));
+    let marked = match (release, tells) {
+        (None, None) => return Ok(Definition::default()),
+        (Some(_), _) => keys::RELEASE,
+        (None, Some(_)) => keys::TELLS,
     };
     let beside = definition
         .as_table()
         .into_iter()
         .flat_map(Table::keys)
-        .find(|key| *key != keys::RELEASE && *key != "runs");
+        .find(|key| ![keys::RELEASE, keys::TELLS, "runs"].contains(&key.as_str()));
     if let Some(key) = beside {
         return Err(format!(
-            "{table} names {key} beside release, and the definition of an integration's adapter holds release and runs alone"
+            "{table} names {key} beside {marked}, and the definition of an integration's adapter holds release, runs and tells alone"
         ));
     }
-    let release = release.as_str().filter(|name| !name.is_empty()).ok_or_else(|| {
-        format!(
-            "{table} names release = {release}, and release is the name of the adapter that an integration's releases install"
-        )
-    })?;
     let runs = definition.get("runs").cloned();
-    applied_by_of(table, &runs)?;
+    if release.is_none() && runs.is_some() {
+        return Err(format!(
+            "{table} names runs and no release, and runs is what runs the releases of an integration"
+        ));
+    }
+    let release = release
+        .map(|release| {
+            let name = release.as_str().filter(|name| !name.is_empty());
+            name.map(str::to_string).ok_or_else(|| {
+                format!(
+                    "{table} names release = {release}, and release is the name of the adapter that an integration's releases install"
+                )
+            })
+        })
+        .transpose()?;
+    applied_by_of(&table, &runs)?;
+    let tells = tells.map(|tells| tell_of(name, tells, own)).transpose()?;
     Ok(Definition {
-        release: Some(release.to_string()),
+        release,
         runs,
+        tells,
     })
 }
 
@@ -205,12 +270,54 @@ fn component_of(
     ))
 }
 
+/// Which deploys a tool is told of, as `deployments` says.
+enum Deploys<'a> {
+    /// `false`, or no `deployments`.
+    None,
+    /// `true`: those of each installation that is no release.
+    Each,
+    /// `{ only = [...] }`: those of the installations that it names, each
+    /// `<component>/<installation>`.
+    Only(Vec<&'a str>),
+}
+
+/// Which deploys `written`, the `deployments` of the integration's table
+/// `table`, names.
+fn deploys_of<'a>(table: &str, written: Option<&'a Value>) -> Result<Deploys<'a>, String> {
+    let named = |only: &'a Value| -> Option<Vec<&'a str>> {
+        let names: Vec<&str> = only
+            .as_array()?
+            .iter()
+            .map(Value::as_str)
+            .collect::<Option<_>>()?;
+        (!names.is_empty()).then_some(names)
+    };
+    match written {
+        None | Some(Value::Boolean(false)) => Ok(Deploys::None),
+        Some(Value::Boolean(true)) => Ok(Deploys::Each),
+        Some(other) => {
+            let only = match other.as_table() {
+                Some(keys) if keys.len() == 1 => keys.get("only").and_then(named),
+                _ => None,
+            };
+            only.map(Deploys::Only).ok_or_else(|| {
+                format!(
+                    "{table} names deployments = {other}, and deployments is true, false or {{ only = [\"<component>/<installation>\"] }}, a list of one installation or more"
+                )
+            })
+        }
+    }
+}
+
 /// One `[integrations.<name>]`, its own keys read and the rest as written.
 struct Integration<'a> {
+    name: &'a str,
     /// The table as an answer names it.
     table: String,
     on: bool,
     adapter: &'a str,
+    deploys: Deploys<'a>,
+    credential: Option<CredentialName>,
     keys: &'a Table,
 }
 
@@ -232,12 +339,97 @@ impl<'a> Integration<'a> {
                 format!("{table} names adapter = {adapter}, and adapter is the name of an adapter, text")
             })?,
         };
+        let deploys = deploys_of(&table, keys.get("deployments"))?;
+        let credential = keys
+            .get("credential")
+            .map(|name| {
+                let name = name.as_str().ok_or("it is no text");
+                name.and_then(CredentialName::of).map_err(|why| {
+                    // The value is in no words, since it may be the key itself.
+                    format!(
+                        "{table} names credential, and credential is the SecretSpec name of the key that timber tells its tool with: {why}"
+                    )
+                })
+            })
+            .transpose()?;
         Ok(Integration {
+            name,
             table,
             on,
             adapter,
+            deploys,
+            credential,
             keys,
         })
+    }
+
+    /// The integration as the policy answers it, none where it is told of no
+    /// deploy: told of those of `installed`, the installations that are no
+    /// release, that its `deployments` takes. `release` answers the table of
+    /// an installation that is one.
+    fn told(
+        self,
+        adapters: &BTreeMap<String, Definition>,
+        installed: &[InstallationId],
+        release: &dyn Fn(&InstallationId) -> Option<String>,
+    ) -> Result<Option<ToolTold>, String> {
+        let installations = match &self.deploys {
+            Deploys::None => return Ok(None),
+            Deploys::Each => installed.to_vec(),
+            Deploys::Only(names) => {
+                let mut only = names
+                    .iter()
+                    .map(|name| self.only(name, installed, release))
+                    .collect::<Result<Vec<_>, _>>()?;
+                only.sort();
+                only.dedup();
+                only
+            }
+        };
+        let tells = self.definition(adapters)?.tells.as_ref();
+        Ok(Some(ToolTold {
+            integration: IntegrationName::new(self.name),
+            adapter: TargetProfile::new(self.adapter),
+            credential: self.credential,
+            definition: tells.and_then(|tell| tell.written.clone()),
+            installations,
+        }))
+    }
+
+    /// The one of `installed` that `only` names as `name`.
+    fn only(
+        &self,
+        name: &str,
+        installed: &[InstallationId],
+        release: &dyn Fn(&InstallationId) -> Option<String>,
+    ) -> Result<InstallationId, String> {
+        if let Some(found) = installed.iter().find(|id| id.to_string() == name) {
+            return Ok(found.clone());
+        }
+        let table = &self.table;
+        let named = name
+            .split_once('/')
+            .map(|(component, name)| InstallationId {
+                component: (component != REPOSITORY_COMPONENT)
+                    .then(|| ComponentName::new(component)),
+                name: InstallationName::new(name),
+            });
+        if let Some(release) = named.as_ref().and_then(release) {
+            return Err(format!(
+                "{table} names {name} in deployments, which {release} declares, and a release is no deploy: remove it"
+            ));
+        }
+        let declared = match installed {
+            [] => "none".to_string(),
+            some => some
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(", "),
+        };
+        Err(format!(
+            "{table} names {name} in deployments, and {POLICY_FILE} declares no such installation: each is <component>/<installation>, and it declares {declared}"
+        ))
     }
 
     /// Each release's table: the component that it is named for, its header
@@ -306,16 +498,35 @@ impl<'a> Integration<'a> {
     fn judge(&self, adapters: &BTreeMap<String, Definition>) -> Result<(), String> {
         let (table, adapter) = (&self.table, self.adapter);
         let definition = self.definition(adapters)?;
-        if self.keys.contains_key("deployments") {
+        if self.keys.contains_key("deployments") && definition.tells.is_none() {
             return Err(format!(
                 "{table} names deployments, and its adapter {adapter} tells of no deploy: remove it"
             ));
         }
-        for key in ["credential", "credentials"] {
-            if self.keys.contains_key(key) {
+        let its_own = || {
+            format!(
+                "a release's table, {}, names its own",
+                self.release_table("<component>")
+            )
+        };
+        if self.keys.contains_key("credentials") {
+            return Err(format!(
+                "{table} names credentials, and an integration names one credential, the key that timber tells its tool of deploys with: {}",
+                its_own()
+            ));
+        }
+        if self.credential.is_some() {
+            let said = match (&self.deploys, &definition.tells) {
+                (Deploys::None, _) => Some("deployments tells it of none".to_string()),
+                (_, Some(tell)) if !tell.takes_a_key => {
+                    Some(format!("its adapter {adapter} takes no key"))
+                }
+                _ => None,
+            };
+            if let Some(said) = said {
                 return Err(format!(
-                    "{table} names {key}, which is for telling a tool of deploys, and its adapter {adapter} tells of none: a release's table, {}, names its own",
-                    self.release_table("<component>")
+                    "{table} names credential, the key that timber tells its tool of deploys with, and {said}: {}",
+                    its_own()
                 ));
             }
         }
