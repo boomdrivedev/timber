@@ -3,7 +3,7 @@ $schema: 'https://moonrepo.dev/schemas/project.json'
 language: 'nix'
 
 fileGroups:
-  # The bindings files the flake's module renders, which cli's tests read.
+  # The bindings files the flake's module renders, which the command line's tests read.
   sources: ['tests/files/**/*']
 
 tasks:
@@ -24,14 +24,14 @@ tasks:
     inputs: ['/flake.nix', '/flake.lock', '/nix/**/*', '/devenv.nix', '/devenv.lock', '/Cargo.toml', '/Cargo.lock', '/.prototools', '/crates/*/Cargo.toml', '/crates/*/build.rs', '/crates/*/src/lib.rs', '/crates/*/src/main.rs']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
-  # The binary names the commit it was built from. It needs Nix and a clean
-  # tree, so no workflow runs it. It builds the libraries first and keeps
-  # them by one link in Nix's own cache folder, outside the checkout, which
-  # goes away: Nix roots what the link names until the next run moves it, so
-  # the nightly clean-up leaves the libraries that this check last used and
-  # takes the ones before them. The folder is one that sluice lets a check
-  # write in. Then it reads the log of the program's build, and fails where
-  # a library was compiled again.
+  # The binary names the tree of the files it was built from, as git names the
+  # commit's. It needs Nix and a clean tree, so no workflow runs it. It builds
+  # the libraries first and keeps them by one link in Nix's own cache folder,
+  # outside the checkout, which goes away: Nix roots what the link names until
+  # the next run moves it, so the nightly clean-up leaves the libraries that
+  # this check last used and takes the ones before them. The folder is one
+  # that sluice lets a check write in. Then it reads the log of the program's
+  # build, and fails where a library was compiled again.
   build:
     script: |
       set -eu
@@ -45,9 +45,9 @@ tasks:
       sh nix/check-build-log.sh "$log"
       said="$(./result/bin/timber --version)"
       case "$said" in
-      "timber revision $(git rev-parse HEAD), built by "*) echo "$said" ;;
+      "timber tree $(git rev-parse 'HEAD^{tree}'), built by "*) echo "$said" ;;
       *)
-        echo "timber --version says '$said', not revision $(git rev-parse HEAD) and no version" >&2
+        echo "timber --version says '$said', not tree $(git rev-parse 'HEAD^{tree}') and no version" >&2
         exit 1
         ;;
       esac

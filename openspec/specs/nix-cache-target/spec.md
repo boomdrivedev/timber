@@ -258,7 +258,7 @@ the setting, naming it (C.12; rule core.38).
 
 #### Scenario: No cache named
 
-- **WHEN** `moon run cli:cachix` runs with `TIMBER_TOOLS_CACHIX` unset
+- **WHEN** `moon run command:cachix` runs with `TIMBER_TOOLS_CACHIX` unset
 - **THEN** it fails naming `TIMBER_TOOLS_CACHIX`, and nothing is built or pushed
 
 ### Requirement: The table's build is one attribute of the flake

@@ -8,9 +8,10 @@
 # package is built by the compiler the checks ran with. The packages name no
 # version, and the flake reads none from Cargo.toml: no file of the tree
 # carries timber's version, which timber's publish names and tags
-# (no-file-of-a-tree-carries-a-version). The binary names the revision it
-# was built from, which this gives it, and the build that made it, never a
-# version (a-build-names-its-revision-and-takes-nothing-from-outside-its-tree).
+# (no-file-of-a-tree-carries-a-version). The binary names the tree of the files
+# that it was built from, which its build works out from the flake's source,
+# and the build that made it, never a commit, so two commits of the same files
+# are one package (a-build-names-its-revision-and-takes-nothing-from-outside-its-tree).
 # A file package's bytes hold no version, so whatever installs timber writes
 # the version it installed beside the binary
 # (a-tool-reads-its-version-from-the-package-that-installed-it,
@@ -79,7 +80,6 @@
           )
         );
       rustVersion = (builtins.fromTOML (builtins.readFile ./.prototools)).rust;
-      revision = self.rev or self.dirtyRev or "unknown";
       # The git crates, weir's and LiveStore's, which the package and the
       # WebAssembly module each vendor, by the hashes nix/git-crates.nix
       # holds beside the revisions Cargo.lock names, which nix:typecheck
@@ -142,7 +142,7 @@
           # Every crate that timber takes from others, compiled: cargo's
           # target folder, which the program's build starts from. Its source
           # is the lock, the manifests and empty stand-ins, and it is given
-          # no revision, so it is new only where one of those, the flags,
+          # no tree id, so it is new only where one of those, the flags,
           # Rust or nixpkgs is.
           libraries = platform.buildRustPackage (
             shared
@@ -171,7 +171,8 @@
             shared
             // {
               name = "timber";
-              env.TIMBER_REVISION = revision;
+              # git works the tree id out.
+              nativeBuildInputs = shared.nativeBuildInputs ++ [ pkgs.gitMinimal ];
               # nix:build roots them, so the nightly clean-up leaves them.
               passthru.libraries = libraries;
               # The package at `version`, three release numbers: its files
@@ -197,9 +198,14 @@
               # The libraries' target folder, written over by this build, each
               # file with its date: cargo compiles a crate again where a
               # library that it uses is newer than it.
+              # Then the tree id of the flake's source, which has no git
+              # folder to ask, by the script of the crate that names a
+              # checkout's build (a-rule-two-tools-apply-has-one-owner).
               preBuild = ''
                 cp -Rp --reflink=auto ${libraries} target
                 chmod -R u+w target
+                TIMBER_TREE=$(sh "$cargoDeps/weir-git-tree-0.0.0/source-tree.sh" ${self})
+                export TIMBER_TREE
               '';
               # The binary's panic messages name the libraries' sources by
               # their path in the store, which Nix would keep with the package.

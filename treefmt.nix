@@ -72,11 +72,11 @@
     # bundle, kept as sluice's signers wrote them: the sluice landing's
     # tests compare each with what it writes back, byte for byte
     # (timber-signs-only-what-its-own-party-observed).
-    "crates/timber/src/profiles/landing/sluice/fixtures/**"
+    "crates/timber-command/src/profiles/landing/sluice/fixtures/**"
     # timber's events as `weir schema gen` writes them from the published
     # schema set the shell pins, laid
     # out by weir's own printer: rustfmt would lay them out again, and
-    # cli:schema-generated compares them byte for byte with what weir
+    # command:schema-generated compares them byte for byte with what weir
     # writes (each-stores-events-have-one-schema-and-one-generator).
     "crates/timber-verify/src/events/**"
   ];

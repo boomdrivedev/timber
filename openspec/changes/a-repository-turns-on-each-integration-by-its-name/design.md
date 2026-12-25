@@ -13,7 +13,7 @@ See proposal.md for why, and the spec `integrations` for each rule. Read at
 - `crates/timber-verify/src/policy/keys.rs` holds the known keys of each
   table. `[integrations]` stands there as "not read yet".
 - `github_release` is timber's own definition,
-  `crates/timber/src/profiles/target/adapter/github_release.toml`, with
+  `crates/timber-command/src/profiles/target/adapter/github_release.toml`, with
   timber's code in `profiles/target/github_release/`.
 - `crates/timber-core/src/output_settings.rs` hands an apply each setting
   that names outputs as the judging revision gives it, for the installation
@@ -128,7 +128,7 @@ A host's file cannot define an integration's adapter, although
 in general. A publish, the cloud, a follower and the page all read what the
 releases are and what runs them, and none has that host's file. The adapter
 that `release` names is a target, and may still be a host's. So
-`definition::read` in `crates/timber/src/profiles/target/adapter/` refuses
+`definition::read` in `crates/timber-command/src/profiles/target/adapter/` refuses
 `release` in words of its own.
 
 In a definition with `release`, `runs` is an installation's `runs`. In one

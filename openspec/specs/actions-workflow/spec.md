@@ -167,12 +167,12 @@ setting, naming it. No gate task SHALL run it
 
 #### Scenario: Run without the setting
 
-- **WHEN** `moon run cli:actions-workflow` runs with `TIMBER_TOOLS_ACTIONS_WORKFLOW` unset
+- **WHEN** `moon run command:actions-workflow` runs with `TIMBER_TOOLS_ACTIONS_WORKFLOW` unset
 - **THEN** it fails naming `TIMBER_TOOLS_ACTIONS_WORKFLOW`, and nothing reaches GitHub
 
 #### Scenario: A push and a dispatch
 
-- **WHEN** `moon run cli:actions-workflow` runs naming a repository of boomdrivedev that no channel depends on
+- **WHEN** `moon run command:actions-workflow` runs naming a repository of boomdrivedev that no channel depends on
 - **THEN** it prints each run's conclusion, its job's runner and steps and GitHub's words, says whether GitHub took the job's blank name on the push, and pushes a commit that removes the files it added
 
 ### Requirement: The step names the action's commit the policy names while timber's release is stuck
