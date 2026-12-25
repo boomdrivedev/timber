@@ -1270,3 +1270,19 @@ the revision the claims were read at, and `--json` SHALL carry it as
 
 - **WHEN** `timber verify 0.2.0` runs, and `0.2.0`'s landing names `4f2a9c1` as its judging revision
 - **THEN** the first line says the policy for acceptance was read at `4f2a9c1`, and with `--json` `policy_at` is `4f2a9c1`
+
+### Requirement: A keeping time is shown as a whole number and one unit
+
+The text of `timber policy` and of `timber prune` SHALL show the keeping
+time as a whole number and the largest of `d`, `h`, `m` and `s` that
+holds it whole, so what a person reads is what the policy file takes.
+
+#### Scenario: Thirty days
+
+- **WHEN** `timber policy` runs where the file writes no keeping time
+- **THEN** its text says that cache entries are kept `30d` from their push, given
+
+#### Scenario: A day and a half
+
+- **WHEN** `timber prune` runs where the file writes `expire_after = "36h"`
+- **THEN** its text says that cache entries are kept `36h` from their push, written
