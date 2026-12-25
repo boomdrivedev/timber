@@ -149,7 +149,7 @@ pub(crate) fn deploy(store: &FakeStore) -> Deploy {
 }
 
 /// `tracker`, told by `tell`.
-fn tracker(tell: serde_json::Value) -> ToolTold {
+pub(crate) fn tracker(tell: serde_json::Value) -> ToolTold {
     ToolTold {
         integration: IntegrationName::new("tracker"),
         adapter: TargetProfile::new("tracker"),

@@ -177,8 +177,9 @@ pub(crate) fn key_of(given: &Given) -> Option<(&CredentialName, &Secret)> {
 }
 
 /// How many characters a line of a key has at the least to be taken out by
-/// itself. A shorter one is found in common words, so it stays, and a
-/// program that prints it alone shows up to seven characters of its key.
+/// itself. A line of seven characters or fewer can hold the end of a key, and
+/// it stays: a text so short is found in common words, which would go with it,
+/// and what it shows of the key is too little to use.
 const LINE: usize = 8;
 
 /// `words` with the text of `key` taken out wherever a tool said it, the

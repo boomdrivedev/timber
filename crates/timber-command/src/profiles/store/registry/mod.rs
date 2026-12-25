@@ -358,7 +358,7 @@ impl Registry {
 
     /// The registry with each request to it, and each run of a credential
     /// helper for it, over by `end`.
-    pub(crate) fn ending(mut self, end: End) -> Registry {
+    pub fn ending(mut self, end: End) -> Registry {
         self.client.end = end;
         self
     }

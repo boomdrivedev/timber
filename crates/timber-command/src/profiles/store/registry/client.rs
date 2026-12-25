@@ -38,6 +38,9 @@ pub(super) struct Answered {
     pub status: StatusCode,
     headers: HeaderMap,
     pub body: Vec<u8>,
+    /// The credential that the request was sent with, in each form that the
+    /// registry saw or can read it in.
+    sent: Vec<String>,
 }
 
 impl Answered {
@@ -47,7 +50,8 @@ impl Answered {
     }
 
     /// The registry's own words: its body, or its status line where the
-    /// body is empty, as for a `HEAD`.
+    /// body is empty, as for a `HEAD`, with the credential it was sent taken
+    /// out where it repeats it.
     pub(super) fn words(&self) -> String {
         if self.body.is_empty() {
             let reason = self.status.canonical_reason().unwrap_or("");
@@ -55,9 +59,34 @@ impl Answered {
                 .trim_end()
                 .to_string()
         } else {
-            String::from_utf8_lossy(&self.body).into_owned()
+            self.without(&String::from_utf8_lossy(&self.body))
         }
     }
+
+    /// `words` of the answer with the credential that it was sent taken out
+    /// (no-tool-repeats-a-secret-or-a-private-name).
+    fn without(&self, words: &str) -> String {
+        let sent = self.sent.iter().filter(|sent| !sent.is_empty());
+        sent.fold(words.to_string(), |words, sent| {
+            words.replace(sent.as_str(), "(the credential)")
+        })
+    }
+}
+
+/// The credential in an `Authorization` header's value: what follows its
+/// scheme, and the password that a `Basic` one holds.
+fn credential_in(authorization: &str) -> Vec<String> {
+    let Some((scheme, value)) = authorization.split_once(' ') else {
+        return vec![authorization.to_string()];
+    };
+    let mut held = vec![value.to_string()];
+    if scheme == "Basic" {
+        let decoded = base64::engine::general_purpose::STANDARD.decode(value);
+        let decoded = decoded.ok().and_then(|text| String::from_utf8(text).ok());
+        let password = decoded.as_deref().and_then(|text| text.split_once(':'));
+        held.extend(password.map(|(_, password)| password.to_string()));
+    }
+    held
 }
 
 /// A challenge a registry answers a request with.
@@ -328,6 +357,7 @@ impl Client {
             status: response.status(),
             headers: response.headers().clone(),
             body,
+            sent: authorization.map(credential_in).unwrap_or_default(),
         })
     }
 
@@ -393,13 +423,15 @@ impl Client {
                         form.push("grant_type=refresh_token".into());
                         form.push("client_id=timber".into());
                         form.push(format!("refresh_token={}", encoded(&token)));
-                        self.once(
+                        let mut asked = self.once(
                             &Method::POST,
                             realm,
                             &[("content-type", "application/x-www-form-urlencoded")],
                             Some(form.join("&").as_bytes()),
                             None,
-                        )?
+                        )?;
+                        asked.sent = vec![encoded(&token), token];
+                        asked
                     }
                     credential => {
                         let basic = match credential {
@@ -428,8 +460,10 @@ impl Client {
                         Some(asked.words()),
                     ));
                 }
-                let token: Token = serde_json::from_slice(&asked.body)
-                    .map_err(|e| SeamError::unreadable(&self.source, realm, Some(e.to_string())))?;
+                let token: Token = serde_json::from_slice(&asked.body).map_err(|e| {
+                    let said = asked.without(&e.to_string());
+                    SeamError::unreadable(&self.source, realm, Some(said))
+                })?;
                 match token.token.or(token.access_token) {
                     Some(token) if !token.is_empty() => Ok(Some(format!("Bearer {token}"))),
                     _ => Err(SeamError::unreadable(
@@ -581,6 +615,8 @@ fn unfound(error: &CredentialRetrievalError) -> String {
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
+    use crate::profiles::run::stand_in::StandIn;
+    use crate::profiles::run::Ran;
 
     #[test]
     fn a_bearer_challenge_names_its_realm_service_and_scope() {
@@ -788,8 +824,6 @@ pub(super) mod tests {
     /// left, and finds what `docker_credential` finds with none.
     #[test]
     fn a_credential_helper_is_asked_within_the_clients_end() {
-        use crate::profiles::run::stand_in::StandIn;
-        use crate::profiles::run::Ran;
         let source = Source::new(timber_seams::Seam::Store, "OCI registry stub");
         let mut client = Client::new("reg.example", &source);
         client.end = End::after(Duration::from_secs(60));
@@ -845,17 +879,13 @@ pub(super) mod tests {
         assert_eq!(ended.calls().len(), 1);
     }
 
-    /// What the client finds for `reg.example` with a minute left, where the
-    /// configuration is `config` and each helper it can name answers `ran`,
-    /// with how many helpers were run.
-    fn found_within_a_minute(
-        config: &str,
-        ran: crate::profiles::run::Ran,
-    ) -> (SeamResult<Option<DockerCredential>>, usize) {
-        use crate::profiles::run::stand_in::StandIn;
+    /// What the client finds for `reg.example`, its reads over by `end`,
+    /// where the configuration is `config` and each helper that it can name
+    /// answers `ran`, with how many helpers were run.
+    fn found(config: &str, end: End, ran: &Ran) -> (SeamResult<Option<DockerCredential>>, usize) {
         let source = Source::new(timber_seams::Seam::Store, "OCI registry stub");
         let mut client = Client::new("reg.example", &source);
-        client.end = End::after(Duration::from_secs(60));
+        client.end = end;
         let helpers = ["docker-credential-own", "docker-credential-every"].map(|helper| {
             let ran = ran.clone();
             StandIn::new(helper, move |_| Ok(ran.clone()))
@@ -867,86 +897,236 @@ pub(super) mod tests {
     }
 
     /// A helper that prints a secret and fails is named, and neither of its
-    /// outputs is in the answer, whichever lookup ran it.
+    /// outputs is in the answer. A unit test starts no program, so the lookup
+    /// with no end, whose helper the crate runs, is asked in `end_to_end`.
     #[test]
     fn a_credential_helper_that_fails_is_told_without_what_it_printed() {
-        use crate::profiles::run::Ran;
-        let ran = Ran::exited(3, "printed-secret", "said-secret");
+        let minute = End::after(Duration::from_secs(60));
+        let ran = Ran::exited(1, "printed-secret", "said-secret");
         for (config, helper) in [
             (r#"{"credHelpers":{"reg.example":"own"}}"#, "own"),
             (r#"{"credsStore":"every"}"#, "every"),
         ] {
-            let (found, asked) = found_within_a_minute(config, ran.clone());
+            let (found, asked) = found(config, minute, &ran);
             let said = found.unwrap_err().to_string();
-            assert!(said.contains("the credential for reg.example"), "{said}");
-            assert!(
-                said.contains(&format!("docker-credential-{helper} did not exit with 0")),
-                "{said}"
-            );
             assert!(!said.contains("-secret"), "{said}");
+            for named in [
+                "the credential for reg.example",
+                &format!("docker-credential-{helper} did not exit with 0"),
+            ] {
+                assert!(said.contains(named), "{said}");
+            }
             assert_eq!(asked, 1);
         }
-        // With no end the crate runs the helper, and fails with this.
-        let said = unfound(&CredentialRetrievalError::HelperFailure {
-            helper: "docker-credential-own".into(),
-            stdout: "printed-secret".into(),
-            stderr: "said-secret".into(),
-        });
-        assert!(said.contains("docker-credential-own"), "{said}");
-        assert!(!said.contains("-secret"), "{said}");
         let none = Ran::exited(1, "credentials not found in native keychain\n", "");
-        let (found, _) = found_within_a_minute(r#"{"credsStore":"every"}"#, none);
-        assert_eq!(found.unwrap(), None);
+        let (found, _) = found(r#"{"credsStore":"every"}"#, minute, &none);
+        assert_eq!(found, Ok(None));
     }
 
-    /// With an end a configuration is read as `docker_credential` reads it:
-    /// one of a wrong form is unreadable, and no helper is run.
+    /// The line of a tool that was told nothing, since its files are behind
+    /// a registry whose helper fails, holds nothing that the helper printed.
+    #[test]
+    fn a_credential_helper_that_fails_is_not_repeated_in_an_untold_tools_line() {
+        use crate::profiles::tools::tests::{bound, deploy, tracker};
+        use crate::profiles::tools::{Bound, Tellers};
+        use timber_seams::{DeployState, Given, SeamResult, Store, Stores, Tools, Untold};
+
+        /// A registry that asks for a credential, its reads over by an end.
+        struct Asking(u16, End);
+        impl Stores for Asking {
+            fn open(&self, _: &Source) -> SeamResult<Box<dyn Store>> {
+                let root = format!("127.0.0.1:{}/store", self.0);
+                let store = super::super::Registry::new(&root)?;
+                let name = timber_seams::RepositoryName {
+                    owner: "acme".into(),
+                    name: "site".into(),
+                };
+                Ok(Box::new(store.for_repository(Ok(name)).ending(self.1)))
+            }
+
+            fn open_for(
+                &self,
+                store: &Source,
+                _: &timber_seams::RepositoryName,
+            ) -> SeamResult<Box<dyn Store>> {
+                self.open(store)
+            }
+        }
+
+        let port = stub(usize::MAX, |_| {
+            "HTTP/1.1 401 Unauthorized\r\nwww-authenticate: Basic realm=\"stub\"\r\n\
+             content-length: 0\r\nconnection: close\r\n\r\n"
+                .into()
+        });
+        let _helper = StandIn::new("docker-credential-every", |_| {
+            Ok(Ran::exited(1, "printed-secret", "said-secret"))
+        });
+        let held = timber_fakes::FakeStore::new();
+        let (bound, _, lines) = bound(&held);
+        let tools = Tellers::new(Bound {
+            stores: Box::new(move |limit| Box::new(Asking(port, End::after(limit)))),
+            ..bound
+        });
+        let program = StandIn::quiet("tracker");
+        let tool = tracker(serde_json::json!({ "program": ["tracker"] }));
+        let deploy = deploy(&held);
+        let dir = tempfile::TempDir::new().unwrap();
+        std::fs::write(dir.path().join("config.json"), r#"{"credsStore":"every"}"#).unwrap();
+        let why = under_docker_config(dir.path(), || {
+            let mut telling = tools.open(&tool, &deploy, &|| Ok(Given::none())).unwrap();
+            telling.tell(&DeployState::Started).unwrap_err()
+        });
+        tools.untold(&Untold {
+            integration: tool.integration.clone(),
+            installation: deploy.installation.clone(),
+            version: deploy.version.version().clone(),
+            state: Some(DeployState::Started),
+            why,
+        });
+        let lines = lines.borrow();
+        let [line] = lines.as_slice() else {
+            panic!("{lines:?}")
+        };
+        assert!(line.contains("docker-credential-every"), "{line}");
+        assert!(!line.contains("-secret"), "{line}");
+        assert!(program.calls().is_empty(), "it was run with no files");
+    }
+
+    /// One configuration answers the same whether or not the read has an
+    /// end, and one of a wrong form is unreadable with no helper run. A unit
+    /// test starts no program, so a row that runs the helper is asked here
+    /// with an end alone, and of the crate in `end_to_end`.
     #[test]
     fn a_docker_configuration_is_read_alike_with_and_without_an_end() {
-        use crate::profiles::run::Ran;
-        let ran = Ran::exited(0, r#"{"Username":"helper","Secret":"a"}"#, "");
-        for config in [
-            "no JSON",
-            "[]",
-            r#"{"credsStore":5}"#,
-            r#"{"credHelpers":"own"}"#,
-            r#"{"credHelpers":{"reg.example":5}}"#,
-            r#"{"credHelpers":{"reg.example":"own","other.example":5}}"#,
-            r#"{"credHelpers":{"reg.example":"own"},"credsStore":5}"#,
-            r#"{"credHelpers":{"reg.example":"own"},"auths":5}"#,
-            r#"{"credHelpers":{"reg.example":"own"},"auths":{"other.example":{"auth":5}}}"#,
-        ] {
-            let crates =
-                docker_credential::get_credential_from_reader(config.as_bytes(), "reg.example");
-            assert_eq!(
-                crates,
-                Err(CredentialRetrievalError::ConfigReadError),
-                "{config}"
-            );
-            let (found, asked) = found_within_a_minute(config, ran.clone());
-            let said = found.unwrap_err().to_string();
-            assert!(said.contains("Unable to read config"), "{config}: {said}");
-            assert_eq!(asked, 0, "{config}");
-        }
-        // None of these runs a helper, so the crate can be asked the same.
-        let auth = base64::engine::general_purpose::STANDARD.encode("file:held");
-        for config in [
-            format!(r#"{{"auths":{{"https://reg.example/v1/":{{"auth":"{auth}"}}}}}}"#),
-            r#"{"auths":{"reg.example":{"identitytoken":"held"}}}"#.to_string(),
-            r#"{"auths":{"reg.example":{"username":"file","password":"held"}}}"#.to_string(),
-            format!(
-                r#"{{"credHelpers":{{"reg.example":""}},"auths":{{"reg.example":{{"auth":"{auth}"}}}}}}"#
+        let password = |user: &str, password: &str| {
+            Ok(Some(DockerCredential::UsernamePassword(
+                user.into(),
+                password.into(),
+            )))
+        };
+        let token = || Ok(Some(DockerCredential::IdentityToken("held".into())));
+        let unread = || Err("Unable to read config");
+        // `file:held`, as `auth` holds it.
+        let auth = r#"{"auth":"ZmlsZTpoZWxk"}"#;
+        let own = r#""credHelpers":{"reg.example":"own"}"#;
+        let every = r#""credsStore":"every""#;
+        for (config, answer, helpers) in [
+            ("{}".to_string(), Ok(None), 0),
+            ("no JSON".into(), unread(), 0),
+            (r#"{"credsStore":5}"#.into(), unread(), 0),
+            (r#"{"credHelpers":"own"}"#.into(), unread(), 0),
+            (r#"{"credHelpers":{"reg.example":5}}"#.into(), unread(), 0),
+            (
+                r#"{"credHelpers":{"reg.example":"own","other.example":5}}"#.into(),
+                unread(),
+                0,
             ),
+            (format!(r#"{{{own},"credsStore":5}}"#), unread(), 0),
+            (format!(r#"{{{own},"auths":5}}"#), unread(), 0),
+            (
+                format!(r#"{{{own},"auths":{{"other.example":{{"auth":5}}}}}}"#),
+                unread(),
+                0,
+            ),
+            (
+                format!(r#"{{{every},"auths":{{"https://reg.example/v1/":{auth}}}}}"#),
+                password("file", "held"),
+                0,
+            ),
+            (
+                format!(r#"{{{every},"auths":{{"reg.example":{{"identitytoken":"held"}}}}}}"#),
+                token(),
+                0,
+            ),
+            (
+                format!(
+                    r#"{{"credHelpers":{{"reg.example":""}},"auths":{{"reg.example":{auth}}}}}"#
+                ),
+                password("file", "held"),
+                0,
+            ),
+            (format!("{{{every}}}"), Err("response malformed"), 1),
+            (format!("{{{own}}}"), Err("response malformed"), 1),
         ] {
-            let crates =
-                docker_credential::get_credential_from_reader(config.as_bytes(), "reg.example");
-            let (found, asked) = found_within_a_minute(&config, ran.clone());
-            assert_eq!(found.unwrap(), Some(crates.unwrap()), "{config}");
-            assert_eq!(asked, 0, "{config}");
+            let empty = Ran::exited(0, "", "");
+            let (within, asked) = found(&config, End::after(Duration::from_secs(60)), &empty);
+            assert_eq!(asked, helpers, "{config}");
+            match &answer {
+                Ok(credential) => assert_eq!(within.as_ref(), Ok(credential), "{config}"),
+                Err(words) => {
+                    let said = within.as_ref().unwrap_err().to_string();
+                    assert!(said.contains(words), "{config}: {said}");
+                }
+            }
+            if helpers == 0 {
+                let (endless, _) = found(&config, End::default(), &empty);
+                assert_eq!(endless, within, "{config}");
+            }
         }
-        let empty = Ran::exited(0, "", "");
-        let (found, _) = found_within_a_minute(r#"{"credsStore":"every"}"#, empty);
-        assert!(found.unwrap_err().to_string().contains("malformed"));
+    }
+
+    /// A registry, or the realm of its token, that repeats what it was sent
+    /// is told with the credential taken out.
+    #[test]
+    fn a_credential_that_a_registry_repeats_is_not_in_its_words() {
+        let basic = base64::engine::general_purpose::STANDARD.encode("user:held-secret");
+        let user = format!(r#"{{"auth":"{basic}"}}"#);
+        let token = r#"{"identitytoken":"held/secret"}"#.to_string();
+        for (scheme, entry, sent) in [
+            ("Basic", &user, vec![basic.as_str(), "held-secret"]),
+            ("Bearer", &user, vec![basic.as_str(), "held-secret"]),
+            ("Bearer", &token, vec!["held/secret", "held%2Fsecret"]),
+        ] {
+            let repeats = sent.join(" and ");
+            for (status, body) in [
+                ("403 Forbidden", format!("denied for {repeats}")),
+                ("200 OK", format!("\"{repeats}\"")),
+            ] {
+                if scheme == "Basic" && status == "200 OK" {
+                    continue;
+                }
+                let first = std::sync::atomic::AtomicBool::new(true);
+                let (scheme, body) = (scheme.to_string(), body.clone());
+                let port = super::super::served::serve(move |request| {
+                    let realm = request.head.to_lowercase();
+                    let realm = realm
+                        .lines()
+                        .find_map(|l| l.strip_prefix("host: "))
+                        .unwrap();
+                    Some(
+                        match first.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                            true => format!(
+                                "HTTP/1.1 401 Unauthorized\r\nwww-authenticate: {scheme} \
+                                 realm=\"http://{realm}/token\"\r\ncontent-length: 0\r\n\
+                                 connection: close\r\n\r\n"
+                            ),
+                            false => format!(
+                                "HTTP/1.1 {status}\r\ncontent-length: {}\r\n\
+                                 connection: close\r\n\r\n{body}",
+                                body.len()
+                            ),
+                        }
+                        .into_bytes(),
+                    )
+                });
+                let dir = tempfile::TempDir::new().unwrap();
+                let config = format!(r#"{{"auths":{{"127.0.0.1:{port}":{entry}}}}}"#);
+                std::fs::write(dir.path().join("config.json"), config).unwrap();
+                let source = Source::new(timber_seams::Seam::Store, "OCI registry stub");
+                let client = Client::new(&format!("127.0.0.1:{port}"), &source);
+                let url = format!("http://127.0.0.1:{port}/v2/");
+                let words = match under_docker_config(dir.path(), || {
+                    client.send("", Method::GET, &url, &[], None)
+                }) {
+                    Ok(answered) => answered.words(),
+                    Err(not) => not.to_string(),
+                };
+                assert!(words.contains("(the credential)"), "{words}");
+                for secret in &sent {
+                    assert!(!words.contains(secret), "{words}");
+                }
+            }
+        }
     }
 
     #[test]
