@@ -47,7 +47,7 @@ SHALL change nothing.
 
 #### Scenario: A file named as another's checksum file
 
-- **WHEN** the table names `files = ["cli.tar.gz", "cli.tar.gz.sha256"]`
+- **WHEN** the table names `files = ["cli.tar.gz", "cli.tar.gz.sha256"]`, and the version's index names a file of each
 - **THEN** apply is unreadable naming `files`, `cli.tar.gz` and `cli.tar.gz.sha256`, and `gh` is not run
 
 #### Scenario: An output that the table does not name

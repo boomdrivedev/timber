@@ -21,7 +21,7 @@ in code says its point or names the claim that it rests on.
 
 ## 3. The spec
 
-- [ ] 3.1 Read the change's delta spec against what was built, and amend any requirement or scenario that the build showed wrong, each requirement 500 characters or fewer. Verify with `sluice exec main -- moon run root:changes`.
+- [x] 3.1 Read the change's delta spec against what was built, and amend any requirement or scenario that the build showed wrong, each requirement 500 characters or fewer. Verify with `sluice exec main -- moon run root:changes`.
 
 ## Workflow follow-up
 
