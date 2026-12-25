@@ -74,8 +74,11 @@ answer it is of.
 - **Setup and the workflow.** The job's token is named once for GitHub, and
   another tool's key is in the installation's place.
 
-For the specs other than `registry-store`, the code and the tests that each
-task names were read, and nothing was found that they do not meet.
+These rest on a reading of the core's apply, telling, workflow and setup code
+and of the command's telling code. Of their tests, only the names were read,
+beside the checks' result. The policy's reader, the conformance groups, the
+fakes, the site's pages and the plugin's skill were not read again, so the
+next verification reads them before it archives.
 
 ## The checks
 
