@@ -5,7 +5,7 @@
 A team that plans in Jira cannot see there which version carries an issue, or
 where that version runs. timber holds both facts: the commits of each version,
 and each deploy. A repository turns such a tool on by name
-(`a-repository-turns-on-named-integrations-each-an-adapter-that-tells-a-tool-of-its-versions-and-deploys@9fecc35b2274`),
+(`a-repository-turns-on-named-integrations-each-an-adapter-that-tells-a-tool-of-its-versions-and-deploys@2e9ed38abb8b`),
 and Jira is the second tool that timber gives.
 
 ## New names

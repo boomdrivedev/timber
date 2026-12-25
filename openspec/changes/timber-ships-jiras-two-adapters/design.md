@@ -18,7 +18,7 @@ What the code gives:
   stand-in of an HTTP service for its unit tests.
 
 Claims that bind this: the two that the proposal and the specs name,
-`timber-meets-each-system-through-an-adapter@bf91dc200fd8`,
+`timber-meets-each-system-through-an-adapter@9183dc3fa7eb`,
 `timber-gets-each-credential-through-secretspec@0b5dbea34b20`,
 `a-repository-names-once-where-its-deploys-keys-are`,
 `no-tool-repeats-a-secret-or-a-private-name@05fee066a88b` and
@@ -228,11 +228,10 @@ needs none of the version's files, so it reads none.
 **It reads nothing back.** Jira's documentation says of this credential that
 the tool "doesn't have any read access to Jira Cloud", and that it is for
 sending alone. The interface has a read of one deployment, for an app that is
-installed in the site, which timber is not. So this departs from two accepted
-claims, `a-repository-turns-on-named-integrations-each-an-adapter-that-tells-a-tool-of-its-versions-and-deploys@9fecc35b2274`
-and `timber-meets-each-system-through-an-adapter@bf91dc200fd8`, which say that
-the tell of Jira reads what the tool holds before it writes. What they want of
-it, that a second run changes nothing, holds by how a deployment is named:
+installed in the site, which timber is not. A second send changes nothing by
+how a deployment is named
+(`a-repository-turns-on-named-integrations-each-an-adapter-that-tells-a-tool-of-its-versions-and-deploys@2e9ed38abb8b`,
+`timber-meets-each-system-through-an-adapter@9183dc3fa7eb`):
 
 - `pipelineId`: `timber-` and the hash of the drive, the component and the
   channel. Its name is `<component> <channel>`.
@@ -251,7 +250,8 @@ kept for each try.
 
 A `failed` that no `started` came before is not sent. Without a read timber
 cannot tell a move that never ran from one that runs, and the second would be
-shown as failed. The run says it once.
+shown as failed. The run says it once. An apply does not hold the answer at that
+point: it reads the installation's recorded reports only after the target ran.
 
 `Failed` holds the closed `Failure`. The deployment's `description` is its line,
 and its `url` the address of the run, or the installation's where there is none.
