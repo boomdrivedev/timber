@@ -1191,5 +1191,5 @@ pub(crate) fn policy_channels() -> impl Strategy<Value = PolicyChannels> {
 }
 
 pub(crate) fn keeping() -> impl Strategy<Value = Keeping> {
-    (any::<u32>(), any::<bool>()).prop_map(|(days, given)| Keeping { days, given })
+    (any::<u64>(), any::<bool>()).prop_map(|(seconds, given)| Keeping { seconds, given })
 }

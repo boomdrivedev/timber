@@ -1,6 +1,6 @@
 //! `timber prune` as the built binary, over a scratch repository whose
 //! landing is its own `main`, a host's file naming a layout, and a policy
-//! file writing `keep_days`
+//! file writing `expire_after`
 //! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed): its
 //! main path as text, and its answer as the one JSON document a program
 //! reads. A revision not landed and an entry that cannot be read are the
@@ -67,7 +67,7 @@ impl Host {
         git(&repo, &["init", "-q", "-b", "main"]);
         fs::write(
             repo.join(".config/timber.toml"),
-            "outputs = [\"site\"]\n\n[cache]\nkeep_days = 7\n",
+            "outputs = [\"site\"]\n\n[cache]\nexpire_after = \"7d\"\n",
         )
         .unwrap();
         git(&repo, &["add", "--", ".config/timber.toml"]);
@@ -156,7 +156,7 @@ fn prune_removes_an_entry_past_its_time_and_keeps_one_within() {
     assert_eq!(lines[0], format!("main at {head}"));
     assert_eq!(
         lines[1],
-        "cache entries are kept 7 days from their push (written)"
+        "cache entries are kept 7d from their push (written)"
     );
     assert_eq!(lines[2], format!("b7e1 removed, pushed {}", utc(old)));
     assert_eq!(
@@ -189,7 +189,7 @@ fn prune_prints_its_answer_as_json() {
     assert_eq!(value["revision"], git(&host.repo, &["rev-parse", "HEAD"]));
     assert_eq!(
         value["keeping"],
-        serde_json::json!({ "days": 7, "given": false })
+        serde_json::json!({ "seconds": 604_800, "given": false })
     );
     let entry = &value["entries"][0];
     assert_eq!(entry["build"], "b7e1");

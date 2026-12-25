@@ -2178,13 +2178,15 @@ Actions pool keeps; sluice's template names no timber.
 
 Every landing's run pushes its cache entries, so a store grows with
 every landing until they are removed. A repository's entries are kept
-thirty days from their push unless its policy file says otherwise, in
-whole days from 0 (145):
+thirty days from their push unless its policy file says otherwise (145):
 
 ```toml
 [cache]
-keep_days = 14
+expire_after = "14d"
 ```
+
+`expire_after` is a whole number and one unit, `s`, `m`, `h`, `d` or `w`,
+from `"0s"`, which keeps none, with no greatest time.
 
 `timber prune` removes each entry pushed longer ago than that, read
 from the policy at the branch's landed head, and nothing else: no

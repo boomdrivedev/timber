@@ -25,7 +25,7 @@ policy = "manual"
 promotes_from = "beta"
 
 # A repository's cache entries are kept thirty days from their push
-# unless its own [cache] writes keep_days
+# unless its own [cache] writes expire_after
 # (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 [cache]
-keep_days = 30
+expire_after = "30d"

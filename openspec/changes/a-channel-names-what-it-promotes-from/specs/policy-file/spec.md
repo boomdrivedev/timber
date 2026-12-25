@@ -461,3 +461,47 @@ hour.
 
 - **WHEN** `[installations.prod.agents]` names `policy = "manual"` and `access = "90s"`
 - **THEN** the channels and the installations are unreadable naming `[installations.prod.agents]`, `access` and `90s`, saying that an access is in whole minutes, with `1m` or `2m` to write
+
+### Requirement: A key that timber does not know makes the policy in force unreadable
+
+Where the file holds a key or a table that timber does not know, every
+answer of the policy in force, and of the checkout for timber's workflow,
+SHALL be unreadable, naming the file, where it was read, the table and the
+key. One answer SHALL name every such key, in the file's tables by name
+(`a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused`).
+
+#### Scenario: A misspelled key in a channel
+
+- **WHEN** `[channels.stable]` names `aprovers = ["@release"]`
+- **THEN** the policy for `stable` is unreadable, naming `[channels.stable]`, `aprovers` and `approvers`, and so are acceptance, the installations and the declarations
+
+#### Scenario: Two keys in two tables
+
+- **WHEN** `[version]` names `prefx` and `[cache]` names `expire_aftr`
+- **THEN** one answer names both keys, each with its table and its closest key
+
+#### Scenario: A table that is misspelled
+
+- **WHEN** the file holds `[chanels.stable]`
+- **THEN** the answer names `[chanels]` and `[channels]` to write in its place
+
+### Requirement: The refusal of an unknown key says what to write
+
+The words SHALL name the closest key of the same table where one is close.
+Where none is, they SHALL name every key that the table holds. A key that
+timber reads only to refuse SHALL never be named as one to write.
+
+#### Scenario: A close key
+
+- **WHEN** `[channels.stable]` names `aprovers`
+- **THEN** the words are `[channels.stable] names aprovers, which timber does not know: write approvers in its place`
+
+#### Scenario: No close key
+
+- **WHEN** `[cache]` names `colour`
+- **THEN** the words name `[cache]` and `colour`, and say that the table holds `expire_after`
+
+#### Scenario: A key close to one read only to refuse it
+
+- **WHEN** `[channels.stable]` names `heldd`
+- **THEN** the words list the channel's keys, and `held` is not among them

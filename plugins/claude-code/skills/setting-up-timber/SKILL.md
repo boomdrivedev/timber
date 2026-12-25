@@ -119,7 +119,8 @@ require = [
 ]
 ```
 
-**`[cache]`.** `keep_days`, how long cache entries are kept, given 30.
+**`[cache]`.** `expire_after`, how long cache entries are kept from their
+push, a whole number and one of `s`, `m`, `h`, `d` and `w`, given `"30d"`.
 
 **`[channels.<component>.<name>]`.** A channel of a component, or
 `[channels.<name>]` where no component is declared. timber gives each

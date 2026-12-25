@@ -149,7 +149,21 @@ const ENTRY: Keys = Keys::of(&[
     "signers",
 ]);
 
-const CACHE: Keys = Keys::of(&["keep_days"]);
+const CACHE: Keys = Keys {
+    read: &["expire_after"],
+    refused: &[],
+    renamed: &[Renamed {
+        was: "keep_days",
+        now: "expire_after",
+        anew: |value| {
+            let days = u32::try_from(value.as_integer()?).ok()?;
+            Some(Value::String(format!("{days}d")))
+        },
+        takes: "a whole number and one unit such as \"30d\"",
+    }],
+    not_yet: &[],
+    also: "",
+};
 
 /// A channel's keys, which also mark a table as a channel's own.
 /// `followers_see` is no given's: a fragment knows no repository's

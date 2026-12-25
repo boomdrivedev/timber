@@ -847,7 +847,7 @@ fn a_revision_with_no_file_answers_the_givens_alone() {
     assert_eq!(
         policy.cache_kept(&none),
         Ok(Keeping {
-            days: 30,
+            seconds: THIRTY_DAYS,
             given: true
         })
     );
@@ -1398,7 +1398,7 @@ fn an_auto_channels_person_move_is_signed_by_any_member() {
 #[test]
 fn the_shipped_fragment_gives_beta_auto_and_stable_manual() {
     let shipped = Givens::read(GIVENS).unwrap();
-    assert_eq!(shipped.keep_days, Some(30));
+    assert_eq!(shipped.expire_after, Some(THIRTY_DAYS));
     assert!(shipped.channels.keys().all(|name| !shipped.holds_off(name)));
     let repo = Repo::new();
     let none = repo.commit();
@@ -2582,29 +2582,98 @@ fn followers_see_the_givens_shipped_show_none() {
     }
 }
 
+/// The givens' keeping time, in seconds.
+const THIRTY_DAYS: u64 = 2_592_000;
+
 /// How long the repository keeps its cache entries is `[cache]`'s
-/// `keep_days` as written, from 0, and the fragment's thirty days, given,
-/// where it writes none
+/// `expire_after` as written, in seconds and from none at all, and the
+/// fragment's thirty days, given, where it writes none
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 #[test]
-fn the_keeping_time_is_the_files_or_else_the_givens() {
+fn length_of_time_keeping_is_the_files_or_else_the_givens() {
     let repo = Repo::new();
-    for (text, kept) in [
-        ("[cache]\nkeep_days = 14\n", (14, false)),
-        ("[cache]\nkeep_days = 0\n", (0, false)),
-        ("[cache]\n", (30, true)),
-        ("outputs = []\n", (30, true)),
+    for (text, seconds, given) in [
+        ("[cache]\nexpire_after = \"14d\"\n", 1_209_600, false),
+        ("[cache]\nexpire_after = \"36h\"\n", 129_600, false),
+        ("[cache]\nexpire_after = \"0s\"\n", 0, false),
+        ("[cache]\n", THIRTY_DAYS, true),
+        ("outputs = []\n", THIRTY_DAYS, true),
     ] {
         let at = repo.at(text);
         assert_eq!(
             repo.policy().cache_kept(&at),
-            Ok(Keeping {
-                days: kept.0,
-                given: kept.1
-            }),
+            Ok(Keeping { seconds, given }),
             "{text}"
         );
     }
+}
+
+/// An `expire_after` of another form is unreadable naming the key, with
+/// what to write.
+#[test]
+fn length_of_time_keeping_of_another_form_is_unreadable() {
+    for (written, words) in [
+        ("\"1d12h\"", "`1d12h` has more than one part: write `36h`"),
+        (
+            "30",
+            "`30` has no unit: write `30s`, `30m`, `30h`, `30d` or `30w`, in quotes",
+        ),
+    ] {
+        let repo = Repo::new();
+        let at = repo.at(&format!("[cache]\nexpire_after = {written}\n"));
+        assert_eq!(
+            said(repo.policy().cache_kept(&at)),
+            format!("[cache] expire_after: {words}")
+        );
+    }
+}
+
+/// `keep_days` refuses the policy in force naming the key that it is now,
+/// with the time to write where its value was one.
+#[test]
+fn length_of_time_keeping_by_the_name_it_had_is_refused_in_force() {
+    for (days, words) in [
+        ("14", "write expire_after = \"14d\" in its place"),
+        (
+            "-1",
+            "write expire_after in its place, a whole number and one unit such as \"30d\"",
+        ),
+    ] {
+        assert_eq!(
+            refused_in_force(&format!("[cache]\nkeep_days = {days}\n")),
+            format!("[cache] names keep_days, which is expire_after now: {words}")
+        );
+    }
+}
+
+/// As an older revision's, `keep_days` is that many days, over an
+/// `expire_after` too, and is not answered as left out; and one that was no
+/// time stays unreadable by the name written.
+#[test]
+fn length_of_time_keeping_of_an_older_revision_reads_as_it_was_written() {
+    let repo = Repo::new();
+    let policy = repo.policy();
+    let older = policy.older();
+    for text in [
+        "[cache]\nkeep_days = 14\n",
+        "[cache]\nkeep_days = 14\nexpire_after = \"3d\"\n",
+    ] {
+        let at = repo.at(text);
+        assert_eq!(
+            older.cache_kept(&at),
+            Ok(Keeping {
+                seconds: 1_209_600,
+                given: false
+            }),
+            "{text}"
+        );
+        assert_eq!(older.unknown_keys(&at), Ok(vec![]), "{text}");
+    }
+    let at = repo.at("[cache]\nkeep_days = -1\n");
+    assert_eq!(
+        said(older.cache_kept(&at)),
+        "[cache] keep_days is -1, and it is a whole number of days from 0 to 4294967295"
+    );
 }
 
 // Requirement: `[workflow] action` names timber's action's commit while
@@ -2986,8 +3055,8 @@ fn unknown_key_in_a_channel_refuses_every_answer_in_force() {
 #[test]
 fn unknown_key_of_two_tables_is_one_answer() {
     assert_eq!(
-        refused_in_force("[version]\nprefx = \"v\"\n\n[cache]\nkeep_day = 3\n"),
-        "[cache] names keep_day, which timber does not know: write keep_days in its place\n\
+        refused_in_force("[version]\nprefx = \"v\"\n\n[cache]\nexpire_aftr = \"3d\"\n"),
+        "[cache] names expire_aftr, which timber does not know: write expire_after in its place\n\
          [version] names prefx, which timber does not know: write prefix in its place"
     );
 }
@@ -3146,7 +3215,7 @@ fn unknown_key_of_each_table_held_as_written_is_left_out() {
                   [signers.chuck]\npasskey = \"mbr_7Q2@acme\"\nkinds = [\"promotion\"]\n";
     let live = "[installations.live]\nchannel = \"beta\"\n";
     let texts = [
-        "%\n[cache]\nkeep_days = 3\n".to_string(),
+        "%\n[cache]\nexpire_after = \"3d\"\n".to_string(),
         member.to_string(),
         format!("{}%\n", signers()),
         format!("{}[acceptance]\nrequire = []\n%\n", signers()),
@@ -3156,7 +3225,7 @@ fn unknown_key_of_each_table_held_as_written_is_left_out() {
         ),
         "[layout]\nrequire = []\n%\n".into(),
         "[upstream]\nrequire = []\n%\n".into(),
-        "[cache]\nkeep_days = 3\n%\n".into(),
+        "[cache]\nexpire_after = \"3d\"\n%\n".into(),
         "[channels.edge]\nrequire = []\n%\n".into(),
         format!("{live}%\n"),
         format!("{live}runs = {{ ci = \"github-actions\", % }}\n"),

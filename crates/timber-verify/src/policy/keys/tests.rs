@@ -223,7 +223,7 @@ fn unknown_key_is_refused_in_words_that_say_what_to_write() {
         ),
         (
             "[cache]\ncolour = 1\n",
-            "[cache] names colour, which timber does not know: [cache] holds keep_days".into(),
+            "[cache] names colour, which timber does not know: [cache] holds expire_after".into(),
         ),
         (
             "[chanels.stable]\n",
@@ -307,7 +307,7 @@ fn unknown_key_as_close_to_two_names_the_first() {
 #[test]
 fn unknown_key_is_found_once_for_a_table_in_the_tables_order() {
     let (found, _) = walked(
-        "[version]\nprefx = \"v\"\n[cache]\nkeep_day = 1\n\
+        "[version]\nprefx = \"v\"\n[cache]\nexpire_aftr = \"1d\"\n\
          [acceptance]\nrequire = [{ knd = \"a\" }, { knd = \"b\" }]\n[chanels]\n",
     );
     let named: Vec<_> = found
@@ -319,7 +319,7 @@ fn unknown_key_is_found_once_for_a_table_in_the_tables_order() {
         [
             (None, "chanels", Some("channels")),
             (Some("[acceptance] require"), "knd", Some("kind")),
-            (Some("[cache]"), "keep_day", Some("keep_days")),
+            (Some("[cache]"), "expire_aftr", Some("expire_after")),
             (Some("[version]"), "prefx", Some("prefix")),
         ]
     );

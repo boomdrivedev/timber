@@ -370,14 +370,15 @@
 //! for a layout.
 //!
 //! How long the repository keeps its cache entries is `[cache]`'s
-//! `keep_days`, a whole number of days from 0, the repository's and none
-//! of a component's; the fragment gives `keep_days = 30` beneath it, and
+//! `expire_after`, a length of time of `0s` or more, the repository's and
+//! none of a component's; the fragment gives `expire_after = "30d"` beneath it, and
 //! a revision whose file writes none, or that holds no file, answers the
 //! fragment's, marked given
 //! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
-//! A `keep_days` that is no whole number from 0 within 2^32 is unreadable
-//! naming the key and the file, read when the keeping time is asked, as an
-//! audience's table is.
+//! An `expire_after` that is no length of time is unreadable naming the key
+//! and the file, with what to write, read when the keeping time is asked, as
+//! an audience's table is
+//! (a-length-of-time-is-a-whole-number-and-one-unit).
 //!
 //! Where the repository's keys are is `[secrets]`
 //! (a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42):
@@ -416,6 +417,7 @@ use timber_seams::{
     UnknownKey, WorkflowPolicy,
 };
 use toml::Spanned;
+use weir_duration::{parse_duration, DurationOptions};
 
 use declarations::{BuildTable, RawComponent, RawProjection, RawRule};
 use keys::{Found, Keys, Unknown};
@@ -466,12 +468,12 @@ const GIVEN_KEYS: [&str; 6] = [
 ];
 
 /// The fragment's channels' tables, by name, each as written there, and
-/// the days it keeps cache entries, none where it gives none
+/// the seconds it keeps cache entries, none where it gives none
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 #[derive(Clone, Debug)]
 pub struct Givens {
     channels: toml::Table,
-    keep_days: Option<u32>,
+    expire_after: Option<u64>,
 }
 
 /// What this profile reads of the file: the signers, each name with
@@ -1332,15 +1334,15 @@ impl Givens {
                 "the givens hold {key}, and they hold only channels' tables, [channels.<name>], and [cache]"
             ));
         }
-        let keep_days = match top.remove("cache") {
+        let expire_after = match top.remove("cache") {
             None => None,
             Some(toml::Value::Table(cache)) => {
-                if let Some(key) = cache.keys().find(|key| *key != "keep_days") {
+                if let Some(key) = cache.keys().find(|key| *key != "expire_after") {
                     return Err(format!(
-                        "the givens' [cache] names {key}, and [cache] holds keep_days alone"
+                        "the givens' [cache] names {key}, and [cache] holds expire_after alone"
                     ));
                 }
-                keep_days(&cache).map_err(|said| format!("the givens' {said}"))?
+                expire_after(&cache).map_err(|said| format!("the givens' {said}"))?
             }
             Some(_) => return Err("the givens' cache is not a table".into()),
         };
@@ -1365,7 +1367,7 @@ impl Givens {
         }
         Ok(Givens {
             channels,
-            keep_days,
+            expire_after,
         })
     }
 
@@ -1380,24 +1382,24 @@ impl Givens {
     }
 }
 
-/// `[cache]`'s `keep_days`, none where it writes none; otherwise the
-/// words of a `keep_days` that is no whole number of days from 0 within
-/// 2^32
-/// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
-fn keep_days(cache: &toml::Table) -> Result<Option<u32>, String> {
-    match cache.get("keep_days") {
-        None => Ok(None),
-        Some(toml::Value::Integer(days)) => u32::try_from(*days).map(Some).map_err(|_| {
-            format!(
-                "[cache] keep_days is {days}, and it is a whole number of days from 0 to {}",
-                u32::MAX
-            )
-        }),
-        Some(other) => Err(format!(
-            "[cache] keep_days is {other}, and it is a whole number of days from 0 to {}",
+/// The seconds of `[cache]`'s `expire_after`, a length of time with no least
+/// and no greatest, none where it writes none; otherwise the words that say
+/// what to write. A `keep_days` still there is one whose value
+/// the walk could not write anew ([`keys`]), refused by the name written
+/// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed,
+/// a-length-of-time-is-a-whole-number-and-one-unit).
+fn expire_after(cache: &toml::Table) -> Result<Option<u64>, String> {
+    if let Some(days) = cache.get("keep_days") {
+        return Err(format!(
+            "[cache] keep_days is {days}, and it is a whole number of days from 0 to {}",
             u32::MAX
-        )),
+        ));
     }
+    let read = |text: &str| parse_duration(text, &DurationOptions::new());
+    cache
+        .get("expire_after")
+        .map(|value| time_of("[cache]", "expire_after", value, read).map(|time| time.as_secs()))
+        .transpose()
 }
 
 /// The table that names the commit of timber's action for its workflow.
@@ -3256,24 +3258,30 @@ impl Parsed {
         Ok(resolved.installations)
     }
 
-    /// `[cache]`'s `keep_days` at `revision`, written; the fragment's,
+    /// `[cache]`'s `expire_after` at `revision`, written; the fragment's,
     /// given, where the file writes none or the revision holds no file
     /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     /// Unreadable naming the key and the file where `[cache]` breaks
     /// its form, and naming the fragment where neither gives a time.
     pub fn cache_kept(&self) -> SeamResult<Keeping> {
-        let given = self.givens.keep_days;
+        let given = self.givens.expire_after;
         let written = match self.read.as_ref().and_then(|r| r.file.cache.as_ref()) {
-            Some(cache) => keep_days(cache).map_err(|said| self.unreadable(said))?,
+            Some(cache) => expire_after(cache).map_err(|said| self.unreadable(said))?,
             None => None,
         };
         match (written, given) {
-            (Some(days), _) => Ok(Keeping { days, given: false }),
-            (None, Some(days)) => Ok(Keeping { days, given: true }),
+            (Some(seconds), _) => Ok(Keeping {
+                seconds,
+                given: false,
+            }),
+            (None, Some(seconds)) => Ok(Keeping {
+                seconds,
+                given: true,
+            }),
             (None, None) => Err(SeamError::unreadable(
                 &self.source,
                 GIVENS_NAME,
-                Some("the givens give no [cache] keep_days".into()),
+                Some("the givens give no [cache] expire_after".into()),
             )),
         }
     }

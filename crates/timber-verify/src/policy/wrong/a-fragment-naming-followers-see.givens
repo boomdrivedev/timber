@@ -7,4 +7,4 @@ promotes_from = "beta"
 followers_see = ["production"]
 
 [cache]
-keep_days = 30
+expire_after = "30d"

@@ -5,15 +5,17 @@
 //! person reads a time in UTC, one attestation told by the signer
 //! that made it, a change of who signs a channel that waits
 //! (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it),
-//! and each key that an older revision's policy was read without
-//! (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+//! each key that an older revision's policy was read without
+//! (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused),
+//! and how long cache entries are kept
+//! (a-length-of-time-is-a-whole-number-and-one-unit).
 
 use std::io::{self, Write};
 
 use serde::Serialize;
 use serde_json::Value;
 use timber_core::{answer_json, Told, Waits};
-use timber_seams::{SeamError, SeamResult, UnknownKey};
+use timber_seams::{Keeping, SeamError, SeamResult, UnknownKey};
 use weir_resident::store::DriveId;
 
 /// An answer.
@@ -51,6 +53,28 @@ pub fn worst(codes: impl IntoIterator<Item = i32>) -> i32 {
         _ => 0,
     };
     codes.into_iter().max_by_key(|c| rank(*c)).unwrap_or(OK)
+}
+
+/// How long cache entries are kept from their push, as the policy file
+/// writes a length of time, and whether the givens or the file says so.
+pub fn kept(out: &mut dyn Write, keeping: &Keeping) -> io::Result<()> {
+    writeln!(
+        out,
+        "cache entries are kept {} from their push ({})",
+        length_of_time(keeping.seconds),
+        if keeping.given { "given" } else { "written" }
+    )
+}
+
+/// `seconds` as a whole number and the largest of `d`, `h`, `m` and `s`
+/// that holds it whole, and no time as `0s`; never as weeks, so `30d` and
+/// `7d` are shown in one unit.
+fn length_of_time(seconds: u64) -> String {
+    let (unit, of_unit) = [('d', 86_400), ('h', 3_600), ('m', 60)]
+        .into_iter()
+        .find(|(_, of_unit)| seconds > 0 && seconds.is_multiple_of(*of_unit))
+        .unwrap_or(('s', 1));
+    format!("{}{unit}", seconds / of_unit)
 }
 
 /// `answer` as one JSON document, in the core's one form.
@@ -262,6 +286,20 @@ mod tests {
 
     /// A key of a table with a closest known one, and one at the file's top
     /// level with none: a line each; and no key, no line.
+    #[test]
+    fn length_of_time_keeping_is_shown_in_the_largest_unit_that_holds_it() {
+        for (seconds, shown) in [
+            (2_592_000, "30d"),
+            (129_600, "36h"),
+            (5_400, "90m"),
+            (1, "1s"),
+            (0, "0s"),
+            (604_800, "7d"),
+        ] {
+            assert_eq!(length_of_time(seconds), shown);
+        }
+    }
+
     #[test]
     fn unknown_key_answer_is_a_line_for_each_key_and_none_for_none() {
         let key = |table: Option<&str>, key: &str, instead: Option<&str>| UnknownKey {

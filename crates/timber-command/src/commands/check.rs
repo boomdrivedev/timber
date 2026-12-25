@@ -637,11 +637,11 @@ jobs:
 
     #[test]
     fn unknown_key_of_two_tables_is_two_refusals() {
-        let s = Scratch::of(&format!("{APROVERS}\n[cache]\nkeep_day = 3\n"));
+        let s = Scratch::of(&format!("{APROVERS}\n[cache]\nexpire_aftr = \"3d\"\n"));
         let (_, printed) = s.check();
         for words in [
             WRITE_APPROVERS,
-            "[cache] names keep_day, which timber does not know: write keep_days in its place",
+            "[cache] names expire_aftr, which timber does not know: write expire_after in its place",
         ] {
             let line = format!("{POLICY_FILE}: {words}");
             assert_eq!(
@@ -664,6 +664,18 @@ jobs:
     /// Two channels bound by `bound_to`, `stable`'s table the last.
     const BOUND_TO: &str = "[channels.web.next]\nbound_to = \"beta\"\n\n\
                             [channels.web.stable]\nbound_to = \"beta\"\n";
+
+    #[test]
+    fn renamed_key_of_the_cache_is_refused_with_the_time_to_write() {
+        let (_, printed) = Scratch::of("[cache]\nkeep_days = 14\n").check();
+        assert_eq!(
+            printed,
+            format!(
+                "{POLICY_FILE}: [cache] names keep_days, which is expire_after now: \
+                 write expire_after = \"14d\" in its place\n"
+            )
+        );
+    }
 
     #[test]
     fn renamed_key_of_two_channels_is_two_refusals() {
@@ -723,7 +735,10 @@ jobs:
 
     #[test]
     fn renamed_key_by_its_new_name_refuses_nothing() {
-        let s = Scratch::of("[channels.web.stable]\npromotes_from = \"beta\"\n");
+        let s = Scratch::of(
+            "[cache]\nexpire_after = \"14d\"\n\n\
+             [channels.web.stable]\npromotes_from = \"beta\"\n",
+        );
         let (code, printed) = s.check();
         assert_eq!(code, render::OK, "{printed}");
     }

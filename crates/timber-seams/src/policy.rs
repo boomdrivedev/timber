@@ -791,12 +791,13 @@ pub struct WorkflowPolicy {
 }
 
 /// How long a repository keeps its cache entries from their push, in
-/// whole days, and whether that is the givens' time, thirty days, where
-/// the policy file writes none
-/// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
+/// seconds, and whether that is the givens' time, thirty days, where the
+/// policy file writes none
+/// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed,
+/// a-length-of-time-is-a-whole-number-and-one-unit).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Keeping {
-    pub days: u32,
+    pub seconds: u64,
     /// The givens' time, where the file writes none.
     pub given: bool,
 }
@@ -1611,6 +1612,21 @@ mod tests {
             serde_json::to_value(&before).unwrap()["agents"],
             json!({ "policy": "manual", "approvers": [] })
         );
+    }
+
+    /// A keeping time's JSON is its seconds, a number, and whether it is the
+    /// givens'.
+    #[test]
+    fn length_of_time_keeping_is_written_as_seconds() {
+        let thirty_days = Keeping {
+            seconds: 2_592_000,
+            given: true,
+        };
+        assert_eq!(
+            serde_json::to_value(thirty_days).unwrap(),
+            json!({ "seconds": 2_592_000, "given": true })
+        );
+        round_trip(thirty_days);
     }
 
     /// An access is a length of time in whole minutes, from one to sixty,

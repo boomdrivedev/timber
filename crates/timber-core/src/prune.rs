@@ -33,9 +33,6 @@ use timber_seams::{Branch, BuildId, Keeping, Revision, SeamError, SeamResult, Se
 
 use crate::{answer_json, AskedPolicy, History, Landed};
 
-/// The seconds of a day of the keeping time.
-const DAY: u64 = 86_400;
-
 /// What a prune is asked: the landed revision whose policy gives the
 /// keeping time, the branch that landed it, and the moment it runs, in
 /// seconds since the Unix epoch, which the command reads from the host's
@@ -105,7 +102,7 @@ impl Serialize for Pruned {
     }
 }
 
-/// Each cache entry the store holds removed once `keeping`'s days have
+/// Each cache entry the store holds removed once `keeping`'s time has
 /// passed since its push by `ask.now`, at or after the moment its time
 /// passes, as the module says; refused naming the branch and the
 /// revision where the branch has not landed it, and the policy's or the
@@ -117,7 +114,6 @@ pub fn prune(seams: &Seams, history: &History, ask: &PruneAsk) -> SeamResult<Pru
     let asked = AskedPolicy::of(seams, history, &landed);
     let keeping = asked.policy().cache_kept(landed.revision())?;
     let unknown_keys = asked.unknown_keys()?;
-    let kept_for = u64::from(keeping.days) * DAY;
     let store = seams.store.as_ref();
     let entries = store
         .cache_entries()?
@@ -125,7 +121,7 @@ pub fn prune(seams: &Seams, history: &History, ask: &PruneAsk) -> SeamResult<Pru
         .map(|(build, listed)| {
             let fate = listed.and_then(|pushed| {
                 if let Some(at) = pushed.at {
-                    let until = at.saturating_add(kept_for);
+                    let until = at.saturating_add(keeping.seconds);
                     if until > ask.now {
                         return Ok(Fate::Kept { pushed: at, until });
                     }
