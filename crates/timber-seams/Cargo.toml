@@ -6,6 +6,8 @@ description = "The eight seams of timber, Part B of the statement: one trait eac
 
 [dependencies]
 base64.workspace = true
+# Reads the moment that a claim names as RFC 3339 text.
+jiff.workspace = true
 semver = { workspace = true, features = ["serde"] }
 serde.workspace = true
 serde_json.workspace = true

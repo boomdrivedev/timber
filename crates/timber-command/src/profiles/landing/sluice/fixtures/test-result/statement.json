@@ -1,0 +1,49 @@
+{
+  "_type": "https://in-toto.io/Statement/v1",
+  "subject": [
+    {
+      "name": "cli:build@linux-x64",
+      "digest": { "sha256": "8819760256c2c828f9a1c02b8f9777612e7213963d15f36459b93c95df283a0d" }
+    },
+    {
+      "name": "8819760256c2c828f9a1c02b8f9777612e7213963d15f36459b93c95df283a0d.tar.gz",
+      "digest": { "sha256": "e81556d3a54a48b644d8aef915838eb0083fbd34586446d1798344faf6b7407e" }
+    },
+    {
+      "name": "cli:lint@linux-x64",
+      "digest": { "sha256": "6b88148335eb09484dfc9b4a994a543a984b85e3e8debd076b6e27bcbe859667" }
+    },
+    {
+      "name": "cli:test@linux-x64",
+      "digest": { "sha256": "422ef5165bdbf037b64a247f9ee6c72b526651410c2f2491eb9b232e5fb4fc7f" }
+    },
+    {
+      "name": "site:archive@linux-x64",
+      "digest": { "sha256": "f22f0a1d360fa589fb0c2581f4a49c4d81c9c365b5796cb9bb5691595987ada3" },
+      "annotations": { "replayed": true }
+    }
+  ],
+  "predicateType": "https://in-toto.io/attestation/test-result/v0.1",
+  "predicate": {
+    "result": "FAILED",
+    "configuration": [
+      {
+        "name": "combination",
+        "digest": { "gitCommit": "f0b4e0048365b49a1ca11509b749ce04bbb4170e" }
+      },
+      {
+        "name": "executor",
+        "content": "Y29udGFpbmVy",
+        "annotations": {
+          "platform": "x86_64-linux",
+          "system": "linux-x64",
+          "confined": true,
+          "pushed": true
+        }
+      }
+    ],
+    "passedTests": ["cli:build@linux-x64", "cli:lint@linux-x64"],
+    "warnedTests": [],
+    "failedTests": ["cli:test@linux-x64"]
+  }
+}

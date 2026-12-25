@@ -1,0 +1,12 @@
+---
+source: crates/timber/src/commands/command_line.rs
+expression: "parsed(\"serve --help\")"
+---
+timber serve --help: exit 0
+The host's one serving process: every repository a checkout named, each as a page and as JSON, at the core's address, until idle or for as long as the host's service manager keeps it
+
+Usage: timber serve [OPTIONS]
+
+Options:
+      --managed  The host's service manager started this process and starts it again each time it ends. It then stays up while nothing asks it
+  -h, --help     Print help

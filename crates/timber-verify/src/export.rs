@@ -1916,7 +1916,8 @@ mod tests {
         assert_eq!(proved(&document, &[stage()]).chain.at, Some(5));
     }
 
-    use timber_fakes::FakeSigner;
+    use timber_fakes::form::signed_in;
+    use timber_fakes::{FakeSigner, Form};
     use timber_seams::{canonical, Revision};
 
     use crate::events as store;
@@ -2667,5 +2668,151 @@ mod tests {
         assert!(steps
             .iter()
             .all(|s| s.signed.is_none() && s.verified.kind.is_none()));
+    }
+
+    /// The export of a store holding, for each of two versions, its publish
+    /// with its link, `beta`'s move to it and `srv`'s report of it, what is
+    /// of the version `n` signed in the `n`th of `forms`.
+    fn export_in(forms: [Form; 2]) -> Document {
+        use timber_seams::{
+            Asker, ChannelName, ComponentName, InstallationName, Link, Moved, Promotion, Satisfied,
+            Version,
+        };
+        let signer = FakeSigner::new();
+        let gate = SignerId::new("gate");
+        signer.hold(&gate);
+        let mut events: Vec<Event> = vec![];
+        let mut before: Option<(Moved, Digest)> = None;
+        for (n, form) in (1..).zip(forms) {
+            let revision = Revision::new(format!("{n:040x}"));
+            let to = Moved {
+                version: Version::new(format!("0.{n}.0")),
+                index: index(n),
+            };
+            let link = Link {
+                index: index(n),
+                revision: revision.clone(),
+                verdicts: vec![Digest::of(b"a verdict")],
+            }
+            .claim();
+            let promotion = Promotion {
+                channel: ChannelName::new("beta"),
+                component: ComponentName::new("lib"),
+                to: to.clone(),
+                from: before.as_ref().map(|(at, _)| at.clone()),
+                predecessor: before.as_ref().map(|(_, digest)| digest.clone()),
+                asked_by: None,
+                asker: Some(Asker::Ci),
+                cause: None,
+                policy: Satisfied {
+                    revision: revision.clone(),
+                    claims: vec![],
+                },
+                at: 1_793_000_000 + u64::from(n),
+            };
+            let report = crate::reports::Reported {
+                installation: InstallationName::new("srv"),
+                component: ComponentName::new("lib"),
+                channel: ChannelName::new("beta"),
+                version: to.version.clone(),
+                index: index(n),
+                runs: index(n),
+                converged_at: "2026-10-26T07:33:20Z".into(),
+                at: 1_793_000_000 + u64::from(n),
+                credentials: BTreeMap::new(),
+            };
+            let sign = |claim: &Claim| signed_in(form, || signer.sign(claim, &gate)).unwrap();
+            let link = sign(&link);
+            let moved = sign(&promotion.claim(revision.clone()));
+            let report = sign(&report.claim(revision));
+            let digest = |e: &Envelope| v1::Digest(e.digest().to_string());
+            let envelope = |e: &Envelope| v1::Envelope(encoded(e));
+            let mut published = published(events.len() as u64 + 1, &index(n), None);
+            published.args["link"] = json!(v1::PublishedLink {
+                digest: digest(&link),
+                envelope: envelope(&link),
+            });
+            events.push(published);
+            events.push(as_written(
+                events.len() as u64 + 1,
+                v1::Promoted {
+                    channel: v1::Channel("beta".into()),
+                    component: v1::Component("lib".into()),
+                    digest: digest(&moved),
+                    envelope: envelope(&moved),
+                    index: v1::Digest(index(n).to_string()),
+                    predecessor: promotion.predecessor.as_ref().map(Digest::to_string),
+                    repository: v1::Repository("acme/app".into()),
+                },
+            ));
+            events.push(as_written(
+                events.len() as u64 + 1,
+                v1::Reported {
+                    channel: v1::Channel("beta".into()),
+                    component: v1::Component("lib".into()),
+                    digest: digest(&report),
+                    envelope: envelope(&report),
+                    index: v1::Digest(index(n).to_string()),
+                    installation: v1::Installation("srv".into()),
+                    repository: v1::Repository("acme/app".into()),
+                },
+            ));
+            before = Some((to, moved.digest()));
+        }
+        timber(events, vec![], vec![])
+    }
+
+    /// Each step of `document`, told under the gate alone.
+    fn told_by_the_gate(document: &Document) -> Vec<StepVerified> {
+        let signer = FakeSigner::new();
+        let gate = NamedSigner {
+            id: SignerId::new("gate"),
+            verified_by: "gate's key".into(),
+            kinds: vec![ClaimKind::Promotion, ClaimKind::Report, ClaimKind::Link],
+            checks: vec![],
+            root: None,
+            installations: None,
+        };
+        match steps_of(document, &[Box::new(signer)], &[gate]) {
+            Steps::Checked(steps) => steps,
+            Steps::NotCheckedHere => panic!("timber's own store is checked here"),
+        }
+    }
+
+    /// An export whose links, moves and reports are of both forms holds,
+    /// each step told by its signer, and a move follows the one before it
+    /// whatever form each is in.
+    #[test]
+    fn claim_form_an_export_of_both_forms_holds() {
+        use Form::{Before, Stays};
+        for forms in [[Before, Stays], [Stays, Before], [Stays, Stays]] {
+            let document = export_in(forms);
+            assert!(chain_of(&document).chain.answer.holds());
+            let steps = told_by_the_gate(&document);
+            assert_eq!(steps.len(), 6);
+            for step in &steps {
+                assert_eq!(step.answer, Answer::Holds, "{forms:?}: {step:?}");
+                assert_eq!(step.made_by, Some(SignerId::new("gate")));
+            }
+            assert_eq!(
+                steps.iter().map(|s| s.kind.unwrap()).collect::<Vec<_>>(),
+                [ClaimKind::Link, ClaimKind::Promotion, ClaimKind::Report].repeat(2)
+            );
+            assert_eq!(steps[4].predecessor, Some(Linked::Held(2)));
+        }
+    }
+
+    /// A claim in the form that stays about another index than its event
+    /// names fails its step alone.
+    #[test]
+    fn claim_form_a_step_about_another_index_fails() {
+        let mut document = export_in([Form::Before, Form::Stays]);
+        document.events[5].args["index"] = json!(index(1));
+        let steps = told_by_the_gate(&document);
+        let Answer::Fails(why) = &steps[5].answer else {
+            panic!("a report of another index held")
+        };
+        assert!(why.contains(index(1).as_str()), "{why}");
+        assert!(steps[..5].iter().all(|s| s.answer.holds()));
     }
 }

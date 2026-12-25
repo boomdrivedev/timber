@@ -63,18 +63,20 @@
     # the core's whole workflow text, compared byte for byte.
     "crates/*/tests/**/snapshots/*.snap"
     # timber-verify's example exports, a document that does not read among
-    # them, which the crate's tests, bun's test of the module and the
-    # binary's test compare byte for byte with each answer.
+    # them, and its example channels, which the crate's tests, bun's test of
+    # the module and the binary's tests compare byte for byte with each
+    # answer.
     "crates/timber-verify/tests/exports/**"
+    "crates/timber-verify/tests/channels/**"
     # sluice's run records, a host's bare envelope and a pool's Sigstore
     # bundle, kept as sluice's signers wrote them: the sluice landing's
     # tests compare each with what it writes back, byte for byte
     # (timber-signs-only-what-its-own-party-observed).
-    "crates/timber/src/profiles/landing/sluice/fixtures/**"
+    "crates/timber-command/src/profiles/landing/sluice/fixtures/**"
     # timber's events as `weir schema gen` writes them from the published
     # schema set the shell pins, laid
     # out by weir's own printer: rustfmt would lay them out again, and
-    # cli:schema-generated compares them byte for byte with what weir
+    # command:schema-generated compares them byte for byte with what weir
     # writes (each-stores-events-have-one-schema-and-one-generator).
     "crates/timber-verify/src/events/**"
   ];

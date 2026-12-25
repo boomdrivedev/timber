@@ -24,7 +24,11 @@
 //! (the-host-binds-its-seams-in-one-file). The
 //! target is handed the installation with its own settings as the policy
 //! answered them, and reads them itself (timber-keeps-no-credential,
-//! the-core-names-no-channel-and-only-the-policy-profile-reads-the-policy).
+//! the-core-names-no-channel-and-only-the-policy-profile-reads-the-policy):
+//! each setting that the target says names outputs as the policy gives it
+//! at the revision whose gate judged the version's landing, and each other
+//! at the head ([`crate::output_settings`]). A version that lacks an output
+//! so named is applied to nothing.
 //! Each credential the target names is read once, through the binding's
 //! reader, before the target's tool starts, and a credential that is not
 //! read stops the apply there
@@ -56,23 +60,26 @@
 
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize, Serializer};
+use serde::{Serialize, Serializer};
 use timber_seams::{
-    Act, Asker, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind, Component,
-    ComponentName, CredentialName, Digest, Envelope, Fingerprint, Given, Held, Installation,
-    InstallationName, InstallationReport, Manifest, MemberId, Moved, Record, Revision, Running,
-    Seam, SeamError, SeamResult, Seams, SignerId, Source, Store, Verified, Version, Why,
+    Act, Asker, Audience, Branch, ChannelId, ChannelName, Component, ComponentName, CredentialName,
+    Digest, Envelope, Fingerprint, Given, Held, Installation, InstallationName, InstallationReport,
+    Manifest, MemberId, Moved, Record, Revision, Running, Seam, SeamError, SeamResult, Seams,
+    SignerId, Source, Store, UnknownKey, Verified, Version, Why,
 };
+use timber_verify::checking::Versions;
 
-use crate::check::{self, Subject};
+use crate::actions::takes_the_job_token;
+use crate::check::{self, promotion_of, Chained, Subject};
 use crate::counted::{self, Waits};
-use crate::promotion::{held, listed, promotion_of};
-use crate::stored;
+use crate::output_settings::{self, Revisions};
+use crate::promotion::{held, listed};
 use crate::{
-    acted_reports, answer_json, chosen, newest_of, policy_at, reading, recorded, reporters,
-    AskedFor, History, Landed, Promotion, ReadInstallation, Refusing, Stated, Targets, BOUND,
-    LOCAL,
+    acted_reports, also, answer_json, chosen, newest_of, policy_at, reading, recorded, reporters,
+    AskedFor, History, Landed, Promotion, ReadInstallation, Refusing, Reported, Stated, Targets,
+    BOUND, LOCAL,
 };
+use crate::{place, stored};
 
 /// What an apply is asked: the installation of that name in the one
 /// component named, or the only one declared
@@ -132,57 +139,11 @@ pub struct Applied {
     pub uncounted: Option<SeamResult<SignerId>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub waits: Option<Waits>,
-}
-
-/// The body of a report claim, what the host that ran an apply observed
-/// the target answer once it converged: the installation and its
-/// component, the channel it follows, the version and index applied, the
-/// digest the target reported it runs and the time the target says it
-/// converged, and `at`, the moment of the apply that made it, in seconds
-/// since the Unix epoch, by which an installation's newest report is
-/// ordered. `credentials` names the fingerprint of each credential the
-/// apply used, by its name, and is left out where the apply used none, so
-/// a report with none is as one made before it
-/// (each-report-names-a-fingerprint-of-each-credential-it-used).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Reported {
-    #[serde(alias = "environment")] // boom: allow environment
-    pub installation: InstallationName,
-    pub component: ComponentName,
-    pub channel: ChannelName,
-    pub version: Version,
-    pub index: Digest,
-    pub runs: Digest,
-    pub converged_at: String,
-    pub at: u64,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub credentials: BTreeMap<CredentialName, Fingerprint>,
-}
-
-impl Reported {
-    /// The report `claim` holds, or `None` for a claim of another kind,
-    /// one whose body is not a report's, or one about another digest than
-    /// the index it reports.
-    pub fn of(claim: &Claim) -> Option<Reported> {
-        if claim.kind != ClaimKind::Report {
-            return None;
-        }
-        let reported: Reported = serde_json::from_value(claim.body.clone()).ok()?;
-        (reported.index == claim.subject).then_some(reported)
-    }
-
-    /// The claim about the index applied, made for `revision`, the
-    /// revision the index names, with no build identity, which a report
-    /// has none of (every-claim-names-its-revision-and-its-build).
-    pub fn claim(&self, revision: Revision) -> Claim {
-        Claim {
-            subject: self.index.clone(),
-            kind: ClaimKind::Report,
-            revision,
-            build: None,
-            body: serde_json::to_value(self).expect("a report is plain data"),
-        }
-    }
+    /// Each key that a policy below the head was read without: the counted
+    /// one of a person's move, the one at the version's judging revision,
+    /// and the one at the revision the move names.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unknown_keys: Vec<UnknownKey>,
 }
 
 /// An answer in the one form every surface renders.
@@ -224,8 +185,10 @@ fn head_of(seams: &Seams, channel_id: &ChannelId) -> SeamResult<Head> {
             format!("head of the chain of {channel_id}"),
         ));
     };
+    let (promotion, revision) = check::move_of(channel_id, envelope)?;
     Ok(Head {
-        promotion: promotion_of(channel_id, envelope)?,
+        promotion,
+        revision,
         before: match before.last() {
             Some(envelope) => Some(promotion_of(channel_id, envelope)?),
             None => None,
@@ -235,9 +198,11 @@ fn head_of(seams: &Seams, channel_id: &ChannelId) -> SeamResult<Head> {
 }
 
 /// The head of a channel's chain, the move an apply runs: its envelope,
-/// its promotion, and the promotion before it in the chain.
+/// its promotion and the revision its claim names, and the promotion
+/// before it in the chain.
 struct Head {
     envelope: Envelope,
+    revision: Revision,
     promotion: Promotion,
     before: Option<Promotion>,
 }
@@ -256,11 +221,17 @@ struct Head {
 /// each version requires and the channel's own
 /// (a-channel-move-is-signed-by-whoever-makes-it,
 /// a-reconciler-verifies-before-every-apply,
-/// a-channel-is-its-component-and-its-name); the target's desired, which
-/// must be that head (a-channel-moves-only-from-the-version-it-is-at),
-/// and its current, where nothing is applied if it answers the head
-/// already; and only then the drive store let go, since the target's apply
-/// may wait on a person
+/// a-channel-is-its-component-and-its-name); the settings that name
+/// outputs read at the revision whose gate judged that version's landing
+/// ([`output_settings`]); the target's desired, which must be that head
+/// (a-channel-moves-only-from-the-version-it-is-at); the address of its
+/// keys' place, as the policy at the landed head gives it, which must be the
+/// one kept where this runs
+/// (a-repository-names-once-where-its-deploys-keys-are); its current,
+/// where nothing is applied if it answers the head already; the file of
+/// each output those settings name found in the version's index, absent
+/// naming the first it lacks; and only then the drive store let go, since
+/// the target's apply may wait on a person
 /// (a-tool-holds-no-store-or-connection-while-it-waits-on-a-person), the
 /// verified version handed to the target, its report read after, and the
 /// report claim made of it, the drive store opened again for it. A refusal at any step before
@@ -353,6 +324,7 @@ fn applying(
                 ),
             )
         })?;
+    let applied_by = declared_installation.applied_by;
     let (Some(table), Some(found)) = (declared_installation.target, found) else {
         unreachable!("the reading answers the installation asked for with its target or refuses it")
     };
@@ -361,7 +333,7 @@ fn applying(
         name: declared_installation.name,
         channel: declared_installation.channel,
         waits: declared_installation.waits,
-        settings: table.settings,
+        settings: table.settings.clone(),
     };
 
     // 3: the chain's head, the target asked nothing where there is
@@ -388,9 +360,14 @@ fn applying(
     // bound channel the version one its bound channel's chain held, for
     // the policy's move and a person's of a channel bound to no other its
     // version's build record, and the version judged
-    // against the claims each version requires and the channel's own, a
-    // claim the move counted counting though its signer has since expired
+    // against the claims each version requires, read at the judging
+    // revision of its landed revision, so an acceptance that lands after
+    // the move stops no apply, and the channel's own at the head; a claim
+    // the move counted counts through its signer's entry at the revision
+    // the move names, though the head lists that signer no longer or
+    // under another key, or its identity has since expired
     // (a-channel-move-is-signed-by-whoever-makes-it,
+    // each-check-of-a-move-works-out-the-acceptance,
     // a-reconciler-verifies-before-every-apply,
     // a-channel-moves-only-from-the-version-it-is-at,
     // a-channel-is-its-component-and-its-name,
@@ -402,7 +379,8 @@ fn applying(
             SeamError::Absent(a) => SeamError::absent(&a.source, format!("{} at {head}", a.what)),
             other => other,
         })?;
-    let (asker, made, waits) = if head_move.promotion.asker == Some(Asker::Person) {
+    let (asker, made, waits, mut unknown_keys) = if head_move.promotion.asker == Some(Asker::Person)
+    {
         let counted = counted::counted(seams, history, &at_head, &installation.channel, &required)?;
         let (asker, made) = counted::signed(
             seams,
@@ -413,63 +391,78 @@ fn applying(
             &head_move.promotion,
             None,
         )?;
-        (asker, made, counted.waits)
+        (asker, made, counted.waits, counted.unknown_keys)
     } else {
         let (asker, made) = check::signed(
-            seams,
+            &seams.signers,
             &listed,
             &required,
             &head_move.envelope,
             &head_move.promotion,
             None,
         )?;
-        (asker, made, None)
+        (asker, made, None, Vec::new())
     };
-    check::ran(&ask.branch, asker, &made)?;
-    check::moves_from(
-        &installation.channel,
-        head_move.before.as_ref(),
-        &head_move.promotion,
-    )?;
-    check::held_by(seams.drive_store.as_ref(), &listed, &index)?;
-    let moved = Moved {
+    let moved = Subject::At(Moved {
         version: version.clone(),
         index: index.clone(),
-    };
-    let judging = check::Judging::read(
+    });
+    let gathered = check::Gathered::of(
         seams,
         history,
         &check::Asked {
             branch: &ask.branch,
             at_head: &at_head,
             component,
-            subject: &Subject::At(moved),
-            counted: &head_move.promotion.policy.claims,
+            subject: &moved,
+            counted: Some(&head_move.promotion.policy),
             at: head_move.promotion.at,
             acted: false,
         },
+    );
+    let counted = check::head(
+        &gathered.checking(),
+        &check::Head {
+            at_head: &at_head,
+            listed: &listed,
+            required: &required,
+            asker,
+            made: &made,
+            promotion: &head_move.promotion,
+            revision: &head_move.revision,
+            before: head_move.before.as_ref(),
+            found: &|| gathered.found(),
+        },
     )?;
-    judging.built_for(seams, &ask.branch, &listed, &required, asker)?;
-    judging
-        .judge(
-            seams,
-            &check::for_cause(
-                &required,
-                head_move.promotion.cause.as_ref(),
-                check::back(head_move.promotion.from.as_ref(), &head_move.promotion.to),
-            ),
-        )?
-        .counted()?;
+    also(&mut unknown_keys, counted.judging.unknown_keys);
     // The store the head's record names, which the version was judged in,
     // its report is attached in and the target reads it in
     // (a-published-version-stays-where-it-was-published).
-    let stored = stored::reopened(seams, &index, &judging.store)?;
+    let judged_in = gathered.found()?.store;
+    let stored = stored::reopened(seams, &index, &judged_in)?;
 
-    // 5: what the target says the installation should run, handed the
+    // 5: the settings that name outputs, as the target says which do,
+    // read at the revision whose gate judged the version's landing, where
+    // it declares the installation with the same target; from here on the
+    // target is handed no other table
+    // (the-policy-is-read-from-a-landed-revision).
+    let handed = output_settings::read(
+        &Revisions {
+            policy: seams.policy.as_ref(),
+            head: &at_head,
+            judging: &gathered.judging()?,
+        },
+        target,
+        installation,
+        &table.profile,
+    )?;
+    let installation = &handed.installation;
+
+    // 6: what the target says the installation should run, handed the
     // head, which it must answer
     // (a-channel-moves-only-from-the-version-it-is-at); and what it
     // runs, where nothing is applied if it runs the head already.
-    let desired = target.desired(&installation, &|| Ok(index.clone()))?;
+    let desired = target.desired(installation, &|| Ok(index.clone()))?;
     if desired != index {
         return Err(SeamError::refused(
             &Source::new(Seam::Target, table.profile.as_str()),
@@ -482,46 +475,63 @@ fn applying(
         ));
     }
 
-    // 6: each credential the target names for the installation, read once
-    // from the installation's own store, before the target's tool starts;
-    // where one is not read, nothing after is asked
-    // (timber-gets-each-credential-through-secretspec,
-    // an-apply-that-cannot-read-its-credential-changes-nothing).
-    let names = target.credentials(&installation)?;
-    let given = match names.as_slice() {
-        [] => Given::none(),
-        names => seams.credentials.read(&installation, names)?,
+    // 7: the credentials the target names for the installation, each read
+    // once, before the target's tool starts; where one is not read, nothing
+    // after is asked
+    // (an-apply-that-cannot-read-its-credential-changes-nothing). A GitHub
+    // release's in a job is the job's own token
+    // (a-github-release-target-runs-gh-with-a-token-read-at-use). Any other
+    // is a key, read from the installation's own place once its address,
+    // which the policy gives at the landed head and at no other revision, is
+    // held to the one kept where this runs
+    // (a-repository-names-once-where-its-deploys-keys-are,
+    // timber-gets-each-credential-through-secretspec).
+    let names = target.credentials(installation)?;
+    let given = if names.is_empty() {
+        Given::none()
+    } else if takes_the_job_token(&table, applied_by.as_ref()) {
+        seams.credentials.job_token(installation, &names)?
+    } else {
+        let place = place::checked(
+            seams,
+            read.secrets.as_ref(),
+            installation,
+            applied_by.as_ref(),
+        )?;
+        seams.credentials.read(installation, &place, &names)?
     };
 
-    let current = target.current(&installation, &given);
+    let current = target.current(installation, &given);
     let already = current.as_ref() == Ok(&index);
 
-    // 7: the version the move checked handed to the target, where it
-    // runs it not already, the drive store let go first, since the
-    // target's apply may wait on a person; its next act opens it again
+    // 8: the version the move checked handed to the target, where it
+    // runs it not already and holds the file of each output the settings
+    // name, the drive store let go first, since the target's apply may
+    // wait on a person; its next act opens it again
     // (a-tool-holds-no-store-or-connection-while-it-waits-on-a-person).
     if !already {
+        handed.held(&gathered.index(&index)?, &judged_in)?;
         let verified = Verified::new(
             index.clone(),
             version.clone(),
             tag(component, &version),
-            judging.store.clone(),
+            judged_in,
         );
         seams.drive_store.let_go();
-        target.apply(&installation, &verified, &given)?;
+        target.apply(installation, &verified, &given)?;
     }
 
-    // 8: what the target reports the installation runs after, and the
+    // 9: what the target reports the installation runs after, and the
     // report claim the host makes of it
     // (timber-signs-only-what-its-own-party-observed).
-    let running = target.report(&installation, &given);
+    let running = target.report(installation, &given);
     let reported = reported(
         seams,
         &Converged {
             history,
             at_head: &at_head,
             component,
-            installation: &installation,
+            installation,
             profile: table.profile.as_str(),
             version: &version,
             index: &index,
@@ -554,6 +564,7 @@ fn applying(
         report,
         uncounted,
         waits,
+        unknown_keys,
     })
 }
 
@@ -570,7 +581,7 @@ struct Converged<'a> {
     /// The store the index's record names, its report attached there.
     store: &'a dyn Store,
     already: bool,
-    /// The fingerprint of each credential the apply handed its target.
+    /// The fingerprint of each key the apply handed its target.
     credentials: BTreeMap<CredentialName, Fingerprint>,
 }
 
@@ -642,7 +653,11 @@ fn reported(
     // none is made twice (timber-records-a-report-before-it-attaches-it).
     if c.already {
         let reporters = reporters(seams, c.at_head)?;
-        let reports = acted_reports(seams.drive_store.as_ref(), installation, &c.component.name)?;
+        let reports = acted_reports(
+            &Chained(seams.drive_store.as_ref()),
+            installation,
+            &c.component.name,
+        )?;
         match newest_of(seams, &reporters, &reports) {
             Ok(counted) if counted.newest.report.index == *c.index => {
                 let kept = reports
@@ -742,61 +757,4 @@ fn tagged(c: &Converged<'_>) -> SeamResult<Revision> {
                 format!("tag {tag} reached from {}", c.at_head.revision()),
             )
         })
-}
-
-#[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::*;
-
-    fn index() -> Digest {
-        Digest::of(b"index")
-    }
-
-    /// A report's body as a host signed it, naming its installation under
-    /// `key`.
-    fn body(key: &str) -> serde_json::Value {
-        let mut body = json!({
-            "component": "lib",
-            "channel": "stable",
-            "version": "1.3.0",
-            "index": index(),
-            "runs": Digest::of(b"runs"),
-            "converged_at": "2026-12-10T09:00:00Z",
-            "at": 1_700_000_000,
-        });
-        body[key] = json!("srv");
-        body
-    }
-
-    fn report_of(body: serde_json::Value) -> Claim {
-        Claim {
-            subject: index(),
-            kind: ClaimKind::Report,
-            revision: Revision::new("4f2a9c1"),
-            build: None,
-            body,
-        }
-    }
-
-    // Requirement: A report signed under the key of before reads as made
-    #[test]
-    fn reported_of_a_body_of_before_names_its_installation() {
-        let before = report_of(body("environment")); // boom: allow environment
-        let reported = Reported::of(&before).expect("a report of before reads as made");
-        assert_eq!(reported.installation, InstallationName::new("srv"));
-        assert_eq!(
-            Reported::of(&report_of(body("installation"))),
-            Some(reported)
-        );
-    }
-
-    #[test]
-    fn reported_writes_installation() {
-        let reported = Reported::of(&report_of(body("installation"))).unwrap();
-        let written = reported.claim(Revision::new("4f2a9c1")).body;
-        assert_eq!(written["installation"], "srv", "{written}");
-        assert!(written.get("environment").is_none(), "{written}"); // boom: allow environment
-    }
 }

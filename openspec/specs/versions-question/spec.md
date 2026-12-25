@@ -21,7 +21,7 @@ Its `hello` SHALL name protocol 8 or later.
 #### Scenario: A drive asked about
 
 - **WHEN** a tool connects to the socket, reads the `hello`, and writes `{"question":"versions","drive":"d1"}`
-- **THEN** the `hello` names protocol 8, and one line answers with each repository of `d1`
+- **THEN** the `hello` names protocol 8 or later, and one line answers with each repository of `d1`
 
 #### Scenario: A command's ask on the same connection
 
@@ -375,12 +375,13 @@ read again for the same repository and drive while the process runs.
 
 ### Requirement: The answer grows within its protocol
 
-Each version's `breaking` SHALL come in the answer of protocol 8, whose
-`hello` keeps its number, and every field that the answer had SHALL keep
-its name and its form. An answer from a process that does not give
-`breaking` yet has no such field, which says nothing of a break.
+Each version's `breaking` SHALL come in the answer of protocol 8 or
+later. It came in with protocol 8 and moved no number, and every field
+that the answer had SHALL keep its name and its form. An answer from a
+process that does not give `breaking` yet has no such field, which says
+nothing of a break.
 
 #### Scenario: A tool that knows only the earlier fields
 
 - **WHEN** a tool that reads the fields it knows and passes over others asks a drive's versions
-- **THEN** the `hello` names protocol 8, and each earlier field reads as before beside `breaking`
+- **THEN** the `hello` names protocol 8 or later, and each earlier field reads as before beside `breaking`

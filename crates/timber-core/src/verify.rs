@@ -13,15 +13,15 @@
 
 use serde::{Serialize, Serializer};
 use timber_seams::{
-    Artifact, Audience, Branch, Check, Claim, ClaimKind, Component, ComponentName, Declarations,
-    Digest, Envelope, Held, InstallationName, Made, Manifest, NamedSigner, Required, Revision,
-    Seam, SeamError, SeamResult, Seams, SignerId, Source, Store, Version, Why,
+    Artifact, Asker, Audience, Branch, Claim, ClaimKind, Component, ComponentName, Declarations,
+    DeclaredChannel, Digest, Envelope, Held, Manifest, Promotion, Revision, Seam, SeamError,
+    SeamResult, Seams, Source, Store, UnknownKey, Version,
 };
 
 use crate::promotion::listed;
-use crate::stored;
 use crate::{
-    answer_json, declared, policy_at, History, Landed, Provenance, Reported, BOUND, LOCAL, NOTES,
+    also, answer_json, as_of, channels_at, check, counted, declared, landed, merged, stored, tell,
+    At, History, Landed, Names, Provenance, SignerEntries, Told, BOUND, LOCAL, NOTES,
 };
 
 /// What verify is asked: the version, of the one component named or the
@@ -42,9 +42,14 @@ pub struct Verified {
     pub component: ComponentName,
     pub version: Version,
     pub tag: String,
-    /// The revision the version's tag names, the policy read at it
-    /// (the-policy-is-read-from-a-landed-revision).
+    /// The revision the version's tag names.
     pub revision: Revision,
+    /// The revision the audience's policy was read at: the judging
+    /// revision of the version's landed one, or, for a channel, the
+    /// branch's landed head
+    /// (each-check-of-a-move-works-out-the-acceptance,
+    /// the-policy-is-read-from-a-landed-revision).
+    pub policy_at: Revision,
     /// The digest the version's name resolved to
     /// (every-act-resolves-a-name-to-a-digest-first).
     pub index: Digest,
@@ -56,6 +61,13 @@ pub struct Verified {
     /// (a-versions-notes-are-rendered-by-the-version-rules-tool).
     #[serde(serialize_with = "notes_json", skip_serializing_if = "Option::is_none")]
     pub notes: Option<SeamResult<VerifiedNotes>>,
+    /// Each key that timber does not know and that a policy below the
+    /// branch's head was read without: at the judging revision, at the
+    /// revision of a move that counted a claim, or the counted policy of a
+    /// person's move
+    /// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unknown_keys: Vec<UnknownKey>,
 }
 
 /// A version's notes as verify shows them: the digest of their artifact,
@@ -74,29 +86,6 @@ fn notes_json<S: Serializer>(
     notes.as_ref().map(answer_json).serialize(serializer)
 }
 
-/// One attestation told: the digest it is attached to, its envelope's
-/// digest, its kind and check where timber reads them, and for a report
-/// the installation it reports, which named signer made it and whether
-/// that identity has expired
-/// (a-lapsed-signers-signature-is-made-and-expired), whether it counts
-/// (a-claim-counts-only-through-a-signer-the-policy-names), the signers
-/// it was checked against, and the provenance it was carried in, for a
-/// verdict carried (timber-signs-only-what-its-own-party-observed).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct Told {
-    pub on: Digest,
-    pub envelope: Digest,
-    pub kind: Option<ClaimKind>,
-    pub check: Option<Check>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub installation: Option<InstallationName>,
-    pub made_by: Option<SignerId>,
-    pub expired: bool,
-    pub counts: bool,
-    pub checked: Vec<SignerId>,
-    pub carried_in: Option<Digest>,
-}
-
 fn local() -> Source {
     Source::history(LOCAL)
 }
@@ -104,8 +93,13 @@ fn local() -> Source {
 /// The version `ask` names, its index taken from its record and read in
 /// the store the record names, or resolved in the bound store where no
 /// record names it, each attestation on
-/// it told by the signer that made it under the policy at the version's
-/// own landed revision (the-policy-is-read-from-a-landed-revision,
+/// it told by the signer that made it under the audience's policy: a
+/// channel's as the branch's landed head holds it, and any other as the
+/// judging revision of the version's landed one does, as each check of a
+/// move reads them. Each claim's signer is told by its entry at the head,
+/// or, for a claim that a move of the version counted, at the revision that
+/// move names ([`counted_entries`]) (each-check-of-a-move-works-out-the-acceptance,
+/// the-policy-is-read-from-a-landed-revision,
 /// every-act-resolves-a-name-to-a-digest-first,
 /// a-lapsed-signers-signature-is-made-and-expired,
 /// a-claim-counts-only-through-a-signer-the-policy-names).
@@ -113,7 +107,7 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> SeamResult<V
     // The component, as the branch's head declares it.
     let head = history.head(&ask.branch)?;
     let at_head = Landed::check(seams.landing.as_ref(), &ask.branch, &head)?;
-    let declared = declared(seams, &at_head)?;
+    let declared = declared(seams.policy.as_ref(), &at_head)?;
     let component = chosen(&declared, ask.component.as_ref(), &head)?;
     let tag = format!("{}{}", component.prefix, ask.version);
 
@@ -126,7 +120,7 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> SeamResult<V
     let store = stored.store();
     let index = stored.index.clone();
 
-    // The tag's revision, landed, and the policy at it
+    // The tag's revision, landed
     // (the-policy-is-read-from-a-landed-revision).
     let revision = history
         .tags(&at_head, &component.prefix)?
@@ -135,25 +129,50 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> SeamResult<V
         .map(|t| t.revision)
         .ok_or_else(|| SeamError::absent(&local(), format!("tag {tag} reached from {head}")))?;
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &revision)?;
-    // A channel asked by its name alone is the version's component's, as
-    // the policy at the revision lists it
-    // (a-channel-is-its-component-and-its-name).
-    let audience = match &ask.audience {
-        Audience::Channel(asked) => {
-            Audience::Channel(listed(seams, &landed, &asked.name, &component.name)?.channel)
-        }
-        other => other.clone(),
+    // The audience's policy: a channel's at the head, a channel asked by its
+    // name alone being the version's component's as the head lists it, and
+    // any other's at the judging revision
+    // (each-check-of-a-move-works-out-the-acceptance,
+    // a-channel-is-its-component-and-its-name).
+    let judging = landed.judging();
+    let (audience, read_at): (Audience, &dyn At) = match &ask.audience {
+        Audience::Channel(asked) => (
+            Audience::Channel(listed(seams, &at_head, &asked.name, &component.name)?.channel),
+            &at_head,
+        ),
+        other => (other.clone(), &judging),
     };
+    let policy_at = read_at.revision().clone();
+    let policy = as_of(seams.policy.as_ref(), &head, &policy_at);
     let required =
-        policy_at(seams.policy.as_ref(), &landed, &audience).map_err(|not| match not {
+        landed::policy_at(policy.as_ref(), read_at, &audience).map_err(|not| match not {
             SeamError::Absent(a) => {
-                SeamError::absent(&a.source, format!("{} at {revision}", a.what))
+                SeamError::absent(&a.source, format!("{} at {policy_at}", a.what))
             }
             other => other,
         })?;
+    let mut unknown_keys = if policy_at == head {
+        Vec::new()
+    } else {
+        policy.unknown_keys(&policy_at)?
+    };
 
-    // The signers it names, one each, with all it lets each claim.
+    // The signers it names, one each, with all it lets each claim, and the
+    // entry each claim is told by.
     let signers = merged(&required);
+    let names = Names {
+        signers: &signers,
+        read_at: &policy_at,
+    };
+    let (entries, left_out) = counted_entries(
+        seams,
+        history,
+        &at_head,
+        &component.name,
+        &index,
+        &policy_at,
+    )?;
+    also(&mut unknown_keys, left_out);
 
     // The index and each artifact, each attestation told.
     let Held::Manifest(Manifest::Index(meta)) = store.read(&index)? else {
@@ -170,8 +189,8 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> SeamResult<V
         for envelope in store.claims_of(&subject)? {
             let claim = Claim::from_envelope(&envelope);
             let told = tell(
-                seams,
-                &signers,
+                &seams.signers,
+                &entries.of(names, &envelope),
                 &subject,
                 &envelope,
                 claim.as_ref().map(|c| c.kind),
@@ -185,8 +204,8 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> SeamResult<V
             };
             for carried in &provenance.carried {
                 claims.push(tell(
-                    seams,
-                    &signers,
+                    &seams.signers,
+                    &entries.of(names, &carried.envelope),
                     &subject,
                     &carried.envelope,
                     Some(ClaimKind::Verdict),
@@ -209,12 +228,129 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> SeamResult<V
         version: ask.version.clone(),
         tag,
         revision,
+        policy_at,
         index,
         artifacts: meta.artifacts().to_vec(),
         audience,
         claims,
         notes,
+        unknown_keys,
     })
+}
+
+/// The entries that verify tells each claim of the version at `index` by:
+/// the head's, and those at the revision named by each move to it of a
+/// channel the head lists for `component`, for the claims that move
+/// counted, the newest move first and then the head's order of channels.
+/// `read_at` is the revision the audience's policy was read at. A move is
+/// taken only where it counts as an apply tells it ([`counts`]) and the
+/// branch landed the revision it names; any other is passed over, since a
+/// chain can hold a forged one (offering-is-never-trusting). A chain that
+/// the drive store answers as last read serves, since verify moves nothing;
+/// one it cannot read ends verify unreadable
+/// (each-check-of-a-move-works-out-the-acceptance,
+/// a-read-of-what-timber-holds-reaches-no-signer-and-no-target). Beside
+/// them, each key that a policy below the head was read without.
+fn counted_entries(
+    seams: &Seams,
+    history: &History,
+    at_head: &Landed,
+    component: &ComponentName,
+    index: &Digest,
+    read_at: &Revision,
+) -> SeamResult<(SignerEntries, Vec<UnknownKey>)> {
+    let policy = seams.policy.as_ref();
+    let mut entries = SignerEntries::at_head(policy, at_head.revision(), read_at)?;
+    let mut counting: Vec<(Promotion, Landed)> = Vec::new();
+    let mut unknown_keys = Vec::new();
+    // The last given that counted a claim says its entry, so the channels
+    // are taken from the last, and the moves sorted by their moment after.
+    for channel in channels_at(policy, at_head)?.iter().rev() {
+        if channel.channel.component_name() != *component {
+            continue;
+        }
+        let chain = match seams.drive_store.chain(&channel.channel) {
+            Ok(chain) => chain.claims,
+            Err(SeamError::Absent(_)) => continue,
+            Err(not) => return Err(not),
+        };
+        for envelope in &chain {
+            let Ok(promotion) = check::promotion_of(&channel.channel, envelope) else {
+                continue;
+            };
+            if promotion.to.index != *index || promotion.policy.claims.is_empty() {
+                continue;
+            }
+            let landed = match counts(seams, history, at_head, channel, envelope, &promotion) {
+                Ok(left_out) => {
+                    also(&mut unknown_keys, left_out);
+                    Landed::check(
+                        seams.landing.as_ref(),
+                        at_head.branch(),
+                        &promotion.policy.revision,
+                    )
+                }
+                Err(not) => Err(not),
+            };
+            match landed {
+                Ok(landed) => counting.push((promotion, landed)),
+                Err(SeamError::Refused(_)) => continue,
+                Err(not) => return Err(not),
+            }
+        }
+    }
+    counting.sort_by_key(|(promotion, _)| promotion.at);
+    for (promotion, landed) in &counting {
+        entries.counted_by(policy, landed, &promotion.policy.claims)?;
+    }
+    also(&mut unknown_keys, entries.unknown_keys().to_vec());
+    Ok((entries, unknown_keys))
+}
+
+/// Whether `envelope`, a move of `channel` holding `promotion`, counts by
+/// its signature as an apply tells it: made by one the channel's policy at
+/// the head names for its kind, a person's by a counted approver, and in
+/// the run its kind asks; refused as the check of it refuses otherwise. The
+/// signed policies serve as last read, as `timber policy` reads them, and
+/// each key that the counted policy was read without is the answer
+/// (a-channel-move-is-signed-by-whoever-makes-it,
+/// a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+fn counts(
+    seams: &Seams,
+    history: &History,
+    at_head: &Landed,
+    channel: &DeclaredChannel,
+    envelope: &Envelope,
+    promotion: &Promotion,
+) -> SeamResult<Vec<UnknownKey>> {
+    let of = Audience::Channel(channel.channel.clone());
+    let required = landed::policy_at(seams.policy.as_ref(), at_head, &of)?;
+    let (asker, made, unknown_keys) = if promotion.asker == Some(Asker::Person) {
+        let approvers = counted::counted_from(
+            seams,
+            history,
+            at_head,
+            &channel.channel,
+            &required,
+            &|| counted::signed_policies(seams).map(|held| held.signed),
+        )?;
+        let (asker, made) = counted::signed(
+            seams, &approvers, channel, &required, envelope, promotion, None,
+        )?;
+        (asker, made, approvers.unknown_keys)
+    } else {
+        let (asker, made) = check::signed(
+            &seams.signers,
+            channel,
+            &required,
+            envelope,
+            promotion,
+            None,
+        )?;
+        (asker, made, Vec::new())
+    };
+    check::ran(at_head.branch(), asker, &made)?;
+    Ok(unknown_keys)
 }
 
 /// The notes whose artifact is `digest`, its one layer read from `read`,
@@ -251,173 +387,12 @@ fn notes_at(read: &dyn Store, digest: &Digest) -> SeamResult<VerifiedNotes> {
     })
 }
 
-/// The signers `required` names, one each, with all it lets each claim
-/// across the claims it requires
-/// (a-claim-counts-only-through-a-signer-the-policy-names). A
-/// promotion's judgment tells by them too.
-pub(crate) fn merged(required: &Required) -> Vec<NamedSigner> {
-    let mut signers: Vec<NamedSigner> = Vec::new();
-    for named in required.claims().iter().flat_map(|c| &c.signers) {
-        match signers.iter_mut().find(|s| s.id == named.id) {
-            Some(held) => {
-                for kind in &named.kinds {
-                    if !held.kinds.contains(kind) {
-                        held.kinds.push(*kind);
-                    }
-                }
-                for check in &named.checks {
-                    if !held.checks.contains(check) {
-                        held.checks.push(check.clone());
-                    }
-                }
-            }
-            None => signers.push(named.clone()),
-        }
-    }
-    signers
-}
-
-/// The component `named`, or the only one `declared` holds at `head`;
-/// absent naming it where none is so named, and refused
-/// [`Why::WhichComponent`] where several are declared and none named
-/// (a-version-belongs-to-a-declared-component).
+/// The component `named`, or the only one `declared` holds at `head`, as
+/// [`landed::chosen`] finds it.
 pub(crate) fn chosen<'d>(
     declared: &'d Declarations,
     named: Option<&ComponentName>,
     head: &Revision,
 ) -> SeamResult<&'d Component> {
-    match named {
-        Some(name) => declared
-            .components
-            .iter()
-            .find(|c| c.name == *name)
-            .ok_or_else(|| {
-                SeamError::absent(
-                    &local(),
-                    format!("component {name} in the policy at {head}"),
-                )
-            }),
-        None => match declared.components.as_slice() {
-            [one] => Ok(one),
-            several => Err(SeamError::refused(
-                &local(),
-                Why::WhichComponent {
-                    declared: several.iter().map(|c| c.name.clone()).collect(),
-                },
-                None,
-            )),
-        },
-    }
-}
-
-/// Which of `signers` made `envelope`, asked of each bound signer in turn
-/// until one says; none saying is no named signer, and one that cannot be
-/// read ends the verify unreadable
-/// (absent-refused-and-unreadable-are-three-answers). Before any is asked,
-/// each of `signers` must be read by some bound signer profile: the first
-/// listing that none reads ends it unreadable, naming the listing and its
-/// signer, and nothing is told
-/// (`a-listed-signer-that-cannot-be-read-is-unreadable`). For a report, the
-/// installation it reports of `on`. It counts only when its maker may claim
-/// its kind, and for a verdict its check
-/// (a-claim-counts-only-through-a-signer-the-policy-names), and for a
-/// report the installation and component its body names, where its maker
-/// names installations
-/// (a-report-signer-that-names-installations-counts-only-for-them); an
-/// acceptance never counts, timber signing none
-/// (timber-signs-under-the-public-catalogue-of-claim-kinds); an expired
-/// maker is reported beside and still counts
-/// (a-lapsed-signers-signature-is-made-and-expired). Every check of a move
-/// tells by it too.
-pub(crate) fn tell(
-    seams: &Seams,
-    signers: &[NamedSigner],
-    on: &Digest,
-    envelope: &Envelope,
-    kind: Option<ClaimKind>,
-    check: Option<Check>,
-    carried_in: Option<Digest>,
-) -> SeamResult<Told> {
-    Ok(tell_run(seams, signers, on, envelope, kind, check, carried_in)?.0)
-}
-
-/// What [`tell`] tells, with what the signer seam told of the envelope's
-/// signature, none where no signer says it made it: the run of a CI job it
-/// was made in, none where it tells none
-/// (a-channel-move-is-signed-by-whoever-makes-it), and the member it was
-/// made by, none where it is no member's
-/// (a-yes-that-moves-a-channel-is-the-members-signed-ask).
-pub(crate) fn tell_run(
-    seams: &Seams,
-    signers: &[NamedSigner],
-    on: &Digest,
-    envelope: &Envelope,
-    kind: Option<ClaimKind>,
-    check: Option<Check>,
-    carried_in: Option<Digest>,
-) -> SeamResult<(Told, Option<Made>)> {
-    if let Some(unread) = signers
-        .iter()
-        .find(|listing| !seams.signers.iter().any(|s| s.reads(listing)))
-    {
-        return Err(SeamError::unreadable(
-            &Source::new(Seam::Signer, BOUND),
-            format!(
-                "the listing {} of the signer {}",
-                unread.verified_by, unread.id
-            ),
-            Some("no signer profile this host binds reads it".into()),
-        ));
-    }
-    let mut made = None;
-    for signer in &seams.signers {
-        match signer.verify(envelope, signers) {
-            Ok(m) => {
-                made = Some(m);
-                break;
-            }
-            Err(SeamError::Refused(_)) => continue,
-            Err(not) => return Err(not),
-        }
-    }
-    // What a report reports of `on`, none where its body is no report's of
-    // it; a maker that names installations counts for no such body.
-    let reported = match kind {
-        Some(ClaimKind::Report) => Claim::from_envelope(envelope)
-            .as_ref()
-            .and_then(Reported::of)
-            .filter(|r| r.index == *on),
-        _ => None,
-    };
-    let counts = kind != Some(ClaimKind::Acceptance)
-        && made.as_ref().is_some_and(|m| {
-            signers.iter().any(|s| {
-                s.id == m.signer
-                    && kind.is_some_and(|k| s.kinds.contains(&k))
-                    && (kind != Some(ClaimKind::Verdict)
-                        || check.as_ref().is_some_and(|c| s.checks.contains(c)))
-                    && (kind != Some(ClaimKind::Report)
-                        || s.installations.is_none()
-                        || reported
-                            .as_ref()
-                            .is_some_and(|r| s.may_report(&r.component, &r.installation)))
-            })
-        });
-    Ok((
-        Told {
-            on: on.clone(),
-            envelope: envelope.digest(),
-            kind,
-            check,
-            // A report names the installation it reports, as a verdict its
-            // check.
-            installation: reported.map(|r| r.installation),
-            expired: made.as_ref().is_some_and(|m| m.expired),
-            made_by: made.as_ref().map(|m| m.signer.clone()),
-            counts,
-            checked: signers.iter().map(|s| s.id.clone()).collect(),
-            carried_in,
-        },
-        made,
-    ))
+    landed::chosen(&local(), declared, named, head)
 }

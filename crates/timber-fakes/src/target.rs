@@ -1,8 +1,8 @@
 //! The fake target: a target that is pushed to, answering desired with
 //! the head the core hands it; per installation, what it runs or that it
 //! cannot be read; whether it holds a marker of what it applied; and the
-//! settings keys it reads and the credentials it answers an installation
-//! names, as a test scripts it, and the names of the credentials it is
+//! settings keys it reads, which of them name outputs, and the credentials
+//! it answers an installation names, as a test scripts it, and the names of the credentials it is
 //! handed, never a value (timber-keeps-no-credential). Beside it, the fake
 //! maker of targets from definitions, answering each adapter's name with
 //! the fake target or the words a test sets (timber-meets-each-system-through-an-adapter).
@@ -11,8 +11,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{json, Value};
 use timber_seams::{
-    Adapters, CredentialName, Digest, Given, Head, Installation, InstallationName, Running, Seam,
-    SeamError, SeamResult, Secret, Source, Target, TargetProfile, Verified,
+    Adapters, CredentialName, Digest, Given, Head, Installation, InstallationName, OutputName,
+    OutputSetting, Running, Seam, SeamError, SeamResult, Secret, Source, Target, TargetProfile,
+    Verified,
 };
 
 use crate::Fake;
@@ -25,6 +26,7 @@ pub enum TargetOp {
     Apply,
     Report,
     Credentials,
+    Outputs,
 }
 
 /// What the fake target says of current and report once it holds no
@@ -32,14 +34,16 @@ pub enum TargetOp {
 pub const NO_MARKER: &str = "the fake target holds no marker of what it applied";
 
 /// What each installation runs, whether it can be read, whether the
-/// target holds a marker, the settings keys it reads, the credentials
-/// each installation names, and the time an apply stamps.
+/// target holds a marker, the settings keys it reads, those that name
+/// outputs and whether each is required, the credentials each installation
+/// names, and the time an apply stamps.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TargetState {
     running: BTreeMap<InstallationName, Running>,
     unreadable: BTreeMap<InstallationName, String>,
     marker: bool,
     reads: Option<BTreeSet<String>>,
+    outputs: BTreeMap<String, bool>,
     credentials: BTreeMap<InstallationName, BTreeSet<CredentialName>>,
     now: String,
     handed: BTreeMap<CredentialName, Secret>,
@@ -65,6 +69,7 @@ impl FakeTarget {
                 unreadable: BTreeMap::new(),
                 marker: true,
                 reads: None,
+                outputs: BTreeMap::new(),
                 credentials: BTreeMap::new(),
                 now: "2026-01-01T00:00:00Z".into(),
                 handed: BTreeMap::new(),
@@ -97,6 +102,13 @@ impl FakeTarget {
     /// (timber-keeps-no-credential).
     pub fn reads<K: Into<String>>(&self, keys: impl IntoIterator<Item = K>) {
         self.state().reads = Some(keys.into_iter().map(Into::into).collect());
+    }
+
+    /// From now the setting `key` names outputs, one as a string or a list
+    /// of them, `required` where an installation must give it. The target
+    /// answers what the settings it is handed name.
+    pub fn names_outputs(&self, key: impl Into<String>, required: bool) {
+        self.state().outputs.insert(key.into(), required);
     }
 
     /// An apply from now converges at `when`, an RFC 3339 time.
@@ -158,6 +170,47 @@ impl TargetState {
                 Some(format!("the fake target reads no setting {key}")),
             )),
         }
+    }
+
+    /// Each setting a test said names outputs, with those
+    /// `installation`'s settings give it, in order by key: a required one
+    /// left out unreadable naming it, as one of another form is, and
+    /// another left out not among them.
+    fn outputs(
+        &self,
+        installation: &Installation,
+        source: &Source,
+    ) -> SeamResult<Vec<OutputSetting>> {
+        let mut answered = Vec::new();
+        for (key, required) in &self.outputs {
+            let unreadable = |said: String| {
+                SeamError::unreadable(
+                    source,
+                    format!("setting {key} of {}", installation.name),
+                    Some(said),
+                )
+            };
+            let names = match installation.settings.get(key) {
+                None if *required => {
+                    return Err(unreadable(format!("the fake target requires {key}")))
+                }
+                None => continue,
+                Some(Value::String(one)) => Some(vec![OutputName::new(one)]),
+                Some(Value::Array(items)) => items
+                    .iter()
+                    .map(|item| item.as_str().map(OutputName::new))
+                    .collect(),
+                Some(_) => None,
+            };
+            answered.push(OutputSetting {
+                key: key.clone(),
+                required: *required,
+                names: names.ok_or_else(|| {
+                    unreadable(format!("{key} is no output's name and no list of them"))
+                })?,
+            });
+        }
+        Ok(answered)
     }
 
     fn running(&self, installation: &Installation, source: &Source) -> SeamResult<&Running> {
@@ -256,6 +309,18 @@ impl Target for FakeTarget {
                 .unwrap_or_default())
         })
     }
+
+    /// The settings a test said name outputs, as the settings handed give
+    /// them, after the settings check the other operations make; none
+    /// where it said of none.
+    fn outputs(&self, installation: &Installation) -> SeamResult<Vec<OutputSetting>> {
+        let given = json!({ "installation": installation });
+        let what = format!("the outputs the settings of {} name", installation.name);
+        self.ask(TargetOp::Outputs, given, what, |s, source| {
+            s.settings(installation, source)?;
+            s.outputs(installation, source)
+        })
+    }
 }
 
 /// The fake maker's one operation.
@@ -346,5 +411,63 @@ impl Adapters for FakeAdapters {
         Ok(Box::new(
             made.expect("a name the maker answered is one a test set"),
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use timber_seams::{ChannelId, ChannelName};
+
+    use super::*;
+
+    fn docs(settings: Value) -> Installation {
+        Installation {
+            name: InstallationName::new("docs"),
+            channel: ChannelId::new(None, ChannelName::new("stable")),
+            waits: false,
+            settings,
+        }
+    }
+
+    fn setting(key: &str, required: bool, names: &[&str]) -> OutputSetting {
+        OutputSetting {
+            key: key.into(),
+            required,
+            names: names.iter().map(|n| OutputName::new(*n)).collect(),
+        }
+    }
+
+    #[test]
+    fn the_output_settings_a_test_sets_are_answered_in_order() {
+        let target = FakeTarget::new();
+        target.names_outputs("files", true);
+        target.names_outputs("archive", false);
+        target.names_outputs("lists", false);
+        let docs = docs(json!({ "files": ["a", "b"], "archive": "c", "folder": "site" }));
+        assert_eq!(
+            target.outputs(&docs),
+            Ok(vec![
+                setting("archive", false, &["c"]),
+                setting("files", true, &["a", "b"]),
+            ])
+        );
+        let ops: Vec<TargetOp> = target.calls().into_iter().map(|c| c.op).collect();
+        assert_eq!(ops, [TargetOp::Outputs]);
+    }
+
+    #[test]
+    fn a_required_output_setting_left_out_is_unreadable() {
+        let target = FakeTarget::new();
+        target.names_outputs("files", true);
+        match target.outputs(&docs(json!({}))) {
+            Err(SeamError::Unreadable(u)) => assert_eq!(u.what, "setting files of docs"),
+            other => panic!("answered {other:?}, not unreadable"),
+        }
+    }
+
+    #[test]
+    fn no_output_setting_is_answered_where_none_is_set() {
+        let target = FakeTarget::new();
+        assert_eq!(target.outputs(&docs(json!({ "files": ["a"] }))), Ok(vec![]));
     }
 }

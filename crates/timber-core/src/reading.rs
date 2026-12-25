@@ -20,10 +20,11 @@ use std::collections::BTreeMap;
 use timber_seams::{
     ActionCommit, Adapters, Audience, ChannelId, ComponentName, Declarations, DeclaredInstallation,
     Installation, InstallationName, Policy, Required, Revision, Seam, SeamError, SeamResult, Seams,
-    Source, Target, TargetProfile, TargetTable,
+    Secrets, Source, Target, TargetProfile, TargetTable,
 };
 
-use crate::BOUND;
+use crate::actions::takes_the_job_token;
+use crate::{place, BOUND};
 
 /// What a policy states of each part an apply reads, each the policy
 /// seam's answer or why it gave none. No part is optional, so whoever
@@ -39,6 +40,9 @@ pub struct Stated {
     /// each, in the installations' order.
     pub channels: Vec<SeamResult<Required>>,
     pub action: SeamResult<Option<ActionCommit>>,
+    /// Where the repository's keys are, none where the policy writes no
+    /// `[secrets]`.
+    pub secrets: SeamResult<Option<Secrets>>,
 }
 
 impl Stated {
@@ -54,6 +58,7 @@ impl Stated {
                 .map(|channel| policy.policy_for(revision, &Audience::Channel(channel)))
                 .collect(),
             action: policy.workflow_action(revision),
+            secrets: policy.secrets(revision),
             installations,
         }
     }
@@ -155,10 +160,11 @@ impl<'a> Targets<'a> {
     }
 }
 
-/// A policy in which the reading refused nothing: its declarations, and
-/// each installation it declares with its target.
+/// A policy in which the reading refused nothing: its declarations, where
+/// its keys are, and each installation it declares with its target.
 pub struct Reading<'a> {
     pub declarations: Declarations,
+    pub secrets: Option<Secrets>,
     pub installations: Vec<ReadInstallation<'a>>,
 }
 
@@ -173,9 +179,10 @@ pub struct ReadInstallation<'a> {
 /// What `stated` declares, or each part of it that is refused, once each,
 /// in this order: the declarations; the channels and installations; the
 /// claims of acceptance, and then of each channel followed, one the policy
-/// writes none for passed over; the workflow's action; and each
-/// installation's target, in the installations' order. A part refused
-/// hides no other.
+/// writes none for passed over; the workflow's action; where the keys are;
+/// and each installation's target, in the installations' order, and that it
+/// reads a key where the policy says nothing of where the keys are. A part
+/// refused hides no other.
 ///
 /// An installation that names no target is absent naming its target where
 /// it names what runs its apply, or is the one asked for, and otherwise
@@ -185,6 +192,14 @@ pub struct ReadInstallation<'a> {
 /// is passed over, since the host that applies it may define the adapter;
 /// with none, it is absent naming the adapter, since what cannot be judged
 /// does not pass (a-gate-check-fails-what-it-cannot-read).
+///
+/// An installation whose target names a key, a credential that is not its
+/// job's own token, is refused where the policy holds no `[secrets]`
+/// (a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42): with
+/// `asked`, the one asked for alone, since another's keys are none of that
+/// apply's, and with none, each, whatever runs it. It is read of the
+/// policy alone: the address kept where an apply runs is that apply's to
+/// ask.
 pub fn reading<'a>(
     stated: Stated,
     targets: Targets<'a>,
@@ -199,21 +214,34 @@ pub fn reading<'a>(
         }
     }
     refused.or(stated.action);
+    let secrets = refused.or(stated.secrets);
+    let names_no_store = matches!(secrets, Some(None));
     let installations = installations
         .into_iter()
         .flatten()
         .map(|declared| {
             let is_asked = asked.is_some_and(|asked| asked.is(&declared));
             let another = asked.is_some() && !is_asked;
-            let target = refused
+            let found = refused
                 .or(target(&declared, targets, is_asked, another))
                 .flatten();
-            ReadInstallation { declared, target }
+            if names_no_store && !another && found.as_ref().is_some_and(|f| f.reads_a_key) {
+                refused.or::<()>(Err(place::no_store(
+                    &declared.channel,
+                    &declared.name,
+                    declared.applied_by.as_ref(),
+                )));
+            }
+            ReadInstallation {
+                declared,
+                target: found.map(|f| f.target),
+            }
         })
         .collect();
     match declarations {
         Some(declarations) if refused.0.is_empty() => Ok(Reading {
             declarations,
+            secrets: secrets.flatten(),
             installations,
         }),
         _ => Err(refused.0),
@@ -239,6 +267,13 @@ impl Refused {
     }
 }
 
+/// An installation's target, and whether a credential that its settings
+/// name is a key, and not its job's own token.
+struct Found<'a> {
+    target: FoundTarget<'a>,
+    reads_a_key: bool,
+}
+
 /// The target of `declared`, its settings read, as [`reading`] says:
 /// `is_asked` where it is the one an apply asks for, and `another` where
 /// an apply asks for another.
@@ -247,7 +282,7 @@ fn target<'a>(
     targets: Targets<'a>,
     is_asked: bool,
     another: bool,
-) -> SeamResult<Option<FoundTarget<'a>>> {
+) -> SeamResult<Option<Found<'a>>> {
     let Some(table) = &declared.target else {
         if is_asked || declared.applied_by.is_some() {
             return Err(SeamError::absent(
@@ -264,12 +299,16 @@ fn target<'a>(
     if another && targets.lacks(table) {
         return Ok(None);
     }
-    let found = targets.of(table)?;
-    found.target().credentials(&Installation {
+    let target = targets.of(table)?;
+    let credentials = target.target().credentials(&Installation {
         name: declared.name.clone(),
         channel: declared.channel.clone(),
         waits: declared.waits,
         settings: table.settings.clone(),
     })?;
-    Ok(Some(found))
+    Ok(Some(Found {
+        target,
+        reads_a_key: !credentials.is_empty()
+            && !takes_the_job_token(table, declared.applied_by.as_ref()),
+    }))
 }

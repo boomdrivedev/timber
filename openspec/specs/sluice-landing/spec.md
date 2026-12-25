@@ -1,46 +1,12 @@
 # sluice-landing Specification
 
 ## Purpose
-The landing seam bound to sluice's records (C.5): whether a branch
-landed a revision, read from sluice's log for the branch, and the signed
-run records that landed it, carried whole as sluice wrote them.
+The landing seam bound to sluice's landings (C.5): whether a branch
+landed a revision and the revision whose gate judged it, each read from
+the branch's landing commits, and the signed run records that landed it,
+carried whole as sluice wrote them.
 
 ## Requirements
-
-### Requirement: A revision is landed when sluice's log holds its landing
-
-The sluice landing SHALL answer that a branch has landed a revision
-only when sluice's log for the branch holds a landing recorded as done
-whose commits include the revision: those on the first-parent line
-from the revision it moved the branch to, back to the one it moved it
-from (77, C.5; sluice 23). Any other revision, though the branch's
-history holds it, SHALL be answered not landed.
-
-#### Scenario: Each commit of a landing of two entries
-
-- **WHEN** sluice lands two entries together, writing one landing commit for each, and landed is asked of each commit
-- **THEN** both answer landed
-
-#### Scenario: A commit sluice did not land
-
-- **WHEN** landed is asked of a commit of the branch's history from before sluice ran the branch
-- **THEN** it answers not landed, as an answer and not a refusal
-
-#### Scenario: A landing begun and not finished
-
-- **WHEN** the log holds a landing begun and no record that it was done
-- **THEN** landed answers not landed for its commits
-
-### Requirement: The log is read where sluice keeps it
-
-The log SHALL be read from the remote's records of the branch where the
-remote holds them, and otherwise from the host's own records of the
-branch, with no sluice process running (sluice C.6).
-
-#### Scenario: A branch on one host
-
-- **WHEN** sluice keeps a branch's records in the host's own files and lands a revision on it
-- **THEN** landed answers landed, read from those files with no sluice process running
 
 ### Requirement: Verdicts are the signed results of the combination that landed it
 
@@ -146,26 +112,6 @@ fetched among them (93, core.33).
 - **WHEN** sluice itself lands a revision of a scratch repository whose gate requires one moon task, signing as `box`
 - **THEN** landed answers landed, and verdicts-of answers that task's verdict by `box` with moon's hash, carrying the envelope sluice wrote under `refs/sluice/runs/box`
 
-### Requirement: sluice's records are read on the remote, and from the copy where it does not answer
-
-With a remote bound, each of sluice's refs the landing reads, the
-branch's log and each signer's run records, SHALL be fetched into the
-host's copy, which says when it was fetched; where the remote does not
-answer, landed and verdicts-of SHALL answer from the copies as from the
-remote, saying the oldest fetch time the answer rests on, with git's
-words (77, 78, C.5). With no remote bound, the host's own records are
-the landing, and every answer says so.
-
-#### Scenario: Landed and verdicts as last fetched
-
-- **WHEN** landed and verdicts-of are answered for a landed revision from the remote, the remote is removed, and both are asked again
-- **THEN** they answer the same, landed and the same verdicts carried whole, from the copy, with a fetch time no earlier than the first answers and git's words unchanged
-
-#### Scenario: A landing after the fetch
-
-- **WHEN** sluice lands a revision after the host last fetched the branch's log, the remote is then removed, and landed is asked of the revision
-- **THEN** it answers not landed from the copy, saying when the log was fetched, never landed
-
 ### Requirement: A run record is read in either of sluice's forms
 
 The landing SHALL read a run record in either form sluice writes: a
@@ -202,6 +148,173 @@ and saying what the bundle lacks
 
 - **WHEN** a record is a bundle whose envelope holds two signatures
 - **THEN** it is unreadable, naming the record, and saying that the envelope holds 2 signatures and not one
+
+### Requirement: A revision is landed when it is a landing commit on the branch's line
+
+The sluice landing SHALL answer that a branch has landed a revision only
+where the revision is a commit on the first-parent line of the branch's
+head, the head among them, that has two parents and whose message
+carries a `Sluice-Submission` trailer, read by git's trailer rules (77,
+C.5, `timber-reads-each-landing-from-its-landing-commit-alone`). Any
+other revision, though the branch's history holds it, SHALL be answered
+not landed, as an answer and not a refusal.
+
+#### Scenario: Each commit of a landing of two entries
+
+- **WHEN** sluice lands two entries in one push, writing one landing commit for each, and landed is asked of each commit
+- **THEN** both answer landed
+
+#### Scenario: A commit sluice did not land
+
+- **WHEN** landed is asked of a commit of the branch's history from before sluice ran the branch
+- **THEN** it answers not landed, as an answer and not a refusal
+
+#### Scenario: A landing begun and not finished
+
+- **WHEN** a landing commit is written and the branch is never moved to it, and landed is asked of it
+- **THEN** it answers not landed
+
+#### Scenario: A push outside sluice
+
+- **WHEN** an owner pushes a commit of one parent and no sluice trailer onto the branch, and landed is asked of it
+- **THEN** it answers not landed
+
+#### Scenario: An entry's own commit
+
+- **WHEN** an entry's head carries a `Sluice-Submission` trailer in its own message, and landed is asked of it once its landing commit is on the branch
+- **THEN** it answers not landed, since the branch's first-parent line reaches it only through a second parent
+
+#### Scenario: A landing of the base on a bolt's line
+
+- **WHEN** a bolt is cut from `main` at one of `main`'s landing commits, and landed is asked of that commit on the bolt
+- **THEN** it answers landed, since the commit is a landing commit on the bolt's first-parent line
+
+### Requirement: A landed commit names the revision whose gate judged it
+
+With a yes, landed SHALL answer the revision that the landing commit's
+`Sluice-Judged-At` trailer names, read by git's trailer rules, as its
+full commit id, where that revision is on the first-parent line below
+the commit; and no revision where the commit carries no such trailer
+(`the-policy-is-read-from-a-landed-revision@8d7c35e05ae1`). A no SHALL
+name no revision.
+
+#### Scenario: Two entries of one push
+
+- **WHEN** one push lands two entries over the revision `B`, each landing commit naming `B`, and the second commit's first parent is the first
+- **THEN** landed answers each commit landed with the judging revision `B`
+
+#### Scenario: A bolt's opening landing
+
+- **WHEN** a bolt cut from `main` at `M` lands its first entry, whose commit names `M`, and landed is asked of that commit on the bolt
+- **THEN** it answers landed with the judging revision `M`, though no landing of the bolt made `M`
+
+#### Scenario: The landing after a push outside sluice
+
+- **WHEN** an owner pushes the commit `P` onto the branch, and the next landing commit names `P`
+- **THEN** landed answers `P` not landed, and the landing commit landed with the judging revision `P`
+
+#### Scenario: A repository's opening landing
+
+- **WHEN** the first landing through sluice of a repository names the revision before it, which no landing made
+- **THEN** landed answers the landing commit landed with that revision as its judging revision
+
+#### Scenario: A landing commit that names none
+
+- **WHEN** landed is asked of a landing commit whose message carries no `Sluice-Judged-At` trailer, as an older sluice wrote it
+- **THEN** it answers landed with no judging revision
+
+### Requirement: A judging revision off the commit's line is unreadable
+
+Where a landing commit's `Sluice-Judged-At` trailer names a revision that
+the repository does not hold, or one that is not on the first-parent
+line below the commit, or where two such trailers name different
+revisions, landed SHALL answer unreadable, naming the commit and the
+trailer and saying which, never landed with its own revision or another
+in its place (`absent-refused-and-unreadable-are-three-answers@828b967a760f`).
+
+#### Scenario: A revision off the line
+
+- **WHEN** a landing commit on the branch names, in its `Sluice-Judged-At` trailer, a commit reached only through its second parent
+- **THEN** landed answers unreadable, naming the commit and `Sluice-Judged-At`, and saying the revision is off the commit's first-parent line
+
+#### Scenario: A revision the repository does not hold
+
+- **WHEN** a landing commit's `Sluice-Judged-At` trailer names a revision the repository does not hold
+- **THEN** landed answers unreadable, naming the commit and the revision
+
+#### Scenario: Two revisions named
+
+- **WHEN** a landing commit carries two `Sluice-Judged-At` trailers that name two revisions
+- **THEN** landed answers unreadable, naming the commit and both revisions
+
+### Requirement: No record that sluice keeps of the branch is read
+
+The sluice landing SHALL list, fetch and read nothing under
+`refs/sluice/state/` on the remote and no file of sluice's records of a
+branch on the host, and its copy SHALL hold no ref of them: a copy under
+`refs/timber/landing/sluice/state/` SHALL be deleted by the next read
+that reaches the remote
+(`timber-reads-each-landing-from-its-landing-commit-alone`).
+
+#### Scenario: A landing commit no log names
+
+- **WHEN** the remote's `refs/sluice/state/main` holds a log that names no landing, and a landing commit is on `main`'s first-parent line
+- **THEN** landed answers the landing commit landed
+
+#### Scenario: A log that names a landing the branch does not hold
+
+- **WHEN** the remote's log for `main` records a landing done whose commit is not on `main`'s first-parent line
+- **THEN** landed answers that commit not landed
+
+#### Scenario: A copy of the state left by an earlier timber
+
+- **WHEN** the host's copy holds `refs/timber/landing/sluice/state/main`, and landed or verdicts-of is answered from the remote
+- **THEN** the copy holds no ref under `refs/timber/landing/sluice/state/`
+
+### Requirement: The branch and the run records are read on the remote, and from the copy where it does not answer
+
+With a remote bound, landed SHALL fetch the branch's head and
+verdicts-of each signer's run records into the host's copy, which says
+when each was fetched; where the remote does not answer, each SHALL
+answer from the copy as from the remote, saying the oldest fetch time
+the answer rests on, with git's words (77, 78, C.5). With no remote
+bound, the repository's own branch and records are the landing, and
+every answer says so.
+
+#### Scenario: Landed and verdicts as last fetched
+
+- **WHEN** landed and verdicts-of are answered for a landed revision from the remote, the remote is removed, and both are asked again
+- **THEN** they answer the same, landed with the same judging revision and the same verdicts carried whole, from the copy, with a fetch time no earlier than the first answers and git's words unchanged
+
+#### Scenario: A landing after the fetch
+
+- **WHEN** sluice lands a revision after the host last fetched the branch, the remote is then removed, and landed is asked of the revision
+- **THEN** it answers not landed from the copy, saying when the branch was fetched, never landed
+
+#### Scenario: A branch on one host
+
+- **WHEN** sluice keeps a branch's records in the host's own files and lands a revision on it, and no remote is bound
+- **THEN** landed answers landed, read from the repository's own branch, with no sluice process running and no file of sluice's records read
+
+### Requirement: Refs that change while they are read are read as listed
+
+Where the ref of the branch or of a signer's run records changes or goes
+on the remote between the landing's listing of it and its fetch, the
+landing SHALL answer it as it was listed, and its copy SHALL hold what
+was listed. Where the remote does not give an object that
+it listed, the landing SHALL list and fetch again, three times at most,
+and SHALL then answer as where the remote does not answer
+(`absent-refused-and-unreadable-are-three-answers@828b967a760f`).
+
+#### Scenario: A bolt's branch deleted while it is read
+
+- **WHEN** the remote's branch is deleted after the landing listed it and before it fetches, and landed is asked of a landing commit it held
+- **THEN** it answers landed with its judging revision, read from the landing itself, and the next read answers not landed
+
+#### Scenario: Run records that change while they are read
+
+- **WHEN** a signer's records are added to, replaced by an unrelated commit or deleted after the landing listed them and before it fetches, and verdicts-of is asked
+- **THEN** it answers the verdicts of the records it listed, read from the landing itself
 
 ### Requirement: A signed run that names its files is read
 
@@ -332,3 +445,245 @@ build identity and requiring no digest.
 
 - **WHEN** the run names for `cli:build`'s file a digest that the store's cache entry under that build identity does not have
 - **THEN** the publish gives the same version as over the run that names no file
+
+### Requirement: A run signed as a Test Result is read
+
+The landing SHALL read a run record whose statement is in-toto's Test
+Result, `https://in-toto.io/attestation/test-result/v0.1`, beside
+sluice's own form, `https://agentplot.github.io/sluice/run/v1`, each from
+a host's envelope and from a pool's bundle
+(`every-record-a-signer-signs-is-a-kind-from-in-totos-catalogue@f002c5157e5b`).
+A field or an annotation that no requirement here names SHALL be passed
+over.
+
+#### Scenario: One run in the two forms
+
+- **WHEN** a run whose `cli:build` passed and made one file, whose `cli:lint` passed, whose `cli:test` failed and whose `site:archive` was replayed is read from a Test Result and from sluice's own form
+- **THEN** both give the same combination, system, checks, keys, outcomes, replay, file and word of the push
+
+#### Scenario: A Test Result in a pool's bundle
+
+- **WHEN** a record is a Sigstore bundle whose `dsseEnvelope` holds that Test Result
+- **THEN** it reads to the same run as the bare envelope, and written back it is the bundle, byte for byte
+
+#### Scenario: A field that timber does not read
+
+- **WHEN** the Test Result has a `url`, and its executor has an annotation of another name
+- **THEN** it reads as it does without them
+
+### Requirement: A record of another type is unreadable
+
+A run record whose statement is of any type but those two SHALL be
+unreadable, naming the remote, the signer's ref, the record's path, the
+type that it holds and the two that timber reads
+(`absent-refused-and-unreadable-are-three-answers@828b967a760f`).
+
+#### Scenario: A later version of the Test Result
+
+- **WHEN** a record's statement is of the type `https://in-toto.io/attestation/test-result/v0.2`
+- **THEN** it is unreadable, naming the record, that type, and both types that timber reads
+
+### Requirement: A Test Result names one combination and one executor
+
+A Test Result's `configuration` SHALL hold one entry named `combination`,
+whose `gitCommit` digest is the commit that the run tested, and one named
+`executor`. A record with none or two of either, or whose combination has
+no `gitCommit`, SHALL be unreadable, naming the record and what is
+missing or doubled. Any other entry SHALL be passed over.
+
+#### Scenario: No combination
+
+- **WHEN** a Test Result's `configuration` has no entry named `combination`
+- **THEN** the record is unreadable, saying that it holds 0 entries named `combination` and must hold one
+
+#### Scenario: A combination by another digest
+
+- **WHEN** the entry named `combination` has a `sha256` digest and no `gitCommit`
+- **THEN** the record is unreadable, saying that the combination needs its commit as `gitCommit`
+
+#### Scenario: Another combination
+
+- **WHEN** the record lies under a landing's combination and its Test Result names another commit
+- **THEN** it gives no verdict of that landing
+
+### Requirement: A Test Result gives each member once
+
+A Test Result in which a member that timber reads stands twice SHALL be
+unreadable, naming the record and the member. This holds in the statement,
+a subject, its digest and its annotations, in the predicate, and in an
+entry `combination` or `executor`, its digest and its annotations. An entry
+of `configuration` that gives its name twice SHALL be unreadable too. What
+timber passes over MAY stand twice.
+
+#### Scenario: A replay marked true and false
+
+- **WHEN** a subject's `annotations` hold `replayed` true and then `replayed` false
+- **THEN** the record is unreadable, naming `replayed`
+
+#### Scenario: Two lists of failed checks
+
+- **WHEN** the predicate gives `failedTests` with `cli:lint@linux-x64`, and then `failedTests` again
+- **THEN** the record is unreadable, naming `failedTests`
+
+#### Scenario: Two commits of one combination
+
+- **WHEN** the digest of `combination` gives `gitCommit` twice
+- **THEN** the record is unreadable, naming `gitCommit`
+
+### Requirement: Each member of a Test Result has its own shape
+
+Each member of a Test Result that timber reads SHALL have its own shape
+where it stands. The `annotations` of a subject and of the `executor` SHALL
+be an object, and `replayed` and `pushed` SHALL be true or false. A list in
+the place of an object, and a null in the place of any of them, SHALL make
+the record unreadable, naming the record. What timber does not read SHALL be
+passed over whatever its shape, an entry of `configuration` of another name
+among it.
+
+#### Scenario: Annotations that are a list
+
+- **WHEN** a subject's `annotations` are the list `[true]`
+- **THEN** the record is unreadable, saying that an object must stand there
+
+#### Scenario: A mark that is null
+
+- **WHEN** the subject `site:archive@linux-x64` has `replayed` null
+- **THEN** the record is unreadable, naming that subject and saying that `replayed` must be true or false
+
+#### Scenario: An entry of another name
+
+- **WHEN** `configuration` also holds an entry named `runner` whose `digest` is a number and whose `annotations` are a list
+- **THEN** the record reads as it does without that entry
+
+### Requirement: Each check of a Test Result is a subject on one system
+
+Each check of a Test Result SHALL be a subject named `<check>@<system>`,
+the system after the last `@`, with the check's key as its `sha256`
+digest. The system SHALL be the same for each, and may be empty where the
+repository names none. A record with no such subject, with two of one
+name, or with checks on two systems SHALL be unreadable, naming the
+record and the subject.
+
+#### Scenario: A run on no named system
+
+- **WHEN** a Test Result's subjects are `cli:lint@` and `cli:test@`
+- **THEN** it reads as the checks `cli:lint` and `cli:test` on the system with the empty name, as sluice's own form with an empty `system` does
+
+#### Scenario: Two systems in one record
+
+- **WHEN** a Test Result's subjects are `cli:lint@linux-x64` and `cli:test@macos-arm64`
+- **THEN** the record is unreadable, naming both systems
+
+#### Scenario: One check twice
+
+- **WHEN** two subjects of a Test Result are named `cli:test@linux-x64`
+- **THEN** the record is unreadable, naming that subject
+
+### Requirement: Each check of a Test Result passed, failed or was replayed
+
+Each check's subject SHALL be named once in `passedTests` or in
+`failedTests`, or SHALL have the annotation `replayed` true and be named
+in neither
+(`an-outcome-is-observed-and-a-replay-says-it-is-one@705e6c316287`). A
+record that breaks this, or that lists a name that is no check's subject,
+SHALL be unreadable, naming the record, the check and the list.
+
+#### Scenario: A check with no outcome
+
+- **WHEN** `cli:lint@linux-x64` is a subject with no `replayed`, and neither list names it
+- **THEN** the record is unreadable, naming `cli:lint@linux-x64`
+
+#### Scenario: A replay listed as passed
+
+- **WHEN** the subject `site:archive@linux-x64` has `replayed` true and `passedTests` names it
+- **THEN** the record is unreadable, naming that check and `passedTests`
+
+#### Scenario: A check in both lists
+
+- **WHEN** `passedTests` and `failedTests` both name `cli:test@linux-x64`
+- **THEN** the record is unreadable, naming that check
+
+#### Scenario: A name that is no subject
+
+- **WHEN** `passedTests` names `cli:docs@linux-x64`, which is no subject
+- **THEN** the record is unreadable, naming `cli:docs@linux-x64` and `passedTests`
+
+### Requirement: A Test Result's result agrees with its lists
+
+A Test Result's `result` SHALL be `FAILED` where `failedTests` names a
+check, and `PASSED` where it names none, a run of replays alone among
+them. A check only passes or fails, so a `result` of `WARNED` and a name
+in `warnedTests` SHALL each make the record unreadable. The refusal SHALL
+name the record and the field that disagrees.
+
+#### Scenario: Passed with a failed check
+
+- **WHEN** `result` is `PASSED` and `failedTests` names `cli:test@linux-x64`
+- **THEN** the record is unreadable, saying that `result` must be `FAILED`
+
+#### Scenario: A check that only warned
+
+- **WHEN** `warnedTests` names `cli:lint@linux-x64`
+- **THEN** the record is unreadable, naming that check and `warnedTests`
+
+#### Scenario: Replays alone
+
+- **WHEN** each check of a Test Result was replayed, both lists are empty and `result` is `PASSED`
+- **THEN** the record reads
+
+### Requirement: A Test Result's files are held to the same rules
+
+A subject of a Test Result whose name holds no `@` SHALL be a file of the
+check before it, held to what this specification says of a file's name,
+digest, check and place among the subjects. Whether the run pushed them
+SHALL be the annotation `pushed` of the `executor`, true or false, there
+only where a file is named. A record that breaks any of these SHALL be
+unreadable, naming the record and the file or the check.
+
+#### Scenario: A file before any check
+
+- **WHEN** a Test Result's first subject is a file's
+- **THEN** the record is unreadable, naming that file
+
+#### Scenario: A file of a check that did not pass
+
+- **WHEN** a file follows `cli:test@linux-x64`, which `failedTests` names
+- **THEN** the record is unreadable, naming `cli:test` and the file
+
+#### Scenario: A file named twice
+
+- **WHEN** two subjects after `cli:build@linux-x64` are the same file's
+- **THEN** the record is unreadable, naming `cli:build` and that file
+
+#### Scenario: Files out of order
+
+- **WHEN** two files of `cli:build@linux-x64` are not in the byte order of their names
+- **THEN** the record is unreadable, naming `cli:build` and both files
+
+#### Scenario: Files with no word of the push
+
+- **WHEN** a Test Result names a file and its executor has no `pushed`
+- **THEN** the record is unreadable, saying that the run names files and does not say whether it pushed them
+
+### Requirement: The form of a run changes no verdict and no publish
+
+Verdicts-of SHALL answer for a Test Result the verdicts that it answers
+for the same run in sluice's own form, each carrying its own record
+whole. A replay in either form SHALL be carried as each pass on the same
+key and system in either form. A publish over the one landing SHALL give
+the version that it gives over the other.
+
+#### Scenario: The same version
+
+- **WHEN** a landed revision is published over the example in sluice's own form and over the same run as a Test Result
+- **THEN** both give the same version, with the same index and the same artifact
+
+#### Scenario: A new replay on an old pass
+
+- **WHEN** a Test Result replays `app:test` under key K on `linux-x64`, and an earlier record in sluice's own form passed it under K on `linux-x64`
+- **THEN** verdicts-of answers that pass, carrying the earlier record's envelope
+
+#### Scenario: An old replay on a new pass
+
+- **WHEN** a record in sluice's own form replays `app:test` under key K on `linux-x64`, and a Test Result passed it under K on `linux-x64`
+- **THEN** verdicts-of answers that pass, carrying the Test Result's envelope

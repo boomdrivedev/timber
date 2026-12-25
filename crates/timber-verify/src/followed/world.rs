@@ -1,0 +1,320 @@
+//! What the tests of a followed channel publish and are given: a
+//! publisher's records, signed by the fake signers, and the reader's
+//! anchors.
+
+use std::collections::BTreeMap;
+
+use serde_json::json;
+use timber_fakes::form::signed_in;
+use timber_fakes::{FakeSigner, Form};
+use timber_seams::{
+    Asker, Branch, BuildId, Cause, ChannelName, Check, Claim, ClaimKind, ComponentName, Digest,
+    Ecosystem, EcosystemName, Envelope, Moved, Outcome, OutputName, PolicyLanding, Promotion,
+    Revision, RootFile, Satisfied, Seam, SeamError, SeamResult, Signer, SignerId, Version, Why,
+};
+
+use super::policy::WORKFLOW;
+use super::{moves_told_by, Bytes, Followed, Records};
+use crate::index::{Descriptor, ImageIndex, Names, IMAGE_INDEX, REVISION, VERSION};
+use crate::provenance::{Carried, Found, Provenance};
+
+/// The publisher's policy: main's workflow promotes `beta` and records
+/// each build, and each version asks the forge's verdict of `cli:test`.
+pub const POLICY: &str = r#"
+[[component]]
+name = "shop"
+outputs = ["shop"]
+paths = ["**"]
+prefix = "v"
+
+[signers.main]
+workflow = "https://github.com/acme/shop/.github/workflows/timber.yml@refs/heads/main"
+kinds = ["provenance", "promotion"]
+
+[signers.forge]
+workflow = "https://github.com/acme/shop/.github/workflows/sluice.yml@refs/heads/main"
+kinds = ["verdict"]
+checks = ["cli:test"]
+
+[acceptance]
+require = [
+  { kind = "provenance", signers = ["main"] },
+  { kind = "verdict", check = "cli:test", signers = ["forge"] },
+]
+"#;
+
+/// The revision named `n`.
+pub fn revision(n: u32) -> Revision {
+    Revision::new(format!("{n:040x}"))
+}
+
+/// A version published: where it moved to, its artifact and its revision.
+#[derive(Clone)]
+pub struct Published {
+    pub to: Moved,
+    pub artifact: Digest,
+    pub revision: Revision,
+}
+
+/// The publisher, and the records its reader is given.
+pub struct World {
+    pub signer: FakeSigner,
+    /// The form that what is made from here on takes: each claim, and the
+    /// names of an index.
+    pub form: Form,
+    pub records: Records,
+}
+
+impl World {
+    /// `beta` of `acme/shop` followed on `main`, whose workflow and forge
+    /// sign in runs on it, with no record given.
+    pub fn empty() -> World {
+        let signer = FakeSigner::new();
+        for id in [WORKFLOW, "main", "forge"] {
+            signer.in_run(&SignerId::new(id), Some(&Branch::new("main")));
+        }
+        World {
+            signer,
+            form: Form::Before,
+            records: Records {
+                repository: "acme/shop".into(),
+                branch: Branch::new("main"),
+                component: None,
+                channel: ChannelName::new("beta"),
+                moves: vec![],
+                policies: vec![],
+                files: BTreeMap::new(),
+                indexes: BTreeMap::new(),
+                claims: vec![],
+            },
+        }
+    }
+
+    /// The world whose first policy record names `policy`.
+    pub fn under(policy: &str) -> World {
+        let mut world = World::empty();
+        world.lands(policy, None);
+        world
+    }
+
+    /// `claim` signed as `signer`, in the world's form.
+    pub fn signed(&self, claim: &Claim, signer: &str) -> Envelope {
+        let id = SignerId::new(signer);
+        self.signer.hold(&id);
+        signed_in(self.form, || self.signer.sign(claim, &id)).unwrap()
+    }
+
+    /// The record of `policy`'s landing after `predecessor`, naming
+    /// `roots`, signed as `signer`.
+    pub fn record(
+        &self,
+        policy: &str,
+        roots: Vec<RootFile>,
+        predecessor: Option<Digest>,
+        signer: &str,
+    ) -> Envelope {
+        let landing = PolicyLanding { roots, predecessor };
+        self.signed(
+            &landing.claim(Digest::of(policy.as_bytes()), revision(0xa)),
+            signer,
+        )
+    }
+
+    /// `policy` landed after `predecessor`: its record and its file given.
+    /// Answers the record's digest.
+    pub fn lands(&mut self, policy: &str, predecessor: Option<&Digest>) -> Digest {
+        let record = self.record(policy, vec![], predecessor.cloned(), WORKFLOW);
+        self.gives(policy.as_bytes());
+        let digest = record.digest();
+        self.records.policies.push(record);
+        digest
+    }
+
+    /// `bytes` given by their own digest, as a file.
+    pub fn gives(&mut self, bytes: &[u8]) -> Digest {
+        let digest = Digest::of(bytes);
+        self.records
+            .files
+            .insert(digest.clone(), Bytes(bytes.to_vec()));
+        digest
+    }
+
+    /// `version` published at the revision `n`, its index given under the
+    /// names of the world's form, and none of its claims.
+    pub fn publishes(&mut self, version: &str, n: u32) -> Published {
+        let artifact = Digest::of(format!("shop {version}").as_bytes());
+        let names = match self.form {
+            Form::Before => &Names::BEFORE,
+            Form::Stays => &Names::TIMBER,
+        };
+        let named = |key: &str, value: &str| (key.to_string(), value.to_string());
+        let index = serde_json::to_vec(&ImageIndex {
+            schema_version: 2,
+            media_type: IMAGE_INDEX.into(),
+            artifact_type: names.index.into(),
+            manifests: vec![Descriptor {
+                media_type: "application/vnd.oci.image.manifest.v1+json".into(),
+                digest: artifact.clone(),
+                size: 7,
+                artifact_type: None,
+                annotations: BTreeMap::from([
+                    named(names.ecosystem, "file"),
+                    named(names.name, "shop"),
+                    named(VERSION, version),
+                ]),
+            }],
+            annotations: BTreeMap::from([
+                named(names.component, "shop"),
+                named(VERSION, version),
+                named(REVISION, revision(n).as_str()),
+            ]),
+        })
+        .unwrap();
+        let digest = Digest::of(&index);
+        self.records.indexes.insert(digest.clone(), Bytes(index));
+        Published {
+            to: Moved {
+                version: Version::new(version),
+                index: digest,
+            },
+            artifact,
+            revision: revision(n),
+        }
+    }
+
+    /// The provenance of `of` by `signer`, carrying the verdict of
+    /// `cli:test` that `verdict_by` signed, none where none.
+    pub fn provenance(&self, of: &Published, signer: &str, verdict_by: Option<&str>) -> Envelope {
+        let build = BuildId::new(format!("build of {}", of.to.version));
+        let carried = verdict_by
+            .map(|by| Carried {
+                found: Found {
+                    seam: Seam::Landing,
+                    revision: of.revision.clone(),
+                    at: "the forge's record".into(),
+                },
+                check: Check::new("cli:test"),
+                build: build.clone(),
+                outcome: Outcome::Pass,
+                signer: SignerId::new(by),
+                envelope: self.signed(
+                    &Claim {
+                        subject: Digest::of(build.as_str().as_bytes()),
+                        kind: ClaimKind::Verdict,
+                        revision: of.revision.clone(),
+                        build: Some(build.clone()),
+                        body: json!({ "check": "cli:test", "outcome": "pass" }),
+                    },
+                    by,
+                ),
+            })
+            .into_iter()
+            .collect();
+        let provenance = Provenance {
+            output: OutputName::new("shop"),
+            ecosystem: Ecosystem::new("file"),
+            name: EcosystemName::new("shop"),
+            version: of.to.version.clone(),
+            outcome: Outcome::Pass,
+            carried,
+        };
+        self.signed(
+            &provenance.claim(of.artifact.clone(), of.revision.clone(), build),
+            signer,
+        )
+    }
+
+    /// `version` published at the revision `n` with every claim that
+    /// [`POLICY`] asks of it.
+    pub fn accepted(&mut self, version: &str, n: u32) -> Published {
+        let published = self.publishes(version, n);
+        let provenance = self.provenance(&published, "main", Some("forge"));
+        self.records.claims.push(provenance);
+        published
+    }
+
+    /// The policy's move of `channel` to `to` on its publish, after the
+    /// move `before`, by its digest and where it moved to.
+    pub fn promotion(
+        &self,
+        channel: &str,
+        to: &Published,
+        before: Option<(&Digest, &Published)>,
+    ) -> Promotion {
+        Promotion {
+            channel: ChannelName::new(channel),
+            component: ComponentName::new("shop"),
+            to: to.to.clone(),
+            from: before.map(|(_, from)| from.to.clone()),
+            predecessor: before.map(|(digest, _)| digest.clone()),
+            asked_by: None,
+            asker: Some(Asker::Ci),
+            cause: Some(Cause::Publish {
+                revision: to.revision.clone(),
+                index: to.to.index.clone(),
+            }),
+            policy: Satisfied {
+                revision: to.revision.clone(),
+                claims: vec![],
+            },
+            at: 1_700_000_000,
+        }
+    }
+
+    /// `promotion`, of the version at `revision`, signed as `signer` and
+    /// given. Answers its digest.
+    pub fn moves(&mut self, promotion: &Promotion, revision: &Revision, signer: &str) -> Digest {
+        let envelope = self.signed(&promotion.claim(revision.clone()), signer);
+        let digest = envelope.digest();
+        self.records.moves.push(envelope);
+        digest
+    }
+
+    /// The policy's move of `channel` to `to`, by main's workflow, given.
+    pub fn moved(
+        &mut self,
+        channel: &str,
+        to: &Published,
+        before: Option<(&Digest, &Published)>,
+    ) -> Digest {
+        let promotion = self.promotion(channel, to, before);
+        self.moves(&promotion, &to.revision, "main")
+    }
+
+    /// What the check answers for the records given.
+    pub fn followed(&self) -> SeamResult<Followed> {
+        moves_told_by(&self.records, &[Box::new(self.signer.clone())])
+    }
+
+    /// The one answer to the move `claim`.
+    pub fn answer(&self, claim: &Digest) -> SeamResult<Vec<Digest>> {
+        let followed = self.followed().expect("the policy records count");
+        let told: Vec<_> = followed
+            .moves
+            .into_iter()
+            .filter(|told| told.claim == *claim)
+            .collect();
+        assert_eq!(told.len(), 1, "{claim} is answered once");
+        told.into_iter()
+            .next()
+            .unwrap()
+            .answer
+            .map(|met| met.claims)
+    }
+}
+
+/// Why `answer` is refused.
+pub fn why<T: std::fmt::Debug>(answer: SeamResult<T>) -> Why {
+    match answer {
+        Err(SeamError::Refused(refused)) => refused.why,
+        other => panic!("answered {other:?}, not refused"),
+    }
+}
+
+/// What `answer` says is absent.
+pub fn absent<T: std::fmt::Debug>(answer: SeamResult<T>) -> String {
+    match answer {
+        Err(SeamError::Absent(absent)) => absent.what,
+        other => panic!("answered {other:?}, not absent"),
+    }
+}
