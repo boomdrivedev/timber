@@ -8,16 +8,16 @@
 //! every variable it was handed; a `git` found first on the run's `PATH`
 //! writes the variables it was handed and runs the real one.
 //!
-//! On a host, the store is a `dotenv://` file that SecretSpec's own file
-//! names, in the test's own configuration folder. In a job, it is the
-//! job's own variables, or 1Password, whose `op` is a stand-in that
+//! The place of each installation's keys is what the policy's `[secrets]`
+//! gives: a `dotenv://` file of its own, which nothing opens, or a
+//! 1Password vault that one sign-in opens, whose `op` is a stand-in that
 //! `SECRETSPEC_OPCLI_PATH` names, which holds a folder of values, takes no
-//! write and records what it was asked and the token it saw. No test
-//! names a store on a host that a token opens, since its token is read
-//! from weir's store, which is this machine's keychain: the unit tests of
-//! `credentials::store` prove that with a store in memory. The binary runs
-//! with its home, its configuration and its state in the test's folder.
-//! Needs moon.
+//! write and records what it was asked and the token it saw. Each apply
+//! runs as a job, where the address that `timber init` kept and the
+//! sign-in are the job's variables: a host's are in weir's store, which is
+//! this machine's keychain, and the unit tests of `credentials::sign_in`
+//! prove that with a store in memory. The binary runs with its home, its
+//! configuration and its state in the test's folder. Needs moon.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
@@ -37,10 +37,21 @@ const NAME: &str = "SITE_TOKEN";
 const VALUE: &str = "tok_1f2e3d";
 const KEY: &str = "TIMBER_FINGERPRINT_KEY";
 
-/// The 1Password vault a job names, and the token that opens it.
-const VAULT: &str = "scratch-live";
+/// The policy's `[secrets]` of a file for each installation, in the test's
+/// folder `AT`, which nothing opens.
+const FILES: &str = "dotenv://AT/{installation}.env";
+
+/// The policy's `[secrets]` of a 1Password vault for each installation, and
+/// the vault of `live`.
+const VAULTS: &str = "onepassword+token://scratch-{installation}";
+const VAULT: &str = "scratch-repository-live";
+
+/// The sign-in that opens the vault, and the job's variable it comes in.
 const TOKEN: &str = "ops_9a8b7c";
-const TOKEN_VARIABLE: &str = "OP_SERVICE_ACCOUNT_TOKEN";
+const SIGN_IN: &str = "TIMBER_SIGN_IN_SERVICE_ACCOUNT_TOKEN";
+
+/// 1Password's own variable, which a job may set to another token.
+const THE_JOBS_OWN: (&str, &str) = ("OP_SERVICE_ACCOUNT_TOKEN", "ops_the_jobs_own");
 
 /// 1Password's `op` over the folder `VAULT`, each item's file named by
 /// its credential and holding its value: each ask kept in `ASKED` after
@@ -89,16 +100,20 @@ const CHECKOUTS: &str = "[project]\nname = \"another\"\nrevision = \"1.0\"\n\n\
                          [profiles.default]\nSITE_TOKEN = { description = \"another\", \
                          default = \"the-checkouts\" }\n";
 
-/// A repository with a version `beta` holds, its two installations, and
-/// what this machine and its programs recorded.
+/// A repository with a version `beta` holds, its two installations, the
+/// store its policy names, where it names one, and what this machine and
+/// its programs recorded.
 struct World {
     scratch: Scratch,
     stand_in: StandIn,
     at: PathBuf,
+    store: Option<String>,
 }
 
 impl World {
-    fn new() -> World {
+    /// The world whose policy names `store`, `AT` in it the test's folder,
+    /// opened by `sign_in`; no `[secrets]` where it names none.
+    fn new(store: Option<&str>, sign_in: &[&str]) -> World {
         let scratch = Scratch::new();
         scratch.named("acme/site");
         let repo = &scratch.repo;
@@ -106,6 +121,10 @@ impl World {
         repo.git(&["config", "branch.main.merge", "refs/heads/main"]);
         let at = scratch.path();
         let stand_in = StandIn::start();
+        let store = store.map(|store| store.replace("AT", path(&at)));
+        let secrets = store.as_ref().map_or(String::new(), |store| {
+            format!("\n[secrets]\nstore = \"{store}\"\nsign_in = {sign_in:?}\n")
+        });
 
         moon_workspace(repo, &[Task::new("web", "build", "site.txt", true, 0)]);
         repo.write("deploy.sh", DEPLOY);
@@ -132,7 +151,7 @@ impl World {
                  apply = [[\"sh\", \"deploy.sh\", \"{{{{state}}}}\"]]\n\n\
                  [adapters.scripted.settings]\nstate = {{}}\n\n\
                  [adapters.scripted.read]\nrun = [[\"sh\", \"read.sh\", \"{{{{state}}}}\"]]\n\
-                 index = \"/timber/index\"\nat = \"/timber/at\"\n{}{}",
+                 index = \"/timber/index\"\nat = \"/timber/at\"\n{}{}{secrets}",
                 installation("live"),
                 installation("other"),
             ),
@@ -142,6 +161,7 @@ impl World {
             scratch,
             stand_in,
             at,
+            store,
         };
         world.write(
             "config/timber/config.toml",
@@ -157,7 +177,7 @@ impl World {
         world.program(
             "bin/git",
             &format!(
-                "env >> '{}'\nexec '{}' \"$@\"\n",
+                "{{ env; echo \"$*\"; }} >> '{}'\nexec '{}' \"$@\"\n",
                 world.at.join("git.variables").display(),
                 on_path("git").display()
             ),
@@ -243,21 +263,22 @@ impl World {
         assert_eq!(code, Some(0), "{followed}");
     }
 
-    /// SecretSpec's own file, naming the store of each of `entries`.
-    fn stores(&self, entries: &[(&str, &str)]) {
-        let entries: String = entries
-            .iter()
-            .map(|(name, address)| format!("{name} = \"{address}\"\n"))
-            .collect();
-        self.write(
-            "config/secretspec/config.toml",
-            &format!("[defaults.providers]\n{entries}"),
-        );
+    /// The file of `installation`'s keys, holding `text`.
+    fn holds(&self, installation: &str, text: &str) {
+        self.write(&format!("repository-{installation}.env"), text);
     }
 
-    /// A `dotenv://` file `file` of `text`, by its address.
-    fn dotenv(&self, file: &str, text: &str) -> String {
-        format!("dotenv://{}", self.write(file, text).display())
+    /// The binary applying `installation` in a job, whose variables are the
+    /// address that the setup kept for it and `variables`.
+    fn apply(&self, installation: &str, variables: &[(&str, &str)]) -> (Option<i32>, Value) {
+        let kept = self
+            .store
+            .as_ref()
+            .map(|store| store.replace("{installation}", &format!("repository-{installation}")));
+        let mut job = vec![("GITHUB_ACTIONS", "true")];
+        job.extend(kept.as_deref().map(|kept| ("SECRETSPEC_PROVIDER", kept)));
+        job.extend(variables);
+        self.timber(&["apply", installation], &job)
     }
 
     /// `installation` applied anew, whatever it runs, with `variables`:
@@ -266,7 +287,7 @@ impl World {
     fn applies(&self, installation: &str, variables: &[(&str, &str)]) -> String {
         let _ = fs::remove_file(self.at.join(installation));
         let before = self.runs(installation);
-        let (code, applied) = self.timber(&["apply", installation], variables);
+        let (code, applied) = self.apply(installation, variables);
         assert_eq!(code, Some(0), "{applied}");
         assert_eq!(applied["value"]["applied"], true, "{applied}");
         assert_eq!(self.runs(installation), before + 1, "{applied}");
@@ -303,15 +324,20 @@ impl World {
     }
 
     /// What an apply of `live` with `variables` says where it cannot read
-    /// its credentials: unreadable, its tool never run, holding no
-    /// credential and no token, and naming each of `names`.
-    fn unread(&self, variables: &[(&str, &str)], names: &[&str]) -> String {
+    /// its credentials: unreadable, as [`stopped`](World::stopped) has it.
+    fn unread(&self, variables: &[(&str, &str)], names: &[&str]) {
+        self.stopped("unreadable", variables, names);
+    }
+
+    /// An apply of `live` with `variables` answered `answer`, its tool never
+    /// run, holding no credential and no token, and naming each of `names`.
+    fn stopped(&self, answer: &str, variables: &[(&str, &str)], names: &[&str]) {
         let _ = fs::remove_file(self.at.join("live"));
         let before = self.runs("live");
-        let (code, answered) = self.timber(&["apply", "live"], variables);
+        let (code, answered) = self.apply("live", variables);
         let said = answered.to_string();
         assert_ne!(code, Some(0), "{said}");
-        assert_eq!(answered["answer"], "unreadable", "{said}");
+        assert_eq!(answered["answer"], answer, "{said}");
         for name in names {
             assert!(said.contains(name), "no {name} in {said}");
         }
@@ -319,7 +345,6 @@ impl World {
             assert!(!said.contains(held), "{said}");
         }
         assert_eq!(self.runs("live"), before, "deploy.sh ran: {said}");
-        said
     }
 
     /// How many times `deploy.sh` ran for `installation`.
@@ -328,31 +353,31 @@ impl World {
     }
 }
 
-/// Two applies from one `dotenv://` store: SecretSpec makes the key once
-/// and both reports name one fingerprint, and neither the host's own
-/// `SECRETSPEC_*` variables nor the checkout's `secretspec.toml` changes
-/// what is read. SecretSpec's audit log keeps the credential's name, the
-/// reason and the caller, and no value.
+/// Two applies from one file: SecretSpec makes the key once and both
+/// reports name one fingerprint, and neither SecretSpec's other variables
+/// nor the checkout's `secretspec.toml` changes what is read. SecretSpec's
+/// audit log keeps the credential's name, the reason and the caller, and no
+/// value.
 #[test]
-fn a_hosts_store_is_read_under_one_key_whatever_else_names_a_store() {
-    let world = World::new();
-    let store = world.dotenv("live.env", &format!("{NAME}={VALUE}\n"));
-    world.stores(&[("repository-live", &store)]);
+fn a_place_is_read_under_one_key_whatever_else_names_a_store() {
+    let world = World::new(Some(FILES), &[]);
+    world.holds("live", &format!("{NAME}={VALUE}\n"));
 
     let first = world.applies("live", &[]);
-    let made = world.read("live.env");
+    let made = world.read("repository-live.env");
     assert_eq!(made.matches(KEY).count(), 1, "the key was not kept");
 
-    let another = world.dotenv("another.env", &format!("{NAME}=another\n"));
-    let second = world.applies(
-        "live",
-        &[
-            ("SECRETSPEC_PROFILE", "another"),
-            ("SECRETSPEC_PROVIDER", &another),
-        ],
-    );
+    let another = [
+        ("SECRETSPEC_PROFILE", "another"),
+        ("SECRETSPEC_SCOPE", "another"),
+    ];
+    let second = world.applies("live", &another);
     assert_eq!(first, second);
-    assert_eq!(world.read("live.env"), made, "the key was made again");
+    assert_eq!(
+        world.read("repository-live.env"),
+        made,
+        "the key was made again"
+    );
 
     let log = world.read("state/secretspec/audit.log");
     let read = log
@@ -365,87 +390,42 @@ fn a_hosts_store_is_read_under_one_key_whatever_else_names_a_store() {
     assert!(!log.contains(VALUE), "the audit log holds the credential");
 }
 
-/// Two installations whose stores hold one value: their fingerprints of it
-/// differ, since each store has its own key.
+/// Two installations whose places hold one value: their fingerprints of it
+/// differ, since each place has its own key.
 #[test]
-fn two_stores_of_one_value_have_two_fingerprints() {
-    let world = World::new();
-    let text = format!("{NAME}={VALUE}\n");
-    let (live, other) = (
-        world.dotenv("live.env", &text),
-        world.dotenv("other.env", &text),
-    );
-    world.stores(&[("repository-live", &live), ("repository-other", &other)]);
+fn two_places_of_one_value_have_two_fingerprints() {
+    let world = World::new(Some(FILES), &[]);
+    for installation in ["live", "other"] {
+        world.holds(installation, &format!("{NAME}={VALUE}\n"));
+    }
     assert_ne!(world.applies("live", &[]), world.applies("other", &[]));
 }
 
-/// A host whose file names no store for the installation, a store with no
-/// such credential, one with an empty one, and SecretSpec's keychain
-/// store, which timber is built without: each answers unreadable, naming
-/// what was looked for and where, and nothing is applied.
+/// A place with no such credential, and one with an empty one: each answers
+/// unreadable, naming what was looked for and where, and nothing is applied.
 #[test]
-fn a_hosts_credential_that_cannot_be_read_applies_nothing() {
-    let world = World::new();
-    let file = world.at.join("config/secretspec/config.toml");
-    let file = file.to_str().unwrap();
-    world.unread(&[], &[NAME, file, "repository-live"]);
-
-    let elsewhere = world.dotenv("elsewhere.env", &format!("{NAME}={VALUE}\n"));
-    world.write(
-        "config/secretspec/config.toml",
-        &format!(
-            "[defaults]\nprovider = \"{elsewhere}\"\n\n\
-             [defaults.providers]\nrepository-other = \"{elsewhere}\"\n"
-        ),
-    );
-    world.unread(&[], &[NAME, file, "repository-live"]);
-
-    let store = world.dotenv("live.env", "ANOTHER=a\n");
-    world.stores(&[("repository-live", &store)]);
-    world.unread(&[], &[NAME, "live", "live.env"]);
-    world.dotenv("live.env", &format!("{NAME}=\"\\n\"\n"));
-    world.unread(&[], &[NAME, "live", "live.env"]);
+fn a_credential_that_its_place_lacks_applies_nothing() {
+    let world = World::new(Some(FILES), &[]);
+    for text in ["ANOTHER=a\n".to_string(), format!("{NAME}=\"\\n\"\n")] {
+        world.holds("live", &text);
+        world.unread(&[], &[NAME, "live", "repository-live.env"]);
+    }
     assert!(
-        !world.read("live.env").contains(KEY),
+        !world.read("repository-live.env").contains(KEY),
         "a read that failed made the key"
     );
-
-    world.stores(&[("repository-live", "keyring://")]);
-    world.unread(&[], &[NAME, "live", "keyring"]);
 }
 
-/// In a job whose store is its own variables: the credential is read with
-/// a key made for the run where they hold none, and by the one they hold,
-/// which gives one fingerprint in two jobs. The target's tool sees the
-/// credential by the name its table gives alone, and never the key's.
-/// With no store named, nothing is read, SecretSpec's own file included.
+/// A policy with no `[secrets]`: an apply that reads a key is refused,
+/// naming the table and what to run.
 #[test]
-fn a_job_reads_its_own_variables() {
-    let world = World::new();
-    let store = world.dotenv("live.env", &format!("{NAME}={VALUE}\n"));
-    world.stores(&[("repository-live", &store)]);
-    let job = [
-        ("GITHUB_ACTIONS", "true"),
-        ("SECRETSPEC_PROVIDER", "env://"),
-        (NAME, VALUE),
-    ];
-    let unkeyed = world.applies("live", &job);
-
-    let keyed = [&job[..], &[(KEY, "5f")]].concat();
-    let first = world.applies("live", &keyed);
-    let handed = world.read("live.variables");
-    for name in [NAME, KEY] {
-        assert!(
-            !handed.contains(&format!("{name}=")),
-            "deploy.sh saw {name}"
-        );
-    }
-    assert_eq!(first, world.applies("live", &keyed));
-    assert_ne!(first, unkeyed);
-
-    for variables in [&job[..1], &[job[0], ("SECRETSPEC_PROVIDER", ""), job[2]]] {
-        world.unread(variables, &[NAME, "SECRETSPEC_PROVIDER"]);
-    }
+fn a_policy_that_names_no_store_is_refused() {
+    let world = World::new(None, &[]);
+    world.stopped(
+        "refused",
+        &[],
+        &["repository/live", "[secrets]", "timber init"],
+    );
 }
 
 /// In a job, SecretSpec's own file is not read, at its place or at the
@@ -454,18 +434,14 @@ fn a_job_reads_its_own_variables() {
 /// kept where the job keeps it.
 #[test]
 fn a_job_never_opens_secretspecs_own_file() {
-    let world = World::new();
+    let world = World::new(Some(FILES), &[]);
+    world.holds("live", &format!("{NAME}={VALUE}\n"));
     let malformed = "[defaults\n";
-    let job = [
-        ("GITHUB_ACTIONS", "true"),
-        ("SECRETSPEC_PROVIDER", "env://"),
-        (NAME, VALUE),
-    ];
     let own = "config/secretspec/config.toml";
     let older = "home/Library/Application Support/secretspec/config.toml";
     for file in [older, own] {
         world.write(file, malformed);
-        world.applies("live", &job);
+        world.applies("live", &[]);
         assert_eq!(world.read(file), malformed, "{file} was moved");
         fs::remove_file(world.at.join(file)).unwrap();
         assert!(
@@ -477,25 +453,25 @@ fn a_job_never_opens_secretspecs_own_file() {
     assert!(log.contains(NAME), "the audit log names no {NAME}: {log}");
 }
 
-/// In a job whose store is a 1Password vault: `op` alone sees the store's
-/// token, which neither the target's tool nor git does. A vault that lacks
-/// the key and whose token takes no write, a job with no token, and one
-/// with no `op`: each answers unreadable, and nothing is applied.
+/// A place that a sign-in opens, a 1Password vault: `op` is run with the
+/// sign-in the job was handed and never with the job's own token of
+/// 1Password's, and neither the target's tool nor git sees the sign-in, in
+/// a variable or an argument. A vault that lacks the key and whose token
+/// takes no write, a job whose sign-in is empty or unset, and one with no
+/// `op`: each answers unreadable, and nothing is applied.
 #[test]
-fn a_jobs_vault_is_opened_by_a_token_that_op_alone_sees() {
-    let world = World::new();
+fn a_vault_is_opened_by_a_sign_in_that_op_alone_sees() {
+    let world = World::new(Some(VAULTS), &["service_account_token"]);
     let asked = world.at.join("op.asked");
     let op = OP
         .replace("ASKED", path(&asked))
         .replace("VAULT", path(&world.at.join("vault")));
     let op = world.program("op", &op);
     world.write(&format!("vault/{NAME}"), VALUE);
-    let store = format!("onepassword+token://{VAULT}");
     let job = [
-        ("GITHUB_ACTIONS", "true"),
-        ("SECRETSPEC_PROVIDER", store.as_str()),
-        ("SECRETSPEC_OPCLI_PATH", op.to_str().unwrap()),
-        (TOKEN_VARIABLE, TOKEN),
+        ("SECRETSPEC_OPCLI_PATH", path(&op)),
+        THE_JOBS_OWN,
+        (SIGN_IN, TOKEN),
     ];
 
     world.unread(&job, &[KEY, VAULT]);
@@ -506,10 +482,12 @@ fn a_jobs_vault_is_opened_by_a_token_that_op_alone_sees() {
     fs::remove_file(world.at.join("git.variables")).unwrap();
     world.applies("live", &job);
     let asks = world.read("op.asked");
-    assert!(
-        !asks.is_empty() && asks.lines().all(|ask| ask.starts_with(TOKEN)),
-        "op was asked without its token"
-    );
+    assert!(!asks.is_empty(), "op was not run");
+    for ask in asks.lines() {
+        let arguments = ask.strip_prefix(&format!("{TOKEN} "));
+        let arguments = arguments.expect("op was asked with another token");
+        assert!(!arguments.contains(TOKEN), "op's arguments hold its token");
+    }
     assert!(!asks.contains("item create"), "{asks}");
     let seen = world.read("op.asked.variables");
     for (name, folder) in [("HOME", "home"), ("XDG_CONFIG_HOME", "config")] {
@@ -520,22 +498,19 @@ fn a_jobs_vault_is_opened_by_a_token_that_op_alone_sees() {
         let seen = world.read(file);
         assert!(!seen.is_empty(), "{program} was not run");
         assert!(
-            !seen.contains(TOKEN) && !seen.contains(TOKEN_VARIABLE),
-            "{program} saw the store's token"
+            !seen.contains(TOKEN) && !seen.contains(SIGN_IN),
+            "{program} saw the sign-in"
         );
     }
 
     fs::remove_file(&asked).unwrap();
-    world.unread(&job[..3], &[NAME, TOKEN_VARIABLE]);
-    assert_eq!(world.read("op.asked"), "", "op was run with no token");
+    for variables in [&job[..2], &[job[0], job[1], (SIGN_IN, "")]] {
+        world.unread(variables, &[NAME, SIGN_IN, "timber init"]);
+        assert_eq!(world.read("op.asked"), "", "op was run with no sign-in");
+    }
 
     let nowhere = world.at.join("no-op");
-    let absent = [
-        job[0],
-        job[1],
-        job[3],
-        ("SECRETSPEC_OPCLI_PATH", path(&nowhere)),
-    ];
+    let absent = [("SECRETSPEC_OPCLI_PATH", path(&nowhere)), job[2]];
     world.unread(&absent, &[NAME, VAULT, "1Password CLI"]);
 }
 

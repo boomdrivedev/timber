@@ -27,6 +27,7 @@ mod push;
 mod reading;
 mod record;
 mod render;
+mod setup;
 mod soak;
 mod status;
 mod stored;

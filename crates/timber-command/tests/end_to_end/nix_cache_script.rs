@@ -22,14 +22,14 @@ use std::path::PathBuf;
 use serde_json::{json, Value};
 use tempfile::TempDir;
 use timber_command::profiles::store::layout::Layout;
-use timber_command::profiles::target::adapter::nix_cache;
+use timber_command::profiles::target::adapter::{nix_cache, Adapter};
 use timber_seams::{
     ChannelId, ChannelName, ComponentName, Installation, InstallationName, Seam, SeamError,
     SeamResult, Source, Target, Verified,
 };
 
 use crate::handed::given;
-use crate::nix_cache::{adapter_over, publish};
+use crate::nix_cache::{adapter_of, adapter_over, definition_of_any_list, publish};
 use crate::scratch::{self, on_path, Repo};
 
 /// The component the version is of, and the installation applied.
@@ -188,7 +188,27 @@ impl World {
     /// file ends.
     fn apply(&self, table: Value, version: &Verified) -> SeamResult<()> {
         let store = Layout::open(self.at.join("layout")).expect("the world's layout");
-        let target = adapter_over(&self.bin, &self.checkout.path, store);
+        self.apply_through(
+            &adapter_over(&self.bin, &self.checkout.path, store),
+            table,
+            version,
+        )
+    }
+
+    /// [`World::apply`], the script handed whatever `list` the table gives,
+    /// which timber's own definition holds to an output's name before any
+    /// run.
+    fn apply_any_list(&self, table: Value, version: &Verified) -> SeamResult<()> {
+        let store = Layout::open(self.at.join("layout")).expect("the world's layout");
+        let definition = definition_of_any_list(&self.bin);
+        self.apply_through(
+            &adapter_of(definition, &self.checkout.path, store),
+            table,
+            version,
+        )
+    }
+
+    fn apply_through(&self, target: &Adapter, table: Value, version: &Verified) -> SeamResult<()> {
         let installation = Installation {
             name: InstallationName::new(INSTALLATION),
             channel: ChannelId::new(
@@ -400,6 +420,16 @@ fn applied(table: Value, list: &str, answers: impl FnOnce(&World)) -> (SeamResul
     (world.apply(table, &version), world)
 }
 
+/// The answer of an apply that hands the script `list`, whatever its
+/// words, over a version whose list is the output [`LIST`], and the world
+/// it ran in.
+fn applied_with_list(list: &str) -> (SeamResult<()>, World) {
+    let world = World::new();
+    let version = world.publish(LIST, &format!("{FLUME}\n"));
+    let table = with(on_attic(), "list", json!(list));
+    (world.apply_any_list(table, &version), world)
+}
+
 /// Every file named `name` under `dir`, links unfollowed.
 fn named(dir: &std::path::Path, name: &str, into: &mut Vec<PathBuf>) {
     for entry in fs::read_dir(dir).unwrap() {
@@ -417,11 +447,7 @@ fn named(dir: &std::path::Path, name: &str, into: &mut Vec<PathBuf>) {
 
 #[test]
 fn a_list_the_version_lacks_is_refused() {
-    let (answer, world) = applied(
-        with(on_attic(), "list", json!("swancloud-srv")),
-        &format!("{FLUME}\n"),
-        |_| {},
-    );
+    let (answer, world) = applied_with_list("swancloud-srv");
     assert_eq!(
         unread(answer),
         "nix_cache: version 0.4.0 holds no file of the output swancloud-srv, which list names"
@@ -431,11 +457,7 @@ fn a_list_the_version_lacks_is_refused() {
 
 #[test]
 fn a_list_outside_the_folder_of_files_is_refused() {
-    let (answer, world) = applied(
-        with(on_attic(), "list", json!("../swancloud-srv")),
-        &format!("{FLUME}\n"),
-        |_| {},
-    );
+    let (answer, world) = applied_with_list("../swancloud-srv");
     assert_eq!(
         unread(answer),
         "nix_cache: list is ../swancloud-srv, and list is the name of one of the component's \
@@ -451,14 +473,30 @@ fn a_list_outside_the_folder_of_files_is_refused() {
 /// the command never runs.
 #[test]
 fn a_list_holding_a_shells_words_runs_none_of_them() {
+    let (answer, world) = applied_with_list("set; touch owned");
+    assert_eq!(
+        unread(answer),
+        "nix_cache: version 0.4.0 holds no file of the output set; touch owned, which list names"
+    );
+    assert_eq!(world.runs(), 0, "a stand-in ran");
+    let mut owned = Vec::new();
+    named(&world.at, "owned", &mut owned);
+    assert!(owned.is_empty(), "the setting's words ran: {owned:?}");
+}
+
+/// The same of a build, which timber hands the script as the table gives
+/// it.
+#[test]
+fn a_build_holding_a_shells_words_runs_none_of_them() {
     let (answer, world) = applied(
-        with(on_attic(), "list", json!("set; touch owned")),
+        with(on_attic(), "build", json!("packages; touch owned")),
         &format!("{FLUME}\n"),
         |_| {},
     );
     assert_eq!(
         unread(answer),
-        "nix_cache: version 0.4.0 holds no file of the output set; touch owned, which list names"
+        "nix_cache: build is packages; touch owned, which is no name: build is the name of one \
+         attribute of the flake, such as packages"
     );
     assert_eq!(world.runs(), 0, "a stand-in ran");
     let mut owned = Vec::new();

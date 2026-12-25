@@ -5,9 +5,9 @@
 //! programs and, where it takes one alone, the variable it is handed in, the host's variables its programs must not read, the
 //! variables it sets, the runs of its apply, in order, and its read of
 //! what runs. A setting is a string, where its `type` names none, a
-//! boolean or a list of the component's outputs. Every string of a run,
-//! of `env` and of `folder` may name a string setting, `{{<setting>}}`,
-//! and what timber gives, and the reader checks each
+//! boolean, an output of the component or a list of its outputs. Every
+//! string of a run, of `env` and of `folder` may name a string setting or
+//! an output setting, `{{<setting>}}`, and what timber gives, and the reader checks each
 //! placeholder against the settings and the place it stands in: a read
 //! and `folder` name nothing of the version, since the core asks what
 //! runs before it judges the version's claims
@@ -96,11 +96,14 @@ pub enum Handed {
 }
 
 /// A setting's type: a string, where the definition writes none, a
-/// boolean, or a list of the component's outputs.
+/// boolean, one of the component's outputs, or a list of them. The last
+/// two name outputs, which an apply reads at the revision whose gate
+/// judged the version (the-policy-is-read-from-a-landed-revision).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     String,
     Boolean,
+    Output,
     Outputs,
 }
 
@@ -110,6 +113,7 @@ impl Kind {
         match text {
             "string" => Some(Kind::String),
             "boolean" => Some(Kind::Boolean),
+            "output" => Some(Kind::Output),
             "outputs" => Some(Kind::Outputs),
             _ => None,
         }
@@ -120,6 +124,7 @@ impl Kind {
         match self {
             Kind::String => "string",
             Kind::Boolean => "boolean",
+            Kind::Output => "output",
             Kind::Outputs => "outputs",
         }
     }
@@ -129,17 +134,42 @@ impl Kind {
         match self {
             Kind::String => "string",
             Kind::Boolean => "boolean",
+            Kind::Output => "output's name",
             Kind::Outputs => "list of outputs",
         }
     }
+
+    /// Whether a value of the kind fills a placeholder: one text, and
+    /// neither a boolean nor a list.
+    fn fills(self) -> bool {
+        matches!(self, Kind::String | Kind::Output)
+    }
+
+    /// Whether a value of the kind names an output, or a list of them.
+    pub fn names_outputs(self) -> bool {
+        matches!(self, Kind::Output | Kind::Outputs)
+    }
 }
 
-/// A setting's value, of its kind.
+/// A setting's value, of its kind; an output's default is as the
+/// definition writes it, its placeholders not filled.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Typed {
     String(String),
     Boolean(bool),
+    Output(OutputName),
     Outputs(Vec<OutputName>),
+}
+
+impl Typed {
+    /// The outputs the value names; none for a string and a boolean.
+    pub fn outputs(&self) -> &[OutputName] {
+        match self {
+            Typed::String(_) | Typed::Boolean(_) => &[],
+            Typed::Output(one) => std::slice::from_ref(one),
+            Typed::Outputs(several) => several,
+        }
+    }
 }
 
 /// A setting an installation gives: its kind, and its default, required
@@ -167,9 +197,7 @@ pub fn outputs<'a>(
         };
         if let Some(problem) = renamed(name) {
             return Err(format!(
-                "its item {place}, {name:?}, {problem}, and an output's name is letters, digits, \
-                 `.`, `-` and `_`, neither beginning nor ending with `.`, so every system keeps \
-                 it as given"
+                "its item {place}, {name:?}, {problem}, and {NAMED}"
             ));
         }
         if let Some(first) = seen.insert(name, place) {
@@ -180,6 +208,22 @@ pub fn outputs<'a>(
         names.push(OutputName::new(name));
     }
     Ok(names)
+}
+
+/// The form of an output's name, as an answer says it.
+const NAMED: &str = "an output's name is letters, digits, `.`, `-` and `_`, neither beginning nor \
+                     ending with `.`, so every system keeps it as given";
+
+/// The output `name` names, of the form [`outputs`] holds each of its
+/// items to; what keeps it from being one otherwise.
+pub fn output(name: &str) -> Result<OutputName, String> {
+    if name.is_empty() {
+        return Err(format!("it is empty, and {NAMED}"));
+    }
+    match renamed(name) {
+        Some(problem) => Err(format!("{name:?} {problem}, and {NAMED}")),
+        None => Ok(OutputName::new(name)),
+    }
 }
 
 /// What a system may rename in `name`, an output's: a character other
@@ -469,7 +513,7 @@ impl Reader<'_> {
                 Some(written) => written.as_str().and_then(Kind::named).ok_or_else(|| {
                     self.no(format!(
                         "names settings.{name}.type = {written}, and a setting's type is string, \
-                         boolean or outputs"
+                         boolean, output or outputs"
                     ))
                 })?,
             };
@@ -493,6 +537,7 @@ impl Reader<'_> {
         match (kind, value) {
             (Kind::String, toml::Value::String(text)) => Ok(Typed::String(text.clone())),
             (Kind::Boolean, toml::Value::Boolean(b)) => Ok(Typed::Boolean(*b)),
+            (Kind::Output, toml::Value::String(text)) => Ok(Typed::Output(OutputName::new(text))),
             (Kind::Outputs, toml::Value::Array(items)) => {
                 outputs(items.iter().map(toml::Value::as_str))
                     .map(Typed::Outputs)
@@ -775,10 +820,10 @@ impl Reader<'_> {
                          {{{{installation}}}} alone"
                     )))
                 }
-                _ if settings.get(name).is_some_and(|s| s.kind != Kind::String) => {
+                _ if settings.get(name).is_some_and(|s| !s.kind.fills()) => {
                     return Err(self.no(format!(
                         "names {shown} in {named}, and settings.{name} is of type {}, and a \
-                         placeholder names a string setting alone",
+                         placeholder names a string setting or an output setting alone",
                         settings[name].kind.name()
                     )))
                 }
@@ -903,10 +948,13 @@ pub fn read(table: &toml::Table, name: &str, origin: &str) -> Result<Definition,
     };
 
     for (setting, Setting { default, .. }) in &settings {
-        if let Some(Typed::String(default)) = default {
-            let named = format!("settings.{setting}.default");
-            reader.placeholders(default, &named, Place::Default, &settings)?;
-        }
+        let default = match default {
+            Some(Typed::String(default)) => default.as_str(),
+            Some(Typed::Output(default)) => default.as_str(),
+            _ => continue,
+        };
+        let named = format!("settings.{setting}.default");
+        reader.placeholders(default, &named, Place::Default, &settings)?;
     }
     for (variable, text) in &env {
         let named = format!("env.{variable}");

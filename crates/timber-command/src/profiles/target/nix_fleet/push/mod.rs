@@ -64,8 +64,8 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use timber_seams::{
-    CredentialName, Digest, Given, Head, IndexMeta, Installation, RepositoryName, Revision,
-    Running, Seam, SeamError, SeamResult, Source, Store, Stores, Target, Verified, Why,
+    CredentialName, Digest, Given, Head, IndexMeta, Installation, OutputSetting, RepositoryName,
+    Revision, Running, Seam, SeamError, SeamResult, Source, Store, Stores, Target, Verified, Why,
 };
 
 use super::super::nix_closure::{self, ClosureFile, StorePath};
@@ -210,7 +210,7 @@ impl ClanPush {
         version: &Verified,
         index: &IndexMeta,
     ) -> SeamResult<StorePath> {
-        let artifact = nix_closure::file_of(index, &table.closure).ok_or_else(|| {
+        let artifact = index.file_of(&table.closure).ok_or_else(|| {
             SeamError::absent(
                 &self.source,
                 format!(
@@ -318,6 +318,16 @@ impl Target for ClanPush {
     fn credentials(&self, installation: &Installation) -> SeamResult<Vec<CredentialName>> {
         Table::read(installation, &self.source)?;
         Ok(vec![])
+    }
+
+    /// The table's `closure`, which every table gives.
+    fn outputs(&self, installation: &Installation) -> SeamResult<Vec<OutputSetting>> {
+        let table = Table::read(installation, &self.source)?;
+        Ok(vec![OutputSetting {
+            key: "closure".into(),
+            required: true,
+            names: vec![table.closure],
+        }])
     }
 
     /// The marker's index, where the machine runs the closure the

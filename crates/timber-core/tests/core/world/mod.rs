@@ -254,13 +254,12 @@ pub fn signed_on(asked: &Asked, device: &FakeSigner, signer: &str) -> Envelope {
         },
     );
     let claim = Claim::from_envelope(&unsigned).expect("the statement holds a claim");
-    let envelope = device.sign(&claim, &SignerId::new(signer)).unwrap();
     assert_eq!(
-        envelope.payload,
+        claim.payload(),
         statement.payload.as_bytes(),
         "the statement signed is not the one asked"
     );
-    envelope
+    device.sign(&claim, &SignerId::new(signer)).unwrap()
 }
 
 /// A person's move `ask` asks over `seams`, signed by `signer` and
@@ -282,6 +281,57 @@ pub fn person_moves(
             at: ask.at,
         },
     )
+}
+
+/// The fake signer, each of whose signatures verifies through a listing of
+/// its signer under one key alone, as a real one's does: the key each
+/// envelope of `under` was signed by. An envelope it does not name verifies
+/// through any listing of its signer, as the fake's own does.
+pub struct Keyed {
+    pub inner: FakeSigner,
+    pub under: BTreeMap<Digest, String>,
+}
+
+impl Signer for Keyed {
+    fn sign(&self, claim: &Claim, identity: &SignerId) -> SeamResult<Envelope> {
+        self.inner.sign(claim, identity)
+    }
+
+    fn verify(
+        &self,
+        attestation: &Envelope,
+        signers: &[NamedSigner],
+    ) -> SeamResult<timber_seams::Made> {
+        let key = self.under.get(&attestation.digest());
+        let under: Vec<NamedSigner> = signers
+            .iter()
+            .filter(|listing| {
+                key.is_none_or(|key| listing.verified_by == *key)
+                    || attestation.sole().is_none_or(|s| s.signer != listing.id)
+            })
+            .cloned()
+            .collect();
+        self.inner.verify(attestation, &under)
+    }
+
+    fn reads(&self, listing: &NamedSigner) -> bool {
+        self.inner.reads(listing)
+    }
+}
+
+/// `world`'s seams, its signer's signature of each envelope of `under`
+/// verifying under the key beside it alone ([`Keyed`]).
+pub fn seams_keyed(world: &World, under: &[(Digest, &str)]) -> Seams {
+    Seams {
+        signers: vec![Box::new(Keyed {
+            inner: world.fakes.signer.clone(),
+            under: under
+                .iter()
+                .map(|(envelope, key)| (envelope.clone(), key.to_string()))
+                .collect(),
+        })],
+        ..world.fakes.seams()
+    }
 }
 
 /// The policy at `revision` holds `aprovers` where `approvers` belongs, a
@@ -678,6 +728,9 @@ impl Store for BeforeNotes {
         let index = IndexMeta::new(meta.component().clone(), meta.version().clone(), outputs);
         self.0.put_artifact(&Manifest::Index(index.unwrap()))
     }
+    fn put_copy(&self, manifest: &Manifest, digest: &Digest) -> SeamResult<Put> {
+        self.0.put_copy(manifest, digest)
+    }
     fn attach(&self, subject: &Digest, attestation: &Envelope) -> SeamResult<Put> {
         self.0.attach(subject, attestation)
     }
@@ -724,6 +777,9 @@ impl Store for BeforeLinks {
     }
     fn put_artifact(&self, manifest: &Manifest) -> SeamResult<Put> {
         self.0.put_artifact(manifest)
+    }
+    fn put_copy(&self, manifest: &Manifest, digest: &Digest) -> SeamResult<Put> {
+        self.0.put_copy(manifest, digest)
     }
     fn attach(&self, subject: &Digest, attestation: &Envelope) -> SeamResult<Put> {
         let link = Claim::from_envelope(attestation).is_some_and(|c| c.kind == ClaimKind::Link);

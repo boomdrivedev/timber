@@ -231,13 +231,13 @@ other installations SHALL not be asked of those reports.
 
 ### Requirement: A report names a fingerprint of each credential, never the credential
 
-A report's body SHALL name, under `credentials`, each credential that
-the apply used by its SecretSpec name, with its keyed fingerprint
-(`installation-credentials`), and no `credentials` where the target
-names none. No report, answer or event SHALL hold a credential, a store's
-token or the fingerprint's key. A report of before, with no
-`credentials`, SHALL read as made
-(`each-report-names-a-fingerprint-of-each-credential-it-used@2453ac80da5c`).
+A report's body SHALL name, under `credentials`, each key that the apply
+used by its SecretSpec name, with its keyed fingerprint
+(`installation-credentials`), and no `credentials` where it used none. The
+job's own token SHALL not be among them. No report, answer or event SHALL
+hold a credential, a sign-in or the fingerprint's key. A report of before,
+with no `credentials`, SHALL read as made
+(`each-report-names-a-fingerprint-of-each-credential-it-used@d7b5525be1e4`).
 
 #### Scenario: The site's report
 
@@ -253,3 +253,8 @@ token or the fingerprint's key. A report of before, with no
 
 - **WHEN** the installation's newest report was signed with no `credentials`
 - **THEN** it is counted as any report is
+
+#### Scenario: A GitHub release in a job
+
+- **WHEN** a job converges `github` with the job's own token as `TIMBER_RELEASES`
+- **THEN** the body holds no `credentials`

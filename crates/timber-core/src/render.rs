@@ -593,9 +593,29 @@ pub fn layout_policy_body(claims: &[RequiredClaim]) -> Value {
     json!({ "claims": claims })
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, PartialEq, Eq, Deserialize)]
 struct LayoutPolicyBody {
     claims: Vec<RequiredClaim>,
+}
+
+/// The claims that the layout policy `claim` requires, whatever form it is
+/// in and passing over a member that timber does not know; none for a
+/// claim of another kind, and one whose body is no layout policy's.
+pub(crate) fn layout_policy_claims(claim: &Claim) -> Option<Vec<RequiredClaim>> {
+    if claim.kind != ClaimKind::LayoutPolicy {
+        return None;
+    }
+    let body: LayoutPolicyBody = serde_json::from_value(claim.body.clone()).ok()?;
+    Some(body.claims)
+}
+
+/// Whether two layout policies require the same claims, two that cannot be
+/// read being the same only where their bodies are.
+fn same_layout_policy(a: &Claim, b: &Claim) -> bool {
+    match (layout_policy_claims(a), layout_policy_claims(b)) {
+        (Some(a), Some(b)) => a == b,
+        _ => a.body == b.body,
+    }
 }
 
 /// The signers a consumer reads a claim of `kind`, for `check` where it
@@ -779,7 +799,10 @@ pub fn policy_for(
         if !told.counts {
             continue;
         }
-        if !found.iter().any(|(_, held)| held.body == claim.body) {
+        if !found
+            .iter()
+            .any(|(_, held)| same_layout_policy(held, &claim))
+        {
             found.push((envelope.digest(), claim));
         }
     }

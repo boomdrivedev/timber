@@ -36,7 +36,7 @@ use ssh_key::{Algorithm, LineEnding, PrivateKey};
 use timber_command::bindings::{self, For};
 use timber_command::commands::serve::host::{find_or_start, name, Host};
 use timber_command::commands::serve::page::escape;
-use timber_command::commands::serve::serve_on;
+use timber_command::commands::serve::{serve_on, Started};
 use timber_command::profiles::store::layout::Layout;
 use timber_command::{run, Binding, Cli};
 use timber_core::{History, RepositoryName};
@@ -361,7 +361,9 @@ fn serve_b(two: &Two) -> SocketAddr {
     )
     .unwrap();
     let address = free();
-    std::thread::spawn(move || serve_on(address, &host, Duration::from_secs(30)));
+    std::thread::spawn(move || {
+        serve_on(address, &host, Duration::from_secs(30), &Started::default())
+    });
     find_or_start(address, || Ok(())).expect("B's process answers");
     address
 }

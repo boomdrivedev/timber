@@ -114,3 +114,39 @@ require it, on deneb.
 
 - **WHEN** `nix/moon.yml` is read
 - **THEN** the task `build` runs `nix build .#default` and fails unless `timber --version` begins `timber tree $(git rev-parse 'HEAD^{tree}'), built by `, and it runs no `nix eval` of the package's version
+
+### Requirement: The package compiles timber's own crates alone
+
+The flake SHALL compile every crate that timber takes from others in a
+Nix build of its own, `packages.<system>.default.libraries`, which
+depends on neither timber's own code nor the flake's revision and holds
+nothing of timber's own crates. The package's build SHALL start from it
+and refer to neither it nor the crates' sources.
+
+#### Scenario: A line of timber's code changes
+
+- **WHEN** `nix:test` evaluates the package for two trees that differ in one line of a crate and in the revision
+- **THEN** `libraries` is one derivation in both, and the package is another in each ("The libraries of a change to timber's own code" in `nix/tests/libraries.nix`)
+
+#### Scenario: Cargo.lock changes
+
+- **WHEN** `nix:test` evaluates the package for a tree whose `Cargo.lock` differs
+- **THEN** `libraries` is another derivation
+
+### Requirement: nix:build fails where a library is compiled again
+
+`nix:build` SHALL read the log of the package's build and fail, naming
+each crate, where it compiled one that is not timber's. It SHALL keep
+the libraries that it last built by one link outside the checkout, in
+Nix's cache folder, so a clean-up of the store leaves them and takes the
+ones before them. The package itself SHALL NOT make this check.
+
+#### Scenario: A library in the log
+
+- **WHEN** the log of the package's build has the line `Compiling serde v1.0.229`
+- **THEN** `nix:build` fails, naming `serde`
+
+#### Scenario: The kept libraries
+
+- **WHEN** `nix:build` has run
+- **THEN** `timber-libraries` in Nix's cache folder links to the libraries it used, and Nix counts the link as their root

@@ -1572,6 +1572,56 @@ mod tests {
         });
     }
 
+    /// A chain that starts in one form and goes on in the other is appended
+    /// and answered as signed, byte for byte, each event holding what it
+    /// holds of a chain of one form.
+    #[test]
+    fn claim_form_a_chain_of_both_forms_is_answered_byte_for_byte() {
+        use timber_fakes::{form::signed_in, Form};
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let reading = Reading::new(kit.state(), &local(), false);
+            let keeping = Keeping::new(&repository("App"), &[]);
+            let drive_store = LiveDriveStore::new(&store, &keeping, &reading);
+            let beta = of("lib", "beta");
+            let mut made: Vec<Envelope> = vec![];
+            for (n, form) in (1..).zip([Form::Before, Form::Stays, Form::Before, Form::Stays]) {
+                let head = made.last().map(Envelope::digest);
+                let envelope = signed_in(form, || {
+                    conformance::moved(&beta, n, head.clone(), 1_793_000_000 + u64::from(n))
+                });
+                drive_store
+                    .append(&beta, &envelope, head.as_ref())
+                    .await
+                    .unwrap();
+                made.push(envelope);
+            }
+
+            let chain = drive_store.chain(&beta).unwrap();
+            assert_eq!(chain.claims, made);
+            let canonicals = |envelopes: &[Envelope]| -> Vec<Vec<u8>> {
+                envelopes.iter().map(canonical).collect()
+            };
+            assert_eq!(canonicals(&chain.claims), canonicals(&made));
+            assert_eq!(drive_store.channels(), Ok(vec![beta]));
+
+            let written = store
+                .leader()
+                .expect("the store is open")
+                .query("select * from promotions order by seq")
+                .unwrap();
+            assert_eq!(written.len(), made.len(), "{written:?}");
+            for (n, (row, envelope)) in written.iter().zip(&made).enumerate() {
+                assert_eq!(row["envelope"], serde_json::json!(encoded(envelope)));
+                assert_eq!(row["digest"], serde_json::json!(envelope.digest()));
+                assert_eq!(row["channel"], "beta");
+                assert_eq!(row["component"], "lib");
+                let before = n.checked_sub(1).map(|b| made[b].digest());
+                assert_eq!(row["predecessor"], serde_json::json!(before));
+            }
+        });
+    }
+
     #[test]
     fn a_link_held_under_another_digest_is_unreadable() {
         kit::run(Setup::default(), |kit| async move {

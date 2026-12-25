@@ -6,8 +6,8 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    Adapters, Build, Credentials, DriveStore, Ecosystem, Landing, Policy, Projection,
-    RepositoryName, Seam, SeamError, SeamResult, Signer, Source, Store, Stores, Target,
+    Adapters, Build, Credentials, DriveStore, Ecosystem, KeptAddresses, Landing, Policy,
+    Projection, RepositoryName, Seam, SeamError, SeamResult, Signer, Source, Store, Stores, Target,
     TargetProfile,
 };
 
@@ -46,6 +46,10 @@ pub struct Seams {
     /// reader of a version reads it in
     /// (a-published-version-stays-where-it-was-published).
     pub stores: Box<dyn Stores>,
+    /// The addresses that the setup kept where this binding runs, which an
+    /// apply holds the policy's to
+    /// (a-repository-names-once-where-its-deploys-keys-are).
+    pub kept: Box<dyn KeptAddresses>,
 }
 
 impl Seams {

@@ -1,7 +1,7 @@
 //! The one process in which SecretSpec reads: timber's own binary, run
-//! again as `timber __read-credentials` by [`super::secretspec`], with the
-//! store's token in its variables and in no other program's
-//! (timber-keeps-no-credential).
+//! again as `timber __read-credentials` by [`super::secretspec`], with each
+//! sign-in of the installation's place in its variables and in no other
+//! program's of timber's (timber-keeps-no-credential).
 //!
 //! It is asked by one JSON document on its standard input, [`Request`],
 //! and answers one on its standard output, [`Answer`]: each credential
@@ -9,9 +9,14 @@
 //! SecretSpec looked and its words.
 //!
 //! The declaration SecretSpec reads by is made here from the names the
-//! installation's table gives, the project `timber` and the profile
-//! `default`, so no `secretspec.toml` is read
-//! (timber-gets-each-credential-through-secretspec). The credentials are
+//! installation's table gives and the project and the profile that the
+//! setup stored under, so no `secretspec.toml` is read
+//! (timber-gets-each-credential-through-secretspec). Its one provider is
+//! the place's address, and each sign-in is handed to it by SecretSpec's
+//! own name for it, from this process's variable `TIMBER_SIGN_IN_<NAME>`,
+//! which comes before any the provider would find by itself; a place with
+//! no sign-in is opened by the provider's own session
+//! (a-repository-names-once-where-its-deploys-keys-are). The credentials are
 //! read first, making nothing, and the fingerprints' key last, which
 //! SecretSpec makes where the store lacks it and takes a write; the key
 //! never leaves this process
@@ -22,38 +27,39 @@ use std::io::{Read, Write};
 use std::path::PathBuf;
 
 use ::secretspec::{
-    CallerContext, Generation, NamedResolution, Provider, SecretBytes, SecretSpecError, Secrets,
-    Spec,
+    CallerContext, CredentialSource, Generation, NamedResolution, NativeAddress, Provider,
+    ProviderAlias, SecretBytes, SecretSpecError, Secrets, Spec,
 };
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use hmac::{Hmac, Mac};
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
-use timber_seams::{CredentialName, Fingerprint, FINGERPRINT_KEY};
+use timber_seams::{sign_in_variable, CredentialName, Fingerprint, FINGERPRINT_KEY};
 use zeroize::Zeroizing;
 
-use super::store::blank;
-use super::{scheme, ENV};
+use super::sign_in::blank;
+use crate::profiles::setup::{PROFILE, PROJECT};
 
 /// The word timber's own binary is run with to read; it is in no help.
 pub const WORD: &str = "__read-credentials";
 
-/// SecretSpec's project and profile for every credential of timber's.
-const PROJECT: &str = "timber";
-const PROFILE: &str = "default";
+/// The declaration's name for the installation's place.
+const PLACE: &str = "place";
 
-/// SecretSpec's store that holds nothing and keeps nothing, where a key is
-/// made for one run alone.
-const NULL: &str = "null";
+/// SecretSpec's store of this process's own variables, where it finds each
+/// sign-in: the one store that timber's code names, and no place of a key.
+const OWN_VARIABLES: &str = "env://";
 
-/// What the reader is asked: the store SecretSpec is told and its address,
-/// whether a CI job asks, where SecretSpec's own file is not read, the
-/// installation it reads for, and the names, in the order read.
+/// What the reader is asked: the address of the installation's place, the
+/// names of what opens it, each one's value in this process's variable
+/// [`sign_in_variable`], whether a CI job asks, where SecretSpec's own file
+/// is not read, the installation it reads for, and the names, in the order
+/// read.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Request {
-    pub store: String,
     pub address: String,
+    pub sign_in: Vec<String>,
     pub in_job: bool,
     pub component: String,
     pub installation: String,
@@ -95,33 +101,6 @@ trait Reads {
     fn key(&self) -> Got;
 }
 
-/// SecretSpec over the declaration of one request: the installation's
-/// store, and the store that a key is made in for the one run, where the
-/// installation's is the run's own variables and they hold no key.
-struct Declared {
-    secrets: Secrets,
-    made_for_the_run: Option<Secrets>,
-}
-
-impl Declared {
-    /// Both made here, before anything is read, since making one in a job
-    /// changes this process's variables for that moment.
-    fn new(request: &Request) -> Result<Declared, SecretSpecError> {
-        let unkeyed = scheme(&request.address) == ENV
-            && std::env::var_os(FINGERPRINT_KEY).is_none_or(|key| key.is_empty());
-        let both = || -> Result<Declared, SecretSpecError> {
-            Ok(Declared {
-                secrets: secrets(request, &request.store)?,
-                made_for_the_run: unkeyed.then(|| secrets(request, NULL)).transpose()?,
-            })
-        };
-        match request.in_job {
-            true => without_its_own_file(both)?,
-            false => both(),
-        }
-    }
-}
-
 /// What `make` answers with SecretSpec's own file out of its reach, as it
 /// is in a job: SecretSpec reads that file whenever it is made, from under
 /// `XDG_CONFIG_HOME` or `HOME`, so both name an empty folder meanwhile,
@@ -153,15 +132,47 @@ fn without_its_own_file<T>(make: impl FnOnce() -> T) -> std::io::Result<T> {
     Ok(made)
 }
 
-/// SecretSpec's reader of `request`'s names and the key in `store`, with
-/// its reason and its caller.
-fn secrets(request: &Request, store: &str) -> Result<Secrets, SecretSpecError> {
+/// The provider of `request`'s declaration: the place's address, opened by
+/// each sign-in under SecretSpec's own name for it, from this process's
+/// variable of that name.
+fn opened(request: &Request) -> ProviderAlias {
+    let from_its_variable = |name: &String| CredentialSource {
+        provider: OWN_VARIABLES.into(),
+        reference: Some(NativeAddress {
+            item: sign_in_variable(name),
+            ..NativeAddress::default()
+        }),
+    };
+    ProviderAlias::leaf(
+        request.address.as_str(),
+        request
+            .sign_in
+            .iter()
+            .map(|name| (name.clone(), from_its_variable(name)))
+            .collect(),
+    )
+}
+
+/// SecretSpec over the declaration of `request`: its names and the key in
+/// the installation's place, with its reason and its caller. Made before
+/// anything is read, since making it in a job changes this process's
+/// variables for that moment.
+fn secrets(request: &Request) -> Result<Secrets, SecretSpecError> {
+    match request.in_job {
+        true => without_its_own_file(|| declared(request))?,
+        false => declared(request),
+    }
+}
+
+fn declared(request: &Request) -> Result<Secrets, SecretSpecError> {
     let resource = format!("{}/{}", request.component, request.installation);
-    let mut spec = Spec::builder(PROJECT).secret(
-        FINGERPRINT_KEY,
-        ::secretspec::Secret::required("the key of each fingerprint in timber's reports")
-            .generate(Generation::Hex { bytes: Some(32) }),
-    );
+    let mut spec = Spec::builder(PROJECT)
+        .provider(PLACE, opened(request))
+        .secret(
+            FINGERPRINT_KEY,
+            ::secretspec::Secret::required("the key of each fingerprint in timber's reports")
+                .generate(Generation::Hex { bytes: Some(32) }),
+        );
     for name in &request.names {
         spec = spec.secret(
             name.as_str(),
@@ -169,7 +180,7 @@ fn secrets(request: &Request, store: &str) -> Result<Secrets, SecretSpecError> {
         );
     }
     let mut secrets = Secrets::from_spec_at(spec.build()?, ".")?;
-    secrets.set_provider(store);
+    secrets.set_provider(PLACE);
     secrets.set_profile(PROFILE);
     secrets.set_ignore_ambient_scope(true);
     Ok(secrets
@@ -191,20 +202,15 @@ fn got(resolution: NamedResolution<SecretBytes>) -> Option<Zeroizing<Vec<u8>>> {
     }
 }
 
-impl Reads for Declared {
+impl Reads for Secrets {
     fn credential(&self, name: &str) -> Got {
-        self.secrets.resolve_named_bytes_read_only(name).map(got)
+        self.resolve_named_bytes_read_only(name).map(got)
     }
 
-    /// The key the store holds, or the one SecretSpec makes and keeps
-    /// there; and, where the store is the run's own variables, which keep
-    /// nothing after it, the one they hold, or one made for the run.
+    /// The key the place holds, or the one SecretSpec makes and keeps
+    /// there.
     fn key(&self) -> Got {
-        self.made_for_the_run
-            .as_ref()
-            .unwrap_or(&self.secrets)
-            .resolve_named_bytes(FINGERPRINT_KEY)
-            .map(got)
+        self.resolve_named_bytes(FINGERPRINT_KEY).map(got)
     }
 }
 
@@ -265,17 +271,20 @@ fn fingerprint(key: &[u8], name: &CredentialName, value: &[u8]) -> Fingerprint {
 fn place(address: &str) -> String {
     match <Box<dyn Provider>>::try_from(address) {
         Ok(store) => store.uri(),
-        Err(_) => format!("{}://", scheme(address)),
+        Err(_) => {
+            let scheme = address.split(':').next().unwrap_or_default();
+            format!("{scheme}://")
+        }
     }
 }
 
 /// The answer to `request`.
 fn answer(request: &Request) -> Answer {
     // Made first, while this process has one thread.
-    let declared = Declared::new(request);
+    let secrets = secrets(request);
     let place = place(&request.address);
-    match declared {
-        Ok(declared) => read(&request.names, &place, &declared),
+    match secrets {
+        Ok(secrets) => read(&request.names, &place, &secrets),
         Err(e) => Answer::Unread(Unread {
             name: request
                 .names
@@ -321,7 +330,10 @@ pub fn maybe_read() -> Option<i32> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use super::*;
+    use crate::profiles::run::under_env;
 
     fn name(text: &str) -> CredentialName {
         CredentialName::of(text).unwrap()
@@ -471,5 +483,115 @@ mod tests {
         );
         let refused = place("onepassword://a:hunter2@v");
         assert!(!refused.contains("hunter2"), "{refused}");
+    }
+
+    // Requirement: SecretSpec is handed the place's sign-in by its own name
+
+    fn request(address: &str, sign_in: &[&str]) -> Request {
+        Request {
+            address: address.into(),
+            sign_in: sign_in.iter().map(ToString::to_string).collect(),
+            in_job: false,
+            component: "site".into(),
+            installation: "live".into(),
+            names: vec![name("CLOUDFLARE_SITES")],
+        }
+    }
+
+    /// What `f` answers with SecretSpec's own file, its audit log and its
+    /// `op` in the scratch folder `home`, where none of them is, and
+    /// `more` set.
+    fn sealed<T>(home: &std::path::Path, more: &[(&str, &str)], f: impl FnOnce() -> T) -> T {
+        let at = |folder: &str| home.join(folder).to_str().unwrap().to_string();
+        let (config, state, op) = (at("config"), at("state"), at("no-op"));
+        let own = [
+            ("HOME", home.to_str().unwrap()),
+            ("XDG_CONFIG_HOME", &config),
+            ("XDG_STATE_HOME", &state),
+            ("SECRETSPEC_OPCLI_PATH", &op),
+        ];
+        under_env(&[&own[..], more].concat(), f)
+    }
+
+    #[test]
+    fn each_sign_in_is_handed_by_its_name_from_its_own_variable() {
+        let asked = request("vault://kv/site-live", &["role_id", "secret_id"]);
+        let from = |variable: &str| CredentialSource {
+            provider: "env://".into(),
+            reference: Some(NativeAddress {
+                item: variable.into(),
+                ..NativeAddress::default()
+            }),
+        };
+        let opened = opened(&asked);
+        assert_eq!(opened.uri, "vault://kv/site-live");
+        assert_eq!(
+            opened.credentials,
+            HashMap::from([
+                ("role_id".to_string(), from("TIMBER_SIGN_IN_ROLE_ID")),
+                ("secret_id".to_string(), from("TIMBER_SIGN_IN_SECRET_ID")),
+            ])
+        );
+    }
+
+    #[test]
+    fn a_place_with_no_sign_in_is_handed_none() {
+        let opened = opened(&request("awssm://eu-west-1", &[]));
+        assert_eq!(opened, ProviderAlias::from_uri("awssm://eu-west-1"));
+    }
+
+    #[test]
+    fn a_name_the_provider_does_not_take_is_answered_in_secretspecs_words() {
+        let home = tempfile::TempDir::new().unwrap();
+        let file = home.path().join("live.env");
+        std::fs::write(&file, "CLOUDFLARE_SITES=cf-token\n").unwrap();
+        for (address, takes) in [
+            (format!("dotenv://{}", file.display()), "none"),
+            ("onepassword://acme".into(), "service_account_token"),
+        ] {
+            let answer = sealed(
+                home.path(),
+                &[("TIMBER_SIGN_IN_ACCESS_TOKEN", "s.token")],
+                || answer(&request(&address, &["access_token"])),
+            );
+            let Answer::Unread(unread) = answer else {
+                panic!("{address} was read")
+            };
+            assert_eq!(unread.name, "CLOUDFLARE_SITES");
+            for named in ["access_token", takes] {
+                assert!(unread.said.contains(named), "{unread:?}");
+            }
+            assert!(!unread.said.contains("s.token"), "{unread:?}");
+        }
+    }
+
+    // Requirement: A place with no sign-in is opened by the provider's own
+    // session
+
+    #[test]
+    fn a_file_is_read_with_no_sign_in_whatever_secretspecs_own_file_names() {
+        let home = tempfile::TempDir::new().unwrap();
+        let write = |file: &str, text: &str| {
+            let file = home.path().join(file);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(&file, text).unwrap();
+            format!("dotenv://{}", file.display())
+        };
+        let policys = write("live.env", "CLOUDFLARE_SITES=cf-token\n");
+        let other = write("other.env", "CLOUDFLARE_SITES=another\n");
+        write(
+            "config/secretspec/config.toml",
+            &format!(
+                "[defaults]\nprovider = \"{other}\"\n\n[defaults.providers]\n\
+                 site-live = \"{other}\"\nplace = \"{other}\"\n"
+            ),
+        );
+        let answer = sealed(home.path(), &[], || answer(&request(&policys, &[])));
+        let values = match answer {
+            Answer::Read(values) => values,
+            Answer::Unread(unread) => panic!("{unread:?}"),
+        };
+        let value = &values[&name("CLOUDFLARE_SITES")].value;
+        assert_eq!(STANDARD.decode(value.as_str()).unwrap(), b"cf-token");
     }
 }

@@ -21,7 +21,7 @@
 //! is read or written (absent-refused-and-unreadable-are-three-answers),
 //! and nothing an operation does makes one.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::fs::{self, File};
 use std::io::{self, Read};
@@ -41,7 +41,7 @@ mod blobs;
 mod conformance;
 mod index;
 
-use super::oci::{self, Descriptor, CREATED, ENVELOPE, OCTETS, REF_NAME, SUBJECT};
+use super::oci::{self, Descriptor, Names, CREATED, OCTETS, REF_NAME};
 
 /// The layout version this store reads and writes.
 const LAYOUT_VERSION: &str = "1.0.0";
@@ -196,6 +196,63 @@ impl Layout {
     fn unreadable(&self, path: &Path, error: &io::Error) -> SeamError {
         SeamError::unreadable(&self.source, path_text(path), Some(error.to_string()))
     }
+
+    /// `written` held: its config, then its own bytes, and its entry in
+    /// `index.json` last; held already when that entry is there.
+    fn put_written(&self, marker: &File, written: oci::Written) -> SeamResult<Put> {
+        if let Some(config) = &written.config {
+            self.write_blob(config)?;
+        }
+        let digest = self.write_blob(&written.bytes)?.digest;
+        let entry = Descriptor {
+            media_type: written.media_type.into(),
+            digest: digest.clone(),
+            size: written.bytes.len() as u64,
+            artifact_type: Some(written.artifact_type),
+            annotations: BTreeMap::new(),
+        };
+        let held_already = self.change_index(marker, |index| {
+            let held = index.manifest(&entry.digest).is_some();
+            if !held {
+                index.add(entry);
+            }
+            Ok(held)
+        })?;
+        Ok(Put {
+            digest,
+            held_already,
+        })
+    }
+
+    /// [`Store::attach`], the entry written under `names`.
+    fn attach_under(
+        &self,
+        names: &Names,
+        subject: &Digest,
+        attestation: &Envelope,
+    ) -> SeamResult<Put> {
+        let marker = self.opened()?;
+        self.blob_size(subject)?;
+        let bytes = canonical(attestation);
+        let digest = self.write_blob(&bytes)?.digest;
+        let held_already = self.change_index(&marker, |index| {
+            let held = index.attestations(subject).any(|d| d.digest == digest);
+            if !held {
+                index.add(Descriptor {
+                    media_type: names.envelope.into(),
+                    digest: digest.clone(),
+                    size: bytes.len() as u64,
+                    artifact_type: None,
+                    annotations: BTreeMap::from([(names.subject.into(), subject.to_string())]),
+                });
+            }
+            Ok(held)
+        })?;
+        Ok(Put {
+            digest,
+            held_already,
+        })
+    }
 }
 
 impl Store for Layout {
@@ -209,68 +266,41 @@ impl Store for Layout {
     /// there.
     fn put_artifact(&self, manifest: &Manifest) -> SeamResult<Put> {
         let marker = self.opened()?;
-        let written = oci::write(manifest, &self.source, &|d| self.blob_size(d))?;
-        if let Some(config) = &written.config {
-            self.write_blob(config)?;
-        }
-        let digest = self.write_blob(&written.bytes)?.digest;
-        let entry = Descriptor {
-            media_type: written.media_type.into(),
-            digest: digest.clone(),
-            size: written.bytes.len() as u64,
-            artifact_type: Some(written.artifact_type),
-            annotations: BTreeMap::new(),
-        };
-        let held_already = self.change_index(&marker, |index| {
-            let held = index.manifest(&entry.digest).is_some();
-            if !held {
-                index.add(entry);
-            }
-            Ok(held)
+        let written = oci::write(manifest, &Names::BEFORE, &self.source, &|d| {
+            self.blob_size(d)
         })?;
-        Ok(Put {
-            digest,
-            held_already,
-        })
+        self.put_written(&marker, written)
+    }
+
+    /// The manifest written under the set of names whose bytes are
+    /// `digest`'s, as [`Layout::put_artifact`] writes one; refused before
+    /// anything is written where neither set's are.
+    fn put_copy(&self, manifest: &Manifest, digest: &Digest) -> SeamResult<Put> {
+        let marker = self.opened()?;
+        let written = oci::write_at(manifest, digest, &self.source, &|d| self.blob_size(d))?;
+        self.put_written(&marker, written)
     }
 
     /// The envelope's canonical JSON held under its own digest, and one
     /// entry in `index.json` naming it, annotated with `subject`; absent
     /// when `subject` is not held, since an attestation is never kept
     /// where its digest is not
-    /// (an-attestation-is-kept-only-beside-its-digest).
+    /// (an-attestation-is-kept-only-beside-its-digest). Held already where
+    /// an entry of either set of names holds it.
     fn attach(&self, subject: &Digest, attestation: &Envelope) -> SeamResult<Put> {
-        let marker = self.opened()?;
-        self.blob_size(subject)?;
-        let bytes = canonical(attestation);
-        let digest = self.write_blob(&bytes)?.digest;
-        let held_already = self.change_index(&marker, |index| {
-            let held = index.attestations(subject).any(|d| d.digest == digest);
-            if !held {
-                index.add(Descriptor {
-                    media_type: ENVELOPE.into(),
-                    digest: digest.clone(),
-                    size: bytes.len() as u64,
-                    artifact_type: None,
-                    annotations: BTreeMap::from([(SUBJECT.into(), subject.to_string())]),
-                });
-            }
-            Ok(held)
-        })?;
-        Ok(Put {
-            digest,
-            held_already,
-        })
+        self.attach_under(&Names::BEFORE, subject, attestation)
     }
 
-    /// Every envelope whose entry names `digest` as its subject, in the
-    /// order of `index.json`, which is the order attached.
+    /// Every envelope whose entry names `digest` as its subject, each once,
+    /// in the order of `index.json`, which is the order attached.
     fn claims_of(&self, digest: &Digest) -> SeamResult<Vec<Envelope>> {
         self.opened()?;
         self.blob_size(digest)?;
         let index = self.read_index()?;
+        let mut answered = BTreeSet::new();
         index
             .attestations(digest)
+            .filter(|entry| answered.insert(entry.digest.clone()))
             .map(|entry| {
                 let bytes = self.read_blob(&entry.digest)?;
                 serde_json::from_slice(&bytes).map_err(|e| {
@@ -558,7 +588,204 @@ pub(super) mod tests {
                 "org.opencontainers.image.version"
             ]
         );
-        assert_eq!(layout.read(&put.digest), Ok(Held::Manifest(index)));
+        assert_eq!(layout.read(&put.digest), Ok(Held::Manifest(index.clone())));
+
+        // The same index's digest under the names that stay, over an
+        // artifact at the digest it has here.
+        let stays = put_under(&layout, &Names::TIMBER, &index);
+        assert_eq!(
+            stays.as_str(),
+            "sha256:cc56d08c87e34386e5db45ec146494d6d71134efde5d09a6dadb3be83ef0c7a4"
+        );
+    }
+
+    /// `manifest` held in `layout` under `names`.
+    pub(crate) fn put_under(layout: &Layout, names: &Names, manifest: &Manifest) -> Digest {
+        let marker = layout.opened().unwrap();
+        let written =
+            oci::write(manifest, names, &layout.source, &|d| layout.blob_size(d)).unwrap();
+        layout.put_written(&marker, written).unwrap().digest
+    }
+
+    /// The index `index` held in `layout` under `names`, its bytes carrying
+    /// one annotation more, which timber does not read.
+    pub(crate) fn put_with_an_unread_annotation(
+        layout: &Layout,
+        names: &Names,
+        index: &Manifest,
+    ) -> Digest {
+        let marker = layout.opened().unwrap();
+        let mut written =
+            oci::write(index, names, &layout.source, &|d| layout.blob_size(d)).unwrap();
+        let mut json: serde_json::Value = serde_json::from_slice(&written.bytes).unwrap();
+        json["annotations"]["org.example.later"] = "a later word".into();
+        written.bytes = serde_json::to_vec(&json).unwrap();
+        layout.put_written(&marker, written).unwrap().digest
+    }
+
+    /// A manifest of either set of names, read from one layout and put as a
+    /// copy into another, is held at its digest in the bytes it had.
+    #[test]
+    fn named_copy_of_either_set_is_held_in_a_layout_at_its_digest() {
+        for names in Names::ALL {
+            let ((_a, from), (_b, to)) = (fresh(), fresh());
+            let index = Manifest::Index(site_index(&from));
+            let Manifest::Index(meta) = &index else {
+                unreachable!()
+            };
+            to.put_bytes(b"site").unwrap();
+            let artifact = from.read(&meta.artifacts()[0].digest).unwrap();
+            let Held::Manifest(artifact) = artifact else {
+                panic!("the artifact was read as bytes")
+            };
+            // The index names the artifact under the names of before.
+            to.put_artifact(&artifact).unwrap();
+            for manifest in [&artifact, &index] {
+                let at = put_under(&from, names, manifest);
+                let read = from.read(&at).unwrap();
+                assert_eq!(read, Held::Manifest(manifest.clone()));
+                let put = to.put_copy(manifest, &at).unwrap();
+                assert_eq!(put.digest, at);
+                assert!(to.put_copy(manifest, &at).unwrap().held_already);
+                assert_eq!(to.read_blob(&at), from.read_blob(&at));
+                assert_eq!(to.read(&at), Ok(read));
+            }
+        }
+    }
+
+    #[test]
+    fn named_copy_of_neither_set_is_refused_by_a_layout_with_nothing_written() {
+        let (_dir, layout) = fresh();
+        let index = Manifest::Index(site_index(&layout));
+        let before = files(&layout);
+        let other = Digest::of(b"other bytes");
+        let answered = match layout.put_copy(&index, &other) {
+            Err(SeamError::Refused(r)) => match r.why {
+                Why::OtherBytes { expected, answered } => {
+                    assert_eq!(expected, other);
+                    answered
+                }
+                why => panic!("refused for {why:?}"),
+            },
+            answer => panic!("a copy at another digest answered {answer:?}"),
+        };
+        assert_eq!(files(&layout), before);
+        assert_eq!(layout.put_artifact(&index).unwrap().digest, answered);
+    }
+
+    /// An envelope of the words `words`.
+    fn claim(words: &str) -> Envelope {
+        Envelope::signed(
+            timber_seams::IN_TOTO,
+            words.as_bytes().to_vec(),
+            timber_seams::Signature {
+                signer: timber_seams::SignerId::new("host"),
+                keyid: String::new(),
+                sig: vec![1],
+                material: None,
+            },
+        )
+    }
+
+    /// Every file of `layout` with its bytes.
+    fn files(layout: &Layout) -> BTreeMap<PathBuf, Vec<u8>> {
+        let blobs = fs::read_dir(layout.root().join("blobs/sha256")).unwrap();
+        blobs
+            .map(|entry| entry.unwrap().path())
+            .chain([layout.index_path(), layout.marker_path()])
+            .map(|path| (path.clone(), fs::read(&path).unwrap()))
+            .collect()
+    }
+
+    /// A version of two artifacts, with a claim on each, held in one layout
+    /// under each set of names: opened and read, each answers what was put,
+    /// at digests of its own, and no file of it changes.
+    #[test]
+    fn a_layout_in_each_set_of_names_answers_what_was_put() {
+        let mut indexes = Vec::new();
+        for names in Names::ALL {
+            let (dir, layout) = fresh();
+            let artifacts: Vec<(Manifest, Artifact)> = ["site", "app"]
+                .into_iter()
+                .map(|name| {
+                    let manifest = Manifest::Artifact {
+                        meta: meta(name),
+                        layers: vec![layout.put_bytes(name.as_bytes()).unwrap().digest],
+                    };
+                    let digest = put_under(&layout, names, &manifest);
+                    layout.attach_under(names, &digest, &claim(name)).unwrap();
+                    let meta = meta(name);
+                    (manifest, Artifact { digest, meta })
+                })
+                .collect();
+            let index = Manifest::Index(
+                IndexMeta::new(
+                    ComponentName::new("web"),
+                    Version::new("1.3.0"),
+                    artifacts.iter().map(|(_, a)| a.clone()).collect(),
+                )
+                .unwrap(),
+            );
+            let at = put_under(&layout, names, &index);
+            let name = Name::new("web-v1.3.0");
+            layout.name(&name, &at, None).unwrap();
+
+            let before = files(&layout);
+            let opened = Layout::open(dir.path().join("layout")).unwrap();
+            assert_eq!(opened.resolve(&name), Ok(at.clone()));
+            assert_eq!(opened.read(&at), Ok(Held::Manifest(index)));
+            for (manifest, artifact) in artifacts {
+                let words = artifact.meta.name().to_string();
+                assert_eq!(opened.read(&artifact.digest), Ok(Held::Manifest(manifest)));
+                assert_eq!(opened.claims_of(&artifact.digest), Ok(vec![claim(&words)]));
+            }
+            assert_eq!(files(&layout), before);
+            indexes.push(at);
+        }
+        assert_ne!(indexes[0], indexes[1]);
+    }
+
+    /// An attestation held under either set of names is held already where
+    /// it is attached again under either: `index.json` is as it was, and the
+    /// claims name it once.
+    #[test]
+    fn an_attestation_held_under_either_set_is_attached_once() {
+        for held_as in Names::ALL {
+            let (_dir, layout) = fresh();
+            let subject = put_under(&layout, held_as, &Manifest::Index(site_index(&layout)));
+            let first = layout.attach_under(held_as, &subject, &claim("it passed"));
+            assert!(!first.unwrap().held_already);
+            let before = fs::read(layout.index_path()).unwrap();
+            for names in Names::ALL {
+                let again = layout.attach_under(names, &subject, &claim("it passed"));
+                assert!(again.unwrap().held_already);
+            }
+            let again = layout.attach(&subject, &claim("it passed")).unwrap();
+            assert!(again.held_already);
+            assert_eq!(fs::read(layout.index_path()).unwrap(), before);
+            assert_eq!(layout.claims_of(&subject), Ok(vec![claim("it passed")]));
+        }
+    }
+
+    /// An attestation's entry is read by the set of its own media type.
+    #[test]
+    fn an_entry_with_its_subject_under_the_other_set_is_no_attestation() {
+        let (_dir, layout) = fresh();
+        let subject = put_under(
+            &layout,
+            &Names::TIMBER,
+            &Manifest::Index(site_index(&layout)),
+        );
+        layout
+            .attach_under(&Names::TIMBER, &subject, &claim("it passed"))
+            .unwrap();
+        let written = fs::read_to_string(layout.index_path()).unwrap();
+        fs::write(
+            layout.index_path(),
+            written.replace(Names::TIMBER.subject, Names::BEFORE.subject),
+        )
+        .unwrap();
+        assert_eq!(layout.claims_of(&subject), Ok(vec![]));
     }
 
     /// The entries of `index.json` with `name` as their ref name.

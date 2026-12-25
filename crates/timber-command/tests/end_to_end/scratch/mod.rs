@@ -266,6 +266,61 @@ impl Scratch {
         self.repo.path.parent().unwrap().to_path_buf()
     }
 
+    /// A repository at `name` whose `origin` is the remote, holding the
+    /// objects of the remote's `main` and no other, as a release job's
+    /// checkout does; a clone of a path would hold them all.
+    pub fn checkout_of_main(&self, name: &str) -> Repo {
+        git(&self.path(), &["init", "-q", "-b", MAIN, name]);
+        let repo = Repo {
+            path: self.path().join(name),
+        };
+        repo.git(&["remote", "add", "origin", self.remote.to_str().unwrap()]);
+        repo.git(&["fetch", "-q", "origin", MAIN]);
+        repo
+    }
+
+    /// A program that stands in for git: it writes a line to `looks` in
+    /// the scratch directory at each `ls-remote`, runs the shell `before`
+    /// ahead of each `fetch`, after the listing timber read and in the
+    /// remote's directory, and then runs git as it was asked.
+    pub fn git_before_a_fetch(&self, before: &str) -> PathBuf {
+        self.stand_in_git(&format!(
+            "case \"$asked\" in\n\
+             ls-remote) echo look >> '{looks}' ;;\n\
+             fetch) (cd '{remote}' && {before}) || exit 99 ;;\n\
+             esac",
+            looks = self.path().join("looks").display(),
+            remote = self.remote.display(),
+        ))
+    }
+
+    /// A program that stands in for git: the shell `body`, with what git
+    /// is asked in `$asked` where that is `ls-remote` or `fetch`, and then
+    /// git as it was asked.
+    pub fn stand_in_git(&self, body: &str) -> PathBuf {
+        let program = self.path().join("git-stand-in");
+        let script = format!(
+            "#!/bin/sh\n\
+             asked=\n\
+             for arg in \"$@\"; do\n\
+             case \"$arg\" in ls-remote | fetch) asked=$arg; break ;; esac\n\
+             done\n\
+             {body}\n\
+             exec git \"$@\"\n"
+        );
+        fs::write(&program, script).unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        program
+    }
+
+    /// How many times a stand-in for git was asked to list the remote.
+    pub fn looks(&self) -> usize {
+        fs::read_to_string(self.path().join("looks"))
+            .unwrap_or_default()
+            .lines()
+            .count()
+    }
+
     /// A clone of the remote at `name`, as a second host keeps one.
     pub fn clone_as(&self, name: &str) -> Repo {
         git(
@@ -499,4 +554,12 @@ pub fn moon_hash(dir: &Path, target: &str) -> String {
         .and_then(|o| o["meta"]["hash"].as_str())
         .unwrap_or_else(|| panic!("moon's run report holds no hash of {target}: {report}"))
         .to_string()
+}
+
+/// `script` at `bin/name`, which a run finds on its `PATH`.
+pub fn program(bin: &Path, name: &str, script: &str) {
+    fs::create_dir_all(bin).unwrap();
+    let at = bin.join(name);
+    fs::write(&at, script).unwrap();
+    fs::set_permissions(&at, fs::Permissions::from_mode(0o755)).unwrap();
 }

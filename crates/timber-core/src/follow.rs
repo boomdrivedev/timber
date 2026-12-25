@@ -207,7 +207,7 @@ fn publish_followed(
             at_head: &at_head,
             component,
             subject: &Subject::Named(ask.version.clone()),
-            counted: &[],
+            counted: None,
             at: ask.at,
             acted: true,
         },
@@ -215,7 +215,7 @@ fn publish_followed(
     let judging = Found {
         index: judging.stored.index.clone(),
         version: judging.version,
-        revision: judging.revision,
+        revision: judging.landed.revision().clone(),
     };
     refusing.index = Some(judging.index.clone());
     let to = Moved {

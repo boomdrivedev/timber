@@ -381,6 +381,12 @@ pub fn scenarios() -> Vec<Scenario<dyn PolicyRig>> {
             run: the_workflows_policy,
         },
         Scenario {
+            name: "the signers a revision names",
+            plays: None,
+            cites: &[116, 58, 59],
+            run: the_signers_a_revision_names,
+        },
+        Scenario {
             name: "a revision with an unknown key",
             plays: None,
             cites: &[65, 82, 131, 58],
@@ -1093,6 +1099,7 @@ fn the_workflows_policy(rig: &dyn PolicyRig) {
             patterns: vec![pattern],
             installations: vec![cache.answered()],
             action: Some(action),
+            secrets: None,
         },
         "the workflow's policy is not what the checkout declares"
     );
@@ -1453,6 +1460,61 @@ fn no_upstream_policy_written(rig: &dyn PolicyRig) {
     an_upstream_policy(&read, true, &by, &signers);
 }
 
+/// Each of two revisions answers its own signers, the later naming the
+/// second alone under another key; a signer that a claim names is the entry
+/// that the claim carries; a revision whose policy names none answers an
+/// empty list, never absent; and a policy that cannot be reached answers
+/// unreadable (a-claim-counts-only-through-a-signer-the-policy-names,
+/// each-check-of-a-move-works-out-the-acceptance).
+fn the_signers_a_revision_names(rig: &dyn PolicyRig) {
+    let mut both = claims();
+    for (claim, id) in both.iter_mut().zip(["laptop", "main"]) {
+        claim.signers[0].id = SignerId::new(id);
+    }
+    let mut later = vec![both[1].clone()];
+    later[0].signers[0].verified_by = "main's new key".into();
+    let named = |claims: &[RequiredClaim]| -> Vec<NamedSigner> {
+        claims.iter().flat_map(|c| c.signers.clone()).collect()
+    };
+    let none = rig.at(&[]);
+    let at = [&both, &later].map(|claims| {
+        let claims = claims.clone();
+        rig.at(&[(Audience::Acceptance, Required::Acceptance { claims })])
+    });
+    for (at, declared) in at.iter().zip([&both, &later]) {
+        let answered = ok(rig.policy().signers(at), "signers");
+        assert_eq!(
+            answered,
+            named(declared),
+            "the policy answered other signers at {at} than its revision names"
+        );
+        let required = ok(
+            rig.policy().policy_for(at, &Audience::Acceptance),
+            "policy-for acceptance",
+        );
+        assert_eq!(
+            named(required.claims()),
+            answered,
+            "a claim carries another entry of its signer than the policy answers at {at}"
+        );
+    }
+    assert_eq!(
+        ok(
+            rig.policy().signers(&none),
+            "signers of a policy naming none"
+        ),
+        [],
+        "a policy that names no signer answered some"
+    );
+    let words = rig.unreachable();
+    unreadable(
+        rig.policy().signers(&at[0]),
+        Seam::Policy,
+        &words,
+        "signers",
+    );
+}
+
 /// `edge`, as the channels answer it.
 fn edge() -> ChannelId {
     ChannelId::new(None, ChannelName::new("edge"))
@@ -1475,6 +1537,7 @@ fn a_revision_with_an_unknown_key(rig: &dyn PolicyRig) {
             ("installations", policy.installations(&at).map(drop)),
             ("cache-kept", policy.cache_kept(&at).map(drop)),
             ("declarations", policy.declarations(&at).map(drop)),
+            ("signers", policy.signers(&at).map(drop)),
             ("signed-over", policy.signed_over(&at).map(drop)),
             ("first-counted", policy.first_counted(&at).map(drop)),
             ("workflow-action", policy.workflow_action(&at).map(drop)),
@@ -1522,6 +1585,7 @@ fn a_revision_with_no_unknown_key(rig: &dyn PolicyRig) {
     assert_eq!(older.installations(&at), policy.installations(&at));
     assert_eq!(older.cache_kept(&at), policy.cache_kept(&at));
     assert_eq!(older.declarations(&at), policy.declarations(&at));
+    assert_eq!(older.signers(&at), policy.signers(&at));
     assert_eq!(older.signed_over(&at), policy.signed_over(&at));
     assert_eq!(older.first_counted(&at), policy.first_counted(&at));
     assert_eq!(older.workflow_action(&at), policy.workflow_action(&at));

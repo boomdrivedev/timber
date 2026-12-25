@@ -20,7 +20,8 @@ use timber_core::{
     answer_json, channel, follow_publish, promote, record_signed, After, Asked, Channel,
     FollowPublish, Followed, Mirrored, PromoteAsk, Promoted, Published, RecordAsk, Reported, To,
 };
-use timber_fakes::{DriveStoreOp, FakeDriveStore, FakeSigner, FakeStore, SignerOp, StoreOp};
+use timber_fakes::form::signed_in;
+use timber_fakes::{DriveStoreOp, FakeDriveStore, FakeSigner, FakeStore, Form, SignerOp, StoreOp};
 use timber_seams::{
     channel_name, Act, Approvers, AskedOf, Asker, Audience, Branch, Cause, Chain, ChannelId,
     ChannelName, Claim, ClaimKind, ComponentName, Digest, DriveStore, Envelope, Held,
@@ -276,7 +277,11 @@ fn writes_since(world: &World, before: (usize, usize, usize)) -> Vec<String> {
         .filter(|c| {
             matches!(
                 c.op,
-                StoreOp::PutBytes | StoreOp::PutArtifact | StoreOp::Attach | StoreOp::Name
+                StoreOp::PutBytes
+                    | StoreOp::PutArtifact
+                    | StoreOp::PutCopy
+                    | StoreOp::Attach
+                    | StoreOp::Name
             )
         })
         .map(|c| format!("store {:?}", c.op))
@@ -1339,7 +1344,7 @@ fn judged_at(
             at_head: &at_head,
             component: &component,
             subject: &subject,
-            counted: &[],
+            counted: None,
             at: timber_fakes::NOW,
             acted: false,
         },
@@ -2238,6 +2243,29 @@ fn unknown_key_in_the_counted_policy_is_named_by_the_policys_move() {
     assert_eq!(*told, json!(keys), "{json}");
 }
 
+/// A person's move asked to a version whose judging revision's policy holds
+/// `aprovers`, and one asked to where the channel is: each answer names the
+/// key once.
+#[test]
+fn unknown_key_at_the_judging_revision_is_named_by_a_persons_move() {
+    let Two { world, .. } = two();
+    let landing = &world.fakes.landing;
+    landing.land_judged(&world.main, &world.head, &world.start);
+    let keys = world::misspelled(&world.fakes.policy, &world.start);
+    match asked(&world, &ask(to("0.2.0"))) {
+        Ok(Asked::Move { unknown_keys, .. }) => assert_eq!(unknown_keys, keys),
+        other => panic!("the ask answered {other:?}"),
+    }
+    match world.chuck_moves(&ask(to("0.2.0"))) {
+        Ok(Promoted::Moved { unknown_keys, .. }) => assert_eq!(unknown_keys, keys),
+        other => panic!("the move answered {other:?}"),
+    }
+    match asked(&world, &ask(to("0.2.0"))) {
+        Ok(Asked::There { unknown_keys, .. }) => assert_eq!(unknown_keys, keys),
+        other => panic!("the ask answered {other:?}"),
+    }
+}
+
 /// The same moves under an earlier policy with no such key: neither answer
 /// holds the field.
 #[test]
@@ -2473,4 +2501,89 @@ fn an_accounts_drive_with_no_chain_and_an_unbound_store_walks_nothing() {
         unbound.calls()
     );
     assert_eq!(promotions_on(&world.fakes.store, &first), vec![claim]);
+}
+
+// Requirement: A claim counts alike in either form
+
+/// The predicate type of each promotion of `stable`'s chain, oldest first.
+fn types_of_the_chain(world: &World) -> Vec<String> {
+    let chain = world.fakes.drive_store.chain(&stable()).unwrap();
+    chain
+        .claims
+        .iter()
+        .map(|envelope| {
+            let statement: serde_json::Value = serde_json::from_slice(&envelope.payload).unwrap();
+            statement["predicateType"].as_str().unwrap().to_string()
+        })
+        .collect()
+}
+
+/// `stable`, whose versions' claims were all signed before, moved by a
+/// person, by the policy on a publish, and back, each move in a form of its
+/// own: every move counts, the chain reads whole, each move after the one
+/// before it.
+#[test]
+fn claim_form_moves_follows_and_goes_back_over_a_chain_of_both_forms() {
+    use Form::{Before, Stays};
+    for forms in [
+        [Before, Stays, Stays],
+        [Before, Stays, Before],
+        [Stays, Before, Stays],
+    ] {
+        let Two {
+            world,
+            first,
+            second,
+        } = two();
+        world.fakes.policy.auto(&stable(), false);
+        let gate = SignerId::new(GATE);
+        world.fakes.signer.in_run(&gate, Some(&world.main));
+
+        let [by_chuck, by_policy, back] = forms;
+        claim_of(signed_in(by_chuck, || promoted(&world, &ask(to("0.1.0")))));
+        let followed = signed_in(by_policy, || {
+            follow_publish(
+                &world.fakes.seams(),
+                &world.history(),
+                &FollowPublish {
+                    branch: world.main.clone(),
+                    component: Some(ComponentName::new("lib")),
+                    version: Version::new("0.2.0"),
+                    signer: gate,
+                    at: AT + 1,
+                },
+            )
+        })
+        .unwrap();
+        assert!(
+            matches!(
+                &followed.channels[..],
+                [(_, Ok(After::Promoted(Promoted::Moved { .. })))]
+            ),
+            "{forms:?}: {followed:?}"
+        );
+        let undo = PromoteAsk {
+            at: AT + 2,
+            ..ask(To::Back)
+        };
+        claim_of(signed_in(back, || promoted(&world, &undo)));
+
+        assert_eq!(
+            types_of_the_chain(&world),
+            forms.map(|form| match form {
+                Before => ClaimKind::Promotion.predicate_type(),
+                Stays => "https://timber.dev/claim/promotion/v1".to_string(),
+            })
+        );
+        let Channel::At { head, chain, .. } = channel(&world.fakes.drive_store, &stable()).unwrap()
+        else {
+            panic!("a channel moved is empty")
+        };
+        assert_eq!(head.to.index, first);
+        let moves: Vec<(&Digest, u64)> = chain.iter().map(|(_, p)| (&p.to.index, p.at)).collect();
+        assert_eq!(moves, [(&first, AT), (&second, AT + 1), (&first, AT + 2)]);
+        for pair in chain.windows(2) {
+            assert_eq!(pair[1].1.predecessor.as_ref(), Some(&pair[0].0));
+        }
+    }
 }

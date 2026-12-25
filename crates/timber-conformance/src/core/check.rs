@@ -15,7 +15,7 @@
 
 use timber_core::check::{self, Asked, Count, Judging, Subject, WhyWanting};
 use timber_core::{Landed, Published};
-use timber_fakes::{DriveStoreOp, FakeLanding, FakeSigner, FakeStore, OneStore, StoreOp};
+use timber_fakes::{DriveStoreOp, FakeLanding, FakeSigner, FakeStore, OneStore, PolicyOp, StoreOp};
 use timber_seams::{
     Approvers, AskedOf, Asker, Audience, Cause, ChannelId, ChannelName, Check, Claim, ClaimKind,
     DeclaredChannel, Digest, Envelope, Held, InstallationName, Manifest, Moved, Name, NamedSigner,
@@ -176,6 +176,18 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             plays: None,
             cites: &[9, 43, 91],
             run: a_move_back_ends_a_soak,
+        },
+        Scenario {
+            name: "an acceptance landed after the version",
+            plays: None,
+            cites: &[107],
+            run: an_acceptance_landed_after_the_version,
+        },
+        Scenario {
+            name: "a signer the head drops",
+            plays: None,
+            cites: &[107],
+            run: a_signer_the_head_drops,
         },
     ]
 }
@@ -401,7 +413,7 @@ fn checked_as_of(
             at_head: &at_head,
             component: &component,
             subject: &Subject::Named(Version::new(VERSION)),
-            counted: &[],
+            counted: None,
             at,
             acted: false,
         },
@@ -439,6 +451,61 @@ pub(crate) fn counted(answer: SeamResult<(Judging, Count)>) -> Vec<Digest> {
 fn the_policy_at_the_landed_head(world: &FakeWorld) {
     let published = offered_under(world, each_version());
     let later = world.land_policy(POLICY);
+    world.fakes.policy.require_at(
+        &later,
+        Audience::Channel(beta()),
+        beta_requiring(vec![review()]),
+    );
+    let policy = world.fakes.policy.calls().len();
+    let head = ok(world.history().head(&world.main), "main's head");
+    let required = ok(
+        timber_seams::Policy::policy_for(&world.fakes.policy, &head, &Audience::Channel(beta())),
+        "beta's policy",
+    );
+    let answer = checked(world, &required);
+    let Ok((judging, Count::Wanting { wanting, .. })) = &answer else {
+        panic!("the version was not refused under the later policy: {answer:?}")
+    };
+    assert_eq!(judging.revision, revision_of(&published));
+    assert_eq!(judging.policy_at, later, "the policy was read elsewhere");
+    assert_eq!(wanting, &review());
+    let own = judging.revision.as_str();
+    let acceptance = serde_json::json!(Audience::Acceptance);
+    let mut accepted = 0;
+    for call in &world.fakes.policy.calls()[policy..] {
+        let of_acceptance = call.given["audience"] == acceptance;
+        accepted += usize::from(of_acceptance);
+        // The declarations are asked at both, each side's claims by its own,
+        // and the keys that the policy was read without at the version's,
+        // which is below the head.
+        let at_own = call.given["revision"] == own;
+        assert!(
+            if of_acceptance {
+                at_own
+            } else {
+                call.given["revision"] == later.as_str()
+                    || (at_own && matches!(call.op, PolicyOp::Declarations | PolicyOp::UnknownKeys))
+            },
+            "the policy was asked {:?} at {}",
+            call.op,
+            call.given["revision"]
+        );
+    }
+    assert_eq!(accepted, 1, "acceptance was not asked once");
+}
+
+/// A version whose landing names a judging revision, and an acceptance
+/// landed after it that adds a review the version lacks: a move of `beta`
+/// counts the version, acceptance and the declarations read at the judging
+/// revision (each-check-of-a-move-works-out-the-acceptance).
+fn an_acceptance_landed_after_the_version(world: &FakeWorld) {
+    let published = offered_under(world, each_version());
+    let revision = revision_of(&published);
+    world
+        .fakes
+        .landing
+        .land_judged(&world.main, &revision, &world.start);
+    let later = world.land_policy(POLICY);
     let mut stricter = each_version();
     stricter.push(review());
     world.fakes.policy.require_at(
@@ -448,20 +515,65 @@ fn the_policy_at_the_landed_head(world: &FakeWorld) {
     );
     let policy = world.fakes.policy.calls().len();
     let answer = checked(world, &beta_requiring(vec![]));
-    let Ok((judging, Count::Wanting { wanting, .. })) = &answer else {
-        panic!("the version was not refused under the later policy: {answer:?}")
+    let Ok((judging, Count::Counted { .. })) = &answer else {
+        panic!("an acceptance landed later refused the version: {answer:?}")
     };
-    assert_eq!(judging.revision, revision_of(&published));
-    assert_eq!(judging.policy_at, later, "the policy was read elsewhere");
-    assert_eq!(wanting, &review());
-    for call in &world.fakes.policy.calls()[policy..] {
-        assert_eq!(
-            call.given["revision"],
-            later.as_str(),
-            "the policy was asked at {}",
-            call.given["revision"]
+    assert_eq!(judging.acceptance_at, world.start);
+    let calls = world.fakes.policy.calls();
+    let at_the_start = |op: PolicyOp| {
+        calls[policy..]
+            .iter()
+            .any(|c| c.op == op && c.given["revision"] == world.start.as_str())
+    };
+    assert!(at_the_start(PolicyOp::PolicyFor), "acceptance's reading");
+    assert!(at_the_start(PolicyOp::Declarations), "the declarations'");
+}
+
+/// `beta` moved to the version counting its publisher's provenance, and the
+/// head lists the publisher no more: a new move of `stable` is refused
+/// naming the provenance, and an apply of an installation on `beta` hands
+/// its target the version (each-check-of-a-move-works-out-the-acceptance).
+fn a_signer_the_head_drops(world: &FakeWorld) {
+    let published = offered_under(world, each_version());
+    let (version, index) = version_of(&published);
+    let stable = ChannelId::new(None, ChannelName::new("stable"));
+    for channel in [beta(), stable.clone()] {
+        world.fakes.policy.require(
+            Audience::Channel(channel),
+            Required::Channel {
+                claims: vec![],
+                bound_to: None,
+                promoted_by: vec![named(HOST, &[ClaimKind::Promotion], &[])],
+                approvers: Approvers::NoneNamed(vec![crate::world::chuck()]),
+            },
         );
     }
+    ok(
+        world.promote(&world.promote_ask(BETA, timber_core::To::Version(version.clone()))),
+        "beta's move",
+    );
+
+    let head = world.land_policy(POLICY);
+    let landing = named(LANDING, &[ClaimKind::Verdict], &["test"]);
+    world.fakes.policy.signers_at(&head, &[landing]);
+    let to = timber_core::To::Version(version.clone());
+    let (why, _) = refusal_of(
+        world.promote(&world.promote_ask("stable", to)),
+        "stable's move",
+    );
+    assert!(
+        matches!(
+            &why,
+            Why::Wanting { kind: ClaimKind::Provenance, signers, .. }
+                if *signers == [SignerId::new(HOST)]
+        ),
+        "stable's move was refused for another reason: {why:?}"
+    );
+
+    let (answer, asked) = applied_on(world, &beta());
+    let applied = ok(answer, "the apply of beta's version");
+    assert_eq!(applied.index, *index);
+    assert!(asked, "the target was asked nothing");
 }
 
 fn judged_by_the_claims_the_landing_and_the_policy_alone(world: &FakeWorld) {
@@ -616,6 +728,9 @@ impl Store for Hiding {
     }
     fn put_artifact(&self, manifest: &Manifest) -> SeamResult<Put> {
         self.inner.put_artifact(manifest)
+    }
+    fn put_copy(&self, manifest: &Manifest, digest: &Digest) -> SeamResult<Put> {
+        self.inner.put_copy(manifest, digest)
     }
     fn attach(&self, subject: &Digest, attestation: &Envelope) -> SeamResult<Put> {
         self.inner.attach(subject, attestation)
@@ -2096,6 +2211,7 @@ fn staging_refused(world: &FakeWorld, at: u64) {
 fn soak_of(world: &FakeWorld, version: &str, soak_time: &str, at: u64) -> timber_core::Soak {
     let soak = soak_of_staging(soak_time);
     let seams = world.seams();
+    let head = &world.head;
     ok(
         timber_core::soak::judged(
             &check::Chained(seams.drive_store.as_ref()),
@@ -2104,7 +2220,14 @@ fn soak_of(world: &FakeWorld, version: &str, soak_time: &str, at: u64) -> timber
                 installation: &InstallationName::new("staging"),
                 component: &timber_seams::ComponentName::new("repository"),
                 follows: &beta(),
-                reporters: &soak.signers,
+                reporters: timber_core::Names {
+                    signers: &soak.signers,
+                    read_at: head,
+                },
+                entries: &ok(
+                    timber_core::SignerEntries::at_head(seams.policy.as_ref(), head, head),
+                    "the signers' entries",
+                ),
                 version: &Version::new(version),
                 soak_time: soak.soak_time.as_ref().expect("a soak"),
                 at,

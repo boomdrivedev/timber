@@ -13,6 +13,9 @@ use timber_conformance::seams::landing::{self, LandingRig, Recorded};
 use timber_conformance::{run, Rig};
 use timber_seams::{Branch, IsLanded, Landing, Read, Revision, SeamError};
 
+/// Why the branch landing runs no scenario of a judging revision.
+const NAMES_NONE: &str = "a commit's author writes its message, so none names a judging revision";
+
 /// A scratch repository and the plain branch landing over it, reading
 /// the repository's own branches or, bound to it, the remote's.
 struct BranchRig {
@@ -81,6 +84,12 @@ impl LandingRig for BranchRig {
         landed
     }
 
+    /// A plain branch's commit names no judging revision, since its
+    /// author writes its message.
+    fn judged(&self) -> Result<(Revision, Revision), &'static str> {
+        Err(NAMES_NONE)
+    }
+
     /// A commit on another branch only.
     fn not_landed(&self) -> Revision {
         let repo = &self.scratch.repo;
@@ -135,6 +144,7 @@ fn the_landing_group_over_a_branch() {
                 "a landing read as last fetched",
                 "the landing reads no remote: the repository is the landing itself"
             ),
+            ("the judging revision as the landing named it", NAMES_NONE),
         ],
         "{report:?}"
     );
@@ -163,6 +173,7 @@ fn the_landing_group_over_a_branch_on_a_remote() {
                 "two signers, each by its own name",
                 "the landing records no verdicts"
             ),
+            ("the judging revision as the landing named it", NAMES_NONE),
         ],
         "{report:?}"
     );
@@ -254,6 +265,7 @@ fn each_read_remakes_the_copy_from_the_remotes_listing_and_writes_no_other_ref()
         landing.landed(&main_branch(), &head),
         Ok(IsLanded {
             landed: true,
+            judging: None,
             read: Read::Source
         })
     );
@@ -305,6 +317,7 @@ fn each_read_remakes_the_copy_from_the_remotes_listing_and_writes_no_other_ref()
         landing.landed(&next, &head),
         Ok(IsLanded {
             landed: false,
+            judging: None,
             read: Read::Source
         })
     );
@@ -322,6 +335,7 @@ fn each_read_remakes_the_copy_from_the_remotes_listing_and_writes_no_other_ref()
     let fresh = PlainBranch::new(&scratch.repo.path, Some("origin".into()));
     let Ok(IsLanded {
         landed: true,
+        judging: None,
         read: Read::Kept { at, said },
     }) = fresh.landed(&main_branch(), &pushed)
     else {
@@ -332,4 +346,163 @@ fn each_read_remakes_the_copy_from_the_remotes_listing_and_writes_no_other_ref()
         Err(SeamError::Unreadable(u)) => assert_eq!(u.said, Some(words)),
         other => panic!("a branch the copy does not hold answered {other:?}"),
     }
+}
+
+/// On a plain branch a commit's author writes its message, so sluice's
+/// trailers there name no judging revision.
+#[test]
+fn a_commit_that_carries_sluices_trailer_names_no_judging_revision() {
+    let scratch = Scratch::new();
+    let parent = scratch.repo.head();
+    scratch.repo.write("landed.txt", "landed");
+    let landed = Revision::new(scratch.repo.commit(&format!(
+        "feat: landed\n\nSluice-Submission: 12\nSluice-Judged-At: {parent}"
+    )));
+    scratch.repo.push();
+    for remote in [None, Some("origin".to_string())] {
+        let landing = PlainBranch::new(&scratch.repo.path, remote.clone());
+        assert_eq!(
+            landing.landed(&main_branch(), &landed),
+            Ok(IsLanded {
+                landed: true,
+                judging: None,
+                read: Read::Source
+            }),
+            "{remote:?}"
+        );
+    }
+}
+
+/// A branch `next` on the remote, one commit over `main`, and a host whose
+/// checkout does not hold that commit.
+fn next_unheld() -> (Scratch, scratch::Repo, Revision) {
+    let scratch = Scratch::new();
+    scratch.repo.write("next.txt", "next");
+    let next = scratch.repo.commit("feat: next");
+    scratch.repo.git(&["push", "-q", "origin", "main:next"]);
+    let host = scratch.checkout_of_main("host");
+    git_fails(&host.path, &["cat-file", "-e", &next]);
+    (scratch, host, Revision::new(next))
+}
+
+const LANDED: IsLanded = IsLanded {
+    landed: true,
+    judging: None,
+    read: Read::Source,
+};
+
+/// The branch `next`, which the shell `before` changes in the remote once
+/// timber listed it, read as it was listed.
+fn read_as_listed(before: &str) {
+    let (scratch, host, next) = next_unheld();
+    let landing = PlainBranch::new(&host.path, Some("origin".into()))
+        .git_program(scratch.git_before_a_fetch(before));
+    assert_eq!(landing.landed(&Branch::new("next"), &next), Ok(LANDED));
+    assert_eq!(
+        host.git(&["rev-parse", "refs/timber/landing/heads/next"]),
+        next.as_str()
+    );
+    assert_eq!(scratch.looks(), 1);
+}
+
+#[test]
+fn a_branch_deleted_while_timber_reads_is_read_as_listed() {
+    read_as_listed("git update-ref -d refs/heads/next");
+}
+
+#[test]
+fn a_branch_replaced_while_timber_reads_is_read_as_listed() {
+    read_as_listed(
+        "git update-ref refs/heads/next \
+         $(git -c user.name=a -c user.email=a@example.com commit-tree -m other main^{tree})",
+    );
+}
+
+/// A branch deleted with its commits swept away once timber listed it is
+/// looked for again, and answered as a branch the remote does not have.
+#[test]
+fn a_branch_swept_away_while_timber_reads_is_looked_for_again() {
+    let (scratch, host, next) = next_unheld();
+    let landing = PlainBranch::new(&host.path, Some("origin".into())).git_program(
+        scratch.git_before_a_fetch("git update-ref -d refs/heads/next && git gc -q --prune=now"),
+    );
+    assert_eq!(
+        landing.landed(&Branch::new("next"), &next),
+        Ok(IsLanded {
+            landed: false,
+            ..LANDED
+        })
+    );
+    assert_eq!(scratch.looks(), 2);
+}
+
+/// A remote that lists an object and never gives it is looked at three
+/// times, and then answered as one that does not answer: from the copy
+/// with its time, and unreadable with git's words where there is none.
+#[test]
+fn a_remote_that_never_gives_what_it_lists_is_answered_as_one_that_does_not_answer() {
+    let (scratch, host, next) = next_unheld();
+    let missing = "1".repeat(40);
+    let program = scratch.stand_in_git(&format!(
+        "if [ \"$asked\" = ls-remote ]; then\n\
+         echo look >> '{}'\n\
+         printf '{missing}\\trefs/heads/next\\n'\n\
+         exit 0\n\
+         fi",
+        scratch.path().join("looks").display()
+    ));
+    let landing = PlainBranch::new(&host.path, Some("origin".into()));
+    let lacking = landing.clone().git_program(program);
+    let branch = Branch::new("next");
+    match lacking.landed(&branch, &next) {
+        Err(SeamError::Unreadable(u)) => {
+            let said = u.said.unwrap_or_default();
+            assert!(said.contains(&missing), "{said}");
+        }
+        other => panic!("an object never given answered {other:?}"),
+    }
+    assert_eq!(scratch.looks(), 3);
+
+    assert_eq!(landing.landed(&branch, &next), Ok(LANDED));
+    match lacking.landed(&branch, &next) {
+        Ok(IsLanded {
+            landed: true,
+            judging: None,
+            read: Read::Kept { said, .. },
+        }) => assert!(said.contains(&missing), "{said}"),
+        other => panic!("an object never given was not answered from the copy: {other:?}"),
+    }
+    assert_eq!(scratch.looks(), 6);
+}
+
+/// Two reads at once of a branch that moved both answer: each waits at its
+/// fetch until the other listed the remote too.
+#[test]
+fn two_reads_at_once_of_a_branch_that_moved_both_answer() {
+    let (scratch, host, next) = next_unheld();
+    let landing = PlainBranch::new(&host.path, Some("origin".into()));
+    assert_eq!(landing.landed(&Branch::new("next"), &next), Ok(LANDED));
+    scratch.repo.write("moved.txt", "moved");
+    let moved = Revision::new(scratch.repo.commit("feat: moved"));
+    scratch.repo.git(&["push", "-q", "origin", "main:next"]);
+    let program = scratch.git_before_a_fetch(
+        "{ : > \"met-$$\"; n=0; \
+         while [ $(ls | grep -c '^met-') -lt 2 ]; do \
+         n=$((n+1)); [ $n -lt 200 ] || exit 1; sleep 0.05; done; }",
+    );
+    let answers: Vec<_> = std::thread::scope(|scope| {
+        let reads: Vec<_> = (0..2)
+            .map(|_| {
+                let landing = landing.clone().git_program(&program);
+                let moved = &moved;
+                scope.spawn(move || landing.landed(&Branch::new("next"), moved))
+            })
+            .collect();
+        reads.into_iter().map(|r| r.join().unwrap()).collect()
+    });
+    assert_eq!(answers, [Ok(LANDED), Ok(LANDED)]);
+    assert_eq!(
+        host.git(&["rev-parse", "refs/timber/landing/heads/next"]),
+        moved.as_str()
+    );
 }

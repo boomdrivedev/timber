@@ -67,6 +67,10 @@ impl Policy for TimbersOwn {
         self.0.declarations()
     }
 
+    fn signers(&self, _: &Revision) -> SeamResult<Vec<NamedSigner>> {
+        Ok(self.0.signers())
+    }
+
     fn signed_over(&self, _: &Revision) -> SeamResult<SignedOver> {
         Ok(self.0.signed_over())
     }
@@ -91,6 +95,10 @@ impl Policy for TimbersOwn {
 
     fn workflow(&self) -> SeamResult<WorkflowPolicy> {
         read_from(ReadFrom::Checkout, TIMBERS_OWN)?.workflow()
+    }
+
+    fn secrets(&self, _: &Revision) -> SeamResult<Option<Secrets>> {
+        self.0.secrets()
     }
 }
 

@@ -275,7 +275,7 @@ impl Drop for Server {
 /// rig's store
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 pub struct RegistryRig {
-    _server: Rc<Server>,
+    server: Rc<Server>,
     live: Registry,
     dead: Registry,
     down: Cell<bool>,
@@ -286,7 +286,7 @@ impl RegistryRig {
         RegistryRig {
             live: site(&server.repository()).bound_for("moon", false),
             dead: site(&format!("127.0.0.1:{}/store", unanswered())).bound_for("moon", false),
-            _server: server.clone(),
+            server: server.clone(),
             down: Cell::new(false),
         }
     }
@@ -305,6 +305,10 @@ impl StoreRig for RegistryRig {
         } else {
             &self.live
         }
+    }
+
+    fn another(&self) -> Box<dyn Store> {
+        Box::new(site(&self.server.repository()))
     }
 
     /// The rig's store pointed at a port nothing listens on: every
@@ -382,6 +386,9 @@ impl Store for Prefixed {
     fn put_artifact(&self, manifest: &Manifest) -> SeamResult<Put> {
         self.registry.put_artifact(manifest)
     }
+    fn put_copy(&self, manifest: &Manifest, digest: &Digest) -> SeamResult<Put> {
+        self.registry.put_copy(manifest, digest)
+    }
     fn attach(&self, subject: &Digest, attestation: &Envelope) -> SeamResult<Put> {
         self.registry.attach(subject, attestation)
     }
@@ -434,6 +441,7 @@ impl Store for Prefixed {
 /// [`StoreRig::unreachable`] makes the rig's
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 pub struct LiveRig {
+    root: String,
     live: Prefixed,
     dead: Registry,
     down: Cell<bool>,
@@ -442,6 +450,7 @@ pub struct LiveRig {
 impl LiveRig {
     pub fn new(repository: &str, run: &str, scenario: usize) -> LiveRig {
         LiveRig {
+            root: repository.into(),
             live: Prefixed {
                 registry: live(repository).bound_for("moon", false),
                 prefix: format!("{run}-{scenario}-"),
@@ -465,6 +474,12 @@ impl StoreRig for LiveRig {
         } else {
             &self.live
         }
+    }
+
+    /// A repository of the run's own beside [`LIVE`], so it holds nothing.
+    fn another(&self) -> Box<dyn Store> {
+        let copy = format!("{}-{}copy", LIVE.1, self.live.prefix);
+        Box::new(store_under(&self.root, LIVE.0, &copy))
     }
 
     fn unreachable(&self) -> String {

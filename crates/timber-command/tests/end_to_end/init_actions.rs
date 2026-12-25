@@ -1,10 +1,11 @@
 //! `timber init actions` as the built binary, over a scratch repository
 //! with no commit, whose landing is its own `main`, under a sealed home:
 //! the policy file, in the working tree alone, declares a channel pattern
-//! and an installation run by `github-actions` whose GitHub release target names its credential.
-//! The workflow written is one the shell's actionlint passes, naming the
-//! store of the dispatch's installation and its token, and giving the
-//! GitHub release's credential as the job's own token, which the command
+//! and an installation run by `github-actions` whose GitHub release target
+//! names its credential, and `[secrets]` with one sign-in. The workflow
+//! written is one the shell's actionlint passes, naming the address of the
+//! dispatch's installation's place and that sign-in, and giving the GitHub
+//! release's credential as the job's own token, which the command
 //! says; a second run leaves its bytes; and once both files are committed
 //! in one commit and the working tree's policy alone names a second
 //! pattern, a run leaves the file naming its line and `--force` writes it
@@ -25,9 +26,14 @@ use crate::scratch::{git, on_path, HOME_ENV, MAIN, POLICY_FILE};
 const WORKFLOW: &str = ".github/workflows/timber.yml";
 
 /// The policy a new repository writes: the pattern `alpha/*` moved by
-/// each `bolt/*`, and `github`, applied by `github-actions`, its release's
+/// each `bolt/*`, the keys' store and the sign-in that opens it, and
+/// `github`, applied by `github-actions`, its release's
 /// token the credential `GH_RELEASE`.
 const POLICY: &str = "\
+[secrets]
+store = \"vault://kv/{installation}\"
+sign_in = [\"access_token\"]
+
 [channels.\"alpha/*\"]
 branches = \"bolt/*\"
 prereleases = true
@@ -145,8 +151,7 @@ fn init_actions_writes_and_keeps_the_workflow() {
     assert!(
         printed
             .lines()
-            .any(|l| l
-                == "  github: GH_RELEASE is the job's own token, and its SECRETSPEC_PROVIDER is env://"),
+            .any(|l| l == "  github: GH_RELEASE is the job's own token, which no place holds"),
         "{printed}"
     );
     let first = fs::read_to_string(host.workflow()).unwrap();
@@ -156,8 +161,9 @@ fn init_actions_writes_and_keeps_the_workflow() {
     );
     for line in [
         "    branches: [main, 'bolt/**']",
+        "      name: ${{ inputs.environment && format('{0}-{1}', inputs.component || 'repository', inputs.environment) || '' }}", // boom: allow environment
         "      SECRETSPEC_PROVIDER: ${{ vars.SECRETSPEC_PROVIDER }}",
-        "      OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}",
+        "      TIMBER_SIGN_IN_ACCESS_TOKEN: ${{ secrets.TIMBER_SIGN_IN_ACCESS_TOKEN }}",
         "      GH_RELEASE: ${{ github.token }}",
     ] {
         assert!(
@@ -169,6 +175,10 @@ fn init_actions_writes_and_keeps_the_workflow() {
         first.matches("GH_RELEASE").count(),
         1,
         "the GitHub release's credential is named once, as the job's token\n{first}"
+    );
+    assert!(
+        !first.contains("OP_SERVICE_ACCOUNT_TOKEN") && !first.contains("vault"),
+        "a provider or its variable is named\n{first}"
     );
     actionlint_passes(&host.workflow());
 

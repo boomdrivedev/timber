@@ -27,10 +27,15 @@
 //! The policy for upstream packages is what a test sets, and otherwise
 //! the given, a fetch by each signer the test set, for every revision or
 //! for one, that may claim one
-//! (timber-reads-public-packages-through-a-pull-through-cache). What the
+//! (timber-reads-public-packages-through-a-pull-through-cache). Where the
+//! repository's keys are is what a test sets, for every revision or for
+//! one, and none where it sets none
+//! (a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42). What the
 //! checkout declares for timber's workflow is what a test sets for the
 //! checkout alone, and nothing where it sets none
-//! (the-policy-is-read-from-a-landed-revision). The keys that timber does
+//! (the-policy-is-read-from-a-landed-revision). The signers are what a
+//! test sets, for every revision or for one, and otherwise each that the
+//! policies held for the revision name. The keys that timber does
 //! not know at a revision are those that a test sets: each plain answer of
 //! the revision is then unreadable naming the first, and each answer as of
 //! an older revision is what the test set
@@ -44,8 +49,8 @@ use timber_seams::{
     given_upstream, ActionCommit, AskedOf, Audience, ChannelId, ChannelPattern, ClaimKind,
     ComponentName, Declarations, DeclaredChannel, DeclaredInstallation, HeldChannel,
     InstallationName, Keeping, NamedSigner, Policy, PolicyChannels, PromotionPolicy, Required,
-    RequiredClaim, Revision, Seam, SeamError, SeamResult, SignedOver, SoakTime, Source, UnknownKey,
-    WorkflowPolicy,
+    RequiredClaim, Revision, Seam, SeamError, SeamResult, Secrets, SignedOver, SoakTime, Source,
+    UnknownKey, WorkflowPolicy,
 };
 
 /// The givens' keeping time, which the fake answers where a test sets
@@ -63,9 +68,11 @@ pub enum PolicyOp {
     Installations,
     CacheKept,
     Declarations,
+    Signers,
     SignedOver,
     FirstCounted,
     WorkflowAction,
+    Secrets,
     UnknownKeys,
     Workflow,
 }
@@ -81,7 +88,8 @@ pub enum PolicyOp {
 /// one, the declarations, at every revision and at one, what a signature
 /// at each revision is about, the first policy, from every revision
 /// and from one, the commit of timber's action the policy names for its
-/// workflow at every revision, the keys that timber does not know at each
+/// workflow at every revision, where the repository's keys are, at every
+/// revision and at one, the keys that timber does not know at each
 /// revision, and what the checkout, no revision,
 /// declares for timber's workflow.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -107,6 +115,8 @@ pub struct PolicyState {
     signers: Vec<NamedSigner>,
     signers_at: BTreeMap<Revision, Vec<NamedSigner>>,
     action: Option<ActionCommit>,
+    secrets: Option<Secrets>,
+    secrets_at: BTreeMap<Revision, Secrets>,
     unknown: BTreeMap<Revision, Vec<UnknownKey>>,
     workflow: WorkflowPolicy,
 }
@@ -156,7 +166,8 @@ impl FakePolicy {
     /// The policy names `signers` at every revision, each with what it may
     /// claim, from which the given for upstream packages takes each that
     /// may claim a fetch
-    /// (timber-reads-public-packages-through-a-pull-through-cache).
+    /// (timber-reads-public-packages-through-a-pull-through-cache). The
+    /// signers answer gives them in place of those the policies held name.
     pub fn signers(&self, signers: &[NamedSigner]) {
         self.state().signers = signers.to_vec();
     }
@@ -377,6 +388,18 @@ impl FakePolicy {
         self.state().action = Some(action.clone());
     }
 
+    /// The repository's keys are where `secrets` says at every revision
+    /// given none of its own
+    /// (a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42).
+    pub fn names_secrets(&self, secrets: Secrets) {
+        self.state().secrets = Some(secrets);
+    }
+
+    /// The repository's keys are where `secrets` says at `revision` alone.
+    pub fn names_secrets_at(&self, revision: &Revision, secrets: Secrets) {
+        self.state().secrets_at.insert(revision.clone(), secrets);
+    }
+
     /// The policy at `revision` holds `keys`, each its table, none at the
     /// file's top level, the key, and the closest known key where one is
     /// close, none of which timber knows
@@ -419,6 +442,50 @@ fn with_reporters(scripted: Option<Required>, reporters: &[NamedSigner]) -> Requ
         }
     }
     required
+}
+
+/// Each signer the policies held for `revision` name, one each, with all
+/// they let it claim: those each audience's claims, promoters, approvers
+/// and layout name, by audience, the revision's policy over every
+/// revision's, and then the reporters scripted.
+fn named_at(s: &PolicyState, revision: &Revision) -> Vec<NamedSigner> {
+    let mut held: BTreeMap<&Audience, &Required> = s.every.iter().collect();
+    held.extend(
+        s.at.iter()
+            .filter(|((at, _), _)| at == revision)
+            .map(|((_, audience), required)| (audience, required)),
+    );
+    let mut signers: Vec<NamedSigner> = Vec::new();
+    let named = held.into_values().flat_map(|required| {
+        let of_layout: &[NamedSigner] = match required {
+            Required::Layout { signers, .. } => signers,
+            _ => &[],
+        };
+        required
+            .claims()
+            .iter()
+            .flat_map(|c| &c.signers)
+            .chain(required.promoted_by())
+            .chain(required.approvers().map_or(&[][..], |a| a.signers()))
+            .chain(of_layout)
+    });
+    for named in named.chain(&s.reporters) {
+        let Some(signer) = signers.iter_mut().find(|h| h.id == named.id) else {
+            signers.push(named.clone());
+            continue;
+        };
+        for kind in &named.kinds {
+            if !signer.kinds.contains(kind) {
+                signer.kinds.push(*kind);
+            }
+        }
+        for check in &named.checks {
+            if !signer.checks.contains(check) {
+                signer.checks.push(check.clone());
+            }
+        }
+    }
+    signers
 }
 
 impl FakePolicy {
@@ -497,6 +564,10 @@ impl Policy for FakePolicy {
         self.plain().declarations(revision)
     }
 
+    fn signers(&self, revision: &Revision) -> SeamResult<Vec<NamedSigner>> {
+        Policy::signers(&self.plain(), revision)
+    }
+
     fn signed_over(&self, revision: &Revision) -> SeamResult<SignedOver> {
         self.plain().signed_over(revision)
     }
@@ -507,6 +578,10 @@ impl Policy for FakePolicy {
 
     fn workflow_action(&self, revision: &Revision) -> SeamResult<Option<ActionCommit>> {
         self.plain().workflow_action(revision)
+    }
+
+    fn secrets(&self, revision: &Revision) -> SeamResult<Option<Secrets>> {
+        self.plain().secrets(revision)
     }
 
     fn older(&self) -> Box<dyn Policy + '_> {
@@ -532,7 +607,7 @@ impl Policy for Asked<'_> {
             revision,
             PolicyOp::PolicyFor,
             given,
-            of(audience),
+            format!("{} at {revision}", of(audience)),
             |s, source| {
                 let scripted =
                     s.at.get(&(revision.clone(), audience.clone()))
@@ -691,6 +766,25 @@ impl Policy for Asked<'_> {
         )
     }
 
+    /// The signers the test set at `revision`, or at every revision;
+    /// otherwise each that the policies held for it name ([`named_at`]).
+    fn signers(&self, revision: &Revision) -> SeamResult<Vec<NamedSigner>> {
+        let given = self.given(json!({ "revision": revision }));
+        self.of(
+            revision,
+            PolicyOp::Signers,
+            given,
+            format!("the signers at {revision}"),
+            |s, _| {
+                Ok(match s.signers_at.get(revision) {
+                    Some(signers) => signers.clone(),
+                    None if !s.signers.is_empty() => s.signers.clone(),
+                    None => named_at(s, revision),
+                })
+            },
+        )
+    }
+
     /// What the test set at `revision`; the digest of no bytes, no root
     /// and no member where it set none.
     fn signed_over(&self, revision: &Revision) -> SeamResult<SignedOver> {
@@ -738,6 +832,19 @@ impl Policy for Asked<'_> {
         )
     }
 
+    /// What the test set at `revision`, or at every revision; none where it
+    /// set none.
+    fn secrets(&self, revision: &Revision) -> SeamResult<Option<Secrets>> {
+        let given = self.given(json!({ "revision": revision }));
+        self.of(
+            revision,
+            PolicyOp::Secrets,
+            given,
+            format!("where the keys are at {revision}"),
+            |s, _| Ok(s.secrets_at.get(revision).or(s.secrets.as_ref()).cloned()),
+        )
+    }
+
     fn older(&self) -> Box<dyn Policy + '_> {
         self.fake.older()
     }
@@ -755,8 +862,8 @@ impl Policy for Asked<'_> {
     }
 
     /// What the test set for the checkout, and none of what it set at a
-    /// revision; no pattern, no installation and no commit where it set
-    /// none.
+    /// revision; no pattern, no installation, no commit and no store of
+    /// keys where it set none.
     fn workflow(&self) -> SeamResult<WorkflowPolicy> {
         self.fake.ask(
             PolicyOp::Workflow,
@@ -771,7 +878,7 @@ impl Policy for Asked<'_> {
 mod tests {
     use super::*;
     use crate::{Fault, Times};
-    use timber_seams::{AgentRules, ChannelName, Digest, RootFile, SignerId};
+    use timber_seams::{AgentRules, Approvers, ChannelName, Digest, RootFile, SignerId};
 
     fn chuck() -> NamedSigner {
         NamedSigner {
@@ -833,6 +940,33 @@ mod tests {
             Err(SeamError::Unreadable(_))
         ));
         assert_eq!(policy.calls()[1].op, PolicyOp::FirstCounted);
+    }
+
+    /// Where the keys are is answered as a test sets it, at every revision,
+    /// and none where it sets none; and a test scripts it unreadable, each
+    /// call naming the revision.
+    #[test]
+    fn the_secrets_set_are_answered_and_none_where_none_are() {
+        let policy = FakePolicy::new();
+        let b = Revision::new("b");
+        assert_eq!(policy.secrets(&b), Ok(None));
+        let set = Secrets::new("awssm://eu-west-1", vec!["token".into()]).unwrap();
+        policy.names_secrets(set.clone());
+        assert_eq!(policy.secrets(&b), Ok(Some(set.clone())));
+        let own = Secrets::new("awssm://us-east-1", vec![]).unwrap();
+        policy.names_secrets_at(&Revision::new("c"), own.clone());
+        assert_eq!(policy.secrets(&Revision::new("c")), Ok(Some(own)));
+        assert_eq!(policy.secrets(&b), Ok(Some(set)));
+        policy.fault(
+            PolicyOp::Secrets,
+            Fault::Unreadable("not read".into()),
+            Times::Once,
+        );
+        assert!(matches!(policy.secrets(&b), Err(SeamError::Unreadable(_))));
+        for (call, asked) in policy.calls().iter().zip(["b", "b", "c", "b", "b"]) {
+            assert_eq!(call.op, PolicyOp::Secrets);
+            assert_eq!(call.given, json!({ "revision": asked }));
+        }
     }
 
     /// An installation declared at a revision, and a pattern declared at
@@ -918,9 +1052,11 @@ mod tests {
                 policy.installations(at).map(drop),
                 policy.cache_kept(at).map(drop),
                 policy.declarations(at).map(drop),
+                policy.signers(at).map(drop),
                 policy.signed_over(at).map(drop),
                 policy.first_counted(at).map(drop),
                 policy.workflow_action(at).map(drop),
+                policy.secrets(at).map(drop),
             ]
         };
         for answer in answers(&policy, &first) {
@@ -965,5 +1101,88 @@ mod tests {
         );
         assert!(matches!(policy.workflow(), Err(SeamError::Unreadable(_))));
         assert_eq!(policy.workflow(), Ok(WorkflowPolicy::default()));
+    }
+
+    /// `id`, who may claim each of `kinds`.
+    fn listed(id: &str, kinds: &[ClaimKind]) -> NamedSigner {
+        NamedSigner {
+            id: SignerId::new(id),
+            verified_by: format!("{id}'s key"),
+            kinds: kinds.to_vec(),
+            ..chuck()
+        }
+    }
+
+    /// The signers set at a revision are its answer, and those set at
+    /// every revision any other's, each call recorded with its revision;
+    /// and a test scripts the answer unreadable.
+    #[test]
+    fn signers_set_at_a_revision_stand_over_those_set_at_every_one() {
+        let policy = FakePolicy::new();
+        let (laptop, main) = (
+            listed("laptop", &[ClaimKind::Provenance]),
+            listed("main", &[ClaimKind::Promotion]),
+        );
+        let (at, other) = (Revision::new("7b0e3d9"), Revision::new("4f2a9c1"));
+        policy.signers(&[laptop.clone(), main.clone()]);
+        policy.signers_at(&at, std::slice::from_ref(&main));
+        assert_eq!(Policy::signers(&policy, &at), Ok(vec![main.clone()]));
+        assert_eq!(Policy::signers(&policy, &other), Ok(vec![laptop, main]));
+        let calls = policy.calls();
+        assert_eq!(calls[0].op, PolicyOp::Signers);
+        assert_eq!(calls[0].given, json!({ "revision": "7b0e3d9" }));
+        policy.fault(
+            PolicyOp::Signers,
+            Fault::Unreadable("not read".into()),
+            Times::Once,
+        );
+        assert!(matches!(
+            Policy::signers(&policy, &at),
+            Err(SeamError::Unreadable(_))
+        ));
+    }
+
+    /// With no signers set, `host`, whom acceptance names for a provenance
+    /// and `beta` as a promoter, is answered once with both kinds.
+    #[test]
+    fn with_none_set_the_signers_are_those_the_policies_name() {
+        let policy = FakePolicy::new();
+        let at = Revision::new("4f2a9c1");
+        policy.require(
+            Audience::Acceptance,
+            Required::Acceptance {
+                claims: vec![RequiredClaim {
+                    kind: ClaimKind::Provenance,
+                    check: None,
+                    installation: None,
+                    suite: None,
+                    soak_time: None,
+                    signers: vec![listed("host", &[ClaimKind::Provenance])],
+                    asked_of: AskedOf::Every,
+                }],
+            },
+        );
+        policy.require_at(
+            &at,
+            Audience::Channel(ChannelId::new(None, ChannelName::new("beta"))),
+            Required::Channel {
+                claims: vec![],
+                bound_to: None,
+                promoted_by: vec![listed("host", &[ClaimKind::Promotion])],
+                approvers: Approvers::NoneNamed(vec![]),
+            },
+        );
+        assert_eq!(
+            Policy::signers(&policy, &at),
+            Ok(vec![listed(
+                "host",
+                &[ClaimKind::Provenance, ClaimKind::Promotion]
+            )])
+        );
+        assert_eq!(
+            Policy::signers(&FakePolicy::new(), &at),
+            Ok(vec![]),
+            "a policy that names no signer"
+        );
     }
 }

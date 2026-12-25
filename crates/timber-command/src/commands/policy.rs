@@ -37,7 +37,7 @@ use std::path::{Path, PathBuf};
 
 use clap::Args;
 use timber_core::counted::{self, PolicyHeld, SignedPolicyAsk};
-use timber_core::{in_force, ChannelInForce, InForce, InForceAsk, Waits};
+use timber_core::{also, in_force, ChannelInForce, InForce, InForceAsk, Waits};
 use timber_seams::{
     AskedOf, Branch, ChannelId, DeclaredChannel, HeldChannel, Keeping, NamedSigner, Read, Required,
     RequiredClaim, SeamError, SeamResult, UnknownKey,
@@ -153,10 +153,22 @@ fn held_text(out: &mut dyn Write, answer: &SeamResult<PolicyHeld>) -> io::Result
     }
 }
 
+/// The line acceptance is shown under: `acceptance`, and, where the
+/// landed head's landing names another revision as the one that judged it,
+/// that the claims were read there
+/// (each-check-of-a-move-works-out-the-acceptance).
+fn acceptance_line(in_force: &InForce) -> String {
+    let (at, head) = (&in_force.acceptance_at, &in_force.revision);
+    if at == head {
+        return "acceptance".into();
+    }
+    format!("acceptance, read at {at}, which judged {head}")
+}
+
 fn text(out: &mut dyn Write, in_force: &InForce) -> io::Result<()> {
     writeln!(out, "{} at {}", in_force.branch, in_force.revision)?;
     writeln!(out)?;
-    writeln!(out, "acceptance")?;
+    writeln!(out, "{}", acceptance_line(in_force))?;
     required(out, &in_force.acceptance)?;
     writeln!(out, "layout")?;
     required(out, &in_force.layout)?;
@@ -165,7 +177,10 @@ fn text(out: &mut dyn Write, in_force: &InForce) -> io::Result<()> {
     writeln!(out, "channels")?;
     let channels = match &in_force.channels {
         Ok(channels) => channels,
-        Err(not) => return render::not(out, "  ", not),
+        Err(not) => {
+            render::not(out, "  ", not)?;
+            return left_out(out, &in_force.unknown_keys, &[]);
+        }
     };
     for channel in &channels.in_force {
         self::channel(out, channel)?;
@@ -179,20 +194,21 @@ fn text(out: &mut dyn Write, in_force: &InForce) -> io::Result<()> {
     }
     signed_policies(out, &in_force.signed_policies)?;
     waiting(out, &channels.in_force)?;
-    left_out(out, &channels.in_force)
+    left_out(out, &in_force.unknown_keys, &channels.in_force)
 }
 
-/// Each key that a channel's counted policy, an earlier one, was read
-/// without, once for every channel that it counts for
+/// Each key of `keys`, which the policy that acceptance was read from was
+/// read without, and each that a channel's counted policy, an earlier one,
+/// was, once for every channel that it counts for
 /// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
-fn left_out(out: &mut dyn Write, channels: &[ChannelInForce]) -> io::Result<()> {
-    let mut keys: Vec<UnknownKey> = Vec::new();
+fn left_out(
+    out: &mut dyn Write,
+    keys: &[UnknownKey],
+    channels: &[ChannelInForce],
+) -> io::Result<()> {
+    let mut keys = keys.to_vec();
     for counted in channels.iter().filter_map(|c| c.counted.as_ref().ok()) {
-        for key in &counted.unknown_keys {
-            if !keys.contains(key) {
-                keys.push(key.clone());
-            }
-        }
+        also(&mut keys, counted.unknown_keys.clone());
     }
     if !keys.is_empty() {
         writeln!(out)?;
@@ -400,10 +416,30 @@ mod tests {
     use super::*;
 
     fn shown(cache: SeamResult<Keeping>) -> String {
+        shown_judged(cache, "4f2a9c1", vec![])
+    }
+
+    fn shown_judged(
+        cache: SeamResult<Keeping>,
+        acceptance_at: &str,
+        claims: Vec<RequiredClaim>,
+    ) -> String {
+        shown_without(cache, acceptance_at, claims, vec![])
+    }
+
+    /// The policy at `4f2a9c1`, acceptance requiring `claims` as read at
+    /// `acceptance_at` without `keys`.
+    fn shown_without(
+        cache: SeamResult<Keeping>,
+        acceptance_at: &str,
+        claims: Vec<RequiredClaim>,
+        keys: Vec<UnknownKey>,
+    ) -> String {
         let in_force = InForce {
             branch: Branch::new("main"),
             revision: Revision::new("4f2a9c1"),
-            acceptance: Ok(Required::Acceptance { claims: vec![] }),
+            acceptance_at: Revision::new(acceptance_at),
+            acceptance: Ok(Required::Acceptance { claims }),
             layout: Err(SeamError::absent(
                 &Source::new(Seam::Policy, "policy file"),
                 "policy for layout in .config/timber.toml",
@@ -414,10 +450,69 @@ mod tests {
                 held: vec![],
             }),
             signed_policies: Ok(timber_seams::Read::Source),
+            unknown_keys: keys,
         };
         let mut out = Vec::new();
         text(&mut out, &in_force).unwrap();
         String::from_utf8(out).unwrap()
+    }
+
+    fn kept() -> SeamResult<Keeping> {
+        Ok(Keeping {
+            days: 30,
+            given: true,
+        })
+    }
+
+    #[test]
+    fn acceptance_names_the_revision_that_judged_the_head() {
+        let shown = shown_judged(kept(), "7b0e3d9", vec![]);
+        assert!(
+            shown.contains("\nacceptance, read at 7b0e3d9, which judged 4f2a9c1\n"),
+            "{shown}"
+        );
+    }
+
+    #[test]
+    fn unknown_key_at_the_revision_that_judged_the_head_is_a_line() {
+        let key = UnknownKey {
+            revision: Revision::new("7b0e3d9"),
+            table: Some("[acceptance]".into()),
+            key: "requir".into(),
+            instead: Some("require".into()),
+        };
+        let shown = shown_without(kept(), "7b0e3d9", vec![], vec![key]);
+        assert!(
+            shown.ends_with(
+                "\n\nleft out of the policy at 7b0e3d9: [acceptance] requir, which timber does \
+                 not know (require is the closest)\n"
+            ),
+            "{shown}"
+        );
+    }
+
+    #[test]
+    fn acceptance_at_the_heads_own_revision_is_shown_as_before() {
+        let shown = shown_judged(kept(), "4f2a9c1", vec![]);
+        assert!(
+            shown.contains("\nacceptance\n  requires no claim\n"),
+            "{shown}"
+        );
+    }
+
+    #[test]
+    fn acceptance_shows_a_claim_with_no_signer_left() {
+        let provenance = RequiredClaim {
+            kind: timber_seams::ClaimKind::Provenance,
+            check: None,
+            installation: None,
+            suite: None,
+            soak_time: None,
+            signers: vec![],
+            asked_of: AskedOf::Every,
+        };
+        let shown = shown_judged(kept(), "7b0e3d9", vec![provenance]);
+        assert!(shown.contains("\n  provenance by no signer\n"), "{shown}");
     }
 
     #[test]

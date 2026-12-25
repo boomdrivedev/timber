@@ -82,9 +82,10 @@ const TOP: Keys = Keys {
         "build",
         "adapters",
         "workflow",
+        "secrets",
     ],
     refused: &[TABLE_OF_BEFORE],
-    not_yet: &["integrations", "secrets"],
+    not_yet: &["integrations"],
     also: "",
 };
 
@@ -193,6 +194,8 @@ const BUILD: Keys = Keys::of(&["outputs"]);
 const OUTPUT: Keys = Keys::of(&["task"]);
 
 const WORKFLOW: Keys = Keys::of(&["action"]);
+
+const SECRETS: Keys = Keys::of(&["store", "sign_in"]);
 
 /// The keys an adapter's definition holds, wherever it is written.
 pub const DEFINITION_KEYS: [&str; 12] = [
@@ -392,6 +395,7 @@ impl Walk {
             ("version", &VERSION),
             ("build", &BUILD),
             ("workflow", &WORKFLOW),
+            ("secrets", &SECRETS),
         ] {
             within(file, section, |table| {
                 self.judge(Some(&format!("[{section}]")), keys, table);

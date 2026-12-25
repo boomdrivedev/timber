@@ -1,7 +1,9 @@
 //! The laptop end to end: the built binary, bound by a bindings file,
 //! publishes a landed revision and then publishes it again, which writes
 //! nothing and answers the same index, over a scratch repository that
-//! sluice gates and whose builds moon runs, the landing pushed from the
+//! sluice gates and whose builds moon runs, read as landed from the
+//! landing commit sluice wrote
+//! (timber-reads-each-landing-from-its-landing-commit-alone), the landing pushed from the
 //! candidate's place by the branch's `[tests] release` command, which
 //! sluice runs there once it has landed, and then published as a landing
 //! host's driver publishes it, then a second clone with a copy of the

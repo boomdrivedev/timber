@@ -11,7 +11,7 @@ use timber_conformance::Rig;
 use timber_fakes::{FakeStore, OneStore};
 use timber_seams::{
     Artifact, ArtifactMeta, ChannelId, ChannelName, ComponentName, Ecosystem, EcosystemName,
-    Envelope, Given, Held, InstallationName, Manifest, Name, Put, Version,
+    Envelope, Given, Held, InstallationName, Manifest, Name, OutputName, Put, Version,
 };
 
 use super::scripted::{Asked, Scripted, BEFORE, CLOCK};
@@ -135,6 +135,9 @@ impl Store for Aliased {
     }
     fn put_artifact(&self, manifest: &Manifest) -> SeamResult<Put> {
         self.store.put_artifact(manifest)
+    }
+    fn put_copy(&self, manifest: &Manifest, digest: &Digest) -> SeamResult<Put> {
+        self.store.put_copy(manifest, digest)
     }
     fn attach(&self, subject: &Digest, attestation: &Envelope) -> SeamResult<Put> {
         self.store.attach(subject, attestation)
@@ -705,6 +708,18 @@ impl TargetRig for ClanRig {
         installation.settings["host"] = json!("root@192.168.1.172");
         (installation, "host".into())
     }
+
+    /// The one closure, which every table names.
+    fn output_settings(&self) -> (Installation, Vec<OutputSetting>) {
+        let mut installation = self.next(MACHINE);
+        installation.settings["closure"] = json!("srv-closure");
+        let setting = OutputSetting {
+            key: "closure".into(),
+            required: true,
+            names: vec![OutputName::new("srv-closure")],
+        };
+        (installation, vec![setting])
+    }
 }
 
 #[test]
@@ -732,5 +747,22 @@ fn the_target_group_passes_over_the_scripted_fleet_holding_a_marker() {
 fn credentials_of_a_clan_push_are_none() {
     let world = World::new();
     assert_eq!(world.target.credentials(&srv()), Ok(vec![]));
+    assert!(world.fleet.asked().is_empty(), "the fleet was asked");
+}
+
+// Requirement: A target answers which of its settings name outputs
+
+#[test]
+fn the_closure_is_the_one_output_setting() {
+    let world = World::new();
+    let table = json!({ "machine": "srv", "closure": "srv-closure" });
+    assert_eq!(
+        world.target.outputs(&installation("srv", table)),
+        Ok(vec![OutputSetting {
+            key: "closure".into(),
+            required: true,
+            names: vec![OutputName::new("srv-closure")],
+        }])
+    );
     assert!(world.fleet.asked().is_empty(), "the fleet was asked");
 }

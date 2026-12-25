@@ -22,9 +22,11 @@ glob.workspace = true
 hmac.workspace = true
 libc.workspace = true
 nodejs-semver.workspace = true
+# `timber init`'s hidden asks of what an installation's place lacks.
+inquire.workspace = true
 p256.workspace = true
 # Every store of SecretSpec's but its keychain's, which each credential of
-# an apply is read through
+# an apply is read through, and `timber init` stores each key through
 # (timber-gets-each-credential-through-secretspec).
 secretspec.workspace = true
 serde.workspace = true

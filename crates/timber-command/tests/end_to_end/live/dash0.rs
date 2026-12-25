@@ -43,8 +43,8 @@ use timber_core::paths_hold;
 use timber_seams::{
     Artifact, BuildId, ChannelId, ChannelName, Component, ComponentName, Digest, Ecosystem,
     EcosystemName, Envelope, Given, Held, IndexMeta, Installation, InstallationName, Manifest,
-    Name, Output, OutputName, PackAt, Projection, Put, RepositoryName, Revision, SeamError,
-    SeamResult, Store, Target, Verified, Version,
+    Name, Output, OutputName, OutputSetting, PackAt, Projection, Put, RepositoryName, Revision,
+    SeamError, SeamResult, Store, Target, Verified, Version,
 };
 
 use crate::handed::{given, given_from};
@@ -232,6 +232,9 @@ impl Store for Aliased {
     }
     fn put_artifact(&self, manifest: &Manifest) -> SeamResult<Put> {
         self.store().put_artifact(manifest)
+    }
+    fn put_copy(&self, manifest: &Manifest, digest: &Digest) -> SeamResult<Put> {
+        self.store().put_copy(manifest, digest)
     }
     fn attach(&self, subject: &Digest, attestation: &Envelope) -> SeamResult<Put> {
         self.store().attach(subject, attestation)
@@ -494,6 +497,18 @@ impl TargetRig for Dash0Rig {
         let mut installation = self.next(CREDENTIAL);
         installation.settings["token"] = json!("auth_not_a_token");
         (installation, "token".into())
+    }
+
+    /// The list of dashboards, which every table gives.
+    fn output_settings(&self) -> (Installation, Vec<OutputSetting>) {
+        let mut installation = self.next(CREDENTIAL);
+        installation.settings["dashboards"] = json!(["overview", "queue"]);
+        let setting = OutputSetting {
+            key: "dashboards".into(),
+            required: true,
+            names: vec![OutputName::new("overview"), OutputName::new("queue")],
+        };
+        (installation, vec![setting])
     }
 }
 
