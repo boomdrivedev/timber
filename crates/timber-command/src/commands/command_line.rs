@@ -4070,7 +4070,7 @@ fn verify_export_unreadable_document_exits_3_naming_it() {
     write_store(&export.folder(), "flume_d1", "FlumeStore", 3, &[(3, STAGE)]);
     fs::write(
         export.folder().join("boom_d1.json"),
-        "{\"store\": \"boom_d1\"}",
+        "{\"format\": \"boomdrive-export/1\", \"store\": \"boom_d1\"}",
     )
     .unwrap();
     let (code, printed) = export.verify(&Export::unbound(), &[]);
@@ -4080,6 +4080,7 @@ fn verify_export_unreadable_document_exits_3_naming_it() {
         lines[0].contains("could not read the export's document boom_d1.json"),
         "{printed}"
     );
+    assert!(lines[1].contains("missing field `class`"), "{printed}");
     assert!(
         lines.contains(&"flume_d1 (FlumeStore, flume_d1.json): holds"),
         "{printed}"
@@ -4093,6 +4094,33 @@ fn verify_export_unreadable_document_exits_3_naming_it() {
     let (code, printed) = export.verify(&Export::unbound(), &[]);
     assert_eq!(code, 3, "{printed}");
     assert!(printed.contains("trust.toml, [heads] keys"), "{printed}");
+}
+
+// Requirement: A later format is answered as needing a newer timber
+
+#[test]
+fn verify_export_later_format_exits_3_naming_it() {
+    let export = Export::new();
+    write_store(&export.folder(), "flume_d1", "FlumeStore", 3, &[(3, STAGE)]);
+    fs::write(
+        export.folder().join("timber_d1.json"),
+        r#"{"format": "boomdrive-export/2", "store": "timber_d1", "anchors": []}"#,
+    )
+    .unwrap();
+    let (code, printed) = export.verify(&Export::unbound(), &[]);
+    assert_eq!(code, 3, "{printed}");
+    assert_eq!(
+        printed.lines().collect::<Vec<_>>(),
+        [
+            "flume_d1 (FlumeStore, flume_d1.json): holds",
+            "  its steps are not checked here",
+            "the host (timber_d1.json) could not read the export's document timber_d1.json",
+            "its format is `boomdrive-export/2`, and this timber reads `boomdrive-export/1`: \
+             check the export with a newer timber",
+            "the export does not hold",
+        ],
+        "{printed}"
+    );
 }
 
 // Requirement: The answer names a document by its file name
