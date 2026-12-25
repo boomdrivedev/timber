@@ -236,6 +236,7 @@ use crate::profiles::setup::kept::Kept;
 use crate::profiles::signer::{Signing, Sigstore};
 use crate::profiles::target::adapter::definition::{self, Definition};
 use crate::profiles::target::Reaching;
+use crate::profiles::tools::{Bound, Tellers};
 use crate::{profiles, Binding};
 
 #[cfg(test)]
@@ -1480,9 +1481,16 @@ pub fn bind_in(
                 drive_store: client,
                 named: named.clone(),
             }),
+            tools: match command {
+                For::Apply => Box::new(Tellers::new(Bound::here(
+                    drive.as_str().to_string(),
+                    repository,
+                    Box::new(recorded.clone()),
+                ))),
+                _ => Box::new(NoTools(command)),
+            },
             stores: Box::new(recorded),
             kept: Box::new(Kept::of(|name| std::env::var_os(name), this_host)),
-            tools: Box::new(NoTools(command)),
         },
         store: named,
         signer: signing.map(Signing::signer),

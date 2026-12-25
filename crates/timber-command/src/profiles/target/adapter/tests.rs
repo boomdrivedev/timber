@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use timber_fakes::FakeStore;
 use timber_seams::{
     Artifact, ArtifactMeta, ChannelId, ChannelName, ComponentName, Ecosystem, EcosystemName, Given,
-    IndexMeta, InstallationName, Manifest, OutputName, Revision, Secret, Version,
+    IndexMeta, InstallationName, Manifest, OutputName, Revision, Secret, Version, FILE,
 };
 
 use super::code::{Applied, Code, Handed};

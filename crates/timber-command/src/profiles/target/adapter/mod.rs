@@ -39,14 +39,14 @@ mod tests;
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::fs;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 use tempfile::TempDir;
 use timber_seams::{
     Adapters, CredentialName, Digest, Given, Head, IndexMeta, Installation, OutputSetting,
     RepositoryName, Running, Seam, SeamError, SeamResult, Source, Store, Target, TargetProfile,
-    Verified, Why, FILE,
+    Verified, Why,
 };
 
 use crate::profiles::run::{Tool, GIT_REPOSITORY_ENV};
@@ -332,37 +332,6 @@ impl Adapter {
         }
         Ok(())
     }
-
-    /// Each file artifact `index` holds, written under its name in
-    /// `files`, its bytes read through `store`, the version's, by digest;
-    /// unreadable naming the artifact where the store holds it not.
-    fn files(&self, store: &dyn Store, index: &IndexMeta, files: &Path) -> SeamResult<()> {
-        for artifact in index.artifacts() {
-            if artifact.meta.ecosystem().as_str() != FILE {
-                continue;
-            }
-            let name = artifact.meta.name().as_str();
-            let mut parts = Path::new(name).components();
-            if !matches!(
-                (parts.next(), parts.next()),
-                (Some(Component::Normal(_)), None)
-            ) {
-                return Err(self.refused(format!(
-                    "{} is named {name}, which is no file's name in a folder",
-                    file_artifact::Named(artifact, WORDS)
-                )));
-            }
-            let bytes = file_artifact::bytes(store, artifact, WORDS, &self.source)?;
-            fs::write(files.join(name), bytes).map_err(|e| {
-                SeamError::unreadable(
-                    &self.source,
-                    format!("{}", file_artifact::Named(artifact, WORDS)),
-                    Some(e.to_string()),
-                )
-            })?;
-        }
-        Ok(())
-    }
 }
 
 impl Target for Adapter {
@@ -435,7 +404,7 @@ impl Target for Adapter {
             self.at_revision(&index, version)?;
         }
         let files = self.folder("timber-files-", "files", version)?;
-        self.files(store.as_ref(), &index, files.path())?;
+        file_artifact::written(store.as_ref(), &index, files.path(), WORDS, &self.source)?;
         let notes = match self.definition.names(&["notes"]) {
             true => {
                 let folder = self.folder("timber-notes-", "notes", version)?;

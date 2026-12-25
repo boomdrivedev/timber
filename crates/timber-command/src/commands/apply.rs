@@ -11,12 +11,16 @@
 //! (the-host-binds-its-seams-in-one-file); timber keeps no credential
 //! that reaches a target (timber-keeps-no-credential).
 //!
-//! An apply moves no channel and tells nothing after its report: a
-//! channel an `after` makes moves only at `timber follow`, the policy's
-//! move (an-after-channel-moves-only-to-what-every-environment-last-reported,
-//! the-core-starts-nothing-after-an-offer-or-a-landing). Its exit is the
-//! worst of the apply's and the report's
-//! (absent-refused-and-unreadable-are-three-answers).
+//! An apply moves no channel: a channel an `after` makes moves only at
+//! `timber follow`, the policy's move
+//! (an-after-channel-moves-only-to-what-every-environment-last-reported,
+//! the-core-starts-nothing-after-an-offer-or-a-landing). It tells each
+//! integration that names the installation's deploys that the deploy started
+//! and how it ended, and prints one line on standard error for each state
+//! that a tool never took and for each tool told nothing. Its answer and its
+//! exit are those of an apply that no tool is told of
+//! (a-forges-entry-of-a-deploy-decides-nothing): the exit is the worst of the
+//! apply's and the report's (absent-refused-and-unreadable-are-three-answers).
 
 use std::io::{self, Write};
 use std::path::Path;
@@ -174,7 +178,7 @@ mod tests {
     use serde_json::{json, Value};
     use tempfile::TempDir;
     use timber_core::answer_json;
-    use timber_fakes::{FakeSigner, FakeTarget, Fakes, TargetOp, NO_MARKER};
+    use timber_fakes::{FakeSigner, FakeTarget, Fakes, Fault, TargetOp, Times, NO_MARKER};
     use timber_seams::{
         AgentRules, Approvers, Artifact, ArtifactMeta, AskedOf, Audience, ChannelId, ChannelName,
         Claim, ClaimKind, DeclaredInstallation, Digest, DriveStore, Ecosystem, EcosystemName,
@@ -987,6 +991,95 @@ mod tests {
             printed["value"]["waits"]["adds"],
             json!(["alice"]),
             "{printed}"
+        );
+    }
+
+    // Requirement: Apply names on standard error what a tool never took
+
+    /// `apply cache --json` with `tracker` told of it by a program that
+    /// answers each try with `503`, or with no tool told: the exit, what it
+    /// printed with the report's own digest taken out, and the lines on
+    /// standard error.
+    fn told_by_a_tool_that_is_down(told: bool, target_fails: bool) -> (i32, Value, Vec<String>) {
+        let s = Scratch::new();
+        s.declares("cache", "beta", "fake", json!({}));
+        if target_fails {
+            let fault = Fault::Unreadable("no such stage\nand more".into());
+            s.target.fault(TargetOp::Apply, fault, Times::Once);
+        }
+        if told {
+            let tracker = timber_seams::ToolTold {
+                integration: timber_seams::IntegrationName::new("tracker"),
+                adapter: TargetProfile::new("tracker"),
+                credential: None,
+                definition: Some(json!({ "program": ["tracker"] })),
+                installations: vec![timber_seams::InstallationId::of(
+                    &of("beta"),
+                    &InstallationName::new("cache"),
+                )],
+            };
+            s.fakes.policy.tells_at(&s.head, vec![tracker]);
+        }
+        let (tools, _, lines) = profiles::tools::tests::tellers(&s.fakes.store);
+        let mut binding = s.binding();
+        binding.seams.tools = Box::new(tools);
+        let _tracker = StandIn::new("tracker", |_| Ok(Ran::exited(1, "", "503\n")));
+        let args = ["apply", "cache", "--component", COMPONENT, "--json"];
+        let (code, printed) = s.run_over(&Ok(binding), &args);
+        let printed = serde_json::from_str(&printed).expect("one JSON document");
+        let lines = lines.take();
+        (code, printed, lines)
+    }
+
+    #[test]
+    fn untold_states_are_on_standard_error_and_the_answer_and_exit_as_with_no_tool() {
+        for (target_fails, ended) in [(false, "succeeded"), (true, "failed")] {
+            let (code, printed, lines) = told_by_a_tool_that_is_down(true, target_fails);
+            let untold = |state: &str| {
+                format!(
+                    "timber apply: tracker was not told that the deploy of 0.4.0 to \
+                     {COMPONENT}/cache {state}: 503"
+                )
+            };
+            assert_eq!(lines, [untold("started"), untold(ended)]);
+            assert!(!printed.to_string().contains("tracker"), "{printed}");
+            let without = told_by_a_tool_that_is_down(false, target_fails);
+            assert_eq!((code, printed, vec![]), without);
+            assert_eq!(code == render::OK, !target_fails);
+        }
+    }
+
+    /// `github` told of a deploy with no key named says so once, on one line.
+    #[test]
+    fn untold_tool_with_no_key_is_named_once_with_what_is_missing() {
+        let s = Scratch::new();
+        s.declares("cache", "beta", "fake", json!({}));
+        let github = timber_seams::ToolTold {
+            integration: timber_seams::IntegrationName::new("github"),
+            adapter: TargetProfile::new("github"),
+            credential: None,
+            definition: None,
+            installations: vec![timber_seams::InstallationId::of(
+                &of("beta"),
+                &InstallationName::new("cache"),
+            )],
+        };
+        s.fakes.policy.tells_at(&s.head, vec![github]);
+        let (tools, _, lines) = profiles::tools::tests::tellers(&s.fakes.store);
+        let mut binding = s.binding();
+        binding.seams.tools = Box::new(tools);
+        let (code, printed) = s.run_over(&Ok(binding), &["apply", "cache"]);
+        assert_eq!(code, render::OK, "{printed}");
+        let lines = lines.take();
+        let [line] = lines.as_slice() else {
+            panic!("said {lines:?}")
+        };
+        assert!(
+            line.starts_with(
+                "timber apply: github was told nothing of the deploy of 0.4.0 to \
+                 swancloud-srv/cache: [integrations.github] names no credential"
+            ),
+            "{line}"
         );
     }
 }

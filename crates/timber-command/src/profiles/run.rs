@@ -4,12 +4,13 @@
 //! `/dev/null` or what it is fed on its stdin and its output is kept;
 //! a run of an adapter's apply, where timber runs in a terminal, has that
 //! terminal instead, so a person sees what it shows and answers what it
-//! asks.
+//! asks. A run that tells a tool of a deploy has a limit, at which it is
+//! ended with each process it started.
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
-#[cfg(not(test))]
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
 use timber_seams::{SeamError, SeamResult, Source};
 
@@ -53,9 +54,10 @@ pub(crate) struct Ran {
 /// One run of a program as the runner starts it: the program, its
 /// arguments, the folder it runs in where one is given, the whole
 /// environment it starts with, what it is fed on its stdin, `/dev/null`
-/// where nothing is, and whether it has timber's terminal: its stdin and
+/// where nothing is, whether it has timber's terminal: its stdin and
 /// stdout timber's own, and its stderr shown on timber's own as it is
-/// kept, in place of `/dev/null` and its output kept.
+/// kept, in place of `/dev/null` and its output kept; and how long it may
+/// run, where it has a limit.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Call {
     pub program: PathBuf,
@@ -64,6 +66,7 @@ pub(crate) struct Call {
     pub env: Vec<(OsString, OsString)>,
     pub input: Option<Vec<u8>>,
     pub terminal: bool,
+    pub limit: Option<Duration>,
 }
 
 /// Whether timber runs in a terminal: its stdin is one, so a person is
@@ -100,10 +103,9 @@ fn environment(env_drop: &[&str], env_set: EnvSet<'_>) -> Vec<(OsString, OsStrin
     env
 }
 
-/// `call` run as a child process, what it printed and how it exited; the
-/// operating system's error where it cannot start.
-#[cfg(not(test))]
-fn started(call: &Call) -> std::io::Result<Ran> {
+/// The program of `call` with its arguments, its environment and its
+/// folder, not started.
+fn command(call: &Call) -> Command {
     let mut command = Command::new(&call.program);
     command
         .args(&call.args)
@@ -112,6 +114,102 @@ fn started(call: &Call) -> std::io::Result<Ran> {
     if let Some(dir) = &call.dir {
         command.current_dir(dir);
     }
+    command
+}
+
+/// How long a run with a limit goes between two looks at whether it ended.
+const LOOK: Duration = Duration::from_millis(20);
+
+/// `call` run as a child process for at most `limit`, stdin from
+/// `/dev/null`: what it printed and how it exited, or an error of the kind
+/// `TimedOut` with the last line it said, where it had not ended by then.
+/// The child leads a process group of its own, which is ended whole at the
+/// limit, and its output goes to files, so neither the child nor a process
+/// it left holding its output keeps timber past the limit.
+fn within(call: &Call, limit: Duration) -> std::io::Result<Ran> {
+    use std::os::unix::process::CommandExt;
+
+    let until = std::time::Instant::now() + limit;
+    let (stdout, stderr) = (tempfile::tempfile()?, tempfile::tempfile()?);
+    let mut child = command(call)
+        .stdin(Stdio::null())
+        .stdout(stdout.try_clone()?)
+        .stderr(stderr.try_clone()?)
+        .process_group(0)
+        .spawn()?;
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        let left = until.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() {
+            end_group(&child)?;
+            child.wait()?;
+            let mut said = "it had not ended when its time was over, and timber ended it".into();
+            if let Some(line) = last_line(&printed(&stderr)?) {
+                said = format!("{said}; its last words: {line}");
+            }
+            return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, said));
+        }
+        std::thread::sleep(LOOK.min(left));
+    };
+    Ok(Ran {
+        code: status.code(),
+        status: status.to_string(),
+        stdout: printed(&stdout)?,
+        stderr: printed(&stderr)?,
+    })
+}
+
+/// Ends each process of the group that `child`, not yet waited for, leads.
+fn end_group(child: &std::process::Child) -> std::io::Result<()> {
+    let group = libc::pid_t::try_from(child.id()).map_err(std::io::Error::other)?;
+    // SAFETY: `kill` takes two integers and touches no memory. The child is
+    // not reaped, so its id names no other process's group.
+    if unsafe { libc::kill(-group, libc::SIGKILL) } == 0 {
+        return Ok(());
+    }
+    match std::io::Error::last_os_error() {
+        // The whole group ended since it was last looked at.
+        e if e.raw_os_error() == Some(libc::ESRCH) => Ok(()),
+        // macOS answers so for a group whose every process has ended.
+        e if e.raw_os_error() == Some(libc::EPERM) => Ok(()),
+        e => Err(e),
+    }
+}
+
+/// What `file` holds from its start, read apart from the place that a
+/// process still writing it is at.
+fn printed(file: &std::fs::File) -> std::io::Result<Vec<u8>> {
+    use std::os::unix::fs::FileExt;
+
+    let mut held = vec![0; usize::try_from(file.metadata()?.len()).map_err(std::io::Error::other)?];
+    let mut at = 0;
+    while at < held.len() {
+        match file.read_at(&mut held[at..], at as u64)? {
+            0 => break,
+            n => at += n,
+        }
+    }
+    held.truncate(at);
+    Ok(held)
+}
+
+/// The last line of `said` that holds more than whitespace, trimmed.
+pub(crate) fn last_line(said: &[u8]) -> Option<String> {
+    let said = String::from_utf8_lossy(said);
+    let line = said.lines().map(str::trim).rfind(|line| !line.is_empty());
+    line.map(str::to_string)
+}
+
+/// `call` run as a child process, what it printed and how it exited; the
+/// operating system's error where it cannot start.
+#[cfg(not(test))]
+fn started(call: &Call) -> std::io::Result<Ran> {
+    if let Some(limit) = call.limit {
+        return within(call, limit);
+    }
+    let mut command = command(call);
     if call.terminal {
         return on_terminal(command);
     }
@@ -240,7 +338,7 @@ impl Tool {
         env_drop: &[&str],
         env_set: EnvSet<'_>,
     ) -> SeamResult<Ran> {
-        self.spawn(dir, args, env_drop, env_set, None, false)
+        self.spawn(args, self.call(dir, args, env_drop, env_set))
     }
 
     /// The tool run as [`ran`](Tool::ran) runs it, with `input` on its
@@ -253,7 +351,26 @@ impl Tool {
         env_set: EnvSet<'_>,
         input: &[u8],
     ) -> SeamResult<Ran> {
-        self.spawn(dir, args, env_drop, env_set, Some(input), false)
+        let mut call = self.call(dir, args, env_drop, env_set);
+        call.input = Some(input.to_vec());
+        self.spawn(args, call)
+    }
+
+    /// The tool run as [`ran`](Tool::ran) runs it for at most `limit`, or
+    /// one line of why it did not run to its end: the operating system's
+    /// words where it cannot start, or that it was ended at the limit with
+    /// each process it started.
+    pub fn within<S: AsRef<OsStr>>(
+        &self,
+        limit: Duration,
+        dir: &Path,
+        args: &[S],
+        env_drop: &[&str],
+        env_set: EnvSet<'_>,
+    ) -> Result<Ran, String> {
+        let mut call = self.call(Some(dir), args, env_drop, env_set);
+        call.limit = Some(limit);
+        started(&call).map_err(|e| format!("{}: {e}", self.program.display()))
     }
 
     /// The tool run as [`output`](Tool::output) runs it, but with timber's
@@ -269,30 +386,35 @@ impl Tool {
         env_set: EnvSet<'_>,
         allowed: &[i32],
     ) -> SeamResult<Ran> {
-        let ran = self.spawn(dir, args, env_drop, env_set, None, true)?;
+        let mut call = self.call(dir, args, env_drop, env_set);
+        call.terminal = true;
+        let ran = self.spawn(args, call)?;
         if ran.code.is_some_and(|code| allowed.contains(&code)) {
             return Ok(ran);
         }
         Err(self.failed(args, &ran))
     }
 
-    fn spawn<S: AsRef<OsStr>>(
+    /// One run of the tool, with no stdin, no terminal and no limit.
+    fn call<S: AsRef<OsStr>>(
         &self,
         dir: Option<&Path>,
         args: &[S],
         env_drop: &[&str],
         env_set: EnvSet<'_>,
-        input: Option<&[u8]>,
-        terminal: bool,
-    ) -> SeamResult<Ran> {
-        let mut call = Call {
+    ) -> Call {
+        Call {
             program: self.program.clone(),
             args: args.iter().map(|a| a.as_ref().to_os_string()).collect(),
             dir: dir.map(Path::to_path_buf),
             env: environment(env_drop, env_set),
-            input: input.map(<[u8]>::to_vec),
-            terminal,
-        };
+            input: None,
+            terminal: false,
+            limit: None,
+        }
+    }
+
+    fn spawn<S: AsRef<OsStr>>(&self, args: &[S], mut call: Call) -> SeamResult<Ran> {
         let ran = started(&call);
         // What a run is fed can be a secret, so the copy the call kept is
         // wiped (timber-keeps-no-credential).
@@ -527,6 +649,66 @@ mod tests {
                 u.said.expect("the tool's words")
             }
             other => panic!("answered {other:?}, not unreadable"),
+        }
+    }
+
+    // A stand-in ends no process, so only a real child proves that a limit
+    // ends one: these three start `sh`, apart from
+    // timbers-unit-tests-answer-each-program-with-a-stand-in.
+
+    /// `script` run by `sh` for at most `limit`, in `/`.
+    fn deadline(script: &str, limit: Duration) -> std::io::Result<Ran> {
+        let sh = tool(Path::new("sh"));
+        within(
+            &sh.call(Some(Path::new("/")), &["-c", script], &[], &[]),
+            limit,
+        )
+    }
+
+    const LONG: Duration = Duration::from_secs(60);
+
+    #[test]
+    fn deadline_not_reached_answers_what_it_printed_and_its_exit() {
+        let ran = deadline("echo printed; echo warned >&2; exit 3", LONG).unwrap();
+        assert_eq!(ran, Ran::exited(3, "printed\n", "warned\n"));
+    }
+
+    #[test]
+    fn deadline_is_not_waited_for_by_a_process_left_holding_the_output() {
+        let from = std::time::Instant::now();
+        let ran = deadline("sleep 5 & echo left", LONG).unwrap();
+        assert_eq!(ran.stdout, b"left\n");
+        assert!(from.elapsed() < Duration::from_secs(5), "waited for it");
+    }
+
+    #[test]
+    fn deadline_ends_the_program_and_each_process_it_started() {
+        let folder = tempfile::tempdir().unwrap();
+        let pid = folder.path().join("pid");
+        let script = format!(
+            "sleep 60 & echo $! > '{}'; echo waiting >&2; wait",
+            pid.display()
+        );
+        let from = std::time::Instant::now();
+        let ended = deadline(&script, Duration::from_secs(1)).unwrap_err();
+        assert!(from.elapsed() < LONG, "the limit did not end it");
+        assert_eq!(ended.kind(), std::io::ErrorKind::TimedOut);
+        assert_eq!(
+            ended.to_string(),
+            "it had not ended when its time was over, and timber ended it; its last words: waiting"
+        );
+        let started: libc::pid_t = std::fs::read_to_string(&pid)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        // The process it started is no child of this one, so the system
+        // reaps it, a moment after its end.
+        // SAFETY: `kill` with no signal asks alone whether the process is there.
+        let runs = || unsafe { libc::kill(started, 0) } == 0;
+        while runs() {
+            assert!(from.elapsed() < LONG, "the process it started still runs");
+            std::thread::sleep(LOOK);
         }
     }
 
