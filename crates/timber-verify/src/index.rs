@@ -492,7 +492,7 @@ mod tests {
     /// is an artifact's.
     #[test]
     fn an_artifacts_type_is_of_one_set() {
-        let [before, stays] = Names::ALL;
+        let (before, stays) = (&Names::BEFORE, &Names::TIMBER);
         for ecosystem in ["npm", "vnd.acme.v1"] {
             assert!(before.is_artifact(&before.artifact(ecosystem)));
             assert!(stays.is_artifact(&stays.artifact(ecosystem)));
@@ -510,7 +510,7 @@ mod tests {
     /// lacks the annotation of its own, and is unreadable naming it.
     #[test]
     fn an_index_is_read_by_the_names_of_its_own_type_alone() {
-        let [before, stays] = Names::ALL;
+        let (before, stays) = (&Names::BEFORE, &Names::TIMBER);
         for (own, other) in [(stays, before), (before, stays)] {
             let mut index = stored(own);
             let annotations = index["annotations"].as_object_mut().unwrap();

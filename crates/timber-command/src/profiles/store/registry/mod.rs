@@ -5053,6 +5053,54 @@ mod tests {
         }
     }
 
+    /// An entry's name at a manifest of before is moved from the bytes that
+    /// it is at, and from no others, to a manifest of the names that timber
+    /// writes; the entry then resolves and is listed with its new moment.
+    #[test]
+    fn named_a_cache_entry_of_before_is_moved_to_the_names_timber_writes() {
+        let stub = Stub::start(Behaviour::default(), &[]);
+        let (_, [before, _]) = a_cache_entry_of_each(&stub);
+        let (entry, later) = (Name::new("cache/b7e1"), AT + 60);
+        let (manifest, bytes) = tagged(&stub, CACHE_OF_SITE, "b7e1");
+        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(json["artifactType"], Names::BEFORE.cache);
+
+        let push = pushing_at(&stub, later);
+        let moved = push.put_bytes(b"made again").unwrap().digest;
+        for other in [None, Some(&manifest)] {
+            match push.name(&entry, &moved, other) {
+                Err(SeamError::Refused(r)) => {
+                    assert_eq!(
+                        r.why,
+                        Why::NameAt {
+                            at: Some(before.clone())
+                        }
+                    );
+                }
+                answer => panic!("a move expecting {other:?} answered {answer:?}"),
+            }
+        }
+        assert_eq!(tagged(&stub, CACHE_OF_SITE, "b7e1").0, manifest);
+        push.name(&entry, &moved, Some(&before)).unwrap();
+
+        let (_, bytes) = tagged(&stub, CACHE_OF_SITE, "b7e1");
+        let text = String::from_utf8(bytes.clone()).unwrap();
+        assert!(!text.contains("agentplot"), "{text}");
+        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(json["artifactType"], Names::TIMBER.cache);
+        assert_eq!(json["annotations"][Names::TIMBER.store_name], "cache/b7e1");
+
+        let sync = store(&stub).bound_for("moon", false);
+        assert_eq!(sync.resolve(&entry), Ok(moved.clone()));
+        assert_eq!(
+            listed(&sync)["b7e1"],
+            Ok(Pushed {
+                digest: moved,
+                at: Some(later)
+            })
+        );
+    }
+
     // Requirement: A version is listed and read under either set of names
 
     /// One artifact's name with a version of each set of names: both are

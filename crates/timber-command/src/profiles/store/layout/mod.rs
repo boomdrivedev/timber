@@ -872,6 +872,30 @@ pub(super) mod tests {
         }
     }
 
+    /// One subject of either set of names, with a claim held under each: both
+    /// are answered, each once.
+    #[test]
+    fn a_subject_with_a_claim_under_each_set_answers_both_once() {
+        for names in [&Names::BEFORE, &Names::TIMBER] {
+            let (_dir, layout) = fresh();
+            let subject = put_under(&layout, names, &Manifest::Index(site_index(&layout)));
+            let (first, second) = (claim("it passed"), claim("the gate accepted it"));
+            for (held_as, claim) in [(&Names::BEFORE, &first), (&Names::TIMBER, &second)] {
+                let put = layout.attach_under(held_as, &subject, claim).unwrap();
+                assert!(!put.held_already);
+            }
+            let (_, manifests) = held(&layout);
+            for held_as in [&Names::BEFORE, &Names::TIMBER] {
+                let entries = manifests.as_array().unwrap().iter();
+                let of_the_set = entries.filter(|e| e["mediaType"] == held_as.envelope);
+                assert_eq!(of_the_set.count(), 1, "{manifests}");
+            }
+            let answered = layout.claims_of(&subject).unwrap();
+            assert_eq!(answered.len(), 2, "{answered:?}");
+            assert!(answered.contains(&first) && answered.contains(&second));
+        }
+    }
+
     /// An attestation's entry is read by the set of its own media type.
     #[test]
     fn an_entry_with_its_subject_under_the_other_set_is_no_attestation() {
