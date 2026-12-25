@@ -1,85 +1,98 @@
 # Verification
 
-The repository's checks and OpenSpec's pass, and the three findings of the
-report at `34a584a10` are mended. One requirement that was added since is met
-in part: a registry's credential can still be in an answer of the registry
-store. So the change is not archived. The code read is that of `42e6896bf`.
+A second reading of what changed since `34a584a10`, in the code of
+`42e6896bf`. A failed credential helper's words reach no answer. Two points
+are open, so the change is not archived: one Docker configuration can still
+answer two things, and a credential that a registry repeats in JSON's escapes
+stays in its words. Both were shown by a throwaway test, which is not kept.
 
 ## Found
 
-### A body that the registry answers with 200 is told with no credential taken out
+### 1. A Docker configuration with a member given twice is read otherwise under an end
 
-`registry-store` requires that "No answer of the registry store SHALL repeat
-[...] a credential that the host's Docker configuration holds, for a read with
-an end and for every other". `Answered::words` takes the credential out, and
-so does the reading of a realm's token, by `asked.without(&e.to_string())`
-(`crates/timber-command/src/profiles/store/registry/client.rs:464`). The other
-readings of a body do not. Each puts the parser's own words in the answer, and
-the parser quotes a string that it did not expect:
+`within` (`crates/timber-command/src/profiles/store/registry/client.rs`)
+reads `auths` into a `Value` and writes it out again for the crate. A `Value`
+keeps the last of two members with one name, so the crate never sees the
+first. The crate's own reading of the file refuses it:
 
-| In `registry/mod.rs` | What is read |
-|---|---|
-| `tag_at`, by `oci::cached` | the manifest of a tag |
-| the referrers tag and `referrers_api`, by `Referrers::parse` | the referrers; its own words quote the `mediaType` too |
-| `versions` and `cache_entries` | a page of tags |
-| `namespace` and the versions of a package | GitHub's answers, asked with the credential's password as the token |
+| `auths` in the file | With no end | With an end |
+|---|---|---|
+| an entry with `auth` twice | "Unable to read config" | the second `auth`'s credential |
+| the registry's entry twice, the first with `auth` as `5` | "Unable to read config" | the second entry's credential |
 
-So a registry that asks for `Basic` and answers `200 OK` to `tags/list` with
-the JSON text `"held-secret"`, where that is the password, gives an answer
-that holds `held-secret`.
+`registry-store` says that the store "SHALL find the same credential in the
+host's Docker configuration whether or not the read has an end", and that a
+configuration of a wrong form "SHALL be unreadable in both". So the mend has
+the crate read the text of `auths` as the file holds it, or holds each entry
+to the crate's form, and the table of
+`a_docker_configuration_is_read_alike_with_and_without_an_end` gets both rows.
 
-The test shows that the parser repeats it, and leaves this case out:
-`a_credential_that_a_registry_repeats_is_not_in_its_words` holds the same body
-from a realm to `(the credential)`, and passes over `Basic` with `200 OK` by a
-`continue`.
+The code shows one more difference, which no test was run for. Where
+`DOCKER_CONFIG` is set and empty, `credential` takes the file under `HOME`,
+and `within` reads that one. The crate takes the empty value as a folder, and
+so reads `config.json` where timber runs. The two answers then come from two
+files.
 
-`versions` quotes a tag that it cannot read, which is text of the registry's
-in the same way.
+### 2. A credential that a registry repeats in JSON's escapes stays in its words
 
-The mend is that every word made from an answer's body goes through
-`Answered::without`, with a test of a `200 OK` under `Basic` through one of
-these reads. The two reads by digest need none, since their bytes are held to
-the digest first.
+`Answered::without` looks for the credential as it was sent. A registry's
+error is JSON, which writes some characters otherwise, so a password that holds
+one of them is not found:
 
-The risk is small: the registry has the credential already, and has to send it
-back in place of a list. It is a finding since the requirement says "no
-answer", and since the run's output can be read by more people than the
-registry's.
+| The password | The registry's body | The answer's words |
+|---|---|---|
+| `p"q&secret` | `{"errors":[{"message":"denied for p\"q&secret"}]}` | unchanged |
+| `p<q-secret` | `{"errors":[{"message":"denied for p\u003cq-secret"}]}` | unchanged |
 
-This is read in the code. No test was run to show it.
+The scenario "A registry that repeats the credential" wants it taken out. The
+mend looks for the form that JSON gives the credential too, `\u003c`, `\u003e`
+and `\u0026` for `<`, `>` and `&` among them, with a row for each in
+`a_credential_that_a_registry_repeats_is_not_in_its_words`.
+
+In the same function, each form is replaced in the text that the one before
+left, so a short password is replaced inside the words "(the credential)" that
+were just put in. For the password `e`, the words become
+`(th(the credential) cr(the credential)d(the credential)ntial)`. No secret is
+left by it, but the line cannot be read. One pass over the registry's own
+text, the longest form first, mends it.
 
 ## What holds
 
-- **A credential helper's words.** `unfound` names a helper that failed and
-  nothing that it printed, for the lookup with an end and for the one with
-  none. "credentials not found" still means no credential. The other errors of
-  `docker_credential` 1.4.0 are fixed texts. The line of a tool that was told
-  nothing is tested for it.
-- **One reading of the Docker configuration.** `within` holds `credsStore` and
-  `credHelpers` to the forms of the crate, and has the crate read `auths`
-  before any helper is run. The order is the crate's: the registry's own
-  helper, the file's entry, the helper of every registry. The test holds the
-  wrong forms, another spelling, an identity token, an empty helper's name, an
-  empty answer and a file that is no JSON.
-- **A registry's refusal.** The words of a registry and of a realm that refuse
-  a request hold neither the header's value, nor the password, nor an identity
-  token, plain or as the form encodes it.
-- **A short line of a key.** Decision 5, the requirement's title and the
-  comment on `LINE` say that a line of seven characters or fewer stays, and
-  why.
-- **The findings before those.** Nothing that changed since `34a584a10`
-  touches the telling, the limits or the core. Those parts were read again in
-  `profiles/tools/mod.rs`, `program.rs` and `run.rs`, and hold as that report
-  says.
+- **A failed helper's words.** `client.rs` alone uses `docker_credential`, in
+  two calls, both in `credential`, and its errors become words in `unfound`
+  alone. `unfound` names the helper and nothing that it printed, and every
+  other error of the crate is a fixed text. A helper that was ended, or that
+  did not start, is told by a fixed text or the system's. No log line and no
+  written form of the error for debugging is made of it.
+- **The rest of the reading.** Both lookups answered the same for
+  `credsStore` given twice, `auths` given twice, an entry given twice with both
+  of a right form, `credsStore` and `auths` as null, `https://` before the
+  host with and without a path, an entry for the host with a port, an entry
+  with a user and no password, and an empty `auth`. By the code, an empty
+  `credsStore` runs `docker-credential-` in both, a helper under
+  `https://` or another port is passed over in both, and an entry with a user
+  alone goes on to the helper of every registry in both.
+- **Two forms of which one holds the other.** The header's value is taken out
+  before the password, and the encoded identity token before the plain one, so
+  no part of the longer is left. Words that hold no credential are unchanged.
+- **No verdict from changed words.** The registry store decides by an answer's
+  status, headers and body, and never by its words. "credentials not found" is
+  looked for in the helper's own output.
+- **Decision 5** and the comment on `LINE` say what `without` of a tool's key
+  does. The requirement on a helper's words is met. The two on a repeated
+  credential and on one reading are met but for what is found above.
+
+Two things are known and are mended apart from this change, so they are not
+findings: a realm that answers 200 with no `token` has its body shown, and a
+parse error can quote one value of an answer of a wrong form.
 
 ## The checks
 
-- `sluice exec bolt/timber-tells-other-tools-of-its-versions-and-deploys`,
-  once with no command after it, on a clean tree at `42e6896bf`: exit 0,
-  "passed: 28 tasks (23 replayed)". It left out the three `cli:dist-*`
-  archives and `site:release`, which run only in the forge.
-- The binary tier and the live test on GitHub were not run here. The tasks say
-  that the binary tier's tests were run by hand.
+- The checks that the repository names passed at `42e6896bf`: exit 0, 28
+  tasks, 23 of them replayed. The three `cli:dist-*` archives and
+  `site:release` run only in the forge. No code changed since.
+- The binary tier's `registry_store` tests, run once by hand: 7 passed.
+- The live test on GitHub was not run.
 
 ## OpenSpec
 
