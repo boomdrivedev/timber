@@ -8,8 +8,7 @@ is ready to archive.
 
 ## The checks
 
-`sluice exec bolt/what-timber-writes-and-signs-has-its-lasting-form`, run
-once, exited 0: `passed: 35 tasks (33 replayed)`. A replayed task's result
+The repository's checks for this head, run once, exited 0: `passed: 35 tasks (33 replayed)`. A replayed task's result
 stands for the same inputs. The tests and the lint of each crate, `site:build`,
 `nix:typecheck` and `root:changes` are among them.
 
@@ -51,11 +50,38 @@ What the build answered:
 
 ## The two findings of the verify before this one
 
-- **A followed policy whose `[layout]` names `bound_to`.** The spec, design 3
-  and the comment of `Of::Followed` now say what the code does, and a test
-  holds each of `[acceptance]` and `[layout]`.
-- **An access past what the reader can count.** `9223372036854775808s` is
-  told that a yes grants temporary access for at most one hour. The new
-  condition was read against weir's reader: with no limit given, that reader
-  refuses numbers that each have a unit, and gives no form to write, only
-  where the time is past the longest that it holds.
+**A followed policy that names `bound_to` in `[acceptance]` or `[layout]`.**
+The spec, design 3, the comment of `Of::Followed` and the two new tests say
+the same, and the code does it:
+
+- The walk finds `bound_to` there as `Found::Refused`, which `Of::Followed`
+  does not refuse, and leaves it for its own table's reader.
+- `check::head`, which judges each move, reads the acceptance, so no move
+  counts under such an `[acceptance]`. Nothing in the followed check reads
+  the layout.
+- `promotes_from` there is found as an unknown key, which refuses the policy,
+  as design 3 says.
+
+**An access past what the reader can count.** The last arm of `past_the_hour`
+is reached only by a time past the hour. It takes a text of numbers that each
+have a unit, where weir's reader, at the revision that `Cargo.lock` pins and
+with no limit given, refuses it and gives no form to write. For such a text
+that reader gives a form whenever it can hold the sum, whatever the order of
+the units, a unit named twice or zeros before a number. It gives none only
+past `i64::MAX` seconds.
+
+The build answered, for an access of:
+
+| text | told |
+|---|---|
+| `1m1m` | write `2m` |
+| `5s1m` | write `1m` or `2m` |
+| `0m0s`, `0w0d`, `00m`, forty zeros and `s` | under the least time, `1m` |
+| forty zeros and `5m` | write `5m` |
+| `1m` and forty zeros and `s` | write `1m` |
+| `59m60s` | write `1h` |
+| `1m1h`, `60m1s` | over the hour, with why |
+| `1s9223372036854775807s`, `153722867280912931m` | over the hour, with why |
+| `1mm`, `m1`, `1M`, `s`, no text | not a whole number and one unit |
+
+No text under the hour was told as past it.
