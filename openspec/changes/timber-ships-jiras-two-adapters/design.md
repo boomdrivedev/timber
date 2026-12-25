@@ -271,7 +271,39 @@ no site takes.
 *Instead:* the run's number or the time as the sequence number. A host has no
 run, and a second apply of one move would make a second deployment.
 
-### 9. Two interfaces, two sign-ins
+### 9. The version before is told as inactive
+
+After `succeeded`, `apply` finds the version that the deploy replaced and tells
+`inactive` of it. It takes it from the installation's reports in the drive
+store, read as an apply counts them (`acted_reports`, `newest_of`): the newest
+counted one of the same channel, with this apply's own left out and none made
+later. A report names what ran, so a version that the channel skipped, or whose
+deploy failed, is no version before. The read comes after the deploy has
+succeeded, so it holds up nothing, and it is made only where a program is told.
+
+`DeployState::Inactive` holds a `Before`: the version, its index, its tag and
+its issues. The telling that is open already is told it, with the same key and
+the same minute. The issues are read by the function of decision 1. `TIMBER_FILES`
+is not set: a tool needs no file of a version that runs no more, and its store
+may hold it no longer.
+
+`Untold` names which of three things a tool missed: the deploy, a state, or
+which version the deploy replaced, where the reports cannot be read.
+
+Only a tool with a program of the repository's own is told it. GitHub's telling
+marks the older deployments inactive by itself (`github-deployments`), and Jira
+has no such state. Each takes the state with no request and no line.
+
+*Instead:* the move before in the channel's chain. That version may never have
+run on the installation.
+
+*Instead:* what the target answers as current before the apply. Many targets
+hold no marker, and one changed by hand names what no tool was told of.
+
+*Instead:* a second telling, opened for the version before. It would read the
+key and the address again, and say again each line on what is left out.
+
+### 10. Two interfaces, two sign-ins
 
 | | Versions of a project | Deployments |
 |---|---|---|
@@ -306,7 +338,7 @@ Read on 2026-12-25:
 [those of service accounts](https://support.atlassian.com/user-management/docs/manage-api-tokens-for-service-accounts/).
 Both interfaces were read in the OpenAPI descriptions that Atlassian publishes.
 
-### 10. How it is tested
+### 11. How it is tested
 
 Each requirement has a unit test over the stand-in or the core's fakes. One
 test of the library's call for `timber apply` binds both adapters to one
@@ -332,7 +364,7 @@ places of `cli/jira` and `site/production`, which `timber init` asks for.
 | `timber promote` of `cli` to the version before, and the first command again | the newer version unreleased |
 
 It shows what no stand-in can: that Jira takes both credentials with no more
-rights than decision 9 names, and shows a deployment whose address is on
+rights than decision 10 names, and shows a deployment whose address is on
 another host than the credential's base URL.
 
 ## Risks / Trade-offs

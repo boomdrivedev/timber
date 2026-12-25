@@ -45,3 +45,15 @@ nothing by it. The report claim SHALL not hold it.
 
 - **WHEN** a target reports with no note
 - **THEN** the apply's answer is written as it was before
+
+### Requirement: The state inactive carries the version before
+
+The state `inactive` that the core hands a tool SHALL hold the version that
+the deploy replaced: its version, its index, its tag, and its issues or the
+answer given in their place. What a tool was not told SHALL say whether it is
+the deploy, one state, or which version the deploy replaced.
+
+#### Scenario: A version replaced
+
+- **WHEN** an apply of `1.2.0` tells a tool `inactive` for `1.1.0`
+- **THEN** the state holds `1.1.0` with its index, its tag and its issues, and the deploy handed with it stays that of `1.2.0`

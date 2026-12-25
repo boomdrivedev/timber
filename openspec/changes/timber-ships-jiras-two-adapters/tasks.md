@@ -62,6 +62,16 @@ runs it and nothing passes for want of a match.
 - [x] 7.5 `plugins/claude-code/skills/setting-up-timber/SKILL.md`: Jira turned on, with its table and its two credentials, beside GitHub. Check: `sluice exec bolt/timber-tells-other-tools-of-its-versions-and-deploys -- moon run plugin-claude-code:validate`
 - [x] 7.6 `timber-command`: Clippy's lint holds over the new modules. Check: `sluice exec bolt/timber-tells-other-tools-of-its-versions-and-deploys -- moon run command:lint`
 
+## 8. The version before is inactive
+
+- [ ] 8.1 `timber-seams` and `timber-fakes`: `DeployState::Inactive` with the version before, its index, its tag and its issues; `Untold` names the deploy, a state or the version replaced as what was missed; and the fake tools record both. Check: `sluice exec bolt/timber-tells-other-tools-of-its-versions-and-deploys -- moon run seams:test-files -- --lib tool::tests::inactive_` and `sluice exec bolt/timber-tells-other-tools-of-its-versions-and-deploys -- moon run fakes:test-files -- the_fake_tools_`
+- [ ] 8.2 `timber-core`: an apply tells `inactive` after `succeeded` and only then, of the version that the newest counted report before its own names on the same channel; none for the same version again, for a first deploy, after a failed one or from another channel; with that version's issues; to programs alone; and each miss named. Check: `sluice exec bolt/timber-tells-other-tools-of-its-versions-and-deploys -- moon run core:test-files -- --test core apply::tells_`
+- [ ] 8.3 `timber-conformance`: the core's group for apply holds `inactive` of the version before after `succeeded`. Check: `sluice exec bolt/timber-tells-other-tools-of-its-versions-and-deploys -- moon run conformance:test-files -- --test suite the_core_applies_over_the_fakes`
+- [ ] 8.4 `timber-command`: a program sees the version before in its variables, nothing of the new one and no `TIMBER_FILES`, with no file read; its unread issues are said once; and a state not taken is said with the version before and no word of `started`. Check: `sluice exec bolt/timber-tells-other-tools-of-its-versions-and-deploys -- moon run command:test-files -- --lib profiles::tools::tests::program_inactive_`
+- [ ] 8.5 `timber-command`: GitHub's telling and Jira's take `inactive` with no request and no line. Check: `sluice exec bolt/timber-tells-other-tools-of-its-versions-and-deploys -- moon run command:test-files -- --lib profiles::tools::github::tests::deployment_` and `sluice exec bolt/timber-tells-other-tools-of-its-versions-and-deploys -- moon run command:test-files -- --lib profiles::tools::jira::tests::inactive_`
+- [ ] 8.6 `site/src/content/docs/guides/integrations/targets.mdx` and the plugin's skill `setting-up-timber`: `inactive` among the states, when it comes, and what its variables name. Check: `sluice exec bolt/timber-tells-other-tools-of-its-versions-and-deploys -- moon run site:build` and `sluice exec bolt/timber-tells-other-tools-of-its-versions-and-deploys -- moon run plugin-claude-code:validate`
+- [ ] 8.7 `timber-command`: Clippy's lint holds. Check: `sluice exec bolt/timber-tells-other-tools-of-its-versions-and-deploys -- moon run command:lint`
+
 ## Workflow follow-up
 
 - What only a person can try stands in the design under a heading of its own, with its commands and settings. No task waits on it.

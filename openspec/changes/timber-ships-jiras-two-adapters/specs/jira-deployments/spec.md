@@ -46,6 +46,17 @@ none of a program's (`deploy-telling`).
 - **WHEN** Jira takes `in_progress`, and answers 503 for a minute to how the deploy ended
 - **THEN** the run names `jira`, the state and 503, and says that `jira` still shows the deploy as started
 
+### Requirement: Jira is not told that a version is inactive
+
+Jira has no such state, and shows by itself which deployment of an
+installation is the latest. For a version that a newer one replaced, timber
+SHALL send Jira nothing, and the run SHALL say nothing of it.
+
+#### Scenario: A newer version
+
+- **WHEN** `1.1.0` runs on `site/production`, and `1.2.0` succeeds there
+- **THEN** Jira is sent `in_progress` and `successful` for `1.2.0` and nothing for `1.1.0`, and the run says nothing of `1.1.0`
+
 ### Requirement: A deploy that never started is not in Jira
 
 Jira SHALL be told nothing of an apply that failed before its deploy started,

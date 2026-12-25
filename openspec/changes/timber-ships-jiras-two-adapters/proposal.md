@@ -17,6 +17,7 @@ and Jira is the second tool that timber gives.
 | `jira_version` | the target of each release of `jira` | the adapter that keeps a version in a Jira project |
 | `project` | `[integrations.jira.releases.<component>]` | the key of the Jira project, such as `SHOP` |
 | `TIMBER_ISSUES` | the variables of a program that tells a tool | the issue keys that the version's commits name |
+| `inactive` | `TIMBER_STATE` of a program that tells a tool | the state of the version before, once a newer one runs |
 | `note` | what runs, in the answer of `timber apply --json` | a line that says what the target did not do |
 
 `site`, `project`, version, released, fix version, issue and deployment are
@@ -56,6 +57,8 @@ versions leaves out the release tables and `runs`.
   writes. Jira lets the credential for deploys send and not read, so `jira`
   names each deployment by the move that it deploys, and Jira keeps one for it.
 - A program that tells another tool gets the issue keys in `TIMBER_ISSUES`.
+- Once a newer version of the same installation and channel succeeded, that
+  program is told `inactive` for the version before.
 - The tests run against a stand-in made from the examples of Jira's
   documentation, and the guide says how a repository turns Jira on.
 
@@ -74,13 +77,15 @@ versions leaves out the release tables and `runs`.
 
 - `integrations`: timber gives the adapter `jira`, and an integration's table
   holds the settings that its tell takes.
-- `deploy-telling`: a program that tells a tool gets the issue keys.
+- `deploy-telling`: a program that tells a tool gets the issue keys, and the
+  state `inactive` for the version before.
 - `installation-apply`: the version that an apply hands over carries its
   issues.
-- `seam-contracts`: a tool's settings, a deploy's number, a version's issues
-  and a report's note.
+- `seam-contracts`: a tool's settings, a deploy's number, a version's issues,
+  the version before and a report's note.
 - `seam-fakes`: a note that a test sets.
-- `conformance-suite`: an apply's group holds the issues.
+- `conformance-suite`: an apply's group holds the issues and the version
+  before.
 - `host-bindings`: `jira_version` is bound beside timber's other targets.
 - `command-line`: an apply prints the note of its target.
 
@@ -97,13 +102,14 @@ versions leaves out the release tables and `runs`.
 - Pages: `guides/integrations/targets.mdx`, `guides/self-hosting.mdx` and the
   plugin's skill `setting-up-timber`.
 - No new dependency. A repository that does not name `jira` sees no difference
-  but `TIMBER_ISSUES`.
+  but `TIMBER_ISSUES` and `inactive`, and those only in a program that tells a
+  tool of deploys.
 
 ## Out of scope
 
-- **The state `inactive` for a program that tells a tool.** Jira has no such
-  state. It waits on the change that lets an installation follow a channel
-  pattern such as `alpha/*`, whose deploys end with their branch.
+- **`inactive` for a bolt's channel once its branch is deleted.** It waits on
+  the change that lets an installation follow a channel pattern such as
+  `alpha/*`, whose deploys end with their branch.
 - **Jira Data Center and Jira Server.** They take no deploys of this form. They
   wait on a change of their own, once a repository asks for one.
 - **An issue's status and comments.** timber moves no issue and writes no
