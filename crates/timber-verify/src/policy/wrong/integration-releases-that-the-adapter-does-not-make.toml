@@ -1,0 +1,13 @@
+# A release of a tool whose definition names none.
+[[component]]
+name = "cli"
+outputs = []
+paths = ["cli/**"]
+prefix = "v"
+
+[adapters.chat]
+apply = [["chat", "say"]]
+
+[integrations.chat.releases.cli]
+channel = "stable"
+runs = { ci = "github-actions" }

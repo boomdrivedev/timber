@@ -1,0 +1,10 @@
+# timber's own definitions of integrations' adapters, in the form of the
+# policy's `[adapters.<name>]`: `release`, the adapter that the releases of
+# an integration install, and `runs`, what runs them where no table says
+# otherwise. A repository's `[adapters.<name>]` stands over one whole.
+
+# A GitHub release of each version that a release table's channel takes,
+# made in GitHub Actions.
+[adapters.github]
+release = "github_release"
+runs = { ci = "github-actions" }

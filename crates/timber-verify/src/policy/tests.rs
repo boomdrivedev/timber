@@ -30,7 +30,7 @@ const HELD: &str = "\n[channels.canary]\nheld = true\npolicy = \"auto\"\nprerele
 /// the text written and not yet committed; and every other file of each
 /// revision, by its path, and those written and not yet committed, `acme`'s
 /// root at [`ACME`] among them from the first.
-struct Repo {
+pub(super) struct Repo {
     revisions: RefCell<Vec<Option<String>>>,
     written: RefCell<Option<String>>,
     trees: RefCell<Vec<BTreeMap<String, Vec<u8>>>>,
@@ -38,7 +38,7 @@ struct Repo {
 }
 
 impl Repo {
-    fn new() -> Repo {
+    pub(super) fn new() -> Repo {
         Repo {
             revisions: RefCell::new(Vec::new()),
             written: RefCell::new(None),
@@ -74,7 +74,7 @@ impl Repo {
     }
 
     /// `text` as the policy file of a new commit.
-    fn at(&self, text: &str) -> Revision {
+    pub(super) fn at(&self, text: &str) -> Revision {
         self.write(text);
         self.commit()
     }
@@ -88,7 +88,7 @@ impl Repo {
     }
 
     /// The profile over this repository, with the fragment it ships.
-    fn policy(&self) -> Judged<'_> {
+    pub(super) fn policy(&self) -> Judged<'_> {
         self.with_givens(GIVENS)
     }
 
@@ -111,7 +111,7 @@ impl Repo {
 /// The policy file judged at each revision of the repository, as the
 /// binary's profile judges the text that git answers.
 #[derive(Clone)]
-struct Judged<'a> {
+pub(super) struct Judged<'a> {
     repo: &'a Repo,
     givens: SeamResult<Givens>,
     older: bool,
@@ -247,7 +247,7 @@ fn absent(answer: SeamResult<Required>, audience: &str) {
 }
 
 /// A `[[component]]` table with every key the core requires.
-fn component(name: &str) -> String {
+pub(super) fn component(name: &str) -> String {
     format!(
         "[[component]]\nname = \"{name}\"\noutputs = []\npaths = [\"{name}/**\"]\nprefix = \"{name}-v\"\n\n"
     )
@@ -270,7 +270,7 @@ fn ci() -> NamedSigner {
 }
 
 /// The channel `name` of `component`, or of none.
-fn id(component: Option<&str>, name: &str) -> ChannelId {
+pub(super) fn id(component: Option<&str>, name: &str) -> ChannelId {
     ChannelId::new(component.map(ComponentName::new), ChannelName::new(name))
 }
 
@@ -1580,7 +1580,7 @@ fn channel_pattern_none_declared() {
 /// The installation `name` of `component`, following `channel`, waiting
 /// on `approvers` where `waits`, with `target`, writing no rules for
 /// agents' acts, so they wait as `manual` does on its `approvers`.
-fn installation(
+pub(super) fn installation(
     component: Option<&str>,
     name: &str,
     channel: &str,
@@ -3486,7 +3486,7 @@ fn required_by(text: &str, channel: &str) -> SeamResult<Vec<RequiredClaim>> {
 }
 
 /// The words `answer` is unreadable with.
-fn said<T: std::fmt::Debug>(answer: SeamResult<T>) -> String {
+pub(super) fn said<T: std::fmt::Debug>(answer: SeamResult<T>) -> String {
     match answer {
         Err(SeamError::Unreadable(u)) => u.said.unwrap_or_default(),
         other => panic!("answered {other:?}, not unreadable"),

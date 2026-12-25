@@ -805,6 +805,29 @@ const OWN_AT: &str = "c0ffee0000000000000000000000000000000000";
 
 mod timbers_own;
 
+/// timber's own table, which still writes `assets` under
+/// `[installations]`, answers `files` with each archive of the release.
+#[test]
+fn assets_of_timbers_own_github_release_answer_as_files() {
+    let policy = read(TIMBERS_OWN, &Revision::new(OWN_AT)).unwrap();
+    let installations = policy.installations().unwrap();
+    let github = installations
+        .iter()
+        .find(|i| i.name.as_str() == "github")
+        .and_then(|i| i.target.as_ref())
+        .expect("timber's policy declares github and its target");
+    assert_eq!(github.profile.as_str(), "github_release");
+    assert_eq!(
+        github.settings["files"],
+        serde_json::json!([
+            "timber-x86_64-linux.tar.gz",
+            "timber-aarch64-linux.tar.gz",
+            "timber-aarch64-darwin.tar.gz",
+        ])
+    );
+    assert_eq!(github.settings.get("assets"), None);
+}
+
 /// timber's own policy reads whole: every question the seam is asked of
 /// it answers, and it declares the component `timber` with its three
 /// archives, each packed as `file` and made by its dist task, the
@@ -911,7 +934,7 @@ fn timbers_own_policy_reads() {
         &[],
         Some((
             "github_release",
-            serde_json::json!({ "credential": "TIMBER_RELEASES", "assets": archives }),
+            serde_json::json!({ "credential": "TIMBER_RELEASES", "files": archives }),
         )),
     );
     github.applied_by = Some(AppliedBy::Ci("github-actions".into()));

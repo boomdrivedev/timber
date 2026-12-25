@@ -1,0 +1,3 @@
+# An adapter that is a list.
+[integrations.github]
+adapter = ["github"]

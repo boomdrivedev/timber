@@ -23,7 +23,10 @@
 //! `address`, the one https URL where it answers
 //! (an-installations-address-is-declared-in-its-policy), and `require`
 //! and `soak_time`, what the channel it makes requires
-//! (a-canary-waits-for-the-first-installations-smoke-check-and-soak). Every key
+//! (a-canary-waits-for-the-first-installations-smoke-check-and-soak); and of
+//! each `[integrations.<name>]` the installations that its releases are, the
+//! module [`integrations`]
+//! (a-repository-turns-on-named-integrations-each-an-adapter-that-tells-a-tool-of-its-versions-and-deploys). Every key
 //! of every table is held to the keys that timber knows ([`keys`]): the
 //! policy in force ([`Parsed::new`]) is unreadable for a key that it does
 //! not know, and an older revision's ([`Parsed::older`]) reads without it
@@ -413,12 +416,14 @@ use timber_seams::{
 use toml::Spanned;
 
 use declarations::{BuildTable, RawComponent, RawProjection, RawRule};
+use integrations::{Installed, Off};
 use keys::{Keys, Unknown};
 pub use keys::{
     DEFINITION_ASKING_KEYS, DEFINITION_KEYS, DEFINITION_READ_KEYS, DEFINITION_SETTING_KEYS,
 };
 
 mod declarations;
+mod integrations;
 mod keys;
 #[cfg(test)]
 mod tests;
@@ -474,7 +479,9 @@ pub struct Givens {
 /// table as written, read when its audience is asked, so a key it does
 /// not hold is unreadable naming the table, the channels' and the
 /// installations' tables as written, read once the components are known,
-/// the repository's definitions of adapters as written, carried with the
+/// the integrations' tables as written, read with the installations' into
+/// the installations that their releases are, the repository's definitions of
+/// adapters as written, carried with the
 /// installations whose target names each, the repository's
 /// declarations, judged when they are asked, `[workflow]` as
 /// written, read when the commit of timber's action or the workflow's
@@ -494,6 +501,7 @@ struct File {
     channels: toml::Table,
     #[serde(default)]
     installations: toml::Table,
+    integrations: Option<toml::Value>,
     #[serde(default)]
     component: Vec<RawComponent>,
     #[serde(default)]
@@ -1228,12 +1236,15 @@ fn tables<T: serde::de::DeserializeOwned>(
 }
 
 /// The installations' tables `file` writes, as [`tables`] finds them, each
-/// with its component, its name and its table's name.
+/// with its component, its name and its table's name, and after them each
+/// release's table of an integration that is on, as an installation's; and
+/// the names of those that are off
+/// ([`integrations::releases`]).
 fn installation_tables(
     file: &File,
     components: &[ComponentName],
-) -> Result<Vec<(Option<ComponentName>, String, String, InstallationTable)>, String> {
-    let mut found: Vec<(_, _, String, InstallationTable)> = tables(
+) -> Result<(Vec<Installed>, Off), String> {
+    let mut found: Vec<Installed> = tables(
         &file.installations,
         "installations",
         "installation",
@@ -1246,7 +1257,9 @@ fn installation_tables(
             assets_as_files(table, &mut installation.target)?;
         }
     }
-    Ok(found)
+    let (releases, off) = integrations::releases(file, components, &found)?;
+    found.extend(releases);
+    Ok((found, off))
 }
 
 /// timber's own adapter of a GitHub release, whose setting `files` a
@@ -1315,7 +1328,8 @@ fn reporters_installations(file: &File, signers: &[NamedSigner]) -> Result<(), S
     if let Some(words) = before(file, &components) {
         return Err(words);
     }
-    let declared: BTreeSet<String> = installation_tables(file, &components)?
+    let (installed, off) = installation_tables(file, &components)?;
+    let declared: BTreeSet<String> = installed
         .into_iter()
         .map(|(component, name, ..)| match component {
             None => name,
@@ -1329,6 +1343,18 @@ fn reporters_installations(file: &File, signers: &[NamedSigner]) -> Result<(), S
     };
     for (signer, list) in lists {
         if let Some(entry) = list.iter().find(|entry| !declared.contains(*entry)) {
+            let (component, name) = match entry.split_once('.') {
+                Some((component, name)) if !components.is_empty() => {
+                    (Some(ComponentName::new(component)), name)
+                }
+                _ => (None, entry.as_str()),
+            };
+            if let Some(why) = off.why(&component, name) {
+                return Err(format!(
+                    "[signers.{}] installations names {entry}, {why}",
+                    signer.id
+                ));
+            }
             return Err(format!(
                 "[signers.{}] installations names {entry}, which is no installation {POLICY_FILE} declares: an entry is written {form}",
                 signer.id
@@ -1763,7 +1789,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
     // installations, and the channels their words make
     // (an-environment-that-waits-converges-only-by-a-promotion).
     let adapters = adapters_of(&table.file.adapters)?;
-    let installations = installation_tables(table.file, &components)?;
+    let (installations, integrations_off) = installation_tables(table.file, &components)?;
     let mut follows: Vec<(String, Option<ComponentName>, ChannelName)> = Vec::new();
     let mut made: BTreeMap<ChannelId, Made> = BTreeMap::new();
     let mut declared: Vec<DeclaredInstallation> = Vec::new();
@@ -1800,7 +1826,14 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
             let approvers = approvers_of(inst_table, &inst.approvers)?;
             let agents = agents_of(inst_table, &inst.agents, &approvers)?;
             let bound = if !inst.after.is_empty() {
-                Some(after(&of, name, inst_table, inst, scope)?)
+                Some(after(
+                    &of,
+                    name,
+                    inst_table,
+                    inst,
+                    scope,
+                    &integrations_off,
+                )?)
             } else if manual {
                 Some(channel.clone())
             } else {
@@ -1986,6 +2019,12 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
                 .iter()
                 .any(|d| d.name == *seen && d.channel.component == id.component);
             if !declares {
+                if let Some(why) = integrations_off.why(&id.component, seen.as_str()) {
+                    return Err(format!(
+                        "{} names {seen} in followers_see, {why}",
+                        entry.table
+                    ));
+                }
                 return Err(match &id.component {
                     None => format!(
                         "{} names {seen} in followers_see, which [installations] does not declare",
@@ -2022,6 +2061,9 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
                     .iter()
                     .any(|d| d.name == *installation && d.channel.component == id.component);
                 if !declares {
+                    if let Some(why) = integrations_off.why(&id.component, installation.as_str()) {
+                        return Err(format!("{table} requires {asked}, {why}"));
+                    }
                     return Err(match &id.component {
                         None => format!(
                             "{table} requires {asked}, and [installations] does not declare {installation}"
@@ -2645,10 +2687,12 @@ fn after(
     table: &str,
     inst: &InstallationTable,
     scope: &Option<ComponentName>,
+    off: &Off,
 ) -> Result<ChannelName, String> {
-    let named = |other: &str| match scope {
-        None => format!("{table} is after {other}, which [installations] does not declare"),
-        Some(c) => format!("{table} is after {other}, which is no installation of {c}"),
+    let named = |other: &str| match (off.why(scope, other), scope) {
+        (Some(why), _) => format!("{table} is after {other}, {why}"),
+        (None, None) => format!("{table} is after {other}, which [installations] does not declare"),
+        (None, Some(c)) => format!("{table} is after {other}, which is no installation of {c}"),
     };
     // A cycle through `after` back to `name`.
     let mut seen: BTreeSet<&str> = BTreeSet::new();
@@ -3396,6 +3440,7 @@ impl File {
     fn walked(&mut self, mut top: toml::Table) {
         self.before = top.remove(TABLE_OF_BEFORE);
         self.adapters = top.remove("adapters");
+        self.integrations = top.remove("integrations");
         self.workflow = top.remove("workflow");
         self.secrets = top.remove("secrets");
         let mut table = |key: &str| match top.remove(key) {
@@ -3438,6 +3483,7 @@ impl File {
             cache: None,
             channels: toml::Table::new(),
             installations: toml::Table::new(),
+            integrations: None,
             component: Vec::new(),
             outputs: Vec::new(),
             version: RawRule::default(),

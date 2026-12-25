@@ -50,7 +50,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use timber_seams::OutputName;
 use timber_verify::policy::{
     DEFINITION_ASKING_KEYS as ASKING_KEYS, DEFINITION_KEYS as KEYS,
-    DEFINITION_READ_KEYS as READ_KEYS, DEFINITION_SETTING_KEYS as SETTING_KEYS,
+    DEFINITION_READ_KEYS as READ_KEYS, DEFINITION_SETTING_KEYS as SETTING_KEYS, POLICY_FILE,
 };
 
 use super::code::{self, Declared, Role, CODES};
@@ -900,6 +900,13 @@ pub fn read(table: &toml::Table, name: &str, origin: &str) -> Result<Definition,
         table: format!("[adapters.{name}]"),
         origin,
     };
+    if table.contains_key("release") {
+        return Err(reader.no(format!(
+            "names release, which defines an integration's adapter and no target's: the \
+             repository's {POLICY_FILE} alone defines one, and an installation's target names \
+             none"
+        )));
+    }
     if let Some(key) = table.keys().find(|k| !KEYS.contains(&k.as_str())) {
         return Err(reader.no(format!(
             "names {key}, which a definition does not hold: a definition holds {}, and an \

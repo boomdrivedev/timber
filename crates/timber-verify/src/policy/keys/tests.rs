@@ -22,7 +22,7 @@ fn said(text: &str) -> Vec<String> {
 /// Each table that the file is held to: the lines before a key of it, `%`
 /// standing where the key is written, the table as an answer names it, and
 /// its keys.
-const TABLES: [(&str, Option<&str>, &Keys); 28] = [
+const TABLES: [(&str, Option<&str>, &Keys); 33] = [
     ("%", None, &TOP),
     ("[signers.main]\n%", Some("[signers.main]"), &SIGNER),
     ("[roots.acme]\n%", Some("[roots.acme]"), &ROOT),
@@ -80,6 +80,31 @@ const TABLES: [(&str, Option<&str>, &Keys); 28] = [
         "[installations.live]\nchannel = \"beta\"\n[installations.live.agents]\n%",
         Some("[installations.live.agents]"),
         &AGENTS,
+    ),
+    (
+        "[integrations.github.runs]\n%",
+        Some("[integrations.github.runs]"),
+        &RUNS,
+    ),
+    (
+        "[integrations.github.releases.cli.runs]\n%",
+        Some("[integrations.github.releases.cli.runs]"),
+        &RUNS,
+    ),
+    (
+        "[integrations.github.releases.cli.agents]\n%",
+        Some("[integrations.github.releases.cli.agents]"),
+        &AGENTS,
+    ),
+    (
+        "[integrations.github.releases.cli]\nrequire = [{ % }]",
+        Some("[integrations.github.releases.cli] require"),
+        &ENTRY,
+    ),
+    (
+        "[adapters.tracker]\nrelease = \"a\"\n[adapters.tracker.runs]\n%",
+        Some("[adapters.tracker.runs]"),
+        &RUNS,
     ),
     ("[[component]]\n%", Some("[[component]]"), &COMPONENT),
     (
@@ -166,6 +191,8 @@ fn unknown_key_is_never_a_name_the_writer_chooses() {
         "[channels.stabel]\n",
         "[installations.chanel]\nchannel = \"beta\"\n",
         "[installations.live]\nchannel = \"beta\"\n[installations.live.target.nix_cache]\nchanel = 1\n",
+        "[integrations.adaptr]\nchanel = 1\ndraft = true\n\
+         [integrations.adaptr.releases.rns]\naprovers = []\nfiles = []\n",
         "[signers.kind]\nssh = \"a\"\n",
         "[roots.trusted_rot]\ntrusted_root = \"a\"\n",
         "[build.outputs.tsk]\ntask = \"a\"\n",
@@ -239,8 +266,8 @@ fn unknown_key_is_refused_in_words_that_say_what_to_write() {
              remove it until the timber that runs reads it".into(),
         ),
         (
-            "[integrations.linear]\n",
-            "[integrations] is a setting that this timber does not know yet: \
+            "[adapters.linear.tells.deployment]\n",
+            "[adapters.linear] names tells, a setting that this timber does not know yet: \
              remove it until the timber that runs reads it".into(),
         ),
         (
@@ -259,14 +286,15 @@ fn unknown_key_is_refused_in_words_that_say_what_to_write() {
     }
 }
 
-/// `approvals` is not read yet in an installation's table or in its rules
-/// for agents either.
+/// `approvals` is not read yet in an installation's table, in a release's
+/// or in the rules of either for agents.
 #[test]
 fn unknown_key_approvals_names_no_key_to_write() {
     let (found, _) = walked(
-        "[installations.live]\nchannel = \"beta\"\napprovals = 2\nagents = { approvals = 2 }\n",
+        "[installations.live]\nchannel = \"beta\"\napprovals = 2\nagents = { approvals = 2 }\n\
+         [integrations.github.releases.cli]\napprovals = 2\nagents = { approvals = 2 }\n",
     );
-    assert_eq!(found.len(), 2, "{found:?}");
+    assert_eq!(found.len(), 4, "{found:?}");
     assert!(found.iter().all(|f| f.not_yet && f.instead.is_none()));
 }
 

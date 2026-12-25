@@ -1,0 +1,3 @@
+# Deploys asked of an adapter that tells of none.
+[integrations.github]
+deployments = true
