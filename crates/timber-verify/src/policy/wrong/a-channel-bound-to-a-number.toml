@@ -1,0 +1,4 @@
+# A channel bound by the name the key had, to what names no channel.
+[channels.next]
+policy = "manual"
+bound_to = 3

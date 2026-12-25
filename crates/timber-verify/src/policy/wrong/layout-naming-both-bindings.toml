@@ -1,0 +1,5 @@
+# The layout by both names of a channel's binding, as only a channel is bound.
+[layout]
+require = []
+promotes_from = "beta"
+bound_to = "beta"

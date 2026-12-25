@@ -2414,6 +2414,11 @@ fn length_of_time_access_of_another_form_is_unreadable() {
             "\"90s\"",
             "`90s` is not in whole minutes: write `1m` or `2m`".into(),
         ),
+        (
+            "90",
+            "`90` has no unit, and an access is in whole minutes: write `1m` or `2m`, in quotes"
+                .into(),
+        ),
     ] {
         let repo = Repo::new();
         let text = prod_with_access("%").replace("\"%\"", written);
@@ -2647,7 +2652,7 @@ fn length_of_time_keeping_by_the_name_it_had_is_refused_in_force() {
 }
 
 /// As an older revision's, `keep_days` is that many days, over an
-/// `expire_after` too, and is not answered as left out; and one that was no
+/// `expire_after` too, which is answered as left out; and one that was no
 /// time stays unreadable by the name written.
 #[test]
 fn length_of_time_keeping_of_an_older_revision_reads_as_it_was_written() {
@@ -2667,12 +2672,19 @@ fn length_of_time_keeping_of_an_older_revision_reads_as_it_was_written() {
             }),
             "{text}"
         );
-        assert_eq!(older.unknown_keys(&at), Ok(vec![]), "{text}");
+        let beside = text.contains("expire_after");
+        let left_out = beside.then(|| left_out_of(&at, "[cache]", "expire_after"));
+        assert_eq!(
+            older.unknown_keys(&at),
+            Ok(left_out.into_iter().collect()),
+            "{text}"
+        );
     }
     let at = repo.at("[cache]\nkeep_days = -1\n");
     assert_eq!(
         said(older.cache_kept(&at)),
-        "[cache] keep_days is -1, and it is a whole number of days from 0 to 4294967295"
+        "[cache] names keep_days, which is expire_after now: \
+         write expire_after in its place, a whole number and one unit such as \"30d\""
     );
 }
 
@@ -3142,9 +3154,9 @@ fn renamed_key_beside_the_new_one_is_one_to_remove() {
 }
 
 /// As an older revision's, a channel that names `bound_to` is bound as it
-/// was, over a given of the fragment too, and over a `promotes_from` that
-/// the timber of that revision passed over; and no key is answered as left
-/// out.
+/// was, over a given of the fragment too, and over a `promotes_from` beside
+/// it, which the timber of that revision passed over and which is answered
+/// as left out; and one that names `promotes_from` alone is bound by it.
 #[test]
 fn renamed_key_of_an_older_revision_binds_as_it_was_written() {
     let edge = || auto(id(None, "edge"));
@@ -3153,6 +3165,10 @@ fn renamed_key_of_an_older_revision_binds_as_it_was_written() {
     for (table, in_force) in [
         (
             "[channels.stable]\npolicy = \"manual\"\nbound_to = \"edge\"\n",
+            vec![beta(), edge(), bound(stable(), "edge")],
+        ),
+        (
+            "[channels.stable]\npromotes_from = \"edge\"\n",
             vec![beta(), edge(), bound(stable(), "edge")],
         ),
         (
@@ -3173,37 +3189,89 @@ fn renamed_key_of_an_older_revision_binds_as_it_was_written() {
             Ok(in_force),
             "{table}"
         );
-        assert_eq!(older.unknown_keys(&at), Ok(vec![]), "{table}");
+        let beside = table.contains("bound_to") && table.contains("promotes_from");
+        let left_out = beside.then(|| left_out_of(&at, "[channels.stable]", "promotes_from"));
+        assert_eq!(
+            older.unknown_keys(&at),
+            Ok(left_out.into_iter().collect()),
+            "{table}"
+        );
     }
 }
 
-/// `[acceptance]` and `[layout]` refuse a channel's binding by the name it
-/// has and by the one it had, each naming the key written, and at an older
-/// revision too.
+/// `[acceptance]` and `[layout]` in force refuse a channel's binding by the
+/// name it has and by the one it had, each naming the key written, and both
+/// in one answer.
 #[test]
 fn renamed_key_under_an_audience_is_refused_by_the_name_written() {
+    let promotes = "promotes_from, and only a channel promotes from another";
+    let bound = "bound_to, and only a channel is bound to another";
+    for table in ["[acceptance]", "[layout]"] {
+        let said = |keys: &str| refused_in_force(&format!("{table}\nrequire = []\n{keys}"));
+        assert_eq!(
+            said("promotes_from = \"beta\"\n"),
+            format!("{table} names {promotes}")
+        );
+        assert_eq!(
+            said("bound_to = \"beta\"\n"),
+            format!("{table} names {bound}")
+        );
+        assert_eq!(
+            said("promotes_from = \"beta\"\nbound_to = 3\n"),
+            format!("{table} names {bound}\n{table} names {promotes}")
+        );
+    }
+}
+
+/// As an older revision's, `promotes_from` there is a key that the timber
+/// of that revision did not know: left out, and named.
+#[test]
+fn renamed_key_under_an_audience_of_an_older_revision_is_left_out_and_named() {
     for (table, audience) in [
         ("[acceptance]", Audience::Acceptance),
         ("[layout]", Audience::Layout),
     ] {
-        for (key, words) in [
-            ("promotes_from", "only a channel promotes from another"),
-            ("bound_to", "only a channel is bound to another"),
-        ] {
-            let repo = Repo::new();
-            let at = repo.at(&format!("{table}\nrequire = []\n{key} = \"beta\"\n"));
-            let policy = repo.policy();
-            for policy in [&policy as &dyn Policy, &*policy.older()] {
-                let Err(SeamError::Unreadable(u)) = policy.policy_for(&at, &audience) else {
-                    panic!("{table} naming {key} was read");
-                };
-                assert_eq!(
-                    u.said.as_deref(),
-                    Some(format!("{table} names {key}, and {words}").as_str())
-                );
-            }
-        }
+        let repo = Repo::new();
+        let without = repo.at(&format!("{table}\nrequire = []\n"));
+        let at = repo.at(&format!(
+            "{table}\nrequire = []\npromotes_from = \"beta\"\n"
+        ));
+        let policy = repo.policy();
+        let older = policy.older();
+        assert_eq!(
+            older.policy_for(&at, &audience),
+            policy.policy_for(&without, &audience)
+        );
+        assert_eq!(
+            older.unknown_keys(&at),
+            Ok(vec![left_out_of(&at, table, "promotes_from")])
+        );
     }
+}
+
+/// The key `key` of `table`, which the policy at `at` was read without and
+/// which is close to none.
+fn left_out_of(at: &Revision, table: &str, key: &str) -> UnknownKey {
+    UnknownKey {
+        revision: at.clone(),
+        table: Some(table.into()),
+        key: key.into(),
+        instead: None,
+    }
+}
+
+/// A `bound_to` that is no text says nothing of the channel at an older
+/// revision either, so the channels do not read.
+#[test]
+fn renamed_key_that_holds_no_channel_is_unreadable_at_an_older_revision() {
+    let repo = Repo::new();
+    let at = repo.at("[channels.stable]\nbound_to = 3\n");
+    let policy = repo.policy();
+    assert_eq!(
+        said(policy.older().channels(&at)),
+        "[channels.stable] names bound_to, which is promotes_from now: \
+         write promotes_from in its place, the name of a channel"
+    );
 }
 
 /// Each table that the parser holds as written reads without its unknown

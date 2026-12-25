@@ -521,12 +521,11 @@ struct File {
 }
 
 /// `[acceptance]` or `[layout]`: the claims it requires, in order, and a
-/// `promotes_from` or a `bound_to` read only to refuse it.
+/// `bound_to` read only to refuse it.
 #[derive(Deserialize)]
 struct AudienceTable {
     require: Vec<Entry>,
-    promotes_from: Option<ChannelName>,
-    bound_to: Option<ChannelName>,
+    bound_to: Option<toml::Value>,
 }
 
 /// `[upstream]`: the claims a public package read through the
@@ -559,6 +558,9 @@ struct ChannelTable {
     require: Vec<Entry>,
     policy: Option<String>,
     promotes_from: Option<ChannelName>,
+    /// The words that refuse a `bound_to` whose value named no channel,
+    /// which the walk leaves in its place ([`keys::walk`]).
+    bound_to: Option<String>,
     on_each_publish: Option<toml::Value>,
     prereleases: Option<bool>,
     approvers: Option<Vec<String>>,
@@ -819,13 +821,32 @@ pub struct Parsed {
     unknown: Vec<Unknown>,
 }
 
-/// What a reading makes of the keys that timber does not know: a policy in
-/// force is unreadable for one, and any other reads without them
-/// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+/// Whose policy a reading is of, which says what it makes of the keys that
+/// the walk finds ([`keys::walk`]).
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum UnknownKeys {
-    Refused,
-    LeftOut,
+enum Of {
+    /// The policy in force here, which a person can mend: unreadable for
+    /// each key found
+    /// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+    Here,
+    /// The policy that a followed publisher landed, which no follower can
+    /// mend: a renamed key is read as made, and any other is unreadable
+    /// (timber-reads-a-renamed-key-as-made-and-refuses-it-where-a-person-writes-it).
+    Followed,
+    /// An older revision's, or a checkout's judged apart from its keys: it
+    /// reads without the keys that timber does not know.
+    Older,
+}
+
+impl Of {
+    /// Whether the policy is unreadable for `found`.
+    fn refuses(self, found: &Found) -> bool {
+        match self {
+            Of::Here => true,
+            Of::Followed => found.left_out().is_some(),
+            Of::Older => false,
+        }
+    }
 }
 
 impl Parsed {
@@ -844,7 +865,22 @@ impl Parsed {
         text: Option<Vec<u8>>,
         blob: Blob,
     ) -> SeamResult<Parsed> {
-        let (at, signers) = Parsed::read(from, givens, text, blob, UnknownKeys::Refused)?;
+        let (at, signers) = Parsed::read(from, givens, text, blob, Of::Here)?;
+        signers.map(|_| at)
+    }
+
+    /// The policy in force of a publisher that is followed, as
+    /// [`Parsed::new`] reads one, but with each key by the name it had read
+    /// as the key it is now, since the timber that landed it read it so and
+    /// no follower can mend it
+    /// (timber-reads-a-renamed-key-as-made-and-refuses-it-where-a-person-writes-it).
+    pub fn followed(
+        from: ReadFrom,
+        givens: Givens,
+        text: Option<Vec<u8>>,
+        blob: Blob,
+    ) -> SeamResult<Parsed> {
+        let (at, signers) = Parsed::read(from, givens, text, blob, Of::Followed)?;
         signers.map(|_| at)
     }
 
@@ -872,7 +908,7 @@ impl Parsed {
         text: Option<Vec<u8>>,
         blob: Blob,
     ) -> SeamResult<(Parsed, SeamResult<Vec<NamedSigner>>)> {
-        Parsed::read(from, givens, text, blob, UnknownKeys::LeftOut)
+        Parsed::read(from, givens, text, blob, Of::Older)
     }
 
     /// Each key of `text`, the file read from `from`, that timber does not
@@ -894,7 +930,7 @@ impl Parsed {
         givens: Givens,
         text: Option<Vec<u8>>,
         blob: Blob,
-        keys: UnknownKeys,
+        of: Of,
     ) -> SeamResult<(Parsed, SeamResult<Vec<NamedSigner>>)> {
         let mut at = Parsed {
             source: source(),
@@ -911,13 +947,17 @@ impl Parsed {
         let text = String::from_utf8(bytes).map_err(|e| unreadable(e.to_string()))?;
         let mut top: toml::Table = toml::from_str(&text).map_err(|e| unreadable(e.to_string()))?;
         let found = keys::walk(&mut top);
-        if keys == UnknownKeys::Refused && !found.is_empty() {
-            let each: Vec<String> = found.iter().map(Found::to_string).collect();
-            return Err(unreadable(each.join("\n")));
+        let refused: Vec<String> = found
+            .iter()
+            .filter(|found| of.refuses(found))
+            .map(Found::to_string)
+            .collect();
+        if !refused.is_empty() {
+            return Err(unreadable(refused.join("\n")));
         }
         let mut file: File = toml::from_str(&text).map_err(|e| unreadable(e.to_string()))?;
         file.walked(top);
-        at.unknown = found.into_iter().filter_map(Found::unknown).collect();
+        at.unknown = found.iter().filter_map(Found::left_out).cloned().collect();
         let signed = at.signers_of(&file, blob);
         let (written, roots) = signed.clone().unwrap_or_default();
         at.read = Some(Read {
@@ -1384,16 +1424,13 @@ impl Givens {
 
 /// The seconds of `[cache]`'s `expire_after`, a length of time with no least
 /// and no greatest, none where it writes none; otherwise the words that say
-/// what to write. A `keep_days` still there is one whose value
-/// the walk could not write anew ([`keys`]), refused by the name written
+/// what to write. A `keep_days` still there is one whose value the walk
+/// could not write anew, and holds the words that refuse it ([`keys::walk`])
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed,
 /// a-length-of-time-is-a-whole-number-and-one-unit).
 fn expire_after(cache: &toml::Table) -> Result<Option<u64>, String> {
-    if let Some(days) = cache.get("keep_days") {
-        return Err(format!(
-            "[cache] keep_days is {days}, and it is a whole number of days from 0 to {}",
-            u32::MAX
-        ));
+    if let Some(words) = cache.get("keep_days").and_then(toml::Value::as_str) {
+        return Err(words.to_string());
     }
     let read = |text: &str| parse_duration(text, &DurationOptions::new());
     cache
@@ -1696,6 +1733,9 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
     )> = Vec::new();
     let mut patterns: Vec<ChannelPattern> = Vec::new();
     for (component, name, full, keys) in written {
+        if let Some(words) = keys.bound_to {
+            return Err(words);
+        }
         if name.ends_with(PATTERN_END) {
             patterns.push(pattern_of(component, &name, &keys.branches)?);
             continue;
@@ -3152,11 +3192,6 @@ impl Parsed {
             })
             .transpose()?;
         let claims = match table {
-            Some(table) if table.promotes_from.is_some() => {
-                return Err(unreadable(format!(
-                    "{name} names promotes_from, and only a channel promotes from another"
-                )))
-            }
             Some(table) if table.bound_to.is_some() => {
                 return Err(unreadable(format!(
                     "{name} names bound_to, and only a channel is bound to another"

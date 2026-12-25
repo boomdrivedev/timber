@@ -18,7 +18,10 @@ fn found(text: &str) -> (Vec<Found>, Table) {
 /// the walk left.
 fn walked(text: &str) -> (Vec<Unknown>, Table) {
     let (found, file) = found(text);
-    (found.into_iter().filter_map(Found::unknown).collect(), file)
+    (
+        found.iter().filter_map(Found::left_out).cloned().collect(),
+        file,
+    )
 }
 
 /// The words of each key found in `text`.
@@ -284,7 +287,6 @@ fn unknown_key_approvals_names_no_key_to_write() {
 fn unknown_key_is_no_key_read_only_to_refuse_it() {
     let (found, _) = walked(&format!(
         "[{TABLE_OF_BEFORE}.live]\n[acceptance]\nrequire = []\nbound_to = \"beta\"\n\
-         promotes_from = \"beta\"\n\
          [channels.stable]\nheld = true\non = true\non_each_publish = true\n\
          [installations.live]\nchannel = \"beta\"\nagents = {{ require = [] }}\n"
     ));
@@ -403,16 +405,20 @@ fn renamed_key_is_never_offered_nor_listed() {
 }
 
 /// The walked table holds the value under the new name alone, the one
-/// written under the name the key had where the table names both; and no
-/// key is answered as one that timber does not know.
+/// written under the name the key had where the table names both, whose new
+/// name is then answered as left out.
 #[test]
 fn renamed_key_is_left_under_its_new_name() {
-    for text in [
-        "bound_to = \"edge\"\n",
-        "promotes_from = \"beta\"\nbound_to = \"edge\"\n",
+    for (text, left_out) in [
+        ("bound_to = \"edge\"\n", &[][..]),
+        (
+            "promotes_from = \"beta\"\nbound_to = \"edge\"\n",
+            &["promotes_from"],
+        ),
     ] {
         let (unknown, left) = walked(&format!("[channels.stable]\n{text}"));
-        assert_eq!(unknown, [], "{text}");
+        let named: Vec<&str> = unknown.iter().map(|u| u.key.as_str()).collect();
+        assert_eq!(named, left_out, "{text}");
         assert_eq!(
             left,
             toml::from_str("[channels.stable]\npromotes_from = \"edge\"\n").unwrap(),
