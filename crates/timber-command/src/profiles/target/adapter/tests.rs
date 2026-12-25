@@ -228,6 +228,7 @@ mod reads {
             Ok(Running {
                 digest: index(2),
                 converged_at: "2026-12-08T10:00:00Z".into(),
+                note: None,
             })
         );
         let call = tool.calls().remove(0);
@@ -974,6 +975,7 @@ impl Code for Own {
         Ok(Running {
             digest: self.latest(handed)?,
             converged_at: "now".into(),
+            note: None,
         })
     }
 
@@ -1050,6 +1052,7 @@ fn a_code_definitions_current_report_and_apply_are_its_codes() {
         Ok(Running {
             digest: index(2),
             converged_at: "now".into(),
+            note: None,
         })
     );
     let version = publish_noted(

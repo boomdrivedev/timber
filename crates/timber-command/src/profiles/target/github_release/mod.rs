@@ -699,6 +699,7 @@ impl Code for GithubRelease {
             return Ok(Running {
                 digest,
                 converged_at,
+                note: None,
             });
         }
         let (digest, latest) = self.running(handed)?;
@@ -716,6 +717,7 @@ impl Code for GithubRelease {
         Ok(Running {
             digest,
             converged_at,
+            note: None,
         })
     }
 

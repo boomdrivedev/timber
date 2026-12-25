@@ -322,6 +322,7 @@ fn a_finished_deploy_is_marked_and_read_back() {
         Ok(Running {
             digest: version.index().clone(),
             converged_at: "2026-12-22T21:01:00.123456Z".into(),
+            note: None,
         })
     );
     assert_eq!(

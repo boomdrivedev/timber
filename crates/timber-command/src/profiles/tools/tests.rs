@@ -143,6 +143,7 @@ pub(crate) fn deploy(store: &FakeStore) -> Deploy {
             name: InstallationName::new("production"),
         },
         channel: ChannelName::new("stable"),
+        number: 1,
         address: Some(InstallationAddress::new("https://acme.example")),
         version: version(store),
     }

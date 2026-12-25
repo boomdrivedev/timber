@@ -36,7 +36,7 @@ pub const NO_MARKER: &str = "the fake target holds no marker of what it applied"
 /// What each installation runs, whether it can be read, whether the
 /// target holds a marker, the settings keys it reads, those that name
 /// outputs and whether each is required, the credentials each installation
-/// names, and the time an apply stamps.
+/// names, the note of each one's report, and the time an apply stamps.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TargetState {
     running: BTreeMap<InstallationName, Running>,
@@ -46,6 +46,7 @@ pub struct TargetState {
     outputs: BTreeMap<String, bool>,
     credentials: BTreeMap<InstallationName, BTreeSet<CredentialName>>,
     credential_in: Option<String>,
+    notes: BTreeMap<InstallationName, String>,
     now: String,
     handed: BTreeMap<CredentialName, Secret>,
 }
@@ -73,6 +74,7 @@ impl FakeTarget {
                 outputs: BTreeMap::new(),
                 credentials: BTreeMap::new(),
                 credential_in: None,
+                notes: BTreeMap::new(),
                 now: "2026-01-01T00:00:00Z".into(),
                 handed: BTreeMap::new(),
             },
@@ -118,6 +120,11 @@ impl FakeTarget {
     /// unreadable naming `key`, whatever [`FakeTarget::credentials`] set.
     pub fn names_credential_in(&self, key: impl Into<String>) {
         self.state().credential_in = Some(key.into());
+    }
+
+    /// Each report of `installation` holds the note `note` from now.
+    pub fn note(&self, installation: &InstallationName, note: impl Into<String>) {
+        self.state().notes.insert(installation.clone(), note.into());
     }
 
     /// An apply from now converges at `when`, an RFC 3339 time.
@@ -290,6 +297,7 @@ impl Target for FakeTarget {
             let running = Running {
                 digest: version.index().clone(),
                 converged_at: s.now.clone(),
+                note: None,
             };
             s.running.insert(installation.name.clone(), running);
             Ok(())
@@ -300,7 +308,12 @@ impl Target for FakeTarget {
         let given = handed(json!({ "installation": installation }), credentials);
         self.ask(TargetOp::Report, given, runs(installation), |s, source| {
             s.hand(credentials);
-            s.running(installation, source).cloned()
+            let running = s.running(installation, source)?.clone();
+            let note = s.notes.get(&installation.name).cloned();
+            Ok(Running {
+                note: note.or(running.note),
+                ..running
+            })
         })
     }
 
@@ -484,6 +497,32 @@ mod tests {
         match target.outputs(&docs(json!({}))) {
             Err(SeamError::Unreadable(u)) => assert_eq!(u.what, "setting files of docs"),
             other => panic!("answered {other:?}, not unreadable"),
+        }
+    }
+
+    #[test]
+    fn the_fake_targets_note_is_in_the_reports_of_its_installation_alone() {
+        let target = FakeTarget::new();
+        let named = |name: &str| Installation {
+            name: InstallationName::new(name),
+            ..docs(json!({}))
+        };
+        let version = Verified::new(
+            Digest::of(b"index"),
+            timber_seams::Version::new("1.2.0"),
+            "v1.2.0",
+            Source::new(Seam::Store, "fake"),
+        );
+        target.note(&InstallationName::new("jira"), "not sent");
+        for (name, note) in [("jira", Some("not sent")), ("production", None)] {
+            let installation = named(name);
+            target
+                .apply(&installation, &version, &Given::none())
+                .unwrap();
+            for _ in 0..2 {
+                let report = target.report(&installation, &Given::none()).unwrap();
+                assert_eq!(report.note.as_deref(), note);
+            }
         }
     }
 

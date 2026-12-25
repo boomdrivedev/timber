@@ -415,6 +415,7 @@ impl Target for ClanPush {
         self.running(installation).map(|marker| Running {
             digest: marker.index,
             converged_at: marker.at,
+            note: None,
         })
     }
 }

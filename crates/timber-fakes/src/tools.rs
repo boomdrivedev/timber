@@ -213,6 +213,7 @@ mod tests {
         Deploy {
             installation: live(),
             channel: ChannelName::new("stable"),
+            number: 1,
             address: None,
             version: Verified::new(
                 Digest::of(b"index"),

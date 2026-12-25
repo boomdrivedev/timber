@@ -118,11 +118,15 @@ impl Verified {
 }
 
 /// What an installation runs, by digest, and when it last converged, as
-/// an RFC 3339 time.
+/// an RFC 3339 time. `note` is one line in timber's words that says what the
+/// target did not do, none where it did all: the apply answers it, decides
+/// nothing by it and signs no claim that holds it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Running {
     pub digest: Digest,
     pub converged_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 /// A setting of an installation that names outputs of its component, as
@@ -204,4 +208,44 @@ pub trait Adapters {
         name: &TargetProfile,
         definition: &serde_json::Value,
     ) -> SeamResult<Box<dyn Target>>;
+}
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+    use serde_json::json;
+
+    use super::*;
+    use crate::{arbitrary, round_trip};
+
+    proptest! {
+        #[test]
+        fn running_note_reads_back_from_its_json(
+            digest in arbitrary::digest(),
+            note in prop::option::of(arbitrary::words()),
+        ) {
+            let converged_at = "2026-01-01T00:00:00Z".into();
+            round_trip(Running { digest, converged_at, note });
+        }
+    }
+
+    #[test]
+    fn running_note_is_left_out_where_there_is_none() {
+        let running = |note: Option<&str>| Running {
+            digest: Digest::of(b"index"),
+            converged_at: "2026-01-01T00:00:00Z".into(),
+            note: note.map(str::to_string),
+        };
+        let mut before = json!({
+            "digest": Digest::of(b"index"),
+            "converged_at": "2026-01-01T00:00:00Z",
+        });
+        assert_eq!(json!(running(None)), before);
+        assert_eq!(
+            serde_json::from_value(before.clone()).ok(),
+            Some(running(None))
+        );
+        before["note"] = json!("not sent");
+        assert_eq!(json!(running(Some("not sent"))), before);
+    }
 }

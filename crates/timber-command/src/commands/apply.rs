@@ -117,7 +117,8 @@ fn part<T>(
 /// move, its asker's kind, the signer it was told by and, for a person's
 /// move, the member that signer is; then what the
 /// installation ran before and what the target's report says it runs
-/// after, each its digest or its unread answer; and the report claim's
+/// after, each its digest or its unread answer, and beneath it the report's
+/// note, where it holds one; and the report claim's
 /// digest, or the answer given in its place, and beneath it, where the
 /// report counts for nothing, the signer the policy lets claim no report of
 /// the installation, or the policy's answer where it cannot say
@@ -153,6 +154,9 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Applied>) -> io::Result<()> {
     part(out, "runs", &applied.running, |running| {
         format!("{}, converged {}", running.digest, running.converged_at)
     })?;
+    if let Ok(Some(note)) = applied.running.as_ref().map(|running| &running.note) {
+        writeln!(out, "    {note}")?;
+    }
     part(out, "report", &applied.report, ToString::to_string)?;
     match &applied.uncounted {
         None => Ok(()),
@@ -388,6 +392,7 @@ mod tests {
                 Running {
                     digest: scratch.first.clone(),
                     converged_at: "2026-01-01T00:00:00Z".into(),
+                    note: None,
                 },
             );
             scratch.target.at(CONVERGED);
@@ -653,6 +658,7 @@ mod tests {
             running: Ok(Running {
                 digest: s.second.clone(),
                 converged_at: CONVERGED.into(),
+                note: None,
             }),
             report: Ok(s.reports_on(&s.second)[0].clone()),
             uncounted: Some(Ok(SignerId::new(HOST))),
@@ -660,6 +666,36 @@ mod tests {
             unknown_keys: vec![],
         });
         assert_eq!(printed, answer_json(&core));
+    }
+
+    // Requirement: Apply prints the note of its target
+
+    /// The note under what runs and in the JSON, on the run that applies and
+    /// on one that applies nothing, each exiting as with none.
+    #[test]
+    fn note_is_printed_under_what_runs_and_held_in_the_json_of_each_run() {
+        let note = "swancloud-srv-v0.4.0 was not sent to Jira: its commits name no issue of SHOP";
+        let s = Scratch::new();
+        s.declares("cache", "beta", "fake", json!({}));
+        s.target.note(&InstallationName::new("cache"), note);
+        for applied in [true, false] {
+            let (code, printed) = s.run(&["apply", "cache"]);
+            assert_eq!(code, render::OK, "{printed}");
+            let mut lines = printed.lines();
+            assert_eq!(
+                lines.next().unwrap().contains("nothing applied"),
+                !applied,
+                "{printed}"
+            );
+            let runs = lines.position(|line| line.starts_with("  runs: "));
+            assert!(runs.is_some(), "{printed}");
+            assert_eq!(lines.next(), Some(format!("    {note}").as_str()));
+        }
+        let (code, printed) = s.run(&["apply", "cache", "--json"]);
+        assert_eq!(code, render::OK, "{printed}");
+        let printed: Value = serde_json::from_str(&printed).unwrap();
+        assert_eq!(printed["value"]["running"]["value"]["note"], note);
+        assert_eq!(printed["value"]["applied"], false);
     }
 
     // Requirement: Apply's answer says where its report does not count

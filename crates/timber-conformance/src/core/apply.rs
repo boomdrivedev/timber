@@ -262,6 +262,7 @@ fn applying(world: &FakeWorld) -> (Digest, Digest) {
         Running {
             digest: indexes[0].clone(),
             converged_at: "2026-01-01T00:00:00Z".into(),
+            note: None,
         },
     );
     target.at(CONVERGED);
@@ -380,6 +381,7 @@ fn the_head_applied_after_its_claims_are_judged(world: &FakeWorld) {
             running: Ok(Running {
                 digest: second.clone(),
                 converged_at: CONVERGED.into(),
+                note: None,
             }),
             report: Ok(report),
             uncounted: Some(Ok(SignerId::new(HOST))),
@@ -716,6 +718,7 @@ fn an_installation_already_at_the_head(world: &FakeWorld) {
         Running {
             digest: second.clone(),
             converged_at: "2026-02-01T00:00:00Z".into(),
+            note: None,
         },
     );
     let answer = ok(applied(world), "an apply of an installation at the head");
@@ -856,6 +859,7 @@ fn an_installation_applied_by_ci(world: &FakeWorld) {
             running: Ok(Running {
                 digest: second.clone(),
                 converged_at: CONVERGED.into(),
+                note: None,
             }),
             report: Ok(report),
             uncounted: Some(Ok(SignerId::new(HOST))),

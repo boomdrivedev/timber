@@ -84,12 +84,15 @@ impl ToolTold {
 }
 
 /// The deploy that a tool is told of: its installation, the channel that
-/// the installation follows, its address where it has one, and the version,
-/// which the core verified before it names it to any tool.
+/// the installation follows, the number of the move that it deploys in the
+/// channel's chain, the first being 1, its address where it has one, and the
+/// version, which the core verified before it names it to any tool. An apply
+/// of one move again has the same number, and a later move a greater one.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Deploy {
     pub installation: InstallationId,
     pub channel: ChannelName,
+    pub number: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub address: Option<InstallationAddress>,
     pub version: Verified,

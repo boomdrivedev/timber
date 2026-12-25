@@ -12,11 +12,11 @@ runs it and nothing passes for want of a match.
 
 ## 2. What the seams carry
 
-- [ ] 2.1 `timber-seams` and `timber-core`: `Deploy` holds the number of its move in the channel's chain, the same for a second apply of one move and greater for a later one. Check: `sluice exec bolt/timber-tells-other-tools-of-its-versions-and-deploys -- moon run core:test-files -- --test core apply::tells_number_`
-- [ ] 2.2 `timber-seams`: `Running` holds an optional note, left out of its JSON where there is none, and each place that makes a `Running` compiles. Check: `sluice exec bolt/timber-tells-other-tools-of-its-versions-and-deploys -- moon run seams:test-files -- running_note_`, and `sluice exec bolt/timber-tells-other-tools-of-its-versions-and-deploys -- moon run core:lint conformance:lint command:lint`, which compiles them
-- [ ] 2.3 `timber-fakes`: the fake target reports the note that a test sets for an installation. Check: `sluice exec bolt/timber-tells-other-tools-of-its-versions-and-deploys -- moon run fakes:test-files -- the_fake_targets_note_`
-- [ ] 2.4 `timber-core`: an apply answers the note with what runs, and signs the same report claim with it as without. Check: `sluice exec bolt/timber-tells-other-tools-of-its-versions-and-deploys -- moon run core:test-files -- --test core apply::note_`
-- [ ] 2.5 `timber-command`: `timber apply` prints the note under what runs and holds it in `--json`, on a run that applies nothing too, with the exit as it was: one line in `commands/apply.rs`, and `render.rs` left as it is. Check: `sluice exec bolt/timber-tells-other-tools-of-its-versions-and-deploys -- moon run command:test-files -- --lib commands::apply::tests::note_`
+- [x] 2.1 `timber-seams` and `timber-core`: `Deploy` holds the number of its move in the channel's chain, the same for a second apply of one move and greater for a later one. Check: `sluice exec bolt/timber-tells-other-tools-of-its-versions-and-deploys -- moon run core:test-files -- --test core apply::tells_number_`
+- [x] 2.2 `timber-seams`: `Running` holds an optional note, left out of its JSON where there is none, and each place that makes a `Running` compiles. Check: `sluice exec bolt/timber-tells-other-tools-of-its-versions-and-deploys -- moon run seams:test-files -- running_note_`, and `sluice exec bolt/timber-tells-other-tools-of-its-versions-and-deploys -- moon run core:lint conformance:lint command:lint`, which compiles them
+- [x] 2.3 `timber-fakes`: the fake target reports the note that a test sets for an installation. Check: `sluice exec bolt/timber-tells-other-tools-of-its-versions-and-deploys -- moon run fakes:test-files -- the_fake_targets_note_`
+- [x] 2.4 `timber-core`: an apply answers the note with what runs, and signs the same report claim with it as without. Check: `sluice exec bolt/timber-tells-other-tools-of-its-versions-and-deploys -- moon run core:test-files -- --test core apply::note_`
+- [x] 2.5 `timber-command`: `timber apply` prints the note under what runs and holds it in `--json`, on a run that applies nothing too, with the exit as it was: one line in `commands/apply.rs`, and `render.rs` left as it is. Check: `sluice exec bolt/timber-tells-other-tools-of-its-versions-and-deploys -- moon run command:test-files -- --lib commands::apply::tests::note_`
 
 ## 3. The policy turns Jira on
 

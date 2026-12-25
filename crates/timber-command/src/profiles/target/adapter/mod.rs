@@ -225,6 +225,7 @@ impl Adapter {
         Ok(Running {
             digest,
             converged_at,
+            note: None,
         })
     }
 

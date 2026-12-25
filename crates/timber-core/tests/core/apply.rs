@@ -271,6 +271,7 @@ fn applying_over(mut world: World, name: &str, before: impl FnOnce(&World, &Dige
         Running {
             digest: first.clone(),
             converged_at: "2026-01-01T00:00:00Z".into(),
+            note: None,
         },
     );
     target.at(CONVERGED);
@@ -1071,6 +1072,7 @@ fn an_installation_running_the_head_whose_newest_report_names_another_index_is_r
         Running {
             digest: second.clone(),
             converged_at: CONVERGED.into(),
+            note: None,
         },
     );
     let answer = applied(&world).unwrap();
@@ -2052,6 +2054,7 @@ mod place {
             Running {
                 digest: it.first.clone(),
                 converged_at: "2026-01-01T00:00:00Z".into(),
+                note: None,
             },
         );
         it.target.at(CONVERGED);
@@ -2752,6 +2755,7 @@ fn release_with_no_credential(by: AppliedBy, held: &[&str]) -> Applying {
     let running = Running {
         digest: it.first.clone(),
         converged_at: "2026-01-01T00:00:00Z".into(),
+        note: None,
     };
     it.target.runs(&cache(), running);
     it.target.at(CONVERGED);
@@ -2957,6 +2961,7 @@ fn lacking_output_leaves_a_converged_installation_converged() {
         Running {
             digest: second.clone(),
             converged_at: CONVERGED.into(),
+            note: None,
         },
     );
     let answer = applied(&world).unwrap();
@@ -3131,6 +3136,7 @@ fn runs_the_head(it: &Applying) {
     let running = Running {
         digest: it.second.clone(),
         converged_at: "2026-01-01T00:00:00Z".into(),
+        note: None,
     };
     it.target.runs(&cache(), running);
 }
@@ -4012,4 +4018,65 @@ fn issues_of_a_commit_that_the_history_lacks_are_unread_and_stop_nothing() {
         let said = unread["said"].as_str().unwrap();
         assert_eq!(said, format!("the history holds no commit {lacks}"));
     }
+}
+
+// Requirement: A deploy carries its move's number
+
+/// The numbers of the moves that the tool was told of, one for each state.
+fn numbers(it: &Applying) -> Vec<u64> {
+    let tells = it.world.fakes.tools.calls().into_iter();
+    let tells = tells.filter(|c| c.op == ToolsOp::Tell);
+    tells
+        .map(|c| c.given["deploy"]["number"].as_u64().unwrap())
+        .collect()
+}
+
+/// A channel moved to a version, back and to it again: each move has its own
+/// number, and the third deployed twice has one.
+#[test]
+fn tells_number_of_the_move_in_its_channels_chain() {
+    let it = applying_told();
+    applied(&it.world).unwrap();
+    assert_eq!(numbers(&it), [1, 1]);
+    let moved = |version: &str, at: u64| {
+        let to = To::Version(Version::new(version));
+        promoted_by_chuck(&it.world, "lib", stable().name, to, at);
+    };
+    moved("0.1.0", AT + 60);
+    applied(&it.world).unwrap();
+    assert_eq!(numbers(&it), [1, 1, 2, 2]);
+    moved("0.2.0", AT + 120);
+    let fault = Fault::Unreadable("no such stage".into());
+    it.target.fault(TargetOp::Apply, fault, Times::Once);
+    assert!(applied(&it.world).is_err());
+    applied(&it.world).unwrap();
+    assert_eq!(numbers(&it), [1, 1, 2, 2, 3, 3, 3, 3]);
+}
+
+// Requirement: A target's report may hold a note
+
+/// The note is answered with what runs, and the report claim is the one of
+/// an apply with none, byte for byte.
+#[test]
+fn note_is_answered_with_what_runs_and_signed_by_no_claim() {
+    let answered = |note: Option<&str>| {
+        let it = applying();
+        if let Some(note) = note {
+            it.target.note(&cache(), note);
+        }
+        let answer = applied(&it.world).unwrap();
+        let running = answer.running.clone().unwrap();
+        assert_eq!(running.note.as_deref(), note);
+        let shown = answer_json(&Ok(answer.clone()));
+        let held = &shown["value"]["running"]["value"];
+        assert_eq!(held.get("note"), note.map(|note| json!(note)).as_ref());
+        let reports = it.world.fakes.drive_store.reports_recorded();
+        let [report] = reports.as_slice() else {
+            panic!("recorded {reports:?}")
+        };
+        Claim::from_envelope(&report.envelope).unwrap()
+    };
+    let with = answered(Some("not sent to Jira"));
+    assert!(!json!(with).to_string().contains("not sent"));
+    assert_eq!(with, answered(None));
 }

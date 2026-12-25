@@ -664,6 +664,7 @@ mod draft_reads {
             Ok(Running {
                 digest: verified.index().clone(),
                 converged_at: when.into(),
+                note: None,
             })
         );
         let ran = world.github.ran();

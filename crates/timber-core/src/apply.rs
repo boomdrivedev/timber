@@ -194,6 +194,7 @@ fn drive_store() -> Source {
 /// a-channels-head-is-read-from-its-chain).
 fn head_of(seams: &Seams, channel_id: &ChannelId) -> SeamResult<Head> {
     let chain = held(seams.drive_store.as_ref(), channel_id)?;
+    let number = chain.len() as u64;
     let Some((envelope, before)) = chain.split_last() else {
         return Err(SeamError::absent(
             &drive_store(),
@@ -204,6 +205,7 @@ fn head_of(seams: &Seams, channel_id: &ChannelId) -> SeamResult<Head> {
     Ok(Head {
         promotion,
         revision,
+        number,
         before: match before.last() {
             Some(envelope) => Some(promotion_of(channel_id, envelope)?),
             None => None,
@@ -213,11 +215,12 @@ fn head_of(seams: &Seams, channel_id: &ChannelId) -> SeamResult<Head> {
 }
 
 /// The head of a channel's chain, the move an apply runs: its envelope,
-/// its promotion and the revision its claim names, and the promotion
-/// before it in the chain.
+/// its promotion and the revision its claim names, its number in the chain,
+/// the first being 1, and the promotion before it.
 struct Head {
     envelope: Envelope,
     revision: Revision,
+    number: u64,
     promotion: Promotion,
     before: Option<Promotion>,
 }
@@ -486,6 +489,7 @@ fn applying(
         Deploy {
             installation: InstallationId::of(&installation.channel, &installation.name),
             channel: installation.channel.name.clone(),
+            number: head_move.number,
             address,
             version: judged.verified.clone(),
         },

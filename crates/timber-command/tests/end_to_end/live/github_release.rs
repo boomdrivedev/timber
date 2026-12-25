@@ -1080,6 +1080,7 @@ impl Shown<'_> {
                 name: InstallationName::new(&self.installation),
             },
             channel: ChannelName::new("stable"),
+            number: 1,
             address: Some(InstallationAddress::new("https://timber.dev")),
             version: self.proof.versions[n].verified.clone(),
         };
