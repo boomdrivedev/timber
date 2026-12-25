@@ -1,0 +1,267 @@
+# deploy-telling Specification
+
+## Purpose
+Says how an apply tells each tool that a repository turned on of a deploy: when, with what words and what key, for how long, and that a tool which takes nothing changes no deploy.
+
+## Requirements
+
+### Requirement: The machine that makes a deploy tells each tool of it
+
+`timber apply` SHALL tell each integration that is on, and whose
+`deployments` takes the installation, that its deploy started, succeeded or
+failed, wherever the apply runs. An apply of a release SHALL tell no tool,
+and neither SHALL a publish or a follow, since none is a deploy
+(`a-repository-turns-on-named-integrations-each-an-adapter-that-tells-a-tool-of-its-versions-and-deploys@9fecc35b2274`).
+
+#### Scenario: A deploy that a host makes
+
+- **WHEN** `[integrations.tracker]` names `deployments = true`, and an apply on a host deploys `1.2.0` to `site/production`
+- **THEN** `tracker` is told `started` and then `succeeded` of `1.2.0` on `site/production`
+
+#### Scenario: An installation that only leaves out
+
+- **WHEN** `[integrations.tracker]` names `deployments = { only = ["site/production"] }`, and an apply deploys to `site/staging`
+- **THEN** `tracker` is told nothing
+
+#### Scenario: A release
+
+- **WHEN** `[integrations.github]` names `deployments = true` and holds `releases.cli`, and an apply of `cli/github` makes a release
+- **THEN** no tool is told of it
+
+### Requirement: The landed head names the tools that a deploy tells
+
+An apply SHALL read each tool that it tells, with its definition and the name
+of its key, at the default branch's landed head alone, and SHALL take none of
+them from the version's judging revision or from the checkout's own file. So
+no branch sends a tool's key or a deploy's news to another server
+(`a-repository-turns-on-named-integrations-each-an-adapter-that-tells-a-tool-of-its-versions-and-deploys@9fecc35b2274`,
+`the-policy-is-read-from-a-landed-revision`).
+
+#### Scenario: A branch names another tool
+
+- **WHEN** the landed head turns on `tracker` with the credential `TRACKER`, the version's judging revision names another program and the credential `OTHER` for `tracker`, and the checkout's own file turns on `chat` in its place
+- **THEN** the apply tells `tracker` alone, by the landed head's program, with the key `TRACKER`, and reads no `OTHER`
+
+### Requirement: A deploy starts once its version is judged
+
+An apply SHALL tell `started` after the head's move and its version are
+judged and the apply's keys are read, just before the target is asked to
+apply. An apply that is refused before its version is judged SHALL tell no
+tool, since it knows no version that it may name
+(`a-reconciler-verifies-before-every-apply`).
+
+#### Scenario: Started before the target
+
+- **WHEN** an apply deploys `1.2.0`
+- **THEN** each tool is told `started` before the target's apply is asked
+
+#### Scenario: A move that a stolen key signed
+
+- **WHEN** the head's move is refused for its signer
+- **THEN** no tool is told anything
+
+### Requirement: A deploy succeeded once its report is signed
+
+An apply SHALL tell `succeeded` only after it signed its report. An apply
+that finds the version running and its report held SHALL tell nothing. One
+that finds the version running and signs a report that was missing SHALL
+tell `succeeded` (`timbers-forge-entry-names-the-version-it-applied`).
+
+#### Scenario: After the report
+
+- **WHEN** an apply deploys `1.2.0` and signs its report
+- **THEN** each tool is told `succeeded` after the report is attached
+
+#### Scenario: Applied again
+
+- **WHEN** the installation runs the head already, and its newest report names it
+- **THEN** no tool is told anything
+
+#### Scenario: A report made again
+
+- **WHEN** the installation runs the head already, no report names it, and the apply signs one
+- **THEN** each tool is told `succeeded` alone
+
+### Requirement: A deploy that is refused or fails is told as failed
+
+Once its version is judged, an apply that is refused or fails, or that
+deploys and signs no report, SHALL tell `failed` with why. An apply that finds
+the version running SHALL tell no `failed`.
+
+#### Scenario: A target that fails
+
+- **WHEN** the target's apply answers unreadable with `no such stage` and further lines
+- **THEN** each tool is told `failed` with `the target's apply did not finish (site/production)`, and the apply's answer is the target's, verbatim
+
+#### Scenario: An apply's key that is missing
+
+- **WHEN** the version is judged, and a key that the target names is not in the installation's place
+- **THEN** each tool is told `failed` and no `started`, with `the read of the deploy's keys did not finish (site/production)`
+
+#### Scenario: No report signed
+
+- **WHEN** the target's apply ends, and its report names another index
+- **THEN** each tool is told `failed` with `the deploy ended with no signed report (site/production)`
+
+### Requirement: Why a deploy failed is a line of timber's own
+
+The line that is told with `failed` SHALL be one of a closed list, in
+timber's own words, and the same for each tool. It SHALL name the step that
+failed and how it ended, or that no report was signed, and the installation.
+It SHALL hold no command, path, address or word of a program, and no control
+character (`no-tool-repeats-a-secret-or-a-private-name@05fee066a88b`).
+
+#### Scenario: A target that prints its key
+
+- **WHEN** a target's program is handed a key by value or by path, and prints it on the first line of its standard error, plain and in base64, and exits 3
+- **THEN** each tool is told `the target's apply ended with exit code 3 (site/production)`, and no variable of a tool's program and no request to GitHub holds the key in either form
+
+#### Scenario: A program's words that move a terminal
+
+- **WHEN** the first line of the target's answer holds a carriage return and a terminal's escape codes
+- **THEN** the line that each tool is told holds none of them
+
+### Requirement: Each step and each end of a failed deploy has its name
+
+The line SHALL name a step and an end from these lists. The steps are:
+
+- the read of the target's settings
+- the check of the channel's version
+- the read of the deploy's keys
+- the check of the version's files
+- the target's apply
+
+The ends of a step are:
+
+- its program's exit code
+- its time limit, in seconds
+- refused
+- something missing
+- not finished, for any other
+
+#### Scenario: Each end of a step
+
+- **WHEN** a step ends by an exit code, by its time limit, refused, with something missing or not finished
+- **THEN** its line names the step and that end, whatever the answer holds
+
+### Requirement: The apply's own answer keeps the target's words
+
+The apply's answer SHALL stay as its source gave it, word for word, in the
+output of the run, and `TIMBER_RUN` and the log address on GitHub SHALL lead
+to that run where it has an address
+(`absent-refused-and-unreadable-are-three-answers`).
+
+#### Scenario: The words of a target that failed
+
+- **WHEN** a job's deploy fails, and the target's program said why on its standard error
+- **THEN** the output of the run holds its words unchanged, and `TIMBER_RUN` is the address of that run
+
+### Requirement: No tool decides anything
+
+What a tool answers SHALL change neither the version deployed, the apply's
+answer, its exit, its report nor any channel. timber SHALL read nothing that
+a tool holds to decide what to deploy
+(`a-forges-entry-of-a-deploy-decides-nothing`).
+
+#### Scenario: A tool that is down
+
+- **WHEN** `tracker` takes nothing, and an apply deploys `1.2.0`
+- **THEN** `1.2.0` is deployed, its report is signed, and the answer and the exit are those of an apply that no tool is told of
+
+#### Scenario: A publish with a tool that is down
+
+- **WHEN** `tracker` is on for deploys and is down, and a version is published
+- **THEN** `tracker` is asked nothing, and the publish answers as it does with no integration
+
+### Requirement: timber tries for a minute to tell a tool of a state
+
+timber SHALL try for one minute to tell a tool of one state, trying again
+after a try that failed. A try that still runs when the minute ends SHALL be
+ended, with each process that it started. A state that the tool never took
+SHALL not be sent by a later run, and SHALL not stop the next state.
+
+#### Scenario: Taken at the second try
+
+- **WHEN** a tool's program exits 1 and then 0
+- **THEN** the program is run twice for that state, and nothing is named as untold
+
+#### Scenario: A program that hangs
+
+- **WHEN** a tool's program does not end
+- **THEN** it is ended when the minute is over, and the apply goes on
+
+#### Scenario: The state after one that was not taken
+
+- **WHEN** a tool never took `started`, and the deploy succeeds
+- **THEN** the tool is told `succeeded`
+
+### Requirement: The run names what a tool never took
+
+Where a tool did not take a state, the apply SHALL hand its binding the
+integration, the installation, the version, the state and the tool's last
+words, to be shown in the run's output. The value of a key SHALL be in none
+of them (`timber-keeps-no-credential`).
+
+#### Scenario: Two states not taken
+
+- **WHEN** `tracker` takes neither state of a deploy of `1.2.0` to `site/production`, answering `503`
+- **THEN** two are named, `started` and `succeeded`, each with `tracker`, `site/production`, `1.2.0` and `503`
+
+### Requirement: The key that tells a tool is no key of the deploy
+
+timber SHALL read the key that an integration's `credential` names from the
+place of the installation that it deploys, apart from the apply's keys. The
+report SHALL hold no fingerprint of it, and the target SHALL not be handed
+it. The key SHALL reach the telling alone
+(`a-repository-names-once-where-its-deploys-keys-are`).
+
+#### Scenario: A report that names the apply's keys alone
+
+- **WHEN** the target names `CF_PRODUCTION`, `[integrations.tracker]` names `credential = "TRACKER"`, and the deploy succeeds
+- **THEN** the report names `CF_PRODUCTION` and no `TRACKER`, and the target is handed no `TRACKER`
+
+### Requirement: A missing key stops the telling alone
+
+Where a tool needs a key, and the integration's table names no
+`credential`, the policy names no `[secrets]`, the place's address is not
+the one kept, or the place does not hold the key, the apply SHALL go on and
+SHALL not tell that tool. It SHALL name once what is missing.
+
+#### Scenario: Not in the place
+
+- **WHEN** `[integrations.tracker]` names `credential = "TRACKER"`, and the place of `site-production` holds no `TRACKER`
+- **THEN** the deploy succeeds, `tracker` is asked nothing, and the run names `tracker` and `TRACKER` once
+
+#### Scenario: Not in the table
+
+- **WHEN** the definition of `tracker` names a `credential`, and `[integrations.tracker]` names none
+- **THEN** the deploy succeeds, and the run names `[integrations.tracker]` and `credential`
+
+### Requirement: A tool's program gets the deploy in variables
+
+A tell's program SHALL be run as written, with no shell and no terminal, in
+the checkout. It SHALL see what an apply's run sees, and `TIMBER_DRIVE`,
+`TIMBER_INSTALLATION` as `<component>/<installation>`, `TIMBER_CHANNEL`,
+`TIMBER_STATE` as `started`, `succeeded` or `failed`, `TIMBER_ADDRESS`,
+`TIMBER_RUN`, the address of the run, and `TIMBER_WHY`, why it failed. One
+that has no value SHALL be unset.
+
+#### Scenario: A deploy that succeeded in a job
+
+- **WHEN** a job of GitHub Actions deploys `1.2.0` of `site`, whose channel is `stable`, to `production` at `https://acme.example`
+- **THEN** the program sees `TIMBER_VERSION=1.2.0`, `TIMBER_INSTALLATION=site/production`, `TIMBER_CHANNEL=stable`, `TIMBER_STATE=succeeded`, `TIMBER_ADDRESS=https://acme.example`, the drive, and in `TIMBER_RUN` the address of that job's run
+
+#### Scenario: A host with no address to give
+
+- **WHEN** a host deploys to an installation that names no `address`, and `TIMBER_RUN` is set where timber runs
+- **THEN** the program sees no `TIMBER_ADDRESS`, no `TIMBER_RUN` and no `TIMBER_WHY`
+
+#### Scenario: A repository with no component
+
+- **WHEN** the file declares no component, and an apply deploys to `production`
+- **THEN** the program sees `TIMBER_INSTALLATION=repository/production`
+
+#### Scenario: Braces in an argument
+
+- **WHEN** a tell names `program = ["tracker", "{{version}}"]`
+- **THEN** the program is given `{{version}}` as written
