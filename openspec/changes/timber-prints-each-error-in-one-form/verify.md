@@ -1,10 +1,23 @@
 # Verify
 
-Read at 695c14d8b, against the bolt at 89aaf1a7b, from the common commit
+Read at 2ca4a1c04, against the bolt at 89aaf1a7b, from the common commit
 84d49ec5f. The checks pass, OpenSpec's own commands pass, and each
 requirement and scenario of the specs is met.
 
-## The second reading of what changed since 72a522b4e
+## What was read at 2ca4a1c04
+
+Since 695c14d8b only `tasks.md` and this report differ. The task added, 10.4,
+is done: the page's row of `timber sync` and decision 8's table both say that
+a layout left as it was adds the code of the `error` in its `because`, the
+code does so (`exit` in `commands/sync.rs`), and its test passed in the
+checks' result. The code of the form, the message, the commands, the times,
+the protocol, the plugin and the page's check was read again against the
+specs, with no fault found. The bolt's head merges with no conflict.
+
+The sections below give the readings at earlier heads, each under its head,
+and those were not made again.
+
+## The second reading of what changed since 72a522b4e, at 695c14d8b
 
 **The command that helps where a file is left.** `forced`
 (`crates/timber-command/src/commands/init.rs`) writes `--branch=<name>`, the
@@ -169,8 +182,8 @@ from a channel and a component that the policy does not declare.
 ## The checks
 
 `sluice exec bolt/what-timber-writes-and-signs-has-its-lasting-form`, run
-once with no command after it, exited 0: `passed: 31 tasks (24 replayed)`,
-`recorded 7 results under their keys for 695c14d`. A replayed task gave the
+once at 2ca4a1c04 with no command after it, exited 0: `passed: 31 tasks (26
+replayed)`, `recorded 5 results under their keys for 2ca4a1c`. A replayed task gave the
 result recorded for the same inputs. The run left out
 `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux`, `cli:dist-aarch64-darwin`
 and `site:release`, which run only on the pool.
@@ -182,7 +195,7 @@ was run by hand at 0934a813d, as above.
 ## OpenSpec
 
 - `openspec instructions apply --change timber-prints-each-error-in-one-form
-  --json`: `all_done`, 43 of 43 tasks.
+  --json`: `all_done`, 44 of 44 tasks.
 - `openspec validate timber-prints-each-error-in-one-form --strict`: `Change
   'timber-prints-each-error-in-one-form' is valid`.
 - `openspec archive timber-prints-each-error-in-one-form --yes` applies the
@@ -191,7 +204,8 @@ was run by hand at 0934a813d, as above.
 ## The requirements
 
 Each was read against the code and its tests, here or at the heads named
-above, and no code but `forced` has changed since 0934a813d.
+above. Since 0934a813d no code but `forced` has changed, and of the site the
+errors page alone.
 
 | Spec | Requirement | Found |
 |---|---|---|
