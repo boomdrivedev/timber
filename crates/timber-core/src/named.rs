@@ -8,7 +8,7 @@
 //! nothing. Prune keeps what it names, and the first publish after the
 //! store moves carries it; both read it here and nowhere else.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 use timber_seams::{Branch, BuildId, Landing, NewestLanding, Outcome, Read, Revision, SeamResult};
@@ -61,20 +61,26 @@ impl Named {
 }
 
 /// Each branch's newest landing, asked of `landing`, and the verdicts of
-/// each, asked in branch order, keeping the build identity of each that
+/// each, asked in branch order and once for each revision, since branches
+/// cut from one landing share it, keeping the build identity of each that
 /// passed; the first answer of either that is not one is the whole
 /// answer.
 pub fn named(landing: &dyn Landing) -> SeamResult<Named> {
     let newest = landing.newest()?;
     let mut landings = Vec::new();
+    let mut passed: BTreeMap<Revision, BTreeSet<BuildId>> = BTreeMap::new();
     for NewestLanding { branch, revision } in newest.landings {
-        let builds = landing
-            .verdicts_of(&revision)?
-            .verdicts
-            .into_iter()
-            .filter(|verdict| verdict.outcome == Outcome::Pass)
-            .map(|verdict| verdict.build)
-            .collect();
+        if !passed.contains_key(&revision) {
+            let builds = landing
+                .verdicts_of(&revision)?
+                .verdicts
+                .into_iter()
+                .filter(|verdict| verdict.outcome == Outcome::Pass)
+                .map(|verdict| verdict.build)
+                .collect();
+            passed.insert(revision.clone(), builds);
+        }
+        let builds = passed[&revision].clone();
         landings.push(NamedLanding {
             branch,
             revision,

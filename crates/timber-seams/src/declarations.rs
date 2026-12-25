@@ -20,6 +20,10 @@ use crate::{
 /// (an-artifacts-name-points-at-its-versions-index).
 pub const RESERVED: [&str; 3] = [ARTIFACT, CACHE, CHANNEL];
 
+/// The ecosystem the file projection packs in, as an index names the
+/// artifact of an output packed as a file.
+pub const FILE: &str = "file";
+
 /// The ecosystem a version's notes are carried in, which no output is
 /// packed in (a-versions-notes-are-rendered-by-the-version-rules-tool).
 pub const NOTES: &str = "notes";
@@ -77,12 +81,19 @@ pub struct Declarations {
     pub components: Vec<Component>,
     pub tasks: BTreeMap<OutputName, BuildTask>,
     pub projections: BTreeMap<ComponentName, BTreeMap<OutputName, Ecosystem>>,
+    /// The policy file a revision that holds none lacks, as the policy
+    /// profile names it, beside the one component such a revision
+    /// declares; none for a revision that holds one, and then left out of
+    /// the JSON
+    /// (`the-policy-seam-answers-the-repositorys-declarations`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lacks: Option<String>,
 }
 
 impl Declarations {
     /// What a repository that declares nothing declares: the one
     /// component `repository` over every path, under the given rule, with
-    /// no output, no task and no projection
+    /// no output, no task and no projection, naming no file it lacks
     /// (a-version-belongs-to-a-declared-component).
     pub fn one_component() -> Declarations {
         let rule = VersionRule::default();
@@ -97,6 +108,7 @@ impl Declarations {
             tasks: BTreeMap::new(),
             projections: BTreeMap::from([(name, BTreeMap::new())]),
             rule,
+            lacks: None,
         }
     }
 
@@ -117,5 +129,34 @@ impl Declarations {
             output: output.clone(),
             task: self.tasks.get(output).cloned(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn declarations_that_name_a_file_they_lack_read_back() {
+        let none = Declarations::one_component();
+        let written = serde_json::to_value(&none).unwrap();
+        assert_eq!(written.get("lacks"), None, "{written}");
+        assert_eq!(
+            serde_json::from_value::<Declarations>(written).unwrap(),
+            none
+        );
+
+        let lacking = Declarations {
+            lacks: Some("a policy file".into()),
+            ..none
+        };
+        let written = serde_json::to_value(&lacking).unwrap();
+        assert_eq!(written["lacks"], json!("a policy file"), "{written}");
+        assert_eq!(
+            serde_json::from_value::<Declarations>(written).unwrap(),
+            lacking
+        );
     }
 }

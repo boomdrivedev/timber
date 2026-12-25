@@ -17,7 +17,8 @@ names the profiles a host binds.
 - **One binary.** `timber` runs where the agents run: a laptop, an
   agent host, a build machine. There is no server of timber's own to
   keep up: `timber serve` answers on localhost, started by the first
-  asker that finds none and ended when idle, for the status pages and
+  asker that finds none and ended when idle, or kept up by the host's
+  service manager, for the status pages and
   the ecosystems that read over HTTP.
 - **A store you own.** An OCI registry you already have, Amazon ECR,
   GitHub's registry, Harbor, zot or the reference distribution, or an OCI
@@ -65,14 +66,16 @@ The operator's bindings for a host are one file,
 `~/.config/timber/config.toml`, or under `$XDG_CONFIG_HOME` where it
 is set, beside sluice's own `config.toml` and in the same form, readable
 with any file reader (118). A host needs none: the file is for pointing
-a host at a registry or a key service. It names the store, the landing,
-the signer and the credentials a target's tool reads, and nothing the
-repository binds (92). It names no store of
+a host at a registry or a key service. It names the store, the landing
+and the signer, and nothing the repository binds (92). It names no store of
 timber's own records: those are timber's store for the command's drive
 (see [timber's store](/guides/integrations/ledgers/)), and a
 `[ledger]` table, which once named a git ref or the store's claims, is
 gone and is unreadable, naming it. It names no gate either: a `[gate]`
-table is unreadable, naming it, since no gate accepts a version:
+table is unreadable, naming it, since no gate accepts a version. And it
+names no credential: a `[credentials]` table is unreadable, naming
+SecretSpec, through which an apply gets each one from
+[its installation's own place](#each-installations-credentials):
 
 ```toml
 [store]
@@ -95,9 +98,6 @@ key = "~/.config/timber/signing"
 # [sigstore]                      # another Sigstore instance, C.9; with none, the public-good one
 # root = "~/.config/timber/sigstore/trusted_root.json"
 # signing = "~/.config/timber/sigstore/signing_config.json"
-
-[credentials]                     # each a file holding only that credential, 118
-dash0-dashboards = "~/.local/share/secrets/dash0-dashboards"
 
 [cache.npm]                       # the pull-through cache's npm upstream: an npm registry
 upstream = "https://registry.npmjs.org"
@@ -135,8 +135,6 @@ to the given ones (118):
   signing as the host's short name, which that public half fixes (C.8;
   see [signers](/guides/integrations/signers/)). Every other
   command signs nothing, `timber promote` among them.
-- **The credentials**: none, so an installation whose target names a
-  credential is unreadable, naming it and the file.
 - **The upstreams**: none. An ecosystem the file names no
   `[cache.<ecosystem>]` for is fetched from nowhere: sync and the
   serving process read a public package of it from the registry where
@@ -253,22 +251,90 @@ the repository's own refs. An empty file is no file.
   `timber promote --signed`. No ref under
   `refs/timber/ledger/`, which held a chain before the store did, is
   read or written.
-- `[credentials]` names each credential a target's own tool reads, by
-  the name an installation's target table gives it, as the path of a file
-  holding only that credential, absolute or beginning `~/` (118). The
-  file never holds a credential, and the binding never opens the file a
-  path names: it hands the path to the target, which hands it to its
-  tool, as the [Dash0 target](/guides/integrations/targets/#dash0s-dashboards)
-  hands Dash0's CLI its token, or, where its tool takes a credential
-  only in a variable, reads it when it runs and hands it to that tool's
-  runs alone, as the [GitHub release target](/guides/integrations/targets/#a-github-release)
-  hands `gh` its token (64). A value that is no string, or a path
-  of neither form, is unreadable naming the file and `[credentials]
-  <name>`, never the value, and binds nothing in its place.
+- `[credentials]` binds nothing, and a file that holds one is unreadable,
+  saying so, for every command, since a file that seemed to work would
+  apply with no credential. Keep each credential in the place of the
+  installation that uses it, under the SecretSpec name its target gives,
+  as [each installation's credentials](#each-installations-credentials)
+  says, and remove the table and the files it named.
 - The build and the projections are the repository's to bind, not the
   host's: moon is the build, and the policy file names each output's task
   and the projection that packs it. A `[build]` or `[projections]` table
   is refused, naming it.
+
+### Each installation's credentials
+
+An installation's target names each credential it takes by a SecretSpec
+name, such as `CLOUDFLARE_SITES`, and `timber apply` reads it through
+[SecretSpec](https://secretspec.dev), which timber carries, from the one
+place of that installation. The policy's `[secrets]` says where that is and
+what opens it, on a host and in a CI job alike:
+
+```toml
+[secrets]
+store = "onepassword+token://boomdrive-{installation}"
+sign_in = ["service_account_token"]
+```
+
+`live` of `site` reads its keys from the vault `boomdrive-site-live`, and
+from no other place: neither an entry of SecretSpec's own file nor its
+default provider stands in for it. `timber init` makes the policy's two
+lines work: it asks for each key and each sign-in, and keeps the address
+where the deploy runs, as
+[each installation's place](#each-installations-place) says.
+
+**On a host**, the apply reads each name of `sign_in` from weir's store,
+where `timber init` kept it on that host: the macOS keychain, or a Linux
+user's encrypted credentials. A variable of the shell's is not read in its
+place.
+
+**In a GitHub Actions job**, each comes from the job's variable
+`TIMBER_SIGN_IN_<NAME>`, which the workflow `timber init actions` writes
+fills from the installation's own secrets on GitHub. timber takes those
+variables out of its own before it runs any program. SecretSpec's own file
+is not read there.
+
+Either way timber hands SecretSpec the sign-in by the name that `sign_in`
+gives, for the one read, and it is used in place of any that the provider
+would find by itself. timber knows no provider, so any that SecretSpec
+reads needs these two lines and nothing of timber's, but `keyring://`, which
+is not in timber.
+
+**A place with no sign-in**, `sign_in = []`, is opened by the provider's own
+session, as the host or the job has it: a `dotenv://` file that you alone
+may read, or `awssm://` by the machine's role or its `AWS_PROFILE`. On a
+machine where a person is signed in, that may be the person's session, which
+may read more than the one place.
+
+**A GitHub release's credential in a job** is the job's own token, which the
+job gives it by name. It is in no place, and needs no `[secrets]`.
+
+SecretSpec addresses each credential by the project `timber`, the
+profile `default` and its name. In 1Password that is an item titled
+`secretspec/timber/default/<NAME>`, its value in the field `value`; in a
+`dotenv://` file, a line `<NAME>=<value>`. Beside them the place holds
+`TIMBER_FINGERPRINT_KEY`, the key of the fingerprints in timber's
+reports, which `timber init` makes there. Where there is none, SecretSpec
+makes it at the first apply, if the place takes a write.
+
+An apply that cannot read a key changes nothing, and says why:
+
+| what is missing | what the apply answers |
+|---|---|
+| `[secrets]` in the landed policy | refused, naming the installation, the table and `timber init` |
+| the kept address, or it is another than the policy's | refused, naming the policy's address, the kept one where there is one, and `timber init` |
+| a sign-in, or it is blank | unreadable, naming the credential, the sign-in, where timber looked and `timber init`; SecretSpec is not asked, so no session of a person's is used in its place |
+| the credential or the fingerprint key | unreadable, naming it and the place |
+| a name in `sign_in` that the provider does not take | unreadable, with SecretSpec's words, which list the names it takes |
+
+**A host with an entry in SecretSpec's own file.** An earlier timber read
+its store from `<component>-<installation>` under `[defaults.providers]`
+there. This one does not, and its apply is refused until the policy says
+where the keys are: write `[secrets]`, land it, run `timber init` on that
+host, and delete the entry.
+
+SecretSpec's audit log keeps each read, with the reason
+`timber apply <component>/<installation>` and no value.
 
 ### A registry's repositories
 
@@ -370,7 +436,8 @@ address, and every checkout following it binds a new root (C.1; record
   name at its chain's head, and records the new root in
   `refs/timber/root`, beside the version tags. Nobody runs anything for
   it, and a carry that stops partway is carried again by the next
-  publish. A version published before the move is promoted at the new
+  publish. The publish that finishes the move needs a timber at least as
+  new as the one that published the versions. A version published before the move is promoted at the new
   root after it, each channel's chain going on from its head.
 - **A checkout whose remote still names the old address is refused.**
   Its publish is refused naming the old root and where its history went,
@@ -458,7 +525,6 @@ services.timber = {
     signing.kms = "arn:aws:kms:us-east-1:123456789012:key/<key id>";
     # or, for main's CI job: signing = { signer = "main"; workflow = "github-actions"; };
     # and, for another Sigstore instance, sigstore.root and sigstore.signing.
-    credentials.dash0 = "/run/secrets/dash0-token";
   };
 };
 ```
@@ -467,24 +533,25 @@ services.timber = {
   named as the file names it, `store.layout`, `landing.branch.remote`,
   `signing.key`, `signing.workflow`, `sigstore.root`, `trust.<signer>.ssh`,
   and the module renders the file
-  from them. The module declares no `ledger` and no `gate`: a `ledger`
-  set fails evaluation, naming it, since each chain is kept in timber's
-  store for the drive, and a `gate` set fails naming it, since main's CI
-  job runs `timber follow`. A
+  from them. The module declares no `ledger`, `gate` or `credentials`: a
+  `ledger` set fails evaluation, naming it, since each chain is kept in
+  timber's store for the drive; a `gate` set fails naming it, since
+  main's CI job runs `timber follow`; and a `credentials` set fails
+  naming it, since each credential comes through SecretSpec from its
+  installation's own store. A
   table or key left unset is left out of the file, so the given binding
   holds, as above (118). A table set empty, `landing.branch = { }`, is
   written, since it binds its profile. A key the module does not
   declare is written as given, for timber to judge at its read: the
   module holds none of timber's rules, which refuse a table naming two
   profiles, or `kms` beside `signer`, as for a hand-written file.
-- **A key and a credential are named by their paths.** The file is in
-  the Nix store, which every user reads, so `signing.key` and each
-  credential name a file on the host, absolute or under `~/`, put there
-  by hand or by the host's handling of secrets and readable by the user
-  who runs timber alone. One under the store directory, one that is no
-  path, such as a key's or a token's own text, or one given as a Nix
-  path fails evaluation, naming the option. The module reads and copies
-  neither (64).
+- **A key is named by its path.** The file is in the Nix store, which
+  every user reads, so `signing.key` names a file on the host, absolute
+  or under `~/`, put there by hand or by the host's handling of secrets
+  and readable by the user who runs timber alone. One under the store
+  directory, one that is no path, such as a key's own text, or one given
+  as a Nix path fails evaluation, naming the option. The module reads
+  and copies none (64).
 - **The file is linked for the user who runs timber.** The activation
   links `~/.config/timber/config.toml` to the rendered file: on
   nix-darwin for the system's primary user, and on NixOS for
@@ -520,9 +587,76 @@ services.timber.package =
 One `timber serve` answers a host, at `http://127.0.0.1:7420` (114).
 No one is told to start it: `timber status --page` finds it, or
 starts it detached from the asker's terminal where none answers, and it
-ends once nothing has asked it for ten minutes. A host may also run
-`timber serve` as a service of its own; a second one finds the first
-holding the lock, says where it answers, and ends.
+ends once nothing has asked it for ten minutes. A second one finds the
+first holding the lock, says where it answers, and ends.
+
+### Keep it running as a service
+
+A process that ends when it is idle hears nothing that comes later. To
+have one that stays up, let the host's service manager run
+`timber serve --managed`. The flag says that a service manager started
+the process and starts it again each time it ends, so it does not end for
+being idle. timber's module adds no such job; you add it.
+
+The service manager must start timber again after every end, also after an
+exit of 0, which an update is. A setting that starts it again only after a
+failure leaves no process.
+
+With launchd, set `KeepAlive` to true in a launch agent:
+
+```xml
+<!-- ~/Library/LaunchAgents/dev.timber.serve.plist -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>dev.timber.serve</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/local/bin/timber</string>
+    <string>serve</string>
+    <string>--managed</string>
+  </array>
+  <key>KeepAlive</key>
+  <true/>
+</dict>
+</plist>
+```
+
+With systemd, set `Restart=always` in a user unit:
+
+```ini
+# ~/.config/systemd/user/timber.service
+[Service]
+ExecStart=/usr/local/bin/timber serve --managed
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=default.target
+```
+
+Name the path that your installer replaces, so that the next start runs
+the new timber.
+
+- **It takes the place of a process that a command started.** Where one
+  runs already, `timber serve --managed` asks it to end, waits for the
+  lock, and then serves, layouts and waiting events included. It leaves a
+  newer timber alone, and exits 0 after 30 seconds.
+- **An update takes effect at the next command.** A command of the newer
+  timber has the older process end, waits up to 30 seconds for the service
+  manager to start the next, and goes on with it. Where the service still
+  starts the old timber, the command says so and names both versions.
+- **An older timber never ends a newer process.** It uses the process that
+  answers, and starts none on a host where a newer one has run. A build
+  with no version counts as older than every version.
+- **The first update to a timber with this flag asks something of you.** A
+  timber from before it cannot be asked to end. A command says so. That
+  process ends by itself once nothing has asked it for ten minutes and it
+  serves no layout, or you end the process that
+  `http://127.0.0.1:7420/serving.json` names. Add the job after that
+  update: an older timber refuses the flag and exits 2.
+
+### What it keeps
 
 What it keeps is in the host's state directory, `~/.local/state/timber`,
 or `timber` under `$XDG_STATE_HOME` where it is set:
@@ -535,6 +669,13 @@ or `timber` under `$XDG_STATE_HOME` where it is set:
   Deleted, it is written again by the next `--page` in each checkout.
 - `serve.lock`, which the serving process holds for as long as it runs,
   so the host has one.
+- `serve.log`, one line for why each process ended: idle, a newer timber
+  that takes over, the service manager's process, a signal or an error. A
+  process that left no line is named by the next start. Past 1 MiB, the
+  file is kept as `serve.log.1` at the next start.
+- `resident/`, the newest version of timber that has run as the serving
+  process, in `newest`, and the process that runs now, in `run`. To go
+  back to an older timber on purpose, remove `newest`.
 
 The process's working directory is the state directory, never a
 checkout, and no request writes a file of the record or the repository.
@@ -595,7 +736,8 @@ carries what `[acceptance]` requires, so `acceptance` written in a
 `kinds` or a `require` is unreadable naming its table. `require` names its signers by their `[signers]` names, and a
 name `[signers]` does not hold is refused, naming it; only a channel
 names `bound_to`. The policy is read at the landed revision, never from
-a checkout (65).
+a checkout (65), but by two commands: `timber check`, which judges the
+checkout's, and `timber init actions`, which writes the workflow from it.
 
 `[upstream]` is the policy for public packages, the ones a layout reads
 through the host's pull-through cache rather than from the owner's own
@@ -986,7 +1128,7 @@ follows.
 
 ### What is in force
 
-`timber policy` shows the one table in force at the branch's landed
+`timber policy` shows the one table in force at the branch's merged
 head, the givens beside your own lines: what acceptance and a layout
 require, then every channel in force, with its policy, `auto` or
 `manual`, the channel it is bound to, whether it takes prereleases, the
@@ -1026,10 +1168,21 @@ channels
     signed for a person by a member of @release, and timber reads no team's members, so no one counts
 ```
 
+Acceptance is shown as a new move to the head's own version is judged by
+it: the claims at the head's judging revision, which is the revision
+whose gate judged the merge, each by those of its signers that the head
+lists. Where a merge names no judging revision, its own is the one.
+Where the two differ, as in a merge that adds a check to `[acceptance]`,
+the line says so, and `--json` carries the revision as `acceptance_at`:
+
+```text
+acceptance, read at 4f2a9c1…, which judged 7b0e3d9…
+```
+
 `--branch` names another governed branch, and `--json` prints the
-answer as one document. It asks the landing and the policy alone and
-writes nothing (60); a head the branch has not landed is refused naming
-both, before the policy is read.
+answer as one document. It asks the landing, the policy and the signed
+policies alone and writes nothing (60); a head the branch has not merged
+is refused naming both, before the policy is read.
 
 ### The policy's move
 
@@ -1101,9 +1254,42 @@ made in no run, as a key's is, or one made on another branch or at
 another revision. A key's move, and a version built on a laptop or on
 another branch, move no channel.
 
-Each move is checked before anything is signed, against the policy as
-it stands at the branch's landed head when it moves, so a policy that
-lands binds every move after it (107). The version is judged artifact
+Each move is checked before anything is signed, against three parts of
+the policy, each read where it binds (107):
+
+| Part | Read at |
+|---|---|
+| `[acceptance]`, the claims each version requires | the version's judging revision, whose gate judged its merge, or the version's own where the merge names none |
+| the channel's own claims, its promoters and its approvers | the branch's merged head when it moves |
+| each signer's entry in `[signers]` | the merged head for a new move; for an apply, the revision its move names, for each claim that move counted |
+
+So a check added to `[acceptance]` binds the versions after it, and a
+claim added to a channel binds its next move, whatever version it moves
+to. Say `0.2.0` is merged, and the next merge adds a check of `lint`:
+
+```toml
+[acceptance]
+require = [
+  { kind = "provenance", signers = ["laptop"] },
+  { kind = "verdict", check = "cli:lint", signers = ["box"] },  # new
+]
+```
+
+`0.2.0` was judged with no `lint`, and still moves to `stable`. The
+versions merged after that one must carry the verdict.
+
+A signer you drop from `[signers]`, or list under a new key, counts for no
+new move from that merge on. Drop `laptop`, which signed the provenance
+of `0.2.0`, and the move of `stable` to it is refused, its words naming
+the head and `laptop`, while an installation on `beta`, which moved to
+`0.2.0` before, is still applied: `beta`'s move counted that provenance.
+To move a version whose signer you dropped, publish a new version.
+
+A provenance that names the policy its publish was judged by is held to
+it: where that is another file than the one `[acceptance]` was read from,
+the version is refused, naming both digests, and no later claim mends it.
+
+The version is judged artifact
 by artifact against the claims each version requires, `[acceptance]`'s
 `require`, and then the channel's own, in the policy's order; the first
 found wanting refuses that channel, naming the artifact and the claim
@@ -1198,10 +1384,11 @@ A person's move is asked, signed by a member, and recorded.
 `timber promote 0.2.0 --to stable` asks the move of `stable` to 0.2.0
 of the one component, or of the one `--component` names, under the
 policy for that component's `stable` as it stands at the branch's
-landed head; a channel the policy does not list for the component is
+merged head; a channel the policy does not list for the component is
 absent, naming both (125, 131). The ask checks the move as every check
 does but for its signature: the version is judged against the claims
-each version requires and then every claim the channel requires, the
+each version requires, as its judging revision holds them, and then every
+claim the channel requires at the merged head, the
 first found wanting named with the signers that may make it (31, 58);
 a channel bound to another, as `stable` is to `beta`, takes only a
 version `beta` has held, now or before (37); and for a channel bound to
@@ -1223,9 +1410,10 @@ teams. Their signature is a Sigstore bundle.
 
 `timber promote --signed yes.sigstore.json` records it. It checks the
 signed move as each apply would, its signature through the channel's
-counted approvers under the root at the landed head, a member's alone, made in
-no CI job's run, and judges the version at the landed head, so a policy
-that landed after the ask binds it; a move a key signed for a person is
+counted approvers under the root at the merged head, a member's alone, made in
+no CI job's run, and judges the version as the ask did, the channel's
+claims and each signer read at the merged head, so a change of either
+that merged after the ask binds it; a move a key signed for a person is
 refused naming the signer, saying a person's move is signed by a member
 (9, 32). It then appends the bundle's move to the chain as the member
 made it, before `stable`'s name moves in the store (33), and prints the
@@ -1368,28 +1556,216 @@ operator makes the repository `timber/acme/site/cache/moon` once, or a
 template covering `timber/acme/site/`, before the first push, and the
 key needs no `ecr:CreateRepository` (C.1).
 
+### The check of the policy
+
+A policy that timber cannot apply is best refused before it merges.
+`timber check` reads four things of the checkout it runs in, committed or
+not:
+
+- `.config/timber.toml`;
+- each root's file that it names;
+- `.config/sluice.toml`, where the checkout holds one, through sluice's
+  own reader at the revision that timber is built with;
+- of `.github/workflows/`, `timber.yml`, `sluice.yml` and each workflow
+  that a signer of the policy names. With `--strict-workflows` it reads
+  every workflow there.
+
+It reads no bindings file, opens no key, credential or store, reaches no
+network and runs no program, so it runs in any checkout.
+
+**Keys that timber does not know.** A key that timber does not know, in
+any table of the file, is refused by its table and its name, with the
+closest key that timber knows there:
+
+```console
+$ timber check
+.config/timber.toml: [channels.stable] names aprovers, which timber does not know: write approvers in its place
+```
+
+Every command that reads the policy at the branch's head refuses such a
+file whole, so a misspelled `approvers` never leaves a channel without the
+people who sign for it. The names that you choose stay free: a component,
+a channel, an installation, a signer, a root, an output, an adapter, and
+each setting under `target`, which its adapter judges. A revision older than
+the branch's head still reads, as if the key were not written, and the
+answer names the key:
+
+```text
+left out of the policy at 4f2a91c03b7d5e60812f9a4c7be3d1605a8c2e94: [channels.stable] aprovers, which timber does not know (approvers is the closest)
+```
+
+It refuses each part of the policy that an apply reads and cannot take:
+
+- the components and the version rule;
+- the channels and the installations;
+- the claims that `[acceptance]` and each followed channel require;
+- `[workflow]`;
+- `[secrets]`, and an installation whose target names a key where the policy
+  holds no `[secrets]`. An apply refuses that for the installation it was
+  asked for alone. The check says nothing of the address that `timber init`
+  kept, which it does not read;
+- each installation's target: an adapter that neither the repository nor
+  timber defines, a setting that its adapter does not read, and an
+  installation that names `runs` and no `target`.
+
+It also refuses each rule of a release, below, that the checkout breaks.
+Three of them, on the steps of other workflows, hold only with
+`--strict-workflows`.
+
+It answers every refusal, each on a line that names the file, the entry
+and why, and exits 0 only where it refuses nothing. `--json` prints them
+as one document. `timber apply` reads the whole policy the same way at the
+branch's landed head, before anything else, and refuses the same policy
+in the same words, so one broken entry stops the apply of every
+installation.
+
+An adapter that only a host's bindings file defines is absent to the
+check, which cannot judge its settings. Write its definition in the
+repository's own `[adapters]`.
+
+**Other workflows.** With no flag, `timber check` opens no other workflow,
+so a repository that tests or deploys in workflows of its own passes with
+them as they are. `--strict-workflows` is for a repository that runs every
+publish, deploy, site build and check through its tools' own actions, and
+wants a workflow refused that does one by steps of its own or installs
+Nix:
+
+```console
+$ timber check --strict-workflows
+.github/workflows/ci.yml: job test, step 2: runs npm test, and a check runs as a task that a gate requires, never by a workflow's own step (a-workflow-runs-the-repositorys-tasks-with-the-tools-the-tree-pins)
+```
+
+A workflow that the check reads and that is no YAML is refused as
+unreadable, with the flag or without it.
+
+**The rules of a release.** A break of one is refused with the name of
+its rule, and the check exits 1 where nothing worse is refused:
+
+```console
+$ timber check
+.config/sluice.toml: [branches."bolt/*"]: requires no web:dist, which makes web.tar.gz, and a bolt's version carries each output that main's carries (a-bolts-merge-builds-the-same-files-as-a-merge-into-main)
+```
+
+- **`timber.yml` is timber's.** It means what `timber init actions` writes
+  from the checkout's policy: write it again with
+  `timber init actions --force`. Its comments and layout are the
+  repository's own, and its step may give
+  `registry: ${{ vars.TIMBER_REGISTRY }}`. A checkout needs the file where
+  an installation runs in `github-actions` or a signer is a workflow
+  `timber.yml`.
+- **With `--strict-workflows`, no other workflow publishes, deploys or
+  builds a site by steps of its own.** Take the step away: `timber.yml`
+  publishes and deploys, and a task that a gate requires builds. The list
+  of such steps is below.
+- **With `--strict-workflows`, no other workflow runs a check by steps of
+  its own.** Make the check a task that a gate requires, and take the step
+  away. The steps that a repository adds to `sluice.yml` count too. The
+  list of such steps is below, and where `.config/sluice.toml` names
+  `runner = "command"`, its `command` is one more.
+- **With `--strict-workflows`, no step installs Nix.** A job gets Nix from the setup that its policy
+  names, such as `setup = "devenv"` of a pool, which sluice's or timber's
+  action installs.
+- **Each output of a component is packed as a file and names its task.**
+  Write `"web.tar.gz" = "file"` in the component's `projections`, and
+  `task` in `[build.outputs."web.tar.gz"]`.
+- **Main's gate and each bolt's gate require each output's task.** Name
+  the task itself in the gate's `required`. A tag counts for no task, so
+  a gate that requires `#check-binary` names `web:dist` beside it.
+- **The acceptance asks each output its own task's verdict.** Where a
+  component names an output, `[acceptance]` requires the verdict of the
+  task that makes it, and provenance.
+- **Each workflow signer is the workflow that signs its kind.**
+  `timber.yml` signs provenance and promotions, and the workflow of a
+  pool of `.config/sluice.toml` signs verdicts, of the same repository. A
+  signer that names a ref names `refs/heads/main`. A key and a member's
+  listing are the repository's own choice.
+
+The rules of the gates, the acceptance and a verdict's signer hold only
+where the checkout has a `.config/sluice.toml`. `timber apply` judges no
+rule of a release, so a landed tree that breaks one is still applied.
+
+**What publishes, deploys, builds a site or runs a check.** With
+`--strict-workflows`, the check knows these steps, and no others:
+
+| Kind | What it names |
+|---|---|
+| Actions that publish or deploy | `actions/upload-pages-artifact`, `actions/deploy-pages`, `peaceiris/actions-gh-pages`, `JamesIves/github-pages-deploy-action`, `cloudflare/wrangler-action`, `softprops/action-gh-release`, `ncipollo/release-action`, `docker/build-push-action`, `docker/login-action`, `pypa/gh-action-pypi-publish`, `boomdrivedev/timber-action` |
+| Commands that publish, deploy or build a site | `timber publish`, `push`, `promote`, `apply` and `follow`; `npm`, `bun`, `pnpm` and `yarn publish`, and each one's `run build`; `astro build`; `cargo publish`; `gh release create` and `upload`; `docker push` and `login`; `oras push`; `skopeo copy`; `wrangler deploy` and `pages deploy` |
+| Actions that run a check | `pre-commit/action`, `golangci/golangci-lint-action`, `wagoid/commitlint-github-action`, `EmbarkStudios/cargo-deny-action`, `super-linter/super-linter` |
+| Commands that run a check | `moon run`, `r`, `check`, `c`, `ci`, `exec` and `x`; `sluice exec` and `job run`; `cargo test`, `nextest`, `clippy`, `fmt`, `check` and `deny`; `npm`, `pnpm`, `yarn` and `bun test`, and each one's `run test`, `run lint`, `run check`, `run typecheck` and `run format`; `go test` and `vet`; `playwright test`; `pre-commit run`; `openspec validate`; `nix flake check`; `convco check`; `vitest`, `jest`, `pytest`, `tox`, `eslint`, `prettier`, `biome`, `ruff`, `mypy`, `golangci-lint`, `shellcheck`, `actionlint`, `treefmt` and `commitlint` |
+| Nix, in `timber.yml` too | `cachix/install-nix-action`, `DeterminateSystems/nix-installer-action`, `DeterminateSystems/determinate-nix-action`, `nixbuild/nix-quick-install-action`; `nixos.org/nix/install` and `install.determinate.systems` in a script |
+
+A step that uses `boomdrivedev/timber-action/push` passes. The list is a
+net and no proof: a script of the repository's that publishes or runs a
+check, a composite action and a workflow of another repository pass.
+
+**What a pass does not say.** Three rules of a release are not checked
+yet, so look at each by hand:
+
+- that the runner has the task that `[build.outputs]` names;
+- that a component's paths hold every file its outputs are built from;
+- that each run of the merge queue ends with `timber push --left`.
+
+**The task.** A repository runs the check from a task of its own. Pin
+timber with the repository's other tools, and give the task the tag
+`check-timber` and no other. Its inputs name the policy, the roots' files,
+`.config/sluice.toml`, the workflows and the file that holds the pin, so
+that it runs again when any of them changes. In moon,
+with timber pinned by devenv:
+
+```yaml
+tasks:
+  policy:
+    command: 'timber check'
+    inputs:
+      - '/.config/timber.toml'
+      - '/.config/timber/roots/**/*'
+      - '/.config/sluice.toml'
+      - '/.github/workflows/**/*'
+      - '/devenv.nix'
+      - '/devenv.lock'
+    tags: [check-timber]
+    options: {runFromWorkspaceRoot: true}
+```
+
+In the same change, require `#check-timber` in each gate of the merge
+queue: a gate that requires a check no task gives lands nothing.
+`timber init` writes no task. A repository that holds its other workflows
+to the rules above writes `timber check --strict-workflows` as the task's
+command.
+
 ### The timber workflow
 
 `timber init actions` writes `.github/workflows/timber.yml` from the
-policy at `main`'s landed head, so the repository lands its policy
-first, then runs the command in its checkout and commits the file it
-writes; `--branch` names another governed branch. The file is one job
+policy in the checkout it runs in, committed or not. So a new repository
+writes its `.config/timber.toml`, runs the command, and lands both files
+in one merge. `--branch` names the governed branch, whose pushes the
+workflow runs on, `main` where it is left out. Every other command reads
+the policy as the branch landed it. The file is one job
 whose one step is timber's action, and no other step. The same policy
-writes the same bytes, naming no revision, host, drive, installation or
-credential. For a policy declaring the one component `flake`, the
-channel pattern `alpha/*` moved by each `bolt/*`, and the installation
+writes the same bytes, naming no revision, host, drive or installation,
+and no credential but a GitHub release's. For a policy declaring the one component `flake`, the
+channel pattern `alpha/*` moved by each `bolt/*`, `[secrets]` with
+`sign_in = ["service_account_token"]`, and the installation
 `cache-darwin` applied by `ci = "github-actions"`, whose Nix cache table
-names `credentials = { CACHIX_AUTH_TOKEN = "cachix-boomdrive" }`:
+names `credentials = { CACHIX_AUTH_TOKEN = "CACHIX_BOOMDRIVE" }`:
 
 export const timberWorkflow = [
-  "# Written by `timber init actions` from the policy at main's landed head:",
+  "# Written by `timber init actions` from the policy beside it:",
   "# a push of main or of a branch that a channel pattern names, the",
   "# deletion of such a branch, and the cloud's dispatch each run this one",
   "# job, whose one step is timber's action",
-  "# (every-merge-and-each-deploy-runs-one-timber-workflow). The step reads",
-  "# each credential from the secret TIMBER_CREDENTIALS that GitHub gives",
-  "# the dispatch's installation, as `timber init actions` names them, and",
-  "# `timber init actions --force` writes this file again.",
+  "# (every-merge-and-each-deploy-runs-one-timber-workflow). The job is",
+  "# handed where the keys of the dispatch's installation are, as GitHub",
+  "# gives it to that installation",
+  "# (timber-gets-each-credential-through-secretspec); `timber init actions`",
+  "# names what each place holds, and with --force writes this file again.",
+  "# The variable SECRETSPEC_PROVIDER is the address of the installation's",
+  "# keys that `timber init` checked and kept: an apply whose policy names",
+  "# another is refused.",
+  "# Each variable TIMBER_SIGN_IN_<NAME> is what opens that address, a name",
+  "# in the policy's sign_in, from the installation's own secret of that",
+  "# name, which `timber init` put there.",
   "name: timber",
   "on:",
   "  push:",
@@ -1409,7 +1785,7 @@ export const timberWorkflow = [
   "    if: github.event_name != 'delete' || (github.event.ref_type == 'branch' && (startsWith(github.event.ref, 'bolt/')))",
   "    runs-on: ${{ inputs.machine || 'ubuntu-latest' }}",
   "    environment:", // boom: allow environment
-  "      name: ${{ inputs.environment }}", // boom: allow environment
+  "      name: ${{ inputs.environment && format('{0}-{1}', inputs.component || 'repository', inputs.environment) || '' }}", // boom: allow environment
   "      deployment: false",
   "    concurrency:",
   // The group of every-merge-and-each-deploy-runs-one-timber-workflow@7f26827cd36a,
@@ -1422,11 +1798,13 @@ export const timberWorkflow = [
   "      deployments: write",
   "      id-token: write",
   "      packages: write",
+  "    env:",
+  "      SECRETSPEC_PROVIDER: ${{ vars.SECRETSPEC_PROVIDER }}",
+  "      TIMBER_SIGN_IN_SERVICE_ACCOUNT_TOKEN: ${{ secrets.TIMBER_SIGN_IN_SERVICE_ACCOUNT_TOKEN }}",
   "    steps:",
   "      - uses: boomdrivedev/timber-action@v1",
   "        with:",
   "          drive: ${{ vars.TIMBER_DRIVE }}",
-  "          credentials: ${{ secrets.TIMBER_CREDENTIALS }}",
 ].join('\n');
 
 <Code code={timberWorkflow} lang="yaml" title=".github/workflows/timber.yml" />
@@ -1446,9 +1824,12 @@ bolts should publish.
 `ubuntu-latest` on a push, a deletion or a dispatch that names none.
 
 **The installation's secrets.** On a dispatch the job names the GitHub
-environment of the installation the dispatch applies, so it reads that {/* boom: allow environment */}
-installation's secrets alone; a push or a deletion names none and reads
-none. It names it with `deployment: false`, so GitHub records no
+environment of the installation the dispatch applies, {/* boom: allow environment */}
+`<component>-<installation>`, so it reads that installation's secrets
+alone; a push or a deletion names none and reads none. The component is
+`repository` where the repository declares none. The job also takes the
+variable `SECRETSPEC_PROVIDER` that `timber init` keeps there, the address
+of the installation's keys. It names it with `deployment: false`, so GitHub records no
 deployment of the job's: timber's action records each apply itself,
 with the job's `deployments: write`. A custom deployment protection rule
 on that set of secrets fails the job.
@@ -1472,44 +1853,187 @@ which ends cancelled.
 the step hands the action. The step names no registry: the job learns
 its registry when it signs in.
 
-**Each installation's credentials.** The step reads every credential
-from the one secret `TIMBER_CREDENTIALS`, and the file names none.
+**Each installation's place.** The job holds no key of an installation's.
+It is handed the address of the place that holds them and each sign-in that
+opens it, and the apply reads each key from there (see
+[each installation's credentials](#each-installations-credentials)).
 `timber init actions` names each installation applied by
 `ci = "github-actions"`, with each credential its target's table names,
 and prints no value:
 
 ```console
 $ timber init actions
-wrote .github/workflows/timber.yml: from the policy at main's landed head, 3f2a9c1…
-  cache-darwin: its TIMBER_CREDENTIALS holds a line for cachix-boomdrive
+wrote .github/workflows/timber.yml: from the policy in this checkout
+  cache-darwin: its place, which its SECRETSPEC_PROVIDER names, holds CACHIX_BOOMDRIVE
 ```
 
-For each installation it names, timber's setup makes a GitHub {/* boom: allow environment */}
-environment of the installation's name, and copies each credential the {/* boom: allow environment */}
-command names for it into that set's one secret, `TIMBER_CREDENTIALS`,
-a line `<name>=<value>` each. The step takes that secret as its one
-`credentials` input, and the file holds no line for any one credential
-but a GitHub release's. A `github_release` target releases in the
-repository's own GitHub, which the job's own token reaches with its
-`contents: write`, so its credential is no secret: the step gives it as
-a line `<name>=${{ github.token }}` after the secret's, and the command
-says so:
+For each installation it names, the GitHub environment {/* boom: allow environment */}
+`<component>-<installation>`, `flake-cache-darwin` for `cache-darwin` of
+`flake`, holds what `timber init` put there (see
+[each installation's place](#each-installations-place)):
+
+- the variable `SECRETSPEC_PROVIDER`, the place's address, such as
+  `onepassword+token://boomdrive-flake-cache-darwin`;
+- for each name in `sign_in`, the secret `TIMBER_SIGN_IN_<NAME>`, such as
+  `TIMBER_SIGN_IN_SERVICE_ACCOUNT_TOKEN`, a token that reads that one vault.
+
+The job has one line for each name in `sign_in`, so a change of `sign_in`
+changes the file: run `timber init actions --force` in the same change. A
+policy
+with an empty `sign_in`, or no `[secrets]`, gets no such line.
+
+A `github_release` target releases in the repository's own GitHub, which
+the job's own token reaches with its `contents: write`, so it needs no
+place. The job sets the credential the table names to that token, a line
+`<NAME>: ${{ github.token }}` after the sign-ins. The command says so:
 
 ```console
-  github: its TIMBER_CREDENTIALS holds no line, and timber-releases is the job's own token
+  github: TIMBER_RELEASES is the job's own token, which no place holds
 ```
 
-Keep no repository's or organization's secret named
-`TIMBER_CREDENTIALS`: a push's job, which names no installation, would
-read it. An installation whose secret is not set, or lacks a line for a
-credential, has no value for that credential when its apply runs. GitHub keeps one set of secrets of a name in a repository, so
-two installations applied in CI of one name, of two components, are
-refused, naming each, and the file is not written.
+Keep no variable `SECRETSPEC_PROVIDER` and no secret `TIMBER_SIGN_IN_*` of
+the whole repository or organization: a job of an installation with none of
+its own would be handed that one. The secret `OP_SERVICE_ACCOUNT_TOKEN`,
+which an earlier workflow read, has no reader now, so delete it. GitHub
+keeps one set of secrets of a name
+in a repository, ignoring case, so two installations applied in CI whose
+joined names are one, such as `b-c` of `a` and `c` of `a-b`, are refused,
+naming each, and the file is not written.
 
 **Running it again.** A second run leaves a file as timber writes it and
 says so. A file that differs is left, naming its first line that
 differs, what it holds and what timber writes there;
 `timber init actions --force` writes timber's file in its place.
+
+### Each installation's place
+
+An installation's keys, the credentials its target names, are in one place
+at a provider: a vault, a project or a path. A person makes each place and
+the sign-in that reads it, once. The policy says where the places are:
+
+```toml
+[secrets]
+store = "onepassword+token://acme-{installation}"
+sign_in = ["service_account_token"]
+```
+
+- **`store`** is the address of a place, in any form that
+  [SecretSpec](https://secretspec.dev) takes. `{installation}` is filled
+  with `<component>-<installation>`, the component `repository` where the
+  repository declares none, so `production` of `control-plane` is at
+  `onepassword+token://acme-control-plane-production`. An address without
+  it is one place that every installation shares.
+- **`sign_in`** names what a deploy gives SecretSpec to open its place, by
+  SecretSpec's own names for that provider. It is `[]` for a provider that
+  opens with none. The policy never holds a sign-in.
+
+timber knows no provider, so these two lines are all that a repository says
+of one. In Claude Code, the skill `setting-up-places` of
+[timber's plugin](/guides/claude-code/) gives the steps for 1Password,
+Bitwarden Secrets Manager, Vault and AWS Secrets Manager.
+
+Once the policy lands, a person signs in to the provider and runs `timber
+init` in the checkout, at a terminal. It covers each installation of the
+policy at `main`'s landed head, and does only what is missing, so it is run
+again after any change of the policy. For an installation whose target
+names a credential, each one its key, it does this in order:
+
+1. It reads through SecretSpec, by the person's own session, which keys the
+   place holds. Where it cannot read the place it does nothing more for
+   that installation.
+2. It asks for each key that is missing, which is not shown, and stores it
+   in the place.
+3. It makes the place's fingerprint key, `TIMBER_FINGERPRINT_KEY`, where
+   there is none. It is timber's own, and no output shows it.
+4. It asks for each sign-in that is missing where the installation's deploy
+   runs, which is not shown, and puts it there. Give one that reads that
+   place alone: timber cannot tell one that reads more.
+5. It keeps the address there last, once every sign-in is there.
+
+export const timberInit = [
+  "$ timber init --drive d1",
+  "from the policy at main's landed head, 3f2a9c1…",
+  "control-plane/production runs in github-actions: its place holds 1 of 2 keys, and its sign-in is in the GitHub environment control-plane-production", // boom: allow environment
+  "docs/live is run by the kind timber/apply: its place holds 1 of 1 key, and its sign-in is in this host's weir store",
+  "WORKOS_API_KEY for control-plane/production is missing",
+  "the repository's TIMBER_DRIVE is set to d1",
+].join("\n");
+
+<Code code={timberInit} lang="console" wrap />
+
+It exits 0 once nothing is missing, 1 where a key or a sign-in is missing
+or a part is refused, 3 where a part cannot be read, and 4 where one is
+absent. With no terminal, or with `--json`, it asks nothing, does the rest
+and names what is missing, so an agent can run it first and leave the
+asking to a person. No output holds a key or a sign-in.
+
+**An apply opens each place with these sign-ins**, once it has checked the
+kept address, as
+[each installation's credentials](#each-installations-credentials) says. A
+person keeps nothing beside what `timber init` keeps.
+
+**A deploy on GitHub.** For `runs = { ci = "github-actions" }`, the command
+needs GitHub's `gh`, signed in with administration of the repository. The
+sign-in goes to the repository's GitHub environment {/* boom: allow environment */}
+`<component>-<installation>`, which the command makes and which admits the
+default branch alone. It holds each sign-in as the secret
+`TIMBER_SIGN_IN_<NAME>`, such as `TIMBER_SIGN_IN_SERVICE_ACCOUNT_TOKEN`; the
+address in the variable `SECRETSPEC_PROVIDER`; and timber's mark, the
+variable `TIMBER_INSTALLATION`. An installation whose target names no key,
+or only the job's own token, has one with its mark alone. The reviewers and
+the wait that a person sets there stay. A marked one that no installation
+of the policy needs is removed, and the keys at the provider are left.
+Where the repository has no variable `TIMBER_DRIVE`, the command sets it to
+the drive of `--drive`.
+
+**A deploy that a host runs.** For any other `runs` but a CI service, run
+the command on the host that applies the installation. The sign-in and the
+address are kept in weir's store there, the macOS keychain or a Linux
+user's `systemd-creds`, and in no file.
+
+**What an apply refuses.** An apply whose target names a credential reads
+`[secrets]` at the revision it applies by, and is refused where the address
+there is not the one that `timber init` kept where it runs, or none is
+kept. So a change of the policy alone never sends a sign-in to another
+server. The refusal names both addresses. Check the policy's, then run
+`timber init`: on a machine signed in to GitHub for a deploy in GitHub
+Actions, and on the host itself for a deploy it runs. A policy with no
+`[secrets]` is refused too, naming the table.
+
+**Changing the provider.** Make the places at the new one, change the two
+lines of `[secrets]`, land them, then run `timber init` where each deploy
+runs. Where one runs in GitHub Actions, write the workflow again with
+`timber init actions --force` and land it in the same change. `timber init`
+names the old address and the new, asks for each key and sign-in again, and
+writes the new address last. Until then each apply is refused.
+The keys at the old provider are left for a person to delete, and so is a
+sign-in on GitHub that `sign_in` no longer names.
+
+**What it refuses.** Each is one installation's answer, and the others are
+set up:
+
+- An installation whose target names a key, where the policy holds no
+  `[secrets]`.
+- A GitHub environment of the installation's joined name without timber's {/* boom: allow environment */}
+  mark, which it never changes: delete it, or set its `TIMBER_INSTALLATION`
+  to `<component>/<installation>`.
+- A secret on GitHub beside the sign-ins, such as `TIMBER_CREDENTIALS`,
+  which it names and leaves for a person to delete.
+- A component or an installation whose name holds other than letters,
+  digits, `-`, `_` and `.`.
+- Another CI service, where timber knows no place for the sign-in. Its keys
+  are asked for all the same.
+
+A target whose table names a credential by other than letters, digits and
+`_`, such as `cloudflare-sites`, or by `TIMBER_FINGERPRINT_KEY`, cannot be
+read, and that is its installation's answer.
+
+Two installations whose joined names are one, ignoring case, refuse the
+whole run, naming each, and nothing is made or removed.
+
+A sign-in that still stands is never replaced. To put a new one on GitHub,
+delete its secret and run the command again; then revoke the old one at the
+provider.
 
 ### The publish workflow
 

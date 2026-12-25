@@ -60,7 +60,7 @@ pub fn export_of(case: &Path) -> String {
 
 /// The first line at which `text` and `written` differ, by its number and
 /// each side of it; none where they are the same text.
-fn first_difference(text: &str, written: &str) -> Option<String> {
+pub fn first_difference(text: &str, written: &str) -> Option<String> {
     if text == written {
         return None;
     }
@@ -331,7 +331,7 @@ impl Keys {
 
 /// The envelope a GitHub Actions job signed under Sigstore's public-good
 /// instance, as timber carries it, signed as `ci`:
-/// `crates/timber/tests/keyless/public_good_attestation.sigstore.json`,
+/// `crates/timber-command/tests/keyless/public_good_attestation.sigstore.json`,
 /// sigstore-verify 0.18's own test bundle
 /// `test_data/bundles/conda-attestation.sigstore.json`
 /// (sigstore/sigstore-rust, Apache-2.0), read as it is. It holds no

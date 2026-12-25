@@ -20,12 +20,12 @@
 //! answered absent is gone already, which another prune or the store's
 //! own retention did.
 //!
-//! Prune asks the landing, the policy and the store's two cache
-//! operations alone: no drive store, signer, projection or target, and no
-//! other operation of the store. It removes cache entries and nothing
+//! Prune asks the landing, the policy, the history for its branch's head
+//! and the store's two cache operations alone: no drive store, signer,
+//! projection or target, and no other operation of the store. It removes cache entries and nothing
 //! else, the store seam having no removal that names another name, so
-//! anything accepted or released stays, and it reads and writes no git
-//! ref, so the record of claimed versions
+//! anything accepted or released stays, and it reads no git ref but the
+//! branch and writes none, so the record of claimed versions
 //! (the-version-is-derived-and-claimed-before-anything-is-packed) and the
 //! promotion chain
 //! (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved) are
@@ -37,9 +37,10 @@ use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
     Branch, BuildId, Keeping, NewestLanding, Read, Revision, SeamError, SeamResult, Seams,
+    UnknownKey,
 };
 
-use crate::{answer_json, named, Landed};
+use crate::{answer_json, named, AskedPolicy, History, Landed};
 
 /// The seconds of a day of the keeping time.
 const DAY: u64 = 86_400;
@@ -89,6 +90,10 @@ pub struct Pruned {
     pub keeping: Keeping,
     pub landings: Vec<NewestLanding>,
     pub read: Read,
+    /// Each key that timber does not know and that the policy of an
+    /// older revision was read without
+    /// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+    pub unknown_keys: Vec<UnknownKey>,
     pub entries: Vec<(BuildId, SeamResult<Fate>)>,
 }
 
@@ -107,15 +112,18 @@ fn entries_json(entries: &[(BuildId, SeamResult<Fate>)]) -> Vec<Value> {
 
 impl Serialize for Pruned {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        json!({
+        let mut value = json!({
             "branch": self.branch,
             "revision": self.revision,
             "keeping": self.keeping,
             "landings": self.landings,
             "read": self.read,
             "entries": entries_json(&self.entries),
-        })
-        .serialize(serializer)
+        });
+        if !self.unknown_keys.is_empty() {
+            value["unknown_keys"] = json!(self.unknown_keys);
+        }
+        value.serialize(serializer)
     }
 }
 
@@ -129,9 +137,11 @@ impl Serialize for Pruned {
 /// nothing removed and, but for the listing, the store asked nothing
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed,
 /// each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store).
-pub fn prune(seams: &Seams, ask: &PruneAsk) -> SeamResult<Pruned> {
+pub fn prune(seams: &Seams, history: &History, ask: &PruneAsk) -> SeamResult<Pruned> {
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &ask.revision)?;
-    let keeping = seams.policy.cache_kept(landed.revision())?;
+    let asked = AskedPolicy::of(seams, history, &landed);
+    let keeping = asked.policy().cache_kept(landed.revision())?;
+    let unknown_keys = asked.unknown_keys()?;
     let kept_for = u64::from(keeping.days) * DAY;
     let named = named(seams.landing.as_ref())?;
     let store = seams.store.as_ref();
@@ -168,6 +178,7 @@ pub fn prune(seams: &Seams, ask: &PruneAsk) -> SeamResult<Pruned> {
         keeping,
         landings: named.newest(),
         read: named.read,
+        unknown_keys,
         entries,
     })
 }

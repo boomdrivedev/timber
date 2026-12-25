@@ -11,20 +11,28 @@ claims acceptance, a layout or a channel requires (C.10).
 
 The profile SHALL read `.config/timber.toml` from the tree of the
 revision it is asked about, in the repository's history, and never from
-a working tree (65, core.22).
+a working tree (65, core.22), but for the workflow's policy. Its reading
+of a working tree for `timber check` is no answer of the seam, and SHALL
+judge the file as it judges a revision's.
 
 #### Scenario: A checkout's edit is not read
 
 - **WHEN** the working tree's policy file names a signer the file at the revision does not
 - **THEN** the acceptance policy at that revision names only the signers of the committed file
 
+#### Scenario: One tree, committed and checked out
+
+- **WHEN** a policy file whose `[workflow]` names `action = "v1"` is committed, and `timber check` reads it in the checkout
+- **THEN** the words that refuse it are those the seam answers at the revision, naming no revision
+
 ### Requirement: Signers are named with their verifier and their reach
 
 Each `[signers.<name>]` table SHALL name one signer: exactly one key
-other than `kinds` and `checks` whose string value is the text the
-signer's profile verifies by, `kinds` the claim kinds it may make, and
-`checks` the checks it may claim a verdict of, by the landing's names
-(82, 116). A signer is bound by no output and no ecosystem.
+other than `kinds`, `checks` and `installations` whose string value is
+the text the signer's profile verifies by, `kinds` the claim kinds it
+may make, `checks` the checks it may claim a verdict of, by the
+landing's names (82, 116), and `installations` the installations its
+reports count for. A signer is bound by no output and no ecosystem.
 
 #### Scenario: A host key listed
 
@@ -33,7 +41,7 @@ signer's profile verifies by, `kinds` the claim kinds it may make, and
 
 #### Scenario: A signer with two verifiers
 
-- **WHEN** a `[signers.<name>]` table holds two keys besides `kinds` and `checks`
+- **WHEN** a `[signers.<name>]` table holds two keys besides `kinds`, `checks` and `installations`
 - **THEN** the answer is unreadable, naming the file, the revision and the table
 
 #### Scenario: A workflow identity listed
@@ -426,10 +434,10 @@ for it, and `[layout]`'s claims SHALL be asked of every artifact.
 ### Requirement: report is a kind a signer may claim
 
 A `[signers.<name>]` table's `kinds` SHALL take `report`, letting that
-signer claim reports of any installation the file declares (116). No
-signer SHALL be let claim a report by any rule of the profile's own:
-a file whose `[signers]` lists no signer with `report` lets none
-(C.10, 116).
+signer claim reports of any installation the file declares (116), or,
+where the table names `installations`, of those alone. No signer SHALL
+be let claim a report by any rule of the profile's own: a file whose
+`[signers]` lists no signer with `report` lets none (C.10, 116).
 
 #### Scenario: The deployer may report
 
@@ -477,9 +485,9 @@ after none.
 The policy for a channel an `after` makes SHALL require, after any
 claim its line adds, one report of each installation it comes after, in
 the order `after` names them. Each SHALL be by the signers `[signers]`
-lets claim a report (83, 116, C.10). Where no signer may claim a
-report, each requirement SHALL name no signer, and every version SHALL
-be refused naming the first, so the channel never moves on a report
+lets claim a report of that installation (83, 116, C.10). Where none
+may, that requirement SHALL name no signer, and every version SHALL be
+refused naming the first such, so the channel never moves on a report
 nobody may make.
 
 #### Scenario: eu's policy
@@ -491,6 +499,11 @@ nobody may make.
 
 - **WHEN** `eu` names `after = ["us"]` and no signer's kinds hold `report`
 - **THEN** the policy for `eu` requires a report of `us` by no signer, and each check of a version under it refuses the version naming that report
+
+#### Scenario: Two installations, each with a reporter of its own
+
+- **WHEN** `eu` names `after = ["us", "ca"]`, `[signers.job]` and `[signers.mac]` may claim a report, `job` names `installations = ["us"]` and `mac` names `installations = ["ca"]`
+- **THEN** the policy for `eu` requires a report of `us` by `job` alone and a report of `ca` by `mac` alone
 
 ### Requirement: The policy for a layout with no table
 
@@ -559,7 +572,7 @@ unreadable naming the table and `target`.
 
 #### Scenario: An adapter's settings and credentials carried as written
 
-- **WHEN** `[installations.control-plane.production.target.alchemy]` names `stage = "production"` and `credentials = { CLOUDFLARE_API_TOKEN = "cf-production" }`
+- **WHEN** `[installations.control-plane.production.target.alchemy]` names `stage = "production"` and `credentials = { CLOUDFLARE_API_TOKEN = "CF_PRODUCTION" }`
 - **THEN** the installation's target is `alchemy`, with `stage` and `credentials` as written
 
 ### Requirement: A line under a made channel naming approvers is unreadable
@@ -1175,8 +1188,8 @@ components are (C.10).
 The profile SHALL read `[adapters]` as a table of tables, each an
 adapter's definition, and SHALL carry with an installation's target the
 definition of the adapter it names, as written, where the file writes
-one, and none where it does not. It SHALL read nothing within a
-definition (`timber-meets-each-system-through-an-adapter`).
+one, and none where it does not. Of a definition it SHALL judge the names
+of the keys alone (`timber-meets-each-system-through-an-adapter`).
 
 #### Scenario: An installation whose adapter the repository defines
 
@@ -1190,7 +1203,7 @@ definition (`timber-meets-each-system-through-an-adapter`).
 
 #### Scenario: A definition the profile does not judge
 
-- **WHEN** the file defines `[adapters.fly]` holding `command = "flyctl deploy"`
+- **WHEN** the file defines `[adapters.fly]` holding `apply = "flyctl deploy"`, a known key whose value is not of its form
 - **THEN** the installations answer carries that definition as written, and the profile answers no refusal of it
 
 ### Requirement: The table of before is refused naming the installations' table
@@ -1690,7 +1703,7 @@ it requires
 An installation naming `after` MAY name `soak_time`, in a soak time's
 form, and the channel it makes SHALL require, in place of a report of
 each installation it comes after, a soak of each for that time, by the
-signers `[signers]` lets claim a report
+signers `[signers]` lets claim a report of it
 (`a-canary-waits-for-the-first-installations-smoke-check-and-soak`).
 `soak_time` on an installation naming no `after` SHALL be unreadable
 naming the table and the key.
@@ -2059,12 +2072,13 @@ neither gives.
 
 ### Requirement: `[workflow] action` names timber's action's commit while timber's release is stuck
 
-The profile SHALL answer `[workflow] action`: the commit of
+The profile SHALL answer `[workflow] action`, at a revision and in the
+workflow's policy: the commit of
 `boomdrivedev/timber-action`, by its full 40-hex hash, that `timber.yml`
 names in place of `v1`; none where the file names no `[workflow]`
 (`a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build@dead0e25f435`).
 A `[workflow]` outside that form SHALL answer unreadable, naming the
-file, the revision and `[workflow]`.
+file, the revision or the checkout, and `[workflow]`.
 
 #### Scenario: A fix build's commit
 
@@ -2079,9 +2093,408 @@ file, the revision and `[workflow]`.
 #### Scenario: A short hash
 
 - **WHEN** the file holds `[workflow]` with `action = "ac1f566"`
-- **THEN** the answer is unreadable, naming the file, the revision, `[workflow]` and `ac1f566`
+- **THEN** the answer is unreadable, naming the file, the revision or the checkout, `[workflow]` and `ac1f566`
 
 #### Scenario: A key besides action
 
 - **WHEN** the file holds `[workflow]` with `action` and `release = "v1"`
 - **THEN** the answer is unreadable, naming `[workflow]` and `release`
+
+### Requirement: `[secrets]` names where a repository's keys are and what opens them
+
+The profile SHALL answer `[secrets]` at the revision asked: `store`, an
+address `<scheme>://<rest>` that SecretSpec reads and writes, as written,
+and `sign_in`, the names that SecretSpec gives to what opens it, in their
+order. It SHALL answer none where the file holds no `[secrets]`, and SHALL
+know no scheme and no name of a provider's
+(`a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42`).
+
+#### Scenario: A store and its sign-in
+
+- **WHEN** the file holds `[secrets]` with `store = "onepassword+token://acme-{installation}"` and `sign_in = ["service_account_token"]`
+- **THEN** the profile answers that address, `{installation}` in it, and the one name `service_account_token`
+
+#### Scenario: A provider with a session of its own
+
+- **WHEN** the file holds `store = "awssm://eu-west-1"` and `sign_in = []`
+- **THEN** the profile answers that address and no name
+
+#### Scenario: No table
+
+- **WHEN** the file holds no `[secrets]`
+- **THEN** the profile answers none
+
+### Requirement: A `[secrets]` outside its form is unreadable
+
+A `[secrets]` SHALL hold `store` and `sign_in`, and any other key is an
+unknown key. A `store`
+that is no `<scheme>://<rest>`, or holds a `{` or `}` outside
+`{installation}`, SHALL be unreadable, as SHALL a name in `sign_in` that is
+not ASCII letters, digits and `_` beginning with a letter, or that another
+equals ignoring case. The answer SHALL name the file, the revision,
+`[secrets]` and the key.
+
+#### Scenario: A key besides the two
+
+- **WHEN** the file's `[secrets]` holds `store`, `sign_in` and `token`
+- **THEN** the answer is unreadable naming `[secrets]` and `token`, says that the table holds `store` and `sign_in`, and holds no value of the table
+
+#### Scenario: No sign_in
+
+- **WHEN** the file's `[secrets]` holds `store` alone
+- **THEN** the answer is unreadable naming `sign_in`, and says that a provider with a session of its own takes `sign_in = []`
+
+#### Scenario: Another word in braces
+
+- **WHEN** `store` is `"vault://kv/{component}"`
+- **THEN** the answer is unreadable naming `store` and `{installation}`
+
+#### Scenario: Two names that differ by case
+
+- **WHEN** `sign_in` is `["token", "TOKEN"]`
+- **THEN** the answer is unreadable naming `sign_in`, since one secret would hold both
+
+### Requirement: A store that holds a password is unreadable, and is not repeated
+
+A `store` whose address holds a password, as `<user>:<password>@` before
+its host does, SHALL be unreadable naming the file and `store`, with no
+part of the address in the answer (`no-credential-in-the-repository`,
+`no-tool-repeats-a-secret-or-a-private-name`).
+
+#### Scenario: A password in the address
+
+- **WHEN** `store` is `"vault://ci:s3cret@vault.acme.dev/kv"`
+- **THEN** the answer is unreadable naming `store`, says that an address holds no password, and does not hold `s3cret`
+
+#### Scenario: An account in the address
+
+- **WHEN** `store` is `"onepassword://work@Production"`
+- **THEN** the profile answers it as written
+
+### Requirement: An installation's place is the store filled with its joined name
+
+The address of an installation's place SHALL be `store` with each
+`{installation}` replaced by the installation's joined name,
+`<component>-<installation>`, whose component is `repository` where the
+repository declares none. Where `store` holds no `{installation}`, every
+installation's place SHALL be the one address.
+
+#### Scenario: A place of its own
+
+- **WHEN** `store` is `"onepassword+token://acme-{installation}"`, and `site` declares `production`
+- **THEN** the address of its place is `onepassword+token://acme-site-production`
+
+#### Scenario: No component declared
+
+- **WHEN** the repository declares no component, and its installation is `live`
+- **THEN** the address of its place is `onepassword+token://acme-repository-live`
+
+#### Scenario: One place for all
+
+- **WHEN** `store` is `"awssm://eu-west-1"`
+- **THEN** every installation's place is `awssm://eu-west-1`
+
+### Requirement: policy_landing is no kind a signer claims or a require names
+
+`policy_landing` in a `[signers.<name>]` table's `kinds`, or as the `kind`
+of an entry of any `require`, SHALL make the file unreadable, naming the
+file, the revision and the table. The words SHALL say that the
+repository's timber workflow alone signs the record of a policy's landing
+(`a-policys-landing-is-recorded-by-the-workflow-run-that-landed-it`).
+
+#### Scenario: policy_landing among a signer's kinds
+
+- **WHEN** `[signers.main]` names `kinds = ["provenance", "policy_landing"]`
+- **THEN** the answer is unreadable, naming the file, the revision and `[signers.main]`, and saying that the repository's timber workflow alone signs the record of a policy's landing
+
+#### Scenario: policy_landing a channel requires
+
+- **WHEN** `[channels.stable]` writes `require = [{ kind = "policy_landing", signers = ["main"] }]`
+- **THEN** the answer is unreadable naming `[channels.stable]`, in the same words
+
+### Requirement: The workflow's policy is read from the working tree
+
+Asked what the policy declares for timber's workflow, the profile SHALL
+read `.config/timber.toml`, and each root file it names, from the
+checkout's working tree, committed or not. From that one read it SHALL
+answer the channel patterns, the installations, the commit of
+timber's action and `[secrets]`. It SHALL give no other answer of the seam from a
+working tree
+(`the-policy-is-read-from-a-landed-revision`).
+
+#### Scenario: A file not committed
+
+- **WHEN** a repository with no commit holds a policy file declaring `[channels."alpha/*"]` with `branches = "bolt/*"`, and the workflow's policy is asked
+- **THEN** the answer names the pattern `alpha/*` with `bolt/*`
+
+#### Scenario: No file in the working tree
+
+- **WHEN** the working tree holds no `.config/timber.toml`, and the workflow's policy is asked
+- **THEN** the answer names no pattern, no installation, no commit and no store, and is not absent
+
+### Requirement: A working tree's policy that cannot be read is unreadable
+
+Where the working tree's policy file, a root file it names, its
+channels, its installations, its declarations, its `[workflow]` or its
+`[secrets]` cannot be read, the workflow's policy SHALL be the answer that the same file
+gets at a revision, naming the file and the checkout in place of the
+revision.
+
+#### Scenario: A malformed file in the checkout
+
+- **WHEN** the working tree's policy file is not well formed, and the workflow's policy is asked
+- **THEN** the answer is unreadable naming `.config/timber.toml` and the checkout, with the parser's words verbatim
+
+#### Scenario: A root file the checkout lacks
+
+- **WHEN** `[roots.acme]` names `.config/timber/roots/acme.json`, and the working tree holds no such file
+- **THEN** the answer is unreadable naming the policy file, the checkout, `[roots.acme]` and the path
+
+### Requirement: A report signer may name the installations its reports count for
+
+A `[signers.<name>]` table whose `kinds` hold `report` MAY name
+`installations`, a list of installations the file declares, each written
+`<name>` where the file declares no component and `<component>.<name>`
+where it declares components
+(`a-report-signer-that-names-installations-counts-only-for-them`). The
+list SHALL narrow the signer's reports alone, and its other kinds SHALL
+keep their reach. A signer with no list SHALL count for every
+installation.
+
+#### Scenario: The staging job
+
+- **WHEN** the file declares the component `control-plane` with the installations `staging` and `production`, and `[signers.timber]` names a workflow, `kinds = ["provenance", "promotion", "report"]` and `installations = ["control-plane.staging"]`
+- **THEN** `timber` may claim a report of `staging` and none of `production`, and may claim a provenance and a promotion as with no list
+
+#### Scenario: A list on each form of signer
+
+- **WHEN** four signers, listed by an SSH key, a workflow identity, a KMS key and a member's passkey, each name `kinds = ["report"]` and `installations = ["srv"]`, and the file declares `[installations.srv]` and no component
+- **THEN** each is answered with its verifier as written and `srv` as the one installation its reports count for
+
+#### Scenario: A policy of before
+
+- **WHEN** `[signers.deployer]` names `kinds = ["report"]` and no `installations`
+- **THEN** `deployer` may claim a report of every installation the file declares, and the policy is answered with no list
+
+### Requirement: A signer's list of installations out of form is unreadable
+
+The policy file SHALL be unreadable in every answer, naming the file,
+the revision, the signer's table and `installations`, where a signer's
+`installations` is no list of text, is empty, is on a signer whose
+`kinds` lack `report`, or holds an entry that names no installation the
+file declares, naming that entry too (58).
+
+#### Scenario: An installation the policy does not declare
+
+- **WHEN** `[signers.mac]` names `kinds = ["report"]` and `installations = ["prod"]`, and the file declares `[installations.production]` alone
+- **THEN** the policy for acceptance, the channels and the installations are each unreadable, naming `[signers.mac]`, `installations` and `prod`
+
+#### Scenario: An entry without its component
+
+- **WHEN** the file declares the component `control-plane` with the installation `staging`, and a signer names `installations = ["staging"]`
+- **THEN** the file is unreadable naming `staging`, and saying an entry is written `<component>.<name>`
+
+#### Scenario: An empty list
+
+- **WHEN** `[signers.mac]` names `kinds = ["report"]` and `installations = []`
+- **THEN** the file is unreadable naming `[signers.mac]` and `installations`
+
+#### Scenario: A list on a signer that may not report
+
+- **WHEN** `[signers.ci]` names `kinds = ["provenance"]` and `installations = ["srv"]`
+- **THEN** the file is unreadable naming `[signers.ci]` and `installations`, and saying the list narrows reports alone
+
+### Requirement: A soak names only signers that count for its installation
+
+Where a soak in a `require` names a signer whose `installations` lack the
+soak's installation, the channel's policy SHALL be unreadable naming the
+table, the signer and the installation
+(`a-soak-names-an-installation-and-a-duration-in-timber-and-weir`).
+
+#### Scenario: A soak of staging by production's signer
+
+- **WHEN** `[signers.mac]` names `kinds = ["report"]` and `installations = ["production"]`, and `[channels.stable]` requires `{ kind = "report", installation = "staging", soak_time = "48h", signers = ["mac"] }`
+- **THEN** the policy for `stable` is unreadable naming `[channels.stable]`, `mac` and `staging`
+
+#### Scenario: A soak of staging by staging's signer
+
+- **WHEN** `[signers.job]` names `kinds = ["report"]` and `installations = ["staging"]`, and `[channels.stable]` requires `{ kind = "report", installation = "staging", soak_time = "48h", signers = ["job"] }`
+- **THEN** the policy for `stable` requires a soak of `staging` for `48h` by `job`
+
+### Requirement: The profile answers the signers the file names
+
+The profile SHALL answer the signers of `[signers]` at a revision, in the
+file's order, each as the claims that name it carry it, and none where
+the revision holds no file. A file that cannot be read SHALL answer
+unreadable naming the file and the revision, with the parser's words.
+
+#### Scenario: Signers in the file's order
+
+- **WHEN** the file names `[signers.main]` and then `[signers.laptop]`, and a channel's claim names `laptop`
+- **THEN** the profile answers `main` and then `laptop`, and `laptop` is the entry that the channel's claim carries
+
+#### Scenario: No layout table that reads
+
+- **WHEN** the file's `[layout]` cannot be read, and its `[signers]` can
+- **THEN** the profile answers the signers
+
+#### Scenario: A file that cannot be read
+
+- **WHEN** the file at the revision is not well formed
+- **THEN** the answer is unreadable naming the file and the revision
+
+### Requirement: A key that timber does not know makes the policy in force unreadable
+
+Where the file holds a key or a table that timber does not know, every
+answer of the policy in force, and of the checkout for timber's workflow,
+SHALL be unreadable, naming the file, where it was read, the table and the
+key. One answer SHALL name every such key, in the file's tables by name
+(`a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused`).
+
+#### Scenario: A misspelled key in a channel
+
+- **WHEN** `[channels.stable]` names `aprovers = ["@release"]`
+- **THEN** the policy for `stable` is unreadable, naming `[channels.stable]`, `aprovers` and `approvers`, and so are acceptance, the installations and the declarations
+
+#### Scenario: Two keys in two tables
+
+- **WHEN** `[version]` names `prefx` and `[cache]` names `keep_day`
+- **THEN** one answer names both keys, each with its table and its closest key
+
+#### Scenario: A table that is misspelled
+
+- **WHEN** the file holds `[chanels.stable]`
+- **THEN** the answer names `[chanels]` and `[channels]` to write in its place
+
+### Requirement: Every table of the file is held to the keys it knows
+
+The profile SHALL hold these tables to the keys that timber reads there:
+the top level, each signer's, each root's, `[acceptance]`, `[layout]`,
+`[upstream]`, each entry of a `require`, `[cache]`, each channel's, each
+installation's with its `runs` and its `agents`, each `[[component]]`, each
+projection's, `[version]`, `[build]`, each build output's, each adapter
+definition's, `[workflow]` and `[secrets]`.
+
+#### Scenario: A misspelled key in each table
+
+- **WHEN** each of these tables in turn holds one key that is a known key of it with one letter left out
+- **THEN** each answer names that table, that key and the known key
+
+#### Scenario: A signer's verifier misspelled
+
+- **WHEN** `[signers.main]` names `wrokflow` and `kinds`
+- **THEN** the answer names `[signers.main]`, `wrokflow` and `workflow`
+
+#### Scenario: A key in an adapter's definition
+
+- **WHEN** `[adapters.fly]` holds `setings`, and no installation names `fly`
+- **THEN** the answer names `[adapters.fly]`, `setings` and `settings`
+
+### Requirement: A name that the writer chooses is never an unknown key
+
+A name that the writer chooses SHALL NOT be judged: a channel's, an
+installation's, a component's, a signer's, a root's, an output's, an
+adapter's, and in an adapter's definition a setting's, a variable's and a
+program's. What an installation writes under `target.<adapter>` SHALL be
+left to the adapter that reads it.
+
+#### Scenario: A channel of the writer's own
+
+- **WHEN** the file holds `[channels.stabel]` with `policy = "manual"`
+- **THEN** the channels answer lists `stabel`, and nothing is refused
+
+#### Scenario: A setting that the adapter refuses
+
+- **WHEN** an installation's `target.nix_cache` holds a setting that the adapter does not read
+- **THEN** the policy is answered, and the adapter's reading refuses the setting
+
+### Requirement: The refusal of an unknown key says what to write
+
+The words SHALL name the closest key of the same table where one is close.
+Where none is, they SHALL name every key that the table holds. A key that
+timber reads only to refuse SHALL never be named as one to write.
+
+#### Scenario: A close key
+
+- **WHEN** `[channels.stable]` names `aprovers`
+- **THEN** the words are `[channels.stable] names aprovers, which timber does not know: write approvers in its place`
+
+#### Scenario: No close key
+
+- **WHEN** `[cache]` names `colour`
+- **THEN** the words name `[cache]` and `colour`, and say that the table holds `keep_days`
+
+#### Scenario: A key close to one read only to refuse it
+
+- **WHEN** `[channels.stable]` names `heldd`
+- **THEN** the words list the channel's keys, and `held` is not among them
+
+### Requirement: A setting that timber does not read yet says so
+
+`[integrations]`, and `approvals` in a channel's, an
+installation's or an `agents` table SHALL be refused as unknown keys, in
+words that say that this timber does not know the setting yet, and to
+remove it until the timber that runs reads it. No closest key SHALL be
+named for one.
+
+#### Scenario: Integrations
+
+- **WHEN** the file holds `[integrations.linear]`
+- **THEN** the answer names `[integrations]` and says that this timber does not know it yet
+
+#### Scenario: A number of approvals
+
+- **WHEN** `[channels.stable]` names `approvals = 2`
+- **THEN** the answer names `[channels.stable]` and `approvals`, says that this timber does not know it yet, and does not name `approvers`
+
+### Requirement: A key read only to refuse it keeps its own words
+
+A key or a table that timber reads only to refuse SHALL be refused in the
+words of its own requirement, never as an unknown key, at a revision in
+force and at an older one alike.
+
+#### Scenario: Acceptance bound to a channel
+
+- **WHEN** `[acceptance]` names `bound_to = "beta"`
+- **THEN** the answer says that only a channel is bound to another, and does not say that timber does not know `bound_to`
+
+#### Scenario: A component's table that the file does not declare
+
+- **WHEN** the file declares `web`, and holds `[channels.lib.stable]`
+- **THEN** the answer says that the file does not declare the component `lib`
+
+### Requirement: An older revision's policy reads without its unknown keys
+
+Asked for the policy of an older revision, the profile SHALL leave each
+unknown key out and answer from the rest of the file, as though the key
+were not written. An unknown key that stands where a signer's only verifier
+stands SHALL be read as that verifier. The profile SHALL answer, for that
+revision, each unknown key, with its table and the closest key where one is
+close.
+
+#### Scenario: A misspelled key at an older revision
+
+- **WHEN** the policy of an older revision is asked, whose `[channels.stable]` names `aprovers` and `policy = "manual"`
+- **THEN** the policy for `stable` is answered manual, with no approvers named, and the keys left out are `aprovers` of `[channels.stable]`, with `approvers` as the closest
+
+#### Scenario: A misspelled verifier at an older revision
+
+- **WHEN** the policy of an older revision is asked, whose `[signers.main]` names `wrokflow` and `kinds`
+- **THEN** its signers list `main`, verified by the text of `wrokflow`, and the keys answered are `wrokflow` of `[signers.main]`, with `workflow` as the closest
+
+#### Scenario: A file that is not well formed
+
+- **WHEN** the policy of an older revision is asked, whose file does not parse
+- **THEN** the answer is unreadable in the parser's words
+
+### Requirement: An unknown key does not move the repository's first policy
+
+The profile SHALL read each revision for the repository's first policy as
+an older one, so an unknown key in a file SHALL NOT keep that file from
+letting a member claim a promotion
+(`a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it`).
+
+#### Scenario: The first policy holds an unknown key
+
+- **WHEN** the first revision that lists a member also holds an unknown key, and a later revision removes that key
+- **THEN** the first policy is that first revision

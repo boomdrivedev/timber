@@ -25,10 +25,17 @@ pub struct Verdict {
     pub found: String,
 }
 
-/// Whether a branch has landed a revision, and how that was read.
+/// Whether a branch has landed a revision, and how that was read. A yes
+/// names the judging revision, the one whose gate judged the landing, on
+/// the landed commit's first-parent line, or none where the landed commit
+/// names none; a no names none
+/// (the-policy-is-read-from-a-landed-revision). The JSON leaves `judging`
+/// out where it is none, and reads back none where it is left out.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IsLanded {
     pub landed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub judging: Option<Revision>,
     pub read: Read,
 }
 
@@ -68,7 +75,10 @@ pub struct Newest {
 /// the copy holds nothing to answer from, the answer is unreadable with
 /// the remote's words, never not landed and never an empty set.
 pub trait Landing {
-    /// Whether `branch` has landed `revision`.
+    /// Whether `branch` has landed `revision`; with a yes, the revision
+    /// whose gate judged the landing, on the landed commit's first-parent
+    /// line, or none where the commit names none, and with a no, none
+    /// (the-policy-is-read-from-a-landed-revision).
     fn landed(&self, branch: &Branch, revision: &Revision) -> SeamResult<IsLanded>;
 
     /// Every verdict the landing recorded for `revision`, as it
@@ -78,8 +88,8 @@ pub trait Landing {
 
     /// Each branch that the landing lands on and that the repository
     /// holds, once each and ordered by name, with the newest revision that
-    /// the landing landed there. A branch it never landed on, or one the
-    /// repository no longer holds, is not answered (77, 61,
+    /// landed answers landed there. A branch with no such revision, or one
+    /// the repository no longer holds, is not answered (77, 61,
     /// prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     fn newest(&self) -> SeamResult<Newest>;
 }
@@ -87,7 +97,9 @@ pub trait Landing {
 #[cfg(test)]
 mod tests {
     use proptest::prelude::*;
+    use serde_json::json;
 
+    use super::*;
     use crate::{arbitrary, round_trip};
 
     proptest! {
@@ -97,5 +109,29 @@ mod tests {
         fn every_newest_answer_reads_back_from_its_json(newest in arbitrary::newest()) {
             round_trip(newest);
         }
+    }
+
+    #[test]
+    fn a_landed_answer_reads_back_with_its_judging_revision() {
+        let answer = IsLanded {
+            landed: true,
+            judging: Some(Revision::new("4f2a9c1")),
+            read: Read::Source,
+        };
+        let written = serde_json::to_value(&answer).unwrap();
+        assert_eq!(written["judging"], json!("4f2a9c1"), "{written}");
+        assert_eq!(serde_json::from_value::<IsLanded>(written).unwrap(), answer);
+    }
+
+    #[test]
+    fn an_answer_without_judging_reads_back_as_one_that_names_none() {
+        let answer = IsLanded {
+            landed: true,
+            judging: None,
+            read: Read::Source,
+        };
+        let written = serde_json::to_value(&answer).unwrap();
+        assert_eq!(written.get("judging"), None, "{written}");
+        assert_eq!(serde_json::from_value::<IsLanded>(written).unwrap(), answer);
     }
 }

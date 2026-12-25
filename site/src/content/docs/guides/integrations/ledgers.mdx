@@ -68,7 +68,9 @@ then verifies its own signature through the list its kind names, with
 the run it was made in, and only then asks the drive store to append it.
 `timber promote --signed` tells the member's move it is given in the
 same way, through the channel's counted approvers, with its predecessor the
-chain's head, and judges the version at the landed head. A move no
+chain's head, and judges the version by `[acceptance]` at the revision
+whose gate judged its merge, and by the channel's claims and each signer
+at the merged head. A move no
 apply would count, such as one a host signs as a name whose key or
 identity it does not hold, one made in a run on another branch, one a
 key signed for a person, or a member's move asked before another move
@@ -153,7 +155,17 @@ A command asks the serving process where one answers. Where none does,
 it opens the store alone, with no backend, for its own length, and waits
 up to 30 seconds while another command holds it. A command that writes
 to a drive an account names starts the serving process, as the first
-asker does; a read starts none.
+asker does; a read starts none. The socket also answers
+[another tool's question about a drive's versions](/guides/integrations/surfaces/#for-another-tool-on-the-host).
+
+A command of a newer timber has an older serving process end, a read too.
+The process answers what it has begun, and then lets its stores go. Where
+[a service manager keeps the process](/guides/self-hosting/#keep-it-running-as-a-service),
+the command waits for the service manager's next one and starts none;
+otherwise it starts its own. An event that waited to sync stays in its
+store, and the next process leads that store and sends it. A command that
+was asking the old process asks the next one, and no record is written
+twice.
 
 A command in a GitHub Actions job neither asks nor starts the serving
 process, which the runner would end with the job before its events go.

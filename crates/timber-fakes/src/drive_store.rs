@@ -17,6 +17,7 @@ use timber_seams::{
     Read, Record, RepositoryName, Seam, SeamError, SeamResult, SignedPolicy, StoreSync, Why,
 };
 
+use crate::script::taken;
 use crate::{Fake, Fault, Times, NOW};
 
 /// The fake drive store's operations.
@@ -400,11 +401,7 @@ impl DriveStore for FakeDriveStore {
         };
         self.ask(DriveStoreOp::Record, given, "the record", |s, source| {
             let act = Recording::of(record);
-            if let Some(i) = s.recording.iter().position(|(a, _, _)| *a == act) {
-                let fault = match s.recording[i].2 {
-                    Times::Once => s.recording.remove(i).1,
-                    Times::UntilHealed => s.recording[i].1.clone(),
-                };
+            if let Some(fault) = taken(&mut s.recording, act) {
                 return Err(match fault {
                     Fault::Refused(words) => SeamError::refused(source, Why::Said, Some(words)),
                     Fault::Unreadable(words) => {

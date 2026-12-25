@@ -1,0 +1,680 @@
+//! The GitHub release target's code, `github_release`: the GitHub
+//! release of a version's tag made or updated in the checkout's repository
+//! on github.com, the version's notes as its text and the outputs its
+//! table names as its assets, from the host that holds a token that may
+//! write the repository's releases. timber ships the definition that names
+//! it, [`adapter::github_release`](super::adapter::github_release), bound
+//! as `github_release` on every host; its runs of `gh`, their variables
+//! and the token are the definition's, and this code picks each run by its
+//! role and reads its answer where one run does not say enough
+//! (timber-meets-each-system-through-an-adapter).
+//!
+//! An installation names it in its `target` table, which names the
+//! credential, the component's outputs the release carries and, for a
+//! GitHub Action's release, `draft = true`, and nothing else
+//! (timber-keeps-no-credential):
+//!
+//! ```toml
+//! [installations.flume.github]
+//! channel = "stable"
+//! target.github_release = { credential = "FLUME_RELEASES", assets = ["flume-x86_64-linux.tar.gz"] }
+//! ```
+//!
+//! The token is the installation's, which the core reads through SecretSpec
+//! from the installation's own store
+//! (timber-gets-each-credential-through-secretspec). The adapter hands it
+//! to the runs of current, apply and report in `GH_TOKEN` alone, writing
+//! it nowhere (timber-keeps-no-credential). Before the code is
+//! handed an apply, the adapter reads the verified version's index, writes
+//! its files and its notes, refused where they are not UTF-8, and finds
+//! each output `assets` names among its files
+//! (a-reconciler-verifies-before-every-apply,
+//! a-versions-notes-are-rendered-by-the-version-rules-tool).
+//!
+//! Apply runs these steps, and stops at the first that fails, answering
+//! it:
+//!
+//! 1. For a draft table the version's major version tag, `v` and its
+//!    major number, the version refused where it is no semantic version;
+//!    the verified index refused where it names another publishing
+//!    repository than the checkout's, or none, or no revision
+//!    (an-artifacts-name-points-at-its-versions-index).
+//! 2. The file of each output `assets` names, read from the version's
+//!    files, and the digest of its bytes. Nothing has reached GitHub yet.
+//! 3. The tag the version was claimed under, read on GitHub and peeled
+//!    to its commit; the version refused where GitHub holds no such tag,
+//!    or holds it at another revision than the index's
+//!    (the-version-is-derived-and-claimed-before-anything-is-packed,
+//!    a-github-release-is-made-only-for-its-versions-tag).
+//! 4. The tag's release, a draft or published.
+//! 5. Where there is none, a draft made of the tag, titled by it, its
+//!    text the notes.
+//! 6. Each named asset the release holds in no uploaded asset of its
+//!    name with its bytes' digest uploaded, in one run; none where every
+//!    one is held, and none removed.
+//! 7. For a table without `draft`, the release published last, not a
+//!    prerelease, marked latest, titled by its tag and its text the notes.
+//!    For a table that sets `draft = true`, the release titled by its tag
+//!    and its text the notes, and nothing more of it written: it stays a
+//!    draft for a maintainer to publish, or stays as the maintainer who
+//!    published it left it
+//!    (a-timber-action-release-is-listed-by-a-maintainers-publish-of-its-draft).
+//! 8. For a table that sets `draft = true`, `v<major>` read on GitHub and,
+//!    where it names another object than the index's revision or none,
+//!    set to the revision in one call from the object read, so GitHub
+//!    refuses it where the tag moved since; that refusal is the answer,
+//!    and no second move runs
+//!    (a-name-moves-only-from-the-digest-it-is-expected-at). It is set
+//!    last, so an apply that stops before leaves it where it was, and
+//!    current reads no version whose release is unfinished.
+//!
+//! No step makes, moves or deletes a version's tag. A draft table's apply
+//! makes or moves `v<major>` alone, and no other major's
+//! (a-github-release-is-made-only-for-its-versions-tag).
+//!
+//! For a table without `draft`, current and report read the release GitHub
+//! marks latest, and answer the index the record of the installation's
+//! component's version of its tag names, read in the store the record
+//! names, or, where no record names it, the index the bound store resolves
+//! the tag to (a-published-version-stays-where-it-was-published), and
+//! report when GitHub says it was last updated; they answer unread where
+//! GitHub marks none latest, or where its tag names no version of the
+//! component, and never guess.
+//!
+//! For a table that sets `draft = true`, current reads the repository's
+//! tags and takes the highest major version tag, `v0` or `v` and a number
+//! with no leading zero, and answers the index of the one version of the
+//! component tagged at its commit whose index names that commit and that
+//! major, each version found by its record as the latest release's is.
+//! It answers unread where GitHub holds no major version tag, where
+//! no such version is tagged there, a tag made by hand, and where several
+//! are, naming each, and never guesses: what GitHub holds is the marker,
+//! and timber keeps none of its own
+//! (a-github-release-target-runs-gh-with-a-token-read-at-use). report
+//! answers the same index, and when GitHub says that version's release,
+//! a draft or published, was last updated, read from the list of the
+//! repository's releases, since GitHub finds no draft by its tag; it is
+//! unread where the tag has no release, or GitHub answers no time.
+//!
+//! desired answers the head the core hands it, and is the adapter's.
+
+mod gh;
+#[cfg(test)]
+mod scripted;
+#[cfg(test)]
+mod tests;
+
+use std::fs;
+use std::path::Path;
+
+use timber_core::stored;
+use timber_seams::{
+    Digest, Held, IndexMeta, Manifest, OutputName, RepositoryName, Revision, Running, SeamError,
+    SeamResult, Source, Verified, Why,
+};
+
+use super::adapter::code::{Applied, Code, Declared, Handed, Role};
+use super::adapter::definition::{Kind, Typed};
+use super::adapter::table::Named;
+use gh::{At, Backend, Gh, Latest, HOST};
+
+/// The name of the code, and of timber's own definition that names it,
+/// which an installation's `target` table names.
+pub const PROFILE: &str = "github_release";
+
+/// What the `github_release` code asks of its definition: each run that
+/// reaches GitHub, by its role, the placeholders the code fills there, and
+/// the settings it reads. The reads of a tag, of the latest release, of
+/// every release and of every tag run outside an apply too; the rest, in
+/// an apply alone, may name the version (timber-meets-each-system-through-an-adapter).
+pub const DECLARED: Declared = Declared {
+    name: PROFILE,
+    roles: &[
+        role("tag", &["ref"], &[], false),
+        role("tag_object", &["object"], &[], false),
+        role("latest", &[], &[], false),
+        role("releases", &[], &[], false),
+        role("tags", &[], &[], false),
+        role("release", &[], &[], true),
+        role("create", &[], &[], true),
+        role("publish", &[], &[], true),
+        role("write", &[], &[], true),
+        role("upload", &["lacking"], &["lacking"], true),
+        role("reference", &["major"], &[], true),
+        role(
+            "set",
+            &["major", "repository_id", "before", "after"],
+            &[],
+            true,
+        ),
+    ],
+    settings: &[("assets", Kind::Outputs), ("draft", Kind::Boolean)],
+    make: code,
+};
+
+/// A role of [`DECLARED`].
+const fn role(
+    name: &'static str,
+    fills: &'static [&'static str],
+    lists: &'static [&'static str],
+    applies: bool,
+) -> Role {
+    Role {
+        name,
+        fills,
+        lists,
+        applies,
+    }
+}
+
+/// The `github_release` code, as timber holds it, reaching GitHub through
+/// its definition's runs of `gh`.
+fn code() -> Box<dyn Code> {
+    Box::new(GithubRelease::new())
+}
+
+/// The state GitHub answers an asset in once its bytes are all there.
+const UPLOADED: &str = "uploaded";
+
+/// The `github_release` code: the reconcile of a version's release, over
+/// GitHub as its [`Backend`] asks it.
+pub struct GithubRelease {
+    backend: Box<dyn Backend>,
+}
+
+impl Default for GithubRelease {
+    fn default() -> Self {
+        GithubRelease::new()
+    }
+}
+
+/// One named output's file among the version's files, as an asset of the
+/// release, and the digest of its bytes.
+struct Read {
+    output: OutputName,
+    file: std::path::PathBuf,
+    digest: Digest,
+}
+
+/// What an installation's table gives the code: the outputs its release
+/// carries as its assets, and whether it is a GitHub Action's release.
+struct Settings {
+    assets: Vec<OutputName>,
+    draft: bool,
+}
+
+impl GithubRelease {
+    /// The code reaching GitHub through its definition's runs of `gh`.
+    pub fn new() -> GithubRelease {
+        GithubRelease {
+            backend: Box::new(Gh),
+        }
+    }
+
+    /// The code reaching GitHub through `backend`, as a test's scripted
+    /// GitHub answers.
+    #[cfg(test)]
+    fn with_backend(backend: Box<dyn Backend>) -> GithubRelease {
+        GithubRelease { backend }
+    }
+
+    /// `assets` and `draft` as the adapter read the table, of the kinds
+    /// the code declares, which the one reader checked its definition
+    /// against.
+    fn settings(handed: &Handed<'_>) -> SeamResult<Settings> {
+        let settings = &handed.table.settings;
+        match (settings.get("assets"), settings.get("draft")) {
+            (Some(Typed::Outputs(assets)), Some(Typed::Boolean(draft))) => Ok(Settings {
+                assets: assets.clone(),
+                draft: *draft,
+            }),
+            _ => Err(SeamError::unreadable(
+                handed.source,
+                format!("the {PROFILE} table of {}", Named(handed.installation)),
+                Some(format!(
+                    "the {PROFILE} code reads assets, a list of outputs, and draft, a boolean, \
+                     and the table gives no such two"
+                )),
+            )),
+        }
+    }
+
+    /// Refused, by the adapter, for `said`.
+    fn refused(handed: &Handed<'_>, said: String) -> SeamError {
+        SeamError::refused(handed.source, Why::Said, Some(said))
+    }
+
+    /// Unread naming what `installation` runs, for `said`.
+    fn unread(handed: &Handed<'_>, said: String) -> SeamError {
+        SeamError::unreadable(
+            handed.source,
+            format!("what {} runs", Named(handed.installation)),
+            Some(said),
+        )
+    }
+
+    /// Where the operation reaches GitHub.
+    fn at<'a>(handed: &'a Handed<'a>) -> At<'a> {
+        At {
+            repository: handed.repository,
+            roles: &handed.roles,
+        }
+    }
+
+    /// For a draft table, the highest major version tag GitHub holds in
+    /// the checkout's repository, and the index of the one version of the
+    /// installation's component tagged at its commit whose index names
+    /// that commit and that major, with that version's tag; unread naming
+    /// why where GitHub holds no major version tag, where no such version
+    /// is tagged there, and where several are, naming each
+    /// (a-github-release-target-runs-gh-with-a-token-read-at-use).
+    fn majored(&self, handed: &Handed<'_>) -> SeamResult<(Digest, String)> {
+        let at = GithubRelease::at(handed);
+        let repository = at.repository;
+        let tags = self.backend.tags(&at)?;
+        let highest = tags
+            .iter()
+            .filter_map(|tagged| major_number(&tagged.name).map(|number| (number, tagged)))
+            .max_by_key(|(number, _)| *number);
+        let Some((number, major)) = highest else {
+            return Err(GithubRelease::unread(
+                handed,
+                format!(
+                    "{HOST}/{repository} holds no major version tag, v and a number, so no \
+                     version of an Action's release is named there"
+                ),
+            ));
+        };
+        let Some(commit) = &major.commit else {
+            return Err(GithubRelease::unread(
+                handed,
+                format!(
+                    "{HOST}/{repository} holds the major version tag {} at no commit",
+                    major.name
+                ),
+            ));
+        };
+        let component = handed.installation.channel.component_name();
+        let mut kept: Vec<(Digest, String)> = Vec::new();
+        let at_commit = tags
+            .iter()
+            .filter(|tagged| tagged.name != major.name && tagged.commit.as_ref() == Some(commit));
+        for candidate in at_commit {
+            let found = match stored::of_tag_in(handed.reach, &component, &candidate.name) {
+                Ok(found) => found,
+                Err(SeamError::Absent(_)) => continue,
+                Err(not) => return Err(not),
+            };
+            let digest = found.index.clone();
+            let held = found.store().read(&digest).map_err(|not| match not {
+                not @ SeamError::Absent(_) if found.recorded() => {
+                    GithubRelease::unread(handed, not.to_string())
+                }
+                not => not,
+            })?;
+            let Held::Manifest(Manifest::Index(meta)) = held else {
+                continue;
+            };
+            let of_major = semver::Version::parse(meta.version().as_str())
+                .is_ok_and(|version| version.major == number);
+            if meta.revision() == Some(commit) && of_major {
+                kept.push((digest, candidate.name.clone()));
+            }
+        }
+        match kept.len() {
+            1 => Ok(kept.remove(0)),
+            0 => Err(GithubRelease::unread(
+                handed,
+                format!(
+                    "{HOST}/{repository} holds the major version tag {} at {commit}, where no \
+                     version {number} of {component} that the drive store records or the store \
+                     holds is tagged: a tag made by hand, or another component's",
+                    major.name
+                ),
+            )),
+            _ => Err(GithubRelease::unread(
+                handed,
+                format!(
+                    "{HOST}/{repository} holds the major version tag {} at {commit}, where \
+                     several versions {number} of {component} are tagged, {}, so which one \
+                     runs is not known",
+                    major.name,
+                    kept.iter()
+                        .map(|(_, tag)| tag.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            )),
+        }
+    }
+
+    /// When GitHub says the release of `tag` was last updated, a draft or
+    /// published, read from the list of the repository's releases, since
+    /// GitHub finds no draft by its tag; unread naming the tag where it has
+    /// no release, and where GitHub answers no time.
+    fn updated(&self, handed: &Handed<'_>, tag: &str) -> SeamResult<String> {
+        let at = GithubRelease::at(handed);
+        let when = |said: String| {
+            SeamError::unreadable(
+                handed.source,
+                format!("when {} converged", Named(handed.installation)),
+                Some(said),
+            )
+        };
+        let releases = self.backend.releases(&at)?;
+        let Some(release) = releases.into_iter().find(|release| release.tag == tag) else {
+            return Err(when(format!(
+                "{HOST}/{} holds no release of the tag {tag}, whose version its highest major \
+                 version tag names",
+                at.repository
+            )));
+        };
+        release.updated_at.ok_or_else(|| {
+            when(format!(
+                "GitHub answered the release of the tag {tag} with no updated_at, so when it was \
+                 last written is not known"
+            ))
+        })
+    }
+
+    /// The release GitHub marks latest in the checkout's repository, and
+    /// the index the record of the installation's component's version of
+    /// its tag names, read in the store the record names, or the bound
+    /// store's where no record names it ([`stored::of_tag_in`]); unread
+    /// naming why where GitHub marks none latest, where the recorded store
+    /// serves no such index, in its words, where its tag names no version
+    /// of the component, and where GitHub
+    /// holds the tag at no commit or at another than the index names,
+    /// since the index is answered only once GitHub's tag is read and
+    /// peeled (a-github-release-is-made-only-for-its-versions-tag).
+    fn running(&self, handed: &Handed<'_>) -> SeamResult<(Digest, Latest)> {
+        let at = GithubRelease::at(handed);
+        let repository = at.repository;
+        let unread = |said: String| GithubRelease::unread(handed, said);
+        let Some(latest) = self.backend.latest(&at)? else {
+            return Err(unread(format!(
+                "{HOST}/{repository} marks no release latest, so no version is released there"
+            )));
+        };
+        let component = handed.installation.channel.component_name();
+        let found = match stored::of_tag_in(handed.reach, &component, &latest.tag) {
+            Ok(found) => found,
+            Err(SeamError::Absent(_)) => {
+                return Err(unread(format!(
+                    "the release {HOST}/{repository} marks latest is of the tag {}, which names \
+                     no version of {component} that the drive store records or the store \
+                     holds: a release made by hand, or another component's",
+                    latest.tag
+                )))
+            }
+            Err(not) => return Err(not),
+        };
+        let digest = found.index.clone();
+        let held = found.store().read(&digest).map_err(|not| match not {
+            not @ SeamError::Absent(_) if found.recorded() => unread(not.to_string()),
+            not => not,
+        })?;
+        let revision = match held {
+            Held::Manifest(Manifest::Index(meta)) => meta.revision().cloned(),
+            _ => None,
+        };
+        let Some(revision) = revision else {
+            return Err(unread(format!(
+                "the store resolves the tag {} of the release {HOST}/{repository} marks latest \
+                 to {digest}, which is no index naming a revision, so the tag cannot be checked \
+                 against it on GitHub",
+                latest.tag
+            )));
+        };
+        match self.backend.tag(&at, &latest.tag)? {
+            Some(held) if held == revision => Ok((digest, latest)),
+            Some(held) => Err(unread(format!(
+                "{HOST}/{repository} holds the tag {} of its latest release at {held}, and the \
+                 index the store resolves the tag to names the revision {revision}",
+                latest.tag
+            ))),
+            None => Err(unread(format!(
+                "{HOST}/{repository} holds no tag {}, which its latest release is of",
+                latest.tag
+            ))),
+        }
+    }
+
+    /// The revision `index`, the index of `version`, names; refused where
+    /// it names another publishing repository than the checkout's, or
+    /// none, or no revision, since the release goes where the publish
+    /// pushed the tag (an-artifacts-name-points-at-its-versions-index).
+    fn revision(
+        handed: &Handed<'_>,
+        index: &IndexMeta,
+        version: &Verified,
+    ) -> SeamResult<Revision> {
+        let repository: &RepositoryName = handed.repository;
+        let (digest, number) = (version.index(), version.version());
+        match index.repository() {
+            Some(named) if named == repository => {}
+            Some(named) => {
+                return Err(GithubRelease::refused(
+                    handed,
+                    format!(
+                        "the index {digest} of version {number} names the publishing repository \
+                         {named}, and this checkout is of {repository}, whose releases the \
+                         {PROFILE} adapter makes"
+                    ),
+                ))
+            }
+            None => {
+                return Err(GithubRelease::refused(
+                    handed,
+                    format!(
+                        "the index {digest} of version {number} names no publishing repository, \
+                         and the release is made in this checkout's, {repository}"
+                    ),
+                ))
+            }
+        }
+        index.revision().cloned().ok_or_else(|| {
+            GithubRelease::refused(
+                handed,
+                format!(
+                    "the index {digest} of version {number} names no revision, so the tag {} \
+                     cannot be checked against it on GitHub",
+                    version.tag()
+                ),
+            )
+        })
+    }
+
+    /// The file of each output in `assets`, read from the version's files,
+    /// where the adapter wrote each under its output's name, and the
+    /// digest of its bytes.
+    fn assets(
+        handed: &Handed<'_>,
+        applied: &Applied<'_>,
+        assets: &[OutputName],
+    ) -> SeamResult<Vec<Read>> {
+        let mut read = Vec::new();
+        for output in assets {
+            let file = applied.files.join(output.as_str());
+            let bytes = fs::read(&file).map_err(|e| {
+                SeamError::unreadable(
+                    handed.source,
+                    format!("the file of the output {output} at {}", file.display()),
+                    Some(e.to_string()),
+                )
+            })?;
+            read.push(Read {
+                output: output.clone(),
+                digest: Digest::of(&bytes),
+                file,
+            });
+        }
+        Ok(read)
+    }
+
+    /// `v<major>`, the major version tag of `version`: `v` and its major
+    /// number, whatever the component's prefix, as an Action's callers
+    /// name it; refused where the version is no semantic version.
+    fn major(handed: &Handed<'_>, version: &Verified) -> SeamResult<String> {
+        let number = version.version();
+        semver::Version::parse(number.as_str())
+            .map(|parsed| format!("v{}", parsed.major))
+            .map_err(|e| {
+                GithubRelease::refused(
+                    handed,
+                    format!(
+                        "version {number} is no semantic version, so the major version tag a \
+                         {PROFILE} table with draft = true sets cannot be named: {e}"
+                    ),
+                )
+            })
+    }
+
+    /// `major` set to `revision` where GitHub holds it at another object or
+    /// none, in one call from the object read; nothing run where it names
+    /// `revision` already (a-name-moves-only-from-the-digest-it-is-expected-at).
+    fn set_major(&self, at: &At<'_>, major: &str, revision: &Revision) -> SeamResult<()> {
+        let read = self.backend.reference(at, major)?;
+        if read.oid.as_ref() == Some(revision) {
+            return Ok(());
+        }
+        self.backend.set(at, &read, major, revision)
+    }
+
+    /// The version refused where GitHub holds its tag at no commit or at
+    /// another than `revision`, the index's, naming the tag and each
+    /// revision
+    /// (the-version-is-derived-and-claimed-before-anything-is-packed,
+    /// a-github-release-is-made-only-for-its-versions-tag).
+    fn tagged(
+        &self,
+        handed: &Handed<'_>,
+        version: &Verified,
+        revision: &Revision,
+    ) -> SeamResult<()> {
+        let at = GithubRelease::at(handed);
+        let (tag, repository) = (version.tag(), at.repository);
+        match self.backend.tag(&at, tag)? {
+            None => Err(GithubRelease::refused(
+                handed,
+                format!(
+                    "{HOST}/{repository} holds no tag {tag}, which version {} was claimed under, \
+                     and a release is made only on the tag GitHub holds at the version's revision",
+                    version.version()
+                ),
+            )),
+            Some(held) if held != *revision => Err(GithubRelease::refused(
+                handed,
+                format!(
+                    "{HOST}/{repository} holds the tag {tag} at {held}, and the index of version \
+                     {} names the revision {revision}",
+                    version.version()
+                ),
+            )),
+            Some(_) => Ok(()),
+        }
+    }
+}
+
+impl Code for GithubRelease {
+    /// The index of the version the release GitHub marks latest is of; for
+    /// a draft table, of the version its highest major version tag names.
+    fn current(&self, handed: &Handed<'_>) -> SeamResult<Digest> {
+        if GithubRelease::settings(handed)?.draft {
+            return self.majored(handed).map(|(index, _)| index);
+        }
+        self.running(handed).map(|(index, _)| index)
+    }
+
+    /// The index of the version the release GitHub marks latest is of, and
+    /// when GitHub says that release was last updated; for a draft table,
+    /// of the version its highest major version tag names, and when GitHub
+    /// says that version's release was last updated.
+    fn report(&self, handed: &Handed<'_>) -> SeamResult<Running> {
+        if GithubRelease::settings(handed)?.draft {
+            let (digest, tag) = self.majored(handed)?;
+            let converged_at = self.updated(handed, &tag)?;
+            return Ok(Running {
+                digest,
+                converged_at,
+            });
+        }
+        let (digest, latest) = self.running(handed)?;
+        let converged_at = latest.updated_at.ok_or_else(|| {
+            SeamError::unreadable(
+                handed.source,
+                format!("when {} converged", Named(handed.installation)),
+                Some(format!(
+                    "GitHub answered the latest release, of the tag {}, with no updated_at, so \
+                     when it was last written is not known",
+                    latest.tag
+                )),
+            )
+        })?;
+        Ok(Running {
+            digest,
+            converged_at,
+        })
+    }
+
+    /// The version's release made or updated on its tag, a draft until its
+    /// assets are attached, and published last, marked latest; for a draft
+    /// table, left a draft with its title and text written, and
+    /// `v<major>` set to the version's revision last.
+    fn apply(&self, handed: &Handed<'_>, applied: &Applied<'_>) -> SeamResult<()> {
+        let version = applied.version;
+        let settings = GithubRelease::settings(handed)?;
+        let major = settings
+            .draft
+            .then(|| GithubRelease::major(handed, version))
+            .transpose()?;
+        let revision = GithubRelease::revision(handed, applied.index, version)?;
+        let assets = GithubRelease::assets(handed, applied, &settings.assets)?;
+        let at = GithubRelease::at(handed);
+        self.tagged(handed, version, &revision)?;
+        let tag = version.tag();
+        let held = match self.backend.release(&at, tag)? {
+            Some(release) => release.assets,
+            None => {
+                self.backend.create(&at, tag)?;
+                Vec::new()
+            }
+        };
+        let lacking: Vec<&Path> = assets
+            .iter()
+            .filter(|asset| {
+                !held.iter().any(|h| {
+                    h.name == asset.output.as_str()
+                        && h.state == UPLOADED
+                        && h.digest.as_ref() == Some(&asset.digest)
+                })
+            })
+            .map(|asset| asset.file.as_path())
+            .collect();
+        if !lacking.is_empty() {
+            self.backend.upload(&at, tag, &lacking)?;
+        }
+        let Some(major) = major else {
+            return self.backend.publish(&at, tag);
+        };
+        self.backend.write(&at, tag)?;
+        self.set_major(&at, &major, &revision)
+    }
+}
+
+/// The source the code's answers name where timber's own definition is
+/// bound: the target seam and `github_release`.
+pub fn source() -> Source {
+    Source::new(timber_seams::Seam::Target, PROFILE)
+}
+
+/// The number a major version tag names: `v0`, or `v` and a number with
+/// no leading zero, as an Action's callers write `@v1`; none for any other
+/// name.
+fn major_number(name: &str) -> Option<u64> {
+    let digits = name.strip_prefix('v')?;
+    let plain = !digits.is_empty()
+        && digits.bytes().all(|b| b.is_ascii_digit())
+        && (digits == "0" || !digits.starts_with('0'));
+    plain.then(|| digits.parse().ok()).flatten()
+}

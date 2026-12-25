@@ -2,34 +2,21 @@
 //! cloud's own registry (docker-credential-timber-signs-in-to-the-clouds-registry):
 //! a Docker configuration whose `credHelpers` names `timber` for a
 //! registry's host runs it with a verb of Docker's credential helper
-//! protocol. It reads the verb from its arguments and, for `get`, `store`
-//! and `erase`, its standard input, and prints what
-//! [`helper::run`] answers, in this process's GitHub Actions job where it
-//! runs in one; every answer is made in the library.
+//! protocol. The name of its build, which this package's build script
+//! gives, and the GitHub Actions job it runs in are handed to the library,
+//! which makes every answer. A commit compiles this package again, so it
+//! holds nothing else
+//! (a-build-names-its-revision-and-takes-nothing-from-outside-its-tree).
 
-use std::io::Read as _;
-
-use timber::profiles::drive_store::drive::job::JobSync;
-use timber::profiles::store::registry::helper;
+use timber_command::profiles::drive_store::drive::job::JobSync;
+use timber_command::profiles::store::registry::helper;
 
 fn main() {
-    let verb = std::env::args().nth(1).unwrap_or_default();
-    let mut input = String::new();
-    if helper::reads_input(&verb) {
-        if let Err(error) = std::io::stdin().read_to_string(&mut input) {
-            eprintln!(
-                "{}: its standard input could not be read: {error}",
-                helper::NAME
-            );
-            std::process::exit(1);
-        }
-    }
-    let ran = helper::run(&verb, &input, JobSync::process());
-    if !ran.out.is_empty() {
-        println!("{}", ran.out);
-    }
-    if !ran.err.is_empty() {
-        eprintln!("{}", ran.err);
-    }
-    std::process::exit(ran.code);
+    helper::main(
+        timber_command::Build {
+            tree: env!("TIMBER_TREE"),
+            built_by: env!("TIMBER_BUILD"),
+        },
+        JobSync::process(),
+    )
 }

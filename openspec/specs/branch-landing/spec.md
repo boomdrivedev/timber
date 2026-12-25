@@ -57,22 +57,22 @@ answer from, never not landed and never an empty set.
 ### Requirement: The branch's landing group passes, and S13 against it
 
 The conformance suite's landing group SHALL pass over the branch
-landing twice, with no remote bound and with one, its scenario of
-verdicts as the landing recorded them named not applicable in both,
-since the branch records none, and its scenario of a landing read as
-last fetched not applicable with no remote, since the repository is
-then the landing itself (93, C.6). S13 SHALL play against it as "S13
-plays over the branch landing and the moon build" says.
+landing with no remote bound and with one (93, C.6). In both, its
+scenarios of verdicts and of the judging revision SHALL be named not
+applicable, since the branch records and names none; a landing read as
+last fetched SHALL be so only with no remote, since the repository is
+then the landing itself. S13 SHALL play against it as "S13 plays over
+the branch landing and the moon build" says.
 
 #### Scenario: The landing group over a branch
 
 - **WHEN** the suite's landing group runs over a rig binding the branch landing with no remote
-- **THEN** the report names the profile `branch`, names verdicts as the landing recorded them and a landing read as last fetched not applicable with their reasons, and every other scenario passed
+- **THEN** the report names the profile `branch`, names verdicts as the landing recorded them, a landing read as last fetched and the judging revision as the landing named it not applicable with their reasons, and every other scenario passed
 
 #### Scenario: The landing group over a branch on a remote
 
 - **WHEN** the suite's landing group runs over a rig binding the branch landing to a remote
-- **THEN** the report names the profile `branch`, names verdicts as the landing recorded them not applicable with its reason, and every other scenario, a landing read as last fetched among them, passed
+- **THEN** the report names the profile `branch`, names verdicts as the landing recorded them and the judging revision as the landing named it not applicable with their reasons, and every other scenario, a landing read as last fetched among them, passed
 
 #### Scenario: S13 over a plain branch and moon
 
@@ -104,6 +104,30 @@ remote bound, the repository is the landing and every answer says so.
 - **WHEN** landed and verdicts-of are answered with no remote bound
 - **THEN** each says it was read from the landing itself
 
+### Requirement: A branch that changes while it is read is read as listed
+
+Where the branch changes or goes on the remote between the landing's
+listing of it and its fetch, the landing SHALL answer it as it was
+listed, and its copy SHALL hold what was listed. Where the remote does not give an object that
+it listed, the landing SHALL list and fetch again, three times at most,
+and SHALL then answer as where the remote does not answer
+(`absent-refused-and-unreadable-are-three-answers@828b967a760f`).
+
+#### Scenario: A branch deleted while it is read
+
+- **WHEN** the remote's branch is deleted, or replaced by an unrelated commit, after the landing listed it and before it fetches, and landed is asked of the head it listed
+- **THEN** it answers landed, read from the landing itself, and the copy holds the head it listed
+
+#### Scenario: A branch swept away while it is read
+
+- **WHEN** the remote's branch is deleted and its commits are swept away after the landing listed it and before it fetches
+- **THEN** the landing lists the remote a second time and answers not landed, read from the landing itself
+
+#### Scenario: An object the remote never gives
+
+- **WHEN** the remote lists the branch at a commit that it never gives, and landed is asked
+- **THEN** the landing lists the remote three times, and answers from the copy with its fetch time and git's words, or unreadable with git's words where the copy holds no such branch
+
 ### Requirement: S13 plays over the branch landing and the moon build
 
 S13 SHALL play over the branch landing and the moon build: a revision
@@ -134,3 +158,17 @@ fetched.
 
 - **WHEN** `bolt/x` is deleted on the remote, and newest is asked
 - **THEN** it does not answer `bolt/x`
+
+### Requirement: The branch landing names no judging revision
+
+The branch landing SHALL answer every revision with no judging revision,
+landed or not, whatever trailers its message carries: on a plain branch
+a commit's author writes its message, so no trailer there names the
+revision whose gate judged it
+(`the-policy-is-read-from-a-landed-revision@8d7c35e05ae1`). A landed
+revision is then published and judged under its own revision's policy.
+
+#### Scenario: A commit that carries sluice's trailer
+
+- **WHEN** a commit on the plain branch carries `Sluice-Submission` and `Sluice-Judged-At` trailers naming its parent, and landed is asked of it
+- **THEN** it answers landed with no judging revision

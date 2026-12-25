@@ -12,13 +12,19 @@ use crate::world;
 
 use crate::world::{eco, output, published_before_notes, version_of, World, HOST};
 use serde_json::Value;
-use timber_core::{answer_json, publish, Ask, Attached, Published, BOUND, NOTES};
-use timber_fakes::{BuildOp, DriveStoreOp, FakeProjection, Fault, SignerOp, StoreOp, Times, NOW};
+use timber_core::{
+    answer_json, publish, Ask, Attached, Declares, Publish, Published, BOUND, NOTES,
+};
+use timber_fakes::form::signed_in;
+use timber_fakes::{
+    BuildOp, DriveStoreOp, FakeDriveStore, FakeProjection, Fault, Form, PolicyOp, SignerOp,
+    StoreOp, Times, NOW,
+};
 use timber_seams::DriveStore as _;
 use timber_seams::{
     Act, AppliedBy, Artifact, AskedOf, Audience, BuildId, Claim, ClaimKind, ComponentName,
     Contents, Digest, Envelope, Fetched, Held, IndexMeta, Layout, Link, Manifest, Miss, Name,
-    NamedSigner, Output, PackAt, Packed, Pin, Pinned, Projection, Range, Rendered, Request,
+    NamedSigner, Output, PackAt, Packed, Pin, Pinned, Projection, Range, Record, Rendered, Request,
     Required, RequiredClaim, Requirement, Response, Revision, Seam, SeamError, SeamResult,
     SignerId, Source, Store, Upstream, Version, Why,
 };
@@ -50,7 +56,11 @@ fn puts(world: &World) -> Vec<StoreOp> {
         .filter(|op| {
             matches!(
                 op,
-                StoreOp::PutBytes | StoreOp::PutArtifact | StoreOp::Attach | StoreOp::Name
+                StoreOp::PutBytes
+                    | StoreOp::PutArtifact
+                    | StoreOp::PutCopy
+                    | StoreOp::Attach
+                    | StoreOp::Name
             )
         })
         .collect()
@@ -153,7 +163,11 @@ fn none_offered_since(world: &World, since: usize) {
         .filter(|op| {
             matches!(
                 op,
-                StoreOp::PutBytes | StoreOp::PutArtifact | StoreOp::Attach | StoreOp::Name
+                StoreOp::PutBytes
+                    | StoreOp::PutArtifact
+                    | StoreOp::PutCopy
+                    | StoreOp::Attach
+                    | StoreOp::Name
             )
         })
         .collect();
@@ -803,9 +817,10 @@ fn a_version_held_under_its_bare_tag_is_named_the_new_way_at_the_same_index() {
     assert_eq!(second, first);
     let calls = world.fakes.store.calls()[before..].to_vec();
     assert!(
-        !calls
-            .iter()
-            .any(|c| matches!(c.op, StoreOp::PutBytes | StoreOp::PutArtifact)),
+        !calls.iter().any(|c| matches!(
+            c.op,
+            StoreOp::PutBytes | StoreOp::PutArtifact | StoreOp::PutCopy
+        )),
         "something was put: {calls:?}"
     );
     assert_eq!(
@@ -857,6 +872,82 @@ fn a_repository_with_a_remote_names_its_owner_and_name_on_the_index() {
         world.shared.tag_at("lib-v0.2.0").is_some(),
         "the tag was not shared"
     );
+}
+
+// Requirement: A version's index says whether the version breaks something
+
+/// The version `lib`'s index at the head is of where the head's message is
+/// `message`, after 0.1.0, and what that index says of a breaking change.
+fn breaking_at(message: &str) -> (String, Option<bool>) {
+    let world = World::with_head(world::POLICY, message);
+    let published = world.publish_one(&world.ask_for("lib")).unwrap();
+    let meta = index_meta(&world, &published);
+    (meta.version().to_string(), meta.breaking())
+}
+
+/// A feature and a break take the same number below 1.0, and the index
+/// tells them apart, by a footer too
+/// (a-version-that-timber-calls-breaking-is-offered-as-a-major-one).
+#[test]
+fn breaking_is_said_yes_or_no_where_the_number_is_the_same() {
+    let break_ = breaking_at("feat!: drop the old flag");
+    assert_eq!(break_, ("0.2.0".into(), Some(true)));
+    let feature = breaking_at("feat: add a flag");
+    assert_eq!(feature, ("0.2.0".into(), Some(false)));
+    let footer = breaking_at("fix: read the new file\n\nBREAKING CHANGE: the file moved");
+    assert_eq!(footer, ("0.2.0".into(), Some(true)));
+}
+
+#[test]
+fn breaking_is_said_no_of_a_prerelease() {
+    let answered = breaking_at("chore: lib's build");
+    assert_eq!(answered, ("0.1.1-pre.1".into(), Some(false)));
+}
+
+/// A break under one component's paths is no break of another's version
+/// published at the same landing.
+#[test]
+fn breaking_elsewhere_in_the_repository_is_not_said_of_a_component() {
+    let world = World::with_head(world::POLICY, "fix: a bug of lib's");
+    let site = world.next_touching("feat!: drop the old page", &["site"]);
+    let said: Vec<(String, Option<bool>)> = answered_at(&world, &site)
+        .into_iter()
+        .map(|(component, answer)| {
+            let meta = index_meta(&world, &answer.unwrap());
+            (component, meta.breaking())
+        })
+        .collect();
+    assert_eq!(
+        said,
+        [("lib".into(), Some(false)), ("web".into(), Some(true))]
+    );
+}
+
+// Requirement: A repeat publish leaves what the index says of a break
+
+/// A version published before indexes said it, whose revision holds a
+/// break, is published again to the same index, which still says nothing.
+#[test]
+fn breaking_is_not_written_by_a_repeat_publish() {
+    let world = World::with_head(world::POLICY, "feat!: drop the old flag");
+    let first = published_before_notes(&world);
+    assert_eq!(index_meta(&world, &first).breaking(), None);
+    let held = world.fakes.store.contents().held;
+
+    let second = world.publish_one(&world.ask_for("lib")).unwrap();
+    assert_eq!(version_of(&second), version_of(&first));
+    assert_eq!(index_meta(&world, &second).breaking(), None);
+    assert_eq!(world.fakes.store.contents().held, held);
+}
+
+/// A repeat of a publish that said yes answers the index that says it.
+#[test]
+fn breaking_said_once_is_the_same_on_a_repeat() {
+    let world = World::with_head(world::POLICY, "feat!: drop the old flag");
+    let first = world.publish_one(&world.ask_for("lib")).unwrap();
+    let second = world.publish_one(&world.ask_for("lib")).unwrap();
+    assert_eq!(version_of(&second), version_of(&first));
+    assert_eq!(index_meta(&world, &second).breaking(), Some(true));
 }
 
 // Requirement: A publish answers what a program reads
@@ -945,6 +1036,7 @@ fn required(kind: ClaimKind, signer: &str) -> RequiredClaim {
             kinds: vec![kind],
             checks: vec![],
             root: None,
+            installations: None,
         }],
         asked_of: AskedOf::Every,
     }
@@ -1318,7 +1410,7 @@ fn a_version_published_before_notes_is_published_again_with_none_added() {
 
 /// The installation `name` of `component`, following its channel
 /// `channel` and applied by `applied_by`.
-fn installation(
+pub(crate) fn installation(
     component: &str,
     name: &str,
     channel: &str,
@@ -1374,6 +1466,7 @@ fn keyed(id: &str, kind: ClaimKind) -> NamedSigner {
         kinds: vec![kind],
         checks: vec![],
         root: None,
+        installations: None,
     }
 }
 
@@ -1580,8 +1673,8 @@ fn a_landing_that_leaves_a_component_as_its_newest_version_makes_none_of_it_and_
 }
 
 /// A landing that changes none of `lib`'s paths since its newest tag,
-/// whose version the store does not hold because the publish at the tag
-/// stopped after its claim, refuses `lib` naming the tag and its
+/// whose version no record names and the bound store does not hold
+/// because the publish at the tag stopped after its claim, refuses `lib` naming the tag and its
 /// revision, records the refusal, claims no name, and goes on to version
 /// `web` (a-gate-check-fails-what-it-cannot-read).
 #[test]
@@ -1631,6 +1724,124 @@ fn a_newest_tag_whose_version_the_store_lacks_refuses_the_component_naming_it() 
     assert!(matches!(lib, Published::Unchanged { .. }), "{lib:?}");
 }
 
+/// `lib`'s newest tag `lib-v0.1.1-pre.1` at the head, no version of it
+/// held anywhere, and a landing after it that changes only `web`'s paths.
+fn claimed() -> (World, Revision) {
+    let world = World::with_head(world::POLICY, "chore: lib's build");
+    world.repo.tag("lib-v0.1.1-pre.1", &world.head);
+    let site = world.next_touching("docs: the site", &["site"]);
+    (world, site)
+}
+
+/// The publish record of `lib`'s `0.1.1-pre.1` at `revision`, naming a
+/// store no binding opens.
+fn record_elsewhere(world: &World, revision: &Revision) {
+    world
+        .fakes
+        .drive_store
+        .record(&Record::Publish(timber_seams::Publish {
+            component: ComponentName::new("lib"),
+            version: Version::new("0.1.1-pre.1"),
+            tag: "lib-v0.1.1-pre.1".into(),
+            revision: revision.clone(),
+            branch: world.main.clone(),
+            index: Digest::of(b"the index of 0.1.1-pre.1"),
+            store: Source::new(Seam::Store, "registry ghcr.io/acme/before"),
+            notes: None,
+            link: None,
+        }))
+        .unwrap();
+}
+
+/// What a publish of `lib` alone at `revision` answers.
+fn lib_at(world: &World, revision: &Revision) -> SeamResult<Published> {
+    world.publish_one(&Ask {
+        revision: revision.clone(),
+        ..world.ask_for("lib")
+    })
+}
+
+fn unchanged_since_the_tag() -> SeamResult<Published> {
+    Ok(Published::Unchanged {
+        component: ComponentName::new("lib"),
+        last: Some("lib-v0.1.1-pre.1".into()),
+    })
+}
+
+/// A version published before the drive's registry changed is known by
+/// its record, and no store is asked for its name
+/// (a-published-version-stays-where-it-was-published).
+#[test]
+fn a_component_whose_newest_version_is_recorded_in_another_registry_is_unchanged() {
+    let (world, site) = claimed();
+    record_elsewhere(&world, &world.head);
+    assert_eq!(lib_at(&world, &site), unchanged_since_the_tag());
+    assert_eq!(world.fakes.store.calls(), [], "the bound store was asked");
+    assert_eq!(world.fakes.drive_store.refusals_recorded(), []);
+}
+
+/// A record of the tag's name at another revision is no record of the
+/// tag: the bound store is asked, and lacks it.
+#[test]
+fn a_record_of_the_newest_tags_name_at_another_revision_is_none_of_it() {
+    let (world, site) = claimed();
+    record_elsewhere(&world, &site);
+    assert_eq!(
+        refused(lib_at(&world, &site)).why,
+        Why::Unpublished {
+            name: "lib-v0.1.1-pre.1".into(),
+            revision: world.head.clone(),
+        }
+    );
+    assert_eq!(
+        world::resolved_since(&world.fakes.store, 0),
+        ["lib:lib-v0.1.1-pre.1", "lib-v0.1.1-pre.1"]
+    );
+}
+
+/// A tag with no record is published where the bound store holds its
+/// version, under the component's name or under the bare tag.
+#[test]
+fn a_newest_tag_with_no_record_is_published_under_either_name_the_bound_store_holds() {
+    for name in ["lib:lib-v0.1.1-pre.1", "lib-v0.1.1-pre.1"] {
+        let (world, site) = claimed();
+        let index = world.fakes.store.put_bytes(b"its index").unwrap().digest;
+        world
+            .fakes
+            .store
+            .name(&Name::new(name), &index, None)
+            .unwrap();
+        assert_eq!(lib_at(&world, &site), unchanged_since_the_tag(), "{name}");
+        assert_eq!(world.fakes.drive_store.publishes_recorded(), []);
+    }
+}
+
+/// A drive store that cannot be read is the component's answer, never a
+/// tag with no record, though the bound store holds the version.
+#[test]
+fn a_drive_store_that_cannot_be_read_is_the_unchanged_components_answer() {
+    let world = prereleased();
+    let site = world.next_touching("docs: the site", &["site"]);
+    // The first reading says whether the store moved, and answers.
+    world.fakes.drive_store.fault(
+        DriveStoreOp::Published,
+        Fault::Unreadable("no route to the store".into()),
+        Times::AfterNext,
+    );
+    let since = world.fakes.store.calls().len();
+    match lib_at(&world, &site) {
+        Err(SeamError::Unreadable(u)) => {
+            assert_eq!(u.source.seam, Seam::DriveStore);
+            assert_eq!(u.said.as_deref(), Some("no route to the store"));
+        }
+        other => panic!("not unreadable: {other:?}"),
+    }
+    assert_eq!(
+        world::resolved_since(&world.fakes.store, since),
+        [] as [&str; 0]
+    );
+}
+
 /// A landing after `lib`'s prerelease that changes `lib`'s paths takes
 /// the next name, numbered by every commit on them since the last
 /// release.
@@ -1642,4 +1853,499 @@ fn a_landing_that_changes_a_component_after_its_prerelease_takes_the_next_name()
     let names: Vec<&str> = answered.iter().map(|(c, _)| c.as_str()).collect();
     assert_eq!(names, ["lib"]);
     assert_eq!(tag_of(&answered[0].1), "lib-v0.1.1-pre.2");
+}
+
+// Requirement: A publish reads its declarations after its policy, at the
+// revision whose gate judged its landing
+
+/// `world`'s head landed, its landing naming the start as the revision
+/// whose gate judged it.
+fn judged_at_the_start(world: &World) {
+    world
+        .fakes
+        .landing
+        .land_judged(&world.main, &world.head, &world.start);
+}
+
+/// Each revision the policy's declarations were asked at, in order.
+fn declarations_asked(world: &World) -> Vec<String> {
+    world
+        .fakes
+        .policy
+        .calls()
+        .iter()
+        .filter(|c| c.op == PolicyOp::Declarations)
+        .map(|c| c.given["revision"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// The outputs of the one version `publish` offers, each once.
+fn outputs_of(publish: &Publish) -> Vec<&str> {
+    match &publish.components[..] {
+        [(_, Ok(Published::Version { artifacts, .. }))] => {
+            artifacts.iter().map(|a| a.output.as_str()).collect()
+        }
+        other => panic!("not one version: {other:?}"),
+    }
+}
+
+/// `lib` with the output `lib-pack` alone, and `web` as the world has it.
+fn lib_packed_alone() -> timber_seams::Declarations {
+    let mut declared = world::two_components();
+    declared.components[0].outputs = vec![output("lib-pack")];
+    declared
+}
+
+#[test]
+fn the_policy_is_recorded_before_the_declarations_are_read_at_the_judging_revision() {
+    let world = World::new();
+    judged_at_the_start(&world);
+    let publish = world.publish(&world.ask()).unwrap();
+
+    let asked = world.fakes.policy.calls();
+    let at = asked
+        .iter()
+        .position(|c| c.op == PolicyOp::Declarations)
+        .expect("the declarations were asked");
+    let before: Vec<PolicyOp> = asked[..at].iter().map(|c| c.op).collect();
+    assert!(before.contains(&PolicyOp::Channels), "{before:?}");
+    assert!(before.contains(&PolicyOp::Installations), "{before:?}");
+    assert!(
+        asked[..at]
+            .iter()
+            .all(|c| c.given["revision"] == world.head.as_str()),
+        "{asked:?}"
+    );
+    assert_eq!(declarations_asked(&world), [world.start.as_str()]);
+
+    let recorded: Vec<Value> = world
+        .fakes
+        .drive_store
+        .calls()
+        .into_iter()
+        .filter(|c| c.op == DriveStoreOp::Record)
+        .map(|c| c.given["record"]["record"].clone())
+        .collect();
+    assert_eq!(recorded, ["policy", "publish"]);
+    let declarations = publish.declarations.unwrap();
+    assert_eq!(
+        (
+            &declarations.revision,
+            declarations.named,
+            &declarations.landed
+        ),
+        (&world.start, true, &world.head)
+    );
+}
+
+#[test]
+fn the_policy_recorded_is_the_landings_own_and_not_its_judging_revisions() {
+    let world = World::new();
+    judged_at_the_start(&world);
+    let srv = installation("lib", "srv", "beta", None);
+    world.fakes.policy.declares_at(&world.head, srv.clone());
+    let policy = world.publish(&world.ask()).unwrap().policy.unwrap();
+    assert_eq!(policy.revision, world.head);
+    assert_eq!(policy.installations, [named(&srv)]);
+    assert_eq!(world.fakes.drive_store.policies_recorded(), [policy]);
+}
+
+#[test]
+fn a_bolts_opening_landing_is_published_under_the_revision_of_main_it_was_cut_from() {
+    let world = World::new();
+    let bolt = timber_seams::Branch::new("bolt/grow");
+    world
+        .fakes
+        .landing
+        .land_judged(&bolt, &world.head, &world.start);
+    let publish = world
+        .publish(&Ask {
+            branch: bolt,
+            ..world.ask()
+        })
+        .expect("the publish was refused");
+    assert_eq!(declarations_asked(&world), [world.start.as_str()]);
+    assert_eq!(publish.declarations.unwrap().revision, world.start);
+}
+
+#[test]
+fn a_landing_that_names_no_judging_revision_is_published_under_its_own() {
+    let world = World::new();
+    let publish = world.publish(&world.ask()).unwrap();
+    assert_eq!(declarations_asked(&world), [world.head.as_str()]);
+    let declarations = publish.declarations.unwrap();
+    assert_eq!(declarations.revision, world.head);
+    assert!(!declarations.named);
+}
+
+#[test]
+fn an_output_that_a_landing_adds_is_first_carried_by_the_next_landings_version() {
+    let world = World::new();
+    judged_at_the_start(&world);
+    world
+        .fakes
+        .policy
+        .declares_at_revision(&world.start, lib_packed_alone());
+    let publish = world.publish(&world.ask()).unwrap();
+    assert_eq!(outputs_of(&publish), ["lib-pack"]);
+
+    let next = world.next("feat: lib grows again");
+    world
+        .fakes
+        .landing
+        .land_judged(&world.main, &next, &world.head);
+    let publish = world
+        .publish(&Ask {
+            revision: next,
+            ..world.ask()
+        })
+        .unwrap();
+    assert_eq!(outputs_of(&publish), LIB);
+}
+
+#[test]
+fn the_second_entry_of_one_push_is_published_under_the_pushs_base() {
+    let world = World::new();
+    let base = world.head.clone();
+    let first = world.next_touching("feat: the policy moves lib", &["site"]);
+    let second = world.next("feat: lib grows again");
+    let mut moved = world::two_components();
+    moved.components[0].paths = vec!["elsewhere/**".into()];
+    world.fakes.policy.declares_at_revision(&first, moved);
+    for landed in [&first, &second] {
+        world.fakes.landing.land_judged(&world.main, landed, &base);
+    }
+    let publish = world
+        .publish(&Ask {
+            revision: second,
+            ..world.ask_for("lib")
+        })
+        .unwrap();
+    assert_eq!(declarations_asked(&world), [base.as_str()]);
+    assert_eq!(outputs_of(&publish), LIB);
+}
+
+#[test]
+fn a_component_the_judging_revision_does_not_declare_is_absent_naming_that_revision() {
+    let world = World::new();
+    judged_at_the_start(&world);
+    let mut web_alone = world::two_components();
+    web_alone.components.remove(0);
+    world
+        .fakes
+        .policy
+        .declares_at_revision(&world.start, web_alone);
+    match world.publish_one(&world.ask_for("lib")) {
+        Err(SeamError::Absent(a)) => assert_eq!(
+            a.what,
+            format!("component lib in the policy at {}", world.start)
+        ),
+        other => panic!("not absent: {other:?}"),
+    }
+    nothing_offered(&world);
+}
+
+// Requirement: A judging revision with no policy file declares no component
+
+#[test]
+fn a_landing_that_adds_the_policy_file_publishes_no_component_and_records_its_policy() {
+    let world = World::new();
+    judged_at_the_start(&world);
+    let srv = installation("lib", "srv", "beta", None);
+    world.fakes.policy.declares_at(&world.head, srv);
+    world.fakes.policy.declares_at_revision(
+        &world.start,
+        timber_seams::Declarations {
+            lacks: Some(".config/timber.toml".into()),
+            ..timber_seams::Declarations::one_component()
+        },
+    );
+    let publish = world.publish(&world.ask()).unwrap();
+    assert_eq!(publish.components, []);
+    let declarations = publish.declarations.unwrap();
+    assert_eq!(declarations.revision, world.start);
+    assert_eq!(
+        declarations.declares,
+        Declares::Lacks(".config/timber.toml".into())
+    );
+    let policy = publish.policy.unwrap();
+    assert_eq!(policy.revision, world.head);
+    assert_eq!(world.fakes.drive_store.policies_recorded(), [policy]);
+    assert_eq!(world.fakes.drive_store.refusals_recorded(), []);
+    nothing_offered(&world);
+}
+
+#[test]
+fn a_landed_revision_with_no_policy_file_and_no_judging_revision_is_one_component() {
+    let world = World::with_declared(
+        world::UNDECLARED,
+        timber_seams::Declarations {
+            lacks: Some(".config/timber.toml".into()),
+            ..world::undeclared()
+        },
+    );
+    let publish = world.publish(&world.ask()).unwrap();
+    assert_eq!(outputs_of(&publish), ["site"]);
+    assert_eq!(publish.components[0].0.as_str(), "repository");
+}
+
+// Requirement: A publish answers its declarations, and its exit counts them
+
+#[test]
+fn declarations_that_cannot_be_read_publish_no_component_and_the_policy_stands() {
+    let world = World::new();
+    judged_at_the_start(&world);
+    world.fakes.policy.fault(
+        PolicyOp::Declarations,
+        Fault::Unreadable("bad file".into()),
+        Times::UntilHealed,
+    );
+    let publish = world.publish(&world.ask()).unwrap();
+    match &publish.declarations {
+        Err(SeamError::Unreadable(u)) => assert_eq!(u.said.as_deref(), Some("bad file")),
+        other => panic!("not unreadable: {other:?}"),
+    }
+    assert_eq!(publish.components, []);
+    assert_eq!(publish.policy.unwrap().revision, world.head);
+    assert_eq!(world.fakes.drive_store.refusals_recorded(), []);
+    nothing_offered(&world);
+}
+
+#[test]
+fn declarations_refused_are_recorded_as_one_refusal_of_the_publish() {
+    let world = World::new();
+    judged_at_the_start(&world);
+    world.fakes.policy.fault(
+        PolicyOp::Declarations,
+        Fault::Refused("the components lib and web declare one prefix".into()),
+        Times::UntilHealed,
+    );
+    let publish = world.publish(&world.ask()).unwrap();
+    assert!(
+        matches!(&publish.declarations, Err(SeamError::Refused(_))),
+        "{publish:?}"
+    );
+    assert_eq!(publish.components, []);
+    assert_eq!(publish.policy.unwrap().revision, world.head);
+    let refusals = world.fakes.drive_store.refusals_recorded();
+    assert_eq!(refusals.len(), 1, "{refusals:?}");
+    let refusal = &refusals[0];
+    assert_eq!(refusal.act, Act::Publish);
+    assert_eq!(refusal.branch.as_ref(), Some(&world.main));
+    assert_eq!(refusal.revision.as_ref(), Some(&world.head));
+    assert!(refusal.words.contains("lib and web"), "{refusal:?}");
+    nothing_offered(&world);
+}
+
+// Requirement: The index carries the publisher's layout policy
+
+/// The layout line requiring the host's provenance, written at `at`
+/// alone, where a publish of the head judged at the start reads or does
+/// not read it.
+fn layout_at(world: &World, at: &Revision) {
+    judged_at_the_start(world);
+    layout(world, vec![required(ClaimKind::Acceptance, "gate")], true);
+    world.fakes.policy.require_at(
+        at,
+        Audience::Layout,
+        Required::Layout {
+            claims: vec![required(ClaimKind::Provenance, HOST)],
+            given: false,
+            signers: vec![],
+        },
+    );
+}
+
+#[test]
+fn a_layout_line_that_the_landing_adds_is_not_carried() {
+    let world = World::new();
+    layout_at(&world, &world.head);
+    let published = world.publish_one(&world.ask_for("lib")).unwrap();
+    assert_eq!(layout_policies(&world, &published), []);
+}
+
+#[test]
+fn a_layout_line_of_the_judging_revision_is_carried_naming_the_landed_one() {
+    let world = World::new();
+    layout_at(&world, &world.start);
+    let published = world.publish_one(&world.ask_for("lib")).unwrap();
+    let carried = layout_policies(&world, &published);
+    assert_eq!(carried.len(), 1, "{carried:?}");
+    assert_eq!(carried[0].1.revision, world.head);
+}
+
+// Requirement: An older policy is read without the keys that timber does
+// not know
+
+/// The head's policy holds a key that timber does not know, and its landing
+/// names no judging revision: the policy and the declarations are each
+/// unreadable naming it, and nothing is claimed, offered or recorded.
+#[test]
+fn unknown_key_at_the_head_refuses_the_publish_and_claims_nothing() {
+    let world = World::new();
+    world::misspelled(&world.fakes.policy, &world.head);
+    let publish = world.publish(&world.ask_for("lib")).unwrap();
+    names_aprovers(publish.policy.as_ref().map(drop));
+    names_aprovers(publish.declarations.as_ref().map(drop));
+    assert_eq!(publish.components, []);
+    nothing_offered(&world);
+    assert!(world.fakes.build.calls().is_empty(), "the build was asked");
+    assert!(world.fakes.drive_store.published(None).is_err());
+}
+
+fn names_aprovers(answer: Result<(), &SeamError>) {
+    match answer {
+        Err(SeamError::Unreadable(u)) => {
+            assert!(u.said.as_ref().is_some_and(|s| s.contains("aprovers")))
+        }
+        other => panic!("answered {other:?}, not unreadable"),
+    }
+}
+
+/// The landing that adds such a key is published under its judging
+/// revision, which holds none, and its own policy is answered unreadable
+/// and recorded nowhere
+/// (a-publish-records-its-landings-policy-after-its-root-and-before-its-components).
+#[test]
+fn unknown_key_that_a_landing_adds_stops_its_policy_and_no_component() {
+    let world = World::new();
+    judged_at_the_start(&world);
+    world::misspelled(&world.fakes.policy, &world.head);
+    let publish = world.publish(&world.ask_for("lib")).unwrap();
+    names_aprovers(publish.policy.as_ref().map(drop));
+    assert_eq!(outputs_of(&publish), LIB);
+    assert_eq!(publish.unknown_keys, []);
+    assert_eq!(world.fakes.drive_store.policies_recorded(), []);
+}
+
+/// The head published under a judging revision whose policy holds such a
+/// key, its layout line too: the version carries the line, and the answer
+/// names the key.
+#[test]
+fn unknown_key_at_the_judging_revision_is_left_out_and_named() {
+    let world = World::new();
+    layout_at(&world, &world.start);
+    let keys = world::misspelled(&world.fakes.policy, &world.start);
+    let publish = world.publish(&world.ask_for("lib")).unwrap();
+    assert_eq!(publish.unknown_keys, keys);
+    assert_eq!(publish.policy.as_ref().unwrap().revision, world.head);
+    let [(_, Ok(published))] = &publish.components[..] else {
+        panic!("not one version: {publish:?}")
+    };
+    assert_eq!(layout_policies(&world, published).len(), 1);
+}
+
+/// An older revision whose policy holds such a key is published, and the
+/// answer names the key; a publish of a clean policy names none.
+#[test]
+fn unknown_key_in_an_older_policy_is_named_beside_its_publish() {
+    let world = World::new();
+    let keys = world::misspelled(&world.fakes.policy, &world.head);
+    let mended = world.next("fix: the key");
+    let older = world.publish(&world.ask_for("lib")).unwrap();
+    assert!(
+        matches!(older.components[..], [(_, Ok(Published::Version { .. }))]),
+        "{older:?}"
+    );
+    assert_eq!(older.unknown_keys, keys);
+    let json = serde_json::to_value(&older).unwrap();
+    assert_eq!(json["unknown_keys"][0]["key"], "aprovers", "{json}");
+    assert_eq!(json["unknown_keys"][0]["revision"], world.head.as_str());
+
+    let clean = world
+        .publish(&Ask {
+            revision: mended,
+            ..world.ask_for("lib")
+        })
+        .unwrap();
+    assert_eq!(clean.unknown_keys, []);
+    let json = serde_json::to_value(&clean).unwrap();
+    assert_eq!(json.get("unknown_keys"), None, "{json}");
+}
+
+// Requirement: A repeat publish takes a claim of either form as made
+
+/// `lib` published by a timber that signs in `form`, with the landing's
+/// verdicts on each output's build and a layout line.
+fn published_in(form: Form) -> (World, Published) {
+    signed_in(form, || {
+        let world = World::new();
+        for o in ["lib-pack", "lib-docs"] {
+            let build = world::build_of(o, &world.head);
+            for check in ["test", "lint"] {
+                world.verdict(check, &build, timber_seams::Outcome::Pass, world::LANDING);
+            }
+        }
+        world.tasks_passed(&["lib-pack", "lib-docs"]);
+        world.pushed(&["lib-pack", "lib-docs"]);
+        layout(&world, vec![required(ClaimKind::Provenance, HOST)], false);
+        let published = world.publish_one(&world.ask_for("lib")).unwrap();
+        (world, published)
+    })
+}
+
+/// A version published in either form and published again in the other
+/// carries one link and one layout policy, and the answer names that link.
+#[test]
+fn claim_form_repeat_publish_signs_neither_the_link_nor_the_layout_policy_again() {
+    for (first_as, again_as) in [
+        (Form::Before, Form::Stays),
+        (Form::Stays, Form::Before),
+        (Form::Stays, Form::Stays),
+    ] {
+        let (world, published) = published_in(first_as);
+        let (_, index) = version_of(&published);
+        let held = world.fakes.store.claims_of(index).unwrap();
+        let signs = || {
+            let calls = world.fakes.signer.calls();
+            calls.iter().filter(|c| c.op == SignerOp::Sign).count()
+        };
+        let before = signs();
+
+        let again = signed_in(again_as, || world.publish_one(&world.ask_for("lib"))).unwrap();
+        assert_eq!(signs(), before, "{first_as:?} then {again_as:?}");
+        assert_eq!(world.fakes.store.claims_of(index).unwrap(), held);
+        assert_eq!(layout_policies(&world, &again).len(), 1);
+        let [(envelope, link)] = <[_; 1]>::try_from(links(&world, &again)).unwrap();
+        assert!(!link.verdicts.is_empty(), "the link names no verdict");
+        assert_eq!(answered_link(&again).envelope, envelope.digest());
+        assert_eq!(answered_link(&again), answered_link(&published));
+    }
+}
+
+/// A layout policy that requires other claims is no such policy: the
+/// repeat signs its own.
+#[test]
+fn claim_form_repeat_publish_signs_a_layout_policy_of_other_claims() {
+    for form in Form::ALL {
+        let (world, _) = published_in(form);
+        layout(&world, vec![required(ClaimKind::Review, "desk")], false);
+        let again = world.publish_one(&world.ask_for("lib")).unwrap();
+        assert_eq!(layout_policies(&world, &again).len(), 2, "{form:?}");
+    }
+}
+
+/// The drive's record rebuilt from the store takes a link of either form.
+#[test]
+fn claim_form_repeat_record_takes_a_link_of_each_form() {
+    for form in Form::ALL {
+        let (world, published) = published_in(form);
+        let anew = FakeDriveStore::new();
+        let mut seams = world.fakes.seams();
+        seams.drive_store = Box::new(anew.clone());
+        timber_core::rebuild(
+            &seams,
+            &world.history(),
+            &timber_core::RebuildAsk {
+                branch: world.main.clone(),
+                revision: world.head.clone(),
+                store: world::store(),
+            },
+        )
+        .unwrap();
+        let [(envelope, _)] = <[_; 1]>::try_from(links(&world, &published)).unwrap();
+        let recorded = anew.published(Some(&ComponentName::new("lib"))).unwrap();
+        let version = recorded.last().expect("the version is recorded");
+        assert_eq!(version.link.as_ref(), Some(&envelope), "{form:?}");
+    }
 }

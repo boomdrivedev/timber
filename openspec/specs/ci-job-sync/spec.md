@@ -203,7 +203,7 @@ gate task SHALL run it (`no-gate-check-needs-a-persons-sign-in`).
 
 #### Scenario: A push on staging
 
-- **WHEN** `moon run cli:sign-in-registry` runs naming a repository registered with a staging drive whose account names `ghcr.io/acme-inc`, the drive's path `shop`
+- **WHEN** `moon run command:sign-in-registry` runs naming a repository registered with a staging drive whose account names `ghcr.io/acme-inc`, the drive's path `shop`
 - **THEN** the push's run concludes success; the publish's answer names the store `registry ghcr.io/acme-inc/shop` and a version's index; `ghcr.io/acme-inc/shop/<owner>/<name>` serves that index; and a commit that removes the files the test added is pushed
 
 #### Scenario: A sign-in that names another registry
@@ -223,7 +223,7 @@ naming each that is missing, and where the repository sets no
 
 #### Scenario: Run without the settings
 
-- **WHEN** `moon run cli:sign-in-registry` runs with none of the three settings
+- **WHEN** `moon run command:sign-in-registry` runs with none of the three settings
 - **THEN** it fails naming `TIMBER_TOOLS_SIGN_IN_REPOSITORY`, `TIMBER_TOOLS_SIGN_IN_REGISTRY` and `TIMBER_TOOLS_SIGN_IN_TOKEN`, and nothing reaches GitHub
 
 #### Scenario: A repository with no drive
@@ -243,7 +243,7 @@ task SHALL run it (`no-gate-check-needs-a-persons-sign-in`).
 
 #### Scenario: A push to the hosted registry on staging
 
-- **WHEN** `moon run cli:sign-in-hosted-registry` runs naming a repository registered with a staging drive whose sign-in names `registry.codecorral.dev/acme` and the path `shop`, hosted
+- **WHEN** `moon run command:sign-in-hosted-registry` runs naming a repository registered with a staging drive whose sign-in names `registry.codecorral.dev/acme` and the path `shop`, hosted
 - **THEN** the push's run concludes success, the publish's answer names the store `registry registry.codecorral.dev/acme/shop` and a version's index, and a commit that removes the files the test added is pushed
 
 #### Scenario: A publish that lands elsewhere
@@ -263,7 +263,7 @@ repository sets no `TIMBER_DRIVE`, naming it.
 
 #### Scenario: Run without the hosted settings
 
-- **WHEN** `moon run cli:sign-in-hosted-registry` runs with none of the three settings
+- **WHEN** `moon run command:sign-in-hosted-registry` runs with none of the three settings
 - **THEN** it fails naming `TIMBER_TOOLS_HOSTED_REPOSITORY`, `TIMBER_TOOLS_HOSTED_REGISTRY` and `TIMBER_TOOLS_HOSTED_TOKEN`, and nothing reaches GitHub
 
 #### Scenario: A hosted repository with no drive

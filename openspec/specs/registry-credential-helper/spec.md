@@ -68,7 +68,7 @@ answer, and SHALL print no credential.
 `docker-credential-timber store` and `erase` SHALL read their input,
 write nothing and exit 1, saying that the helper keeps no credential.
 `list` SHALL print `{}` and exit 0. `version` and `--version` SHALL
-print `docker-credential-timber` and the revision line that
+print `docker-credential-timber` and the version, tree and build that
 `timber --version` prints. Any other verb SHALL exit 1 naming the verbs
 it takes.
 
@@ -77,20 +77,20 @@ it takes.
 - **WHEN** `docker-credential-timber store` runs with a username and secret on its standard input
 - **THEN** it exits 1 saying it keeps no credential, and no file is written
 
-#### Scenario: The helper's revision
+#### Scenario: The helper's version
 
 - **WHEN** `docker-credential-timber version` runs
-- **THEN** it prints `docker-credential-timber revision ` and the revision `timber --version` names, and exits 0
+- **THEN** it prints `docker-credential-timber ` and the words that follow `timber ` in `timber --version`, the tree id and the build among them, and exits 0
 
 ### Requirement: The helper ships beside timber
 
 Each release archive and the flake's `default` package SHALL hold
 `docker-credential-timber` beside `timber`, built from the same
-revision, so that a Docker configuration whose `credHelpers` names
+files, so that a Docker configuration whose `credHelpers` names
 `timber` for a registry's host finds it on the path that holds
 `timber`.
 
 #### Scenario: The flake's package
 
 - **WHEN** the flake's `default` package is built
-- **THEN** its `bin/` holds `timber` and `docker-credential-timber`, and each names the same revision
+- **THEN** its `bin/` holds `timber` and `docker-credential-timber`, and each names the same tree

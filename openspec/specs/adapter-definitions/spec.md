@@ -48,8 +48,8 @@ through a shell.
 
 `settings` SHALL map each setting's name to a table holding at most
 `type` and `default`, a value of the setting's type. A setting with no
-default SHALL be required. A string default MAY name `{{component}}` and
-`{{installation}}`. A setting named `credentials` or `credential`, one
+default SHALL be required. A default of a string or an output MAY name
+`{{component}}` and `{{installation}}`. A setting named `credentials` or `credential`, one
 whose table holds any other key, or a default of another type SHALL make
 the definition unreadable naming it.
 
@@ -67,6 +67,11 @@ the definition unreadable naming it.
 
 - **WHEN** a definition names `settings.draft = { type = "boolean", default = "no" }`
 - **THEN** the definition is unreadable naming `settings.draft`
+
+#### Scenario: An output's default from the component
+
+- **WHEN** a definition names `settings.archive = { type = "output", default = "{{component}}.tar.gz" }`, and an installation of the component `site` gives no `archive`
+- **THEN** the setting `archive` names the output `site.tar.gz`
 
 ### Requirement: An installation's target table gives the definition's settings and no other
 
@@ -155,45 +160,27 @@ text (89, 91).
 ### Requirement: The definition says how its credentials are handed
 
 `credentials` SHALL be `path` or `value`. With it, an installation's
-`credentials` SHALL map variables to credential names of the host's
-`[credentials]`, or, where the definition names `credential`, the
-installation's `credential` SHALL name one. `path` hands each file's
-path in its variable, which timber never opens. `value` hands the file's
-text, with trailing whitespace trimmed, read at the moment of use (118,
-`timber-keeps-no-credential`).
+`credentials` SHALL map variables to SecretSpec names, or, where the
+definition names `credential`, the installation's `credential` SHALL
+name one (`installation-credentials`). `path` hands the path of a file
+in memory that holds the credential alone, gone when the operation ends.
+`value` hands the text, its trailing whitespace trimmed. Each SHALL
+reach the operation's own runs alone (`timber-keeps-no-credential`).
 
 #### Scenario: A credential by its path
 
-- **WHEN** a definition names `credentials = "path"`, an installation names `credentials = { AWS_SHARED_CREDENTIALS_FILE = "network-staging" }`, and the host's `[credentials]` maps `network-staging` to a file
-- **THEN** each run is given `AWS_SHARED_CREDENTIALS_FILE` set to that file's path, and timber does not open the file
+- **WHEN** a definition names `credentials = "path"`, an installation names `credentials = { AWS_SHARED_CREDENTIALS_FILE = "NETWORK_STAGING" }`, and the installation's store holds `NETWORK_STAGING`
+- **THEN** each run is given `AWS_SHARED_CREDENTIALS_FILE` set to the path of a file that holds the credential byte for byte and is on no disk, and no file is at that path once the operation ends
 
 #### Scenario: A credential by its value
 
-- **WHEN** a definition names `credentials = "value"`, an installation names `credentials = { CLOUDFLARE_API_TOKEN = "cf-production" }`, and the file `cf-production` names holds the token and a newline
+- **WHEN** a definition names `credentials = "value"`, an installation names `credentials = { CLOUDFLARE_API_TOKEN = "CF_PRODUCTION" }`, and the store holds the token and a newline
 - **THEN** each run of the operation is given `CLOUDFLARE_API_TOKEN` set to the token without the newline, and the token is in no argument and no answer
 
 #### Scenario: Credentials an adapter does not take
 
 - **WHEN** a definition names no `credentials`, and an installation's table names `credentials`
 - **THEN** desired, current and apply answer unreadable naming the installation and `credentials`
-
-### Requirement: A credential the host cannot give stops the operation
-
-A credential name the host's `[credentials]` lacks SHALL answer the
-operation unreadable naming it and the bindings file. Under `value`, a
-file that cannot be read SHALL answer unreadable naming the credential
-and the path with the system's words, and a file of whitespace alone
-SHALL answer unreadable naming the credential. No program SHALL be run.
-
-#### Scenario: A credential the host does not name
-
-- **WHEN** an installation names `credentials = { CLOUDFLARE_API_TOKEN = "cf-production" }`, and the host's `[credentials]` names no `cf-production`
-- **THEN** apply answers unreadable naming `cf-production` and the bindings file, and no program is run
-
-#### Scenario: An empty credential
-
-- **WHEN** a definition hands credentials by value, and the file a credential names holds only a newline
-- **THEN** apply answers unreadable naming the credential, and no program is run
 
 ### Requirement: A credential's variable is the installation's own
 
@@ -204,13 +191,14 @@ unreadable, naming the installation and the variable.
 
 #### Scenario: A credential in PATH
 
-- **WHEN** an installation names `credentials = { PATH = "cf-production" }`
+- **WHEN** an installation names `credentials = { PATH = "CF_PRODUCTION" }`
 - **THEN** apply answers unreadable naming the installation and `PATH`, and no program is run
 
 ### Requirement: A run sees the host's variables less those the definition drops
 
 Each run SHALL see the host's variables but those `drop` names, each a
-variable's name or a prefix ending `*`; then the definition's `env`; then
+variable's name or a prefix ending `*`, and those named as a credential
+of the installation; then the definition's `env`; then
 the credentials; then, for an apply's run, `TIMBER_INDEX`,
 `TIMBER_VERSION`, `TIMBER_TAG`, `TIMBER_FILES` and `TIMBER_AT`, set to
 the values of their placeholders (118, `timber-keeps-no-credential`).
@@ -224,6 +212,11 @@ the values of their placeholders (118, `timber-keeps-no-credential`).
 
 - **WHEN** the version `1.2.0` of the component `web`, at index `i2`, is applied
 - **THEN** each run of the apply sees `TIMBER_INDEX` `i2`, `TIMBER_VERSION` `1.2.0` and `TIMBER_TAG` `web-v1.2.0`, and no run of the read sees any of them
+
+#### Scenario: A credential of the job's own variables
+
+- **WHEN** a job's own variables hold `CF_PRODUCTION`, and the installation names `credentials = { CLOUDFLARE_API_TOKEN = "CF_PRODUCTION" }`
+- **THEN** each run sees `CLOUDFLARE_API_TOKEN` and no `CF_PRODUCTION`
 
 ### Requirement: A run's folder is the checkout's
 
@@ -410,13 +403,13 @@ stands SHALL be taken whole; no key SHALL be taken from another
 - **WHEN** timber ships `nix_cache`, and the host's bindings file defines `[adapters.nix_cache]` with an apply of its own
 - **THEN** an apply of an installation naming `nix_cache` runs the host's apply alone
 
-### Requirement: A setting's type is a string, a boolean or a list of outputs
+### Requirement: A setting's type is a string, a boolean, an output or a list of outputs
 
 A setting's `type` SHALL be `string`, where it is not written,
-`boolean` or `outputs`; any other SHALL make the definition unreadable
-naming the setting. A placeholder SHALL name a string setting alone, and
-one that names a setting of another type SHALL make the definition
-unreadable naming the placeholder.
+`boolean`, `output` or `outputs`; any other SHALL make the definition
+unreadable naming the setting. A placeholder SHALL name a string setting
+or an output setting, and one that names a setting of another type SHALL
+make the definition unreadable naming the placeholder.
 
 #### Scenario: A type the reader does not know
 
@@ -427,6 +420,11 @@ unreadable naming the placeholder.
 
 - **WHEN** a definition names `settings.draft = { type = "boolean", default = false }` and an apply naming `{{draft}}`
 - **THEN** the definition is unreadable naming `{{draft}}`
+
+#### Scenario: A placeholder of an output
+
+- **WHEN** a definition names `settings.archive = { type = "output" }` and an apply `["tar", "-xzf", "{{files}}/{{archive}}"]`, and an installation gives `archive = "site.tar.gz"`
+- **THEN** `tar` is given `-xzf` and the path of `site.tar.gz` in the folder of the version's files
 
 ### Requirement: A boolean setting is true or false
 
@@ -471,31 +469,37 @@ setting and the name at fault, and no program SHALL be run.
 ### Requirement: An apply refuses an output the version holds no file of
 
 Before its first run, an apply SHALL be refused, naming the output and
-the version, where an `outputs` setting names an output of which the
-version's index holds no file artifact, and no program SHALL be run (42).
+the version, where an `output` or an `outputs` setting names an output of
+which the version's index holds no file artifact, and no program SHALL be
+run (42).
 
 #### Scenario: An output the version does not carry
 
 - **WHEN** an installation gives `assets = ["flume-x86_64-linux.tar.gz"]`, and the index of the version applied holds no file artifact of that output
 - **THEN** apply is refused naming `flume-x86_64-linux.tar.gz` and the version, and no program is run
 
+#### Scenario: One output the version does not carry
+
+- **WHEN** a setting `archive` of the type `output` is `site.tar.gz`, and the index of the version applied holds no file artifact of that output
+- **THEN** apply is refused naming `site.tar.gz` and the version, and no program is run
+
 ### Requirement: A definition may name its one credential's variable
 
 A definition that names `credentials` MAY name `credential`, the
 variable its one credential is handed in. Its installations SHALL then
-name `credential`, a host credential's name, non-empty, with no
-whitespace, and no `credentials`. A `credential` that is `PATH`, `HOME`
+name
+`credential`, a SecretSpec name, and no `credentials`. A `credential` that is `PATH`, `HOME`
 or `TMPDIR`, one `env` sets, or one beginning `TIMBER_` SHALL make the
 definition unreadable naming it.
 
 #### Scenario: A token in the definition's variable
 
-- **WHEN** a definition names `credentials = "value"` and `credential = "GH_TOKEN"`, an installation names `credential = "flume-releases"`, and the file `flume-releases` names holds `ghp_abc`
+- **WHEN** a definition names `credentials = "value"` and `credential = "GH_TOKEN"`, an installation names `credential = "FLUME_RELEASES"`, and the store holds `ghp_abc` for it
 - **THEN** each run is given `GH_TOKEN` set to `ghp_abc`, and no argument holds `ghp_abc`
 
 #### Scenario: Credentials where the definition names the variable
 
-- **WHEN** that definition's installation names `credentials = { GH_TOKEN = "flume-releases" }`
+- **WHEN** that definition's installation names `credentials = { GH_TOKEN = "FLUME_RELEASES" }`
 - **THEN** desired, current and apply answer unreadable naming the installation and `credentials`
 
 #### Scenario: A credential's name with whitespace
@@ -611,3 +615,34 @@ answer the head, once the table is read, and no program SHALL be run
 
 - **WHEN** desired is asked of an installation naming `github_release`, with a head that answers `i2`
 - **THEN** it answers `i2`, and no program is run
+
+### Requirement: A file in memory that cannot be made stops the operation
+
+Under `path`, where the host cannot hold the credential's file in
+memory, the operation SHALL answer unreadable naming the credential,
+with the system's words. No program SHALL be run, and the credential
+SHALL be written to no disk in its place.
+
+#### Scenario: No memory for the file
+
+- **WHEN** a definition hands credentials by path, and the host refuses the file in memory
+- **THEN** apply answers unreadable naming the credential with the host's words, no program is run, and no file on a disk holds the credential
+
+### Requirement: An output setting names one output every system keeps by its name
+
+An installation SHALL give an `output` setting as the name of one output,
+letters, digits, `.`, `-` and `_`, neither beginning nor ending with `.`,
+the form an `outputs` setting gives each of its names. Any other value,
+or a default that fills to one, SHALL answer desired, current and apply
+unreadable, naming the installation, the setting and the name at fault,
+and no program SHALL be run.
+
+#### Scenario: A name with a slash
+
+- **WHEN** a definition names `settings.archive = { type = "output" }`, and an installation gives `archive = "dist/site.tar.gz"`
+- **THEN** apply answers unreadable naming the installation, `archive` and `dist/site.tar.gz`, and no program is run
+
+#### Scenario: A list in place of a name
+
+- **WHEN** an installation gives `archive = ["site.tar.gz"]`
+- **THEN** apply answers unreadable naming the installation and `archive`, and no program is run
