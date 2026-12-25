@@ -35,6 +35,7 @@
 //! (every-surface-renders-the-one-cores-answer).
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use timber_seams::{
     sign_in_variable, ActionCommit, AppliedBy, Branch, BranchPattern, ChannelPattern,
     ComponentName, CredentialName, DeclaredInstallation, Installation, InstallationName,
@@ -225,6 +226,29 @@ pub(crate) fn takes_the_job_token(table: &TargetTable, applied_by: Option<&Appli
     table.profile.as_str() == GITHUB_RELEASE && in_github_actions(applied_by)
 }
 
+/// The credential of a GitHub release in a job whose table names none: the
+/// job's own token, by timber's name
+/// (a-repository-turns-on-named-integrations-each-an-adapter-that-tells-a-tool-of-its-versions-and-deploys).
+const JOB_TOKEN: &str = "TIMBER_GITHUB_TOKEN";
+
+/// The settings that the target `table` names is handed, as written, and
+/// where its credentials are the job's own token
+/// ([`takes_the_job_token`]), with [`JOB_TOKEN`] for a `credential` that it
+/// does not name. A repository's own definition of `github_release` reads
+/// its own settings, so a table of it is handed as written.
+pub(crate) fn settings_of(table: &TargetTable, applied_by: Option<&AppliedBy>) -> Value {
+    let mut settings = table.settings.clone();
+    if table.definition.is_some() || !takes_the_job_token(table, applied_by) {
+        return settings;
+    }
+    if let Some(named) = settings.as_object_mut() {
+        if !named.contains_key("credential") && !named.contains_key("credentials") {
+            named.insert("credential".into(), JOB_TOKEN.into());
+        }
+    }
+    settings
+}
+
 /// The credentials that `declared`'s target answers for it, the target
 /// found as an apply finds it, each the job's own token or a key as
 /// [`takes_the_job_token`] says. None where it names no target.
@@ -241,7 +265,7 @@ pub(crate) fn credentials_of(
         name: declared.name,
         channel: declared.channel,
         waits: declared.waits,
-        settings: table.settings,
+        settings: settings_of(&table, declared.applied_by.as_ref()),
     };
     let mut credentials = found.target().credentials(&installation)?;
     credentials.sort();

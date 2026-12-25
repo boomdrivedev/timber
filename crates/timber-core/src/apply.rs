@@ -69,7 +69,7 @@ use timber_seams::{
 };
 use timber_verify::checking::Versions;
 
-use crate::actions::takes_the_job_token;
+use crate::actions::{settings_of, takes_the_job_token};
 use crate::check::{self, promotion_of, Chained, Subject};
 use crate::counted::{self, Waits};
 use crate::output_settings::{self, Revisions};
@@ -333,7 +333,7 @@ fn applying(
         name: declared_installation.name,
         channel: declared_installation.channel,
         waits: declared_installation.waits,
-        settings: table.settings.clone(),
+        settings: settings_of(&table, applied_by.as_ref()),
     };
 
     // 3: the chain's head, the target asked nothing where there is

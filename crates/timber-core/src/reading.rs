@@ -23,7 +23,7 @@ use timber_seams::{
     Secrets, Source, Target, TargetProfile, TargetTable,
 };
 
-use crate::actions::takes_the_job_token;
+use crate::actions::{settings_of, takes_the_job_token};
 use crate::{place, BOUND};
 
 /// What a policy states of each part an apply reads, each the policy
@@ -304,7 +304,7 @@ fn target<'a>(
         name: declared.name.clone(),
         channel: declared.channel.clone(),
         waits: declared.waits,
-        settings: table.settings.clone(),
+        settings: settings_of(table, declared.applied_by.as_ref()),
     })?;
     Ok(Some(Found {
         target,

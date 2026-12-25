@@ -45,6 +45,7 @@ pub struct TargetState {
     reads: Option<BTreeSet<String>>,
     outputs: BTreeMap<String, bool>,
     credentials: BTreeMap<InstallationName, BTreeSet<CredentialName>>,
+    credential_in: Option<String>,
     now: String,
     handed: BTreeMap<CredentialName, Secret>,
 }
@@ -71,6 +72,7 @@ impl FakeTarget {
                 reads: None,
                 outputs: BTreeMap::new(),
                 credentials: BTreeMap::new(),
+                credential_in: None,
                 now: "2026-01-01T00:00:00Z".into(),
                 handed: BTreeMap::new(),
             },
@@ -109,6 +111,13 @@ impl FakeTarget {
     /// answers what the settings it is handed name.
     pub fn names_outputs(&self, key: impl Into<String>, required: bool) {
         self.state().outputs.insert(key.into(), required);
+    }
+
+    /// From now each installation's one credential is the one that its
+    /// setting `key` names, and an installation that names none is
+    /// unreadable naming `key`, whatever [`FakeTarget::credentials`] set.
+    pub fn names_credential_in(&self, key: impl Into<String>) {
+        self.state().credential_in = Some(key.into());
     }
 
     /// An apply from now converges at `when`, an RFC 3339 time.
@@ -295,14 +304,27 @@ impl Target for FakeTarget {
         })
     }
 
-    /// The names the test set for the installation, each once, in order
-    /// by name, after the settings check the other operations make; none
+    /// The name in the setting a test said holds one, or the names the test
+    /// set for the installation, each once, in order by name, after the settings check the other operations make; none
     /// where it set none.
     fn credentials(&self, installation: &Installation) -> SeamResult<Vec<CredentialName>> {
         let given = json!({ "installation": installation });
         let what = format!("the credentials of {}", installation.name);
         self.ask(TargetOp::Credentials, given, what, |s, source| {
             s.settings(installation, source)?;
+            if let Some(key) = &s.credential_in {
+                let named = installation.settings.get(key).and_then(Value::as_str);
+                return named
+                    .and_then(|name| CredentialName::of(name).ok())
+                    .map(|name| vec![name])
+                    .ok_or_else(|| {
+                        SeamError::unreadable(
+                            source,
+                            format!("setting {key} of {}", installation.name),
+                            Some(format!("the fake target requires {key}")),
+                        )
+                    });
+            }
             Ok(s.credentials
                 .get(&installation.name)
                 .map(|names| names.iter().cloned().collect())

@@ -630,7 +630,7 @@ const GITHUB_RELEASE: &str = "github_release";
 /// names `TIMBER_RELEASES`.
 fn github_release() -> World {
     let mut world = World::new();
-    let settings = json!({ "credential": "TIMBER_RELEASES", "assets": [] });
+    let settings = json!({ "credential": "TIMBER_RELEASES", "files": [] });
     installed(
         &world,
         installation(Some("timber"), "github", GITHUB_RELEASE, settings, in_ci()),
@@ -686,6 +686,99 @@ fn actions_a_github_releases_credential_changes_the_file() {
     assert_eq!(variables(&cached), ADDRESS);
     assert_ne!(released, cached);
     assert_eq!(released, text(&github_release()));
+}
+
+// Requirement: A release in a job that names no credential takes the job's
+// token by timber's name
+
+/// The job's token by timber's name.
+const TOKEN: &str = "TIMBER_GITHUB_TOKEN";
+
+/// `cli`'s and `web`'s `github`, whose GitHub releases hold `cli` and `web`,
+/// run by `by`, on a target that reads the credential of its settings.
+fn releases(cli: Value, web: Value, by: Option<AppliedBy>) -> World {
+    let mut world = World::new();
+    for (component, settings) in [("cli", cli), ("web", web)] {
+        let declared = installation(
+            Some(component),
+            "github",
+            GITHUB_RELEASE,
+            settings,
+            by.clone(),
+        );
+        installed(&world, declared);
+    }
+    let target = world.fakes.target(&TargetProfile::new(GITHUB_RELEASE));
+    target.names_credential_in("credential");
+    world
+}
+
+/// Each installation of the workflow, with its keys and its job's tokens.
+fn named(workflow: &ActionsWorkflow) -> Vec<(String, Vec<String>, Vec<String>)> {
+    let names = |of: &[CredentialName]| of.iter().map(ToString::to_string).collect();
+    workflow
+        .installations
+        .iter()
+        .map(|i| {
+            let component = i.component.as_ref().unwrap();
+            let name = format!("{component}/{}", i.name);
+            (name, names(&i.credentials), names(&i.job_token))
+        })
+        .collect()
+}
+
+/// One line for each release that names none, and each is named.
+#[test]
+fn release_token_is_set_once_for_each_release_that_names_none() {
+    let world = releases(json!({ "files": [] }), json!({}), in_ci());
+    let workflow = asked(&world).unwrap();
+    let line = format!("      {TOKEN}: ${{{{ github.token }}}}");
+    assert_eq!(variables(&workflow.text), [ADDRESS[0], &line]);
+    let github = |component: &str| (format!("{component}/github"), vec![], vec![TOKEN.into()]);
+    assert_eq!(named(&workflow), [github("cli"), github("web")]);
+}
+
+#[test]
+fn release_token_leaves_a_credential_that_the_table_names() {
+    let world = releases(
+        json!({ "credential": "CLI_RELEASES" }),
+        json!({ "credential": "WEB_RELEASES" }),
+        in_ci(),
+    );
+    let workflow = asked(&world).unwrap();
+    assert!(!workflow.text.contains(TOKEN), "{}", workflow.text);
+    let tokens: Vec<_> = named(&workflow).into_iter().map(|i| i.2).collect();
+    assert_eq!(tokens, [["CLI_RELEASES"], ["WEB_RELEASES"]]);
+}
+
+/// A release that a kind runs has no job, so no line of the workflow is
+/// its.
+#[test]
+fn release_token_is_none_of_a_release_that_a_kind_runs() {
+    let kind = Some(AppliedBy::Kind("timber/apply".into()));
+    let world = releases(json!({}), json!({}), kind);
+    let workflow = asked(&world).unwrap();
+    assert!(workflow.installations.is_empty());
+    assert_eq!(variables(&workflow.text), ADDRESS);
+}
+
+/// The repository's own `github_release` reads its own settings, so its
+/// table is handed as written.
+#[test]
+fn release_token_leaves_the_repositorys_own_definition() {
+    let mut world = World::new();
+    let mut declared = installation(Some("cli"), "github", GITHUB_RELEASE, json!({}), in_ci());
+    let table = declared.target.as_mut().unwrap();
+    table.definition = Some(json!({ "apply": [["tool"]] }));
+    installed(&world, declared);
+    let target = naming(&mut world, "ours", "github", &[]);
+    let name = TargetProfile::new(GITHUB_RELEASE);
+    world.fakes.adapters.makes(&name, &target);
+    let workflow = asked(&world).unwrap();
+    assert_eq!(variables(&workflow.text), ADDRESS);
+    let handed = target.calls();
+    assert_eq!(handed.len(), 1, "{handed:?}");
+    assert_eq!(handed[0].given["installation"]["settings"], json!({}));
 }
 
 // Requirement: Two installations applied in CI of one name are refused

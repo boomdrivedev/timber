@@ -13,12 +13,12 @@ use timber_fakes::{
     Times,
 };
 use timber_seams::{
-    channel_name, AgentRules, Approvers, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim,
-    ClaimKind, ComponentName, CredentialName, DeclaredInstallation, Digest, DriveStore, Envelope,
-    Given, Head, Installation, InstallationName, MemberId, NamedSigner, Outcome, OutputName,
-    OutputSetting, Report, Required, RequiredClaim, Revision, Root, Running, Seam, SeamError,
-    SeamResult, Seams, Secrets, Signer, SignerId, Store, Target, TargetProfile, TargetTable,
-    Verified, Version, Why,
+    channel_name, AgentRules, AppliedBy, Approvers, AskedOf, Audience, Branch, ChannelId,
+    ChannelName, Claim, ClaimKind, ComponentName, CredentialName, DeclaredInstallation, Digest,
+    DriveStore, Envelope, Given, Head, Installation, InstallationName, MemberId, NamedSigner,
+    Outcome, OutputName, OutputSetting, Report, Required, RequiredClaim, Revision, Root, Running,
+    Seam, SeamError, SeamResult, Seams, Secrets, Signer, SignerId, Store, Target, TargetProfile,
+    TargetTable, Verified, Version, Why,
 };
 
 /// The identity the host signs promotions and its reports as, which the
@@ -2027,7 +2027,7 @@ fn the_drive_store_is_let_go_while_the_target_applies_and_the_report_recorded_af
 /// apply runs, after desired answered the head and before current.
 mod place {
     use timber_fakes::{Fake, KeptOp, PolicyOp};
-    use timber_seams::{AppliedBy, Place};
+    use timber_seams::Place;
 
     use super::*;
 
@@ -2724,9 +2724,104 @@ fn head_settings_where_the_judging_revision_holds_no_policy() {
 #[test]
 fn head_settings_for_a_required_key_the_judged_table_lacks() {
     let Applying { world, target, .. } =
-        judged_with(at_the_head(), Some(json!({ "assets": ["lib-pack"] })));
+        judged_with(at_the_head(), Some(json!({ "docs": ["lib-pack"] })));
     assert!(applied(&world).unwrap().applied);
     assert_eq!(handed_settings(&target), at_the_head());
+}
+
+// Requirement: A release in a job that names no credential takes the job's
+// token by timber's name
+
+/// The job's token by timber's name.
+const TOKEN: &str = "TIMBER_GITHUB_TOKEN";
+
+/// `cache` as a GitHub release that `by` runs and whose table names no
+/// credential, the policy naming no `[secrets]`, and `held` what a read of
+/// a credential finds.
+fn release_with_no_credential(by: AppliedBy, held: &[&str]) -> Applying {
+    let profile = TargetProfile::new("github_release");
+    let mut it = applying();
+    let mut declared = cache_of(json!({ "files": ["lib-pack"] }));
+    declared.target.as_mut().unwrap().profile = profile.clone();
+    declared.applied_by = Some(by);
+    it.world.fakes.policy.declares_at(&it.world.head, declared);
+    it.target = it.world.fakes.target(&profile);
+    let running = Running {
+        digest: it.first.clone(),
+        converged_at: "2026-01-01T00:00:00Z".into(),
+    };
+    it.target.runs(&cache(), running);
+    it.target.at(CONVERGED);
+    credentialed(&it.world, &it.target, &[], held);
+    it.target.names_credential_in("credential");
+    it
+}
+
+fn github_actions() -> AppliedBy {
+    AppliedBy::Ci("github-actions".into())
+}
+
+/// In a job, with no `[secrets]`: each operation is handed the token, no
+/// place is asked, and the report names no credential.
+#[test]
+fn release_token_is_the_jobs_where_the_table_names_none() {
+    let it = release_with_no_credential(github_actions(), &[TOKEN]);
+    assert!(applied(&it.world).unwrap().applied);
+    let handed: Vec<String> = it.target.handed().keys().map(ToString::to_string).collect();
+    assert_eq!(handed, [TOKEN]);
+    let reads = it.world.fakes.credentials.reads();
+    assert_eq!(reads.len(), 1, "{reads:?}");
+    assert_eq!(reads[0].place, None);
+    let body = &signed(&it.world)[0]["body"];
+    assert!(body.get("credentials").is_none(), "{body}");
+}
+
+/// By hand no job holds it: refused naming it, and nothing is applied.
+#[test]
+fn release_token_outside_a_job_is_unreadable_naming_it() {
+    let it = release_with_no_credential(github_actions(), &[]);
+    let Err(SeamError::Unreadable(u)) = applied(&it.world) else {
+        panic!("it was not unreadable")
+    };
+    assert!(u.what.contains(TOKEN), "{u:?}");
+    assert_eq!(ops(&it.target), [TargetOp::Desired]);
+    assert!(signed(&it.world).is_empty());
+}
+
+/// A kind's host has no such token, so the table names its own.
+#[test]
+fn release_token_is_none_where_a_kind_runs_the_release() {
+    let it = release_with_no_credential(AppliedBy::Kind("timber/apply".into()), &[TOKEN]);
+    let Err(SeamError::Unreadable(u)) = applied(&it.world) else {
+        panic!("it was not unreadable")
+    };
+    assert!(u.what.contains("credential of cache"), "{u:?}");
+    assert!(ops(&it.target).is_empty(), "{:?}", ops(&it.target));
+}
+
+// Requirement: Integrations are read at the landed head, and a release's
+// files at the judging revision
+
+/// `files` as `github_release` reads it, a setting that a table may leave
+/// out, at the head `head` and at the judging revision `judged`.
+fn release_files(head: Value, judged: Value) -> Value {
+    let Applying { world, target, .. } = judged_with(head, Some(judged));
+    target.names_outputs("files", false);
+    assert!(applied(&world).unwrap().applied);
+    handed_settings(&target)
+}
+
+#[test]
+fn release_files_are_the_judging_revisions() {
+    assert_eq!(
+        release_files(at_the_head(), json!({ "files": ["lib-pack"] })),
+        json!({ "files": ["lib-pack"] })
+    );
+}
+
+#[test]
+fn release_files_are_none_where_the_judging_revision_names_none() {
+    assert_eq!(release_files(at_the_head(), json!({})), json!({}));
 }
 
 // Requirement: Output settings that cannot be read stop the apply
