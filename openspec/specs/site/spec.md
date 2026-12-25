@@ -7,17 +7,41 @@ timber's site, built from `site/`, published by timber as the component `site` a
 
 ### Requirement: The site is served at the root of timber.dev
 
-The site SHALL be built for the root of `https://timber.dev`, under no base path. Each page's canonical address SHALL begin `https://timber.dev/`. Each link and asset of the site's own SHALL begin `/` and never `/timber/`, and every internal link SHALL name a page the build wrote. No page SHALL name the site's old address, `boomdrivedev.github.io/timber`.
+The site SHALL be built for the root of `https://timber.dev`, under no base path. Each page's canonical address SHALL begin `https://timber.dev/`. Each link and asset of the site's own SHALL begin `/` and never `/timber/`, and every internal link SHALL name a page the build wrote.
 
 #### Scenario: Every page at the root
 
 - **WHEN** `site:test` reads every page that `site:build` wrote
-- **THEN** each page's canonical link begins `https://timber.dev/`, no `href` or `src` of the site's own begins `/timber/`, and no page holds `boomdrivedev.github.io/timber`
+- **THEN** each page's canonical link begins `https://timber.dev/`, and no `href` or `src` of the site's own begins `/timber/`
 
 #### Scenario: Every internal link names a page
 
 - **WHEN** `site:build` runs
 - **THEN** it ends with no error, and its check of links finds every internal link of every page at a page it wrote
+
+### Requirement: No page and no README links to an old address
+
+No page of the site and no README of the repository SHALL name an address
+at `boomdrivedev.github.io` or `agentplot.github.io`
+(`a-family-site-links-another-only-at-site-themes-address-for-it@566502be506b`).
+The type of a claim that timber or sluice signs, such as
+`https://agentplot.github.io/sluice/run/v1`, is a name: a page or a README
+MAY hold it, and no page SHALL link to it.
+
+#### Scenario: The built pages and the READMEs
+
+- **WHEN** `site:test` reads every page that `site:build` wrote and each README that git tracks
+- **THEN** none names an address at either host but a claim's type
+
+#### Scenario: A new link to an old address
+
+- **WHEN** `site:test` runs its check on a page that links to `https://agentplot.github.io/sluice/`
+- **THEN** the check finds a fault of the kind `address`, naming the page and the address
+
+#### Scenario: A claim's type
+
+- **WHEN** `site:test` runs its check on a page whose code holds `https://agentplot.github.io/timber/claim/policy_change/v1`, and on one that links to it
+- **THEN** the first has no fault, and the second a fault of the kind `address`
 
 ### Requirement: The custom domains are the Worker's, named in the site's Wrangler configuration
 
@@ -88,7 +112,7 @@ No page SHALL hold a price, a plan of the cloud's, or a limit of a plan. The sit
 
 ### Requirement: The site's check is a task of its own
 
-The site's moon project SHALL hold the task `test`, tagged `check-fast` alone, which depends on `site:build` and runs the site's tests of its built pages. Its inputs SHALL name its tests and every input of `site:build` (`one-task-per-check`, `a-test-tasks-key-changes-only-with-what-its-tests-read`).
+The site's moon project SHALL hold the task `test`, tagged `check-fast` alone, which depends on `site:build` and runs the site's tests of its built pages. Its inputs SHALL name its tests, every input of `site:build` and each README (`one-task-per-check`, `a-test-tasks-key-changes-only-with-what-its-tests-read`).
 
 #### Scenario: The task and its layer
 

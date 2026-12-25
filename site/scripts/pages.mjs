@@ -5,7 +5,7 @@
 // - names: the page of the stores whose tables lack a name that timber
 //   writes in a registry, or hold one that it does not write;
 // - address: a canonical link outside https://timber.dev/, an href or src
-//   under /timber/, or the site's old address;
+//   under /timber/, or an address of the family's old sites at github.io;
 // - header: a header without Pricing, then Sign up, at the cloud's addresses.
 //   A page that only sends its reader on at once to another page of the site
 //   needs none: nobody stays on it, and the page it leads to has the header;
@@ -35,7 +35,17 @@ import { readFileSync } from "node:fs";
 import { boomdriveSignUp, download, pricing, signUp } from "../src/app.ts";
 
 const root = "https://timber.dev/";
-const old = /boomdrivedev\.github\.io\/timber/;
+// The family's old sites and design books were at these two hosts.
+const old = /(?:boomdrivedev|agentplot)\.github\.io[^\s"'<>()[\]`\\&]*/gi;
+// The type of a claim that timber or sluice signs: a name, never a page.
+const claimType = /^agentplot\.github\.io\/(?:timber\/claim\/\w+|sluice\/run)\/v1$/;
+
+/** Each old address that `text` holds, a claim's type being none. */
+export const oldAddresses = (text) =>
+  [...text.matchAll(old)]
+    .map(([address]) => address.replace(/[.,;:]+$/, ""))
+    .filter((address) => !claimType.test(address));
+
 // What a page that sends its reader on at once to a page of the site says.
 const onward = /^0;\s*url=\/(?!\/)/i;
 const money = /[$€£]\d+(?:[.,]\d+)*/g;
@@ -187,6 +197,10 @@ export function faults(path, html) {
         for (const name of ["href", "src"]) {
           const value = el.getAttribute(name);
           if (value?.startsWith("/timber/")) fault("address", `${name} under /timber/, ${value}`);
+          // Any other old address is found in the whole page below.
+          if (value && claimType.test(value.replace(/^https?:\/\//, ""))) {
+            fault("address", `${name} at a claim's type, ${value}`);
+          }
         }
       },
     })
@@ -258,8 +272,7 @@ export function faults(path, html) {
     })
     .transform(html);
 
-  const oldAddress = html.match(old);
-  if (oldAddress) fault("address", `the old address, ${oldAddress[0]}`);
+  for (const address of oldAddresses(html)) fault("address", `an old address, ${address}`);
   if (!headerCount) {
     if (!sendsOn) fault("header", "no header");
   } else if (!leads(headers)) {
