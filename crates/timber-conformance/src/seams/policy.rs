@@ -1098,6 +1098,7 @@ fn the_workflows_policy(rig: &dyn PolicyRig) {
         WorkflowPolicy {
             patterns: vec![pattern],
             installations: vec![cache.answered()],
+            tools: vec![],
             action: Some(action),
             secrets: None,
         },

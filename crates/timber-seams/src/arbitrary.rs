@@ -1154,21 +1154,51 @@ fn declared_installation() -> impl Strategy<Value = DeclaredInstallation> {
         )
 }
 
+/// A tool told of deploys: with a key's name or none, and told by its
+/// repository's definition or by timber's own.
+pub(crate) fn tool_told() -> impl Strategy<Value = ToolTold> {
+    let of = (prop::option::of(component()), installation());
+    let credential = "[A-Z]{1,8}".prop_map(|name| CredentialName::of(name).expect("a name"));
+    let definition = prop::collection::vec(words(), 1..3)
+        .prop_map(|program| serde_json::json!({ "program": program }));
+    (
+        word(),
+        word(),
+        prop::option::of(credential),
+        prop::option::of(definition),
+        prop::collection::vec(of, 0..3),
+    )
+        .prop_map(
+            |(integration, adapter, credential, definition, of)| ToolTold {
+                integration: IntegrationName::new(integration),
+                adapter: TargetProfile::new(adapter),
+                credential,
+                definition,
+                installations: of
+                    .into_iter()
+                    .map(|(component, name)| InstallationId { component, name })
+                    .collect(),
+            },
+        )
+}
+
 /// What a checkout declares for timber's workflow, its action's commit
 /// among it or none, and where its keys are or nothing.
 pub(crate) fn workflow_policy() -> impl Strategy<Value = WorkflowPolicy> {
     (
         prop::collection::vec(channel_pattern(), 0..3),
         prop::collection::vec(declared_installation(), 0..3),
+        prop::collection::vec(tool_told(), 0..3),
         prop::option::of("[0-9a-f]{40}".prop_map(ActionCommit::new)),
         prop::option::of(prop::option::of("[a-z]{1,8}").prop_map(|name| {
             Secrets::new("awssm://eu-west-1", name.into_iter().collect()).expect("a store")
         })),
     )
         .prop_map(
-            |(patterns, installations, action, secrets)| WorkflowPolicy {
+            |(patterns, installations, tools, action, secrets)| WorkflowPolicy {
                 patterns,
                 installations,
+                tools,
                 action,
                 secrets,
             },

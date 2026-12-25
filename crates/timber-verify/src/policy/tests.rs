@@ -177,6 +177,10 @@ impl Policy for Judged<'_> {
         self.at(revision)?.secrets()
     }
 
+    fn tools_told(&self, revision: &Revision) -> SeamResult<Vec<ToolTold>> {
+        self.at(revision)?.tools_told()
+    }
+
     fn older(&self) -> Box<dyn Policy + '_> {
         Box::new(Judged {
             older: true,

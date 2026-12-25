@@ -129,6 +129,7 @@ pub fn actions(seams: &Seams, ask: &ActionsAsk) -> SeamResult<ActionsWorkflow> {
         installations,
         action,
         secrets,
+        ..
     } = seams.policy.workflow()?;
     let written = written_from(
         &ask.branch,

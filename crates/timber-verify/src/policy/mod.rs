@@ -411,7 +411,7 @@ use timber_seams::{
     InstallationAddress, InstallationName, Keeping, NamedSigner, OutputName, Policy,
     PolicyChannels, PromotionPolicy, Required, RequiredClaim, Revision, Root, RootFile, Seam,
     SeamError, SeamResult, Secrets, SetupName, SignedOver, SignerId, SoakTime, Source, Suite,
-    TargetProfile, TargetTable, Team, UnknownKey, WorkflowPolicy,
+    TargetProfile, TargetTable, Team, ToolTold, UnknownKey, WorkflowPolicy,
 };
 use toml::Spanned;
 
@@ -1020,8 +1020,13 @@ impl Parsed {
         }
     }
 
+    /// Each tool that the file tells of deploys.
+    pub fn tools_told(&self) -> SeamResult<Vec<ToolTold>> {
+        Ok(Vec::new())
+    }
+
     /// What the file declares for timber's workflow: its channel patterns,
-    /// its installations, `[workflow] action` and `[secrets]`; refused or
+    /// its installations, the tools told of each deploy, `[workflow] action` and `[secrets]`; refused or
     /// unreadable as its channels, its installations, its declarations,
     /// `[workflow]` or `[secrets]` are, so a file a landed read would not answer from writes no
     /// workflow.
@@ -1032,6 +1037,7 @@ impl Parsed {
         Ok(WorkflowPolicy {
             patterns,
             installations,
+            tools: self.tools_told()?,
             action: self.workflow_action()?,
             secrets: self.secrets()?,
         })
@@ -3396,6 +3402,10 @@ impl Policy for Parsed {
 
     fn secrets(&self, revision: &Revision) -> SeamResult<Option<Secrets>> {
         self.held(revision)?.secrets()
+    }
+
+    fn tools_told(&self, revision: &Revision) -> SeamResult<Vec<ToolTold>> {
+        self.held(revision)?.tools_told()
     }
 
     /// This policy, which leaves its unknown keys out already where it was

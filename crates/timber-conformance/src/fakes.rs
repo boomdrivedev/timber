@@ -681,6 +681,7 @@ impl PolicyRig for FakePolicyRig {
             *checkout = WorkflowPolicy {
                 patterns: vec![pattern.clone()],
                 installations: vec![installation.answered()],
+                tools: vec![],
                 action: Some(action.clone()),
                 secrets: None,
             }
