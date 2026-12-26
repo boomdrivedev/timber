@@ -353,6 +353,26 @@ SHALL exit 2 naming the argument, with the core not asked.
 - **WHEN** `timber push --left HEAD` runs
 - **THEN** it exits 2 naming the revision it cannot take with `--left`, and the core is not asked
 
+### Requirement: Push takes the folder of a run's files
+
+`timber push <folder>` SHALL take an argument that is an absolute path as
+a folder, never a revision, and `--json`; it SHALL ask no landing, and
+SHALL exit 0 only when every file of the folder is held. Any file not
+held, absent among them, SHALL give the exit code of its answer. Without
+`--json`, why a file is not held SHALL be printed on standard error,
+which the merge queue gives as the run's outcome
+(`a-run-ends-with-the-push-of-its-cache-entries@62a8b66bb680`).
+
+#### Scenario: One file of two refused
+
+- **WHEN** `timber push /srv/run/files` runs over two archives and the store refuses one
+- **THEN** the other is written and the exit is 1, and a second run writes the one that was refused and exits 0
+
+#### Scenario: An empty folder
+
+- **WHEN** the folder holds no file
+- **THEN** the command says so, writes nothing and exits 0
+
 ### Requirement: Publish fills the checkout it runs in
 
 `timber publish` SHALL render the cache entries it reads from the

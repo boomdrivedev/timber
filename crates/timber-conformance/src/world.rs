@@ -562,6 +562,7 @@ impl FakeWorld {
             signer: id,
             envelope,
             found: format!("the fake landing's record of {check} on {build}"),
+            files: Vec::new(),
         }
     }
 

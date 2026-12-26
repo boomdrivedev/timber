@@ -9,7 +9,8 @@
 //! time and owner into the archive. render reads each entry's bytes
 //! through the store seam, checks they are the entry's digest, and
 //! writes them as the archive of its task hash, following a link at the
-//! outputs directory and leaving an archive already there as it is. A
+//! outputs directory and leaving an archive already there at that digest
+//! as it is. A
 //! build identity that is no task hash, a non-empty string of lower-case
 //! hexadecimal digits, is refused before anything is read or written, so
 //! no verdict places a file outside moon's directory.
@@ -87,14 +88,19 @@ impl MoonCache {
     }
 
     /// One entry's archive written in `dir`, the outputs directory, unless
-    /// one is there already: the bytes read through the store, checked
+    /// it is there already at the entry's digest; one of other bytes, as
+    /// this host's own run leaves, is replaced, since a reader takes the
+    /// entry's bytes alone
+    /// (a-pass-names-the-digest-of-each-file-its-check-made): the bytes read through the store, checked
     /// against the entry's digest, written beside it and renamed onto it,
     /// so moon never reads half an archive.
     fn fill(&self, dir: &Path, entry: &CacheEntry) -> SeamResult<()> {
         let source = MoonCache::source();
         let archive = dir.join(format!("{}{ARCHIVE}", entry.build));
-        if archive.exists() {
-            return Ok(());
+        match fs::read(&archive) {
+            Ok(there) if Digest::of(&there) == entry.digest => return Ok(()),
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(unreadable(&archive, &e)),
+            _ => {}
         }
         let bytes = match self.store.read(&entry.digest)? {
             Held::Bytes(bytes) => bytes,
@@ -134,10 +140,14 @@ impl MoonCache {
     }
 }
 
+/// Whether `text` is a task hash: lower-case hexadecimal digits.
+pub(crate) fn is_task_hash(text: &str) -> bool {
+    !text.is_empty() && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
 /// `build` as a task hash, or refused naming it.
 fn task_hash(build: &BuildId) -> SeamResult<()> {
-    let text = build.as_str();
-    if !text.is_empty() && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+    if is_task_hash(build.as_str()) {
         return Ok(());
     }
     Err(SeamError::refused(
