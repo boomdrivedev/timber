@@ -4,7 +4,7 @@
 //! promoted between them.
 
 use crate::world;
-use crate::world::{version_of, World};
+use crate::world::{required_check, version_of, World, E2E, TOOLS};
 use serde_json::{json, Value};
 use timber_core::after::{follow, After, FollowAsk, Follows};
 use timber_core::{Newest, PromoteAsk, Promoted, Published, Reported, To};
@@ -18,7 +18,7 @@ use timber_seams::{
 
 /// The identity the host signs promotions as, which the policy names
 /// for acceptance and promotion.
-const GATE: &str = "gate";
+pub(crate) const GATE: &str = "gate";
 
 /// The signer each channel an `after` makes lets claim a report.
 pub(crate) const DEPLOYER: &str = "deployer";
@@ -63,7 +63,7 @@ fn lib() -> ComponentName {
     ComponentName::new("lib")
 }
 
-fn of(channel: &str) -> ChannelId {
+pub(crate) fn of(channel: &str) -> ChannelId {
     ChannelId::new(Some(lib()), ChannelName::new(channel))
 }
 
@@ -352,7 +352,7 @@ pub(crate) fn report(
 }
 
 /// The policy's move on the installations' reports, asked at `at`.
-fn followed(world: &World, at: u64) -> SeamResult<Follows> {
+pub(crate) fn followed(world: &World, at: u64) -> SeamResult<Follows> {
     followed_over(world, &world.fakes.seams(), at)
 }
 
@@ -391,7 +391,7 @@ pub(crate) fn moved_to(answer: &SeamResult<After>) -> (Version, Digest) {
     }
 }
 
-fn chain_of(world: &World, channel: &ChannelId) -> Vec<Promotion> {
+pub(crate) fn chain_of(world: &World, channel: &ChannelId) -> Vec<Promotion> {
     match world.fakes.drive_store.chain(channel) {
         Ok(chain) => chain
             .claims
@@ -412,7 +412,7 @@ fn refused(answer: SeamResult<After>) -> Why {
 
 /// The appends and signatures made since `before`, the counts of each
 /// fake's calls.
-fn written_since(world: &World, before: (usize, usize)) -> (usize, usize) {
+pub(crate) fn written_since(world: &World, before: (usize, usize)) -> (usize, usize) {
     (
         world.fakes.drive_store.calls()[before.0..]
             .iter()
@@ -425,7 +425,7 @@ fn written_since(world: &World, before: (usize, usize)) -> (usize, usize) {
     )
 }
 
-fn counts(world: &World) -> (usize, usize) {
+pub(crate) fn counts(world: &World) -> (usize, usize) {
     (
         world.fakes.drive_store.calls().len(),
         world.fakes.signer.calls().len(),
@@ -791,9 +791,47 @@ fn eu_wanting_the_smoke_check_on_us_waits_on_reports_naming_the_version_and_the_
                 index: first,
                 wanting: smoke,
                 ran: None,
+                checks: vec![],
             },
             unknown_keys: vec![]
         })
+    );
+    assert_eq!(written_since(&world, before), (0, 0));
+    assert!(world.fakes.drive_store.refusals_recorded().is_empty());
+    assert!(chain_of(&world, &of("eu")).is_empty());
+}
+
+/// `eu`, after `us` and requiring the checks `cli:test-tools` and
+/// `cli:test-e2e`, waits on `us`'s report naming the version and the one
+/// check not recorded at its revision, since it may yet pass; nothing is
+/// signed, appended or recorded.
+#[test]
+fn eu_waits_on_its_checks_on_reports() {
+    let Two { world, first, .. } = two();
+    declares(&world, "us");
+    let checks = [TOOLS, E2E].map(required_check);
+    after(
+        &world,
+        "eu",
+        &["us"],
+        bound(checks.to_vec(), &[gate()], &[]),
+    );
+    move_to(&world, to("0.1.0"), AT);
+    report(&world, DEPLOYER, "us", ("0.1.0", &first), AT + HOUR);
+    world.checked(
+        &world.start,
+        TOOLS,
+        timber_seams::Outcome::Pass,
+        world::FORGE,
+    );
+    let before = counts(&world);
+    let Ok(After::Waits { waits, .. }) = only(followed(&world, AT + HOUR), "eu") else {
+        panic!("eu did not wait")
+    };
+    assert_eq!(waits.version, Version::new("0.1.0"));
+    assert_eq!(
+        waits.to_string(),
+        format!("waits for 0.1.0 ({first}): check cli:test-e2e missing (counted from forge)")
     );
     assert_eq!(written_since(&world, before), (0, 0));
     assert!(world.fakes.drive_store.refusals_recorded().is_empty());
@@ -850,7 +888,7 @@ fn a_move_on_reports_judges_the_index_they_name_and_resolves_no_name() {
 /// that follows each publish moved by the host's signer as one of its
 /// promoters, naming `ci` and the publish.
 mod on_publish {
-    use crate::world::{build_of, version_of, World, HOST, LANDING};
+    use crate::world::{build_of, required_check, version_of, World, E2E, HOST, LANDING, TOOLS};
     use timber_core::{follow_publish, After, FollowPublish, Promoted, PublishFollowed, Published};
     use timber_fakes::{DriveStoreOp, Fault, PolicyOp, Recording, SignerOp, StoreOp, Times};
     use timber_seams::{
@@ -1587,9 +1625,39 @@ mod on_publish {
                         index: index.clone(),
                         wanting: soak,
                         ran: None,
+                        checks: vec![],
                     },
                     unknown_keys: vec![]
                 })
+            )
+        );
+        assert!(world.fakes.drive_store.refusals_recorded().is_empty());
+        assert!(chain_of(&world, &stable).is_empty());
+    }
+
+    /// `beta` moves, and an auto `stable` bound to it, requiring two checks
+    /// that no one recorded at the version's revision, waits naming the
+    /// version and both, with no refusal recorded and no promotion
+    /// appended.
+    #[test]
+    fn stable_waits_on_its_checks_as_beta_moves_on_a_publish() {
+        let (world, published) = beta_world();
+        let (_, index) = version_of(&published);
+        let stable = of("lib", "stable");
+        let checks = [TOOLS, E2E].map(required_check);
+        bound_to(&world, &stable, "beta", true, checks.to_vec());
+        let answer = channels(followed(&world, "0.2.0"));
+        assert_eq!(answer[0].0, beta());
+        assert!(moved(&answer[0].1), "{answer:?}");
+        let (channel, Ok(After::Waits { waits, .. })) = &answer[1] else {
+            panic!("stable did not wait: {answer:?}")
+        };
+        assert_eq!(*channel, stable);
+        assert_eq!(waits.version, Version::new("0.2.0"));
+        assert_eq!(
+            waits.to_string(),
+            format!(
+                "waits for 0.2.0 ({index}): check cli:test-tools missing (counted from forge), check cli:test-e2e missing (counted from forge)"
             )
         );
         assert!(world.fakes.drive_store.refusals_recorded().is_empty());
@@ -2144,7 +2212,7 @@ mod drive_store_first {
 /// whose every requirement holds, as of the act's moment
 /// (stable-moves-once-every-requirement-of-its-policy-holds,
 /// a-soak-counts-the-versions-after-it).
-mod on_requirements {
+pub(crate) mod on_requirements {
     use super::*;
     use timber_seams::{Cause, Envelope, Moved, SoakTime, Suite, TestOutcome, TestResult};
 
@@ -2152,10 +2220,10 @@ mod on_requirements {
 
     /// A published version of `lib`: its version, index and revision.
     #[derive(Clone, Debug)]
-    struct Held {
-        version: String,
-        index: Digest,
-        revision: timber_seams::Revision,
+    pub(crate) struct Held {
+        pub(crate) version: String,
+        pub(crate) index: Digest,
+        pub(crate) revision: timber_seams::Revision,
     }
 
     impl Held {
@@ -2170,7 +2238,7 @@ mod on_requirements {
     /// [`two`]'s world with `more` versions of `lib` published after
     /// 0.2.0, each one feature on, by the gate in a run on `main`: every
     /// version, oldest first.
-    fn grown(more: usize) -> (World, Vec<Held>) {
+    pub(crate) fn grown(more: usize) -> (World, Vec<Held>) {
         let Two {
             world,
             first,
@@ -2229,7 +2297,7 @@ mod on_requirements {
     /// `channel` moved to `to` at `at` by the policy's move, appended at
     /// the head of its chain unchecked, as a host holding the drive store's
     /// credential appends it; its envelope.
-    fn moved_on(world: &World, channel: &str, to: &Held, at: u64) -> Envelope {
+    pub(crate) fn moved_on(world: &World, channel: &str, to: &Held, at: u64) -> Envelope {
         let chain = match world.fakes.drive_store.chain(&of(channel)) {
             Ok(chain) => chain.claims,
             Err(SeamError::Absent(_)) => vec![],
@@ -2355,7 +2423,7 @@ mod on_requirements {
 
     /// `stable` auto, bound to `beta`, requiring `claims` and promoted by
     /// the gate; `staging` declared following `beta`.
-    fn stable_on(world: &World, claims: Vec<RequiredClaim>, auto: bool) {
+    pub(crate) fn stable_on(world: &World, claims: Vec<RequiredClaim>, auto: bool) {
         world.fakes.policy.require(
             Audience::Channel(of("stable")),
             Required::Channel {
@@ -2407,7 +2475,7 @@ mod on_requirements {
         );
     }
 
-    fn the_one(follows: SeamResult<Follows>, channel: &str) -> SeamResult<After> {
+    pub(crate) fn the_one(follows: SeamResult<Follows>, channel: &str) -> SeamResult<After> {
         let follows = follows.expect("follow answered");
         follows
             .channels
@@ -2417,7 +2485,7 @@ mod on_requirements {
             .1
     }
 
-    fn cause_of(world: &World, channel: &str) -> Option<Cause> {
+    pub(crate) fn cause_of(world: &World, channel: &str) -> Option<Cause> {
         chain_of(world, &of(channel)).pop().and_then(|p| p.cause)
     }
 
@@ -2525,6 +2593,7 @@ mod on_requirements {
                     index: held[2].index.clone(),
                     wanting: soak_of("staging", "48h"),
                     ran: Some(20 * HOUR),
+                    checks: vec![],
                 },
                 unknown_keys: vec![]
             })
@@ -2646,6 +2715,7 @@ mod on_requirements {
                     index: held[1].index.clone(),
                     wanting: soak_of("us", "1h"),
                     ran: Some(600),
+                    checks: vec![],
                 },
                 unknown_keys: vec![]
             })
@@ -2747,6 +2817,7 @@ mod on_requirements {
                     index: held[1].index.clone(),
                     wanting: soak_of("us", "2h"),
                     ran: Some(600),
+                    checks: vec![],
                 },
                 unknown_keys: vec![]
             })

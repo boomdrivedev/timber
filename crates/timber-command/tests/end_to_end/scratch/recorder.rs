@@ -26,6 +26,8 @@ pub struct Ran {
     pub key: String,
     /// `pass` or `fail`, as sluice writes an outcome.
     pub outcome: String,
+    /// Whether sluice replayed it from an earlier pass of its key.
+    pub replayed: bool,
 }
 
 impl Ran {
@@ -34,6 +36,15 @@ impl Ran {
             check: check.into(),
             key: key.into(),
             outcome: outcome.into(),
+            replayed: false,
+        }
+    }
+
+    /// A pass of `check` replayed from one that ran on `key`.
+    pub fn replayed(check: &str, key: &str) -> Ran {
+        Ran {
+            replayed: true,
+            ..Ran::new(check, key, "pass")
         }
     }
 }
@@ -79,6 +90,8 @@ struct RunResult<'a> {
     check: &'a str,
     key: &'a str,
     outcome: &'a str,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    replayed: bool,
 }
 
 #[derive(Serialize)]
@@ -312,6 +325,7 @@ impl Recorder {
                         check: &r.check,
                         key: &r.key,
                         outcome: &r.outcome,
+                        replayed: r.replayed,
                     })
                     .collect(),
                 claims: Claims {

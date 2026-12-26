@@ -13,9 +13,9 @@
 
 use serde::{Serialize, Serializer};
 use timber_seams::{
-    Artifact, Asker, Audience, Branch, Claim, ClaimKind, Component, ComponentName, Declarations,
-    DeclaredChannel, Digest, Envelope, Held, Manifest, Promotion, Revision, Seam, SeamError,
-    SeamResult, Seams, Source, Store, UnknownKey, Version,
+    Artifact, Audience, Branch, Claim, ClaimKind, Component, ComponentName, Declarations, Digest,
+    Held, Manifest, Promotion, Revision, Seam, SeamError, SeamResult, Seams, Source, Store,
+    UnknownKey, Version,
 };
 
 use crate::promotion::listed;
@@ -243,7 +243,7 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> SeamResult<V
 /// channel the head lists for `component`, for the claims that move
 /// counted, the newest move first and then the head's order of channels.
 /// `read_at` is the revision the audience's policy was read at. A move is
-/// taken only where it counts as an apply tells it ([`counts`]) and the
+/// taken only where it counts as an apply tells it ([`counted::move_counts`]) and the
 /// branch landed the revision it names; any other is passed over, since a
 /// chain can hold a forged one (offering-is-never-trusting). A chain that
 /// the drive store answers as last read serves, since verify moves nothing;
@@ -281,7 +281,9 @@ fn counted_entries(
             if promotion.to.index != *index || promotion.policy.claims.is_empty() {
                 continue;
             }
-            let landed = match counts(seams, history, at_head, channel, envelope, &promotion) {
+            let landed = match counted::move_counts(
+                seams, history, at_head, channel, envelope, &promotion,
+            ) {
                 Ok(left_out) => {
                     also(&mut unknown_keys, left_out);
                     Landed::check(
@@ -305,52 +307,6 @@ fn counted_entries(
     }
     also(&mut unknown_keys, entries.unknown_keys().to_vec());
     Ok((entries, unknown_keys))
-}
-
-/// Whether `envelope`, a move of `channel` holding `promotion`, counts by
-/// its signature as an apply tells it: made by one the channel's policy at
-/// the head names for its kind, a person's by a counted approver, and in
-/// the run its kind asks; refused as the check of it refuses otherwise. The
-/// signed policies serve as last read, as `timber policy` reads them, and
-/// each key that the counted policy was read without is the answer
-/// (a-channel-move-is-signed-by-whoever-makes-it,
-/// a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
-fn counts(
-    seams: &Seams,
-    history: &History,
-    at_head: &Landed,
-    channel: &DeclaredChannel,
-    envelope: &Envelope,
-    promotion: &Promotion,
-) -> SeamResult<Vec<UnknownKey>> {
-    let of = Audience::Channel(channel.channel.clone());
-    let required = landed::policy_at(seams.policy.as_ref(), at_head, &of)?;
-    let (asker, made, unknown_keys) = if promotion.asker == Some(Asker::Person) {
-        let approvers = counted::counted_from(
-            seams,
-            history,
-            at_head,
-            &channel.channel,
-            &required,
-            &|| counted::signed_policies(seams).map(|held| held.signed),
-        )?;
-        let (asker, made) = counted::signed(
-            seams, &approvers, channel, &required, envelope, promotion, None,
-        )?;
-        (asker, made, approvers.unknown_keys)
-    } else {
-        let (asker, made) = check::signed(
-            &seams.signers,
-            channel,
-            &required,
-            envelope,
-            promotion,
-            None,
-        )?;
-        (asker, made, Vec::new())
-    };
-    check::ran(at_head.branch(), asker, &made)?;
-    Ok(unknown_keys)
 }
 
 /// The notes whose artifact is `digest`, its one layer read from `read`,

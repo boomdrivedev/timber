@@ -30,15 +30,15 @@ use serde::{Serialize, Serializer};
 use timber_seams::{
     channel_name, Act, Asker, Audience, Branch, Cause, Chain, ChannelId, ChannelName, Claim,
     ClaimKind, Component, ComponentName, DeclaredChannel, Digest, DriveStore, Envelope, Moved,
-    Read, Required, RequiredClaim, Revision, Satisfied, Seam, SeamError, SeamResult, Seams,
-    SignerId, Source, UnknownKey, Version, Why, IN_TOTO,
+    Read, Required, Revision, Satisfied, Seam, SeamError, SeamResult, Seams, SignerId, Source,
+    UnknownKey, Version, Why, IN_TOTO,
 };
 
 pub use timber_seams::Promotion;
 
 use crate::attached;
 use crate::carry;
-use crate::check::{self, promotion_of, Chained, Count, Gathered, Subject, WhyWanting};
+use crate::check::{self, promotion_of, Chained, Gathered, Lacks, Subject, WhyWanting};
 use crate::counted::{self, Counted, Waits};
 use crate::stored;
 use crate::After;
@@ -355,7 +355,7 @@ fn asking(
             });
         }
         Ready::Judged(prepared) => prepared,
-        Ready::Wanting(w) => return Err(check::refused(&w.artifact, &w.wanting, &w.why)),
+        Ready::Wanting(w) => return Err(w.lacks.refused(&m.listed.channel)),
     };
 
     // The claim a member signs: a person's, naming no cause and no one who
@@ -573,7 +573,7 @@ fn recording(
     )?;
     judging
         .judge(&gathered.checking(), &found.required)?
-        .counted()?;
+        .counted(channel)?;
     let mut unknown_keys = counted.unknown_keys;
     also(&mut unknown_keys, judging.unknown_keys);
 
@@ -604,14 +604,14 @@ fn recording(
 /// the component, absent naming both where it lists none
 /// (a-channel-is-its-component-and-its-name), and its policy at the
 /// head, absent where none is declared for it.
-struct Found {
-    at_head: Landed,
-    component: Component,
-    listed: DeclaredChannel,
-    required: Required,
+pub(crate) struct Found {
+    pub at_head: Landed,
+    pub component: Component,
+    pub listed: DeclaredChannel,
+    pub required: Required,
 }
 
-fn found(
+pub(crate) fn found(
     seams: &Seams,
     history: &History,
     branch: &Branch,
@@ -697,52 +697,70 @@ enum Ready {
 }
 
 /// A version the policy's move judged and found wanting: the version and
-/// index judged, the first artifact wanting, the first claim it wants in
-/// the policy's order, why, and each key that a policy below the head was
-/// read without.
+/// index judged, what it lacks: the first claim an artifact of it wants in
+/// the policy's order, or each check of it that is not met; and each key
+/// that a policy below the head was read without.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Wants {
     pub to: Moved,
-    pub artifact: Digest,
-    pub wanting: RequiredClaim,
-    pub why: WhyWanting,
+    pub lacks: Lacks,
     pub unknown_keys: Vec<UnknownKey>,
 }
 
 impl Wants {
-    /// The claim wanted asks something of an installation: a test naming
-    /// the installation it ran on, or a soak, which may yet hold as the
-    /// installation runs the version
-    /// (stable-moves-once-every-requirement-of-its-policy-holds).
-    pub(crate) fn of_installation(&self) -> bool {
-        self.wanting.soak_time.is_some()
-            || (self.wanting.kind == ClaimKind::Test && self.wanting.installation.is_some())
+    /// What is wanted comes after the publish by its nature, so a move on
+    /// a publish or on reports waits for it: a check of the version, which
+    /// runs at its revision once it is asked for; or a claim asking
+    /// something of an installation, a test naming the installation it ran
+    /// on or a soak, which may yet hold as the installation runs the
+    /// version (stable-moves-once-every-requirement-of-its-policy-holds).
+    fn comes_later(&self) -> bool {
+        match &self.lacks {
+            Lacks::Checks { .. } => true,
+            Lacks::Claim { wanting, .. } => {
+                wanting.soak_time.is_some()
+                    || (wanting.kind == ClaimKind::Test && wanting.installation.is_some())
+            }
+        }
     }
 
     /// The channel's answer: waiting where `every` wanting claim waits, as
-    /// on the move on requirements, or where the claim asks something of an
-    /// installation, naming the version, the claim and, for a soak, the
-    /// time it ran; refused naming the claim otherwise, as every check
-    /// refuses a version wanting one ([`check::refused`]). A version whose
+    /// on the move on requirements, or where what is wanted comes later
+    /// ([`Wants::comes_later`]), naming the version, the first requirement
+    /// wanted and, for a soak, the time it ran, or each check not met;
+    /// refused naming the claim otherwise, as every check refuses a version
+    /// wanting one ([`check::refused`]). A version whose
     /// provenance names another policy than the one it is judged by is
     /// refused always, since no later claim mends it
     /// (each-check-of-a-move-works-out-the-acceptance). A wait signs,
     /// appends and records nothing (57).
-    pub(crate) fn answered(self, every: bool) -> SeamResult<After> {
-        let another_policy = matches!(self.why, WhyWanting::OtherPolicy { .. });
-        if another_policy || (!every && !self.of_installation()) {
-            return Err(check::refused(&self.artifact, &self.wanting, &self.why));
+    pub(crate) fn answered(self, channel: &ChannelId, every: bool) -> SeamResult<After> {
+        let another_policy = matches!(
+            &self.lacks,
+            Lacks::Claim {
+                why: WhyWanting::OtherPolicy { .. },
+                ..
+            }
+        );
+        if another_policy || (!every && !self.comes_later()) {
+            return Err(self.lacks.refused(channel));
         }
-        let ran = match self.why {
-            WhyWanting::Soaking { ran } => ran,
-            _ => None,
+        let (wanting, ran, checks) = match self.lacks {
+            Lacks::Claim { wanting, why, .. } => match why {
+                WhyWanting::Soaking { ran } => (wanting, ran, vec![]),
+                _ => (wanting, None, vec![]),
+            },
+            Lacks::Checks {
+                wanting, checks, ..
+            } => (wanting, None, checks),
         };
         Ok(After::Waits {
             waits: timber_seams::Waits {
                 version: self.to.version,
                 index: self.to.index,
-                wanting: self.wanting,
+                wanting,
                 ran,
+                checks,
             },
             unknown_keys: self.unknown_keys,
         })
@@ -893,18 +911,12 @@ fn prepare(
         }
         Asking::Person { .. } => m.required.clone(),
     };
-    let claims = match judging.judge(&gathered.checking(), &under)? {
-        Count::Counted { claims } => claims,
-        Count::Wanting {
-            artifact,
-            wanting,
-            why,
-        } => {
+    let claims = match judging.judge(&gathered.checking(), &under)?.claims() {
+        Ok(claims) => claims,
+        Err(lacks) => {
             return Ok(Ready::Wanting(Wants {
                 to,
-                artifact,
-                wanting,
-                why,
+                lacks,
                 unknown_keys: kept.unknown_keys,
             }))
         }
@@ -1251,9 +1263,19 @@ pub fn mirror(seams: &Seams, channel: &ChannelId) -> SeamResult<Mirrored> {
 /// certificate named when its bundle was read, and no signer is reached
 /// to tell it (the-asker-of-a-promotion-is-a-signer-the-gate-verified).
 pub fn channel(drive_store: &dyn DriveStore, channel: &ChannelId) -> SeamResult<Channel> {
+    Ok(channel_and_head(drive_store, channel)?.0)
+}
+
+/// `channel` as [`channel`] answers it, and beside it the move at its
+/// chain's head as its signer made it, both from one read of the chain; no
+/// move where the chain is empty.
+pub(crate) fn channel_and_head(
+    drive_store: &dyn DriveStore,
+    channel: &ChannelId,
+) -> SeamResult<(Channel, Option<HeadMove>)> {
     let chain = match drive_store.chain(channel) {
         Ok(chain) => chain,
-        Err(SeamError::Absent(_)) => return Ok(Channel::Empty { read: Read::Source }),
+        Err(SeamError::Absent(_)) => return Ok((Channel::Empty { read: Read::Source }, None)),
         Err(not) => return Err(not),
     };
     let mut read = Vec::new();
@@ -1267,12 +1289,46 @@ pub fn channel(drive_store: &dyn DriveStore, channel: &ChannelId) -> SeamResult<
         }
         read.push((envelope.digest(), promotion));
     }
-    Ok(match read.last() {
+    let head = head_move(channel, &chain.claims)?;
+    let at = match read.last() {
         None => Channel::Empty { read: chain.read },
         Some((_, head)) => Channel::At {
             head: head.clone(),
             chain: read,
             read: chain.read,
         },
-    })
+    };
+    Ok((at, head))
+}
+
+/// The move at the head of a channel's chain: its envelope, its promotion
+/// as its signer made it, the revision its claim names, its number in the
+/// chain, the first being 1, and the promotion before it, none where it is
+/// the first.
+pub(crate) struct HeadMove {
+    pub envelope: Envelope,
+    pub revision: Revision,
+    pub number: u64,
+    pub promotion: Promotion,
+    pub before: Option<Promotion>,
+}
+
+/// The move at the head of `claims`, the chain of `channel`, none where it
+/// holds none; unreadable naming the claim where one of the two read holds
+/// no promotion of timber's form.
+pub(crate) fn head_move(channel: &ChannelId, claims: &[Envelope]) -> SeamResult<Option<HeadMove>> {
+    let Some((envelope, before)) = claims.split_last() else {
+        return Ok(None);
+    };
+    let (promotion, revision) = check::move_of(channel, envelope)?;
+    Ok(Some(HeadMove {
+        promotion,
+        revision,
+        number: claims.len() as u64,
+        before: before
+            .last()
+            .map(|envelope| promotion_of(channel, envelope))
+            .transpose()?,
+        envelope: envelope.clone(),
+    }))
 }

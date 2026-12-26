@@ -673,6 +673,55 @@ jobs:
         assert_eq!(code, render::OK, "{printed}");
     }
 
+    // Requirement: Times or a zone outside their form are unreadable
+
+    /// `web`'s `live`, bound to beta or to none, with the lines `keys`.
+    fn scheduled(bound_to: &str, keys: &str) -> Scratch {
+        Scratch::of(&format!("[channels.web.live]\n{bound_to}{keys}\n"))
+    }
+
+    /// The two keys are read before a merge as a landing reads them: a
+    /// channel with both passes, and each wrong form is refused with its
+    /// words, as text and as JSON.
+    #[test]
+    fn timber_check_reads_a_check_schedule() {
+        const TO_BETA: &str = "bound_to = \"beta\"\n";
+        let nightly = "check_schedule = \"0 2 * * *\"\ntimezone = \"America/New_York\"";
+        let (code, printed) = scheduled(TO_BETA, nightly).check();
+        assert_eq!(code, render::OK, "{printed}");
+
+        for (bound_to, keys, words) in [
+            (
+                TO_BETA,
+                "check_schedule = \"every night\"",
+                "[channels.web.live] names check_schedule = \"every night\", which is no \
+                 five-field cron: a schedule is five fields",
+            ),
+            (
+                TO_BETA,
+                "check_schedule = \"0 2 * * *\"\ntimezone = \"New York\"",
+                "[channels.web.live] names timezone = \"New York\", and no time zone has that \
+                 name: write an IANA name such as \"America/New_York\"",
+            ),
+            (
+                "",
+                "check_schedule = \"0 2 * * *\"",
+                "[channels.web.live] names check_schedule, and live promotes from no other \
+                 channel: name that channel in bound_to, or take check_schedule out",
+            ),
+        ] {
+            let s = scheduled(bound_to, keys);
+            let (code, printed) = s.check();
+            assert_eq!(code, render::UNREADABLE, "{printed}");
+            assert!(printed.contains(words), "{words} is not in {printed}");
+            let said = s.refusals().into_iter().any(|refusal| {
+                let said = refusal["unreadable"]["said"].as_str();
+                said.is_some_and(|said| said.contains(words))
+            });
+            assert!(said, "no refusal of the document says {words}");
+        }
+    }
+
     // Requirement: timber check reads the checkout alone
 
     #[test]

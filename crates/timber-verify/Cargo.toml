@@ -27,8 +27,10 @@ p256.workspace = true
 p384.workspace = true
 # Reads each of a component's `paths` in the policy file.
 glob.workspace = true
-# Reads the moment of a check that the module is given.
-jiff.workspace = true
+# Reads the moment of a check that the module is given, and holds the time
+# zone names that the policy file's `timezone` is judged by: a copy built in,
+# so every machine and the page answer one file alike.
+jiff = { workspace = true, features = ["tzdb-bundle-always"] }
 # The derive of timber's store's events, which the store writes and the
 # check reads each event by (each-stores-events-have-one-schema-and-one-generator).
 livestore-schema.workspace = true
@@ -52,6 +54,8 @@ semver.workspace = true
 strsim.workspace = true
 # Reads a host key's listing and verifies its SSH signature.
 ssh-key.workspace = true
+# Reads the policy file's `check_schedule`, five-field cron.
+weir-cadence.workspace = true
 # weir's one check of an event against the file of its version, which
 # timber's store's generated events call.
 weir-instance.workspace = true

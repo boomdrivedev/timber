@@ -1,0 +1,4 @@
+# Times for checks in an installation's table, and not in its channel's.
+[installations.eu]
+channel = "stable"
+check_schedule = "0 2 * * *"

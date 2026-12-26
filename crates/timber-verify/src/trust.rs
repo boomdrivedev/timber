@@ -231,6 +231,13 @@ pub fn signer(
             "[signers.{name}] names policy_landing among its kinds, and the repository's timber workflow alone signs the record of a policy's landing; remove it"
         ));
     }
+    // A signer makes a verdict, and a channel requires a check
+    // (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
+    if kinds.contains(&ClaimKind::Check) {
+        return Err(format!(
+            "[signers.{name}] names check among its kinds, and no claim is of that kind: a signer makes a verdict of a check, and check is what a channel requires; name verdict, and the check in checks"
+        ));
+    }
     Ok(NamedSigner {
         id: SignerId::new(name),
         verified_by: verified_by.to_string(),

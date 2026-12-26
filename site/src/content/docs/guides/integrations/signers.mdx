@@ -62,6 +62,30 @@ a version's index that names its landing: the landed revision and the
 digest of each verdict the landing recorded for it, which each publish
 signs before the version is named. A `require` of kind `link` is asked
 of every artifact, and a link on the index satisfies it.
+
+A signer's `checks` are the landing's names of the checks whose verdicts
+it may make, and they decide two entries of a `require`. An entry of the
+kind `verdict` names a check of the merge, which each version's
+provenance carries. An entry of the kind `check`, in a channel's
+`require`, names a check of the version itself, by its task and never by
+a tag: a signed result at the
+version's own revision, made before the publish or after it, meets it
+(see [self-hosting](/guides/self-hosting/#checks-a-channel-requires-of-a-version)):
+
+```toml
+[signers.forge]
+workflow = "https://github.com/acme/shop/.github/workflows/sluice.yml@refs/heads/main"
+kinds = ["verdict"]
+checks = ["cli:test", "cli:test-tools"]
+
+[channels.stable]
+require = [{ kind = "check", check = "cli:test-tools", signers = ["forge"] }]
+```
+
+The key `check` is written on those two kinds alone. `check` is no kind a
+signer claims: written in a `kinds`, it is unreadable naming the signer's
+table.
+
 `acceptance` is no kind a signer claims, and
 no `require` names it: each check of a move works out from a version's
 claims whether it carries every claim `[acceptance]` requires at the

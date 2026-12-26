@@ -264,7 +264,13 @@ holds a publish once by its component and version whatever link a later
 record of it carries. It writes a policy only where the repository's newest
 policy event, read from the source, declares other installations or
 channels; read as last read, it writes the policy whatever its copy
-holds. A channel is its
+holds. It refuses a policy a channel of which requires a check of a
+version, an entry of the kind `check`, naming the channel, its component
+and the check, since it cannot keep a required check yet: it writes
+nothing of that policy, and the policy it held stays its newest.
+`timber publish` of such a landing publishes each version, answers its
+policy as refused, and exits 1. Take the entry out of the policy until
+you run a timber that can keep it. A channel is its
 component and its name, so two components' `beta` are two chains (125).
 The drive store never removes or reorders a claim, and answers the same
 chain to every reader of one drive for as long as it holds it (122).

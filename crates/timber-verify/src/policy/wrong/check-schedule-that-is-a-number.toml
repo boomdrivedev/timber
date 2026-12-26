@@ -1,0 +1,4 @@
+# The times of a channel's checks written as a number.
+[channels.live]
+bound_to = "beta"
+check_schedule = 2

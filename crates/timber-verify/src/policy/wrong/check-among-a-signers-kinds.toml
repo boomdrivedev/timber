@@ -1,0 +1,6 @@
+# A signer whose kinds name check, which a channel requires and no claim
+# is of: the signer makes a verdict.
+[signers.forge]
+ssh = "ssh-ed25519 FFFF"
+kinds = ["check"]
+checks = ["cli:test-tools"]

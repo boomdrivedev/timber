@@ -1,0 +1,12 @@
+# A check in [upstream], whose claims are judged of a public package.
+[signers.ci]
+ssh = "ssh-ed25519 CCCC"
+kinds = ["promotion"]
+
+[signers.forge]
+ssh = "ssh-ed25519 FFFF"
+kinds = ["verdict"]
+checks = ["cli:test-tools"]
+
+[upstream]
+require = [{ kind = "check", check = "cli:test-tools", signers = ["forge"] }]

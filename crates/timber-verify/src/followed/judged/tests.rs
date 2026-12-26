@@ -235,6 +235,32 @@ fn a_soak_is_refused_naming_the_installation_and_the_signed_head() {
     }
 }
 
+/// `stable` moves by itself to what `beta` held. Where it requires a check
+/// of the version, its move is refused by the check's name, though a pass
+/// of it is among what the publisher signed, since a failure could be left
+/// out; where it requires none, the same move counts.
+#[test]
+fn a_required_check_is_refused_naming_it_and_the_signed_head() {
+    let checking = with(
+        "[channels.shop.stable]\npolicy = \"auto\"\nbound_to = \"beta\"\nrequire = [\n  \
+         { kind = \"check\", check = \"cli:test\", signers = [\"forge\"] },\n]\n",
+    );
+    let (mut world, claim, two) = stable_moved();
+    world.moved("beta", &two, None);
+    assert!(world.answer(&claim).is_ok());
+
+    world.records.policies.clear();
+    world.lands(&checking, None);
+    match why(world.answer(&claim)) {
+        Why::NoSignedHead { what } => {
+            for named in ["cli:test", two.revision.as_str(), "heads do not cover"] {
+                assert!(what.contains(named), "{named}: {what}");
+            }
+        }
+        other => panic!("refused {other:?}"),
+    }
+}
+
 #[test]
 fn a_bound_channels_version_counts_where_the_bound_channels_move_counts() {
     let (mut world, claim, two) = stable_moved();

@@ -331,6 +331,7 @@ impl Signer for HostKey {
         if identity != &signing.signer {
             return Err(SeamError::absent(&source, format!("identity {identity}")));
         }
+        claim.signable(&source)?;
         if signing.given {
             signing.make(&source)?;
         }

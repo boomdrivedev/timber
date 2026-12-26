@@ -14,23 +14,40 @@ its own after `timber publish`, and that moves `beta`.
 
 ## The contract
 
-The seam is two operations (77, 78). **landed** takes a branch and a
+The seam is four operations (77, 78). **landed** takes a branch and a
 revision and answers whether the branch has landed it, and with a yes the
 revision whose gate judged the landing, where the landed commit names one.
-**verdicts-of**
-takes a revision and answers every signed verdict the landing recorded
-for it, each naming its check, its build identity, its outcome and its
-signer, as the landing recorded them. A publish refuses a revision the
+**verdicts-of** takes a revision and answers every signed verdict the
+landing recorded for it, each naming its check, its build identity, its
+outcome and its signer, as the landing recorded them. **checks-at** takes
+a revision and answers every signed result recorded at that revision
+itself, in the same form, those recorded after the revision landed among
+them. A verdict that the merge reached on another combination is none of
+them, and none of them enters verdicts-of, so a result recorded later
+changes nothing that a publish signs. A move of a channel whose policy requires a
+check of a version reads checks-at (see
+[self-hosting](/guides/self-hosting/)). A publish refuses a revision the
 landing has not landed before anything is read or offered, and where the
 landing has verdicts, offers only outputs whose build identity a verdict
 names.
+
+**ask-checks** takes a branch, a revision of it and one or more checks,
+and asks the landing to run them there. It waits for none, and answers
+where each stands: running, waiting, passed or failed, with why where the
+landing says. That answer is no result. A result counts once its signer
+has recorded it, where checks-at reads it. An ask that the landing does
+not take is refused, naming the revision, each check and why: because the
+landing runs no check when asked, because its result would not be signed,
+because timber runs in a CI job, or in the landing's own words. An ask
+that could not be made is unreadable, never refused. `timber qualify`
+alone makes one (see [self-hosting](/guides/self-hosting/)).
 
 ## Members
 
 | member | profile | how | status |
 |---|---|---|---|
-| sluice | C.5 | a revision is landed when it is one of sluice's landing commits on the first-parent line of the branch's head: a commit with two parents whose message carries the `Sluice-Submission` trailer; landed names the revision whose gate judged the landing, the one the commit's `Sluice-Judged-At` trailer names, or none where it carries none; verdicts are the signed results under `refs/sluice/runs/<signer>` for the combination that landed it, each an in-toto statement in a DSSE envelope with the test's key and system as its subject and moon's hash as its digest, bare from a host or in a Sigstore bundle from a pool; a signed run may also name each file that a test made, by the test's key and the file's SHA-256, each a subject after its test's, and may say whether the run pushed them; timber holds such a run to sluice's form, and a publish takes each output by its build identity either way; a result sluice replayed is carried as the signed pass that ran on the same key and system, and every record is carried whole as sluice wrote it, a host's envelope with each signature and its key id, a pool's bundle with its certificate and log entry | built |
-| a plain git branch | C.6 | where sluice does not run a branch, a revision is landed when the branch's history contains it, and there are no verdicts | built |
+| sluice | C.5 | a revision is landed when it is one of sluice's landing commits on the first-parent line of the branch's head: a commit with two parents whose message carries the `Sluice-Submission` trailer; landed names the revision whose gate judged the landing, the one the commit's `Sluice-Judged-At` trailer names, or none where it carries none; verdicts are the signed results under `refs/sluice/runs/<signer>` for the combination that landed it, each an in-toto statement in a DSSE envelope with the test's key and system as its subject and moon's hash as its digest, bare from a host or in a Sigstore bundle from a pool; a signed run may also name each file that a test made, by the test's key and the file's SHA-256, each a subject after its test's, and may say whether the run pushed them; timber holds such a run to sluice's form, and a publish takes each output by its build identity either way; a result sluice replayed is carried as the signed pass that ran on the same key and system, and every record is carried whole as sluice wrote it, a host's envelope with each signature and its key id, a pool's bundle with its certificate and log entry; the results at a revision are the records under the same refs whose signed statement names the revision itself, read in the same way; an ask for checks runs `sluice check` once for all of them, so the `sluice` on the host must have that command, and it is refused with nothing run where no remote is bound, since sluice then signs no result | built |
+| a plain git branch | C.6 | where sluice does not run a branch, a revision is landed when the branch's history contains it, and there are no verdicts and no results at a revision; nothing runs a check there, so every ask for one is refused | built |
 
 The landing is bound for a host by its bindings file (see
 [self-hosting](/guides/self-hosting/)): `[landing] sluice = {

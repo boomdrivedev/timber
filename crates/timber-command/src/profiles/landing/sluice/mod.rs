@@ -1,28 +1,36 @@
 //! The landing seam bound to sluice's landings: landed, and the revision
 //! whose gate judged it, from the landing commit that sluice writes on the
-//! branch, and verdicts-of from the signed run records of the combination
-//! that landed the revision, each envelope carried whole as sluice wrote
-//! it (timber-reads-each-landing-from-its-landing-commit-alone,
+//! branch, verdicts-of from the signed run records of the combination that
+//! landed the revision, and checks-at from those of the revision itself,
+//! which sluice writes of a check it runs once a revision has landed, each
+//! envelope carried whole as sluice wrote it
+//! (timber-reads-each-landing-from-its-landing-commit-alone,
 //! timber-reads-sluice-and-moon-and-neither-knows-timber). No record that
 //! sluice keeps of the branch is read, neither on the remote nor in the
-//! host's files. The landing asks sluice to do nothing: it verifies no
-//! signature and signs nothing
+//! host's files. The landing verifies no signature and signs nothing
 //! (a-claim-counts-only-through-a-signer-the-policy-names,
 //! timber-signs-only-what-its-own-party-observed).
 //!
-//! With a remote bound, every operation opens with the remote's listing
+//! It asks sluice to do one thing, to run a check at a landed revision, by
+//! `sluice check` ([`asks`]), and only where a remote is bound, since
+//! sluice signs no result without one and only a signed result counts
+//! (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
+//!
+//! With a remote bound, every read opens with the remote's listing
 //! of each signer's run records, and for landed of the branch's head,
 //! fetches the objects it names in one fetch, and remakes the host's copy
 //! of each whole, so a copy is the listing as of one fetch and says when
 //! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target). The
 //! fetch writes the copy and nothing else. Where the remote does not
-//! answer, landed reads the copy of the branch's head and verdicts-of the
-//! copy of the records, nothing is fetched, and each answers over it as
-//! over the remote, saying when it was fetched and carrying git's words;
-//! where the copy holds nothing an operation needs, the remote's failure
-//! is its answer (absent-refused-and-unreadable-are-three-answers). With
-//! no remote bound, the repository's own branch is the landing.
+//! answer, landed reads the copy of the branch's head, and verdicts-of and
+//! checks-at the copy of the records, nothing is fetched, and each answers
+//! over it as over the remote, saying when it was fetched and carrying
+//! git's words; where the copy holds nothing an operation needs, the
+//! remote's failure is its answer
+//! (absent-refused-and-unreadable-are-three-answers). With no remote
+//! bound, the repository's own branch is the landing.
 
+mod asks;
 mod commit;
 mod dsse;
 mod files;
@@ -86,8 +94,8 @@ use std::ffi::OsStr;
 use std::path::PathBuf;
 
 use timber_seams::{
-    Branch, Envelope, IsLanded, Landing, Read, Revision, Seam, SeamError, SeamResult, Source,
-    Verdict, Verdicts,
+    AsksAnswered, Branch, Check, Envelope, IsLanded, Landing, NoAsk, Read, Revision, Seam,
+    SeamError, SeamResult, Source, Verdict, Verdicts,
 };
 
 use super::copy::{Refs, HEADS};
@@ -122,6 +130,7 @@ pub struct Sluice {
     repository: PathBuf,
     remote: Option<String>,
     git: Tool,
+    sluice: Tool,
     /// Each run record read, by the signer whose ref holds it and its
     /// blob, kept for the life of the handle.
     records: RefCell<BTreeMap<(String, String), records::Record>>,
@@ -142,12 +151,14 @@ pub fn as_written(envelope: &Envelope) -> Vec<u8> {
 impl Sluice {
     /// sluice's landings of the repository at `repository`, on `remote`
     /// where one is bound and on the repository's own branches otherwise,
-    /// read with `git` as found on `PATH`.
+    /// read with `git` and asked for checks with `sluice`, each as found on
+    /// `PATH`.
     pub fn new(repository: impl Into<PathBuf>, remote: Option<String>) -> Sluice {
         Sluice {
             repository: repository.into(),
             remote,
             git: Tool::new("git", source()),
+            sluice: Tool::new("sluice", source()),
             records: RefCell::default(),
         }
     }
@@ -155,6 +166,12 @@ impl Sluice {
     /// git run as `program`.
     pub fn git_program(mut self, program: impl Into<PathBuf>) -> Sluice {
         self.git = Tool::new(program, source());
+        self
+    }
+
+    /// sluice run as `program`.
+    pub fn sluice_program(mut self, program: impl Into<PathBuf>) -> Sluice {
+        self.sluice = Tool::new(program, source());
         self
     }
 
@@ -231,9 +248,9 @@ impl Sluice {
 
     /// The opening read as the copy was last fetched, for `failed`, the
     /// remote's unreadable answer: landed's the copy of the branch's
-    /// `head` and when it was fetched, and verdicts-of's the copy of the
-    /// run records at the oldest time among them; `failed` itself where it
-    /// is not unreadable or the copy holds nothing of it.
+    /// `head` and when it was fetched, and verdicts-of's and checks-at's the
+    /// copy of the run records at the oldest time among them; `failed`
+    /// itself where it is not unreadable or the copy holds nothing of it.
     fn as_fetched(&self, head: Option<&str>, failed: SeamError) -> SeamResult<Opened> {
         let said = match &failed {
             SeamError::Unreadable(u) => u.said.clone().unwrap_or_default(),
@@ -326,6 +343,43 @@ impl Landing for Sluice {
             read: opened.read,
         })
     }
+
+    /// The results of the signed run records of the revision itself, under
+    /// every signer's ref on the remote: those whose statement names the
+    /// revision as its combination, read as [`Landing::verdicts_of`] reads
+    /// a merge's. With no remote bound, sluice signed nothing, and the
+    /// answer is an empty set.
+    fn checks_at(&self, revision: &Revision) -> SeamResult<Verdicts> {
+        let opened = self.open(None)?;
+        let verdicts = self.checks_over(&opened, revision)?;
+        Ok(Verdicts {
+            verdicts,
+            read: opened.read,
+        })
+    }
+
+    /// Asked of sluice by one run of `sluice check` ([`asks`]) at the
+    /// revision's whole commit, absent where the repository holds none;
+    /// refused with nothing run where no remote is bound, since sluice
+    /// signs no result there.
+    fn ask_checks(
+        &self,
+        branch: &Branch,
+        revision: &Revision,
+        checks: &[Check],
+    ) -> SeamResult<AsksAnswered> {
+        if self.remote.is_none() {
+            let why = asks::not_taken(revision, checks, NoAsk::Unsigned);
+            return Err(SeamError::refused(self.source(), why, None));
+        }
+        let ask = asks::Ask {
+            branch,
+            revision,
+            commit: &self.held_commit(revision)?,
+            checks,
+        };
+        ask.made(&self.sluice, &self.repository)
+    }
 }
 
 impl Sluice {
@@ -380,12 +434,7 @@ impl Sluice {
         let Some(remote) = &self.remote else {
             return Ok(vec![]);
         };
-        let Some(commit) = self.commit(revision.as_str())? else {
-            return Err(SeamError::absent(
-                self.source(),
-                format!("revision {revision}"),
-            ));
-        };
+        let commit = self.held_commit(revision)?;
         let ran = self.git(
             &[
                 "log",
@@ -399,6 +448,31 @@ impl Sluice {
         let Some(combination) = trailer.lines().map(str::trim).find(|l| !l.is_empty()) else {
             return Ok(vec![]);
         };
+        self.recorded(opened, remote, combination)
+    }
+
+    fn checks_over(&self, opened: &Opened, revision: &Revision) -> SeamResult<Vec<Verdict>> {
+        let Some(remote) = &self.remote else {
+            return Ok(vec![]);
+        };
+        let commit = self.held_commit(revision)?;
+        self.recorded(opened, remote, &commit)
+    }
+
+    /// The commit `revision` names, absent naming it where the repository
+    /// holds none.
+    fn held_commit(&self, revision: &Revision) -> SeamResult<String> {
+        self.commit(revision.as_str())?
+            .ok_or_else(|| SeamError::absent(self.source(), format!("revision {revision}")))
+    }
+
+    /// The verdicts of every signer's records of `combination`.
+    fn recorded(
+        &self,
+        opened: &Opened,
+        remote: &str,
+        combination: &str,
+    ) -> SeamResult<Vec<Verdict>> {
         let runs: Vec<(String, String)> = opened
             .listed
             .iter()

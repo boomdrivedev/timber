@@ -149,6 +149,8 @@ pub(super) const CHANNEL: Keys = Keys {
         "prereleases",
         "approvers",
         "followers_see",
+        "check_schedule",
+        "timezone",
         "branches",
     ],
     refused: &["on_each_publish", "held", "on"],

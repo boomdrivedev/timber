@@ -173,6 +173,7 @@ impl Signer for Kms {
         if identity.as_str() != key.as_str() {
             return Err(SeamError::absent(&source, format!("identity {identity}")));
         }
+        claim.signable(&source)?;
         let absent =
             |words: String| SeamError::absent(&source, format!("identity {identity}: {words}"));
         let unreadable =

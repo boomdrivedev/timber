@@ -218,11 +218,11 @@ use std::path::{Path, PathBuf};
 use serde::de::DeserializeOwned;
 use timber_core::{History, RepositoryName};
 use timber_seams::{
-    Adapters, AppliedBy, Branch, BuildId, Chain, ChannelId, CredentialName, Deploy, Digest,
-    DriveStore, Ecosystem, EcosystemName, Envelope, Given, Held, Installation, IsLanded, Landing,
-    Manifest, Name, NamedSigner, Pushed, Put, Revision, RootLeft, Roots, Seam, SeamError,
-    SeamResult, Seams, SignerId, Source, Store, Stores, Target, TargetProfile, Telling, ToolTold,
-    Tools, Untold, Upstream, Verdicts, Version, Why,
+    Adapters, AppliedBy, AsksAnswered, Branch, BuildId, Chain, ChannelId, Check, CredentialName,
+    Deploy, Digest, DriveStore, Ecosystem, EcosystemName, Envelope, Given, Held, Installation,
+    IsLanded, Landing, Manifest, Name, NamedSigner, NoAsk, Pushed, Put, Revision, RootLeft, Roots,
+    Seam, SeamError, SeamResult, Seams, SignerId, Source, Store, Stores, Target, TargetProfile,
+    Telling, ToolTold, Tools, Untold, Upstream, Verdicts, Version, Why,
 };
 
 use crate::credentials::job;
@@ -701,7 +701,10 @@ fn trusted(file: &Path, id: &str, value: &toml::Value) -> SeamResult<NamedSigner
 /// them, every target profile and the adapters' maker as apply binds
 /// them, each over no store, and no store, drive store or signer to sign
 /// (every-merge-and-each-deploy-runs-one-timber-workflow,
-/// timber-keeps-no-credential).
+/// timber-keeps-no-credential); or qualify, which binds what status binds
+/// and asks the landing to run checks too, but for its landing in a CI
+/// job, which refuses each such ask
+/// (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum For {
     Publish,
@@ -718,6 +721,10 @@ pub enum For {
     /// each move (a-channel-move-is-signed-by-whoever-makes-it).
     Follow,
     Status,
+    /// `qualify`, bound as status is, its landing asked for checks on a
+    /// host and refusing the ask in a CI job
+    /// (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
+    Qualify,
     Policy,
     Apply,
     /// `prune`, which removes cache entries and binds nothing else that
@@ -872,6 +879,41 @@ impl Store for Unopened {
 /// (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
 struct NoLanding;
 
+/// The landing of `timber qualify` in a CI job: the landing bound, which
+/// each read goes through to, and every ask for a check refused, with
+/// nothing of it asked, since a check is asked for from a host
+/// (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
+struct InJob(Box<dyn Landing>);
+
+impl Landing for InJob {
+    fn landed(&self, branch: &Branch, revision: &Revision) -> SeamResult<IsLanded> {
+        self.0.landed(branch, revision)
+    }
+
+    fn verdicts_of(&self, revision: &Revision) -> SeamResult<Verdicts> {
+        self.0.verdicts_of(revision)
+    }
+
+    fn checks_at(&self, revision: &Revision) -> SeamResult<Verdicts> {
+        self.0.checks_at(revision)
+    }
+
+    fn ask_checks(
+        &self,
+        _: &Branch,
+        revision: &Revision,
+        checks: &[Check],
+    ) -> SeamResult<AsksAnswered> {
+        let why = Why::NotAsked {
+            revision: revision.clone(),
+            checks: checks.to_vec(),
+            because: NoAsk::CiJob,
+        };
+        let bound = Source::new(Seam::Landing, timber_seams::BOUND);
+        Err(SeamError::refused(&bound, why, None))
+    }
+}
+
 impl NoLanding {
     fn absent() -> SeamError {
         SeamError::absent(
@@ -887,6 +929,14 @@ impl Landing for NoLanding {
     }
 
     fn verdicts_of(&self, _: &Revision) -> SeamResult<Verdicts> {
+        Err(NoLanding::absent())
+    }
+
+    fn checks_at(&self, _: &Revision) -> SeamResult<Verdicts> {
+        Err(NoLanding::absent())
+    }
+
+    fn ask_checks(&self, _: &Branch, _: &Revision, _: &[Check]) -> SeamResult<AsksAnswered> {
         Err(NoLanding::absent())
     }
 }
@@ -978,12 +1028,12 @@ impl For {
 
     /// Whether the command reads a drive's versions and binds no store of
     /// an account's drive, reading each version where its record names:
-    /// promote, follow, apply, verify and status
+    /// promote, follow, apply, verify, status and qualify
     /// (a-published-version-stays-where-it-was-published).
     fn reads_records(self) -> bool {
         matches!(
             self,
-            For::Promote | For::Follow | For::Apply | For::Verify | For::Status
+            For::Promote | For::Follow | For::Apply | For::Verify | For::Status | For::Qualify
         )
     }
 
@@ -999,6 +1049,7 @@ impl For {
             For::Promote => "promote",
             For::Follow => "follow",
             For::Status => "status",
+            For::Qualify => "qualify",
             For::Policy => "policy",
             For::Apply => "apply",
             For::Prune => "prune",
@@ -1217,7 +1268,9 @@ pub fn bind_in(
     // a-member-signs-with-a-short-lived-key-on-their-device).
     let given_signing;
     let signing = match (&bindings.signing, command) {
-        (_, For::Status | For::Policy | For::Prune | For::Promote | For::Init) => None,
+        (_, For::Status | For::Qualify | For::Policy | For::Prune | For::Promote | For::Init) => {
+            None
+        }
         (Some(signing), _) => Some(signing),
         (None, For::Publish | For::Follow | For::Apply) => {
             let data = data(xdg_data_home, home).ok_or_else(|| {
@@ -1294,6 +1347,12 @@ pub fn bind_in(
         None if command == For::Left => (Box::new(NoLanding), None),
         None => profiles::landing::given(file, repository)?,
     };
+    // A CI job starts no check, whatever drive it names
+    // (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
+    let landing: Box<dyn Landing> = match command {
+        For::Qualify if place.job.is_some() => Box::new(InJob(landing)),
+        _ => landing,
+    };
     // The repository the checkout is of, by its landing's remote, the
     // given landing's for a push before a landing whose file names none,
     // as the serving process names it: every store is bound for it, the
@@ -1353,79 +1412,81 @@ pub fn bind_in(
         }
     };
     let drive_store = || -> SeamResult<Box<dyn DriveStore>> { Ok(Box::new(client.clone())) };
-    let (bound, drive_store, projections, targets) = if command == For::Status {
-        // Status asks the drive store for the chains, the record and the
-        // installations' reports; a store that cannot be opened answers why
-        // at each operation, and status asks it nothing
-        // (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
-        let bound = open(false, None, false).unwrap_or_else(Unopened::answering);
-        (bound, drive_store()?, BTreeMap::new(), BTreeMap::new())
-    } else if command == For::Prune {
-        // Prune lists and removes cache entries alone: its store reaches
-        // the build profile's cache repository as a push's does, and a
-        // layout is opened, never made
-        // (prune-removes-each-cache-entry-once-its-keeping-time-has-passed,
-        // a-host-pushes-only-the-cache-entries-of-its-own-tasks).
-        let build = Some(profiles::build::name());
-        let bound = open(false, build, true).unwrap_or_else(Unopened::answering);
-        let drive_store: Box<dyn DriveStore> = Box::new(NoDriveStore(For::Prune));
-        (bound, drive_store, BTreeMap::new(), BTreeMap::new())
-    } else if command == For::Policy {
-        let bound = Unopened::absent("binding of the store, which timber policy binds none".into());
-        (bound, drive_store()?, BTreeMap::new(), BTreeMap::new())
-    } else if command == For::Init {
-        // Init asks each target the credentials its installation names,
-        // which it reads from its own settings alone: every target is
-        // bound as apply binds it, over a store never opened, and no
-        // credential is read (timber-keeps-no-credential).
-        let targets = profiles::target::bound(
-            &NoStores::reaching,
-            repository,
-            named_repository.clone(),
-            &bindings.adapters,
-        )?;
-        let drive_store: Box<dyn DriveStore> = Box::new(NoDriveStore(For::Init));
-        (NoStores::unopened(), drive_store, BTreeMap::new(), targets)
-    } else if command == For::Apply {
-        // Apply judges the claims attached to the head's index, and each
-        // target reads each version in the store its record names, through
-        // an opener, a drive store and a bound store of its own; none is
-        // made (a-reconciler-verifies-before-every-apply,
-        // a-published-version-stays-where-it-was-published).
-        let bound = open(false, None, false)?;
-        let reaching = || -> SeamResult<Reaching> {
-            Ok(Reaching {
-                stores: Box::new(recorded.clone()),
-                drive_store: Box::new(client.clone()),
-                store: open(false, None, false)?,
-            })
+    let (bound, drive_store, projections, targets) =
+        if matches!(command, For::Status | For::Qualify) {
+            // Status and qualify ask the drive store for the chains, the record and the
+            // installations' reports; a store that cannot be opened answers why
+            // at each operation, and neither asks it anything
+            // (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
+            let bound = open(false, None, false).unwrap_or_else(Unopened::answering);
+            (bound, drive_store()?, BTreeMap::new(), BTreeMap::new())
+        } else if command == For::Prune {
+            // Prune lists and removes cache entries alone: its store reaches
+            // the build profile's cache repository as a push's does, and a
+            // layout is opened, never made
+            // (prune-removes-each-cache-entry-once-its-keeping-time-has-passed,
+            // a-host-pushes-only-the-cache-entries-of-its-own-tasks).
+            let build = Some(profiles::build::name());
+            let bound = open(false, build, true).unwrap_or_else(Unopened::answering);
+            let drive_store: Box<dyn DriveStore> = Box::new(NoDriveStore(For::Prune));
+            (bound, drive_store, BTreeMap::new(), BTreeMap::new())
+        } else if command == For::Policy {
+            let bound =
+                Unopened::absent("binding of the store, which timber policy binds none".into());
+            (bound, drive_store()?, BTreeMap::new(), BTreeMap::new())
+        } else if command == For::Init {
+            // Init asks each target the credentials its installation names,
+            // which it reads from its own settings alone: every target is
+            // bound as apply binds it, over a store never opened, and no
+            // credential is read (timber-keeps-no-credential).
+            let targets = profiles::target::bound(
+                &NoStores::reaching,
+                repository,
+                named_repository.clone(),
+                &bindings.adapters,
+            )?;
+            let drive_store: Box<dyn DriveStore> = Box::new(NoDriveStore(For::Init));
+            (NoStores::unopened(), drive_store, BTreeMap::new(), targets)
+        } else if command == For::Apply {
+            // Apply judges the claims attached to the head's index, and each
+            // target reads each version in the store its record names, through
+            // an opener, a drive store and a bound store of its own; none is
+            // made (a-reconciler-verifies-before-every-apply,
+            // a-published-version-stays-where-it-was-published).
+            let bound = open(false, None, false)?;
+            let reaching = || -> SeamResult<Reaching> {
+                Ok(Reaching {
+                    stores: Box::new(recorded.clone()),
+                    drive_store: Box::new(client.clone()),
+                    store: open(false, None, false)?,
+                })
+            };
+            let targets = profiles::target::bound(
+                &reaching,
+                repository,
+                named_repository.clone(),
+                &bindings.adapters,
+            )?;
+            (bound, drive_store()?, BTreeMap::new(), targets)
+        } else {
+            // A push's store, after a landing or of what a checkout left,
+            // writes cache entries alone, into the bound build profile's cache
+            // repository on a registry
+            // (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
+            let build = Some(profiles::build::name());
+            let push = matches!(command, For::Push | For::Left);
+            let bind = || open(make, build, push);
+            let bound = bind()?;
+            let cache = bind()?;
+            let crates = bind()?;
+            let packages = bind()?;
+            (
+                bound,
+                drive_store()?,
+                profiles::projection::bound(cache, crates, packages, repository),
+                BTreeMap::new(),
+            )
         };
-        let targets = profiles::target::bound(
-            &reaching,
-            repository,
-            named_repository.clone(),
-            &bindings.adapters,
-        )?;
-        (bound, drive_store()?, BTreeMap::new(), targets)
-    } else {
-        // A push's store, after a landing or of what a checkout left,
-        // writes cache entries alone, into the bound build profile's cache
-        // repository on a registry
-        // (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
-        let build = Some(profiles::build::name());
-        let push = matches!(command, For::Push | For::Left);
-        let bind = || open(make, build, push);
-        let bound = bind()?;
-        let cache = bind()?;
-        let crates = bind()?;
-        let packages = bind()?;
-        (
-            bound,
-            drive_store()?,
-            profiles::projection::bound(cache, crates, packages, repository),
-            BTreeMap::new(),
-        )
-    };
     // Apply makes a target from the repository's definition of an
     // installation's adapter, through a store of its own, never made
     // (timber-meets-each-system-through-an-adapter); every other command
@@ -1482,7 +1543,7 @@ pub fn bind_in(
             policy: profiles::policy::bind(repository),
             drive_store,
             signers: match command {
-                For::Status | For::Policy | For::Prune | For::Init => {
+                For::Status | For::Qualify | For::Policy | For::Prune | For::Init => {
                     profiles::signer::unreaching(&instance)
                 }
                 _ => profiles::signer::bind(signing, &instance),

@@ -14,12 +14,12 @@ use timber_core::{
 };
 use timber_fakes::{FakeProjection, FakeSigner, FakeStore, Fakes};
 use timber_seams::{
-    Artifact, Branch, BuildId, BuildTask, Check, Claim, ClaimKind, Component, ComponentName,
-    Contents, Declarations, Digest, Ecosystem, Envelope, Fetched, Held, IndexMeta, Layout,
-    Manifest, MemberId, Miss, Name, NamedSigner, Outcome, Output, OutputName, PackAt, Packed, Pin,
-    Pinned, Projection, Put, Range, Rendered, Report, Request, Requirement, Response, Revision,
-    Root, Seam, SeamResult, Seams, Signature, Signer, SignerId, Source, Store, Upstream, Verdict,
-    Version,
+    Artifact, AskedOf, Branch, BuildId, BuildTask, Check, Claim, ClaimKind, Component,
+    ComponentName, Contents, Declarations, Digest, Ecosystem, Envelope, Fetched, Held, IndexMeta,
+    Layout, Manifest, MemberId, Miss, Name, NamedSigner, Outcome, Output, OutputName, PackAt,
+    Packed, Pin, Pinned, Projection, Put, Range, Rendered, Report, Request, RequiredClaim,
+    Requirement, Response, Revision, Root, Seam, SeamResult, Seams, Signature, Signer, SignerId,
+    Source, Store, Upstream, Verdict, Version,
 };
 
 use crate::common::{Fixture, Repo, CLIFF_TOML, POLICY_FILE};
@@ -588,28 +588,24 @@ impl World {
     /// A verdict the landing recorded for the head, of `check` on `build`,
     /// signed by `signer` as the fake signer signs.
     pub fn verdict(&self, check: &str, build: &BuildId, outcome: Outcome, signer: &str) -> Verdict {
-        let id = SignerId::new(signer);
-        let theirs = FakeSigner::new();
-        theirs.hold(&id);
-        let claim = Claim {
-            subject: Digest::of(build.as_str().as_bytes()),
-            kind: ClaimKind::Verdict,
-            revision: self.head.clone(),
-            build: Some(build.clone()),
-            body: json!({ "check": check, "outcome": outcome, "their own": [0, 255] }),
-        };
-        let envelope = timber_seams::Signer::sign(&theirs, &claim, &id).unwrap();
-        let verdict = Verdict {
-            check: Check::new(check),
-            build: build.clone(),
-            outcome,
-            signer: id,
-            envelope,
-            found: format!("the fake landing's record of {check} on {build}"),
-            files: Vec::new(),
-        };
+        let verdict = verdict_at(&self.head, &[(check, outcome)], build, signer).remove(0);
         self.fakes.landing.verdict(&self.head, verdict.clone());
         verdict
+    }
+
+    /// The result of `check` at `revision` itself, recorded there by
+    /// `signer` before or after a publish; answers its envelope's digest.
+    pub fn checked(
+        &self,
+        revision: &Revision,
+        check: &str,
+        outcome: Outcome,
+        signer: &str,
+    ) -> Digest {
+        let system = BuildId::new(format!("{check} on x86_64-linux"));
+        let result = verdict_at(revision, &[(check, outcome)], &system, signer).remove(0);
+        self.fakes.landing.check(revision, result.clone());
+        result.envelope.digest()
     }
 
     /// A passing verdict the landing recorded for the head of each of
@@ -641,6 +637,46 @@ impl World {
                 .unwrap();
         }
     }
+}
+
+/// The result of each of `checks` on `build`, a system's run of them at
+/// `revision`, all held in one envelope that `signer` signed as the fake
+/// signer signs, as the landing answers them.
+pub fn verdict_at(
+    revision: &Revision,
+    checks: &[(&str, Outcome)],
+    build: &BuildId,
+    signer: &str,
+) -> Vec<Verdict> {
+    let id = SignerId::new(signer);
+    let theirs = FakeSigner::new();
+    theirs.hold(&id);
+    let body = match checks {
+        [(check, outcome)] => {
+            json!({ "check": check, "outcome": outcome, "their own": [0, 255] })
+        }
+        several => json!({ "results": several }),
+    };
+    let claim = Claim {
+        subject: Digest::of(build.as_str().as_bytes()),
+        kind: ClaimKind::Verdict,
+        revision: revision.clone(),
+        build: Some(build.clone()),
+        body,
+    };
+    let envelope = timber_seams::Signer::sign(&theirs, &claim, &id).unwrap();
+    checks
+        .iter()
+        .map(|(check, outcome)| Verdict {
+            check: Check::new(*check),
+            build: build.clone(),
+            outcome: *outcome,
+            signer: id.clone(),
+            envelope: envelope.clone(),
+            found: format!("the fake landing's record of {check} on {build}"),
+            files: Vec::new(),
+        })
+        .collect()
 }
 
 /// The version a published answer names, and its index.
@@ -904,5 +940,32 @@ impl timber_seams::DriveStore for NoNotes {
 
     fn read(&self) -> SeamResult<timber_seams::Read> {
         self.0.read()
+    }
+}
+
+/// Two checks a channel requires of a version, and the build pool whose
+/// signed results count for them.
+pub const TOOLS: &str = "cli:test-tools";
+pub const E2E: &str = "cli:test-e2e";
+pub const FORGE: &str = "forge";
+
+/// `check` required of the version itself, from [`FORGE`], which may claim
+/// a verdict of it.
+pub fn required_check(check: &str) -> RequiredClaim {
+    RequiredClaim {
+        kind: ClaimKind::Check,
+        check: Some(Check::new(check)),
+        installation: None,
+        suite: None,
+        soak_time: None,
+        signers: vec![NamedSigner {
+            id: SignerId::new(FORGE),
+            verified_by: format!("{FORGE}'s key"),
+            kinds: vec![ClaimKind::Verdict],
+            checks: vec![Check::new(check)],
+            root: None,
+            installations: None,
+        }],
+        asked_of: AskedOf::Version,
     }
 }

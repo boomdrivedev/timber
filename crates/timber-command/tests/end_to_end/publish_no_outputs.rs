@@ -164,7 +164,10 @@ fn unknown_key_in_an_older_policy_is_named_by_its_publish() {
     repo.push();
     let (code, refused) = host.timber(&["publish", &older]);
     assert_eq!(code, Some(3), "{refused}");
-    assert_eq!(refused["answer"], "unreadable", "{refused}");
+    let value = &refused["value"];
+    assert_eq!(value["policy"]["answer"], "unreadable", "{refused}");
+    assert_eq!(value["declarations"]["answer"], "unreadable", "{refused}");
+    assert_eq!(value["components"], serde_json::json!([]), "{refused}");
     assert!(refused.to_string().contains(words), "{refused}");
 
     repo.write(

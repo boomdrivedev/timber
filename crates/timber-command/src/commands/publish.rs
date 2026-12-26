@@ -716,6 +716,46 @@ mod tests {
         assert_eq!(exit(&Ok(publish)), render::code(&unreadable));
     }
 
+    /// A policy the drive store refuses for a check it requires prints the
+    /// channel, the check and the reason in text and in JSON, and exits 1
+    /// though each component was published
+    /// (absent-refused-and-unreadable-are-three-answers).
+    #[test]
+    fn a_policy_refused_for_a_check_prints_its_reason_and_exits_1() {
+        let refused = SeamError::refused(
+            &Source::new(Seam::DriveStore, "drive"),
+            timber_seams::Why::CheckNotKept {
+                component: ComponentName::new("lib"),
+                channel: ChannelName::new("stable"),
+                check: timber_seams::Check::new("cli:test-tools"),
+            },
+            None,
+        );
+        let publish = Publish {
+            rooted: None,
+            policy: Err(refused),
+            declarations: Ok(declared_at(false)),
+            unknown_keys: vec![],
+            components: vec![unchanged()],
+        };
+        let text = written(publish.clone());
+        for named in [
+            "stable of lib requires the check cli:test-tools",
+            "timber's store cannot keep a required check yet; take the entry out of the policy until a timber that can",
+            "\nlib unchanged since lib-v0.1.0\n",
+        ] {
+            assert!(text.contains(named), "{named} is not in {text}");
+        }
+        let json = answer_json(&Ok(publish.clone()));
+        let policy = &json["value"]["policy"];
+        assert_eq!(policy["answer"], "refused", "{json}");
+        assert_eq!(
+            policy["refused"]["why"]["check_not_kept"]["check"], "cli:test-tools",
+            "{json}"
+        );
+        assert_eq!(exit(&Ok(publish)), 1);
+    }
+
     #[test]
     fn the_text_says_the_history_carried() {
         let (head, index) = (Digest::of(b"the head"), Digest::of(b"v1.2.0's index"));

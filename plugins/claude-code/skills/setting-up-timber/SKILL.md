@@ -125,7 +125,12 @@ require = [
 `[channels.<name>]` where no component is declared. timber gives each
 component `beta`, `auto`, and `stable`, `manual` and bound to beta. A
 table names `policy` (`auto` or `manual`), `bound_to`, `require`,
-`approvers` (teams, `@<name>`), `prereleases` and `followers_see`. A
+`approvers` (teams, `@<name>`), `prereleases` and `followers_see`. One
+that is bound to another channel and requires checks may name
+`check_schedule`, the times its checks are asked for in five-field cron,
+and `timezone`, their IANA time zone, UTC where it is left out. The two
+start nothing by themselves: `timber qualify --due --for <channel>`, run
+on a schedule of the user's own, asks for the checks. A
 table whose name ends in `/*` is a channel pattern, a channel for each
 branch that its `branches` names:
 

@@ -12,7 +12,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use crate::world;
-use crate::world::{build_of, version_of, World};
+use crate::world::{build_of, required_check, version_of, World, E2E, FORGE, TOOLS};
 use proptest::prelude::*;
 use proptest::test_runner::Config;
 use serde_json::json;
@@ -1351,7 +1351,7 @@ fn judged_at(
         required,
     )?
     .1
-    .counted()
+    .counted(&stable())
 }
 
 /// Whatever reports are attached, each by the deployer or by `desk`, of
@@ -2501,6 +2501,109 @@ fn an_accounts_drive_with_no_chain_and_an_unbound_store_walks_nothing() {
         unbound.calls()
     );
     assert_eq!(promotions_on(&world.fakes.store, &first), vec![claim]);
+}
+
+// Requirement: Promote names each check that a version lacks; a move
+// names the results it counted
+
+/// `stable` requiring each of `checks` from `forge`, and nothing else.
+fn stable_requires_checks(world: &World, checks: &[&str]) {
+    let Required::Channel {
+        bound_to,
+        promoted_by,
+        approvers,
+        ..
+    } = stable_policy(None)
+    else {
+        unreachable!("stable's policy is a channel's")
+    };
+    world.fakes.policy.require(
+        Audience::Channel(stable()),
+        Required::Channel {
+            claims: checks.iter().map(|c| required_check(c)).collect(),
+            bound_to,
+            promoted_by,
+            approvers,
+        },
+    );
+}
+
+/// That `answer` is refused naming [`TOOLS`] missing and [`E2E`] failed by
+/// `forge` of 0.2.0, with the command that asks for what is missing, and
+/// is the one refused promotion recorded, nothing appended.
+fn refused_for_both(world: &World, answer: SeamResult<impl std::fmt::Debug>) {
+    let words = answer.as_ref().unwrap_err().to_string();
+    let why = refused(answer);
+    let Why::ChecksWanting {
+        channel,
+        version,
+        revision,
+        checks,
+    } = &why
+    else {
+        panic!("{why:?}")
+    };
+    assert_eq!(
+        (channel, version, revision),
+        (&stable(), &Version::new("0.2.0"), &world.head)
+    );
+    let each: Vec<String> = checks.iter().map(ToString::to_string).collect();
+    assert_eq!(
+        each,
+        [
+            "check cli:test-tools missing (counted from forge)",
+            "check cli:test-e2e failed by forge"
+        ]
+    );
+    assert!(
+        words.contains("timber qualify 0.2.0 --for stable --component lib"),
+        "{words}"
+    );
+    let refusals = world.fakes.drive_store.refusals_recorded();
+    assert_eq!(refusals.len(), 1, "{refusals:?}");
+    assert_eq!(refusals[0].act, Act::Promote);
+    assert_eq!(refusals[0].channel, Some(stable().name));
+    assert_eq!(refusals[0].version, Some(Version::new("0.2.0")));
+    assert_eq!(refusals[0].words, words);
+    assert_eq!(appended(world), 0, "stable moved");
+}
+
+#[test]
+fn a_move_wanting_checks_is_refused_at_the_ask_naming_each() {
+    let Two { world, .. } = two();
+    stable_requires_checks(&world, &[TOOLS, E2E]);
+    world.checked(&world.head, E2E, Outcome::Fail, FORGE);
+    let answer = asked(&world, &ask(to("0.2.0")));
+    refused_for_both(&world, answer);
+}
+
+/// A move signed before the policy required the checks is judged again
+/// once it is recorded, and refused naming each.
+#[test]
+fn a_move_wanting_checks_is_refused_as_signed_naming_each() {
+    let Two { world, .. } = two();
+    stable_requires_checks(&world, &[]);
+    let move_asked = asked(&world, &ask(to("0.2.0"))).unwrap();
+    let envelope = world::signed_move(&move_asked, world::CHUCK);
+    stable_requires_checks(&world, &[TOOLS, E2E]);
+    world.checked(&world.head, E2E, Outcome::Fail, FORGE);
+    let answer = record(&world, &envelope);
+    refused_for_both(&world, answer);
+}
+
+/// A version that meets both moves the channel, its promotion naming each
+/// signed result in the policy's order, whichever was recorded first.
+#[test]
+fn a_move_wanting_checks_that_all_passed_names_each_result_in_the_policys_order() {
+    let Two { world, .. } = two();
+    stable_requires_checks(&world, &[TOOLS, E2E]);
+    let e2e = world.checked(&world.head, E2E, Outcome::Pass, FORGE);
+    let tools = world.checked(&world.head, TOOLS, Outcome::Pass, FORGE);
+    match promoted(&world, &ask(to("0.2.0"))) {
+        Ok(Promoted::Moved { policy, .. }) => assert_eq!(policy.claims, [tools, e2e]),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(appended(&world), 1);
 }
 
 // Requirement: A claim counts alike in either form
