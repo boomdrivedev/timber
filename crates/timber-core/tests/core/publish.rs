@@ -17,16 +17,16 @@ use timber_core::{
 };
 use timber_fakes::form::signed_in;
 use timber_fakes::{
-    BuildOp, DriveStoreOp, FakeDriveStore, FakeProjection, Fault, Form, PolicyOp, SignerOp,
-    StoreOp, Times, NOW,
+    BuildOp, DriveStoreOp, FakeDriveStore, FakeProjection, Fault, Form, LandingOp, PolicyOp,
+    SignerOp, StoreOp, Times, NOW,
 };
 use timber_seams::DriveStore as _;
 use timber_seams::{
     Act, AppliedBy, Artifact, AskedOf, Audience, BuildId, Claim, ClaimKind, ComponentName,
-    Contents, Digest, Envelope, Fetched, Held, IndexMeta, Layout, Link, Manifest, Miss, Name,
-    NamedSigner, Output, PackAt, Packed, Pin, Pinned, Projection, Range, Record, Rendered, Request,
-    Required, RequiredClaim, Requirement, Response, Revision, Seam, SeamError, SeamResult,
-    SignerId, Source, Store, Upstream, Version, Why,
+    Contents, Digest, Envelope, Fetched, Held, IndexMeta, LandedResults, Layout, Link, Manifest,
+    Miss, Name, NamedSigner, Output, PackAt, Packed, Pin, Pinned, Projection, Range, Record,
+    Rendered, Request, Required, RequiredClaim, Requirement, Response, Revision, Seam, SeamError,
+    SeamResult, SignerId, Source, Store, Upstream, Version, Why,
 };
 use timber_seams::{
     AgentRules, Approvers, ChannelId, ChannelName, Check, DeclaredInstallation, InstallationName,
@@ -467,6 +467,290 @@ fn a_restore_that_answers_absent_is_the_publishs_answer_and_claims_nothing() {
         other => panic!("answered {other:?}"),
     }
     none_offered_since(&world, since);
+}
+
+// Requirement: A release takes each result that its landing names by its hash
+
+/// The questions asked of the world's landing about what it recorded for a
+/// revision.
+fn asked_of_the_landing(world: &World) -> Vec<LandingOp> {
+    world
+        .fakes
+        .landing
+        .calls()
+        .into_iter()
+        .map(|c| c.op)
+        .filter(|op| matches!(op, LandingOp::VerdictsOf | LandingOp::ResultsOf))
+        .collect()
+}
+
+/// The digest that each cache entry was rendered at by a projection.
+fn rendered(world: &World) -> std::collections::BTreeSet<(String, String)> {
+    let renders = world.fakes.projections.values().flat_map(|p| p.calls());
+    renders
+        .filter(|c| c.op == timber_fakes::ProjectionOp::Render)
+        .flat_map(|c| {
+            let entries = c.given["contents"]["cache_entries"].as_array().cloned();
+            entries.unwrap_or_default()
+        })
+        .map(|e| {
+            let of = |key: &str| e[key].as_str().unwrap().to_string();
+            (of("build"), of("digest"))
+        })
+        .collect()
+}
+
+/// The names of signed results resolved since the store's `since`th call.
+fn results_resolved(world: &World, since: usize) -> Vec<String> {
+    let mut names = cache_names_resolved(world, since);
+    names.retain(|name| name.starts_with("cache/runs/"));
+    names
+}
+
+#[test]
+fn a_version_is_made_from_the_results_its_landing_names() {
+    let world = World::new();
+    let lines = world.results_in(&world.fakes.store, &LIB);
+    world.names(&lines);
+    let mut files = std::collections::BTreeSet::new();
+    for o in LIB {
+        let build = world::build_of(o, &world.head);
+        // Another run's bytes are under the build's own name.
+        world::file_in(&world.fakes.store, &build, "another run's bytes");
+        let other = Digest::of(b"another run's bytes");
+        let name = timber_core::cache_name(&build);
+        world.fakes.store.name(&name, &other, None).unwrap();
+        let file = Digest::of(format!("the archive of {build}").as_bytes());
+        files.insert((build.to_string(), file.to_string()));
+    }
+    let since = world.fakes.store.calls().len();
+    let published = world.publish_one(&world.ask_for("lib")).unwrap();
+
+    let ops: Vec<BuildOp> = world.fakes.build.calls().iter().map(|c| c.op).collect();
+    assert_eq!(ops, [BuildOp::Restore, BuildOp::Restore]);
+    assert_eq!(rendered(&world), files);
+    assert_eq!(asked_of_the_landing(&world), [LandingOp::ResultsOf]);
+    let hashes: Vec<String> = lines
+        .iter()
+        .map(|line| timber_seams::result_name(&line.digest).to_string())
+        .collect();
+    assert_eq!(results_resolved(&world, since), hashes);
+    let Published::Version { artifacts, .. } = &published else {
+        panic!("{published:?}")
+    };
+    for (artifact, o) in artifacts.iter().zip(LIB) {
+        assert_eq!(artifact.build, world::build_of(o, &world.head));
+    }
+}
+
+#[test]
+fn a_result_of_another_combination_is_taken() {
+    let mut world = World::new();
+    let lines = world.results_in(&world.fakes.store, &LIB);
+    world.names(&lines);
+    world.publish_one(&world.ask_for("lib")).unwrap();
+
+    // The next landing's checks were not run again.
+    let earlier = world.head.clone();
+    world.head = world.next("feat: lib grows again");
+    for o in LIB {
+        let report = timber_seams::Report {
+            build: world::build_of(o, &earlier),
+            outcome: timber_seams::Outcome::Pass,
+            files: vec![format!("dist/{o}.tar")],
+        };
+        world.fakes.build.made(&world.head, &output(o), report);
+    }
+    world.names(&lines);
+    let published = world.publish_one(&world.ask_for("lib")).unwrap();
+    let Published::Version { artifacts, .. } = &published else {
+        panic!("{published:?}")
+    };
+    for (artifact, o) in artifacts.iter().zip(LIB) {
+        assert_eq!(artifact.build, world::build_of(o, &earlier));
+    }
+}
+
+#[test]
+fn a_check_no_line_names_has_no_verdict() {
+    let world = World::new();
+    let store = &world.fakes.store;
+    let ran = LIB.map(|o| {
+        let build = world::build_of(o, &world.head);
+        let file = world::file_in(store, &build, &format!("the archive of {build}"));
+        world::passed(&format!("{o}:make"), &build, &[file])
+    });
+    let run = world::result_in(store, &world::signed_run(&ran, world::LANDING));
+    world.names(&[world::line("lib-pack:make", &run)]);
+    let r = refused(world.publish_one(&world.ask_for("lib")));
+    assert_eq!(r.why, unchecked("lib-docs", &["lib-pack:make"]));
+}
+
+/// Why `lib`'s output `o` is refused where only `checks` have a verdict.
+fn unchecked(o: &str, checks: &[&str]) -> Why {
+    Why::Unchecked {
+        output: output(o),
+        task: Some(timber_seams::BuildTask::new(format!("{o}:make"))),
+        checks: checks.iter().map(|c| Check::new(*c)).collect(),
+    }
+}
+
+// Requirement: A lost result refuses the release with its repair
+
+#[test]
+fn a_lost_result_claims_nothing_for_any_component() {
+    let mut world = lib_with_no_outputs();
+    world.head = world.next_touching("feat: both grow", &["crates/lib", "site"]);
+    let mut lines = world.results_in(&world.fakes.store, &["lib-pack", "site"]);
+    let gone = Digest::of(b"a result that is gone");
+    lines[0].digest = gone.clone();
+    world.names(&lines);
+    let since = world.fakes.store.calls().len();
+    let answer = world.publish(&world.ask()).unwrap();
+    assert_eq!(answer.components.len(), 2, "{answer:?}");
+    for (component, answer) in answer.components {
+        assert_eq!(
+            refused(answer).why,
+            Why::ResultNotStored {
+                check: Check::new("lib-pack:make"),
+                result: gone.clone(),
+                file: None,
+                again: format!("fake again main {} lib-pack:make", world.head),
+            },
+            "{component}"
+        );
+    }
+    assert_eq!(world.fakes.build.calls(), []);
+    none_offered_since(&world, since);
+    let tags = world.repo.tags(None);
+    assert!(!tags.iter().any(|t| t.starts_with("web-v0.2")), "{tags:?}");
+}
+
+// Requirement: A lost file refuses the release with its repair
+
+#[test]
+fn a_lost_file_is_refused_with_the_command_and_another_checks_is_not() {
+    for another in [false, true] {
+        let world = World::new();
+        let store = &world.fakes.store;
+        let gone = Digest::of(b"a file that is gone");
+        let mut lines = world.results_in(store, &LIB);
+        let build = world::build_of("lib-pack", &world.head);
+        // The run of `lib-pack` is one that names the lost file, for its own
+        // check or for one that no output is of.
+        let ran = if another {
+            let file = world::file_in(store, &build, "the archive");
+            let docs = BuildId::new("the docs' build");
+            vec![
+                world::passed("lib-pack:make", &build, &[file]),
+                world::passed("web:docs", &docs, std::slice::from_ref(&gone)),
+            ]
+        } else {
+            vec![world::passed(
+                "lib-pack:make",
+                &build,
+                std::slice::from_ref(&gone),
+            )]
+        };
+        let run = world::result_in(store, &world::signed_run(&ran, world::LANDING));
+        lines[0].digest = run.clone();
+        lines.push(world::line(&ran.last().unwrap().check.to_string(), &run));
+        world.names(&lines);
+        let since = store.calls().len();
+        let answer = world.publish_one(&world.ask_for("lib"));
+        if another {
+            answer.unwrap();
+            continue;
+        }
+        assert_eq!(
+            refused(answer).why,
+            Why::ResultNotStored {
+                check: Check::new("lib-pack:make"),
+                result: run,
+                file: Some(gone),
+                again: format!("fake again main {} lib-pack:make", world.head),
+            }
+        );
+        assert_eq!(world.fakes.build.calls(), []);
+        none_offered_since(&world, since);
+    }
+}
+
+// Requirement: A landing that says nothing of its results is refused after one that does
+
+#[test]
+fn a_landing_that_says_nothing_after_one_that_does_is_refused_naming_both() {
+    for world in [World::new(), lib_with_no_outputs()] {
+        world.tasks_passed(&LIB);
+        world.pushed(&LIB);
+        let earlier = world.start.clone();
+        world.fakes.landing.results(
+            &world.head,
+            LandedResults::Silent {
+                earlier: earlier.clone(),
+            },
+        );
+        let since = world.fakes.store.calls().len();
+        let r = refused(world.publish_one(&world.ask_for("lib")));
+        assert_eq!(
+            r.why,
+            Why::NoResults {
+                landing: world.head.clone(),
+                earlier,
+            }
+        );
+        assert_eq!(world.fakes.build.calls(), []);
+        assert_eq!(asked_of_the_landing(&world), [LandingOp::ResultsOf]);
+        none_offered_since(&world, since);
+    }
+}
+
+#[test]
+fn a_check_that_the_landing_does_not_name_has_no_verdict_whatever_an_earlier_one_names() {
+    let world = World::new();
+    let lines = world.results_in(&world.fakes.store, &LIB);
+    let earlier = LandedResults::Named(lines.clone());
+    world.fakes.landing.results(&world.start, earlier);
+    world.names(&lines[..1]);
+    let r = refused(world.publish_one(&world.ask_for("lib")));
+    assert_eq!(r.why, unchecked("lib-docs", &["lib-pack:make"]));
+}
+
+#[test]
+fn a_landing_that_says_it_has_no_result_reads_no_ref() {
+    let world = World::new();
+    world.tasks_passed(&LIB);
+    world.names(&[]);
+    let since = world.fakes.store.calls().len();
+    world.publish_one(&world.ask_for("lib")).unwrap();
+    assert_eq!(asked_of_the_landing(&world), [LandingOp::ResultsOf]);
+    assert_eq!(cache_names_resolved(&world, since), Vec::<String>::new());
+    let ops: Vec<BuildOp> = world.fakes.build.calls().iter().map(|c| c.op).collect();
+    assert_eq!(ops, [BuildOp::Ensure, BuildOp::Report, BuildOp::Report]);
+}
+
+// Requirement: A landing from before the first line is read the old way
+
+#[test]
+fn a_landing_from_before_the_first_line_gives_the_same_version() {
+    let world = World::new();
+    let recorded = world.tasks_passed(&LIB);
+    world.pushed(&LIB);
+    let since = world.fakes.store.calls().len();
+    let first = world.publish_one(&world.ask_for("lib")).unwrap();
+    let again = world.publish_one(&world.ask_for("lib")).unwrap();
+    assert_eq!(version_of(&first), version_of(&again));
+    assert_eq!(results_resolved(&world, since), Vec::<String>::new());
+
+    let (_, index) = version_of(&first);
+    let link = world.fakes.store.claims_of(index).unwrap();
+    let link = link
+        .iter()
+        .filter_map(Claim::from_envelope)
+        .find_map(|claim| Link::of(&claim))
+        .expect("a link");
+    let named: Vec<Digest> = recorded.iter().map(|v| v.envelope.digest()).collect();
+    assert_eq!(link.verdicts, named);
 }
 
 // Requirement: A component that declares no outputs asks the build nothing

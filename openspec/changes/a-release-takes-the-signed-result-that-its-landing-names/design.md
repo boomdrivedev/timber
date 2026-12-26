@@ -48,7 +48,9 @@ search for another result where the named one is gone.
    holds the bytes to the hash, the system, and a pass of the check with a
    file. `read` gets the bytes. `verdicts` asks `tell` for the signer, whose
    id in the policy the verdict takes. A result that only a root left holds
-   is copied once it is taken, its files first. `publish` and `sync` ask
+   is copied once every result of the landing is taken, its files first. An
+   older root's mark names the root after it, so `Roots::left` takes both.
+   `publish` and `sync` ask
    `verdicts`; `push <revision>`, prune and the carry of a moved store ask
    `read`, with no signer, as they do now. A result that is not taken
    refuses the publish and the prune; sync and the carry answer it on its

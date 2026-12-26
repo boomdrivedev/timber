@@ -71,12 +71,12 @@ use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::cause::Cause;
 use timber_seams::{
-    artifact_name, version_name, Act, Artifact, ArtifactMeta, Audience, Branch, BuildId, Bump,
-    CacheEntry, Caused, Claim, ClaimKind, Component, ComponentName, Declarations, DeclaredPolicy,
-    Digest, Ecosystem, EcosystemName, Envelope, Held, IndexMeta, Link, Manifest, Mark, Name,
-    Outcome, Output, OutputName, OutputTask, PackAt, Policy, Projection, Record, Report,
-    RepositoryName, Required, Revision, Seam, SeamError, SeamResult, Seams, SignerId, Source,
-    Takes, UnknownKey, Verdict, Version, Why,
+    artifact_name, version_name, Act, Artifact, ArtifactMeta, Audience, Branch, BuildId, BuildTask,
+    Bump, CacheEntry, Caused, Claim, ClaimKind, Component, ComponentName, Declarations,
+    DeclaredPolicy, Digest, Ecosystem, EcosystemName, Envelope, Held, IndexMeta, LandedResult,
+    LandedResults, Link, Manifest, Mark, Name, Outcome, Output, OutputName, OutputTask, PackAt,
+    Policy, Projection, Record, Report, RepositoryName, Required, Revision, Seam, SeamError,
+    SeamResult, Seams, SignerId, Source, Takes, UnknownKey, Verdict, Version, Why,
 };
 
 use crate::cache::{fill, find, Listed};
@@ -84,6 +84,7 @@ use crate::carry::{self, Rooted};
 use crate::cause::{combine, last_version, Takers, Unsaid, Visibility};
 use crate::moved::{moved, Moved};
 use crate::notes::{self, Rendered};
+use crate::results;
 use crate::stored;
 use crate::{
     also, answer_json, claim, declared_judged, derive, layout_policy_body, layout_policy_claims,
@@ -588,7 +589,8 @@ fn policy(seams: &Seams, asked: &dyn Policy, landed: &Landed) -> SeamResult<Decl
 
 /// One publish's state across its components: the policy at the judging
 /// revision, as the publish reads it; the landing's verdicts, read once for the
-/// revision; the signers whose passes' digests of files count, read at the
+/// revision, from the signed results that its commit names where it names
+/// them; the signers whose passes' digests of files count, read at the
 /// judging revision
 /// (a-pass-names-the-digest-of-each-file-its-check-made); whether the cache
 /// entry of each build identity an output came from was rendered from the
@@ -609,12 +611,20 @@ struct Run<'a> {
     judging: &'a Judging,
     declared: &'a Declarations,
     policy: &'a dyn Policy,
-    verdicts: Option<SeamResult<Vec<Verdict>>>,
+    verdicts: Option<SeamResult<Read>>,
     listed: Listed<'a>,
     filled: BTreeMap<BuildId, SeamResult<bool>>,
     layout: Option<SeamResult<Required>>,
     repository: Option<SeamResult<Option<RepositoryName>>>,
     takers: Takers<'a>,
+}
+
+/// The verdicts of the landed revision, and, where its landing commit names
+/// signed results, the one that each verdict is from, in the same order.
+#[derive(Clone)]
+struct Read {
+    verdicts: Vec<Verdict>,
+    named: Vec<LandedResult>,
 }
 
 /// An output with what the build reported or restored of it, the
@@ -637,12 +647,68 @@ struct PackedArtifact {
 }
 
 impl<'a> Run<'a> {
-    fn verdicts(&mut self) -> SeamResult<Vec<Verdict>> {
-        let seams = self.seams;
-        let revision = self.landed.revision();
+    /// The landing's verdicts, read once for the revision. Where its commit
+    /// names signed results they are what those say, each asked of the store
+    /// by its hash, and the landing is asked for no verdict; where no landing
+    /// up to it says anything of results, they are those that it recorded.
+    /// A landing that says nothing of them after one that does is refused
+    /// naming both, whatever it recorded.
+    fn verdicts(&mut self) -> SeamResult<Read> {
+        let (seams, history, landed) = (self.seams, self.history, self.landed);
+        let listed = &self.listed;
         self.verdicts
-            .get_or_insert_with(|| seams.landing.verdicts_of(revision).map(|v| v.verdicts))
+            .get_or_insert_with(|| {
+                let revision = landed.revision();
+                match seams.landing.results_of(revision)? {
+                    LandedResults::Named(named) => {
+                        let roots = || history.roots(landed);
+                        let verdicts = results::verdicts(seams, listed, landed, &named, roots)?;
+                        Ok(Read { verdicts, named })
+                    }
+                    LandedResults::Before => Ok(Read {
+                        verdicts: seams.landing.verdicts_of(revision)?.verdicts,
+                        named: Vec::new(),
+                    }),
+                    LandedResults::Silent { earlier } => Err(SeamError::refused(
+                        &bound(Seam::Landing),
+                        Why::NoResults {
+                            landing: revision.clone(),
+                            earlier,
+                        },
+                        None,
+                    )),
+                }
+            })
             .clone()
+    }
+
+    /// The refusal of `output`, whose `build` has no entry rendered: where a
+    /// signed result that the landing names gives the build's files and the
+    /// store holds none of them, naming the check, the result and the first
+    /// file, with the command that makes them again; and naming the output
+    /// and the build otherwise.
+    fn not_stored(&self, output: &OutputTask, build: &BuildId, read: &Read) -> SeamError {
+        let task = output.task.as_ref().map(BuildTask::as_str);
+        let from = read
+            .named
+            .iter()
+            .zip(&read.verdicts)
+            .find(|(_, v)| v.build == *build && Some(v.check.as_str()) == task);
+        if let Some((named, verdict)) = from {
+            let store = find(self.seams, &self.listed, build, &read.verdicts);
+            if matches!(store, Err(SeamError::Absent(_))) {
+                let file = verdict.files.first().cloned();
+                return results::lost(self.seams.landing.as_ref(), self.landed, named, file);
+            }
+        }
+        SeamError::refused(
+            &bound(Seam::Store),
+            Why::NotInStore {
+                output: output.output.clone(),
+                build: build.clone(),
+            },
+            None,
+        )
     }
 
     /// Which of `builds`, each with the verdicts naming it, have cache
@@ -710,7 +776,7 @@ impl<'a> Run<'a> {
     }
 
     /// Each of `outputs`, handed with its task, restored where the
-    /// landing carries `verdicts`, and the build asked to make nothing
+    /// landing carries the verdicts of `read`, and the build asked to make nothing
     /// (a-publish-runs-no-build-tool,
     /// a-publish-with-verdicts-asks-the-build-seam-for-nothing): each is
     /// judged in declared order by the verdicts of its task, the first that
@@ -724,11 +790,11 @@ impl<'a> Run<'a> {
     fn restored(
         &mut self,
         outputs: Vec<(OutputTask, Ecosystem, &'a dyn Projection)>,
-        verdicts: &[Verdict],
+        read: &Read,
     ) -> SeamResult<Vec<Judged<'a>>> {
         let mut builds = Vec::new();
         for (handed, _, _) in &outputs {
-            builds.push(by_task(handed, verdicts)?);
+            builds.push(by_task(handed, &read.verdicts)?);
         }
         let filled = self.filled(&builds)?;
         if let Some(((handed, _, _), (build, _))) = outputs
@@ -736,14 +802,7 @@ impl<'a> Run<'a> {
             .zip(&builds)
             .find(|(_, (build, _))| !filled.contains(build))
         {
-            return Err(SeamError::refused(
-                &bound(Seam::Store),
-                Why::NotInStore {
-                    output: handed.output.clone(),
-                    build: build.clone(),
-                },
-                None,
-            ));
+            return Err(self.not_stored(handed, build, read));
         }
         let revision = self.landed.revision();
         let mut judged = Vec::new();
@@ -858,7 +917,11 @@ impl<'a> Run<'a> {
         let link = Link {
             index: index.clone(),
             revision: revision.clone(),
-            verdicts: verdicts.iter().map(|v| v.envelope.digest()).collect(),
+            verdicts: verdicts
+                .verdicts
+                .iter()
+                .map(|v| v.envelope.digest())
+                .collect(),
         };
         let seams = self.seams;
         let attached = |envelope: Digest| Attached {
@@ -930,15 +993,16 @@ impl<'a> Run<'a> {
                 (self.declared.task_of(output), ecosystem, projection)
             })
             .collect();
+        //
+        // The verdicts are read for every component, since the link names
+        // each, so nothing is claimed for one where one cannot be had.
+        let read = self.verdicts()?;
         let outputs = if handed.is_empty() {
             Vec::new()
+        } else if read.verdicts.is_empty() {
+            self.ensured(handed)?
         } else {
-            let verdicts = self.verdicts()?;
-            if verdicts.is_empty() {
-                self.ensured(handed)?
-            } else {
-                self.restored(handed, &verdicts)?
-            }
+            self.restored(handed, &read)?
         };
 
         // The publishing repository, read before anything is claimed or

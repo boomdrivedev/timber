@@ -1749,7 +1749,7 @@ fn a_root_left_is_bound_under_the_same_registry_and_root() {
         .unwrap();
 
     let binding = host.bind(host.dir.path(), For::Publish).unwrap();
-    let left = binding.seams.roots.left(&app).unwrap();
+    let left = binding.seams.roots.left(&app, &site).unwrap();
     assert_eq!(
         left.source,
         Source::new(Seam::Store, format!("registry {root}"))
@@ -1769,6 +1769,62 @@ fn a_root_left_is_bound_under_the_same_registry_and_root() {
     // The bound root's own store reads past no mark: bound for acme/site,
     // it writes its own.
     assert!(binding.seams.store.put_bytes(b"bound").is_ok());
+}
+
+#[test]
+fn a_root_left_reads_its_signed_results() {
+    use crate::profiles::store::registry::stub::{Behaviour, Stub};
+    use crate::profiles::store::registry::Registry;
+    let stub = Stub::start(Behaviour::default(), &[]);
+    let host = Host::new();
+    checkout_of(&host, "https://github.com/acme/site.git");
+    let root = stub.repository("acme/store");
+    host.write(&format!(
+        "[store]\nregistry = \"{root}\"\n\n[landing]\nbranch = {{ remote = \"origin\" }}\n"
+    ));
+    let named = |name: &str| RepositoryName {
+        owner: "acme".into(),
+        name: name.into(),
+    };
+    // The repository was `acme/old`, then `acme/app`, and is `acme/site`.
+    let moves = [("old", "app"), ("app", "site")].map(|(from, to)| (named(from), named(to)));
+    let binding = host.bind(host.dir.path(), For::Publish).unwrap();
+    for (from, to) in &moves {
+        let bound = || {
+            Registry::new(&root)
+                .unwrap()
+                .for_repository(Ok(from.clone()))
+        };
+        let run = bound()
+            .bound_for_any(Some(profiles::build::name()), true)
+            .unwrap();
+        let (file, result) = (format!("{from}'s file"), format!("{from}'s result"));
+        let (at_file, at_result) = (Digest::of(file.as_bytes()), Digest::of(result.as_bytes()));
+        let names = [
+            timber_seams::cache_name_at(&BuildId::new("b7e1"), &at_file),
+            timber_seams::result_name(&at_result),
+        ];
+        for (name, bytes) in names.iter().zip([&file, &result]) {
+            let put = run.put_bytes(bytes.as_bytes()).unwrap();
+            run.name(name, &put.digest, None).unwrap();
+        }
+        let writer = bound().carrying_to(to.clone());
+        let mark = timber_seams::MovedTo { to: to.clone() }.to_bytes();
+        let mark = writer.put_bytes(&mark).unwrap().digest;
+        writer
+            .name(&timber_seams::moved_name(), &mark, None)
+            .unwrap();
+
+        let left = binding.seams.roots.left(from, to).unwrap();
+        for (name, bytes) in names.iter().zip([&file, &result]) {
+            let digest = left.store.resolve(name).unwrap();
+            assert_eq!(
+                left.store.read(&digest),
+                Ok(timber_seams::Held::Bytes(bytes.as_bytes().to_vec())),
+                "{name}"
+            );
+        }
+    }
 }
 
 // Requirement: Prune binds the landing, the policy and the store's cache alone

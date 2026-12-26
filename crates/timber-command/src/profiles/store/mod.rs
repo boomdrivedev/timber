@@ -153,13 +153,15 @@ pub fn bind_for(
 /// The store `[store]` names bound for `from`, a root the repository left
 /// for `to`: on a registry, the same registry and root bound for `from`
 /// and carrying to `to`, so it reads and writes past a mark naming `to`
-/// and is refused naming any other, signed in as `sign_in` says; absent
+/// and is refused naming any other, its cache that of the build profile
+/// `build`, signed in as `sign_in` says; absent
 /// naming the table for a layout, which places no name by repository, and
 /// unreadable naming any other key.
 pub fn left(
     table: &Table,
     from: &RepositoryName,
     to: &RepositoryName,
+    build: &str,
     sign_in: &SignIn,
 ) -> SeamResult<Box<dyn Store>> {
     match table.key() {
@@ -170,7 +172,8 @@ pub fn left(
             registry(table)?
                 .for_repository(Ok(from.clone()))
                 .carrying_to(to.clone())
-                .signing_in(sign_in),
+                .signing_in(sign_in)
+                .bound_for_any(Some(build), false)?,
         )),
         _ => Err(table.unknown(&KEYS)),
     }

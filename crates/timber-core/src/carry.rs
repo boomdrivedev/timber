@@ -97,7 +97,7 @@ pub fn root(
     }
 
     let declared = declared_judged(judged, judging)?;
-    let left = seams.roots.left(&last)?;
+    let left = seams.roots.left(&last, &bound)?;
     let versions = match &declared.declarations {
         Some(declarations) => versions_of(history, landed, declarations)?,
         None => Vec::new(),

@@ -12,14 +12,14 @@ use timber_core::{
     cache_name, promote, publish, record_signed, Ask, Asked, History, PromoteAsk, Promoted,
     Publish, Published, RecordAsk, NOTES,
 };
-use timber_fakes::{FakeProjection, FakeSigner, FakeStore, Fakes};
+use timber_fakes::{FakeLanding, FakeProjection, FakeSigner, FakeStore, Fakes};
 use timber_seams::{
-    Artifact, Branch, BuildId, BuildTask, Check, Claim, ClaimKind, Component, ComponentName,
-    Contents, Declarations, Digest, Ecosystem, Envelope, Fetched, Held, IndexMeta, Layout,
-    Manifest, MemberId, Miss, Name, NamedSigner, Outcome, Output, OutputName, PackAt, Packed, Pin,
-    Pinned, Projection, Put, Range, Rendered, Report, Request, Requirement, Response, Revision,
-    Root, Seam, SeamResult, Seams, Signature, Signer, SignerId, Source, Store, Upstream, Verdict,
-    Version,
+    result_name, Artifact, Branch, BuildId, BuildTask, Check, Claim, ClaimKind, Component,
+    ComponentName, Contents, Declarations, Digest, Ecosystem, Envelope, Fetched, Held, IndexMeta,
+    LandedResult, LandedResults, Layout, Manifest, MemberId, Miss, Name, NamedSigner, Outcome,
+    Output, OutputName, PackAt, Packed, Pin, Pinned, Projection, Put, RanCheck, Range, Rendered,
+    Report, Request, Requirement, Response, Revision, Root, Seam, SeamResult, Seams, Signature,
+    SignedResult, Signer, SignerId, Source, Store, Upstream, Verdict, Version,
 };
 
 use crate::common::{Fixture, Repo, CLIFF_TOML, POLICY_FILE};
@@ -350,6 +350,77 @@ pub fn misspelled(
     }]
 }
 
+/// The system that every signed run of a test ran on.
+pub const SYSTEM: &str = "x86_64-linux";
+
+/// A pass of `check` at `build` that made `files`.
+pub fn passed(check: &str, build: &BuildId, files: &[Digest]) -> RanCheck {
+    RanCheck {
+        check: Check::new(check),
+        build: build.clone(),
+        outcome: Outcome::Pass,
+        files: files.to_vec(),
+    }
+}
+
+/// The bytes of a run of `checks` on [`SYSTEM`], signed by `signer`, as the
+/// fake landing reads them.
+pub fn signed_run(checks: &[RanCheck], signer: &str) -> Vec<u8> {
+    let id = SignerId::new(signer);
+    let theirs = FakeSigner::new();
+    theirs.hold(&id);
+    let claim = Claim {
+        subject: Digest::of(checks[0].build.as_str().as_bytes()),
+        kind: ClaimKind::Verdict,
+        revision: Revision::new("a combination"),
+        build: Some(checks[0].build.clone()),
+        body: json!({ "check": checks[0].check, "outcome": "pass" }),
+    };
+    FakeLanding::written(&SignedResult {
+        envelope: timber_seams::Signer::sign(&theirs, &claim, &id).unwrap(),
+        system: SYSTEM.into(),
+        checks: checks.to_vec(),
+    })
+}
+
+/// `bytes` held in `store` as a signed result, and their digest.
+pub fn result_in(store: &FakeStore, bytes: &[u8]) -> Digest {
+    let digest = store.put_bytes(bytes).unwrap().digest;
+    store.name(&result_name(&digest), &digest, None).unwrap();
+    digest
+}
+
+/// `bytes` held in `store` as a file that `build` made, under the name of
+/// both, and their digest.
+pub fn file_in(store: &FakeStore, build: &BuildId, bytes: &str) -> Digest {
+    let digest = store.put_bytes(bytes.as_bytes()).unwrap().digest;
+    let name = timber_core::cache_name_at(build, &digest);
+    store.name(&name, &digest, None).unwrap();
+    digest
+}
+
+/// The line of a landing commit that names the result at `digest` for
+/// `check`.
+pub fn line(check: &str, digest: &Digest) -> LandedResult {
+    LandedResult {
+        check: Check::new(check),
+        system: SYSTEM.into(),
+        digest: digest.clone(),
+    }
+}
+
+/// `signer`, listed for the verdicts of `checks`.
+pub fn verdicts_by(signer: &str, checks: Vec<Check>) -> NamedSigner {
+    NamedSigner {
+        id: SignerId::new(signer),
+        verified_by: format!("{signer}'s key"),
+        kinds: vec![ClaimKind::Verdict],
+        checks,
+        root: None,
+        installations: None,
+    }
+}
+
 impl World {
     /// `channel`'s approvers changed by the head and no signature over it
     /// held: the first policy at `start`, landed, whose policy for the
@@ -622,6 +693,30 @@ impl World {
             .map(|o| {
                 let task = format!("{o}:make");
                 self.verdict(&task, &build_of(o, &self.head), Outcome::Pass, LANDING)
+            })
+            .collect()
+    }
+
+    /// The landing of the head names `lines` as its signed results, whose
+    /// signer the policy lists as [`LANDING`] for each check they name.
+    pub fn names(&self, lines: &[LandedResult]) {
+        let named = LandedResults::Named(lines.to_vec());
+        self.fakes.landing.results(&self.head, named);
+        let checks = lines.iter().map(|line| line.check.clone()).collect();
+        self.fakes.policy.signers(&[verdicts_by(LANDING, checks)]);
+    }
+
+    /// A signed run of each of `outputs`' tasks held in `store` with the
+    /// file that each made, and the line that names it for each, in order.
+    pub fn results_in(&self, store: &FakeStore, outputs: &[&str]) -> Vec<LandedResult> {
+        outputs
+            .iter()
+            .map(|o| {
+                let build = build_of(o, &self.head);
+                let file = file_in(store, &build, &format!("the archive of {build}"));
+                let task = format!("{o}:make");
+                let bytes = signed_run(&[passed(&task, &build, &[file])], LANDING);
+                line(&task, &result_in(store, &bytes))
             })
             .collect()
     }

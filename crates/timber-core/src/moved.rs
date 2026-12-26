@@ -23,8 +23,8 @@ use std::collections::BTreeSet;
 use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
-    cache_name, BuildId, Digest, Held, Refusal, Seam, SeamError, SeamResult, Seams, Source, Store,
-    Why,
+    cache_name, BuildId, Digest, Held, Name, Refusal, Seam, SeamError, SeamResult, Seams, Source,
+    Store, Why,
 };
 
 use crate::named::entry_at;
@@ -206,19 +206,33 @@ fn carry(
         Err(SeamError::Absent(_)) => return Ok(MovedEntry::NotHeld),
         Err(not) => return Err(not),
     };
-    let put = seams.store.put_bytes(&bytes)?;
-    if put.digest != digest {
+    made(seams, &name, &digest, &bytes)
+}
+
+/// `bytes`, which have `digest`, put into the bound store and then `name`
+/// made at them from nothing; a name that is there already is left where it
+/// is (a-name-moves-only-from-the-digest-it-is-expected-at).
+pub(crate) fn made(
+    seams: &Seams,
+    name: &Name,
+    digest: &Digest,
+    bytes: &[u8],
+) -> SeamResult<MovedEntry> {
+    let put = seams.store.put_bytes(bytes)?;
+    if put.digest != *digest {
         return Err(SeamError::refused(
             &Source::new(Seam::Store, BOUND),
             Why::OtherBytes {
-                expected: digest,
+                expected: digest.clone(),
                 answered: put.digest,
             },
             None,
         ));
     }
-    match seams.store.name(&name, &digest, None) {
-        Ok(()) => Ok(MovedEntry::Carried { digest }),
+    match seams.store.name(name, digest, None) {
+        Ok(()) => Ok(MovedEntry::Carried {
+            digest: digest.clone(),
+        }),
         Err(SeamError::Refused(Refusal {
             why: Why::NameAt { at: Some(at) },
             ..

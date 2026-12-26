@@ -1526,8 +1526,9 @@ pub fn bind_in(
 /// the checkout's as [`repository_named`] answered it, its absent or
 /// unreadable answer among them, and none for a layout, which places no
 /// name by repository; and a root left bound with the store `[store]`
-/// names under the same registry and root, carrying to the bound
-/// repository, and the drive store of the root left's records in the same
+/// names under the same registry and root, carrying to the root that the
+/// repository left it for and reading its cache entries and signed results,
+/// and the drive store of the root left's records in the same
 /// drive's store, apart from the bound root's, with the store's source
 /// (a-root-left-refuses-every-write-of-history). Where no store is bound,
 /// as for a drive whose account names no registry, every act answers as
@@ -1550,10 +1551,10 @@ impl Roots for HostRoots {
         }
     }
 
-    fn left(&self, from: &RepositoryName) -> SeamResult<RootLeft> {
+    fn left(&self, from: &RepositoryName, to: &RepositoryName) -> SeamResult<RootLeft> {
         let table = self.store.as_ref().map_err(Clone::clone)?;
-        let to = self.repository.clone()?;
-        let store = profiles::store::left(table, from, &to, &self.sign_in)?;
+        let build = profiles::build::name();
+        let store = profiles::store::left(table, from, to, build, &self.sign_in)?;
         Ok(RootLeft {
             store,
             drive_store: Box::new(self.drive_store.for_root(from)),

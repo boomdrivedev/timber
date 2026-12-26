@@ -62,6 +62,8 @@ None.
 - `cache-keeping`: prune and a move of the store read a newest landing's
   entries from its results.
 - `registry-store`: a signed result is in `cache/runs`.
+- `host-bindings`: the store of a root left reads its cache entries and its
+  signed results, and an older root's store reads past its mark.
 - `layout-store`: a signed result is listed as no build's entry, and an
   entry named again gets a new moment.
 - `policy-check`: the two refusals.

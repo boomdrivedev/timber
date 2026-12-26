@@ -17,16 +17,16 @@ use std::cell::OnceCell;
 use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
-    no_cache_entries, Branch, BuildId, CacheEntry, ClaimKind, Contents, Digest, Ecosystem,
-    NamedSigner, Outcome, Output, Policy, Refusal, Revision, Seam, SeamError, SeamResult, Seams,
-    Source, UnknownKey, Verdict, Why,
+    no_cache_entries, Branch, BuildId, CacheEntry, Check, ClaimKind, Contents, Digest, Ecosystem,
+    Envelope, NamedSigner, Outcome, Output, Policy, Refusal, Revision, Seam, SeamError, SeamResult,
+    Seams, Source, UnknownKey, Verdict, Why,
 };
 
 /// The cache name's one spelling, the seams'
 /// (a-channels-store-name-is-made-by-the-seams-one-function).
 pub use timber_seams::{cache_name, cache_name_at, CACHE};
 
-use crate::{answer_json, tell, AskedPolicy, At, History, Landed, BOUND};
+use crate::{answer_json, tell, AskedPolicy, At, History, Landed, Told, BOUND};
 
 /// What a write answers: the entry packed, the projection that packed
 /// it, and whether the store held it already.
@@ -130,18 +130,27 @@ impl<'a> Listed<'a> {
     /// its signer for its check, as [`tell`] tells every claim
     /// (a-claim-counts-only-through-a-signer-the-policy-names).
     fn counts(&self, seams: &Seams, verdict: &Verdict) -> SeamResult<bool> {
+        Ok(self.told(seams, &verdict.envelope, &verdict.check)?.counts)
+    }
+
+    /// What [`tell`] tells of `envelope` as a verdict of `check`.
+    pub(crate) fn told(
+        &self,
+        seams: &Seams,
+        envelope: &Envelope,
+        check: &Check,
+    ) -> SeamResult<Told> {
         let read = || self.policy.signers(self.judging);
         let signers = self.read.get_or_init(read).as_ref();
-        let told = tell(
+        tell(
             &seams.signers,
             signers.map_err(SeamError::clone)?,
-            &verdict.envelope.digest(),
-            &verdict.envelope,
+            &envelope.digest(),
+            envelope,
             Some(ClaimKind::Verdict),
-            Some(verdict.check.clone()),
+            Some(check.clone()),
             None,
-        )?;
-        Ok(told.counts)
+        )
     }
 }
 
