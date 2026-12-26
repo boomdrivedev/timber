@@ -38,11 +38,10 @@ aws-smithy-http-client = { version = "1.5", features = ["rustls-ring"] }
 base64 = "0.22"
 clap = { version = "4", features = ["derive", "env"] }
 docker_credential = "1.4"
-# The Ed25519 public key of each stage that signs a drive's tree heads,
-# as the trusted root gives it, of which signed_note makes each origin's
-# verifier key: at the major version signed_note takes. It also verifies
-# an Ed25519 signature for sigstore-rust in the WebAssembly module, where
-# aws-lc does not build.
+# Verifies an Ed25519 signature for sigstore-rust in the WebAssembly
+# module, where aws-lc does not build, and in the tests is the key of each
+# stage that signs a drive's tree heads: at the major version signed_note
+# takes.
 ed25519-dalek = "2"
 # A credential that a target's tool reads at a path, and Dash0's token,
 # lie in a file in memory for the one operation: a memfd on Linux and a
@@ -126,16 +125,14 @@ shlex = "1.3"
 # refusal of the file names and commands/check/gates.rs holds to Cargo.lock.
 sluice-core = { git = "https://github.com/boomdrivedev/sluice", rev = "9804b334d12d52f03af71b92ecd9860b799c2f42" }
 sluice-seams = { git = "https://github.com/boomdrivedev/sluice", rev = "9804b334d12d52f03af71b92ecd9860b799c2f42" }
-# RFC 8785's JSON, of which a store's tree leaf is the hash: the leaf's
-# six members and the hash of an event's arguments
+# RFC 8785's JSON, of which a store's tree leaf is the hash: timber-verify's
+# tests hold weir-tree's leaf to it
 # (a-stores-tree-leaf-is-the-hash-of-its-events-number-parent-name-writer-and-arguments).
 serde_json_canonicalizer = "0.4"
 sha1 = "0.10"
-# Azul's C2SP signed note: reads each signed tree head of a drive's
-# export, a note under its store's origin, and verifies its Ed25519
-# signature by a head key the trusted root gives, calling no service
-# (verify-a-drives-export-with-timbers-open-verifier). Pinned exactly, as
-# a young crate.
+# Azul's C2SP signed note: the tests sign each tree head of their stores
+# with it, and hold the verifier key of a head key of weir-tree's to it.
+# Pinned exactly, as a young crate, at the version weir-tree takes.
 signed_note = "=0.2.0"
 sha2 = "0.10"
 # The workflow identity signer (C.9): sigstore-rust's crates at one
@@ -175,11 +172,10 @@ tempfile = "3"
 tungstenite = { version = "0.30", default-features = false, features = [
   "handshake",
 ] }
-# Azul's C2SP checkpoint and RFC 6962's proofs, which RFC 9162 keeps:
-# reads the checkpoint each signed tree head holds, and checks each
-# consistency and inclusion proof of a drive's export against it
-# (each-stores-log-is-proved-by-a-hash-tree). Pinned exactly, as a young
-# crate.
+# Azul's RFC 6962 hashes and proofs, which RFC 9162 keeps: timber-verify's
+# tests make with it the roots and the consistency and inclusion proofs that
+# they hold weir-tree to (each-stores-log-is-proved-by-a-hash-tree). Pinned
+# exactly, as a young crate, at the version weir-tree takes.
 tlog_tiles = "=0.2.0"
 # The serving process leads timber's stores on a runtime of several
 # threads, which syncs them while it answers on its own threads, and hears
@@ -235,11 +231,16 @@ weir-cadence = { git = "https://github.com/boomdrivedev/weir", rev = "d9d6029e01
 weir-bounded = { git = "https://github.com/boomdrivedev/weir", rev = "9485643a3366cf0215df4f05cbd8b484aa65cbf6" }
 # The one way a family's tool names a build by its files, which the
 # program's build script calls: the tree id of the checkout, or the id that a
-# Nix build is given (a-rule-two-tools-apply-has-one-owner). It is alone at a
-# newer revision than weir's other crates: the crates there refuse the older
-# form of a policy's rules and call the cloud in a newer version, and this one
-# needs no other package.
+# Nix build is given (a-rule-two-tools-apply-has-one-owner). It and weir-tree
+# are the two at a newer revision than weir's other crates: the crates there
+# refuse the older form of a policy's rules and call the cloud in a newer
+# version, and these two need no other crate of weir's.
 weir-git-tree = { git = "https://github.com/boomdrivedev/weir", rev = "b3a12ed09e39a29def2a326c390894f74bc5ea65" }
+# The hash tree of a store's log and the reading of its signed heads, which
+# timber-verify checks a drive's export with, so timber keeps no copy
+# (a-capability-is-built-once-in-the-context-responsible-for-it), at
+# weir-git-tree's revision.
+weir-tree = { git = "https://github.com/boomdrivedev/weir", rev = "b3a12ed09e39a29def2a326c390894f74bc5ea65" }
 # The family's retry crate: exponential backoff with jitter, slept on
 # tokio, as weir-attach's calls to the cloud and every call that sluice
 # makes to a remote take it, at the version weir takes. The workflow
