@@ -1030,12 +1030,14 @@ timber's file in its place and exit 0.
 - **WHEN** the file is as timber writes it but for one step of the repository's own before timber's action
 - **THEN** `timber init actions` leaves it naming that step's first line and exits 1, and `timber init actions --force` writes timber's file, whose job holds no step but timber's action
 
-### Requirement: Init actions is bound to the landing, the policy and the targets alone
+### Requirement: Init actions is bound to the landing, the policy, the targets and the tools alone
 
 `timber init actions` SHALL be bound to the landing and the policy as
-`timber policy` is, and to every target profile built as apply binds
-them, with no store opened, no signer bound to sign and no credential
-read; and SHALL write nothing but the workflow (`timber-keeps-no-credential`).
+`timber policy` is, to every target profile built as apply binds them, and
+to the binding's tools, which it asks what credential the run of a deploy
+gives each tool told of it, with no store opened, no signer bound to sign
+and no credential read; and SHALL write nothing but the workflow
+(`timber-keeps-no-credential`).
 
 #### Scenario: Nothing but the file
 
@@ -1107,10 +1109,11 @@ command of its own
 - **WHEN** `timber init --drive d1 actions` runs
 - **THEN** it exits 2, and nothing is written
 
-### Requirement: Init is bound to the landing, the policy and the targets
+### Requirement: Init is bound to the landing, the policy, the targets and the tools
 
-`timber init` SHALL be bound as `timber init actions` is, with no store of
-artifacts opened, no signer bound to sign and no drive's store opened.
+`timber init` SHALL be bound as `timber init actions` is, the binding's tools
+asked the same, with no store of artifacts opened, no signer bound to sign
+and no drive's store opened.
 
 #### Scenario: Nothing of a publish's
 

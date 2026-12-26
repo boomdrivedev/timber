@@ -832,12 +832,12 @@ names none. It SHALL record the asking as it records each other.
 
 The fake target SHALL give a table's settings as written, but for each key
 that a test says it fills in where one thing runs the installation. It SHALL
-keep each table that it was asked of, apart from its record of calls.
+record the asking as it records each other.
 
 #### Scenario: One key set
 
 - **WHEN** a test says that the target fills in `credential` where the CI service `builds` runs the installation, and it is asked of a table with none and of one that names `OWN`
-- **THEN** the first is given with the test's `credential`, and the second as written
+- **THEN** the first is given with the test's `credential`, and the second as written, and its record holds both asks
 
 ### Requirement: The fake tools give the credential that a test sets
 

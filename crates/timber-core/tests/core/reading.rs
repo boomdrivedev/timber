@@ -10,7 +10,7 @@ use timber_fakes::{
 use timber_seams::{
     AgentRules, AppliedBy, Approvers, Audience, ChannelId, ChannelName, ComponentName,
     DeclaredInstallation, InstallationName, Required, Revision, Seam, SeamError, Secrets, Target,
-    TargetProfile, TargetTable,
+    TargetProfile, TargetTable, Why,
 };
 
 const WORDS: &str = "the words of the one that could not read it";
@@ -148,7 +148,36 @@ fn a_policy_that_reads_answers_its_installations_and_their_targets() {
     ]);
     assert_eq!(judging.read(None), read(&[("docs", true), ("live", true)]));
     let asked: Vec<TargetOp> = judging.target.calls().iter().map(|c| c.op).collect();
-    assert_eq!(asked, [TargetOp::Credentials, TargetOp::Credentials]);
+    let each = [TargetOp::SettingsHanded, TargetOp::Credentials];
+    assert_eq!(asked, [each, each].concat());
+}
+
+// Requirement: The core hands a target the settings that the target gives
+
+#[test]
+fn a_reading_asks_the_settings_before_anything_else_and_tells_their_refusal() {
+    let judging = Judging::of([in_ci(installation(
+        "live",
+        "stable",
+        fake(json!({ "at": "live" })),
+    ))]);
+    let target = &judging.target;
+    target.credentials(&InstallationName::new("live"), ["KEY"]);
+    target.credentials_given_by(AppliedBy::Ci("github-actions".into()));
+    let ops = || -> Vec<TargetOp> { target.calls().iter().map(|c| c.op).collect() };
+    assert_eq!(judging.read(None), read(&[("live", true)]));
+    let whole = [
+        TargetOp::SettingsHanded,
+        TargetOp::Credentials,
+        TargetOp::RunGivesCredentials,
+    ];
+    assert_eq!(ops(), whole);
+
+    let fault = Fault::Refused(WORDS.into());
+    target.fault(TargetOp::SettingsHanded, fault, Times::Once);
+    let told = SeamError::refused(&target.source(), Why::Said, Some(WORDS.into()));
+    assert_eq!(judging.refused(None), [told]);
+    assert_eq!(ops()[whole.len()..], [TargetOp::SettingsHanded]);
 }
 
 #[test]
@@ -335,7 +364,9 @@ fn the_repositorys_definition_is_made_over_the_target_bound_by_its_name() {
         judging.adapters.handed(),
         [(TargetProfile::new("fake"), definition)]
     );
-    assert_eq!(made.calls()[0].given["installation"]["name"], "live");
+    let calls = made.calls();
+    assert_eq!(calls[0].given["written"], json!({ "app": "live" }));
+    assert_eq!(calls[1].given["installation"]["name"], "live");
     assert!(judging.target.calls().is_empty(), "the bound was asked");
 }
 

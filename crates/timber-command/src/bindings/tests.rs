@@ -1131,8 +1131,8 @@ fn an_apply_and_an_init_are_given_githubs_words() {
     }
 }
 
-// Requirement: Init actions is bound to the landing, the policy and the
-// targets alone
+// Requirement: Init actions is bound to the landing, the policy, the
+// targets and the tools alone
 
 /// Init binds every target profile, each answering the credentials an
 /// installation names from its table alone, over no store, with no drive

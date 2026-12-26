@@ -356,15 +356,19 @@ fn signed(world: &World) -> Vec<Value> {
 }
 
 /// What the fake target was asked of what it runs, or to apply, in order:
-/// every operation but the credentials its settings name, by which the
-/// reading of the policy judges those settings, whether what runs an
-/// installation gives them, and which settings name outputs.
+/// every operation but the settings it is to be handed and the credentials
+/// they name, by which the reading of the policy judges those settings,
+/// whether what runs an installation gives them, and which settings name
+/// outputs.
 fn asked(target: &FakeTarget) -> Vec<Call<TargetOp>> {
     let mut calls = target.calls();
     calls.retain(|c| {
         !matches!(
             c.op,
-            TargetOp::Credentials | TargetOp::RunGivesCredentials | TargetOp::Outputs
+            TargetOp::SettingsHanded
+                | TargetOp::Credentials
+                | TargetOp::RunGivesCredentials
+                | TargetOp::Outputs
         )
     });
     calls
@@ -2870,10 +2874,14 @@ fn release_token_is_the_jobs_where_the_table_names_none() {
     assert!(answer.applied);
     assert!(!format!("{answer:?}").contains(TOKEN), "{answer:?}");
     let written = json!({ "files": ["lib-pack"] });
-    assert_eq!(
-        it.target.asked_settings(),
-        [(written, Some(github_actions()))]
-    );
+    let calls = it.target.calls();
+    let settings: Vec<&Value> = calls
+        .iter()
+        .filter(|c| c.op == TargetOp::SettingsHanded)
+        .map(|c| &c.given)
+        .collect();
+    let given = json!({ "written": written, "runs": github_actions() });
+    assert_eq!(settings, [&given]);
     let handed: Vec<String> = it.target.handed().keys().map(ToString::to_string).collect();
     assert_eq!(handed, [TOKEN]);
     let reads = it.world.fakes.credentials.reads();

@@ -15,8 +15,9 @@
 //! or leaves it as timber writes it, it names each installation applied
 //! in CI with each key its own place holds
 //! (timber-gets-each-credential-through-secretspec), and no value. It asks
-//! the policy and the targets alone, and the landing nothing, opens no store and no credential, signs nothing, and
-//! writes nothing but the workflow (timber-keeps-no-credential).
+//! the policy, the targets and the binding's tools alone, and the landing
+//! nothing, opens no store and no credential, signs nothing, and writes
+//! nothing but the workflow (timber-keeps-no-credential).
 
 mod reading;
 pub(in crate::commands) mod setup;
