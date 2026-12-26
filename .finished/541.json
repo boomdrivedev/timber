@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 541,
+  "branch": "bolt/what-timber-writes-and-signs-has-its-lasting-form",
+  "head": "dedd7a49325c8d01c4fff1eb0808c64062170e7d",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-25T16:40:08Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "f163aa405fc9a90e4e247243dab21e521b3f24b6",
+    "on": "ce14aeaf55ae5ca69f857a5825b935665a56b2be",
+    "submissions": [
+      541
+    ]
+  },
+  "result": "passed",
+  "landed_as": "b46ca46ab42e45638d58db686216f6eedc8403bb",
+  "under_test_ms": 2314000,
+  "span": "00-a22eab057324543ad6d3d1b87c936938-3374cf2b243f56c8-01"
+}

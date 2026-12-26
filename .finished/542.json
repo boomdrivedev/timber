@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 542,
+  "branch": "bolt/what-timber-writes-and-signs-has-its-lasting-form",
+  "head": "44a796a8e8f0a110ad1a46f3953da775fbf0b799",
+  "from": {
+    "agent": "fix/what-timber-writes-and-signs-has-its-lasting-form--the-tests-with-the-real-program-pass",
+    "worktree": "fix/what-timber-writes-and-signs-has-its-lasting-form--the-tests-with-the-real-program-pass",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--what-timber-writes-and-signs-has-its-lasting-form--the-tests-with-the-real-program-pass",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-25T17:07:52Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "292348a4ca07dcc2174bfdce5d843e04257241e7",
+    "on": "b46ca46ab42e45638d58db686216f6eedc8403bb",
+    "submissions": [
+      542
+    ]
+  },
+  "result": "passed",
+  "landed_as": "8c493a227263ca6c0f0629c94afa9d82d94536e4",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 1209000,
+  "span": "00-11f7d521de669738a2a39fd09c3163ab-94207994a392f4b5-01"
+}

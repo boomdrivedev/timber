@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 529,
+  "branch": "bolt/what-timber-writes-and-signs-has-its-lasting-form",
+  "head": "6b4c2607646b12d1bac97b9a4e9b545517438f71",
+  "from": {
+    "agent": "change/timber-pushes-each-file-under-its-own-name",
+    "worktree": "change/timber-pushes-each-file-under-its-own-name",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--timber-pushes-each-file-under-its-own-name",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-25T15:19:00Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "fbdcfc7e7aa1eb4fbba02a530826f76b6af43b89",
+    "on": "89aaf1a7b2597155ba3b4a4f27fa6fc0ac35175e",
+    "submissions": [
+      529
+    ]
+  },
+  "result": "passed",
+  "landed_as": "2a67e4be239aafa1b8105002a775db80a8e8a73f",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 1314000,
+  "span": "00-ef32268e35cb4821706b91712a9d2bd9-a066fc5bf26ef518-01"
+}

@@ -1,0 +1,49 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 531,
+  "branch": "bolt/what-timber-writes-and-signs-has-its-lasting-form",
+  "head": "5a99f754175f161ca7272dc20de5ca5fa90b9af8",
+  "from": {
+    "agent": "change/a-channel-names-what-it-promotes-from",
+    "worktree": "change/a-channel-names-what-it-promotes-from",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--a-channel-names-what-it-promotes-from",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-25T15:33:09Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "conflict": {
+    "paths": [
+      "crates/timber-command/src/render.rs",
+      "crates/timber-command/tests/end_to_end/serve.rs",
+      "openspec/specs/command-line/spec.md"
+    ],
+    "with": [
+      {
+        "id": 530,
+        "from": {
+          "agent": "change/timber-prints-each-error-in-one-form",
+          "worktree": "change/timber-prints-each-error-in-one-form",
+          "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--timber-prints-each-error-in-one-form",
+          "host": "deneb"
+        }
+      }
+    ]
+  },
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-25T16:02:16Z"
+  },
+  "beside": {
+    "behind": 530,
+    "why": "conflict"
+  },
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "span": "00-09246e7bf8b99979a242253fe5af966c-d805031eba7d81d5-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-25T15:33:18Z"
+  }
+}

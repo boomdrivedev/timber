@@ -1,0 +1,37 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 587,
+  "branch": "bolt/what-timber-writes-and-signs-has-its-lasting-form",
+  "head": "6d92c8a2b5f32ac02074dede214c58872f070396",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-26T15:48:30Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 7,
+  "state": "conflict",
+  "conflict": {
+    "paths": [
+      "Cargo.toml",
+      "crates/timber-command/src/commands/command_line.rs",
+      "crates/timber-command/src/profiles/landing/sluice/files.rs",
+      "crates/timber-command/src/profiles/landing/sluice/published.rs",
+      "crates/timber-verify/Cargo.toml",
+      "crates/timber-verify/src/export.rs",
+      "crates/timber-verify/src/module.rs",
+      "crates/timber-verify/tests/verify/exports.rs",
+      "openspec/specs/export-verification/spec.md",
+      "openspec/specs/sluice-landing/spec.md"
+    ],
+    "with": []
+  },
+  "span": "00-d9a8c722934c3e29f6b6c241d7ed6334-2f4ae5cb36992f30-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-26T15:50:34Z"
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 602,
+  "branch": "bolt/what-timber-writes-and-signs-has-its-lasting-form",
+  "head": "e4c4e2d417f9a1da4d7bb0fef27a4ecd2391fd5b",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-26T21:13:11Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 9,
+  "state": "conflict",
+  "conflict": {
+    "paths": [
+      "Cargo.toml",
+      "crates/timber-command/src/commands/check.rs",
+      "crates/timber-command/src/commands/command_line.rs",
+      "crates/timber-command/src/profiles/landing/sluice/files.rs",
+      "crates/timber-command/src/profiles/landing/sluice/published.rs",
+      "crates/timber-verify/Cargo.toml",
+      "crates/timber-verify/src/export.rs",
+      "crates/timber-verify/src/module.rs",
+      "crates/timber-verify/src/policy/keys.rs",
+      "crates/timber-verify/src/policy/mod.rs",
+      "crates/timber-verify/tests/verify/exports.rs",
+      "openspec/specs/command-line/spec.md",
+      "openspec/specs/export-verification/spec.md",
+      "openspec/specs/policy-file/spec.md",
+      "openspec/specs/seam-contracts/spec.md",
+      "openspec/specs/sluice-landing/spec.md"
+    ],
+    "with": []
+  },
+  "span": "00-6b04b3044e1db65967ced72edc7c0ca3-a6e09882bf196820-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-26T21:13:33Z"
+  }
+}
