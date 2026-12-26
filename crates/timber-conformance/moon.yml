@@ -6,18 +6,9 @@ dependsOn: [seams, verify, core, fakes]
 tasks:
   lint:
     command: 'cargo clippy -p timber-conformance --all-targets --all-features -- -D warnings'
-    inputs: ['/crates/timber-conformance/**/*', '/crates/timber-seams/**/*', '/crates/timber-verify/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    inputs: ['/crates/timber-conformance/**/*', 'project://^?group=sources', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
-  # Prints each registered clause no scenario cites as pending, so its output
-  # is shown whether it passes or fails. `test` builds `coverage` too, so this
-  # builds it in a target folder of its own.
-  coverage:
-    command: 'cargo run -q -p timber-conformance --bin coverage'
-    inputs: ['/crates/timber-conformance/**/*', '/crates/timber-seams/**/*', '/crates/timber-verify/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock']
-    env: {CARGO_TARGET_DIR: '$workspaceRoot/target/coverage'}
-    tags: [check-fast]
-    options: {runFromWorkspaceRoot: true, outputStyle: 'buffer'}
   # Builds `coverage`, as `test` does. command:test-files shares the folder.
   test-files:
     env: {CARGO_TARGET_DIR: '$workspaceRoot/target/test-files'}

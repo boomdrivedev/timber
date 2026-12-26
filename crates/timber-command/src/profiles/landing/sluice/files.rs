@@ -16,7 +16,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
-use timber_seams::Outcome;
+use timber_seams::{Digest, Outcome};
 
 use super::records::{Run, RunResult, Subject};
 
@@ -30,6 +30,26 @@ pub(super) struct Files(BTreeMap<String, String>);
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(transparent)]
 pub(super) struct Pushed(Option<bool>);
+
+#[cfg(test)]
+impl Pushed {
+    /// A run's word that it pushed its files, or that it did not.
+    pub(super) fn of(pushed: bool) -> Pushed {
+        Pushed(Some(pushed))
+    }
+}
+
+/// The digest of each file that `result` names, where `run` pushed them:
+/// what its cache entries are found by. The run was held to the form.
+pub(super) fn pushed(run: &Run, result: &RunResult) -> Vec<Digest> {
+    if run.pushed.0 != Some(true) {
+        return Vec::new();
+    }
+    let files = result.files.0.values();
+    files
+        .filter_map(|hex| Digest::parse(&format!("sha256:{hex}")).ok())
+        .collect()
+}
 
 /// The subjects that the statement of `run` must have: for each result in
 /// order, its check's, and then one for each file that it names. Or the

@@ -1,0 +1,3 @@
+# An integration written as a switch, where it is a table.
+[integrations]
+github = true

@@ -42,7 +42,8 @@ use std::path::{Component, Path, PathBuf};
 
 use tempfile::TempDir;
 use timber_seams::{
-    utc, Given, Installation, RepositoryName, SeamError, SeamResult, Secret, Source, Verified,
+    utc, CredentialName, Given, Installation, RepositoryName, SeamError, SeamResult, Secret,
+    Source, Verified,
 };
 
 use super::definition::{filled, pieces, Definition, Handed, Piece, Run, ASKING};
@@ -53,10 +54,10 @@ use crate::profiles::run::{in_terminal, Ran, Tool};
 
 /// The variables of the host's an adapter's run never sees, beside those
 /// its definition drops: timber's own, which only an apply sets.
-const DROPPED: &str = "TIMBER_*";
+pub(crate) const DROPPED: &str = "TIMBER_*";
 
 /// The moment now, by the host's clock, in seconds since the Unix epoch.
-fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     crate::clock::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| since.as_secs())
@@ -86,13 +87,33 @@ pub struct Applying<'a> {
 }
 
 /// One credential as an operation hands it to its runs.
-enum Held {
+pub(crate) enum Held {
     Path(File),
     Value(Secret),
 }
 
 impl Held {
-    fn as_os_str(&self) -> &OsStr {
+    /// The credential `name` of `of` among those `given`, held as `how`
+    /// says: its text without the whitespace it ends with, or a file in
+    /// memory; unreadable naming it, as `source`, where the host cannot
+    /// hold its file.
+    pub fn of(
+        how: Handed,
+        given: &Given,
+        name: &CredentialName,
+        of: &dyn std::fmt::Display,
+        source: &Source,
+    ) -> SeamResult<Held> {
+        Ok(match how {
+            Handed::Value => {
+                let secret = file::secret(given, name, of, source)?;
+                Held::Value(trimmed(secret.as_bytes()))
+            }
+            Handed::Path => Held::Path(file::holding(given, name, of, source)?),
+        })
+    }
+
+    pub fn as_os_str(&self) -> &OsStr {
         match self {
             Held::Path(file) => file.path().as_os_str(),
             Held::Value(secret) => OsStr::from_bytes(secret.as_bytes()),
@@ -151,15 +172,8 @@ impl<'a> Runs<'a> {
         let mut credentials = Vec::new();
         for (variable, name) in &self.table.credentials {
             let named = Named(self.installation);
-            let held = match self.definition.credentials {
-                Some(Handed::Value) => {
-                    let secret = file::secret(self.given, name, &named, self.source)?;
-                    Held::Value(trimmed(secret.as_bytes()))
-                }
-                Some(Handed::Path) | None => {
-                    Held::Path(file::holding(self.given, name, &named, self.source)?)
-                }
-            };
+            let how = self.definition.credentials.unwrap_or(Handed::Path);
+            let held = Held::of(how, self.given, name, &named, self.source)?;
             credentials.push((variable.clone(), held));
         }
         let scratch = tempfile::Builder::new()

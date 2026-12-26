@@ -1302,11 +1302,13 @@ pub(crate) fn channel_and_head(
 }
 
 /// The move at the head of a channel's chain: its envelope, its promotion
-/// as its signer made it, the revision its claim names, and the promotion
-/// before it in the chain, none where it is the first.
+/// as its signer made it, the revision its claim names, its number in the
+/// chain, the first being 1, and the promotion before it, none where it is
+/// the first.
 pub(crate) struct HeadMove {
     pub envelope: Envelope,
     pub revision: Revision,
+    pub number: u64,
     pub promotion: Promotion,
     pub before: Option<Promotion>,
 }
@@ -1322,6 +1324,7 @@ pub(crate) fn head_move(channel: &ChannelId, claims: &[Envelope]) -> SeamResult<
     Ok(Some(HeadMove {
         promotion,
         revision,
+        number: claims.len() as u64,
         before: before
             .last()
             .map(|envelope| promotion_of(channel, envelope))

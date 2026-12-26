@@ -674,6 +674,7 @@ pub fn verdict_at(
             signer: id.clone(),
             envelope: envelope.clone(),
             found: format!("the fake landing's record of {check} on {build}"),
+            files: Vec::new(),
         })
         .collect()
 }

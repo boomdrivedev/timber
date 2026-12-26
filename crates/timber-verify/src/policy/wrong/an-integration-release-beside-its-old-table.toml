@@ -1,0 +1,12 @@
+# One installation declared the old way and the new.
+[[component]]
+name = "cli"
+outputs = []
+paths = ["cli/**"]
+prefix = "v"
+
+[installations.cli.github]
+channel = "stable"
+
+[integrations.github.releases.cli]
+channel = "stable"

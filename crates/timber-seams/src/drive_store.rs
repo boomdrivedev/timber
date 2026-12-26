@@ -175,6 +175,17 @@ pub fn cache_name(build: &BuildId) -> Name {
     Name::new(format!("{CACHE}{build}"))
 }
 
+/// The store's name for the cache entry of `build` at `digest`: the name
+/// [`cache_name`] gives the build, then `-` and the first 32 characters
+/// of the digest, so two runs of one build that made different bytes keep
+/// an entry each
+/// (a-registry-keeps-names-artifacts-and-cache-entries-in-spaces-of-their-own).
+pub fn cache_name_at(build: &BuildId, digest: &Digest) -> Name {
+    let hex = digest.hex();
+    let digest = hex.get(..32).unwrap_or(hex);
+    Name::new(format!("{CACHE}{build}-{digest}"))
+}
+
 impl Name {
     /// [`channel_name`] read back: after `channel/`, the component up to
     /// the first `/` and the channel's name after it, or the channel's

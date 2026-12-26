@@ -5,7 +5,7 @@ credential = "GH_TOKEN"
 asking = { job = ["--yes"] }
 
 [settings]
-assets = { type = "outputs" }
+files = { type = "outputs" }
 draft = { type = "boolean", default = false }
 
 [runs]

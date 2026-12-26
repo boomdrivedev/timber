@@ -1171,7 +1171,7 @@ stay named by the phase the Nix cache target's change names them by.
 
 #### Scenario: The coverage check after this change
 
-- **WHEN** `moon run conformance:coverage` runs
+- **WHEN** the coverage check runs
 - **THEN** 41 and 97 are cited by S16, appear in no register entry, and no entry names the clan push profile
 
 ### Requirement: S11 over the fakes
@@ -1197,7 +1197,7 @@ after this change (rule core.33, ADR 0012).
 
 #### Scenario: The coverage check after this change
 
-- **WHEN** `moon run conformance:coverage` runs
+- **WHEN** the coverage check runs
 - **THEN** 98 is cited and appears in no register entry, the register names no part of 132 or 134, and no entry names installations in status
 
 ### Requirement: Status's channels over the fakes, beside the installations
@@ -1625,7 +1625,7 @@ in the commit that takes the gate's group away, and 28, 29, 30, 107 and
 
 #### Scenario: The coverage check after this change
 
-- **WHEN** `moon run conformance:coverage` runs
+- **WHEN** the coverage check runs
 - **THEN** 25, 26, 27, 94, 95, 96, 108 and 130 are cited by no scenario, the policy's group included, and are pending, each naming `a-channel-move-is-signed-by-whoever-makes-it` with its reason; 28, 29, 30, 107 and 134 are cited by the checks' group; no group is named `gate`; and the check passes
 
 ### Requirement: The suite's groups each end at a marker
@@ -1726,7 +1726,7 @@ core.33).
 
 #### Scenario: The coverage check after this change
 
-- **WHEN** `moon run conformance:coverage` runs
+- **WHEN** the coverage check runs
 - **THEN** 142 and 143 are cited by the signer's group and neither is in the register, and the check passes
 
 ### Requirement: A move that names no asker's kind over the fakes
@@ -1823,7 +1823,7 @@ their catalogued types.
 
 #### Scenario: The coverage check after this change
 
-- **WHEN** `moon run conformance:coverage` runs
+- **WHEN** the coverage check runs
 - **THEN** 144 is cited by the publish group and pending in no entry, 141 is cited by no scenario and pending naming the link among its kinds, and the check passes
 
 ### Requirement: A person's move asked and recorded over the fakes
@@ -2624,3 +2624,59 @@ cannot be reached, and an ask to change no answer of checks-at (58, 59).
 
 - **WHEN** the group runs over the plain branch's landing
 - **THEN** the ask is refused naming each check
+
+### Requirement: The policy's group holds the tools told of each deploy
+
+The policy's group SHALL hold a policy to answering, at a revision and for
+the checkout, each tool that is told of deploys with its adapter, its
+credential's name and the installations it is told of, and none where the
+policy names none, over the fake policy and over the policy file.
+
+#### Scenario: One tool told of one installation
+
+- **WHEN** the rig declares `site/production`, `site/staging` and a tool told of `site/production` alone, with a credential
+- **THEN** the policy answers that tool with its credential's name and `site/production` alone, and at a revision that declares no tool it answers none
+
+### Requirement: Telling of a deploy over the fakes
+
+The core's group for apply SHALL hold an apply to telling `started` before
+the target is asked and `succeeded` after the report is recorded, to
+`failed` where the target fails, and to one answer whether or not a tool
+takes anything.
+
+#### Scenario: A deploy told in order
+
+- **WHEN** an apply deploys to an installation that one tool is told of
+- **THEN** the fakes record `started`, the target's apply, the report's record and `succeeded`, in that order
+
+#### Scenario: A tool that takes nothing
+
+- **WHEN** the same apply runs with that tool made to fail
+- **THEN** the apply's answer and its report are the same, but for the moment of each
+
+### Requirement: An apply hands over the issues, over the fakes
+
+The core's group for apply SHALL hold an apply to handing its target and its
+tools the issues that the version's commits name, and to the same answer with
+the unread answer in their place.
+
+#### Scenario: One issue
+
+- **WHEN** a commit of the version names `SHOP-142`, and an apply deploys it to an installation that one tool is told of
+- **THEN** the fakes record the target's apply and both states with `SHOP-142`
+
+#### Scenario: A commit that the history lacks
+
+- **WHEN** the version's record names a commit that the history lacks
+- **THEN** the version is applied, and the fakes record the unread answer in place of the issues
+
+### Requirement: The version before told as inactive, over the fakes
+
+The core's group for apply SHALL hold an apply to telling a tool `inactive` of
+the version that the installation ran before, after `succeeded`, and to telling
+none at a first deploy.
+
+#### Scenario: A move back
+
+- **WHEN** an apply deploys `0.2.0`, the channel moves to `0.1.0`, and an apply deploys that to an installation that one tool is told of
+- **THEN** the fakes record `started` and `succeeded` for the first, and `started`, `succeeded` and `inactive` of `0.2.0` for the second

@@ -18,12 +18,12 @@
 use std::collections::BTreeMap;
 
 use timber_seams::{
-    ActionCommit, Adapters, Audience, ChannelId, ComponentName, Declarations, DeclaredInstallation,
-    Installation, InstallationName, Policy, Required, Revision, Seam, SeamError, SeamResult, Seams,
-    Secrets, Source, Target, TargetProfile, TargetTable,
+    ActionCommit, Adapters, Audience, ChannelId, CiWords, ComponentName, Declarations,
+    DeclaredInstallation, Installation, InstallationName, Policy, Required, Revision, Seam,
+    SeamError, SeamResult, Seams, Secrets, Source, Target, TargetProfile, TargetTable, ToolTold,
 };
 
-use crate::actions::takes_the_job_token;
+use crate::actions::given_by_its_run;
 use crate::{place, BOUND};
 
 /// What a policy states of each part an apply reads, each the policy
@@ -43,6 +43,8 @@ pub struct Stated {
     /// Where the repository's keys are, none where the policy writes no
     /// `[secrets]`.
     pub secrets: SeamResult<Option<Secrets>>,
+    /// Each tool that is told of deploys, and of which.
+    pub tools: SeamResult<Vec<ToolTold>>,
 }
 
 impl Stated {
@@ -59,6 +61,7 @@ impl Stated {
                 .collect(),
             action: policy.workflow_action(revision),
             secrets: policy.secrets(revision),
+            tools: policy.tools_told(revision),
             installations,
         }
     }
@@ -161,25 +164,31 @@ impl<'a> Targets<'a> {
 }
 
 /// A policy in which the reading refused nothing: its declarations, where
-/// its keys are, and each installation it declares with its target.
+/// its keys are, each tool it tells of deploys, and each installation it
+/// declares with its target.
 pub struct Reading<'a> {
     pub declarations: Declarations,
     pub secrets: Option<Secrets>,
+    pub tools: Vec<ToolTold>,
     pub installations: Vec<ReadInstallation<'a>>,
 }
 
-/// An installation the reading read, and its target; none where it names
-/// none, or where it is another than the one asked for and this host
-/// lacks its adapter.
+/// An installation the reading read, as the policy declares it; its target;
+/// and `handed`, the installation as that target is handed it, its settings as
+/// the target gives them ([`Target::settings_handed`]). The last two are none
+/// where it names no target, or where it is another than the one asked for and
+/// this host lacks its adapter.
 pub struct ReadInstallation<'a> {
     pub declared: DeclaredInstallation,
     pub target: Option<FoundTarget<'a>>,
+    pub handed: Option<Installation>,
 }
 
 /// What `stated` declares, or each part of it that is refused, once each,
 /// in this order: the declarations; the channels and installations; the
 /// claims of acceptance, and then of each channel followed, one the policy
 /// writes none for passed over; the workflow's action; where the keys are;
+/// the tools told of deploys;
 /// and each installation's target, in the installations' order, and that it
 /// reads a key where the policy says nothing of where the keys are. A part
 /// refused hides no other.
@@ -199,11 +208,12 @@ pub struct ReadInstallation<'a> {
 /// `asked`, the one asked for alone, since another's keys are none of that
 /// apply's, and with none, each, whatever runs it. It is read of the
 /// policy alone: the address kept where an apply runs is that apply's to
-/// ask.
+/// ask. `ci` is what the refusal says of the CI service it is of.
 pub fn reading<'a>(
     stated: Stated,
     targets: Targets<'a>,
     asked: Option<AskedFor<'_>>,
+    ci: &CiWords,
 ) -> Result<Reading<'a>, Vec<SeamError>> {
     let mut refused = Refused::default();
     let declarations = refused.or(stated.declarations);
@@ -215,6 +225,7 @@ pub fn reading<'a>(
     }
     refused.or(stated.action);
     let secrets = refused.or(stated.secrets);
+    let tools = refused.or(stated.tools);
     let names_no_store = matches!(secrets, Some(None));
     let installations = installations
         .into_iter()
@@ -230,11 +241,14 @@ pub fn reading<'a>(
                     &declared.channel,
                     &declared.name,
                     declared.applied_by.as_ref(),
+                    ci,
                 )));
             }
+            let (target, handed) = found.map(|f| (f.target, f.installation)).unzip();
             ReadInstallation {
                 declared,
-                target: found.map(|f| f.target),
+                target,
+                handed,
             }
         })
         .collect();
@@ -242,6 +256,7 @@ pub fn reading<'a>(
         Some(declarations) if refused.0.is_empty() => Ok(Reading {
             declarations,
             secrets: secrets.flatten(),
+            tools: tools.unwrap_or_default(),
             installations,
         }),
         _ => Err(refused.0),
@@ -271,6 +286,7 @@ impl Refused {
 /// name is a key, and not its job's own token.
 struct Found<'a> {
     target: FoundTarget<'a>,
+    installation: Installation,
     reads_a_key: bool,
 }
 
@@ -300,15 +316,21 @@ fn target<'a>(
         return Ok(None);
     }
     let target = targets.of(table)?;
-    let credentials = target.target().credentials(&Installation {
+    let applied_by = declared.applied_by.as_ref();
+    let settings = target
+        .target()
+        .settings_handed(&table.settings, applied_by)?;
+    let installation = Installation {
         name: declared.name.clone(),
         channel: declared.channel.clone(),
         waits: declared.waits,
-        settings: table.settings.clone(),
-    })?;
+        settings,
+    };
+    let credentials = target.target().credentials(&installation)?;
+    let given = given_by_its_run(target.target(), &credentials, applied_by)?;
     Ok(Some(Found {
         target,
-        reads_a_key: !credentials.is_empty()
-            && !takes_the_job_token(table, declared.applied_by.as_ref()),
+        installation,
+        reads_a_key: !credentials.is_empty() && !given,
     }))
 }

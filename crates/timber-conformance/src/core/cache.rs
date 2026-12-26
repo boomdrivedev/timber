@@ -176,7 +176,7 @@ fn synced(world: &FakeWorld, revision: &Revision) -> Synced {
         revision: revision.clone(),
         at: world.repo().path.display().to_string(),
     };
-    ok(sync(&world.seams(), &ask), "the sync")
+    ok(sync(&world.seams(), &world.history(), &ask), "the sync")
 }
 
 fn filled<'a>(synced: &'a Synced, build: &BuildId) -> &'a SeamResult<Filled> {

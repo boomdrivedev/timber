@@ -474,6 +474,35 @@ fn a_pushs_store_puts_bytes_into_its_cache_repository_and_every_other_commands_i
 }
 
 #[test]
+fn a_push_of_a_folder_asks_a_registry_for_its_cache_repository_alone() {
+    use crate::profiles::store::registry::stub::{Behaviour, Stub};
+    let stub = Stub::start(Behaviour::default(), &[]);
+    let host = Host::new();
+    checkout_of(&host, "https://github.com/Acme/Site.git");
+    host.write(&format!(
+        "[store]\nregistry = \"{}\"\n",
+        stub.repository("acme/store")
+    ));
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(folder.path().join("b7e1.tar.gz"), "an archive").unwrap();
+    let store = host.bind(host.dir.path(), For::Left).unwrap().seams.store;
+    let identity = profiles::build::identity_of;
+    for held in [false, true] {
+        let pushed = timber_core::push_folder(store.as_ref(), folder.path(), identity).unwrap();
+        assert_eq!(pushed.entries[0].1.as_ref().unwrap().held_already, held);
+    }
+    let cache = "acme/store/acme/site/cache/moon";
+    let asked = asked_of(&stub, 0);
+    assert!(
+        asked.iter().all(|r| r.as_deref() == Some(cache)),
+        "{asked:?}"
+    );
+    let tag = format!("b7e1-{}", &Digest::of(b"an archive").hex()[..32]);
+    let tags = stub.held(cache).unwrap().tags;
+    assert_eq!(tags.keys().collect::<Vec<_>>(), [&tag]);
+}
+
+#[test]
 fn a_store_whose_landing_names_no_remote_resolves_an_artifacts_name_and_refuses_a_put() {
     use crate::profiles::store::registry::stub::{Behaviour, Stub};
     let stub = Stub::start(Behaviour::default(), &[]);
@@ -591,6 +620,7 @@ fn an_apply_binds_every_target_built_through_a_store_it_never_writes() {
             "cloudflare_workers",
             "dash0",
             "github_release",
+            "jira_version",
             "nix_cache"
         ]
     );
@@ -728,6 +758,7 @@ fn a_hosts_adapter_is_bound_by_its_name() {
             "dash0",
             "fly",
             "github_release",
+            "jira_version",
             "nix_cache"
         ]
     );
@@ -1088,6 +1119,19 @@ fn the_policy_command_binds_no_store_and_no_signer_whatever_the_file_names() {
     assert_eq!(files(host.dir.path()), before, "binding policy made a file");
 }
 
+// Requirement: The binding gives the core the words about its CI service
+
+#[test]
+fn an_apply_and_an_init_are_given_githubs_words() {
+    let host = Host::new();
+    let layout = host.dir.path().join("layout");
+    profiles::store::layout::Layout::create(&layout).unwrap();
+    for command in [For::Apply, For::Init] {
+        let binding = bound(&host, &layout, false, command).unwrap();
+        assert_eq!(binding.seams.ci, profiles::workflow::github::WORDS);
+    }
+}
+
 // Requirement: Init actions is bound to the landing, the policy and the
 // targets alone
 
@@ -1144,7 +1188,7 @@ fn init_binds_the_targets_and_no_store_and_no_signer() {
         name: timber_seams::InstallationName::new("github"),
         channel: ChannelId::new(None, ChannelName::new("stable")),
         waits: false,
-        settings: serde_json::json!({ "credential": "GH_RELEASE", "assets": [] }),
+        settings: serde_json::json!({ "credential": "GH_RELEASE", "files": [] }),
     };
     assert_eq!(
         github.credentials(&installation),

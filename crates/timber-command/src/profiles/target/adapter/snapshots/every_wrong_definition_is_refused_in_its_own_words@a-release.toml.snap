@@ -1,0 +1,6 @@
+---
+source: crates/timber/src/profiles/target/adapter/definition.rs
+expression: "timber_fakes::wrong::answers([(\"read\".to_string(), read)])"
+input_file: crates/timber/src/profiles/target/adapter/wrong/definitions/a-release.toml
+---
+read: [adapters.fly] in the repository's .config/timber.toml names release, which defines an integration's adapter and no target's: the repository's .config/timber.toml alone defines one, and an installation's target names none

@@ -812,3 +812,86 @@ unreadable with its words once made unreachable, never from its copy.
 
 - **WHEN** the fake landing is made unreachable with the words `no route`, and a check is asked for
 - **THEN** the ask is unreadable with `no route`
+
+### Requirement: The fake policy answers the tools a test sets
+
+The fake policy SHALL answer, at a revision and for the checkout, the tools
+told of each deploy that a test set, and none where it set none. The call
+SHALL be recorded and faultable as installations is.
+
+#### Scenario: A tool set at one revision
+
+- **WHEN** a test sets `tracker`, told of `site/production`, at one revision, and asks that revision and another
+- **THEN** the first answer is `tracker` as set, and the second is none
+
+### Requirement: The fake tools record what they are told
+
+The fake tools SHALL record each state that a tool is told, in order among
+the calls of the other seams, with the deploy and the names of the keys it
+was handed, and each untold line. A test SHALL be able to make a tool take
+nothing, with words of its own.
+
+#### Scenario: A tool made to fail
+
+- **WHEN** a test makes `tracker` take nothing, answering `503`, and an apply deploys
+- **THEN** the fake records `started` and `succeeded` as tried, and two untold lines that hold `503`
+
+### Requirement: The fake target reports a note that a test sets
+
+The fake target SHALL answer, in each report of an installation, the note that
+a test set for it, and none where it set none.
+
+#### Scenario: A note set for one installation
+
+- **WHEN** a test sets a note for `cli/jira`, and applies `cli/jira` and `site/production`
+- **THEN** the report of `cli/jira` holds the note, and that of `site/production` holds none
+
+### Requirement: The fake target says what a test sets of who gives its credentials
+
+The fake target SHALL answer that what runs an installation gives its
+credentials for each thing that a test names, a CI service, a kind or a
+schedule by its name, and for no other. It SHALL answer no where a test
+names none. It SHALL record the asking as it records each other.
+
+#### Scenario: One CI service set
+
+- **WHEN** a test says that the CI service `builds` gives the target's credentials, and the target is asked of `builds`, of the CI service `other` and of the kind `builds`
+- **THEN** it answers yes, no and no, and its record holds the three asks
+
+#### Scenario: Nothing set
+
+- **WHEN** a test names nothing, and the target is asked of the CI service `builds`
+- **THEN** it answers no
+
+### Requirement: The fake target fills in what a test sets
+
+The fake target SHALL give a table's settings as written, but for each key
+that a test says it fills in where one thing runs the installation. It SHALL
+keep each table that it was asked of, apart from its record of calls.
+
+#### Scenario: One key set
+
+- **WHEN** a test says that the target fills in `credential` where the CI service `builds` runs the installation, and it is asked of a table with none and of one that names `OWN`
+- **THEN** the first is given with the test's `credential`, and the second as written
+
+### Requirement: The fake tools give the credential that a test sets
+
+The fake tools SHALL answer the credential that a test says one thing that
+runs a deploy gives a tool, and none for any other. They SHALL answer
+unreadable for a tool that a test says nothing defines.
+
+#### Scenario: One credential set
+
+- **WHEN** a test says that the CI service `builds` gives `tracker` the credential `BUILDS_TOKEN`, and it is asked of `builds` and of the kind `builds`
+- **THEN** the first answer is `BUILDS_TOKEN`, and the second is none
+
+### Requirement: The fakes give the words of a CI service that does not exist
+
+The fakes' binding SHALL give the words of the CI service `builds`, which
+no profile knows, so a test of the core tells the words that the core was
+given from words of its own.
+
+#### Scenario: The fakes bound
+
+- **WHEN** a test binds the fakes and sets no words
+- **THEN** the words are for the service `builds`, each names `Builds`, and none names `GitHub`

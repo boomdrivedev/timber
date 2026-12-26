@@ -38,8 +38,6 @@ serde.workspace = true
 # An object's members in the order they are written, as the binary's build
 # takes them, so the module's answer is the binary's byte for byte.
 serde_json = { workspace = true, features = ["preserve_order"] }
-serde_json_canonicalizer.workspace = true
-signed_note.workspace = true
 # SHA-256, SHA-384 and SHA-512 for sigstore-rust in the module.
 sha2.workspace = true
 # The provider interface the module gives sigstore-rust RustCrypto's
@@ -56,12 +54,14 @@ semver.workspace = true
 strsim.workspace = true
 # Reads a host key's listing and verifies its SSH signature.
 ssh-key.workspace = true
-tlog_tiles.workspace = true
 # Reads the policy file's `check_schedule`, five-field cron.
 weir-cadence.workspace = true
 # weir's one check of an event against the file of its version, which
 # timber's store's generated events call.
 weir-instance.workspace = true
+# The tree of a store's log: each event's leaf, the chain, each signed
+# head's reading and the consistency and inclusion proofs.
+weir-tree.workspace = true
 # Reads the trusted root, and the tables of it that the policy file and the
 # bindings file share.
 toml.workspace = true
@@ -94,6 +94,14 @@ jiff = { workspace = true, features = ["js"] }
 timber-fakes = { path = "../timber-fakes" }
 insta.workspace = true
 proptest.workspace = true
+# Writes the RFC 8785 JSON that a test holds a leaf of weir's crate to.
+serde_json_canonicalizer.workspace = true
+# Signs each head of the tests' stores, and verifies one under a head key's
+# verifier key.
+signed_note.workspace = true
+# The tree that a test holds weir's roots to, and the proofs that the tests'
+# stores carry.
+tlog_tiles.workspace = true
 
 [lints]
 workspace = true

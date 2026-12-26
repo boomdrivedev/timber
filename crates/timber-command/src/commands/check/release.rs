@@ -16,12 +16,13 @@ use timber_verify::profiles::signer::workflow::means_workflow;
 
 use super::gates::{Gate, Gates, SLUICE_FILE};
 use crate::profiles::policy::file::POLICY_FILE;
+use crate::profiles::workflow::github;
 
 /// The ecosystem an output is packed in as its own bytes.
 const FILE: &str = "file";
 
 /// The workflow that publishes, promotes and applies, by its path.
-const TIMBER_YML: &str = timber_core::WORKFLOW;
+const TIMBER_YML: &str = github::WORKFLOW;
 
 /// The ref a workflow signs at, where a listing names one.
 const MAIN_REF: &str = "refs/heads/main";
