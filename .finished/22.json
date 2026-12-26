@@ -1,0 +1,27 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 22,
+  "branch": "main",
+  "head": "068cf4070151989185674349c89115c13fb47b6b",
+  "from": {
+    "agent": "bolt/a-timber-release-runs-without-nix",
+    "worktree": "pull/90",
+    "head": "bolt/a-timber-release-runs-without-nix"
+  },
+  "submitted": "2026-12-10T17:45:09Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "f0408aa76319848a05ac4a01df341f377413ae7e",
+    "on": "47e5ee01da8a710f4ee81fde222a03a95c0c6998",
+    "submissions": [
+      22
+    ]
+  },
+  "result": "passed",
+  "landed_as": "90cfed7e91d8cf3f2b14fecfa7376463343ef696",
+  "subject": "bolt/a-timber-release-runs-without-nix",
+  "under_test_ms": 48000
+}

@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 460,
+  "branch": "main",
+  "head": "be128121d2dc42681cd3a5b0011a318e12d0ad40",
+  "from": {
+    "agent": "bolt/timber-refuses-a-misspelled-setting",
+    "worktree": "pull/170",
+    "head": "bolt/timber-refuses-a-misspelled-setting"
+  },
+  "submitted": "2026-12-24T12:11:18Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "214e6640059f5aadbd4643429b5461e8fff7ba18",
+    "on": "b037dae9bc723528c6d6c7a0238a56f543fcc10b",
+    "submissions": [
+      460
+    ]
+  },
+  "result": "passed",
+  "landed_as": "8af5e1afc5f1078da2e79315bbdc9c89b7f77ea6",
+  "subject": "bolt/timber-refuses-a-misspelled-setting",
+  "under_test_ms": 1896000,
+  "span": "00-a06f7c3a8d2fd9b17fee98e50f7f101f-ebc61b415f45079c-01"
+}

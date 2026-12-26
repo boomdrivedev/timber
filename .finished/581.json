@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 581,
+  "branch": "main",
+  "head": "e0bc6574e1921d2d122847f0435137c714b964b1",
+  "from": {
+    "agent": "fix/main--timber-pushes-a-folder-to-the-cache",
+    "worktree": "pull/185",
+    "head": "fix/main--timber-pushes-a-folder-to-the-cache"
+  },
+  "submitted": "2026-12-26T15:29:45Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "fe3bea3246ac1d0e069a13fba183506704311777",
+    "on": "3d3f6ac7aafae97152eb7d445c8d103fdef57b2b",
+    "submissions": [
+      581
+    ]
+  },
+  "result": "passed",
+  "landed_as": "6d92c8a2b5f32ac02074dede214c58872f070396",
+  "subject": "fix/main--timber-pushes-a-folder-to-the-cache",
+  "under_test_ms": 1096000,
+  "span": "00-eeb24f87c63a144cc8c931ac3c0eec58-147699d1f1338a4b-01"
+}

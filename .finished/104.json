@@ -1,0 +1,35 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 104,
+  "branch": "main",
+  "head": "b244afa926af858f030495eee63aa3cc857df422",
+  "from": {
+    "agent": "bolt/a-publish-runs-no-build-tool",
+    "worktree": "pull/113",
+    "head": "bolt/a-publish-runs-no-build-tool"
+  },
+  "submitted": "2026-12-17T16:20:37Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 3,
+  "state": "withdrawn",
+  "tested": {
+    "combination": "9df162b006d99cd9b8ec3a84c8862027701294af",
+    "on": "88c6fcd72c26baf10e5516b7a8dee15590eb99a1",
+    "submissions": [
+      104
+    ]
+  },
+  "result": "failed",
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-17T18:18:18Z"
+  },
+  "subject": "bolt/a-publish-runs-no-build-tool",
+  "under_test_ms": 187000,
+  "span": "00-b6053b7744b5432e714bece07af34054-b159a3384e2f2296-01",
+  "sent_back": {
+    "name": "blamed",
+    "at": "2026-12-17T16:23:50Z"
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 493,
+  "branch": "main",
+  "head": "a5e43f92a3dd7f423bb50129c922581cdac80d32",
+  "from": {
+    "agent": "fix/main--its-weir-holds-the-start-time-mend",
+    "worktree": "pull/173",
+    "head": "fix/main--its-weir-holds-the-start-time-mend"
+  },
+  "submitted": "2026-12-24T17:16:14Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "f514b7ab30554e06ac890814b0e8169919dd7023",
+    "on": "da6d4c16fecc89d13474ce0d57d2d034c73d60de",
+    "submissions": [
+      493
+    ]
+  },
+  "result": "passed",
+  "landed_as": "517ae9e3659e42f54aa8b5f2981dab497be97a01",
+  "subject": "fix/main--its-weir-holds-the-start-time-mend",
+  "under_test_ms": 1148000,
+  "span": "00-19be70fef0b8d41a483134b7c17b0659-7f4bc6e3e44608b6-01"
+}

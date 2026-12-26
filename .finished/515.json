@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 515,
+  "branch": "main",
+  "head": "b848dca3c5e513f419d45473ba33fe8d46ba6086",
+  "from": {
+    "agent": "bolt/timber-is-built-once-for-the-same-files",
+    "worktree": "pull/176",
+    "head": "bolt/timber-is-built-once-for-the-same-files"
+  },
+  "submitted": "2026-12-25T02:04:56Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "afb57cfeb4a58694013395f194d4811abb161280",
+    "on": "297acb2b8257281b33a73617caad73361c925753",
+    "submissions": [
+      515
+    ]
+  },
+  "result": "passed",
+  "landed_as": "84d49ec5f46fc1a94f3e79a04b171ed58d51ebd1",
+  "subject": "bolt/timber-is-built-once-for-the-same-files",
+  "under_test_ms": 1140000,
+  "span": "00-d140636ea83eabe696071fbd2fa5df2b-4147a2dcd06b4e68-01"
+}

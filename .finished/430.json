@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 430,
+  "branch": "main",
+  "head": "ad5b880625bf4293aec7a0fb68e4c7382f5382c6",
+  "from": {
+    "agent": "bolt/a-repository-is-set-up-with-timber-in-one-merge",
+    "worktree": "pull/166",
+    "head": "bolt/a-repository-is-set-up-with-timber-in-one-merge"
+  },
+  "submitted": "2026-12-24T01:34:18Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "b87ac41230225832f07d4a7d92a0b1d77b2ba250",
+    "on": "b40e25dcdeef49debf0d5d896c17a381f6838798",
+    "submissions": [
+      430
+    ]
+  },
+  "result": "passed",
+  "landed_as": "3521551d84a4a5baba97ef24647442c470686256",
+  "subject": "bolt/a-repository-is-set-up-with-timber-in-one-merge",
+  "under_test_ms": 1279000,
+  "span": "00-0fe64f588b4256c47b4362dd46349785-32f610352fe0d36d-01"
+}

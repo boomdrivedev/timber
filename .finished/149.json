@@ -1,0 +1,30 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 149,
+  "branch": "main",
+  "head": "a70a7fa8e6e262bd8f0e74c8a699120b0d4faece",
+  "from": {
+    "agent": "bolt/timber-publishes-to-the-registry-sign-in-names",
+    "worktree": "pull/121",
+    "head": "bolt/timber-publishes-to-the-registry-sign-in-names"
+  },
+  "submitted": "2026-12-17T20:18:11Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "tested": {
+    "combination": "32e5eff99284c6373743ccd49f45ad6c0fa3618a",
+    "on": "ac03380445b28d6f45efd62322278d26cbc6612c",
+    "submissions": [
+      149
+    ]
+  },
+  "withdrawn": {
+    "by": "operator",
+    "at": "2026-12-17T20:19:41Z"
+  },
+  "subject": "bolt/timber-publishes-to-the-registry-sign-in-names",
+  "under_test_ms": 66000,
+  "span": "00-35ec60804ab9979e92df4866ae1ec4f1-80e41ce488e697b0-01"
+}

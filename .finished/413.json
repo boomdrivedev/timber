@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 413,
+  "branch": "main",
+  "head": "8c1d1160da90dd9c19c4cbeb7d3858badb4dc71b",
+  "from": {
+    "agent": "bolt/timber-says-what-caused-each-version",
+    "worktree": "pull/164",
+    "head": "bolt/timber-says-what-caused-each-version"
+  },
+  "submitted": "2026-12-23T23:55:58Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 2,
+  "state": "landed",
+  "tested": {
+    "combination": "194da9a3c98575e03d239e66144dad9b804a7991",
+    "on": "a0aaf6f0ff645bdcab23d72d17ca78a73159e996",
+    "submissions": [
+      413
+    ]
+  },
+  "result": "passed",
+  "landed_as": "b40e25dcdeef49debf0d5d896c17a381f6838798",
+  "subject": "bolt/timber-says-what-caused-each-version",
+  "under_test_ms": 1743000,
+  "span": "00-b19e50c343ebf5487e05a41d8e3cc153-7c5cf9cdbff18636-01"
+}

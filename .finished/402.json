@@ -1,0 +1,55 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 402,
+  "branch": "main",
+  "head": "43a02c0140c70a15d7dcc0895210508dd5d77a8b",
+  "from": {
+    "agent": "bolt/timber-says-what-caused-each-version",
+    "worktree": "pull/164",
+    "head": "bolt/timber-says-what-caused-each-version"
+  },
+  "submitted": "2026-12-23T22:41:43Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "tested": {
+    "combination": "c228ca84a5b484f80e58c3a43003da08d41ae828",
+    "on": "da98e2c332d8759dd60a53de2c592c548df2addb",
+    "submissions": [
+      402
+    ]
+  },
+  "result": "failed",
+  "failed": [
+    {
+      "task": "cli:lint",
+      "hash": "24501d37f5c2118bc0b26763af212482947ccb22784a6dbc1df335936b9648a8",
+      "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice-remote/origin/.logs/main/c100-macos-arm64/cli:lint.log",
+      "system": "macos-arm64"
+    },
+    {
+      "task": "cli:test",
+      "hash": "937d9cfc927161353854736a285d0a13308235f3197bf5f6d699f1820ba6ec56",
+      "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice-remote/origin/.logs/main/c100-macos-arm64/cli:test.log",
+      "system": "macos-arm64"
+    }
+  ],
+  "run_logs": [
+    {
+      "system": "macos-arm64",
+      "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice-remote/origin/.logs/main/c100-macos-arm64/run.out"
+    }
+  ],
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-23T23:55:58Z"
+  },
+  "subject": "bolt/timber-says-what-caused-each-version",
+  "under_test_ms": 984000,
+  "span": "00-966ab65056cff5a9ab1cf53b3d77836c-67342feca0f6e719-01",
+  "sent_back": {
+    "name": "blamed",
+    "at": "2026-12-23T23:10:52Z"
+  }
+}

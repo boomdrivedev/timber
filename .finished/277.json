@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 277,
+  "branch": "main",
+  "head": "330d95a398c9467680e3c223d61627d8d27a81fa",
+  "from": {
+    "agent": "elaboration/how-a-follower-checks-who-approved-a-followed-move",
+    "worktree": "pull/149",
+    "head": "elaboration/how-a-follower-checks-who-approved-a-followed-move"
+  },
+  "submitted": "2026-12-22T06:05:46Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "09329f9c68129d1a966f67d7c3771afa2a75f77e",
+    "on": "3cf64e71c481b12805d90d2f514ec152922cb7aa",
+    "submissions": [
+      277
+    ]
+  },
+  "result": "passed",
+  "landed_as": "07e8f55945cb60e0ca4f8418cfc490622b7c4a6f",
+  "subject": "elaboration/how-a-follower-checks-who-approved-a-followed-move",
+  "under_test_ms": 957000,
+  "runs_with_no_outcome": 3,
+  "span": "00-940116152734f9043ac6c786bf47763e-d49d2df417f6ece1-01"
+}

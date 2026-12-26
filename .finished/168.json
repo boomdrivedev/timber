@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 168,
+  "branch": "main",
+  "head": "7f4d0060a7e9d49a07dedaca1d31f3bafc29ba83",
+  "from": {
+    "agent": "fix/main--a-move-counts-the-verdicts-its-publish-counted",
+    "worktree": "pull/123",
+    "head": "fix/main--a-move-counts-the-verdicts-its-publish-counted"
+  },
+  "submitted": "2026-12-17T23:52:57Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "f948b86ca5d935b3adcf9de286c226d3eb8d7e0d",
+    "on": "2bf1d79283a2d3532a0eb346e03278207cd2c94d",
+    "submissions": [
+      168
+    ]
+  },
+  "result": "passed",
+  "landed_as": "2cbefacf69bf5b0f71e332176a7959033b579345",
+  "subject": "fix/main--a-move-counts-the-verdicts-its-publish-counted",
+  "under_test_ms": 804000,
+  "span": "00-37cecf972659cc0527af69056cbeecee-29e2ab99a066e289-01"
+}

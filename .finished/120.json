@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 120,
+  "branch": "main",
+  "head": "5dbfcc561ac9540657cdd7ec0ecf725cf49d2bf9",
+  "from": {
+    "agent": "bolt/an-environment-names-the-setup-its-ci-runs",
+    "worktree": "pull/114",
+    "head": "bolt/an-environment-names-the-setup-its-ci-runs"
+  },
+  "submitted": "2026-12-17T18:18:05Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 2,
+  "state": "landed",
+  "tested": {
+    "combination": "ff0eb1eff97f48a271c8fa1910472d827a71ca73",
+    "on": "f39631290f6e05cba4131532cebb7adb0c4010dc",
+    "submissions": [
+      120
+    ]
+  },
+  "result": "passed",
+  "landed_as": "0df97b8feecfb6232c193c207c08200d816ed543",
+  "subject": "bolt/an-environment-names-the-setup-its-ci-runs",
+  "under_test_ms": 737000,
+  "span": "00-74b7060677cd2c6a97a92e8e1f93378f-5c2ce3abcc147e21-01"
+}

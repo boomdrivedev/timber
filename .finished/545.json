@@ -1,0 +1,41 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 545,
+  "branch": "main",
+  "head": "42d0e078c65e89589bc58735b5990415ac80eadf",
+  "from": {
+    "agent": "bolt/timber-moves-a-channel-only-after-the-checks-it-requires",
+    "worktree": "pull/180",
+    "head": "bolt/timber-moves-a-channel-only-after-the-checks-it-requires"
+  },
+  "submitted": "2026-12-25T19:36:19Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "conflict": {
+    "paths": [
+      "crates/timber-verify/Cargo.toml"
+    ],
+    "with": [
+      {
+        "id": 544,
+        "from": {
+          "agent": "bolt/timber-takes-the-tree-of-a-store-from-weir",
+          "worktree": "pull/179",
+          "head": "bolt/timber-takes-the-tree-of-a-store-from-weir"
+        }
+      }
+    ]
+  },
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-26T22:25:24Z"
+  },
+  "subject": "bolt/timber-moves-a-channel-only-after-the-checks-it-requires",
+  "span": "00-1482b8af5199961fe01bab4445f35ad1-eb57c789bd9f8588-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-25T19:36:23Z"
+  }
+}

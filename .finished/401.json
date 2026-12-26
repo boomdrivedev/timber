@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 401,
+  "branch": "main",
+  "head": "23f7c54bd09be58eb2034a25eb25d4689395394a",
+  "from": {
+    "agent": "bolt/timber-checks-its-types-once",
+    "worktree": "pull/163",
+    "head": "bolt/timber-checks-its-types-once"
+  },
+  "submitted": "2026-12-23T22:20:09Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "77f8d2e321ee0493d2028c2c86a046c082d56b65",
+    "on": "18dd65d9e9c96b30bcbb91cbc8e93e2df9d19819",
+    "submissions": [
+      401
+    ]
+  },
+  "result": "passed",
+  "landed_as": "da98e2c332d8759dd60a53de2c592c548df2addb",
+  "subject": "bolt/timber-checks-its-types-once",
+  "under_test_ms": 1999000,
+  "span": "00-3012bff82329e5369473b686e8e7e930-793db5546b408667-01"
+}

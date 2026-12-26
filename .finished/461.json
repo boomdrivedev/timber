@@ -1,0 +1,63 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 461,
+  "branch": "main",
+  "head": "ea179c0b2e50055b0d0e3c993d06e0fa04251b56",
+  "from": {
+    "agent": "bolt/a-landing-is-published-accepted-and-applied-under-its-judging-revision",
+    "worktree": "pull/171",
+    "head": "bolt/a-landing-is-published-accepted-and-applied-under-its-judging-revision"
+  },
+  "submitted": "2026-12-24T12:20:28Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "conflict": {
+    "paths": [
+      "crates/timber-conformance/src/core/verify.rs",
+      "crates/timber-conformance/src/fakes.rs",
+      "crates/timber-conformance/src/seams/policy.rs",
+      "crates/timber-core/src/carry.rs",
+      "crates/timber-core/src/declared.rs",
+      "crates/timber-core/src/notes.rs",
+      "crates/timber-core/src/publish.rs",
+      "crates/timber-core/src/verify.rs",
+      "crates/timber-core/tests/core/carry.rs",
+      "crates/timber-core/tests/core/publish.rs",
+      "crates/timber-core/tests/core/world/mod.rs",
+      "crates/timber-fakes/src/policy.rs",
+      "crates/timber/src/commands/publish.rs",
+      "crates/timber/src/profiles/policy/file/tests.rs",
+      "openspec/specs/conformance-suite/spec.md",
+      "openspec/specs/landed-policy/spec.md",
+      "openspec/specs/policy-file/spec.md",
+      "openspec/specs/seam-contracts/spec.md",
+      "openspec/specs/seam-fakes/spec.md"
+    ],
+    "with": [
+      {
+        "id": 460,
+        "from": {
+          "agent": "bolt/timber-refuses-a-misspelled-setting",
+          "worktree": "pull/170",
+          "head": "bolt/timber-refuses-a-misspelled-setting"
+        }
+      }
+    ]
+  },
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-24T17:17:51Z"
+  },
+  "subject": "bolt/a-landing-is-published-accepted-and-applied-under-its-judging-revision",
+  "beside": {
+    "behind": 460,
+    "why": "conflict"
+  },
+  "span": "00-9e5ca21a02e79a88c358f7d951a0eac0-d5dde995f6432acc-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-24T12:20:36Z"
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 338,
+  "branch": "main",
+  "head": "da8a9668b4ea7f1dca001d393448a6ba90e1c89b",
+  "from": {
+    "agent": "bolt/timber-reads-each-credential-through-secretspec",
+    "worktree": "pull/158",
+    "head": "bolt/timber-reads-each-credential-through-secretspec"
+  },
+  "submitted": "2026-12-23T01:06:35Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "4a26fb0745653165ed7e9c1652272094e33da015",
+    "on": "2892d5ab4c10d53f6eedff5615a2be5b19eccc3b",
+    "submissions": [
+      338
+    ]
+  },
+  "result": "passed",
+  "landed_as": "3e0dee42a3e7fb7f4cc483097614402d83a6ce38",
+  "subject": "bolt/timber-reads-each-credential-through-secretspec",
+  "under_test_ms": 2833000,
+  "span": "00-4d429648313b9940ba736d6b4355f22f-d9b688d1ce7709c5-01"
+}

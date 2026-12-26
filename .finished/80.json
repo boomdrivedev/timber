@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 80,
+  "branch": "main",
+  "head": "24474e90da35f17fb45440870807bbc3a1b268fe",
+  "from": {
+    "agent": "bolt/timber-holds-each-installations-rules-for-agents",
+    "worktree": "pull/109",
+    "head": "bolt/timber-holds-each-installations-rules-for-agents"
+  },
+  "submitted": "2026-12-15T14:21:30Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "1daa5fc187fc4fe1bf06d8a98f6c5cfe8a1ed36c",
+    "on": "0fda7d466894568fd21e5f44a963e2a776e1e888",
+    "submissions": [
+      80
+    ]
+  },
+  "result": "passed",
+  "landed_as": "6f4cd5ac07b232cd350b1beb62a7a580cb3d9c37",
+  "subject": "bolt/timber-holds-each-installations-rules-for-agents",
+  "under_test_ms": 156000,
+  "span": "00-b98042e4cbcefb56d16e9c25a2f8c5f5-807603faba811efa-01"
+}

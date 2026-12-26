@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 462,
+  "branch": "main",
+  "head": "9e1fb81c0bcc2a578e779110b7dc2e5515a01e32",
+  "from": {
+    "agent": "fix/main--the-npm-tests-hosts-have-short-folders",
+    "worktree": "pull/168",
+    "head": "fix/main--the-npm-tests-hosts-have-short-folders"
+  },
+  "submitted": "2026-12-24T12:32:30Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 2,
+  "state": "landed",
+  "tested": {
+    "combination": "9a4dc65bbbea967b7a6b0bb19f411da94149f2a5",
+    "on": "8af5e1afc5f1078da2e79315bbdc9c89b7f77ea6",
+    "submissions": [
+      462
+    ]
+  },
+  "result": "passed",
+  "landed_as": "3616115f0888c92d08b8438f685458fc976d6bf3",
+  "subject": "fix/main--the-npm-tests-hosts-have-short-folders",
+  "under_test_ms": 2777000,
+  "span": "00-18a901c1bfaf41df234984a3ee832548-63f9c2fb4d32293b-01"
+}

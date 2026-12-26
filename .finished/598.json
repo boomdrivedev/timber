@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 598,
+  "branch": "main",
+  "head": "e3b09561c0652c29cde4b91cbc8ae1f73bcdf9aa",
+  "from": {
+    "agent": "bolt/timber-tells-other-tools-of-its-versions-and-deploys",
+    "worktree": "pull/187",
+    "head": "bolt/timber-tells-other-tools-of-its-versions-and-deploys"
+  },
+  "submitted": "2026-12-26T20:55:56Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "5810dab6d2f4f7a13c5fc869e98ec48d436e79b1",
+    "on": "c9a699695f8fd41c7a2887ca1b20828c3c4999de",
+    "submissions": [
+      598
+    ]
+  },
+  "result": "passed",
+  "landed_as": "e4c4e2d417f9a1da4d7bb0fef27a4ecd2391fd5b",
+  "subject": "bolt/timber-tells-other-tools-of-its-versions-and-deploys",
+  "under_test_ms": 986000,
+  "span": "00-78ab4ce491bff7817c602f379b2ac88a-72d0f7409eb505e2-01"
+}

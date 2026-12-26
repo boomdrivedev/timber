@@ -1,0 +1,27 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 2,
+  "branch": "main",
+  "head": "6a7bad44a6f35a3a0e2e8db06fcfb7e65e037ba1",
+  "from": {
+    "agent": "bolt/timbers-spec-rules-check-the-archive",
+    "worktree": "pull/83",
+    "head": "bolt/timbers-spec-rules-check-the-archive"
+  },
+  "submitted": "2026-12-06T02:47:15Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "36ea61fc536309054520a116f47c5bf490bfcb5e",
+    "on": "b9bee6aa590690271fc34e952f47631809b309e0",
+    "submissions": [
+      2
+    ]
+  },
+  "result": "passed",
+  "landed_as": "0db3ac9d9b2276144db93c8917e0cf3660f76023",
+  "subject": "bolt/timbers-spec-rules-check-the-archive",
+  "under_test_ms": 26000
+}

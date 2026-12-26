@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 544,
+  "branch": "main",
+  "head": "579461d32cf1b62586809570cb820b8f0f8ae5d5",
+  "from": {
+    "agent": "bolt/timber-takes-the-tree-of-a-store-from-weir",
+    "worktree": "pull/179",
+    "head": "bolt/timber-takes-the-tree-of-a-store-from-weir"
+  },
+  "submitted": "2026-12-25T19:36:11Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "be892bbf46f80334162d1aeda53a80ca676a0844",
+    "on": "dedd7a49325c8d01c4fff1eb0808c64062170e7d",
+    "submissions": [
+      544
+    ]
+  },
+  "result": "passed",
+  "landed_as": "ac29b0f50feca699eb91d4b0f4a19be520b4b467",
+  "subject": "bolt/timber-takes-the-tree-of-a-store-from-weir",
+  "under_test_ms": 1125000,
+  "span": "00-fab14032e0edd824ffd7b7fb3cda42aa-ce886132e7225fac-01"
+}

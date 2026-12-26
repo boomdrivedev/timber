@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 363,
+  "branch": "main",
+  "head": "37d100d85c56aab736313c8eddafb97d29c8dd0b",
+  "from": {
+    "agent": "bolt/timbers-tree-holds-no-dead-tooling",
+    "worktree": "pull/159",
+    "head": "bolt/timbers-tree-holds-no-dead-tooling"
+  },
+  "submitted": "2026-12-23T17:29:45Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "1876d510cc78991593b5ebb829d395d339ef2d5d",
+    "on": "3e0dee42a3e7fb7f4cc483097614402d83a6ce38",
+    "submissions": [
+      363
+    ]
+  },
+  "result": "passed",
+  "landed_as": "4779b3a8f1b4793b9deca1e70464882b55b40034",
+  "subject": "bolt/timbers-tree-holds-no-dead-tooling",
+  "under_test_ms": 1366000,
+  "span": "00-f3126b2be0f5057cfbd49a9635faddf3-e5bdaa0df4c77da2-01"
+}

@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 411,
+  "branch": "main",
+  "head": "eda983b0f3031bbb94127f92c059d452f27433c3",
+  "from": {
+    "agent": "fix/main--timbers-workflows-take-its-action-at-v1-again",
+    "worktree": "pull/165",
+    "head": "fix/main--timbers-workflows-take-its-action-at-v1-again"
+  },
+  "submitted": "2026-12-23T23:07:49Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "2bf35dcab001aee7a231e40b09c85d1ab9a0f73e",
+    "on": "da98e2c332d8759dd60a53de2c592c548df2addb",
+    "submissions": [
+      411
+    ]
+  },
+  "result": "passed",
+  "landed_as": "a0aaf6f0ff645bdcab23d72d17ca78a73159e996",
+  "subject": "fix/main--timbers-workflows-take-its-action-at-v1-again",
+  "under_test_ms": 3385000,
+  "runs_with_no_outcome": 1,
+  "span": "00-e1d89d92b18937428acfe6d1e81459fa-d4d64b448fe9a2e8-01"
+}

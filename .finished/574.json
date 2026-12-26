@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 574,
+  "branch": "main",
+  "head": "fc3c8fca3a16b651cb0fe1cdc7d611a9599c861a",
+  "from": {
+    "agent": "boomdrive-ops",
+    "worktree": "pull/184",
+    "head": "docs/claude-md-says-an-edit-runs-its-own-checks-alone"
+  },
+  "submitted": "2026-12-26T03:11:38Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "b5d00eaecf6f7b03ad9a0abb7590f413efc3ddcd",
+    "on": "e84bbaa64564011ddb4892c0f165e6b35570ffd2",
+    "submissions": [
+      574
+    ]
+  },
+  "result": "passed",
+  "landed_as": "3d3f6ac7aafae97152eb7d445c8d103fdef57b2b",
+  "subject": "docs/claude-md-says-an-edit-runs-its-own-checks-alone",
+  "under_test_ms": 1303000,
+  "span": "00-b4f22b5a3e770ddd55c81d90d6703e72-7f3141997e465932-01"
+}

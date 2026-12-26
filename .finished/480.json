@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 480,
+  "branch": "main",
+  "head": "4b010063e3fb61f1ba3a64aac82e8793abac2f2a",
+  "from": {
+    "agent": "bolt/timbers-program-stays-up-where-a-computer-keeps-it",
+    "worktree": "pull/169",
+    "head": "bolt/timbers-program-stays-up-where-a-computer-keeps-it"
+  },
+  "submitted": "2026-12-24T15:51:45Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 2,
+  "state": "landed",
+  "tested": {
+    "combination": "b6cb05ee30ed346049ca0abd702ded1474ee01c6",
+    "on": "b34a8ad784a3a0ba705be5e2f4a861053025159a",
+    "submissions": [
+      480
+    ]
+  },
+  "result": "passed",
+  "landed_as": "da6d4c16fecc89d13474ce0d57d2d034c73d60de",
+  "subject": "bolt/timbers-program-stays-up-where-a-computer-keeps-it",
+  "under_test_ms": 1297000,
+  "span": "00-33896c25f08e5f5a38876aa53f05ac25-ce597e8b60cfc877-01"
+}

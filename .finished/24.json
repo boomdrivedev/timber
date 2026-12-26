@@ -1,0 +1,27 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 24,
+  "branch": "main",
+  "head": "9d85c526e97ae01cadb78ced13ad15af27666089",
+  "from": {
+    "agent": "bolt/timber-dev-shows-timbers-site",
+    "worktree": "pull/92",
+    "head": "bolt/timber-dev-shows-timbers-site"
+  },
+  "submitted": "2026-12-10T21:22:33Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "566415193b1872fd44ce84407aebc2c12741fbdd",
+    "on": "fa48cb6c248f03b4e7bb2e7a884b147fc2467ac5",
+    "submissions": [
+      24
+    ]
+  },
+  "result": "passed",
+  "landed_as": "34dc46ceb08d169df8f65e0ba9cd3a98b9d28eb4",
+  "subject": "bolt/timber-dev-shows-timbers-site",
+  "under_test_ms": 317000
+}

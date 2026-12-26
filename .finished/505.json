@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 505,
+  "branch": "main",
+  "head": "93af644cf1f3040b8fa6638b8a07b4bd295aa52c",
+  "from": {
+    "agent": "bolt/timber-sets-up-and-opens-each-place-by-the-repositorys-settings",
+    "worktree": "pull/174",
+    "head": "bolt/timber-sets-up-and-opens-each-place-by-the-repositorys-settings"
+  },
+  "submitted": "2026-12-24T19:07:26Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "390901f3c610c32778ffbb041ce59beb888540f4",
+    "on": "f83e3615fe1bc708c12cae3c9a7287e139bda9ca",
+    "submissions": [
+      505
+    ]
+  },
+  "result": "passed",
+  "landed_as": "1c435fc63da79a2185b2f6e1c6136842bb25a5af",
+  "subject": "bolt/timber-sets-up-and-opens-each-place-by-the-repositorys-settings",
+  "under_test_ms": 1145000,
+  "span": "00-62faebef077256ac8e3bb9f80dd63b1a-f8482c3549e01c52-01"
+}

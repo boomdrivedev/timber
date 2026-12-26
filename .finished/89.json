@@ -1,0 +1,43 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 89,
+  "branch": "main",
+  "head": "cee48dc150939c4ad3e0f46846f5a48a8e7fcc8a",
+  "from": {
+    "agent": "bolt/a-channel-moves-when-its-requirements-hold",
+    "worktree": "pull/111",
+    "head": "bolt/a-channel-moves-when-its-requirements-hold"
+  },
+  "submitted": "2026-12-15T23:57:36Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 2,
+  "state": "withdrawn",
+  "tested": {
+    "combination": "71205ca2ff78c6498a71798741d1821b730581b7",
+    "on": "c062e7596f53741a22a29ef980df206f061dcb7f",
+    "submissions": [
+      89
+    ]
+  },
+  "result": "failed",
+  "failed": [
+    {
+      "task": "cli:dist-x86_64-linux",
+      "system": "linux-x64",
+      "not_run": "pool/forge/40's job ended with no record of its run; its log is at https://github.com/boomdrivedev/timber/actions/runs/49678961475"
+    }
+  ],
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-17T21:15:24Z"
+  },
+  "subject": "bolt/a-channel-moves-when-its-requirements-hold",
+  "under_test_ms": 90000,
+  "runs_with_no_outcome": 2,
+  "span": "00-7f16514487e7df51e031ad4549e0a5a9-42264ba3c43fbfd7-01",
+  "sent_back": {
+    "name": "blamed",
+    "at": "2026-12-15T23:59:10Z"
+  }
+}

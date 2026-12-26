@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 136,
+  "branch": "main",
+  "head": "7b52aa70ba681fc307d6f8265bc1d1a317d4ed32",
+  "from": {
+    "agent": "bolt/timber-writes-an-actions-workflow-and-drafts-its-release",
+    "worktree": "pull/119",
+    "head": "bolt/timber-writes-an-actions-workflow-and-drafts-its-release"
+  },
+  "submitted": "2026-12-17T19:17:32Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "0a70d17009448a015f20854f2e62704a6c7f9697",
+    "on": "5407f20333c7ac59fe7dcf36ba7e87cc6155b667",
+    "submissions": [
+      136
+    ]
+  },
+  "result": "passed",
+  "landed_as": "b728271d73fa69ce967b25beec2374575e4c31e7",
+  "subject": "bolt/timber-writes-an-actions-workflow-and-drafts-its-release",
+  "under_test_ms": 585000,
+  "span": "00-b62f43409e3f6859195e4890103c4e79-b6d0a5d9d1409f2f-01"
+}

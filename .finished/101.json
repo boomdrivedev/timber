@@ -1,0 +1,43 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 101,
+  "branch": "main",
+  "head": "2f401fbc3c269e79c193105bd32c6387799ca615",
+  "from": {
+    "agent": "bolt/the-nix-cache-target-builds-the-versions-list",
+    "worktree": "pull/116",
+    "head": "bolt/the-nix-cache-target-builds-the-versions-list"
+  },
+  "submitted": "2026-12-16T22:46:30Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "tested": {
+    "combination": "3c9c312475f189eb7697e841cad847624d1a0897",
+    "on": "5438db1952296043b571a7eb776d56062da3ca07",
+    "submissions": [
+      101
+    ]
+  },
+  "result": "failed",
+  "failed": [
+    {
+      "task": "cli:dist-aarch64-linux",
+      "system": "linux-arm64",
+      "not_run": "pool/forge/70's job ended with no record of its run; its log is at https://github.com/boomdrivedev/timber/actions/runs/49924589644"
+    }
+  ],
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-17T15:28:50Z"
+  },
+  "subject": "bolt/the-nix-cache-target-builds-the-versions-list",
+  "under_test_ms": 97000,
+  "runs_with_no_outcome": 2,
+  "span": "00-3d2a587733cf8546befb4ccabacf736e-7cfa559d7edbf4e5-01",
+  "sent_back": {
+    "name": "blamed",
+    "at": "2026-12-16T22:48:12Z"
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 32,
+  "branch": "main",
+  "head": "d7be20adb30e522b69d5941e1f4b602669908af6",
+  "from": {
+    "agent": "bolt/timber-names-each-installation-and-its-address",
+    "worktree": "pull/95",
+    "head": "bolt/timber-names-each-installation-and-its-address"
+  },
+  "submitted": "2026-12-11T03:52:00Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "0893c4cd317ee9bae82c8dbecc9b56049b089f05",
+    "on": "270988a281173e2c025c74101ee6b3e523c4ca8a",
+    "submissions": [
+      32
+    ]
+  },
+  "result": "passed",
+  "landed_as": "0d1f00eeea81d560ab7787af980b8dda7419afa6",
+  "subject": "bolt/timber-names-each-installation-and-its-address",
+  "under_test_ms": 114000
+}

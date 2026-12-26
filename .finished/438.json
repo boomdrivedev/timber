@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 438,
+  "branch": "main",
+  "head": "c912946c188b9a2caf7a58efa8561f95df53694e",
+  "from": {
+    "agent": "bolt/timber-says-which-versions-break-something",
+    "worktree": "pull/167",
+    "head": "bolt/timber-says-which-versions-break-something"
+  },
+  "submitted": "2026-12-24T02:23:17Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "f532ab3c1936e82207e6444151d84d7f3fe73ab8",
+    "on": "3521551d84a4a5baba97ef24647442c470686256",
+    "submissions": [
+      438
+    ]
+  },
+  "result": "passed",
+  "landed_as": "5ed68543a76592deeae920b94ef04dcb1963983a",
+  "subject": "bolt/timber-says-which-versions-break-something",
+  "under_test_ms": 930000,
+  "span": "00-56f3227b2c0f5b8d6a38ac52802acc60-d18db0b61c2f101c-01"
+}

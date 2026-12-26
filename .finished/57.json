@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 57,
+  "branch": "main",
+  "head": "0d7d1d53e8b694e027daa39bcd1bc6b94a0dc103",
+  "from": {
+    "agent": "bolt/timbers-ci-jobs-reach-the-drives-store",
+    "worktree": "pull/102",
+    "head": "bolt/timbers-ci-jobs-reach-the-drives-store"
+  },
+  "submitted": "2026-12-14T01:13:14Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "fb5f56ffce19041a555697b52bba2b1f0e7303af",
+    "on": "62d80a15b75bf54875a0678dd3859dc674680eb4",
+    "submissions": [
+      57
+    ]
+  },
+  "result": "passed",
+  "landed_as": "6bd0536e1c3c10ba961bdb9575b3938a9af36411",
+  "subject": "bolt/timbers-ci-jobs-reach-the-drives-store",
+  "under_test_ms": 126000,
+  "span": "00-2c74960de395cd71f4424788804db93f-c7ad8b0f22053f78-01"
+}

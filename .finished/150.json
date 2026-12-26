@@ -1,0 +1,45 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 150,
+  "branch": "main",
+  "head": "74d142664bfcc6c019e0e9a8bc0863559631a79f",
+  "from": {
+    "agent": "bolt/a-publish-runs-no-build-tool",
+    "worktree": "pull/113",
+    "head": "bolt/a-publish-runs-no-build-tool"
+  },
+  "submitted": "2026-12-17T20:19:26Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 6,
+  "state": "withdrawn",
+  "conflict": {
+    "paths": [
+      "crates/timber-conformance/src/core/verify.rs"
+    ],
+    "with": [
+      {
+        "id": 149,
+        "from": {
+          "agent": "bolt/timber-publishes-to-the-registry-sign-in-names",
+          "worktree": "pull/121",
+          "head": "bolt/timber-publishes-to-the-registry-sign-in-names"
+        }
+      }
+    ]
+  },
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-17T20:21:23Z"
+  },
+  "subject": "bolt/a-publish-runs-no-build-tool",
+  "beside": {
+    "behind": 149,
+    "why": "conflict"
+  },
+  "span": "00-bb1661239fc1dcc14f7906ee5d6d13eb-b1080dfc316fdacd-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-17T20:19:30Z"
+  }
+}

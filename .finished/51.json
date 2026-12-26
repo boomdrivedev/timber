@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 51,
+  "branch": "main",
+  "head": "7d2bea156fadcae395a10bda855edbbfe5436d2e",
+  "from": {
+    "agent": "bolt/timber-counts-a-signed-approver-change",
+    "worktree": "pull/99",
+    "head": "bolt/timber-counts-a-signed-approver-change"
+  },
+  "submitted": "2026-12-13T20:35:00Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 2,
+  "state": "landed",
+  "tested": {
+    "combination": "072a1bace4a0a8b90f39c5239bb51775454b2e61",
+    "on": "e932f667fc5aebe59ca1d5ccc40c8d4b4cc3c020",
+    "submissions": [
+      51
+    ]
+  },
+  "result": "passed",
+  "landed_as": "62d80a15b75bf54875a0678dd3859dc674680eb4",
+  "subject": "bolt/timber-counts-a-signed-approver-change",
+  "under_test_ms": 135000,
+  "span": "00-fbe53455c4708506d336ff8dd68ec102-0b678c242e8658a3-01"
+}

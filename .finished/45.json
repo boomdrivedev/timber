@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 45,
+  "branch": "main",
+  "head": "a5c9e0e7372442a489892bb95a3f5597dcff0a8b",
+  "from": {
+    "agent": "bolt/timber-gates-a-channel-by-require-policy-and-approvers",
+    "worktree": "pull/98",
+    "head": "bolt/timber-gates-a-channel-by-require-policy-and-approvers"
+  },
+  "submitted": "2026-12-13T18:59:41Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "8037abfcbc706ba27db9aea8ad4347e084290f09",
+    "on": "75d7c0332d29868f75a6095c626b77ec20783d75",
+    "submissions": [
+      45,
+      47
+    ]
+  },
+  "result": "passed",
+  "landed_as": "0626885bb8749442ffe99ea047e7c183931125ae",
+  "subject": "bolt/timber-gates-a-channel-by-require-policy-and-approvers",
+  "under_test_ms": 322000,
+  "span": "00-5dbb0a24f8f5907a4fc269020dd22b62-e5c141887f52cdcb-01"
+}

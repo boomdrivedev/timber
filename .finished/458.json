@@ -1,0 +1,48 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 458,
+  "branch": "main",
+  "head": "9e1fb81c0bcc2a578e779110b7dc2e5515a01e32",
+  "from": {
+    "agent": "fix/main--the-npm-tests-hosts-have-short-folders",
+    "worktree": "pull/168",
+    "head": "fix/main--the-npm-tests-hosts-have-short-folders"
+  },
+  "submitted": "2026-12-24T12:05:06Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "tested": {
+    "combination": "bb27c07091204af0eb9366c86b1b0fea1c2465fa",
+    "on": "b037dae9bc723528c6d6c7a0238a56f543fcc10b",
+    "submissions": [
+      458
+    ]
+  },
+  "result": "timed out",
+  "failed": [
+    {
+      "task": "nix:build",
+      "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice-remote/origin/.logs/main/c107-macos-arm64/nix:build.log",
+      "system": "macos-arm64"
+    }
+  ],
+  "run_logs": [
+    {
+      "system": "macos-arm64",
+      "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice-remote/origin/.logs/main/c107-macos-arm64/run.out"
+    }
+  ],
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-24T12:32:30Z"
+  },
+  "subject": "fix/main--the-npm-tests-hosts-have-short-folders",
+  "under_test_ms": 1345000,
+  "span": "00-e67126c94e33d0dd35244c25a2be0f6f-059d33d5a60e2c77-01",
+  "sent_back": {
+    "name": "blamed",
+    "at": "2026-12-24T12:27:29Z"
+  }
+}

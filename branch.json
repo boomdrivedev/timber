@@ -1,0 +1,174 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "main",
+  "log": "sluice/log@1",
+  "base": "e4c4e2d417f9a1da4d7bb0fef27a4ecd2391fd5b",
+  "verified": true,
+  "covered_by": {
+    "at": "e4c4e2d417f9a1da4d7bb0fef27a4ecd2391fd5b",
+    "result": "passed",
+    "ran": 2,
+    "replayed": 26
+  },
+  "window": 2,
+  "next_place": 1541,
+  "next_candidate": 130,
+  "candidates": [
+    {
+      "id": "c129",
+      "on": "e4c4e2d417f9a1da4d7bb0fef27a4ecd2391fd5b",
+      "submissions": [
+        605
+      ],
+      "revision": "cd7c25784b767c9828b187059f1ee85ed4055717",
+      "state": "testing",
+      "runs": [
+        {
+          "system": "macos-arm64",
+          "checks": [
+            "#check-static",
+            "#check-fast"
+          ],
+          "state": "closed",
+          "place": "sluice/try/main/1537",
+          "run": "sluice/try/main/1537",
+          "opened": "2026-12-26T22:25:42Z",
+          "claim": {
+            "by": "deneb",
+            "at": "2026-12-26T22:25:42Z"
+          },
+          "running": "2026-12-26T22:26:31.934Z",
+          "ended": {
+            "at": "2026-12-26T22:27:05Z",
+            "outcomes": {
+              "#check-fast": "passed",
+              "#check-static": "passed",
+              "cli:lint": "passed",
+              "cli:test": "passed",
+              "command:lint": "passed",
+              "command:test": "passed",
+              "conformance:lint": "passed",
+              "conformance:test": "passed",
+              "core:lint": "passed",
+              "core:test": "passed",
+              "fakes:lint": "passed",
+              "fakes:test": "passed",
+              "nix:test": "passed",
+              "nix:typecheck": "passed",
+              "plugin-claude-code:skills": "passed",
+              "plugin-claude-code:validate": "passed",
+              "root:changes": "passed",
+              "root:commits": "passed",
+              "root:format": "passed",
+              "root:lint-biome": "passed",
+              "root:lint-cargo-deny": "passed",
+              "root:marketplace": "passed",
+              "root:specs": "passed",
+              "seams:lint": "passed",
+              "seams:test": "passed",
+              "site:build": "passed",
+              "site:test": "passed",
+              "site:toolchain": "passed",
+              "verify:lint": "passed",
+              "verify:module": "passed",
+              "verify:test": "passed"
+            }
+          },
+          "closed": "2026-12-26T22:29:20Z"
+        },
+        {
+          "system": "linux-arm64",
+          "checks": [
+            "cli:dist-aarch64-linux"
+          ],
+          "state": "closed",
+          "opened": "2026-12-26T22:25:42Z",
+          "claim": {
+            "by": "pool/forge/1538-cd7c25784b76",
+            "at": "2026-12-26T22:25:42Z",
+            "dispatched": "2026-12-26T22:26:36Z"
+          },
+          "running": "2026-12-26T22:26:41Z",
+          "ended": {
+            "at": "2026-12-26T22:37:58Z",
+            "outcomes": {
+              "cli:dist-aarch64-linux": "passed"
+            }
+          },
+          "closed": "2026-12-26T22:37:58Z"
+        },
+        {
+          "system": "linux-x64",
+          "checks": [
+            "cli:dist-x86_64-linux",
+            "site:release"
+          ],
+          "state": "closed",
+          "opened": "2026-12-26T22:25:42Z",
+          "claim": {
+            "by": "pool/forge/1539-cd7c25784b76",
+            "at": "2026-12-26T22:25:42Z",
+            "dispatched": "2026-12-26T22:26:40Z"
+          },
+          "running": "2026-12-26T22:26:44Z",
+          "ended": {
+            "at": "2026-12-26T22:38:46Z",
+            "outcomes": {
+              "cli:dist-x86_64-linux": "passed",
+              "site:release": "passed"
+            }
+          },
+          "closed": "2026-12-26T22:38:46Z"
+        },
+        {
+          "system": "pool-macos-arm64",
+          "checks": [
+            "cli:dist-aarch64-darwin"
+          ],
+          "state": "running",
+          "place": "sluice/try/main/1540",
+          "opened": "2026-12-26T22:25:42Z",
+          "claim": {
+            "by": "pool/forge/1540-cd7c25784b76",
+            "at": "2026-12-26T22:25:42Z",
+            "dispatched": "2026-12-26T22:26:44Z"
+          },
+          "running": "2026-12-26T22:26:49Z"
+        }
+      ],
+      "opened": "2026-12-26T22:25:42Z",
+      "ran": 2,
+      "replayed": 27
+    }
+  ],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "e4c4e2d417f9a1da4d7bb0fef27a4ecd2391fd5b",
+  "kept": "2026-12-26T22:43:57Z",
+  "pool_starts": {
+    "forge": [
+      6,
+      4,
+      540,
+      111,
+      8,
+      3,
+      6,
+      5,
+      3,
+      4,
+      10,
+      3,
+      4,
+      3,
+      11,
+      4,
+      7,
+      5,
+      4,
+      5
+    ]
+  }
+}

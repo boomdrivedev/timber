@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 192,
+  "branch": "main",
+  "head": "603abcd7038c6ed79171d53873ed50eb7ec96e92",
+  "from": {
+    "agent": "fix/main--weir-pin-takes-the-server-ahead-rebase",
+    "worktree": "pull/130",
+    "head": "fix/main--weir-pin-takes-the-server-ahead-rebase"
+  },
+  "submitted": "2026-12-18T05:21:40Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "14b75858f38e9e9311c77cb01318500b31873f60",
+    "on": "f94fbda77bba876ea5c21c0c108a6f1e51311cf3",
+    "submissions": [
+      192
+    ]
+  },
+  "result": "passed",
+  "landed_as": "56a405553d13d2155705331ca190f2b50611156a",
+  "subject": "fix/main--weir-pin-takes-the-server-ahead-rebase",
+  "under_test_ms": 626000,
+  "span": "00-dcd1ac0b1f0fb9d5eda75e9f8c07016a-0f6873241d28ce8e-01"
+}

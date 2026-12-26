@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 67,
+  "branch": "main",
+  "head": "b3bceeb43cdeead84f7b9bf1155e1e13f7673b0b",
+  "from": {
+    "agent": "fix/main--timber-writes-its-stores-version-three",
+    "worktree": "pull/105",
+    "head": "fix/main--timber-writes-its-stores-version-three"
+  },
+  "submitted": "2026-12-14T14:08:43Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "d3a872a2777b7e90306da1470f31c8fce00e2bc9",
+    "on": "8a4ecc34a3d4acdc49832b68fc3f63eae534d4f2",
+    "submissions": [
+      67
+    ]
+  },
+  "result": "passed",
+  "landed_as": "c8a15261dba0a6f5be4d18bf7f8af21d31f3d5a6",
+  "subject": "fix/main--timber-writes-its-stores-version-three",
+  "under_test_ms": 210000,
+  "span": "00-f06d72d1478a0fa57f6e346ab37515a2-b42a4e268d2934fb-01"
+}

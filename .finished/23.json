@@ -1,0 +1,27 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 23,
+  "branch": "main",
+  "head": "ea260df5eef0848428122de0695483cbd9124d83",
+  "from": {
+    "agent": "bolt/timber-builds-from-its-lock",
+    "worktree": "pull/91",
+    "head": "bolt/timber-builds-from-its-lock"
+  },
+  "submitted": "2026-12-10T18:45:42Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "2629f50cd82b1a13552dbaa29e4df7107f939ccd",
+    "on": "90cfed7e91d8cf3f2b14fecfa7376463343ef696",
+    "submissions": [
+      23
+    ]
+  },
+  "result": "passed",
+  "landed_as": "fa48cb6c248f03b4e7bb2e7a884b147fc2467ac5",
+  "subject": "bolt/timber-builds-from-its-lock",
+  "under_test_ms": 125000
+}

@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 253,
+  "branch": "main",
+  "head": "4b2a579cb4e3275ecbad703cd275e26acf5b43c7",
+  "from": {
+    "agent": "fix/main--the-release-builds-its-macos-archive",
+    "worktree": "pull/144",
+    "head": "fix/main--the-release-builds-its-macos-archive"
+  },
+  "submitted": "2026-12-20T05:16:05Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "a91590c7b819cc8dc951a2636d110e0f69dfa1d7",
+    "on": "09e0fceff2c3f40183b7f33409f7201ec5072c39",
+    "submissions": [
+      253
+    ]
+  },
+  "result": "passed",
+  "landed_as": "e6edd1cd901a87138f69888de83119ecf5c74615",
+  "subject": "fix/main--the-release-builds-its-macos-archive",
+  "under_test_ms": 669000,
+  "span": "00-e0a3cb8c78e8e88985c58596ef4102fb-bf2b652d391a0875-01"
+}

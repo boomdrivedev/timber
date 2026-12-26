@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 375,
+  "branch": "main",
+  "head": "a1d7274c4f8a38a060ac578a81da5cb2413fe25d",
+  "from": {
+    "agent": "bolt/timber-reads-a-run-that-names-its-files",
+    "worktree": "pull/161",
+    "head": "bolt/timber-reads-a-run-that-names-its-files"
+  },
+  "submitted": "2026-12-23T18:00:38Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "b5da38d0a3868308118503f39571f7743d2dced2",
+    "on": "4779b3a8f1b4793b9deca1e70464882b55b40034",
+    "submissions": [
+      374,
+      375
+    ]
+  },
+  "result": "passed",
+  "landed_as": "d8b48be180b86f06b6c34f2cf58afbdc16b4c603",
+  "subject": "bolt/timber-reads-a-run-that-names-its-files",
+  "under_test_ms": 5729000,
+  "span": "00-02916b028ddcd12d3873a4d88a99ae44-7f3b0fc4aa97eca5-01"
+}

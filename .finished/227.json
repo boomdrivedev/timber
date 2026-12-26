@@ -1,0 +1,63 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 227,
+  "branch": "main",
+  "head": "0ab3e9415a3807b8102eaa558a4ff708e06d7c70",
+  "from": {
+    "agent": "elaboration/how-timbers-rule-of-when-an-apply-starts-runs-in-timber-and-the-cloud",
+    "worktree": "pull/139",
+    "head": "elaboration/how-timbers-rule-of-when-an-apply-starts-runs-in-timber-and-the-cloud"
+  },
+  "submitted": "2026-12-19T03:02:03Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 2,
+  "state": "withdrawn",
+  "tested": {
+    "combination": "3de7af33a8b9f7f02833d436b72905b21a418ca2",
+    "on": "5f95d8143c65ede888e6a30166b0f2b9f00ae0de",
+    "submissions": [
+      227
+    ]
+  },
+  "result": "failed",
+  "failed": [
+    {
+      "task": "root:lint-biome",
+      "hash": "c1ae93f4a76653f08fcfa9132638394a9fdf12a56978a25344a16c6cbd0cee9b",
+      "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice-remote/origin/.logs/main/c70-macos-arm64/root:lint-biome.log",
+      "flaky": {
+        "here": "pass",
+        "at": "2026-12-19T03:05:20Z",
+        "host": "deneb",
+        "other": {
+          "outcome": "fail",
+          "at": "2026-12-19T02:41:36Z",
+          "branch": "main",
+          "combination": "b1e8ddfe698a4b01aab65424a8fe9c902cd9255e",
+          "host": "deneb",
+          "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice-remote/origin/.logs/main/c69-macos-arm64/root:lint-biome.log"
+        }
+      },
+      "system": "macos-arm64"
+    }
+  ],
+  "run_logs": [
+    {
+      "system": "macos-arm64",
+      "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice-remote/origin/.logs/main/c70-macos-arm64/run.out"
+    }
+  ],
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-19T03:55:01Z"
+  },
+  "subject": "elaboration/how-timbers-rule-of-when-an-apply-starts-runs-in-timber-and-the-cloud",
+  "under_test_ms": 185000,
+  "runs_with_no_outcome": 2,
+  "span": "00-c0092033b2336f68e8cba27a68fb980b-a932a8abfe5f621a-01",
+  "sent_back": {
+    "name": "blamed",
+    "at": "2026-12-19T03:05:37Z"
+  }
+}

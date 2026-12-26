@@ -1,0 +1,27 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 20,
+  "branch": "main",
+  "head": "fe0a643df08b76197c1aa5ba34448f3f4e27c649",
+  "from": {
+    "agent": "bolt/timber-keeps-each-drives-releases-in-its-store",
+    "worktree": "pull/88",
+    "head": "bolt/timber-keeps-each-drives-releases-in-its-store"
+  },
+  "submitted": "2026-12-09T19:34:44Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "2fb8d75e32d5262dfe7200786668200df11a6077",
+    "on": "ac4e319d9c164790e31845694065ae6d52fcfc02",
+    "submissions": [
+      20
+    ]
+  },
+  "result": "passed",
+  "landed_as": "2ac705c338f7c9d9645b58645201323df7202b82",
+  "subject": "bolt/timber-keeps-each-drives-releases-in-its-store",
+  "under_test_ms": 115000
+}

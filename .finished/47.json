@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 47,
+  "branch": "main",
+  "head": "63894bebbf4ba52c108e77307ef656ec736d2c48",
+  "from": {
+    "agent": "bolt/timber-dev-says-what-timber-solves",
+    "worktree": "pull/100",
+    "head": "bolt/timber-dev-says-what-timber-solves"
+  },
+  "submitted": "2026-12-13T18:59:59Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "8037abfcbc706ba27db9aea8ad4347e084290f09",
+    "on": "75d7c0332d29868f75a6095c626b77ec20783d75",
+    "submissions": [
+      45,
+      47
+    ]
+  },
+  "result": "passed",
+  "landed_as": "0668081391678095f33bf3b7c001501d8710818a",
+  "subject": "bolt/timber-dev-says-what-timber-solves",
+  "under_test_ms": 322000,
+  "span": "00-9b215f5bef4ccf55584f7ee7a1bfb52a-30f9a6fbc506e0f1-01"
+}

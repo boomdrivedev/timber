@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 272,
+  "branch": "main",
+  "head": "6b6715628509801c548cb8a440af574f4fd45be1",
+  "from": {
+    "agent": "fix/main--publish-runs-timber-actions-fix-build",
+    "worktree": "pull/148",
+    "head": "fix/main--publish-runs-timber-actions-fix-build"
+  },
+  "submitted": "2026-12-22T04:36:35Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 2,
+  "state": "landed",
+  "tested": {
+    "combination": "08ef09c5dd663b0e626278242d1779b9d321bf9c",
+    "on": "feaaadb66f16d3615bdf431bbae8f32f5477bf49",
+    "submissions": [
+      272
+    ]
+  },
+  "result": "passed",
+  "landed_as": "3cf64e71c481b12805d90d2f514ec152922cb7aa",
+  "subject": "fix/main--publish-runs-timber-actions-fix-build",
+  "under_test_ms": 765000,
+  "span": "00-c69b8ecd0d4e925b8af408486e793c12-4a6774bd82025912-01"
+}

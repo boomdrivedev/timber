@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 590,
+  "branch": "main",
+  "head": "0c54c73566ad1e2f5803b0d8ea92dfab74ad2abe",
+  "from": {
+    "agent": "bolt/timbers-core-names-no-github-in-its-workflow",
+    "worktree": "pull/186",
+    "head": "bolt/timbers-core-names-no-github-in-its-workflow"
+  },
+  "submitted": "2026-12-26T18:22:45Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "1495bed9c2c952e55cfdafa17a6aa174c69afeb9",
+    "on": "6d92c8a2b5f32ac02074dede214c58872f070396",
+    "submissions": [
+      590
+    ]
+  },
+  "result": "passed",
+  "landed_as": "c9a699695f8fd41c7a2887ca1b20828c3c4999de",
+  "subject": "bolt/timbers-core-names-no-github-in-its-workflow",
+  "under_test_ms": 1199000,
+  "span": "00-faa64197a293ce23ecea214b8a863908-68f62645b4bd1199-01"
+}

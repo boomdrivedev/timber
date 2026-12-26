@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 308,
+  "branch": "main",
+  "head": "f4d6ee5ed71fd57f2a43f0cfbba1d5ecccb304a3",
+  "from": {
+    "agent": "bolt/timbers-runs-on-github-use-sluices-own-action",
+    "worktree": "pull/153",
+    "head": "bolt/timbers-runs-on-github-use-sluices-own-action"
+  },
+  "submitted": "2026-12-22T21:48:36Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "7a0053d2af4b633b02b821f9dd8c2a6aeec683f2",
+    "on": "1b17818bdf4ecb64155191ac42466bc828c9b4a2",
+    "submissions": [
+      308
+    ]
+  },
+  "result": "passed",
+  "landed_as": "e555d7df471d38700dc56719005db9fac4a184b8",
+  "subject": "bolt/timbers-runs-on-github-use-sluices-own-action",
+  "under_test_ms": 1541000,
+  "span": "00-4e85d757bef3509bf6d39c31543e5814-b64523615fcee53f-01"
+}

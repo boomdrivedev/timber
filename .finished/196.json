@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 196,
+  "branch": "main",
+  "head": "500f0ec47f65a95937894ed7243e51026362c75a",
+  "from": {
+    "agent": "bolt/timbers-github-release-follows-beta",
+    "worktree": "pull/131",
+    "head": "bolt/timbers-github-release-follows-beta"
+  },
+  "submitted": "2026-12-18T06:06:01Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "0738cdb700b48fa45f7b6306d6d169aa0e0bd826",
+    "on": "56a405553d13d2155705331ca190f2b50611156a",
+    "submissions": [
+      196
+    ]
+  },
+  "result": "passed",
+  "landed_as": "a6cd7a0f2d29a04567dafe5ac69e37087e8f5044",
+  "subject": "bolt/timbers-github-release-follows-beta",
+  "under_test_ms": 575000,
+  "span": "00-b4cb3487340f59c94eb4b6dd10385a96-44bb24b95f74bda1-01"
+}

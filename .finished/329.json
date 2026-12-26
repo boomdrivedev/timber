@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 329,
+  "branch": "main",
+  "head": "b8f6ff39e6c293a4c8052a157c29050e837ad2ee",
+  "from": {
+    "agent": "bolt/timbers-agents-build-and-test-in-turn",
+    "worktree": "pull/156",
+    "head": "bolt/timbers-agents-build-and-test-in-turn"
+  },
+  "submitted": "2026-12-23T00:18:19Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "fa5400d2721f263480239fa96b623c27137589d9",
+    "on": "a957b9ad76e24b84373dad233247ebae43035f44",
+    "submissions": [
+      329
+    ]
+  },
+  "result": "passed",
+  "landed_as": "2892d5ab4c10d53f6eedff5615a2be5b19eccc3b",
+  "subject": "bolt/timbers-agents-build-and-test-in-turn",
+  "under_test_ms": 1523000,
+  "runs_with_no_outcome": 3,
+  "span": "00-1453ce6b4a6e1411adfaf734125a54bd-e9d2259ae3bc4fbf-01"
+}

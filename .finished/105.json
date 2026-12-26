@@ -1,0 +1,35 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 105,
+  "branch": "main",
+  "head": "6aa5cc3093b3d3fda32a954c4c693c9037b47fc5",
+  "from": {
+    "agent": "fix/main--the-release-check-reads-the-push-through-timber-action",
+    "worktree": "pull/117",
+    "head": "fix/main--the-release-check-reads-the-push-through-timber-action"
+  },
+  "submitted": "2026-12-17T16:51:17Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "tested": {
+    "combination": "208bb64c43919822e07e1df59a9ae59f7ec9acc8",
+    "on": "88c6fcd72c26baf10e5516b7a8dee15590eb99a1",
+    "submissions": [
+      105
+    ]
+  },
+  "result": "failed",
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-17T17:55:39Z"
+  },
+  "subject": "fix/main--the-release-check-reads-the-push-through-timber-action",
+  "under_test_ms": 107000,
+  "span": "00-70aebc98f7bd0076b25d6bdcc9bade06-fbb86dad3c213716-01",
+  "sent_back": {
+    "name": "blamed",
+    "at": "2026-12-17T16:53:11Z"
+  }
+}

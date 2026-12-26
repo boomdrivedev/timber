@@ -1,0 +1,48 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 93,
+  "branch": "main",
+  "head": "b95c2c964fe6b8fe1c3512e4af254655e0ad24ec",
+  "from": {
+    "agent": "bolt/a-publish-runs-no-build-tool",
+    "worktree": "pull/113",
+    "head": "bolt/a-publish-runs-no-build-tool"
+  },
+  "submitted": "2026-12-16T05:28:55Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "tested": {
+    "combination": "e5bfbb64400b26c79f2ae287a6043ba0a0fab47c",
+    "on": "c062e7596f53741a22a29ef980df206f061dcb7f",
+    "submissions": [
+      93
+    ]
+  },
+  "result": "failed",
+  "failed": [
+    {
+      "task": "cli:dist-aarch64-linux",
+      "system": "linux-arm64",
+      "not_run": "pool/forge/50's job ended with no record of its run; its log is at https://github.com/boomdrivedev/timber/actions/runs/49726920843"
+    },
+    {
+      "task": "cli:dist-x86_64-linux",
+      "system": "linux-x64",
+      "not_run": "pool/forge/51's job ended with no record of its run; its log is at https://github.com/boomdrivedev/timber/actions/runs/49726929972"
+    }
+  ],
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-16T13:58:31Z"
+  },
+  "subject": "bolt/a-publish-runs-no-build-tool",
+  "under_test_ms": 97000,
+  "runs_with_no_outcome": 2,
+  "span": "00-d214df2cdbd0215d566807b71f38efd5-87068698b4985a9b-01",
+  "sent_back": {
+    "name": "blamed",
+    "at": "2026-12-16T05:30:36Z"
+  }
+}

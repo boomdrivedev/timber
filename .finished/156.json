@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 156,
+  "branch": "main",
+  "head": "dee2d5ec0c60dad37099f3bc35218f46f6a69274",
+  "from": {
+    "agent": "bolt/a-channel-moves-when-its-requirements-hold",
+    "worktree": "pull/111",
+    "head": "bolt/a-channel-moves-when-its-requirements-hold"
+  },
+  "submitted": "2026-12-17T21:15:24Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 3,
+  "state": "landed",
+  "tested": {
+    "combination": "6c6b97852837b5750906f548082286f09d9f41c0",
+    "on": "d6f5231ee06b6ad9545715c1cd85ac3d599429e1",
+    "submissions": [
+      156
+    ]
+  },
+  "result": "passed",
+  "landed_as": "14936bec49d3c76393eee56f370eec693e10db13",
+  "subject": "bolt/a-channel-moves-when-its-requirements-hold",
+  "under_test_ms": 946000,
+  "span": "00-e72882a91524a37d3744978513194dd9-4a3bc508a6d5951f-01"
+}

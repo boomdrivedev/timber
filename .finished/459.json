@@ -1,0 +1,45 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 459,
+  "branch": "main",
+  "head": "4e29aae9794c370e99d30b98d961579590dde90f",
+  "from": {
+    "agent": "bolt/timbers-program-stays-up-where-a-computer-keeps-it",
+    "worktree": "pull/169",
+    "head": "bolt/timbers-program-stays-up-where-a-computer-keeps-it"
+  },
+  "submitted": "2026-12-24T12:11:08Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "conflict": {
+    "paths": [
+      "crates/timber/tests/end_to_end/npm_served.rs"
+    ],
+    "with": [
+      {
+        "id": 458,
+        "from": {
+          "agent": "fix/main--the-npm-tests-hosts-have-short-folders",
+          "worktree": "pull/168",
+          "head": "fix/main--the-npm-tests-hosts-have-short-folders"
+        }
+      }
+    ]
+  },
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-24T15:51:45Z"
+  },
+  "subject": "bolt/timbers-program-stays-up-where-a-computer-keeps-it",
+  "beside": {
+    "behind": 458,
+    "why": "conflict"
+  },
+  "span": "00-cddf8e6ea3c2c5ee7bc84dee9151af55-17fbb3151cdd4f56-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-24T12:11:27Z"
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 92,
+  "branch": "main",
+  "head": "5438db1952296043b571a7eb776d56062da3ca07",
+  "from": {
+    "agent": "fix/main--the-pools-workflows-install-the-sluice-build-of-e181483",
+    "worktree": "pull/112",
+    "head": "fix/main--the-pools-workflows-install-the-sluice-build-of-e181483"
+  },
+  "submitted": "2026-12-16T05:21:23Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "failed",
+  "tested": {
+    "combination": "5b789b69f9ddd64acac5cdcbfdaad14a40573c21",
+    "on": "c062e7596f53741a22a29ef980df206f061dcb7f",
+    "submissions": [
+      92
+    ]
+  },
+  "result": "failed",
+  "failed": [
+    {
+      "task": "cli:dist-aarch64-linux",
+      "system": "linux-arm64",
+      "not_run": "pool/forge/45's job ended with no record of its run; its log is at https://github.com/boomdrivedev/timber/actions/runs/49725907987"
+    }
+  ],
+  "subject": "fix/main--the-pools-workflows-install-the-sluice-build-of-e181483",
+  "under_test_ms": 96000,
+  "runs_with_no_outcome": 2,
+  "span": "00-55a68b2166ca38f07283fa083cc44924-f4582d6c77760a01-01",
+  "sent_back": {
+    "name": "blamed",
+    "at": "2026-12-16T05:23:02Z"
+  }
+}

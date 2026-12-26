@@ -1,0 +1,45 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 331,
+  "branch": "main",
+  "head": "70b926598a00d300436e0ddedc752a14c050eaef",
+  "from": {
+    "agent": "bolt/timber-checks-a-followed-version-from-signed-records",
+    "worktree": "pull/157",
+    "head": "bolt/timber-checks-a-followed-version-from-signed-records"
+  },
+  "submitted": "2026-12-23T00:43:03Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "conflict": {
+    "paths": [
+      "CLAUDE.md"
+    ],
+    "with": [
+      {
+        "id": 329,
+        "from": {
+          "agent": "bolt/timbers-agents-build-and-test-in-turn",
+          "worktree": "pull/156",
+          "head": "bolt/timbers-agents-build-and-test-in-turn"
+        }
+      }
+    ]
+  },
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-24T04:12:53Z"
+  },
+  "subject": "bolt/timber-checks-a-followed-version-from-signed-records",
+  "beside": {
+    "behind": 329,
+    "why": "conflict"
+  },
+  "span": "00-5afc73c1ecbd9bf3d9fd478b3c2648cf-57f638f45bbeb18e-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-23T00:43:23Z"
+  }
+}

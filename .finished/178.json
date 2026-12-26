@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 178,
+  "branch": "main",
+  "head": "2de24894639e2739bdb1186ef14d8736f597feee",
+  "from": {
+    "agent": "bolt/timbers-github-release-is-an-adapter-definition",
+    "worktree": "pull/126",
+    "head": "bolt/timbers-github-release-is-an-adapter-definition"
+  },
+  "submitted": "2026-12-18T03:37:09Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "23f701f9a57db40064495e69e811b76739d93e80",
+    "on": "70844a8a622bdc167ca7756c62e06b5d51bac2e3",
+    "submissions": [
+      178
+    ]
+  },
+  "result": "passed",
+  "landed_as": "f3246936cc5c00b5fae5301f31eab099562dc5a1",
+  "subject": "bolt/timbers-github-release-is-an-adapter-definition",
+  "under_test_ms": 542000,
+  "span": "00-7591e31dc4dc0968eae50890748b8d50-6a275e0bb04ca15b-01"
+}

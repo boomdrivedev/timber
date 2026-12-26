@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 213,
+  "branch": "main",
+  "head": "a95308d024a7a794af403df02d79d7eab67ea4e9",
+  "from": {
+    "agent": "fix/timber-verify-reads-each-event-by-the-name-the-store-writes",
+    "worktree": "pull/135",
+    "head": "fix/timber-verify-reads-each-event-by-the-name-the-store-writes"
+  },
+  "submitted": "2026-12-18T13:50:05Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "dafd8da98a6624467326e0098f2b12e1e8ff197d",
+    "on": "77c9c2a480bde9af9a8dbd781823754d876e276c",
+    "submissions": [
+      213
+    ]
+  },
+  "result": "passed",
+  "landed_as": "fa6a1fafaf69b111ab2af319d39e0894cc720774",
+  "subject": "fix/timber-verify-reads-each-event-by-the-name-the-store-writes",
+  "under_test_ms": 783000,
+  "span": "00-69dc09410b1585007c8e11ceab0f7e2c-546cebedb4154db8-01"
+}

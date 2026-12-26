@@ -1,0 +1,30 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 605,
+  "branch": "main",
+  "head": "a9118d2825fef70dea74cb1b76c7652adc8af6a9",
+  "from": {
+    "agent": "bolt/timber-moves-a-channel-only-after-the-checks-it-requires",
+    "worktree": "pull/180",
+    "head": "bolt/timber-moves-a-channel-only-after-the-checks-it-requires"
+  },
+  "submitted": "2026-12-26T22:25:24Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 2,
+  "state": "testing",
+  "tested": {
+    "combination": "cd7c25784b767c9828b187059f1ee85ed4055717",
+    "on": "e4c4e2d417f9a1da4d7bb0fef27a4ecd2391fd5b",
+    "submissions": [
+      605
+    ]
+  },
+  "subject": "bolt/timber-moves-a-channel-only-after-the-checks-it-requires",
+  "under_test_since": "2026-12-26T22:26:06Z",
+  "span": "00-e81eb65d3830f2003cf26e901ed453c5-98eeec93062889f9-01",
+  "step": {
+    "name": "gate",
+    "since": "2026-12-26T22:26:06Z"
+  }
+}

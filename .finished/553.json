@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 553,
+  "branch": "main",
+  "head": "8ca9f0d5170d63d9891d8a2a799e0ab8d0ff475f",
+  "from": {
+    "agent": "bolt/timbers-builds-write-less-debugging-data",
+    "worktree": "pull/181",
+    "head": "bolt/timbers-builds-write-less-debugging-data"
+  },
+  "submitted": "2026-12-25T21:19:36Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "5dee698a5792352ac753da69475758d2db128235",
+    "on": "ac29b0f50feca699eb91d4b0f4a19be520b4b467",
+    "submissions": [
+      553
+    ]
+  },
+  "result": "passed",
+  "landed_as": "c469109aa250e7e79f1ad78203aef5d82b69e5f5",
+  "subject": "bolt/timbers-builds-write-less-debugging-data",
+  "under_test_ms": 1025000,
+  "span": "00-80a3bbd7b15980c889aaae910f5c9299-5b4e6a721a368382-01"
+}

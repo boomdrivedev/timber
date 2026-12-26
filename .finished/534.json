@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 534,
+  "branch": "main",
+  "head": "629f16aeda95fbd3a953fc24285b8d9ebcce7313",
+  "from": {
+    "agent": "fix/main--the-site-answers-at-www-timber-dev-too",
+    "worktree": "pull/178",
+    "head": "fix/main--the-site-answers-at-www-timber-dev-too"
+  },
+  "submitted": "2026-12-25T16:17:29Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "0b9a09c3aed7139cab0735a239cb6c16c13f841e",
+    "on": "84d49ec5f46fc1a94f3e79a04b171ed58d51ebd1",
+    "submissions": [
+      533,
+      534
+    ]
+  },
+  "result": "passed",
+  "landed_as": "dedd7a49325c8d01c4fff1eb0808c64062170e7d",
+  "subject": "fix/main--the-site-answers-at-www-timber-dev-too",
+  "under_test_ms": 1292000,
+  "span": "00-771dd83102afe8d8cbe58de8a3dd289e-24aa640aa392630d-01"
+}

@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 261,
+  "branch": "main",
+  "head": "b2575a5e9b5609af623f782f3a04ba7327e55578",
+  "from": {
+    "agent": "fix/main--a-tasks-inputs-name-the-files-that-pin-its-variables",
+    "worktree": "pull/145",
+    "head": "fix/main--a-tasks-inputs-name-the-files-that-pin-its-variables"
+  },
+  "submitted": "2026-12-22T00:16:44Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 2,
+  "state": "landed",
+  "tested": {
+    "combination": "51ae894e134ca2e3b12aeb5293106e5529737502",
+    "on": "cf81f6e0a77e23add801b6ab4e2bcdfd23b20407",
+    "submissions": [
+      261
+    ]
+  },
+  "result": "passed",
+  "landed_as": "40d9cc933e3c493b65fbd21697c7c07929be8309",
+  "subject": "fix/main--a-tasks-inputs-name-the-files-that-pin-its-variables",
+  "under_test_ms": 859000,
+  "span": "00-1f9d19bb1e2988ea9636f27324460b65-58b2bb6848b6d6af-01"
+}

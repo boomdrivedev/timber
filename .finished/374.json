@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 374,
+  "branch": "main",
+  "head": "a08736b0d66a4db94197ce2e3abe850797c4c671",
+  "from": {
+    "agent": "bolt/timber-counts-each-report-for-its-signers-installations",
+    "worktree": "pull/160",
+    "head": "bolt/timber-counts-each-report-for-its-signers-installations"
+  },
+  "submitted": "2026-12-23T18:00:29Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "b5da38d0a3868308118503f39571f7743d2dced2",
+    "on": "4779b3a8f1b4793b9deca1e70464882b55b40034",
+    "submissions": [
+      374,
+      375
+    ]
+  },
+  "result": "passed",
+  "landed_as": "66dc2d8462da90f3cf9b2b7b51b46547fdce4007",
+  "subject": "bolt/timber-counts-each-report-for-its-signers-installations",
+  "under_test_ms": 5729000,
+  "span": "00-b953c08e3e98acf9bd9d18b5091cedee-7a09fb73f4962782-01"
+}

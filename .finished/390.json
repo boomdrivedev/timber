@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 390,
+  "branch": "main",
+  "head": "74ae94b9bad970146e9ac313e981a7fed1537717",
+  "from": {
+    "agent": "bolt/timber-checks-a-repositorys-policy-before-it-lands",
+    "worktree": "pull/162",
+    "head": "bolt/timber-checks-a-repositorys-policy-before-it-lands"
+  },
+  "submitted": "2026-12-23T21:36:52Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "7f0189822a40f1dee6edae451dd1be06981e1261",
+    "on": "d8b48be180b86f06b6c34f2cf58afbdc16b4c603",
+    "submissions": [
+      390
+    ]
+  },
+  "result": "passed",
+  "landed_as": "18dd65d9e9c96b30bcbb91cbc8e93e2df9d19819",
+  "subject": "bolt/timber-checks-a-repositorys-policy-before-it-lands",
+  "under_test_ms": 2015000,
+  "span": "00-1269e528fcf79118c0e7ac2905e0ba6a-ba038bbb2ca9fb9c-01"
+}

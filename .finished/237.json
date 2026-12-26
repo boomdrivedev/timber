@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 237,
+  "branch": "main",
+  "head": "be2a03d67af65fd58f5809e7aaa9c46a52bcfb55",
+  "from": {
+    "agent": "fix/main--biomes-lint-task-reads-the-whole-tree",
+    "worktree": "pull/141",
+    "head": "fix/main--biomes-lint-task-reads-the-whole-tree"
+  },
+  "submitted": "2026-12-19T04:43:42Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 2,
+  "state": "landed",
+  "tested": {
+    "combination": "7d17cc9f82535a354b8cb9d4c18eecbfa5b7535f",
+    "on": "0643f301ad6f169489b1fdd8d35002b408d15167",
+    "submissions": [
+      237
+    ]
+  },
+  "result": "passed",
+  "landed_as": "4b5e9cf3897f2df08b621bf2d850e418a84902fa",
+  "subject": "fix/main--biomes-lint-task-reads-the-whole-tree",
+  "under_test_ms": 831000,
+  "span": "00-a12e7dcefc3119c23390cf17eacd5e49-5ab10278c31e547c-01"
+}

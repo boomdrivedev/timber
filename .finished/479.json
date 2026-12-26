@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 479,
+  "branch": "main",
+  "head": "60a66d239213859478ef599aa6e92ccae75111fd",
+  "from": {
+    "agent": "fix/main--the-nix-build-keeps-its-libraries",
+    "worktree": "pull/172",
+    "head": "fix/main--the-nix-build-keeps-its-libraries"
+  },
+  "submitted": "2026-12-24T15:51:34Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 2,
+  "state": "landed",
+  "tested": {
+    "combination": "2ad666172b4c4201d648daefb236a6c1a728b7b4",
+    "on": "3616115f0888c92d08b8438f685458fc976d6bf3",
+    "submissions": [
+      479
+    ]
+  },
+  "result": "passed",
+  "landed_as": "b34a8ad784a3a0ba705be5e2f4a861053025159a",
+  "subject": "fix/main--the-nix-build-keeps-its-libraries",
+  "under_test_ms": 1112000,
+  "span": "00-ccc30f525c26572d55a05cfa67fbc44a-36bd7dfaec9062d7-01"
+}

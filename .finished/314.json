@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 314,
+  "branch": "main",
+  "head": "4aa6e7a09889574b37e301cd52eed2deac69d588",
+  "from": {
+    "agent": "fix/main--a-sites-deploy-reads-back-what-cloudflare-runs",
+    "worktree": "pull/154",
+    "head": "fix/main--a-sites-deploy-reads-back-what-cloudflare-runs"
+  },
+  "submitted": "2026-12-22T22:42:03Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "9f71471c7980c99a11c1493a3577a8eb0905539b",
+    "on": "e555d7df471d38700dc56719005db9fac4a184b8",
+    "submissions": [
+      314
+    ]
+  },
+  "result": "passed",
+  "landed_as": "c46fbbefe2c1f8f7bacaeda109909516f9d5214b",
+  "subject": "fix/main--a-sites-deploy-reads-back-what-cloudflare-runs",
+  "under_test_ms": 844000,
+  "span": "00-8315d03a570854344b89d57e5d3bd9fe-4f5fb6c7fd78bd8b-01"
+}
