@@ -107,15 +107,23 @@ pub fn moved(seams: &Seams, to: &Source) -> SeamResult<Option<Moved>> {
     let mut left: Option<Box<dyn Store>> = None;
     let mut entries = Vec::new();
     for (build, files) in named.every_build() {
-        let own = carry(seams, &from, &mut left, &build)?;
+        let own = carry(seams, &from, &mut left, &build, None)?;
+        let at = match &own {
+            MovedEntry::Carried { digest } | MovedEntry::HeldAlready { digest } => {
+                Some(digest.clone())
+            }
+            MovedEntry::NotHeld => None,
+        };
         // Each file stands under a name of its own, so a build whose
         // verdicts name its files lacks nothing where its own name is absent.
-        if files.is_empty() || own != MovedEntry::NotHeld {
+        if files.is_empty() || at.is_some() {
             entries.push((build.clone(), own));
         }
-        for file in &files {
+        // A reader takes a file at the build's own name too, so one that is
+        // there needs no second name.
+        for file in files.iter().filter(|file| at.as_ref() != Some(*file)) {
             let listed = entry_at(&build, file);
-            let entry = carry(seams, &from, &mut left, &listed)?;
+            let entry = carry(seams, &from, &mut left, &listed, Some((&build, file)))?;
             entries.push((listed, entry));
         }
     }
@@ -127,12 +135,15 @@ pub fn moved(seams: &Seams, to: &Source) -> SeamResult<Option<Moved>> {
 }
 
 /// The cache entry of `build` carried from the store `from` names, opened
-/// into `left` the first time an entry the bound store lacks is read.
+/// into `left` the first time an entry the bound store lacks is read. Where
+/// it is the entry of a `file`, a build and a digest, the store left may
+/// hold those bytes under the build's own name instead.
 fn carry(
     seams: &Seams,
     from: &Source,
     left: &mut Option<Box<dyn Store>>,
     build: &BuildId,
+    file: Option<(&BuildId, &Digest)>,
 ) -> SeamResult<MovedEntry> {
     let name = cache_name(build);
     match seams.store.resolve(&name) {
@@ -144,7 +155,14 @@ fn carry(
         Some(store) => store,
         None => left.insert(seams.stores.cache_of(from)?),
     };
-    let digest = match left.resolve(&name) {
+    let mut found = left.resolve(&name);
+    if let (Err(SeamError::Absent(_)), Some((own, file))) = (&found, file) {
+        found = match left.resolve(&cache_name(own)) {
+            Ok(other) if other != *file => return Ok(MovedEntry::NotHeld),
+            answer => answer,
+        };
+    }
+    let digest = match found {
         Ok(digest) => digest,
         Err(SeamError::Absent(_)) => return Ok(MovedEntry::NotHeld),
         Err(not) => return Err(not),

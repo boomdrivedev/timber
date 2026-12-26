@@ -284,6 +284,49 @@ fn a_move_carries_the_entries_of_a_pushed_folder() {
     assert_eq!(carried, want);
 }
 
+/// The store left holds the file that a pass names under the build's own
+/// name, as `push --left` wrote it: a bound store that lacks the build
+/// takes it there, and one that holds other bytes there takes the file
+/// under its digest.
+#[test]
+fn a_file_under_its_builds_own_name_is_carried_past_other_bytes_there() {
+    for other in [false, true] {
+        let world = World::new();
+        recorded_in(&world, &first());
+        let left = world.fakes.stores.add(FIRST);
+        let build = BuildId::new("b7e1");
+        let digest = held_in(&left, &build);
+        world.fakes.landing.verdict(
+            &world.head,
+            Verdict {
+                files: vec![digest.clone()],
+                ..verdict_of(&world.head, "test", &build)
+            },
+        );
+        let bound = &world.fakes.store;
+        if other {
+            let theirs = bound.put_bytes(b"another run's").unwrap().digest;
+            bound.name(&cache_name(&build), &theirs, None).unwrap();
+        }
+
+        let carried = moved(&world.fakes.seams(), &store()).unwrap().unwrap();
+
+        let name = if other {
+            cache_name_at(&build, &digest)
+        } else {
+            cache_name(&build)
+        };
+        assert_eq!(bound.resolve(&name), Ok(digest));
+        assert!(
+            carried
+                .entries
+                .iter()
+                .all(|(_, e)| *e != MovedEntry::NotHeld),
+            "{carried:?}"
+        );
+    }
+}
+
 /// The first publish after a move is of `main`, and a passing verdict of
 /// `bolt/x`'s newest landing names an entry only `first` holds: the
 /// bound store holds it, and `bolt/x`'s later landing on `main`, its

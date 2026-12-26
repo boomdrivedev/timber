@@ -134,7 +134,8 @@ store asked nothing and nothing removed (145, 77,
 
 ### Requirement: An entry a branch's newest landing names is kept
 
-Prune SHALL keep each cache entry whose build identity a passing verdict
+Prune SHALL keep each cache entry whose name holds the build identity
+alone, or that and the digest of a file, that a passing verdict
 of a branch's newest landing names, on main or on a bolt, however long
 ago it was pushed, and SHALL answer it kept naming each such branch
 (145, 54,

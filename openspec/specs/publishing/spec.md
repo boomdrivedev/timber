@@ -980,7 +980,8 @@ move. Any other answer of the drive store SHALL be the publish's answer
 
 Where the newest record names another store than the one bound, the
 publish SHALL put into the bound store each cache entry whose build
-identity a passing verdict of a branch's newest landing names, read from
+identity, alone or with the digest of a file, a passing verdict of a
+branch's newest landing names, read from
 the store the record names, before any component is derived and whether
 or not the declarations can be read (52, 135,
 `each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store`).
@@ -1018,7 +1019,13 @@ SHALL open and read the store left only for an entry the bound store
 lacks. An entry the bound store holds, or whose name it holds at any
 digest when the carry makes it, SHALL be answered held already, unmoved
 (70, core.6). An entry the store left lacks SHALL be answered not held,
-and the carry SHALL go on.
+and the carry SHALL go on. A build identity whose verdicts name files
+SHALL be answered only where its own name is held.
+
+#### Scenario: A file under its build identity's own name
+
+- **WHEN** `first` holds the file that a pass names under the build identity alone, and `second` holds other bytes under that name
+- **THEN** `second` holds the file under the identity and its digest, and leaves the other bytes as they were
 
 #### Scenario: A carry again
 
