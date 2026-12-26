@@ -6,29 +6,6 @@ runs its tasks in one checkout.
 
 ## Requirements
 
-### Requirement: Each task that builds a binary builds it in its own folder
-
-Each task that builds a binary of the workspace SHALL build it in a
-target folder that no other such task uses. Thus no build of one task
-writes the binary that the tests of another task run. `root:targets`
-SHALL fail where two tasks build one binary in one folder, and SHALL
-name the tasks and the folder (core.25).
-
-#### Scenario: Two tasks build the timber binary in one folder
-
-- **WHEN** `root:targets` reads a tree where `cli:test` and `cli:policy` set no `CARGO_TARGET_DIR`
-- **THEN** it fails and names `cli:test`, `cli:policy` and the folder `target`
-
-#### Scenario: A script that a task runs builds the binary in a subshell
-
-- **WHEN** `root:targets` reads a tree where a task runs a script that runs `(cargo build -p timber)`, and that task and `cli:test` set no `CARGO_TARGET_DIR`
-- **THEN** it fails and names the two tasks
-
-#### Scenario: The tree as it is
-
-- **WHEN** `root:targets` reads the tree
-- **THEN** it passes, finds `cli:test` and `conformance:test` in `target`, and `cli:policy`, `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux`, `cli:dist-aarch64-darwin`, `plugin-herdr:host` and `conformance:coverage` each build in a folder of their own under `target/`
-
 ### Requirement: Each crate's tests build into two programs
 
 Each crate's `tests` folder SHALL build at most two test programs:
@@ -103,24 +80,6 @@ project's moon file SHALL list the paths of another project for it
 - **WHEN** a file under `nix/tests/files` changes, and nothing else
 - **THEN** `command:test` runs again, and each other Rust project's `test` replays
 
-### Requirement: root:targets reads the tasks a project inherits
-
-`root:targets` SHALL read each project's own tasks and the tasks of
-`.moon/tasks/<language>.yml` for a project of that language, a task of
-the project's of the same name setting what it sets over them. It SHALL
-take a cargo build that names no package as a build of the package
-whose folder it runs from.
-
-#### Scenario: An inherited task builds the binary of its crate
-
-- **WHEN** `root:targets` reads a tree where `.moon/tasks/rust.yml` gives each Rust project a `test` that runs `cargo test`, and a task of the root runs `cargo test -p app` with no `CARGO_TARGET_DIR`, `app` being a Rust project with a binary
-- **THEN** it fails and names the root's task, `app:test` and the folder `target`
-
-#### Scenario: A project's task of an inherited name
-
-- **WHEN** `root:targets` reads that tree with `app`'s own `test` setting `CARGO_TARGET_DIR` to `target/own` and no command
-- **THEN** it passes, `app:test` building `app` in `app/target/own` with the inherited command
-
 ### Requirement: Each task that runs end_to_end extends one task that names what it builds
 
 Each task that runs a crate's `end_to_end` program SHALL extend one task
@@ -184,7 +143,7 @@ it (a-test-tasks-key-changes-only-with-what-its-tests-read).
 #### Scenario: A change to the shell's lock
 
 - **WHEN** a commit changes `devenv.lock` and nothing else, asked the same way
-- **THEN** it lists `command:test`, `command:schema-generated`, `command:tools` and `verify:module` among the tasks
+- **THEN** it lists `command:test`, `command:tools` and `verify:module` among the tasks
 
 ### Requirement: The gate holds each git crate's hash to its tree
 
@@ -253,23 +212,23 @@ allows SHALL leave timber free to be MIT OR Apache-2.0
 ### Requirement: Every gate requires the static and fast layers and the archives
 
 timber's `.config/sluice.toml` SHALL require of `bolt/*` and of `main`
-`#check-static`, `#check-fast` and each output's task, and of `main`
-`nix:build` too. No gate SHALL require `#check-timber`, `#check-tools` or
+`#check-static`, `#check-fast` and each output's task. No gate SHALL
+require `nix:build`, `#check-timber`, `#check-tools` or
 a live check's tag, which agents and people run by hand
 (`a-bolts-merge-builds-the-same-files-as-a-merge-into-main`).
 The tasks tagged `check-static` SHALL be the format, lint and typecheck
-tasks, `root:commits` and `command:schema-generated`, each tagged
+tasks and `root:commits`, each tagged
 `check-fast` too (core.25).
 
 #### Scenario: timber's policy
 
 - **WHEN** timber's `.config/sluice.toml` is read
-- **THEN** `[branches."bolt/*"]` requires `#check-static`, `#check-fast`, `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux`, `cli:dist-aarch64-darwin` and `site:release` and nothing else, and `[branches.main]` requires `#check-static`, `#check-fast`, `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux`, `cli:dist-aarch64-darwin`, `site:release` and `nix:build` and nothing else
+- **THEN** `[branches."bolt/*"]` requires `#check-static`, `#check-fast`, `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux`, `cli:dist-aarch64-darwin` and `site:release` and nothing else, and `[branches.main]` requires the same
 
 #### Scenario: The static checks
 
 - **WHEN** moon lists every project's tasks tagged `check-static`
-- **THEN** they are `root:format`, `root:commits`, `root:lint-shellcheck`, `root:lint-actionlint`, `root:lint-biome`, `root:lint-cargo-deny`, `nix:lint`, `nix:typecheck`, `lint` of `seams`, `core`, `verify`, `fakes`, `conformance`, `command` and `cli`, and `command:schema-generated`, each tagged `check-fast` too, and no test among them
+- **THEN** they are `root:format`, `root:commits`, `root:lint-shellcheck`, `root:lint-actionlint`, `root:lint-biome`, `root:lint-cargo-deny`, `nix:lint`, `nix:typecheck`, `lint` of `seams`, `core`, `verify`, `fakes`, `conformance`, `command` and `cli`, each tagged `check-fast` too, and no test among them
 
 #### Scenario: The flake's evaluation builds nothing
 

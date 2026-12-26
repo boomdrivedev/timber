@@ -76,7 +76,7 @@
     # timber's events as `weir schema gen` writes them from the published
     # schema set the shell pins, laid
     # out by weir's own printer: rustfmt would lay them out again, and
-    # command:schema-generated compares them byte for byte with what weir
+    # command:test compares them byte for byte with what weir
     # writes (each-stores-events-have-one-schema-and-one-generator).
     "crates/timber-verify/src/events/**"
   ];
