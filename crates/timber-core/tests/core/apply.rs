@@ -3514,6 +3514,22 @@ fn tells_nothing_where_the_version_is_not_judged() {
     assert_eq!(it.world.fakes.tools.calls(), []);
 }
 
+/// A required check that is missing refuses the move, and no tool hears of
+/// it; with that check no longer required, the same move is told.
+#[test]
+fn tells_nothing_where_a_required_check_is_missing() {
+    let it = moved_on_a_check();
+    telling(&it, vec![tool("tracker")]);
+    stable_requires(&it.world, &[TOOLS, "cli:test-e2e"]);
+    let why = refused(applied(&it.world));
+    assert!(matches!(why, Why::ChecksWanting { .. }), "{why:?}");
+    assert_eq!(it.world.fakes.tools.calls(), []);
+
+    stable_requires(&it.world, &[TOOLS]);
+    applied(&it.world).unwrap();
+    assert_eq!(told(&it.world), ["started", "succeeded"]);
+}
+
 // Requirement: A deploy succeeded once its report is recorded
 
 /// Applied again, with its report held, there was no deploy.
