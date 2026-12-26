@@ -1,28 +1,32 @@
 //! The cache: a build's cache entry held in the store under its build
 //! identity, the lowest level of trust, so any host whose build identity
 //! matches reads what another host built. An entry is bytes and the name
-//! `cache/<build identity>` at their digest, made from nothing; no other
+//! `cache/<build identity>` at their digest, made from nothing, or, for a
+//! file of a pushed folder, `cache/<build identity>-<digest>`; no other
 //! name begins `cache/`. Writing one puts no manifest, attaches no claim
 //! and moves no other name, so it offers nothing, and bytes an artifact
 //! already holds are the one store object they were
 //! (only-a-publish-makes-an-artifact-of-a-cache-entry). Sync fills a
 //! checkout's cache from what a landed revision's passing verdicts name,
-//! reading no policy and writing nothing to the store, and an entry that
-//! is gone is an answer, never a refusal. No channel, index or policy
-//! names a cache entry.
+//! asking the policy only which signers' digests of files count, and
+//! writing nothing to the store, and an entry that is gone is an answer,
+//! never a refusal. No channel, index or policy names a cache entry.
+
+use std::cell::OnceCell;
 
 use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
-    no_cache_entries, Branch, BuildId, CacheEntry, Contents, Digest, Ecosystem, Outcome, Output,
-    Refusal, Revision, Seam, SeamError, SeamResult, Seams, Source, Why,
+    no_cache_entries, Branch, BuildId, CacheEntry, ClaimKind, Contents, Digest, Ecosystem,
+    NamedSigner, Outcome, Output, Policy, Refusal, Revision, Seam, SeamError, SeamResult, Seams,
+    Source, UnknownKey, Verdict, Why,
 };
 
 /// The cache name's one spelling, the seams'
 /// (a-channels-store-name-is-made-by-the-seams-one-function).
-pub use timber_seams::{cache_name, CACHE};
+pub use timber_seams::{cache_name, cache_name_at, CACHE};
 
-use crate::{answer_json, Landed, BOUND};
+use crate::{answer_json, tell, AskedPolicy, At, History, Landed, BOUND};
 
 /// What a write answers: the entry packed, the projection that packed
 /// it, and whether the store held it already.
@@ -105,6 +109,84 @@ pub fn write(seams: &Seams, output: &Output, build: &BuildId) -> SeamResult<Writ
     })
 }
 
+/// The signers that the policy lists at a landing's judging revision, read
+/// the first time that a pass names a file and once.
+pub(crate) struct Listed<'a> {
+    policy: &'a dyn Policy,
+    judging: &'a Revision,
+    read: OnceCell<SeamResult<Vec<NamedSigner>>>,
+}
+
+impl<'a> Listed<'a> {
+    pub(crate) fn at(policy: &'a dyn Policy, judging: &'a Revision) -> Listed<'a> {
+        Listed {
+            policy,
+            judging,
+            read: OnceCell::new(),
+        }
+    }
+
+    /// Whether `verdict` counts: its signature is good, and the policy lists
+    /// its signer for its check, as [`tell`] tells every claim
+    /// (a-claim-counts-only-through-a-signer-the-policy-names).
+    fn counts(&self, seams: &Seams, verdict: &Verdict) -> SeamResult<bool> {
+        let read = || self.policy.signers(self.judging);
+        let signers = self.read.get_or_init(read).as_ref();
+        let told = tell(
+            &seams.signers,
+            signers.map_err(SeamError::clone)?,
+            &verdict.envelope.digest(),
+            &verdict.envelope,
+            Some(ClaimKind::Verdict),
+            Some(verdict.check.clone()),
+            None,
+        )?;
+        Ok(told.counts)
+    }
+}
+
+/// The digest that the cache entry of `build` is at, for a reader of a
+/// landing's `verdicts`. Where a pass of the build that counts by `listed`
+/// names the files that its run pushed, it is the first of those digests
+/// that a name of the build's entry is at, and an entry at any other bytes
+/// is none of them (a-pass-names-the-digest-of-each-file-its-check-made);
+/// where none does, the digest that the build identity's own name is at.
+/// Absent where the store holds no such entry.
+pub(crate) fn find(
+    seams: &Seams,
+    listed: &Listed<'_>,
+    build: &BuildId,
+    verdicts: &[Verdict],
+) -> SeamResult<Digest> {
+    let store = &seams.store;
+    let mut named: Vec<&Digest> = Vec::new();
+    for verdict in verdicts {
+        let names = verdict.outcome == Outcome::Pass
+            && verdict.build == *build
+            && !verdict.files.is_empty();
+        if names && listed.counts(seams, verdict)? {
+            named.extend(&verdict.files);
+        }
+    }
+    if named.is_empty() {
+        return store.resolve(&cache_name(build));
+    }
+    for digest in &named {
+        for name in [cache_name_at(build, digest), cache_name(build)] {
+            match store.resolve(&name) {
+                Ok(at) if at == **digest => return Ok(at),
+                Ok(_) | Err(SeamError::Absent(_)) => {}
+                Err(not) => return Err(not),
+            }
+        }
+    }
+    let digests: Vec<&str> = named.iter().map(|d| d.as_str()).collect();
+    Err(SeamError::absent(
+        &Source::new(Seam::Store, BOUND),
+        format!("cache entry of {build} at {}", digests.join(" or ")),
+    ))
+}
+
 /// What sync is asked: the revision whose verdicts name the entries, the
 /// branch that landed it, and the checkout rendered into.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -123,6 +205,10 @@ pub struct Synced {
     /// the verdicts name them, with the answer for it: the digest and
     /// the projections that rendered it, or why not.
     pub entries: Vec<(BuildId, SeamResult<Filled>)>,
+    /// Each key that timber does not know and that the policy of an older
+    /// judging revision was read without, where its signers were asked
+    /// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+    pub unknown_keys: Vec<UnknownKey>,
 }
 
 /// An entry rendered: its digest, and the projections that rendered it.
@@ -143,12 +229,15 @@ impl Serialize for Synced {
                 value
             })
             .collect();
-        json!({
+        let mut value = json!({
             "branch": self.branch,
             "revision": self.revision,
             "entries": entries,
-        })
-        .serialize(serializer)
+        });
+        if !self.unknown_keys.is_empty() {
+            value["unknown_keys"] = json!(self.unknown_keys);
+        }
+        value.serialize(serializer)
     }
 }
 
@@ -159,20 +248,26 @@ impl Serialize for Synced {
 /// (publish-refuses-a-revision-that-has-not-landed). A failed verdict's
 /// build identity is not asked for. An entry whose name the store does
 /// not hold is answered by what resolve answered, and every other entry
-/// is rendered all the same. Sync asks the store only to resolve, and
-/// never the policy (only-a-publish-makes-an-artifact-of-a-cache-entry).
-pub fn sync(seams: &Seams, ask: &SyncAsk) -> SeamResult<Synced> {
+/// is rendered all the same. Sync asks the store only to resolve, and the
+/// policy only for its signers at the judging revision, where a pass names
+/// a file (only-a-publish-makes-an-artifact-of-a-cache-entry,
+/// a-pass-names-the-digest-of-each-file-its-check-made).
+pub fn sync(seams: &Seams, history: &History, ask: &SyncAsk) -> SeamResult<Synced> {
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &ask.revision)?;
+    let judging = landed.judging();
+    let asked = AskedPolicy::of(seams, history, &judging);
+    let listed = Listed::at(asked.policy(), judging.revision());
     let mut builds: Vec<BuildId> = Vec::new();
-    for verdict in seams.landing.verdicts_of(landed.revision())?.verdicts {
+    let verdicts = seams.landing.verdicts_of(landed.revision())?.verdicts;
+    for verdict in &verdicts {
         if verdict.outcome == Outcome::Pass && !builds.contains(&verdict.build) {
-            builds.push(verdict.build);
+            builds.push(verdict.build.clone());
         }
     }
     let entries = builds
         .into_iter()
         .map(|build| {
-            let answer = seams.store.resolve(&cache_name(&build)).and_then(|digest| {
+            let answer = find(seams, &listed, &build, &verdicts).and_then(|digest| {
                 fill(
                     seams,
                     CacheEntry {
@@ -185,10 +280,17 @@ pub fn sync(seams: &Seams, ask: &SyncAsk) -> SeamResult<Synced> {
             (build, answer)
         })
         .collect();
+    // The policy once read answers its keys from the same file, and one
+    // that was not read is the answer of each entry that rests on it.
+    let unknown_keys = match listed.read.get() {
+        Some(Ok(_)) => asked.unknown_keys().unwrap_or_default(),
+        _ => Vec::new(),
+    };
     Ok(Synced {
         branch: ask.branch.clone(),
         revision: ask.revision.clone(),
         entries,
+        unknown_keys,
     })
 }
 
