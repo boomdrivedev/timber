@@ -214,10 +214,11 @@ struct Found {
 /// once from the bound store, or else from the roots that the repository
 /// left, which `roots` gives oldest first and is asked only where the bound
 /// store lacks one, the newest first. Once every one is taken, each file that
-/// a result of a root left gives for its named checks, and which that root
-/// holds, and then the result, are put into the bound store; the root left is
-/// only read. The first result that no root holds, or that is not taken, is
-/// the whole answer, and nothing is copied.
+/// a result of a root left gives for any of its checks, named here or not, and
+/// which that root holds, and then the result, are put into the bound store;
+/// the root left is only read. So a later landing that names the result for
+/// another check finds that check's file too. The first result that no root
+/// holds, or that is not taken, is the whole answer, and nothing is copied.
 pub(crate) fn verdicts(
     seams: &Seams,
     listed: &Listed<'_>,
@@ -253,13 +254,9 @@ pub(crate) fn verdicts(
     for result in &found {
         let Some(root) = result.left else { continue };
         let from = left.at(root);
-        for (_, verdict) in named
-            .iter()
-            .zip(&verdicts)
-            .filter(|(one, _)| one.digest == result.digest)
-        {
-            for file in &verdict.files {
-                copy_file(from, seams, &verdict.build, file)?;
+        for ran in seams.landing.read_result(&result.bytes)?.checks {
+            for file in &ran.files {
+                copy_file(from, seams, &ran.build, file)?;
             }
         }
         made(

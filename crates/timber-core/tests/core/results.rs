@@ -214,6 +214,33 @@ fn a_result_in_a_root_left_is_copied_after_its_files() {
     }
 }
 
+/// One run passed `lib`'s two checks and `site`'s, which no line names: the
+/// bound root holds the file of each, so none that the result names is lost
+/// to a later landing that names it for `site`'s.
+#[test]
+fn a_result_in_a_root_left_is_copied_with_the_files_of_its_other_checks() {
+    let world = World::new();
+    let (_, last) = renamed_twice(&world);
+    let mut ran = Vec::new();
+    let mut made = Vec::new();
+    for output in ["site", LIB[0], LIB[1]] {
+        let build = world::build_of(output, &world.head);
+        let file = world::file_in(&last, &build, &format!("the archive of {build}"));
+        made.push(cache_name_at(&build, &file));
+        ran.push(world::passed(&format!("{output}:make"), &build, &[file]));
+    }
+    let result = world::result_in(&last, &world::signed_run(&ran, LANDING));
+    made.push(result_name(&result));
+    world.names(&LIB.map(|output| world::line(&format!("{output}:make"), &result)));
+    let (since, left) = (world.fakes.store.calls().len(), last.calls().len());
+    publish_lib(&world).unwrap();
+
+    assert_eq!(names_made(&world, since)[..4], made);
+    let held = world.fakes.store.resolve(&made[0]);
+    assert_eq!(held, Ok(ran[0].files[0].clone()));
+    assert_eq!(written(&last, left), [], "the root left was written");
+}
+
 #[test]
 fn a_result_that_no_root_holds_is_refused_and_nothing_copied() {
     let world = World::new();
