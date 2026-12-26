@@ -1,0 +1,4 @@
+# Times for the checks of a manual channel that promotes from no other.
+[channels.edge]
+policy = "manual"
+check_schedule = "0 2 * * *"

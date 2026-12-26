@@ -908,7 +908,8 @@ approvers = ["@release"]
 
 A channel's `require` lists what a version meets before the channel
 moves to it, in order. Each entry is a claim of a kind from the signers
-it names, and two kinds name more. A `test` may name `suite`, the suite
+it names, and three kinds name more: a `check`, [below](#checks-a-channel-requires-of-a-version),
+a `test` and a `report`. A `test` may name `suite`, the suite
 it is of, and `installation`, the installation it passed on, and counts
 only a test claim of that suite, on that installation, that says it
 passed. A `report` naming `installation` and `soak_time` is a soak: it
@@ -945,9 +946,10 @@ version, so each there is unreadable naming the table and the key. So
 is a test on an installation, or a soak, under an auto channel bound to
 no other, such as `beta`, which takes each publish at once, before any
 installation runs it; a manual channel, or one bound to another, may
-require either. `check` names a verdict's check, by the landing's name,
-and is written on a verdict alone: `check` on any other kind is
-unreadable naming the table, the kind and `check`.
+require either. The key `check` names a check by the landing's name of
+it, and is written on a `verdict` and on an entry of the kind `check`
+alone: on any other kind it is unreadable naming the table, the kind and
+`check`.
 
 A channel of your own is a table under a name the fragment does not
 hold, naming its `policy`, and moves as it says:
@@ -1085,6 +1087,160 @@ The policy lists a repository's channels, each with its component, its
 policy, its binding and the installations its followers see, read the
 same way as the policy for one channel, so the two never disagree
 (131).
+
+#### Checks a channel requires of a version
+
+An entry of the kind `check` requires a check of the version itself. Here
+a shop's `live` takes a version once a load test and an accessibility test
+passed on it:
+
+```toml
+[signers.ci]                # the build pool, whose results count
+workflow = "https://github.com/acme/shop/.github/workflows/sluice.yml@refs/heads/main"
+kinds = ["verdict"]
+checks = ["shop:load-test", "shop:accessibility"]
+
+[channels.live]
+bound_to = "beta"
+policy = "manual"
+require = [
+  { kind = "check", check = "shop:load-test", signers = ["ci"] },
+  { kind = "check", check = "shop:accessibility", signers = ["ci"] },
+]
+```
+
+- **What meets it:** a signed result that passed, that the landing
+  recorded at the version's own revision, by a signer the entry names
+  whose `kinds` hold `verdict` and whose `checks` hold that check. It
+  counts whether it was recorded before the publish or after, and it is
+  asked of the version once, however many artifacts the version has. A
+  verdict that the merge recorded on another combination, and that the
+  version's provenance names, does not meet it.
+- **What fails it:** a failure at that revision by such a signer, on any
+  system, beside any pass. A later version meets the check instead.
+- **Where it is written:** in the table of a channel that is manual or
+  bound to another, or in the `require` of an installation that makes a
+  channel. In `[acceptance]`, `[layout]` or `[upstream]`, and under an
+  auto channel bound to no other, such as `beta`, it is unreadable naming
+  the table. No signer's `kinds` hold `check`: a signer makes a
+  `verdict`.
+- **What it names:** `check` and `signers`, and nothing else. `check` is
+  a task, by its project and its name, as on a verdict. A name that
+  starts with `#` is a tag, and is unreadable naming the table and the
+  name, since a signed result names tasks and never a tag: write an entry
+  for each task instead. An entry naming no `check`, or naming a suite, an
+  installation or a soak time, is unreadable naming the table and the key.
+
+timber's store cannot keep a required check yet. A `timber publish` of a
+landing whose policy names one publishes each version, answers that the
+store refused the policy, naming the channel, its component and the
+check, and exits 1. Take the entry out of the policy until you run a
+timber that can keep it.
+
+`timber status` shows, under the line of each channel that requires
+checks, how each one stands: `passed` or `failed` by its signer, or
+`missing`, with the command that asks for it:
+
+```text
+  live  2.3.0 (sha256:…), manual, bound to beta
+          checks required of 2.4.0 at 4f1c9ae…:
+            check shop:load-test passed by ci
+            check shop:accessibility missing (counted from ci): timber qualify 2.4.0 --for live
+```
+
+It says passed, failed or missing, and never that a check runs. A
+repository that declares components gets the command with `--component`.
+
+They are the checks of the newest version the channel can take: for a
+channel bound to another, the newest by semantic version that the other
+channel ever moved to, and for a channel bound to none, the newest that
+its component published. The revision is the one the record of its
+publish names. Where the landing's remote does not answer, the results
+are shown as last fetched, with when and the remote's words, though no
+move counts them. The results that the channel's newest move counted keep
+counting, where an apply would count that move too. With `--json` the
+channel carries them as `checks`, the command as `ask`; a channel that
+requires no check carries none.
+
+##### Asking for the checks
+
+`timber qualify` compares a version with the checks that a channel
+requires, and asks the merge queue to run each one that is missing:
+
+```console
+$ timber qualify 2.4.0 --for live
+shop 2.4.0 at 4f1c9ae… needs 2 checks for live
+  shop:load-test      passed by ci
+  shop:accessibility  missing; asked of sluice, running
+drive local
+```
+
+It waits for none. What the queue answers, that a check runs, waits,
+passed or failed, is not a result: the check stays missing until its
+signer recorded a pass at the version's revision. Run the command again
+to see how the checks stand.
+
+- **A failed check is not asked for.** Its failure stands at that
+  revision, and no later pass there undoes it. The line says that the
+  version cannot meet it, and a later version starts with no check passed.
+  Each missing one is asked for all the same, since you named the version.
+- **`--due` takes the newest version** in place of one that you name: the
+  one whose checks `timber status` shows for the channel. It asks for
+  nothing where a check of that version failed, or where each one passed.
+- **`--component <name>`** names the component, and is needed only where
+  the repository declares several.
+- **It is refused where nothing can run a check:** in a CI job, on a plain
+  git branch, with sluice where the landing names no remote, and where the
+  queue refuses the ask, with the queue's words. The refusal names each
+  check that was missing. With sluice, the host's `sluice` must have the
+  command `sluice check`.
+- **The exit** is 0 where a check failed as where each passed, and 1 for a
+  refusal. The command records nothing and signs nothing.
+
+##### When the checks are asked for
+
+A channel can say when its checks are asked for, beside the checks:
+
+```toml
+[channels.live]
+bound_to = "beta"
+policy = "manual"
+check_schedule = "0 2 * * *"      # 02:00 each night
+timezone = "America/New_York"
+require = [
+  { kind = "check", check = "shop:load-test", signers = ["ci"] },
+  { kind = "check", check = "shop:accessibility", signers = ["ci"] },
+]
+```
+
+| key | what it takes | where it is left out |
+|---|---|---|
+| `check_schedule` | the times that the channel's checks are asked for, in five-field cron: minute, hour, day of month, month, day of week | the checks run when someone asks |
+| `timezone` | the time zone of those times, by its IANA name | UTC |
+
+One schedule holds for all of the channel's checks, since the channel
+takes a version only where each check passed on that one version.
+
+The two keys start nothing by themselves. timber holds no clock: run
+`timber qualify --due --for live` on a schedule of your own. A line of a
+host's crontab does it, in the checkout, at the times of that host's own
+clock:
+
+```text
+0 2 * * *  cd /srv/shop && timber qualify --due --for live
+```
+
+A repository that declares several components has one line for each, with
+`--component`.
+
+timber refuses the file where:
+
+- the times are no five-field cron: `@daily`, six fields, or an hour of
+  25;
+- no time zone has that name;
+- `check_schedule` stands on a channel that is bound to no other: such a
+  channel takes each version first, so no channel before it holds one to
+  check.
 
 ### A change of who signs
 
@@ -1249,10 +1405,31 @@ the reports:
 drive local
 ```
 
-On a publish, a version wanting a test naming an installation, or a
-soak, waits the same way, since the installation may yet run it; one
-wanting any other claim is refused and recorded. `timber follow` exits 0
-where every channel moved, was there already, was held or waits.
+On a publish, and on the reports of an `after`'s installations, a
+version wanting a check that its channel requires of the version, a test
+naming an installation, or a soak, waits the same way, since the check or
+the installation may yet run; one wanting any other claim is refused and
+recorded. `timber follow` exits 0 where every channel moved, was there
+already, was held or waits.
+
+A channel that waits for checks names each one not met, as missing or as
+failed:
+
+```text
+the reports:
+  stable waits for 1.4.3 (sha256:…): check cli:test-tools missing (counted from forge), check cli:test-e2e failed by forge
+drive local
+```
+
+An auto channel bound to another that requires checks alone moves with
+no person's act: once every check has passed at the revision of a version
+its bound channel held, the next `timber follow` with no version moves it
+there, and names as its cause the bound channel's promotion and each
+signed result, in the policy's order. A version that failed a check is
+passed over for an older one that is newer than the channel's head. The
+move reads the results from the landing itself: where the landing answers
+them as last fetched, the channel is unreadable with the landing's words,
+and nothing moves.
 
 The policy's move counts only where main's workflow made it and built
 the version. Its own signature must be made in a run on the governed
@@ -1266,14 +1443,14 @@ made in no run, as a key's is, or one made on another branch or at
 another revision. A key's move, and a version built on a laptop or on
 another branch, move no channel.
 
-Each move is checked before anything is signed, against three parts of
+Each move is checked before anything is signed, against the parts of
 the policy, each read where it binds (107):
 
 | Part | Read at |
 |---|---|
 | `[acceptance]`, the claims each version requires | the version's judging revision, whose gate judged its merge, or the version's own where the merge names none |
-| the channel's own claims, its promoters and its approvers | the branch's merged head when it moves |
-| each signer's entry in `[signers]` | the merged head for a new move; for an apply, the revision its move names, for each claim that move counted |
+| the channel's own claims, the checks it requires, its promoters and its approvers | the branch's merged head when it moves |
+| each signer's entry in `[signers]` | the merged head for a new move; for an apply, the revision its move names, for each claim or check result that move counted |
 
 So a check added to `[acceptance]` binds the versions after it, and a
 claim added to a channel binds its next move, whatever version it moves
@@ -1301,8 +1478,9 @@ A provenance that names the policy its publish was judged by is held to
 it: where that is another file than the one `[acceptance]` was read from,
 the version is refused, naming both digests, and no later claim mends it.
 
-The version is judged artifact
-by artifact against the claims each version requires, `[acceptance]`'s
+Each check the channel requires of the version comes next, and every one
+not met is named together. Then the version is judged artifact by
+artifact against the claims each version requires, `[acceptance]`'s
 `require`, and then the channel's own, in the policy's order; the first
 found wanting refuses that channel, naming the artifact and the claim
 (28), and the others move on their own. Nothing records that a version
@@ -1407,12 +1585,34 @@ version `beta` has held, now or before (37); and for a channel bound to
 no other, the version must carry main's CI job's build record, as for
 the policy's move. A channel an `after` makes takes no person's move,
 and a channel whose policy names no approver and lets no member claim a
-promotion is refused naming it, before the version is read (C.10). The
-answer is the move: where `stable` moves from and to, the move it
+promotion is refused naming it, before the version is read (C.10).
+Where the channel requires checks of the version, they are judged before
+any artifact, and a refusal names each one not met, as missing or as
+failed, with the signers whose results count. The answer to a move that
+is not refused is the move: where `stable` moves from and to, the move it
 follows, the policy's revision with the claims that satisfied it, and,
 with `--json`, the statement a member signs. It signs nothing and
 appends nothing, and asked again it answers the same move but for its
 moment.
+
+A version that lacks a check is refused with the command that asks for
+it, here of the component `shop`:
+
+```text
+the policy (bound) refused: 2.4.0 at 4f1c9ae… does not meet each check that shop/live requires: check shop:accessibility missing (counted from ci); ask for what is missing with `timber qualify 2.4.0 --for live --component shop`
+drive local
+```
+
+A repository that declares no component gets the command without
+`--component`. A promote starts no check by itself (see Checks a channel
+requires of a version above). Where every check not met has failed, the refusal gives no command: that
+version cannot meet them, and a later version starts with no check
+passed. A move that is recorded names each result it counted, and a
+deploy keeps those results: a failure recorded after the move, or a
+signer that has expired since or is listed under a new key, stops no
+deploy of the version. A check
+that a landed policy comes to require after the move is asked of the
+version at its next deploy.
 
 A member signs the statement with their passkey on their own device,
 a member the policy lets claim a promotion, under the root the policy

@@ -141,6 +141,22 @@ one that requires provenance alone counts the provenance (S13, 15,
 - **WHEN** S13 plays over a rig binding the branch landing and the moon build, and publishes a revision of a branch no landing gate runs
 - **THEN** the version is offered with no verdict carried; verify under a policy requiring a verdict counts none, and under one requiring provenance alone counts the provenance
 
+### Requirement: A plain branch holds no results at a revision
+
+Checks-at SHALL answer an empty set for every revision the repository
+holds, and SHALL answer as verdicts-of does where the repository or its
+remote cannot be read (58, 59, 78, C.6).
+
+#### Scenario: A landed revision's results
+
+- **WHEN** checks-at is asked of a landed revision
+- **THEN** it answers an empty set
+
+#### Scenario: The repository gone
+
+- **WHEN** the repository is removed and checks-at is asked
+- **THEN** it answers unreadable carrying git's words unchanged, and no empty set
+
 ### Requirement: The branch landing names no judging revision
 
 The branch landing SHALL answer every revision with no judging revision,
@@ -154,3 +170,14 @@ revision is then published and judged under its own revision's policy.
 
 - **WHEN** a commit on the plain branch carries `Sluice-Submission` and `Sluice-Judged-At` trailers naming its parent, and landed is asked of it
 - **THEN** it answers landed with no judging revision
+
+### Requirement: A plain branch runs no check when asked
+
+The branch landing SHALL refuse every ask for checks, naming the revision
+and each check and saying that it runs none when asked, whether a remote
+is bound or not and with nothing read.
+
+#### Scenario: An ask
+
+- **WHEN** `shop:accessibility` is asked for at a landed revision
+- **THEN** it is refused naming the landing `branch`, the revision and `shop:accessibility`, and git is not run

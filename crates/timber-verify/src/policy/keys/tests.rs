@@ -241,7 +241,8 @@ fn unknown_key_leaves_a_table_that_its_reader_refuses() {
         [
             "[channels.stable] names aprovers, which timber does not know: write approvers in its place",
             "[channels.stable] names edge, which timber does not know: [channels.stable] holds \
-             require, policy, bound_to, prereleases, approvers, followers_see and branches",
+             require, policy, bound_to, prereleases, approvers, followers_see, check_schedule, \
+             timezone and branches",
         ]
     );
 }
@@ -249,7 +250,8 @@ fn unknown_key_leaves_a_table_that_its_reader_refuses() {
 /// The words say what to write, as the spec writes them.
 #[test]
 fn unknown_key_is_refused_in_words_that_say_what_to_write() {
-    let channel = "require, policy, bound_to, prereleases, approvers, followers_see and branches";
+    let channel = "require, policy, bound_to, prereleases, approvers, followers_see, \
+                   check_schedule, timezone and branches";
     for (text, words) in [
         (
             "[channels.stable]\naprovers = [\"@release\"]\n",
