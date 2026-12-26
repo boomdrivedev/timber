@@ -511,6 +511,7 @@ fn provenance_of(located: &Located, checks: &[&str]) -> Envelope {
                     signer: SignerId::new(LANDING),
                     envelope,
                     found: format!("the landing's record of {check}"),
+                    files: Vec::new(),
                 },
                 &Revision::new("p1b11s4"),
             )
@@ -1489,6 +1490,7 @@ fn passing(build: &str) -> Verdict {
         signer: SignerId::new(LANDING),
         envelope: claim,
         found: format!("the fake landing's record of test on {build}"),
+        files: Vec::new(),
     }
 }
 

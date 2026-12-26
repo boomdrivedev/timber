@@ -1,0 +1,3 @@
+# An integration's definition, which the policy's reader alone reads.
+release = "tracker_version"
+runs = { ci = "github-actions" }

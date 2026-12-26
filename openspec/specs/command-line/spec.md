@@ -353,6 +353,26 @@ SHALL exit 2 naming the argument, with the core not asked.
 - **WHEN** `timber push --left HEAD` runs
 - **THEN** it exits 2 naming the revision it cannot take with `--left`, and the core is not asked
 
+### Requirement: Push takes the folder of a run's files
+
+`timber push <folder>` SHALL take an argument that is an absolute path as
+a folder, never a revision, and `--json`; it SHALL ask no landing, and
+SHALL exit 0 only when every file of the folder is held. Any file not
+held, absent among them, SHALL give the exit code of its answer. Without
+`--json`, why a file is not held SHALL be printed on standard error,
+which the merge queue gives as the run's outcome
+(`a-run-ends-with-the-push-of-its-cache-entries@62a8b66bb680`).
+
+#### Scenario: One file of two refused
+
+- **WHEN** `timber push /srv/run/files` runs over two archives and the store refuses one
+- **THEN** the other is written and the exit is 1, and a second run writes the one that was refused and exits 0
+
+#### Scenario: An empty folder
+
+- **WHEN** the folder holds no file
+- **THEN** the command says so, writes nothing and exits 0
+
 ### Requirement: Publish fills the checkout it runs in
 
 `timber publish` SHALL render the cache entries it reads from the
@@ -714,10 +734,9 @@ the policy's answer (57, 58,
 `timber apply`'s answer SHALL carry, beside what the core's apply
 answers, the report claim's digest or the answer given in its place, in
 the core's one form in the JSON answer (57). It SHALL carry no `after`
-member and no `after:` line: apply moves no channel and tells nothing
-after its report, and a channel an `after` makes moves only at
-`timber follow`
-(`an-after-channel-moves-only-to-what-every-environment-last-reported`).
+member and no `after:` line: apply moves no channel, and a channel an
+`after` makes moves only at `timber follow`
+(`an-after-channel-moves-only-to-what-every-environment-last-reported`). <!-- boom: allow environment -->
 
 #### Scenario: srv applied with a channel after it
 
@@ -1270,3 +1289,42 @@ the revision the claims were read at, and `--json` SHALL carry it as
 
 - **WHEN** `timber verify 0.2.0` runs, and `0.2.0`'s landing names `4f2a9c1` as its judging revision
 - **THEN** the first line says the policy for acceptance was read at `4f2a9c1`, and with `--json` `policy_at` is `4f2a9c1`
+
+### Requirement: Apply names on standard error what a tool never took
+
+`timber apply` SHALL print one line on standard error for each state that a
+tool never took, naming the integration, the installation, the version, the
+state and the tool's last words, and one line for each tool that it did not
+tell, naming why. Standard output, `--json`'s one document among it, and the
+exit SHALL be as they are with no integration (`deploy-telling`).
+
+#### Scenario: A tool that is down
+
+- **WHEN** `timber apply production --component site --json` deploys `1.2.0`, and `tracker` answers each try with `503`
+- **THEN** standard error names `tracker`, `site/production`, `1.2.0`, `succeeded` and `503`, standard output is one JSON document that names no `tracker`, and the exit is 0
+
+#### Scenario: A deploy that fails, with a tool that is down
+
+- **WHEN** the target fails, and `tracker` takes nothing
+- **THEN** standard error names what `tracker` never took, and the exit is the target's answer's
+
+#### Scenario: An installation that GitHub does not show
+
+- **WHEN** `[integrations.github]` names `deployments = true`, and `timber apply` deploys to an installation with no address
+- **THEN** standard error says once that GitHub shows no deploy of it since it names no `address`
+
+### Requirement: Apply prints the note of its target
+
+`timber apply` SHALL print the note of the target's report under the line of
+what runs, and SHALL hold it in the JSON answer's report of what runs. The
+exit SHALL be as it is with no note.
+
+#### Scenario: A version that was not sent
+
+- **WHEN** `timber apply jira --component cli` applies `1.2.1`, whose commits name no issue of `SHOP`
+- **THEN** it prints that `cli-v1.2.1` was not sent to Jira since its commits name no issue of `SHOP`, and exits 0
+
+#### Scenario: The same as JSON, on a second run
+
+- **WHEN** the same command runs again with `--json`
+- **THEN** the one document holds that note, and names nothing as applied

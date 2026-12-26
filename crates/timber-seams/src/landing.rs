@@ -12,7 +12,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Branch, BuildId, Check, Envelope, Outcome, Read, Revision, SeamResult, SignerId, Source,
+    Branch, BuildId, Check, Digest, Envelope, Outcome, Read, Revision, SeamResult, SignerId, Source,
 };
 
 /// A verdict as the landing recorded it: its check, the build identity
@@ -28,6 +28,12 @@ pub struct Verdict {
     pub signer: SignerId,
     pub envelope: Envelope,
     pub found: String,
+    /// The digest of each file that the check made, where its run pushed
+    /// them to the cache: a reader takes the build's entry only at one of
+    /// these. Empty where the run names none or pushed none
+    /// (a-pass-names-the-digest-of-each-file-its-check-made).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<Digest>,
 }
 
 /// Whether a branch has landed a revision, and how that was read. A yes

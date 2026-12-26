@@ -24,8 +24,6 @@
 #   as a merge into main
 #   (`a-bolts-merge-builds-the-same-files-as-a-merge-into-main@5ae057099787`,
 #   `each-gate-requires-the-layers-that-the-changes-risk-tier-asks-for@635eacb32908`);
-#   and main requires nix:build on macos-arm64, which the pool has no
-#   runner for, so deneb builds the flake;
 # - the pool's checks job pushes each build's cache entry as the
 #   repository's own step, by `boomdrivedev/timber-action/push` at any
 #   ref, whose input `checkout` is the output `checkout` of the job's step
@@ -215,15 +213,6 @@ for branch in main 'bolt/*'; do
   [ "$(of "$sluice" '.branches[$v].trust // [] | index("forge") != null' "$branch")" = true ] ||
     fail "$branch: trusts no forge, whose verdicts of the archives it requires"
 done
-# The flake: deneb builds it in main's gate, on macos-arm64, which the
-# pool has no runner for.
-[ "$(of "$sluice" '.branches.main.require // [] | index("nix:build") != null')" = true ] ||
-  fail "main: requires no nix:build, which builds the flake on deneb"
-flake=$(of "$sluice" '.branches.main.systems_for["nix:build"] // [] | join(" ")')
-[ -z "$flake" ] || [ "$flake" = macos-arm64 ] ||
-  fail "main: runs nix:build on $flake, where it runs on macos-arm64, on deneb"
-[ -z "$(of "$sluice" '.pools.forge.runners["macos-arm64"] // ""')" ] ||
-  fail "pools.forge: has a runner for macos-arm64, so the pool could take nix:build, which deneb builds"
 sessions=$(of "$sluice" 'if .signers.sessions.systems == null then "every" else (.signers.sessions.systems | join(" ")) end')
 printf '%s\n' "$outputs" | while read -r component output task system; do
   for branch in main 'bolt/*'; do

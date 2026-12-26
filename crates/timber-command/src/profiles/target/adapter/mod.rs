@@ -39,19 +39,20 @@ mod tests;
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::fs;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 use tempfile::TempDir;
 use timber_seams::{
-    Adapters, CredentialName, Digest, Given, Head, IndexMeta, Installation, OutputSetting,
-    RepositoryName, Running, Seam, SeamError, SeamResult, Source, Store, Target, TargetProfile,
-    Verified, Why, FILE,
+    Adapters, AppliedBy, CredentialName, Digest, Given, Head, IndexMeta, Installation,
+    OutputSetting, RepositoryName, Running, Seam, SeamError, SeamResult, Source, Store, Target,
+    TargetProfile, Verified, Why,
 };
 
 use crate::profiles::run::{Tool, GIT_REPOSITORY_ENV};
 use crate::profiles::target::file_artifact::{self, Words};
 use crate::profiles::target::Reaching;
+use crate::profiles::workflow::github;
 use code::{Applied, Code, Handed, Roles};
 use definition::Definition;
 use runs::{Applying, Runs};
@@ -86,6 +87,9 @@ pub struct Adapter {
     reaching: Reaching,
     source: Source,
     git: Tool,
+    /// Whether the definition is the repository's own, which reads its own
+    /// settings, so its table is handed as written.
+    repositorys: bool,
 }
 
 impl Adapter {
@@ -104,6 +108,7 @@ impl Adapter {
             repository,
             reaching,
             source,
+            repositorys: false,
         }
     }
 
@@ -225,6 +230,7 @@ impl Adapter {
         Ok(Running {
             digest,
             converged_at,
+            note: None,
         })
     }
 
@@ -332,37 +338,6 @@ impl Adapter {
         }
         Ok(())
     }
-
-    /// Each file artifact `index` holds, written under its name in
-    /// `files`, its bytes read through `store`, the version's, by digest;
-    /// unreadable naming the artifact where the store holds it not.
-    fn files(&self, store: &dyn Store, index: &IndexMeta, files: &Path) -> SeamResult<()> {
-        for artifact in index.artifacts() {
-            if artifact.meta.ecosystem().as_str() != FILE {
-                continue;
-            }
-            let name = artifact.meta.name().as_str();
-            let mut parts = Path::new(name).components();
-            if !matches!(
-                (parts.next(), parts.next()),
-                (Some(Component::Normal(_)), None)
-            ) {
-                return Err(self.refused(format!(
-                    "{} is named {name}, which is no file's name in a folder",
-                    file_artifact::Named(artifact, WORDS)
-                )));
-            }
-            let bytes = file_artifact::bytes(store, artifact, WORDS, &self.source)?;
-            fs::write(files.join(name), bytes).map_err(|e| {
-                SeamError::unreadable(
-                    &self.source,
-                    format!("{}", file_artifact::Named(artifact, WORDS)),
-                    Some(e.to_string()),
-                )
-            })?;
-        }
-        Ok(())
-    }
 }
 
 impl Target for Adapter {
@@ -381,6 +356,31 @@ impl Target for Adapter {
         let table = Table::read(&self.definition, installation, &self.source)?;
         let names: BTreeSet<CredentialName> = table.credentials.into_values().collect();
         Ok(names.into_iter().collect())
+    }
+
+    /// As written; and for [`github_release::NAME`], timber's own or a
+    /// host's, that GitHub Actions runs, with the job's own token for a
+    /// credential that the table does not name
+    /// (a-github-release-target-runs-gh-with-a-token-read-at-use). A
+    /// repository's own definition reads its own settings.
+    fn settings_handed(&self, written: &Value, runs: Option<&AppliedBy>) -> SeamResult<Value> {
+        let mut settings = written.clone();
+        let fills =
+            !self.repositorys && self.definition.name == github_release::NAME && github::runs(runs);
+        if let (true, Some(table)) = (fills, settings.as_object_mut()) {
+            if !table.contains_key("credential") && !table.contains_key("credentials") {
+                table.insert("credential".into(), github::JOB_TOKEN.into());
+            }
+        }
+        Ok(settings)
+    }
+
+    /// Yes for an adapter named [`github_release::NAME`], whoever defines
+    /// it, that GitHub Actions runs: the job's own token is its credential
+    /// (a-github-release-target-runs-gh-with-a-token-read-at-use). No
+    /// otherwise.
+    fn run_gives_credentials(&self, runs: &AppliedBy) -> SeamResult<bool> {
+        Ok(self.definition.name == github_release::NAME && github::runs(Some(runs)))
     }
 
     /// Each setting of the type `output` or `outputs`, by the
@@ -435,7 +435,7 @@ impl Target for Adapter {
             self.at_revision(&index, version)?;
         }
         let files = self.folder("timber-files-", "files", version)?;
-        self.files(store.as_ref(), &index, files.path())?;
+        file_artifact::written(store.as_ref(), &index, files.path(), WORDS, &self.source)?;
         let notes = match self.definition.names(&["notes"]) {
             true => {
                 let folder = self.folder("timber-notes-", "notes", version)?;
@@ -526,11 +526,15 @@ impl Adapters for Made {
         })?;
         let definition =
             definition::read(&written, name.as_str(), REPOSITORY).map_err(unreadable)?;
-        Ok(Box::new(Adapter::new(
+        let adapter = Adapter::new(
             definition,
             &self.checkout,
             self.repository.clone(),
             (self.reaching)()?,
-        )))
+        );
+        Ok(Box::new(Adapter {
+            repositorys: true,
+            ..adapter
+        }))
     }
 }

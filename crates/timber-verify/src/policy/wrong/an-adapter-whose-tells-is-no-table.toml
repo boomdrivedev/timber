@@ -1,0 +1,3 @@
+# A tells that is a program.
+[adapters.tracker]
+tells = ["tracker", "add"]

@@ -5,5 +5,5 @@ credential = "GH_TOKEN"
 runs = [["gh", "api", "repos/{{repository}}/releases/latest"]]
 
 [settings]
-assets = { type = "outputs" }
+files = { type = "outputs" }
 draft = { type = "boolean", default = false }

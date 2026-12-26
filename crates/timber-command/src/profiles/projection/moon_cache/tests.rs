@@ -225,7 +225,7 @@ fn an_outputs_directory_that_is_a_link_is_written_through_and_left_a_link() {
 }
 
 #[test]
-fn an_archive_already_there_is_not_written_over() {
+fn an_archive_of_other_bytes_already_there_is_replaced_by_the_entrys() {
     let rig = Rig::new();
     rig.left(B7E1, b"moon's own run");
     let entries = [rig.held(B7E1, b"another host's run")];
@@ -233,7 +233,7 @@ fn an_archive_already_there_is_not_written_over() {
     assert_eq!(rendered.holds, Holds::BuildIds(vec![BuildId::new(B7E1)]));
     assert_eq!(
         fs::read(rig.outputs().join("b7e1.tar.gz")).unwrap(),
-        b"moon's own run"
+        b"another host's run"
     );
 }
 

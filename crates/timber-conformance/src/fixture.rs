@@ -83,6 +83,22 @@ impl Repo {
         Revision::new(oid.to_string())
     }
 
+    /// A commit on the head with `message` that changes no file and that no
+    /// branch names, and its revision.
+    pub fn commit_unnamed(&self, message: &str) -> Revision {
+        let repo = self.open();
+        let head = repo
+            .head()
+            .and_then(|h| h.peel_to_commit())
+            .expect("the repository has a head");
+        let tree = head.tree().expect("the head has a tree");
+        let who = Signature::new(AUTHOR, EMAIL, &Time::new(SECONDS, 0)).expect("a signature");
+        let oid = repo
+            .commit(None, &who, &who, message, &tree, &[&head])
+            .expect("the commit is made");
+        Revision::new(oid.to_string())
+    }
+
     /// `main` and every tag pushed to the shared history, in one push.
     pub fn push(&self) {
         let repo = self.open();

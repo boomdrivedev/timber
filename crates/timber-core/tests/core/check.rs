@@ -3146,9 +3146,13 @@ fn beta_moved_naming(
 }
 
 /// Whether the target was asked anything but the credentials its settings
-/// name, by which the reading of the policy judges those settings.
+/// name and whether what runs an installation gives them, by which the
+/// reading of the policy judges those settings.
 fn asked(target: &timber_fakes::FakeTarget) -> bool {
-    target.calls().iter().any(|c| c.op != TargetOp::Credentials)
+    target
+        .calls()
+        .iter()
+        .any(|c| !matches!(c.op, TargetOp::Credentials | TargetOp::RunGivesCredentials))
 }
 
 /// An apply of `edge`, which follows `beta`.

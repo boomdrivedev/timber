@@ -489,8 +489,8 @@ same remote (114).
 
 ### Requirement: A push before the landing binds with a store alone
 
-`timber push --left` SHALL bind from the host's file with `[store]`
-alone: a file naming no `[landing]` and no `[signing]` SHALL bind, the
+`timber push --left` and `timber push <folder>` SHALL bind from the
+host's file with `[store]` alone: a file naming no `[landing]` and no `[signing]` SHALL bind, the
 landing answering absent naming its binding for every operation, and a
 registry store bound for the repository the given landing remote
 names; it SHALL make the layout the file names as push does. Every
@@ -979,7 +979,7 @@ binding of its own, opened and never made.
 #### Scenario: timber's own definition bound
 
 - **WHEN** the file defines no `[adapters.alchemy]`, and an apply binds its targets
-- **THEN** `alchemy` is bound to timber's own definition, beside `clan`, `cloudflare_workers`, `dash0`, `github_release` and `nix_cache`
+- **THEN** `alchemy` is bound to timber's own definition, beside `clan`, `cloudflare_workers`, `dash0`, `github_release`, `jira_version` and `nix_cache`
 
 #### Scenario: The host's definition over timber's own
 

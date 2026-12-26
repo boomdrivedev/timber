@@ -18,7 +18,9 @@ use timber_core::{
     Ask, CheckoutAsk, History, InForceAsk, Layouts, LeftAsk, PromoteAsk, PushAsk, Reported,
     RepositoryName, To,
 };
-use timber_fakes::{FakeSharedHistory, FakeTarget, Fakes, Fault, PolicyOp, StoreOp, Times};
+use timber_fakes::{
+    FakeSharedHistory, FakeTarget, Fakes, Fault, PolicyOp, StoreOp, TargetOp, Times,
+};
 use timber_seams::{
     AgentRules, AppliedBy, Approvers, Artifact, ArtifactMeta, AskedOf, Audience, Branch, BuildId,
     ChannelId, ChannelName, Check, Claim, ClaimKind, ComponentName, DeclaredChannel,
@@ -403,6 +405,7 @@ fn verdict(head: &Revision, build: &str) -> Verdict {
         signer: id.clone(),
         envelope: theirs.sign(&claim, &id).unwrap(),
         found: format!("the fake landing's record of test on {build}"),
+        files: Vec::new(),
     }
 }
 
@@ -885,6 +888,46 @@ fn a_check_job_whose_run_left_nothing_pushes_nothing_and_exits_0() {
     assert_eq!(code, 0, "{printed}");
     assert!(printed.contains("left no build that passed"), "{printed}");
     assert_eq!(host.fakes.store.calls(), [], "the store was asked");
+}
+
+// Requirement: Push takes the folder of a run's files
+
+#[test]
+fn a_push_of_a_folder_exits_0_only_once_each_file_is_held() {
+    let host = Host::new();
+    let folder = TempDir::new().unwrap();
+    let given = folder.path().to_str().unwrap();
+    let (code, printed) = host.run(&["push", given]);
+    assert_eq!((code, printed), (0, format!("{given} holds no file\n")));
+
+    // The name as sluice writes it, and the key alone.
+    fs::write(folder.path().join("b7e1.tar.gz"), "one").unwrap();
+    fs::write(folder.path().join("c3d4"), "two").unwrap();
+    let fault = Fault::Refused("quota exceeded".into());
+    host.fakes
+        .store
+        .fault(StoreOp::PutBytes, fault, Times::Once);
+    let (code, printed) = host.run(&["push", given, "--json"]);
+    assert_eq!(code, crate::render::REFUSED, "{printed}");
+    let printed: Value = serde_json::from_str(&printed).unwrap();
+    let entries = &printed["value"]["entries"];
+    assert_eq!(entries[0]["build"], "b7e1", "{printed}");
+    assert_eq!(entries[0]["answer"], "refused", "{printed}");
+    assert_eq!(entries[1]["build"], "c3d4", "{printed}");
+    assert_eq!(entries[1]["answer"], "ok", "{printed}");
+
+    let (code, printed) = host.run(&["push", given]);
+    assert_eq!(code, 0, "{printed}");
+    let lines: Vec<&str> = printed.lines().collect();
+    assert!(lines[0].starts_with("b7e1 pushed, sha256:"), "{printed}");
+    assert!(
+        lines[1].starts_with("c3d4 held already at sha256:"),
+        "{printed}"
+    );
+    assert_eq!(host.fakes.landing.calls(), [], "the landing was asked");
+
+    fs::write(folder.path().join("README.md"), "no build").unwrap();
+    assert_eq!(host.run(&["push", given]).0, crate::render::REFUSED);
 }
 
 // Requirement: Rebuild takes a landed revision
@@ -3421,6 +3464,7 @@ fn check_recorded_by(host: &Host, signer: &str, check: &str, outcome: Outcome) -
             signer: id,
             envelope,
             found: format!("the fake landing's record of {check}"),
+            files: Vec::new(),
         },
     );
     digest
@@ -5033,16 +5077,12 @@ fn workflow(host: &Host) -> PathBuf {
     host.repo.join(".github/workflows/timber.yml")
 }
 
-/// The workflow the core makes over `host`'s fakes for pushes of main.
-fn core_workflow(host: &Host) -> String {
-    timber_core::actions(
-        &host.fakes.seams(),
-        &timber_core::ActionsAsk {
-            branch: Branch::new("main"),
-        },
-    )
-    .unwrap()
-    .text
+/// The workflow that GitHub's profile makes over `host`'s fakes for pushes
+/// of main.
+fn made_workflow(host: &Host) -> String {
+    crate::profiles::workflow::github::workflow(&host.fakes.seams(), &Branch::new("main"))
+        .unwrap()
+        .text
 }
 
 /// One step of the repository's own, its action at a full commit.
@@ -5116,7 +5156,7 @@ fn init_actions_no_workflow_yet() {
     let (code, printed) = host.run(&["init", "actions"]);
     assert_eq!(code, 0, "{printed}");
     let written = fs::read_to_string(workflow(&host)).unwrap();
-    assert_eq!(written, core_workflow(&host));
+    assert_eq!(written, made_workflow(&host));
     for line in [
         "      name: ${{ inputs.environment && format('{0}-{1}', inputs.component || 'repository', inputs.environment) || '' }}", // boom: allow environment
         "      SECRETSPEC_PROVIDER: ${{ vars.SECRETSPEC_PROVIDER }}",
@@ -5141,7 +5181,7 @@ fn init_actions_a_head_not_landed() {
     assert_eq!(code, 0, "{printed}");
     assert_eq!(
         fs::read_to_string(workflow(&host)).unwrap(),
-        core_workflow(&host)
+        made_workflow(&host)
     );
     assert_eq!(
         host.fakes.landing.calls().len(),
@@ -5299,7 +5339,7 @@ fn init_actions_a_rewrite_after_the_policy_changes() {
             .any(|l| l == "    branches: [main, 'bolt/**']"),
         "{rewritten}"
     );
-    assert_eq!(rewritten, core_workflow(&host));
+    assert_eq!(rewritten, made_workflow(&host));
 }
 
 #[test]
@@ -5343,13 +5383,13 @@ fn init_actions_a_file_with_a_step_of_its_own() {
 fn init_actions_a_target_that_cannot_read_its_settings() {
     let mut host = Host::new();
     let target = host.fakes.target(&TargetProfile::new("github_release"));
-    target.reads(["credential", "assets"]);
+    target.reads(["credential", "files"]);
     in_checkout(
         &host,
         in_ci(
             "github",
             "github_release",
-            json!({ "credential": "GH_RELEASE", "assets": [], "token": "ghp_abc" }),
+            json!({ "credential": "GH_RELEASE", "files": [], "token": "ghp_abc" }),
         ),
     );
     let (code, printed) = host.run(&["init", "actions"]);
@@ -5552,4 +5592,100 @@ pub(super) fn over_an_unreadable_policy(args: &[&str]) -> (i32, String) {
         Times::UntilHealed,
     );
     host.run(args)
+}
+
+// Requirement: A release's table is an installation of its component
+
+/// The policy file of `cli`, whose release `github` makes from `beta`.
+const RELEASED: &str = "\
+[[component]]
+name = \"cli\"
+outputs = [\"site\"]
+paths = [\"site/**\"]
+prefix = \"cli-v\"
+projections = { site = \"file\" }
+
+[signers.host]
+workflow = \"https://github.com/acme/cli/.github/workflows/timber.yml\"
+kinds = [\"provenance\", \"promotion\", \"report\"]
+
+[acceptance]
+require = []
+
+[integrations.github.releases.cli]
+channel = \"beta\"
+files = [\"site\"]
+";
+
+/// `args` over `host`'s fakes, the policy read from the file at the landed
+/// head: the answer's document, its exit 0.
+fn over_the_file(host: &Host, args: &[&str]) -> Value {
+    let mut binding = host.binding();
+    binding.seams.policy = Box::new(crate::profiles::policy::file::PolicyFile::new(&host.repo));
+    let (code, printed) = run_over(host, binding, args);
+    assert_eq!(code, 0, "{args:?}: {printed}");
+    serde_json::from_str(&printed).unwrap()
+}
+
+/// `cli` 0.1.0 published, and `beta` moved to it, over the policy file
+/// [`RELEASED`]; and the target that makes GitHub's releases, which finds the
+/// job's token.
+fn released(host: &mut Host) -> FakeTarget {
+    fs::write(host.repo.join(".config/timber.toml"), RELEASED).unwrap();
+    host.head = host.commit_all("feat: the site is released");
+    host.fakes = fakes_at(&host.head);
+    host.fakes.projection(&Ecosystem::new("file"));
+    let target = host.fakes.target(&TargetProfile::new("github_release"));
+    target.names_credential_in("credential");
+    let job = timber_seams::AppliedBy::Ci("github-actions".into());
+    target.fills(job.clone(), "credential", "TIMBER_GITHUB_TOKEN");
+    target.credentials_given_by(job);
+    target.names_outputs("files", false);
+    target.at(CONVERGED);
+    host.fakes.credentials.holds(
+        &timber_seams::CredentialName::of("TIMBER_GITHUB_TOKEN").unwrap(),
+        "the-jobs-token",
+        "hmac-sha256:none",
+    );
+    in_mains_job(host);
+    over_the_file(host, &["publish", "HEAD", "--json"]);
+    over_the_file(host, &["follow", "0.1.0", "--component", "cli", "--json"]);
+    target
+}
+
+/// `timber status` lists a release as it lists an installation, with what
+/// runs it.
+#[test]
+fn integration_release_is_listed_by_status_with_what_runs_it() {
+    let mut host = Host::new();
+    released(&mut host);
+    let status = over_the_file(&host, &["status", "--json"]);
+    let listed = &status["value"]["installations"]["value"]["installations"];
+    assert_eq!(listed.as_array().map(Vec::len), Some(1), "{status}");
+    let github = &listed[0];
+    assert_eq!(github["installation"], "github", "{status}");
+    assert_eq!(github["component"], "cli", "{status}");
+    assert_eq!(
+        github["applied_by"],
+        json!({ "ci": "github-actions" }),
+        "{status}"
+    );
+}
+
+/// `timber apply` applies it and signs its report, and a second one asks the
+/// target again what it runs.
+#[test]
+fn integration_release_is_applied_and_asked_again() {
+    let mut host = Host::new();
+    let target = released(&mut host);
+    let asked = |op| target.calls().iter().filter(|c| c.op == op).count();
+    let apply = ["apply", "github", "--component", "cli", "--json"];
+    let first = over_the_file(&host, &apply);
+    assert_eq!(first["value"]["applied"], true, "{first}");
+    assert_eq!(first["value"]["report"]["answer"], "ok", "{first}");
+    let current = asked(TargetOp::Current);
+    let again = over_the_file(&host, &apply);
+    assert_eq!(again["value"]["applied"], false, "{again}");
+    assert!(asked(TargetOp::Current) > current, "it was not asked again");
+    assert_eq!(asked(TargetOp::Apply), 1);
 }

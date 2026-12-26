@@ -6,6 +6,7 @@
 
 use std::fmt;
 use std::path::Path;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -77,7 +78,17 @@ impl SeamError {
             source: source.clone(),
             what: what.into(),
             said,
+            ended: None,
         })
+    }
+
+    /// This answer, whose program ended as `ended` says, where it could not
+    /// be read for that.
+    pub fn ended(mut self, ended: Option<Ended>) -> Self {
+        if let SeamError::Unreadable(u) = &mut self {
+            u.ended = ended;
+        }
+        self
     }
 
     /// The seam and profile that answered.
@@ -119,6 +130,18 @@ pub struct Unreadable {
     pub source: Source,
     pub what: String,
     pub said: Option<String>,
+    /// How the program ended whose failure this is, for who may be told
+    /// that and none of its words. No written form holds it.
+    #[serde(skip)]
+    pub ended: Option<Ended>,
+}
+
+/// How a program that failed ended: with an exit code, or by timber at the
+/// limit of the time it had.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ended {
+    Code(i32),
+    Limit(Duration),
 }
 
 /// How an answer was read: from its source, or as this host last read

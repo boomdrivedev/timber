@@ -1,8 +1,9 @@
 //! `timber init` alone sets up each installation of the policy at the
 //! branch's landed head ([`setup`]). `timber init actions` writes the
 //! workflow `.github/workflows/timber.yml`, under the checkout's root from
-//! the policy in that checkout, committed or not, as the core makes it, so
-//! a new repository lands its policy and its workflow in one merge
+//! the policy in that checkout, committed or not, as GitHub's profile makes
+//! it ([`github::workflow`]), so a new repository lands its policy and its
+//! workflow in one merge
 //! (every-merge-and-each-deploy-runs-one-timber-workflow,
 //! the-policy-is-read-from-a-landed-revision). `--branch` names the
 //! branch whose pushes the workflow runs on, and not where the policy is
@@ -18,7 +19,7 @@
 //! writes nothing but the workflow (timber-keeps-no-credential).
 
 mod reading;
-mod setup;
+pub(in crate::commands) mod setup;
 
 use std::io::{self, Write};
 use std::path::Path;
@@ -26,9 +27,13 @@ use std::path::Path;
 use clap::{Args, Subcommand};
 use serde::Serialize;
 use serde_json::{json, Value};
-use timber_core::{actions, answer_json, ActionsAsk, WorkflowInstallation, WORKFLOW};
-use timber_seams::{Branch, Seam, SeamError, SeamResult, Source, Why};
+use timber_core::{answer_json, InstallationRun};
+use timber_seams::{
+    Branch, ComponentName, CredentialName, InstallationName, Seam, SeamError, SeamResult, Source,
+    Why,
+};
 
+use crate::profiles::workflow::github::{self, WORKFLOW};
 use crate::{render, Binding};
 use reading::{Differs, Reading};
 pub use setup::SetupArgs;
@@ -82,6 +87,31 @@ pub struct Initialized {
     pub installations: Vec<WorkflowInstallation>,
 }
 
+/// One installation applied in CI as the command answers it: the keys that
+/// its own place holds, and each credential that the job gives as its own
+/// token.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct WorkflowInstallation {
+    pub component: Option<ComponentName>,
+    pub name: InstallationName,
+    pub credentials: Vec<CredentialName>,
+    pub job_token: Vec<CredentialName>,
+}
+
+impl From<InstallationRun> for WorkflowInstallation {
+    fn from(run: InstallationRun) -> Self {
+        let mut job_token = [run.job_token, run.tools_token].concat();
+        job_token.sort();
+        job_token.dedup();
+        WorkflowInstallation {
+            component: run.component,
+            name: run.name,
+            credentials: run.credentials,
+            job_token,
+        }
+    }
+}
+
 /// What the command did, or the file it left because it differs.
 enum Done {
     Answered(Initialized),
@@ -131,12 +161,8 @@ fn ask(args: &ActionsArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResu
         .history(at)?
         .workdir()
         .ok_or_else(|| SeamError::absent(&checkout(), "working tree to write the workflow in"))?;
-    let workflow = actions(
-        &binding.seams,
-        &ActionsAsk {
-            branch: Branch::new(&args.branch),
-        },
-    )?;
+    let branch = Branch::new(&args.branch);
+    let workflow = github::workflow(&binding.seams, &branch)?;
     let path = root.join(WORKFLOW);
     let had = match std::fs::read(&path) {
         Ok(bytes) => Some(bytes),
@@ -161,8 +187,8 @@ fn ask(args: &ActionsArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResu
     Ok(Done::Answered(Initialized {
         path: WORKFLOW.into(),
         written,
-        branch: workflow.branch,
-        installations: workflow.installations,
+        branch,
+        installations: workflow.installations.into_iter().map(Into::into).collect(),
     }))
 }
 
@@ -190,29 +216,36 @@ fn installation_words(installation: &WorkflowInstallation) -> String {
         Some(component) => format!("{} of {component}", installation.name),
         None => installation.name.to_string(),
     };
-    let listed = |names: &[timber_seams::CredentialName]| -> String {
+    let listed = |names: &[CredentialName]| -> String {
         let names: Vec<&str> = names.iter().map(|name| name.as_str()).collect();
         match names.as_slice() {
             [first @ .., last] if !first.is_empty() => format!("{} and {last}", first.join(", ")),
             names => names.concat(),
         }
     };
+    let of_the_job = |token: &[timber_seams::CredentialName]| {
+        let is = if token.len() == 1 { "is" } else { "are each" };
+        format!(
+            "{} {is} the job's own token, which no place holds",
+            listed(token)
+        )
+    };
     let says = match (
         installation.credentials.as_slice(),
         installation.job_token.as_slice(),
     ) {
         ([], []) => "its target names no credential".to_string(),
-        ([], token) => {
-            let is = if token.len() == 1 { "is" } else { "are each" };
-            format!(
-                "{} {is} the job's own token, which no place holds",
-                listed(token)
-            )
+        ([], token) => of_the_job(token),
+        (held, token) => {
+            let place = format!(
+                "its place, which its SECRETSPEC_PROVIDER names, holds {}",
+                listed(held)
+            );
+            match token {
+                [] => place,
+                token => format!("{place}; {}", of_the_job(token)),
+            }
         }
-        (held, _) => format!(
-            "its place, which its SECRETSPEC_PROVIDER names, holds {}",
-            listed(held)
-        ),
     };
     format!("{named}: {says}")
 }
@@ -261,4 +294,39 @@ fn json_of(out: &mut dyn Write, done: &SeamResult<Done>) -> io::Result<()> {
         Err(not) => answer_json::<()>(&Err(not.clone())),
     };
     render::document(out, &value)
+}
+
+#[cfg(test)]
+mod tests {
+    use timber_seams::{ComponentName, CredentialName, InstallationName};
+
+    use super::*;
+
+    #[test]
+    fn an_installation_is_named_with_its_places_keys_and_the_jobs_token() {
+        let names = |of: &[&str]| -> Vec<CredentialName> {
+            let name = |name: &&str| CredentialName::of(*name).unwrap();
+            of.iter().map(name).collect()
+        };
+        let words = |keys: &[&str], token: &[&str]| {
+            installation_words(&WorkflowInstallation {
+                component: Some(ComponentName::new("site")),
+                name: InstallationName::new("production"),
+                credentials: names(keys),
+                job_token: names(token),
+            })
+        };
+        let place = "production of site: its place, which its SECRETSPEC_PROVIDER names, holds";
+        assert_eq!(
+            words(&["CF_PRODUCTION", "TRACKER"], &[]),
+            format!("{place} CF_PRODUCTION and TRACKER")
+        );
+        assert_eq!(
+            words(&["CF_PRODUCTION"], &["TIMBER_GITHUB_TOKEN"]),
+            format!(
+                "{place} CF_PRODUCTION; TIMBER_GITHUB_TOKEN is the job's own token, which no \
+                 place holds"
+            )
+        );
+    }
 }

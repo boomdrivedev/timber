@@ -1,0 +1,6 @@
+---
+source: crates/timber-command/src/profiles/target/jira_version/table.rs
+expression: "timber_fakes::wrong::answers([(\"read\".to_string(), read)])"
+input_file: crates/timber-command/src/profiles/target/jira_version/wrong/a-project-that-is-no-key.toml
+---
+read: the target (jira_version) could not read setting project of cli/jira; it said: project is a Jira project's key, such as SHOP; the jira_version target reads site, project and credential

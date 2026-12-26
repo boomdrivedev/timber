@@ -30,7 +30,7 @@ const HELD: &str = "\n[channels.canary]\nheld = true\npolicy = \"auto\"\nprerele
 /// the text written and not yet committed; and every other file of each
 /// revision, by its path, and those written and not yet committed, `acme`'s
 /// root at [`ACME`] among them from the first.
-struct Repo {
+pub(super) struct Repo {
     revisions: RefCell<Vec<Option<String>>>,
     written: RefCell<Option<String>>,
     trees: RefCell<Vec<BTreeMap<String, Vec<u8>>>>,
@@ -38,7 +38,7 @@ struct Repo {
 }
 
 impl Repo {
-    fn new() -> Repo {
+    pub(super) fn new() -> Repo {
         Repo {
             revisions: RefCell::new(Vec::new()),
             written: RefCell::new(None),
@@ -61,7 +61,7 @@ impl Repo {
     }
 
     /// The policy file written, nothing committed.
-    fn write(&self, text: &str) {
+    pub(super) fn write(&self, text: &str) {
         *self.written.borrow_mut() = Some(text.to_string());
     }
 
@@ -74,7 +74,7 @@ impl Repo {
     }
 
     /// `text` as the policy file of a new commit.
-    fn at(&self, text: &str) -> Revision {
+    pub(super) fn at(&self, text: &str) -> Revision {
         self.write(text);
         self.commit()
     }
@@ -88,7 +88,7 @@ impl Repo {
     }
 
     /// The profile over this repository, with the fragment it ships.
-    fn policy(&self) -> Judged<'_> {
+    pub(super) fn policy(&self) -> Judged<'_> {
         self.with_givens(GIVENS)
     }
 
@@ -111,7 +111,7 @@ impl Repo {
 /// The policy file judged at each revision of the repository, as the
 /// binary's profile judges the text that git answers.
 #[derive(Clone)]
-struct Judged<'a> {
+pub(super) struct Judged<'a> {
     repo: &'a Repo,
     givens: SeamResult<Givens>,
     older: bool,
@@ -175,6 +175,10 @@ impl Policy for Judged<'_> {
 
     fn secrets(&self, revision: &Revision) -> SeamResult<Option<Secrets>> {
         self.at(revision)?.secrets()
+    }
+
+    fn tools_told(&self, revision: &Revision) -> SeamResult<Vec<ToolTold>> {
+        self.at(revision)?.tools_told()
     }
 
     fn older(&self) -> Box<dyn Policy + '_> {
@@ -247,7 +251,7 @@ fn absent(answer: SeamResult<Required>, audience: &str) {
 }
 
 /// A `[[component]]` table with every key the core requires.
-fn component(name: &str) -> String {
+pub(super) fn component(name: &str) -> String {
     format!(
         "[[component]]\nname = \"{name}\"\noutputs = []\npaths = [\"{name}/**\"]\nprefix = \"{name}-v\"\n\n"
     )
@@ -270,7 +274,7 @@ fn ci() -> NamedSigner {
 }
 
 /// The channel `name` of `component`, or of none.
-fn id(component: Option<&str>, name: &str) -> ChannelId {
+pub(super) fn id(component: Option<&str>, name: &str) -> ChannelId {
     ChannelId::new(component.map(ComponentName::new), ChannelName::new(name))
 }
 
@@ -1580,7 +1584,7 @@ fn channel_pattern_none_declared() {
 /// The installation `name` of `component`, following `channel`, waiting
 /// on `approvers` where `waits`, with `target`, writing no rules for
 /// agents' acts, so they wait as `manual` does on its `approvers`.
-fn installation(
+pub(super) fn installation(
     component: Option<&str>,
     name: &str,
     channel: &str,
@@ -1874,6 +1878,64 @@ fn an_installation_carries_the_repositorys_definition_of_its_adapter() {
         "[adapters.alchemy]\napply = [[\"alchemy\"]]\n",
     ));
     assert_eq!(the_target(&repo, &at).definition, None);
+}
+
+// Requirement: A GitHub release's `assets` is read as `files`
+
+/// `[installations.cli.github]`, its `target.github_release` holding
+/// `settings`, beside `adapters`, the file's `[adapters]` as written.
+fn github_of_cli(settings: &str, adapters: &str) -> String {
+    format!(
+        "{}{adapters}\n[installations.cli.github]\nchannel = \"stable\"\n\
+         target.github_release = {{ {settings} }}\n",
+        component("cli")
+    )
+}
+
+/// The old name reads as the new one of the policy in force, of an older
+/// revision and of the checkout, its value as written.
+#[test]
+fn assets_of_a_github_release_are_carried_as_files() {
+    let repo = Repo::new();
+    let text = github_of_cli(
+        "credential = \"CLI_RELEASES\", assets = [\"cli.tar.gz\"]",
+        "",
+    );
+    let at = repo.at(&text);
+    let files = serde_json::json!({ "credential": "CLI_RELEASES", "files": ["cli.tar.gz"] });
+    let target = the_target(&repo, &at);
+    assert_eq!(target.profile, TargetProfile::new("github_release"));
+    assert_eq!(target.settings, files);
+    let policy = repo.policy();
+    let older = policy.older().installations(&at).unwrap();
+    assert_eq!(older, policy.installations(&at).unwrap());
+    let checkout = policy.workflow().unwrap().installations;
+    assert_eq!(checkout, older);
+}
+
+/// A repository's own `github_release` reads its own settings, so its
+/// table is carried as written.
+#[test]
+fn assets_of_the_repositorys_own_github_release_stay_as_written() {
+    let repo = Repo::new();
+    let at = repo.at(&github_of_cli(
+        "assets = [\"cli.tar.gz\"]",
+        "[adapters.github_release]\napply = [[\"tool\"]]\n",
+    ));
+    assert_eq!(
+        the_target(&repo, &at).settings,
+        serde_json::json!({ "assets": ["cli.tar.gz"] })
+    );
+}
+
+#[test]
+fn assets_beside_files_are_unreadable_naming_both() {
+    let repo = Repo::new();
+    let at = repo.at(&github_of_cli("assets = [], files = []", ""));
+    let words = said(repo.policy().installations(&at));
+    for named in ["[installations.cli.github]", "assets", "files"] {
+        assert!(words.contains(named), "{words}");
+    }
 }
 
 /// A target's settings are carried as written, each value as its JSON
@@ -3428,7 +3490,7 @@ fn required_by(text: &str, channel: &str) -> SeamResult<Vec<RequiredClaim>> {
 }
 
 /// The words `answer` is unreadable with.
-fn said<T: std::fmt::Debug>(answer: SeamResult<T>) -> String {
+pub(super) fn said<T: std::fmt::Debug>(answer: SeamResult<T>) -> String {
     match answer {
         Err(SeamError::Unreadable(u)) => u.said.unwrap_or_default(),
         other => panic!("answered {other:?}, not unreadable"),

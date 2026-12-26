@@ -21,9 +21,10 @@
 //! Beside them, [`FakeCredentials`] is the binding's reader of an
 //! installation's credentials, giving the values a test sets;
 //! [`FakeRoots`] answers the binding's roots: the root a test binds, none
-//! by default, and a store and a drive store per root left; and
+//! by default, and a store and a drive store per root left;
 //! [`FakeKept`] the addresses kept where the binding runs, the one a test
-//! sets for an installation.
+//! sets for an installation; and [`FakeTools`] records what each tool that
+//! is turned on is told of a deploy.
 //!
 //! Each fake is a [`Fake`] over its state and the one [`Script`] every
 //! fake shares: every clone is a view of the same state, so a test keeps
@@ -47,7 +48,7 @@
 
 use std::collections::BTreeMap;
 
-use timber_seams::{Ecosystem, Seams, TargetProfile};
+use timber_seams::{CiWords, Ecosystem, Seams, TargetProfile};
 
 pub mod build;
 pub mod credentials;
@@ -64,6 +65,7 @@ pub mod shared;
 pub mod signer;
 pub mod store;
 pub mod target;
+pub mod tools;
 pub mod wrong;
 
 pub use build::*;
@@ -81,10 +83,20 @@ pub use shared::*;
 pub use signer::*;
 pub use store::*;
 pub use target::*;
+pub use tools::*;
 
 /// The moment, in seconds since the Unix epoch, that every fake's clock
 /// reads until a test sets another.
 pub const NOW: u64 = 1_800_000_000;
+
+/// The words of a CI service that does not exist and no profile knows, so a
+/// test tells the words that the core was given from words of its own.
+pub const CI_WORDS: CiWords = CiWords {
+    service: "builds",
+    setup_on: "a machine that is signed in to Builds",
+    keeps_none: "Builds keeps none for it",
+    shares: "one on Builds",
+};
 
 /// A fake of every seam with a handle kept on each, ready to bind
 /// (the-host-binds-its-seams-in-one-file).
@@ -102,6 +114,7 @@ pub struct Fakes {
     pub roots: FakeRoots,
     pub stores: FakeStores,
     pub kept: FakeKept,
+    pub tools: FakeTools,
 }
 
 impl Default for Fakes {
@@ -129,6 +142,7 @@ impl Fakes {
             credentials: FakeCredentials::new(),
             roots: FakeRoots::new(),
             kept: FakeKept::new(),
+            tools: FakeTools::new(),
         }
     }
 
@@ -170,6 +184,27 @@ impl Fakes {
             roots: Box::new(self.roots.clone()),
             stores: Box::new(self.stores.clone()),
             kept: Box::new(self.kept.clone()),
+            tools: Box::new(self.tools.clone()),
+            ci: CI_WORDS,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Requirement: The fakes give the words of a CI service that does not
+    // exist
+
+    #[test]
+    fn the_ci_words_are_of_no_real_service() {
+        let words = Fakes::new().seams().ci;
+        assert_eq!(words, CI_WORDS);
+        assert_eq!(words.service, "builds");
+        for said in [words.setup_on, words.keeps_none, words.shares] {
+            assert!(said.contains("Builds"), "{said} does not name Builds");
+            assert!(!said.contains("GitHub"), "{said} names GitHub");
         }
     }
 }

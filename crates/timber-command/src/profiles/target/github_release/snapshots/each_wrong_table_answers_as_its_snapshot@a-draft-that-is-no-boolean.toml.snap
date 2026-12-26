@@ -3,4 +3,4 @@ source: crates/timber/src/profiles/target/github_release/tests.rs
 expression: "timber_fakes::wrong::answers([(\"read\".to_string(), read)])"
 input_file: crates/timber/src/profiles/target/github_release/wrong/a-draft-that-is-no-boolean.toml
 ---
-read: the target (github_release) could not read setting draft of installation github of flume; it said: draft is no boolean, and the github_release adapter reads draft as true or false; the github_release adapter reads assets, draft and credential
+read: the target (github_release) could not read setting draft of installation github of flume; it said: draft is no boolean, and the github_release adapter reads draft as true or false; the github_release adapter reads draft, files and credential

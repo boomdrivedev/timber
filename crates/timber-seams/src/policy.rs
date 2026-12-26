@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     ChannelId, ChannelName, Check, ClaimKind, ComponentName, Declarations, Digest,
     InstallationName, NamedSigner, PolicyDigests, Revision, RootFile, SeamResult, Secrets,
+    ToolTold,
 };
 
 /// Whom a policy is for: the claims each version requires, which every
@@ -781,14 +782,15 @@ pub struct DeclaredInstallation {
 /// What the policy in a checkout declares for timber's workflow,
 /// `.github/workflows/timber.yml`, which is made in that checkout and
 /// lands with it (the-policy-is-read-from-a-landed-revision): its channel
-/// patterns, its installations, the commit of timber's action it
-/// names while timber's release is stuck
+/// patterns, its installations, the tools told of each deploy, the commit
+/// of timber's action it names while timber's release is stuck
 /// (a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build), and
 /// where the repository's keys are, whose `sign_in` the job is handed
 /// (a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42). It
 /// carries no signer, claim or gate, so nothing judges a landing by it.
-/// An answer with no commit writes no `action` key, one with no store of
-/// keys no `secrets` key, and a key left out reads as none.
+/// An answer with no tool writes no `tools` key, one with no commit no
+/// `action` key, one with no store of keys no `secrets` key, and a key left
+/// out reads as none.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct WorkflowPolicy {
@@ -796,6 +798,9 @@ pub struct WorkflowPolicy {
     pub patterns: Vec<ChannelPattern>,
     /// Every installation, ordered by component and then name.
     pub installations: Vec<DeclaredInstallation>,
+    /// Each tool told of deploys, ordered by its integration's name.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tools: Vec<ToolTold>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub action: Option<ActionCommit>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -950,6 +955,12 @@ pub trait Policy {
     /// (a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42).
     fn secrets(&self, revision: &Revision) -> SeamResult<Option<Secrets>>;
 
+    /// Each integration that is on and is told of deploys at `revision`, a
+    /// landed revision, ordered by its name; an empty list, never absent,
+    /// where the policy tells no tool or the revision holds no policy
+    /// (a-repository-turns-on-named-integrations-each-an-adapter-that-tells-a-tool-of-its-versions-and-deploys).
+    fn tools_told(&self, revision: &Revision) -> SeamResult<Vec<ToolTold>>;
+
     /// This policy, its answers of a revision given as of an older one,
     /// one that is no longer its branch's head: each key that timber does
     /// not know is left out, and the rest answers as though it were not
@@ -1013,6 +1024,10 @@ impl<P: Policy + ?Sized> Policy for &P {
 
     fn secrets(&self, revision: &Revision) -> SeamResult<Option<Secrets>> {
         (**self).secrets(revision)
+    }
+
+    fn tools_told(&self, revision: &Revision) -> SeamResult<Vec<ToolTold>> {
+        (**self).tools_told(revision)
     }
 
     fn older(&self) -> Box<dyn Policy + '_> {

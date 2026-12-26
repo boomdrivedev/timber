@@ -15,7 +15,7 @@ use timber_seams::{
     ActionCommit, AppliedBy, Approvers, Audience, ChannelId, ChannelName, ChannelPattern,
     ClaimKind, ComponentName, DeclaredChannel, Digest, HeldChannel, InstallationName, NamedSigner,
     Policy, PolicyDigests, PromotionPolicy, Required, Revision, Root, RootFile, Seam, SeamError,
-    SignerId, SoakTime, Source, UnknownKey,
+    SignerId, SoakTime, Source, ToolTold, UnknownKey,
 };
 
 /// Where the repository commits the root named `name`.
@@ -509,6 +509,48 @@ impl PolicyRig for PolicyFileRig {
         }
         repo.write(POLICY_FILE, &text);
         Revision::new(repo.commit("chore: the installations its followers see"))
+    }
+
+    /// The policy file declaring `component`, its `installations`, the
+    /// definition of `tool`'s tell and the integration that names it,
+    /// committed.
+    fn telling(
+        &self,
+        component: &ComponentName,
+        installations: &[InstallationName],
+        tool: &ToolTold,
+    ) -> Revision {
+        let repo = &self.scratch.repo;
+        let mut text = declaring_file(std::slice::from_ref(component), &[]);
+        for installation in installations {
+            text.push_str(&format!(
+                "\n[installations.{component}.{installation}]\nchannel = \"beta\"\n\n"
+            ));
+        }
+        let definition = tool.definition.as_ref().expect("a tell of the policy's");
+        text.push_str(&format!(
+            "[adapters.{}]\ntells.deployment = {}\n\n",
+            tool.adapter,
+            toml_of(definition)
+        ));
+        text.push_str(&format!(
+            "[integrations.{}]\nadapter = {}\ndeployments = {{ only = {} }}\n",
+            tool.integration,
+            quoted(tool.adapter.as_str()),
+            list(
+                tool.installations
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .iter()
+                    .map(String::as_str)
+            )
+        ));
+        if let Some(credential) = &tool.credential {
+            text.push_str(&format!("credential = {}\n", quoted(credential.as_str())));
+        }
+        repo.write(POLICY_FILE, &text);
+        Revision::new(repo.commit("chore: the tool told of deploys"))
     }
 
     /// The policy file declaring `pattern`, `installation` and

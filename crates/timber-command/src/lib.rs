@@ -93,7 +93,9 @@ pub enum Command {
     Sync(commands::sync::SyncArgs),
     /// Write the cache entries of a landing's passing builds to the store,
     /// from what its build left on this host, after the landing; with
-    /// --left, those this checkout's run left with a pass, before it.
+    /// --left, those this checkout's run left with a pass, before it; with
+    /// an absolute path, those of a run of the merge queue, one for each
+    /// file of that folder.
     Push(commands::push::PushArgs),
     /// Rebuild this host's record of the versions it published from the
     /// store and git.
@@ -194,7 +196,7 @@ impl Command {
             Command::Publish(_) => For::Publish,
             Command::Verify(_) => For::Verify,
             Command::Sync(_) => For::Sync,
-            Command::Push(args) if args.left => For::Left,
+            Command::Push(args) if args.left || args.folder().is_some() => For::Left,
             Command::Push(_) => For::Push,
             Command::Rebuild(_) => For::Rebuild,
             Command::Promote(_) => For::Promote,

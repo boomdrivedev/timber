@@ -46,6 +46,7 @@ mod herdr_documents;
 mod host;
 mod init_actions;
 mod init_setup;
+mod integrations;
 mod landing_branch;
 mod landing_sluice;
 mod laptop;

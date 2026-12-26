@@ -3,4 +3,4 @@ source: crates/timber/src/profiles/target/github_release/tests.rs
 expression: "timber_fakes::wrong::answers([(\"read\".to_string(), read)])"
 input_file: crates/timber/src/profiles/target/github_release/wrong/a-key-it-does-not-read.toml
 ---
-read: the target (github_release) could not read setting token of installation github of flume; it said: the table names token, which the github_release adapter does not read; the github_release adapter reads assets, draft and credential
+read: the target (github_release) could not read setting token of installation github of flume; it said: the table names token, which the github_release adapter does not read; the github_release adapter reads draft, files and credential

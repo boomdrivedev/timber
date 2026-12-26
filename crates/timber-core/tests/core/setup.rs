@@ -4,10 +4,11 @@
 
 use serde_json::json;
 use timber_core::{setup, Credentials, SetupAsk, SetupInstallations};
+use timber_fakes::CI_WORDS;
 use timber_seams::{
     AgentRules, AppliedBy, ChannelId, ChannelName, Component, ComponentName, CredentialName,
-    Declarations, DeclaredInstallation, InstallationName, SeamError, SeamResult, Secrets,
-    TargetProfile, TargetTable, Why,
+    Declarations, DeclaredInstallation, InstallationId, InstallationName, IntegrationName,
+    SeamError, SeamResult, Secrets, TargetProfile, TargetTable, ToolTold, Why,
 };
 
 use crate::world::World;
@@ -73,12 +74,14 @@ fn declare(
     );
 }
 
-/// The target bound for `profile` names `names` for the installation `name`.
+/// The target bound for `profile` names `names` for the installation
+/// `name`; `github-actions` gives those of `github_release` alone.
 fn names(world: &mut World, profile: &str, name: &str, names: &[&str]) {
-    world
-        .fakes
-        .target(&TargetProfile::new(profile))
-        .credentials(&InstallationName::new(name), names.iter().copied());
+    let target = world.fakes.target(&TargetProfile::new(profile));
+    target.credentials(&InstallationName::new(name), names.iter().copied());
+    if profile == "github_release" {
+        target.credentials_given_by(AppliedBy::Ci("github-actions".into()));
+    }
 }
 
 fn credentials(names: &[&str]) -> Vec<CredentialName> {
@@ -113,7 +116,7 @@ fn a_github_release_has_no_key() {
     let [github] = answer.installations.as_slice() else {
         panic!("{answer:?}")
     };
-    assert!(github.in_github_actions());
+    assert_eq!(github.applied_by, in_ci());
     assert_eq!(
         github.credentials,
         Ok(Credentials {
@@ -195,7 +198,6 @@ fn two_keys_are_answered_in_order() {
     let answer = asked(&world).unwrap();
     let production = &answer.installations[0];
     assert_eq!(production.applied_by, kind);
-    assert!(!production.in_github_actions());
     assert_eq!(
         production.credentials,
         Ok(Credentials {
@@ -227,6 +229,40 @@ fn a_target_that_cannot_be_read_is_its_installations_answer_alone() {
     );
 }
 
+// Requirement: The core's code names no GitHub
+
+/// The two rules that the core's comments cite whose names hold the word.
+/// A comment that cites a third fails the test until its name is here.
+const CITED: [&str; 2] = [
+    "timbers-setup-makes-each-installations-github-environment", // <!-- boom: allow environment -->
+    "a-github-release-target-runs-gh-with-a-token-read-at-use",
+];
+
+#[test]
+fn the_core_names_no_github_but_in_a_cited_rules_name() {
+    for (file, text) in [
+        ("place.rs", include_str!("../../src/place.rs")),
+        ("setup.rs", include_str!("../../src/setup.rs")),
+        ("apply.rs", include_str!("../../src/apply.rs")),
+        ("lib.rs", include_str!("../../src/lib.rs")),
+        (
+            "output_settings.rs",
+            include_str!("../../src/output_settings.rs"),
+        ),
+    ] {
+        for (at, line) in text.lines().enumerate() {
+            let left = CITED
+                .iter()
+                .fold(line.to_string(), |left, name| left.replace(name, ""));
+            assert!(
+                !left.to_lowercase().contains("github"),
+                "{file}:{} names GitHub: {line}",
+                at + 1
+            );
+        }
+    }
+}
+
 #[test]
 fn two_names_that_join_alike_are_refused_whatever_runs_them() {
     for (component, name) in [("a-b", "c"), ("A-b", "C")] {
@@ -242,9 +278,11 @@ fn two_names_that_join_alike_are_refused_whatever_runs_them() {
             "installation b-c of a",
             &format!("installation {name} of {component}"),
             "a-b-c",
+            CI_WORDS.shares,
         ] {
             assert!(said.contains(named), "{said} does not name {named}");
         }
+        assert!(!said.contains("GitHub"), "{said}");
         assert!(target.calls().is_empty(), "a target was asked");
     }
 }
@@ -255,4 +293,115 @@ fn one_name_in_two_components_is_two() {
     declare(&world, "site", "live", "nowhere", in_ci());
     declare(&world, "api", "live", "nowhere", in_ci());
     assert_eq!(asked(&world).unwrap().installations.len(), 2);
+}
+
+// Requirement: An installation's keys are those its target and its tools
+// name
+
+/// `integration` told of `site/production` and `site/staging`, by timber's
+/// own code or by `definition`.
+fn told(integration: &str, credential: &str, definition: Option<serde_json::Value>) -> ToolTold {
+    let installation = |name: &str| InstallationId {
+        component: Some(ComponentName::new("site")),
+        name: InstallationName::new(name),
+    };
+    ToolTold {
+        integration: IntegrationName::new(integration),
+        adapter: TargetProfile::new(integration),
+        credential: CredentialName::of(credential).ok(),
+        definition,
+        settings: Default::default(),
+        installations: vec![installation("production"), installation("staging")],
+    }
+}
+
+#[test]
+fn tells_a_tool_with_a_key_that_is_among_the_installations() {
+    let mut world = world_of(&["site"]);
+    declare(&world, "site", "production", "cloudflare", in_ci());
+    names(&mut world, "cloudflare", "production", &["CF_PRODUCTION"]);
+    let program = json!({
+        "program": ["tracker"],
+        "credentials": "value",
+        "credential": "TRACKER_TOKEN",
+    });
+    let tracker = told("tracker", "TRACKER", Some(program));
+    world.fakes.policy.tells_at(&world.head, vec![tracker]);
+    let answer = asked(&world).unwrap();
+    assert_eq!(
+        answer.installations[0].credentials,
+        Ok(Credentials {
+            keys: credentials(&["CF_PRODUCTION", "TRACKER"]),
+            job_token: vec![],
+        })
+    );
+}
+
+#[test]
+fn tells_github_with_a_key_on_a_host_and_with_the_jobs_token_in_a_job() {
+    let mut world = world_of(&["site"]);
+    let kind = Some(AppliedBy::Kind("timber/apply".into()));
+    declare(&world, "site", "production", "cloudflare", kind);
+    declare(&world, "site", "staging", "cloudflare", in_ci());
+    names(&mut world, "cloudflare", "production", &[]);
+    let github = told("github", "DEPLOYS", None);
+    let job = in_ci().unwrap();
+    let tools = &world.fakes.tools;
+    tools.credential_given_by("github", job, "TIMBER_GITHUB_TOKEN");
+    world.fakes.policy.tells_at(&world.head, vec![github]);
+    let answer = asked(&world).unwrap();
+    let named: Vec<_> = answer
+        .installations
+        .iter()
+        .map(|i| (i.joined.as_str(), i.credentials.clone().unwrap()))
+        .collect();
+    let of = |keys: &[&str], job_token: &[&str]| Credentials {
+        keys: credentials(keys),
+        job_token: credentials(job_token),
+    };
+    assert_eq!(
+        named,
+        [
+            ("site-production", of(&["DEPLOYS"], &[])),
+            ("site-staging", of(&[], &["TIMBER_GITHUB_TOKEN"])),
+        ]
+    );
+}
+
+/// A release into Jira and an installation whose deploys Jira is told of
+/// each name their own key, on a host and in a job, where the job's own
+/// token serves neither.
+#[test]
+fn tells_jira_with_a_key_of_each_place_on_a_host_and_in_a_job() {
+    let mut world = world_of(&["cli", "site"]);
+    let kind = Some(AppliedBy::Kind("timber/apply".into()));
+    declare(&world, "cli", "jira", "jira_version", in_ci());
+    declare(&world, "cli", "tracker", "jira_version", kind.clone());
+    declare(&world, "site", "production", "cloudflare", kind);
+    declare(&world, "site", "staging", "cloudflare", in_ci());
+    for release in ["jira", "tracker"] {
+        names(&mut world, "jira_version", release, &["JIRA_VERSIONS"]);
+    }
+    names(&mut world, "cloudflare", "production", &[]);
+    let jira = told("jira", "JIRA_DEPLOYS", None);
+    world.fakes.policy.tells_at(&world.head, vec![jira]);
+    let answer = asked(&world).unwrap();
+    let named: Vec<_> = answer
+        .installations
+        .iter()
+        .map(|i| (i.joined.as_str(), i.credentials.clone().unwrap()))
+        .collect();
+    let of = |key: &str| Credentials {
+        keys: credentials(&[key]),
+        job_token: vec![],
+    };
+    assert_eq!(
+        named,
+        [
+            ("cli-jira", of("JIRA_VERSIONS")),
+            ("cli-tracker", of("JIRA_VERSIONS")),
+            ("site-production", of("JIRA_DEPLOYS")),
+            ("site-staging", of("JIRA_DEPLOYS")),
+        ]
+    );
 }

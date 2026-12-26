@@ -25,7 +25,7 @@ use toml::{Table, Value};
 // which take in this module's own, the compiler cannot settle the
 // attribute of the same name.
 use crate::version::{derive, Derived};
-use crate::{also, declared_judged, At, History, Landed, Tag, Versioned, LOCAL};
+use crate::{also, declared_judged, At, History, Landed, Versioned, LOCAL};
 
 /// What a version's notes were rendered from, as the drive store records it
 /// with each publish (a-versions-notes-are-rendered-by-the-version-rules-tool).
@@ -122,8 +122,8 @@ pub fn render(
     })
 }
 
-/// The commits `tag`'s notes were rendered from, derived again at its
-/// landed revision under the declarations its publish read, those at the
+/// The commits `tag`'s notes were rendered from, derived again at `at`,
+/// its landed revision, under the declarations its publish read, those at the
 /// judging revision its landing names, or its own where it names none
 /// (the-policy-is-read-from-a-landed-revision), as the publish of it
 /// derived them: what a rebuild keeps, and what status renders a channel's
@@ -137,7 +137,7 @@ pub(crate) fn noted(
     history: &History,
     at: &Landed,
     component: &ComponentName,
-    tag: &Tag,
+    tag: &str,
     unknown_keys: &mut Vec<UnknownKey>,
 ) -> SeamResult<Noted> {
     let judging = at.judging();
@@ -164,10 +164,10 @@ pub(crate) fn noted(
         Derived::Versioned(versioned) => Ok(noted_of(&versioned)),
         Derived::Unchanged { .. } => Err(SeamError::unreadable(
             &Source::history(LOCAL),
-            format!("the commits the notes of {} were rendered from", tag.name),
+            format!("the commits the notes of {tag} were rendered from"),
             Some(format!(
                 "no version of {component} is derived at {}",
-                tag.revision
+                at.revision()
             )),
         )),
     }

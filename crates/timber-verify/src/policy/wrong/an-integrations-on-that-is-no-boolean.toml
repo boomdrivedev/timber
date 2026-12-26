@@ -1,0 +1,3 @@
+# An on that is a string.
+[integrations.github]
+on = "no"

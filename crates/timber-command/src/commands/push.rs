@@ -11,7 +11,10 @@
 //! main && timber push origin/main`. `timber push --left` is the push
 //! before a landing, run in the checkout a check job's run left: it
 //! writes the cache entry of each build identity that checkout's run left
-//! with a pass, taking no revision and asking no landing. Each offers,
+//! with a pass, taking no revision and asking no landing. `timber push
+//! <folder>`, an absolute path, is the push that ends a run of the merge
+//! queue: it writes each file of the folder and exits 0 only once each is
+//! held (a-run-ends-with-the-push-of-its-cache-entries). Each offers,
 //! signs and keeps nothing
 //! (only-a-publish-makes-an-artifact-of-a-cache-entry).
 
@@ -20,16 +23,21 @@ use std::path::Path;
 
 use clap::Args;
 use timber_core::cache::Written;
-use timber_core::{push, push_left, LeftAsk, Push, PushAsk, PushedLeft, LOCAL};
+use timber_core::{
+    push, push_folder, push_left, LeftAsk, Push, PushAsk, PushedFolder, PushedLeft, LOCAL,
+};
 use timber_seams::{Branch, BuildId, SeamError, SeamResult, Source};
 
-use crate::{render, Binding};
+use crate::{profiles, render, Binding};
 
 #[derive(Debug, Args)]
 pub struct PushArgs {
     /// The landed revision whose builds are pushed, any name git reads
     /// for a commit; by default the local branch's head. Only the builds
-    /// this working tree's own run left are written.
+    /// this working tree's own run left are written. An absolute path is
+    /// a folder instead, each file of which is a build's archive, named by
+    /// the build's identity: every one is written, and no landing is asked.
+    #[arg(value_name = "REVISION|FOLDER")]
     pub revision: Option<String>,
     /// The branch that landed it.
     #[arg(long, default_value = "main")]
@@ -43,7 +51,27 @@ pub struct PushArgs {
     pub json: bool,
 }
 
+impl PushArgs {
+    /// The folder the push is of; no revision begins as an absolute path.
+    pub fn folder(&self) -> Option<&Path> {
+        let given = self.revision.as_deref().map(Path::new);
+        given.filter(|path| path.is_absolute())
+    }
+}
+
 pub fn run(args: &PushArgs, binding: &SeamResult<Binding>, at: &Path, out: &mut dyn Write) -> i32 {
+    if let Some(folder) = args.folder() {
+        let answer = ask_folder(binding, folder);
+        let _ = if args.json {
+            render::json(out, &answer)
+        } else {
+            text_folder(out, &mut io::stderr(), &answer)
+        };
+        return match &answer {
+            Err(not) => render::code(not),
+            Ok(pushed) => render::worst(pushed.entries.iter().map(|(_, e)| render::exit(e))),
+        };
+    }
     if args.left {
         let answer = ask_left(binding, at);
         let _ = if args.json {
@@ -99,6 +127,14 @@ fn ask_left(binding: &SeamResult<Binding>, at: &Path) -> SeamResult<PushedLeft> 
     push_left(&binding.seams, &ask)
 }
 
+/// The push of the files in `folder`, each named by a build identity of
+/// the bound build profile.
+fn ask_folder(binding: &SeamResult<Binding>, folder: &Path) -> SeamResult<PushedFolder> {
+    let binding = binding.as_ref().map_err(SeamError::clone)?;
+    let store = binding.seams.store.as_ref();
+    push_folder(store, folder, profiles::build::identity_of)
+}
+
 /// The working tree of the repository at `at`, whose run a push writes,
 /// as the build is given it; absent naming it where there is none.
 fn working_tree(history: &timber_core::History, at: &Path) -> SeamResult<String> {
@@ -142,6 +178,30 @@ fn text_left(out: &mut dyn Write, answer: &SeamResult<PushedLeft>) -> io::Result
     lines(out, &pushed.entries)
 }
 
+/// One line per file, and what was not pushed on `err`, whose words the
+/// merge queue gives as the run's outcome.
+fn text_folder(
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+    answer: &SeamResult<PushedFolder>,
+) -> io::Result<()> {
+    let pushed = match answer {
+        Ok(pushed) => pushed,
+        Err(not) => return render::not(err, "", not),
+    };
+    if pushed.entries.is_empty() {
+        writeln!(out, "{} holds no file", pushed.folder)?;
+    }
+    for (build, entry) in &pushed.entries {
+        match entry {
+            Ok(e) if e.held_already => writeln!(out, "{build} held already at {}", e.digest)?,
+            Ok(e) => writeln!(out, "{build} pushed, {}", e.digest)?,
+            Err(not) => render::not(err, &format!("{build}: "), not)?,
+        }
+    }
+    Ok(())
+}
+
 /// One line per build identity: pushed with its digest, held already,
 /// absent, or why not.
 fn lines(out: &mut dyn Write, entries: &[(BuildId, SeamResult<Written>)]) -> io::Result<()> {
@@ -156,4 +216,38 @@ fn lines(out: &mut dyn Write, entries: &[(BuildId, SeamResult<Written>)]) -> io:
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use timber_core::Stored;
+    use timber_seams::{Digest, Seam, Why};
+
+    use super::*;
+
+    /// sluice gives a failed push by what it said on standard error alone.
+    #[test]
+    fn a_file_not_pushed_is_said_on_standard_error_with_the_stores_words() {
+        let said = Some("quota exceeded".into());
+        let refused = SeamError::refused(&Source::new(Seam::Store, "registry"), Why::Said, said);
+        let stored = Stored {
+            digest: Digest::of(b"one"),
+            held_already: false,
+        };
+        let answer = Ok(PushedFolder {
+            folder: "/run/files".into(),
+            entries: vec![
+                (BuildId::new("aa"), Ok(stored)),
+                (BuildId::new("bb"), Err(refused)),
+            ],
+        });
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        text_folder(&mut out, &mut err, &answer).unwrap();
+        let (out, err) = (
+            String::from_utf8(out).unwrap(),
+            String::from_utf8(err).unwrap(),
+        );
+        assert!(out.starts_with("aa pushed, sha256:") && out.lines().count() == 1);
+        assert!(err.starts_with("bb: ") && err.contains("quota exceeded"));
+    }
 }

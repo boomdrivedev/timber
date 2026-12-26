@@ -5,10 +5,11 @@
 //! same table where one is close, and leaves the file without them.
 //!
 //! A name that the writer chooses is never judged: a channel's, an
-//! installation's, a component's, a signer's, a root's, an output's, an
-//! adapter's, and in an adapter's definition a setting's, a variable's and
-//! a role's. Nor is what an installation writes under `target`, which its
-//! adapter reads, nor a value of a form that the table's reader refuses,
+//! installation's, an integration's, a component's, a signer's, a root's, an
+//! output's, an adapter's, and in an adapter's definition a setting's, a
+//! variable's and a role's. Nor is what an installation writes under
+//! `target`, nor a setting of an integration's table or of a release's,
+//! which its adapter reads, nor a value of a form that the table's reader refuses,
 //! nor a table under `[channels]` or `[installations]` that [`tables`]
 //! refuses.
 //!
@@ -45,24 +46,33 @@ impl Keys {
 
     /// Whether timber reads `key` in this table, if only to refuse it.
     pub(super) fn knows(&self, key: &str) -> bool {
-        self.read.contains(&key) || self.refused.contains(&key)
+        self.reads(key) || self.refused.contains(&key)
+    }
+
+    /// Whether `key` is one that timber reads in this table.
+    pub(super) fn reads(&self, key: &str) -> bool {
+        self.read.contains(&key)
     }
 
     /// The key of this table closest to `key` by the edits between them,
     /// at most a third of `key`'s length and one at least; the first in
     /// the list of two as close; and none for a setting not read yet.
-    fn closest(&self, key: &str) -> Option<&'static str> {
+    pub(super) fn closest(&self, key: &str) -> Option<&'static str> {
         if self.not_yet.contains(&key) {
             return None;
         }
-        let most = (key.chars().count() / 3).max(1);
-        self.read
-            .iter()
-            .map(|known| (strsim::osa_distance(key, known), *known))
-            .filter(|(edits, _)| *edits <= most)
-            .min_by_key(|(edits, _)| *edits)
-            .map(|(_, known)| known)
+        closest(key, self.read.iter().copied())
     }
+}
+
+/// The one of `known` closest to `key`, as [`Keys::closest`] judges it.
+pub(super) fn closest<'a>(key: &str, known: impl Iterator<Item = &'a str>) -> Option<&'a str> {
+    let most = (key.chars().count() / 3).max(1);
+    known
+        .map(|known| (strsim::osa_distance(key, known), known))
+        .filter(|(edits, _)| *edits <= most)
+        .min_by_key(|(edits, _)| *edits)
+        .map(|(_, known)| known)
 }
 
 const TOP: Keys = Keys {
@@ -75,6 +85,7 @@ const TOP: Keys = Keys {
         "cache",
         "channels",
         "installations",
+        "integrations",
         "component",
         "outputs",
         "version",
@@ -85,7 +96,7 @@ const TOP: Keys = Keys {
         "secrets",
     ],
     refused: &[TABLE_OF_BEFORE],
-    not_yet: &["integrations"],
+    not_yet: &[],
     also: "",
 };
 
@@ -170,6 +181,26 @@ pub(super) const INSTALLATION: Keys = Keys {
     also: ", and a target's own settings sit in the target's table",
 };
 
+/// An integration's own keys. Each other key of its table is a setting that
+/// its releases take, so the walk judges none of them
+/// ([`integrations`](super::integrations)).
+pub(super) const INTEGRATION: Keys = Keys {
+    read: &[
+        "on",
+        "adapter",
+        "runs",
+        "releases",
+        "deployments",
+        "credential",
+    ],
+    refused: &["credentials"],
+    not_yet: &[],
+    also: "",
+};
+
+/// An integration's `deployments` where it is a table.
+const DEPLOYMENTS: Keys = Keys::of(&["only"]);
+
 const RUNS: Keys = Keys::of(&["ci", "kind", "schedule"]);
 
 const AGENTS: Keys = Keys {
@@ -199,7 +230,7 @@ const WORKFLOW: Keys = Keys::of(&["action"]);
 
 const SECRETS: Keys = Keys::of(&["store", "sign_in"]);
 
-/// The keys an adapter's definition holds, wherever it is written.
+/// The keys that a target's definition holds, wherever it is written.
 pub const DEFINITION_KEYS: [&str; 12] = [
     "settings",
     "credentials",
@@ -224,7 +255,32 @@ pub const DEFINITION_ASKING_KEYS: [&str; 2] = ["terminal", "job"];
 /// The keys a definition's setting holds.
 pub const DEFINITION_SETTING_KEYS: [&str; 2] = ["type", "default"];
 
-const DEFINITION: Keys = Keys::of(&DEFINITION_KEYS);
+/// The key of the policy's definition of an integration's adapter: the
+/// adapter that its releases install.
+pub(super) const RELEASE: &str = "release";
+
+/// The key of the same: what its tool is told of, and by what program.
+pub(super) const TELLS: &str = "tells";
+
+/// The keys that a definition's `tells.deployment` holds.
+pub(super) const TELL_KEYS: [&str; 3] = ["program", "credentials", "credential"];
+
+/// The keys a definition in the policy holds: a target's, and an
+/// integration's `release` and `tells`.
+const ADAPTER_KEYS: [&str; 14] = {
+    let mut all = [RELEASE; 14];
+    all[DEFINITION_KEYS.len()] = TELLS;
+    let mut at = 0;
+    while at < DEFINITION_KEYS.len() {
+        all[at] = DEFINITION_KEYS[at];
+        at += 1;
+    }
+    all
+};
+
+const DEFINITION: Keys = Keys::of(&ADAPTER_KEYS);
+const DEFINITION_TELLS: Keys = Keys::of(&["deployment"]);
+const DEFINITION_TELL: Keys = Keys::of(&TELL_KEYS);
 const DEFINITION_READ: Keys = Keys::of(&DEFINITION_READ_KEYS);
 const DEFINITION_ASKING: Keys = Keys::of(&DEFINITION_ASKING_KEYS);
 const DEFINITION_SETTING: Keys = Keys::of(&DEFINITION_SETTING_KEYS);
@@ -352,11 +408,31 @@ impl Walk {
 
     /// [`Walk::judge`], `kept` found and left where it is.
     fn judge_but(&mut self, at: Option<&str>, keys: &Keys, table: &mut Table, kept: Option<&str>) {
-        let unknown: Vec<String> = table
+        let unknown = table.keys().filter(|key| !keys.knows(key));
+        let unknown = unknown.cloned().collect();
+        self.take(at, keys, table, unknown, kept);
+    }
+
+    /// Each key of `table` that `keys` plans and does not read yet, found
+    /// and taken out, and every other left to the adapter that reads the
+    /// table's settings.
+    fn judge_planned(&mut self, at: &str, keys: &Keys, table: &mut Table) {
+        let planned = table
             .keys()
-            .filter(|key| !keys.knows(key))
-            .cloned()
-            .collect();
+            .filter(|key| keys.not_yet.contains(&key.as_str()));
+        let planned = planned.cloned().collect();
+        self.take(Some(at), keys, table, planned, None);
+    }
+
+    /// `unknown`, keys of `table`, found, and taken out but for `kept`.
+    fn take(
+        &mut self,
+        at: Option<&str>,
+        keys: &Keys,
+        table: &mut Table,
+        unknown: Vec<String>,
+        kept: Option<&str>,
+    ) {
         for key in unknown {
             self.0.push(Unknown {
                 table: at.map(str::to_string),
@@ -429,6 +505,9 @@ impl Walk {
             &components,
             |at, table| self.installation(at, table),
         );
+        each(file, "integrations", |name, table| {
+            self.integration(name, table);
+        });
     }
 
     fn signer(&mut self, at: &str, table: &mut Table) {
@@ -446,6 +525,11 @@ impl Walk {
     /// A table that may name `require`, whose entries are judged too.
     fn requiring(&mut self, at: &str, keys: &Keys, table: &mut Table) {
         self.judge(Some(at), keys, table);
+        self.entries(at, table);
+    }
+
+    /// Each entry of the `require` that the table `at` names.
+    fn entries(&mut self, at: &str, table: &mut Table) {
         if let Some(Value::Array(entries)) = table.get_mut("require") {
             for entry in entries.iter_mut().filter_map(Value::as_table_mut) {
                 self.judge(Some(&format!("{at} require")), &ENTRY, entry);
@@ -454,7 +538,30 @@ impl Walk {
     }
 
     fn installation(&mut self, at: &str, table: &mut Table) {
-        self.requiring(at, &INSTALLATION, table);
+        self.judge(Some(at), &INSTALLATION, table);
+        self.installed(at, table);
+    }
+
+    /// An integration's table: what runs its releases, which deploys its
+    /// tool is told of, and each release's table, held to the tables that it holds as an installation's.
+    fn integration(&mut self, name: &str, table: &mut Table) {
+        within(table, "runs", |runs| {
+            self.judge(Some(&format!("[integrations.{name}.runs]")), &RUNS, runs);
+        });
+        within(table, "deployments", |deployments| {
+            let at = format!("[integrations.{name}.deployments]");
+            self.judge(Some(&at), &DEPLOYMENTS, deployments);
+        });
+        each(table, "releases", |component, release| {
+            let at = format!("[integrations.{name}.releases.{component}]");
+            self.judge_planned(&at, &INSTALLATION, release);
+            self.installed(&at, release);
+        });
+    }
+
+    /// The tables that the installation's table `at` holds.
+    fn installed(&mut self, at: &str, table: &mut Table) {
+        self.entries(at, table);
         let header = at.strip_suffix(']').unwrap_or(at);
         for (key, keys) in [("runs", &RUNS), ("agents", &AGENTS)] {
             within(table, key, |table| {
@@ -480,6 +587,21 @@ impl Walk {
 
     fn definition(&mut self, name: &str, table: &mut Table) {
         self.judge(Some(&format!("[adapters.{name}]")), &DEFINITION, table);
+        // An integration's definition names what runs its releases, and a
+        // target's the runs of its code by their roles.
+        if table.contains_key(RELEASE) {
+            within(table, "runs", |runs| {
+                self.judge(Some(&format!("[adapters.{name}.runs]")), &RUNS, runs);
+            });
+        }
+        within(table, TELLS, |tells| {
+            let at = format!("[adapters.{name}.tells]");
+            self.judge(Some(&at), &DEFINITION_TELLS, tells);
+            within(tells, "deployment", |tell| {
+                let at = format!("[adapters.{name}.tells.deployment]");
+                self.judge(Some(&at), &DEFINITION_TELL, tell);
+            });
+        });
         each(table, "settings", |setting, table| {
             self.judge(
                 Some(&format!("[adapters.{name}.settings.{setting}]")),

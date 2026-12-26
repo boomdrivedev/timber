@@ -16,11 +16,13 @@ use crate::registry;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::rc::Rc;
+use std::time::Duration;
 
 use registry::{Kind, Proxy, RegistryRig, Server, PASSWORD, USER};
 use serde_json::{json, Value};
 use tempfile::TempDir;
 use timber_command::profiles::store::registry::Registry;
+use timber_command::profiles::store::End;
 use timber_conformance::run;
 use timber_conformance::seams::store::{self, BYTES};
 use timber_seams::{
@@ -321,7 +323,9 @@ fn files(dir: &std::path::Path) -> Vec<(std::path::PathBuf, Vec<u8>)> {
 /// the registry's words; through a Docker credential helper the host's
 /// configuration names, asked once and challenged once, every operation
 /// answers, and neither the configuration nor anything beside it holds
-/// the secret (timber-keeps-no-credential).
+/// the secret (timber-keeps-no-credential). A helper that fails, one that
+/// answers nothing and one that holds no credential are told the same
+/// whether or not the read has an end, with none of what a failed one printed.
 fn behind_a_credential_helper(kind: Kind) {
     let server = Server::asking(kind);
     let proxy = Proxy::before(&server);
@@ -359,11 +363,44 @@ fn behind_a_credential_helper(kind: Kind) {
         proxy.port
     );
     fs::write(config.path().join("config.json"), &written).unwrap();
-    std::env::set_var("DOCKER_CONFIG", config.path());
     let mut paths = vec![helpers.path().to_path_buf()];
     paths.extend(std::env::split_paths(&path));
     std::env::set_var("PATH", std::env::join_paths(paths).unwrap());
 
+    for (name, does, said) in [
+        (
+            "fails",
+            "echo out-of-it; echo err-of-it >&2; exit 1",
+            "docker-credential-timber-fails did not exit with 0",
+        ),
+        ("empty", "exit 0", "response malformed"),
+        (
+            "none",
+            "echo credentials not found in native keychain; exit 1",
+            "unauthorized",
+        ),
+    ] {
+        let helper = helpers
+            .path()
+            .join(format!("docker-credential-timber-{name}"));
+        fs::write(&helper, format!("#!/bin/sh\nread -r server\n{does}\n")).unwrap();
+        fs::set_permissions(&helper, fs::Permissions::from_mode(0o755)).unwrap();
+        let config = TempDir::new().unwrap();
+        let every = format!(r#"{{"credsStore":"timber-{name}"}}"#);
+        fs::write(config.path().join("config.json"), every).unwrap();
+        std::env::set_var("DOCKER_CONFIG", config.path());
+        let endless = proxy.store(&repository);
+        let within = proxy
+            .store(&repository)
+            .ending(End::after(Duration::from_secs(60)));
+        let not = endless.put_bytes(BYTES).unwrap_err();
+        assert_eq!(within.put_bytes(BYTES).unwrap_err(), not, "{name}");
+        let words = not.to_string();
+        assert!(words.to_lowercase().contains(said), "{name}: {words}");
+        assert!(!words.contains("-of-it"), "{name}: {words}");
+    }
+
+    std::env::set_var("DOCKER_CONFIG", config.path());
     let store = proxy.store(&repository);
     proxy.passed();
     let answers = (

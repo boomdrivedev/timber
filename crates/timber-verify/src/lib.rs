@@ -35,7 +35,7 @@ pub mod entries;
 // crates/timber-verify/src/events` writes them, here as in Boom's judge so
 // that the store writes and the check reads each event by the one
 // definition (weir-generates-timbers-store-events-into-the-check-of-a-drives-export).
-// cli:schema-generated checks them byte for byte, so neither rustfmt nor a
+// command:test checks them byte for byte, so neither rustfmt nor a
 // person edits them.
 #[rustfmt::skip]
 pub mod events;
