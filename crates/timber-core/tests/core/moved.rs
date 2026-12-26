@@ -282,6 +282,14 @@ fn a_move_carries_the_entries_of_a_pushed_folder() {
         .map(|(name, digest)| (name, MovedEntry::Carried { digest }))
         .collect();
     assert_eq!(carried, want);
+
+    // The move read again: the bound store has each file, so the store left
+    // is not asked.
+    recorded_in(&world, &first());
+    let since = left.calls().len();
+    let again = moved(&world.fakes.seams(), &store()).unwrap().unwrap();
+    assert_eq!(again.counts(), (0, 2));
+    assert_eq!(left.calls().len(), since, "{FIRST} was asked again");
 }
 
 /// The store left holds the file that a pass names under the build's own

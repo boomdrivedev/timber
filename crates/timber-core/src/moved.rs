@@ -107,7 +107,17 @@ pub fn moved(seams: &Seams, to: &Source) -> SeamResult<Option<Moved>> {
     let mut left: Option<Box<dyn Store>> = None;
     let mut entries = Vec::new();
     for (build, files) in named.every_build() {
-        let own = carry(seams, &from, &mut left, &build, None)?;
+        let mut lacks = files.is_empty();
+        for file in &files {
+            lacks |= held(seams, &entry_at(&build, file))? == MovedEntry::NotHeld;
+        }
+        // Where the bound store has every file, the store left has nothing
+        // that a reader needs, so it is not asked for the build's own name.
+        let own = if lacks {
+            carry(seams, &from, &mut left, &build, None)?
+        } else {
+            held(seams, &build)?
+        };
         let at = match &own {
             MovedEntry::Carried { digest } | MovedEntry::HeldAlready { digest } => {
                 Some(digest.clone())
@@ -134,6 +144,15 @@ pub fn moved(seams: &Seams, to: &Source) -> SeamResult<Option<Moved>> {
     }))
 }
 
+/// Whether the bound store holds the cache entry of `build`, and where.
+fn held(seams: &Seams, build: &BuildId) -> SeamResult<MovedEntry> {
+    match seams.store.resolve(&cache_name(build)) {
+        Ok(digest) => Ok(MovedEntry::HeldAlready { digest }),
+        Err(SeamError::Absent(_)) => Ok(MovedEntry::NotHeld),
+        Err(not) => Err(not),
+    }
+}
+
 /// The cache entry of `build` carried from the store `from` names, opened
 /// into `left` the first time an entry the bound store lacks is read. Where
 /// it is the entry of a `file`, a build and a digest, the store left may
@@ -146,10 +165,9 @@ fn carry(
     file: Option<(&BuildId, &Digest)>,
 ) -> SeamResult<MovedEntry> {
     let name = cache_name(build);
-    match seams.store.resolve(&name) {
-        Ok(digest) => return Ok(MovedEntry::HeldAlready { digest }),
-        Err(SeamError::Absent(_)) => {}
-        Err(not) => return Err(not),
+    let there = held(seams, build)?;
+    if there != MovedEntry::NotHeld {
+        return Ok(there);
     }
     let left = match left {
         Some(store) => store,
