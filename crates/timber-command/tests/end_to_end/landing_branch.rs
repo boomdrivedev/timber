@@ -11,7 +11,7 @@ use crate::scratch::{git_fails, Scratch, MAIN};
 use timber_command::profiles::landing::branch::PlainBranch;
 use timber_conformance::seams::landing::{self, LandingRig, Recorded};
 use timber_conformance::{run, Rig};
-use timber_seams::{Branch, IsLanded, Landing, Read, Revision, SeamError};
+use timber_seams::{Branch, Check, IsLanded, LandedResults, Landing, Read, Revision, SeamError};
 
 /// Why the branch landing runs no scenario of a judging revision.
 const NAMES_NONE: &str = "a commit's author writes its message, so none names a judging revision";
@@ -380,6 +380,29 @@ fn each_read_remakes_the_copy_from_the_remotes_listing_and_writes_no_other_ref()
         Err(SeamError::Unreadable(u)) => assert_eq!(u.said, Some(words)),
         other => panic!("a branch the copy does not hold answered {other:?}"),
     }
+}
+
+#[test]
+fn a_commit_that_carries_sluices_line_names_no_result() {
+    let scratch = Scratch::new();
+    let repo = &scratch.repo;
+    repo.write("landed.txt", "landed");
+    let line = format!(
+        "Sluice-Signed-Result: app:build@linux-x64 sha256:{}",
+        "a1".repeat(32)
+    );
+    let landed =
+        Revision::new(repo.commit(&format!("feat: landed\n\nSluice-Submission: 12\n{line}")));
+    let landing = PlainBranch::new(&repo.path, None);
+    assert_eq!(landing.results_of(&landed), Ok(LandedResults::Before));
+    assert!(matches!(
+        landing.read_result(b"any"),
+        Err(SeamError::Absent(_))
+    ));
+    assert!(matches!(
+        landing.again(&main_branch(), &landed, &Check::new("app:build")),
+        Err(SeamError::Absent(_))
+    ));
 }
 
 /// On a plain branch a commit's author writes its message, so sluice's

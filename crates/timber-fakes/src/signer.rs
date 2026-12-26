@@ -188,7 +188,9 @@ impl Signer for FakeSigner {
                     .signatures
                     .iter()
                     .find(|held| {
-                        named.id == held.signer
+                        // A signature that names no signer is told by its
+                        // bytes alone, as every real profile tells one.
+                        (named.id == held.signer || held.signer.as_str().is_empty())
                             && s.members
                                 .get(&named.id)
                                 .is_none_or(|(_, root)| named.root.as_ref() == Some(root))

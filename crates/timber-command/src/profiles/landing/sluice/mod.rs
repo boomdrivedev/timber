@@ -89,8 +89,8 @@ use std::ffi::OsStr;
 use std::path::PathBuf;
 
 use timber_seams::{
-    Branch, Envelope, IsLanded, Landing, Newest, Read, Revision, Seam, SeamError, SeamResult,
-    Source, Verdict, Verdicts,
+    Branch, Check, Envelope, IsLanded, LandedResults, Landing, Newest, Read, Revision, Seam,
+    SeamError, SeamResult, SignedResult, Source, Verdict, Verdicts,
 };
 
 use super::copy::{Refs, HEADS};
@@ -336,6 +336,18 @@ impl Landing for Sluice {
     /// remote does not answer, each as last answered from it.
     fn newest(&self) -> SeamResult<Newest> {
         self.each_newest()
+    }
+
+    fn results_of(&self, _: &Revision) -> SeamResult<LandedResults> {
+        Err(SeamError::absent(self.source(), "signed results"))
+    }
+
+    fn read_result(&self, _: &[u8]) -> SeamResult<SignedResult> {
+        Err(SeamError::absent(self.source(), "signed results"))
+    }
+
+    fn again(&self, _: &Branch, _: &Revision, _: &Check) -> SeamResult<String> {
+        Err(SeamError::absent(self.source(), "signed results"))
     }
 }
 

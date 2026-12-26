@@ -218,11 +218,11 @@ use std::path::{Path, PathBuf};
 use serde::de::DeserializeOwned;
 use timber_core::{History, RepositoryName};
 use timber_seams::{
-    Adapters, Branch, BuildId, Chain, ChannelId, CredentialName, Digest, DriveStore, Ecosystem,
-    EcosystemName, Envelope, Given, Held, Installation, IsLanded, Landing, Manifest, Name,
-    NamedSigner, Newest, Pushed, Put, Revision, RootLeft, Roots, Seam, SeamError, SeamResult,
-    Seams, SignerId, Source, Store, Stores, Target, TargetProfile, Upstream, Verdicts, Version,
-    Why,
+    Adapters, Branch, BuildId, Chain, ChannelId, Check, CredentialName, Digest, DriveStore,
+    Ecosystem, EcosystemName, Envelope, Given, Held, Installation, IsLanded, LandedResults,
+    Landing, Manifest, Name, NamedSigner, Newest, Pushed, Put, Revision, RootLeft, Roots, Seam,
+    SeamError, SeamResult, Seams, SignedResult, SignerId, Source, Store, Stores, Target,
+    TargetProfile, Upstream, Verdicts, Version, Why,
 };
 
 use crate::credentials::job;
@@ -889,6 +889,18 @@ impl Landing for NoLanding {
         Err(NoLanding::absent())
     }
     fn newest(&self) -> SeamResult<Newest> {
+        Err(NoLanding::absent())
+    }
+
+    fn results_of(&self, _: &Revision) -> SeamResult<LandedResults> {
+        Err(NoLanding::absent())
+    }
+
+    fn read_result(&self, _: &[u8]) -> SeamResult<SignedResult> {
+        Err(NoLanding::absent())
+    }
+
+    fn again(&self, _: &Branch, _: &Revision, _: &Check) -> SeamResult<String> {
         Err(NoLanding::absent())
     }
 }

@@ -65,7 +65,10 @@ pub trait Store {
     /// `name` moved to `to` from `expected`, the digest it is expected
     /// to be at, or from nothing, which makes it; refused
     /// [`Why::NameAt`](crate::Why::NameAt) naming where it is otherwise,
-    /// and the name does not move.
+    /// and the name does not move. A name under `cache/` made again at the
+    /// digest it is at, with that digest expected, stays there and takes the
+    /// moment of this make as its push moment, so its keeping time starts
+    /// again; no other name of the store changes.
     fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> SeamResult<()>;
 
     /// The digest `name` names; absent when it names nothing.
@@ -86,7 +89,9 @@ pub trait Store {
 
     /// Every cache entry the store holds for the repository and the build
     /// profile it is bound for, each by its build identity, in no order
-    /// the core relies on; an entry the store cannot read answered on its
+    /// the core relies on. A signed result, whose
+    /// [`result_name`](crate::result_name) bears no build identity, is none
+    /// of them and is not listed. An entry the store cannot read is answered on its
     /// own; the empty list where it holds none, and unreadable only where
     /// the listing cannot be read
     /// (absent-refused-and-unreadable-are-three-answers,
@@ -125,4 +130,19 @@ pub trait Stores {
     /// another repository is read where that one put it
     /// (each-version-carries-the-path-of-what-caused-it).
     fn open_for(&self, store: &Source, repository: &RepositoryName) -> SeamResult<Box<dyn Store>>;
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{result_name, Digest, Name};
+
+    #[test]
+    fn a_signed_results_name_holds_its_whole_digest() {
+        let hex = "a".repeat(64);
+        let digest = Digest::parse(&format!("sha256:{hex}")).unwrap();
+        assert_eq!(
+            result_name(&digest),
+            Name::new(format!("cache/runs/sha256-{hex}"))
+        );
+    }
 }
