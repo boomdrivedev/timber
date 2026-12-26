@@ -65,6 +65,7 @@ pub mod declarations;
 pub mod digest;
 pub mod drive_store;
 pub mod error;
+pub mod issue;
 pub mod kept;
 pub mod landing;
 pub mod merge;
@@ -77,6 +78,7 @@ pub mod shared;
 pub mod signer;
 pub mod store;
 pub mod target;
+pub mod tool;
 
 pub use artifact::*;
 pub use bind::*;
@@ -88,6 +90,7 @@ pub use declarations::*;
 pub use digest::*;
 pub use drive_store::*;
 pub use error::*;
+pub use issue::*;
 pub use kept::*;
 pub use landing::*;
 pub use merge::*;
@@ -99,6 +102,7 @@ pub use shared::*;
 pub use signer::*;
 pub use store::*;
 pub use target::*;
+pub use tool::*;
 
 /// A value written in its machine-readable form and read back is the same
 /// value.

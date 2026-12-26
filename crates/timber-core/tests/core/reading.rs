@@ -174,6 +174,7 @@ fn each_part_is_asked_once_and_each_channel_followed_once() {
         PolicyOp::Installations,
         PolicyOp::WorkflowAction,
         PolicyOp::Secrets,
+        PolicyOp::ToolsTold,
     ] {
         assert_eq!(calls.iter().filter(|c| c.op == op).count(), 1, "{op:?}");
     }
@@ -408,7 +409,8 @@ fn a_reading_carries_the_declarations_and_the_target_it_asked() {
 
 /// `github`, a GitHub release that `by` runs, and `live` of the target
 /// `fake`, which nothing runs, each naming one credential, which
-/// `github-actions` gives where it runs the installation.
+/// `github-actions` gives where it runs the installation. The target reads
+/// `credential` too, which a release in a job is given.
 fn a_release_and_a_site(by: AppliedBy) -> Judging {
     let release = DeclaredInstallation {
         applied_by: Some(by),
@@ -418,6 +420,7 @@ fn a_release_and_a_site(by: AppliedBy) -> Judging {
         release,
         installation("live", "stable", fake(json!({ "at": "live" }))),
     ]);
+    judging.target.reads(["at", "credential"]);
     for name in ["github", "live"] {
         judging
             .target

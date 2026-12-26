@@ -262,14 +262,15 @@ to apply nothing.
 - **WHEN** `beta`'s chain holds one claim, moving it from nothing to `i1`, its signer counts and every claim the policy requires is held
 - **THEN** the target is handed `i1`
 
-### Requirement: Apply moves no channel and tells nothing after its report
+### Requirement: Apply moves no channel and starts nothing after its report
 
-Apply SHALL move no channel, and SHALL tell nothing and start nothing
-after it signs its report: a channel an `after` makes SHALL move only
-at the policy's move, `timber follow`
-(`an-after-channel-moves-only-to-what-every-environment-last-reported`,
-`the-core-starts-nothing-after-an-offer-or-a-landing`). Apply's answer
-SHALL carry no `after` member.
+Apply SHALL move no channel. After it signs its report it SHALL start
+nothing and tell no channel: it tells the tools that are on that the deploy
+succeeded (`deploy-telling`), and ends. A channel an `after` makes SHALL move
+only at the policy's move, `timber follow`
+(`an-after-channel-moves-only-to-what-every-environment-last-reported`, <!-- boom: allow environment -->
+`the-core-starts-nothing-after-an-offer-or-a-landing`). Its answer SHALL
+carry no `after` member.
 
 #### Scenario: A report that a channel comes after
 
@@ -793,6 +794,23 @@ An apply SHALL ask the version at its channel's head no claim that
 
 - **WHEN** `stable` moved to `0.2.0`, and the branch then lands a revision whose `[acceptance]` adds a verdict `0.2.0` lacks
 - **THEN** an apply of an installation on `stable` hands the target `0.2.0`
+
+### Requirement: The version that an apply hands over carries its issues
+
+The verified version that an apply hands its target and each tool SHALL carry
+the version's issues (`version-issues`), or the answer given in their place
+where its commits cannot be read. That answer SHALL stop no apply by itself. A
+publish, a promotion and a follow SHALL read no issue.
+
+#### Scenario: Issues handed over
+
+- **WHEN** an apply hands over `1.2.0`, whose commits name `SHOP-142`
+- **THEN** the target and each tool are handed the version with `SHOP-142`
+
+#### Scenario: A commit that the history lacks
+
+- **WHEN** the history lacks a commit of `1.2.0`
+- **THEN** the target is handed the version with that unread answer, and is asked to apply it
 
 ### Requirement: The refusal of a key's place is held word for word
 

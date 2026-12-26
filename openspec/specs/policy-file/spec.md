@@ -1176,12 +1176,18 @@ a target's own settings sit in the target's table and nowhere else
 
 An installation SHALL be declared as `[installations.<name>]` where no
 component is declared and `[installations.<component>.<name>]` where
-components are (C.10).
+components are (C.10), or by an integration's release table
+(`integrations`).
 
 #### Scenario: An installation of one of two components
 
 - **WHEN** the file declares `lib` and `web`, and `[installations.web.site]` names `channel = "stable"`
 - **THEN** `site` is an installation of `web`, following `stable` of `web`
+
+#### Scenario: An installation that a release table declares
+
+- **WHEN** the file declares `cli`, and `[integrations.github.releases.cli]` names `channel = "stable"`
+- **THEN** `github` is an installation of `cli`, following `stable` of `cli`
 
 ### Requirement: The repository defines the adapters its installations name under `[adapters.<name>]`
 
@@ -1189,7 +1195,8 @@ The profile SHALL read `[adapters]` as a table of tables, each an
 adapter's definition, and SHALL carry with an installation's target the
 definition of the adapter it names, as written, where the file writes
 one, and none where it does not. Of a definition it SHALL judge the names
-of the keys alone (`timber-meets-each-system-through-an-adapter`).
+of the keys alone, and of one that names `release` its form too
+(`timber-meets-each-system-through-an-adapter`).
 
 #### Scenario: An installation whose adapter the repository defines
 
@@ -2373,7 +2380,8 @@ the top level, each signer's, each root's, `[acceptance]`, `[layout]`,
 `[upstream]`, each entry of a `require`, `[cache]`, each channel's, each
 installation's with its `runs` and its `agents`, each `[[component]]`, each
 projection's, `[version]`, `[build]`, each build output's, each adapter
-definition's, `[workflow]` and `[secrets]`.
+definition's, `[workflow]` and `[secrets]`. An integration's table and a
+release's SHALL be held to theirs as `integrations` says.
 
 #### Scenario: A misspelled key in each table
 
@@ -2390,13 +2398,19 @@ definition's, `[workflow]` and `[secrets]`.
 - **WHEN** `[adapters.fly]` holds `setings`, and no installation names `fly`
 - **THEN** the answer names `[adapters.fly]`, `setings` and `settings`
 
+#### Scenario: A key of what runs a release
+
+- **WHEN** `[integrations.github.releases.cli]` names `runs = { cii = "github-actions" }`
+- **THEN** the answer names that table's `runs`, `cii` and `ci`
+
 ### Requirement: A name that the writer chooses is never an unknown key
 
 A name that the writer chooses SHALL NOT be judged: a channel's, an
-installation's, a component's, a signer's, a root's, an output's, an
+installation's, an integration's, a component's, a signer's, a root's, an output's, an
 adapter's, and in an adapter's definition a setting's, a variable's and a
-program's. What an installation writes under `target.<adapter>` SHALL be
-left to the adapter that reads it.
+program's. What an installation writes under `target.<adapter>`, and
+each setting of a release's or an integration's table, SHALL be left to the
+adapter that reads it.
 
 #### Scenario: A channel of the writer's own
 
@@ -2431,16 +2445,15 @@ timber reads only to refuse SHALL never be named as one to write.
 
 ### Requirement: A setting that timber does not read yet says so
 
-`[integrations]`, and `approvals` in a channel's, an
-installation's or an `agents` table SHALL be refused as unknown keys, in
-words that say that this timber does not know the setting yet, and to
-remove it until the timber that runs reads it. No closest key SHALL be
-named for one.
+`approvals` in a channel's, an installation's, a release's or an `agents`
+table SHALL be refused as an unknown key, in words that say that this timber
+does not know the setting yet, and to remove it until the timber that runs
+reads it. No closest key SHALL be named for it.
 
 #### Scenario: Integrations
 
-- **WHEN** the file holds `[integrations.linear]`
-- **THEN** the answer names `[integrations]` and says that this timber does not know it yet
+- **WHEN** `[integrations.github.releases.cli]` names `approvals = 2`
+- **THEN** the answer names `[integrations.github.releases.cli]` and `approvals`, and says that this timber does not know it yet
 
 #### Scenario: A number of approvals
 
@@ -2498,3 +2511,27 @@ letting a member claim a promotion
 
 - **WHEN** the first revision that lists a member also holds an unknown key, and a later revision removes that key
 - **THEN** the first policy is that first revision
+
+### Requirement: A GitHub release's `assets` is read as `files`
+
+Where an `[installations]` table names `target.github_release` with
+`assets`, and the file defines no `[adapters.github_release]`, the profile
+SHALL carry the setting as `files`, its value as written, at each revision.
+A table that names both SHALL make the file unreadable naming the table,
+`assets` and `files`. `assets` in an integration's release table SHALL be
+carried as written, and so refused by the adapter.
+
+#### Scenario: A release named the old way
+
+- **WHEN** `[installations.cli.github]` names `target.github_release = { credential = "CLI_RELEASES", assets = ["cli.tar.gz"] }`
+- **THEN** the installation's target is `github_release` with `credential = "CLI_RELEASES"` and `files = ["cli.tar.gz"]`
+
+#### Scenario: Both names
+
+- **WHEN** a `target.github_release` names `assets` and `files`
+- **THEN** the policy is unreadable naming the installation's table, `assets` and `files`
+
+#### Scenario: The old name in a release table
+
+- **WHEN** `[integrations.github.releases.cli]` names `assets = ["cli.tar.gz"]`
+- **THEN** `timber check` is refused naming `cli/github`, `assets` and `files`

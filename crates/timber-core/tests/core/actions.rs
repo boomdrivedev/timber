@@ -10,8 +10,8 @@ use timber_core::{installations_in_ci, InstallationRun, Targets};
 use timber_fakes::{FakeTarget, CI_WORDS};
 use timber_seams::{
     AgentRules, AppliedBy, ChannelId, ChannelName, ComponentName, CredentialName,
-    DeclaredInstallation, InstallationName, Seam, SeamError, SeamResult, TargetProfile,
-    TargetTable, Why,
+    DeclaredInstallation, InstallationId, InstallationName, IntegrationName, Seam, SeamError,
+    SeamResult, Seams, TargetProfile, TargetTable, ToolTold, Why,
 };
 
 use crate::world::World;
@@ -23,7 +23,18 @@ const NIX_CACHE: &str = "nix_cache";
 fn asked(world: &World) -> SeamResult<Vec<InstallationRun>> {
     let seams = world.fakes.seams();
     let declared = seams.policy.workflow()?.installations;
-    installations_in_ci(declared, Targets::bound_in(&seams), &seams.ci)
+    given(&seams, declared, &[])
+}
+
+/// The installations that the core gives of `declared`, with `told` told of
+/// their deploys, over `seams`.
+fn given(
+    seams: &Seams,
+    declared: Vec<DeclaredInstallation>,
+    told: &[ToolTold],
+) -> SeamResult<Vec<InstallationRun>> {
+    let targets = Targets::bound_in(seams);
+    installations_in_ci(declared, told, targets, seams.tools.as_ref(), &seams.ci)
 }
 
 /// `installation` declared in `world`'s checkout, beside what it declares.
@@ -138,7 +149,7 @@ fn installations_in_ci_name_what_runs_each() {
         installation(Some("api"), "preview", "cloudflare", json!({}), in_ci()),
     ];
     let seams = world.fakes.seams();
-    let given = installations_in_ci(declared, Targets::bound_in(&seams), &seams.ci).unwrap();
+    let given = given(&seams, declared, &[]).unwrap();
     let named: Vec<(Option<&str>, &str, &AppliedBy)> = given
         .iter()
         .map(|run| {
@@ -176,6 +187,7 @@ fn actions_an_installations_keys() {
             applied_by: in_ci().unwrap(),
             credentials: vec![CredentialName::of("CACHIX_BOOMDRIVE").unwrap()],
             job_token: vec![],
+            tools_token: vec![],
         }]
     );
 }
@@ -226,6 +238,7 @@ fn actions_two_installations_each_its_credentials() {
                     CredentialName::of("CF_PRODUCTION").unwrap(),
                 ],
                 job_token: vec![],
+                tools_token: vec![],
             },
             InstallationRun {
                 component: Some(ComponentName::new("site")),
@@ -233,6 +246,7 @@ fn actions_two_installations_each_its_credentials() {
                 applied_by: in_ci().unwrap(),
                 credentials: vec![CredentialName::of("CF_PRODUCTION").unwrap()],
                 job_token: vec![],
+                tools_token: vec![],
             },
         ]
     );
@@ -282,8 +296,45 @@ fn actions_a_releases_credential_is_the_jobs_token() {
             applied_by: in_ci().unwrap(),
             credentials: vec![],
             job_token: vec![CredentialName::of("TIMBER_RELEASES").unwrap()],
+            tools_token: vec![],
         }]
     );
+}
+
+/// What the run gives to the target stands apart from what it gives to a tool
+/// that is told, though both are one name, and a tool that it gives nothing
+/// has its own key. The target is asked once for its settings.
+#[test]
+fn actions_what_a_run_gives_the_target_and_the_tools_is_apart() {
+    let mut world = World::new();
+    let target = world.fakes.target(&TargetProfile::new("cloudflare"));
+    target.names_credential_in("credential");
+    target.fills(in_ci().unwrap(), "credential", "RUN_TOKEN");
+    target.credentials_given_by(in_ci().unwrap());
+    let tools = &world.fakes.tools;
+    tools.credential_given_by("shown", in_ci().unwrap(), "RUN_TOKEN");
+    let declared = installation(Some("site"), "live", "cloudflare", json!({}), in_ci());
+    let told = ["shown", "tracker"].map(|name| ToolTold {
+        integration: IntegrationName::new(name),
+        adapter: TargetProfile::new(name),
+        credential: CredentialName::of("TRACKER").ok(),
+        definition: None,
+        settings: Default::default(),
+        installations: vec![InstallationId::of(&declared.channel, &declared.name)],
+    });
+    let seams = world.fakes.seams();
+    let names = |name: &str| vec![CredentialName::of(name).unwrap()];
+    let run = given(&seams, vec![declared.clone()], &told)
+        .unwrap()
+        .remove(0);
+    assert_eq!(run.credentials, names("TRACKER"));
+    assert_eq!(run.job_token, names("RUN_TOKEN"));
+    assert_eq!(run.tools_token, names("RUN_TOKEN"));
+    assert_eq!(target.asked_settings(), [(json!({}), in_ci())]);
+
+    tools.knows_no("shown", "nothing defines shown");
+    let not = given(&seams, vec![declared], &told).unwrap_err();
+    assert!(not.to_string().contains("nothing defines shown"), "{not}");
 }
 
 // Requirement: Two installations applied in CI of one name are refused

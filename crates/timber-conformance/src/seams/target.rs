@@ -131,6 +131,12 @@ pub fn scenarios() -> Vec<Scenario<dyn TargetRig>> {
             cites: &[45],
             run: who_gives_the_credentials,
         },
+        Scenario {
+            name: "the settings that the target is handed",
+            plays: None,
+            cites: &[45],
+            run: the_settings_that_the_target_is_handed,
+        },
     ]
 }
 
@@ -351,6 +357,32 @@ fn the_settings_that_name_outputs(rig: &dyn TargetRig) {
             assert!(u.what.contains(&key), "outputs did not name {key}: {u:?}");
         }
         other => panic!("outputs of a table holding {key} answered {other:?}, not unreadable"),
+    }
+}
+
+/// A table is given back as written where nothing runs its installation and
+/// where a kind or a schedule does; and where a CI service does, each key that
+/// is written is there as written.
+fn the_settings_that_the_target_is_handed(rig: &dyn TargetRig) {
+    let service = rig.credentials_given_by();
+    let name = service.unwrap_or_else(|| "builds".into());
+    let written = rig.installation(None).settings;
+    for table in [written, serde_json::json!({})] {
+        let handed = |runs: Option<AppliedBy>| {
+            let handed = rig.target().settings_handed(&table, runs.as_ref());
+            ok(handed, "settings_handed")
+        };
+        for runs in [
+            None,
+            Some(AppliedBy::Kind(name.clone())),
+            Some(AppliedBy::Schedule(name.clone())),
+        ] {
+            assert_eq!(handed(runs.clone()), table, "run by {runs:?}");
+        }
+        let in_ci = handed(Some(AppliedBy::Ci(name.clone())));
+        for (key, value) in table.as_object().into_iter().flatten() {
+            assert_eq!(in_ci.get(key), Some(value), "{key} is not as written");
+        }
     }
 }
 

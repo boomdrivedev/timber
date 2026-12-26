@@ -18,7 +18,9 @@ use timber_core::{
     Ask, CheckoutAsk, History, InForceAsk, Layouts, LeftAsk, PromoteAsk, PushAsk, Reported,
     RepositoryName, To,
 };
-use timber_fakes::{FakeSharedHistory, FakeTarget, Fakes, Fault, PolicyOp, StoreOp, Times};
+use timber_fakes::{
+    FakeSharedHistory, FakeTarget, Fakes, Fault, PolicyOp, StoreOp, TargetOp, Times,
+};
 use timber_seams::{
     AgentRules, AppliedBy, Approvers, Artifact, ArtifactMeta, AskedOf, Audience, Branch, BuildId,
     ChannelId, ChannelName, Check, Claim, ClaimKind, ComponentName, DeclaredChannel,
@@ -4923,13 +4925,13 @@ fn init_actions_a_file_with_a_step_of_its_own() {
 fn init_actions_a_target_that_cannot_read_its_settings() {
     let mut host = Host::new();
     let target = host.fakes.target(&TargetProfile::new("github_release"));
-    target.reads(["credential", "assets"]);
+    target.reads(["credential", "files"]);
     in_checkout(
         &host,
         in_ci(
             "github",
             "github_release",
-            json!({ "credential": "GH_RELEASE", "assets": [], "token": "ghp_abc" }),
+            json!({ "credential": "GH_RELEASE", "files": [], "token": "ghp_abc" }),
         ),
     );
     let (code, printed) = host.run(&["init", "actions"]);
@@ -5132,4 +5134,100 @@ pub(super) fn over_an_unreadable_policy(args: &[&str]) -> (i32, String) {
         Times::UntilHealed,
     );
     host.run(args)
+}
+
+// Requirement: A release's table is an installation of its component
+
+/// The policy file of `cli`, whose release `github` makes from `beta`.
+const RELEASED: &str = "\
+[[component]]
+name = \"cli\"
+outputs = [\"site\"]
+paths = [\"site/**\"]
+prefix = \"cli-v\"
+projections = { site = \"file\" }
+
+[signers.host]
+workflow = \"https://github.com/acme/cli/.github/workflows/timber.yml\"
+kinds = [\"provenance\", \"promotion\", \"report\"]
+
+[acceptance]
+require = []
+
+[integrations.github.releases.cli]
+channel = \"beta\"
+files = [\"site\"]
+";
+
+/// `args` over `host`'s fakes, the policy read from the file at the landed
+/// head: the answer's document, its exit 0.
+fn over_the_file(host: &Host, args: &[&str]) -> Value {
+    let mut binding = host.binding();
+    binding.seams.policy = Box::new(crate::profiles::policy::file::PolicyFile::new(&host.repo));
+    let (code, printed) = run_over(host, binding, args);
+    assert_eq!(code, 0, "{args:?}: {printed}");
+    serde_json::from_str(&printed).unwrap()
+}
+
+/// `cli` 0.1.0 published, and `beta` moved to it, over the policy file
+/// [`RELEASED`]; and the target that makes GitHub's releases, which finds the
+/// job's token.
+fn released(host: &mut Host) -> FakeTarget {
+    fs::write(host.repo.join(".config/timber.toml"), RELEASED).unwrap();
+    host.head = host.commit_all("feat: the site is released");
+    host.fakes = fakes_at(&host.head);
+    host.fakes.projection(&Ecosystem::new("file"));
+    let target = host.fakes.target(&TargetProfile::new("github_release"));
+    target.names_credential_in("credential");
+    let job = timber_seams::AppliedBy::Ci("github-actions".into());
+    target.fills(job.clone(), "credential", "TIMBER_GITHUB_TOKEN");
+    target.credentials_given_by(job);
+    target.names_outputs("files", false);
+    target.at(CONVERGED);
+    host.fakes.credentials.holds(
+        &timber_seams::CredentialName::of("TIMBER_GITHUB_TOKEN").unwrap(),
+        "the-jobs-token",
+        "hmac-sha256:none",
+    );
+    in_mains_job(host);
+    over_the_file(host, &["publish", "HEAD", "--json"]);
+    over_the_file(host, &["follow", "0.1.0", "--component", "cli", "--json"]);
+    target
+}
+
+/// `timber status` lists a release as it lists an installation, with what
+/// runs it.
+#[test]
+fn integration_release_is_listed_by_status_with_what_runs_it() {
+    let mut host = Host::new();
+    released(&mut host);
+    let status = over_the_file(&host, &["status", "--json"]);
+    let listed = &status["value"]["installations"]["value"]["installations"];
+    assert_eq!(listed.as_array().map(Vec::len), Some(1), "{status}");
+    let github = &listed[0];
+    assert_eq!(github["installation"], "github", "{status}");
+    assert_eq!(github["component"], "cli", "{status}");
+    assert_eq!(
+        github["applied_by"],
+        json!({ "ci": "github-actions" }),
+        "{status}"
+    );
+}
+
+/// `timber apply` applies it and signs its report, and a second one asks the
+/// target again what it runs.
+#[test]
+fn integration_release_is_applied_and_asked_again() {
+    let mut host = Host::new();
+    let target = released(&mut host);
+    let asked = |op| target.calls().iter().filter(|c| c.op == op).count();
+    let apply = ["apply", "github", "--component", "cli", "--json"];
+    let first = over_the_file(&host, &apply);
+    assert_eq!(first["value"]["applied"], true, "{first}");
+    assert_eq!(first["value"]["report"]["answer"], "ok", "{first}");
+    let current = asked(TargetOp::Current);
+    let again = over_the_file(&host, &apply);
+    assert_eq!(again["value"]["applied"], false, "{again}");
+    assert!(asked(TargetOp::Current) > current, "it was not asked again");
+    assert_eq!(asked(TargetOp::Apply), 1);
 }

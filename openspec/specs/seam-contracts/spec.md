@@ -2148,7 +2148,7 @@ where it cannot read its settings (`timber-keeps-no-credential`).
 
 #### Scenario: The GitHub release target's credential
 
-- **WHEN** the GitHub release target is asked the credentials of an installation whose table names `credential = "GH_RELEASE"` and `assets = []`
+- **WHEN** the GitHub release target is asked the credentials of an installation whose table names `credential = "GH_RELEASE"` and `files = []`
 - **THEN** it answers `GH_RELEASE`, and no store is read
 
 #### Scenario: An adapter's credentials
@@ -2163,7 +2163,7 @@ where it cannot read its settings (`timber-keeps-no-credential`).
 
 #### Scenario: A key the target does not read
 
-- **WHEN** the GitHub release target is asked the credentials of an installation whose table names `token = "ghp_abc"` beside its two keys
+- **WHEN** the GitHub release target is asked the credentials of an installation whose table names `token = "ghp_abc"` beside `credential` and `files`
 - **THEN** it answers unreadable naming `token`, and its words hold no `ghp_abc`
 
 #### Scenario: A cache on Cachix
@@ -2328,7 +2328,7 @@ record before it, or none for the repository's first
 
 The policy SHALL answer, for the checkout and not for a revision, what
 it declares for `.github/workflows/timber.yml`: its channel patterns, its
-installations, the commit of `boomdrivedev/timber-action` it names while
+installations, the tools told of each deploy, the commit of `boomdrivedev/timber-action` it names while
 timber's release is stuck, and its `[secrets]`, each none where it names
 none. The answer SHALL carry no signer, claim or gate
 (`the-policy-is-read-from-a-landed-revision`,
@@ -2347,7 +2347,7 @@ none. The answer SHALL carry no signer, claim or gate
 #### Scenario: A checkout with no policy
 
 - **WHEN** the checkout holds no policy, and the workflow's policy is asked
-- **THEN** the answer carries no pattern, no installation, no commit and no store, and is not absent
+- **THEN** the answer carries no pattern, no installation, no tool, no commit and no store, and is not absent
 
 ### Requirement: A signer's listing carries the installations its reports count for
 
@@ -2392,8 +2392,8 @@ its settings.
 
 #### Scenario: The files of a GitHub release
 
-- **WHEN** the GitHub release target is asked of an installation whose table names the files `app-arm64.tar.gz` and `app-x64.tar.gz` to attach
-- **THEN** it answers that one setting, required, with both outputs, and `gh` is not run
+- **WHEN** the GitHub release target is asked of an installation whose table names `files = ["app-arm64.tar.gz", "app-x64.tar.gz"]`
+- **THEN** it answers `files`, not required, with both outputs, and `gh` is not run
 
 #### Scenario: Dash0's dashboards
 
@@ -2659,6 +2659,101 @@ has it, put-copy SHALL refuse naming both digests, with nothing written.
 - **WHEN** a manifest is put as a copy at the digest of other bytes
 - **THEN** it is refused naming that digest and the one the store would write, and a read of either is absent
 
+### Requirement: The policy answers the tools told of each deploy
+
+The policy SHALL answer, for a revision, each integration that is on and is
+told of deploys: its name, its adapter, the name of its credential where it
+has one, the repository's own definition of the tell where there is one, and
+the installations it is told of, each by component and name. The answer
+SHALL be ordered by the integration's name
+(`the-policy-is-read-from-a-landed-revision`).
+
+#### Scenario: Two tools
+
+- **WHEN** the policy at a revision turns on `tracker` for `site/production` and `github` for each installation
+- **THEN** the answer is `github` with each installation that is no release, and then `tracker` with `site/production`
+
+#### Scenario: No tool
+
+- **WHEN** the policy at a revision names no `deployments`
+- **THEN** the answer is an empty list
+
+### Requirement: The binding tells a tool of a deploy
+
+The binding SHALL hold one maker of tellings, which the core hands a tool, a
+deploy and the reading of the tool's key, and which tells that tool one state
+at a time. The maker SHALL ask for the key only for a tool that it tells.
+The deploy SHALL name the installation, its channel, its address where it
+has one, and the verified version. The core SHALL tell a tool in no other
+way, and SHALL hand the same maker what a tool never took
+(`each-seam-is-reached-through-one-interface`).
+
+#### Scenario: A tool handed a deploy
+
+- **WHEN** an apply deploys to an installation that two tools are told of
+- **THEN** each tool's telling is handed the same deploy and its own key alone
+
+#### Scenario: A tool that the maker tells nothing of a deploy
+
+- **WHEN** the maker tells a tool nothing of the deploy, whatever its key
+- **THEN** the maker answers why, and the tool's key is not read
+
+### Requirement: A tool that is told carries its settings
+
+The policy's answer of a tool that is told of deploys SHALL carry the settings
+that its tell takes, as the revision's file writes them, and no other key of
+the integration's table
+(`the-policy-is-read-from-a-landed-revision`).
+
+#### Scenario: Jira's site
+
+- **WHEN** `[integrations.jira]` at a revision names `site` and `deployments = true`
+- **THEN** the answer for that revision holds `jira` with `site`, whatever a later revision names
+
+#### Scenario: A tool with no settings
+
+- **WHEN** the policy turns on `github` for deploys
+- **THEN** its answer holds no settings, and is written as it was before
+
+### Requirement: A deploy carries its move's number
+
+The deploy that the core hands a tool SHALL carry the number of its move in
+the channel's chain, the first being 1. A later move SHALL have a greater
+number, and an apply of the same move again the same one.
+
+#### Scenario: Two moves
+
+- **WHEN** a channel's chain holds three moves, and an apply deploys the third twice
+- **THEN** each tool is handed the number 3 both times
+
+### Requirement: A target's report may hold a note
+
+A target's report MAY hold a note, a line in timber's words that says what the
+target did not do. The core SHALL answer it with the report and SHALL decide
+nothing by it. The report claim SHALL not hold it.
+
+#### Scenario: A note
+
+- **WHEN** a target reports the version applied with a note
+- **THEN** the apply's answer holds the note, the report claim is signed as with none, and no claim holds the note
+
+#### Scenario: No note
+
+- **WHEN** a target reports with no note
+- **THEN** the apply's answer is written as it was before
+
+### Requirement: The state inactive carries the version before
+
+The state `inactive` that the core hands a tool SHALL hold the version that
+the deploy replaced: its version, its index, its tag, and its issues or the
+answer given in their place. What a tool was not told SHALL say whether it is
+the deploy, one state, or which version the deploy replaced.
+
+#### Scenario: A version replaced
+
+- **WHEN** an apply of `1.2.0` tells a tool `inactive` for `1.1.0`
+- **THEN** the state holds `1.1.0` with its index, its tag and its issues, and the deploy handed with it stays that of `1.2.0`
+
 ### Requirement: A target says whether what runs an installation gives its credentials
 
 Asked of what runs an installation, a CI service, a kind or a schedule, a
@@ -2677,6 +2772,60 @@ credential. The seam SHALL name no service and no target
 
 - **WHEN** a target that one CI service gives its credentials to is asked of that service, of another CI service, and of a kind and a schedule of the same name
 - **THEN** it answers yes to that service, and no to each other
+
+### Requirement: A target gives the settings that it is handed
+
+Asked of the settings that a table holds and of what runs the installation,
+a target SHALL give the settings that it is to be handed: the table's own,
+and what the target fills in where the table leaves it out. It SHALL change
+nothing that is written, and answer from its own code alone.
+
+#### Scenario: A setting that the target fills in
+
+- **WHEN** a target fills in `credential` where the CI service `builds` runs an installation, and a table that names none is run by `builds`, by a kind, and by nothing
+- **THEN** the first is given with `credential`, and the others as written
+
+#### Scenario: A setting that the table names
+
+- **WHEN** the same target is asked of a table that names `credential = "OWN"`, which `builds` runs
+- **THEN** it is given as written
+
+### Requirement: The core hands a target the settings that the target gives
+
+The core SHALL ask a target for the settings to hand it before it asks that
+target anything else, once in a reading, and hand the answer to that target
+alone, unread. What is signed, recorded or shown SHALL stay as written
+(`the-core-names-no-outside-system@1db04bfcca10`).
+
+#### Scenario: A credential that the target filled in
+
+- **WHEN** a target fills in `credential` with `RUN_TOKEN`, which what runs the installation gives, and an apply converges
+- **THEN** the target was asked for its settings once, it is handed `RUN_TOKEN`, and neither the answer nor the report names `RUN_TOKEN`
+
+### Requirement: A told tool says what credential the run of a deploy gives it
+
+Asked of a tool that is told of deploys and of what runs one, the binding
+SHALL answer the name of the credential that the run gives to tell that
+tool, and none where it gives none. It SHALL answer from the tool's own
+profile, with nothing opened, alike for `timber check`, `timber init
+actions`, `timber init` and `timber apply`. A tool whose adapter nothing
+defines SHALL be refused as the policy that names it is, never answered none
+(`each-seam-is-reached-through-one-interface@6415200913b4`).
+
+#### Scenario: GitHub told in a job and on a host
+
+- **WHEN** timber's own `github` is asked of a deploy that `github-actions` runs, and of one that a kind runs
+- **THEN** the first answer is `TIMBER_GITHUB_TOKEN`, and the second is none
+
+#### Scenario: A repository's own definition
+
+- **WHEN** a repository defines `github` itself, and it is asked of a deploy that `github-actions` runs
+- **THEN** the answer is none, and its key is the one that its table names
+
+#### Scenario: A tool that nothing defines
+
+- **WHEN** a tool is asked whose adapter `tracker` neither the policy nor timber defines
+- **THEN** it is unreadable naming the integration, `tracker` and the adapters that timber gives
 
 ### Requirement: The binding gives the core the words about its CI service
 

@@ -6,11 +6,13 @@
 use serde_json::{json, Value};
 use timber_fakes::{FakeTarget, Fakes, Fault, PolicyOp, Times};
 use timber_seams::{
-    AgentRules, ChannelId, ChannelName, ComponentName, InstallationName, Revision, Seam, SeamError,
-    TargetProfile, TargetTable,
+    AgentRules, ChannelId, ChannelName, ChannelPattern, ComponentName, DeclaredInstallation,
+    InstallationId, InstallationName, IntegrationName, Revision, Seam, SeamError, TargetProfile,
+    TargetTable, ToolTold,
 };
 
 use super::*;
+use crate::bindings::tools_over_nothing;
 
 /// The Nix cache target's profile, as an installation's table names it.
 const NIX_CACHE: &str = "nix_cache";
@@ -37,7 +39,9 @@ fn main() -> Branch {
 }
 
 fn asked(fakes: &Fakes) -> SeamResult<WrittenWorkflow> {
-    workflow(&fakes.seams(), &main())
+    let mut seams = fakes.seams();
+    seams.tools = Box::new(tools_over_nothing());
+    workflow(&seams, &main())
 }
 
 /// The workflow's text, the answer being one.
@@ -562,6 +566,249 @@ fn actions_a_github_releases_credential_changes_the_file() {
     assert_eq!(released, text(&github_release()));
 }
 
+// Requirement: A release in a job that names no credential takes the job's
+// token by timber's name
+
+/// The job's token by timber's name.
+const TOKEN: &str = "TIMBER_GITHUB_TOKEN";
+
+/// `target` as timber's own `github_release` is: it reads its credential in
+/// its table, where it fills in the job's token for a job's.
+fn filling(target: &FakeTarget) {
+    let job = in_ci().unwrap();
+    target.names_credential_in("credential");
+    target.fills(job.clone(), "credential", TOKEN);
+    target.credentials_given_by(job);
+}
+
+/// `cli`'s and `web`'s `github`, whose GitHub releases hold `cli` and `web`,
+/// run by `by`, on a target that reads the credential of its settings.
+fn releases(cli: Value, web: Value, by: Option<AppliedBy>) -> Fakes {
+    let mut fakes = Fakes::new();
+    for (component, settings) in [("cli", cli), ("web", web)] {
+        let declared = installation(
+            Some(component),
+            "github",
+            GITHUB_RELEASE,
+            settings,
+            by.clone(),
+        );
+        installed(&fakes, declared);
+    }
+    let target = fakes.target(&TargetProfile::new(GITHUB_RELEASE));
+    filling(&target);
+    fakes
+}
+
+/// Each installation of the workflow, with its keys and its job's tokens.
+fn named(workflow: &WrittenWorkflow) -> Vec<(String, Vec<String>, Vec<String>)> {
+    let names = |of: &[CredentialName]| of.iter().map(ToString::to_string).collect();
+    workflow
+        .installations
+        .iter()
+        .map(|i| {
+            let component = i.component.as_ref().unwrap();
+            let name = format!("{component}/{}", i.name);
+            let token = [i.job_token.clone(), i.tools_token.clone()].concat();
+            (name, names(&i.credentials), names(&token))
+        })
+        .collect()
+}
+
+/// One line for each release that names none, and each is named.
+#[test]
+fn release_token_is_set_once_for_each_release_that_names_none() {
+    let fakes = releases(json!({ "files": [] }), json!({}), in_ci());
+    let workflow = asked(&fakes).unwrap();
+    let line = format!("      {TOKEN}: ${{{{ github.token }}}}");
+    assert_eq!(variables(&workflow.text), [ADDRESS[0], &line]);
+    let github = |component: &str| (format!("{component}/github"), vec![], vec![TOKEN.into()]);
+    assert_eq!(named(&workflow), [github("cli"), github("web")]);
+}
+
+#[test]
+fn release_token_leaves_a_credential_that_the_table_names() {
+    let fakes = releases(
+        json!({ "credential": "CLI_RELEASES" }),
+        json!({ "credential": "WEB_RELEASES" }),
+        in_ci(),
+    );
+    let workflow = asked(&fakes).unwrap();
+    assert!(!workflow.text.contains(TOKEN), "{}", workflow.text);
+    let tokens: Vec<_> = named(&workflow).into_iter().map(|i| i.2).collect();
+    assert_eq!(tokens, [["CLI_RELEASES"], ["WEB_RELEASES"]]);
+}
+
+/// A release that a kind runs has no job, so no line of the workflow is
+/// its.
+#[test]
+fn release_token_is_none_of_a_release_that_a_kind_runs() {
+    let kind = Some(AppliedBy::Kind("timber/apply".into()));
+    let fakes = releases(json!({}), json!({}), kind);
+    let workflow = asked(&fakes).unwrap();
+    assert!(workflow.installations.is_empty());
+    assert_eq!(variables(&workflow.text), ADDRESS);
+}
+
+/// The repository's own `github_release` reads its own settings, so its
+/// table is handed as written.
+#[test]
+fn release_token_leaves_the_repositorys_own_definition() {
+    let mut fakes = Fakes::new();
+    let mut declared = installation(Some("cli"), "github", GITHUB_RELEASE, json!({}), in_ci());
+    let table = declared.target.as_mut().unwrap();
+    table.definition = Some(json!({ "apply": [["tool"]] }));
+    installed(&fakes, declared);
+    let target = naming(&mut fakes, "ours", "github", &[]);
+    let name = TargetProfile::new(GITHUB_RELEASE);
+    fakes.adapters.makes(&name, &target);
+    let workflow = asked(&fakes).unwrap();
+    assert_eq!(variables(&workflow.text), ADDRESS);
+    let handed = target.calls();
+    assert_eq!(handed.len(), 1, "{handed:?}");
+    assert_eq!(handed[0].given["installation"]["settings"], json!({}));
+}
+
+// Requirement: The job sets each GitHub release's credential to its own
+// token
+
+/// `integration`, whose tool is told of `site/production` and
+/// `site/staging`, by timber's own code or by `definition`.
+fn told(integration: &str, credential: Option<&str>, definition: Option<Value>) -> ToolTold {
+    let installation = |name: &str| InstallationId {
+        component: Some(ComponentName::new("site")),
+        name: InstallationName::new(name),
+    };
+    ToolTold {
+        integration: IntegrationName::new(integration),
+        adapter: TargetProfile::new(integration),
+        credential: credential.map(|name| CredentialName::of(name).unwrap()),
+        definition,
+        settings: Default::default(),
+        installations: vec![installation("production"), installation("staging")],
+    }
+}
+
+/// `site/production`, which `github-actions` runs, and `site/staging`, which
+/// a kind runs, on a target that names `CF_PRODUCTION`, with `tools` told.
+fn deploys(tools: Vec<ToolTold>) -> Fakes {
+    let mut fakes = Fakes::new();
+    let kind = Some(AppliedBy::Kind("timber/apply".into()));
+    for (name, by) in [("production", in_ci()), ("staging", kind)] {
+        let declared = installation(Some("site"), name, "cloudflare", json!({}), by);
+        installed(&fakes, declared);
+    }
+    naming(&mut fakes, "cloudflare", "production", &["CF_PRODUCTION"]);
+    fakes.policy.in_checkout(|checkout| checkout.tools = tools);
+    fakes
+}
+
+/// `site/production` with `keys` in its place and `tokens` of the job's.
+fn production(keys: &[&str], tokens: &[&str]) -> [(String, Vec<String>, Vec<String>); 1] {
+    let names = |of: &[&str]| of.iter().map(ToString::to_string).collect();
+    [("site/production".into(), names(keys), names(tokens))]
+}
+
+const SHOWS: &str = "# TIMBER_GITHUB_TOKEN is the job's own token, which deployments: write";
+const RELEASES: &str = "# Each credential of a GitHub release is the job's own token, which";
+
+#[test]
+fn tells_github_with_the_jobs_token_whatever_credential_its_table_names() {
+    for credential in [None, Some("DEPLOYS")] {
+        let workflow = asked(&deploys(vec![told("github", credential, None)])).unwrap();
+        let line = format!("      {TOKEN}: ${{{{ github.token }}}}");
+        assert_eq!(variables(&workflow.text), [ADDRESS[0], &line]);
+        assert!(!workflow.text.contains("DEPLOYS"), "{}", workflow.text);
+        assert_eq!(named(&workflow), production(&["CF_PRODUCTION"], &[TOKEN]));
+        assert!(holds_line(&workflow.text, SHOWS), "{}", workflow.text);
+        assert!(!holds_line(&workflow.text, RELEASES), "{}", workflow.text);
+    }
+}
+
+#[test]
+fn tells_github_and_releases_with_one_line_and_says_both() {
+    let mut fakes = deploys(vec![told("github", None, None)]);
+    let release = installation(Some("cli"), "github", GITHUB_RELEASE, json!({}), in_ci());
+    installed(&fakes, release);
+    let target = fakes.target(&TargetProfile::new(GITHUB_RELEASE));
+    filling(&target);
+    let text = text(&fakes);
+    let line = format!("      {TOKEN}: ${{{{ github.token }}}}");
+    assert_eq!(variables(&text), [ADDRESS[0], &line]);
+    assert!(
+        holds_line(&text, SHOWS) && holds_line(&text, RELEASES),
+        "{text}"
+    );
+}
+
+#[test]
+fn tells_another_tool_with_a_key_of_the_installations_place() {
+    let keyed = json!({
+        "program": ["tracker"],
+        "credentials": "value",
+        "credential": "TRACKER_TOKEN",
+    });
+    let keyless = json!({ "program": ["announce"] });
+    let fakes = deploys(vec![
+        told("announce", None, Some(keyless)),
+        told("tracker", Some("TRACKER"), Some(keyed)),
+    ]);
+    let workflow = asked(&fakes).unwrap();
+    assert_eq!(workflow.text, text(&deploys(vec![])), "the file changed");
+    let keys = production(&["CF_PRODUCTION", "TRACKER"], &[]);
+    assert_eq!(named(&workflow), keys);
+}
+
+/// The repository's own `github` is told by its program with its table's
+/// key.
+#[test]
+fn tells_the_repositorys_own_github_with_its_key() {
+    let own = json!({
+        "program": ["announce"],
+        "credentials": "value",
+        "credential": "ANNOUNCE_TOKEN",
+    });
+    let fakes = deploys(vec![told("github", Some("DEPLOYS"), Some(own))]);
+    let workflow = asked(&fakes).unwrap();
+    assert_eq!(variables(&workflow.text), ADDRESS);
+    let keys = production(&["CF_PRODUCTION", "DEPLOYS"], &[]);
+    assert_eq!(named(&workflow), keys);
+}
+
+/// GitHub told only of what a kind runs has no line in the workflow.
+#[test]
+fn tells_github_of_a_hosts_deploy_with_no_line() {
+    let mut tool = told("github", Some("DEPLOYS"), None);
+    tool.installations.remove(0);
+    let workflow = asked(&deploys(vec![tool])).unwrap();
+    assert_eq!(workflow.text, text(&deploys(vec![])));
+    assert_eq!(named(&workflow), production(&["CF_PRODUCTION"], &[]));
+}
+
+/// A release into Jira names its own key and an installation that Jira is
+/// told of has Jira's beside its target's, each of the installation's place:
+/// the job's own token serves neither, so the workflow has no line for it.
+#[test]
+fn tells_jira_with_a_key_of_each_place_and_no_token_of_the_job() {
+    let mut fakes = deploys(vec![told("jira", Some("JIRA_DEPLOYS"), None)]);
+    let release = installation(Some("cli"), "jira", "jira_version", json!({}), in_ci());
+    installed(&fakes, release);
+    naming(&mut fakes, "jira_version", "jira", &["JIRA_VERSIONS"]);
+    let workflow = asked(&fakes).unwrap();
+    assert_eq!(variables(&workflow.text), ADDRESS);
+    let of = |name: &str, keys: &[&str]| {
+        let keys: Vec<String> = keys.iter().map(ToString::to_string).collect();
+        (name.to_string(), keys, vec![])
+    };
+    assert_eq!(
+        named(&workflow),
+        [
+            of("cli/jira", &["JIRA_VERSIONS"]),
+            of("site/production", &["CF_PRODUCTION", "JIRA_DEPLOYS"]),
+        ]
+    );
+}
+
 // Requirement: A test holds the workflow's bytes
 
 /// `flake`'s `cache-darwin` and `github`, under a policy that names every
@@ -589,6 +836,43 @@ fn actions_every_part_at_once() {
     insta::with_settings!({description => GROUP}, {
         insta::assert_snapshot!(text);
     });
+}
+
+/// The same policy, which tells GitHub of the deploys of `site/production`
+/// too.
+#[test]
+fn actions_a_release_and_a_deploy_told_to_github() {
+    let mut fakes = every_part();
+    naming(&mut fakes, "cloudflare", "production", &["CF_PRODUCTION"]);
+    let site = installation(Some("site"), "production", "cloudflare", json!({}), in_ci());
+    installed(&fakes, site);
+    fakes
+        .policy
+        .in_checkout(|checkout| checkout.tools = vec![told("github", None, None)]);
+    let text = text(&fakes);
+    insta::with_settings!({description => GROUP}, {
+        insta::assert_snapshot!(text);
+    });
+}
+
+/// The repository's own `github_release`, whose job gives its credentials,
+/// names none here, so no credential of a release is the job's token and the
+/// header says nothing of one.
+#[test]
+fn actions_a_repositorys_own_release_of_no_credential_has_no_line() {
+    let mut fakes = Fakes::new();
+    let mut declared = installation(Some("cli"), "github", GITHUB_RELEASE, json!({}), in_ci());
+    let table = declared.target.as_mut().unwrap();
+    table.definition = Some(json!({ "apply": [["tool"]] }));
+    installed(&fakes, declared);
+    let target = naming(&mut fakes, "ours", "github", &[]);
+    target.credentials_given_by(in_ci().unwrap());
+    let name = TargetProfile::new(GITHUB_RELEASE);
+    fakes.adapters.makes(&name, &target);
+    let workflow = asked(&fakes).unwrap();
+    assert_eq!(workflow.installations.len(), 1);
+    assert!(!holds_line(&workflow.text, RELEASES), "{}", workflow.text);
+    assert_eq!(workflow.text, text(&Fakes::new()));
 }
 
 // Requirement: The same policy writes the same file
@@ -704,15 +988,8 @@ fn written_from_the_policys_parts_is_what_workflow_writes() {
     let answered = asked(&fakes).unwrap();
     let seams = fakes.seams();
     let policy = seams.policy.workflow().unwrap();
-    let written = written_from(
-        &main(),
-        policy.patterns,
-        policy.installations,
-        Targets::bound_in(&seams),
-        Some(&commit),
-        policy.secrets.as_ref(),
-    )
-    .unwrap();
+    let targets = Targets::bound_in(&seams);
+    let written = written_from(&main(), policy, targets, &tools_over_nothing()).unwrap();
     for held in [
         "'bolt/**'",
         commit.as_str(),

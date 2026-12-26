@@ -33,13 +33,13 @@ use crate::scratch::{git_command, moon_workspace, on_path, policy_file, Scratch,
 const MAIN: &str = "main";
 
 /// The credential's name, its value, and timber's own key's name.
-const NAME: &str = "SITE_TOKEN";
-const VALUE: &str = "tok_1f2e3d";
+pub const NAME: &str = "SITE_TOKEN";
+pub const VALUE: &str = "tok_1f2e3d";
 const KEY: &str = "TIMBER_FINGERPRINT_KEY";
 
 /// The policy's `[secrets]` of a file for each installation, in the test's
 /// folder `AT`, which nothing opens.
-const FILES: &str = "dotenv://AT/{installation}.env";
+pub const FILES: &str = "dotenv://AT/{installation}.env";
 
 /// The policy's `[secrets]` of a 1Password vault for each installation, and
 /// the vault of `live`.
@@ -103,10 +103,10 @@ const CHECKOUTS: &str = "[project]\nname = \"another\"\nrevision = \"1.0\"\n\n\
 /// A repository with a version `beta` holds, its two installations, the
 /// store its policy names, where it names one, and what this machine and
 /// its programs recorded.
-struct World {
+pub struct World {
     scratch: Scratch,
     stand_in: StandIn,
-    at: PathBuf,
+    pub at: PathBuf,
     store: Option<String>,
 }
 
@@ -114,6 +114,17 @@ impl World {
     /// The world whose policy names `store`, `AT` in it the test's folder,
     /// opened by `sign_in`; no `[secrets]` where it names none.
     fn new(store: Option<&str>, sign_in: &[&str]) -> World {
+        World::with(store, sign_in, "", &[])
+    }
+
+    /// The world of [`World::new`] whose policy holds `tables` too, `files`
+    /// beside it, each a path and its text, `SCRATCH` in it the test's folder.
+    pub fn with(
+        store: Option<&str>,
+        sign_in: &[&str],
+        tables: &str,
+        files: &[(&str, &str)],
+    ) -> World {
         let scratch = Scratch::new();
         scratch.named("acme/site");
         let repo = &scratch.repo;
@@ -130,6 +141,9 @@ impl World {
         repo.write("deploy.sh", DEPLOY);
         repo.write("read.sh", READ);
         repo.write("secretspec.toml", CHECKOUTS);
+        for (file, text) in files {
+            repo.write(file, &text.replace("SCRATCH", path(&at)));
+        }
         let main = StandIn::identity_on("refs/heads/main");
         let installation = |name: &str| {
             format!(
@@ -151,7 +165,7 @@ impl World {
                  apply = [[\"sh\", \"deploy.sh\", \"{{{{state}}}}\"]]\n\n\
                  [adapters.scripted.settings]\nstate = {{}}\n\n\
                  [adapters.scripted.read]\nrun = [[\"sh\", \"read.sh\", \"{{{{state}}}}\"]]\n\
-                 index = \"/timber/index\"\nat = \"/timber/at\"\n{}{}{secrets}",
+                 index = \"/timber/index\"\nat = \"/timber/at\"\n{}{}{secrets}{tables}",
                 installation("live"),
                 installation("other"),
             ),
@@ -193,12 +207,12 @@ impl World {
         path
     }
 
-    fn read(&self, file: &str) -> String {
+    pub fn read(&self, file: &str) -> String {
         fs::read_to_string(self.at.join(file)).unwrap_or_default()
     }
 
     /// The `sh` script `text` at `file`, which a person may run.
-    fn program(&self, file: &str, text: &str) -> PathBuf {
+    pub fn program(&self, file: &str, text: &str) -> PathBuf {
         let path = self.write(file, &format!("#!/bin/sh\n{text}"));
         fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
         path
@@ -208,6 +222,13 @@ impl World {
     /// variable of a job or of SecretSpec's but `variables`: its exit and
     /// the one JSON document it printed.
     fn timber(&self, args: &[&str], variables: &[(&str, &str)]) -> (Option<i32>, Value) {
+        let (code, json, _) = self.ran(args, variables);
+        (code, json)
+    }
+
+    /// What [`timber`](World::timber) answers, and what the binary printed
+    /// on standard error.
+    fn ran(&self, args: &[&str], variables: &[(&str, &str)]) -> (Option<i32>, Value, String) {
         let mut command = Command::new(crate::program::timber());
         for (name, _) in std::env::vars_os() {
             let text = name.to_string_lossy();
@@ -244,7 +265,8 @@ impl World {
                 String::from_utf8_lossy(&out.stderr)
             )
         });
-        (out.status.code(), json)
+        let said = String::from_utf8_lossy(&out.stderr).into_owned();
+        (out.status.code(), json, said)
     }
 
     /// The version of the repository's head offered, and `beta` moved to
@@ -264,13 +286,24 @@ impl World {
     }
 
     /// The file of `installation`'s keys, holding `text`.
-    fn holds(&self, installation: &str, text: &str) {
+    pub fn holds(&self, installation: &str, text: &str) {
         self.write(&format!("repository-{installation}.env"), text);
     }
 
     /// The binary applying `installation` in a job, whose variables are the
     /// address that the setup kept for it and `variables`.
     fn apply(&self, installation: &str, variables: &[(&str, &str)]) -> (Option<i32>, Value) {
+        let (code, json, _) = self.applied(installation, variables);
+        (code, json)
+    }
+
+    /// What [`apply`](World::apply) answers, and what the binary printed on
+    /// standard error.
+    pub fn applied(
+        &self,
+        installation: &str,
+        variables: &[(&str, &str)],
+    ) -> (Option<i32>, Value, String) {
         let kept = self
             .store
             .as_ref()
@@ -278,7 +311,7 @@ impl World {
         let mut job = vec![("GITHUB_ACTIONS", "true")];
         job.extend(kept.as_deref().map(|kept| ("SECRETSPEC_PROVIDER", kept)));
         job.extend(variables);
-        self.timber(&["apply", installation], &job)
+        self.ran(&["apply", installation], &job)
     }
 
     /// `installation` applied anew, whatever it runs, with `variables`:

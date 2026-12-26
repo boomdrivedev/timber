@@ -9,8 +9,8 @@
 //! (each-seam-is-reached-through-one-interface).
 //!
 //! Each target is an adapter by the name an installation's `target` table
-//! names (timber-meets-each-system-through-an-adapter): the two profiles
-//! in code, `clan` and `dash0`, are adapters of timber's own by their
+//! names (timber-meets-each-system-through-an-adapter): the three profiles
+//! in code, `clan`, `dash0` and `jira_version`, are adapters of timber's own by their
 //! names, and [`adapter`] holds the target over a definition in TOML,
 //! timber's own, the host's or the repository's, and the maker of targets
 //! from the repository's. timber ships four definitions, `alchemy`,
@@ -22,6 +22,7 @@ pub mod adapter;
 pub mod dash0;
 pub mod file_artifact;
 pub mod github_release;
+pub mod jira_version;
 pub mod nix_closure;
 pub mod nix_fleet;
 
@@ -37,6 +38,7 @@ use timber_seams::{
 use adapter::definition::Definition;
 use adapter::Adapter;
 use dash0::Dash0;
+use jira_version::JiraVersion;
 use nix_fleet::push::{self, ClanPush};
 
 /// What a target reads a version through, each its own, since a store is
@@ -79,7 +81,8 @@ pub(crate) fn one_store<S: Store + Clone + 'static>(store: S) -> Reaching {
 /// and its files in the store the version's record names, through what
 /// `reaching` binds for it, since a store is not shared
 /// (a-published-version-stays-where-it-was-published): the Dash0 target, which names its markers for
-/// `repository`, the checkout's repository; and the clan push
+/// `repository`, the checkout's repository; the Jira target, which names its
+/// own so and reads no file of a version; and the clan push
 /// profile, which runs the fleet's own tools against `checkout`, the
 /// checkout's path, and keeps its markers under `repository`. A profile
 /// whose repository is unread answers why at every operation that needs
@@ -156,7 +159,7 @@ pub fn read_shipped(name: &str, text: &str) -> SeamResult<Definition> {
     adapter::definition::read(table, name, &origin).map_err(unreadable)
 }
 
-/// The two target profiles timber holds in code, by their names.
+/// The three target profiles timber holds in code, by their names.
 fn code(
     reaching: &dyn Fn() -> SeamResult<Reaching>,
     checkout: &Path,
@@ -166,6 +169,10 @@ fn code(
         (
             TargetProfile::new(dash0::PROFILE),
             Box::new(Dash0::new(reaching()?.stores, repository.clone())) as Box<dyn Target>,
+        ),
+        (
+            TargetProfile::new(jira_version::PROFILE),
+            Box::new(JiraVersion::new(repository.clone())) as Box<dyn Target>,
         ),
         (
             TargetProfile::new(push::PROFILE),
@@ -245,7 +252,7 @@ mod tests {
     #[test]
     fn timbers_own_github_release_is_its_definition() {
         let head = || Ok(Digest::of(b"head"));
-        let table = json!({ "credential": "FLUME_RELEASES", "assets": [] });
+        let table = json!({ "credential": "FLUME_RELEASES", "files": [] });
         let bound_here = |adapters: &[Definition]| {
             bound(&store, Path::new("/work/checkout"), repository(), adapters).unwrap()
         };
@@ -266,7 +273,7 @@ mod tests {
                 u.said.as_deref(),
                 Some(
                     "the table names token, which the github_release adapter does not read; the \
-                     github_release adapter reads assets, draft and credential"
+                     github_release adapter reads draft, files and credential"
                 ),
                 "{u:?}"
             ),
@@ -320,6 +327,58 @@ mod tests {
         }
     }
 
+    // Requirement: A target gives the settings that it is handed
+
+    /// timber's own `github_release` and a host's are handed the job's token
+    /// for a credential that a job's table leaves out; a repository's own
+    /// and every other target are handed the table as written, and so is
+    /// each that nothing, a kind or another service runs.
+    #[test]
+    fn who_fills_in_the_credential_of_a_release() {
+        let job = AppliedBy::Ci("github-actions".into());
+        let name = TargetProfile::new(github_release::PROFILE);
+        let bare = json!({ "files": ["a"] });
+        let filled = json!({ "files": ["a"], "credential": "TIMBER_GITHUB_TOKEN" });
+        let own = bound(&store, Path::new("/work/checkout"), repository(), &[]).unwrap();
+        let hosts = bound_with(hosts(
+            github_release::PROFILE,
+            "apply = [[\"gh\", \"release\", \"view\", \"{{tag}}\"]]\n",
+        ));
+        let made = adapter::Made::new(Box::new(store), Path::new("/work/checkout"), repository());
+        let defined = json!({ "apply": [["gh", "release", "view", "{{tag}}"]] });
+        let repositorys = made.defined(&name, &defined).unwrap();
+
+        for target in [&own[&name], &hosts[&name]] {
+            assert_eq!(
+                target.settings_handed(&bare, Some(&job)),
+                Ok(filled.clone())
+            );
+            for named in [
+                json!({ "credential": "RELEASES" }),
+                json!({ "credential": null }),
+                json!({ "credentials": {} }),
+                json!("no table"),
+            ] {
+                let handed = target.settings_handed(&named, Some(&job));
+                assert_eq!(handed, Ok(named));
+            }
+            for runs in [
+                None,
+                Some(AppliedBy::Kind("github-actions".into())),
+                Some(AppliedBy::Ci("builds".into())),
+            ] {
+                let handed = target.settings_handed(&bare, runs.as_ref());
+                assert_eq!(handed, Ok(bare.clone()), "{runs:?}");
+            }
+        }
+        let others = own.iter().filter(|(other, _)| **other != name);
+        let others = others.map(|(_, target)| target.as_ref());
+        for target in others.chain([repositorys.as_ref()]) {
+            let handed = target.settings_handed(&bare, Some(&job));
+            assert_eq!(handed, Ok(bare.clone()));
+        }
+    }
+
     // Requirement: The repository's definition stands over the host's, and the host's over timber's own
 
     /// The host's `[adapters.dash0]` is bound by that name in place of
@@ -340,6 +399,7 @@ mod tests {
                 "cloudflare_workers",
                 "dash0",
                 "github_release",
+                "jira_version",
                 "nix_cache"
             ]
         );

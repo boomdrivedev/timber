@@ -49,12 +49,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use timber_seams::OutputName;
 use timber_verify::policy::{
-    DEFINITION_ASKING_KEYS as ASKING_KEYS, DEFINITION_KEYS as KEYS,
-    DEFINITION_READ_KEYS as READ_KEYS, DEFINITION_SETTING_KEYS as SETTING_KEYS,
+    no_variable_of_a_credential, DEFINITION_ASKING_KEYS as ASKING_KEYS, DEFINITION_KEYS as KEYS,
+    DEFINITION_READ_KEYS as READ_KEYS, DEFINITION_SETTING_KEYS as SETTING_KEYS, POLICY_FILE,
 };
 
 use super::code::{self, Declared, Role, CODES};
-use super::table::{HOSTS, TIMBER};
 
 /// What timber gives every run, beside the settings: the installation's
 /// component, its name, an empty folder of the operation's own, and the
@@ -421,24 +420,11 @@ impl Reader<'_> {
                  credential is handed in, by its path or its value as credentials says",
             ));
         }
-        if variable.is_empty() || variable.contains(['=', '\0']) {
-            return Err(self.no(format!(
-                "names credential = {variable:?}, which is no variable's name"
-            )));
-        }
-        if HOSTS.contains(&variable.as_str()) {
-            return Err(self.no(format!(
-                "names credential = {variable}, which a run needs as the host gives it"
-            )));
+        if let Some(why) = no_variable_of_a_credential(variable) {
+            return Err(self.no(why));
         }
         if env.contains_key(variable) {
             return Err(self.no(format!("names credential = {variable}, which env sets")));
-        }
-        if variable.starts_with(TIMBER) {
-            return Err(self.no(format!(
-                "names credential = {variable}, and a variable beginning {TIMBER} is timber's to \
-                 set"
-            )));
         }
         Ok(Some(variable.clone()))
     }
@@ -489,13 +475,6 @@ impl Reader<'_> {
                      one credential, never a setting",
                 ));
             }
-            if GIVEN.contains(&name.as_str()) || VERSION.contains(&name.as_str()) || name == ASKING
-            {
-                return Err(self.no(format!(
-                    "names settings.{name}, which timber gives as {{{{{name}}}}}, and a setting \
-                     is named for no placeholder timber gives"
-                )));
-            }
             let keys = setting.as_table().ok_or_else(|| {
                 self.no(format!(
                     "names settings.{name}, which is no table: a setting's table holds at most \
@@ -517,6 +496,17 @@ impl Reader<'_> {
                     ))
                 })?,
             };
+            let given = GIVEN.contains(&name.as_str())
+                || VERSION.contains(&name.as_str())
+                || name == ASKING;
+            // A boolean and a list fill no placeholder, so either may bear
+            // the name of one, as github_release's `files` does.
+            if given && kind.fills() {
+                return Err(self.no(format!(
+                    "names settings.{name}, which timber gives as {{{{{name}}}}}, and a setting \
+                     is named for no placeholder timber gives"
+                )));
+            }
             let default = match keys.get("default") {
                 None => None,
                 Some(default) => Some(self.default(name, kind, default)?),
@@ -896,6 +886,16 @@ pub fn read(table: &toml::Table, name: &str, origin: &str) -> Result<Definition,
         table: format!("[adapters.{name}]"),
         origin,
     };
+    if let Some(key) = ["release", "tells"]
+        .into_iter()
+        .find(|key| table.contains_key(*key))
+    {
+        return Err(reader.no(format!(
+            "names {key}, which defines an integration's adapter and no target's: the \
+             repository's {POLICY_FILE} alone defines one, and an installation's target names \
+             none"
+        )));
+    }
     if let Some(key) = table.keys().find(|k| !KEYS.contains(&k.as_str())) {
         return Err(reader.no(format!(
             "names {key}, which a definition does not hold: a definition holds {}, and an \
@@ -1053,6 +1053,55 @@ mod tests {
         toml::from_str(text).unwrap()
     }
 
+    /// `tells` is refused as `release` is, alone or beside a target's keys,
+    /// in the host's bindings file and in a target's definition alike.
+    #[test]
+    fn tells_is_no_key_of_a_targets_definition() {
+        for (origin, beside) in [
+            (ORIGIN, ""),
+            (ORIGIN, "apply = [[\"tracker\", \"add\"]]\n"),
+            ("the host's bindings file", "apply = [[\"tracker\"]]\n"),
+        ] {
+            let text = format!("{beside}[tells.deployment]\nprogram = [\"tracker\"]\n");
+            let said = read(&table(&text), "tracker", origin).unwrap_err();
+            for word in [
+                "[adapters.tracker]",
+                origin,
+                "names tells, which defines an integration's adapter and no target's",
+            ] {
+                assert!(said.contains(word), "{said}");
+            }
+        }
+    }
+
+    /// A list and a boolean fill no placeholder, so either may bear the name
+    /// of one that timber gives; a run that then names it is refused, as it
+    /// is for each setting of those types.
+    #[test]
+    fn a_setting_that_fills_no_placeholder_may_bear_the_name_of_one() {
+        let settings = "[settings]\nfiles = { type = \"outputs\" }\nat = { type = \"boolean\" }\n";
+        let definition = read(
+            &table(&format!(
+                "apply = [[\"tool\", \"{{{{tag}}}}\"]]\n{settings}"
+            )),
+            "tool",
+            ORIGIN,
+        )
+        .unwrap();
+        assert_eq!(definition.settings["files"].kind, Kind::Outputs);
+        assert_eq!(definition.settings["at"].kind, Kind::Boolean);
+        let said = read(
+            &table(&format!(
+                "apply = [[\"tool\", \"{{{{files}}}}\"]]\n{settings}"
+            )),
+            "tool",
+            ORIGIN,
+        )
+        .unwrap_err();
+        assert!(said.contains("{{files}} in apply"), "{said}");
+        assert!(said.contains("settings.files is of type outputs"), "{said}");
+    }
+
     #[test]
     fn a_definition_reads_in_full() {
         let definition = read(
@@ -1073,7 +1122,7 @@ mod tests {
                 folder = { default = "." }
                 program = { default = "alchemy.run.ts" }
                 draft = { type = "boolean", default = false }
-                assets = { type = "outputs", default = ["web.tar.gz", "web.sha256"] }
+                files = { type = "outputs", default = ["web.tar.gz", "web.sha256"] }
                 pages = { type = "outputs" }
 
                 [read]
@@ -1120,7 +1169,7 @@ mod tests {
                 },
                 settings: BTreeMap::from([
                     (
-                        "assets".into(),
+                        "files".into(),
                         Setting {
                             kind: Kind::Outputs,
                             default: Some(Typed::Outputs(vec![
@@ -1196,7 +1245,7 @@ mod tests {
                 "upload",
                 "[\"gh\", \"release\", \"upload\", \"{{tag}}\", \"{{lacking}}\"]",
             ),
-            ("publish", "[\"gh\", \"{{files}}\"]"),
+            ("publish", "[\"gh\", \"{{index}}\"]"),
             ("write", "[\"gh\", \"{{version}}\"]"),
             ("reference", "[\"gh\", \"refs/tags/{{major}}\"]"),
             (
@@ -1206,7 +1255,7 @@ mod tests {
         ];
         let mut text = "code = \"github_release\"\ncredentials = \"value\"\n\
                         credential = \"GH_TOKEN\"\n\
-                        [settings]\nassets = { type = \"outputs\" }\n\
+                        [settings]\nfiles = { type = \"outputs\" }\n\
                         draft = { type = \"boolean\", default = false }\n[runs]\n"
             .to_string();
         for (role, run) in roles {

@@ -653,7 +653,7 @@ mod testing {
 #[cfg(test)]
 mod timber_yml {
     use timber_core::Targets;
-    use timber_seams::{ActionCommit, Branch, ClaimKind, SignerId};
+    use timber_seams::{ActionCommit, Branch, ClaimKind, SignerId, WorkflowPolicy};
 
     use super::testing::workflow;
     use super::*;
@@ -674,7 +674,11 @@ mod timber_yml {
         };
         let action = action.map(ActionCommit::new);
         let main = Branch::new("main");
-        written_from(&main, vec![], vec![], targets, action.as_ref(), None)
+        let policy = WorkflowPolicy {
+            action,
+            ..WorkflowPolicy::default()
+        };
+        written_from(&main, policy, targets, &bindings::tools_over_nothing())
             .unwrap()
             .text
     }

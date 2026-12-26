@@ -21,9 +21,10 @@
 //! Beside them, [`FakeCredentials`] is the binding's reader of an
 //! installation's credentials, giving the values a test sets;
 //! [`FakeRoots`] answers the binding's roots: the root a test binds, none
-//! by default, and a store and a drive store per root left; and
+//! by default, and a store and a drive store per root left;
 //! [`FakeKept`] the addresses kept where the binding runs, the one a test
-//! sets for an installation.
+//! sets for an installation; and [`FakeTools`] records what each tool that
+//! is turned on is told of a deploy.
 //!
 //! Each fake is a [`Fake`] over its state and the one [`Script`] every
 //! fake shares: every clone is a view of the same state, so a test keeps
@@ -64,6 +65,7 @@ pub mod shared;
 pub mod signer;
 pub mod store;
 pub mod target;
+pub mod tools;
 pub mod wrong;
 
 pub use build::*;
@@ -81,6 +83,7 @@ pub use shared::*;
 pub use signer::*;
 pub use store::*;
 pub use target::*;
+pub use tools::*;
 
 /// The moment, in seconds since the Unix epoch, that every fake's clock
 /// reads until a test sets another.
@@ -111,6 +114,7 @@ pub struct Fakes {
     pub roots: FakeRoots,
     pub stores: FakeStores,
     pub kept: FakeKept,
+    pub tools: FakeTools,
 }
 
 impl Default for Fakes {
@@ -138,6 +142,7 @@ impl Fakes {
             credentials: FakeCredentials::new(),
             roots: FakeRoots::new(),
             kept: FakeKept::new(),
+            tools: FakeTools::new(),
         }
     }
 
@@ -179,6 +184,7 @@ impl Fakes {
             roots: Box::new(self.roots.clone()),
             stores: Box::new(self.stores.clone()),
             kept: Box::new(self.kept.clone()),
+            tools: Box::new(self.tools.clone()),
             ci: CI_WORDS,
         }
     }

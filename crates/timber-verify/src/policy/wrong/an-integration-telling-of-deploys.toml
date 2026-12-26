@@ -1,0 +1,6 @@
+# Deploys asked of an adapter that tells of none.
+[adapters.tracker]
+release = "tracker_version"
+
+[integrations.tracker]
+deployments = true

@@ -1,0 +1,3 @@
+# An installation's key in the integration's table.
+[integrations.github]
+channel = "stable"

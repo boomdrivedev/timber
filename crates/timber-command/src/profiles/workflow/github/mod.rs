@@ -13,27 +13,27 @@
 //!
 //! The text is made from the governed branch, and from the channel
 //! patterns, the commit of timber's action, the names in `sign_in` and the
-//! credentials of each GitHub release that the policy in the
-//! checkout names, committed or not, so the policy and the workflow land
-//! in one merge (the-policy-is-read-from-a-landed-revision,
+//! credentials of each GitHub release, and whether GitHub is told of a
+//! deploy, that the policy in the checkout names, committed or not, so the
+//! policy and the workflow land in one merge (the-policy-is-read-from-a-landed-revision,
 //! each-bolt-moves-an-alpha-channel-of-its-own): the step names that
 //! commit by its full hash while timber's release is stuck, and `v1`
 //! where the policy names none
 //! (a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build). The job's
 //! variables are the address of the dispatch's installation's place and each
 //! sign-in that `[secrets]` names, as GitHub gives them to that
-//! installation, and each credential of a GitHub release as the job's own
-//! token, so the file names no other credential, no provider's variable, no
-//! installation and no value; it names no registry, since a job learns
+//! installation, and each credential of a GitHub release and that which
+//! tells GitHub of a deploy as the job's own token, so the file names no
+//! other credential, no provider's variable, no installation and no value; it names no registry, since a job learns
 //! its registry when it signs in
 //! (timber-binds-the-registry-of-the-checkouts-drive), and no revision,
 //! host, drive or timber version, so the same policy writes the same
 //! bytes.
 //!
 //! Beside the text, the answer names each installation applied in CI with
-//! the credentials its target names, as the core gives them
-//! ([`installations_in_ci`]). It asks the policy and the targets, never the
-//! landing, and writes nothing: the command writes the file
+//! the credentials that its target and the tools told of its deploys name,
+//! as the core gives them ([`installations_in_ci`]). It asks the policy, the
+//! targets and the tools, never the landing, and writes nothing: the command writes the file
 //! (every-surface-renders-the-one-cores-answer).
 
 #[cfg(test)]
@@ -41,8 +41,8 @@ mod tests;
 
 use timber_core::{installations_in_ci, InstallationRun, Targets};
 use timber_seams::{
-    sign_in_variable, ActionCommit, AppliedBy, Branch, BranchPattern, ChannelPattern, CiWords,
-    CredentialName, DeclaredInstallation, SeamResult, Seams, Secrets, WorkflowPolicy,
+    sign_in_variable, ActionCommit, AppliedBy, Branch, BranchPattern, CiWords, CredentialName,
+    SeamResult, Seams, Secrets, Tools, WorkflowPolicy,
 };
 
 /// Where the workflow is written, under the checkout's root.
@@ -51,6 +51,12 @@ pub const WORKFLOW: &str = ".github/workflows/timber.yml";
 /// The CI service whose installations' applies the workflow runs, as the
 /// policy names it: the cloud dispatches the workflow's job for them alone.
 pub const GITHUB_ACTIONS: &str = "github-actions";
+
+/// The job's own token, by timber's name: the credential of a release whose
+/// table names none, and what tells GitHub of a deploy, where GitHub Actions
+/// runs it
+/// (a-repository-turns-on-named-integrations-each-an-adapter-that-tells-a-tool-of-its-versions-and-deploys).
+pub const JOB_TOKEN: &str = "TIMBER_GITHUB_TOKEN";
 
 /// GitHub Actions, and what the core's refusals say of it, since the core
 /// names no forge (the-core-names-no-outside-system,
@@ -99,41 +105,38 @@ pub struct WrittenWorkflow {
 /// of the policy that is refused, unreadable or absent is the answer, and
 /// nothing after it is asked.
 pub fn workflow(seams: &Seams, branch: &Branch) -> SeamResult<WrittenWorkflow> {
-    let WorkflowPolicy {
-        patterns,
-        installations,
-        action,
-        secrets,
-    } = seams.policy.workflow()?;
     written_from(
         branch,
-        patterns,
-        installations,
+        seams.policy.workflow()?,
         Targets::bound_in(seams),
-        action.as_ref(),
-        secrets.as_ref(),
+        seams.tools.as_ref(),
     )
 }
 
-/// The workflow that a policy of these parts makes, read from anywhere:
-/// `branch`, which a push of runs it, the channel `patterns`, the
-/// `declared` installations, whose targets are found among `targets`, the
-/// commit of timber's `action` it names, and its `[secrets]`, of which the
-/// file holds the names in `sign_in` alone. [`workflow`] makes it of the
-/// policy in the checkout, and `timber check` of the same policy, to hold
-/// the checkout's file to it. An installation that GitHub Actions does not
-/// run is left out before any is judged. Two that it runs and that join
-/// into one name are refused as [`installations_in_ci`] refuses them: the
-/// job names its set of secrets by the joined name, and GitHub keeps one of
-/// a name in a repository.
+/// The workflow that `policy` makes, read from anywhere: `branch`, which a
+/// push of runs it, the channel patterns, the declared installations, whose
+/// targets are found among `targets`, the tools told of their deploys, which
+/// `tools` answers of, the commit of timber's action it names, and its
+/// `[secrets]`, of which the file holds the names in `sign_in` alone.
+/// [`workflow`] makes it of the policy in the checkout, and `timber check` of
+/// the same policy, to hold the checkout's file to it. An installation that
+/// GitHub Actions does not run is left out before any is judged. Two that it
+/// runs and that join into one name are refused as [`installations_in_ci`]
+/// refuses them: the job names its set of secrets by the joined name, and
+/// GitHub keeps one of a name in a repository.
 pub fn written_from(
     branch: &Branch,
-    patterns: Vec<ChannelPattern>,
-    mut declared: Vec<DeclaredInstallation>,
+    policy: WorkflowPolicy,
     targets: Targets<'_>,
-    action: Option<&ActionCommit>,
-    secrets: Option<&Secrets>,
+    tools: &dyn Tools,
 ) -> SeamResult<WrittenWorkflow> {
+    let WorkflowPolicy {
+        patterns,
+        installations: mut declared,
+        tools: told,
+        action,
+        secrets,
+    } = policy;
     let mut branches: Vec<BranchPattern> = patterns
         .into_iter()
         .map(|pattern| pattern.branches)
@@ -142,21 +145,40 @@ pub fn written_from(
     branches.dedup_by(|a, b| a.prefix() == b.prefix());
 
     declared.retain(|installation| runs(installation.applied_by.as_ref()));
-    let installations = installations_in_ci(declared, targets, &WORDS)?;
+    let installations = installations_in_ci(declared, &told, targets, tools, &WORDS)?;
 
-    let mut job_token: Vec<CredentialName> = installations
-        .iter()
-        .flat_map(|i| i.job_token.iter().cloned())
-        .collect();
-    job_token.sort();
-    job_token.dedup();
-    let sign_in = secrets.map_or(&[][..], Secrets::sign_in);
-    let text = text(branch, &branches, action, sign_in, &job_token);
+    let token = JobToken::of(&installations);
+    let sign_in = secrets.as_ref().map_or(&[][..], Secrets::sign_in);
+    let text = text(branch, &branches, action.as_ref(), sign_in, &token);
     Ok(WrittenWorkflow {
         branches,
         installations,
         text,
     })
+}
+
+/// Each name that the job gives its own token by, once in order, and what it
+/// is for, as the workflow's header says it.
+struct JobToken {
+    names: Vec<CredentialName>,
+    /// The credential of an installation's target, a GitHub release's.
+    releases: bool,
+    /// Telling GitHub of a deploy.
+    tells: bool,
+}
+
+impl JobToken {
+    fn of(installations: &[InstallationRun]) -> JobToken {
+        let both = |i: &InstallationRun| [i.job_token.clone(), i.tools_token.clone()].concat();
+        let mut names: Vec<CredentialName> = installations.iter().flat_map(both).collect();
+        names.sort();
+        names.dedup();
+        JobToken {
+            names,
+            releases: installations.iter().any(|i| !i.job_token.is_empty()),
+            tells: installations.iter().any(|i| !i.tools_token.is_empty()),
+        }
+    }
 }
 
 /// `text` as a string of a GitHub expression: in `'`, each `'` doubled.
@@ -191,17 +213,17 @@ fn branch_entry(branch: &Branch) -> String {
 /// with no deployment of its own, its concurrency, its four permissions,
 /// its variables, the address that `timber init` kept for the dispatch's
 /// installation and each of `sign_in`, in its order, as GitHub gives them
-/// to the job, then each of `job_token` as the job's own token; and its one step,
+/// to the job, then each name of `token` as the job's own token; and its one step,
 /// timber's action, at the commit `action` names where it names one and at
 /// `v1` otherwise, reading the drive from the repository's variable. Where
-/// `action` names a commit, and where `sign_in` or
-/// `job_token` names one, the header says so.
+/// `action` names a commit, and where `sign_in` names one, the header says so,
+/// as it says each thing that `token` is for.
 fn text(
     branch: &Branch,
     patterns: &[BranchPattern],
     action: Option<&ActionCommit>,
     sign_in: &[String],
-    job_token: &[CredentialName],
+    token: &JobToken,
 ) -> String {
     let mut lines: Vec<String> = Vec::new();
     let mut line = |text: &str| lines.push(text.to_string());
@@ -230,9 +252,15 @@ fn text(
         line("# place of v1");
         line("# (a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build).");
     }
-    if !job_token.is_empty() {
+    if token.releases {
         line("# Each credential of a GitHub release is the job's own token, which");
         line("# contents: write lets make the release in this repository.");
+    }
+    if token.tells {
+        line(&format!(
+            "# {JOB_TOKEN} is the job's own token, which deployments: write"
+        ));
+        line("# lets show each deploy in this repository.");
     }
     line("name: timber");
     line("on:");
@@ -297,7 +325,7 @@ fn text(
         let variable = sign_in_variable(name);
         line(&format!("      {variable}: ${{{{ secrets.{variable} }}}}"));
     }
-    for name in job_token {
+    for name in &token.names {
         line(&format!("      {name}: ${{{{ github.token }}}}"));
     }
     line("    steps:");

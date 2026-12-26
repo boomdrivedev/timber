@@ -1,8 +1,9 @@
 //! What `timber init` sets up: each installation that the policy at the
 //! branch's landed head declares, by component and then name, with what
-//! runs its deploy and the credentials its target names, parted into its
-//! keys and the job's own token as the workflow parts them, and the address
-//! of its place, beside what the policy says of where the keys are
+//! runs its deploy and the credentials that its target and the tools told of
+//! its deploys name, parted into its keys and the job's own token as the
+//! workflow parts them, and the address of its place, beside what the policy
+//! says of where the keys are
 //! (a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42,
 //! timbers-setup-makes-each-installations-github-environment, <!-- boom: allow environment -->
 //! the-policy-is-read-from-a-landed-revision). It asks the landing, the
@@ -29,7 +30,8 @@ pub struct SetupAsk {
 /// the repository declares none; its name; the two joined, by which what
 /// runs it and its place name it; what runs its deploy, none where the policy
 /// names nothing; the address of its place, none where the policy names no store;
-/// and the credentials its target names, or why its target did not answer
+/// and the credentials that its target and the tools told of its deploys
+/// name, or why its target did not answer
 /// them, which is this installation's answer alone.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SetupInstallation {
@@ -53,14 +55,15 @@ pub struct SetupInstallations {
 }
 
 /// Every installation of the policy at `ask.branch`'s head, asked in the
-/// order the workflow is: the head, once the landing says the branch
-/// landed it, refused naming the branch and the revision before the policy
-/// is asked where it has not; the installations; the components declared;
-/// where the keys are; and the credentials each installation's target answers. A refused,
-/// unreadable or absent answer of the landing or the policy is the answer,
-/// and nothing after it is asked; one of a target is its installation's
-/// own. Two installations whose component and name join into one name,
-/// whatever its case, are refused naming each, before any target is asked.
+/// order the workflow is: the head, once the landing says the branch landed
+/// it, refused naming the branch and the revision before the policy is
+/// asked where it has not; the installations; the components declared;
+/// where the keys are; the tools told of each deploy; and the credentials
+/// each installation's target answers. A refused, unreadable or absent
+/// answer of the landing or the policy is the answer, and nothing after it
+/// is asked; one of a target is its installation's own. Two installations
+/// whose component and name join into one name, whatever its case, are
+/// refused naming each, before any target is asked.
 pub fn setup(seams: &Seams, history: &History, ask: &SetupAsk) -> SeamResult<SetupInstallations> {
     let head = history.head(&ask.branch)?;
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &head)?;
@@ -70,6 +73,7 @@ pub fn setup(seams: &Seams, history: &History, ask: &SetupAsk) -> SeamResult<Set
         .sort_by(|a, b| (&a.channel.component, &a.name).cmp(&(&b.channel.component, &b.name)));
     one_of_each_joined_name(&installations, &seams.ci)?;
     let secrets = seams.policy.secrets(landed.revision())?;
+    let tools = seams.policy.tools_told(landed.revision())?;
 
     let installations = installations
         .into_iter()
@@ -81,7 +85,13 @@ pub fn setup(seams: &Seams, history: &History, ask: &SetupAsk) -> SeamResult<Set
             address: secrets
                 .as_ref()
                 .map(|secrets| address_of(secrets, &declared.channel, &declared.name)),
-            credentials: credentials_of(Targets::bound_in(seams), declared),
+            credentials: credentials_of(
+                Targets::bound_in(seams),
+                seams.tools.as_ref(),
+                &tools,
+                declared,
+            )
+            .map(Credentials::from),
         })
         .collect();
     Ok(SetupInstallations {

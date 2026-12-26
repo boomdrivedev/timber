@@ -19,7 +19,7 @@
 //! writes nothing but the workflow (timber-keeps-no-credential).
 
 mod reading;
-mod setup;
+pub(in crate::commands) mod setup;
 
 use std::io::{self, Write};
 use std::path::Path;
@@ -100,11 +100,14 @@ pub struct WorkflowInstallation {
 
 impl From<InstallationRun> for WorkflowInstallation {
     fn from(run: InstallationRun) -> Self {
+        let mut job_token = [run.job_token, run.tools_token].concat();
+        job_token.sort();
+        job_token.dedup();
         WorkflowInstallation {
             component: run.component,
             name: run.name,
             credentials: run.credentials,
-            job_token: run.job_token,
+            job_token,
         }
     }
 }
@@ -220,22 +223,29 @@ fn installation_words(installation: &WorkflowInstallation) -> String {
             names => names.concat(),
         }
     };
+    let of_the_job = |token: &[timber_seams::CredentialName]| {
+        let is = if token.len() == 1 { "is" } else { "are each" };
+        format!(
+            "{} {is} the job's own token, which no place holds",
+            listed(token)
+        )
+    };
     let says = match (
         installation.credentials.as_slice(),
         installation.job_token.as_slice(),
     ) {
         ([], []) => "its target names no credential".to_string(),
-        ([], token) => {
-            let is = if token.len() == 1 { "is" } else { "are each" };
-            format!(
-                "{} {is} the job's own token, which no place holds",
-                listed(token)
-            )
+        ([], token) => of_the_job(token),
+        (held, token) => {
+            let place = format!(
+                "its place, which its SECRETSPEC_PROVIDER names, holds {}",
+                listed(held)
+            );
+            match token {
+                [] => place,
+                token => format!("{place}; {}", of_the_job(token)),
+            }
         }
-        (held, _) => format!(
-            "its place, which its SECRETSPEC_PROVIDER names, holds {}",
-            listed(held)
-        ),
     };
     format!("{named}: {says}")
 }
@@ -284,4 +294,39 @@ fn json_of(out: &mut dyn Write, done: &SeamResult<Done>) -> io::Result<()> {
         Err(not) => answer_json::<()>(&Err(not.clone())),
     };
     render::document(out, &value)
+}
+
+#[cfg(test)]
+mod tests {
+    use timber_seams::{ComponentName, CredentialName, InstallationName};
+
+    use super::*;
+
+    #[test]
+    fn an_installation_is_named_with_its_places_keys_and_the_jobs_token() {
+        let names = |of: &[&str]| -> Vec<CredentialName> {
+            let name = |name: &&str| CredentialName::of(*name).unwrap();
+            of.iter().map(name).collect()
+        };
+        let words = |keys: &[&str], token: &[&str]| {
+            installation_words(&WorkflowInstallation {
+                component: Some(ComponentName::new("site")),
+                name: InstallationName::new("production"),
+                credentials: names(keys),
+                job_token: names(token),
+            })
+        };
+        let place = "production of site: its place, which its SECRETSPEC_PROVIDER names, holds";
+        assert_eq!(
+            words(&["CF_PRODUCTION", "TRACKER"], &[]),
+            format!("{place} CF_PRODUCTION and TRACKER")
+        );
+        assert_eq!(
+            words(&["CF_PRODUCTION"], &["TIMBER_GITHUB_TOKEN"]),
+            format!(
+                "{place} CF_PRODUCTION; TIMBER_GITHUB_TOKEN is the job's own token, which no \
+                 place holds"
+            )
+        );
+    }
 }

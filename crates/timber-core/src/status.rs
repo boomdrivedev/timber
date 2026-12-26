@@ -550,7 +550,14 @@ fn tagged(
             )
         })?;
     let at = Landed::check(seams.landing.as_ref(), head.branch(), &tag.revision)?;
-    let noted = notes::noted(seams, history, &at, &component.name, tag, unknown_keys)?;
+    let noted = notes::noted(
+        seams,
+        history,
+        &at,
+        &component.name,
+        &tag.name,
+        unknown_keys,
+    )?;
     let rendered = notes::render(
         history,
         &component.name,

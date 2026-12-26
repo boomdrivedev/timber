@@ -65,6 +65,7 @@ mod tests;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use serde_json::Value;
 use timber_seams::{
     AppliedBy, CredentialName, Digest, Given, Head, Installation, OutputSetting, RepositoryName,
     Running, Seam, SeamError, SeamResult, Source, Stores, Target, Verified, Why,
@@ -371,6 +372,11 @@ impl Target for Dash0 {
         Ok(vec![table.credential])
     }
 
+    /// As written: the target fills in nothing.
+    fn settings_handed(&self, written: &Value, _runs: Option<&AppliedBy>) -> SeamResult<Value> {
+        Ok(written.clone())
+    }
+
     /// No: nothing that runs an installation gives its credentials.
     fn run_gives_credentials(&self, _runs: &AppliedBy) -> SeamResult<bool> {
         Ok(false)
@@ -452,6 +458,7 @@ impl Target for Dash0 {
         Ok(Running {
             digest,
             converged_at,
+            note: None,
         })
     }
 }

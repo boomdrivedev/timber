@@ -1,4 +1,4 @@
 # A draft written as a word, where the table takes a boolean.
 credential = "FLUME_RELEASES"
-assets = ["flume-x86_64-linux.tar.gz"]
+files = ["flume-x86_64-linux.tar.gz"]
 draft = "yes"

@@ -218,10 +218,11 @@ use std::path::{Path, PathBuf};
 use serde::de::DeserializeOwned;
 use timber_core::{History, RepositoryName};
 use timber_seams::{
-    Adapters, Branch, BuildId, Chain, ChannelId, CredentialName, Digest, DriveStore, Ecosystem,
-    EcosystemName, Envelope, Given, Held, Installation, IsLanded, Landing, Manifest, Name,
-    NamedSigner, Pushed, Put, Revision, RootLeft, Roots, Seam, SeamError, SeamResult, Seams,
-    SignerId, Source, Store, Stores, Target, TargetProfile, Upstream, Verdicts, Version, Why,
+    Adapters, AppliedBy, Branch, BuildId, Chain, ChannelId, CredentialName, Deploy, Digest,
+    DriveStore, Ecosystem, EcosystemName, Envelope, Given, Held, Installation, IsLanded, Landing,
+    Manifest, Name, NamedSigner, Pushed, Put, Revision, RootLeft, Roots, Seam, SeamError,
+    SeamResult, Seams, SignerId, Source, Store, Stores, Target, TargetProfile, Telling, ToolTold,
+    Tools, Untold, Upstream, Verdicts, Version, Why,
 };
 
 use crate::credentials::job;
@@ -235,6 +236,7 @@ use crate::profiles::setup::kept::Kept;
 use crate::profiles::signer::{Signing, Sigstore};
 use crate::profiles::target::adapter::definition::{self, Definition};
 use crate::profiles::target::Reaching;
+use crate::profiles::tools::{Bound, Tellers};
 use crate::{profiles, Binding};
 
 #[cfg(test)]
@@ -802,6 +804,12 @@ pub(crate) fn targets_over_nothing(
     Ok((bound, made))
 }
 
+/// The tools of `timber check`, which tells none of a deploy, beside
+/// [`targets_over_nothing`].
+pub(crate) fn tools_over_nothing() -> impl Tools {
+    NoTools("check")
+}
+
 impl Stores for NoStores {
     fn open(&self, _: &Source) -> SeamResult<Box<dyn Store>> {
         Ok(NoStores::unopened())
@@ -927,6 +935,33 @@ impl timber_seams::Credentials for NoCredentials {
     fn job_token(&self, installation: &Installation, _: &[CredentialName]) -> SeamResult<Given> {
         Err(self.unread(installation))
     }
+}
+
+/// The tools of every command but apply, by its word, which tells none of a
+/// deploy, and answers what the run of one gives as an apply's do.
+struct NoTools(&'static str);
+
+impl Tools for NoTools {
+    fn run_gives_credential(
+        &self,
+        tool: &ToolTold,
+        runs: Option<&AppliedBy>,
+    ) -> SeamResult<Option<CredentialName>> {
+        profiles::tools::run_gives_credential(tool, runs)
+    }
+
+    fn open(
+        &self,
+        _: &ToolTold,
+        _: &Deploy,
+        _: &dyn Fn() -> Result<Given, String>,
+    ) -> Result<Box<dyn Telling + '_>, String> {
+        Err(format!("timber {} tells no tool", self.0))
+    }
+
+    fn untold(&self, _: &Untold) {}
+
+    fn before_unread(&self, _: &Untold) {}
 }
 
 impl For {
@@ -1468,6 +1503,15 @@ pub fn bind_in(
                 drive_store: client,
                 named: named.clone(),
             }),
+            tools: match command {
+                For::Apply => Box::new(Tellers::new(Bound::here(
+                    drive.as_str().to_string(),
+                    repository,
+                    named_repository.clone(),
+                    recorded.clone(),
+                ))),
+                _ => Box::new(NoTools(command.word())),
+            },
             stores: Box::new(recorded),
             kept: Box::new(Kept::of(|name| std::env::var_os(name), this_host)),
             ci: profiles::workflow::github::WORDS,

@@ -29,7 +29,7 @@
 #[cfg(test)]
 mod answer;
 #[cfg(test)]
-mod fakes;
+pub(in crate::commands) mod fakes;
 #[cfg(test)]
 mod order;
 #[cfg(test)]

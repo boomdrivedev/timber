@@ -7,8 +7,8 @@ use timber_core::{setup, Credentials, SetupAsk, SetupInstallations};
 use timber_fakes::CI_WORDS;
 use timber_seams::{
     AgentRules, AppliedBy, ChannelId, ChannelName, Component, ComponentName, CredentialName,
-    Declarations, DeclaredInstallation, InstallationName, SeamError, SeamResult, Secrets,
-    TargetProfile, TargetTable, Why,
+    Declarations, DeclaredInstallation, InstallationId, InstallationName, IntegrationName,
+    SeamError, SeamResult, Secrets, TargetProfile, TargetTable, ToolTold, Why,
 };
 
 use crate::world::World;
@@ -293,4 +293,115 @@ fn one_name_in_two_components_is_two() {
     declare(&world, "site", "live", "nowhere", in_ci());
     declare(&world, "api", "live", "nowhere", in_ci());
     assert_eq!(asked(&world).unwrap().installations.len(), 2);
+}
+
+// Requirement: An installation's keys are those its target and its tools
+// name
+
+/// `integration` told of `site/production` and `site/staging`, by timber's
+/// own code or by `definition`.
+fn told(integration: &str, credential: &str, definition: Option<serde_json::Value>) -> ToolTold {
+    let installation = |name: &str| InstallationId {
+        component: Some(ComponentName::new("site")),
+        name: InstallationName::new(name),
+    };
+    ToolTold {
+        integration: IntegrationName::new(integration),
+        adapter: TargetProfile::new(integration),
+        credential: CredentialName::of(credential).ok(),
+        definition,
+        settings: Default::default(),
+        installations: vec![installation("production"), installation("staging")],
+    }
+}
+
+#[test]
+fn tells_a_tool_with_a_key_that_is_among_the_installations() {
+    let mut world = world_of(&["site"]);
+    declare(&world, "site", "production", "cloudflare", in_ci());
+    names(&mut world, "cloudflare", "production", &["CF_PRODUCTION"]);
+    let program = json!({
+        "program": ["tracker"],
+        "credentials": "value",
+        "credential": "TRACKER_TOKEN",
+    });
+    let tracker = told("tracker", "TRACKER", Some(program));
+    world.fakes.policy.tells_at(&world.head, vec![tracker]);
+    let answer = asked(&world).unwrap();
+    assert_eq!(
+        answer.installations[0].credentials,
+        Ok(Credentials {
+            keys: credentials(&["CF_PRODUCTION", "TRACKER"]),
+            job_token: vec![],
+        })
+    );
+}
+
+#[test]
+fn tells_github_with_a_key_on_a_host_and_with_the_jobs_token_in_a_job() {
+    let mut world = world_of(&["site"]);
+    let kind = Some(AppliedBy::Kind("timber/apply".into()));
+    declare(&world, "site", "production", "cloudflare", kind);
+    declare(&world, "site", "staging", "cloudflare", in_ci());
+    names(&mut world, "cloudflare", "production", &[]);
+    let github = told("github", "DEPLOYS", None);
+    let job = in_ci().unwrap();
+    let tools = &world.fakes.tools;
+    tools.credential_given_by("github", job, "TIMBER_GITHUB_TOKEN");
+    world.fakes.policy.tells_at(&world.head, vec![github]);
+    let answer = asked(&world).unwrap();
+    let named: Vec<_> = answer
+        .installations
+        .iter()
+        .map(|i| (i.joined.as_str(), i.credentials.clone().unwrap()))
+        .collect();
+    let of = |keys: &[&str], job_token: &[&str]| Credentials {
+        keys: credentials(keys),
+        job_token: credentials(job_token),
+    };
+    assert_eq!(
+        named,
+        [
+            ("site-production", of(&["DEPLOYS"], &[])),
+            ("site-staging", of(&[], &["TIMBER_GITHUB_TOKEN"])),
+        ]
+    );
+}
+
+/// A release into Jira and an installation whose deploys Jira is told of
+/// each name their own key, on a host and in a job, where the job's own
+/// token serves neither.
+#[test]
+fn tells_jira_with_a_key_of_each_place_on_a_host_and_in_a_job() {
+    let mut world = world_of(&["cli", "site"]);
+    let kind = Some(AppliedBy::Kind("timber/apply".into()));
+    declare(&world, "cli", "jira", "jira_version", in_ci());
+    declare(&world, "cli", "tracker", "jira_version", kind.clone());
+    declare(&world, "site", "production", "cloudflare", kind);
+    declare(&world, "site", "staging", "cloudflare", in_ci());
+    for release in ["jira", "tracker"] {
+        names(&mut world, "jira_version", release, &["JIRA_VERSIONS"]);
+    }
+    names(&mut world, "cloudflare", "production", &[]);
+    let jira = told("jira", "JIRA_DEPLOYS", None);
+    world.fakes.policy.tells_at(&world.head, vec![jira]);
+    let answer = asked(&world).unwrap();
+    let named: Vec<_> = answer
+        .installations
+        .iter()
+        .map(|i| (i.joined.as_str(), i.credentials.clone().unwrap()))
+        .collect();
+    let of = |key: &str| Credentials {
+        keys: credentials(&[key]),
+        job_token: vec![],
+    };
+    assert_eq!(
+        named,
+        [
+            ("cli-jira", of("JIRA_VERSIONS")),
+            ("cli-tracker", of("JIRA_VERSIONS")),
+            ("site-production", of("JIRA_DEPLOYS")),
+            ("site-staging", of("JIRA_DEPLOYS")),
+        ]
+    );
 }

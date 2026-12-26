@@ -5,7 +5,7 @@ credential = "GH_TOKEN"
 apply = [["gh", "release", "create", "{{tag}}"]]
 
 [settings]
-assets = { type = "outputs" }
+files = { type = "outputs" }
 draft = { type = "boolean", default = false }
 
 [runs]

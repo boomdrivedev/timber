@@ -1,0 +1,12 @@
+# A release, which is no deploy.
+[[component]]
+name = "cli"
+outputs = []
+paths = ["cli/**"]
+prefix = "v"
+
+[integrations.github]
+deployments = { only = ["cli/github"] }
+
+[integrations.github.releases.cli]
+channel = "stable"
