@@ -65,9 +65,10 @@ mod tests;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use serde_json::Value;
 use timber_seams::{
-    CredentialName, Digest, Given, Head, Installation, OutputSetting, RepositoryName, Running,
-    Seam, SeamError, SeamResult, Source, Stores, Target, Verified, Why,
+    AppliedBy, CredentialName, Digest, Given, Head, Installation, OutputSetting, RepositoryName,
+    Running, Seam, SeamError, SeamResult, Source, Stores, Target, Verified, Why,
 };
 
 use super::file_artifact::{self, Words};
@@ -369,6 +370,16 @@ impl Target for Dash0 {
     fn credentials(&self, installation: &Installation) -> SeamResult<Vec<CredentialName>> {
         let table = Table::read(installation, &self.source)?;
         Ok(vec![table.credential])
+    }
+
+    /// As written: the target fills in nothing.
+    fn settings_handed(&self, written: &Value, _runs: Option<&AppliedBy>) -> SeamResult<Value> {
+        Ok(written.clone())
+    }
+
+    /// No: nothing that runs an installation gives its credentials.
+    fn run_gives_credentials(&self, _runs: &AppliedBy) -> SeamResult<bool> {
+        Ok(false)
     }
 
     /// The table's `dashboards`, which every table gives.

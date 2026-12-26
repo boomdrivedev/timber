@@ -12,7 +12,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    ChannelId, ChannelName, ComponentName, CredentialName, Digest, Ended, Given,
+    AppliedBy, ChannelId, ChannelName, ComponentName, CredentialName, Digest, Ended, Given,
     InstallationAddress, InstallationName, IssueKey, SeamError, SeamResult, TargetProfile,
     Verified, Version, REPOSITORY_COMPONENT,
 };
@@ -283,6 +283,19 @@ pub struct Untold {
 /// (each-seam-is-reached-through-one-interface). It is no seam: the core
 /// reads nothing back from it but whether a tool took what it was told.
 pub trait Tools {
+    /// The name of the credential that `runs`, what runs a deploy, gives to
+    /// tell `tool` of it, whatever `credential` its table names; none where
+    /// it gives none, and where nothing runs the deploy, so `tool`'s key is
+    /// the one that its table names. A tool whose adapter nothing defines is
+    /// unreadable, as the policy that names it is, and never none. It is
+    /// answered from the binding's code alone: it opens no credential and
+    /// tells nobody anything.
+    fn run_gives_credential(
+        &self,
+        tool: &ToolTold,
+        runs: Option<&AppliedBy>,
+    ) -> SeamResult<Option<CredentialName>>;
+
     /// The telling of `deploy` to `tool`; or why this tool is told nothing
     /// of this deploy. `key` reads the tool's own key, none of the deploy's,
     /// or answers what lacks. It is asked only for a tool that is told of

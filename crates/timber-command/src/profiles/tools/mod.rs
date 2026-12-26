@@ -24,9 +24,10 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use timber_seams::{
-    CredentialName, Deploy, DeployState, Given, IntegrationName, RepositoryName, SeamError,
-    SeamResult, Secret, Stores, Telling, ToolTold, Tools, Untold, Version,
+    AppliedBy, CredentialName, Deploy, DeployState, Given, IntegrationName, RepositoryName,
+    SeamError, SeamResult, Secret, Stores, Telling, ToolTold, Tools, Untold, Version,
 };
+use timber_verify::policy::{self, POLICY_FILE};
 
 use crate::credentials::sign_in::trimmed;
 use crate::profiles::jira::Client;
@@ -71,6 +72,28 @@ pub struct Tellers(Bound);
 impl Tellers {
     pub fn new(bound: Bound) -> Tellers {
         Tellers(bound)
+    }
+}
+
+/// The name of the credential that `runs`, what runs a deploy, gives to tell
+/// `tool` of it, as every binding of the tools answers: of timber's own, each
+/// says it in its profile; a program of the repository's own is told with its
+/// table's key. One that neither defines is refused in the words that the
+/// policy is refused with. It needs nothing bound.
+pub fn run_gives_credential(
+    tool: &ToolTold,
+    runs: Option<&AppliedBy>,
+) -> SeamResult<Option<CredentialName>> {
+    match tool.adapter.as_str() {
+        _ if tool.told_by_a_program() => Ok(None),
+        github::NAME => Ok(github::run_gives(runs)),
+        jira::NAME => Ok(None),
+        adapter => {
+            let table = format!("[integrations.{}]", tool.integration);
+            let said = policy::no_such_adapter(&table, adapter);
+            let source = policy::source();
+            Err(SeamError::unreadable(&source, POLICY_FILE, Some(said)))
+        }
     }
 }
 
@@ -127,6 +150,14 @@ impl Telling for Tried<'_> {
 }
 
 impl Tools for Tellers {
+    fn run_gives_credential(
+        &self,
+        tool: &ToolTold,
+        runs: Option<&AppliedBy>,
+    ) -> SeamResult<Option<CredentialName>> {
+        run_gives_credential(tool, runs)
+    }
+
     fn open(
         &self,
         tool: &ToolTold,

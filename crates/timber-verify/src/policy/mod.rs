@@ -416,6 +416,7 @@ use timber_seams::{
 use toml::Spanned;
 
 use declarations::{BuildTable, RawComponent, RawProjection, RawRule};
+pub use integrations::no_such_adapter;
 use integrations::{Installed, Off, Turned};
 use keys::{Keys, Unknown};
 pub use keys::{

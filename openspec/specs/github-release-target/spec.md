@@ -573,3 +573,44 @@ SHALL change nothing.
 
 - **WHEN** the version's index names the outputs `cli.tar.gz` and `cli.tar.gz.sha256`, and the table names `files = ["cli.tar.gz"]`
 - **THEN** the asset `cli.tar.gz.sha256` holds the line of `cli.tar.gz`'s bytes, and not the output's bytes
+
+### Requirement: The target says that a GitHub job gives its token
+
+The target bound or defined under the name `github_release` SHALL answer that
+what runs an installation gives its credentials where that is the CI service
+`github-actions`, and for nothing else that runs one. Each other target of
+timber's SHALL answer no
+(`a-github-release-target-runs-gh-with-a-token-read-at-use@c4eaa2fadd46`).
+
+#### Scenario: A job and a host
+
+- **WHEN** timber's `github_release` target is asked of the CI service `github-actions`, and then of the kind `timber/apply`
+- **THEN** it answers yes, and then no
+
+#### Scenario: A repository's own definition of the name
+
+- **WHEN** a repository's file defines an adapter named `github_release`, and its target is asked of the CI service `github-actions`
+- **THEN** it answers yes
+
+#### Scenario: Another adapter in a job
+
+- **WHEN** timber's `cloudflare_workers` target is asked of the CI service `github-actions`
+- **THEN** it answers no
+
+### Requirement: The target fills in the job's token for a table with none
+
+The target bound under the name `github_release`, timber's own or a host's,
+SHALL be handed `TIMBER_GITHUB_TOKEN` for the `credential` of a table that
+names none, where `github-actions` runs the installation. A definition of
+the repository's own SHALL be handed its table as written
+(`a-github-release-target-runs-gh-with-a-token-read-at-use@c4eaa2fadd46`).
+
+#### Scenario: Timber's own in a job
+
+- **WHEN** `github-actions` runs an installation whose `github_release` table names no `credential`
+- **THEN** timber's target is handed the table with `credential = "TIMBER_GITHUB_TOKEN"`
+
+#### Scenario: The repository's own in a job
+
+- **WHEN** the repository defines `github_release` itself, and the same installation names it
+- **THEN** its target is handed the table as written, and no credential is read

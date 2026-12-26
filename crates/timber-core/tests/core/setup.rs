@@ -4,6 +4,7 @@
 
 use serde_json::json;
 use timber_core::{setup, Credentials, SetupAsk, SetupInstallations};
+use timber_fakes::CI_WORDS;
 use timber_seams::{
     AgentRules, AppliedBy, ChannelId, ChannelName, Component, ComponentName, CredentialName,
     Declarations, DeclaredInstallation, InstallationId, InstallationName, IntegrationName,
@@ -73,12 +74,14 @@ fn declare(
     );
 }
 
-/// The target bound for `profile` names `names` for the installation `name`.
+/// The target bound for `profile` names `names` for the installation
+/// `name`; `github-actions` gives those of `github_release` alone.
 fn names(world: &mut World, profile: &str, name: &str, names: &[&str]) {
-    world
-        .fakes
-        .target(&TargetProfile::new(profile))
-        .credentials(&InstallationName::new(name), names.iter().copied());
+    let target = world.fakes.target(&TargetProfile::new(profile));
+    target.credentials(&InstallationName::new(name), names.iter().copied());
+    if profile == "github_release" {
+        target.credentials_given_by(AppliedBy::Ci("github-actions".into()));
+    }
 }
 
 fn credentials(names: &[&str]) -> Vec<CredentialName> {
@@ -113,7 +116,7 @@ fn a_github_release_has_no_key() {
     let [github] = answer.installations.as_slice() else {
         panic!("{answer:?}")
     };
-    assert!(github.in_github_actions());
+    assert_eq!(github.applied_by, in_ci());
     assert_eq!(
         github.credentials,
         Ok(Credentials {
@@ -195,7 +198,6 @@ fn two_keys_are_answered_in_order() {
     let answer = asked(&world).unwrap();
     let production = &answer.installations[0];
     assert_eq!(production.applied_by, kind);
-    assert!(!production.in_github_actions());
     assert_eq!(
         production.credentials,
         Ok(Credentials {
@@ -227,6 +229,40 @@ fn a_target_that_cannot_be_read_is_its_installations_answer_alone() {
     );
 }
 
+// Requirement: The core's code names no GitHub
+
+/// The two rules that the core's comments cite whose names hold the word.
+/// A comment that cites a third fails the test until its name is here.
+const CITED: [&str; 2] = [
+    "timbers-setup-makes-each-installations-github-environment", // <!-- boom: allow environment -->
+    "a-github-release-target-runs-gh-with-a-token-read-at-use",
+];
+
+#[test]
+fn the_core_names_no_github_but_in_a_cited_rules_name() {
+    for (file, text) in [
+        ("place.rs", include_str!("../../src/place.rs")),
+        ("setup.rs", include_str!("../../src/setup.rs")),
+        ("apply.rs", include_str!("../../src/apply.rs")),
+        ("lib.rs", include_str!("../../src/lib.rs")),
+        (
+            "output_settings.rs",
+            include_str!("../../src/output_settings.rs"),
+        ),
+    ] {
+        for (at, line) in text.lines().enumerate() {
+            let left = CITED
+                .iter()
+                .fold(line.to_string(), |left, name| left.replace(name, ""));
+            assert!(
+                !left.to_lowercase().contains("github"),
+                "{file}:{} names GitHub: {line}",
+                at + 1
+            );
+        }
+    }
+}
+
 #[test]
 fn two_names_that_join_alike_are_refused_whatever_runs_them() {
     for (component, name) in [("a-b", "c"), ("A-b", "C")] {
@@ -242,9 +278,11 @@ fn two_names_that_join_alike_are_refused_whatever_runs_them() {
             "installation b-c of a",
             &format!("installation {name} of {component}"),
             "a-b-c",
+            CI_WORDS.shares,
         ] {
             assert!(said.contains(named), "{said} does not name {named}");
         }
+        assert!(!said.contains("GitHub"), "{said}");
         assert!(target.calls().is_empty(), "a target was asked");
     }
 }
@@ -307,6 +345,9 @@ fn tells_github_with_a_key_on_a_host_and_with_the_jobs_token_in_a_job() {
     declare(&world, "site", "staging", "cloudflare", in_ci());
     names(&mut world, "cloudflare", "production", &[]);
     let github = told("github", "DEPLOYS", None);
+    let job = in_ci().unwrap();
+    let tools = &world.fakes.tools;
+    tools.credential_given_by("github", job, "TIMBER_GITHUB_TOKEN");
     world.fakes.policy.tells_at(&world.head, vec![github]);
     let answer = asked(&world).unwrap();
     let named: Vec<_> = answer
