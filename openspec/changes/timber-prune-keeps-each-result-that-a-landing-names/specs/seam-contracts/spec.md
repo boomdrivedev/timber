@@ -1,0 +1,105 @@
+# Spec Delta
+
+## MODIFIED Requirements
+
+### Requirement: The store lists and removes cache entries
+
+The store seam SHALL list every cache entry it holds for the repository and
+build profile it is bound for, each by its build identity with the digest
+its name is at and its push moment where the store holds one, and an entry
+it cannot read answered on its own. It SHALL remove one entry by its build
+identity, only where its name is at the digest and has the push moment
+given, and no other name or bytes another name reaches (145, 54, 100).
+
+#### Scenario: An entry listed
+
+- **WHEN** a store holds a cache entry made at some bytes
+- **THEN** the listing names its build identity, the bytes' digest and its push moment
+
+#### Scenario: A removal from where the name is not
+
+- **WHEN** a cache entry's removal names a digest the entry's name is not at
+- **THEN** it is refused naming the digest the name is at, and the entry is still listed
+
+#### Scenario: A removal of no entry
+
+- **WHEN** a removal names a build identity the store holds no entry for
+- **THEN** it is absent naming the entry
+
+#### Scenario: A removal of an entry pushed again
+
+- **WHEN** an entry is listed, named again where it is at a later moment, and then removed as it was listed
+- **THEN** the removal is refused naming the later moment, and the entry is still listed
+
+## ADDED Requirements
+
+### Requirement: A signed result is listed under its own name
+
+The listing of the cache entries SHALL answer each signed result of the
+repository beside the bound build profile's entries, as `runs/sha256-` and
+the 64 hex digits of its bytes' digest, with that digest and its push
+moment. The removal SHALL take it by that name as it takes any entry.
+
+#### Scenario: A result beside an entry
+
+- **WHEN** a store holds one build's entry and one signed result, and its cache entries are listed
+- **THEN** the listing has both, the result as `runs/sha256-` and its digest's hex digits, each with its moment
+
+#### Scenario: A result removed
+
+- **WHEN** the result is removed as it was listed
+- **THEN** its name resolves to nothing, and the build's entry still resolves
+
+### Requirement: An entry pushed again is a refusal of its own
+
+The refusal of a removal whose entry has another push moment than the one
+given SHALL name the moment that the entry has, or that it has none, and
+SHALL round-trip through the machine-readable form (57, 58).
+
+#### Scenario: The refusal round-trips
+
+- **WHEN** the refusal with a moment and the one with none are each written as JSON and read back
+- **THEN** each reads as the same refusal
+
+### Requirement: The landing answers the recent landings that name results
+
+The landing SHALL answer, for a moment, each landing commit dated after it
+that a branch or a tag of the repository's remote reaches and that names
+signed results, once each, the newest first, with its revision, its date and
+its results; an empty set where there is none. It SHALL answer nothing as
+last fetched: where the remote does not answer, the answer is unreadable in
+the remote's words (59, 77).
+
+#### Scenario: Two landings, one after the moment
+
+- **WHEN** one landing that names a result is dated before the moment, and another after it
+- **THEN** the answer holds the second alone, with its date and its results
+
+#### Scenario: A landing that names none
+
+- **WHEN** a landing after the moment says that it has no result, and another says nothing of results
+- **THEN** neither is answered
+
+#### Scenario: A remote that does not answer
+
+- **WHEN** the remote stopped answering after the landing last read it
+- **THEN** the answer is unreadable in the remote's words
+
+### Requirement: A clone that is not whole answers no recent landings
+
+Asked for the recent landings, the landing SHALL refuse where the clone does
+not hold the whole history of every branch and tag of its remote, saying
+what it lacks. No other question of the landing SHALL be refused for it.
+
+#### Scenario: Another question in such a clone
+
+- **WHEN** the landing is asked in a shallow clone whether its branch landed the head, and then for the recent landings
+- **THEN** the first is answered as ever, and the second is refused
+
+## REMOVED Requirements
+
+### Requirement: A signed result is listed as no build's entry
+
+**Reason**: Prune removes a signed result once its keeping time has passed, so the listing that prune reads has to hold it.
+
+**Migration**: The listing answers it under `runs/`, as "A signed result is listed under its own name" says. Only prune asks for the listing.
