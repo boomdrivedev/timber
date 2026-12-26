@@ -1,0 +1,43 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 594,
+  "branch": "bolt/timber-tells-other-tools-of-its-versions-and-deploys",
+  "head": "c9a699695f8fd41c7a2887ca1b20828c3c4999de",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-26T18:43:33Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 8,
+  "state": "conflict",
+  "conflict": {
+    "paths": [
+      "crates/timber-command/src/profiles/mod.rs",
+      "crates/timber-command/src/profiles/target/adapter/mod.rs",
+      "crates/timber-conformance/src/fakes.rs",
+      "crates/timber-core/src/actions.rs",
+      "crates/timber-core/src/apply.rs",
+      "crates/timber-core/src/reading.rs",
+      "crates/timber-core/src/setup.rs",
+      "crates/timber-core/tests/core/actions.rs",
+      "crates/timber-core/tests/core/apply.rs",
+      "crates/timber-core/tests/core/reading.rs",
+      "crates/timber-fakes/src/lib.rs",
+      "crates/timber-fakes/src/target.rs",
+      "crates/timber-seams/src/bind.rs",
+      "openspec/specs/github-release-target/spec.md",
+      "openspec/specs/seam-contracts/spec.md",
+      "openspec/specs/seam-fakes/spec.md"
+    ],
+    "with": []
+  },
+  "span": "00-2237ead349cc01f83f28f60330fc56cd-a7f70a0ef3556007-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-26T18:43:58Z"
+  }
+}

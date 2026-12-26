@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 585,
+  "branch": "bolt/timber-tells-other-tools-of-its-versions-and-deploys",
+  "head": "6d92c8a2b5f32ac02074dede214c58872f070396",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-26T15:48:23Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 7,
+  "state": "landed",
+  "tested": {
+    "combination": "f5aeeee251373b05c4bbc2e9058538d55fb45efd",
+    "on": "a43916f046b7913883dedfb427033531aa26d8f4",
+    "submissions": [
+      585
+    ]
+  },
+  "result": "passed",
+  "landed_as": "d26a10285f7555ab6c0c40480bf105c82dab6f04",
+  "under_test_ms": 1289000,
+  "span": "00-eb3d4c17d9b6138b71cedba1473061c0-97be4132ec618c71-01"
+}

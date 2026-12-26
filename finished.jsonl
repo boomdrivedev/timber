@@ -1,0 +1,12 @@
+{"id":519,"state":"landed","worktree":"change/a-repository-turns-on-each-integration-by-its-name"}
+{"id":523,"state":"landed","worktree":"change/timber-writes-a-checksum-file-beside-each-file-of-a-github-release"}
+{"id":528,"state":"landed","worktree":"change/timber-tells-each-tool-that-is-on-of-each-deploy"}
+{"id":539,"state":"landed","worktree":"main"}
+{"id":549,"state":"landed","worktree":"main"}
+{"id":557,"state":"landed","worktree":"main"}
+{"id":565,"state":"landed","worktree":"main"}
+{"id":571,"state":"landed","worktree":"main"}
+{"id":578,"state":"landed","worktree":"main"}
+{"id":585,"state":"landed","worktree":"main"}
+{"id":596,"state":"landed","worktree":"change/timber-ships-jiras-two-adapters"}
+{"id":597,"state":"landed","worktree":"fix/timber-tells-other-tools-of-its-versions-and-deploys-1"}

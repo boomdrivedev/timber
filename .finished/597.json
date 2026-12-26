@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 597,
+  "branch": "bolt/timber-tells-other-tools-of-its-versions-and-deploys",
+  "head": "3e826598c87c1a431a03ca7a53cfdcc014a83723",
+  "from": {
+    "agent": "fix/timber-tells-other-tools-of-its-versions-and-deploys-1",
+    "worktree": "fix/timber-tells-other-tools-of-its-versions-and-deploys-1",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--timber-tells-other-tools-of-its-versions-and-deploys-1",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-26T20:31:31Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "fdf494d38c34a1b082f42426f1b1b451981d7000",
+    "on": "4f7f043317de13d83cfd35ad6c29be5ade37e85e",
+    "submissions": [
+      597
+    ]
+  },
+  "result": "passed",
+  "landed_as": "e3b09561c0652c29cde4b91cbc8ae1f73bcdf9aa",
+  "drive": "local",
+  "under_test_ms": 1290000,
+  "span": "00-145f5d88a79c5f8174f04ad1e61561c9-0227fbf2f749d908-01"
+}

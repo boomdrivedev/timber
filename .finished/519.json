@@ -1,0 +1,30 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 519,
+  "branch": "bolt/timber-tells-other-tools-of-its-versions-and-deploys",
+  "head": "54fb4e814f3e1fcd64882f327653bd1f358434ab",
+  "from": {
+    "agent": "change/a-repository-turns-on-each-integration-by-its-name",
+    "worktree": "change/a-repository-turns-on-each-integration-by-its-name",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--a-repository-turns-on-each-integration-by-its-name",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-25T03:44:41Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "9a69fc01156c11d9ff49e46ccd8616f69fee447f",
+    "on": "1b17818bdf4ecb64155191ac42466bc828c9b4a2",
+    "submissions": [
+      519
+    ]
+  },
+  "result": "passed",
+  "landed_as": "918da4eaebba150d8558104888b7313e334060cc",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 2432000,
+  "runs_with_no_outcome": 1,
+  "span": "00-c210bde0af3adce8938f9243c3e206b6-0a8128ad84d33e87-01"
+}

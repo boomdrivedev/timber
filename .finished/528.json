@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 528,
+  "branch": "bolt/timber-tells-other-tools-of-its-versions-and-deploys",
+  "head": "3eb78cdf6b2572507f1495df16978b5a30af14e9",
+  "from": {
+    "agent": "change/timber-tells-each-tool-that-is-on-of-each-deploy",
+    "worktree": "change/timber-tells-each-tool-that-is-on-of-each-deploy",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--timber-tells-each-tool-that-is-on-of-each-deploy",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-25T15:10:46Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "640e1e504e3971645b22c8875b165bce3a918b36",
+    "on": "1334fbf1b5e6e66e239aa23d70645b62bfd59a46",
+    "submissions": [
+      528
+    ]
+  },
+  "result": "passed",
+  "landed_as": "f930fb507a8c12221ab20431bd09dc2d15f667e4",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 1173000,
+  "span": "00-069cf55fcf9c39c28afdc23791a71f9e-b1165c315fff1f50-01"
+}

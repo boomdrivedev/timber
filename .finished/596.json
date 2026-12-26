@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 596,
+  "branch": "bolt/timber-tells-other-tools-of-its-versions-and-deploys",
+  "head": "21778d47e5bbe02de78cf6af4a34d45c9f233a90",
+  "from": {
+    "agent": "change/timber-ships-jiras-two-adapters",
+    "worktree": "change/timber-ships-jiras-two-adapters",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--timber-ships-jiras-two-adapters",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-26T19:02:08Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "54293ac0d47520bd71038815b55e992420592809",
+    "on": "d26a10285f7555ab6c0c40480bf105c82dab6f04",
+    "submissions": [
+      596
+    ]
+  },
+  "result": "passed",
+  "landed_as": "4f7f043317de13d83cfd35ad6c29be5ade37e85e",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 1229000,
+  "span": "00-5ca4cd14ba1489cb0ce32bb447d1414a-cd4e6e14652f48ab-01"
+}

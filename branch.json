@@ -1,0 +1,48 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/timber-tells-other-tools-of-its-versions-and-deploys",
+  "log": "sluice/log@1",
+  "base": "e3b09561c0652c29cde4b91cbc8ae1f73bcdf9aa",
+  "verified": true,
+  "covered_by": {
+    "at": "e3b09561c0652c29cde4b91cbc8ae1f73bcdf9aa",
+    "result": "passed",
+    "ran": 22,
+    "replayed": 0
+  },
+  "window": 2,
+  "next_place": 58,
+  "next_candidate": 13,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "e3b09561c0652c29cde4b91cbc8ae1f73bcdf9aa",
+  "made_from": "main",
+  "kept": "2026-12-26T20:53:39Z",
+  "pool_starts": {
+    "forge": [
+      400,
+      3,
+      40,
+      7,
+      3,
+      179,
+      5,
+      4,
+      4,
+      4,
+      5,
+      3,
+      5,
+      6,
+      3,
+      5,
+      7,
+      4,
+      3,
+      3
+    ]
+  }
+}

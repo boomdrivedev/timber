@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 523,
+  "branch": "bolt/timber-tells-other-tools-of-its-versions-and-deploys",
+  "head": "756199a3a9fe678bcb893a26a7df067b1b0e769b",
+  "from": {
+    "agent": "change/timber-writes-a-checksum-file-beside-each-file-of-a-github-release",
+    "worktree": "change/timber-writes-a-checksum-file-beside-each-file-of-a-github-release",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--timber-writes-a-checksum-file-beside-each-file-of-a-github-release",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-25T09:18:18Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "7a96946de7b06c10cf46158eac67a0d4a5fcec91",
+    "on": "918da4eaebba150d8558104888b7313e334060cc",
+    "submissions": [
+      523
+    ]
+  },
+  "result": "passed",
+  "landed_as": "1334fbf1b5e6e66e239aa23d70645b62bfd59a46",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 1113000,
+  "span": "00-50c1ffb3466cb3328a626d2aa69bc89b-8ada654bd3c91098-01"
+}
