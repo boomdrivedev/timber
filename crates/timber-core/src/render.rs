@@ -121,8 +121,8 @@ use timber_seams::{
 
 use crate::check::{self, channel_of};
 use crate::{
-    answer_json, layout_address, origin, policy_at, sync, AskedPolicy, Filled, History, Landed,
-    Provenance, RepositoryName, SyncAsk, BOUND,
+    also, answer_json, layout_address, origin, policy_at, sync, AskedPolicy, Filled, History,
+    Landed, Provenance, RepositoryName, SyncAsk, BOUND,
 };
 use crate::{tell, tell_run, Told};
 
@@ -2284,8 +2284,7 @@ pub fn serves(projection: &dyn Projection, at: &str, base: &str) -> bool {
 }
 
 /// The one question sync asks of a checkout: the cache filled as the
-/// cache fills it, reading no policy
-/// (only-a-publish-makes-an-artifact-of-a-cache-entry), then the
+/// cache fills it ([`sync`]), then the
 /// checkout's layouts rendered under the policy at the same landed
 /// revision, and each layout rendered or kept whose projection serves
 /// it answered with its address
@@ -2302,6 +2301,7 @@ pub fn sync_checkout(
 ) -> SeamResult<CheckoutSynced> {
     let synced = sync(
         seams,
+        history,
         &SyncAsk {
             branch: ask.branch.clone(),
             revision: ask.revision.clone(),
@@ -2310,7 +2310,9 @@ pub fn sync_checkout(
     )?;
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &ask.revision)?;
     let asked = AskedPolicy::of(seams, history, &landed);
-    let (layouts, unknown_keys) = layouts(seams, record, &landed, &asked, ask);
+    let (layouts, unread) = layouts(seams, record, &landed, &asked, ask);
+    let mut unknown_keys = synced.unknown_keys;
+    also(&mut unknown_keys, unread);
     let served = layouts
         .iter()
         .filter_map(|(ecosystem, answer)| {

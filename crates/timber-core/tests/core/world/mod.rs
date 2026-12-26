@@ -606,6 +606,7 @@ impl World {
             signer: id,
             envelope,
             found: format!("the fake landing's record of {check} on {build}"),
+            files: Vec::new(),
         };
         self.fakes.landing.verdict(&self.head, verdict.clone());
         verdict

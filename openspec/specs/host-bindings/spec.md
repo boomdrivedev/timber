@@ -489,8 +489,8 @@ same remote (114).
 
 ### Requirement: A push before the landing binds with a store alone
 
-`timber push --left` SHALL bind from the host's file with `[store]`
-alone: a file naming no `[landing]` and no `[signing]` SHALL bind, the
+`timber push --left` and `timber push <folder>` SHALL bind from the
+host's file with `[store]` alone: a file naming no `[landing]` and no `[signing]` SHALL bind, the
 landing answering absent naming its binding for every operation, and a
 registry store bound for the repository the given landing remote
 names; it SHALL make the layout the file names as push does. Every

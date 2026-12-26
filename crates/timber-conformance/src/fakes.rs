@@ -308,6 +308,7 @@ fn signed(revision: &Revision, recorded: &Recorded) -> Verdict {
             "the fake landing's record of {} by {}",
             recorded.check, recorded.signer
         ),
+        files: Vec::new(),
     }
 }
 
