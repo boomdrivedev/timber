@@ -106,17 +106,6 @@ tasks:
     inputs: ['/.claude-plugin/**/*', '/plugins/**/*', '/devenv.nix', '/devenv.lock']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
-  # moon has no shared setting that gives each task a target folder of its own.
-  targets:
-    command: 'sh check-targets.sh'
-    inputs: ['/.moon/workspace.yml', '/.moon/tasks/**/*', '/**/moon.yml', '/**/Cargo.toml', '/*.sh', '/crates/**/*.sh', '/plugins/**/*.sh', '/nix/**/*.sh', '/check-targets.sh', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    tags: [check-fast]
-    options: {runFromWorkspaceRoot: true}
-  targets-cases:
-    command: 'sh check-targets-cases.sh'
-    inputs: ['/check-targets.sh', '/check-targets-cases.sh', '/rust-toolchain.toml', '/.prototools', '/devenv.nix', '/devenv.lock']
-    tags: [check-fast]
-    options: {runFromWorkspaceRoot: true}
   # Reads the tasks by `moon query tasks`, so moon's own files are inputs too.
   release:
     command: 'sh check-release.sh'

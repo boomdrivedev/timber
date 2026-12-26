@@ -512,6 +512,11 @@ whole answer.
 - **WHEN** a landing whose verdicts pass on the two outputs' tasks with two build identities is published, and the store holds both entries
 - **THEN** both are resolved and rendered into the checkout, and the store records no put and no name for them
 
+#### Scenario: Entries of a pushed folder
+
+- **WHEN** a landing's run pushed the folder of its files, its pass names their digests, and the landed revision is published
+- **THEN** the output is restored from the entry under its build identity and digest, and the build is asked to make nothing
+
 #### Scenario: A failed verdict's build identity
 
 - **WHEN** a landing's verdicts fail on one build identity, and pass on the outputs' tasks and on a check that is no output's task
@@ -980,6 +985,11 @@ the store the record names, before any component is derived and whether
 or not the declarations can be read (52, 135,
 `each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store`).
 Each entry SHALL be its bytes, then its name made from nothing.
+
+#### Scenario: Entries of a pushed folder after a move
+
+- **WHEN** the newest record names `first`, the publish binds `second`, and a landing's passing verdicts name the digests of files that a run pushed to `first`
+- **THEN** `second` holds each file's entry under its build identity and digest, the version is offered from them, and the answer names no entry for the identity alone that neither store holds
 
 #### Scenario: A move from one registry to another
 

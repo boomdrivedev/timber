@@ -25,6 +25,7 @@ use timber_seams::{
     Why,
 };
 
+use crate::named::entry_at;
 use crate::{named, BOUND};
 
 /// What became of one cache entry a newest landing names.
@@ -42,7 +43,8 @@ pub enum MovedEntry {
 
 /// A move of the store a publish read: the store the newest record
 /// names, the store the publish binds, and each cache entry a newest
-/// landing names, by build identity, with what became of it.
+/// landing names, by its build identity, or by that and the digest of a
+/// file, with what became of it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Moved {
     pub from: Source,
@@ -85,8 +87,8 @@ impl Serialize for Moved {
 /// The move a publish binding `to` reads, and each entry it carried:
 /// none where the drive store holds no publish or its newest names `to`;
 /// otherwise each build identity a passing verdict of a branch's newest
-/// landing names, in order, carried into the bound store as the module
-/// says. Any answer of the drive store but its publishes or absent, of
+/// landing names, in order, and each file that those verdicts name for
+/// it, carried into the bound store as the module says. Any answer of the drive store but its publishes or absent, of
 /// the landing but its newest landings and their verdicts read from its
 /// source ([`named`]), and of either store but held, absent or a name made, is the answer.
 pub fn moved(seams: &Seams, to: &Source) -> SeamResult<Option<Moved>> {
@@ -104,9 +106,18 @@ pub fn moved(seams: &Seams, to: &Source) -> SeamResult<Option<Moved>> {
     let named = named(seams.landing.as_ref())?;
     let mut left: Option<Box<dyn Store>> = None;
     let mut entries = Vec::new();
-    for build in named.every_build() {
-        let entry = carry(seams, &from, &mut left, &build)?;
-        entries.push((build, entry));
+    for (build, files) in named.every_build() {
+        let own = carry(seams, &from, &mut left, &build)?;
+        // Each file stands under a name of its own, so a build whose
+        // verdicts name its files lacks nothing where its own name is absent.
+        if files.is_empty() || own != MovedEntry::NotHeld {
+            entries.push((build.clone(), own));
+        }
+        for file in &files {
+            let listed = entry_at(&build, file);
+            let entry = carry(seams, &from, &mut left, &listed)?;
+            entries.push((listed, entry));
+        }
     }
     Ok(Some(Moved {
         from,

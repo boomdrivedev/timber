@@ -12,14 +12,17 @@ use std::rc::Rc;
 
 use serde_json::json;
 use timber_core::moved::moved;
-use timber_core::{cache_name, publish, Moved, MovedEntry, Publish as Answer, Published};
+use timber_core::{
+    cache_name, cache_name_at, publish, push_folder, Moved, MovedEntry, Publish as Answer,
+    Published,
+};
 use timber_fakes::{
     DriveStoreOp, FakeSigner, FakeStore, FakeStores, Fault, PolicyOp, StoreOp, Times,
 };
 use timber_seams::{
     Branch, BuildId, Check, Claim, ClaimKind, ComponentName, Digest, DriveStore, Envelope, Held,
-    Manifest, Name, Outcome, Publish, Pushed, Put, Record, RepositoryName, Revision, Seam,
-    SeamError, SeamResult, Signer, SignerId, Source, Store, Stores, Verdict, Version, Why,
+    Manifest, Name, NamedSigner, Outcome, Publish, Pushed, Put, Record, RepositoryName, Revision,
+    Seam, SeamError, SeamResult, Signer, SignerId, Source, Store, Stores, Verdict, Version, Why,
 };
 
 use crate::publish::installation;
@@ -68,6 +71,13 @@ fn held_in(store: &FakeStore, build: &BuildId) -> Digest {
 /// A passing verdict of `check` on `build` at `revision`, signed as the
 /// landing signs, recorded for it.
 fn passed(world: &World, revision: &Revision, check: &str, build: &BuildId) -> Verdict {
+    let verdict = verdict_of(revision, check, build);
+    world.fakes.landing.verdict(revision, verdict.clone());
+    verdict
+}
+
+/// The verdict that [`passed`] records.
+fn verdict_of(revision: &Revision, check: &str, build: &BuildId) -> Verdict {
     let id = SignerId::new(LANDING);
     let theirs = FakeSigner::new();
     theirs.hold(&id);
@@ -78,16 +88,15 @@ fn passed(world: &World, revision: &Revision, check: &str, build: &BuildId) -> V
         build: Some(build.clone()),
         body: json!({ "check": check, "outcome": Outcome::Pass }),
     };
-    let verdict = Verdict {
+    Verdict {
         check: Check::new(check),
         build: build.clone(),
         outcome: Outcome::Pass,
         signer: id.clone(),
         envelope: theirs.sign(&claim, &id).unwrap(),
         found: format!("the fake landing's record of {check} on {build}"),
-    };
-    world.fakes.landing.verdict(revision, verdict.clone());
-    verdict
+        files: Vec::new(),
+    }
 }
 
 /// `bolt/x` landed at a revision of its own, a passing verdict of its
@@ -219,6 +228,60 @@ fn a_move_carries_each_entry_a_newest_landing_names() {
         last_carried < first_artifact,
         "an artifact was put before the carry ended: {ops:?}"
     );
+}
+
+/// The entries of a pushed folder, whose names hold each file's digest, are
+/// carried under those names, and the version is offered from them. The
+/// build identities' own names, which no store holds, are not answered.
+#[test]
+fn a_move_carries_the_entries_of_a_pushed_folder() {
+    let world = World::new();
+    recorded_in(&world, &first());
+    let left = world.fakes.stores.add(FIRST);
+    // A digest counts only from a pass of a signer that the policy lists.
+    world.fakes.policy.signers(&[NamedSigner {
+        id: SignerId::new(LANDING),
+        verified_by: "the landing's key".into(),
+        kinds: vec![ClaimKind::Verdict],
+        checks: vec![Check::new("lib-docs:make"), Check::new("lib-pack:make")],
+        root: None,
+        installations: None,
+    }]);
+    let mut want = Vec::new();
+    for task in ["lib-docs", "lib-pack"] {
+        let build = build_of(task, &world.head);
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::write(folder.path().join(build.as_str()), task).unwrap();
+        push_folder(&left, folder.path(), |name| Some(BuildId::new(name))).unwrap();
+        let digest = Digest::of(task.as_bytes());
+        world.fakes.landing.verdict(
+            &world.head,
+            Verdict {
+                files: vec![digest.clone()],
+                ..verdict_of(&world.head, &format!("{task}:make"), &build)
+            },
+        );
+        want.push((cache_name_at(&build, &digest), digest));
+    }
+
+    let answer = publish_of(&world);
+
+    assert!(
+        matches!(lib(&answer), Ok(Published::Version { .. })),
+        "{answer:?}"
+    );
+    let carried: Vec<(Name, MovedEntry)> = answer
+        .moved
+        .unwrap()
+        .entries
+        .into_iter()
+        .map(|(entry, became)| (cache_name(&entry), became))
+        .collect();
+    let want: Vec<(Name, MovedEntry)> = want
+        .into_iter()
+        .map(|(name, digest)| (name, MovedEntry::Carried { digest }))
+        .collect();
+    assert_eq!(carried, want);
 }
 
 /// The first publish after a move is of `main`, and a passing verdict of

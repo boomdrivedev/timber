@@ -12,7 +12,7 @@ use crate::common::Fixture;
 use crate::world::{misspelled, World};
 use proptest::prelude::*;
 use serde_json::json;
-use timber_core::{cache_name, prune, Fate, PruneAsk};
+use timber_core::{cache_name, cache_name_at, prune, Fate, PruneAsk};
 use timber_fakes::{FakeSigner, FakeStore, Fakes, Fault, LandingOp, PolicyOp, StoreOp, Times};
 use timber_seams::{
     Branch, BuildId, Check, Claim, ClaimKind, Digest, Ecosystem, EcosystemName, Envelope, Held,
@@ -117,6 +117,7 @@ fn passing(revision: &Revision, build: &BuildId) -> Verdict {
         signer: id.clone(),
         envelope: theirs.sign(&claim, &id).unwrap(),
         found: format!("the fake landing's record of test on {build}"),
+        files: Vec::new(),
     }
 }
 
@@ -465,6 +466,45 @@ fn prune_asks_the_store_nothing_where_the_newest_landings_cannot_be_read() {
         &fakes.store.calls()[since..]
     );
     assert_eq!(fakes.store.contents(), before);
+}
+
+/// Two runs of one build left other bytes, each under the build and its own
+/// digest: the entry whose digest a passing verdict names is kept however
+/// old, and the other is removed.
+#[test]
+fn the_entry_at_the_digest_a_pass_names_is_kept_and_another_of_its_build_removed() {
+    let world = World::new();
+    let build = BuildId::new("b7e1");
+    let store = &world.fakes.store;
+    let held = |bytes: &[u8]| {
+        let digest = store.put_bytes(bytes).unwrap().digest;
+        let name = cache_name_at(&build, &digest);
+        store.name(&name, &digest, None).unwrap();
+        (name, digest)
+    };
+    let (kept, file) = held(b"the run that passed");
+    let (gone, _) = held(b"another run");
+    for name in [&kept, &gone] {
+        let listed = name.as_str().strip_prefix("cache/").unwrap();
+        store.pushed(&BuildId::new(listed), Some(NOW - 90 * DAY));
+    }
+    world.fakes.landing.verdict(
+        &world.head,
+        Verdict {
+            files: vec![file.clone()],
+            ..passing(&world.head, &build)
+        },
+    );
+    let ask = PruneAsk {
+        branch: world.main.clone(),
+        revision: world.head.clone(),
+        now: NOW,
+    };
+
+    prune(&world.fakes.seams(), &world.history(), &ask).unwrap();
+
+    assert_eq!(store.resolve(&kept), Ok(file));
+    assert!(store.resolve(&gone).is_err());
 }
 
 /// A prune at the head, whose policy holds a key that timber does not

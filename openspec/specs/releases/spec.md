@@ -3,7 +3,7 @@
 ## Purpose
 How a landing of `main` becomes a release of timber: the repository keeps
 the pool's workflows and `timber.yml` alone, main's gate builds each
-archive on timber's Actions pool and the flake on deneb, the pool pushes
+archive on timber's Actions pool, the pool pushes
 each build's cache entry to timber's store, timber's policy names the
 components and what accepts a version, `timber.yml`'s job publishes and
 follows each landing, and timber's GitHub release follows `beta`.
@@ -325,20 +325,3 @@ naming it, and one for each of the three that is missing.
 
 - **WHEN** `.github/workflows/` holds no `timber.yml`
 - **THEN** `root:release` fails, naming `.github/workflows/timber.yml` as missing
-
-### Requirement: Main's gate builds the flake on deneb
-
-`main` SHALL require `nix:build` on `macos-arm64`, which deneb's signer
-claims and the pool `forge` has no runner for, so deneb builds the
-flake's `default` package and holds its binary to the commit; no
-workflow builds it.
-
-#### Scenario: The flake in main's gate
-
-- **WHEN** `root:release` reads `.config/sluice.toml`
-- **THEN** `main` requires `nix:build`, names it no system of its own beside `macos-arm64`, and `[pools.forge]` has no runner for `macos-arm64`
-
-#### Scenario: No build of the flake
-
-- **WHEN** `main` requires no `nix:build`
-- **THEN** `root:release` fails, naming `main` and `nix:build`

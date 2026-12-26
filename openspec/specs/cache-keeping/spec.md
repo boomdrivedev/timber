@@ -142,6 +142,11 @@ ago it was pushed, and SHALL answer it kept naming each such branch
 A failing verdict, and a verdict of an older landing alone, SHALL keep
 nothing.
 
+#### Scenario: Two files of one build
+
+- **WHEN** the store holds two entries of one build identity, each under the identity and its own file's digest, both pushed ninety days before prune runs, and a passing verdict of `main`'s newest landing names one of the digests
+- **THEN** the entry at that digest is kept, and the other is removed
+
 #### Scenario: A bolt held past the keeping time
 
 - **WHEN** the policy gives thirty days, and a passing verdict of `bolt/x`'s newest landing names an entry pushed ninety days before prune runs
