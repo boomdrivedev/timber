@@ -484,18 +484,23 @@ fn a_push_of_a_folder_asks_a_registry_for_its_cache_repository_alone() {
     ));
     let folder = tempfile::tempdir().unwrap();
     std::fs::write(folder.path().join("b7e1.tar.gz"), "an archive").unwrap();
+    std::fs::write(folder.path().join("signed-result.json"), "signed").unwrap();
     let store = host.bind(host.dir.path(), For::Left).unwrap().seams.store;
     let identity = profiles::build::identity_of;
     for held in [false, true] {
         let pushed = timber_core::push_folder(store.as_ref(), folder.path(), identity).unwrap();
         assert_eq!(pushed.entries[0].1.as_ref().unwrap().held_already, held);
+        assert_eq!(pushed.result.unwrap().unwrap().held_already, held);
     }
     let cache = "acme/store/acme/site/cache/moon";
-    let asked = asked_of(&stub, 0);
-    assert!(
-        asked.iter().all(|r| r.as_deref() == Some(cache)),
-        "{asked:?}"
-    );
+    let runs = "acme/store/acme/site/cache/runs";
+    let mut asked = asked_of(&stub, 0);
+    asked.sort();
+    asked.dedup();
+    assert_eq!(asked, [Some(cache.to_string()), Some(runs.to_string())]);
+    let result = format!("sha256-{}", Digest::of(b"signed").hex());
+    let tags = stub.held(runs).unwrap().tags;
+    assert_eq!(tags.keys().collect::<Vec<_>>(), [&result]);
     let tag = format!("b7e1-{}", &Digest::of(b"an archive").hex()[..32]);
     let tags = stub.held(cache).unwrap().tags;
     assert_eq!(tags.keys().collect::<Vec<_>>(), [&tag]);

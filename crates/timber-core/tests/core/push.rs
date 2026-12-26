@@ -6,9 +6,9 @@
 //! cache scenarios.
 
 use crate::world::{eco, World, LANDING};
-use timber_core::{cache_name_at, push, push_folder, PushAsk, PushedFolder};
-use timber_fakes::{FakeStore, ProjectionOp, StoreOp};
-use timber_seams::{BuildId, Digest, Left, Outcome, Seam, SeamError, SeamResult};
+use timber_core::{cache_name_at, push, push_folder, PushAsk, PushedFolder, SIGNED_RESULT};
+use timber_fakes::{FakeStore, Fault, ProjectionOp, StoreOp, Times, NOW};
+use timber_seams::{result_name, BuildId, Digest, Left, Outcome, Seam, SeamError, SeamResult};
 
 /// The checkout a check job's run is pushed from.
 const CHECKOUT: &str = "/runner/work/repo";
@@ -96,9 +96,12 @@ fn a_folder_pushed_twice_writes_once_and_other_bytes_of_a_build_stand_beside_the
     let store = FakeStore::new();
     let first = folder(&[("aa.tar", "one"), ("bb.tar", "two")]);
     assert_eq!(held_already(pushed(&store, &first)), [false, false]);
-    let held = store.contents();
+    let before = store.contents();
+    store.clock(NOW + 60);
     assert_eq!(held_already(pushed(&store, &first)), [true, true]);
-    assert_eq!(store.contents(), held);
+    let after = store.contents();
+    assert_eq!((&after.held, &after.names), (&before.held, &before.names));
+    assert!(after.pushed.values().all(|at| *at == NOW + 60), "{after:?}");
 
     let other = folder(&[("aa.tar", "other")]);
     assert_eq!(held_already(pushed(&store, &other)), [false]);
@@ -135,16 +138,124 @@ fn a_folder_with_a_link_a_folder_or_a_name_of_no_build_is_refused_and_none_of_it
 #[test]
 fn an_entry_that_gives_other_bytes_back_is_refused_and_a_second_push_ends_it() {
     let store = FakeStore::new();
-    let run = folder(&[("aa.tar", "one"), ("bb.tar", "two")]);
+    let run = folder(&[
+        ("aa.tar", "one"),
+        ("bb.tar", "two"),
+        (SIGNED_RESULT, "signed"),
+    ]);
     store.corrupt(&Digest::of(b"two"), b"broken");
-    let entries = pushed(&store, &run).unwrap().entries;
+    let answer = pushed(&store, &run).unwrap();
+    let entries = answer.entries;
     assert!(entries[0].1.is_ok(), "{entries:?}");
     assert!(
         matches!(entries[1].1, Err(SeamError::Refused(_))),
         "{entries:?}"
     );
+    assert_eq!(answer.result, None);
+    assert_eq!(store.made_at(&result_name(&Digest::of(b"signed"))), None);
     store.corrupt(&Digest::of(b"two"), b"two");
     assert_eq!(held_already(pushed(&store, &run)), [true, true]);
+}
+
+/// The names that `store` was asked to make, each by the bytes it is at, and
+/// the reads, in the order asked.
+fn made_and_read(store: &FakeStore) -> Vec<(StoreOp, Digest)> {
+    let asked = store.calls().into_iter().filter_map(|c| {
+        let digest = match c.op {
+            StoreOp::Name => &c.given["to"],
+            StoreOp::Read => &c.given["digest"],
+            _ => return None,
+        };
+        Some((c.op, Digest::parse(digest.as_str().unwrap()).unwrap()))
+    });
+    asked.collect()
+}
+
+#[test]
+fn a_file_that_fails_stops_the_push_before_the_next_and_the_result() {
+    let store = FakeStore::new();
+    let run = folder(&[
+        ("aa.tar", "one"),
+        ("bb.tar", "two"),
+        ("cc.tar", "three"),
+        (SIGNED_RESULT, "signed"),
+    ]);
+    let fault = Fault::Refused("quota exceeded".into());
+    store.fault(StoreOp::PutBytes, fault, Times::AfterNext);
+    let first = pushed(&store, &run).unwrap();
+    let answers: Vec<(&str, bool)> = first
+        .entries
+        .iter()
+        .map(|(build, entry)| (build.as_str(), entry.is_ok()))
+        .collect();
+    assert_eq!(answers, [("aa", true), ("bb", false)]);
+    assert_eq!(first.result, None);
+    let last = store.calls().pop().unwrap();
+    assert_eq!(last.op, StoreOp::PutBytes, "the store was asked on");
+
+    store.heal(StoreOp::PutBytes);
+    let second = pushed(&store, &run);
+    let result = second.as_ref().unwrap().result.clone();
+    assert!(!result.unwrap().unwrap().held_already);
+    assert_eq!(held_already(second), [true, false, false]);
+}
+
+#[test]
+fn the_signed_result_is_written_after_each_file_is_read_back() {
+    let store = FakeStore::new();
+    // By its name the result would come before the second archive.
+    let run = folder(&[
+        ("aa.tar", "one"),
+        (SIGNED_RESULT, "signed"),
+        ("tt.tar", "two"),
+    ]);
+    let answer = pushed(&store, &run).unwrap();
+    let [one, two, signed] = ["one", "two", "signed"].map(|b| Digest::of(b.as_bytes()));
+    assert_eq!(answer.entries.len(), 2);
+    assert_eq!(answer.result.unwrap().unwrap().digest, signed);
+    assert_eq!(
+        made_and_read(&store),
+        [
+            (StoreOp::Name, one.clone()),
+            (StoreOp::Read, one),
+            (StoreOp::Name, two.clone()),
+            (StoreOp::Read, two),
+            (StoreOp::Name, signed.clone()),
+            (StoreOp::Read, signed.clone()),
+        ]
+    );
+    assert_eq!(
+        store.contents().names.get(&result_name(&signed)),
+        Some(&signed)
+    );
+}
+
+#[test]
+fn a_signed_result_alone_is_refused_and_the_store_asked_nothing() {
+    let store = FakeStore::new();
+    match pushed(&store, &folder(&[(SIGNED_RESULT, "signed")])) {
+        Err(SeamError::Refused(r)) => assert!(r.said.unwrap().starts_with(SIGNED_RESULT)),
+        other => panic!("a result alone answered {other:?}"),
+    }
+    assert_eq!(store.calls(), []);
+}
+
+#[test]
+fn bytes_pushed_again_take_the_later_moment() {
+    let store = FakeStore::new();
+    let run = folder(&[("aa.tar", "one"), (SIGNED_RESULT, "signed")]);
+    let entry = cache_name_at(&BuildId::new("aa"), &Digest::of(b"one"));
+    let result = result_name(&Digest::of(b"signed"));
+    let ten_days_later = NOW + 10 * 24 * 60 * 60;
+    for (at, held) in [(NOW, false), (ten_days_later, true)] {
+        store.clock(at);
+        let answer = pushed(&store, &run).unwrap();
+        assert_eq!(answer.entries[0].1.as_ref().unwrap().held_already, held);
+        assert_eq!(answer.result.unwrap().unwrap().held_already, held);
+        for name in [&entry, &result] {
+            assert_eq!(store.made_at(name), Some(at), "{name}");
+        }
+    }
 }
 
 #[test]

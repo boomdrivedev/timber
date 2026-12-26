@@ -26,7 +26,10 @@
 //! `timber push <folder>` is the push that ends a run of the merge queue:
 //! it writes each file of the folder, the copy of one build's archive, to
 //! an entry named by the build's identity and the file's digest
-//! (a-run-ends-with-the-push-of-its-cache-entries). It asks the store
+//! (a-run-ends-with-the-push-of-its-cache-entries), and last of all the
+//! run's signed result, the file [`SIGNED_RESULT`], under the digest of its
+//! bytes. It stops at the first file that is not held, so a result in the
+//! store never stands without the files that it names. It asks the store
 //! alone: no landing, no build and no projection.
 //!
 //! No push offers anything: it puts no manifest, attaches no claim,
@@ -42,8 +45,8 @@ use std::{fs, io};
 use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
-    Branch, BuildId, Check, Digest, Held, Outcome, Output, OutputName, Revision, Seam, SeamError,
-    SeamResult, Seams, Source, Store, Why,
+    result_name, Branch, BuildId, Check, Digest, Held, Name, Outcome, Output, OutputName, Revision,
+    Seam, SeamError, SeamResult, Seams, Source, Store, Why,
 };
 
 use crate::{answer_json, cache, Landed, BOUND};
@@ -121,13 +124,20 @@ impl Serialize for PushedLeft {
     }
 }
 
+/// The file of a run's folder that is the run's signed result; no build
+/// identity has a name like it.
+pub const SIGNED_RESULT: &str = "signed-result.json";
+
 /// What a push of a run's folder answers, per file of the folder.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PushedFolder {
     pub folder: String,
     /// The build identity of each file, in the order of the files' names,
-    /// with what its write answered.
+    /// with what its write answered; none after the first that is not held.
     pub entries: Vec<(BuildId, SeamResult<Stored>)>,
+    /// What the write of the signed result answered; none where the folder
+    /// has no result, or where a file before it is not held.
+    pub result: Option<SeamResult<Stored>>,
 }
 
 /// An entry that the store holds, and whether it did before the push.
@@ -139,65 +149,93 @@ pub struct Stored {
 
 impl Serialize for PushedFolder {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        json!({
+        let mut value = json!({
             "folder": self.folder,
             "entries": entries_json(&self.entries),
-        })
-        .serialize(serializer)
+        });
+        if let Some(result) = &self.result {
+            value["result"] = answer_json(result);
+        }
+        value.serialize(serializer)
     }
 }
 
 /// Each file of `folder` written to `store` as the cache entry of the
-/// build that `identity` reads in the file's name. A link, a folder or a
-/// name that is no build identity is refused, naming it, before anything
-/// is written; one file's answer never stops the next.
+/// build that `identity` reads in the file's name, and then its signed
+/// result, where it has one, under the digest of the result's bytes. A link,
+/// a folder, a name that is no build identity, or a result with no file
+/// beside it is refused, naming it, before anything is written. The push
+/// stops at the first file that is not held.
 pub fn push_folder(
     store: &dyn Store,
     folder: &Path,
     identity: impl Fn(&str) -> Option<BuildId>,
 ) -> SeamResult<PushedFolder> {
-    let entries = files(folder, identity)?
-        .into_iter()
-        .map(|(build, file)| {
-            let stored = fs::read(&file)
-                .map_err(|e| unreadable(&file, &e))
-                .and_then(|bytes| keep(store, &build, &bytes));
-            (build, stored)
-        })
-        .collect();
-    Ok(PushedFolder {
+    let files = files(folder, identity)?;
+    let mut pushed = PushedFolder {
         folder: folder.display().to_string(),
-        entries,
-    })
+        entries: Vec::new(),
+        result: None,
+    };
+    for (build, file) in files.builds {
+        let name = |digest: &Digest| cache::cache_name_at(&build, digest);
+        let stored = keep(store, &file, name);
+        let held = stored.is_ok();
+        pushed.entries.push((build, stored));
+        if !held {
+            return Ok(pushed);
+        }
+    }
+    pushed.result = files.result.map(|file| keep(store, &file, result_name));
+    Ok(pushed)
+}
+
+/// The files of a run's folder.
+struct Files {
+    /// Each build's archive, in the order of the files' names.
+    builds: Vec<(BuildId, PathBuf)>,
+    /// The signed result.
+    result: Option<PathBuf>,
 }
 
 /// The files of `folder` in the order of their names, each with the build
-/// identity its name bears; refused naming the first that is no regular
-/// file or bears none.
-fn files(
-    folder: &Path,
-    identity: impl Fn(&str) -> Option<BuildId>,
-) -> SeamResult<Vec<(BuildId, PathBuf)>> {
+/// identity its name bears, and the signed result apart; refused naming the
+/// first that is no regular file or bears none, or the result where it is
+/// alone.
+fn files(folder: &Path, identity: impl Fn(&str) -> Option<BuildId>) -> SeamResult<Files> {
     let mut entries = fs::read_dir(folder)
         .and_then(|entries| entries.collect::<io::Result<Vec<_>>>())
         .map_err(|e| unreadable(folder, &e))?;
     entries.sort_by_key(fs::DirEntry::file_name);
-    let mut files = Vec::new();
+    let refused = |why: String| {
+        let said = format!("{why}, so nothing of the folder was pushed");
+        SeamError::refused(&Source::host(folder), Why::Said, Some(said))
+    };
+    let mut files = Files {
+        builds: Vec::new(),
+        result: None,
+    };
     for entry in entries {
         let name = entry.file_name().to_string_lossy().into_owned();
         // The entry's own type: a link is not followed.
         let kind = entry
             .file_type()
             .map_err(|e| unreadable(&entry.path(), &e))?;
-        let refused = |why: &str| {
-            let said = format!("{name} {why}, so nothing of the folder was pushed");
-            SeamError::refused(&Source::host(folder), Why::Said, Some(said))
-        };
         if !kind.is_file() {
-            return Err(refused("is no regular file"));
+            return Err(refused(format!("{name} is no regular file")));
         }
-        let build = identity(&name).ok_or_else(|| refused("is named by no build identity"))?;
-        files.push((build, entry.path()));
+        if name == SIGNED_RESULT {
+            files.result = Some(entry.path());
+            continue;
+        }
+        let build = identity(&name)
+            .ok_or_else(|| refused(format!("{name} is named by no build identity")))?;
+        files.builds.push((build, entry.path()));
+    }
+    if files.result.is_some() && files.builds.is_empty() {
+        return Err(refused(format!(
+            "{SIGNED_RESULT} is there with no file that its run made"
+        )));
     }
     Ok(files)
 }
@@ -207,13 +245,15 @@ fn unreadable(path: &Path, e: &io::Error) -> SeamError {
     SeamError::unreadable(&Source::host(path), what, Some(e.to_string()))
 }
 
-/// `bytes` held as the cache entry of `build` at their digest, an entry
-/// there already left as it is, and answered only once the entry's name
-/// gives those bytes back.
-fn keep(store: &dyn Store, build: &BuildId, bytes: &[u8]) -> SeamResult<Stored> {
-    let digest = Digest::of(bytes);
-    let name = cache::cache_name_at(build, &digest);
-    store.put_bytes(bytes)?;
+/// The bytes of `file` held under the name that `name` gives their digest,
+/// and answered only once that name gives those bytes back. A name that is
+/// at them already is made there again, so its keeping time starts again
+/// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
+fn keep(store: &dyn Store, file: &Path, name: impl Fn(&Digest) -> Name) -> SeamResult<Stored> {
+    let bytes = fs::read(file).map_err(|e| unreadable(file, &e))?;
+    let digest = Digest::of(&bytes);
+    let name = name(&digest);
+    store.put_bytes(&bytes)?;
     let held_already = match store.name(&name, &digest, None) {
         Ok(()) => false,
         Err(SeamError::Refused(r))
@@ -222,6 +262,7 @@ fn keep(store: &dyn Store, build: &BuildId, bytes: &[u8]) -> SeamResult<Stored> 
                     at: Some(digest.clone()),
                 }) =>
         {
+            store.name(&name, &digest, Some(&digest))?;
             true
         }
         Err(not) => return Err(not),

@@ -13,8 +13,8 @@
 //! writes the cache entry of each build identity that checkout's run left
 //! with a pass, taking no revision and asking no landing. `timber push
 //! <folder>`, an absolute path, is the push that ends a run of the merge
-//! queue: it writes each file of the folder and exits 0 only once each is
-//! held (a-run-ends-with-the-push-of-its-cache-entries). Each offers,
+//! queue: it writes each file of the folder, the run's signed result last,
+//! stops at the first that is not held, and exits 0 only once each is held (a-run-ends-with-the-push-of-its-cache-entries). Each offers,
 //! signs and keeps nothing
 //! (only-a-publish-makes-an-artifact-of-a-cache-entry).
 
@@ -36,7 +36,9 @@ pub struct PushArgs {
     /// for a commit; by default the local branch's head. Only the builds
     /// this working tree's own run left are written. An absolute path is
     /// a folder instead, each file of which is a build's archive, named by
-    /// the build's identity: every one is written, and no landing is asked.
+    /// the build's identity, and signed-result.json the run's signed
+    /// result, written last: the push stops at the first that is not held,
+    /// and no landing is asked.
     #[arg(value_name = "REVISION|FOLDER")]
     pub revision: Option<String>,
     /// The branch that landed it.
@@ -69,7 +71,10 @@ pub fn run(args: &PushArgs, binding: &SeamResult<Binding>, at: &Path, out: &mut 
         };
         return match &answer {
             Err(not) => render::code(not),
-            Ok(pushed) => render::worst(pushed.entries.iter().map(|(_, e)| render::exit(e))),
+            Ok(pushed) => {
+                let entries = pushed.entries.iter().map(|(_, entry)| entry);
+                render::worst(entries.chain(&pushed.result).map(render::exit))
+            }
         };
     }
     if args.left {
@@ -178,7 +183,8 @@ fn text_left(out: &mut dyn Write, answer: &SeamResult<PushedLeft>) -> io::Result
     lines(out, &pushed.entries)
 }
 
-/// One line per file, and what was not pushed on `err`, whose words the
+/// One line per file, the signed result's with the hash that a landing
+/// commit names it by, and what was not pushed on `err`, whose words the
 /// merge queue gives as the run's outcome.
 fn text_folder(
     out: &mut dyn Write,
@@ -192,11 +198,16 @@ fn text_folder(
     if pushed.entries.is_empty() {
         writeln!(out, "{} holds no file", pushed.folder)?;
     }
-    for (build, entry) in &pushed.entries {
+    let builds = pushed.entries.iter().map(|(b, entry)| (b.as_str(), entry));
+    let result = pushed.result.iter().map(|r| ("the signed result", r));
+    for (what, entry) in builds.chain(result) {
         match entry {
-            Ok(e) if e.held_already => writeln!(out, "{build} held already at {}", e.digest)?,
-            Ok(e) => writeln!(out, "{build} pushed, {}", e.digest)?,
-            Err(not) => render::not(err, &format!("{build}: "), not)?,
+            Ok(e) if e.held_already => writeln!(out, "{what} held already at {}", e.digest)?,
+            Ok(e) => writeln!(out, "{what} pushed, {}", e.digest)?,
+            Err(not) => {
+                render::not(err, &format!("{what}: "), not)?;
+                writeln!(err, "the push stops at the first file that is not held")?;
+            }
         }
     }
     Ok(())
@@ -240,6 +251,7 @@ mod tests {
                 (BuildId::new("aa"), Ok(stored)),
                 (BuildId::new("bb"), Err(refused)),
             ],
+            result: None,
         });
         let (mut out, mut err) = (Vec::new(), Vec::new());
         text_folder(&mut out, &mut err, &answer).unwrap();
@@ -249,5 +261,35 @@ mod tests {
         );
         assert!(out.starts_with("aa pushed, sha256:") && out.lines().count() == 1);
         assert!(err.starts_with("bb: ") && err.contains("quota exceeded"));
+    }
+
+    #[test]
+    fn the_signed_results_hash_is_a_line_and_a_member_of_the_json() {
+        let stored = |bytes: &[u8]| Stored {
+            digest: Digest::of(bytes),
+            held_already: false,
+        };
+        let mut pushed = PushedFolder {
+            folder: "/run/files".into(),
+            entries: vec![(BuildId::new("aa"), Ok(stored(b"one")))],
+            result: Some(Ok(stored(b"signed"))),
+        };
+        let hash = Digest::of(b"signed");
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        text_folder(&mut out, &mut err, &Ok(pushed.clone())).unwrap();
+        let out = String::from_utf8(out).unwrap();
+        assert_eq!(
+            out.lines().last(),
+            Some(format!("the signed result pushed, {hash}").as_str())
+        );
+        assert!(err.is_empty());
+
+        let json = serde_json::to_value(&pushed).unwrap();
+        assert_eq!(json["entries"].as_array().unwrap().len(), 1);
+        assert_eq!(json["result"]["value"]["digest"], hash.as_str());
+        assert_eq!(json["result"]["value"]["held_already"], false);
+        pushed.result = None;
+        let json = serde_json::to_value(&pushed).unwrap();
+        assert!(json.get("result").is_none(), "{json}");
     }
 }
