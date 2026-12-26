@@ -159,6 +159,22 @@ fetched.
 - **WHEN** `bolt/x` is deleted on the remote, and newest is asked
 - **THEN** it does not answer `bolt/x`
 
+### Requirement: A plain branch holds no results at a revision
+
+Checks-at SHALL answer an empty set for every revision the repository
+holds, and SHALL answer as verdicts-of does where the repository or its
+remote cannot be read (58, 59, 78, C.6).
+
+#### Scenario: A landed revision's results
+
+- **WHEN** checks-at is asked of a landed revision
+- **THEN** it answers an empty set
+
+#### Scenario: The repository gone
+
+- **WHEN** the repository is removed and checks-at is asked
+- **THEN** it answers unreadable carrying git's words unchanged, and no empty set
+
 ### Requirement: The branch landing names no judging revision
 
 The branch landing SHALL answer every revision with no judging revision,
@@ -184,3 +200,14 @@ command that makes one, it SHALL answer absent.
 
 - **WHEN** a commit on a plain branch carries `Sluice-Signed-Result: app:build@linux-x64 sha256:` and 64 hex digits
 - **THEN** the landing answers that none says anything of results
+
+### Requirement: A plain branch runs no check when asked
+
+The branch landing SHALL refuse every ask for checks, naming the revision
+and each check and saying that it runs none when asked, whether a remote
+is bound or not and with nothing read.
+
+#### Scenario: An ask
+
+- **WHEN** `shop:accessibility` is asked for at a landed revision
+- **THEN** it is refused naming the landing `branch`, the revision and `shop:accessibility`, and git is not run

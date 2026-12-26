@@ -220,6 +220,11 @@ weir-instance = { git = "https://github.com/boomdrivedev/weir", rev = "9485643a3
 # asked with, at the revision of weir's other crates
 # (a-hosts-attachment-lies-in-flumes-configuration-folder).
 weir-attach = { git = "https://github.com/boomdrivedev/weir", rev = "9485643a3366cf0215df4f05cbd8b484aa65cbf6" }
+# The family's one reader of five-field cron, by which the policy file's
+# `check_schedule` is read (a-rule-two-tools-apply-has-one-owner). It is at
+# the revision that Cargo.lock and nix/git-crates.nix hold through sluice's
+# crates, so a build holds one copy, and it needs no runtime and no client.
+weir-cadence = { git = "https://github.com/boomdrivedev/weir", rev = "d9d6029e01f858e326396da167ea8517b31f0780" }
 # The halt that ends a store's ask of a sync token, which weir-resident
 # gives a tool's own source of tokens, at the revision of weir's other
 # crates (a-store-syncs-with-the-sync-its-tool-gives).

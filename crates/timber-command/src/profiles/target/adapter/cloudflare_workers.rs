@@ -391,6 +391,7 @@ mod tests {
             Ok(Running {
                 digest: index,
                 converged_at: MARKED.into(),
+                note: None,
             })
         );
         let read = target.definition().read.as_ref().unwrap();

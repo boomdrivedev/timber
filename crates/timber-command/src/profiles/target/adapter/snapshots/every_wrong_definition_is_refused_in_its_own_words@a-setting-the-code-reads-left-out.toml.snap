@@ -3,4 +3,4 @@ source: crates/timber/src/profiles/target/adapter/definition.rs
 expression: "timber_fakes::wrong::answers([(\"read\".to_string(), read)])"
 input_file: crates/timber/src/profiles/target/adapter/wrong/definitions/a-setting-the-code-reads-left-out.toml
 ---
-read: [adapters.fly] in the repository's .config/timber.toml names no settings.assets, which the github_release code reads as a list of outputs
+read: [adapters.fly] in the repository's .config/timber.toml names no settings.files, which the github_release code reads as a list of outputs

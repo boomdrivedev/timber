@@ -37,8 +37,29 @@ impl Asked {
     }
 }
 
-/// What answers one request: a status and a body, sent as JSON.
-pub(crate) type Answering = dyn Fn(&Asked) -> (u16, String) + Send + Sync;
+/// What one request is answered with: a status, headers beside those of
+/// every answer, and a body, sent as JSON; or nothing, where it is `lost` and
+/// the connection is closed under the request.
+#[derive(Default)]
+pub(crate) struct Reply {
+    pub status: u16,
+    pub headers: Vec<(&'static str, String)>,
+    pub body: String,
+    pub lost: bool,
+}
+
+impl From<(u16, String)> for Reply {
+    fn from((status, body): (u16, String)) -> Reply {
+        Reply {
+            status,
+            body,
+            ..Reply::default()
+        }
+    }
+}
+
+/// What answers one request.
+pub(crate) type Answering = dyn Fn(&Asked) -> Reply + Send + Sync;
 
 /// A stand-in serving on a port of the loopback until it is dropped.
 pub(crate) struct Loopback {
@@ -50,7 +71,7 @@ pub(crate) struct Loopback {
 impl Loopback {
     /// A stand-in on a free port of `127.0.0.1`, each request answered by
     /// `answer`.
-    pub fn start(answer: impl Fn(&Asked) -> (u16, String) + Send + Sync + 'static) -> Loopback {
+    pub fn start<R: Into<Reply>>(answer: impl Fn(&Asked) -> R + Send + Sync + 'static) -> Loopback {
         let listener = TcpListener::bind("127.0.0.1:0").expect("a port of the loopback");
         let address = format!(
             "http://127.0.0.1:{}",
@@ -58,7 +79,7 @@ impl Loopback {
         );
         let asked: Arc<Mutex<Vec<Asked>>> = Arc::default();
         let done = Arc::new(AtomicBool::new(false));
-        let answer: Arc<Answering> = Arc::new(answer);
+        let answer: Arc<Answering> = Arc::new(move |asked| answer(asked).into());
         let (kept, ended) = (Arc::clone(&asked), Arc::clone(&done));
         std::thread::spawn(move || {
             for stream in listener.incoming() {
@@ -151,12 +172,20 @@ fn serve(stream: TcpStream, asked: &Mutex<Vec<Asked>>, answer: &Answering) -> st
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .push(request.clone());
-    let (status, text) = answer(&request);
+    let reply = answer(&request);
+    if reply.lost {
+        return Ok(());
+    }
     let mut stream = stream;
+    write!(stream, "HTTP/1.1 {} Answered\r\n", reply.status)?;
+    for (name, value) in &reply.headers {
+        write!(stream, "{name}: {value}\r\n")?;
+    }
     write!(
         stream,
-        "HTTP/1.1 {status} Answered\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}",
-        text.len()
+        "Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        reply.body.len(),
+        reply.body
     )?;
     stream.flush()
 }

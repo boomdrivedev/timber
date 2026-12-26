@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use crate::{
     Adapters, Build, Credentials, DriveStore, Ecosystem, KeptAddresses, Landing, Policy,
     Projection, RepositoryName, Seam, SeamError, SeamResult, Signer, Source, Store, Stores, Target,
-    TargetProfile,
+    TargetProfile, Tools,
 };
 
 /// Exactly one store written, one build asked, one landing read, one
@@ -17,8 +17,8 @@ use crate::{
 /// is bound as, which an installation's target names
 /// (the-host-binds-its-seams-in-one-file); and one maker of targets from
 /// the repository's definitions
-/// (timber-meets-each-system-through-an-adapter), and one reader of an
-/// installation's credentials. How the host's bindings file fills it is a
+/// (timber-meets-each-system-through-an-adapter), one reader of an
+/// installation's credentials, and one way to tell a tool of a deploy. How the host's bindings file fills it is a
 /// profile's.
 pub struct Seams {
     pub store: Box<dyn Store>,
@@ -50,6 +50,28 @@ pub struct Seams {
     /// apply holds the policy's to
     /// (a-repository-names-once-where-its-deploys-keys-are).
     pub kept: Box<dyn KeptAddresses>,
+    /// The binding's one way to tell a tool that the repository turned on
+    /// of a deploy.
+    pub tools: Box<dyn Tools>,
+    /// The CI service that the binding knows, and what the core's refusals
+    /// say of it, since the core names none
+    /// (the-core-names-no-outside-system).
+    pub ci: CiWords,
+}
+
+/// A CI service, and what the core's refusals say of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CiWords {
+    /// The service, as the policy's `runs` names it.
+    pub service: &'static str,
+    /// The machine on which a person runs the setup of an installation that
+    /// the service runs, after "run timber init on".
+    pub setup_on: &'static str,
+    /// That the service keeps no address for an installation.
+    pub keeps_none: &'static str,
+    /// What two installations of one joined name would share on the service,
+    /// after "one place for their keys and".
+    pub shares: &'static str,
 }
 
 impl Seams {

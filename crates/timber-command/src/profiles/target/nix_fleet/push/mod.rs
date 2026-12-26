@@ -63,9 +63,11 @@ mod tests;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
+use serde_json::Value;
 use timber_seams::{
-    CredentialName, Digest, Given, Head, IndexMeta, Installation, OutputSetting, RepositoryName,
-    Revision, Running, Seam, SeamError, SeamResult, Source, Store, Stores, Target, Verified, Why,
+    AppliedBy, CredentialName, Digest, Given, Head, IndexMeta, Installation, OutputSetting,
+    RepositoryName, Revision, Running, Seam, SeamError, SeamResult, Source, Store, Stores, Target,
+    Verified, Why,
 };
 
 use super::super::nix_closure::{self, ClosureFile, StorePath};
@@ -320,6 +322,16 @@ impl Target for ClanPush {
         Ok(vec![])
     }
 
+    /// As written: the target fills in nothing.
+    fn settings_handed(&self, written: &Value, _runs: Option<&AppliedBy>) -> SeamResult<Value> {
+        Ok(written.clone())
+    }
+
+    /// No: nothing that runs an installation gives its credentials.
+    fn run_gives_credentials(&self, _runs: &AppliedBy) -> SeamResult<bool> {
+        Ok(false)
+    }
+
     /// The table's `closure`, which every table gives.
     fn outputs(&self, installation: &Installation) -> SeamResult<Vec<OutputSetting>> {
         let table = Table::read(installation, &self.source)?;
@@ -415,6 +427,7 @@ impl Target for ClanPush {
         self.running(installation).map(|marker| Running {
             digest: marker.index,
             converged_at: marker.at,
+            note: None,
         })
     }
 }

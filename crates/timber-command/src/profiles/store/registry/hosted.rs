@@ -16,6 +16,7 @@ use timber_seams::{SeamError, SeamResult, Source, Why};
 use weir_attach::Origin;
 
 use crate::profiles::drive_store::drive::job::JobSync;
+use crate::profiles::store::End;
 
 /// The cloud's own registry a job signs in to as itself: the registry's
 /// host, as a registry's root names it, the cloud's origin, and the job
@@ -48,30 +49,35 @@ impl Hosted {
         &self.cloud
     }
 
-    /// The job's identity token for the cloud's origin, asked now;
-    /// unreadable naming the job's token for that origin, in the job's
-    /// words, where it cannot be had.
-    pub(super) fn token(&self, source: &Source) -> SeamResult<String> {
-        self.job.identity_token().map_err(|unasked| {
-            SeamError::unreadable(
-                source,
-                format!("the job's identity token for {}", self.cloud.as_str()),
-                Some(unasked.to_string()),
-            )
-        })
+    /// The job's identity token for the cloud's origin, asked now and over
+    /// by `end`; unreadable naming the job's token for that origin, in the
+    /// job's words, where it cannot be had, and with nothing asked once
+    /// `end` is over.
+    pub(super) fn token(&self, end: End, source: &Source) -> SeamResult<String> {
+        let unread = |said: String| {
+            let what = format!("the job's identity token for {}", self.cloud.as_str());
+            SeamError::unreadable(source, what, Some(said))
+        };
+        match end.left().map_err(|over| unread(over.to_string()))? {
+            Some(left) => self.job.identity_token_within(left),
+            None => self.job.identity_token(),
+        }
+        .map_err(|unasked| unread(unasked.to_string()))
     }
 
     /// That `realm`, a challenge's, is at the cloud's origin; refused
-    /// naming the realm and the cloud's origin otherwise, a realm that is
-    /// no origin weir takes among them, so no token is asked for it.
-    pub(super) fn admits(&self, realm: &str, source: &Source) -> SeamResult<()> {
+    /// naming the realm as `named`, as every answer names an address
+    /// (no-tool-repeats-a-secret-or-a-private-name), and the cloud's origin
+    /// otherwise, a realm that is no origin weir takes among them, so no
+    /// token is asked for it.
+    pub(super) fn admits(&self, realm: &str, named: &str, source: &Source) -> SeamResult<()> {
         match Origin::of_address(realm) {
             Ok(origin) if origin == self.cloud => Ok(()),
             _ => Err(SeamError::refused(
                 source,
                 Why::Said,
                 Some(format!(
-                    "the registry {} asks for its token at {realm}, which is not at the cloud's \
+                    "the registry {} asks for its token at {named}, which is not at the cloud's \
                      origin {}, and the job's identity token goes only to the cloud's token \
                      service",
                     self.host,
@@ -207,5 +213,39 @@ pub(crate) mod stand_ins {
             .iter()
             .map(|asked| asked.query("audience").unwrap_or_default().to_string())
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use timber_seams::Seam;
+
+    use super::*;
+    use crate::profiles::drive_store::drive::job::stand_ins::{standing_in_at, token_endpoint};
+
+    const CLOUD: &str = "https://cloud.example";
+
+    #[test]
+    fn a_read_whose_end_is_over_asks_no_identity_token() {
+        let endpoint = token_endpoint();
+        let hosted = Hosted::new(
+            "registry.example",
+            Origin::of_address(CLOUD).unwrap(),
+            standing_in_at(&endpoint, CLOUD),
+        );
+        let source = Source::new(Seam::Store, "test");
+        let Err(SeamError::Unreadable(not)) = hosted.token(End::after(Duration::ZERO), &source)
+        else {
+            panic!("a token was answered once the end was over")
+        };
+        assert_eq!(not.what, format!("the job's identity token for {CLOUD}"));
+        assert!(not.said.unwrap().contains("its time was over"));
+        assert!(stand_ins::audiences(&endpoint).is_empty());
+
+        let within = End::after(Duration::from_secs(60));
+        assert_eq!(hosted.token(within, &source), Ok("id-1".into()));
+        assert_eq!(stand_ins::audiences(&endpoint), [CLOUD]);
     }
 }

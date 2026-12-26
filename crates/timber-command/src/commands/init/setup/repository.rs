@@ -66,7 +66,7 @@ fn the_drive_local_is_never_written() {
 }
 
 #[test]
-fn with_none_in_github_actions_no_drive_is_named() {
+fn with_none_in_a_job_no_drive_is_named() {
     let at = address("site-live");
     let world = World::new().holding(&at, &[KEY]).on_host("site/live", &at);
     let made = world.sets_up(vec![installation("site/live", kind(), &[KEY])], "d1", false);

@@ -1,0 +1,2 @@
+site = "https://acme.atlassian.net"
+credential = "JIRA_VERSIONS"

@@ -29,6 +29,8 @@ pub struct Ran {
     pub outcome: String,
     /// The file that the check made, `<key>.tar.gz`, by its digest.
     pub file: Option<Digest>,
+    /// Whether sluice replayed it from an earlier pass of its key.
+    pub replayed: bool,
 }
 
 impl Ran {
@@ -38,6 +40,15 @@ impl Ran {
             key: key.into(),
             outcome: outcome.into(),
             file: None,
+            replayed: false,
+        }
+    }
+
+    /// A pass of `check` replayed from one that ran on `key`.
+    pub fn replayed(check: &str, key: &str) -> Ran {
+        Ran {
+            replayed: true,
+            ..Ran::new(check, key, "pass")
         }
     }
 
@@ -108,6 +119,8 @@ struct RunResult<'a> {
     outcome: &'a str,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     files: BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    replayed: bool,
 }
 
 #[derive(Serialize)]
@@ -428,6 +441,7 @@ impl Recorder {
                         key: &r.key,
                         outcome: &r.outcome,
                         files: r.file().into_iter().collect(),
+                        replayed: r.replayed,
                     })
                     .collect(),
                 claims: Claims {

@@ -401,7 +401,10 @@ impl Publisher {
             },
         );
         let target = &self.world.fakes.targets[&TargetProfile::new("fake")];
-        let asked = target.calls().iter().any(|c| c.op != TargetOp::Credentials);
+        let asked = target
+            .calls()
+            .iter()
+            .any(|c| !matches!(c.op, TargetOp::Credentials | TargetOp::RunGivesCredentials));
         (applied.map(|_| ()), asked)
     }
 }

@@ -288,11 +288,17 @@ impl JobSync {
     /// where it cannot be reached or answers no token. The token is kept
     /// nowhere (timber-keeps-no-credential).
     pub fn identity_token(&self) -> Result<String, Unasked> {
+        self.identity_token_within(WITHIN)
+    }
+
+    /// [`JobSync::identity_token`], asked for at most `limit`, and never
+    /// for more than [`WITHIN`].
+    pub fn identity_token_within(&self, limit: Duration) -> Result<String, Unasked> {
         let cloud = self
             .cloud
             .as_ref()
             .map_err(|words| Unasked::Unreadable(words.clone()))?;
-        self.job.identity_token(cloud.as_str())
+        self.job.identity_token_within(limit, cloud.as_str())
     }
 
     /// The source of the store's sync tokens, each a trade of the job's

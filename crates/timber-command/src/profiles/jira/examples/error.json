@@ -1,0 +1,10 @@
+{
+  "page": "https://developer.atlassian.com/cloud/jira/platform/rest/v3/intro/#status-codes",
+  "answer": {
+    "errorMessages": ["input parameter 'key' must be provided"],
+    "errors": {
+      "projectKey": "Project keys must start with an uppercase letter, followed by one or more uppercase alphanumeric characters."
+    },
+    "status": 400
+  }
+}

@@ -1,0 +1,3 @@
+# A tell that there is not.
+[adapters.tracker]
+tells.version = { program = ["tracker"] }

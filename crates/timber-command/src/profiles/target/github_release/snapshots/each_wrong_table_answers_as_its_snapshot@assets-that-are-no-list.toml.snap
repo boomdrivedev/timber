@@ -1,6 +1,0 @@
----
-source: crates/timber/src/profiles/target/github_release/tests.rs
-expression: "timber_fakes::wrong::answers([(\"read\".to_string(), read)])"
-input_file: crates/timber/src/profiles/target/github_release/wrong/assets-that-are-no-list.toml
----
-read: the target (github_release) could not read setting assets of installation github of flume; it said: assets is no list of the component's outputs: it is not a list; the github_release adapter reads assets, draft and credential

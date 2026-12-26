@@ -1,9 +1,9 @@
 //! The fake target: a target that is pushed to, answering desired with
 //! the head the core hands it; per installation, what it runs or that it
 //! cannot be read; whether it holds a marker of what it applied; and the
-//! settings keys it reads, which of them name outputs, and the credentials
-//! it answers an installation names, as a test scripts it, and the names of the credentials it is
-//! handed, never a value (timber-keeps-no-credential). Beside it, the fake
+//! settings keys it reads, which of them name outputs, the credentials it
+//! answers an installation names and what runs an installation gives them,
+//! as a test scripts it, and the names of the credentials it is handed, never a value (timber-keeps-no-credential). Beside it, the fake
 //! maker of targets from definitions, answering each adapter's name with
 //! the fake target or the words a test sets (timber-meets-each-system-through-an-adapter).
 
@@ -11,9 +11,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{json, Value};
 use timber_seams::{
-    Adapters, CredentialName, Digest, Given, Head, Installation, InstallationName, OutputName,
-    OutputSetting, Running, Seam, SeamError, SeamResult, Secret, Source, Target, TargetProfile,
-    Verified,
+    Adapters, AppliedBy, CredentialName, Digest, Given, Head, Installation, InstallationName,
+    OutputName, OutputSetting, Running, Seam, SeamError, SeamResult, Secret, Source, Target,
+    TargetProfile, Verified,
 };
 
 use crate::Fake;
@@ -26,6 +26,7 @@ pub enum TargetOp {
     Apply,
     Report,
     Credentials,
+    RunGivesCredentials,
     Outputs,
 }
 
@@ -36,7 +37,8 @@ pub const NO_MARKER: &str = "the fake target holds no marker of what it applied"
 /// What each installation runs, whether it can be read, whether the
 /// target holds a marker, the settings keys it reads, those that name
 /// outputs and whether each is required, the credentials each installation
-/// names, and the time an apply stamps.
+/// names, what gives them where it runs one, the note of each one's report,
+/// and the time an apply stamps.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TargetState {
     running: BTreeMap<InstallationName, Running>,
@@ -45,6 +47,11 @@ pub struct TargetState {
     reads: Option<BTreeSet<String>>,
     outputs: BTreeMap<String, bool>,
     credentials: BTreeMap<InstallationName, BTreeSet<CredentialName>>,
+    credential_in: Option<String>,
+    fills: Vec<(AppliedBy, String, Value)>,
+    asked_settings: Vec<(Value, Option<AppliedBy>)>,
+    notes: BTreeMap<InstallationName, String>,
+    given_by: Vec<AppliedBy>,
     now: String,
     handed: BTreeMap<CredentialName, Secret>,
 }
@@ -71,6 +78,11 @@ impl FakeTarget {
                 reads: None,
                 outputs: BTreeMap::new(),
                 credentials: BTreeMap::new(),
+                credential_in: None,
+                fills: Vec::new(),
+                asked_settings: Vec::new(),
+                notes: BTreeMap::new(),
+                given_by: Vec::new(),
                 now: "2026-01-01T00:00:00Z".into(),
                 handed: BTreeMap::new(),
             },
@@ -111,6 +123,32 @@ impl FakeTarget {
         self.state().outputs.insert(key.into(), required);
     }
 
+    /// From now each installation's one credential is the one that its
+    /// setting `key` names, and an installation that names none is
+    /// unreadable naming `key`, whatever [`FakeTarget::credentials`] set.
+    pub fn names_credential_in(&self, key: impl Into<String>) {
+        self.state().credential_in = Some(key.into());
+    }
+
+    /// From now the target gives a table that names no `key`, of an
+    /// installation that `runs` runs, `value` for it. Every other table it
+    /// gives back as written.
+    pub fn fills(&self, runs: AppliedBy, key: impl Into<String>, value: impl Into<Value>) {
+        self.state().fills.push((runs, key.into(), value.into()));
+    }
+
+    /// Each table that the target was asked to give its settings of, as
+    /// written, with what runs its installation, in order. It is no call of
+    /// [`Fake::calls`], since the answer is the target's code's alone.
+    pub fn asked_settings(&self) -> Vec<(Value, Option<AppliedBy>)> {
+        self.state().asked_settings.clone()
+    }
+
+    /// Each report of `installation` holds the note `note` from now.
+    pub fn note(&self, installation: &InstallationName, note: impl Into<String>) {
+        self.state().notes.insert(installation.clone(), note.into());
+    }
+
     /// An apply from now converges at `when`, an RFC 3339 time.
     pub fn at(&self, when: impl Into<String>) {
         self.state().now = when.into();
@@ -138,6 +176,13 @@ impl FakeTarget {
                 .map(|n| CredentialName::of(n).expect("a test names a credential's name"))
                 .collect(),
         );
+    }
+
+    /// From now `runs`, where it runs an installation, gives the
+    /// credentials that the target answers for it; nothing does where a test
+    /// names none.
+    pub fn credentials_given_by(&self, runs: AppliedBy) {
+        self.state().given_by.push(runs);
     }
 }
 
@@ -281,6 +326,7 @@ impl Target for FakeTarget {
             let running = Running {
                 digest: version.index().clone(),
                 converged_at: s.now.clone(),
+                note: None,
             };
             s.running.insert(installation.name.clone(), running);
             Ok(())
@@ -291,22 +337,64 @@ impl Target for FakeTarget {
         let given = handed(json!({ "installation": installation }), credentials);
         self.ask(TargetOp::Report, given, runs(installation), |s, source| {
             s.hand(credentials);
-            s.running(installation, source).cloned()
+            let running = s.running(installation, source)?.clone();
+            let note = s.notes.get(&installation.name).cloned();
+            Ok(Running {
+                note: note.or(running.note),
+                ..running
+            })
         })
     }
 
-    /// The names the test set for the installation, each once, in order
-    /// by name, after the settings check the other operations make; none
+    /// The name in the setting a test said holds one, or the names the test
+    /// set for the installation, each once, in order by name, after the settings check the other operations make; none
     /// where it set none.
     fn credentials(&self, installation: &Installation) -> SeamResult<Vec<CredentialName>> {
         let given = json!({ "installation": installation });
         let what = format!("the credentials of {}", installation.name);
         self.ask(TargetOp::Credentials, given, what, |s, source| {
             s.settings(installation, source)?;
+            if let Some(key) = &s.credential_in {
+                let named = installation.settings.get(key).and_then(Value::as_str);
+                return named
+                    .and_then(|name| CredentialName::of(name).ok())
+                    .map(|name| vec![name])
+                    .ok_or_else(|| {
+                        SeamError::unreadable(
+                            source,
+                            format!("setting {key} of {}", installation.name),
+                            Some(format!("the fake target requires {key}")),
+                        )
+                    });
+            }
             Ok(s.credentials
                 .get(&installation.name)
                 .map(|names| names.iter().cloned().collect())
                 .unwrap_or_default())
+        })
+    }
+
+    /// `written`, with each key that a test said the target fills in where
+    /// `runs` runs the installation and the table names none.
+    fn settings_handed(&self, written: &Value, runs: Option<&AppliedBy>) -> SeamResult<Value> {
+        let mut state = self.state();
+        state.asked_settings.push((written.clone(), runs.cloned()));
+        let mut settings = written.clone();
+        if let Some(table) = settings.as_object_mut() {
+            let filled = state.fills.iter().filter(|(by, ..)| Some(by) == runs);
+            for (_, key, value) in filled {
+                table.entry(key.clone()).or_insert_with(|| value.clone());
+            }
+        }
+        Ok(settings)
+    }
+
+    /// Whether a test named `runs` among what gives the credentials.
+    fn run_gives_credentials(&self, runs: &AppliedBy) -> SeamResult<bool> {
+        let given = json!({ "runs": runs });
+        let what = "whether what runs an installation gives its credentials";
+        self.ask(TargetOp::RunGivesCredentials, given, what, |s, _| {
+            Ok(s.given_by.contains(runs))
         })
     }
 
@@ -463,6 +551,73 @@ mod tests {
             Err(SeamError::Unreadable(u)) => assert_eq!(u.what, "setting files of docs"),
             other => panic!("answered {other:?}, not unreadable"),
         }
+    }
+
+    #[test]
+    fn the_fake_targets_note_is_in_the_reports_of_its_installation_alone() {
+        let target = FakeTarget::new();
+        let named = |name: &str| Installation {
+            name: InstallationName::new(name),
+            ..docs(json!({}))
+        };
+        let version = Verified::new(
+            Digest::of(b"index"),
+            timber_seams::Version::new("1.2.0"),
+            "v1.2.0",
+            Source::new(Seam::Store, "fake"),
+        );
+        target.note(&InstallationName::new("jira"), "not sent");
+        for (name, note) in [("jira", Some("not sent")), ("production", None)] {
+            let installation = named(name);
+            target
+                .apply(&installation, &version, &Given::none())
+                .unwrap();
+            for _ in 0..2 {
+                let report = target.report(&installation, &Given::none()).unwrap();
+                assert_eq!(report.note.as_deref(), note);
+            }
+        }
+    }
+
+    #[test]
+    fn the_run_gives_credentials_for_the_one_ci_service_set() {
+        let target = FakeTarget::new();
+        target.credentials_given_by(AppliedBy::Ci("builds".into()));
+        let asked = [
+            AppliedBy::Ci("builds".into()),
+            AppliedBy::Ci("other".into()),
+            AppliedBy::Kind("builds".into()),
+        ];
+        let answered = asked.each_ref().map(|r| target.run_gives_credentials(r));
+        assert_eq!(answered, [Ok(true), Ok(false), Ok(false)]);
+        let calls = target.calls();
+        assert!(calls.iter().all(|c| c.op == TargetOp::RunGivesCredentials));
+        let given: Vec<Value> = calls.into_iter().map(|c| c.given).collect();
+        assert_eq!(given, asked.map(|runs| json!({ "runs": runs })));
+    }
+
+    #[test]
+    fn the_settings_are_as_written_but_for_what_a_test_fills_in() {
+        let target = FakeTarget::new();
+        let builds = AppliedBy::Ci("builds".into());
+        target.fills(builds.clone(), "credential", "TOKEN");
+        let filled = json!({ "at": "a", "credential": "TOKEN" });
+        let named = json!({ "credential": "OWN" });
+        let handed = |written: &Value, runs| target.settings_handed(written, runs).unwrap();
+        assert_eq!(handed(&json!({ "at": "a" }), Some(&builds)), filled);
+        assert_eq!(handed(&named, Some(&builds)), named);
+        assert_eq!(handed(&json!({}), None), json!({}));
+        let asked = target.asked_settings();
+        assert_eq!(asked.len(), 3);
+        assert_eq!(asked[1], (named, Some(builds)));
+        assert!(target.calls().is_empty());
+    }
+
+    #[test]
+    fn the_run_gives_credentials_for_nothing_where_none_is_set() {
+        let target = FakeTarget::new();
+        let builds = AppliedBy::Ci("builds".into());
+        assert_eq!(target.run_gives_credentials(&builds), Ok(false));
     }
 
     #[test]

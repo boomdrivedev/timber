@@ -13,10 +13,10 @@
 //! channel it is bound to, to the version where that channel's chain
 //! holds it, and is left unanswered where that chain never held it
 //! (a-channel-is-its-component-and-its-name). A manual channel moves by a
-//! person's move alone. A version wanting a test naming an installation,
-//! or a soak, waits, recording nothing, since the installation may yet
-//! run it; one wanting any other claim is refused and recorded. A publish
-//! moves nothing, and nothing here starts on its own
+//! person's move alone. A version wanting a check its channel requires of
+//! it, a test naming an installation, or a soak, waits, recording nothing,
+//! since the check or the installation may yet run it; one wanting any
+//! other claim is refused and recorded. A publish moves nothing, and nothing here starts on its own
 //! (the-core-starts-nothing-after-an-offer-or-a-landing).
 //!
 //! The auto channels are learned through the policy seam alone, its
@@ -291,7 +291,7 @@ fn publish_followed(
                 })
                 .and_then(|moving| match moving {
                     Moving::Promoted(promoted) => Ok(After::Promoted(promoted)),
-                    Moving::Wants(wants) => wants.answered(false),
+                    Moving::Wants(wants) => wants.answered(&listed.channel, false),
                 });
             let answer = recorded(seams.drive_store.as_ref(), answer, refusing);
             Some((listed.channel, answer))
