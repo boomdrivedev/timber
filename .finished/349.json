@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 349,
+  "branch": "bolt/timber-moves-a-channel-only-after-the-checks-it-requires",
+  "head": "0c4132c8e224886fcc82d39f0dd3e81d7c37c282",
+  "from": {
+    "agent": "change/timber-counts-each-check-that-a-channel-requires-of-a-version",
+    "worktree": "change/timber-counts-each-check-that-a-channel-requires-of-a-version",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--timber-counts-each-check-that-a-channel-requires-of-a-version",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-23T06:47:41Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "48986a50cba0740095511416307ad7abef20a386",
+    "on": "1b17818bdf4ecb64155191ac42466bc828c9b4a2",
+    "submissions": [
+      349
+    ]
+  },
+  "result": "passed",
+  "landed_as": "ebd8b709eed45fd526ee19b8050ef80f6a2f6205",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 743000,
+  "span": "00-02ea9a93907bacf357b3c07549bf1461-162032b6ebd26d45-01"
+}

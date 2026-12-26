@@ -1,0 +1,63 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 449,
+  "branch": "bolt/timber-moves-a-channel-only-after-the-checks-it-requires",
+  "head": "b037dae9bc723528c6d6c7a0238a56f543fcc10b",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-24T04:34:09Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 9,
+  "state": "conflict",
+  "conflict": {
+    "paths": [
+      "crates/timber-core/src/after.rs",
+      "crates/timber-core/src/apply.rs",
+      "crates/timber-core/src/check.rs",
+      "crates/timber-core/src/promotion.rs",
+      "crates/timber-core/tests/core/check.rs",
+      "crates/timber-core/tests/core/status.rs",
+      "crates/timber-seams/src/arbitrary.rs",
+      "crates/timber-seams/src/claim.rs",
+      "crates/timber-verify/src/policy/snapshots/each_wrong_policy_file_answers_as_its_snapshot@a-check-in-acceptance.toml.snap",
+      "crates/timber-verify/src/policy/snapshots/each_wrong_policy_file_answers_as_its_snapshot@a-check-in-the-layout.toml.snap",
+      "crates/timber-verify/src/policy/snapshots/each_wrong_policy_file_answers_as_its_snapshot@a-check-in-upstream.toml.snap",
+      "crates/timber-verify/src/policy/snapshots/each_wrong_policy_file_answers_as_its_snapshot@a-check-naming-a-tag.toml.snap",
+      "crates/timber-verify/src/policy/snapshots/each_wrong_policy_file_answers_as_its_snapshot@a-check-naming-an-installation.toml.snap",
+      "crates/timber-verify/src/policy/snapshots/each_wrong_policy_file_answers_as_its_snapshot@a-check-naming-no-check.toml.snap",
+      "crates/timber-verify/src/policy/snapshots/each_wrong_policy_file_answers_as_its_snapshot@a-signer-claiming-no-kind-there-is.toml.snap",
+      "crates/timber-verify/src/policy/snapshots/each_wrong_policy_file_answers_as_its_snapshot@beta-requiring-a-check.toml.snap",
+      "crates/timber-verify/src/policy/snapshots/each_wrong_policy_file_answers_as_its_snapshot@check-among-a-signers-kinds.toml.snap",
+      "crates/timber-verify/src/policy/wrong/a-check-in-acceptance.toml",
+      "crates/timber-verify/src/policy/wrong/a-check-in-the-layout.toml",
+      "crates/timber-verify/src/policy/wrong/a-check-in-upstream.toml",
+      "crates/timber-verify/src/policy/wrong/a-check-naming-a-tag.toml",
+      "crates/timber-verify/src/policy/wrong/a-check-naming-an-installation.toml",
+      "crates/timber-verify/src/policy/wrong/a-check-naming-no-check.toml",
+      "crates/timber-verify/src/policy/wrong/beta-requiring-a-check.toml",
+      "crates/timber-verify/src/policy/wrong/check-among-a-signers-kinds.toml",
+      "crates/timber-verify/src/trust.rs",
+      "crates/timber/src/profiles/drive_store/drive/live.rs",
+      "crates/timber/src/profiles/policy/file/mod.rs",
+      "crates/timber/src/profiles/policy/file/tests.rs",
+      "openspec/specs/conformance-suite/spec.md",
+      "openspec/specs/policy-file/spec.md",
+      "openspec/specs/publishing/spec.md",
+      "openspec/specs/seam-contracts/spec.md",
+      "openspec/specs/seam-fakes/spec.md",
+      "openspec/specs/sluice-landing/spec.md",
+      "site/src/content/docs/guides/integrations/landings.mdx"
+    ],
+    "with": []
+  },
+  "span": "00-9d0731e47b33cffb174baa4b37f7a1b2-b5f0c827d9760629-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-24T04:34:32Z"
+  }
+}

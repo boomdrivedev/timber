@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 569,
+  "branch": "bolt/timber-moves-a-channel-only-after-the-checks-it-requires",
+  "head": "e84bbaa64564011ddb4892c0f165e6b35570ffd2",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-26T02:06:57Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 23,
+  "state": "conflict",
+  "conflict": {
+    "paths": [
+      "crates/timber-verify/Cargo.toml"
+    ],
+    "with": []
+  },
+  "span": "00-ac179303cfbd4359278560922496198b-473041fcbd1b4c87-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-26T02:07:22Z"
+  }
+}

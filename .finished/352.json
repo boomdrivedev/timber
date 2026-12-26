@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 352,
+  "branch": "bolt/timber-moves-a-channel-only-after-the-checks-it-requires",
+  "head": "db52e44208fa1aafc5c05d147e7aa5007c687931",
+  "from": {
+    "agent": "fix/timber-moves-a-channel-only-after-the-checks-it-requires-1",
+    "worktree": "fix/timber-moves-a-channel-only-after-the-checks-it-requires-1",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--timber-moves-a-channel-only-after-the-checks-it-requires-1",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-23T07:35:45Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "4add52db124716c9ac99cd7ce14364732f14ef49",
+    "on": "ebd8b709eed45fd526ee19b8050ef80f6a2f6205",
+    "submissions": [
+      352
+    ]
+  },
+  "result": "passed",
+  "landed_as": "a8e9840ae920ab5c5f619b3df0fd70f464e6f001",
+  "drive": "local",
+  "under_test_ms": 1109000,
+  "span": "00-7acadde5f25da97fe66c6654e40fc4e6-40032ee50ffc3487-01"
+}

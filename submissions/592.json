@@ -1,0 +1,36 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 592,
+  "branch": "bolt/timber-moves-a-channel-only-after-the-checks-it-requires",
+  "head": "c9a699695f8fd41c7a2887ca1b20828c3c4999de",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-26T18:43:26Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 26,
+  "state": "conflict",
+  "conflict": {
+    "paths": [
+      "crates/timber-conformance/src/fakes.rs",
+      "crates/timber-core/src/apply.rs",
+      "crates/timber-core/src/lib.rs",
+      "crates/timber-core/tests/core/world/mod.rs",
+      "crates/timber-seams/src/landing.rs",
+      "crates/timber-verify/Cargo.toml",
+      "openspec/specs/seam-contracts/spec.md",
+      "openspec/specs/seam-fakes/spec.md",
+      "openspec/specs/sluice-landing/spec.md"
+    ],
+    "with": []
+  },
+  "span": "00-78cdd85cafff5d5dfad630813d655f61-42dbf2dc7ce87372-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-26T18:43:51Z"
+  }
+}

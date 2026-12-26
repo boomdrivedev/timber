@@ -1,0 +1,48 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/timber-moves-a-channel-only-after-the-checks-it-requires",
+  "log": "sluice/log@1",
+  "base": "a9118d2825fef70dea74cb1b76c7652adc8af6a9",
+  "verified": true,
+  "covered_by": {
+    "at": "a9118d2825fef70dea74cb1b76c7652adc8af6a9",
+    "result": "passed",
+    "ran": 30,
+    "replayed": 19
+  },
+  "window": 2,
+  "next_place": 31,
+  "next_candidate": 8,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "a9118d2825fef70dea74cb1b76c7652adc8af6a9",
+  "made_from": "main",
+  "kept": "2026-12-26T22:22:53Z",
+  "pool_starts": {
+    "forge": [
+      3,
+      4,
+      7,
+      3,
+      4,
+      6,
+      4,
+      9,
+      5,
+      3,
+      3,
+      5,
+      4,
+      16,
+      6,
+      3,
+      6,
+      5,
+      3,
+      9
+    ]
+  }
+}
