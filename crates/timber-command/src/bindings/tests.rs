@@ -473,6 +473,35 @@ fn a_pushs_store_puts_bytes_into_its_cache_repository_and_every_other_commands_i
 }
 
 #[test]
+fn a_push_of_a_folder_asks_a_registry_for_its_cache_repository_alone() {
+    use crate::profiles::store::registry::stub::{Behaviour, Stub};
+    let stub = Stub::start(Behaviour::default(), &[]);
+    let host = Host::new();
+    checkout_of(&host, "https://github.com/Acme/Site.git");
+    host.write(&format!(
+        "[store]\nregistry = \"{}\"\n",
+        stub.repository("acme/store")
+    ));
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(folder.path().join("b7e1.tar.gz"), "an archive").unwrap();
+    let store = host.bind(host.dir.path(), For::Left).unwrap().seams.store;
+    let identity = profiles::build::identity_of;
+    for held in [false, true] {
+        let pushed = timber_core::push_folder(store.as_ref(), folder.path(), identity).unwrap();
+        assert_eq!(pushed.entries[0].1.as_ref().unwrap().held_already, held);
+    }
+    let cache = "acme/store/acme/site/cache/moon";
+    let asked = asked_of(&stub, 0);
+    assert!(
+        asked.iter().all(|r| r.as_deref() == Some(cache)),
+        "{asked:?}"
+    );
+    let tag = format!("b7e1-{}", &Digest::of(b"an archive").hex()[..32]);
+    let tags = stub.held(cache).unwrap().tags;
+    assert_eq!(tags.keys().collect::<Vec<_>>(), [&tag]);
+}
+
+#[test]
 fn a_store_whose_landing_names_no_remote_resolves_an_artifacts_name_and_refuses_a_put() {
     use crate::profiles::store::registry::stub::{Behaviour, Stub};
     let stub = Stub::start(Behaviour::default(), &[]);

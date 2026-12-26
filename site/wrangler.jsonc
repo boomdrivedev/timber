@@ -8,6 +8,9 @@
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "timber-site",
   "compatibility_date": "2026-12-01",
-  "routes": [{ "pattern": "timber.dev", "custom_domain": true }],
+  "routes": [
+    { "pattern": "timber.dev", "custom_domain": true },
+    { "pattern": "www.timber.dev", "custom_domain": true }
+  ],
   "assets": { "not_found_handling": "404-page" }
 }

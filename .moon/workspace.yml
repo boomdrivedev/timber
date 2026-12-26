@@ -5,7 +5,7 @@
 #   check-fast        also each project's tests, the site's build and the plugins'
 #                     checks
 #   check-binary      the release's archives, each on its own system on the pool
-#   check-flake       the flake's package, built on a host
+#   check-flake       the flake's package, built on a host, by hand
 #   check-timber      `timber check` over timber's own checkout, cli:policy, by
 #                     hand until a gate requires it (.config/sluice.toml)
 #   check-tools       each crate's end_to_end program, by hand

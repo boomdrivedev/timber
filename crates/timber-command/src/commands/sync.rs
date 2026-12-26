@@ -7,7 +7,7 @@
 //! from (a-layout-holds-only-versions-its-policy-satisfies,
 //! an-address-a-client-records-names-no-host-and-no-owner,
 //! only-a-publish-makes-an-artifact-of-a-cache-entry). Filling the cache
-//! reads no policy; the layouts read the consumer's layout line, or,
+//! asks the policy only which signers' digests of files count; the layouts read the consumer's layout line, or,
 //! where it writes none, the publisher's, else the given, each claim read
 //! through the signers the consumer's file names for it, else through the
 //! host's own signer and those its bindings trust

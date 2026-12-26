@@ -405,6 +405,7 @@ fn verdict(head: &Revision, build: &str) -> Verdict {
         signer: id.clone(),
         envelope: theirs.sign(&claim, &id).unwrap(),
         found: format!("the fake landing's record of test on {build}"),
+        files: Vec::new(),
     }
 }
 
@@ -887,6 +888,46 @@ fn a_check_job_whose_run_left_nothing_pushes_nothing_and_exits_0() {
     assert_eq!(code, 0, "{printed}");
     assert!(printed.contains("left no build that passed"), "{printed}");
     assert_eq!(host.fakes.store.calls(), [], "the store was asked");
+}
+
+// Requirement: Push takes the folder of a run's files
+
+#[test]
+fn a_push_of_a_folder_exits_0_only_once_each_file_is_held() {
+    let host = Host::new();
+    let folder = TempDir::new().unwrap();
+    let given = folder.path().to_str().unwrap();
+    let (code, printed) = host.run(&["push", given]);
+    assert_eq!((code, printed), (0, format!("{given} holds no file\n")));
+
+    // The name as sluice writes it, and the key alone.
+    fs::write(folder.path().join("b7e1.tar.gz"), "one").unwrap();
+    fs::write(folder.path().join("c3d4"), "two").unwrap();
+    let fault = Fault::Refused("quota exceeded".into());
+    host.fakes
+        .store
+        .fault(StoreOp::PutBytes, fault, Times::Once);
+    let (code, printed) = host.run(&["push", given, "--json"]);
+    assert_eq!(code, crate::render::REFUSED, "{printed}");
+    let printed: Value = serde_json::from_str(&printed).unwrap();
+    let entries = &printed["value"]["entries"];
+    assert_eq!(entries[0]["build"], "b7e1", "{printed}");
+    assert_eq!(entries[0]["answer"], "refused", "{printed}");
+    assert_eq!(entries[1]["build"], "c3d4", "{printed}");
+    assert_eq!(entries[1]["answer"], "ok", "{printed}");
+
+    let (code, printed) = host.run(&["push", given]);
+    assert_eq!(code, 0, "{printed}");
+    let lines: Vec<&str> = printed.lines().collect();
+    assert!(lines[0].starts_with("b7e1 pushed, sha256:"), "{printed}");
+    assert!(
+        lines[1].starts_with("c3d4 held already at sha256:"),
+        "{printed}"
+    );
+    assert_eq!(host.fakes.landing.calls(), [], "the landing was asked");
+
+    fs::write(folder.path().join("README.md"), "no build").unwrap();
+    assert_eq!(host.run(&["push", given]).0, crate::render::REFUSED);
 }
 
 // Requirement: Rebuild takes a landed revision
@@ -3775,7 +3816,7 @@ fn signed_head(origin: &str, size: u64, root: [u8; 32], seed: [u8; 32]) -> Strin
 /// another store's are each a note.
 fn write_store(folder: &Path, store: &str, class: &str, events: u64, heads: &[(u64, [u8; 32])]) {
     use crate::profiles::drive_store::drive::events::{v2, Event as Written};
-    use timber_core::export::{chain_of, Document, Event, TIMBER_STORE};
+    use timber_core::export::{chain_of, Document, Event, HEADS_DOMAIN, TIMBER_STORE};
     let written = |number: u64| -> (String, Value) {
         if class != TIMBER_STORE {
             return ("v1.Noted".into(), json!({ "n": number }));
@@ -3815,7 +3856,7 @@ fn write_store(folder: &Path, store: &str, class: &str, events: u64, heads: &[(u
         included: Vec::new(),
     };
     let roots = chain_of(&document).roots;
-    let origin = document.origin();
+    let origin = document.origin(HEADS_DOMAIN);
     document.heads = heads
         .iter()
         .map(|(size, seed)| {

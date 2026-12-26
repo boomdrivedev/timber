@@ -512,6 +512,11 @@ whole answer.
 - **WHEN** a landing whose verdicts pass on the two outputs' tasks with two build identities is published, and the store holds both entries
 - **THEN** both are resolved and rendered into the checkout, and the store records no put and no name for them
 
+#### Scenario: Entries of a pushed folder
+
+- **WHEN** a landing's run pushed the folder of its files, its pass names their digests, and the landed revision is published
+- **THEN** the output is restored from the entry under its build identity and digest, and the build is asked to make nothing
+
 #### Scenario: A failed verdict's build identity
 
 - **WHEN** a landing's verdicts fail on one build identity, and pass on the outputs' tasks and on a check that is no output's task
