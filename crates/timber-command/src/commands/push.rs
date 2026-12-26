@@ -217,3 +217,37 @@ fn lines(out: &mut dyn Write, entries: &[(BuildId, SeamResult<Written>)]) -> io:
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use timber_core::Stored;
+    use timber_seams::{Digest, Seam, Why};
+
+    use super::*;
+
+    /// sluice gives a failed push by what it said on standard error alone.
+    #[test]
+    fn a_file_not_pushed_is_said_on_standard_error_with_the_stores_words() {
+        let said = Some("quota exceeded".into());
+        let refused = SeamError::refused(&Source::new(Seam::Store, "registry"), Why::Said, said);
+        let stored = Stored {
+            digest: Digest::of(b"one"),
+            held_already: false,
+        };
+        let answer = Ok(PushedFolder {
+            folder: "/run/files".into(),
+            entries: vec![
+                (BuildId::new("aa"), Ok(stored)),
+                (BuildId::new("bb"), Err(refused)),
+            ],
+        });
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        text_folder(&mut out, &mut err, &answer).unwrap();
+        let (out, err) = (
+            String::from_utf8(out).unwrap(),
+            String::from_utf8(err).unwrap(),
+        );
+        assert!(out.starts_with("aa pushed, sha256:") && out.lines().count() == 1);
+        assert!(err.starts_with("bb: ") && err.contains("quota exceeded"));
+    }
+}

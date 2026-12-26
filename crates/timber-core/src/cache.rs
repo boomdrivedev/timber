@@ -1,7 +1,8 @@
 //! The cache: a build's cache entry held in the store under its build
 //! identity, the lowest level of trust, so any host whose build identity
 //! matches reads what another host built. An entry is bytes and the name
-//! `cache/<build identity>` at their digest, made from nothing; no other
+//! `cache/<build identity>` at their digest, made from nothing, or, for a
+//! file of a pushed folder, `cache/<build identity>-<digest>`; no other
 //! name begins `cache/`. Writing one puts no manifest, attaches no claim
 //! and moves no other name, so it offers nothing, and bytes an artifact
 //! already holds are the one store object they were

@@ -378,8 +378,8 @@ and the tag (138, C.1, core.19).
 
 ### Requirement: A cache entry is a tag of its build profile's cache repository
 
-The registry SHALL hold the name `cache/<build identity>` as the tag of
-the build identity in the repository `cache/<build>` under the
+The registry SHALL hold the name `cache/<build identity>`, or
+`cache/<build identity>-<digest>`, as the tag of what follows `cache/` in the repository `cache/<build>` under the
 repository's own, `<build>` the bound build profile's name, with its
 cache manifest and the bytes it names held there, mounted from the
 repository the store found them in or uploaded under their own digest
