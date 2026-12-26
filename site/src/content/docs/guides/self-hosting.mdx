@@ -1674,13 +1674,24 @@ $ timber check
 - **The acceptance asks each output its own task's verdict.** Where a
   component names an output, `[acceptance]` requires the verdict of the
   task that makes it, and provenance.
+- **The acceptance asks no verdict of a check that makes no output.** A
+  landing names no signed result of a lint or a test, so no release
+  carries one. Take it out: the gate that requires the check lands
+  nothing without it.
+- **A channel asks no verdict of a gate's check that makes no output.** A
+  check that no gate requires is not refused, such as a slow suite that
+  `stable` waits for: it runs after the release.
+- **Cache entries are kept for at least 14 days.** An earlier pass answers
+  a check for 7 days, and its files have to outlive it. Write
+  `keep_days = 14` or more in `[cache]`, or leave it out for the given 30.
 - **Each workflow signer is the workflow that signs its kind.**
   `timber.yml` signs provenance and promotions, and the workflow of a
   pool of `.config/sluice.toml` signs verdicts, of the same repository. A
   signer that names a ref names `refs/heads/main`. A key and a member's
   listing are the repository's own choice.
 
-The rules of the gates, the acceptance and a verdict's signer hold only
+The rules of the gates, the acceptance, a channel's verdicts and a
+verdict's signer hold only
 where the checkout has a `.config/sluice.toml`. `timber apply` judges no
 rule of a release, so a landed tree that breaks one is still applied.
 
@@ -2164,6 +2175,8 @@ whole days from 0 (145):
 [cache]
 keep_days = 14
 ```
+
+`timber check` refuses fewer than 14 days, and no prune does.
 
 `timber prune` removes each entry pushed longer ago than that, read
 from the policy at the branch's landed head, and nothing else: no

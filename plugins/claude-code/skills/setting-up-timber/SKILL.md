@@ -119,7 +119,12 @@ require = [
 ]
 ```
 
+`timber check` refuses a verdict in `[acceptance]` of a check that makes
+no output, such as a lint: a landing names no signed result of it, so no
+release carries it.
+
 **`[cache]`.** `keep_days`, how long cache entries are kept, given 30.
+`timber check` refuses fewer than 14 days.
 
 **`[channels.<component>.<name>]`.** A channel of a component, or
 `[channels.<name>]` where no component is declared. timber gives each
@@ -275,7 +280,12 @@ Each rule of a release that the check refuses, with its claim
   A tag counts for no task, so name the task beside it
   (`a-bolts-merge-builds-the-same-files-as-a-merge-into-main`).
 - `[acceptance]` requires provenance, and the verdict of each output's own
-  task (`the-policy-names-the-artifacts-each-claim-is-asked-of`).
+  task (`the-policy-names-the-artifacts-each-claim-is-asked-of`). It
+  requires no verdict of a check that makes no output, and neither does a
+  channel of such a check that a gate requires. A channel may ask one of a
+  check that no gate requires, a suite that runs after the release.
+- `[cache]` keeps entries for at least 14 days, or writes no `keep_days`
+  (`prune-removes-each-cache-entry-once-its-keeping-time-has-passed`).
 - A workflow signer of provenance or promotions is `timber.yml`, one of
   verdicts is the workflow that a pool signs as, and a ref is
   `refs/heads/main` (`timber-signs-in-a-ci-job-by-its-workflow-identity`).
