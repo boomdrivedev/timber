@@ -11,9 +11,9 @@
 //! verdicts of each, read through [`named`], and the store asked nothing
 //! while they cannot be read from the landing's source; then the store's
 //! cache entries, each answered on its own: an entry the store could not read carried as
-//! answered and never removed, an entry whose build identity a passing
-//! verdict of a branch's newest landing names kept naming each such
-//! branch, an entry with no push moment removed, since it was pushed
+//! answered and never removed, an entry whose build identity, alone or
+//! with the digest of a file, a passing verdict of a branch's newest
+//! landing names kept naming each such branch, an entry with no push moment removed, since it was pushed
 //! before moments were written, an entry whose time has passed removed at
 //! the digest it was listed at, and any other kept, naming when its time
 //! passes. One removal never stops the next, and a removal

@@ -134,13 +134,19 @@ store asked nothing and nothing removed (145, 77,
 
 ### Requirement: An entry a branch's newest landing names is kept
 
-Prune SHALL keep each cache entry whose build identity a passing verdict
+Prune SHALL keep each cache entry whose name holds the build identity
+alone, or that and the digest of a file, that a passing verdict
 of a branch's newest landing names, on main or on a bolt, however long
 ago it was pushed, and SHALL answer it kept naming each such branch
 (145, 54,
 `each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store`).
 A failing verdict, and a verdict of an older landing alone, SHALL keep
 nothing.
+
+#### Scenario: Two files of one build
+
+- **WHEN** the store holds two entries of one build identity, each under the identity and its own file's digest, both pushed ninety days before prune runs, and a passing verdict of `main`'s newest landing names one of the digests
+- **THEN** the entry at that digest is kept, and the other is removed
 
 #### Scenario: A bolt held past the keeping time
 

@@ -606,6 +606,7 @@ mod tests {
                             signatures,
                         },
                         found,
+                        files: Vec::new(),
                     }
                 },
             )

@@ -79,7 +79,7 @@ use timber_seams::{
     Takes, UnknownKey, Verdict, Version, Why,
 };
 
-use crate::cache::{cache_name, fill};
+use crate::cache::{fill, find, Listed};
 use crate::carry::{self, Rooted};
 use crate::cause::{combine, last_version, Takers, Unsaid, Visibility};
 use crate::moved::{moved, Moved};
@@ -447,6 +447,7 @@ fn components(
         declared,
         policy,
         verdicts: None,
+        listed: Listed::at(policy, judging.revision()),
         filled: BTreeMap::new(),
         layout: None,
         repository: None,
@@ -587,9 +588,11 @@ fn policy(seams: &Seams, asked: &dyn Policy, landed: &Landed) -> SeamResult<Decl
 
 /// One publish's state across its components: the policy at the judging
 /// revision, as the publish reads it; the landing's verdicts, read once for the
-/// revision; whether the cache entry of each build
-/// identity an output came from was rendered from the store, each resolved
-/// and rendered once, and only where there are verdicts
+/// revision; the signers whose passes' digests of files count, read at the
+/// judging revision
+/// (a-pass-names-the-digest-of-each-file-its-check-made); whether the cache
+/// entry of each build identity an output came from was rendered from the
+/// store, each resolved and rendered once, and only where there are verdicts
 /// (a-host-pushes-only-the-cache-entries-of-its-own-tasks); the policy
 /// for layouts, read once at the judging revision where an index is put
 /// (a-consumers-layout-policy-comes-from-its-landed-file-or-the-publishers-claim),
@@ -607,6 +610,7 @@ struct Run<'a> {
     declared: &'a Declarations,
     policy: &'a dyn Policy,
     verdicts: Option<SeamResult<Vec<Verdict>>>,
+    listed: Listed<'a>,
     filled: BTreeMap<BuildId, SeamResult<bool>>,
     layout: Option<SeamResult<Required>>,
     repository: Option<SeamResult<Option<RepositoryName>>>,
@@ -641,7 +645,8 @@ impl<'a> Run<'a> {
             .clone()
     }
 
-    /// Which of `builds` have cache entries the store holds and a bound
+    /// Which of `builds`, each with the verdicts naming it, have cache
+    /// entries the store holds, as [`find`] finds them, and a bound
     /// projection rendered at the ask's working tree, each resolved and
     /// rendered once per publish
     /// (a-host-pushes-only-the-cache-entries-of-its-own-tasks). An entry
@@ -649,12 +654,12 @@ impl<'a> Run<'a> {
     /// out; any other answer of the store or a render is the publish's
     /// whole answer. The store is asked only to resolve and read
     /// (only-a-publish-makes-an-artifact-of-a-cache-entry).
-    fn filled(&mut self, builds: &[BuildId]) -> SeamResult<BTreeSet<BuildId>> {
-        let (seams, tree) = (self.seams, &self.ask.tree);
+    fn filled(&mut self, builds: &[(BuildId, Vec<Verdict>)]) -> SeamResult<BTreeSet<BuildId>> {
+        let (seams, listed, tree) = (self.seams, &self.listed, &self.ask.tree);
         let mut filled = BTreeSet::new();
-        for build in builds {
+        for (build, naming) in builds {
             let answer = self.filled.entry(build.clone()).or_insert_with(|| {
-                let digest = match seams.store.resolve(&cache_name(build)) {
+                let digest = match find(seams, listed, build, naming) {
                     Ok(digest) => digest,
                     Err(SeamError::Absent(_)) => return Ok(false),
                     Err(not) => return Err(not),
@@ -725,8 +730,7 @@ impl<'a> Run<'a> {
         for (handed, _, _) in &outputs {
             builds.push(by_task(handed, verdicts)?);
         }
-        let ids: Vec<BuildId> = builds.iter().map(|(build, _)| build.clone()).collect();
-        let filled = self.filled(&ids)?;
+        let filled = self.filled(&builds)?;
         if let Some(((handed, _, _), (build, _))) = outputs
             .iter()
             .zip(&builds)

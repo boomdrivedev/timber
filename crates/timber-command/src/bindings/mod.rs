@@ -709,8 +709,8 @@ pub enum For {
     Verify,
     Sync,
     Push,
-    /// `push --left`, the push before a landing, which binds with no
-    /// `[landing]`
+    /// `push --left` and the push of a folder, each before a landing,
+    /// which bind with no `[landing]`
     /// (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
     Left,
     Rebuild,

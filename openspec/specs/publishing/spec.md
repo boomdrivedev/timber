@@ -512,6 +512,11 @@ whole answer.
 - **WHEN** a landing whose verdicts pass on the two outputs' tasks with two build identities is published, and the store holds both entries
 - **THEN** both are resolved and rendered into the checkout, and the store records no put and no name for them
 
+#### Scenario: Entries of a pushed folder
+
+- **WHEN** a landing's run pushed the folder of its files, its pass names their digests, and the landed revision is published
+- **THEN** the output is restored from the entry under its build identity and digest, and the build is asked to make nothing
+
 #### Scenario: A failed verdict's build identity
 
 - **WHEN** a landing's verdicts fail on one build identity, and pass on the outputs' tasks and on a check that is no output's task
@@ -981,6 +986,11 @@ or not the declarations can be read (52, 135,
 `each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store`).
 Each entry SHALL be its bytes, then its name made from nothing.
 
+#### Scenario: Entries of a pushed folder after a move
+
+- **WHEN** the newest record names `first`, the publish binds `second`, and a landing's passing verdicts name the digests of files that a run pushed to `first`
+- **THEN** `second` holds each file's entry under its build identity and digest, the version is offered from them, and the answer names no entry for the identity alone that neither store holds
+
 #### Scenario: A move from one registry to another
 
 - **WHEN** the newest record names `first`, the publish binds `second`, and passing verdicts of the newest landings of `main` and `bolt/x` name entries that `first` holds and `second` does not
@@ -1019,6 +1029,18 @@ and the carry SHALL go on.
 
 - **WHEN** a named entry is in neither store
 - **THEN** it is answered not held, the carry goes on, and a version whose output it is refuses naming the output and its build identity
+
+### Requirement: A carry takes a file at either of its names
+
+Where a passing verdict of a branch's newest landing names a file of a
+build, a carry SHALL take the file from the store left under the build identity and digest, or under the identity
+alone. A build identity for which each landing names a file SHALL be
+answered only where its own name is held.
+
+#### Scenario: A file under its build identity's own name
+
+- **WHEN** `first` holds the file that a pass names under the build identity alone, and `second` holds other bytes under that name
+- **THEN** `second` holds the file under the identity and its digest, and leaves the other bytes as they were
 
 ### Requirement: A carry that cannot finish ends the publish
 

@@ -163,3 +163,50 @@ second host that holds none of the outputs offer them from the store
 
 - **WHEN** moon runs a candidate's check tasks in one clone, as a pool's run job does, the push of what that clone left runs there, the clone is deleted, sluice lands the candidate with verdicts naming the same task hashes (76), and a fresh clone on a second host sharing the store publishes the landed revision
 - **THEN** the publish offers the version, every output's bytes are those the first clone's build wrote, and moon on the second host ran no task's command
+
+### Requirement: A push of a folder writes each file a run hands over
+
+Asked to push a folder, the push SHALL write each regular file in it as
+the cache entry of the build whose identity the file's name bears, under
+a name that holds the identity and the first 32 characters of the
+bytes' digest
+(`a-run-ends-with-the-push-of-its-cache-entries@62a8b66bb680`). It SHALL
+choose none of them, and SHALL ask no landing, build, policy, signer or
+projection. A folder with no file SHALL write nothing and be no refusal.
+
+#### Scenario: The same folder twice
+
+- **WHEN** a folder with the archives of two builds is pushed, and then pushed again
+- **THEN** each archive stands under its build identity and digest, and the second push answers both held already and leaves the store as it was
+
+#### Scenario: Other bytes of one build
+
+- **WHEN** a second folder holds other bytes for a build identity that the store has an entry of
+- **THEN** both entries stand, each under its own digest
+
+#### Scenario: A registry
+
+- **WHEN** a folder is pushed to a registry
+- **THEN** each entry is a tag of the build profile's cache repository, and no other repository is asked
+
+### Requirement: A folder that holds anything else is refused whole
+
+A push of a folder SHALL follow no link. It SHALL refuse a folder that
+holds a link, a folder or a file whose name is no build identity, alone
+or followed by `.` and an ending, naming it, before anything is written.
+
+#### Scenario: A link, a folder and a name of no build
+
+- **WHEN** a folder holds an archive and beside it a link, a folder or `notes.txt`
+- **THEN** the push is refused naming what it held, and the store is asked nothing
+
+### Requirement: A push of a folder answers a file once its name gives its bytes
+
+A push of a folder SHALL answer a file as written, or held already, only
+once the store gives that file's bytes by the entry's name. One file's
+answer SHALL NOT stop the next.
+
+#### Scenario: A store that fails one entry
+
+- **WHEN** the store takes the first of two entries and fails the second, and the push is asked again once the store is well
+- **THEN** the first push answers the first written and the second not, and the second push answers both held

@@ -90,9 +90,8 @@ tools = []
 
 [dev-dependencies]
 # weir's check, which holds the generated events to what weir's generator
-# writes from the schema, so the gate needs no `weir` binary and no Node:
-# examples/schema-generated.rs runs it for command:schema-generated, and the
-# drive profile's unit test through the same file.
+# writes from the schema, so the gate needs no `weir` binary and no Node: the
+# drive profile's unit test runs it.
 weir-schema.workspace = true
 # The resident's test kit: the drive store's unit tests open it in the
 # kit's state folder on tokio's paused clock

@@ -5,7 +5,7 @@
 //! answer
 //! (each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::json;
 use timber_core::{named, NamedLanding};
@@ -35,11 +35,16 @@ fn verdict(revision: &Revision, build: &str, outcome: Outcome) -> Verdict {
         signer: id.clone(),
         envelope: theirs.sign(&claim, &id).unwrap(),
         found: format!("the fake landing's record of test on {build}"),
+        files: Vec::new(),
     }
 }
 
-fn builds(names: &[&str]) -> BTreeSet<BuildId> {
-    names.iter().map(|n| BuildId::new(*n)).collect()
+/// Each build of `names`, no file named for it.
+fn builds(names: &[&str]) -> BTreeMap<BuildId, BTreeSet<Digest>> {
+    names
+        .iter()
+        .map(|n| (BuildId::new(*n), BTreeSet::new()))
+        .collect()
 }
 
 /// `main`'s newest landing and `bolt/x`'s each name the builds of their
@@ -89,6 +94,30 @@ fn named_takes_each_passing_verdict_of_each_branchs_newest_landing() {
             LandingOp::VerdictsOf
         ]
     );
+}
+
+/// A passing verdict that names a file names the entry of its build at that
+/// file's digest beside the build's own, and none at another digest.
+#[test]
+fn named_takes_each_file_that_a_passing_verdict_names() {
+    let landing = FakeLanding::new();
+    let (main, m1) = (Branch::new("main"), Revision::new("m1"));
+    landing.land(&main, &m1);
+    let (file, other) = (Digest::of(b"the file"), Digest::of(b"another run's"));
+    landing.verdict(
+        &m1,
+        Verdict {
+            files: vec![file.clone()],
+            ..verdict(&m1, "aaaa", Outcome::Pass)
+        },
+    );
+
+    let named = named(&landing).unwrap();
+
+    let at = |digest: &Digest| BuildId::new(format!("aaaa-{}", &digest.hex()[..32]));
+    assert_eq!(named.builds(&at(&file)), std::slice::from_ref(&main));
+    assert_eq!(named.builds(&BuildId::new("aaaa")), [main]);
+    assert_eq!(named.builds(&at(&other)), Vec::<Branch>::new());
 }
 
 /// A failing verdict of `main`'s newest landing names nothing, and

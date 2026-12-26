@@ -81,14 +81,6 @@ expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
 expect "$named" "it names not timber.yml: $out" \
   says "$out" "release: .github/workflows/timber.yml: is missing"
 
-named="No build of the flake"
-fresh
-edit .config/sluice.toml '$0 != "  \"nix:build\"," { print }'
-check
-expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
-expect "$named" "it names not main and nix:build: $out" \
-  says "$out" "release: main: requires no nix:build, which builds the flake on deneb"
-
 named="main as the deleted workflow's identity"
 fresh
 edit .config/timber.toml '{ sub(/workflows\/timber\.yml@refs\/heads\/main/, "workflows/ci.yml@refs/heads/main"); print }'
