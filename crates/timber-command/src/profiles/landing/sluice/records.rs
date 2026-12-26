@@ -158,6 +158,7 @@ fn verdict(remote: &str, held: &Held, result: &RunResult) -> Verdict {
         signer: SignerId::new(held.signer.clone()),
         envelope: held.record.envelope.clone(),
         found: found(remote, &held.signer, &held.path),
+        files: files::pushed(&held.record.run, result),
     }
 }
 

@@ -8,13 +8,13 @@
 use crate::common::Fixture;
 use serde_json::json;
 use timber_core::cache::Written;
-use timber_core::{cache_name, sync, write, Filled, SyncAsk, Synced, BOUND};
+use timber_core::{cache_name, cache_name_at, sync, write, Filled, SyncAsk, Synced, BOUND};
 use timber_fakes::{Call, FakeSigner, Fakes, LandingOp, StoreOp};
 use timber_seams::{
     Artifact, ArtifactMeta, Branch, BuildId, Check, Claim, ClaimKind, Contents, Digest, Ecosystem,
     EcosystemName, Fetched, Layout, Miss, Outcome, Output, OutputName, PackAt, Packed, Pin, Pinned,
     Projection, Range, Rendered, Request, Requirement, Response, Revision, Seam, SeamError,
-    SeamResult, Signer, SignerId, Upstream, Verdict, Version, Why,
+    SeamResult, Signer, SignerId, Store, Upstream, Verdict, Version, Why,
 };
 
 fn site() -> Output {
@@ -208,6 +208,7 @@ fn verdict(build: &str, outcome: Outcome) -> Verdict {
         signer: id.clone(),
         envelope: theirs.sign(&claim, &id).unwrap(),
         found: format!("the fake landing's record of test on {build}"),
+        files: Vec::new(),
     }
 }
 
@@ -297,4 +298,26 @@ fn every_passing_verdicts_entry_is_rendered_and_a_failed_ones_never_asked_for() 
         ["cache/b7e1", "cache/d5f6"],
         "a failed build was asked for"
     );
+}
+
+#[test]
+fn a_build_whose_run_pushed_its_files_is_synced_only_at_a_digest_that_its_pass_names() {
+    let fakes = fakes();
+    fakes.landing.land(&main(), &landed());
+    let named = Digest::of(b"the run's");
+    let mut pass = verdict("b7e1", Outcome::Pass);
+    pass.files = vec![named.clone()];
+    fakes.landing.verdict(&landed(), pass);
+    // Another run's bytes under the build's own name are no entry of it.
+    written(write(&fakes.seams(), &site(), &b7e1()));
+    assert!(matches!(
+        synced(&fakes).entries[0].1,
+        Err(SeamError::Absent(_))
+    ));
+
+    let store = &fakes.store;
+    store.put_bytes(b"the run's").unwrap();
+    let name = cache_name_at(&b7e1(), &named);
+    store.name(&name, &named, None).unwrap();
+    assert_eq!(filled(&synced(&fakes).entries[0].1).digest, named);
 }

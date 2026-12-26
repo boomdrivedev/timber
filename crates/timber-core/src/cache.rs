@@ -15,12 +15,12 @@ use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
     no_cache_entries, Branch, BuildId, CacheEntry, Contents, Digest, Ecosystem, Outcome, Output,
-    Refusal, Revision, Seam, SeamError, SeamResult, Seams, Source, Why,
+    Refusal, Revision, Seam, SeamError, SeamResult, Seams, Source, Store, Verdict, Why,
 };
 
 /// The cache name's one spelling, the seams'
 /// (a-channels-store-name-is-made-by-the-seams-one-function).
-pub use timber_seams::{cache_name, CACHE};
+pub use timber_seams::{cache_name, cache_name_at, CACHE};
 
 use crate::{answer_json, Landed, BOUND};
 
@@ -105,6 +105,38 @@ pub fn write(seams: &Seams, output: &Output, build: &BuildId) -> SeamResult<Writ
     })
 }
 
+/// The digest that the cache entry of `build` is at, for a reader of a
+/// landing's `verdicts`. Where a pass of the build names the files that
+/// its run pushed, it is the first of those digests that a name of the
+/// build's entry is at, and an entry at any other bytes is none of them
+/// (a-pass-names-the-digest-of-each-file-its-check-made); where none
+/// does, the digest that the build identity's own name is at. Absent where
+/// the store holds no such entry.
+pub(crate) fn find(store: &dyn Store, build: &BuildId, verdicts: &[Verdict]) -> SeamResult<Digest> {
+    let named: Vec<&Digest> = verdicts
+        .iter()
+        .filter(|v| v.outcome == Outcome::Pass && v.build == *build)
+        .flat_map(|v| &v.files)
+        .collect();
+    if named.is_empty() {
+        return store.resolve(&cache_name(build));
+    }
+    for digest in &named {
+        for name in [cache_name_at(build, digest), cache_name(build)] {
+            match store.resolve(&name) {
+                Ok(at) if at == **digest => return Ok(at),
+                Ok(_) | Err(SeamError::Absent(_)) => {}
+                Err(not) => return Err(not),
+            }
+        }
+    }
+    let digests: Vec<&str> = named.iter().map(|d| d.as_str()).collect();
+    Err(SeamError::absent(
+        &Source::new(Seam::Store, BOUND),
+        format!("cache entry of {build} at {}", digests.join(" or ")),
+    ))
+}
+
 /// What sync is asked: the revision whose verdicts name the entries, the
 /// branch that landed it, and the checkout rendered into.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -164,15 +196,16 @@ impl Serialize for Synced {
 pub fn sync(seams: &Seams, ask: &SyncAsk) -> SeamResult<Synced> {
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &ask.revision)?;
     let mut builds: Vec<BuildId> = Vec::new();
-    for verdict in seams.landing.verdicts_of(landed.revision())?.verdicts {
+    let verdicts = seams.landing.verdicts_of(landed.revision())?.verdicts;
+    for verdict in &verdicts {
         if verdict.outcome == Outcome::Pass && !builds.contains(&verdict.build) {
-            builds.push(verdict.build);
+            builds.push(verdict.build.clone());
         }
     }
     let entries = builds
         .into_iter()
         .map(|build| {
-            let answer = seams.store.resolve(&cache_name(&build)).and_then(|digest| {
+            let answer = find(seams.store.as_ref(), &build, &verdicts).and_then(|digest| {
                 fill(
                     seams,
                     CacheEntry {

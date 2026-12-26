@@ -427,9 +427,11 @@ other subjects SHALL be unreadable, naming the record.
 
 Verdicts-of SHALL answer for a run that names its files the verdicts that
 it answers for the same run with no `files` and no `pushed`, whatever
-`pushed` says, each carrying its own record's envelope. A publish over
-such a landing SHALL give the same version, taking each output by its
-build identity and requiring no digest.
+`pushed` says, each carrying its own record's envelope; where `pushed` is
+true, each SHALL also give the digests of its result's files. A publish
+over such a landing SHALL give the same version, taking the output of a
+run that pushed its files by those digests, and of any other by its
+build identity.
 
 #### Scenario: The same verdicts
 
@@ -443,5 +445,5 @@ build identity and requiring no digest.
 
 #### Scenario: A file whose digest is not its entry's
 
-- **WHEN** the run names for `cli:build`'s file a digest that the store's cache entry under that build identity does not have
-- **THEN** the publish gives the same version as over the run that names no file
+- **WHEN** the run names for `cli:build`'s file a digest that the store's cache entry under that build identity does not have, and the store holds no entry at that digest
+- **THEN** the publish is refused naming the output where the run pushed its files, and takes the entry under the build identity where it did not

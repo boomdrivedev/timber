@@ -134,10 +134,14 @@ impl MoonCache {
     }
 }
 
+/// Whether `text` is a task hash: lower-case hexadecimal digits.
+pub(crate) fn is_task_hash(text: &str) -> bool {
+    !text.is_empty() && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
 /// `build` as a task hash, or refused naming it.
 fn task_hash(build: &BuildId) -> SeamResult<()> {
-    let text = build.as_str();
-    if !text.is_empty() && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+    if is_task_hash(build.as_str()) {
         return Ok(());
     }
     Err(SeamError::refused(

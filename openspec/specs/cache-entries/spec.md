@@ -77,6 +77,21 @@ projection that packs none SHALL be passed over (52, C.3).
 - **WHEN** sync is asked for a revision its branch has not landed
 - **THEN** it is refused naming the branch and the revision, and the store is asked nothing
 
+### Requirement: A pushed file is read only at the digest its pass names
+
+Where a passing verdict of a build names the files that its run pushed, a
+reader of the landing's entries, a sync or a publish, SHALL take the
+build's entry only at a digest that such a verdict names
+(`a-pass-names-the-digest-of-each-file-its-check-made@57ec1c98b5a8`). An
+entry at other bytes SHALL read as no entry. Where no passing verdict of
+the build names one, the entry SHALL be the one that the build
+identity's own name is at.
+
+#### Scenario: Another run's bytes under the build's name
+
+- **WHEN** a pass names the file its run pushed, and the store holds other bytes under the build identity's own name alone
+- **THEN** sync answers the entry absent, and once the store holds the run's file under the identity and digest, sync renders that file
+
 ### Requirement: Sync defaults to the newest landed revision the checkout descends from
 
 Sync SHALL, when it is given no revision, render for the newest revision
