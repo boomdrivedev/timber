@@ -1072,6 +1072,7 @@ impl Shown<'_> {
             adapter: TargetProfile::new("github"),
             credential: None,
             definition: None,
+            settings: Default::default(),
             installations: vec![],
         };
         let deploy = Deploy {
@@ -1080,6 +1081,7 @@ impl Shown<'_> {
                 name: InstallationName::new(&self.installation),
             },
             channel: ChannelName::new("stable"),
+            number: 1,
             address: Some(InstallationAddress::new("https://timber.dev")),
             version: self.proof.versions[n].verified.clone(),
         };

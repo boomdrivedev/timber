@@ -272,6 +272,7 @@ fn told(integration: &str, credential: &str, definition: Option<serde_json::Valu
         adapter: TargetProfile::new(integration),
         credential: CredentialName::of(credential).ok(),
         definition,
+        settings: Default::default(),
         installations: vec![installation("production"), installation("staging")],
     }
 }
@@ -322,6 +323,44 @@ fn tells_github_with_a_key_on_a_host_and_with_the_jobs_token_in_a_job() {
         [
             ("site-production", of(&["DEPLOYS"], &[])),
             ("site-staging", of(&[], &["TIMBER_GITHUB_TOKEN"])),
+        ]
+    );
+}
+
+/// A release into Jira and an installation whose deploys Jira is told of
+/// each name their own key, on a host and in a job, where the job's own
+/// token serves neither.
+#[test]
+fn tells_jira_with_a_key_of_each_place_on_a_host_and_in_a_job() {
+    let mut world = world_of(&["cli", "site"]);
+    let kind = Some(AppliedBy::Kind("timber/apply".into()));
+    declare(&world, "cli", "jira", "jira_version", in_ci());
+    declare(&world, "cli", "tracker", "jira_version", kind.clone());
+    declare(&world, "site", "production", "cloudflare", kind);
+    declare(&world, "site", "staging", "cloudflare", in_ci());
+    for release in ["jira", "tracker"] {
+        names(&mut world, "jira_version", release, &["JIRA_VERSIONS"]);
+    }
+    names(&mut world, "cloudflare", "production", &[]);
+    let jira = told("jira", "JIRA_DEPLOYS", None);
+    world.fakes.policy.tells_at(&world.head, vec![jira]);
+    let answer = asked(&world).unwrap();
+    let named: Vec<_> = answer
+        .installations
+        .iter()
+        .map(|i| (i.joined.as_str(), i.credentials.clone().unwrap()))
+        .collect();
+    let of = |key: &str| Credentials {
+        keys: credentials(&[key]),
+        job_token: vec![],
+    };
+    assert_eq!(
+        named,
+        [
+            ("cli-jira", of("JIRA_VERSIONS")),
+            ("cli-tracker", of("JIRA_VERSIONS")),
+            ("site-production", of("JIRA_DEPLOYS")),
+            ("site-staging", of("JIRA_DEPLOYS")),
         ]
     );
 }

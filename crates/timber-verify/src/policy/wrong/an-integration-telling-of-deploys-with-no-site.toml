@@ -1,0 +1,3 @@
+# Jira told of deploys, at no site.
+[integrations.jira]
+deployments = true

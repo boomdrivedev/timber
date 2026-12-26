@@ -5,14 +5,16 @@
 //! told them, and the binding's way to tell one. No tool decides anything
 //! (a-forges-entry-of-a-deploy-decides-nothing).
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    ChannelId, ChannelName, ComponentName, CredentialName, Ended, Given, InstallationAddress,
-    InstallationName, SeamError, TargetProfile, Verified, Version, REPOSITORY_COMPONENT,
+    ChannelId, ChannelName, ComponentName, CredentialName, Digest, Ended, Given,
+    InstallationAddress, InstallationName, IssueKey, SeamError, SeamResult, TargetProfile,
+    Verified, Version, REPOSITORY_COMPONENT,
 };
 
 text! {
@@ -55,8 +57,10 @@ impl fmt::Display for InstallationId {
 /// An integration that is on and is told of deploys, as the policy answers
 /// it: its name; its adapter; `credential`, the key that timber tells it
 /// with, where its table names one; `definition`, the repository's own
-/// definition of the tell as written, none where timber's own tells it; and
-/// the installations that it is told of, in their order.
+/// definition of the tell as written, none where timber's own tells it;
+/// `settings`, those of the integration's table that timber's own code tells
+/// it with, by their keys; and the installations that it is told of, in their
+/// order.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ToolTold {
     pub integration: IntegrationName,
@@ -65,6 +69,8 @@ pub struct ToolTold {
     pub credential: Option<CredentialName>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub definition: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub settings: BTreeMap<String, String>,
     pub installations: Vec<InstallationId>,
 }
 
@@ -81,15 +87,26 @@ impl ToolTold {
             .as_ref()
             .is_none_or(|tell| tell.get("credential").is_some())
     }
+
+    /// Whether a program of the repository's own tells it, and no code of
+    /// timber's. Such a tool alone is told [`DeployState::Inactive`]: GitHub's
+    /// telling marks the older deployments by itself, and Jira has no such
+    /// state.
+    pub fn told_by_a_program(&self) -> bool {
+        self.definition.is_some()
+    }
 }
 
 /// The deploy that a tool is told of: its installation, the channel that
-/// the installation follows, its address where it has one, and the version,
-/// which the core verified before it names it to any tool.
+/// the installation follows, the number of the move that it deploys in the
+/// channel's chain, the first being 1, its address where it has one, and the
+/// version, which the core verified before it names it to any tool. An apply
+/// of one move again has the same number, and a later move a greater one.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Deploy {
     pub installation: InstallationId,
     pub channel: ChannelName,
+    pub number: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub address: Option<InstallationAddress>,
     pub version: Verified,
@@ -214,22 +231,36 @@ impl Serialize for Failure {
     }
 }
 
-/// How far a deploy is, as a tool is told it.
+/// The version that a deploy replaced on its installation, as the
+/// installation's newest report before the deploy names it, with its tag and
+/// the issues that its commits name, or the answer given in their place.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Before {
+    pub version: Version,
+    pub index: Digest,
+    pub tag: String,
+    pub issues: SeamResult<Vec<IssueKey>>,
+}
+
+/// How far a deploy is, as a tool is told it; and, once it succeeded, that
+/// the version before it is inactive.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum DeployState {
     Started,
     Succeeded,
     Failed { why: Failure },
+    Inactive { before: Box<Before> },
 }
 
 impl DeployState {
-    /// `started`, `succeeded` or `failed`.
+    /// `started`, `succeeded`, `failed` or `inactive`.
     pub fn as_str(&self) -> &'static str {
         match self {
             DeployState::Started => "started",
             DeployState::Succeeded => "succeeded",
             DeployState::Failed { .. } => "failed",
+            DeployState::Inactive { .. } => "inactive",
         }
     }
 }
@@ -265,6 +296,11 @@ pub trait Tools {
 
     /// Shows in the run's output what a tool was not told.
     fn untold(&self, untold: &Untold);
+
+    /// Shows in the run's output that a tool was not told which version the
+    /// deploy replaced, since that could not be read; `untold` names no
+    /// state.
+    fn before_unread(&self, untold: &Untold);
 }
 
 /// One tool told of one deploy, one state at a time.
@@ -298,6 +334,7 @@ mod tests {
             adapter: TargetProfile::new("tracker"),
             credential: None,
             definition: None,
+            settings: Default::default(),
             installations: vec![InstallationId {
                 component: Some(ComponentName::new("site")),
                 name: InstallationName::new("production"),
@@ -357,6 +394,43 @@ mod tests {
     }
 
     #[test]
+    fn inactive_is_written_with_the_version_before() {
+        let index = Digest::of(b"index");
+        let before = Before {
+            version: Version::new("1.1.0"),
+            index: index.clone(),
+            tag: "site-v1.1.0".into(),
+            issues: Ok(vec!["SHOP-9".parse().unwrap()]),
+        };
+        let state = DeployState::Inactive {
+            before: Box::new(before),
+        };
+        assert_eq!(state.as_str(), "inactive");
+        assert_eq!(
+            json!(state),
+            json!({
+                "state": "inactive",
+                "before": {
+                    "version": "1.1.0",
+                    "index": index,
+                    "tag": "site-v1.1.0",
+                    "issues": { "Ok": ["SHOP-9"] },
+                },
+            })
+        );
+    }
+
+    #[test]
+    fn inactive_is_told_where_the_repository_defines_the_tell() {
+        assert!(!tracker().told_by_a_program());
+        let told = ToolTold {
+            definition: Some(json!({ "program": ["tracker"] })),
+            ..tracker()
+        };
+        assert!(told.told_by_a_program());
+    }
+
+    #[test]
     fn tools_told_are_written_without_what_they_lack() {
         assert_eq!(
             serde_json::to_value(tracker()).unwrap(),
@@ -365,6 +439,19 @@ mod tests {
                 "adapter": "tracker",
                 "installations": [{ "component": "site", "name": "production" }],
             })
+        );
+    }
+
+    #[test]
+    fn tools_told_with_settings_are_written_with_them() {
+        let site = ("site".to_string(), "https://acme.atlassian.net".to_string());
+        let told = ToolTold {
+            settings: BTreeMap::from([site]),
+            ..tracker()
+        };
+        assert_eq!(
+            serde_json::to_value(told).unwrap()["settings"],
+            json!({ "site": "https://acme.atlassian.net" })
         );
     }
 

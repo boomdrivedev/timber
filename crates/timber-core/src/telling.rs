@@ -6,8 +6,8 @@
 //! (a-forges-entry-of-a-deploy-decides-nothing).
 
 use timber_seams::{
-    AppliedBy, Deploy, DeployState, Failure, Given, Installation, SeamError, SeamResult, Seams,
-    Secrets, Step, Telling, ToolTold, Untold,
+    AppliedBy, Before, Deploy, DeployState, Failure, Given, Installation, SeamError, SeamResult,
+    Seams, Secrets, Step, Telling, ToolTold, Untold,
 };
 
 use crate::actions::job_token_of;
@@ -73,10 +73,46 @@ impl<'a> Told<'a> {
         self.tell(&DeployState::Failed { why });
     }
 
-    /// `state` told to each tool in turn, the drive store let go first,
-    /// since a tool may take a minute
-    /// (a-tool-holds-no-store-or-connection-while-it-waits-on-a-person).
+    /// The version that the deploy replaced is inactive, told to each tool
+    /// that a program of the repository's own tells, once the deploy
+    /// succeeded. `before` finds that version, asked only where such a tool is
+    /// told; where it cannot, each such tool is named as not told of it.
+    pub(crate) fn replaced(&mut self, before: impl FnOnce() -> SeamResult<Option<Before>>) {
+        let open = self.open.iter().flatten();
+        let programs: Vec<&ToolTold> = open
+            .map(|(tool, _)| *tool)
+            .filter(|tool| tool.told_by_a_program())
+            .collect();
+        if programs.is_empty() {
+            return;
+        }
+        match before() {
+            Ok(Some(before)) => {
+                let before = Box::new(before);
+                self.tell_those(&DeployState::Inactive { before }, |tool| {
+                    tool.told_by_a_program()
+                });
+            }
+            Ok(None) => {}
+            Err(not) => {
+                for tool in programs {
+                    self.seams
+                        .tools
+                        .before_unread(&self.missed(tool, None, not.to_string()));
+                }
+            }
+        }
+    }
+
+    /// `state` told to each tool.
     fn tell(&mut self, state: &DeployState) {
+        self.tell_those(state, |_| true);
+    }
+
+    /// `state` told to each tool that `takes` it, in turn, the drive store let
+    /// go first, since a tool may take a minute
+    /// (a-tool-holds-no-store-or-connection-while-it-waits-on-a-person).
+    fn tell_those(&mut self, state: &DeployState, takes: impl Fn(&ToolTold) -> bool) {
         if self.tools.is_empty() {
             return;
         }
@@ -84,7 +120,7 @@ impl<'a> Told<'a> {
             Some(open) => open,
             None => self.opened(),
         };
-        for (tool, telling) in &mut open {
+        for (tool, telling) in open.iter_mut().filter(|(tool, _)| takes(tool)) {
             self.seams.drive_store.let_go();
             if let Err(why) = telling.tell(state) {
                 self.untold(tool, Some(state.clone()), why);
@@ -144,12 +180,17 @@ impl<'a> Told<'a> {
 
     /// Hands the binding what `tool` was not told.
     fn untold(&self, tool: &ToolTold, state: Option<DeployState>, why: String) {
-        self.seams.tools.untold(&Untold {
+        self.seams.tools.untold(&self.missed(tool, state, why));
+    }
+
+    /// What `tool` was not told of this deploy.
+    fn missed(&self, tool: &ToolTold, state: Option<DeployState>, why: String) -> Untold {
+        Untold {
             integration: tool.integration.clone(),
             installation: self.deploy.installation.clone(),
             version: self.deploy.version.version().clone(),
             state,
             why,
-        });
+        }
     }
 }

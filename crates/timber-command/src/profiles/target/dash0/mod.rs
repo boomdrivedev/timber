@@ -447,6 +447,7 @@ impl Target for Dash0 {
         Ok(Running {
             digest,
             converged_at,
+            note: None,
         })
     }
 }

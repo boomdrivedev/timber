@@ -619,6 +619,7 @@ fn an_apply_binds_every_target_built_through_a_store_it_never_writes() {
             "cloudflare_workers",
             "dash0",
             "github_release",
+            "jira_version",
             "nix_cache"
         ]
     );
@@ -756,6 +757,7 @@ fn a_hosts_adapter_is_bound_by_its_name() {
             "dash0",
             "fly",
             "github_release",
+            "jira_version",
             "nix_cache"
         ]
     );

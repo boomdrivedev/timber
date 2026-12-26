@@ -67,24 +67,27 @@
 //! and none of the answer's (Failure). Before the judging it tells nothing,
 //! since the version's name is only a claim until then, and where the
 //! installation ran the version already and its report is recorded there was
-//! no deploy to tell of. No tool changes the deploy, the answer or the report
+//! no deploy to tell of. After `succeeded` it tells each tool that a program
+//! of the repository's own tells that the version before is `inactive`
+//! ([`replaced`]). No tool changes the deploy, the answer or the report
 //! (a-forges-entry-of-a-deploy-decides-nothing).
 
 use std::collections::BTreeMap;
 
 use serde::{Serialize, Serializer};
 use timber_seams::{
-    Act, AppliedBy, Asker, Audience, Branch, ChannelId, ChannelName, Component, ComponentName,
-    CredentialName, Deploy, Digest, Envelope, Fingerprint, Given, Held, Installation,
-    InstallationId, InstallationName, InstallationReport, Manifest, MemberId, Moved, Record,
-    Revision, Running, Seam, SeamError, SeamResult, Seams, Secrets, SignerId, Source, Step, Store,
-    Target, TargetTable, UnknownKey, Verified, Version, Why,
+    Act, AppliedBy, Asker, Audience, Before, Branch, ChannelId, ChannelName, Component,
+    ComponentName, CredentialName, Deploy, Digest, Envelope, Fingerprint, Given, Held,
+    Installation, InstallationId, InstallationName, InstallationReport, Manifest, MemberId, Moved,
+    Record, Revision, Running, Seam, SeamError, SeamResult, Seams, Secrets, SignerId, Source, Step,
+    Store, Target, TargetTable, UnknownKey, Verified, Version, Why,
 };
 use timber_verify::checking::Versions;
 
 use crate::actions::{settings_of, takes_the_job_token};
 use crate::check::{self, promotion_of, Chained, Subject};
 use crate::counted::{self, Waits};
+use crate::issues;
 use crate::output_settings::{self, Revisions};
 use crate::promotion::{held, listed};
 use crate::telling::Told;
@@ -193,6 +196,7 @@ fn drive_store() -> Source {
 /// a-channels-head-is-read-from-its-chain).
 fn head_of(seams: &Seams, channel_id: &ChannelId) -> SeamResult<Head> {
     let chain = held(seams.drive_store.as_ref(), channel_id)?;
+    let number = chain.len() as u64;
     let Some((envelope, before)) = chain.split_last() else {
         return Err(SeamError::absent(
             &drive_store(),
@@ -203,6 +207,7 @@ fn head_of(seams: &Seams, channel_id: &ChannelId) -> SeamResult<Head> {
     Ok(Head {
         promotion,
         revision,
+        number,
         before: match before.last() {
             Some(envelope) => Some(promotion_of(channel_id, envelope)?),
             None => None,
@@ -212,11 +217,12 @@ fn head_of(seams: &Seams, channel_id: &ChannelId) -> SeamResult<Head> {
 }
 
 /// The head of a channel's chain, the move an apply runs: its envelope,
-/// its promotion and the revision its claim names, and the promotion
-/// before it in the chain.
+/// its promotion and the revision its claim names, its number in the chain,
+/// the first being 1, and the promotion before it.
 struct Head {
     envelope: Envelope,
     revision: Revision,
+    number: u64,
     promotion: Promotion,
     before: Option<Promotion>,
 }
@@ -453,7 +459,12 @@ fn applying(
     // The store the head's record names, which the version was judged in,
     // its report is attached in and the target reads it in
     // (a-published-version-stays-where-it-was-published).
-    let judged_in = gathered.found()?.store;
+    let located = gathered.located()?;
+    let judged_in = located.stored.name.clone();
+    let tag = tag(component, &version);
+    // The issues that the version's commits name, handed over with it. What
+    // cannot be read stops no apply: each target and tool judges it.
+    let issues = issues::of(seams, history, located, &component.name, &tag);
     let judged = Judged {
         seams,
         history,
@@ -465,12 +476,7 @@ fn applying(
         secrets: read.secrets.as_ref(),
         target,
         gathered: &gathered,
-        verified: Verified::new(
-            index.clone(),
-            version.clone(),
-            tag(component, &version),
-            judged_in,
-        ),
+        verified: Verified::new(index.clone(), version.clone(), tag, judged_in).with_issues(issues),
     };
 
     // From here on the version may be named, so each way that the steps
@@ -485,6 +491,7 @@ fn applying(
         Deploy {
             installation: InstallationId::of(&installation.channel, &installation.name),
             channel: installation.channel.name.clone(),
+            number: head_move.number,
             address,
             version: judged.verified.clone(),
         },
@@ -492,7 +499,14 @@ fn applying(
     let converged = converge(&judged, installation, &mut told);
     match &converged {
         Err(stopped) => told.failed(stopped.step, &stopped.not),
-        Ok(Converged { recorded: true, .. }) => told.succeeded(),
+        Ok(Converged {
+            recorded: Some(own),
+            installation,
+            ..
+        }) => {
+            told.succeeded();
+            told.replaced(|| replaced(&judged, installation, own));
+        }
         Ok(Converged { already: false, .. }) => told.unreported(),
         Ok(Converged { already: true, .. }) => {}
     }
@@ -549,14 +563,14 @@ struct Judged<'a> {
 
 /// What the steps after the judging came to: the installation as the target
 /// was handed it, whether it ran the version already, what the target
-/// answered before and after, the report made of it, and whether this apply
-/// recorded one, which stands where its attach then fails.
+/// answered before and after, the report made of it, and the digest of the
+/// one that this apply recorded, which stands where its attach then fails.
 struct Converged {
     installation: Installation,
     already: bool,
     current: SeamResult<Digest>,
     running: SeamResult<Running>,
-    recorded: bool,
+    recorded: Option<Digest>,
     reported: SeamResult<Report>,
 }
 
@@ -677,7 +691,7 @@ fn converge(
     // report claim the host makes of it
     // (timber-signs-only-what-its-own-party-observed).
     let running = target.report(installation, &given);
-    let mut recorded = false;
+    let mut recorded = None;
     let reported = reported(
         &Observed {
             judged,
@@ -740,6 +754,75 @@ fn uncounted(
     }
 }
 
+/// The version that this apply replaced on `installation`: the one that the
+/// newest counted report recorded before `own`, this apply's, names, among
+/// those of the same channel. None where there is none, and none where it is
+/// the version applied. A move that never ran has no report, so it is no
+/// version before. Its issues are read as the applied version's are, and are
+/// the answer in their place where they cannot be
+/// (a-repository-turns-on-named-integrations-each-an-adapter-that-tells-a-tool-of-its-versions-and-deploys).
+fn replaced(
+    judged: &Judged<'_>,
+    installation: &Installation,
+    own: &Digest,
+) -> SeamResult<Option<Before>> {
+    let Judged {
+        seams,
+        history,
+        ask,
+        at_head,
+        component,
+        ref verified,
+        ..
+    } = *judged;
+    let reporters = reporters(seams, at_head)?;
+    let mut reports = acted_reports(
+        &Chained(seams.drive_store.as_ref()),
+        &installation.name,
+        &component.name,
+    )?;
+    let attached = &mut reports.attached;
+    if let Some(at) = attached.iter().rposition(|r| r.envelope.digest() == *own) {
+        attached.truncate(at);
+    }
+    attached.retain(|r| r.report.channel == installation.channel.name);
+    let before = match newest_of(seams, &reporters, &reports) {
+        Ok(counted) => counted.newest.report,
+        Err(SeamError::Absent(_)) => return Ok(None),
+        Err(not) => return Err(not),
+    };
+    if before.index == *verified.index() {
+        return Ok(None);
+    }
+    let moved = Subject::At(Moved {
+        version: before.version.clone(),
+        index: before.index.clone(),
+    });
+    let gathered = check::Gathered::of(
+        seams,
+        history,
+        &check::Asked {
+            branch: &ask.branch,
+            at_head,
+            component,
+            subject: &moved,
+            counted: None,
+            at: ask.at,
+            acted: false,
+        },
+    );
+    let tag = tag(component, &before.version);
+    let issues = gathered
+        .located()
+        .and_then(|located| issues::of(seams, history, located, &component.name, &tag));
+    Ok(Some(Before {
+        version: before.version,
+        index: before.index,
+        tag,
+        issues,
+    }))
+}
+
 /// The report claim of an apply, signed as `ask`'s identity by the host's
 /// signer and attached to the index applied, and its envelope's digest
 /// (timber-signs-only-what-its-own-party-observed,
@@ -751,13 +834,13 @@ fn uncounted(
 /// digest of its newest report where that names the head, nothing signed,
 /// and its answer where it cannot be read. What stops the signer or the
 /// store is the answer, in its own words
-/// (absent-refused-and-unreadable-are-three-answers). `recorded` is set once
-/// the drive store holds the report that this apply signed, which counts
-/// from then on, whatever its attach answers.
+/// (absent-refused-and-unreadable-are-three-answers). `recorded` is set to
+/// its digest once the drive store holds the report that this apply signed,
+/// which counts from then on, whatever its attach answers.
 fn reported(
     c: &Observed<'_, '_>,
     running: &SeamResult<Running>,
-    recorded: &mut bool,
+    recorded: &mut Option<Digest>,
 ) -> SeamResult<Report> {
     let Judged {
         seams,
@@ -862,7 +945,7 @@ fn reported(
             index: index.clone(),
             envelope: envelope.clone(),
         }))?;
-    *recorded = true;
+    *recorded = Some(envelope.digest());
     store.attach(index, &envelope)?;
     Ok(Report {
         claim: envelope.digest(),

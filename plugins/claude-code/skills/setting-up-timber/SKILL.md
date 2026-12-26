@@ -160,7 +160,8 @@ credentials = { CLOUDFLARE_API_TOKEN = "CF_STAGING" }
 
 **`[integrations.<name>]`.** A tool that the repository turns on by its
 name, with a table for each component that has releases there. timber gives
-one, `github`: a GitHub release of each version that the channel takes
+two: `github`, a GitHub release of each version that the channel takes, and
+`jira`, a version in a Jira project
 (`a-repository-turns-on-named-integrations-each-an-adapter-that-tells-a-tool-of-its-versions-and-deploys`).
 Write this table, and not a `target.github_release` under
 `[installations]`, which still reads for the repositories that have one.
@@ -210,13 +211,45 @@ GitHub's Deployments permission. GitHub shows only an installation whose
 `address` has a public host. Name the others in `only` where one of them is
 behind a sign-in, since timber cannot see that.
 
+`jira` keeps each version that the channel takes as a released version of a
+Jira project, on the issues that its commits name, and shows each deploy on the
+same issues. Ask the person for the site and the project's key.
+It serves Jira Cloud alone. Either half stands without the other.
+
+```toml
+[integrations.jira]
+site = "https://acme.atlassian.net"
+runs = { ci = "github-actions" }    # required for its releases, here or in their tables
+deployments = true
+credential = "JIRA_DEPLOYS"         # <client id>:<client secret>
+
+[integrations.jira.releases.api]
+channel = "stable"
+project = "SHOP"
+credential = "JIRA_VERSIONS"        # <email>:<API token>
+```
+
+Each credential is one entry with a `:` between its parts, and `timber init`
+asks the person for both. `JIRA_VERSIONS` goes in the place of `api/jira`: an
+API token of an account that administers that one project. It expires within a
+year. `JIRA_DEPLOYS` goes in the place of each installation whose deploys Jira
+is told of: an OAuth credential with the permission for deployments, which an
+administrator of the site makes in Jira's settings. The job's own token serves
+neither. Jira is told of a deploy only where the installation has an `address`,
+which may be inside a network, and the version's commits name an issue. The
+run says what was not sent.
+
 A `[adapters.<name>.tells.deployment]` program is run as written, with no
 shell, in the checkout. It reads the
-deploy from `TIMBER_STATE` (`started`, `succeeded` or `failed`),
+deploy from `TIMBER_STATE` (`started`, `succeeded`, `failed` or `inactive`),
 `TIMBER_INSTALLATION`, `TIMBER_CHANNEL`, `TIMBER_VERSION`, `TIMBER_DRIVE`,
-`TIMBER_ADDRESS`, `TIMBER_RUN` and `TIMBER_WHY`, each unset where it has no
-value. `TIMBER_WHY` is a line of timber's own, the step that failed and how
-it ended: the words of the target's program are in the run's output alone.
+`TIMBER_ADDRESS`, `TIMBER_RUN`, `TIMBER_WHY` and `TIMBER_ISSUES`, the keys of
+the version's issues with a space between, each unset where it has no value.
+`TIMBER_WHY` is a line of timber's own, the step that failed and how it ended: the words of the target's program are in the run's output alone.
+`inactive` comes after `succeeded`, for the version that ran before from the
+same channel: `TIMBER_VERSION`, `TIMBER_TAG`, `TIMBER_INDEX` and
+`TIMBER_ISSUES` are that version's, and `TIMBER_FILES` is unset. A tool with
+no such state exits zero for it.
 timber tries for a minute for each state, so the program must stand
 being run twice with the same variables. The version's files are read in a
 minute of their own before it: where they are not, the program is not run
@@ -225,7 +258,7 @@ for that state, and the run says so. Tools are told one after another.
 **`[adapters.<name>]`.** The repository's own definition of an adapter:
 the program the apply runs, as a list of runs with no shell, its
 `settings`, its credentials and how to read what runs. timber gives its
-own adapters, such as `github_release`, `cloudflare_workers`,
+own adapters, such as `github_release`, `jira_version`, `cloudflare_workers`,
 `nix_cache` and `alchemy`, and a repository defines one only for a
 system those do not meet. An installation names an adapter and its
 settings, never a command line

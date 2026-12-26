@@ -229,6 +229,8 @@ impl Told for Github<'_> {
                 ..Status::default()
             },
             DeployState::Succeeded => return self.succeeded(left),
+            // The earlier deployments were made inactive at `succeeded`.
+            DeployState::Inactive { .. } => return Ok(()),
         };
         let number = self.made(left)?;
         self.set(number, status, left)

@@ -2,7 +2,8 @@
 # policy's `[adapters.<name>]`: `release`, the adapter that the releases of
 # an integration install; `runs`, what runs them where no table says
 # otherwise; and `tells`, how a tool is told of a deploy, here by a code of
-# timber's own. A repository's `[adapters.<name>]` stands over one whole.
+# timber's own, with the `settings` that it takes from the integration's
+# table. A repository's `[adapters.<name>]` stands over one whole.
 
 # A GitHub release of each version that a release table's channel takes,
 # made in GitHub Actions.
@@ -14,3 +15,14 @@ runs = { ci = "github-actions" }
 # makes.
 [adapters.github.tells.deployment]
 code = "github_deployment"
+
+# A version of a Jira project for each version that a release table's channel
+# takes. It names no `runs`, so the release's table or the integration's does.
+[adapters.jira]
+release = "jira_version"
+
+# A deployment on the version's issues for each deploy, which timber's own
+# code tells the Jira site `site` of.
+[adapters.jira.tells.deployment]
+code = "jira_deployment"
+settings = ["site"]

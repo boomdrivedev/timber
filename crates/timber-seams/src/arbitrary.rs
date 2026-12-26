@@ -1154,6 +1154,11 @@ fn declared_installation() -> impl Strategy<Value = DeclaredInstallation> {
         )
 }
 
+/// An issue's key, its number of any length.
+pub(crate) fn issue_key() -> impl Strategy<Value = IssueKey> {
+    "[A-Z][A-Z0-9_]{1,5}-[1-9][0-9]{0,24}".prop_map(|key| key.parse().expect("a key"))
+}
+
 /// A tool told of deploys: with a key's name or none, and told by its
 /// repository's definition or by timber's own.
 pub(crate) fn tool_told() -> impl Strategy<Value = ToolTold> {
@@ -1166,14 +1171,16 @@ pub(crate) fn tool_told() -> impl Strategy<Value = ToolTold> {
         word(),
         prop::option::of(credential),
         prop::option::of(definition),
+        prop::collection::btree_map(word(), words(), 0..3),
         prop::collection::vec(of, 0..3),
     )
         .prop_map(
-            |(integration, adapter, credential, definition, of)| ToolTold {
+            |(integration, adapter, credential, definition, settings, of)| ToolTold {
                 integration: IntegrationName::new(integration),
                 adapter: TargetProfile::new(adapter),
                 credential,
                 definition,
+                settings,
                 installations: of
                     .into_iter()
                     .map(|(component, name)| InstallationId { component, name })

@@ -82,8 +82,8 @@ fn a_kind(name: &str) -> Option<AppliedBy> {
 #[test]
 fn definition_of_github_is_timbers_own() {
     let own = definitions(&File::none()).unwrap();
-    assert_eq!(own.keys().collect::<Vec<_>>(), ["github"]);
-    assert_eq!(given(), ["github"]);
+    assert_eq!(own.keys().collect::<Vec<_>>(), ["github", "jira"]);
+    assert_eq!(given(), ["github", "jira"]);
 
     let found = installations(&github_of_cli(
         "channel = \"stable\"\nfiles = [\"cli-x86_64-linux.tar.gz\"]\n",
@@ -187,6 +187,19 @@ fn definition_that_tells_of_deploys_reads_as_written() {
             Value::Table(written)
         );
     }
+}
+
+/// The settings that a tell takes are timber's own to name.
+#[test]
+fn definition_that_tells_with_settings_is_timbers_own_alone() {
+    let own = definitions(&File::none()).unwrap();
+    let taken = |name: &str| own[name].tells.as_ref().unwrap().settings.clone();
+    assert_eq!(taken("jira"), ["site"]);
+    assert_eq!(taken("github"), [""; 0]);
+    refused(
+        "[adapters.tracker.tells.deployment]\nprogram = [\"tracker\"]\nsettings = [\"site\"]\n",
+        &["[adapters.tracker.tells.deployment]", "settings"],
+    );
 }
 
 /// Beside `release`, a tell leaves the releases as they are.
@@ -660,4 +673,166 @@ fn deployments_credential_that_is_no_name_is_in_no_words() {
     let repo = Repo::new();
     let at = repo.at(text);
     assert!(!said(repo.policy().tools_told(&at)).contains("4f2a9c1"));
+}
+
+// Requirement: timber gives the adapter jira
+
+const SITE: &str = "https://acme.atlassian.net";
+
+/// `site/production` and the component `cli`, with `keys` in
+/// `[integrations.jira]` and, where `release` is given, `cli`'s release
+/// table with it.
+fn jira(keys: &str, release: Option<&str>) -> String {
+    let release = release.map(|keys| format!("\n[integrations.jira.releases.cli]\n{keys}"));
+    format!(
+        "{}{}[installations.site.production]\nchannel = \"stable\"\n\n\
+         [integrations.jira]\n{keys}{}",
+        component("site"),
+        component("cli"),
+        release.unwrap_or_default()
+    )
+}
+
+const RELEASE: &str = "channel = \"stable\"\nproject = \"SHOP\"\ncredential = \"JIRA_VERSIONS\"\n";
+
+/// Both halves of one table: the release takes the integration's `site` and
+/// `runs`, its own project and key, and the tell the same `site` and the
+/// integration's key.
+#[test]
+fn jira_keeps_versions_and_is_told_of_deploys() {
+    let keys = format!(
+        "site = \"{SITE}\"\nruns = {{ ci = \"github-actions\" }}\ndeployments = true\n\
+         credential = \"JIRA_DEPLOYS\"\n"
+    );
+    let text = jira(&keys, Some(RELEASE));
+    let found = installations(&text);
+    let release = found.iter().find(|i| i.name.as_str() == "jira").unwrap();
+    assert_eq!(release.applied_by, github_actions());
+    let target = release.target.as_ref().unwrap();
+    assert_eq!(target.profile.as_str(), "jira_version");
+    assert_eq!(
+        target.settings,
+        serde_json::json!({ "site": SITE, "project": "SHOP", "credential": "JIRA_VERSIONS" })
+    );
+    assert_eq!(
+        told(&text),
+        [ToolTold {
+            integration: IntegrationName::new("jira"),
+            adapter: TargetProfile::new("jira"),
+            credential: CredentialName::of("JIRA_DEPLOYS").ok(),
+            definition: None,
+            settings: BTreeMap::from([("site".into(), SITE.into())]),
+            installations: vec![InstallationId {
+                component: Some(ComponentName::new("site")),
+                name: InstallationName::new("production"),
+            }],
+        }]
+    );
+}
+
+#[test]
+fn jira_told_of_deploys_alone_reads_its_site() {
+    let told = told(&jira(
+        &format!("site = \"{SITE}\"\ndeployments = true\n"),
+        None,
+    ));
+    assert_eq!(told[0].settings["site"], SITE);
+}
+
+/// `jira_version` judges the site of a release, so no `deployments` asks the
+/// policy's reading for one.
+#[test]
+fn jira_releases_alone_need_no_deployments() {
+    let runs = "runs = { ci = \"github-actions\" }\n";
+    let text = jira(&format!("site = \"{SITE}\"\n{runs}"), Some(RELEASE));
+    assert_eq!(told(&text), []);
+    assert_eq!(settings(&text, "cli", "jira")["site"], SITE);
+    settings(&jira(runs, Some(RELEASE)), "cli", "jira");
+}
+
+#[test]
+fn jira_with_nothing_that_runs_its_releases_is_refused() {
+    let text = jira(&format!("site = \"{SITE}\"\n"), Some(RELEASE));
+    refused(&text, &["[integrations.jira.releases.cli]", "runs"]);
+}
+
+#[test]
+fn jira_site_that_nothing_takes_or_that_lacks_is_refused() {
+    let named = ["[integrations.jira]", "site"];
+    let site = format!("site = \"{SITE}\"\n");
+    refused(&jira(&site, None), &named);
+    refused(&jira(&format!("{site}deployments = false\n"), None), &named);
+    refused(&jira("deployments = true\n", None), &named);
+    let runs = "runs = { ci = \"github-actions\" }\ndeployments = true\n";
+    refused(&jira(runs, Some(RELEASE)), &named);
+    let misspelled = format!("sites = \"{SITE}\"\ndeployments = true\n");
+    refused(&jira(&misspelled, None), &["names sites", "write site"]);
+}
+
+/// The repository's own `jira` tells by its program, takes no setting and is
+/// handed none.
+#[test]
+fn jira_of_the_repositorys_own_is_told_by_its_program() {
+    let ours = "\n[adapters.jira.tells.deployment]\nprogram = [\"our-jira\"]\n";
+    let told = told(&format!("{}{ours}", jira("deployments = true\n", None)));
+    assert_eq!(
+        told[0].definition,
+        Some(serde_json::json!({ "program": ["our-jira"] }))
+    );
+    assert_eq!(told[0].settings, BTreeMap::new());
+    let text = format!(
+        "{}{ours}",
+        jira(&format!("site = \"{SITE}\"\ndeployments = true\n"), None)
+    );
+    refused(&text, &["[integrations.jira]", "site"]);
+}
+
+// Requirement: An integration's table holds the settings that its tell takes
+
+#[test]
+fn site_is_https_and_a_host_alone() {
+    for (site, host) in [
+        (SITE, "acme.atlassian.net"),
+        ("https://jira.acme-corp.example", "jira.acme-corp.example"),
+        ("https://Acme2.atlassian.net", "Acme2.atlassian.net"),
+    ] {
+        assert_eq!(site_host(site), Some(host));
+    }
+    for site in [
+        "",
+        "acme.atlassian.net",
+        "http://acme.atlassian.net",
+        "HTTPS://acme.atlassian.net",
+        "https://",
+        "https:acme.atlassian.net",
+        "https://acme.atlassian.net/",
+        "https://acme.atlassian.net/jira",
+        "https://acme.atlassian.net?a=b",
+        "https://acme.atlassian.net#a",
+        "https://acme.atlassian.net:8443",
+        "https://me:key@acme.atlassian.net",
+        "https://acme..net",
+        "https://.acme.net",
+        "https://acme.net.",
+        "https://-acme.net",
+        "https://acme net",
+        "https://acme.net\n",
+        "https://acm\u{e9}.net",
+        "https://acme_corp.net",
+        "https://[::1]",
+    ] {
+        assert_eq!(site_host(site), None, "{site:?}");
+    }
+}
+
+/// One of another form names the table and the key, and never the text.
+#[test]
+fn site_of_another_form_is_in_no_words() {
+    for site in ["\"https://me:key-4f2a@acme.example\"", "[\"key-4f2a\"]"] {
+        let text = jira(&format!("site = {site}\ndeployments = true\n"), None);
+        refused(&text, &["[integrations.jira]", "site", "https://"]);
+        let repo = Repo::new();
+        let at = repo.at(&text);
+        assert!(!said(repo.policy().tools_told(&at)).contains("4f2a"));
+    }
 }

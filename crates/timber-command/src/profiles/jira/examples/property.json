@@ -1,0 +1,10 @@
+{
+  "page": "https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-project-properties/#api-rest-api-3-project-projectidorkey-properties-propertykey-get",
+  "answer": {
+    "key": "issue.support",
+    "value": {
+      "system.conversation.id": "b1bf38be-5e94-4b40-a3b8-9278735ee1e6",
+      "system.support.time": "1m"
+    }
+  }
+}

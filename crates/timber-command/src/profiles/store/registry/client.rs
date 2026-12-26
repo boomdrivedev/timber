@@ -19,7 +19,7 @@
 //! another's.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -33,6 +33,7 @@ use timber_seams::{Digest, SeamError, SeamResult, Source, Why};
 use ureq::http::{HeaderMap, Method, Request, StatusCode};
 
 use crate::profiles::run::Tool;
+use crate::profiles::sent::{status_line, Sent};
 use crate::profiles::store::oci::{self, Referrers};
 use crate::profiles::store::End;
 
@@ -44,9 +45,8 @@ pub(super) struct Answered {
     pub status: StatusCode,
     headers: HeaderMap,
     body: Vec<u8>,
-    /// The credential that the request was sent with, in each form that the
-    /// registry saw or can read it in.
-    sent: Vec<String>,
+    /// The credential that the request was sent with.
+    sent: Sent,
 }
 
 impl Answered {
@@ -121,36 +121,18 @@ impl Answered {
     /// (no-tool-repeats-a-secret-or-a-private-name). None where it holds
     /// none.
     pub(super) fn withheld(&self) -> Option<String> {
-        let body = String::from_utf8_lossy(&self.body);
-        let holds = self.repeated_in(&body) || strings(&body).any(|text| self.repeated_in(&text));
-        holds.then(|| self.unshown())
+        self.sent.withheld(self.status, &self.body)
     }
 
     /// What is said in place of `text`, read from an answer that was taken,
     /// where `text` itself holds the credential; none where it holds none,
     /// whatever the rest of the answer holds.
     pub(super) fn withheld_in(&self, text: &str) -> Option<String> {
-        self.repeated_in(text).then(|| self.unshown())
-    }
-
-    /// Whether `text` holds the credential that the request was sent with.
-    fn repeated_in(&self, text: &str) -> bool {
-        let mut sent = self.sent.iter().filter(|sent| !sent.is_empty());
-        sent.any(|sent| text.contains(sent.as_str()))
-    }
-
-    fn unshown(&self) -> String {
-        format!(
-            "{}, and the answer repeats the credential it was sent, so its text is not shown",
-            self.status_line()
-        )
+        self.sent.withheld_in(self.status, text)
     }
 
     fn status_line(&self) -> String {
-        let reason = self.status.canonical_reason().unwrap_or("");
-        format!("{} {reason}", self.status.as_u16())
-            .trim_end()
-            .to_string()
+        status_line(self.status)
     }
 
     /// The body as JSON of the form `T`, or why it is not.
@@ -190,39 +172,6 @@ impl Answered {
     }
 }
 
-/// Each string of the JSON `text`, a member's name among them, with its
-/// escapes read. The strings are found by their quotes, so each of two
-/// members of one name is read, at any depth, and so is a text cut short.
-fn strings(text: &str) -> impl Iterator<Item = String> + '_ {
-    /// A string's bytes, since JSON can escape half of a character.
-    struct Bytes(Vec<u8>);
-    impl<'de> Deserialize<'de> for Bytes {
-        fn deserialize<D: serde::Deserializer<'de>>(from: D) -> Result<Bytes, D::Error> {
-            struct Read;
-            impl serde::de::Visitor<'_> for Read {
-                type Value = Bytes;
-                fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-                    f.write_str("a string")
-                }
-                fn visit_bytes<E>(self, bytes: &[u8]) -> Result<Bytes, E> {
-                    Ok(Bytes(bytes.to_vec()))
-                }
-            }
-            from.deserialize_bytes(Read)
-        }
-    }
-    let mut rest = text;
-    std::iter::from_fn(move || loop {
-        rest = &rest[rest.find('"')?..];
-        let mut read = serde_json::Deserializer::from_str(rest).into_iter::<Bytes>();
-        if let Some(Ok(Bytes(string))) = read.next() {
-            rest = &rest[read.byte_offset()..];
-            return Some(String::from_utf8_lossy(&string).into_owned());
-        }
-        rest = &rest[1..];
-    })
-}
-
 /// An address that is asked, whether timber made it or a header of an answer
 /// gave it. Its text is read here alone, to ask it, and it is no text to any
 /// other: an answer names it by [`Client::named`], since a query, a user or
@@ -247,53 +196,6 @@ impl Address {
     pub(super) fn asking(&self, query: &str) -> Address {
         let sep = if self.0.contains('?') { '&' } else { '?' };
         Address(format!("{}{sep}{query}", self.0))
-    }
-
-    /// The scheme, the host and the port, and the path; none where it gives
-    /// no scheme or no host. A port that is no number is left out.
-    fn parts(&self) -> Option<(String, &str)> {
-        let (scheme, rest) = self.0.split_once("://")?;
-        let (rest, _) = rest.split_once(['?', '#']).unwrap_or((rest, ""));
-        let (authority, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
-        let (_, at) = authority.rsplit_once('@').unwrap_or(("", authority));
-        let host = match at.rsplit_once(':') {
-            // The colons of an IPv6 host that no port follows.
-            Some(_) if at.ends_with(']') => at,
-            Some((_, port)) if port.parse::<u16>().is_ok() => at,
-            Some((host, _)) => host,
-            None => at,
-        };
-        (!scheme.is_empty() && !host.is_empty()).then(|| (format!("{scheme}://{host}"), path))
-    }
-}
-
-/// `text` with each `%` and two hex digits read as its byte, read again
-/// until none is left, as an address that holds another one encodes it.
-fn decoded(text: &str) -> String {
-    let mut read = text.to_string();
-    loop {
-        let mut bytes = Vec::new();
-        let mut rest = read.as_bytes();
-        while let Some((&first, after)) = rest.split_first() {
-            let hex = after.get(..2).filter(|_| first == b'%');
-            let hex = hex.filter(|hex| hex.iter().all(u8::is_ascii_hexdigit));
-            let hex = hex.and_then(|hex| std::str::from_utf8(hex).ok());
-            match hex.and_then(|hex| u8::from_str_radix(hex, 16).ok()) {
-                Some(byte) => {
-                    bytes.push(byte);
-                    rest = &after[2..];
-                }
-                None => {
-                    bytes.push(first);
-                    rest = after;
-                }
-            }
-        }
-        let next = String::from_utf8_lossy(&bytes).into_owned();
-        if next == read {
-            return read;
-        }
-        read = next;
     }
 }
 
@@ -323,22 +225,6 @@ fn configuration(named: Option<OsString>, home: Option<OsString>) -> Option<Path
         None => PathBuf::from(home?).join(".docker"),
     };
     Some(dir.join("config.json"))
-}
-
-/// The credential in an `Authorization` header's value: what follows its
-/// scheme, and the password that a `Basic` one holds.
-fn credential_in(authorization: &str) -> Vec<String> {
-    let Some((scheme, value)) = authorization.split_once(' ') else {
-        return vec![authorization.to_string()];
-    };
-    let mut held = vec![value.to_string()];
-    if scheme == "Basic" {
-        let decoded = base64::engine::general_purpose::STANDARD.decode(value);
-        let decoded = decoded.ok().and_then(|text| String::from_utf8(text).ok());
-        let password = decoded.as_deref().and_then(|text| text.split_once(':'));
-        held.extend(password.map(|(_, password)| password.to_string()));
-    }
-    held
 }
 
 /// A challenge a registry answers a request with.
@@ -479,7 +365,7 @@ pub(super) struct Client {
     /// Each credential that a request was sent with, in each form that its
     /// reader can give it back in, which no address in an answer holds. It
     /// is over with the client, as `authorization` is.
-    sent: RefCell<BTreeSet<String>>,
+    sent: RefCell<Sent>,
     /// When each request, and each run of a credential helper, is over.
     pub(super) end: End,
 }
@@ -492,7 +378,7 @@ impl Client {
             host: host.to_string(),
             source: source.clone(),
             authorization: RefCell::new(BTreeMap::new()),
-            sent: RefCell::new(BTreeSet::new()),
+            sent: RefCell::default(),
             end: End::default(),
         }
     }
@@ -502,17 +388,7 @@ impl Client {
     /// where that holds a credential that was sent, as it is or as an address
     /// encodes it (no-tool-repeats-a-secret-or-a-private-name).
     pub(super) fn named(&self, address: &Address) -> String {
-        let Some((host, path)) = address.parts() else {
-            return "an address that gives no scheme or no host".into();
-        };
-        let read = decoded(path);
-        let texts = [path, &read, &read.replace('+', " ")];
-        let sent = self.sent.borrow();
-        let mut sent = sent.iter().filter(|sent| !sent.is_empty());
-        match sent.any(|sent| texts.iter().any(|text| text.contains(sent.as_str()))) {
-            true => host,
-            false => format!("{host}{path}"),
-        }
+        self.sent.borrow().named(&address.0)
     }
 
     /// The words of `error`, in which an address that could not be asked is
@@ -605,8 +481,8 @@ impl Client {
         body: Option<&[u8]>,
         authorization: Option<&str>,
     ) -> SeamResult<Answered> {
-        let sent = authorization.map(credential_in).unwrap_or_default();
-        self.sent.borrow_mut().extend(sent);
+        let sent = authorization.map(Sent::authorizing).unwrap_or_default();
+        self.sent.borrow_mut().and(&sent);
         let read = [Method::GET, Method::HEAD].contains(method);
         match self.exchange(method, url, headers, body, authorization, false) {
             Err(e) if read && closed(&e) => {
@@ -651,7 +527,7 @@ impl Client {
             status: response.status(),
             headers: response.headers().clone(),
             body,
-            sent: authorization.map(credential_in).unwrap_or_default(),
+            sent: authorization.map(Sent::authorizing).unwrap_or_default(),
         })
     }
 
@@ -718,8 +594,8 @@ impl Client {
                         form.push("grant_type=refresh_token".into());
                         form.push("client_id=timber".into());
                         form.push(format!("refresh_token={}", encoded(&token)));
-                        let sent = [encoded(&token), token];
-                        self.sent.borrow_mut().extend(sent.clone());
+                        let sent = Sent::of([encoded(&token), token]);
+                        self.sent.borrow_mut().and(&sent);
                         let mut asked = self.once(
                             &Method::POST,
                             &realm,
@@ -727,7 +603,7 @@ impl Client {
                             Some(form.join("&").as_bytes()),
                             None,
                         )?;
-                        asked.sent = sent.to_vec();
+                        asked.sent = sent;
                         asked
                     }
                     credential => {
@@ -1421,7 +1297,7 @@ pub(super) mod tests {
                 status: StatusCode::FORBIDDEN,
                 headers: HeaderMap::new(),
                 body: body.into(),
-                sent: credential_in(&format!("Basic {basic}")),
+                sent: Sent::authorizing(&format!("Basic {basic}")),
             }
         };
         let deep = format!(r#"{}"p\u003cq""#, "[".repeat(500));
@@ -1530,7 +1406,7 @@ pub(super) mod tests {
         client
             .sent
             .borrow_mut()
-            .extend(["p/q secret".into(), String::new()]);
+            .and(&Sent::of(["p/q secret".into(), String::new()]));
         for (address, named) in [
             ("https://far/v2/x", "https://far/v2/x"),
             ("https://far:5000/v2/x?n=1#there", "https://far:5000/v2/x"),

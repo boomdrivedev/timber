@@ -184,7 +184,7 @@ pub fn rebuild(seams: &Seams, history: &History, ask: &RebuildAsk) -> SeamResult
                     history,
                     &at,
                     &component.name,
-                    &tag,
+                    &tag.name,
                     &mut unknown_keys,
                 )?)
             } else {

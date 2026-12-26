@@ -309,6 +309,18 @@ may read more than the one place.
 **A GitHub release's credential in a job** is the job's own token, which the
 job gives it by name. It is in no place, and needs no `[secrets]`.
 
+**Jira's two credentials** are each one entry of two parts with a `:`
+between them, on a host and in a job alike:
+
+| entry | form | the place that holds it |
+|---|---|---|
+| the `credential` of `[integrations.jira.releases.<component>]`, such as `JIRA_VERSIONS` | `<email>:<API token>` | that of the release's own installation, `<component>/jira` |
+| the `credential` of `[integrations.jira]`, such as `JIRA_DEPLOYS` | `<client id>:<client secret>` | that of each installation whose deploys Jira is told of, such as `site/production` |
+
+An entry of another form is not sent, and the run names the form.
+[Jira](/guides/integrations/targets/#the-two-credentials) says how to make
+each, and what it may do at least.
+
 SecretSpec addresses each credential by the project `timber`, the
 profile `default` and its name. In 1Password that is an item titled
 `secretspec/timber/default/<NAME>`, its value in the field `value`; in a

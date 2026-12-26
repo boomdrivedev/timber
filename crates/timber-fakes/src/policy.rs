@@ -928,6 +928,7 @@ mod tests {
             adapter: TargetProfile::new("tracker"),
             credential: Some(CredentialName::of("TRACKER").unwrap()),
             definition: Some(json!({ "program": ["tracker"] })),
+            settings: Default::default(),
             installations: vec![InstallationId {
                 component: None,
                 name: InstallationName::new("live"),

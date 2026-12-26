@@ -17,7 +17,9 @@
 //! landing (the-policy-is-read-from-a-landed-revision); and each tool that
 //! the policy turned on told of the deploy in order, of one that fails too,
 //! with one answer whether or not a tool takes anything
-//! (a-forges-entry-of-a-deploy-decides-nothing).
+//! (a-forges-entry-of-a-deploy-decides-nothing); and the issues that the
+//! version's commits name handed to the target and to each tool, or the
+//! unread answer in their place.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -30,9 +32,9 @@ use timber_fakes::{
 use timber_seams::{
     AgentRules, AppliedBy, Approvers, AskedOf, Asker, Audience, ChannelId, ChannelName, ClaimKind,
     ComponentName, CredentialName, DeclaredInstallation, Digest, Given, Head, Installation,
-    InstallationId, InstallationName, IntegrationName, MemberId, NamedSigner, OutputSetting,
-    Required, RequiredClaim, Running, Seam, SeamError, SeamResult, SignerId, Target, TargetProfile,
-    TargetTable, ToolTold, Verified, Version, Why,
+    InstallationId, InstallationName, IntegrationName, IssueKey, MemberId, NamedSigner, NotesFrom,
+    OutputSetting, Required, RequiredClaim, Revision, Running, Seam, SeamError, SeamResult,
+    SignerId, Target, TargetProfile, TargetTable, ToolTold, Verified, Version, Why,
 };
 
 use crate::core::publish::{one, passing};
@@ -158,6 +160,24 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             cites: &[88],
             run: a_tool_that_takes_nothing,
         },
+        Scenario {
+            name: "the issues of a version handed over",
+            plays: None,
+            cites: &[88],
+            run: the_issues_of_a_version_handed_over,
+        },
+        Scenario {
+            name: "issues of a commit that the history lacks",
+            plays: None,
+            cites: &[88],
+            run: issues_of_a_commit_that_the_history_lacks,
+        },
+        Scenario {
+            name: "the version before told as inactive",
+            plays: None,
+            cites: &[88],
+            run: the_version_before_told_as_inactive,
+        },
     ]
 }
 
@@ -248,6 +268,7 @@ fn applying(world: &FakeWorld) -> (Digest, Digest) {
         Running {
             digest: indexes[0].clone(),
             converged_at: "2026-01-01T00:00:00Z".into(),
+            note: None,
         },
     );
     target.at(CONVERGED);
@@ -366,6 +387,7 @@ fn the_head_applied_after_its_claims_are_judged(world: &FakeWorld) {
             running: Ok(Running {
                 digest: second.clone(),
                 converged_at: CONVERGED.into(),
+                note: None,
             }),
             report: Ok(report),
             uncounted: Some(Ok(SignerId::new(HOST))),
@@ -702,6 +724,7 @@ fn an_installation_already_at_the_head(world: &FakeWorld) {
         Running {
             digest: second.clone(),
             converged_at: "2026-02-01T00:00:00Z".into(),
+            note: None,
         },
     );
     let answer = ok(applied(world), "an apply of an installation at the head");
@@ -842,6 +865,7 @@ fn an_installation_applied_by_ci(world: &FakeWorld) {
             running: Ok(Running {
                 digest: second.clone(),
                 converged_at: CONVERGED.into(),
+                note: None,
             }),
             report: Ok(report),
             uncounted: Some(Ok(SignerId::new(HOST))),
@@ -989,20 +1013,22 @@ fn an_output_the_version_lacks(world: &FakeWorld) {
 }
 
 /// [`applying`], the policy at the head telling `tracker` of `cache`'s
-/// deploys.
-fn applying_told(world: &FakeWorld) {
-    applying(world);
+/// deploys. The index of the head's version.
+fn applying_told(world: &FakeWorld) -> Digest {
+    let (_, second) = applying(world);
     let tracker = ToolTold {
         integration: IntegrationName::new("tracker"),
         adapter: TargetProfile::new("tracker"),
         credential: None,
         definition: Some(json!({ "program": ["tracker"] })),
+        settings: Default::default(),
         installations: vec![InstallationId {
             component: None,
             name: cache(),
         }],
     };
     world.fakes.policy.tells_at(&world.head, vec![tracker]);
+    second
 }
 
 /// The states that `tracker` was told, in order.
@@ -1067,4 +1093,85 @@ fn a_tool_that_takes_nothing(world: &FakeWorld) {
     assert_eq!(loud, quiet, "a tool changed the answer or the report");
     assert_eq!(told(world), ["started", "succeeded"]);
     assert_eq!(world.fakes.tools.untold_lines().len(), 2);
+}
+
+/// The version applied, its publish recorded with `commits` as those of its
+/// notes: the issues with the version that the target was asked to apply,
+/// and with the one of each state that `tracker` was told.
+fn issues_handed(world: &FakeWorld, second: &Digest, commits: Vec<Revision>) -> Vec<Verified> {
+    let noted = NotesFrom {
+        last: Some("v0.1.0".into()),
+        commits,
+    };
+    world.fakes.drive_store.noted_from(second, Some(noted));
+    let answer = ok(applied(world), "the apply");
+    assert!(answer.applied && answer.report.is_ok(), "{answer:?}");
+    let applies = asked(&target(world)).into_iter();
+    let applies = applies.filter(|c| c.op == TargetOp::Apply);
+    let mut handed: Vec<_> = applies.map(|c| c.given["version"].clone()).collect();
+    let tells = world.fakes.tools.calls().into_iter();
+    let tells = tells.filter(|c| c.op == ToolsOp::Tell);
+    handed.extend(tells.map(|c| c.given["deploy"]["version"].clone()));
+    assert_eq!(handed.len(), 3, "one apply and two states: {handed:?}");
+    let read = |v| serde_json::from_value(v).expect("a verified version");
+    handed.into_iter().map(read).collect()
+}
+
+fn the_issues_of_a_version_handed_over(world: &FakeWorld) {
+    let second = applying_told(world);
+    let named = world.repo().commit_unnamed("feat: pay by card (SHOP-142)");
+    let issue: IssueKey = "SHOP-142".parse().expect("a key");
+    for version in issues_handed(world, &second, vec![named, world.head.clone()]) {
+        assert_eq!(version.issues(), Ok(&[issue.clone()][..]));
+    }
+}
+
+/// None at the first deploy; at the move back, of the version that ran.
+fn the_version_before_told_as_inactive(world: &FakeWorld) {
+    applying_told(world);
+    let reporter = NamedSigner {
+        id: SignerId::new(HOST),
+        verified_by: format!("{HOST}'s key"),
+        kinds: vec![ClaimKind::Report],
+        checks: vec![],
+        root: None,
+        installations: None,
+    };
+    let layout = Required::Layout {
+        claims: vec![],
+        given: false,
+        signers: vec![reporter],
+    };
+    world.fakes.policy.require(Audience::Layout, layout);
+    ok(applied(world), "the first apply");
+    assert_eq!(told(world), ["started", "succeeded"]);
+    let back = world.promote(&world.promote_ask(STABLE, To::Version(Version::new("0.1.0"))));
+    assert!(
+        matches!(back, Ok(Promoted::Moved { .. })),
+        "stable back to 0.1.0 answered {back:?}"
+    );
+    let answer = ok(applied(world), "the apply of the move back");
+    assert!(answer.applied && answer.report.is_ok(), "{answer:?}");
+    assert_eq!(
+        told(world)[2..],
+        ["started", "succeeded", "inactive"].map(String::from)
+    );
+    let calls = world.fakes.tools.calls();
+    let last = calls.iter().rfind(|c| c.op == ToolsOp::Tell);
+    let last = &last.expect("a state told").given;
+    assert_eq!(last["state"]["before"]["version"], "0.2.0");
+    assert_eq!(last["deploy"]["version"]["version"], "0.1.0");
+}
+
+fn issues_of_a_commit_that_the_history_lacks(world: &FakeWorld) {
+    let second = applying_told(world);
+    let lacks = Revision::new("0123456789abcdef0123456789abcdef01234567");
+    for version in issues_handed(world, &second, vec![world.head.clone(), lacks.clone()]) {
+        let issues = version.issues();
+        let Err(SeamError::Unreadable(unread)) = &issues else {
+            panic!("a commit that the history lacks answered {issues:?}")
+        };
+        let said = unread.said.as_deref().unwrap_or_default();
+        assert!(said.contains(lacks.as_str()), "{unread:?} names no commit");
+    }
 }

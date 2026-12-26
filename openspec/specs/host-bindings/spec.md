@@ -979,7 +979,7 @@ binding of its own, opened and never made.
 #### Scenario: timber's own definition bound
 
 - **WHEN** the file defines no `[adapters.alchemy]`, and an apply binds its targets
-- **THEN** `alchemy` is bound to timber's own definition, beside `clan`, `cloudflare_workers`, `dash0`, `github_release` and `nix_cache`
+- **THEN** `alchemy` is bound to timber's own definition, beside `clan`, `cloudflare_workers`, `dash0`, `github_release`, `jira_version` and `nix_cache`
 
 #### Scenario: The host's definition over timber's own
 

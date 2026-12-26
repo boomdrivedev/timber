@@ -29,7 +29,9 @@
 //!
 //! `deployments` says which deploys the tool is told of ([`Deploys`]), by the
 //! `tells.deployment` of its adapter's definition ([`super::tell`]), and
-//! `credential` the key that tells it. What the file says of each tool so
+//! `credential` the key that tells it. A tell of timber's own may take
+//! settings of the integration's table too, which are read there where it is
+//! told of deploys. What the file says of each tool so
 //! told is [`Turned::tools`].
 //!
 //! An integration with `on = false` declares nothing. The names that its
@@ -45,7 +47,9 @@ use timber_seams::{
 use toml::{Table, Value};
 
 use super::tell::{tell_of, Tell};
-use super::{applied_by_of, keys, listed, File, InstallationTable, POLICY_FILE};
+use super::{
+    applied_by_of, keys, listed, site_host, File, InstallationTable, POLICY_FILE, SITE_FORM,
+};
 
 /// timber's own definitions of integrations' adapters.
 const OWN: &str = include_str!("integrations.toml");
@@ -61,6 +65,14 @@ struct Definition {
     release: Option<String>,
     runs: Option<Value>,
     tells: Option<Tell>,
+}
+
+impl Definition {
+    /// Whether its tell takes the setting `key` of the integration's table.
+    fn takes(&self, key: &str) -> bool {
+        let tell = self.tells.as_ref();
+        tell.is_some_and(|tell| tell.settings.iter().any(|taken| taken == key))
+    }
 }
 
 /// What the integrations say beside the releases that they declare: the
@@ -386,12 +398,14 @@ impl<'a> Integration<'a> {
                 only
             }
         };
+        let settings = self.tell_settings(self.definition(adapters)?)?;
         let tells = self.definition(adapters)?.tells.as_ref();
         Ok(Some(ToolTold {
             integration: IntegrationName::new(self.name),
             adapter: TargetProfile::new(self.adapter),
             credential: self.credential,
             definition: tells.and_then(|tell| tell.written.clone()),
+            settings,
             installations,
         }))
     }
@@ -549,10 +563,43 @@ impl<'a> Integration<'a> {
             }
         }
         applied_by_of(table, &self.keys.get("runs").cloned())?;
-        match self.settings().next() {
-            Some((key, _)) if self.releases()?.is_empty() => Err(self.untaken(key)),
-            _ => Ok(()),
+        if self.releases()?.is_empty() {
+            let taken = |key: &str| self.told_any() && definition.takes(key);
+            if let Some((key, _)) = self.settings().find(|(key, _)| !taken(key)) {
+                return Err(self.untaken(key, definition));
+            }
         }
+        self.tell_settings(definition).map(drop)
+    }
+
+    /// Whether `deployments` tells its tool of any deploy.
+    fn told_any(&self) -> bool {
+        !matches!(self.deploys, Deploys::None)
+    }
+
+    /// The settings that the tell of `definition` takes from the table, none
+    /// where the tool is told of no deploy; the words that refuse one that
+    /// is missing or of another form, which never hold its value.
+    fn tell_settings(&self, definition: &Definition) -> Result<BTreeMap<String, String>, String> {
+        let tell = definition.tells.as_ref().filter(|_| self.told_any());
+        let taken = tell.into_iter().flat_map(|tell| &tell.settings);
+        taken
+            .map(|key| {
+                let table = &self.table;
+                let form = match key.as_str() {
+                    "site" => SITE_FORM.to_string(),
+                    key => format!("{key} is text"),
+                };
+                let value = self.keys.get(key).ok_or_else(|| {
+                    format!("{table} names deployments and no {key}, which timber tells {} with: {form}", self.adapter)
+                })?;
+                value
+                    .as_str()
+                    .filter(|text| key != "site" || site_host(text).is_some())
+                    .map(|text| (key.clone(), text.to_string()))
+                    .ok_or_else(|| format!("{table} names {key} in another form: {form}"))
+            })
+            .collect()
     }
 
     /// The table of an integration that is off keeps its settings, whatever
@@ -563,21 +610,34 @@ impl<'a> Integration<'a> {
             .settings()
             .find(|(key, _)| keys::INTEGRATION.closest(key).is_some());
         match misspelled {
-            Some((key, _)) if self.releases()?.is_empty() => Err(self.untaken(key)),
+            Some((key, _)) if self.releases()?.is_empty() => {
+                Err(self.untaken(key, &Definition::default()))
+            }
             _ => Ok(()),
         }
     }
 
-    /// The words that refuse the setting `key`, which no release takes.
-    fn untaken(&self, key: &str) -> String {
-        let instead = match keys::INTEGRATION.closest(key) {
+    /// The words that refuse the setting `key`, which no release takes, nor
+    /// the tell of `definition` as `deployments` stands.
+    fn untaken(&self, key: &str, definition: &Definition) -> String {
+        let release = self.release_table("<component>");
+        if definition.takes(key) {
+            return format!(
+                "{} names {key}, a setting for its releases and for the deploys that it tells of, and it holds no release and names no deployments: add {release}, or write deployments = true",
+                self.table
+            );
+        }
+        let tell = definition.tells.iter().flat_map(|tell| &tell.settings);
+        let instead = keys::INTEGRATION
+            .closest(key)
+            .or_else(|| keys::closest(key, tell.map(String::as_str)));
+        let instead = match instead {
             Some(instead) => format!("write {instead} in its place, or "),
             None => String::new(),
         };
         format!(
-            "{} names {key}, a setting for its releases, and it holds none: {instead}add {}",
+            "{} names {key}, a setting for its releases, and it holds none: {instead}add {release}",
             self.table,
-            self.release_table("<component>")
         )
     }
 

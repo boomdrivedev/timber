@@ -1,7 +1,8 @@
 //! The binding's way to tell a tool of a deploy
 //! (a-repository-turns-on-named-integrations-each-an-adapter-that-tells-a-tool-of-its-versions-and-deploys):
 //! the program that the repository's definition names, run by [`program`], or
-//! timber's own code for [`github`] where the repository defines none.
+//! timber's own code for [`github`] and [`jira`] where the repository defines
+//! none.
 //! Each state is tried for a minute by [`tries`], once what the tool is told
 //! with is there, which has a minute of its own, and what a tool never took
 //! is one line on standard error, so standard output stays the command's
@@ -12,6 +13,7 @@
 //! (timber-keeps-no-credential).
 
 mod github;
+mod jira;
 pub(crate) mod program;
 pub(crate) mod tries;
 
@@ -22,15 +24,18 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use timber_seams::{
-    CredentialName, Deploy, DeployState, Given, RepositoryName, SeamError, SeamResult, Secret,
-    Stores, Telling, ToolTold, Tools, Untold,
+    CredentialName, Deploy, DeployState, Given, IntegrationName, RepositoryName, SeamError,
+    SeamResult, Secret, Stores, Telling, ToolTold, Tools, Untold, Version,
 };
 
 use crate::credentials::sign_in::trimmed;
+use crate::profiles::jira::Client;
 use crate::profiles::run::{last_line, Ran};
+use crate::profiles::sent::one_line;
 use crate::profiles::store::{recorded::Recorded, End};
 use github::Github;
 pub use github::DEFINITION as GITHUB;
+use jira::Jira;
 use program::Program;
 use tries::{tries, Clock, Limits};
 
@@ -44,6 +49,8 @@ pub struct Bound {
     pub repository: SeamResult<RepositoryName>,
     /// How GitHub is told: the runs of `gh`, as [`GITHUB`] writes them.
     pub github: String,
+    /// The connection that Jira is told through.
+    pub jira: Client,
     /// The opener of the store that a version's files are read from.
     pub stores: Within,
     /// The address of the run that makes the deploy, where it has one.
@@ -70,11 +77,11 @@ impl Tellers {
 /// How one tool is told one state, once: what a try answers is the tool's
 /// last words. Each try ends within `left`, the time that it has.
 pub(crate) trait Told {
-    /// Has what the tool is told with at hand, or answers that the tool is
-    /// told nothing of the state, and why. It comes before each state and
+    /// Has what the tool is told `state` with at hand, or answers that the
+    /// tool is told nothing of it, and why. It comes before each state and
     /// ends within `left`, a time of its own, so none of the tool's is spent
     /// on it.
-    fn ready(&mut self, _: &dyn Fn() -> Duration) -> Result<(), String> {
+    fn ready(&mut self, _: &DeployState, _: &dyn Fn() -> Duration) -> Result<(), String> {
         Ok(())
     }
 
@@ -100,16 +107,18 @@ struct Tried<'a> {
 impl Telling for Tried<'_> {
     fn tell(&mut self, state: &DeployState) -> Result<(), String> {
         let (clock, limits) = (self.bound.clock.as_ref(), &self.bound.limits);
-        let told = tries(limits, clock, |left| self.told.ready(left))
+        let told = tries(limits, clock, |left| self.told.ready(state, left))
             .and_then(|()| tries(limits, clock, |left| self.told.told(state, left)));
         if *state == DeployState::Started {
             self.started = told.is_ok();
             return told.map_err(|why| without(self.key.as_ref(), &why));
         }
-        // No state comes after this one, so what the tool shows stays.
+        // No later state says how this deploy ended, so what the tool shows
+        // of it stays. `inactive` is of the version before.
+        let ends = !matches!(state, DeployState::Inactive { .. });
         told.map_err(|why| {
             let why = without(self.key.as_ref(), &why);
-            match self.started && !self.told.shows_the_end() {
+            match ends && self.started && !self.told.shows_the_end() {
                 true => format!("{why}; it still shows the deploy as started"),
                 false => why,
             }
@@ -130,7 +139,12 @@ impl Tools for Tellers {
             Some(tell) => {
                 let key = key()?;
                 let secret = text(&key);
-                (Box::new(Program::of(bound, tell, deploy, key)?), secret)
+                let program = Program::of(bound, tool, tell, deploy, key)?;
+                let version = &deploy.version;
+                if let Err(not) = version.issues() {
+                    bound.say_no_issues(&tool.integration, version.version(), &not);
+                }
+                (Box::new(program), secret)
             }
             None if tool.adapter.as_str() == github::NAME => {
                 // Asked first, so no key is read for a deploy not shown.
@@ -138,6 +152,13 @@ impl Tools for Tellers {
                 let key = key()?;
                 let github = Github::of(bound, deploy, address, &key)?;
                 (Box::new(github), text(&key))
+            }
+            None if tool.adapter.as_str() == jira::NAME => {
+                // Asked first, as GitHub's address is.
+                let shown = jira::shown(deploy)?;
+                let key = key()?;
+                let jira = Jira::of(bound, tool, deploy, shown, &key)?;
+                (Box::new(jira), text(&key))
             }
             None => return Err(format!("timber tells no {} of a deploy", tool.adapter)),
         };
@@ -150,6 +171,32 @@ impl Tools for Tellers {
     }
 
     fn untold(&self, untold: &Untold) {
+        self.0.say_untold(untold);
+    }
+
+    fn before_unread(&self, untold: &Untold) {
+        self.0.say(&format!(
+            "{} was not told which version {} replaced on {}: {}",
+            untold.integration, untold.version, untold.installation, untold.why
+        ));
+    }
+}
+
+impl Bound {
+    /// `what` on one line of the run's output.
+    fn say(&self, what: &str) {
+        (self.says)(&one_line(&format!("timber apply: {what}")));
+    }
+
+    /// That `integration` was told no issues of `version`, since `not`.
+    fn say_no_issues(&self, integration: &IntegrationName, version: &Version, not: &SeamError) {
+        self.say(&format!(
+            "{integration} was told no issues of {version}: {not}"
+        ));
+    }
+
+    /// What a tool was not told of a deploy, in the run's output.
+    fn say_untold(&self, untold: &Untold) {
         let Untold {
             integration,
             installation,
@@ -158,6 +205,10 @@ impl Tools for Tellers {
             why,
         } = untold;
         let what = match state {
+            Some(DeployState::Inactive { before }) => format!(
+                "{integration} was not told that {} is inactive on {installation}",
+                before.version
+            ),
             Some(state) => format!(
                 "{integration} was not told that the deploy of {version} to {installation} {}",
                 state.as_str()
@@ -166,7 +217,7 @@ impl Tools for Tellers {
                 "{integration} was told nothing of the deploy of {version} to {installation}"
             ),
         };
-        (self.0.says)(&one_line(&format!("timber apply: {what}: {why}")));
+        self.say(&format!("{what}: {why}"));
     }
 }
 
@@ -199,14 +250,6 @@ fn without(key: Option<&Secret>, words: &str) -> String {
     parts.iter().fold(words.to_string(), |words, part| {
         words.replace(part, "(its key)")
     })
-}
-
-/// `text` on one line, each run of whitespace and control characters one
-/// space, so a tool's words neither break a line nor move a terminal.
-fn one_line(text: &str) -> String {
-    let words = text.split(|c: char| c.is_whitespace() || c.is_control());
-    let words: Vec<&str> = words.filter(|word| !word.is_empty()).collect();
-    words.join(" ")
 }
 
 /// What `not` says, on one line.
@@ -251,6 +294,7 @@ impl Bound {
             checkout: checkout.to_path_buf(),
             repository,
             github: GITHUB.to_string(),
+            jira: Client::new(),
             stores: Box::new(move |limit| Box::new(stores.clone().ending(End::after(limit)))),
             run: run_address(|name| std::env::var(name).ok()),
             limits: Limits::default(),

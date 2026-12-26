@@ -1,6 +1,6 @@
 ---
 title: Targets
-description: The target seam, adapters defined in TOML, an Alchemy program's stage, the Nix binary cache, a clan fleet's push, a Dash0 dataset's dashboards and a GitHub release built to fill it, and the registries, sites, stacks, functions, clusters and pulling fleets designed to be converged.
+description: The target seam, adapters defined in TOML, an Alchemy program's stage, the Nix binary cache, a clan fleet's push, a Dash0 dataset's dashboards, a GitHub release and a Jira project's versions built to fill it, and the registries, sites, stacks, functions, clusters and pulling fleets designed to be converged.
 sidebar:
   order: 7
 ---
@@ -247,6 +247,7 @@ An installation that runs the version already is left as it is.
 | Dash0's dashboards | push: each dashboard the version holds applied to one dataset by its fixed identifier with Dash0's own CLI, from the host that holds the dataset's write token, and each one an earlier version applied that this one does not hold removed; a marker dashboard in the dataset; see below | built, `dash0` |
 | a stage of an Alchemy program | push: `alchemy deploy` of the program at the version's revision to the stage the installation names, its credentials handed by value; current is the stack's output, where the program records what it runs; see below | built, `alchemy` |
 | a GitHub release | push: the release of the version's tag made or updated in the checkout's repository with `gh`, GitHub's own CLI, its notes as the release's text and the outputs the table names as its assets, each with its checksum file `<file>.sha256`, from the host that holds a token that may write its releases; current is the release GitHub marks latest; a table with `draft = true`, for a GitHub Action, leaves the release a draft and sets `v<major>`, and its current is what `v<major>` names; see below | built, `github_release` |
+| a Jira project's versions | push: a released version named as the version's tag, among the fix versions of the version's issues, and each newer one of the installation's marked unreleased, through Jira Cloud's own interface; current is a property of the project; see [below](#jira) | built, `jira_version` |
 
 A target's credential is the installation's own, and timber keeps none.
 The installation's table names it by a SecretSpec name, letters, digits
@@ -521,7 +522,7 @@ runs its runs again (119).
 ### An integration's definition
 
 A definition with `release` or `tells` is an integration's adapter, and no
-target's. timber gives one, `github`:
+target's. timber gives two, `github` and `jira`:
 
 ```toml
 [adapters.github]
@@ -530,12 +531,20 @@ runs = { ci = "github-actions" }
 
 [adapters.github.tells.deployment]
 code = "github_deployment"
+
+[adapters.jira]
+release = "jira_version"
+
+[adapters.jira.tells.deployment]
+code = "jira_deployment"
+settings = ["site"]
 ```
 
 `release` is the adapter that each release of an integration installs, and
 `runs` is what runs a release where neither its table nor its integration
 says. `tells.deployment` is how the tool is told of a deploy, and only
-timber's own names a code there. The definition holds no other key. A
+timber's own names a code there, with the `settings` that the code takes from
+the integration's table. The definition holds no other key. A
 repository that writes a tool's own definition can so turn that tool on by
 name:
 
@@ -575,26 +584,39 @@ credential = "TRACKER"             # the key's name in the installation's place
 | `credentials` | where the program takes a key: `value`, the key's text in a variable, or `path`, the path of a file in memory that holds it |
 | `credential` | where the program takes a key: the variable that the key is handed in |
 
-A deploy of `site/production` runs `tracker deploys add` twice: as it starts,
-and once it succeeded or failed. Each run is in the checkout, with no shell
+A deploy of `site/production` runs `tracker deploys add` as it starts, and
+once it succeeded or failed. Where it succeeded and replaced another version,
+the program runs once more, for the version before. Each run is in the checkout, with no shell
 and no terminal, whether a job, a host or a person makes the deploy. It sees
 [what an apply's run sees](#what-a-run-sees), with these beside
 `TIMBER_VERSION` and the others there:
 
 | variable | what |
 |---|---|
-| `TIMBER_STATE` | `started`, `succeeded` or `failed` |
+| `TIMBER_STATE` | `started`, `succeeded`, `failed` or `inactive` |
 | `TIMBER_INSTALLATION` | `<component>/<installation>`, with the component `repository` where none is declared |
 | `TIMBER_CHANNEL` | the channel that the installation follows |
 | `TIMBER_DRIVE` | the drive that the deploy is recorded in |
 | `TIMBER_ADDRESS` | the installation's `address` |
 | `TIMBER_RUN` | the address of the run, in GitHub Actions |
 | `TIMBER_WHY` | the step that failed and how it ended, in a line of timber's own |
+| `TIMBER_ISSUES` | the keys of the [version's issues](#a-versions-issues), such as `SHOP-9 SHOP-142`, with a space between |
 
-A variable that has no value is not set. `TIMBER_WHY` reads as
+A variable that has no value is not set. `TIMBER_ISSUES` is not set where the
+commits name no issue, nor where they cannot be read, which the run says.
+`TIMBER_WHY` reads as
 `the target's apply ended with exit code 3 (site/production)`, and GitHub
 shows the same line. It holds no word of the target's program, which may say
 a key: those words are in the output of the run, where `TIMBER_RUN` leads.
+
+Once `1.2.0` succeeded on `site/production`, the program is told `inactive`
+for the version that ran there before from the same channel, such as `1.1.0`.
+`TIMBER_VERSION`, `TIMBER_TAG`, `TIMBER_INDEX` and `TIMBER_ISSUES` are then
+those of `1.1.0`, `TIMBER_FILES` is not set, and nothing names `1.2.0`. The
+version before is the one that the installation's newest report names, so a
+version whose deploy failed is none. A first deploy tells no `inactive`, nor
+does the same version applied again. A tool that has no such state can exit
+zero for it.
 
 timber tries for a minute to tell a tool of one state. A program that exits
 other than zero is run again, after 1, 2, 4, 8 and 16 seconds, and one that
@@ -616,6 +638,9 @@ words, and no later run tells it:
 ```console
 timber apply: tracker was not told that the deploy of 1.2.0 to site/production started: 503
 ```
+
+For `inactive` the line names the version before:
+`tracker was not told that 1.1.0 is inactive on site/production: 503`.
 
 Where a tool took `started` and not how the deploy ended, the line adds that
 it still shows the deploy as started. timber takes the tool's key out of those
@@ -1765,6 +1790,154 @@ A move of the channel back across majors does not converge. Say
 `v2` where it is, so current still answers 2.0.0, what callers of `@v2`
 run, and each later apply runs again. A person settles it by moving the
 channel forward again, or by deleting `v2` by hand.
+
+## Jira
+
+A repository turns Jira on by the name `jira`. Jira then shows two things,
+and either stands without the other:
+
+- each version that a component's channel takes, as a released version of a
+  Jira project, among the fix versions of the version's issues;
+- each deploy, on those same issues.
+
+```toml
+[integrations.jira]
+site        = "https://acme.atlassian.net"
+runs        = { ci = "github-actions" }   # what makes its releases
+deployments = true                        # tell Jira of each deploy
+credential  = "JIRA_DEPLOYS"              # <client id>:<client secret>
+
+[integrations.jira.releases.cli]
+channel    = "stable"
+project    = "SHOP"
+credential = "JIRA_VERSIONS"              # <email>:<API token>
+```
+
+For versions alone, leave out `deployments` and the `credential` beside it.
+For deploys alone, leave out the release tables and `runs`.
+
+| key | where | what |
+|---|---|---|
+| `site` | `[integrations.jira]` | the Jira site: `https://` and a host alone, with no port and no path |
+| `runs` | `[integrations.jira]` or a release's table | what makes a release; required in one of them, since timber gives `jira` none |
+| `deployments` | `[integrations.jira]` | which deploys Jira is told of: `true`, or `{ only = ["site/production"] }` |
+| `credential` | `[integrations.jira]` | the name of the key that tells Jira of deploys |
+| `project` | a release's table | the key of the Jira project, such as `SHOP` |
+| `credential` | a release's table | the name of the key that writes the project's versions |
+
+After you add the tables, run `timber init`, which asks for the two keys. Where
+a job runs an apply, run `timber init actions --force` too, and land the
+workflow in the same change.
+
+timber serves Jira Cloud alone. Jira Data Center and Jira Server take no
+deploys of this form.
+
+### A version's issues
+
+A version's issues are the keys, such as `SHOP-142`, in the messages of the
+commits that its notes were made from. A key is capital letters, digits and `_`, a `-` and a number, and stands
+alone: `CVE-2025-1234` names none. Write it anywhere in the message:
+
+```text
+feat: pay by card (SHOP-142)
+```
+
+A checkout that lacks one of those commits, such as a shallow clone, cannot
+say which issues the version has. The run names the commit.
+
+### The two credentials
+
+Jira takes a different credential for each half, and neither serves the other.
+Each is one entry of the installation's place, both its parts with a `:`
+between them
+([where each is kept](/guides/self-hosting/#each-installations-credentials)).
+
+| | the release's `credential` | the integration's `credential` |
+|---|---|---|
+| holds | `<email>:<API token>` | `<client id>:<client secret>` |
+| who makes it | the account that timber writes as, in its Atlassian account's settings, under **Security**, **API tokens** | an administrator of the site, in Jira's **Settings**, **Marketplace apps**, **OAuth credentials**, **Create credentials** |
+| may do at least | browse the project, administer it and edit its issues; where the token has scopes, `read:jira-work`, `write:jira-work` and `manage:jira-project` | **Deployments**, and neither builds nor development information |
+| expires | on the day that its maker sets, a year ahead at most | Atlassian's documentation names no day |
+
+Jira lets only an administrator of a project make its versions, so use an
+account of its own that administers that project and no other. Once its token
+expired, each apply of the release fails, names the credential and says that
+an API token expires. Make a new token, and put it in the place under the same
+name.
+
+An OAuth credential that you make for a service account or in Atlassian's
+developer console is another kind, and Jira refuses it for deploys. In a job
+too, both keys come from the installation's place: the job's own token serves
+neither.
+
+timber sends the first to `site`, and to `api.atlassian.com` where the site
+does not take it, as it does not take a token with scopes. It sends the second
+to `api.atlassian.com` alone.
+
+### Versions in Jira
+
+`cli/jira` is an installation, as
+[each integration's release](#the-integrations-tables) is, and its target is
+`jira_version`. Each apply of it leaves the project with one version, named as
+the version's tag, such as `cli-v1.2.0`:
+
+- it is released, with the day of its release;
+- it is among the fix versions of each of the version's issues in the project,
+  beside those that are there already;
+- its description ends with a line of timber's, which names the repository, the
+  installation, the version and its index.
+
+A version that you made ahead by hand under that name is taken over, and its
+description stays above the line. Leave the line in place: it is how timber
+knows its own versions. An apply is refused, with nothing changed, where the
+version of that name is archived, or its line names another repository or
+installation.
+
+What the installation runs is kept in a property of the Jira project. An apply
+reads it, and what Jira holds, before it writes, and an apply of what Jira holds already writes nothing.
+
+The run says what was not sent, under `runs:` and as `note` in `--json`:
+
+| what | what Jira gets |
+|---|---|
+| no commit names an issue of the project, or Jira holds none of them there | no version; the installation still reports the version as applied |
+| Jira holds some of the issues, and not others | the version, on those that it holds; the run names the others |
+| a commit is not in the checkout | nothing, and the apply fails |
+
+**A move back.** When the channel moves back to an older version, the newer
+versions that this installation made are marked unreleased. They stay among the
+fix versions of their issues. Archived versions and those that a person or
+another installation made stay as they are. A version that the channel takes
+again is released again, with that day.
+
+**Two repositories in one project.** Each needs tags of its own. Where both
+make a `v1.2.0`, the second apply is refused and names the repository that has
+it. A `prefix` in each component's table, such as `shop-v`, keeps them apart.
+
+### Deploys in Jira
+
+Each deploy is one deployment on each of the version's issues. It is in
+progress once the deploy started. Then it is successful, or it is failed, with
+the step that failed and how it ended. It links to the run in GitHub Actions,
+and to the installation's `address` elsewhere. A move back is a deployment of
+its own.
+
+An installation named `development`, `testing`, `staging` or `production` is
+shown as one of that kind. Jira shows any other by its name, such as
+`site/eu-west`, and as of no kind.
+
+The deploy goes on whatever Jira answers. The run names on standard error what
+Jira was not told:
+
+- an installation with no [`address`](#an-installations-address), which Jira
+  needs for each deployment. An address inside a network will do;
+- a version whose commits name no issue, or cannot be read;
+- a version of whose issues Jira knows none;
+- the issues after the first 500, the most that Jira takes for one deploy;
+- a deploy that failed before it started, such as one whose key is missing;
+- a state that Jira did not take in a minute, with the status that it answered.
+
+To turn Jira off, write `on = false`. What Jira holds stays.
 
 ## Adding one
 
