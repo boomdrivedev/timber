@@ -144,10 +144,7 @@ pub fn bind_for(
             let registry = registry(table)?
                 .for_repository(repository)
                 .signing_in(sign_in);
-            Ok(Box::new(match build {
-                Some(build) => registry.bound_for(build, push),
-                None => registry,
-            }))
+            Ok(Box::new(registry.bound_for_any(build, push)?))
         }
         _ => Err(table.unknown(&KEYS)),
     }

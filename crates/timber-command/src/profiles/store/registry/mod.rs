@@ -75,6 +75,14 @@
 //! any root: the mark guards history, and cache entries are none
 //! (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
 //!
+//! A run's signed result is in the repository `cache/runs` under the
+//! repository's own, whatever build profile is bound, as the tag that its
+//! name says, `sha256-` and the hex of its bytes' digest. A referrers tag has
+//! that shape too, which no other name may take; the repository holds no
+//! attestation, so there the tag is only ever a result's. No build profile
+//! is named `runs`, and no listing or removal of a build's entries reaches
+//! that repository.
+//!
 //! The store never makes a repository. A loopback host is spoken to over
 //! plain HTTP, as Docker speaks to one, and every other over HTTPS. A
 //! digest or name the registry does not hold is absent; a registry that
@@ -106,7 +114,7 @@ use serde::Deserialize;
 use timber_seams::{
     moved_name, BuildId, Digest, Ecosystem, EcosystemName, Envelope, Held, Manifest, MovedTo, Name,
     Pushed, Put, RepositoryName, Seam, SeamError, SeamResult, Source, Store, Version, Why,
-    REPOSITORY_COMPONENT,
+    REPOSITORY_COMPONENT, RUNS,
 };
 use ureq::http::{Method, StatusCode};
 
@@ -121,6 +129,10 @@ pub use hosted::Hosted;
 /// under the repository's own its entries are held in, one per build
 /// profile.
 const CACHE_SPACE: &str = "cache";
+
+/// The repository beside the build profiles' own that the signed results of
+/// runs are in, so no build profile has this name.
+const RUNS_SPACE: &str = "runs";
 
 /// What a manifest request accepts: timber's two manifest types.
 const MANIFESTS: &str = "application/vnd.oci.image.manifest.v1+json, \
@@ -391,6 +403,24 @@ impl Registry {
     pub fn carrying_to(mut self, to: RepositoryName) -> Registry {
         self.carrying = Some(to.lowercased());
         self
+    }
+
+    /// The registry bound for `build`, where one is given, as
+    /// [`Registry::bound_for`] binds it; refused naming a build profile whose
+    /// cache repository would be the signed results'.
+    pub fn bound_for_any(self, build: Option<&str>, push: bool) -> SeamResult<Registry> {
+        match build {
+            None => Ok(self),
+            Some(RUNS_SPACE) => Err(SeamError::refused(
+                &self.source,
+                Why::Said,
+                Some(format!(
+                    "the build profile {RUNS_SPACE} would have its cache in \
+                     {CACHE_SPACE}/{RUNS_SPACE}, which is where runs' signed results are"
+                )),
+            )),
+            Some(build) => Ok(self.bound_for(build, push)),
+        }
     }
 
     /// The registry bound for the build profile `build`, whose cache
@@ -1073,8 +1103,8 @@ impl Registry {
     }
 
     /// Where `name` is held: the repository it is a tag of, and the tag,
-    /// read as an artifact's name first, then a cache entry's, a
-    /// channel's and a version's, so a `:` in a build identity or a
+    /// read as an artifact's name first, then a signed result's, a cache
+    /// entry's, a channel's and a version's, so a `:` in a build identity or a
     /// version is never read as a component's. An artifact's name is the
     /// tag of its version in `artifact/<ecosystem>/<name>` under the
     /// root, under no repository's own; a cache entry's the tag of its
@@ -1112,6 +1142,24 @@ impl Registry {
                 )?,
                 tag: self.tag(&Name::new(version.as_str()))?,
                 space: Space::Artifact,
+            });
+        }
+        if let Some(result) = name.as_str().strip_prefix(RUNS) {
+            if !tag::is_referrers(result) {
+                return Err(SeamError::refused(
+                    &self.source,
+                    Why::Said,
+                    Some(format!(
+                        "{name} is no signed result's name, which is {RUNS}sha256- and 64 \
+                         lowercase hex digits"
+                    )),
+                ));
+            }
+            return Ok(Place {
+                repository: self
+                    .under_own(&[CACHE_SPACE, RUNS_SPACE], "the signed results of runs")?,
+                tag: result.into(),
+                space: Space::Cache,
             });
         }
         if let Some(identity) = name
@@ -1517,14 +1565,17 @@ impl Registry {
     /// [`Registry::mount`] holds them
     /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     /// `to` is asked of each repository it was reached in, the
-    /// repository's own and then the cache repository, as a read is, and
-    /// of the cache repository alone by a push's store, which asks
-    /// nothing of the repository's own its credential may not read
+    /// repository's own and then the cache repository, as a read is. A
+    /// push's store asks `place`'s repository and the cache repository
+    /// alone, and nothing of the repository's own, which its credential may
+    /// not read
     /// (a-host-pushes-only-the-cache-entries-of-its-own-tasks). Absent
     /// where `to` is neither.
     fn named_at(&self, name: &Name, place: &Place, to: &Digest) -> SeamResult<(String, Vec<u8>)> {
         let asked = if self.push && place.space == Space::Cache {
-            vec![place.repository.clone()]
+            let mut asked = vec![place.repository.clone()];
+            asked.extend(self.cache_repository()?.filter(|r| *r != place.repository));
+            asked
         } else {
             let mut asked = self.reached_in(to);
             for repository in
@@ -3287,10 +3338,12 @@ mod tests {
     }
 
     /// The store group's rig over the stub: a store under a stub of its
-    /// own, bound for `acme/site` and the build profile `moon`, and one
-    /// at a host no one serves, which `unreachable` makes the rig's.
+    /// own, bound for `acme/site` and the build profile `moon`, its clock
+    /// the rig's, and one at a host no one serves, which `unreachable` makes
+    /// the rig's.
     struct StubRig {
         stub: Stub,
+        clock: std::rc::Rc<std::cell::Cell<u64>>,
         live: Registry,
         dead: Registry,
         down: std::cell::Cell<bool>,
@@ -3300,8 +3353,13 @@ mod tests {
         fn new() -> StubRig {
             let stub = Stub::start(Behaviour::default(), &[]);
             let port = served::unanswered();
+            let clock = std::rc::Rc::new(std::cell::Cell::new(AT));
+            let read = clock.clone();
             StubRig {
-                live: store(&stub).bound_for("moon", false),
+                live: store(&stub)
+                    .bound_for("moon", false)
+                    .with_clock(Box::new(move || read.get())),
+                clock,
                 dead: Registry::new(&format!("127.0.0.1:{port}/acme/store"))
                     .unwrap()
                     .for_repository(Ok(repository("acme", "site")))
@@ -3347,9 +3405,13 @@ mod tests {
             self.live.names_conditional()
         }
 
-        /// The live store's clock, fixed at [`AT`].
+        /// The live store's clock, from [`AT`].
         fn now(&self) -> u64 {
-            AT
+            self.clock.get()
+        }
+
+        fn later(&self) {
+            self.clock.set(self.now() + 1);
         }
     }
 
@@ -3363,6 +3425,83 @@ mod tests {
         assert_eq!(report.ran, store::scenarios().len());
         let not: Vec<&str> = report.not_applicable.iter().map(|n| n.scenario).collect();
         assert_eq!(not, ["a name moved from where it is not"], "{report}");
+    }
+
+    /// The repository of the signed results of `acme/site`.
+    const RUNS_OF_SITE: &str = "acme/store/acme/site/cache/runs";
+
+    #[test]
+    fn a_signed_result_is_a_tag_of_cache_runs_and_reads_back() {
+        let stub = Stub::start(Behaviour::default(), &[]);
+        let push = pushing_at(&stub, AT);
+        let bytes = push.put_bytes(b"a signed result").unwrap().digest;
+        let name = timber_seams::result_name(&bytes);
+        push.name(&name, &bytes, None).unwrap();
+        assert!(
+            stub.asked()
+                .iter()
+                .all(|a| [Some(CACHE_OF_SITE), Some(RUNS_OF_SITE)].contains(&a.repository())),
+            "a push asked something else: {:#?}",
+            stub.asked()
+        );
+        let tag = format!("sha256-{}", bytes.hex());
+        let (_, manifest) = tagged(&stub, RUNS_OF_SITE, &tag);
+        assert_eq!(oci::cached(&manifest), Ok(Some(bytes.clone())));
+        assert_eq!(oci::cache_pushed(&manifest), Ok(Some(AT)));
+        let held = stub.held(RUNS_OF_SITE).unwrap();
+        assert!(held.blobs.contains_key(&bytes));
+        assert_eq!(held.tags.len(), 1);
+
+        // A publish's store, whatever build profile it is bound for.
+        for publish in [store(&stub), store(&stub).bound_for("nix", false)] {
+            assert_eq!(publish.resolve(&name), Ok(bytes.clone()));
+            assert_eq!(
+                publish.read(&bytes),
+                Ok(Held::Bytes(b"a signed result".to_vec()))
+            );
+        }
+        assert_eq!(push.cache_entries(), Ok(vec![]));
+
+        match push.name(&Name::new("cache/runs/b7e1"), &bytes, None) {
+            Err(SeamError::Refused(r)) => assert!(r.said.unwrap().contains("cache/runs/b7e1")),
+            other => panic!("a name that is no result's answered {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_signed_result_named_again_has_a_new_manifest_of_the_same_bytes() {
+        let stub = Stub::start(Behaviour::default(), &[]);
+        let bytes = Digest::of(b"a signed result");
+        let name = timber_seams::result_name(&bytes);
+        let tag = format!("sha256-{}", bytes.hex());
+        let named_at = |at, expected| {
+            let push = pushing_at(&stub, at);
+            push.put_bytes(b"a signed result").unwrap();
+            push.name(&name, &bytes, expected).unwrap();
+            tagged(&stub, RUNS_OF_SITE, &tag)
+        };
+        let (first, _) = named_at(AT, None);
+        let (again, manifest) = named_at(AT + 60, Some(&bytes));
+        assert_ne!(first, again);
+        assert_eq!(oci::cached(&manifest), Ok(Some(bytes.clone())));
+        assert_eq!(oci::cache_pushed(&manifest), Ok(Some(AT + 60)));
+    }
+
+    #[test]
+    fn a_build_profile_named_runs_is_refused() {
+        let stub = Stub::start(Behaviour::default(), &[]);
+        for push in [false, true] {
+            match store(&stub).bound_for_any(Some("runs"), push) {
+                Err(SeamError::Refused(r)) => {
+                    let said = r.said.unwrap();
+                    assert!(said.contains("the build profile runs"), "{said}");
+                }
+                Err(other) => panic!("a build profile named runs answered {other:?}"),
+                Ok(_) => panic!("a build profile named runs was bound"),
+            }
+        }
+        assert!(store(&stub).bound_for_any(Some("moon"), true).is_ok());
+        assert!(stub.asked().is_empty());
     }
 
     #[test]

@@ -11,10 +11,16 @@ use crate::scratch::{git_fails, Scratch, MAIN};
 use timber_command::profiles::landing::branch::PlainBranch;
 use timber_conformance::seams::landing::{self, LandingRig, Recorded};
 use timber_conformance::{run, Rig};
-use timber_seams::{Branch, Check, IsLanded, LandedResults, Landing, Read, Revision, SeamError};
+use timber_seams::{
+    Branch, Check, IsLanded, LandedResult, LandedResults, Landing, RanCheck, Read, Revision,
+    SeamError,
+};
 
 /// Why the branch landing runs no scenario of a judging revision.
 const NAMES_NONE: &str = "a commit's author writes its message, so none names a judging revision";
+
+/// Why the branch landing runs no scenario of a signed result.
+const NAMES_NO_RESULT: &str = "a commit's author writes its message, so none names a signed result";
 
 /// A scratch repository and the plain branch landing over it, reading
 /// the repository's own branches or, bound to it, the remote's.
@@ -124,6 +130,14 @@ impl LandingRig for BranchRig {
         Err(NAMES_NONE)
     }
 
+    fn landed_by(&self, _: &[LandedResult]) -> Result<Revision, &'static str> {
+        Err(NAMES_NO_RESULT)
+    }
+
+    fn signed_result(&self, _: &str, _: &[RanCheck]) -> Result<Vec<u8>, &'static str> {
+        Err(NAMES_NO_RESULT)
+    }
+
     /// A commit on another branch only.
     fn not_landed(&self) -> Revision {
         let repo = &self.scratch.repo;
@@ -179,6 +193,13 @@ fn the_landing_group_over_a_branch() {
                 "the landing reads no remote: the repository is the landing itself"
             ),
             ("the judging revision as the landing named it", NAMES_NONE),
+            ("the signed results a landing names", NAMES_NO_RESULT),
+            (
+                "a landing that says nothing after one that names its results",
+                NAMES_NO_RESULT
+            ),
+            ("a signed result read from its bytes", NAMES_NO_RESULT),
+            ("the command that makes a result again", NAMES_NO_RESULT),
         ],
         "{report:?}"
     );
@@ -208,6 +229,13 @@ fn the_landing_group_over_a_branch_on_a_remote() {
                 "the landing records no verdicts"
             ),
             ("the judging revision as the landing named it", NAMES_NONE),
+            ("the signed results a landing names", NAMES_NO_RESULT),
+            (
+                "a landing that says nothing after one that names its results",
+                NAMES_NO_RESULT
+            ),
+            ("a signed result read from its bytes", NAMES_NO_RESULT),
+            ("the command that makes a result again", NAMES_NO_RESULT),
         ],
         "{report:?}"
     );

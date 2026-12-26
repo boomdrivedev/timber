@@ -102,6 +102,11 @@ record 0040):
 - **Cache entries**, `<root>/<owner>/<name>/cache/<build>`, one per build
   profile: the build identity is the tag. A push puts its bytes there
   and asks nothing of the repository's own.
+- **Signed results**, `<root>/<owner>/<name>/cache/runs`, whatever the
+  build profile: the tag is `sha256-` and the hash of the result's bytes.
+  A push of a run's folder puts the run's signed result there last, and a
+  publish finds it by the hash that the landing commit names. No build
+  profile is named `runs`.
 - **An artifact's name**, `<root>/artifact/<ecosystem>/<name>`, one
   space for the whole store and under no repository's own: the version
   is its tag, so a name's versions are its tag list, its index's
@@ -384,6 +389,10 @@ Each member says when an entry was pushed and removes one its own way
   token the host's Docker sign-in for `ghcr.io` holds.
 - **The layout** reads the moment its index entry was stamped with when
   the name was made, and removes the entry from `index.json`.
+
+A push of bytes that the store holds already names them again, so their
+keeping time starts again. Prune lists no signed result: those are in
+`cache/runs`, which it leaves as it is.
 
 An entry pushed before cache manifests named their moment lists with
 none, and is removed at the first prune. A removed entry's bytes are the

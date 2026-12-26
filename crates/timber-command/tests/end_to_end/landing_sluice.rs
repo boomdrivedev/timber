@@ -23,9 +23,9 @@ use timber_conformance::{run, Rig};
 use timber_core::{cache_name, prune, publish, Fate, MovedEntry, PruneAsk};
 use timber_fakes::FakeStore;
 use timber_seams::{
-    Branch, BuildId, Check, ComponentName, Digest, DriveStore, IsLanded, Landing, NewestLanding,
-    Outcome, Read, Record, Revision, Seam, SeamError, Seams, SignerId, Source, Store, Verdict,
-    Version,
+    Branch, BuildId, Check, ComponentName, Digest, DriveStore, IsLanded, LandedResult,
+    LandedResults, Landing, NewestLanding, Outcome, RanCheck, Read, Record, Revision, Seam,
+    SeamError, Seams, SignerId, Source, Store, Verdict, Version,
 };
 
 const SYSTEM: &str = "linux-x64";
@@ -120,6 +120,33 @@ impl LandingRig for SluiceRig {
         let judging = self.scratch.repo.head();
         let landed = self.recorder.land(1, true);
         Ok((Revision::new(&landed.commits[0]), Revision::new(judging)))
+    }
+
+    /// One submission landed, its commit with a line for each of `results`,
+    /// or with `none`.
+    fn landed_by(&self, results: &[LandedResult]) -> Result<Revision, &'static str> {
+        let mut lines: Vec<String> = results
+            .iter()
+            .map(|r| format!("{}@{} {}", r.check, r.system, r.digest))
+            .collect();
+        if lines.is_empty() {
+            lines.push("none".into());
+        }
+        let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+        Ok(Revision::new(self.recorder.land_with(&lines)))
+    }
+
+    /// A run signed as sluice signs one before its push, and recorded
+    /// nowhere.
+    fn signed_result(&self, system: &str, checks: &[RanCheck]) -> Result<Vec<u8>, &'static str> {
+        let results: Vec<Ran> = checks
+            .iter()
+            .map(|c| match c.files.first() {
+                Some(file) => Ran::made(c.check.as_str(), c.build.as_str(), file),
+                None => Ran::new(c.check.as_str(), c.build.as_str(), outcome(c.outcome)),
+            })
+            .collect();
+        Ok(self.recorder.sign(SIGNER, "c0ffee", system, &results))
     }
 
     /// A commit no landing made.
@@ -753,4 +780,90 @@ fn records_replaced_while_timber_reads_are_read_as_listed() {
 #[test]
 fn records_deleted_while_timber_reads_are_read_as_listed() {
     verdicts_as_listed(|_| "git update-ref -d refs/sluice/runs/box".into());
+}
+
+/// The value of a line that names a result of `check` on linux-x64.
+fn line_of(check: &str) -> String {
+    format!("{check}@linux-x64 {}", Digest::of(check.as_bytes()))
+}
+
+#[test]
+fn the_results_a_landing_commit_names_are_answered_with_no_remote() {
+    let rig = SluiceRig::new();
+    let (cli, scoped) = (line_of("cli:build"), line_of("@acme/site:build"));
+    let landed = Revision::new(rig.recorder.land_with(&[&scoped, &cli]));
+    let other = rig
+        .recorder
+        .land_with(&["cli:build@linux-x64 sha256:c0ffee"]);
+    rig.unreachable();
+    let named = |check: &str| LandedResult {
+        check: Check::new(check),
+        system: SYSTEM.into(),
+        digest: Digest::of(check.as_bytes()),
+    };
+    assert_eq!(
+        rig.landing.results_of(&landed),
+        Ok(LandedResults::Named(vec![
+            named("@acme/site:build"),
+            named("cli:build")
+        ]))
+    );
+    match rig.landing.results_of(&Revision::new(&other)) {
+        Err(SeamError::Unreadable(u)) => {
+            assert!(u.what.contains(&other), "{u:?}");
+            let said = u.said.unwrap();
+            assert!(said.contains("cli:build@linux-x64 sha256:c0ffee"), "{said}");
+        }
+        answer => panic!("a line in another form answered {answer:?}"),
+    }
+    let held_nowhere = Revision::new("0".repeat(40));
+    assert!(matches!(
+        rig.landing.results_of(&held_nowhere),
+        Err(SeamError::Absent(_))
+    ));
+}
+
+#[test]
+fn a_landing_with_no_line_names_the_earlier_one_that_has_one() {
+    let rig = SluiceRig::new();
+    let land = || Revision::new(&rig.recorder.land(1, true).commits[0]);
+    let first = land();
+    rig.recorder.land_with(&[&line_of("cli:build")]);
+    let earlier = Revision::new(rig.recorder.land_with(&["none"]));
+    // Its author writes this commit's message, so its line says nothing.
+    let owners = rig
+        .recorder
+        .entry("fix: by hand\n\nSluice-Signed-Result: none");
+    let repo = &rig.scratch.repo;
+    repo.git(&["reset", "-q", "--hard", &owners]);
+    repo.git(&["push", "-q", "origin", MAIN]);
+    let silent = land();
+    assert_eq!(rig.landing.results_of(&first), Ok(LandedResults::Before));
+    for revision in [Revision::new(owners), silent] {
+        assert_eq!(
+            rig.landing.results_of(&revision),
+            Ok(LandedResults::Silent {
+                earlier: earlier.clone()
+            })
+        );
+    }
+}
+
+#[test]
+fn the_command_names_the_branch_unless_it_is_the_default_one() {
+    let rig = SluiceRig::new();
+    let landed = rig.recorder.land_with(&["none"]);
+    let again = |branch: &str| {
+        let (branch, check) = (Branch::new(branch), Check::new("cli:build"));
+        let short = Revision::new(&landed[..12]);
+        rig.landing.again(&branch, &short, &check).unwrap()
+    };
+    let repo = &rig.scratch.repo;
+    let command = format!("sluice check {landed} --check cli:build --again");
+    // The clone's copy of the remote does not say which is the default one.
+    repo.git(&["remote", "set-head", "origin", "--delete"]);
+    assert_eq!(again(MAIN), format!("{command} --branch {MAIN}"));
+    repo.git(&["remote", "set-head", "origin", MAIN]);
+    assert_eq!(again(MAIN), command);
+    assert_eq!(again("bolt/x"), format!("{command} --branch bolt/x"));
 }

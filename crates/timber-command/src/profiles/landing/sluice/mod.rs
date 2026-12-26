@@ -24,6 +24,11 @@
 //! no remote bound, the repository's own branch is the landing. Newest
 //! reads every branch's line in the same way, and answers each branch at
 //! its newest landing commit.
+//!
+//! The signed results that a landing names are in its landing commit, so
+//! they are read from the repository's commits alone: no remote and no ref
+//! of sluice's is asked for them, and the result's bytes are the store's to
+//! give ([`records::result`] reads them).
 
 mod commit;
 mod dsse;
@@ -286,6 +291,28 @@ impl Sluice {
         Ok((ran.code == Some(0)).then(|| String::from_utf8_lossy(&ran.stdout).trim().to_string()))
     }
 
+    /// The full id of `revision`'s commit; absent where the repository holds
+    /// none.
+    fn held_commit(&self, revision: &Revision) -> SeamResult<String> {
+        self.commit(revision.as_str())?
+            .ok_or_else(|| SeamError::absent(self.source(), format!("revision {revision}")))
+    }
+
+    /// Whether the repository's copy of the remote names `branch` its
+    /// default one; a repository with no such copy names none.
+    fn is_the_default(&self, branch: &Branch) -> SeamResult<bool> {
+        let Some(remote) = &self.remote else {
+            return Ok(false);
+        };
+        let copy = format!("refs/remotes/{remote}/");
+        let head = format!("{copy}HEAD");
+        // 128 is git's answer to a remote given by its address, which has no
+        // such ref.
+        let ran = self.git(&["symbolic-ref", "--quiet", &head], &[0, 1, 128])?;
+        let named = String::from_utf8_lossy(&ran.stdout);
+        Ok(ran.code == Some(0) && named.trim().strip_prefix(&copy) == Some(branch.as_str()))
+    }
+
     /// Whether the first-parent line of `head`, `head` among it, holds
     /// `commit`.
     fn on_the_line(&self, head: &str, commit: &str) -> SeamResult<bool> {
@@ -294,6 +321,16 @@ impl Sluice {
             .lines()
             .any(|line| line == commit))
     }
+}
+
+/// `word` as a shell reads it back as one word: as it is where every
+/// character is one that no shell reads, and in single quotes otherwise.
+fn quoted(word: &str) -> String {
+    let plain = |c: char| c.is_ascii_alphanumeric() || "@%+=:,./-_".contains(c);
+    if !word.is_empty() && word.chars().all(plain) {
+        return word.into();
+    }
+    format!("'{}'", word.replace('\'', "'\\''"))
 }
 
 impl Landing for Sluice {
@@ -338,16 +375,53 @@ impl Landing for Sluice {
         self.each_newest()
     }
 
-    fn results_of(&self, _: &Revision) -> SeamResult<LandedResults> {
-        Err(SeamError::absent(self.source(), "signed results"))
+    /// The results that the `Sluice-Signed-Result` lines of the revision's
+    /// landing commit name. Only where it has none are the landings before
+    /// it on its first-parent line read, for the newest that has one.
+    fn results_of(&self, revision: &Revision) -> SeamResult<LandedResults> {
+        let id = self.held_commit(revision)?;
+        let format = commit::format();
+        let ran = self.git(&["log", "-1", "--no-show-signature", &format, &id], &[0])?;
+        match Commit::of(&id, &String::from_utf8_lossy(&ran.stdout)).results() {
+            Some(Ok(named)) => return Ok(LandedResults::Named(named)),
+            Some(Err(why)) => {
+                return Err(SeamError::unreadable(
+                    self.source(),
+                    format!("{} of {id}", commit::SIGNED_RESULT),
+                    Some(why),
+                ))
+            }
+            None => {}
+        }
+        let mut args = vec!["log", "--first-parent", "--no-show-signature"];
+        args.extend(commit::MAY_BE_LANDINGS);
+        let format = commit::line_format();
+        args.extend([format.as_str(), id.as_str()]);
+        let ran = self.git(&args, &[0])?;
+        let line = Commit::line(&String::from_utf8_lossy(&ran.stdout));
+        Ok(match commit::newest_with_results(&line) {
+            Some(earlier) => LandedResults::Silent { earlier },
+            None => LandedResults::Before,
+        })
     }
 
-    fn read_result(&self, _: &[u8]) -> SeamResult<SignedResult> {
-        Err(SeamError::absent(self.source(), "signed results"))
+    fn read_result(&self, bytes: &[u8]) -> SeamResult<SignedResult> {
+        records::result(self.source(), bytes)
     }
 
-    fn again(&self, _: &Branch, _: &Revision, _: &Check) -> SeamResult<String> {
-        Err(SeamError::absent(self.source(), "signed results"))
+    /// `sluice check` for the commit's full id, naming the branch unless the
+    /// repository's copy of the remote says that it is the default one. A
+    /// job's clone often says nothing of it, and naming the branch is right
+    /// for any.
+    fn again(&self, branch: &Branch, revision: &Revision, check: &Check) -> SeamResult<String> {
+        let id = self.held_commit(revision)?;
+        let check = quoted(check.as_str());
+        let again = format!("sluice check {id} --check {check} --again");
+        Ok(if self.is_the_default(branch)? {
+            again
+        } else {
+            format!("{again} --branch {}", quoted(branch.as_str()))
+        })
     }
 }
 
@@ -403,12 +477,7 @@ impl Sluice {
         let Some(remote) = &self.remote else {
             return Ok(vec![]);
         };
-        let Some(commit) = self.commit(revision.as_str())? else {
-            return Err(SeamError::absent(
-                self.source(),
-                format!("revision {revision}"),
-            ));
-        };
+        let commit = self.held_commit(revision)?;
         let ran = self.git(
             &[
                 "log",
@@ -437,5 +506,19 @@ impl Sluice {
         records::verdicts(remote, combination, &under, || {
             self.held(remote, &runs, None)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::quoted;
+
+    #[test]
+    fn a_word_that_a_shell_would_read_is_quoted() {
+        for plain in ["cli:build", "bolt/x", "@acme/cli:build"] {
+            assert_eq!(quoted(plain), plain);
+        }
+        assert_eq!(quoted("fix/$(id)"), "'fix/$(id)'");
+        assert_eq!(quoted("it's"), r"'it'\''s'");
     }
 }

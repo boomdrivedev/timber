@@ -164,7 +164,11 @@ impl StoreRig for LaggingRig {
     }
 
     fn now(&self) -> u64 {
-        timber_fakes::NOW
+        self.store.inner.contents().now()
+    }
+
+    fn later(&self) {
+        self.store.inner.clock(self.now() + 1);
     }
 
     fn names_conditional(&self) -> bool {
@@ -175,10 +179,10 @@ impl StoreRig for LaggingRig {
 /// The report's words over a lagging store whose rig declares `within`,
 /// which fails the scenarios that read a name once it is moved: the move
 /// refused, the names a listing's versions resolve by
-/// (an-artifacts-name-points-at-its-versions-index), the three that
+/// (an-artifacts-name-points-at-its-versions-index), the four that
 /// read a cache entry's name once it is made
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed),
-/// and the upstream name read once it is made
+/// the two of a signed result's name, and the upstream name read once it is made
 /// (timber-reads-public-packages-through-a-pull-through-cache).
 fn failed(within: Duration, elsewhere: Option<Digest>) -> String {
     failed_keeping(within, elsewhere, &Rc::default())
@@ -207,6 +211,9 @@ fn failed_keeping(
             "a cache entry removed, its bytes' other names left",
             "a cache entry's removal from where it is not",
             "an upstream name at an artifact",
+            "a signed result read back by its name",
+            "a signed result listed as no cache entry",
+            "a cache entry named again where it is",
         ],
         "{report}"
     );

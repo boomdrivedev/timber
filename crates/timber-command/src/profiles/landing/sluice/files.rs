@@ -5,10 +5,18 @@
 //! `sluice-reads-a-signed-run-that-names-its-files` fixes it at commit
 //! 905d7231a. A result that ran and passed may name each file that its
 //! check made, by the result's key, with the SHA-256 of the file's bytes
-//! (a-pass-names-the-digest-of-each-file-its-check-made). A run that names
-//! a file says whether it pushed its files
-//! (a-run-ends-with-the-push-of-its-cache-entries). The run's statement
-//! has one subject for each result, followed by one for each of its files.
+//! (a-pass-names-the-digest-of-each-file-its-check-made). The run's
+//! statement has one subject for each result, followed by one for each of
+//! its files.
+//!
+//! A run is signed in one of two forms. One signed after its push says in
+//! `pushed` whether it pushed its files, and one signed before its push
+//! says nothing of it, since the push then ends with the signed result
+//! itself (a-run-ends-with-the-push-of-its-cache-entries). A record under a
+//! signer's ref may be of a run that never pushed, so its files count only
+//! where it says that it did ([`pushed`]). A result that the store holds
+//! stands only after its files, so there they count whatever it says
+//! ([`named`]). A run that names no file has none to push and says nothing.
 //!
 //! Both members are read by this module alone, so no file is taken from a
 //! run that was not held to the form.
@@ -42,9 +50,16 @@ impl Pushed {
 /// The digest of each file that `result` names, where `run` pushed them:
 /// what its cache entries are found by. The run was held to the form.
 pub(super) fn pushed(run: &Run, result: &RunResult) -> Vec<Digest> {
-    if run.pushed.0 != Some(true) {
-        return Vec::new();
+    match run.pushed.0 {
+        Some(true) => named(result),
+        _ => Vec::new(),
     }
+}
+
+/// The digest of each file that `result` names, whatever its run says of a
+/// push: what a signed result read from the store is found by. The run was
+/// held to the form.
+pub(super) fn named(result: &RunResult) -> Vec<Digest> {
     let files = result.files.0.values();
     files
         .filter_map(|hex| Digest::parse(&format!("sha256:{hex}")).ok())
@@ -74,7 +89,6 @@ pub(super) fn subjects(run: &Run) -> Result<Vec<Subject>, String> {
         }
     }
     match (named.is_empty(), run.pushed.0) {
-        (false, None) => Err("the run names files and does not say whether it pushed them".into()),
         (true, Some(_)) => Err("the run names no file and says whether it pushed them".into()),
         _ => Ok(subjects),
     }
@@ -122,7 +136,7 @@ fn names_a_file_of(file: &str, key: &str) -> bool {
 }
 
 /// Whether `digest` is 64 lowercase hex digits.
-fn is_sha256(digest: &str) -> bool {
+pub(super) fn is_sha256(digest: &str) -> bool {
     digest.len() == 64
         && digest
             .bytes()
@@ -272,17 +286,18 @@ mod tests {
     }
 
     #[test]
-    fn a_run_says_whether_it_pushed_exactly_where_it_names_files() {
+    fn a_run_that_names_files_may_say_whether_it_pushed_them_and_no_other_does() {
         let named = [built("app:build", KEY, &[(KEY, &"a1".repeat(32))])];
-        assert_eq!(
-            answered(&named, None),
-            Err("the run names files and does not say whether it pushed them".into())
-        );
+        let digest = Digest::parse(&format!("sha256:{}", "a1".repeat(32))).unwrap();
+        for (says, counts) in [(None, false), (Some(false), false), (Some(true), true)] {
+            let run = answered(&named, says).unwrap();
+            assert_eq!(run.pushed, Pushed(says));
+            let result = &run.results[0];
+            assert_eq!(super::named(result), std::slice::from_ref(&digest));
+            let under_a_ref = if counts { vec![digest.clone()] } else { vec![] };
+            assert_eq!(super::pushed(&run, result), under_a_ref, "{says:?}");
+        }
         for pushed in [true, false] {
-            assert_eq!(
-                answered(&named, Some(pushed)).map(|run| run.pushed),
-                Ok(Pushed(Some(pushed)))
-            );
             assert_eq!(
                 answered(&[built("app:build", KEY, &[])], Some(pushed)),
                 Err("the run names no file and says whether it pushed them".into())

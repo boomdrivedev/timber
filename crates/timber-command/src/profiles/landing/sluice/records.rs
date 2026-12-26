@@ -20,7 +20,8 @@ use std::ffi::OsStr;
 
 use serde::Deserialize;
 use timber_seams::{
-    BuildId, Check, Envelope, Outcome, SeamError, SeamResult, SignerId, Source, Verdict, IN_TOTO,
+    BuildId, Check, Digest, Envelope, Outcome, RanCheck, SeamError, SeamResult, SignedResult,
+    SignerId, Source, Verdict, IN_TOTO,
 };
 
 use super::files::{self, Files, Pushed};
@@ -103,6 +104,65 @@ pub(super) fn found(remote: &str, signer: &str, path: &str) -> String {
     format!("{remote} {RUNS}{signer}:{path}")
 }
 
+/// The record that `bytes` hold, each signature found under `signer`; or
+/// why they hold none: they are neither a bare DSSE envelope nor a bundle of
+/// [`dsse::BUNDLE`] holding one, the envelope holds no run's statement, or
+/// the run breaks sluice's form of the files that it names ([`files`]).
+fn read(bytes: &[u8], signer: &SignerId) -> Result<Record, String> {
+    let envelope = dsse::read(bytes, signer)?;
+    if envelope.payload_type != IN_TOTO {
+        return Err(format!(
+            "the envelope holds {}, not an in-toto statement",
+            envelope.payload_type
+        ));
+    }
+    let statement: Statement = serde_json::from_slice(&envelope.payload)
+        .map_err(|e| format!("the envelope holds no run's statement: {e}"))?;
+    if statement.statement != STATEMENT {
+        return Err(format!(
+            "the statement is {}, not {STATEMENT}",
+            statement.statement
+        ));
+    }
+    if statement.predicate_type != RUN {
+        return Err(format!(
+            "the statement's predicate is {}, not a run",
+            statement.predicate_type
+        ));
+    }
+    let run = statement.predicate;
+    if files::subjects(&run)? != statement.subject {
+        return Err("the statement's subjects are not its results and their files".into());
+    }
+    Ok(Record { envelope, run })
+}
+
+/// The signed result that `bytes`, read from the store, hold: the run's
+/// envelope with no signer named, its system, and each result that ran in
+/// it with the digests of the files that it names, whatever the run says of
+/// its push; a replayed result is no one's observation and is left out
+/// (a-replay-counts-only-through-a-trusted-pass-for-its-key). Unreadable
+/// naming the bytes' digest, with why.
+pub(super) fn result(source: &Source, bytes: &[u8]) -> SeamResult<SignedResult> {
+    let Record { envelope, run } = read(bytes, &SignerId::new("")).map_err(|why| {
+        let what = format!("the signed result {}", Digest::of(bytes));
+        SeamError::unreadable(source, what, Some(why))
+    })?;
+    let ran = run.results.iter().filter(|result| !result.replayed);
+    Ok(SignedResult {
+        checks: ran
+            .map(|result| RanCheck {
+                check: Check::new(result.check.clone()),
+                build: BuildId::new(result.key.clone()),
+                outcome: result.outcome,
+                files: files::named(result),
+            })
+            .collect(),
+        envelope,
+        system: run.claims.system,
+    })
+}
+
 /// The record `bytes` hold, found under `signer`'s ref at `path` on
 /// `remote`; unreadable naming the ref and the path, with the parser's
 /// words, when they are neither a bare DSSE envelope nor a bundle of
@@ -118,35 +178,8 @@ pub(super) fn record(
     path: &str,
     bytes: &[u8],
 ) -> SeamResult<Record> {
-    let read = || -> Result<Record, String> {
-        let envelope = dsse::read(bytes, &SignerId::new(signer))?;
-        if envelope.payload_type != IN_TOTO {
-            return Err(format!(
-                "the envelope holds {}, not an in-toto statement",
-                envelope.payload_type
-            ));
-        }
-        let statement: Statement = serde_json::from_slice(&envelope.payload)
-            .map_err(|e| format!("the envelope holds no run's statement: {e}"))?;
-        if statement.statement != STATEMENT {
-            return Err(format!(
-                "the statement is {}, not {STATEMENT}",
-                statement.statement
-            ));
-        }
-        if statement.predicate_type != RUN {
-            return Err(format!(
-                "the statement's predicate is {}, not a run",
-                statement.predicate_type
-            ));
-        }
-        let run = statement.predicate;
-        if files::subjects(&run)? != statement.subject {
-            return Err("the statement's subjects are not its results and their files".into());
-        }
-        Ok(Record { envelope, run })
-    };
-    read().map_err(|why| SeamError::unreadable(source, found(remote, signer, path), Some(why)))
+    read(bytes, &SignerId::new(signer))
+        .map_err(|why| SeamError::unreadable(source, found(remote, signer, path), Some(why)))
 }
 
 /// The verdict `result` of the record `held` is.
@@ -642,6 +675,61 @@ pub(super) mod tests {
             host.run.pushed,
             serde_json::from_value(json!(true)).unwrap()
         );
+    }
+
+    /// sluice's example of a run that names its files, as a run signed
+    /// before its push writes it: with no word of a push.
+    pub fn signed_before_its_push() -> String {
+        let mut statement: Value = serde_json::from_str(NAMED_STATEMENT).unwrap();
+        let run = statement["predicate"].as_object_mut().unwrap();
+        assert!(run.remove("pushed").is_some());
+        String::from_utf8(signed(&statement, "SHA256:b0x")).unwrap()
+    }
+
+    #[test]
+    fn a_stored_result_reads_in_both_forms_with_its_files_and_no_replay() {
+        let bare = signed_before_its_push();
+        let bundle = in_a_pools_bundle(&bare);
+        let host = super::result(&source(), bare.as_bytes()).unwrap();
+        let pool = super::result(&source(), &bundle).unwrap();
+        assert_eq!((&pool.checks, &pool.system), (&host.checks, &host.system));
+        assert_eq!(dsse::write(&pool.envelope), bundle);
+        assert_eq!(dsse::write(&host.envelope), bare.as_bytes());
+        assert_eq!(host.envelope.signatures[0].signer, SignerId::new(""));
+
+        assert_eq!(host.system, "linux-x64");
+        let statement: Value = serde_json::from_str(NAMED_STATEMENT).unwrap();
+        let hex = |n: usize| {
+            let digest = &statement["subject"][n]["digest"]["sha256"];
+            digest.as_str().unwrap().to_string()
+        };
+        let build = &host.checks[0];
+        assert_eq!(
+            (build.check.as_str(), build.build.as_str(), build.outcome),
+            ("cli:build", hex(0).as_str(), Outcome::Pass)
+        );
+        let file = Digest::parse(&format!("sha256:{}", hex(1))).unwrap();
+        assert_eq!(build.files, [file]);
+        // `site:archive` was replayed.
+        let checks: Vec<&str> = host.checks.iter().map(|c| c.check.as_str()).collect();
+        assert_eq!(checks, ["cli:build", "cli:lint", "cli:test"]);
+    }
+
+    #[test]
+    fn a_stored_result_of_another_statement_is_unreadable_naming_its_type() {
+        let mut other: Value = serde_json::from_str(NAMED_STATEMENT).unwrap();
+        other["predicateType"] = json!("https://slsa.dev/provenance/v1");
+        let bytes = signed(&other, "k");
+        match super::result(&source(), &bytes) {
+            Err(SeamError::Unreadable(u)) => {
+                assert!(u.what.contains(Digest::of(&bytes).as_str()), "{u:?}");
+                assert_eq!(
+                    u.said.as_deref(),
+                    Some("the statement's predicate is https://slsa.dev/provenance/v1, not a run")
+                );
+            }
+            answer => panic!("another statement answered {answer:?}"),
+        }
     }
 
     #[test]

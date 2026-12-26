@@ -8,6 +8,7 @@
 //! the key's `SHA256:` fingerprint, added to `refs/sluice/runs/<signer>`.
 
 use std::cell::Cell;
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -26,6 +27,8 @@ pub struct Ran {
     pub key: String,
     /// `pass` or `fail`, as sluice writes an outcome.
     pub outcome: String,
+    /// The file that the check made, `<key>.tar.gz`, by its digest.
+    pub file: Option<Digest>,
 }
 
 impl Ran {
@@ -34,7 +37,22 @@ impl Ran {
             check: check.into(),
             key: key.into(),
             outcome: outcome.into(),
+            file: None,
         }
+    }
+
+    /// A pass of `check` that made the file at `digest`.
+    pub fn made(check: &str, key: &str, digest: &Digest) -> Ran {
+        Ran {
+            file: Some(digest.clone()),
+            ..Ran::new(check, key, "pass")
+        }
+    }
+
+    /// The name of the file that the check made, and its digest in hex.
+    fn file(&self) -> Option<(String, String)> {
+        let digest = self.file.as_ref()?;
+        Some((format!("{}.tar.gz", self.key), digest.hex().into()))
     }
 }
 
@@ -62,7 +80,16 @@ struct Statement<'a> {
 #[derive(Serialize)]
 struct Subject {
     name: String,
-    digest: std::collections::BTreeMap<String, String>,
+    digest: BTreeMap<String, String>,
+}
+
+impl Subject {
+    fn new(name: String, sha256: &str) -> Subject {
+        Subject {
+            name,
+            digest: [("sha256".to_string(), sha256.to_string())].into(),
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -79,6 +106,8 @@ struct RunResult<'a> {
     check: &'a str,
     key: &'a str,
     outcome: &'a str,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    files: BTreeMap<String, String>,
 }
 
 #[derive(Serialize)]
@@ -194,6 +223,26 @@ impl Recorder {
     /// the branch moved to the last, and pushed where a remote is bound,
     /// only where `done`.
     pub fn land_entries(&self, entries: &[&str], done: bool, judged_at: &[&str]) -> Landed {
+        self.land_naming(entries, done, judged_at, &[])
+    }
+
+    /// A landing of one submission whose commit carries a
+    /// `Sluice-Signed-Result` for each of `results`; its revision.
+    pub fn land_with(&self, results: &[&str]) -> String {
+        let from = self.repo.head();
+        let entry = self.entry("feat: an entry");
+        self.land_naming(&[&entry], true, &[&from], results)
+            .commits
+            .remove(0)
+    }
+
+    fn land_naming(
+        &self,
+        entries: &[&str],
+        done: bool,
+        judged_at: &[&str],
+        results: &[&str],
+    ) -> Landed {
         let combination = self.repo.git(&[
             "commit-tree",
             "HEAD^{tree}",
@@ -205,6 +254,10 @@ impl Recorder {
         let judged: String = judged_at
             .iter()
             .map(|at| format!("\nSluice-Judged-At: {at}"))
+            .collect();
+        let results: String = results
+            .iter()
+            .map(|result| format!("\nSluice-Signed-Result: {result}"))
             .collect();
         let mut before = self.repo.head();
         let mut commits = Vec::new();
@@ -226,7 +279,7 @@ impl Recorder {
                      Sluice-Submission: {id}\n\
                      Sluice-From: unit/{id} (unit/{id})\n\
                      Sluice-Tested: {combination}\n\
-                     Sluice-Result: passed (1 run, 0 replayed){judged}"
+                     Sluice-Result: passed (1 run, 0 replayed){judged}{results}"
                 ),
             ]);
             commits.push(before.clone());
@@ -314,13 +367,28 @@ impl Recorder {
         system: &str,
         results: &[Ran],
     ) -> (String, Vec<u8>) {
+        let bytes = self.sign(signer, combination, system, results);
+        let path = format!(
+            "{combination}/{}/{}.json",
+            if system.is_empty() { "any" } else { system },
+            &Digest::of(&bytes).hex()[..16]
+        );
+        self.add(signer, &path, &bytes);
+        (path, bytes)
+    }
+
+    /// A run of `results` on `system` for `combination`, signed by `signer`
+    /// as sluice signs it and recorded nowhere: with no word of a push, as a
+    /// run signed before its push is.
+    pub fn sign(&self, signer: &str, combination: &str, system: &str, results: &[Ran]) -> Vec<u8> {
         let statement = Statement {
             statement: "https://in-toto.io/Statement/v1",
             subject: results
                 .iter()
-                .map(|r| Subject {
-                    name: format!("{}@{system}", r.check),
-                    digest: [("sha256".to_string(), r.key.clone())].into(),
+                .flat_map(|r| {
+                    let file = r.file().map(|(name, hex)| Subject::new(name, &hex));
+                    let check = Subject::new(format!("{}@{system}", r.check), &r.key);
+                    std::iter::once(check).chain(file)
                 })
                 .collect(),
             predicate_type: "https://agentplot.github.io/sluice/run/v1",
@@ -331,6 +399,7 @@ impl Recorder {
                         check: &r.check,
                         key: &r.key,
                         outcome: &r.outcome,
+                        files: r.file().into_iter().collect(),
                     })
                     .collect(),
                 claims: Claims {
@@ -358,7 +427,7 @@ impl Recorder {
             .unwrap();
         assert!(out.status.success(), "{out:?}");
         let sig = fs::read(signed.with_extension("pae.sig")).unwrap();
-        let bytes = serde_json::to_vec(&Envelope {
+        serde_json::to_vec(&Envelope {
             payload: STANDARD.encode(&payload),
             payload_type: IN_TOTO.into(),
             signatures: vec![Signature {
@@ -366,14 +435,7 @@ impl Recorder {
                 sig: STANDARD.encode(sig),
             }],
         })
-        .unwrap();
-        let path = format!(
-            "{combination}/{}/{}.json",
-            if system.is_empty() { "any" } else { system },
-            &Digest::of(&bytes).hex()[..16]
-        );
-        self.add(signer, &path, &bytes);
-        (path, bytes)
+        .unwrap()
     }
 
     /// `bytes` added at `path` to `refs/sluice/runs/<signer>` on the

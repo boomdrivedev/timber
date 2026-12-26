@@ -1,12 +1,15 @@
 //! What a landing commit says of its landing: whether a commit is one of
-//! sluice's landing commits, and the revision its `Sluice-Judged-At`
-//! trailer names as the one whose gate judged it
+//! sluice's landing commits, the revision its `Sluice-Judged-At`
+//! trailer names as the one whose gate judged it, and the signed results
+//! that its `Sluice-Signed-Result` trailers name
 //! (timber-reads-each-landing-from-its-landing-commit-alone,
-//! the-policy-is-read-from-a-landed-revision). sluice writes both
+//! the-policy-is-read-from-a-landed-revision). sluice writes the
 //! trailers and git reads them, by its own trailer rules; nothing here
 //! runs git.
 
-use timber_seams::Revision;
+use timber_seams::{Check, Digest, LandedResult, Revision};
+
+use super::files::is_sha256;
 
 /// The trailer that names the submission a landing commit landed.
 pub(super) const SUBMISSION: &str = "Sluice-Submission";
@@ -15,13 +18,23 @@ pub(super) const SUBMISSION: &str = "Sluice-Submission";
 /// its full commit id.
 pub(super) const JUDGED_AT: &str = "Sluice-Judged-At";
 
+/// The trailer that names, once for each, a signed result of a required
+/// check that makes files, as `<check>@<system> sha256:<hex>`; or, alone,
+/// [`NO_RESULT`].
+pub(super) const SIGNED_RESULT: &str = "Sluice-Signed-Result";
+
+/// The one value of [`SIGNED_RESULT`] that says that no required check
+/// makes files.
+const NO_RESULT: &str = "none";
+
 /// The fields of a commit's parts, each ended by a NUL but the last, as
 /// `git log --format` takes them: its parents, and the values of each
 /// trailer, one to a line.
 pub(super) fn format() -> String {
     format!(
         "--format=%P%x00%(trailers:key={SUBMISSION},valueonly,unfold)%x00\
-         %(trailers:key={JUDGED_AT},valueonly,unfold)"
+         %(trailers:key={JUDGED_AT},valueonly,unfold)%x00\
+         %(trailers:key={SIGNED_RESULT},valueonly,unfold)"
     )
 }
 
@@ -43,13 +56,14 @@ pub(super) fn line_format() -> String {
 }
 
 /// A commit of a branch's first-parent line, by its parents and the
-/// values its message gives each of the two trailers.
+/// values its message gives each of the three trailers.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Commit {
     pub id: String,
     pub parents: Vec<String>,
     pub submissions: Vec<String>,
     pub judged_at: Vec<String>,
+    pub signed_results: Vec<String>,
 }
 
 /// A value of `Sluice-Judged-At` as git resolved it against the commit
@@ -86,7 +100,7 @@ impl Commit {
         let mut fields = printed
             .strip_suffix('\n')
             .unwrap_or(printed)
-            .splitn(3, '\0');
+            .splitn(4, '\0');
         let mut next = || fields.next().unwrap_or_default();
         let parents = next().split_whitespace().map(str::to_string).collect();
         let mut values = || -> Vec<String> { next().lines().map(|v| v.trim().into()).collect() };
@@ -95,6 +109,7 @@ impl Commit {
             parents,
             submissions: values(),
             judged_at: values(),
+            signed_results: values(),
         }
     }
 
@@ -113,6 +128,52 @@ impl Commit {
     /// (a-landing-writes-one-commit-per-entry-naming-its-work-and-its-verdict).
     pub fn is_a_landing(&self) -> bool {
         self.parents.len() == 2 && self.submissions.iter().any(|s| !s.is_empty())
+    }
+
+    /// Whether the commit is a landing that says anything of signed results,
+    /// `none` among it: another commit's author writes its message, so its
+    /// lines count for nothing.
+    fn says_its_results(&self) -> bool {
+        self.is_a_landing() && !self.signed_results.is_empty()
+    }
+
+    /// The signed results that a landing commit names, in its order, empty
+    /// where it says that there is none; `None` where it has no line of
+    /// them, or is no landing. Or why its lines are in no form of sluice's,
+    /// naming the line: never read as a landing that names no result
+    /// (absent-refused-and-unreadable-are-three-answers).
+    pub fn results(&self) -> Option<Result<Vec<LandedResult>, String>> {
+        self.says_its_results().then(|| self.named_results())
+    }
+
+    fn named_results(&self) -> Result<Vec<LandedResult>, String> {
+        if self.signed_results == [NO_RESULT] {
+            return Ok(Vec::new());
+        }
+        let mut named: Vec<LandedResult> = Vec::new();
+        for line in &self.signed_results {
+            if line == NO_RESULT {
+                return Err(format!(
+                    "it says \"{NO_RESULT}\" beside another {SIGNED_RESULT}"
+                ));
+            }
+            let result = result_of(line).ok_or_else(|| {
+                format!(
+                    "its line \"{line}\" is not <check>@<system> sha256:<64 lowercase hex digits>"
+                )
+            })?;
+            if named
+                .iter()
+                .any(|n| (&n.check, &n.system) == (&result.check, &result.system))
+            {
+                return Err(format!(
+                    "two of its lines name {}@{}",
+                    result.check, result.system
+                ));
+            }
+            named.push(result);
+        }
+        Ok(named)
     }
 
     /// The commit read as a landing, `named` being its `Sluice-Judged-At`
@@ -150,6 +211,31 @@ impl Commit {
     }
 }
 
+/// The result that `line`, a value of [`SIGNED_RESULT`], names; none where
+/// it is in another form.
+fn result_of(line: &str) -> Option<LandedResult> {
+    let (name, digest) = line.split_once(' ')?;
+    // A check's name may hold an `@`, and a system's holds none.
+    let (check, system) = name.rsplit_once('@')?;
+    let hex = digest.strip_prefix("sha256:")?;
+    if check.is_empty() || system.is_empty() || !is_sha256(hex) {
+        return None;
+    }
+    Some(LandedResult {
+        check: Check::new(check),
+        system: system.into(),
+        digest: Digest::parse(digest).ok()?,
+    })
+}
+
+/// The newest landing of `line`, a first-parent line newest first, that
+/// says anything of signed results; none where none does.
+pub(super) fn newest_with_results(line: &[Commit]) -> Option<Revision> {
+    line.iter()
+        .find(|commit| commit.says_its_results())
+        .map(|commit| Revision::new(&commit.id))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -163,7 +249,102 @@ mod tests {
             parents: vec![BASE.into(), "e47a".into()],
             submissions: vec!["12".into()],
             judged_at: vec![],
+            signed_results: vec![],
         }
+    }
+
+    /// The landing commit `id` with `lines` as its signed results.
+    fn with(id: &str, lines: &[&str]) -> Commit {
+        Commit {
+            id: id.into(),
+            signed_results: lines.iter().map(|l| l.to_string()).collect(),
+            ..landing()
+        }
+    }
+
+    fn named(check: &str, system: &str, hex: &str) -> LandedResult {
+        LandedResult {
+            check: Check::new(check),
+            system: system.into(),
+            digest: Digest::parse(&format!("sha256:{hex}")).unwrap(),
+        }
+    }
+
+    #[test]
+    fn a_landings_lines_name_its_results_in_their_order() {
+        let (a, b) = ("a1".repeat(32), "b2".repeat(32));
+        let lines = [
+            format!("@acme/cli:build@linux-x64 sha256:{b}"),
+            format!("cli:build@darwin-arm64 sha256:{a}"),
+            format!("cli:build@linux-x64 sha256:{a}"),
+        ];
+        let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+        assert_eq!(
+            with("1a2d", &lines).results(),
+            Some(Ok(vec![
+                named("@acme/cli:build", "linux-x64", &b),
+                named("cli:build", "darwin-arm64", &a),
+                named("cli:build", "linux-x64", &a),
+            ]))
+        );
+    }
+
+    #[test]
+    fn none_alone_names_no_result_and_no_line_says_nothing() {
+        assert_eq!(with("1a2d", &["none"]).results(), Some(Ok(vec![])));
+        assert_eq!(with("1a2d", &[]).results(), None);
+    }
+
+    #[test]
+    fn a_line_in_another_form_is_unreadable_naming_it() {
+        let hex = "a1".repeat(32);
+        for line in [
+            String::new(),
+            "cli:build@linux-x64".into(),
+            "cli:build@linux-x64 sha256:".into(),
+            format!("cli:build sha256:{hex}"),
+            format!("@linux-x64 sha256:{hex}"),
+            format!("cli:build@ sha256:{hex}"),
+            format!("cli:build@linux-x64 {hex}"),
+            format!("cli:build@linux-x64 sha256:{}", &hex[1..]),
+            format!("cli:build@linux-x64 sha256:{}", hex.to_uppercase()),
+            format!("cli:build@linux-x64  sha256:{hex}"),
+            format!("cli:build@linux-x64 sha256:{hex} again"),
+        ] {
+            let why = with("1a2d", &[&line]).results().unwrap().unwrap_err();
+            assert!(why.contains(&format!("\"{line}\"")), "{line:?}: {why}");
+        }
+    }
+
+    #[test]
+    fn one_check_twice_and_none_beside_a_result_are_unreadable() {
+        let line = |digit: &str| format!("cli:build@linux-x64 sha256:{}", digit.repeat(64));
+        let twice = with("1a2d", &[&line("a"), &line("b")]).results();
+        assert!(twice.unwrap().unwrap_err().contains("cli:build@linux-x64"));
+        for lines in [["none", &line("a")], [&line("a"), "none"], ["none", "none"]] {
+            let why = with("1a2d", &lines).results().unwrap().unwrap_err();
+            assert!(why.contains("\"none\" beside another"), "{why}");
+        }
+    }
+
+    #[test]
+    fn the_newest_landing_before_that_has_a_line_is_found_whatever_it_says() {
+        let result = format!("cli:build@linux-x64 sha256:{}", "a1".repeat(32));
+        for says in ["none", result.as_str()] {
+            let line = [with("c3", &[]), with("b2", &[says]), with("a1", &[&result])];
+            assert_eq!(newest_with_results(&line), Some(Revision::new("b2")));
+        }
+        assert_eq!(newest_with_results(&[with("c3", &[])]), None);
+    }
+
+    #[test]
+    fn an_owners_commit_with_a_line_says_nothing() {
+        let owners = Commit {
+            parents: vec![BASE.into()],
+            ..with("0b1", &["none"])
+        };
+        assert_eq!(owners.results(), None);
+        assert_eq!(newest_with_results(&[with("c3", &[]), owners]), None);
     }
 
     /// The words `named` makes unreadable, each naming the commit, the
@@ -248,6 +429,7 @@ mod tests {
             parents: parents.map(str::to_string).to_vec(),
             submissions: vec![submission.into()],
             judged_at: vec![judged_at.into()],
+            signed_results: vec![],
         };
         assert_eq!(
             line,
@@ -272,6 +454,10 @@ mod tests {
             }
         );
         assert_eq!(Commit::of("1a2d", "ba5e e47a\x0012\n\x00\n"), landing());
+        assert_eq!(
+            Commit::of("1a2d", "ba5e e47a\x0012\n\x00\x00none\n\n"),
+            with("1a2d", &["none"])
+        );
         // A trailer with no value names nothing, and is there.
         assert_eq!(
             Commit::of("1a2d", "ba5e e47a\x0012\n\x00\n\n").judged_at,
