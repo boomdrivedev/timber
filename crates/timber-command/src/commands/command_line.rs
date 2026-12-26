@@ -4619,16 +4619,12 @@ fn workflow(host: &Host) -> PathBuf {
     host.repo.join(".github/workflows/timber.yml")
 }
 
-/// The workflow the core makes over `host`'s fakes for pushes of main.
-fn core_workflow(host: &Host) -> String {
-    timber_core::actions(
-        &host.fakes.seams(),
-        &timber_core::ActionsAsk {
-            branch: Branch::new("main"),
-        },
-    )
-    .unwrap()
-    .text
+/// The workflow that GitHub's profile makes over `host`'s fakes for pushes
+/// of main.
+fn made_workflow(host: &Host) -> String {
+    crate::profiles::workflow::github::workflow(&host.fakes.seams(), &Branch::new("main"))
+        .unwrap()
+        .text
 }
 
 /// One step of the repository's own, its action at a full commit.
@@ -4702,7 +4698,7 @@ fn init_actions_no_workflow_yet() {
     let (code, printed) = host.run(&["init", "actions"]);
     assert_eq!(code, 0, "{printed}");
     let written = fs::read_to_string(workflow(&host)).unwrap();
-    assert_eq!(written, core_workflow(&host));
+    assert_eq!(written, made_workflow(&host));
     for line in [
         "      name: ${{ inputs.environment && format('{0}-{1}', inputs.component || 'repository', inputs.environment) || '' }}", // boom: allow environment
         "      SECRETSPEC_PROVIDER: ${{ vars.SECRETSPEC_PROVIDER }}",
@@ -4727,7 +4723,7 @@ fn init_actions_a_head_not_landed() {
     assert_eq!(code, 0, "{printed}");
     assert_eq!(
         fs::read_to_string(workflow(&host)).unwrap(),
-        core_workflow(&host)
+        made_workflow(&host)
     );
     assert_eq!(
         host.fakes.landing.calls().len(),
@@ -4885,7 +4881,7 @@ fn init_actions_a_rewrite_after_the_policy_changes() {
             .any(|l| l == "    branches: [main, 'bolt/**']"),
         "{rewritten}"
     );
-    assert_eq!(rewritten, core_workflow(&host));
+    assert_eq!(rewritten, made_workflow(&host));
 }
 
 #[test]
@@ -5183,6 +5179,9 @@ fn released(host: &mut Host) -> FakeTarget {
     host.fakes.projection(&Ecosystem::new("file"));
     let target = host.fakes.target(&TargetProfile::new("github_release"));
     target.names_credential_in("credential");
+    let job = timber_seams::AppliedBy::Ci("github-actions".into());
+    target.fills(job.clone(), "credential", "TIMBER_GITHUB_TOKEN");
+    target.credentials_given_by(job);
     target.names_outputs("files", false);
     target.at(CONVERGED);
     host.fakes.credentials.holds(

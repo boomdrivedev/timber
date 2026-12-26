@@ -2,9 +2,10 @@
 //! on the version its channel names.
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::{
-    ChannelId, CredentialName, Digest, Given, IssueKey, OutputName, SeamResult, Source,
+    AppliedBy, ChannelId, CredentialName, Digest, Given, IssueKey, OutputName, SeamResult, Source,
     TargetProfile, Version,
 };
 
@@ -183,6 +184,23 @@ pub trait Target {
     /// unreadable naming the key, as desired is
     /// (timber-keeps-no-credential).
     fn credentials(&self, installation: &Installation) -> SeamResult<Vec<CredentialName>>;
+
+    /// The settings that the target is handed for an installation whose
+    /// table holds `written` and which `runs` runs, none where nothing does:
+    /// `written`, and what the target fills in where its table leaves it out,
+    /// such as the name of the credential that `runs` gives. It changes
+    /// nothing that is written, says nothing of a setting that it cannot
+    /// read, and answers from its own code alone, as
+    /// [`run_gives_credentials`](Target::run_gives_credentials) does. The core
+    /// asks it before anything else and passes the answer on unread, to the
+    /// target alone: what is signed, recorded or shown is as written.
+    fn settings_handed(&self, written: &Value, runs: Option<&AppliedBy>) -> SeamResult<Value>;
+
+    /// Whether `runs`, what runs an installation, gives the credentials
+    /// that the target answers for it, so that none is a key of its place.
+    /// The target answers it from its own code alone, runs nothing and
+    /// opens no credential.
+    fn run_gives_credentials(&self, runs: &AppliedBy) -> SeamResult<bool>;
 
     /// Each setting of `installation` whose value names an output or a
     /// list of outputs, a list that names none among them, in order by

@@ -1118,6 +1118,19 @@ fn the_policy_command_binds_no_store_and_no_signer_whatever_the_file_names() {
     assert_eq!(files(host.dir.path()), before, "binding policy made a file");
 }
 
+// Requirement: The binding gives the core the words about its CI service
+
+#[test]
+fn an_apply_and_an_init_are_given_githubs_words() {
+    let host = Host::new();
+    let layout = host.dir.path().join("layout");
+    profiles::store::layout::Layout::create(&layout).unwrap();
+    for command in [For::Apply, For::Init] {
+        let binding = bound(&host, &layout, false, command).unwrap();
+        assert_eq!(binding.seams.ci, profiles::workflow::github::WORDS);
+    }
+}
+
 // Requirement: Init actions is bound to the landing, the policy and the
 // targets alone
 

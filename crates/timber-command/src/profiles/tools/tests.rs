@@ -10,7 +10,7 @@ use std::time::Duration;
 use serde_json::json;
 use timber_fakes::{FakeStore, OneStore};
 use timber_seams::{
-    Artifact, ArtifactMeta, Before, ChannelName, ComponentName, CredentialName, Deploy,
+    AppliedBy, Artifact, ArtifactMeta, Before, ChannelName, ComponentName, CredentialName, Deploy,
     DeployState, Digest, Ecosystem, EcosystemName, Ended, Failure, Fingerprint, Given, IndexMeta,
     InstallationAddress, InstallationId, InstallationName, IntegrationName, IssueKey, Manifest,
     RepositoryName, Seam, SeamError, SeamResult, Secret, Source, Step, Store, Stores,
@@ -18,7 +18,7 @@ use timber_seams::{
 };
 
 use super::tries::{tries, Clock, Limits};
-use super::{run_address, Bound, Tellers, Within};
+use super::{run_address, run_gives_credential, Bound, Tellers, Within};
 use crate::credentials::file::stand_in::held;
 use crate::profiles::jira::Client;
 use crate::profiles::run::stand_in::{at_terminal, StandIn};
@@ -842,12 +842,6 @@ fn bound_github_is_told_by_timbers_code_unless_the_repository_defines_it() {
     let (tools, ..) = tellers(&store);
     let gh = StandIn::new("gh", |_| Ok(Ran::exited(0, r#"{"id":1}"#, "")));
     let own = StandIn::quiet("announce");
-    let github = |definition| ToolTold {
-        integration: IntegrationName::new("github"),
-        adapter: TargetProfile::new("github"),
-        definition,
-        ..tracker(json!(null))
-    };
     let told = |tool: &ToolTold| {
         let mut telling = tools.open(tool, &deploy(&store), &|| Ok(key())).unwrap();
         telling.tell(&DeployState::Started).unwrap();
@@ -870,4 +864,77 @@ fn bound_maker_tells_no_adapter_that_nothing_defines() {
     };
     let opened = tools.open(&tool, &deploy(&store), &|| Ok(Given::none()));
     assert_eq!(opened.err().unwrap(), "timber tells no tracker of a deploy");
+}
+
+// Requirement: A told tool says what credential the run of a deploy gives it
+
+/// An integration `github` whose table names no credential, with `definition` as the
+/// repository's own.
+fn github(definition: Option<serde_json::Value>) -> ToolTold {
+    ToolTold {
+        integration: IntegrationName::new("github"),
+        adapter: TargetProfile::new("github"),
+        definition,
+        ..tracker(json!(null))
+    }
+}
+
+/// timber's own `github` is given the job's token by GitHub Actions alone,
+/// timber's own `jira` nothing, and a program of the repository's own nothing,
+/// whatever its name.
+#[test]
+fn run_gives_githubs_own_telling_the_jobs_token_and_no_other() {
+    let job = AppliedBy::Ci("github-actions".into());
+    let own = github(None);
+    assert_eq!(
+        run_gives_credential(&own, Some(&job)),
+        Ok(CredentialName::of("TIMBER_GITHUB_TOKEN").ok())
+    );
+    for runs in [
+        None,
+        Some(AppliedBy::Kind("github-actions".into())),
+        Some(AppliedBy::Ci("builds".into())),
+    ] {
+        assert_eq!(
+            run_gives_credential(&own, runs.as_ref()),
+            Ok(None),
+            "{runs:?}"
+        );
+    }
+    let jira = ToolTold {
+        adapter: TargetProfile::new("jira"),
+        ..github(None)
+    };
+    let programs = github(Some(json!({ "program": ["announce"] })));
+    for tool in [jira, programs] {
+        assert_eq!(
+            run_gives_credential(&tool, Some(&job)),
+            Ok(None),
+            "{tool:?}"
+        );
+    }
+}
+
+/// A tool that nothing defines is refused as the policy that names it is,
+/// whatever runs the deploy, and never told that its run gives none.
+#[test]
+fn run_gives_no_answer_of_a_tool_that_nothing_defines() {
+    let tool = ToolTold {
+        definition: None,
+        ..tracker(json!(null))
+    };
+    for runs in [None, Some(AppliedBy::Ci("github-actions".into()))] {
+        let Err(SeamError::Unreadable(not)) = run_gives_credential(&tool, runs.as_ref()) else {
+            panic!("it was answered")
+        };
+        assert_eq!(not.what, ".config/timber.toml");
+        assert_eq!(
+            not.said.as_deref(),
+            Some(
+                "[integrations.tracker] names the adapter tracker, which neither \
+                 .config/timber.toml defines, as [adapters.tracker], nor timber gives: timber \
+                 gives github, jira"
+            )
+        );
+    }
 }

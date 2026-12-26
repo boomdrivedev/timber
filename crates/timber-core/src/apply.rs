@@ -84,7 +84,7 @@ use timber_seams::{
 };
 use timber_verify::checking::Versions;
 
-use crate::actions::{settings_of, takes_the_job_token};
+use crate::actions::given_by_its_run;
 use crate::check::{self, promotion_of, Chained, Subject};
 use crate::counted::{self, Waits};
 use crate::issues;
@@ -315,6 +315,7 @@ fn applying(
             component: ask.component.as_ref(),
             installation: &ask.installation,
         }),
+        &seams.ci,
     )
     .map_err(|refused| first_of(refused, &head))?;
 
@@ -328,6 +329,7 @@ fn applying(
     let ReadInstallation {
         declared: declared_installation,
         target: found,
+        handed,
     } = read
         .installations
         .into_iter()
@@ -345,17 +347,13 @@ fn applying(
             )
         })?;
     let applied_by = declared_installation.applied_by;
-    let (Some(table), Some(found)) = (declared_installation.target, found) else {
+    let (Some(table), Some(found), Some(installation)) =
+        (declared_installation.target, found, handed)
+    else {
         unreachable!("the reading answers the installation asked for with its target or refuses it")
     };
     let target = found.target();
     let address = declared_installation.address;
-    let installation = Installation {
-        name: declared_installation.name,
-        channel: declared_installation.channel,
-        waits: declared_installation.waits,
-        settings: settings_of(&table, applied_by.as_ref()),
-    };
 
     // 3: the chain's head, the target asked nothing where there is
     // none.
@@ -648,8 +646,9 @@ fn converge(
     // 7: the credentials the target names for the installation, each read
     // once, before the target's tool starts; where one is not read, nothing
     // after is asked
-    // (an-apply-that-cannot-read-its-credential-changes-nothing). A GitHub
-    // release's in a job is the job's own token
+    // (an-apply-that-cannot-read-its-credential-changes-nothing). Those
+    // that the target says its run gives, as a release's in a job, are the
+    // job's own token
     // (a-github-release-target-runs-gh-with-a-token-read-at-use). Any other
     // is a key, read from the installation's own place once its address,
     // which the policy gives at the landed head and at no other revision, is
@@ -659,11 +658,14 @@ fn converge(
     let names = target.credentials(installation).map_err(at(Step::Keys))?;
     let given = if names.is_empty() {
         Ok(Given::none())
-    } else if takes_the_job_token(table, judged.applied_by) {
-        seams.credentials.job_token(installation, &names)
     } else {
-        place::checked(seams, judged.secrets, installation, judged.applied_by)
-            .and_then(|place| seams.credentials.read(installation, &place, &names))
+        given_by_its_run(*target, &names, judged.applied_by).and_then(|given| {
+            if given {
+                return seams.credentials.job_token(installation, &names);
+            }
+            let place = place::checked(seams, judged.secrets, installation, judged.applied_by)?;
+            seams.credentials.read(installation, &place, &names)
+        })
     }
     .map_err(at(Step::Keys))?;
 

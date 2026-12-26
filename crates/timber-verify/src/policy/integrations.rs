@@ -209,6 +209,15 @@ fn given() -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The words that refuse `adapter`, the one that the integration of `table`
+/// names, which neither the policy defines nor timber gives.
+pub fn no_such_adapter(table: &str, adapter: &str) -> String {
+    format!(
+        "{table} names the adapter {adapter}, which neither {POLICY_FILE} defines, as [adapters.{adapter}], nor timber gives: timber gives {}",
+        given().join(", "),
+    )
+}
+
 /// What the definition of the adapter `name` gives an integration, one of
 /// timber's where `own`. One with neither `release` nor `tells` is a
 /// target's, which its target reads, and gives nothing here. Any other holds
@@ -489,14 +498,9 @@ impl<'a> Integration<'a> {
         &self,
         adapters: &'d BTreeMap<String, Definition>,
     ) -> Result<&'d Definition, String> {
-        adapters.get(self.adapter).ok_or_else(|| {
-            format!(
-                "{} names the adapter {adapter}, which neither {POLICY_FILE} defines, as [adapters.{adapter}], nor timber gives: timber gives {}",
-                self.table,
-                given().join(", "),
-                adapter = self.adapter,
-            )
-        })
+        adapters
+            .get(self.adapter)
+            .ok_or_else(|| no_such_adapter(&self.table, self.adapter))
     }
 
     /// The settings that the integration's table gives its releases: each

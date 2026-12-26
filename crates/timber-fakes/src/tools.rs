@@ -8,8 +8,8 @@ use std::collections::BTreeMap;
 
 use serde_json::json;
 use timber_seams::{
-    CredentialName, Deploy, DeployState, Given, IntegrationName, Seam, SeamError, Secret, Telling,
-    ToolTold, Tools, Untold,
+    AppliedBy, CredentialName, Deploy, DeployState, Given, IntegrationName, Seam, SeamError,
+    SeamResult, Secret, Source, Telling, ToolTold, Tools, Untold,
 };
 
 use crate::Fake;
@@ -33,6 +33,8 @@ pub struct ToolsState {
     handed: BTreeMap<IntegrationName, BTreeMap<CredentialName, Secret>>,
     untold: Vec<Untold>,
     before_unread: Vec<Untold>,
+    gives: Vec<(IntegrationName, AppliedBy, CredentialName)>,
+    unknown: BTreeMap<IntegrationName, String>,
 }
 
 /// The tools in memory.
@@ -55,6 +57,22 @@ impl FakeTools {
         self.state()
             .takes_nothing
             .insert(IntegrationName::new(integration), words.into());
+    }
+
+    /// From now `runs`, where it runs a deploy, gives the credential `name` to
+    /// tell `integration`'s tool; nothing does where a test names none.
+    pub fn credential_given_by(&self, integration: &str, runs: AppliedBy, name: &str) {
+        let name = CredentialName::of(name).expect("a test names a credential's name");
+        self.state()
+            .gives
+            .push((IntegrationName::new(integration), runs, name));
+    }
+
+    /// From now nothing defines `integration`'s adapter, in the words `why`.
+    pub fn knows_no(&self, integration: &str, why: &str) {
+        self.state()
+            .unknown
+            .insert(IntegrationName::new(integration), why.into());
     }
 
     /// From now `integration`'s tool is told of no deploy, for `why`.
@@ -112,6 +130,29 @@ fn words(not: SeamError) -> String {
 }
 
 impl Tools for FakeTools {
+    /// The credential that a test said `runs` gives, unreadable where it said
+    /// that nothing defines the tool. It is no call of [`Fake::calls`], since
+    /// it tells nobody anything.
+    fn run_gives_credential(
+        &self,
+        tool: &ToolTold,
+        runs: Option<&AppliedBy>,
+    ) -> SeamResult<Option<CredentialName>> {
+        let state = self.state();
+        if let Some(why) = state.unknown.get(&tool.integration) {
+            let source = Source::new(Seam::Host, "fake");
+            return Err(SeamError::unreadable(
+                &source,
+                "the policy",
+                Some(why.clone()),
+            ));
+        }
+        let of = |(integration, by, _): &&(IntegrationName, AppliedBy, CredentialName)| {
+            *integration == tool.integration && Some(by) == runs
+        };
+        Ok(state.gives.iter().find(of).map(|(_, _, name)| name.clone()))
+    }
+
     fn open(
         &self,
         tool: &ToolTold,
@@ -202,7 +243,7 @@ impl Telling for FakeTelling {
 #[cfg(test)]
 mod tests {
     use timber_seams::{
-        ChannelName, Digest, Fingerprint, InstallationId, InstallationName, Source, TargetProfile,
+        ChannelName, Digest, Fingerprint, InstallationId, InstallationName, TargetProfile,
         Verified, Version,
     };
 
@@ -321,6 +362,25 @@ mod tests {
         tools.before_unread(&unread);
         assert_eq!(tools.befores_unread(), [unread]);
         assert!(tools.untold_lines().is_empty());
+    }
+
+    #[test]
+    fn the_fake_tools_give_the_credential_that_a_test_sets_and_no_other() {
+        let tools = FakeTools::new();
+        let builds = AppliedBy::Ci("builds".into());
+        let host = AppliedBy::Kind("builds".into());
+        tools.credential_given_by("tracker", builds.clone(), "BUILDS_TOKEN");
+        let gives = |runs| tools.run_gives_credential(&tracker(), runs);
+        assert_eq!(
+            gives(Some(&builds)),
+            Ok(CredentialName::of("BUILDS_TOKEN").ok())
+        );
+        assert_eq!(gives(Some(&host)), Ok(None));
+        assert_eq!(gives(None), Ok(None));
+        tools.knows_no("tracker", "nothing defines tracker");
+        let not = gives(Some(&builds)).unwrap_err();
+        assert!(not.to_string().contains("nothing defines tracker"));
+        assert!(tools.calls().is_empty());
     }
 
     /// The calls of two fakes sort into the order in which they were asked.

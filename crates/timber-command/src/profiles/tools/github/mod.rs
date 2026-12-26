@@ -15,10 +15,14 @@ mod tests;
 
 use std::time::Duration;
 
-use timber_seams::{Deploy, DeployState, Given, InstallationAddress, REPOSITORY_COMPONENT};
+use timber_seams::{
+    AppliedBy, CredentialName, Deploy, DeployState, Given, InstallationAddress,
+    REPOSITORY_COMPONENT,
+};
 
 use super::{key_of, said, Bound, Told};
 use crate::credentials::sign_in::trimmed;
+use crate::profiles::workflow::{self, github::JOB_TOKEN};
 use address::anyone_can_open;
 use gh::{Backend, Gh, Left, New, Payload, Record, Status};
 
@@ -27,6 +31,13 @@ pub use gh::DEFINITION;
 /// The adapter that this code tells, where the repository defines none of
 /// its name.
 pub(super) const NAME: &str = "github";
+
+/// The job's own token, where GitHub Actions runs the deploy; none elsewhere,
+/// where a token is a key as any other.
+pub(super) fn run_gives(runs: Option<&AppliedBy>) -> Option<CredentialName> {
+    let token = || CredentialName::of(JOB_TOKEN).expect("the token's name is a credential's");
+    workflow::github::runs(runs).then(token)
+}
 
 /// How many characters GitHub takes in a status's description.
 const DESCRIPTION: usize = 140;

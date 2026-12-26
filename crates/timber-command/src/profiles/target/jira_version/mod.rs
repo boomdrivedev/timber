@@ -50,9 +50,9 @@ mod tests;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
-use serde_json::json;
+use serde_json::{json, Value};
 use timber_seams::{
-    utc, CredentialName, Digest, Given, Head, Installation, IssueKey, OutputSetting,
+    utc, AppliedBy, CredentialName, Digest, Given, Head, Installation, IssueKey, OutputSetting,
     RepositoryName, Running, Seam, SeamError, SeamResult, Source, Target, Verified, Why,
 };
 
@@ -273,6 +273,16 @@ impl Target for JiraVersion {
     fn credentials(&self, installation: &Installation) -> SeamResult<Vec<CredentialName>> {
         let table = Table::read(installation, &self.source)?;
         Ok(vec![table.credential])
+    }
+
+    /// As written: the target fills in nothing.
+    fn settings_handed(&self, written: &Value, _runs: Option<&AppliedBy>) -> SeamResult<Value> {
+        Ok(written.clone())
+    }
+
+    /// No: nothing that runs an installation gives its credentials.
+    fn run_gives_credentials(&self, _runs: &AppliedBy) -> SeamResult<bool> {
+        Ok(false)
     }
 
     /// No setting names an output: Jira is sent no file of a version.

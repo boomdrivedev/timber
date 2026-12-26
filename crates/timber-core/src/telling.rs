@@ -10,7 +10,6 @@ use timber_seams::{
     Seams, Secrets, Step, Telling, ToolTold, Untold,
 };
 
-use crate::actions::job_token_of;
 use crate::place;
 
 /// The tools told of one deploy.
@@ -146,9 +145,9 @@ impl<'a> Told<'a> {
         open
     }
 
-    /// The key that tells `tool`, none where it takes none: the job's own
-    /// token where that tells it ([`job_token_of`]), and otherwise the one
-    /// that its table names, from the installation's place. A reading of its
+    /// The key that tells `tool`, none where it takes none: the one that what
+    /// runs the deploy gives, as the binding says of the tool, and otherwise
+    /// the one that its table names, from the installation's place. A reading of its
     /// own, so it is no key of the deploy: no target is handed it, and no
     /// report names it. What lacks is the answer, naming the key.
     fn key(&self, tool: &ToolTold) -> Result<Given, String> {
@@ -156,7 +155,9 @@ impl<'a> Told<'a> {
             return Ok(Given::none());
         }
         let credentials = &self.seams.credentials;
-        if let Some(token) = job_token_of(tool, self.applied_by) {
+        let tools = &self.seams.tools;
+        let given = tools.run_gives_credential(tool, self.applied_by);
+        if let Some(token) = given.map_err(|not| not.to_string())? {
             let given = credentials.job_token(&self.installation, &[token]);
             return given.map_err(|not| not.to_string());
         }

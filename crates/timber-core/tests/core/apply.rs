@@ -357,11 +357,16 @@ fn signed(world: &World) -> Vec<Value> {
 
 /// What the fake target was asked of what it runs, or to apply, in order:
 /// every operation but the credentials its settings name, by which the
-/// reading of the policy judges those settings, and which of them name
-/// outputs.
+/// reading of the policy judges those settings, whether what runs an
+/// installation gives them, and which settings name outputs.
 fn asked(target: &FakeTarget) -> Vec<Call<TargetOp>> {
     let mut calls = target.calls();
-    calls.retain(|c| !matches!(c.op, TargetOp::Credentials | TargetOp::Outputs));
+    calls.retain(|c| {
+        !matches!(
+            c.op,
+            TargetOp::Credentials | TargetOp::RunGivesCredentials | TargetOp::Outputs
+        )
+    });
     calls
 }
 
@@ -417,6 +422,18 @@ impl Target for ReadsItself {
         Ok(vec![])
     }
 
+    fn settings_handed(
+        &self,
+        written: &serde_json::Value,
+        runs: Option<&AppliedBy>,
+    ) -> SeamResult<serde_json::Value> {
+        self.inner.settings_handed(written, runs)
+    }
+
+    fn run_gives_credentials(&self, runs: &AppliedBy) -> SeamResult<bool> {
+        self.inner.run_gives_credentials(runs)
+    }
+
     fn outputs(&self, installation: &Installation) -> SeamResult<Vec<OutputSetting>> {
         Target::outputs(&self.inner, installation)
     }
@@ -455,6 +472,18 @@ impl Target for ReportsOther {
 
     fn credentials(&self, _installation: &Installation) -> SeamResult<Vec<CredentialName>> {
         Ok(vec![])
+    }
+
+    fn settings_handed(
+        &self,
+        written: &serde_json::Value,
+        runs: Option<&AppliedBy>,
+    ) -> SeamResult<serde_json::Value> {
+        self.inner.settings_handed(written, runs)
+    }
+
+    fn run_gives_credentials(&self, runs: &AppliedBy) -> SeamResult<bool> {
+        self.inner.run_gives_credentials(runs)
     }
 
     fn outputs(&self, installation: &Installation) -> SeamResult<Vec<OutputSetting>> {
@@ -935,6 +964,18 @@ impl Target for PolicyLost {
 
     fn credentials(&self, _installation: &Installation) -> SeamResult<Vec<CredentialName>> {
         Ok(vec![])
+    }
+
+    fn settings_handed(
+        &self,
+        written: &serde_json::Value,
+        runs: Option<&AppliedBy>,
+    ) -> SeamResult<serde_json::Value> {
+        self.inner.settings_handed(written, runs)
+    }
+
+    fn run_gives_credentials(&self, runs: &AppliedBy) -> SeamResult<bool> {
+        self.inner.run_gives_credentials(runs)
     }
 
     fn outputs(&self, installation: &Installation) -> SeamResult<Vec<OutputSetting>> {
@@ -2031,7 +2072,7 @@ fn the_drive_store_is_let_go_while_the_target_applies_and_the_report_recorded_af
 /// The address of the installation's place, held to the one kept where the
 /// apply runs, after desired answered the head and before current.
 mod place {
-    use timber_fakes::{Fake, KeptOp, PolicyOp};
+    use timber_fakes::{Fake, KeptOp, PolicyOp, CI_WORDS};
     use timber_seams::Place;
 
     use super::*;
@@ -2040,7 +2081,8 @@ mod place {
     const OLD: &str = "vault://a.acme.dev/lib-cache";
 
     /// `cache` on a target of `profile`, run by `applied_by`, whose target
-    /// names `keys`, and a policy that names no store.
+    /// names `keys`, and a policy that names no store. `github-actions`
+    /// gives the credentials of the target `github_release` alone.
     fn with_no_store(profile: &str, applied_by: Option<AppliedBy>, keys: &[&str]) -> Applying {
         let mut it = applying();
         let declared = DeclaredInstallation {
@@ -2058,6 +2100,10 @@ mod place {
             },
         );
         it.target.at(CONVERGED);
+        if profile == "github_release" {
+            it.target
+                .credentials_given_by(AppliedBy::Ci("github-actions".into()));
+        }
         credentialed(&it.world, &it.target, keys, keys);
         it
     }
@@ -2072,6 +2118,11 @@ mod place {
 
     fn by_github() -> Option<AppliedBy> {
         Some(AppliedBy::Ci("github-actions".into()))
+    }
+
+    /// Run by the CI service whose words the fakes give.
+    fn by_builds() -> Option<AppliedBy> {
+        Some(AppliedBy::Ci(CI_WORDS.service.into()))
     }
 
     fn by_a_kind() -> Option<AppliedBy> {
@@ -2107,11 +2158,14 @@ mod place {
         answer
     }
 
+    /// The words of a refusal, which name GitHub nowhere.
     fn said(answer: SeamError) -> String {
         match answer {
             SeamError::Refused(r) => {
                 assert_eq!(r.why, Why::Said);
-                r.said.expect("the words")
+                let said = r.said.expect("the words");
+                assert!(!said.contains("GitHub"), "{said}");
+                said
             }
             other => panic!("answered {other:?}, not a refusal"),
         }
@@ -2138,10 +2192,10 @@ mod place {
 
     #[test]
     fn another_address_is_refused_naming_both_and_the_setup() {
-        let it = on("fake", by_github(), &["CACHIX"]);
+        let it = on("fake", by_builds(), &["CACHIX"]);
         it.world.fakes.kept.keep("lib/cache", OLD);
         let said = said(stopped(&it));
-        for named in ["lib/cache", ADDRESS, OLD, "timber init", "GitHub"] {
+        for named in ["lib/cache", ADDRESS, OLD, "timber init", CI_WORDS.setup_on] {
             assert!(said.contains(named), "{said} does not name {named}");
         }
     }
@@ -2161,10 +2215,35 @@ mod place {
                 "{on_a_host} does not name {named}"
             );
         }
-        let it = on("fake", by_github(), &["CACHIX"]);
+        let it = on("fake", by_builds(), &["CACHIX"]);
         let in_a_job = said(stopped(&it));
-        assert!(in_a_job.contains("GitHub keeps none"), "{in_a_job}");
-        assert!(in_a_job.contains("signed in to GitHub"), "{in_a_job}");
+        assert!(in_a_job.contains(CI_WORDS.keeps_none), "{in_a_job}");
+        assert!(in_a_job.contains(CI_WORDS.setup_on), "{in_a_job}");
+    }
+
+    // Requirement: A CI service's words are said of what it runs alone
+
+    #[test]
+    fn another_ci_service_is_refused_in_a_hosts_words() {
+        let other = || Some(AppliedBy::Ci("other".into()));
+        let no_store = said(unapplied(&with_no_store("fake", other(), &["CACHIX"])));
+        assert!(
+            no_store.ends_with("run timber init on the machine that applies it"),
+            "{no_store}"
+        );
+        let none_kept = said(stopped(&on("fake", other(), &["CACHIX"])));
+        for named in [
+            "this machine keeps none for it",
+            "timber init on this machine",
+        ] {
+            assert!(
+                none_kept.contains(named),
+                "{none_kept} does not name {named}"
+            );
+        }
+        for said in [no_store, none_kept] {
+            assert!(!said.to_lowercase().contains("builds"), "{said}");
+        }
     }
 
     #[test]
@@ -2227,7 +2306,12 @@ mod place {
 
     #[test]
     fn a_policy_that_names_no_store_is_refused_naming_the_table_and_the_setup() {
-        for applied_by in [by_a_kind(), by_github(), None] {
+        let on_a_host = "the machine that applies it";
+        for (applied_by, setup_on) in [
+            (by_a_kind(), on_a_host),
+            (by_builds(), CI_WORDS.setup_on),
+            (None, on_a_host),
+        ] {
             let it = with_no_store("fake", applied_by, &["CACHIX"]);
             let [records, stored, signs] = asked_elsewhere(&it.world);
             applied(&it.world).expect_err("it was applied");
@@ -2238,7 +2322,14 @@ mod place {
             );
             let said = said(unapplied(&it));
             assert!(!ops(&it.target).contains(&TargetOp::Desired));
-            for named in ["lib/cache", "[secrets]", "store", "sign_in", "timber init"] {
+            for named in [
+                "lib/cache",
+                "[secrets]",
+                "store",
+                "sign_in",
+                "timber init",
+                setup_on,
+            ] {
                 assert!(said.contains(named), "{said} does not name {named}");
             }
             assert_eq!(asked(&it.world.fakes.kept, KeptOp::Address), 0);
@@ -2761,6 +2852,8 @@ fn release_with_no_credential(by: AppliedBy, held: &[&str]) -> Applying {
     it.target.at(CONVERGED);
     credentialed(&it.world, &it.target, &[], held);
     it.target.names_credential_in("credential");
+    it.target.fills(github_actions(), "credential", TOKEN);
+    it.target.credentials_given_by(github_actions());
     it
 }
 
@@ -2773,7 +2866,14 @@ fn github_actions() -> AppliedBy {
 #[test]
 fn release_token_is_the_jobs_where_the_table_names_none() {
     let it = release_with_no_credential(github_actions(), &[TOKEN]);
-    assert!(applied(&it.world).unwrap().applied);
+    let answer = applied(&it.world).unwrap();
+    assert!(answer.applied);
+    assert!(!format!("{answer:?}").contains(TOKEN), "{answer:?}");
+    let written = json!({ "files": ["lib-pack"] });
+    assert_eq!(
+        it.target.asked_settings(),
+        [(written, Some(github_actions()))]
+    );
     let handed: Vec<String> = it.target.handed().keys().map(ToString::to_string).collect();
     assert_eq!(handed, [TOKEN]);
     let reads = it.world.fakes.credentials.reads();
@@ -2781,6 +2881,7 @@ fn release_token_is_the_jobs_where_the_table_names_none() {
     assert_eq!(reads[0].place, None);
     let body = &signed(&it.world)[0]["body"];
     assert!(body.get("credentials").is_none(), "{body}");
+    assert!(!body.to_string().contains(TOKEN), "{body}");
 }
 
 /// By hand no job holds it: refused naming it, and nothing is applied.
@@ -2866,6 +2967,18 @@ impl Target for JudgedPolicyLost {
 
     fn credentials(&self, installation: &Installation) -> SeamResult<Vec<CredentialName>> {
         Target::credentials(&self.inner, installation)
+    }
+
+    fn settings_handed(
+        &self,
+        written: &serde_json::Value,
+        runs: Option<&AppliedBy>,
+    ) -> SeamResult<serde_json::Value> {
+        self.inner.settings_handed(written, runs)
+    }
+
+    fn run_gives_credentials(&self, runs: &AppliedBy) -> SeamResult<bool> {
+        self.inner.run_gives_credentials(runs)
     }
 
     fn outputs(&self, installation: &Installation) -> SeamResult<Vec<OutputSetting>> {
@@ -3717,6 +3830,13 @@ fn tells_with_the_drive_store_let_go() {
     }
     struct Telling<'a>(Box<dyn timber_seams::Telling + 'a>, &'a Told);
     impl timber_seams::Tools for Told {
+        fn run_gives_credential(
+            &self,
+            tool: &ToolTold,
+            runs: Option<&AppliedBy>,
+        ) -> SeamResult<Option<CredentialName>> {
+            self.inner.run_gives_credential(tool, runs)
+        }
         fn open(
             &self,
             tool: &ToolTold,
@@ -3890,6 +4010,10 @@ fn tells_key_that_was_not_read_and_deploys() {
 /// timber's own `github` told of a deploy that `applied_by` runs.
 fn told_by_github(applied_by: AppliedBy, definition: Option<Value>) -> Applying {
     let it = applying();
+    if definition.is_none() {
+        let tools = &it.world.fakes.tools;
+        tools.credential_given_by("tracker", github_actions(), TOKEN);
+    }
     let github = ToolTold {
         adapter: TargetProfile::new("github"),
         definition,
