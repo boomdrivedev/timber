@@ -264,15 +264,8 @@ fn a_move_carries_the_entries_of_a_pushed_folder() {
         want.push((cache_name_at(&build, &digest), digest));
     }
 
-    let answer = publish_of(&world);
-
-    assert!(
-        matches!(lib(&answer), Ok(Published::Version { .. })),
-        "{answer:?}"
-    );
-    let carried: Vec<(Name, MovedEntry)> = answer
-        .moved
-        .unwrap()
+    let carried = moved(&world.fakes.seams(), &store()).unwrap().unwrap();
+    let carried: Vec<(Name, MovedEntry)> = carried
         .entries
         .into_iter()
         .map(|(entry, became)| (cache_name(&entry), became))
@@ -283,12 +276,15 @@ fn a_move_carries_the_entries_of_a_pushed_folder() {
         .collect();
     assert_eq!(carried, want);
 
-    // The move read again: the bound store has each file, so the store left
-    // is not asked.
-    recorded_in(&world, &first());
+    // The publish reads the move again: the bound store has each file, so
+    // the store left is not asked.
     let since = left.calls().len();
-    let again = moved(&world.fakes.seams(), &store()).unwrap().unwrap();
-    assert_eq!(again.counts(), (0, 2));
+    let answer = publish_of(&world);
+    assert!(
+        matches!(lib(&answer), Ok(Published::Version { .. })),
+        "{answer:?}"
+    );
+    assert_eq!(answer.moved.unwrap().counts(), (0, 2));
     assert_eq!(left.calls().len(), since, "{FIRST} was asked again");
 }
 
