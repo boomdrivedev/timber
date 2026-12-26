@@ -7,7 +7,7 @@
 // The Rust that `weir schema gen "$TIMBER_PUBLISHED_SCHEMAS/stores/timber"
 // --rust crates/timber-verify/src/events` writes, which the check of a
 // drive's export holds so that it reads each event by the definition the
-// store writes it with. command:schema-generated checks it byte for byte.
+// store writes it with. A test below checks it byte for byte.
 pub use timber_verify::events;
 pub mod alone;
 pub mod client;
@@ -48,14 +48,13 @@ mod events_spoken {
     }
 }
 
-/// The check of `command:schema-generated`, the example's own file.
+/// The check of the generated events.
 #[cfg(test)]
 #[path = "../../../../examples/schema-generated/check.rs"]
 mod check;
 
 /// The generated events are what weir's generator writes from the schema,
-/// decided by the one check `command:schema-generated` runs in the gate, which
-/// this test takes from the example's own file
+/// byte for byte
 /// (each-stores-events-have-one-schema-and-one-generator).
 #[cfg(test)]
 mod events_generated {

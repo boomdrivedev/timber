@@ -107,8 +107,9 @@ it (`whatever-installs-timber-writes-timber-version-beside-its-binary`).
 package with `nix build .#default` and fail unless the binary's
 `timber --version` names the tree id that git gives the commit built. It
 SHALL read no version of the package
-(`a-build-names-its-revision-and-takes-nothing-from-outside-its-tree`). Main's gate SHALL
-require it, on deneb.
+(`a-build-names-its-revision-and-takes-nothing-from-outside-its-tree`). No gate SHALL
+require it: it runs by hand, on a host with Nix
+(`nix-users-take-each-tool-from-the-boomdrive-flake`).
 
 #### Scenario: The build task
 

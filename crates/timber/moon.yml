@@ -3,14 +3,15 @@ $schema: 'https://moonrepo.dev/schemas/project.json'
 language: 'rust'
 dependsOn: [seams, verify, core, command]
 
-# Each task but `test` that builds the binary builds it in a target folder of
-# its own (root:targets): cargo writes it again at each build, and a gate runs
-# its tasks at once in one checkout.
+# Each release build, and each task run by hand that builds the binary, builds
+# it in a target folder of its own, so it writes no binary that `test` starts.
+# The folder is relative to where the task runs, since an absolute one puts the
+# checkout's path in the task's key, and then no other checkout reuses its pass.
 
 tasks:
   lint:
     command: 'cargo clippy -p timber --all-targets --all-features -- -D warnings'
-    inputs: ['/crates/timber/**/*', '!/crates/timber/dist/**/*', '/crates/timber-command/**/*', '/crates/timber-seams/**/*', '/crates/timber-verify/**/*', '/crates/timber-core/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    inputs: ['/crates/timber/**/*', '!/crates/timber/dist/**/*', 'project://^?group=sources', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   test-files:
@@ -29,7 +30,7 @@ tasks:
       - '/Cargo.toml'
       - '/Cargo.lock'
       - '/rust-toolchain.toml'
-    env: {CARGO_TARGET_DIR: '$workspaceRoot/target/policy'}
+    env: {CARGO_TARGET_DIR: 'target/policy'}
     tags: [check-timber]
     options: {runFromWorkspaceRoot: true}
   # The release's archives. Each refuses a host of another system. Their
@@ -41,19 +42,19 @@ tasks:
     inputs: ['/crates/**/*', '!/crates/timber/dist/**/*', '/schema/**/*', '/Cargo.toml', '/Cargo.lock', '/rust-toolchain.toml', '/.prototools', '/devenv.nix', '/devenv.lock', '/plugins/**/*', '/.claude-plugin/**/*', '/flake.nix', '/flake.lock', '/nix/**/*']
     outputs: ['dist/timber-x86_64-linux.tar.gz']
     tags: [check-binary]
-    env: {CARGO_TARGET_DIR: '$workspaceRoot/target/dist-x86_64-linux'}
+    env: {CARGO_TARGET_DIR: 'target/dist-x86_64-linux'}
     options: {runFromWorkspaceRoot: true}
   dist-aarch64-linux:
     command: 'sh crates/timber/dist.sh aarch64-linux'
     inputs: ['/crates/**/*', '!/crates/timber/dist/**/*', '/schema/**/*', '/Cargo.toml', '/Cargo.lock', '/rust-toolchain.toml', '/.prototools', '/devenv.nix', '/devenv.lock', '/plugins/**/*', '/.claude-plugin/**/*', '/flake.nix', '/flake.lock', '/nix/**/*']
     outputs: ['dist/timber-aarch64-linux.tar.gz']
     tags: [check-binary]
-    env: {CARGO_TARGET_DIR: '$workspaceRoot/target/dist-aarch64-linux'}
+    env: {CARGO_TARGET_DIR: 'target/dist-aarch64-linux'}
     options: {runFromWorkspaceRoot: true}
   dist-aarch64-darwin:
     command: 'sh crates/timber/dist.sh aarch64-darwin'
     inputs: ['/crates/**/*', '!/crates/timber/dist/**/*', '/schema/**/*', '/Cargo.toml', '/Cargo.lock', '/rust-toolchain.toml', '/.prototools', '/devenv.nix', '/devenv.lock', '/plugins/**/*', '/.claude-plugin/**/*', '/flake.nix', '/flake.lock', '/nix/**/*']
     outputs: ['dist/timber-aarch64-darwin.tar.gz']
     tags: [check-binary]
-    env: {CARGO_TARGET_DIR: '$workspaceRoot/target/dist-aarch64-darwin'}
+    env: {CARGO_TARGET_DIR: 'target/dist-aarch64-darwin'}
     options: {runFromWorkspaceRoot: true}
