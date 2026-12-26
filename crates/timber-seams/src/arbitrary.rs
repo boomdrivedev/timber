@@ -168,8 +168,9 @@ pub(crate) fn read() -> impl Strategy<Value = Read> {
     ]
 }
 
-/// Every kind of claim. A kind added to [`ClaimKind`] fails to build the
-/// match below until it is listed here too.
+/// Every kind of claim, `check` left out, since no claim is of it. A kind
+/// added to [`ClaimKind`] fails to build the match below until it is
+/// listed here too, or left out by name.
 pub(crate) fn kind() -> impl Strategy<Value = ClaimKind> {
     let every = [
         ClaimKind::Provenance,
@@ -202,7 +203,8 @@ pub(crate) fn kind() -> impl Strategy<Value = ClaimKind> {
             | ClaimKind::Link
             | ClaimKind::PolicyChange
             | ClaimKind::Fetch
-            | ClaimKind::PolicyLanding => {}
+            | ClaimKind::PolicyLanding
+            | ClaimKind::Check => {}
         }
     }
     prop::sample::select(every.to_vec())
@@ -325,8 +327,29 @@ pub(crate) fn test_result() -> impl Strategy<Value = TestResult> {
 
 /// A required claim in a shape the policy profile answers: a suite on a
 /// test alone, an installation on a test or a report alone, and a soak
-/// time on a report naming an installation alone.
+/// time on a report naming an installation alone; or a required check.
 pub(crate) fn required_claim() -> impl Strategy<Value = RequiredClaim> {
+    prop_oneof![4 => claimed(), 1 => required_check()]
+}
+
+/// A required check: it names its check, is asked of the version, and
+/// names no suite, installation or soak time.
+pub(crate) fn required_check() -> impl Strategy<Value = RequiredClaim> {
+    (check(), prop::collection::vec(named_signer(), 0..2)).prop_map(|(check, signers)| {
+        RequiredClaim {
+            kind: ClaimKind::Check,
+            check: Some(check),
+            installation: None,
+            suite: None,
+            soak_time: None,
+            signers,
+            asked_of: AskedOf::Version,
+        }
+    })
+}
+
+/// A required claim of a kind a claim is of.
+fn claimed() -> impl Strategy<Value = RequiredClaim> {
     let asked_of = prop_oneof![Just(AskedOf::Every), Just(AskedOf::Built)];
     (
         kind(),
@@ -379,21 +402,47 @@ pub(crate) fn cause() -> impl Strategy<Value = Cause> {
     ]
 }
 
-/// A channel that waits: any version and index, a required claim, and a
-/// soak's time run where it ran.
+/// A channel that waits: any version and index, and a required claim with
+/// a soak's time run where it ran, or each required check not met with the
+/// first of them as the one wanted.
 pub(crate) fn waits() -> impl Strategy<Value = Waits> {
-    (
-        version(),
-        digest(),
-        required_claim(),
-        proptest::option::of(any::<u64>()),
-    )
-        .prop_map(|(version, index, wanting, ran)| Waits {
+    let claim = (claimed(), proptest::option::of(any::<u64>()))
+        .prop_map(|(wanting, ran)| (wanting, ran, vec![]));
+    let checks = prop::collection::vec((required_check(), unmet()), 1..3).prop_map(|wanted| {
+        let checks = wanted
+            .iter()
+            .map(|(claim, unmet)| CheckWanting {
+                check: claim.check.clone().expect("a required check names one"),
+                signers: claim.signers.iter().map(|s| s.id.clone()).collect(),
+                unmet: unmet.clone(),
+            })
+            .collect();
+        (wanted[0].0.clone(), None, checks)
+    });
+    (version(), digest(), prop_oneof![claim, checks]).prop_map(
+        |(version, index, (wanting, ran, checks))| Waits {
             version,
             index,
             wanting,
             ran,
-        })
+            checks,
+        },
+    )
+}
+
+fn unmet() -> impl Strategy<Value = Unmet> {
+    prop_oneof![
+        signer().prop_map(|by| Unmet::Failed { by }),
+        proptest::option::of(signer()).prop_map(|expired| Unmet::Missing { expired }),
+    ]
+}
+
+fn check_wanting() -> impl Strategy<Value = CheckWanting> {
+    (check(), signers(), unmet()).prop_map(|(check, signers, unmet)| CheckWanting {
+        check,
+        signers,
+        unmet,
+    })
 }
 
 pub(crate) fn ran() -> impl Strategy<Value = Ran> {
@@ -416,6 +465,41 @@ fn digests() -> impl Strategy<Value = Vec<Digest>> {
 
 fn signers() -> impl Strategy<Value = Vec<SignerId>> {
     prop::collection::vec(signer(), 0..3)
+}
+
+/// A landing's answer to an ask for checks.
+pub(crate) fn asks_answered() -> impl Strategy<Value = AsksAnswered> {
+    use proptest::option::of;
+    let state = || {
+        prop_oneof![
+            Just(AskState::Running),
+            of(words()).prop_map(|why| AskState::Waiting { why }),
+            Just(AskState::Passed),
+            of(words()).prop_map(|why| AskState::Failed { why }),
+        ]
+    };
+    let asked = (check(), state()).prop_map(|(check, state)| AskedCheck { check, state });
+    (word(), prop::collection::vec(asked, 1..3)).prop_map(|(profile, checks)| AsksAnswered {
+        by: Source::new(Seam::Landing, profile),
+        checks,
+    })
+}
+
+/// An ask for checks that was not taken.
+pub(crate) fn not_asked() -> impl Strategy<Value = Why> {
+    let because = prop_oneof![
+        Just(NoAsk::NoAct),
+        Just(NoAsk::Unsigned),
+        Just(NoAsk::CiJob),
+        Just(NoAsk::Refused),
+    ];
+    (revision(), prop::collection::vec(check(), 1..3), because).prop_map(
+        |(revision, checks, because)| Why::NotAsked {
+            revision,
+            checks,
+            because,
+        },
+    )
 }
 
 /// Every refusal the seams answer, each with its fields generated.
@@ -484,8 +568,16 @@ pub(crate) fn why() -> impl Strategy<Value = Why> {
             now,
         }),
         words().prop_map(|path| Why::KeptOther { path }),
+        (component(), channel_name(), check()).prop_map(|(component, channel, check)| {
+            Why::CheckNotKept {
+                component,
+                channel,
+                check,
+            }
+        }),
         prop::collection::vec(component(), 0..3)
             .prop_map(|declared| Why::WhichComponent { declared }),
+        not_asked(),
         (output(), build()).prop_map(|(output, build)| Why::NotInStore { output, build }),
         (repository(), repository()).prop_map(|(from, to)| Why::RootMoved { from, to }),
         Just(Why::Said),
@@ -525,6 +617,18 @@ pub(crate) fn why() -> impl Strategy<Value = Why> {
                 ran,
             }
         ),
+        (
+            channel(),
+            version(),
+            revision(),
+            prop::collection::vec(check_wanting(), 1..3)
+        )
+            .prop_map(|(channel, version, revision, checks)| Why::ChecksWanting {
+                channel,
+                version,
+                revision,
+                checks,
+            }),
         (channel(), of(moved())).prop_map(|(channel, at)| Why::ChannelAt { channel, at }),
         (channel(), channel()).prop_map(|(channel, bound_to)| Why::NeverHeld { channel, bound_to }),
         (channel(), signer(), signers(), of(revision())).prop_map(

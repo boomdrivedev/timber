@@ -441,6 +441,7 @@ impl Signer for Workflow {
         if identity != bound {
             return Err(SeamError::absent(&source, format!("identity {identity}")));
         }
+        claim.signable(&source)?;
         let services = self.instance.services().map_err(|words| {
             SeamError::unreadable(
                 &source,

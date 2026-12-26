@@ -149,6 +149,58 @@ and saying what the bundle lacks
 - **WHEN** a record is a bundle whose envelope holds two signatures
 - **THEN** it is unreadable, naming the record, and saying that the envelope holds 2 signatures and not one
 
+### Requirement: The results at a revision are the signed records under it
+
+Checks-at SHALL read the run records under every signer's
+`refs/sluice/runs/<signer>` for the revision itself, at the revision's
+own path and with a signed statement that names it as its combination,
+and SHALL answer one result for each result of each, as verdicts-of does
+for the combination that landed a revision. A record whose signed
+statement names another combination SHALL be left out.
+
+#### Scenario: A check run after the landing
+
+- **WHEN** `main` landed a revision on a combination whose record holds `cli:test`, and `forge` then recorded a run of the revision holding a pass of `cli:test-tools`
+- **THEN** checks-at answers that pass alone, by `forge`, carrying its record's envelope, and verdicts-of answers `cli:test` alone
+
+#### Scenario: A record under the revision that names another
+
+- **WHEN** a record at the revision's path holds a signed statement naming another combination
+- **THEN** checks-at leaves it out
+
+#### Scenario: A revision whose merge was tested as itself
+
+- **WHEN** the combination that landed a revision is the revision itself
+- **THEN** checks-at answers the results of that record, since each was made at the revision
+
+### Requirement: A replayed result at a revision is the pass that ran
+
+Checks-at SHALL carry a replayed result as the signed pass that ran on
+the same key and system, and SHALL answer nothing for a replay with no
+such pass, as verdicts-of does.
+
+#### Scenario: A replayed check
+
+- **WHEN** `forge`'s record of a revision holds `cli:test-tools` replayed, and `box` recorded the pass that ran on that key and system for another combination
+- **THEN** checks-at answers `box`'s pass with `box`'s envelope, and not the replay
+
+### Requirement: The results at a revision are read as every record is
+
+Checks-at SHALL read the remote where it answers, and otherwise the
+host's copy as last fetched with the time and the remote's words; it
+SHALL answer unreadable with those words where the copy holds nothing,
+and an empty set where no remote is bound, as verdicts-of does.
+
+#### Scenario: The remote gone after a read
+
+- **WHEN** checks-at answered a result, and the remote is then removed
+- **THEN** checks-at answers that result as last fetched, with git's words
+
+#### Scenario: No remote
+
+- **WHEN** no remote is bound and checks-at is asked of a landed revision
+- **THEN** it answers an empty set
+
 ### Requirement: A revision is landed when it is a landing commit on the branch's line
 
 The sluice landing SHALL answer that a branch has landed a revision only
@@ -447,3 +499,75 @@ by those digests, and of any other by its build identity.
 
 - **WHEN** the run names for `cli:build`'s file a digest that the store's cache entry under that build identity does not have, and the store holds no entry at that digest
 - **THEN** the publish is refused naming the output where the run pushed its files, and takes the entry under the build identity where it did not
+
+### Requirement: sluice's landing asks by sluice check
+
+The sluice landing SHALL ask for checks by one run, in the repository, of
+`sluice check` with the revision's whole commit, `--check` for each check,
+`--branch` and `--json`, and SHALL never give `--wait`. A revision that the
+repository does not hold SHALL be absent, with no run.
+
+#### Scenario: Two checks
+
+- **WHEN** `shop:load-test` and `shop:accessibility` are asked for at `4f1c9ae` of `main`
+- **THEN** sluice runs once, as `sluice check <the whole commit> --check shop:load-test --check shop:accessibility --branch main --json`
+
+#### Scenario: A revision not held
+
+- **WHEN** a check is asked for at a revision that the repository does not hold
+- **THEN** it is absent naming the revision, and sluice is not run
+
+### Requirement: sluice's answer is read by its document
+
+The sluice landing SHALL read each check's `state` and `why` from the
+document that sluice printed, and SHALL pass over a key it does not know.
+A document of another revision, one that lacks a check asked for, and a
+state it does not know SHALL each be unreadable, naming it (58).
+
+#### Scenario: Each state
+
+- **WHEN** sluice prints its document for a check that passed, failed, runs or waits
+- **THEN** the landing answers that state, with sluice's `why` for the one that failed and the one that waits
+
+#### Scenario: A state added later
+
+- **WHEN** a check's `state` is `paused`
+- **THEN** the ask is unreadable naming the check and `paused`
+
+#### Scenario: Another revision
+
+- **WHEN** the document names another commit than the one asked
+- **THEN** the ask is unreadable naming both
+
+### Requirement: sluice's refusal is told from its failure
+
+Where sluice exits 2 with an error document of the kind `refused`, the ask
+SHALL be refused with that document's message. Any other exit but 0, and a
+sluice that cannot be started, SHALL be unreadable with its words, a
+sluice too old to have `sluice check` among them (58, 59).
+
+#### Scenario: A name that no task has
+
+- **WHEN** sluice exits 2 printing an error document of the kind `refused`, its message `no task of 4f1c9ae has shop:scan`
+- **THEN** the ask is refused naming `shop:scan`, with that message
+
+#### Scenario: An older sluice
+
+- **WHEN** sluice exits 2 printing no document, and `error: unrecognized subcommand 'check'` on its standard error
+- **THEN** the ask is unreadable with those words, and not refused
+
+#### Scenario: No sluice
+
+- **WHEN** no `sluice` is on `PATH`
+- **THEN** the ask is unreadable naming `sluice`
+
+### Requirement: sluice with no remote is asked for no check
+
+With no remote bound, sluice signs no result, so none could count. The
+sluice landing SHALL then refuse an ask, saying that it signs no result,
+and SHALL not run sluice.
+
+#### Scenario: No remote bound
+
+- **WHEN** the landing is bound to sluice with no remote, and `shop:accessibility` is asked for
+- **THEN** it is refused naming `shop:accessibility`, and sluice is not run

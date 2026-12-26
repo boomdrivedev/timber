@@ -14,10 +14,10 @@ use timber_fakes::{
     FakeStore, FakeTarget, Fakes, Fault, PolicyOp, ProjectionOp, SignerOp, StoreOp, Times, PROFILE,
 };
 use timber_seams::{
-    ActionCommit, Adapters, AppliedBy, Approvers, Artifact, ArtifactMeta, AskedOf, Audience,
-    Branch, Build, BuildId, BuildTask, ChannelId, ChannelName, ChannelPattern, Checksum, Claim,
-    ClaimKind, ComponentName, CredentialName, Declarations, DeclaredChannel, Digest, DriveStore,
-    Ecosystem, EcosystemName, Envelope, Fingerprint, Given, HeldChannel, Installation,
+    ActionCommit, Adapters, AppliedBy, Approvers, Artifact, ArtifactMeta, AskedCheck, AskedOf,
+    Audience, Branch, Build, BuildId, BuildTask, ChannelId, ChannelName, ChannelPattern, Checksum,
+    Claim, ClaimKind, ComponentName, CredentialName, Declarations, DeclaredChannel, Digest,
+    DriveStore, Ecosystem, EcosystemName, Envelope, Fingerprint, Given, HeldChannel, Installation,
     InstallationName, Landing, Left, MemberId, NamedSigner, Outcome, Output, OutputName,
     OutputSetting, Pinned, Policy, PolicyDigests, Projection, PromotionPolicy, Ran, Range, Report,
     Required, RequiredClaim, Requirement, Revision, Root, RootFile, Seam, Seams, Secret, Signature,
@@ -343,6 +343,27 @@ impl LandingRig for FakeLandingRig {
             self.fakes.landing.verdict(&at, signed(&at, recorded));
         }
         at
+    }
+
+    fn checked(&self, at: &Revision, results: &[Recorded]) {
+        for result in results {
+            self.fakes.landing.check(at, signed(at, result));
+        }
+    }
+
+    /// The fake landing runs none for real: it answers each ask as staged.
+    fn runs_checks(&self) -> bool {
+        true
+    }
+
+    fn answers(&self, _: &Revision, answer: &[AskedCheck]) {
+        for asked in answer {
+            self.fakes.landing.asked(&asked.check, asked.state.clone());
+        }
+    }
+
+    fn cannot_be_asked(&self) -> String {
+        self.unreachable()
     }
 
     /// A revision landed naming the one landed before it.

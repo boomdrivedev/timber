@@ -18,6 +18,7 @@ use crate::profiles::drive_store::drive::job::{self, stand_ins};
 use crate::profiles::drive_store::drive::open;
 use crate::profiles::landing::checkout;
 use crate::profiles::run::stand_in::StandIn;
+use crate::profiles::run::Ran;
 use crate::profiles::signer::passkey::Passkeys;
 use crate::profiles::signer::workflow::{TOKEN_BEARER, TOKEN_URL};
 
@@ -2119,6 +2120,96 @@ fn a_jobs_status_binding_binds_and_opens_no_store() {
     assert!(!open::folder(&host.state(), &d1()).exists());
     assert!(endpoint.asked().is_empty());
     assert!(cloud.asked().is_empty());
+}
+
+// Requirement: Qualify binds as status does, with a landing that can ask
+
+/// `cli:test` asked of `binding`'s landing at `head` of `main`.
+fn a_check_asked(
+    binding: &Binding,
+    head: &timber_seams::Revision,
+) -> SeamResult<timber_seams::AsksAnswered> {
+    let checks = [timber_seams::Check::new("cli:test")];
+    let main = timber_seams::Branch::new("main");
+    binding.seams.landing.ask_checks(&main, head, &checks)
+}
+
+/// A checkout sluice gates, its landing on `origin`, and its head.
+fn gated_by_sluice(host: &Host) -> (PathBuf, timber_seams::Revision) {
+    host.write("[landing]\nsluice = { remote = \"origin\" }\n");
+    with_remotes(host, &["origin"])
+}
+
+/// On a host it binds what status binds, and an ask for a check runs
+/// `sluice` once.
+#[test]
+fn timber_qualify_binds_what_status_binds_and_a_landing_that_asks_sluice() {
+    let host = Host::new();
+    let (repo, head) = gated_by_sluice(&host);
+    let before = files(host.dir.path());
+    let binding = host.bind(&repo, For::Qualify).unwrap();
+    assert_eq!(binding.store, given_store(&host));
+    unnamed_drive_store(&binding);
+    answers_every_operation(binding.seams.store.as_ref(), &opening(&host.given_layout()));
+    assert_eq!(binding.signer, None);
+    assert_eq!(binding.seams.signers.len(), 4);
+    assert!(binding.seams.projections.is_empty() && binding.seams.targets.is_empty());
+
+    let answer = serde_json::json!({
+        "branch": "main",
+        "revision": head,
+        "checks": [{ "check": "cli:test", "state": "running" }],
+    });
+    let sluice = StandIn::new("sluice", move |_| {
+        Ok(Ran::exited(0, answer.to_string(), ""))
+    });
+    let answered = a_check_asked(&binding, &head).unwrap();
+    assert_eq!(answered.checks[0].state, timber_seams::AskState::Running);
+    assert_eq!(sluice.calls().len(), 1);
+    assert_eq!(
+        files(host.dir.path()),
+        before,
+        "binding qualify made a file"
+    );
+}
+
+/// In a job, for an account's drive as for `local`, the ask is refused
+/// with no `sluice` run, and landed answers as it does on a host.
+#[test]
+fn timber_qualify_binds_a_landing_that_asks_for_no_check_in_a_job() {
+    for drive in [d1(), open::local()] {
+        let host = Host::new();
+        let (repo, head) = gated_by_sluice(&host);
+        let (endpoint, cloud) = (
+            stand_ins::token_endpoint(),
+            stand_ins::cloud(
+                404,
+                serde_json::json!({ "refused": "store", "words": "No." }),
+            ),
+        );
+        let job = stand_ins::standing_in(&endpoint, &cloud);
+        let binding = host
+            .bind_job_of(&repo, For::Qualify, job, &drive)
+            .unwrap_or_else(|not| panic!("the job's qualify bound nothing: {not}"));
+        let sluice = StandIn::quiet("sluice");
+        match a_check_asked(&binding, &head) {
+            Err(SeamError::Refused(refused)) => assert_eq!(
+                refused.why,
+                timber_seams::Why::NotAsked {
+                    revision: head.clone(),
+                    checks: vec![timber_seams::Check::new("cli:test")],
+                    because: timber_seams::NoAsk::CiJob,
+                }
+            ),
+            other => panic!("a job's ask for a check answered {other:?}"),
+        }
+        assert_eq!(sluice.calls().len(), 0, "a job ran sluice");
+        let landing = binding.seams.landing.as_ref();
+        assert_eq!(
+            remote_read(&host, landing, &head).as_deref(),
+            Some("origin")
+        );
+    }
 }
 
 // Requirement: An account's drive in a job is bound to its sign-in's registry

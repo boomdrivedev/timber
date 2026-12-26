@@ -77,24 +77,23 @@ use std::collections::BTreeMap;
 use serde::{Serialize, Serializer};
 use timber_seams::{
     Act, AppliedBy, Asker, Audience, Before, Branch, ChannelId, ChannelName, Component,
-    ComponentName, CredentialName, Deploy, Digest, Envelope, Fingerprint, Given, Held,
-    Installation, InstallationId, InstallationName, InstallationReport, Manifest, MemberId, Moved,
-    Record, Revision, Running, Seam, SeamError, SeamResult, Seams, Secrets, SignerId, Source, Step,
-    Store, Target, TargetTable, UnknownKey, Verified, Version, Why,
+    ComponentName, CredentialName, Deploy, Digest, Fingerprint, Given, Held, Installation,
+    InstallationId, InstallationName, InstallationReport, Manifest, MemberId, Moved, Record,
+    Revision, Running, Seam, SeamError, SeamResult, Seams, Secrets, SignerId, Source, Step, Store,
+    Target, TargetTable, UnknownKey, Verified, Version, Why,
 };
 use timber_verify::checking::Versions;
 
 use crate::actions::given_by_its_run;
-use crate::check::{self, promotion_of, Chained, Subject};
+use crate::check::{self, Chained, Subject};
 use crate::counted::{self, Waits};
 use crate::issues;
 use crate::output_settings::{self, Revisions};
-use crate::promotion::{held, listed};
+use crate::promotion::{head_move, held, listed, HeadMove};
 use crate::telling::Told;
 use crate::{
     acted_reports, also, answer_json, chosen, newest_of, policy_at, reading, recorded, reporters,
-    AskedFor, History, Landed, Promotion, ReadInstallation, Refusing, Reported, Stated, Targets,
-    BOUND, LOCAL,
+    AskedFor, History, Landed, ReadInstallation, Refusing, Reported, Stated, Targets, BOUND, LOCAL,
 };
 use crate::{place, stored};
 
@@ -187,44 +186,17 @@ fn drive_store() -> Source {
     Source::new(Seam::DriveStore, BOUND)
 }
 
-/// The head of `channel`'s chain as the drive store holds it now: its
-/// envelope, the promotion it holds, and the promotion before it, none
-/// where the head is the chain's first; absent naming the channel where
+/// The move at the head of `channel`'s chain as the drive store holds it
+/// now; absent naming the channel where
 /// the drive store holds none, and unreadable naming the chain, with the
 /// drive store's words, where the drive store answered it as last read
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
 /// a-channels-head-is-read-from-its-chain).
-fn head_of(seams: &Seams, channel_id: &ChannelId) -> SeamResult<Head> {
+fn head_of(seams: &Seams, channel_id: &ChannelId) -> SeamResult<HeadMove> {
     let chain = held(seams.drive_store.as_ref(), channel_id)?;
-    let number = chain.len() as u64;
-    let Some((envelope, before)) = chain.split_last() else {
-        return Err(SeamError::absent(
-            &drive_store(),
-            format!("head of the chain of {channel_id}"),
-        ));
-    };
-    let (promotion, revision) = check::move_of(channel_id, envelope)?;
-    Ok(Head {
-        promotion,
-        revision,
-        number,
-        before: match before.last() {
-            Some(envelope) => Some(promotion_of(channel_id, envelope)?),
-            None => None,
-        },
-        envelope: envelope.clone(),
+    head_move(channel_id, &chain)?.ok_or_else(|| {
+        SeamError::absent(&drive_store(), format!("head of the chain of {channel_id}"))
     })
-}
-
-/// The head of a channel's chain, the move an apply runs: its envelope,
-/// its promotion and the revision its claim names, its number in the chain,
-/// the first being 1, and the promotion before it.
-struct Head {
-    envelope: Envelope,
-    revision: Revision,
-    number: u64,
-    promotion: Promotion,
-    before: Option<Promotion>,
 }
 
 /// The installation `ask` names converged on its channel's head, in this
@@ -384,7 +356,8 @@ fn applying(
     // the move stops no apply, and the channel's own at the head; a claim
     // the move counted counts through its signer's entry at the revision
     // the move names, though the head lists that signer no longer or
-    // under another key, or its identity has since expired
+    // under another key, or its identity has since expired, and a result
+    // of a required check though a failure followed it
     // (a-channel-move-is-signed-by-whoever-makes-it,
     // each-check-of-a-move-works-out-the-acceptance,
     // a-reconciler-verifies-before-every-apply,

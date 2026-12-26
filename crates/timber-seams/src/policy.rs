@@ -28,7 +28,8 @@ pub enum Audience {
 }
 
 /// One claim a policy requires: its kind, the check it is for where it is
-/// a verdict, the installation it is a report of where it is a report, or
+/// a verdict, or that it is where it is a required check, which a signed
+/// result at the version's revision meets, the installation it is a report of where it is a report, or
 /// a test ran on where it names one, the suite a test is of where it names
 /// one, the soak time of a soak, a report naming one
 /// (a-soak-names-an-installation-and-a-duration-in-timber-and-weir), the
@@ -57,8 +58,12 @@ impl RequiredClaim {
     /// The claim in its kind's words, without its signers: a verdict of
     /// its check, a test of its suite on its installation, each part where
     /// it names it, a report of its installation, and a soak, a report
-    /// naming a soak time, as `soak of <installation> for <soak time>`.
+    /// naming a soak time, as `soak of <installation> for <soak time>`; and
+    /// a required check by its check, as `check <check>`.
     pub fn words(&self) -> String {
+        if let (ClaimKind::Check, Some(check)) = (self.kind, &self.check) {
+            return format!("check {check}");
+        }
         let mut words = match (&self.soak_time, &self.installation) {
             (Some(soak), Some(installation)) => {
                 return format!("soak of {installation} for {soak}");
@@ -189,15 +194,18 @@ impl std::fmt::Display for BadSoakTime {
 impl std::error::Error for BadSoakTime {}
 
 /// The artifacts a required claim is asked of: every artifact a version
-/// names, or a built artifact alone, which leaves a rendered artifact,
-/// one no build made, unasked
-/// (a-versions-notes-are-rendered-by-the-version-rules-tool).
+/// names; a built artifact alone, which leaves a rendered artifact, one
+/// no build made, unasked
+/// (a-versions-notes-are-rendered-by-the-version-rules-tool); or none, a
+/// required check being asked of the version once
+/// (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AskedOf {
     #[default]
     Every,
     Built,
+    Version,
 }
 
 impl AskedOf {
@@ -211,6 +219,7 @@ impl AskedOf {
         match self {
             AskedOf::Every => true,
             AskedOf::Built => built,
+            AskedOf::Version => false,
         }
     }
 }
@@ -1068,6 +1077,18 @@ mod tests {
                 if let Some(to) = bound {
                     prop_assert_eq!(&to.component, &declared.channel.component);
                 }
+            }
+            let check = claim.kind == ClaimKind::Check;
+            prop_assert_eq!(check, claim.asked_of == AskedOf::Version);
+            let json = serde_json::to_value(&claim).unwrap();
+            prop_assert_eq!(json.get("asked_of").is_none(), claim.asked_of == AskedOf::Every);
+            if check {
+                prop_assert_eq!(&json["kind"], "check");
+                prop_assert_eq!(&json["asked_of"], "version");
+                let named = claim.check.as_ref().map(Check::as_str).unwrap();
+                prop_assert_eq!(&json["check"], named);
+                prop_assert_eq!(claim.words(), format!("check {named}"));
+                prop_assert!(!claim.asked_of.asks(true) && !claim.asked_of.asks(false));
             }
             round_trip(required);
             round_trip(claim);
