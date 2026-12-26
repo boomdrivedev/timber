@@ -7,7 +7,7 @@
 
 use serde_json::{json, Value};
 use timber_core::{installations_in_ci, InstallationRun, Targets};
-use timber_fakes::FakeTarget;
+use timber_fakes::{FakeTarget, CI_WORDS};
 use timber_seams::{
     AgentRules, AppliedBy, ChannelId, ChannelName, ComponentName, CredentialName,
     DeclaredInstallation, InstallationName, Seam, SeamError, SeamResult, TargetProfile,
@@ -23,7 +23,7 @@ const NIX_CACHE: &str = "nix_cache";
 fn asked(world: &World) -> SeamResult<Vec<InstallationRun>> {
     let seams = world.fakes.seams();
     let declared = seams.policy.workflow()?.installations;
-    installations_in_ci(declared, Targets::bound_in(&seams))
+    installations_in_ci(declared, Targets::bound_in(&seams), &seams.ci)
 }
 
 /// `installation` declared in `world`'s checkout, beside what it declares.
@@ -138,7 +138,7 @@ fn installations_in_ci_name_what_runs_each() {
         installation(Some("api"), "preview", "cloudflare", json!({}), in_ci()),
     ];
     let seams = world.fakes.seams();
-    let given = installations_in_ci(declared, Targets::bound_in(&seams)).unwrap();
+    let given = installations_in_ci(declared, Targets::bound_in(&seams), &seams.ci).unwrap();
     let named: Vec<(Option<&str>, &str, &AppliedBy)> = given
         .iter()
         .map(|run| {
@@ -304,9 +304,11 @@ fn actions_two_installations_of_one_name() {
             "installation b-c of a",
             &format!("installation {name} of {component}"),
             "a-b-c",
+            CI_WORDS.shares,
         ] {
             assert!(said.contains(named), "{said} does not name {named}");
         }
+        assert!(!said.contains("GitHub"), "{said}");
         assert!(target.calls().is_empty(), "a target was asked");
     }
 }

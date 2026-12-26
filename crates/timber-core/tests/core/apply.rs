@@ -2043,7 +2043,7 @@ fn the_drive_store_is_let_go_while_the_target_applies_and_the_report_recorded_af
 /// The address of the installation's place, held to the one kept where the
 /// apply runs, after desired answered the head and before current.
 mod place {
-    use timber_fakes::{Fake, KeptOp, PolicyOp};
+    use timber_fakes::{Fake, KeptOp, PolicyOp, CI_WORDS};
     use timber_seams::{AppliedBy, Place};
 
     use super::*;
@@ -2090,6 +2090,11 @@ mod place {
         Some(AppliedBy::Ci("github-actions".into()))
     }
 
+    /// Run by the CI service whose words the fakes give.
+    fn by_builds() -> Option<AppliedBy> {
+        Some(AppliedBy::Ci(CI_WORDS.service.into()))
+    }
+
     fn by_a_kind() -> Option<AppliedBy> {
         Some(AppliedBy::Kind("timber/apply".into()))
     }
@@ -2123,11 +2128,14 @@ mod place {
         answer
     }
 
+    /// The words of a refusal, which name GitHub nowhere.
     fn said(answer: SeamError) -> String {
         match answer {
             SeamError::Refused(r) => {
                 assert_eq!(r.why, Why::Said);
-                r.said.expect("the words")
+                let said = r.said.expect("the words");
+                assert!(!said.contains("GitHub"), "{said}");
+                said
             }
             other => panic!("answered {other:?}, not a refusal"),
         }
@@ -2154,10 +2162,10 @@ mod place {
 
     #[test]
     fn another_address_is_refused_naming_both_and_the_setup() {
-        let it = on("fake", by_github(), &["CACHIX"]);
+        let it = on("fake", by_builds(), &["CACHIX"]);
         it.world.fakes.kept.keep("lib/cache", OLD);
         let said = said(stopped(&it));
-        for named in ["lib/cache", ADDRESS, OLD, "timber init", "GitHub"] {
+        for named in ["lib/cache", ADDRESS, OLD, "timber init", CI_WORDS.setup_on] {
             assert!(said.contains(named), "{said} does not name {named}");
         }
     }
@@ -2177,10 +2185,35 @@ mod place {
                 "{on_a_host} does not name {named}"
             );
         }
-        let it = on("fake", by_github(), &["CACHIX"]);
+        let it = on("fake", by_builds(), &["CACHIX"]);
         let in_a_job = said(stopped(&it));
-        assert!(in_a_job.contains("GitHub keeps none"), "{in_a_job}");
-        assert!(in_a_job.contains("signed in to GitHub"), "{in_a_job}");
+        assert!(in_a_job.contains(CI_WORDS.keeps_none), "{in_a_job}");
+        assert!(in_a_job.contains(CI_WORDS.setup_on), "{in_a_job}");
+    }
+
+    // Requirement: A CI service's words are said of what it runs alone
+
+    #[test]
+    fn another_ci_service_is_refused_in_a_hosts_words() {
+        let other = || Some(AppliedBy::Ci("other".into()));
+        let no_store = said(unapplied(&with_no_store("fake", other(), &["CACHIX"])));
+        assert!(
+            no_store.ends_with("run timber init on the machine that applies it"),
+            "{no_store}"
+        );
+        let none_kept = said(stopped(&on("fake", other(), &["CACHIX"])));
+        for named in [
+            "this machine keeps none for it",
+            "timber init on this machine",
+        ] {
+            assert!(
+                none_kept.contains(named),
+                "{none_kept} does not name {named}"
+            );
+        }
+        for said in [no_store, none_kept] {
+            assert!(!said.to_lowercase().contains("builds"), "{said}");
+        }
     }
 
     #[test]
@@ -2243,7 +2276,12 @@ mod place {
 
     #[test]
     fn a_policy_that_names_no_store_is_refused_naming_the_table_and_the_setup() {
-        for applied_by in [by_a_kind(), by_github(), None] {
+        let on_a_host = "the machine that applies it";
+        for (applied_by, setup_on) in [
+            (by_a_kind(), on_a_host),
+            (by_builds(), CI_WORDS.setup_on),
+            (None, on_a_host),
+        ] {
             let it = with_no_store("fake", applied_by, &["CACHIX"]);
             let [records, stored, signs] = asked_elsewhere(&it.world);
             applied(&it.world).expect_err("it was applied");
@@ -2254,7 +2292,14 @@ mod place {
             );
             let said = said(unapplied(&it));
             assert!(!ops(&it.target).contains(&TargetOp::Desired));
-            for named in ["lib/cache", "[secrets]", "store", "sign_in", "timber init"] {
+            for named in [
+                "lib/cache",
+                "[secrets]",
+                "store",
+                "sign_in",
+                "timber init",
+                setup_on,
+            ] {
                 assert!(said.contains(named), "{said} does not name {named}");
             }
             assert_eq!(asked(&it.world.fakes.kept, KeptOp::Address), 0);

@@ -1,16 +1,15 @@
 //! An installation's place: where its keys are, by the one name that
 //! joins its component's and its own. The filled address, the place of the
-//! installation on GitHub and the refusal of two installations that would
-//! share one all take that name from here
+//! installation on the CI service that runs it and the refusal of two
+//! installations that would share one all take that name from here
 //! (a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42,
 //! timbers-setup-makes-each-installations-github-environment). <!-- boom: allow environment -->
 
 use timber_seams::{
-    AppliedBy, ChannelId, DeclaredInstallation, Installation, InstallationName, Place, Seam,
-    SeamError, SeamResult, Seams, Secrets, Source, Why, INSTALLATION_IN_STORE,
+    AppliedBy, ChannelId, CiWords, DeclaredInstallation, Installation, InstallationName, Place,
+    Seam, SeamError, SeamResult, Seams, Secrets, Source, Why, INSTALLATION_IN_STORE,
 };
 
-use crate::actions::in_ci;
 use crate::BOUND;
 
 /// `<component>-<installation>`, the component the one `channel` is of,
@@ -34,9 +33,10 @@ pub fn address_of(
 
 /// Refused where the joined names of two of `installations` are equal
 /// ignoring case, naming each and the name: they would share one place,
-/// and GitHub keeps one of a name in a repository.
+/// and one on the CI service, in the words of `ci`.
 pub(crate) fn one_of_each_joined_name<'a>(
     installations: impl IntoIterator<Item = &'a DeclaredInstallation>,
+    ci: &CiWords,
 ) -> SeamResult<()> {
     let joined: Vec<(String, &DeclaredInstallation)> = installations
         .into_iter()
@@ -54,8 +54,9 @@ pub(crate) fn one_of_each_joined_name<'a>(
         .map(|(_, i)| crate::actions::installation_named(&i.channel.component, &i.name))
         .collect::<Vec<_>>()
         .join(" and ");
+    let shares = ci.shares;
     Err(refused(format!(
-        "the {each} join into one name, {shared}, whatever its case, and would share one place for their keys and one on GitHub: name them apart"
+        "the {each} join into one name, {shared}, whatever its case, and would share one place for their keys and {shares}: name them apart"
     )))
 }
 
@@ -70,28 +71,33 @@ fn refused(said: String) -> SeamError {
 
 /// The refusal of `installation` of `channel`, which reads a key where the
 /// policy names no store: what to write, and where to run the setup, by
-/// `applied_by`, what runs the installation. An apply of it and `timber
-/// check` say these words alike
+/// `applied_by`, what runs the installation: `ci`'s words where that is its
+/// service, and otherwise a host's. An apply of it and `timber check` say
+/// these words alike
 /// (a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42).
 pub(crate) fn no_store(
     channel: &ChannelId,
     installation: &InstallationName,
     applied_by: Option<&AppliedBy>,
+    ci: &CiWords,
 ) -> SeamError {
     let of = named(channel, installation);
-    let run = if in_ci(applied_by) {
-        IN_A_JOB
+    let on = if runs(ci, applied_by) {
+        ci.setup_on
     } else {
-        "run timber init on the machine that applies it"
+        "the machine that applies it"
     };
     refused(format!(
-        "{of} reads a key, and the policy holds no [secrets], which says where its keys are: write [secrets] with store, their address, and sign_in, the names of what opens it, land it, and {run}"
+        "{of} reads a key, and the policy holds no [secrets], which says where its keys are: write [secrets] with store, their address, and sign_in, the names of what opens it, land it, and run timber init on {on}"
     ))
 }
 
-/// Where the setup of an installation that a job of a CI service runs is
-/// run.
-const IN_A_JOB: &str = "run timber init on a machine that is signed in to GitHub";
+/// Whether the service that `ci` is of runs what `applied_by` runs. Its
+/// words are said of nothing else: another service's job reads the address
+/// kept on the machine that runs it, as a host's apply does.
+fn runs(ci: &CiWords, applied_by: Option<&AppliedBy>) -> bool {
+    matches!(applied_by, Some(AppliedBy::Ci(service)) if service == ci.service)
+}
 
 /// The place of `installation`, as `secrets`, the policy's at the landed
 /// head, gives it, once its address is held to the one the setup kept
@@ -111,17 +117,18 @@ pub(crate) fn checked(
     applied_by: Option<&AppliedBy>,
 ) -> SeamResult<Place> {
     let of = named(&installation.channel, &installation.name);
-    let in_a_job = in_ci(applied_by);
-    let run = if in_a_job {
-        IN_A_JOB
+    let ci = &seams.ci;
+    let (on, keeps_none) = if runs(ci, applied_by) {
+        (ci.setup_on, ci.keeps_none)
     } else {
-        "run timber init on this machine"
+        ("this machine", "this machine keeps none for it")
     };
     let Some(secrets) = secrets else {
         return Err(no_store(
             &installation.channel,
             &installation.name,
             applied_by,
+            ci,
         ));
     };
     let address = address_of(secrets, &installation.channel, &installation.name);
@@ -132,13 +139,12 @@ pub(crate) fn checked(
             sign_in: secrets.sign_in().to_vec(),
         });
     }
-    let kept = match (kept, in_a_job) {
-        (Some(kept), _) => format!("the one kept where it runs is {kept}"),
-        (None, true) => "GitHub keeps none for it".to_string(),
-        (None, false) => "this machine keeps none for it".to_string(),
+    let kept = match kept {
+        Some(kept) => format!("the one kept where it runs is {kept}"),
+        None => keeps_none.to_string(),
     };
     Err(refused(format!(
-        "the policy says that the keys of {of} are at {address}, and {kept}: check that address, and {run}, which keeps it"
+        "the policy says that the keys of {of} are at {address}, and {kept}: check that address, and run timber init on {on}, which keeps it"
     )))
 }
 

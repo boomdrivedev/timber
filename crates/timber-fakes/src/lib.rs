@@ -47,7 +47,7 @@
 
 use std::collections::BTreeMap;
 
-use timber_seams::{Ecosystem, Seams, TargetProfile};
+use timber_seams::{CiWords, Ecosystem, Seams, TargetProfile};
 
 pub mod build;
 pub mod credentials;
@@ -85,6 +85,15 @@ pub use target::*;
 /// The moment, in seconds since the Unix epoch, that every fake's clock
 /// reads until a test sets another.
 pub const NOW: u64 = 1_800_000_000;
+
+/// The words of a CI service that does not exist and no profile knows, so a
+/// test tells the words that the core was given from words of its own.
+pub const CI_WORDS: CiWords = CiWords {
+    service: "builds",
+    setup_on: "a machine that is signed in to Builds",
+    keeps_none: "Builds keeps none for it",
+    shares: "one on Builds",
+};
 
 /// A fake of every seam with a handle kept on each, ready to bind
 /// (the-host-binds-its-seams-in-one-file).
@@ -170,6 +179,26 @@ impl Fakes {
             roots: Box::new(self.roots.clone()),
             stores: Box::new(self.stores.clone()),
             kept: Box::new(self.kept.clone()),
+            ci: CI_WORDS,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Requirement: The fakes give the words of a CI service that does not
+    // exist
+
+    #[test]
+    fn the_ci_words_are_of_no_real_service() {
+        let words = Fakes::new().seams().ci;
+        assert_eq!(words, CI_WORDS);
+        assert_eq!(words.service, "builds");
+        for said in [words.setup_on, words.keeps_none, words.shares] {
+            assert!(said.contains("Builds"), "{said} does not name Builds");
+            assert!(!said.contains("GitHub"), "{said} names GitHub");
         }
     }
 }

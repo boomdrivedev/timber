@@ -647,6 +647,35 @@ fn actions_a_policy_that_cannot_be_read() {
     assert!(target.calls().is_empty(), "the target was asked");
 }
 
+// Requirement: Only GitHub's installations are read for its workflow
+
+/// `c` of `a-b` and `b-c` of `a` join into one name, and nothing binds
+/// their target.
+#[test]
+fn actions_another_ci_services_installation_stops_nothing() {
+    let mut fakes = Fakes::new();
+    naming(&mut fakes, "cloudflare", "live", &["CF_PRODUCTION"]);
+    installed(
+        &fakes,
+        installation(Some("site"), "live", "cloudflare", json!({}), in_ci()),
+    );
+    let alone = text(&fakes);
+    for (component, name) in [("a-b", "c"), ("a", "b-c")] {
+        let by = Some(AppliedBy::Ci("builds".into()));
+        installed(
+            &fakes,
+            installation(Some(component), name, "nowhere", json!({}), by),
+        );
+    }
+    let written = asked(&fakes).expect("the workflow");
+    let [live] = written.installations.as_slice() else {
+        panic!("not one installation: {:?}", written.installations)
+    };
+    assert_eq!(live.component, Some(ComponentName::new("site")));
+    assert_eq!(live.name, InstallationName::new("live"));
+    assert_eq!(written.text, alone);
+}
+
 // Requirement: timber.yml is the workflow that timber init actions writes
 
 /// The function that a check of a checkout calls gives, of the parts that

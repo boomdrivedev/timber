@@ -41,7 +41,7 @@ mod tests;
 
 use timber_core::{installations_in_ci, InstallationRun, Targets};
 use timber_seams::{
-    sign_in_variable, ActionCommit, AppliedBy, Branch, BranchPattern, ChannelPattern,
+    sign_in_variable, ActionCommit, AppliedBy, Branch, BranchPattern, ChannelPattern, CiWords,
     CredentialName, DeclaredInstallation, SeamResult, Seams, Secrets, WorkflowPolicy,
 };
 
@@ -51,6 +51,20 @@ pub const WORKFLOW: &str = ".github/workflows/timber.yml";
 /// The CI service whose installations' applies the workflow runs, as the
 /// policy names it: the cloud dispatches the workflow's job for them alone.
 pub const GITHUB_ACTIONS: &str = "github-actions";
+
+/// GitHub Actions, and what the core's refusals say of it, since the core
+/// names no forge (the-core-names-no-outside-system,
+/// each-tool-takes-github-where-it-already-makes-a-choice): where a person
+/// runs the setup and which address is kept
+/// (a-repository-names-once-where-its-deploys-keys-are), and what two
+/// installations of one joined name would share
+/// (timbers-setup-makes-each-installations-github-environment). <!-- boom: allow environment -->
+pub const WORDS: CiWords = CiWords {
+    service: GITHUB_ACTIONS,
+    setup_on: "a machine that is signed in to GitHub",
+    keeps_none: "GitHub keeps none for it",
+    shares: "one on GitHub",
+};
 
 /// timber's action, the job's one step
 /// (timber-runs-in-a-ci-job-by-its-own-action), at its major version
@@ -107,14 +121,15 @@ pub fn workflow(seams: &Seams, branch: &Branch) -> SeamResult<WrittenWorkflow> {
 /// commit of timber's `action` it names, and its `[secrets]`, of which the
 /// file holds the names in `sign_in` alone. [`workflow`] makes it of the
 /// policy in the checkout, and `timber check` of the same policy, to hold
-/// the checkout's file to it. Two installations applied in CI that join
+/// the checkout's file to it. An installation that GitHub Actions does not
+/// run is left out before any is judged. Two that it runs and that join
 /// into one name are refused as [`installations_in_ci`] refuses them: the
 /// job names its set of secrets by the joined name, and GitHub keeps one of
 /// a name in a repository.
 pub fn written_from(
     branch: &Branch,
     patterns: Vec<ChannelPattern>,
-    declared: Vec<DeclaredInstallation>,
+    mut declared: Vec<DeclaredInstallation>,
     targets: Targets<'_>,
     action: Option<&ActionCommit>,
     secrets: Option<&Secrets>,
@@ -126,8 +141,8 @@ pub fn written_from(
     branches.sort_by(|a, b| a.prefix().cmp(b.prefix()));
     branches.dedup_by(|a, b| a.prefix() == b.prefix());
 
-    let mut installations = installations_in_ci(declared, targets)?;
-    installations.retain(|run| runs(Some(&run.applied_by)));
+    declared.retain(|installation| runs(installation.applied_by.as_ref()));
+    let installations = installations_in_ci(declared, targets, &WORDS)?;
 
     let mut job_token: Vec<CredentialName> = installations
         .iter()

@@ -12,8 +12,8 @@
 
 use serde::{Deserialize, Serialize};
 use timber_seams::{
-    AppliedBy, ComponentName, CredentialName, DeclaredInstallation, Installation, InstallationName,
-    SeamResult, Target,
+    AppliedBy, CiWords, ComponentName, CredentialName, DeclaredInstallation, Installation,
+    InstallationName, SeamResult, Target,
 };
 
 use crate::place::one_of_each_joined_name;
@@ -39,19 +39,20 @@ pub struct InstallationRun {
 /// absent answer of a target is the answer, and no target after it is
 /// asked. Two of them whose component and name join into one name, whatever
 /// its case, are refused naming each and the name, before any target is
-/// asked: each has a place of its own by the joined name. An installation
-/// that no CI service runs is not among them, and its target is asked
-/// nothing.
+/// asked, in `ci`'s words of what they would share: each has a place of its
+/// own by the joined name. An installation that no CI service runs is not
+/// among them, and its target is asked nothing.
 pub fn installations_in_ci(
     declared: Vec<DeclaredInstallation>,
     targets: Targets<'_>,
+    ci: &CiWords,
 ) -> SeamResult<Vec<InstallationRun>> {
     let mut run: Vec<_> = declared
         .into_iter()
         .filter(|declared| in_ci(declared.applied_by.as_ref()))
         .collect();
     run.sort_by(|a, b| (&a.channel.component, &a.name).cmp(&(&b.channel.component, &b.name)));
-    one_of_each_joined_name(&run)?;
+    one_of_each_joined_name(&run, ci)?;
 
     let mut installations = Vec::with_capacity(run.len());
     for declared in run {
