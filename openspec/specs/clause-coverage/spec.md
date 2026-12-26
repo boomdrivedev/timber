@@ -51,14 +51,14 @@ resolves (core.33, section 12).
 
 ### Requirement: A registered clause is reported as pending on every run
 
-The coverage check SHALL print each registered clause as pending, with
-its unit and reason, on every run whether it passes or fails, and
-SHALL never count a pending clause as covered. Its output SHALL be
-shown in the run's log on a pass as on a failure.
+The program `coverage` SHALL print each registered clause as pending,
+with its unit and reason, on every run whether it passes or fails, and
+SHALL never count a pending clause as covered. The test of the coverage
+check SHALL print the same where it fails.
 
 #### Scenario: Pending on a pass
 
-- **WHEN** the coverage check passes
+- **WHEN** `cargo run -p timber-conformance --bin coverage` passes
 - **THEN** its output lists every registered clause as pending with its unit, and the number of clauses cited and pending
 
 ### Requirement: A clause both cited and registered fails the suite
@@ -91,16 +91,16 @@ and every register entry naming a number that is no clause.
 ### Requirement: The register names the part of a cited clause that waits
 
 Beside the clauses no scenario cites, the register SHALL name each part
-of a clause a scenario cites whose behaviour a later unit builds, with
-the part in a few words, the unit of the plan or the phase that will
-build it, and why it waits. The coverage check SHALL print each such
-part as pending on every run, SHALL fail naming a part whose clause no
-scenario cites, which belongs in the register whole, and SHALL fail
-naming a part with no unit or no reason (core.33, section 12).
+of a cited clause that a later unit builds: the part in a few words, the
+unit or phase that will build it, and why it waits. The program
+`coverage` SHALL print each such part as pending on every run. The check
+SHALL fail naming a part whose clause no scenario cites, which belongs in
+the register whole, and a part with no unit or no reason (core.33,
+section 12).
 
 #### Scenario: A part pending on a pass
 
-- **WHEN** the coverage check passes with 132 cited and its installations named as a part waiting on the first target
+- **WHEN** the program `coverage` passes with 132 cited and its installations named as a part waiting on the first target
 - **THEN** its output lists that part as pending with its unit and reason, and 132 as cited
 
 #### Scenario: A part of a clause nothing cites
@@ -149,17 +149,17 @@ the register (rule core.33).
 - **WHEN** the coverage check runs after the commit that adopts boomdrivedev/blueprints fecf4d9
 - **THEN** 145 is cited by the store group's cache scenarios and by prune's, it is not in the register, and the check passes
 
-### Requirement: Coverage is a check of the fast layer
+### Requirement: Coverage is one of the suite's tests
 
-The coverage check SHALL be a check-fast task of the conformance
-crate's own moon project, separate from its tests, and SHALL exit
-non-zero on any finding (core.25). It is no static check, so no gate
-SHALL require it.
+The coverage check SHALL be a test of the conformance crate's one test
+program, which `conformance:test` runs in the fast layer, and SHALL fail
+on any finding (core.25). The program `coverage`, run by hand, SHALL
+make the same check and exit non-zero on any finding.
 
 #### Scenario: The fast layer runs coverage
 
 - **WHEN** the check-fast tasks run
-- **THEN** the conformance project's coverage task runs, and a finding fails the run
+- **THEN** `conformance:test` runs the coverage check, and a finding fails the run
 
 ### Requirement: Clause 143 is cited by the member's scenarios
 
@@ -169,5 +169,5 @@ register in the commit that adds it (rule core.33).
 
 #### Scenario: The coverage check after this change
 
-- **WHEN** `moon run conformance:coverage` runs
+- **WHEN** the coverage check runs
 - **THEN** 143 is cited and is not in the register, and the check passes

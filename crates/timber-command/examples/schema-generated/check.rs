@@ -4,9 +4,7 @@
 //! `TIMBER_PUBLISHED_SCHEMAS` names
 //! (each-stores-events-have-one-schema-and-one-generator,
 //! each-schema-the-cloud-reads-is-defined-in-the-cloud-and-published). The
-//! task `command:schema-generated` makes it through
-//! `examples/schema-generated.rs`, and the drive profile's unit test
-//! through this file.
+//! drive profile's unit test makes it through this file.
 
 use std::path::{Path, PathBuf};
 

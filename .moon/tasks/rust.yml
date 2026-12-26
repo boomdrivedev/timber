@@ -1,6 +1,6 @@
 $schema: 'https://moonrepo.dev/schemas/tasks.json'
 
-# What every Rust project inherits. check-targets.sh reads these tasks too.
+# What every Rust project inherits.
 inheritedBy:
   languages: ['rust']
 

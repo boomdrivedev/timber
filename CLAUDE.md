@@ -92,11 +92,11 @@ repository, as much as a passing gate.
 When to run tests:
 
 - Not after each edit. Finish a piece that can work, then test it once.
-- Before you commit the piece: `sluice exec main -- moon run :test :lint
-  --affected`. It runs only what your uncommitted edits touch. After a
-  commit it finds nothing, so then add `--base origin/main`.
+- Commit the piece, then run `sluice exec <branch>`, the branch your
+  work lands on, and change nothing until it ends. It asks Moon for what
+  your change affects, saves each pass, and the merge reuses it. A
+  `moon run` by hand saves nothing, and the merge runs it again.
 - After a failure, run the failed test alone until it passes.
-- Then submit. The merge runs what is left; don't run it yourself first.
 - Start tests through Moon, not `cargo test`: a run past Moon reuses
   nothing and saves nothing. One test while you debug is the exception.
 
@@ -117,7 +117,8 @@ built on its own system on timber's pool, the two Linux ones on its
 Linux runners and the macOS one on its Mac, and the site's archive
 `site:release` on the pool, so a bolt's merge builds the same files as a
 merge into main (`a-bolts-merge-builds-the-same-files-as-a-merge-into-main`).
-Main's gate adds the flake, `nix:build`, on deneb. No gate requires
+No gate requires `nix:build`, the flake's package
+(`nix-users-take-each-tool-from-the-boomdrive-flake`), or
 `check-timber`, `timber check` over timber's own checkout: `timber.yml`
 hands its credentials through the action's input, which the installed
 timber reads, and `timber check` asks for the form that `timber init
@@ -132,7 +133,7 @@ tag, are run by hand, through `sluice exec` too.
 | `check-timber` | `timber check --strict-workflows`, built from the tree, over timber's own `.config/timber.toml` and every workflow: `sluice exec main -- moon run cli:policy` | by hand; it refuses `timber.yml`'s credentials today |
 | `check-tools` | the binary tier, each crate's `end_to_end` program: the binary, git, moon, sluice, OpenSSH, npm, Nix and registries in scratch repositories: `sluice exec main -- moon run ':#check-tools'` | by hand |
 | `check-binary` | the release's archives, `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux` and `cli:dist-aarch64-darwin`, each on its own system, the macOS one on the pool's Mac, `pool-macos-arm64`: deneb builds no archive | every gate, on the pool |
-| `check-flake` | the flake's `default` package built, its binary held to the commit, and its log held to timber's own crates, since `libraries`, a Nix build of its own, holds every other one compiled: `sluice exec main -- moon run nix:build`, on a clean tree | main's gate, on deneb, and by hand |
+| `check-flake` | the flake's `default` package built, its binary held to the commit, and its log held to timber's own crates, since `libraries`, a Nix build of its own, holds every other one compiled: `sluice exec main -- moon run nix:build`, on a clean tree | by hand |
 
 ## The site
 
