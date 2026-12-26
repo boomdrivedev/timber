@@ -29,7 +29,7 @@
 #[cfg(test)]
 mod answer;
 #[cfg(test)]
-mod fakes;
+pub(in crate::commands) mod fakes;
 #[cfg(test)]
 mod order;
 #[cfg(test)]
@@ -59,6 +59,7 @@ use crate::profiles::setup::{
     check_names, mark, Forge, Hidden, Holding, Keys, Local, Place, ADDRESS_VARIABLE,
     DRIVE_VARIABLE, MARK_VARIABLE,
 };
+use crate::profiles::workflow;
 use crate::{render, Binding};
 
 #[derive(Debug, Args)]
@@ -346,7 +347,7 @@ impl Setup<'_> {
         at: Option<At<'_>>,
         of: &str,
     ) -> SeamResult<Read<'p>> {
-        if installation.in_github_actions() {
+        if in_a_job(installation) {
             let forge = self.systems.forge.clone()?;
             let places = self.places.as_deref().map_err(SeamError::clone)?;
             let place = match own(places, &installation.joined, of)? {
@@ -572,6 +573,11 @@ impl Setup<'_> {
     }
 }
 
+/// Whether a job of GitHub Actions runs `installation`'s deploy.
+fn in_a_job(installation: &SetupInstallation) -> bool {
+    workflow::github::runs(installation.applied_by.as_ref())
+}
+
 /// Each marked place of `places` that no installation of `installations`
 /// needs removed from GitHub, and from `places` where it was; nothing at a
 /// provider is.
@@ -582,7 +588,7 @@ fn remove(
 ) -> Vec<Removed> {
     let needed: Vec<(String, String)> = installations
         .iter()
-        .filter(|i| i.in_github_actions())
+        .filter(|i| in_a_job(i))
         .map(|i| (mark(&i.component, &i.name), i.joined.clone()))
         .collect();
     let removed: Vec<Removed> = unneeded(places, &needed)
@@ -611,10 +617,7 @@ fn set_up(
     drive: &DriveId,
     on_github: bool,
 ) -> SetUp {
-    let runs_there = asked
-        .installations
-        .iter()
-        .any(SetupInstallation::in_github_actions);
+    let runs_there = asked.installations.iter().any(in_a_job);
     let mut places = Ok(Vec::new());
     let mut removed = Ok(Vec::new());
     if runs_there || on_github {

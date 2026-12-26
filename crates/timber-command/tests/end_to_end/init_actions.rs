@@ -44,7 +44,7 @@ runs = { ci = \"github-actions\" }
 
 [installations.github.target.github_release]
 credential = \"GH_RELEASE\"
-assets = []
+files = []
 ";
 
 /// A repository on `main` with no commit, whose policy is in its working
@@ -237,6 +237,61 @@ fn init_actions_writes_and_keeps_the_workflow() {
         !printed.contains("nightly") && !printed.contains("lts"),
         "timber policy names a channel the working tree alone declares: {printed}"
     );
+}
+
+/// Two components, each with a release of GitHub's that names no
+/// credential.
+const RELEASES: &str = "\
+[[component]]
+name = \"cli\"
+outputs = []
+paths = [\"cli/**\"]
+prefix = \"cli-v\"
+
+[[component]]
+name = \"web\"
+outputs = []
+paths = [\"web/**\"]
+prefix = \"web-v\"
+
+[integrations.github.releases.cli]
+channel = \"stable\"
+
+[integrations.github.releases.web]
+channel = \"beta\"
+";
+
+/// The job sets its own token once by timber's name for both releases,
+/// actionlint passes the file, and `timber check` passes the policy and the
+/// workflow beside it.
+#[test]
+fn init_actions_two_releases_that_name_no_credential() {
+    let host = Host::new();
+    host.write(RELEASES);
+    let (code, printed) = ran(&host.timber(&["init", "actions"]));
+    assert_eq!(code, 0, "{printed}");
+    for component in ["cli", "web"] {
+        let line = printed
+            .lines()
+            .find(|l| l.contains("TIMBER_GITHUB_TOKEN") && l.contains(component));
+        assert!(line.is_some(), "no line for {component}: {printed}");
+    }
+    let written = fs::read_to_string(host.workflow()).unwrap();
+    let set = "      TIMBER_GITHUB_TOKEN: ${{ github.token }}";
+    assert_eq!(
+        written.lines().filter(|l| *l == set).count(),
+        1,
+        "{written}"
+    );
+    assert_eq!(
+        written.matches("TIMBER_GITHUB_TOKEN").count(),
+        1,
+        "{written}"
+    );
+    actionlint_passes(&host.workflow());
+
+    let (code, printed) = ran(&host.timber(&["check"]));
+    assert_eq!(code, 0, "{printed}");
 }
 
 /// The working tree's policy file is not well formed: the command exits 3

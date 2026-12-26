@@ -14,7 +14,8 @@
 //! reached from a revision
 //! (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it);
 //! and what the checkout alone declares for timber's workflow
-//! (the-policy-is-read-from-a-landed-revision); and a key that timber does
+//! (the-policy-is-read-from-a-landed-revision); and the tools it tells of
+//! deploys; and a key that timber does
 //! not know, refused in the policy in force and left out of an older
 //! revision's
 //! (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
@@ -25,11 +26,11 @@ use std::collections::BTreeMap;
 use timber_seams::{
     AccessTime, ActionCommit, AgentRules, AppliedBy, Approvers, AskedOf, Audience, BranchPattern,
     BuildTask, ChannelId, ChannelName, ChannelPattern, Check, ClaimKind, Component, ComponentName,
-    Declarations, DeclaredChannel, DeclaredInstallation, Ecosystem, HeldChannel,
-    InstallationAddress, InstallationName, MemberId, NamedSigner, OutputName, Policy,
-    PolicyDigests, PromotionPolicy, Required, RequiredClaim, Revision, Root, Seam, SeamError,
-    SetupName, SignerId, SoakTime, Suite, TargetProfile, TargetTable, Team, UnknownKey,
-    WorkflowPolicy,
+    CredentialName, Declarations, DeclaredChannel, DeclaredInstallation, Ecosystem, HeldChannel,
+    InstallationAddress, InstallationId, InstallationName, IntegrationName, MemberId, NamedSigner,
+    OutputName, Policy, PolicyDigests, PromotionPolicy, Required, RequiredClaim, Revision, Root,
+    Seam, SeamError, SetupName, SignerId, SoakTime, Suite, TargetProfile, TargetTable, Team,
+    ToolTold, UnknownKey, WorkflowPolicy,
 };
 
 use crate::seams::{absent, unreadable};
@@ -154,6 +155,16 @@ pub trait PolicyRig: Rig {
         installation: &Declares,
         action: &ActionCommit,
     );
+
+    /// A landed revision, the checkout's too, at which the repository
+    /// declares `component` alone, each of `installations` in it following
+    /// `beta`, and `tool` told of deploys.
+    fn telling(
+        &self,
+        component: &ComponentName,
+        installations: &[InstallationName],
+        tool: &ToolTold,
+    ) -> Revision;
 }
 
 /// An installation as a repository declares it: its name, the channel it
@@ -379,6 +390,12 @@ pub fn scenarios() -> Vec<Scenario<dyn PolicyRig>> {
             plays: None,
             cites: &[136],
             run: the_workflows_policy,
+        },
+        Scenario {
+            name: "the tools told of deploys",
+            plays: None,
+            cites: &[136],
+            run: the_tools_told_of_deploys,
         },
         Scenario {
             name: "the signers a revision names",
@@ -1098,6 +1115,7 @@ fn the_workflows_policy(rig: &dyn PolicyRig) {
         WorkflowPolicy {
             patterns: vec![pattern],
             installations: vec![cache.answered()],
+            tools: vec![],
             action: Some(action),
             secrets: None,
         },
@@ -1107,6 +1125,50 @@ fn the_workflows_policy(rig: &dyn PolicyRig) {
         ok(rig.policy().installations(&landed), "installations"),
         [],
         "the landed revision answered an installation the checkout alone declares"
+    );
+}
+
+/// The one tool that a revision tells of deploys is answered as declared,
+/// with the one installation of two that it is told of, there and for the
+/// checkout; a revision that turns none on answers an empty list, not
+/// absent.
+fn the_tools_told_of_deploys(rig: &dyn PolicyRig) {
+    let site = ComponentName::new("site");
+    let [production, staging] = ["production", "staging"].map(InstallationName::new);
+    let tool = ToolTold {
+        integration: IntegrationName::new("releases"),
+        adapter: TargetProfile::new("tracker"),
+        credential: Some(CredentialName::of("TRACKER").expect("a credential's name")),
+        definition: Some(json!({
+            "program": ["tracker", "deploys", "add"],
+            "credentials": "value",
+            "credential": "TRACKER_TOKEN",
+        })),
+        settings: Default::default(),
+        installations: vec![InstallationId {
+            component: Some(site.clone()),
+            name: production.clone(),
+        }],
+    };
+    let none = rig.at(&[(
+        Audience::Acceptance,
+        Required::Acceptance { claims: claims() },
+    )]);
+    let at = rig.telling(&site, &[production, staging], &tool);
+    assert_eq!(
+        ok(rig.policy().tools_told(&at), "tools_told"),
+        std::slice::from_ref(&tool),
+        "the policy answered another tool than the one declared"
+    );
+    assert_eq!(
+        ok(rig.policy().tools_told(&none), "tools_told"),
+        [],
+        "a revision that turns no integration on told a tool"
+    );
+    assert_eq!(
+        ok(rig.policy().workflow(), "workflow").tools,
+        [tool],
+        "the workflow's policy is not told of the checkout's tool"
     );
 }
 

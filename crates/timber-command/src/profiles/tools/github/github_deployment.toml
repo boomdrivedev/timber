@@ -1,0 +1,49 @@
+# How timber tells GitHub of a deploy: each run of gh by its role, which the
+# code beside this file picks and reads
+# (timbers-action-records-each-deploy-on-github). Every run names its host,
+# sees none of the host's own gh settings or GitHub tokens, and is handed the
+# token in GH_TOKEN alone (timber-keeps-no-credential).
+
+[adapters.github_deployment]
+credential = "GH_TOKEN"
+drop = ["GH_*", "GITHUB_*"]
+env = { GH_CONFIG_DIR = "{{scratch}}", GH_PROMPT_DISABLED = "1", GH_NO_UPDATE_NOTIFIER = "1" }
+
+[adapters.github_deployment.runs]
+records = [
+  "gh",
+  "api",
+  "graphql",
+  "--hostname",
+  "github.com",
+  "-f",
+  'query=query($owner: String!, $name: String!, $of: String!) { repository(owner: $owner, name: $name) { deployments(environments: [$of], first: 100, orderBy: { field: CREATED_AT, direction: DESC }) { nodes { databaseId state payload ref { name } } } } }', # boom: allow environment
+  "-f",
+  "owner={{repository_owner}}",
+  "-f",
+  "name={{repository_name}}",
+  "-f",
+  "of={{of}}",
+]
+create = [
+  "gh",
+  "api",
+  "--hostname",
+  "github.com",
+  "--method",
+  "POST",
+  "repos/{{repository}}/deployments",
+  "--input",
+  "{{body}}",
+]
+status = [
+  "gh",
+  "api",
+  "--hostname",
+  "github.com",
+  "--method",
+  "POST",
+  "repos/{{repository}}/deployments/{{number}}/statuses",
+  "--input",
+  "{{body}}",
+]

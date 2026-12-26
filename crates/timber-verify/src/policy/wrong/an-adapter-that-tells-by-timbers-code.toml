@@ -1,0 +1,3 @@
+# The key by which timber's own definitions name its code.
+[adapters.tracker.tells.deployment]
+code = "github_deployment"

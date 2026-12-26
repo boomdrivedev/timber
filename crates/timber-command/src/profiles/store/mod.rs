@@ -11,6 +11,7 @@ use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
 use timber_seams::{
     BuildId, Digest, Ecosystem, EcosystemName, Envelope, Held, Manifest, Name, Pushed, Put,
@@ -46,6 +47,33 @@ impl SignIn {
         self.hosted
             .as_ref()
             .filter(|hosted| hosted.host().eq_ignore_ascii_case(host))
+    }
+}
+
+/// When a store's reads end, where they have an end: each request to a
+/// registry, each run of a credential helper and each file of a layout is
+/// ended by it, and none begins after it, so a read that is given up leaves
+/// nothing running.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct End(Option<Instant>);
+
+impl End {
+    /// The end that comes `limit` from now.
+    pub fn after(limit: Duration) -> End {
+        End(Some(Instant::now() + limit))
+    }
+
+    /// The time left until it, none where the reads have no end; an error
+    /// of the kind `TimedOut` once it is over.
+    fn left(self) -> std::io::Result<Option<Duration>> {
+        let left = |until: Instant| until.saturating_duration_since(Instant::now());
+        match self.0.map(left) {
+            Some(Duration::ZERO) => Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "its time was over",
+            )),
+            left => Ok(left),
+        }
     }
 }
 
@@ -145,6 +173,29 @@ pub fn bind_for(
                 .for_repository(repository)
                 .signing_in(sign_in);
             Ok(Box::new(registry.bound_for_any(build, push)?))
+        }
+        _ => Err(table.unknown(&KEYS)),
+    }
+}
+
+/// The store `[store]` names as [`bind_for`] opens it for the build profile
+/// `build`, never made and put to by no push, a registry signing in as
+/// `sign_in` says, and each read of it over by `end`.
+fn opened(
+    table: &Table,
+    build: Option<&str>,
+    repository: SeamResult<RepositoryName>,
+    sign_in: &SignIn,
+    end: End,
+) -> SeamResult<Box<dyn Store>> {
+    match table.key() {
+        "layout" => Ok(Box::new(Layout::open(table.path()?)?.ending(end))),
+        "registry" => {
+            let registry = registry(table)?
+                .for_repository(repository)
+                .signing_in(sign_in)
+                .ending(end);
+            Ok(Box::new(registry.bound_for_any(build, false)?))
         }
         _ => Err(table.unknown(&KEYS)),
     }

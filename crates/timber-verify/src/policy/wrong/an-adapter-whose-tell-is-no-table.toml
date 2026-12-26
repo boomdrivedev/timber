@@ -1,0 +1,3 @@
+# A tell that is a program.
+[adapters.tracker]
+tells.deployment = ["tracker", "add"]

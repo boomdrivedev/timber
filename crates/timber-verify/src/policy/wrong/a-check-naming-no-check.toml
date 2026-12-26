@@ -1,0 +1,12 @@
+# A required check that does not name which.
+[signers.ci]
+ssh = "ssh-ed25519 CCCC"
+kinds = ["promotion"]
+
+[signers.forge]
+ssh = "ssh-ed25519 FFFF"
+kinds = ["verdict"]
+checks = ["cli:test-tools"]
+
+[channels.stable]
+require = [{ kind = "check", signers = ["forge"] }]

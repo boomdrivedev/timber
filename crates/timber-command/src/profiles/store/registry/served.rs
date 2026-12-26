@@ -70,7 +70,13 @@ type Answer = Arc<dyn Fn(&Request) -> Option<Vec<u8>> + Send + Sync>;
 struct Host {
     answer: Answer,
     connections: Arc<AtomicUsize>,
+    /// For a host that answers nothing, how long each read of it was to
+    /// wait, which ends at once as if that time were over.
+    hangs: Option<Waits>,
 }
+
+/// How long each read of a host that hangs was to wait.
+type Waits = Arc<Mutex<Vec<std::time::Duration>>>;
 
 /// Every host served in this process, by its port.
 static HOSTS: Mutex<BTreeMap<u16, Host>> = Mutex::new(BTreeMap::new());
@@ -89,14 +95,29 @@ fn port() -> u16 {
 /// A host served at `127.0.0.1` until the process ends, answering each
 /// request with what `answer` makes of it; answers its port.
 pub(crate) fn serve(answer: impl Fn(&Request) -> Option<Vec<u8>> + Send + Sync + 'static) -> u16 {
+    serve_as(Host {
+        answer: Arc::new(answer),
+        connections: Arc::new(AtomicUsize::new(0)),
+        hangs: None,
+    })
+}
+
+/// A host served as [`serve`] serves one, which takes each request and never
+/// answers it; answers its port and how long each read was to wait.
+pub(crate) fn hanging() -> (u16, Waits) {
+    let waits = Waits::default();
+    let port = serve_as(Host {
+        answer: Arc::new(|_| None),
+        connections: Arc::new(AtomicUsize::new(0)),
+        hangs: Some(waits.clone()),
+    });
+    (port, waits)
+}
+
+fn serve_as(host: Host) -> u16 {
     let port = port();
-    HOSTS.lock().unwrap_or_else(|e| e.into_inner()).insert(
-        port,
-        Host {
-            answer: Arc::new(answer),
-            connections: Arc::new(AtomicUsize::new(0)),
-        },
-    );
+    let mut hosts = HOSTS.lock().unwrap_or_else(|e| e.into_inner());
+    hosts.insert(port, host);
     port
 }
 
@@ -230,7 +251,15 @@ impl Transport for Wire {
         Ok(())
     }
 
-    fn await_input(&mut self, _: NextTimeout) -> Result<bool, ureq::Error> {
+    fn await_input(&mut self, timeout: NextTimeout) -> Result<bool, ureq::Error> {
+        if let Some(waits) = &self.host.hangs {
+            assert!(
+                !timeout.after.is_not_happening(),
+                "a read with no limit waits on a host that hangs"
+            );
+            waits.lock().unwrap().push(*timeout.after);
+            return Err(ureq::Error::Timeout(timeout.reason));
+        }
         if self.answer.is_empty() && !self.closed {
             if let Some((head, body)) = self.request() {
                 let request = Request {

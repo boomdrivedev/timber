@@ -11,12 +11,16 @@
 //! (the-host-binds-its-seams-in-one-file); timber keeps no credential
 //! that reaches a target (timber-keeps-no-credential).
 //!
-//! An apply moves no channel and tells nothing after its report: a
-//! channel an `after` makes moves only at `timber follow`, the policy's
-//! move (an-after-channel-moves-only-to-what-every-environment-last-reported,
-//! the-core-starts-nothing-after-an-offer-or-a-landing). Its exit is the
-//! worst of the apply's and the report's
-//! (absent-refused-and-unreadable-are-three-answers).
+//! An apply moves no channel: a channel an `after` makes moves only at
+//! `timber follow`, the policy's move
+//! (an-after-channel-moves-only-to-what-every-environment-last-reported,
+//! the-core-starts-nothing-after-an-offer-or-a-landing). It tells each
+//! integration that names the installation's deploys that the deploy started
+//! and how it ended, and prints one line on standard error for each state
+//! that a tool never took and for each tool told nothing. Its answer and its
+//! exit are those of an apply that no tool is told of
+//! (a-forges-entry-of-a-deploy-decides-nothing): the exit is the worst of the
+//! apply's and the report's (absent-refused-and-unreadable-are-three-answers).
 
 use std::io::{self, Write};
 use std::path::Path;
@@ -113,7 +117,8 @@ fn part<T>(
 /// move, its asker's kind, the signer it was told by and, for a person's
 /// move, the member that signer is; then what the
 /// installation ran before and what the target's report says it runs
-/// after, each its digest or its unread answer; and the report claim's
+/// after, each its digest or its unread answer, and beneath it the report's
+/// note, where it holds one; and the report claim's
 /// digest, or the answer given in its place, and beneath it, where the
 /// report counts for nothing, the signer the policy lets claim no report of
 /// the installation, or the policy's answer where it cannot say
@@ -149,6 +154,9 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Applied>) -> io::Result<()> {
     part(out, "runs", &applied.running, |running| {
         format!("{}, converged {}", running.digest, running.converged_at)
     })?;
+    if let Ok(Some(note)) = applied.running.as_ref().map(|running| &running.note) {
+        writeln!(out, "    {note}")?;
+    }
     part(out, "report", &applied.report, ToString::to_string)?;
     match &applied.uncounted {
         None => Ok(()),
@@ -174,7 +182,7 @@ mod tests {
     use serde_json::{json, Value};
     use tempfile::TempDir;
     use timber_core::answer_json;
-    use timber_fakes::{FakeSigner, FakeTarget, Fakes, TargetOp, NO_MARKER};
+    use timber_fakes::{FakeSigner, FakeTarget, Fakes, Fault, TargetOp, Times, NO_MARKER};
     use timber_seams::{
         AgentRules, Approvers, Artifact, ArtifactMeta, AskedOf, Audience, ChannelId, ChannelName,
         Claim, ClaimKind, DeclaredInstallation, Digest, DriveStore, Ecosystem, EcosystemName,
@@ -384,6 +392,7 @@ mod tests {
                 Running {
                     digest: scratch.first.clone(),
                     converged_at: "2026-01-01T00:00:00Z".into(),
+                    note: None,
                 },
             );
             scratch.target.at(CONVERGED);
@@ -454,15 +463,32 @@ mod tests {
         /// chuck, the member the policy lets claim a promotion, counts for
         /// a person's move.
         fn promoted(&self, channel: &str) {
+            self.moved(channel, ("0.4.0", &self.second), None);
+            self.fakes.policy.require(
+                Audience::Channel(of(channel)),
+                requiring(&[(ClaimKind::Provenance, BUILDER)]),
+            );
+        }
+
+        /// `channel` moved to `to` by chuck, `after` the version that it held
+        /// and the claim of the move before; the move's claim.
+        fn moved(
+            &self,
+            channel: &str,
+            to: (&str, &Digest),
+            after: Option<((&str, &Digest), &Digest)>,
+        ) -> Digest {
+            let moved = |(version, index): (&str, &Digest)| Moved {
+                version: Version::new(version),
+                index: index.clone(),
+            };
+            let predecessor = after.map(|(_, claim)| claim);
             let promotion = Promotion {
                 channel: ChannelName::new(channel),
                 component: ComponentName::new(COMPONENT),
-                to: Moved {
-                    version: Version::new("0.4.0"),
-                    index: self.second.clone(),
-                },
-                from: None,
-                predecessor: None,
+                to: moved(to),
+                from: after.map(|(from, _)| moved(from)),
+                predecessor: predecessor.cloned(),
                 asked_by: None,
                 asker: Some(timber_seams::Asker::Person),
                 cause: None,
@@ -477,19 +503,49 @@ mod tests {
             let envelope = device
                 .sign(&promotion.claim(self.head.clone()), &SignerId::new(CHUCK))
                 .unwrap();
-            self.fakes
-                .drive_store
-                .append(&of(channel), &envelope, None)
-                .unwrap();
-            self.fakes.policy.require(
-                Audience::Channel(of(channel)),
-                requiring(&[(ClaimKind::Provenance, BUILDER)]),
-            );
+            let store = &self.fakes.drive_store;
+            store.append(&of(channel), &envelope, predecessor).unwrap()
+        }
+
+        /// The publish of `version` recorded with one commit, whose message
+        /// is `message`.
+        fn noted(&self, version: &str, index: &Digest, message: &str) {
+            let repo = git2::Repository::open(&self.repo).unwrap();
+            let head = repo.head().unwrap().peel_to_commit().unwrap();
+            let (author, tree) = (head.author(), head.tree().unwrap());
+            let commit = repo.commit(None, &author, &author, message, &tree, &[&head]);
+            let publish = timber_seams::Publish {
+                component: ComponentName::new(COMPONENT),
+                version: Version::new(version),
+                tag: format!("{COMPONENT}-v{version}"),
+                revision: self.head.clone(),
+                branch: Branch::new("main"),
+                index: index.clone(),
+                store: Source::new(Seam::Store, "fake"),
+                notes: Some(timber_seams::NotesFrom {
+                    last: None,
+                    commits: vec![Revision::new(commit.unwrap().to_string())],
+                }),
+                link: None,
+            };
+            let record = timber_seams::Record::Publish(publish);
+            self.fakes.drive_store.record(&record).unwrap();
         }
 
         /// `installation` declared at the head, following `channel`, its
         /// target the profile `profile` with `settings`.
         fn declares(&self, installation: &str, channel: &str, profile: &str, settings: Value) {
+            self.declares_at(installation, channel, profile, settings, None);
+        }
+
+        fn declares_at(
+            &self,
+            installation: &str,
+            channel: &str,
+            profile: &str,
+            settings: Value,
+            address: Option<&str>,
+        ) {
             self.fakes.policy.declares_at(
                 &self.head,
                 DeclaredInstallation {
@@ -504,7 +560,7 @@ mod tests {
                     }),
                     applied_by: None,
                     setup: vec![],
-                    address: None,
+                    address: address.map(timber_seams::InstallationAddress::new),
                     agents: AgentRules::default(),
                 },
             );
@@ -542,12 +598,18 @@ mod tests {
 
         /// What the target was asked of what it runs, or to apply, in
         /// order: every operation but the credentials its settings name,
-        /// by which the reading of the policy judges those settings, and
-        /// which of them name outputs.
+        /// by which the reading of the policy judges those settings, whether
+        /// what runs an installation gives them, and which settings name
+        /// outputs.
         fn ops(&self) -> Vec<TargetOp> {
             let calls = self.target.calls().into_iter().map(|c| c.op);
             calls
-                .filter(|op| !matches!(op, TargetOp::Credentials | TargetOp::Outputs))
+                .filter(|op| {
+                    !matches!(
+                        op,
+                        TargetOp::Credentials | TargetOp::RunGivesCredentials | TargetOp::Outputs
+                    )
+                })
                 .collect()
         }
 
@@ -638,6 +700,7 @@ mod tests {
             running: Ok(Running {
                 digest: s.second.clone(),
                 converged_at: CONVERGED.into(),
+                note: None,
             }),
             report: Ok(s.reports_on(&s.second)[0].clone()),
             uncounted: Some(Ok(SignerId::new(HOST))),
@@ -645,6 +708,36 @@ mod tests {
             unknown_keys: vec![],
         });
         assert_eq!(printed, answer_json(&core));
+    }
+
+    // Requirement: Apply prints the note of its target
+
+    /// The note under what runs and in the JSON, on the run that applies and
+    /// on one that applies nothing, each exiting as with none.
+    #[test]
+    fn note_is_printed_under_what_runs_and_held_in_the_json_of_each_run() {
+        let note = "swancloud-srv-v0.4.0 was not sent to Jira: its commits name no issue of SHOP";
+        let s = Scratch::new();
+        s.declares("cache", "beta", "fake", json!({}));
+        s.target.note(&InstallationName::new("cache"), note);
+        for applied in [true, false] {
+            let (code, printed) = s.run(&["apply", "cache"]);
+            assert_eq!(code, render::OK, "{printed}");
+            let mut lines = printed.lines();
+            assert_eq!(
+                lines.next().unwrap().contains("nothing applied"),
+                !applied,
+                "{printed}"
+            );
+            let runs = lines.position(|line| line.starts_with("  runs: "));
+            assert!(runs.is_some(), "{printed}");
+            assert_eq!(lines.next(), Some(format!("    {note}").as_str()));
+        }
+        let (code, printed) = s.run(&["apply", "cache", "--json"]);
+        assert_eq!(code, render::OK, "{printed}");
+        let printed: Value = serde_json::from_str(&printed).unwrap();
+        assert_eq!(printed["value"]["running"]["value"]["note"], note);
+        assert_eq!(printed["value"]["applied"], false);
     }
 
     // Requirement: Apply's answer says where its report does not count
@@ -988,5 +1081,310 @@ mod tests {
             json!(["alice"]),
             "{printed}"
         );
+    }
+
+    // Requirement: Apply names on standard error what a tool never took
+
+    /// `apply cache --json` with `tracker` told of it by a program that
+    /// answers each try with `503`, or with no tool told: the exit, what it
+    /// printed with the report's own digest taken out, and the lines on
+    /// standard error.
+    fn told_by_a_tool_that_is_down(told: bool, target_fails: bool) -> (i32, Value, Vec<String>) {
+        let s = Scratch::new();
+        s.declares("cache", "beta", "fake", json!({}));
+        if target_fails {
+            let fault = Fault::Unreadable("no such stage\nand more".into());
+            s.target.fault(TargetOp::Apply, fault, Times::Once);
+        }
+        if told {
+            let tracker = timber_seams::ToolTold {
+                integration: timber_seams::IntegrationName::new("tracker"),
+                adapter: TargetProfile::new("tracker"),
+                credential: None,
+                definition: Some(json!({ "program": ["tracker"] })),
+                settings: Default::default(),
+                installations: vec![timber_seams::InstallationId::of(
+                    &of("beta"),
+                    &InstallationName::new("cache"),
+                )],
+            };
+            s.fakes.policy.tells_at(&s.head, vec![tracker]);
+        }
+        let (tools, _, lines) = profiles::tools::tests::tellers(&s.fakes.store);
+        let mut binding = s.binding();
+        binding.seams.tools = Box::new(tools);
+        let _tracker = StandIn::new("tracker", |_| Ok(Ran::exited(1, "", "503\n")));
+        let args = ["apply", "cache", "--component", COMPONENT, "--json"];
+        let (code, printed) = s.run_over(&Ok(binding), &args);
+        let printed = serde_json::from_str(&printed).expect("one JSON document");
+        let lines = lines.take();
+        (code, printed, lines)
+    }
+
+    #[test]
+    fn untold_states_are_on_standard_error_and_the_answer_and_exit_as_with_no_tool() {
+        for (target_fails, ended) in [(false, "succeeded"), (true, "failed")] {
+            let (code, printed, lines) = told_by_a_tool_that_is_down(true, target_fails);
+            let untold = |state: &str| {
+                format!(
+                    "timber apply: tracker was not told that the deploy of 0.4.0 to \
+                     {COMPONENT}/cache {state}: 503"
+                )
+            };
+            assert_eq!(lines, [untold("started"), untold(ended)]);
+            assert!(!printed.to_string().contains("tracker"), "{printed}");
+            let without = told_by_a_tool_that_is_down(false, target_fails);
+            assert_eq!((code, printed, vec![]), without);
+            assert_eq!(code == render::OK, !target_fails);
+        }
+    }
+
+    /// `apply cache`, at `address`, on a host whose policy turns `github` on
+    /// for deploys with the key `credential`, where it names one: the lines
+    /// on standard error. No place is read for the key.
+    fn told_by_github(address: Option<&str>, credential: Option<&str>) -> Vec<String> {
+        let s = Scratch::new();
+        s.declares_at("cache", "beta", "fake", json!({}), address);
+        let github = timber_seams::ToolTold {
+            integration: timber_seams::IntegrationName::new("github"),
+            adapter: TargetProfile::new("github"),
+            credential: credential.map(|name| timber_seams::CredentialName::of(name).unwrap()),
+            definition: None,
+            settings: Default::default(),
+            installations: vec![timber_seams::InstallationId::of(
+                &of("beta"),
+                &InstallationName::new("cache"),
+            )],
+        };
+        s.fakes.policy.tells_at(&s.head, vec![github]);
+        let (tools, _, lines) = profiles::tools::tests::tellers(&s.fakes.store);
+        let mut binding = s.binding();
+        binding.seams.tools = Box::new(tools);
+        let (code, printed) = s.run_over(&Ok(binding), &["apply", "cache"]);
+        assert_eq!(code, render::OK, "{printed}");
+        assert!(s.fakes.credentials.reads().is_empty());
+        assert!(s.fakes.kept.calls().is_empty(), "the place was looked for");
+        lines.take()
+    }
+
+    /// Two tools are told one after the other, so at the most a state holds
+    /// the apply for four minutes: for each tool, the minute of the version's
+    /// files and the tool's own. The files are read once for each.
+    #[test]
+    fn untold_states_of_two_tools_hold_the_apply_for_two_minutes_each_at_most() {
+        use profiles::tools::tests::{bound, slow};
+        let s = Scratch::new();
+        s.declares("cache", "beta", "fake", json!({}));
+        let tool = |name: &str| timber_seams::ToolTold {
+            integration: timber_seams::IntegrationName::new(name),
+            adapter: TargetProfile::new(name),
+            credential: None,
+            definition: Some(json!({ "program": [name] })),
+            settings: Default::default(),
+            installations: vec![timber_seams::InstallationId::of(
+                &of("beta"),
+                &InstallationName::new("cache"),
+            )],
+        };
+        let tools = ["chat", "tracker"];
+        s.fakes.policy.tells_at(&s.head, tools.map(tool).to_vec());
+        let (bound, clock, lines) = bound(&s.fakes.store);
+        let (stores, _) = slow(&s.fakes.store, &clock, [60]);
+        let mut binding = s.binding();
+        let bound = profiles::tools::Bound { stores, ..bound };
+        binding.seams.tools = Box::new(profiles::tools::Tellers::new(bound));
+        let began = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let _hang = tools.map(|name| {
+            let (clock, began) = (clock.clone(), began.clone());
+            StandIn::new(name, move |call| {
+                let state = call.var("TIMBER_STATE").unwrap().to_str().unwrap();
+                let at = profiles::tools::tries::Clock::now(&clock).as_secs();
+                began.borrow_mut().push((name, state.to_string(), at));
+                clock.runs(call.limit.unwrap());
+                Err(std::io::Error::from(std::io::ErrorKind::TimedOut))
+            })
+        });
+        let (code, printed) = s.run_over(&Ok(binding), &["apply", "cache"]);
+        assert_eq!(code, render::OK, "{printed}");
+        let began = began.take();
+        let began: Vec<(&str, &str, u64)> = began
+            .iter()
+            .map(|(name, state, at)| (*name, state.as_str(), *at))
+            .collect();
+        assert_eq!(
+            began,
+            [
+                ("chat", "started", 60),
+                ("tracker", "started", 180),
+                ("chat", "succeeded", 240),
+                ("tracker", "succeeded", 300),
+            ]
+        );
+        let ended = profiles::tools::tries::Clock::now(&clock).as_secs();
+        assert_eq!(ended, 360);
+        assert_eq!(lines.take().len(), 4);
+    }
+
+    /// `github` told of a deploy with no key named says so once, on one line.
+    #[test]
+    fn untold_tool_with_no_key_is_named_once_with_what_is_missing() {
+        let lines = told_by_github(Some("https://acme.example"), None);
+        let [line] = lines.as_slice() else {
+            panic!("said {lines:?}")
+        };
+        assert!(
+            line.starts_with(
+                "timber apply: github was told nothing of the deploy of 0.4.0 to \
+                 swancloud-srv/cache: [integrations.github] names no credential"
+            ),
+            "{line}"
+        );
+    }
+
+    /// An installation that GitHub does not show is named with that, once,
+    /// and not with the key that lacks as well.
+    #[test]
+    fn untold_installation_that_github_does_not_show_is_named_for_its_address() {
+        for (address, why) in [
+            (None, "it names no `address`"),
+            (
+                Some("https://site.localhost"),
+                "its address https://site.localhost is not one that anyone can open",
+            ),
+        ] {
+            let line = format!(
+                "timber apply: github was told nothing of the deploy of 0.4.0 to \
+                 swancloud-srv/cache: GitHub shows no deploy of swancloud-srv/cache, since {why}"
+            );
+            for credential in [None, Some("DEPLOYS")] {
+                assert_eq!(told_by_github(address, credential), [line.as_str()]);
+            }
+        }
+    }
+
+    // Requirement: Each version that the channel takes is a released version
+    // in Jira, and Jira gets one deployment for each move that is deployed
+
+    /// `jira`, a release that keeps a version in Jira, and `cache`, whose
+    /// deploys Jira is told of, each over the one site: a version taken,
+    /// applied again and moved back.
+    #[test]
+    fn jira_holds_the_version_and_its_deploy_and_follows_the_channel_back() {
+        use profiles::jira::stand_in::{Jira, ACCOUNT, CLIENT, PROJECT, SITE};
+        use profiles::target::jira_version::JiraVersion;
+        use timber_seams::{CredentialName, InstallationId, IntegrationName, ToolTold};
+        let s = Scratch::new();
+        let site = Jira::with(&["SHOP-9", "SHOP-142"]);
+        // The host's reports count, so the second run finds each and signs none.
+        s.fakes.policy.require(
+            Audience::Layout,
+            Required::Layout {
+                claims: vec![],
+                given: false,
+                signers: vec![named(HOST, &[ClaimKind::Report])],
+            },
+        );
+        s.noted("0.3.0", &s.first, "feat: pay by card (SHOP-142)");
+        s.noted("0.4.0", &s.second, "fix: round the total (SHOP-9)");
+        let at = format!("https://{SITE}");
+        let (versions, deploys) = ("JIRA_VERSIONS", "JIRA_DEPLOYS");
+        let release = json!({ "site": at, "project": PROJECT, "credential": versions });
+        s.declares("jira", "beta", "jira_version", release);
+        let address = Some("https://cache.acme.example");
+        s.declares_at("cache", "beta", "fake", json!({}), address);
+        let place = "vault://b.acme.dev/{installation}";
+        let secrets = timber_seams::Secrets::new(place, vec!["access_token".into()]);
+        s.fakes.policy.names_secrets(secrets.unwrap());
+        for installation in ["jira", "cache"] {
+            let kept = format!("vault://b.acme.dev/{COMPONENT}-{installation}");
+            let of = format!("{COMPONENT}/{installation}");
+            s.fakes.kept.keep(&of, &kept);
+        }
+        for (name, text) in [(versions, ACCOUNT), (deploys, CLIENT)] {
+            let name = CredentialName::of(name).unwrap();
+            s.fakes.credentials.holds(&name, text, "a fingerprint");
+        }
+        let told = ToolTold {
+            integration: IntegrationName::new("jira"),
+            adapter: TargetProfile::new("jira"),
+            credential: CredentialName::of(deploys).ok(),
+            definition: None,
+            settings: [("site".to_string(), at)].into(),
+            installations: vec![InstallationId::of(
+                &of("beta"),
+                &InstallationName::new("cache"),
+            )],
+        };
+        s.fakes.policy.tells_at(&s.head, vec![told]);
+
+        let (bound, _, lines) = profiles::tools::tests::bound(&s.fakes.store);
+        let bound = profiles::tools::Bound {
+            jira: site.client(),
+            ..bound
+        };
+        let mut binding = s.binding();
+        binding.seams.tools = Box::new(profiles::tools::Tellers::new(bound));
+        let repository = timber_seams::RepositoryName {
+            owner: "acme".into(),
+            name: "swancloud".into(),
+        };
+        let target = JiraVersion::over(site.client(), repository, || MOMENT);
+        let name = TargetProfile::new("jira_version");
+        binding.seams.targets.insert(name, Box::new(target));
+        let binding = Ok(binding);
+        let applies = |applied: bool| {
+            for installation in ["jira", "cache"] {
+                let (code, printed) = s.run_over(&binding, &["apply", installation, "--json"]);
+                assert_eq!(code, render::OK, "{printed}");
+                let printed: Value = serde_json::from_str(&printed).unwrap();
+                assert_eq!(printed["value"]["applied"], applied, "{printed}");
+            }
+        };
+        // Each deployment's number, version, state and issues, in order.
+        let deployments = || -> Vec<Value> {
+            let holds = site.holds();
+            let mut held: Vec<_> = holds.deployments.iter().collect();
+            held.sort_by_key(|((_, _, number), _)| *number);
+            held.into_iter()
+                .map(|((_, _, number), sent)| {
+                    let issues = &sent["associations"][0]["values"];
+                    json!([number, sent["label"], sent["state"], issues])
+                })
+                .collect()
+        };
+        let released = |version: &str| {
+            let version = site.version(&format!("{COMPONENT}-v{version}"));
+            version.map(|version| version.released)
+        };
+        let (older, newer) = (format!("{COMPONENT}-v0.3.0"), format!("{COMPONENT}-v0.4.0"));
+
+        applies(true);
+        assert_eq!((released("0.3.0"), released("0.4.0")), (None, Some(true)));
+        assert_eq!(site.fixed_in("SHOP-9"), [newer.as_str()]);
+        let taken = json!([1, "0.4.0", "successful", ["SHOP-9"]]);
+        assert_eq!(deployments(), std::slice::from_ref(&taken));
+
+        let writes = site.writes().len();
+        applies(false);
+        assert_eq!(site.writes().len(), writes, "written again");
+
+        let store = &s.fakes.drive_store;
+        let chain = timber_core::channel(store, &of("beta")).unwrap();
+        let timber_core::Channel::At { chain, .. } = chain else {
+            panic!("beta holds no version")
+        };
+        let before = &chain.last().unwrap().0;
+        let after = Some((("0.4.0", &s.second), before));
+        s.moved("beta", ("0.3.0", &s.first), after);
+        applies(true);
+        assert_eq!(
+            (released("0.3.0"), released("0.4.0")),
+            (Some(true), Some(false))
+        );
+        assert_eq!(site.fixed_in("SHOP-142"), [older.as_str()]);
+        assert_eq!(site.fixed_in("SHOP-9"), [newer.as_str()]);
+        let back = json!([2, "0.3.0", "successful", ["SHOP-142"]]);
+        assert_eq!(deployments(), [taken, back]);
+        assert_eq!(lines.take(), [""; 0]);
     }
 }

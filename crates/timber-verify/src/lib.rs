@@ -12,6 +12,9 @@
 //!   ([`checking`]) that timber-core gathers from the publisher's store and
 //!   drive store, and [`followed`] from signed records alone
 //!   (a-follower-counts-a-followed-move-only-where-the-publishers-check-would).
+//! - How each check that a channel requires of a version stands
+//!   ([`checks`]), which the check of a move and `timber status` ask
+//!   (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
 //! - The policy file's reading ([`policy`]), from its text and each root
 //!   file's bytes at one revision, whoever holds them.
 //! - The verify half of each signer ([`profiles`]).
@@ -24,6 +27,7 @@
 
 pub mod check;
 pub mod checking;
+pub mod checks;
 pub mod crypto;
 pub mod entries;
 // timber's store's events, as `weir schema gen

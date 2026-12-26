@@ -279,6 +279,16 @@ impl Job {
     /// audience, and a job's sync with the cloud's origin; each ask is a
     /// token of its own.
     pub fn identity_token(&self, audience: &str) -> Result<String, Unasked> {
+        self.identity_token_within(WITHIN, audience)
+    }
+
+    /// [`Job::identity_token`], asked for at most `limit`, and never for
+    /// more than [`WITHIN`].
+    pub fn identity_token_within(
+        &self,
+        limit: Duration,
+        audience: &str,
+    ) -> Result<String, Unasked> {
         let (url, bearer) = self.means()?;
         let audience: String = url::form_urlencoded::byte_serialize(audience.as_bytes()).collect();
         let asked = format!(
@@ -287,7 +297,7 @@ impl Job {
         );
         let unreadable = |words: String| Unasked::Unreadable(words);
         let agent: ureq::Agent = ureq::Agent::config_builder()
-            .timeout_global(Some(WITHIN))
+            .timeout_global(Some(limit.min(WITHIN)))
             .http_status_as_error(false)
             .build()
             .into();
@@ -441,6 +451,7 @@ impl Signer for Workflow {
         if identity != bound {
             return Err(SeamError::absent(&source, format!("identity {identity}")));
         }
+        claim.signable(&source)?;
         let services = self.instance.services().map_err(|words| {
             SeamError::unreadable(
                 &source,

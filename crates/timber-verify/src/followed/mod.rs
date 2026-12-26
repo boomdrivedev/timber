@@ -21,9 +21,10 @@
 //!    ([`order`]). A fork is the whole answer.
 //! 3. Each move is judged on its own ([`judged`]).
 //!
-//! A person's move and a soak are refused for want of a signed head of the
-//! publisher's store and ledger: whose approval counts, and whether an
-//! apply failed since, rest on records that no signature shows to be all
+//! A person's move, a soak and a required check are refused for want of a
+//! signed head of the publisher's store and ledger: whose approval counts,
+//! whether an apply failed since, and whether a check failed at the
+//! version's revision, rest on records that no signature shows to be all
 //! there
 //! (a-follower-counts-a-move-only-under-a-head-that-proves-it-holds-every-record).
 
