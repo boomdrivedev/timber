@@ -51,10 +51,10 @@ search for another result where the named one is gone.
    is copied once every result of the landing is taken, its files first. An
    older root's mark names the root after it, so `Roots::left` takes both.
    `publish` and `sync` ask
-   `verdicts`; `push <revision>`, prune and the carry of a moved store ask
-   `read`, with no signer, as they do now. A result that is not taken
-   refuses the publish and the prune; sync and the carry answer it on its
-   own and go on.
+   `verdicts`; `push <revision>`, and prune ask `read`, with no signer, as
+   they do now. A result that is not taken refuses the publish and the
+   prune; sync answers it on its own and goes on. `moved.rs` stays as it is:
+   the `named` that it asks names nothing for a landing with a line.
 6. **The publish asks before it claims a name**, for a component with no
    output too, since the link names each verdict. `Silent` refuses each
    version. `Named` with nothing in it is a landing with no verdicts.

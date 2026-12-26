@@ -146,6 +146,18 @@ cache entry, and change nothing in the root left.
 - **WHEN** the root left holds the result, and its signer is none that the policy names
 - **THEN** the publish is refused, and nothing is copied
 
+### Requirement: A carry passes over a landing that names signed results
+
+After a move of the store, the carry SHALL take no cache entry of a newest
+landing whose commit has a line of signed results, or that comes after one
+that has. It SHALL ask that landing for no verdicts, and SHALL carry each
+other newest landing's entries as before.
+
+#### Scenario: A bolt whose landing names a result
+
+- **WHEN** a publish of `main` binds another store than the newest record names, `main`'s landing has no line, and `bolt/x`'s newest landing names a result
+- **THEN** `main`'s entries are carried, the answer names nothing of `bolt/x`'s, and the bound store holds none of its files
+
 ### Requirement: A landing from before the first line is read the old way
 
 Where no landing of the branch up to it says anything of signed results, a

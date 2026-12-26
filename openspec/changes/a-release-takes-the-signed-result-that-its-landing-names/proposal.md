@@ -59,8 +59,7 @@ None.
 - `branch-landing`: a plain branch names no result.
 - `publishing`: a release from named results, and its refusals.
 - `cache-entries`: a sync takes the passes that a landing names.
-- `cache-keeping`: prune and a move of the store read a newest landing's
-  entries from its results.
+- `cache-keeping`: prune reads a newest landing's entries from its results.
 - `registry-store`: a signed result is in `cache/runs`.
 - `host-bindings`: the store of a root left reads its cache entries and its
   signed results, and an older root's store reads past its mark.
