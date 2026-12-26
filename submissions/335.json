@@ -1,0 +1,45 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 335,
+  "branch": "bolt/timber-reaches-the-clouds-registry",
+  "head": "2892d5ab4c10d53f6eedff5615a2be5b19eccc3b",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-23T00:46:19Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 11,
+  "state": "failed",
+  "tested": {
+    "combination": "8f66a4e27741d9ed8a7377e40d987680264d4374",
+    "on": "9f27e9bc19799cf138955b2d26028d9c9909109d",
+    "submissions": [
+      335
+    ]
+  },
+  "result": "failed",
+  "failed": [
+    {
+      "task": "core:test",
+      "hash": "5ab69ec64c25ced387f589eb63810d99973993861bbb4f4b13232f3382abd5a1",
+      "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice-remote/origin/.logs/bolt/timber-reaches-the-clouds-registry/c13-macos-arm64/core:test.log",
+      "system": "macos-arm64"
+    }
+  ],
+  "run_logs": [
+    {
+      "system": "macos-arm64",
+      "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice-remote/origin/.logs/bolt/timber-reaches-the-clouds-registry/c13-macos-arm64/run.out"
+    }
+  ],
+  "under_test_ms": 578000,
+  "span": "00-fdd5b44893e799fb34e7ff3120e9502a-836974c8d4402f7a-01",
+  "sent_back": {
+    "name": "blamed",
+    "at": "2026-12-23T01:29:54Z"
+  }
+}

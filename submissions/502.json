@@ -1,0 +1,55 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 502,
+  "branch": "bolt/timber-reaches-the-clouds-registry",
+  "head": "f83e3615fe1bc708c12cae3c9a7287e139bda9ca",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-24T17:56:50Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 27,
+  "state": "conflict",
+  "conflict": {
+    "paths": [
+      "crates/timber-conformance/src/fakes.rs",
+      "crates/timber-conformance/src/seams/landing.rs",
+      "crates/timber-core/src/lib.rs",
+      "crates/timber-core/src/prune.rs",
+      "crates/timber-core/src/publish.rs",
+      "crates/timber-core/tests/core/prune.rs",
+      "crates/timber-fakes/src/landing.rs",
+      "crates/timber-fakes/src/store.rs",
+      "crates/timber-seams/src/store.rs",
+      "crates/timber/moon.yml",
+      "crates/timber/src/bindings/mod.rs",
+      "crates/timber/src/commands/publish.rs",
+      "crates/timber/src/profiles/landing/sluice/log.rs",
+      "crates/timber/src/profiles/landing/sluice/mod.rs",
+      "crates/timber/src/profiles/store/recorded.rs",
+      "crates/timber/tests/end_to_end/landing_branch.rs",
+      "crates/timber/tests/end_to_end/landing_sluice.rs",
+      "crates/timber/tests/end_to_end/scratch/recorder.rs",
+      "flake.nix",
+      "openspec/specs/branch-landing/spec.md",
+      "openspec/specs/command-line/spec.md",
+      "openspec/specs/conformance-suite/spec.md",
+      "openspec/specs/host-bindings/spec.md",
+      "openspec/specs/publishing/spec.md",
+      "openspec/specs/seam-contracts/spec.md",
+      "openspec/specs/seam-fakes/spec.md",
+      "openspec/specs/sluice-landing/spec.md",
+      "openspec/specs/version-stores/spec.md"
+    ],
+    "with": []
+  },
+  "span": "00-d78947363b0e2ffb7c07adf6104042cc-e7efa99a4e553b7e-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-24T17:57:14Z"
+  }
+}

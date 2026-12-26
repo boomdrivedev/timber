@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 522,
+  "branch": "bolt/timber-reaches-the-clouds-registry",
+  "head": "fd5e5ffc523ea530203075e2b9e3c4cb2bcdd2b7",
+  "from": {
+    "agent": "fix/timber-reaches-the-clouds-registry--nothing-is-kept-or-removed-by-an-old-list",
+    "worktree": "fix/timber-reaches-the-clouds-registry--nothing-is-kept-or-removed-by-an-old-list",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--timber-reaches-the-clouds-registry--nothing-is-kept-or-removed-by-an-old-list",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-25T06:59:22Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "e562629097822f91051313b4d38822333b95e9c1",
+    "on": "0d1cc8fb1f0184b1a26c6f5234ebe994f165a8ec",
+    "submissions": [
+      522
+    ]
+  },
+  "result": "passed",
+  "landed_as": "fb34d303d221d62e02521a94310adede669db8f8",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 1196000,
+  "span": "00-49215ca26d6147c022104daf03f85968-92702c26939094e4-01"
+}

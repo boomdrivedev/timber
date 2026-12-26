@@ -1,0 +1,45 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 466,
+  "branch": "bolt/timber-reaches-the-clouds-registry",
+  "head": "8af5e1afc5f1078da2e79315bbdc9c89b7f77ea6",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-24T12:59:55Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 22,
+  "state": "conflict",
+  "conflict": {
+    "paths": [
+      "crates/timber-core/src/lib.rs",
+      "crates/timber-core/src/prune.rs",
+      "crates/timber-core/src/publish.rs",
+      "crates/timber-core/tests/core/prune.rs",
+      "crates/timber-fakes/src/store.rs",
+      "crates/timber-seams/src/store.rs",
+      "crates/timber/moon.yml",
+      "crates/timber/src/bindings/mod.rs",
+      "crates/timber/src/commands/publish.rs",
+      "crates/timber/src/profiles/store/recorded.rs",
+      "openspec/specs/command-line/spec.md",
+      "openspec/specs/conformance-suite/spec.md",
+      "openspec/specs/host-bindings/spec.md",
+      "openspec/specs/publishing/spec.md",
+      "openspec/specs/seam-contracts/spec.md",
+      "openspec/specs/seam-fakes/spec.md",
+      "openspec/specs/sluice-landing/spec.md",
+      "openspec/specs/version-stores/spec.md"
+    ],
+    "with": []
+  },
+  "span": "00-89b9dd7d384433fce7db9ad59c0a20fd-7c72d5aed7ae7eed-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-24T13:00:22Z"
+  }
+}

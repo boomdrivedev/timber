@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 577,
+  "branch": "bolt/timber-reaches-the-clouds-registry",
+  "head": "3d3f6ac7aafae97152eb7d445c8d103fdef57b2b",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-26T03:33:39Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 36,
+  "state": "conflict",
+  "conflict": {
+    "paths": [
+      "crates/timber/moon.yml"
+    ],
+    "with": []
+  },
+  "span": "00-69c84ac088f8f26131fcbb9e096dc03b-90ca6d99f04ae665-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-26T03:34:04Z"
+  }
+}

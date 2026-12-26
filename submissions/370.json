@@ -1,0 +1,32 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 370,
+  "branch": "bolt/timber-reaches-the-clouds-registry",
+  "head": "4779b3a8f1b4793b9deca1e70464882b55b40034",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-23T17:53:31Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 13,
+  "state": "conflict",
+  "conflict": {
+    "paths": [
+      "crates/timber/moon.yml",
+      "crates/timber/src/bindings/mod.rs",
+      "openspec/specs/command-line/spec.md",
+      "openspec/specs/host-bindings/spec.md",
+      "openspec/specs/seam-contracts/spec.md"
+    ],
+    "with": []
+  },
+  "span": "00-a2ebe1d61cbbc2aca728332dee3c831b-2f2464069dc9469c-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-23T17:54:43Z"
+  }
+}

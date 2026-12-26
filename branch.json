@@ -1,0 +1,174 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/timber-reaches-the-clouds-registry",
+  "log": "sluice/log@1",
+  "base": "2490dd50c5640b2bc77376379dd7bc2a3cd5091c",
+  "verified": true,
+  "covered_by": {
+    "at": "2490dd50c5640b2bc77376379dd7bc2a3cd5091c",
+    "result": "passed",
+    "ran": 3,
+    "replayed": 39
+  },
+  "window": 2,
+  "next_place": 448,
+  "next_candidate": 23,
+  "candidates": [
+    {
+      "id": "c22",
+      "on": "2490dd50c5640b2bc77376379dd7bc2a3cd5091c",
+      "submissions": [
+        604
+      ],
+      "revision": "5736ddee694e5f8289bc03e974982c60349aff54",
+      "state": "testing",
+      "runs": [
+        {
+          "system": "macos-arm64",
+          "checks": [
+            "#check-static",
+            "#check-fast"
+          ],
+          "state": "closed",
+          "place": "sluice/try/bolt/timber-reaches-the-clouds-registry/447",
+          "run": "sluice/try/bolt/timber-reaches-the-clouds-registry/447",
+          "opened": "2026-12-26T22:24:33Z",
+          "claim": {
+            "by": "deneb",
+            "at": "2026-12-26T22:31:20Z"
+          },
+          "running": "2026-12-26T22:31:52.818Z",
+          "ended": {
+            "at": "2026-12-26T22:32:13Z",
+            "outcomes": {
+              "#check-fast": "passed",
+              "#check-static": "passed",
+              "cli:lint": "passed",
+              "cli:test": "passed",
+              "command:lint": "passed",
+              "command:test": "passed",
+              "conformance:lint": "passed",
+              "conformance:test": "passed",
+              "core:lint": "passed",
+              "core:test": "passed",
+              "fakes:lint": "passed",
+              "fakes:test": "passed",
+              "nix:test": "passed",
+              "nix:typecheck": "passed",
+              "plugin-claude-code:skills": "passed",
+              "plugin-claude-code:validate": "passed",
+              "root:changes": "passed",
+              "root:commits": "passed",
+              "root:format": "passed",
+              "root:lint-biome": "passed",
+              "root:marketplace": "passed",
+              "root:specs": "passed",
+              "seams:lint": "passed",
+              "seams:test": "passed",
+              "site:build": "passed",
+              "site:test": "passed",
+              "site:toolchain": "passed",
+              "verify:lint": "passed",
+              "verify:module": "passed",
+              "verify:test": "passed"
+            }
+          },
+          "closed": "2026-12-26T22:33:22Z"
+        },
+        {
+          "system": "linux-arm64",
+          "checks": [
+            "cli:dist-aarch64-linux"
+          ],
+          "state": "closed",
+          "opened": "2026-12-26T22:24:33Z",
+          "claim": {
+            "by": "pool/forge/444-5736ddee694e",
+            "at": "2026-12-26T22:24:33Z",
+            "dispatched": "2026-12-26T22:25:05Z"
+          },
+          "running": "2026-12-26T22:25:11Z",
+          "ended": {
+            "at": "2026-12-26T22:37:41Z",
+            "outcomes": {
+              "cli:dist-aarch64-linux": "passed"
+            }
+          },
+          "closed": "2026-12-26T22:37:41Z"
+        },
+        {
+          "system": "linux-x64",
+          "checks": [
+            "cli:dist-x86_64-linux",
+            "site:release"
+          ],
+          "state": "closed",
+          "opened": "2026-12-26T22:24:33Z",
+          "claim": {
+            "by": "pool/forge/445-5736ddee694e",
+            "at": "2026-12-26T22:24:33Z",
+            "dispatched": "2026-12-26T22:25:10Z"
+          },
+          "running": "2026-12-26T22:25:13Z",
+          "ended": {
+            "at": "2026-12-26T22:38:14Z",
+            "outcomes": {
+              "cli:dist-x86_64-linux": "passed",
+              "site:release": "passed"
+            }
+          },
+          "closed": "2026-12-26T22:38:14Z"
+        },
+        {
+          "system": "pool-macos-arm64",
+          "checks": [
+            "cli:dist-aarch64-darwin"
+          ],
+          "state": "running",
+          "place": "sluice/try/bolt/timber-reaches-the-clouds-registry/446",
+          "opened": "2026-12-26T22:24:33Z",
+          "claim": {
+            "by": "pool/forge/446-5736ddee694e",
+            "at": "2026-12-26T22:24:33Z",
+            "dispatched": "2026-12-26T22:25:14Z"
+          },
+          "running": "2026-12-26T22:25:19Z"
+        }
+      ],
+      "opened": "2026-12-26T22:24:33Z",
+      "ran": 6,
+      "replayed": 22
+    }
+  ],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "2490dd50c5640b2bc77376379dd7bc2a3cd5091c",
+  "made_from": "main",
+  "kept": "2026-12-26T22:43:19Z",
+  "pool_starts": {
+    "forge": [
+      6,
+      3,
+      4,
+      6,
+      3,
+      4,
+      3,
+      6,
+      4,
+      283,
+      3,
+      6,
+      4,
+      164,
+      6,
+      3,
+      4,
+      6,
+      3,
+      5
+    ]
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 604,
+  "branch": "bolt/timber-reaches-the-clouds-registry",
+  "head": "81d1c6b10c64998ae181b2d271dbf3442b80b5c6",
+  "from": {
+    "agent": "change/a-release-takes-the-signed-result-that-its-landing-names",
+    "worktree": "change/a-release-takes-the-signed-result-that-its-landing-names",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--a-release-takes-the-signed-result-that-its-landing-names",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-26T22:24:31Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "testing",
+  "tested": {
+    "combination": "5736ddee694e5f8289bc03e974982c60349aff54",
+    "on": "2490dd50c5640b2bc77376379dd7bc2a3cd5091c",
+    "submissions": [
+      604
+    ]
+  },
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_since": "2026-12-26T22:25:01Z",
+  "span": "00-ab232ea57ce3ae159fe9f21dab4f70ba-96191258ca89ae38-01",
+  "step": {
+    "name": "gate",
+    "since": "2026-12-26T22:25:01Z"
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 570,
+  "branch": "bolt/timber-reaches-the-clouds-registry",
+  "head": "e84bbaa64564011ddb4892c0f165e6b35570ffd2",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-26T02:07:00Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 35,
+  "state": "landed",
+  "tested": {
+    "combination": "62087a2843a55ebc2d79654a9d024581e9dc6ebb",
+    "on": "415ee589e4f21116106a3b18977daa9636fc5dcd",
+    "submissions": [
+      570
+    ]
+  },
+  "result": "passed",
+  "landed_as": "fbc303a16c75c55f3e53048111d7a3756d6b1954",
+  "under_test_ms": 1488000,
+  "runs_with_no_outcome": 3,
+  "span": "00-53456d0147a01cfff47160540d635aec-bc0b87fe47512513-01"
+}
