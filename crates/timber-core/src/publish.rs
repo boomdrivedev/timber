@@ -73,7 +73,7 @@ use timber_seams::{
     Takes, UnknownKey, Verdict, Version, Why,
 };
 
-use crate::cache::{fill, find};
+use crate::cache::{fill, find, Listed};
 use crate::carry::{self, Rooted};
 use crate::cause::{combine, last_version, Takers, Unsaid, Visibility};
 use crate::notes::{self, Rendered};
@@ -426,6 +426,7 @@ fn components(
         declared,
         policy,
         verdicts: None,
+        listed: Listed::at(policy, judging.revision()),
         filled: BTreeMap::new(),
         layout: None,
         repository: None,
@@ -566,9 +567,11 @@ fn policy(seams: &Seams, asked: &dyn Policy, landed: &Landed) -> SeamResult<Decl
 
 /// One publish's state across its components: the policy at the judging
 /// revision, as the publish reads it; the landing's verdicts, read once for the
-/// revision; whether the cache entry of each build
-/// identity an output came from was rendered from the store, each resolved
-/// and rendered once, and only where there are verdicts
+/// revision; the signers whose passes' digests of files count, read at the
+/// judging revision
+/// (a-pass-names-the-digest-of-each-file-its-check-made); whether the cache
+/// entry of each build identity an output came from was rendered from the
+/// store, each resolved and rendered once, and only where there are verdicts
 /// (a-host-pushes-only-the-cache-entries-of-its-own-tasks); the policy
 /// for layouts, read once at the judging revision where an index is put
 /// (a-consumers-layout-policy-comes-from-its-landed-file-or-the-publishers-claim),
@@ -586,6 +589,7 @@ struct Run<'a> {
     declared: &'a Declarations,
     policy: &'a dyn Policy,
     verdicts: Option<SeamResult<Vec<Verdict>>>,
+    listed: Listed<'a>,
     filled: BTreeMap<BuildId, SeamResult<bool>>,
     layout: Option<SeamResult<Required>>,
     repository: Option<SeamResult<Option<RepositoryName>>>,
@@ -630,11 +634,11 @@ impl<'a> Run<'a> {
     /// whole answer. The store is asked only to resolve and read
     /// (only-a-publish-makes-an-artifact-of-a-cache-entry).
     fn filled(&mut self, builds: &[(BuildId, Vec<Verdict>)]) -> SeamResult<BTreeSet<BuildId>> {
-        let (seams, tree) = (self.seams, &self.ask.tree);
+        let (seams, listed, tree) = (self.seams, &self.listed, &self.ask.tree);
         let mut filled = BTreeSet::new();
         for (build, naming) in builds {
             let answer = self.filled.entry(build.clone()).or_insert_with(|| {
-                let digest = match find(seams.store.as_ref(), build, naming) {
+                let digest = match find(seams, listed, build, naming) {
                     Ok(digest) => digest,
                     Err(SeamError::Absent(_)) => return Ok(false),
                     Err(not) => return Err(not),

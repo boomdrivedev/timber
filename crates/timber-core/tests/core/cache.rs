@@ -12,9 +12,9 @@ use timber_core::{cache_name, cache_name_at, sync, write, Filled, SyncAsk, Synce
 use timber_fakes::{Call, FakeSigner, Fakes, LandingOp, StoreOp};
 use timber_seams::{
     Artifact, ArtifactMeta, Branch, BuildId, Check, Claim, ClaimKind, Contents, Digest, Ecosystem,
-    EcosystemName, Fetched, Layout, Miss, Outcome, Output, OutputName, PackAt, Packed, Pin, Pinned,
-    Projection, Range, Rendered, Request, Requirement, Response, Revision, Seam, SeamError,
-    SeamResult, Signer, SignerId, Store, Upstream, Verdict, Version, Why,
+    EcosystemName, Fetched, Layout, Miss, NamedSigner, Outcome, Output, OutputName, PackAt, Packed,
+    Pin, Pinned, Projection, Range, Rendered, Request, Requirement, Response, Revision, Seam,
+    SeamError, SeamResult, Signer, SignerId, Store, Upstream, Verdict, Version, Why,
 };
 
 fn site() -> Output {
@@ -231,8 +231,15 @@ fn store_since(fakes: &Fakes, since: usize) -> Vec<Call<StoreOp>> {
     fakes.store.calls().split_off(since)
 }
 
+/// A sync over `fakes`, in a repository that holds no commit.
+fn asked(fakes: &Fakes) -> SeamResult<Synced> {
+    let fixture = Fixture::new();
+    let repo = fixture.repo("repo");
+    sync(&fakes.seams(), &repo.history(), &ask())
+}
+
 fn synced(fakes: &Fakes) -> Synced {
-    sync(&fakes.seams(), &ask()).unwrap_or_else(|not| panic!("the sync answered {not:?}"))
+    asked(fakes).unwrap_or_else(|not| panic!("the sync answered {not:?}"))
 }
 
 fn filled(answer: &SeamResult<Filled>) -> &Filled {
@@ -244,7 +251,7 @@ fn filled(answer: &SeamResult<Filled>) -> &Filled {
 #[test]
 fn a_revision_the_branch_has_not_landed_is_refused_and_the_store_is_asked_nothing() {
     let fakes = fakes();
-    match sync(&fakes.seams(), &ask()) {
+    match asked(&fakes) {
         Err(SeamError::Refused(r)) => {
             assert_eq!(
                 r.why,
@@ -308,6 +315,14 @@ fn a_build_whose_run_pushed_its_files_is_synced_only_at_a_digest_that_its_pass_n
     let mut pass = verdict("b7e1", Outcome::Pass);
     pass.files = vec![named.clone()];
     fakes.landing.verdict(&landed(), pass);
+    fakes.policy.signers(&[NamedSigner {
+        id: SignerId::new("landing"),
+        verified_by: "landing's key".into(),
+        kinds: vec![ClaimKind::Verdict],
+        checks: vec![Check::new("test")],
+        root: None,
+        installations: None,
+    }]);
     // Another run's bytes under the build's own name are no entry of it.
     written(write(&fakes.seams(), &site(), &b7e1()));
     assert!(matches!(

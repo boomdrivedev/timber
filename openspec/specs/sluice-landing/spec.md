@@ -429,9 +429,9 @@ Verdicts-of SHALL answer for a run that names its files the verdicts that
 it answers for the same run with no `files` and no `pushed`, whatever
 `pushed` says, each carrying its own record's envelope; where `pushed` is
 true, each SHALL also give the digests of its result's files. A publish
-over such a landing SHALL give the same version, taking the output of a
-run that pushed its files by those digests, and of any other by its
-build identity.
+over such a landing, whose signer the policy lists for each check, SHALL
+give the same version, taking the output of a run that pushed its files
+by those digests, and of any other by its build identity.
 
 #### Scenario: The same verdicts
 

@@ -6,17 +6,19 @@
 //! changes no verdict and no version. A run that pushed its files is
 //! published from the entries that `timber push <folder>` wrote. A landing
 //! may hold such a run beside one that names no file: each build is then
-//! published and synced by what the runs say of that build alone.
+//! published and synced by what the runs say of that build alone. A digest
+//! counts only from a run of a signer that the policy lists for the check.
 
 use std::collections::BTreeMap;
 
 use serde_json::{json, Value};
 use timber_conformance::world::{one_component_declared, FakeWorld, FILE};
 use timber_core::{cache_name, cache_name_at, publish, push_folder, sync, Published, SyncAsk};
-use timber_fakes::{BuildOp, ProjectionOp};
+use timber_fakes::{form::signed_by, BuildOp, ProjectionOp};
 use timber_seams::{
-    BuildId, BuildTask, ComponentName, Declarations, Digest, Ecosystem, Outcome, OutputName, Seam,
-    SeamError, SeamResult, Source, Store, Verdict, Why, REPOSITORY_COMPONENT,
+    BuildId, BuildTask, Check, ClaimKind, ComponentName, Declarations, Digest, Ecosystem,
+    NamedSigner, Outcome, OutputName, Seam, SeamError, SeamResult, SignerId, Source, Store,
+    Verdict, Why, REPOSITORY_COMPONENT,
 };
 
 use super::files;
@@ -101,6 +103,29 @@ fn verdicts(held: &records::Held) -> Vec<Verdict> {
     records::verdicts("origin", COMBINATION, under, || Ok(under.to_vec())).unwrap()
 }
 
+/// `verdicts` landed as the world's head, whose policy lists [`SIGNER`]
+/// alone, for every check that they are of. Each envelope is signed again as
+/// its signer in the form that the world's signer verifies.
+fn land(world: &FakeWorld, verdicts: &[Verdict]) {
+    let checks: Vec<Check> = verdicts.iter().map(|v| v.check.clone()).collect();
+    world.fakes.policy.signers(&[NamedSigner {
+        id: SignerId::new(SIGNER),
+        verified_by: format!("{SIGNER}'s key"),
+        kinds: vec![ClaimKind::Verdict],
+        checks,
+        root: None,
+        installations: None,
+    }]);
+    let signed: Vec<Verdict> = verdicts
+        .iter()
+        .map(|v| Verdict {
+            envelope: signed_by(v.signer.as_str(), v.envelope.payload.clone()),
+            ..v.clone()
+        })
+        .collect();
+    world.land(&world.head, &signed);
+}
+
 /// The repository's one component with the one output that `cli:build`
 /// makes, packed as `file`.
 fn one_output() -> Declarations {
@@ -153,7 +178,7 @@ fn a_landing_whose_runs_name_their_files_publishes_the_same_version() {
         let verdicts = verdicts(&held);
         let world = FakeWorld::new();
         world.fakes.policy.declares(one_output());
-        world.land(&world.head, &verdicts);
+        land(&world, &verdicts);
         world.pushed(&verdicts);
         world.outputs(&world.head, &[(OUTPUT.0, Outcome::Pass)]);
 
@@ -227,7 +252,7 @@ fn a_run_whose_folder_was_pushed_is_published_from_it_and_builds_nothing() {
 
     let world = FakeWorld::new();
     world.fakes.policy.declares(one_output());
-    world.land(&world.head, &verdicts);
+    land(&world, &verdicts);
     // Another run's bytes under the build's own name are not taken.
     world.pushed(&verdicts);
     world.outputs(&world.head, &[(OUTPUT.0, Outcome::Pass)]);
@@ -271,7 +296,12 @@ const RUNS_BYTES: &[u8] = b"the run's archive";
 
 /// A run that made and pushed the archive of [`BUILD`].
 fn that_pushed() -> records::Held {
-    let files = json!({ format!("{BUILD}.tar.gz"): Digest::of(RUNS_BYTES).hex() });
+    that_pushed_the(RUNS_BYTES)
+}
+
+/// A run that made `bytes` as the archive of [`BUILD`] and pushed it.
+fn that_pushed_the(bytes: &[u8]) -> records::Held {
+    let files = json!({ format!("{BUILD}.tar.gz"): Digest::of(bytes).hex() });
     let built = json!({ "check": OUTPUT.1, "key": BUILD, "outcome": "pass", "files": files });
     let mut run = statement(COMBINATION, "linux-x64", &[built]);
     run["predicate"]["pushed"] = json!(true);
@@ -312,7 +342,7 @@ fn landed_by(runs: &[records::Held], outputs: &[(&str, &str)]) -> FakeWorld {
     );
     let world = FakeWorld::new();
     world.fakes.policy.declares(declared);
-    world.land(&world.head, &verdicts);
+    land(&world, &verdicts);
     world.pushed(&verdicts);
     let made: Vec<_> = outputs.iter().map(|o| (o.0, Outcome::Pass)).collect();
     world.outputs(&world.head, &made);
@@ -327,8 +357,13 @@ fn own(world: &FakeWorld, build: &str) -> Digest {
 
 /// The entry of [`BUILD`] that [`that_pushed`] left, put in the store.
 fn push_the_runs(world: &FakeWorld) -> Digest {
+    push_an_entry(world, RUNS_BYTES)
+}
+
+/// `bytes` put in the store as an entry of [`BUILD`] at their digest.
+fn push_an_entry(world: &FakeWorld, bytes: &[u8]) -> Digest {
     let store = &world.fakes.store;
-    let digest = store.put_bytes(RUNS_BYTES).unwrap().digest;
+    let digest = store.put_bytes(bytes).unwrap().digest;
     let name = cache_name_at(&BuildId::new(BUILD), &digest);
     store.name(&name, &digest, None).unwrap();
     digest
@@ -350,7 +385,9 @@ fn synced(world: &FakeWorld) -> BTreeMap<String, SeamResult<Digest>> {
         revision: world.head.clone(),
         at: "checkout".into(),
     };
-    let entries = sync(&world.seams(), &ask).unwrap().entries;
+    let entries = sync(&world.seams(), &world.history(), &ask)
+        .unwrap()
+        .entries;
     entries
         .into_iter()
         .map(|(build, filled)| (build.as_str().to_string(), filled.map(|f| f.digest)))
@@ -416,6 +453,37 @@ fn a_build_of_both_runs_is_taken_only_at_the_digest_that_one_names() {
         assert_eq!(
             synced(&world),
             BTreeMap::from([(BUILD.to_string(), Ok(named))])
+        );
+    }
+}
+
+#[test]
+fn a_digest_counts_only_from_a_pass_of_a_signer_that_the_policy_lists() {
+    const STRANGERS_BYTES: &[u8] = b"the stranger's archive";
+    let strangers = || records::Held {
+        signer: "stranger".into(),
+        ..that_pushed_the(STRANGERS_BYTES)
+    };
+    // The stranger's pass stands first, and its entry is in the store too.
+    for (runs, listed) in [
+        (vec![strangers(), that_pushed()], true),
+        (vec![strangers()], false),
+    ] {
+        let world = landed_by(&runs, &[OUTPUT]);
+        push_an_entry(&world, STRANGERS_BYTES);
+        let named = push_the_runs(&world);
+        let taken = if listed { named } else { own(&world, BUILD) };
+
+        let answer = published(&world);
+        assert!(
+            matches!(answer, Ok(Published::Version { .. })),
+            "{answer:?}"
+        );
+        assert_eq!(rendered(&world), [json!(taken)], "listed: {listed}");
+        assert_eq!(
+            synced(&world),
+            BTreeMap::from([(BUILD.to_string(), Ok(taken))]),
+            "listed: {listed}"
         );
     }
 }

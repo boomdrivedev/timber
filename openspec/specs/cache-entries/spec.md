@@ -79,18 +79,35 @@ projection that packs none SHALL be passed over (52, C.3).
 
 ### Requirement: A pushed file is read only at the digest its pass names
 
-Where a passing verdict of a build names the files that its run pushed, a
-reader of the landing's entries, a sync or a publish, SHALL take the
-build's entry only at a digest that such a verdict names
+Where a trusted pass of a build names the files that its run pushed, a
+sync or a publish SHALL take the build's entry only at a digest that such
+a pass names
 (`a-pass-names-the-digest-of-each-file-its-check-made@57ec1c98b5a8`). An
-entry at other bytes SHALL read as no entry. Where no passing verdict of
-the build names one, the entry SHALL be the one that the build
-identity's own name is at.
+entry at other bytes SHALL read as no entry. Where no trusted pass of the
+build names one, the entry SHALL be the one that the build identity's own
+name is at.
 
 #### Scenario: Another run's bytes under the build's name
 
 - **WHEN** a pass names the file its run pushed, and the store holds other bytes under the build identity's own name alone
 - **THEN** sync answers the entry absent, and once the store holds the run's file under the identity and digest, sync renders that file
+
+### Requirement: A digest counts only from a trusted pass
+
+A pass SHALL be trusted where its signature is good and the policy at the
+landing's judging revision lists its signer for its check, as every claim
+is told (`a-claim-counts-only-through-a-signer-the-policy-names`). A
+digest that any other pass names SHALL NOT count.
+
+#### Scenario: A stranger's pass stands first
+
+- **WHEN** a pass of a signer that the policy does not list names one digest, a later pass of a listed signer names another for the same build, and the store holds an entry at each
+- **THEN** a sync and a publish take the entry at the listed signer's digest
+
+#### Scenario: A stranger's pass alone
+
+- **WHEN** the one pass of a build that names a digest is of a signer that the policy does not list
+- **THEN** a sync and a publish take the entry that the build identity's own name is at
 
 ### Requirement: Sync defaults to the newest landed revision the checkout descends from
 
@@ -123,14 +140,15 @@ core.30).
 
 ### Requirement: A cache entry is never an artifact
 No channel, index or policy SHALL name a cache entry, and reading one
-SHALL offer nothing and accept nothing: filling the cache reads no
-policy and writes nothing to the store, and a publish's index names no
+SHALL offer nothing and accept nothing: filling the cache asks the policy
+only for its signers, where a pass names a file, and writes nothing to
+the store, and a publish's index names no
 digest by way of a cache name (53, rule core.30). The layouts the same
 sync renders afterwards read the policy for layouts and never a cache
 name.
 
 #### Scenario: Sync writes nothing to the store
-- **WHEN** a revision is synced in a checkout whose bound projections pin nothing
+- **WHEN** a revision whose passes name no file is synced in a checkout whose bound projections pin nothing
 - **THEN** the store was asked only to resolve names and read digests, and the policy was not asked
 
 #### Scenario: A publish after a cache entry
