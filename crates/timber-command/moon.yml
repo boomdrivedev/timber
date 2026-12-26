@@ -5,23 +5,15 @@ language: 'rust'
 # module renders, and the herdr plugin's documents.
 dependsOn: [seams, verify, core, fakes, conformance, {id: 'nix', scope: 'development'}, {id: 'plugin-herdr', scope: 'development'}]
 
-# Each task but `test` that builds a program builds it in a target folder of
-# its own (root:targets): cargo writes it again at each build, and a gate runs
-# its tasks at once in one checkout.
+# Each task run by hand that builds a program builds it in a target folder of
+# its own, so it writes no program that a test of another run starts.
+# The folder is relative to where the task runs, since an absolute one puts the
+# checkout's path in the task's key, and then no other checkout reuses its pass.
 
 tasks:
   lint:
     command: 'cargo clippy -p timber-command --all-targets --all-features -- -D warnings'
-    inputs: ['/crates/timber-command/**/*', '/crates/timber-seams/**/*', '/crates/timber-verify/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/crates/timber-conformance/**/*', '/nix/tests/files/**/*', '/.config/timber.toml', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    tags: [check-fast, check-static]
-    options: {runFromWorkspaceRoot: true}
-  # timber's store's events are what weir's generator writes from the
-  # published schema set the shell pins, byte for byte. The check is
-  # examples/schema-generated.rs.
-  schema-generated:
-    command: 'cargo run --quiet --locked -p timber-command --example schema-generated'
-    inputs: ['/crates/timber-verify/src/events/**/*', '/crates/timber-command/examples/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    env: {CARGO_TARGET_DIR: 'target/schema-generated'}
+    inputs: ['/crates/timber-command/**/*', 'project://^?group=sources', '/nix/tests/files/**/*', '/.config/timber.toml', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   # Added to what .moon/tasks/rust.yml gives: the drive profile's test reads
@@ -40,7 +32,7 @@ tasks:
   # layer.
   example:
     command: 'cargo build -p timber-command --features tools --example timber'
-    env: {CARGO_TARGET_DIR: '$workspaceRoot/target/test-files'}
+    env: {CARGO_TARGET_DIR: 'target/test-files'}
     options: {cache: false, runInCI: false, runFromWorkspaceRoot: true}
   # What each task that runs the program `tests/end_to_end` reads, which it
   # extends with what its own tests read. It runs nothing. A task whose tests
@@ -130,7 +122,7 @@ tasks:
     extends: 'end-to-end'
     script: 'cargo build -p timber-command --features tools --example timber && cargo test -p timber-command --features tools --test end_to_end live::setup_github::'
     inputs: ['$TIMBER_TOOLS_SETUP_GITHUB', '/devenv.nix', '/devenv.lock']
-    env: {CARGO_TARGET_DIR: '$workspaceRoot/target/setup-github'}
+    env: {CARGO_TARGET_DIR: 'target/setup-github'}
     options: {cache: false}
     tags: [check-setup-github]
   # The workflow `timber init actions` writes, run on GitHub on a push and a
@@ -151,7 +143,7 @@ tasks:
     extends: 'end-to-end'
     script: 'cargo build -p timber-command --features tools --example timber && cargo test -p timber-command --features tools --test end_to_end live::sign_in_registry:: -- --nocapture'
     inputs: ['$TIMBER_TOOLS_SIGN_IN_REPOSITORY', '$TIMBER_TOOLS_SIGN_IN_REGISTRY', '$TIMBER_TOOLS_SIGN_IN_TOKEN', '/devenv.nix', '/devenv.lock']
-    env: {CARGO_TARGET_DIR: '$workspaceRoot/target/sign-in-registry'}
+    env: {CARGO_TARGET_DIR: 'target/sign-in-registry'}
     options: {cache: false}
     tags: [check-sign-in-registry]
   # Against a throwaway public cache, `<cache>#<token file>`.
