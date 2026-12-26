@@ -231,6 +231,8 @@ fn check(at: &Path, strict: bool) -> Checked {
         // What an apply does not ask, and a rule below rests on.
         refused.or(POLICY_FILE, policy.patterns.clone());
         refused.or(POLICY_FILE, policy.signers.clone());
+        refused.or(POLICY_FILE, policy.channels.clone());
+        refused.or(POLICY_FILE, policy.kept.clone());
     }
     rules(&root, policy.as_ref(), targets, strict, &mut refused);
     if refused.0.is_empty() {
@@ -280,6 +282,8 @@ fn rules(
     refused.broken(release::broken(Parts {
         declarations: policy.and_then(|p| p.stated.declarations.as_ref().ok()),
         claims,
+        channels: policy.and_then(|p| p.channels.as_deref().ok()),
+        kept: policy.and_then(|p| p.kept.clone().ok()),
         signers: policy.and_then(|p| p.signers.as_deref().ok()),
         gates: gates.as_ref(),
     }));
@@ -961,6 +965,25 @@ jobs:
         assert_eq!(refusals.len(), 2, "{refusals:?}");
         assert_eq!(refusals[0]["answer"], "unreadable");
         assert_eq!(refusals[1]["file"], ".github/workflows/pages.yml");
+    }
+
+    // Requirement: Cache entries are kept for at least 14 days
+
+    /// The checkout has no policy of sluice's, and the rule holds there too.
+    #[test]
+    fn a_cache_kept_for_less_than_14_days_is_refused() {
+        let s = Scratch::of("[cache]\nkeep_days = 13\n");
+        let (code, printed) = s.check();
+        assert_eq!(code, render::REFUSED, "{printed}");
+        assert_eq!(printed.lines().count(), 1, "{printed}");
+        let start = format!("{POLICY_FILE}: [cache]: keep_days = 13 ");
+        assert!(printed.starts_with(&start), "{printed}");
+        assert!(printed.contains("write 14 or more"), "{printed}");
+
+        for passes in ["[cache]\nkeep_days = 14\n", ""] {
+            let (code, printed) = Scratch::of(passes).check();
+            assert_eq!(code, render::OK, "{passes}: {printed}");
+        }
     }
 
     // Requirement: timber check reads other workflows only when asked

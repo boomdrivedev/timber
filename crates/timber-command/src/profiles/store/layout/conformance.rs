@@ -7,6 +7,8 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use std::sync::Barrier;
 use std::time::Duration;
 
@@ -118,12 +120,19 @@ fn refused(answer: SeamResult<impl std::fmt::Debug>) -> Why {
 struct LayoutRig {
     dir: TempDir,
     layout: Layout,
+    clock: Arc<AtomicU64>,
 }
 
 impl LayoutRig {
     fn new() -> Self {
         let (dir, layout) = fresh();
-        LayoutRig { dir, layout }
+        let clock = Arc::new(AtomicU64::new(AT));
+        let read = clock.clone();
+        LayoutRig {
+            dir,
+            layout: layout.with_clock(move || read.load(Ordering::Relaxed)),
+            clock,
+        }
     }
 }
 
@@ -162,9 +171,13 @@ impl StoreRig for LayoutRig {
         true
     }
 
-    /// The layout's clock, fixed at [`AT`].
+    /// The layout's clock, from [`AT`].
     fn now(&self) -> u64 {
-        AT
+        self.clock.load(Ordering::Relaxed)
+    }
+
+    fn later(&self) {
+        self.clock.fetch_add(1, Ordering::Relaxed);
     }
 }
 

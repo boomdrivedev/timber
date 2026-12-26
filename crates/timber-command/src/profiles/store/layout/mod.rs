@@ -13,7 +13,9 @@
 //! such entry under the index's lock where it names the digest given,
 //! the blob left on disk: a layout keeps no count of what reaches a blob,
 //! and the disk is the host's own
-//! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
+//! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed). A
+//! name made again where it is has the new moment. A run's signed result,
+//! under `cache/runs/`, is no build's entry, so the listing leaves it out.
 //!
 //! A layout is made only by [`Layout::create`]. Every operation begins by
 //! reading `oci-layout`, so a layout that is gone or unreadable is
@@ -33,7 +35,7 @@ use serde::Deserialize;
 use timber_seams::{
     cache_name, canonical, utc, utc_seconds, BuildId, Digest, Ecosystem, EcosystemName, Envelope,
     Held, Manifest, Name, Pushed, Put, Seam, SeamError, SeamResult, Source, Store, Version, Why,
-    CACHE,
+    CACHE, RUNS,
 };
 
 mod blobs;
@@ -395,8 +397,8 @@ impl Store for Layout {
             .collect())
     }
 
-    /// Each entry of `index.json` whose ref name begins `cache/`, in its
-    /// order, with the digest it names and the moment its entry was
+    /// Each entry of `index.json` whose ref name begins `cache/`, but a
+    /// signed result's, in its order, with the digest it names and the moment its entry was
     /// stamped with, none where it carries none; unreadable naming the
     /// name where the moment is not written as `utc` writes one
     /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
@@ -405,6 +407,7 @@ impl Store for Layout {
         Ok(self
             .read_index()?
             .name_entries()
+            .filter(|(name, _)| !name.starts_with(RUNS))
             .filter_map(|(name, entry)| {
                 let build = name.strip_prefix(CACHE)?;
                 let at = match entry.annotations.get(CREATED) {
@@ -892,5 +895,49 @@ pub(super) mod tests {
                 })
             )])
         );
+    }
+
+    #[test]
+    fn a_signed_result_reads_back_and_is_listed_as_no_entry() {
+        let (_dir, layout) = at(AT);
+        let result = layout.put_bytes(b"a signed result").unwrap().digest;
+        let name = timber_seams::result_name(&result);
+        layout.name(&name, &result, None).unwrap();
+        let entry = layout.put_bytes(b"a cache entry").unwrap().digest;
+        layout.name(&Name::new("cache/b7e1"), &entry, None).unwrap();
+        assert_eq!(layout.resolve(&name), Ok(result.clone()));
+        assert_eq!(
+            layout.read(&result),
+            Ok(Held::Bytes(b"a signed result".to_vec()))
+        );
+        let written = entry_of(&layout, name.as_str()).unwrap();
+        assert_eq!(written["annotations"][CREATED], utc(AT));
+        assert_eq!(
+            layout.cache_entries(),
+            Ok(vec![(
+                BuildId::new("b7e1"),
+                Ok(Pushed {
+                    digest: entry,
+                    at: Some(AT)
+                })
+            )])
+        );
+    }
+
+    #[test]
+    fn an_entry_named_again_where_it_is_has_the_later_moment() {
+        let (_dir, layout) = at(AT);
+        let bytes = layout.put_bytes(b"a cache entry").unwrap().digest;
+        let (name, other) = (Name::new("cache/b7e1"), Name::new("cache/c9d2"));
+        layout.name(&name, &bytes, None).unwrap();
+        layout.name(&other, &bytes, None).unwrap();
+        let untouched = entry_of(&layout, "cache/c9d2");
+        let an_hour_later = layout.clone().with_clock(|| AT + 3600);
+        an_hour_later.name(&name, &bytes, Some(&bytes)).unwrap();
+        let entry = entry_of(&layout, "cache/b7e1").unwrap();
+        assert_eq!(entry["annotations"][CREATED], utc(AT + 3600));
+        assert_eq!(entry_of(&layout, "cache/c9d2"), untouched);
+        let (blobs, entries) = held(&layout);
+        assert_eq!((blobs, entries.as_array().unwrap().len()), (1, 2));
     }
 }

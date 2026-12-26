@@ -10,6 +10,8 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use std::collections::BTreeSet;
+
 use serde_json::json;
 use timber_core::moved::moved;
 use timber_core::{
@@ -20,13 +22,14 @@ use timber_fakes::{
     DriveStoreOp, FakeSigner, FakeStore, FakeStores, Fault, PolicyOp, StoreOp, Times,
 };
 use timber_seams::{
-    Branch, BuildId, Check, Claim, ClaimKind, ComponentName, Digest, DriveStore, Envelope, Held,
-    Manifest, Name, NamedSigner, Outcome, Publish, Pushed, Put, Record, RepositoryName, Revision,
-    Seam, SeamError, SeamResult, Signer, SignerId, Source, Store, Stores, Verdict, Version, Why,
+    result_name, Branch, BuildId, Check, Claim, ClaimKind, ComponentName, Digest, DriveStore,
+    Envelope, Held, LandedResults, Manifest, Name, NamedSigner, Outcome, Publish, Pushed, Put,
+    Record, RepositoryName, Revision, Seam, SeamError, SeamResult, Signer, SignerId, Source, Store,
+    Stores, Verdict, Version, Why,
 };
 
 use crate::publish::installation;
-use crate::world::{build_of, output, store, two_components, World, LANDING};
+use crate::world::{self, build_of, output, store, two_components, World, LANDING};
 
 /// The store the newest record names in these tests, which the store
 /// left is.
@@ -496,6 +499,37 @@ fn an_entry_neither_store_holds_is_not_held() {
             }
         ),
         other => panic!("lib answered {other:?}"),
+    }
+}
+
+// Requirement: A carry passes over a landing that names signed results
+
+/// `main`'s entries are carried by its verdicts; `bolt/x`'s newest landing
+/// has verdicts too, and names a result, so nothing of it is.
+#[test]
+fn a_carry_passes_over_a_landing_that_names_results() {
+    let world = World::new();
+    let (left, pack, docs) = moved_world(&world);
+    let bolts = BuildId::new("site@b0172a0");
+    held_in(&left, &bolts);
+    bolt_names(&world, &bolts);
+    let run = world::signed_run(&[world::passed("site:make", &bolts, &[])], LANDING);
+    let line = world::line("site:make", &world::result_in(&left, &run));
+    let bolt = Revision::new("b0172a0b0172a0");
+    let named = LandedResults::Named(vec![line.clone()]);
+    world.fakes.landing.results(&bolt, named);
+
+    let answer = publish_of(&world);
+
+    assert!(
+        matches!(lib(&answer), Ok(Published::Version { .. })),
+        "{answer:?}"
+    );
+    let entries = answer.moved.unwrap().entries.into_iter();
+    let carried: BTreeSet<BuildId> = entries.map(|(build, _)| build).collect();
+    assert_eq!(carried, BTreeSet::from([pack, docs]));
+    for name in [cache_name(&bolts), result_name(&line.digest)] {
+        assert!(world.fakes.store.resolve(&name).is_err(), "{name}");
     }
 }
 

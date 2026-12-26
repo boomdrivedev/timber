@@ -1508,10 +1508,13 @@ fn a_revision_landed_as_last_fetched(world: &FakeWorld) {
     );
     landing.unreachable(UNREACHABLE);
     let from_copy = world.publish(&world.ask(&world.head));
+    // What a commit says of its results is in the commit, so that answer
+    // names no copy.
     let read: Vec<_> = landing
         .calls()
         .into_iter()
         .skip(1)
+        .filter(|c| c.op != timber_fakes::LandingOp::ResultsOf)
         .map(|c| c.answer.map(|a| a["read"].clone()))
         .collect();
     assert!(

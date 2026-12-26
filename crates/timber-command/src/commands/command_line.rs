@@ -901,26 +901,43 @@ fn a_push_of_a_folder_exits_0_only_once_each_file_is_held() {
     // The name as sluice writes it, and the key alone.
     fs::write(folder.path().join("b7e1.tar.gz"), "one").unwrap();
     fs::write(folder.path().join("c3d4"), "two").unwrap();
+    fs::write(folder.path().join("signed-result.json"), "signed").unwrap();
     let fault = Fault::Refused("quota exceeded".into());
     host.fakes
         .store
-        .fault(StoreOp::PutBytes, fault, Times::Once);
+        .fault(StoreOp::PutBytes, fault, Times::AfterNext);
     let (code, printed) = host.run(&["push", given, "--json"]);
     assert_eq!(code, crate::render::REFUSED, "{printed}");
     let printed: Value = serde_json::from_str(&printed).unwrap();
     let entries = &printed["value"]["entries"];
     assert_eq!(entries[0]["build"], "b7e1", "{printed}");
-    assert_eq!(entries[0]["answer"], "refused", "{printed}");
+    assert_eq!(entries[0]["answer"], "ok", "{printed}");
     assert_eq!(entries[1]["build"], "c3d4", "{printed}");
-    assert_eq!(entries[1]["answer"], "ok", "{printed}");
+    assert_eq!(entries[1]["answer"], "refused", "{printed}");
+    assert_eq!(printed["value"]["result"], Value::Null, "{printed}");
+
+    // The files are held, and the result is not.
+    host.fakes.store.heal(StoreOp::PutBytes);
+    let result = Digest::of(b"signed");
+    host.fakes.store.corrupt(&result, b"broken");
+    let (code, printed) = host.run(&["push", given]);
+    assert_eq!(code, crate::render::REFUSED, "{printed}");
+    host.fakes.store.corrupt(&result, b"signed");
 
     let (code, printed) = host.run(&["push", given]);
     assert_eq!(code, 0, "{printed}");
     let lines: Vec<&str> = printed.lines().collect();
-    assert!(lines[0].starts_with("b7e1 pushed, sha256:"), "{printed}");
+    assert!(
+        lines[0].starts_with("b7e1 held already at sha256:"),
+        "{printed}"
+    );
     assert!(
         lines[1].starts_with("c3d4 held already at sha256:"),
         "{printed}"
+    );
+    assert_eq!(
+        lines[2],
+        format!("the signed result held already at {result}")
     );
     assert_eq!(host.fakes.landing.calls(), [], "the landing was asked");
 

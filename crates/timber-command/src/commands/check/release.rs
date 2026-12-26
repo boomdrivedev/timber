@@ -11,7 +11,9 @@
 
 use std::fmt;
 
-use timber_seams::{ClaimKind, Declarations, NamedSigner, OutputName, RequiredClaim};
+use timber_seams::{
+    ChannelId, ClaimKind, Declarations, Keeping, NamedSigner, OutputName, RequiredClaim,
+};
 use timber_verify::profiles::signer::workflow::means_workflow;
 
 use super::gates::{Gate, Gates, SLUICE_FILE};
@@ -29,7 +31,13 @@ const MAIN_REF: &str = "refs/heads/main";
 const OUTPUTS_CLAIM: &str = "a-publish-with-verdicts-asks-the-build-seam-for-nothing";
 const GATES_CLAIM: &str = "a-bolts-merge-builds-the-same-files-as-a-merge-into-main";
 const ACCEPTANCE_CLAIM: &str = "the-policy-names-the-artifacts-each-claim-is-asked-of";
+const KEEPING_CLAIM: &str = "prune-removes-each-cache-entry-once-its-keeping-time-has-passed";
 const SIGNERS_CLAIM: &str = "timber-signs-in-a-ci-job-by-its-workflow-identity";
+
+/// The fewest days that a policy keeps cache entries: an earlier pass
+/// answers a check for 7 days, and the files that it made have to outlive
+/// it, up to the release of the landing that it let in.
+const FEWEST_DAYS: u32 = 14;
 
 /// A rule of a release that a checkout breaks: the file and the entry of it
 /// to change, why, and the rule's claim in Boom.
@@ -53,18 +61,23 @@ impl fmt::Display for Broken {
 
 /// The parts of a checkout the rules rest on, each none where it could not
 /// be read, whose own refusal then stands. `claims` are those acceptance
-/// requires, empty where the policy writes no `[acceptance]`; `gates` is
+/// requires, empty where the policy writes no `[acceptance]`; `channels`
+/// each channel in force with the claims that it requires, and `kept` the
+/// time that cache entries are kept; `gates` is
 /// none too where the checkout holds no policy of sluice's, and has no gate
 /// and no verdict.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Parts<'a> {
     pub declarations: Option<&'a Declarations>,
     pub claims: Option<&'a [RequiredClaim]>,
+    pub channels: Option<&'a [(ChannelId, Vec<RequiredClaim>)]>,
+    pub kept: Option<Keeping>,
     pub signers: Option<&'a [NamedSigner]>,
     pub gates: Option<&'a Gates>,
 }
 
-/// Each rule of the outputs, the gates, the acceptance and the signers that
+/// Each rule of the outputs, the gates, the acceptance, the channels, the
+/// keeping time and the signers that
 /// `parts` breaks, in that order, a rule passed over where a part it rests
 /// on is none.
 pub fn broken(parts: Parts<'_>) -> Vec<Broken> {
@@ -76,8 +89,12 @@ pub fn broken(parts: Parts<'_>) -> Vec<Broken> {
             if let Some(claims) = parts.claims {
                 found.extend(acceptance(declarations, claims));
             }
+            if let Some(channels) = parts.channels {
+                found.extend(channels_of(declarations, channels, gates));
+            }
         }
     }
+    found.extend(parts.kept.and_then(keeping));
     if let Some(signers) = parts.signers {
         found.extend(signers_of(signers, parts.gates));
     }
@@ -225,12 +242,27 @@ fn gates_of(declarations: &Declarations, gates: &Gates) -> Vec<Broken> {
     found
 }
 
-/// Each output's task whose verdict acceptance does not require, and
-/// acceptance that requires no provenance.
-fn acceptance(declarations: &Declarations, claims: &[RequiredClaim]) -> Vec<Broken> {
-    if named_outputs(declarations).is_empty() {
-        return Vec::new();
+/// Each check whose verdict `claims` require and that makes no output, once
+/// each, in their order: a landing names no signed result of it, so no
+/// release carries its verdict.
+fn making_no_file<'a>(declarations: &Declarations, claims: &'a [RequiredClaim]) -> Vec<&'a str> {
+    let tasks = tasks(declarations);
+    let mut found = Vec::new();
+    for claim in claims.iter().filter(|c| c.kind == ClaimKind::Verdict) {
+        let Some(check) = claim.check.as_ref().map(|check| check.as_str()) else {
+            continue;
+        };
+        if !tasks.iter().any(|(task, _)| *task == check) && !found.contains(&check) {
+            found.push(check);
+        }
     }
+    found
+}
+
+/// Each output's task whose verdict acceptance does not require, acceptance
+/// that requires no provenance, and each verdict that it requires of a check
+/// that makes no output.
+fn acceptance(declarations: &Declarations, claims: &[RequiredClaim]) -> Vec<Broken> {
     let broken = |words: String| Broken {
         file: POLICY_FILE.into(),
         entry: "[acceptance]".into(),
@@ -243,6 +275,17 @@ fn acceptance(declarations: &Declarations, claims: &[RequiredClaim]) -> Vec<Brok
                 && claim.check.as_ref().is_some_and(|c| c.as_str() == task)
         })
     };
+    let no_file = making_no_file(declarations, claims)
+        .into_iter()
+        .map(|check| {
+            broken(format!(
+            "requires the verdict of {check}, which makes no output, so no release carries it: \
+             take it out, since the gate that requires {check} lands nothing without it"
+        ))
+        });
+    if named_outputs(declarations).is_empty() {
+        return no_file.collect();
+    }
     let mut found: Vec<Broken> = tasks(declarations)
         .into_iter()
         .filter(|(task, _)| !asks(task))
@@ -258,7 +301,63 @@ fn acceptance(declarations: &Declarations, claims: &[RequiredClaim]) -> Vec<Brok
             "requires no provenance, which tells the output each artifact is of".into(),
         ));
     }
+    found.extend(no_file);
     found
+}
+
+/// Each check that main's gate or a bolt's requires by its name and that
+/// makes no output, whose verdict a channel requires, naming each such
+/// channel once. A check that no gate requires is one asked for after the
+/// release, whose answer is in timber's own store, and is passed over.
+fn channels_of(
+    declarations: &Declarations,
+    channels: &[(ChannelId, Vec<RequiredClaim>)],
+    gates: &Gates,
+) -> Vec<Broken> {
+    let required = |check: &str| {
+        let mut all = gates.main.iter().chain(&gates.bolts);
+        all.any(|gate| gate.require.iter().any(|name| name == check))
+    };
+    let mut asked: Vec<(&str, Vec<String>)> = Vec::new();
+    for (channel, claims) in channels {
+        let checks = making_no_file(declarations, claims).into_iter();
+        for check in checks.filter(|check| required(check)) {
+            match asked.iter_mut().find(|(named, _)| *named == check) {
+                Some((_, by)) => by.push(channel.to_string()),
+                None => asked.push((check, vec![channel.to_string()])),
+            }
+        }
+    }
+    asked
+        .into_iter()
+        .map(|(check, by)| {
+            let by: Vec<&str> = by.iter().map(String::as_str).collect();
+            Broken {
+                file: POLICY_FILE.into(),
+                entry: format!("channel {}", listed(&by)),
+                words: format!(
+                    "requires the verdict of {check}, which a gate of {SLUICE_FILE} requires and \
+                     which makes no output, so no release carries it: take it out, since nothing \
+                     lands without it"
+                ),
+                claim: ACCEPTANCE_CLAIM,
+            }
+        })
+        .collect()
+}
+
+/// A keeping time of fewer than [`FEWEST_DAYS`] days.
+fn keeping(kept: Keeping) -> Option<Broken> {
+    (kept.days < FEWEST_DAYS).then(|| Broken {
+        file: POLICY_FILE.into(),
+        entry: "[cache]".into(),
+        words: format!(
+            "keep_days = {} removes a check's files while a release can still name them: write \
+             {FEWEST_DAYS} or more, or leave keep_days out for the given time",
+            kept.days
+        ),
+        claim: KEEPING_CLAIM,
+    })
 }
 
 /// A signer's listing that is a workflow of GitHub Actions, taken apart:
@@ -376,7 +475,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     use timber_seams::{
-        AskedOf, BuildTask, Check, Component, ComponentName, Ecosystem, Root, SignerId,
+        AskedOf, BuildTask, ChannelName, Check, Component, ComponentName, Ecosystem, Root, SignerId,
     };
 
     use super::super::gates::PoolWorkflow;
@@ -535,6 +634,7 @@ mod tests {
             claims: Some(&[]),
             signers: Some(&[]),
             gates: Some(&Gates::default()),
+            ..Parts::default()
         };
         assert_eq!(broken(parts), []);
     }
@@ -607,12 +707,78 @@ mod tests {
 
     #[test]
     fn another_tasks_verdict_is_refused_naming_the_outputs_own() {
+        let mut found = acceptance(&web(), &accepts("web:check"));
+        found.truncate(1);
+        one(found, POLICY_FILE, "[acceptance]", &["web:dist", ARCHIVE]);
+    }
+
+    // Requirement: The acceptance asks no verdict of a check that makes no
+    // file
+
+    #[test]
+    fn a_verdict_of_a_check_that_makes_no_file_is_refused() {
+        let mut claims = accepts("web:dist");
+        claims.push(claim(ClaimKind::Verdict, Some("web:check")));
+        let found = acceptance(&web(), &claims);
+        assert!(!found[0].words.contains("web:dist"), "{}", found[0]);
+        one(found, POLICY_FILE, "[acceptance]", &["web:check"]);
+
+        let nothing_made = with_outputs(&[]);
         one(
-            acceptance(&web(), &accepts("web:check")),
+            acceptance(&nothing_made, &accepts("web:check")),
             POLICY_FILE,
             "[acceptance]",
-            &["web:dist", ARCHIVE],
+            &["web:check"],
         );
+        // With no merge queue there is no verdict to judge.
+        let parts = Parts {
+            declarations: Some(&web()),
+            claims: Some(&claims),
+            ..Parts::default()
+        };
+        assert_eq!(broken(parts), []);
+    }
+
+    // Requirement: A channel asks no verdict of a gate's check that makes no
+    // file
+
+    /// The channel `name` of `web`, which requires the verdict of `check`.
+    fn requires(name: &str, check: &str) -> (ChannelId, Vec<RequiredClaim>) {
+        let web = Some(ComponentName::new("web"));
+        let channel = ChannelId::new(web, ChannelName::new(name));
+        (channel, vec![claim(ClaimKind::Verdict, Some(check))])
+    }
+
+    #[test]
+    fn a_channels_verdict_of_a_gates_check_that_makes_no_file_is_refused() {
+        let channels = [
+            requires("stable", "web:check"),
+            requires("lts", "web:check"),
+        ];
+        for gates in [
+            gates(&["web:dist", "web:check"], &["web:dist"]),
+            gates(&["web:dist"], &["web:dist", "web:check"]),
+        ] {
+            one(
+                channels_of(&web(), &channels, &gates),
+                POLICY_FILE,
+                "channel web/stable and web/lts",
+                &["web:check"],
+            );
+        }
+    }
+
+    #[test]
+    fn a_suite_that_no_gate_requires_is_not_refused() {
+        let gates = gates(&["#check-static", "web:dist"], &["web:dist"]);
+        for check in ["web:browser-suite", "web:dist"] {
+            let channels = [requires("stable", check)];
+            assert_eq!(channels_of(&web(), &channels, &gates), [], "{check}");
+        }
+    }
+
+    fn kept(days: u32) -> Keeping {
+        Keeping { days, given: false }
     }
 
     #[test]
@@ -719,7 +885,8 @@ mod tests {
             declarations: Some(&web()),
             claims: Some(&[]),
             signers: Some(&verdicts),
-            gates: None,
+            channels: Some(&[requires("stable", "web:check")]),
+            ..Parts::default()
         };
         assert_eq!(broken(parts), []);
     }
@@ -737,11 +904,14 @@ mod tests {
         let signers = [signer("main", publish, &[ClaimKind::Provenance])];
         let gates = gates(&["web:dist"], &[]);
         let claims = accepts("web:check");
+        let channels = [requires("stable", "web:dist")];
         let all = Parts {
             declarations: Some(&declarations),
             claims: Some(&claims),
             signers: Some(&signers),
             gates: Some(&gates),
+            channels: Some(&channels),
+            kept: Some(kept(13)),
         };
         let entries =
             |parts| -> Vec<String> { broken(parts).into_iter().map(|b| b.entry).collect() };
@@ -752,6 +922,8 @@ mod tests {
                 "[build.outputs.\"a.tar.gz\"]",
                 "[branches.\"bolt/*\"]",
                 "[acceptance]",
+                "[acceptance]",
+                "[cache]",
                 "[signers.main]",
             ]
         );
@@ -760,10 +932,11 @@ mod tests {
             declarations: None,
             ..all
         };
-        assert_eq!(entries(unread), ["[signers.main]"]);
+        assert_eq!(entries(unread), ["[cache]", "[signers.main]"]);
         let unread = Parts {
             claims: None,
             signers: None,
+            kept: None,
             ..all
         };
         assert_eq!(entries(unread).len(), 3);
@@ -794,6 +967,8 @@ mod tests {
                 claims: Some(&claims),
                 signers: Some(&signers),
                 gates: Some(&gates),
+                channels: Some(&[requires("stable", "web:dist")]),
+                kept: Some(kept(14)),
             };
             assert_eq!(broken(parts), [], "{system}");
         }

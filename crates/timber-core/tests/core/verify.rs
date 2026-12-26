@@ -8,7 +8,7 @@ use crate::world;
 use crate::world::{build_of, World, HOST, LANDING};
 use timber_core::{verify, Published, Told, Verified, VerifiedNotes, VerifyAsk, NOTES};
 use timber_fakes::form::signed_in;
-use timber_fakes::{DriveStoreOp, FakeSigner, Fault, Form, PolicyOp, SignerOp, Times};
+use timber_fakes::{DriveStoreOp, FakeSigner, Fault, Form, LandingOp, PolicyOp, SignerOp, Times};
 use timber_seams::{
     Approvers, AskedOf, Asker, Audience, Cause, ChannelId, ChannelName, Check, ClaimKind,
     ComponentName, Digest, DriveStore, Held, IndexMeta, Manifest, Moved, Name, NamedSigner,
@@ -984,4 +984,56 @@ fn claim_form_verifies_a_version_of_each_form_alike() {
             .collect::<Vec<_>>()
     });
     assert_eq!(before, stays);
+}
+
+// Requirement: A named result is carried as its signer wrote it
+
+#[test]
+fn a_version_made_from_a_named_result_meets_its_acceptance() {
+    let world = World::new();
+    let outputs = ["lib-pack", "lib-docs"];
+    let lines = world.results_in(&world.fakes.store, &outputs);
+    world.names(&lines);
+    let Required::Acceptance { mut claims } = acceptance() else {
+        unreachable!("acceptance's policy")
+    };
+    let checks = ["lib-pack:make", "lib-docs:make"];
+    let signer = named(LANDING, &[ClaimKind::Verdict], &checks);
+    let of = claims.pop().expect("the verdict required");
+    claims.extend(checks.map(|check| RequiredClaim {
+        check: Some(Check::new(check)),
+        signers: vec![signer.clone()],
+        ..of.clone()
+    }));
+    let acceptance = Required::Acceptance { claims };
+    world.fakes.policy.require(Audience::Acceptance, acceptance);
+    world.publish_one(&world.ask_for("lib")).unwrap();
+
+    // The landing says nothing of results any more, and they are gone.
+    let landing = &world.fakes.landing;
+    landing.results(&world.head, timber_seams::LandedResults::Before);
+    for line in &lines {
+        let name = timber_seams::result_name(&line.digest);
+        world.fakes.store.forget(&name);
+    }
+    let (asked, since) = (landing.calls().len(), world.fakes.store.calls().len());
+    let verified = verified(&world, &ask("0.2.0")).unwrap();
+
+    let told = carried(&verified);
+    let of: Vec<_> = told.iter().map(|t| t.check.clone().unwrap()).collect();
+    assert_eq!(of, checks.map(Check::new));
+    for told in told {
+        assert!(told.counts, "{told:?}");
+        assert_eq!(told.made_by, Some(SignerId::new(LANDING)));
+    }
+    let asked = landing.calls().split_off(asked);
+    assert!(
+        asked.iter().all(|call| call.op == LandingOp::Landed),
+        "{asked:?}"
+    );
+    let resolved = world::resolved_since(&world.fakes.store, since);
+    assert!(
+        !resolved.iter().any(|name| name.starts_with("cache/")),
+        "{resolved:?}"
+    );
 }

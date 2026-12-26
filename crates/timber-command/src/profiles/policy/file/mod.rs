@@ -26,9 +26,9 @@ use std::path::{Path, PathBuf};
 
 use timber_core::reading::{followed, Stated};
 use timber_seams::{
-    ActionCommit, Audience, ChannelPattern, Declarations, DeclaredInstallation, Keeping,
-    NamedSigner, Policy, PolicyChannels, Required, Revision, SeamError, SeamResult, Secrets,
-    SignedOver, Source, UnknownKey, WorkflowPolicy,
+    ActionCommit, Audience, ChannelId, ChannelPattern, Declarations, DeclaredInstallation, Keeping,
+    NamedSigner, Policy, PolicyChannels, Required, RequiredClaim, Revision, SeamError, SeamResult,
+    Secrets, SignedOver, Source, UnknownKey, WorkflowPolicy,
 };
 pub use timber_verify::policy::POLICY_FILE;
 use timber_verify::policy::{in_the_checkout, source, Givens, Parsed, ReadFrom, GIVENS};
@@ -237,7 +237,16 @@ impl PolicyFile {
         let required =
             |audience: Audience| signers.clone().and_then(|_| read.policy_for(&audience));
         let installations = read.installations();
+        let channels = read.channels().and_then(|channels| {
+            let in_force = channels.in_force.into_iter().map(|declared| {
+                let required = required(Audience::Channel(declared.channel.clone()))?;
+                Ok((declared.channel, required.claims().to_vec()))
+            });
+            in_force.collect()
+        });
         Ok(InCheckout {
+            channels,
+            kept: read.cache_kept(),
             patterns: read.channels().map(|channels| channels.patterns),
             stated: Stated {
                 declarations: read.declarations(),
@@ -298,8 +307,9 @@ impl PolicyFile {
 /// What the policy file of a checkout says, each part the answer the
 /// policy seam gives of it or why there is none
 /// ([`PolicyFile::read_in`]): what an apply reads, the channel patterns,
-/// and the signers in the file's order. Where a signer cannot be read, the
-/// claims that acceptance and each channel followed require are unreadable
+/// the signers in the file's order, what each channel in force requires,
+/// and how long cache entries are kept. Where a signer cannot be read, the
+/// claims that acceptance and each channel require are unreadable
 /// in the signer's words, since they name signers, and each other part is
 /// answered.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -307,6 +317,9 @@ pub struct InCheckout {
     pub stated: Stated,
     pub patterns: SeamResult<Vec<ChannelPattern>>,
     pub signers: SeamResult<Vec<NamedSigner>>,
+    /// Each channel in force, with the claims that it requires.
+    pub channels: SeamResult<Vec<(ChannelId, Vec<RequiredClaim>)>>,
+    pub kept: SeamResult<Keeping>,
 }
 
 /// The file at `path` in the working tree `checkout`, as git would hold

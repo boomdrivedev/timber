@@ -16,10 +16,10 @@ use serde_json::json;
 use timber_core::{follow, Followed};
 use timber_fakes::FakeDriveStore;
 use timber_seams::{
-    cache_name, upstream_name, Artifact, ArtifactMeta, BuildId, ChannelId, ChannelName, Claim,
-    ClaimKind, ComponentName, Digest, DriveStore, Ecosystem, EcosystemName, Envelope, Held,
-    IndexMeta, Manifest, Name, Pushed, Revision, Seam, SeamError, SeamResult, Signature, SignerId,
-    Store, Version, Why, IN_TOTO, REPOSITORY_COMPONENT,
+    cache_name, result_name, upstream_name, Artifact, ArtifactMeta, BuildId, ChannelId,
+    ChannelName, Claim, ClaimKind, ComponentName, Digest, DriveStore, Ecosystem, EcosystemName,
+    Envelope, Held, IndexMeta, Manifest, Name, Pushed, Revision, Seam, SeamError, SeamResult,
+    Signature, SignerId, Store, Version, Why, IN_TOTO, REPOSITORY_COMPONENT,
 };
 
 use crate::seams::unreadable;
@@ -79,6 +79,12 @@ pub trait StoreRig: Rig {
     /// (logic-is-tested-as-units-and-few-tests-run-the-binary).
     fn now(&self) -> u64 {
         super::host_now()
+    }
+
+    /// The profile's clock let pass to a later second: by the host's sleep,
+    /// where the profile keeps no clock of its own.
+    fn later(&self) {
+        thread::sleep(Duration::from_millis(1_100));
     }
 }
 
@@ -180,6 +186,24 @@ pub fn scenarios() -> Vec<Scenario<dyn StoreRig>> {
             plays: None,
             cites: &[1, 67],
             run: a_manifest_put_as_a_copy_at_a_digest_that_is_no_forms,
+        },
+        Scenario {
+            name: "a signed result read back by its name",
+            plays: None,
+            cites: &[1, 72],
+            run: a_signed_result_read_back_by_its_name,
+        },
+        Scenario {
+            name: "a signed result listed as no cache entry",
+            plays: None,
+            cites: &[145],
+            run: a_signed_result_listed_as_no_cache_entry,
+        },
+        Scenario {
+            name: "a cache entry named again where it is",
+            plays: None,
+            cites: &[145],
+            run: a_cache_entry_named_again_where_it_is,
         },
     ]
 }
@@ -757,24 +781,76 @@ fn a_name_moved_from_a_stale_place_repaired_from_the_promotion_chain(rig: &dyn S
 /// The cache entry of `build` made from nothing at `BYTES`, put first,
 /// and the bytes' digest, once its name resolves there.
 fn cache_entry(rig: &dyn StoreRig, build: &BuildId) -> Digest {
+    let bytes = ok(rig.store().put_bytes(BYTES), "put-bytes").digest;
+    named(rig, &cache_name(build), &bytes);
+    bytes
+}
+
+/// `name` made from nothing at `bytes`, which the store holds, once it
+/// resolves there.
+fn named(rig: &dyn StoreRig, name: &Name, bytes: &Digest) {
     let store = rig.store();
-    let bytes = ok(store.put_bytes(BYTES), "put-bytes").digest;
-    let name = cache_name(build);
-    ok(store.name(&name, &bytes, None), "the cache entry's name");
+    ok(store.name(name, bytes, None), "name");
     assert_eq!(
         settled(
             store,
             rig.settles_within(),
             &|wait| rig.pause(wait),
-            &name,
-            &bytes,
+            name,
+            bytes,
             &[None]
         )
         .as_ref(),
-        Ok(&bytes),
+        Ok(bytes),
         "{name} does not resolve to its bytes"
     );
-    bytes
+}
+
+/// The signed result of a run is found by the digest of its bytes alone.
+fn a_signed_result_read_back_by_its_name(rig: &dyn StoreRig) {
+    let store = rig.store();
+    let digest = ok(store.put_bytes(BYTES), "put-bytes").digest;
+    let name = result_name(&digest);
+    named(rig, &name, &digest);
+    let held = ok(store.read(&digest), "read of the signed result");
+    assert!(
+        matches!(&held, Held::Bytes(bytes) if Digest::of(bytes) == digest),
+        "{name} reads back as {held:?}"
+    );
+}
+
+/// A signed result is no build's entry, so a prune's listing has none.
+fn a_signed_result_listed_as_no_cache_entry(rig: &dyn StoreRig) {
+    let build = BuildId::new("b7e1");
+    let bytes = cache_entry(rig, &build);
+    named(rig, &result_name(&bytes), &bytes);
+    let entries = ok(rig.store().cache_entries(), "cache-entries");
+    let builds: Vec<&BuildId> = entries.iter().map(|(build, _)| build).collect();
+    assert_eq!(builds, [&build], "the listing holds more than the entry");
+}
+
+/// A cache entry named at the digest that it is at starts its keeping time
+/// again, and stays one entry
+/// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
+fn a_cache_entry_named_again_where_it_is(rig: &dyn StoreRig) {
+    let store = rig.store();
+    let build = BuildId::new("b7e1");
+    let bytes = cache_entry(rig, &build);
+    let first = ok(listed(store, &build), "the entry").at;
+    rig.later();
+    ok(
+        store.name(&cache_name(&build), &bytes, Some(&bytes)),
+        "the entry named again",
+    );
+    let again = ok(listed(store, &build), "the entry named again");
+    assert_eq!(again.digest, bytes);
+    assert!(
+        first.is_some() && again.at > first,
+        "the entry was pushed at {first:?}, and named again later at {:?}",
+        again.at
+    );
+    let entries = ok(store.cache_entries(), "cache-entries");
+    assert_eq!(entries.len(), 1, "one entry became {entries:?}");
 }
 
 /// The entry of `build` as the store lists it; panics where it is not
