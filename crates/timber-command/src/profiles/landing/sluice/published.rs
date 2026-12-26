@@ -4,22 +4,24 @@
 //! file. Each is read by the reader that a publish reads its landing with,
 //! and published over fakes, so a file named, or a word of its push,
 //! changes no verdict and no version. A run that pushed its files is
-//! published from the entries that `timber push <folder>` wrote.
+//! published from the entries that `timber push <folder>` wrote. A landing
+//! may hold such a run beside one that names no file: each build is then
+//! published and synced by what the runs say of that build alone.
 
 use std::collections::BTreeMap;
 
 use serde_json::{json, Value};
 use timber_conformance::world::{one_component_declared, FakeWorld, FILE};
-use timber_core::{cache_name, cache_name_at, publish, push_folder, Published};
+use timber_core::{cache_name, cache_name_at, publish, push_folder, sync, Published, SyncAsk};
 use timber_fakes::{BuildOp, ProjectionOp};
 use timber_seams::{
     BuildId, BuildTask, ComponentName, Declarations, Digest, Ecosystem, Outcome, OutputName, Seam,
-    SeamError, Source, Store, Verdict, Why, REPOSITORY_COMPONENT,
+    SeamError, SeamResult, Source, Store, Verdict, Why, REPOSITORY_COMPONENT,
 };
 
 use super::files;
 use super::fixtures::{NAMED, NAMED_STATEMENT};
-use super::records::{self, tests::in_a_pools_bundle, tests::signed};
+use super::records::{self, tests::in_a_pools_bundle, tests::signed, tests::statement};
 
 /// The combination that the example's run names.
 const COMBINATION: &str = "f0b4e0048365b49a1ca11509b749ce04bbb4170e";
@@ -256,4 +258,164 @@ fn a_run_whose_folder_was_pushed_is_published_from_it_and_builds_nothing() {
     assert_eq!(rendered(&world), [json!(built)]);
     let calls = world.fakes.build.calls();
     assert!(calls.iter().all(|c| c.op != BuildOp::Ensure), "{calls:?}");
+}
+
+/// A second output, and the check that makes it.
+const SITE: (&str, &str) = ("site.tar.gz", "site:build");
+
+/// The key of [`SITE`]'s check.
+const SITE_BUILD: &str = "f22f0a1d360fa589fb0c2581f4a49c4d81c9c365b5796cb9bb5691595987ada3";
+
+/// The bytes that the run which pushed its files made of [`BUILD`].
+const RUNS_BYTES: &[u8] = b"the run's archive";
+
+/// A run that made and pushed the archive of [`BUILD`].
+fn that_pushed() -> records::Held {
+    let files = json!({ format!("{BUILD}.tar.gz"): Digest::of(RUNS_BYTES).hex() });
+    let built = json!({ "check": OUTPUT.1, "key": BUILD, "outcome": "pass", "files": files });
+    let mut run = statement(COMBINATION, "linux-x64", &[built]);
+    run["predicate"]["pushed"] = json!(true);
+    held(&signed(&run, "k"))
+}
+
+/// A run in the form with no `files` and no `pushed`, whose `check`
+/// passed on `key`.
+fn of_the_plain_form(check: &str, key: &str) -> records::Held {
+    let passed = json!({ "check": check, "key": key, "outcome": "pass" });
+    let run = statement(COMBINATION, "linux-x64", &[passed]);
+    records::Held {
+        path: format!("{COMBINATION}/linux-x64/fedcba9876543210.json"),
+        ..held(&signed(&run, "k"))
+    }
+}
+
+/// A world whose head landed by `runs`, its component's outputs those of
+/// `outputs`, and its store holding each build under its own name alone.
+fn landed_by(runs: &[records::Held], outputs: &[(&str, &str)]) -> FakeWorld {
+    let verdicts = records::verdicts("origin", COMBINATION, runs, || {
+        panic!("no result was replayed")
+    })
+    .unwrap();
+    let mut declared = one_component_declared();
+    let named = |(output, _): &(&str, &str)| OutputName::new(*output);
+    declared.components[0].outputs = outputs.iter().map(named).collect();
+    declared.tasks = outputs
+        .iter()
+        .map(|o| (named(o), BuildTask::new(o.1)))
+        .collect();
+    declared.projections.insert(
+        ComponentName::new(REPOSITORY_COMPONENT),
+        outputs
+            .iter()
+            .map(|o| (named(o), Ecosystem::new(FILE)))
+            .collect(),
+    );
+    let world = FakeWorld::new();
+    world.fakes.policy.declares(declared);
+    world.land(&world.head, &verdicts);
+    world.pushed(&verdicts);
+    let made: Vec<_> = outputs.iter().map(|o| (o.0, Outcome::Pass)).collect();
+    world.outputs(&world.head, &made);
+    world
+}
+
+/// The digest that the build's own name is at.
+fn own(world: &FakeWorld, build: &str) -> Digest {
+    let name = cache_name(&BuildId::new(build));
+    world.fakes.store.resolve(&name).unwrap()
+}
+
+/// The entry of [`BUILD`] that [`that_pushed`] left, put in the store.
+fn push_the_runs(world: &FakeWorld) -> Digest {
+    let store = &world.fakes.store;
+    let digest = store.put_bytes(RUNS_BYTES).unwrap().digest;
+    let name = cache_name_at(&BuildId::new(BUILD), &digest);
+    store.name(&name, &digest, None).unwrap();
+    digest
+}
+
+/// What a publish of the world's head answers for its one component.
+fn published(world: &FakeWorld) -> SeamResult<Published> {
+    let ask = world.ask(&world.head);
+    let answer = publish(&world.seams(), &world.history(), &ask).unwrap();
+    let [(_, one)] = <[_; 1]>::try_from(answer.components).expect("one component");
+    one
+}
+
+/// The digest that a sync of the world's head rendered each build at, or
+/// its answer in place of one.
+fn synced(world: &FakeWorld) -> BTreeMap<String, SeamResult<Digest>> {
+    let ask = SyncAsk {
+        branch: world.main.clone(),
+        revision: world.head.clone(),
+        at: "checkout".into(),
+    };
+    let entries = sync(&world.seams(), &ask).unwrap().entries;
+    entries
+        .into_iter()
+        .map(|(build, filled)| (build.as_str().to_string(), filled.map(|f| f.digest)))
+        .collect()
+}
+
+#[test]
+fn a_build_of_a_run_that_names_no_file_is_taken_by_its_own_name_beside_one_that_pushed() {
+    let plain = || of_the_plain_form(SITE.1, SITE_BUILD);
+    for runs in [[that_pushed(), plain()], [plain(), that_pushed()]] {
+        let world = landed_by(&runs, &[OUTPUT, SITE]);
+        let named = push_the_runs(&world);
+        let site = own(&world, SITE_BUILD);
+        assert_ne!(own(&world, BUILD), named);
+
+        let answer = published(&world);
+        assert!(
+            matches!(answer, Ok(Published::Version { .. })),
+            "{answer:?}"
+        );
+        assert_eq!(rendered(&world), [json!(named), json!(site)]);
+        assert_eq!(
+            synced(&world),
+            BTreeMap::from([
+                (BUILD.to_string(), Ok(named)),
+                (SITE_BUILD.to_string(), Ok(site)),
+            ])
+        );
+    }
+}
+
+#[test]
+fn a_build_of_both_runs_is_taken_only_at_the_digest_that_one_names() {
+    let plain = || of_the_plain_form(OUTPUT.1, BUILD);
+    for runs in [[that_pushed(), plain()], [plain(), that_pushed()]] {
+        // The build's own name holds other bytes, and no entry is at the
+        // digest that the one run names.
+        let world = landed_by(&runs, &[OUTPUT]);
+        match published(&world) {
+            Err(SeamError::Refused(r)) => assert_eq!(
+                r.why,
+                Why::NotInStore {
+                    output: OutputName::new(OUTPUT.0),
+                    build: BuildId::new(BUILD),
+                }
+            ),
+            other => panic!("published with no entry at the named digest: {other:?}"),
+        }
+        let absent = synced(&world);
+        assert!(
+            matches!(absent[BUILD], Err(SeamError::Absent(_))),
+            "{absent:?}"
+        );
+        assert_eq!(rendered(&world), [] as [Value; 0]);
+
+        let named = push_the_runs(&world);
+        let answer = published(&world);
+        assert!(
+            matches!(answer, Ok(Published::Version { .. })),
+            "{answer:?}"
+        );
+        assert_eq!(rendered(&world), [json!(named)]);
+        assert_eq!(
+            synced(&world),
+            BTreeMap::from([(BUILD.to_string(), Ok(named))])
+        );
+    }
 }
