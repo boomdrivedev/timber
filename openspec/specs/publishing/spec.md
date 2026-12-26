@@ -1019,8 +1019,9 @@ SHALL open and read the store left only for an entry the bound store
 lacks. An entry the bound store holds, or whose name it holds at any
 digest when the carry makes it, SHALL be answered held already, unmoved
 (70, core.6). An entry the store left lacks SHALL be answered not held,
-and the carry SHALL go on. A build identity whose verdicts name files
-SHALL be answered only where its own name is held.
+and the carry SHALL go on. A build identity for which
+each landing names a file SHALL be answered only where its own name is
+held.
 
 #### Scenario: A file under its build identity's own name
 

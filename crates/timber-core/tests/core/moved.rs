@@ -331,6 +331,35 @@ fn a_file_under_its_builds_own_name_is_carried_past_other_bytes_there() {
     }
 }
 
+/// `main`'s pass names a file of the build, which the bound store holds, and
+/// `bolt/x`'s pass of the same build names none: the build's own name, which
+/// the bolt's reader takes, is carried too.
+#[test]
+fn a_builds_own_name_is_carried_for_the_landing_that_names_no_file() {
+    let world = World::new();
+    recorded_in(&world, &first());
+    let left = world.fakes.stores.add(FIRST);
+    let build = BuildId::new("b7e1");
+    let digest = held_in(&left, &build);
+    let bound = &world.fakes.store;
+    let file = bound.put_bytes(b"main's file").unwrap().digest;
+    bound
+        .name(&cache_name_at(&build, &file), &file, None)
+        .unwrap();
+    world.fakes.landing.verdict(
+        &world.head,
+        Verdict {
+            files: vec![file],
+            ..verdict_of(&world.head, "test", &build)
+        },
+    );
+    bolt_names(&world, &build);
+
+    moved(&world.fakes.seams(), &store()).unwrap();
+
+    assert_eq!(bound.resolve(&cache_name(&build)), Ok(digest));
+}
+
 /// The first publish after a move is of `main`, and a passing verdict of
 /// `bolt/x`'s newest landing names an entry only `first` holds: the
 /// bound store holds it, and `bolt/x`'s later landing on `main`, its

@@ -18,6 +18,8 @@
 //! the newest record still names the store left and the next publish
 //! carries again.
 
+use std::collections::BTreeSet;
+
 use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
@@ -107,7 +109,12 @@ pub fn moved(seams: &Seams, to: &Source) -> SeamResult<Option<Moved>> {
     let mut left: Option<Box<dyn Store>> = None;
     let mut entries = Vec::new();
     for (build, files) in named.every_build() {
-        let mut lacks = files.is_empty();
+        // A landing that names no file of the build is read at its own name.
+        let alone = named
+            .landings
+            .iter()
+            .any(|landing| landing.builds.get(&build).is_some_and(BTreeSet::is_empty));
+        let mut lacks = alone;
         for file in &files {
             lacks |= held(seams, &entry_at(&build, file))? == MovedEntry::NotHeld;
         }
@@ -126,7 +133,7 @@ pub fn moved(seams: &Seams, to: &Source) -> SeamResult<Option<Moved>> {
         };
         // Each file stands under a name of its own, so a build whose
         // verdicts name its files lacks nothing where its own name is absent.
-        if files.is_empty() || at.is_some() {
+        if alone || at.is_some() {
             entries.push((build.clone(), own));
         }
         // A reader takes a file at the build's own name too, so one that is
