@@ -15,7 +15,7 @@ tasks:
   coverage:
     command: 'cargo run -q -p timber-conformance --bin coverage'
     inputs: ['/crates/timber-conformance/**/*', '/crates/timber-seams/**/*', '/crates/timber-verify/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock']
-    env: {CARGO_TARGET_DIR: '$workspaceRoot/target/coverage'}
+    env: {CARGO_TARGET_DIR: 'target/coverage'}
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true, outputStyle: 'buffer'}
   # Builds `coverage`, as `test` does. command:test-files shares the folder.
