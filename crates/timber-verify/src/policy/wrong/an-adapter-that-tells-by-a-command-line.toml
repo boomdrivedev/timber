@@ -1,0 +1,3 @@
+# A command line, where a program is a list.
+[adapters.tracker.tells.deployment]
+program = "tracker add"

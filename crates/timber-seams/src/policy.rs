@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     ChannelId, ChannelName, Check, ClaimKind, ComponentName, Declarations, Digest,
     InstallationName, NamedSigner, PolicyDigests, Revision, RootFile, SeamResult, Secrets,
+    ToolTold,
 };
 
 /// Whom a policy is for: the claims each version requires, which every
@@ -27,7 +28,8 @@ pub enum Audience {
 }
 
 /// One claim a policy requires: its kind, the check it is for where it is
-/// a verdict, the installation it is a report of where it is a report, or
+/// a verdict, or that it is where it is a required check, which a signed
+/// result at the version's revision meets, the installation it is a report of where it is a report, or
 /// a test ran on where it names one, the suite a test is of where it names
 /// one, the soak time of a soak, a report naming one
 /// (a-soak-names-an-installation-and-a-duration-in-timber-and-weir), the
@@ -56,8 +58,12 @@ impl RequiredClaim {
     /// The claim in its kind's words, without its signers: a verdict of
     /// its check, a test of its suite on its installation, each part where
     /// it names it, a report of its installation, and a soak, a report
-    /// naming a soak time, as `soak of <installation> for <soak time>`.
+    /// naming a soak time, as `soak of <installation> for <soak time>`; and
+    /// a required check by its check, as `check <check>`.
     pub fn words(&self) -> String {
+        if let (ClaimKind::Check, Some(check)) = (self.kind, &self.check) {
+            return format!("check {check}");
+        }
         let mut words = match (&self.soak_time, &self.installation) {
             (Some(soak), Some(installation)) => {
                 return format!("soak of {installation} for {soak}");
@@ -188,15 +194,18 @@ impl std::fmt::Display for BadSoakTime {
 impl std::error::Error for BadSoakTime {}
 
 /// The artifacts a required claim is asked of: every artifact a version
-/// names, or a built artifact alone, which leaves a rendered artifact,
-/// one no build made, unasked
-/// (a-versions-notes-are-rendered-by-the-version-rules-tool).
+/// names; a built artifact alone, which leaves a rendered artifact, one
+/// no build made, unasked
+/// (a-versions-notes-are-rendered-by-the-version-rules-tool); or none, a
+/// required check being asked of the version once
+/// (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AskedOf {
     #[default]
     Every,
     Built,
+    Version,
 }
 
 impl AskedOf {
@@ -210,6 +219,7 @@ impl AskedOf {
         match self {
             AskedOf::Every => true,
             AskedOf::Built => built,
+            AskedOf::Version => false,
         }
     }
 }
@@ -772,14 +782,15 @@ pub struct DeclaredInstallation {
 /// What the policy in a checkout declares for timber's workflow,
 /// `.github/workflows/timber.yml`, which is made in that checkout and
 /// lands with it (the-policy-is-read-from-a-landed-revision): its channel
-/// patterns, its installations, the commit of timber's action it
-/// names while timber's release is stuck
+/// patterns, its installations, the tools told of each deploy, the commit
+/// of timber's action it names while timber's release is stuck
 /// (a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build), and
 /// where the repository's keys are, whose `sign_in` the job is handed
 /// (a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42). It
 /// carries no signer, claim or gate, so nothing judges a landing by it.
-/// An answer with no commit writes no `action` key, one with no store of
-/// keys no `secrets` key, and a key left out reads as none.
+/// An answer with no tool writes no `tools` key, one with no commit no
+/// `action` key, one with no store of keys no `secrets` key, and a key left
+/// out reads as none.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct WorkflowPolicy {
@@ -787,6 +798,9 @@ pub struct WorkflowPolicy {
     pub patterns: Vec<ChannelPattern>,
     /// Every installation, ordered by component and then name.
     pub installations: Vec<DeclaredInstallation>,
+    /// Each tool told of deploys, ordered by its integration's name.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tools: Vec<ToolTold>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub action: Option<ActionCommit>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -941,6 +955,12 @@ pub trait Policy {
     /// (a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42).
     fn secrets(&self, revision: &Revision) -> SeamResult<Option<Secrets>>;
 
+    /// Each integration that is on and is told of deploys at `revision`, a
+    /// landed revision, ordered by its name; an empty list, never absent,
+    /// where the policy tells no tool or the revision holds no policy
+    /// (a-repository-turns-on-named-integrations-each-an-adapter-that-tells-a-tool-of-its-versions-and-deploys).
+    fn tools_told(&self, revision: &Revision) -> SeamResult<Vec<ToolTold>>;
+
     /// This policy, its answers of a revision given as of an older one,
     /// one that is no longer its branch's head: each key that timber does
     /// not know is left out, and the rest answers as though it were not
@@ -1006,6 +1026,10 @@ impl<P: Policy + ?Sized> Policy for &P {
         (**self).secrets(revision)
     }
 
+    fn tools_told(&self, revision: &Revision) -> SeamResult<Vec<ToolTold>> {
+        (**self).tools_told(revision)
+    }
+
     fn older(&self) -> Box<dyn Policy + '_> {
         (**self).older()
     }
@@ -1053,6 +1077,18 @@ mod tests {
                 if let Some(to) = bound {
                     prop_assert_eq!(&to.component, &declared.channel.component);
                 }
+            }
+            let check = claim.kind == ClaimKind::Check;
+            prop_assert_eq!(check, claim.asked_of == AskedOf::Version);
+            let json = serde_json::to_value(&claim).unwrap();
+            prop_assert_eq!(json.get("asked_of").is_none(), claim.asked_of == AskedOf::Every);
+            if check {
+                prop_assert_eq!(&json["kind"], "check");
+                prop_assert_eq!(&json["asked_of"], "version");
+                let named = claim.check.as_ref().map(Check::as_str).unwrap();
+                prop_assert_eq!(&json["check"], named);
+                prop_assert_eq!(claim.words(), format!("check {named}"));
+                prop_assert!(!claim.asked_of.asks(true) && !claim.asked_of.asks(false));
             }
             round_trip(required);
             round_trip(claim);

@@ -16,9 +16,9 @@
 use std::cell::OnceCell;
 
 use timber_seams::{
-    ActRefused, Branch, Chain, ChannelId, Component, ComponentName, Digest, DriveStore, Envelope,
-    Held, HeldReports, IndexMeta, InstallationName, Manifest, Moved, Read, Required, Revision,
-    Satisfied, Seam, SeamError, SeamResult, Seams, Source, Version, Why,
+    ActRefused, Branch, Chain, ChannelId, Check, Component, ComponentName, Digest, DriveStore,
+    Envelope, Held, HeldReports, IndexMeta, InstallationName, Manifest, Moved, Read, Required,
+    Revision, Satisfied, Seam, SeamError, SeamResult, Seams, Source, Verdicts, Version, Why,
 };
 use timber_verify::checking::{Chains, Checking, Versions};
 
@@ -206,6 +206,13 @@ impl Versions for Gathered<'_> {
 
     fn landed(&self, revision: &Revision) -> SeamResult<Option<Landed>> {
         Landed::check(self.seams.landing.as_ref(), self.asked.branch, revision).map(Some)
+    }
+
+    /// The landing's own answer, with how it read the results, so an act
+    /// refuses what a copy as last fetched does not prove
+    /// ([`timber_verify::checks::Checks::acted_on`]).
+    fn checks_at(&self, revision: &Revision, _checks: &[Check]) -> SeamResult<Verdicts> {
+        self.seams.landing.checks_at(revision)
     }
 }
 

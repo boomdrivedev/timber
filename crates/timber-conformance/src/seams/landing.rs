@@ -1,5 +1,6 @@
-//! The landing's group: whether a branch landed a revision, and the
-//! verdicts the landing recorded for it. The rig stages what a landing
+//! The landing's group: whether a branch landed a revision, the verdicts
+//! the landing recorded for it, the results recorded at it, and what it
+//! answers to an ask for checks there. The rig stages what a landing
 //! records of each verdict, and the landing makes the rest: the signed
 //! claim is the landing's to make and timber's only to carry, so the suite
 //! makes none (timber-signs-only-what-its-own-party-observed). A landing
@@ -8,7 +9,8 @@
 //! not answer.
 
 use timber_seams::{
-    Branch, BuildId, Check, Landing, Outcome, Read, Revision, Seam, SignerId, Verdict, IN_TOTO,
+    AskState, AskedCheck, Branch, BuildId, Check, Landing, Outcome, Read, Revision, Seam,
+    SeamError, SignerId, Verdict, Why, IN_TOTO,
 };
 
 use crate::seams::unreadable;
@@ -46,6 +48,23 @@ pub trait LandingRig: Rig {
     /// `verdicts` for it as it records any verdict. The suite hands it
     /// verdicts only where the rig records them.
     fn landed(&self, verdicts: &[Recorded]) -> Revision;
+
+    /// `results` recorded at `revision`, one the branch has landed, as the
+    /// landing records a check's run at a landed revision. The suite asks
+    /// it only where the rig records verdicts.
+    fn checked(&self, revision: &Revision, results: &[Recorded]);
+
+    /// Whether the landing runs a check when asked; one that runs none
+    /// refuses every ask.
+    fn runs_checks(&self) -> bool;
+
+    /// `answer` staged as what the landing says of an ask for its checks at
+    /// `revision`. The suite asks it only where the rig runs checks.
+    fn answers(&self, revision: &Revision, answer: &[AskedCheck]);
+
+    /// The landing made unable to take an ask, and the words it then
+    /// answers with. The suite asks it only where the rig runs checks.
+    fn cannot_be_asked(&self) -> String;
 
     /// A new revision the branch has landed and the judging revision its
     /// landing names, the one whose gate judged it, on its first-parent
@@ -111,10 +130,34 @@ pub fn scenarios() -> Vec<Scenario<dyn LandingRig>> {
             run: a_landing_read_as_last_fetched,
         },
         Scenario {
+            name: "results recorded at a revision",
+            plays: None,
+            cites: &[78, 104],
+            run: results_recorded_at_a_revision,
+        },
+        Scenario {
+            name: "results at a revision that cannot be read",
+            plays: None,
+            cites: &[58, 59, 78],
+            run: results_at_a_revision_that_cannot_be_read,
+        },
+        Scenario {
+            name: "results at a revision as last fetched",
+            plays: None,
+            cites: &[58, 59, 78],
+            run: results_at_a_revision_as_last_fetched,
+        },
+        Scenario {
             name: "the judging revision as the landing named it",
             plays: None,
             cites: &[77],
             run: the_judging_revision_as_the_landing_named_it,
+        },
+        Scenario {
+            name: "checks asked for at a revision",
+            plays: None,
+            cites: &[58, 59],
+            run: checks_asked_for_at_a_revision,
         },
     ]
 }
@@ -364,6 +407,175 @@ fn a_landing_read_as_last_fetched(rig: &dyn LandingRig) {
         &words,
         "landed of a revision landed after the copy",
     );
+}
+
+/// A result of `check` on the build `site@4f2a9c1`, by `signer`.
+fn result(check: &str, outcome: Outcome, signer: &str) -> Recorded {
+    Recorded {
+        signer: SignerId::new(signer),
+        ..recorded(check, outcome)
+    }
+}
+
+/// That `read` holds each of `results` once, and nothing else.
+fn holds_each_once(read: &[Verdict], results: &[Recorded]) {
+    assert_eq!(
+        read.len(),
+        results.len(),
+        "the landing recorded {results:?} at the revision and answered {read:?}"
+    );
+    for want in results {
+        let held = read.iter().filter(|v| carries(v, want)).count();
+        assert_eq!(
+            held, 1,
+            "the results read hold {want:?} {held} times, not once: {read:?}"
+        );
+    }
+}
+
+/// A landing answers no result at a revision where none is recorded, and
+/// each one recorded there by its own signer, apart from the verdicts of
+/// the merge that landed it, which stay as they were
+/// (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
+fn results_recorded_at_a_revision(rig: &dyn LandingRig) {
+    let bare = rig.landed(&[]);
+    assert_eq!(
+        ok(
+            rig.landing().checks_at(&bare),
+            "checks-at a revision with none"
+        )
+        .verdicts,
+        [],
+        "a revision with no result answered some"
+    );
+    if !rig.records_verdicts() {
+        not_applicable("the landing records no verdicts");
+    }
+    let merge = [recorded("lint", Outcome::Pass)];
+    let at = rig.landed(&merge);
+    let results = [
+        result("tools", Outcome::Pass, "forge"),
+        result("e2e", Outcome::Fail, "forge"),
+        result("tools", Outcome::Pass, "box"),
+    ];
+    rig.checked(&at, &results);
+    let read = ok(rig.landing().checks_at(&at), "checks-at");
+    holds_each_once(&read.verdicts, &results);
+    for verdict in &read.verdicts {
+        let signatures = &verdict.envelope.signatures;
+        assert!(
+            !signatures.is_empty() && signatures.iter().all(|s| s.signer == verdict.signer),
+            "the signature on the result of {} names another signer than the result's",
+            verdict.check
+        );
+    }
+    let verdicts = ok(rig.landing().verdicts_of(&at), "verdicts-of").verdicts;
+    holds_each_once(&verdicts, &merge);
+}
+
+/// A landing never read and made unreachable answers the results
+/// unreadable with its words, never an empty set.
+fn results_at_a_revision_that_cannot_be_read(rig: &dyn LandingRig) {
+    let revision = rig.landed(&[]);
+    let words = rig.unreachable();
+    unreadable(
+        rig.landing().checks_at(&revision),
+        Seam::Landing,
+        &words,
+        "checks-at",
+    );
+}
+
+/// A landing read once and then made unreachable answers the results as it
+/// answered them then, saying when it fetched them and with the remote's
+/// words.
+fn results_at_a_revision_as_last_fetched(rig: &dyn LandingRig) {
+    if !rig.reads_a_remote() {
+        not_applicable("the landing reads no remote: the repository is the landing itself");
+    }
+    let at = rig.landed(&[]);
+    if rig.records_verdicts() {
+        rig.checked(&at, &[result("tools", Outcome::Pass, "forge")]);
+    }
+    let since = rig.now();
+    let landed = ok(rig.landing().landed(&rig.branch(), &at), "landed");
+    assert!(landed.landed, "{at}, which landed, was answered not landed");
+    let first = ok(rig.landing().checks_at(&at), "checks-at");
+    assert_eq!(
+        first.read,
+        Read::Source,
+        "a landing whose remote answers said it read a copy"
+    );
+    let words = rig.unreachable();
+    let again = ok(
+        rig.landing().checks_at(&at),
+        "checks-at, the landing unreachable",
+    );
+    assert_eq!(
+        again.verdicts, first.verdicts,
+        "checks-at answered otherwise from the copy"
+    );
+    as_fetched(&again.read, since, &words, "checks-at");
+}
+
+/// An ask for two checks at a landed revision is answered with each once,
+/// in the order asked, as the landing says each stands, or, by a landing
+/// that runs no check, refused naming the revision and each; and one that
+/// cannot be made is unreadable with its words and never refused. No ask
+/// changes the results at the revision
+/// (timber-asks-for-the-checks-that-a-channel-requires-of-a-version,
+/// absent-refused-and-unreadable-are-three-answers).
+fn checks_asked_for_at_a_revision(rig: &dyn LandingRig) {
+    let (branch, at) = (rig.branch(), rig.landed(&[]));
+    let checks = [
+        Check::new("shop:load-test"),
+        Check::new("shop:accessibility"),
+    ];
+    let landing = rig.landing();
+    let ask = || landing.ask_checks(&branch, &at, &checks);
+    let results = || ok(landing.checks_at(&at), "checks-at").verdicts;
+    let before = results();
+    if !rig.runs_checks() {
+        match ask() {
+            Err(SeamError::Refused(refused)) => match refused.why {
+                Why::NotAsked {
+                    revision,
+                    checks: named,
+                    ..
+                } => assert_eq!(
+                    (revision, named.as_slice()),
+                    (at.clone(), checks.as_slice()),
+                    "the refusal does not name what was asked for"
+                ),
+                why => panic!("an ask was refused for another reason: {why:?}"),
+            },
+            other => panic!("a landing that runs no check answered an ask {other:?}"),
+        }
+        assert_eq!(results(), before, "a refused ask changed the results");
+        return;
+    }
+    let states = [
+        AskState::Running,
+        AskState::Waiting {
+            why: Some("no machine may run it now".into()),
+        },
+    ];
+    let answer: Vec<AskedCheck> = checks
+        .iter()
+        .cloned()
+        .zip(states)
+        .map(|(check, state)| AskedCheck { check, state })
+        .collect();
+    rig.answers(&at, &answer);
+    let answered = ok(ask(), "an ask for checks");
+    assert_eq!(
+        answered.checks, answer,
+        "the checks asked for were answered otherwise"
+    );
+    assert_eq!(answered.by.seam, Seam::Landing, "{:?}", answered.by);
+    assert_eq!(results(), before, "an ask changed the results");
+    let words = rig.cannot_be_asked();
+    unreadable(ask(), Seam::Landing, &words, "an ask for checks");
 }
 
 /// A landing that names its judging revision answers it with its yes, from

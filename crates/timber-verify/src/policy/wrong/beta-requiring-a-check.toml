@@ -1,0 +1,13 @@
+# beta, auto and bound to no channel, taking each publish at once, before
+# a check of the version runs.
+[signers.ci]
+ssh = "ssh-ed25519 CCCC"
+kinds = ["promotion"]
+
+[signers.forge]
+ssh = "ssh-ed25519 FFFF"
+kinds = ["verdict"]
+checks = ["cli:test-tools"]
+
+[channels.beta]
+require = [{ kind = "check", check = "cli:test-tools", signers = ["forge"] }]

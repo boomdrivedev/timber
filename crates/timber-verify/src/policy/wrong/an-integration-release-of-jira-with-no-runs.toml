@@ -1,0 +1,14 @@
+# timber's own jira names no runs either.
+[[component]]
+name = "cli"
+outputs = []
+paths = ["cli/**"]
+prefix = "v"
+
+[integrations.jira]
+site = "https://acme.atlassian.net"
+
+[integrations.jira.releases.cli]
+channel = "stable"
+project = "SHOP"
+credential = "JIRA_VERSIONS"

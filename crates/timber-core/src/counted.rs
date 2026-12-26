@@ -544,6 +544,53 @@ fn head_alone(
         .map(|m| m.signer)
 }
 
+/// Whether `envelope`, a move of `channel` holding `promotion`, counts by
+/// its signature as an apply tells it: made by one the channel's policy at
+/// the head names for its kind, a person's by a counted approver, and in
+/// the run its kind asks; refused as the check of it refuses otherwise. The
+/// signed policies serve as last read, as `timber policy` reads them, since
+/// verify and status, which ask it, move nothing; and each key that the
+/// counted policy was read without is the answer
+/// (a-channel-move-is-signed-by-whoever-makes-it,
+/// a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+pub(crate) fn move_counts(
+    seams: &Seams,
+    history: &History,
+    at_head: &Landed,
+    channel: &DeclaredChannel,
+    envelope: &Envelope,
+    promotion: &Promotion,
+) -> SeamResult<Vec<UnknownKey>> {
+    let of = Audience::Channel(channel.channel.clone());
+    let required = policy_at(seams.policy.as_ref(), at_head, &of)?;
+    let (asker, made, unknown_keys) = if promotion.asker == Some(Asker::Person) {
+        let approvers = counted_from(
+            seams,
+            history,
+            at_head,
+            &channel.channel,
+            &required,
+            &|| signed_policies(seams).map(|held| held.signed),
+        )?;
+        let (asker, made) = signed(
+            seams, &approvers, channel, &required, envelope, promotion, None,
+        )?;
+        (asker, made, approvers.unknown_keys)
+    } else {
+        let (asker, made) = check::signed(
+            &seams.signers,
+            channel,
+            &required,
+            envelope,
+            promotion,
+            None,
+        )?;
+        (asker, made, Vec::new())
+    };
+    check::ran(at_head.branch(), asker, &made)?;
+    Ok(unknown_keys)
+}
+
 /// What the record of a signed policy is given: the branch whose landed
 /// head holds the policy, the envelope a member signed, as made, and the
 /// moment of the act, in seconds since the Unix epoch, so the core reads

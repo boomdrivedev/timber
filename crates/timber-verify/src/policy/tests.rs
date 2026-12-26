@@ -30,7 +30,7 @@ const HELD: &str = "\n[channels.canary]\nheld = true\npolicy = \"auto\"\nprerele
 /// the text written and not yet committed; and every other file of each
 /// revision, by its path, and those written and not yet committed, `acme`'s
 /// root at [`ACME`] among them from the first.
-struct Repo {
+pub(super) struct Repo {
     revisions: RefCell<Vec<Option<String>>>,
     written: RefCell<Option<String>>,
     trees: RefCell<Vec<BTreeMap<String, Vec<u8>>>>,
@@ -38,7 +38,7 @@ struct Repo {
 }
 
 impl Repo {
-    fn new() -> Repo {
+    pub(super) fn new() -> Repo {
         Repo {
             revisions: RefCell::new(Vec::new()),
             written: RefCell::new(None),
@@ -61,7 +61,7 @@ impl Repo {
     }
 
     /// The policy file written, nothing committed.
-    fn write(&self, text: &str) {
+    pub(super) fn write(&self, text: &str) {
         *self.written.borrow_mut() = Some(text.to_string());
     }
 
@@ -74,7 +74,7 @@ impl Repo {
     }
 
     /// `text` as the policy file of a new commit.
-    fn at(&self, text: &str) -> Revision {
+    pub(super) fn at(&self, text: &str) -> Revision {
         self.write(text);
         self.commit()
     }
@@ -88,7 +88,7 @@ impl Repo {
     }
 
     /// The profile over this repository, with the fragment it ships.
-    fn policy(&self) -> Judged<'_> {
+    pub(super) fn policy(&self) -> Judged<'_> {
         self.with_givens(GIVENS)
     }
 
@@ -111,7 +111,7 @@ impl Repo {
 /// The policy file judged at each revision of the repository, as the
 /// binary's profile judges the text that git answers.
 #[derive(Clone)]
-struct Judged<'a> {
+pub(super) struct Judged<'a> {
     repo: &'a Repo,
     givens: SeamResult<Givens>,
     older: bool,
@@ -175,6 +175,10 @@ impl Policy for Judged<'_> {
 
     fn secrets(&self, revision: &Revision) -> SeamResult<Option<Secrets>> {
         self.at(revision)?.secrets()
+    }
+
+    fn tools_told(&self, revision: &Revision) -> SeamResult<Vec<ToolTold>> {
+        self.at(revision)?.tools_told()
     }
 
     fn older(&self) -> Box<dyn Policy + '_> {
@@ -247,7 +251,7 @@ fn absent(answer: SeamResult<Required>, audience: &str) {
 }
 
 /// A `[[component]]` table with every key the core requires.
-fn component(name: &str) -> String {
+pub(super) fn component(name: &str) -> String {
     format!(
         "[[component]]\nname = \"{name}\"\noutputs = []\npaths = [\"{name}/**\"]\nprefix = \"{name}-v\"\n\n"
     )
@@ -270,7 +274,7 @@ fn ci() -> NamedSigner {
 }
 
 /// The channel `name` of `component`, or of none.
-fn id(component: Option<&str>, name: &str) -> ChannelId {
+pub(super) fn id(component: Option<&str>, name: &str) -> ChannelId {
     ChannelId::new(component.map(ComponentName::new), ChannelName::new(name))
 }
 
@@ -1580,7 +1584,7 @@ fn channel_pattern_none_declared() {
 /// The installation `name` of `component`, following `channel`, waiting
 /// on `approvers` where `waits`, with `target`, writing no rules for
 /// agents' acts, so they wait as `manual` does on its `approvers`.
-fn installation(
+pub(super) fn installation(
     component: Option<&str>,
     name: &str,
     channel: &str,
@@ -1874,6 +1878,64 @@ fn an_installation_carries_the_repositorys_definition_of_its_adapter() {
         "[adapters.alchemy]\napply = [[\"alchemy\"]]\n",
     ));
     assert_eq!(the_target(&repo, &at).definition, None);
+}
+
+// Requirement: A GitHub release's `assets` is read as `files`
+
+/// `[installations.cli.github]`, its `target.github_release` holding
+/// `settings`, beside `adapters`, the file's `[adapters]` as written.
+fn github_of_cli(settings: &str, adapters: &str) -> String {
+    format!(
+        "{}{adapters}\n[installations.cli.github]\nchannel = \"stable\"\n\
+         target.github_release = {{ {settings} }}\n",
+        component("cli")
+    )
+}
+
+/// The old name reads as the new one of the policy in force, of an older
+/// revision and of the checkout, its value as written.
+#[test]
+fn assets_of_a_github_release_are_carried_as_files() {
+    let repo = Repo::new();
+    let text = github_of_cli(
+        "credential = \"CLI_RELEASES\", assets = [\"cli.tar.gz\"]",
+        "",
+    );
+    let at = repo.at(&text);
+    let files = serde_json::json!({ "credential": "CLI_RELEASES", "files": ["cli.tar.gz"] });
+    let target = the_target(&repo, &at);
+    assert_eq!(target.profile, TargetProfile::new("github_release"));
+    assert_eq!(target.settings, files);
+    let policy = repo.policy();
+    let older = policy.older().installations(&at).unwrap();
+    assert_eq!(older, policy.installations(&at).unwrap());
+    let checkout = policy.workflow().unwrap().installations;
+    assert_eq!(checkout, older);
+}
+
+/// A repository's own `github_release` reads its own settings, so its
+/// table is carried as written.
+#[test]
+fn assets_of_the_repositorys_own_github_release_stay_as_written() {
+    let repo = Repo::new();
+    let at = repo.at(&github_of_cli(
+        "assets = [\"cli.tar.gz\"]",
+        "[adapters.github_release]\napply = [[\"tool\"]]\n",
+    ));
+    assert_eq!(
+        the_target(&repo, &at).settings,
+        serde_json::json!({ "assets": ["cli.tar.gz"] })
+    );
+}
+
+#[test]
+fn assets_beside_files_are_unreadable_naming_both() {
+    let repo = Repo::new();
+    let at = repo.at(&github_of_cli("assets = [], files = []", ""));
+    let words = said(repo.policy().installations(&at));
+    for named in ["[installations.cli.github]", "assets", "files"] {
+        assert!(words.contains(named), "{words}");
+    }
 }
 
 /// A target's settings are carried as written, each value as its JSON
@@ -3428,7 +3490,7 @@ fn required_by(text: &str, channel: &str) -> SeamResult<Vec<RequiredClaim>> {
 }
 
 /// The words `answer` is unreadable with.
-fn said<T: std::fmt::Debug>(answer: SeamResult<T>) -> String {
+pub(super) fn said<T: std::fmt::Debug>(answer: SeamResult<T>) -> String {
     match answer {
         Err(SeamError::Unreadable(u)) => u.said.unwrap_or_default(),
         other => panic!("answered {other:?}, not unreadable"),
@@ -3606,10 +3668,10 @@ fn a_channel_that_takes_each_publish_requires_nothing_of_an_installation() {
     );
 }
 
-/// A check is named on a verdict alone: a review naming one is unreadable
-/// naming the table, the kind and `check`.
+/// A check is named on a verdict or a required check alone: a review
+/// naming one is unreadable naming the table, the kind and `check`.
 #[test]
-fn a_check_is_named_on_a_verdict_alone() {
+fn a_check_is_named_on_a_verdict_or_a_required_check_alone() {
     let words = said(required_by(
         &with_staging(
             "[channels.stable]\nrequire = [{ kind = \"review\", check = \"cli:test\", signers = [\"qa\"] }]\n",
@@ -3618,8 +3680,150 @@ fn a_check_is_named_on_a_verdict_alone() {
     ));
     assert_eq!(
         words,
-        "[channels.stable] requires a review naming check, and check is named on a verdict alone: a check is the landing's name of a verdict"
+        "[channels.stable] requires a review naming check, and check is named on a verdict or a required check alone: a check is the landing's name of a verdict"
     );
+}
+
+// Requirement: A channel requires a check of a version by its name, asked
+// of the version once
+
+/// `forge`, which may claim a verdict of each of `checks`.
+fn forge(checks: &[&str]) -> NamedSigner {
+    NamedSigner {
+        id: SignerId::new("forge"),
+        verified_by: "ssh-ed25519 FFFF".into(),
+        kinds: vec![ClaimKind::Verdict],
+        checks: checks.iter().copied().map(Check::new).collect(),
+        root: None,
+        installations: None,
+    }
+}
+
+/// `forge`'s table, `box`'s, which may claim a rebuild, and then `rest`
+/// after [`with_staging`]'s.
+fn with_forge(checks: &[&str], rest: &str) -> String {
+    with_staging(&format!(
+        "[signers.forge]\nssh = \"ssh-ed25519 FFFF\"\nkinds = [\"verdict\"]\nchecks = {}\n\n\
+         [signers.box]\nssh = \"ssh-ed25519 BBBB\"\nkinds = [\"rebuild\"]\n\n{rest}",
+        quoted(checks.iter().copied())
+    ))
+}
+
+/// The required check `check`, counted from `signer` and asked of the
+/// version once.
+fn required_check(check: &str, signer: NamedSigner) -> RequiredClaim {
+    RequiredClaim {
+        kind: ClaimKind::Check,
+        check: Some(Check::new(check)),
+        installation: None,
+        suite: None,
+        soak_time: None,
+        signers: vec![signer],
+        asked_of: AskedOf::Version,
+    }
+}
+
+/// `stable`'s `require` holding two checks and a rebuild is answered in
+/// its order: each check by its name, counted from `forge` and asked of
+/// the version once, and the rebuild asked of built artifacts alone. A
+/// check naming none, and one naming a suite, an installation or a soak
+/// time, is unreadable naming the table, the kind and the key
+/// (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
+#[test]
+fn stable_requires_two_checks_and_a_rebuild() {
+    let checks = ["cli:test-tools", "cli:test-e2e"];
+    let stable = |entries: &str| {
+        required_by(
+            &with_forge(
+                &checks,
+                &format!("[channels.stable]\nrequire = [{entries}]\n"),
+            ),
+            "stable",
+        )
+    };
+    let claims = stable(
+        "{ kind = \"check\", check = \"cli:test-tools\", signers = [\"forge\"] }, \
+         { kind = \"check\", check = \"cli:test-e2e\", signers = [\"forge\"] }, \
+         { kind = \"rebuild\", signers = [\"box\"] }",
+    )
+    .unwrap();
+    assert_eq!(
+        claims[..2],
+        checks.map(|check| required_check(check, forge(&checks)))
+    );
+    assert_eq!(claims.len(), 3);
+    assert_eq!(claims[2].kind, ClaimKind::Rebuild);
+    assert_eq!(claims[2].asked_of, AskedOf::Built);
+
+    for (none, named) in [
+        ("{ kind = \"check\", signers = [\"forge\"] }", "no check"),
+        (
+            "{ kind = \"check\", check = \"\", signers = [\"forge\"] }",
+            "no check",
+        ),
+        (
+            "{ kind = \"check\", check = \"cli:test-e2e\", installation = \"staging\", signers = [\"forge\"] }",
+            "installation",
+        ),
+        (
+            "{ kind = \"check\", check = \"cli:test-e2e\", suite = \"e2e\", signers = [\"forge\"] }",
+            "suite",
+        ),
+        (
+            "{ kind = \"check\", check = \"cli:test-e2e\", soak_time = \"1h\", signers = [\"forge\"] }",
+            "soak_time",
+        ),
+    ] {
+        let words = said(stable(none));
+        assert!(
+            words.starts_with(&format!("[channels.stable] requires a check naming {named}")),
+            "{words}"
+        );
+    }
+}
+
+/// The `require` of an installation that makes a channel may hold a
+/// check: the channel `eu`, made by its `after`, requires it before the
+/// report of `us`.
+#[test]
+fn a_canarys_installation_requires_a_check() {
+    let text = with_forge(
+        &["cli:test-e2e"],
+        "[installations.us]\nchannel = \"stable\"\n\n\
+         [installations.eu]\nchannel = \"stable\"\nafter = [\"us\"]\n\
+         require = [{ kind = \"check\", check = \"cli:test-e2e\", signers = [\"forge\"] }]\n",
+    );
+    assert_eq!(
+        required_by(&text, "eu"),
+        Ok(vec![
+            required_check("cli:test-e2e", forge(&["cli:test-e2e"])),
+            report_of_us(None),
+        ])
+    );
+}
+
+/// The signer of a required check is handed on with what its own table
+/// lets it claim, a verdict of that check: `kinds` and `checks` as
+/// written, with nothing of the kind `check` added.
+#[test]
+fn a_required_checks_signer_may_claim_its_verdict() {
+    let claims = required_by(
+        &with_forge(
+            &["cli:test-tools"],
+            "[channels.stable]\nrequire = [{ kind = \"check\", check = \"cli:test-tools\", signers = [\"forge\"] }]\n",
+        ),
+        "stable",
+    )
+    .unwrap();
+    let [claim] = claims.as_slice() else {
+        panic!("{claims:?}")
+    };
+    let [signer] = claim.signers.as_slice() else {
+        panic!("{claim:?}")
+    };
+    assert_eq!(signer.id, SignerId::new("forge"));
+    assert_eq!(signer.kinds, [ClaimKind::Verdict]);
+    assert_eq!(signer.checks, [Check::new("cli:test-tools")]);
 }
 
 // Requirement: An installation's require is its channel's own claims; an
@@ -4038,4 +4242,91 @@ fn a_soak_by_another_installations_signer() {
             ..soak_of("staging", "48h")
         }])
     );
+}
+
+// Requirement: A channel names the times that its checks are asked for
+
+/// The project of the rule's example: `live`, bound to `beta`, requiring
+/// two checks of `ci`, with `times` among its keys.
+fn live(times: &str) -> String {
+    format!(
+        "[signers.ci]\nssh = \"{LAPTOP_KEY}\"\nkinds = [\"verdict\"]\n\n\
+         [channels.live]\nbound_to = \"beta\"\npolicy = \"manual\"\n{times}\
+         require = [\n\
+         {{ kind = \"check\", check = \"shop:load-test\", signers = [\"ci\"] }},\n\
+         {{ kind = \"check\", check = \"shop:accessibility\", signers = [\"ci\"] }},\n\
+         ]\n"
+    )
+}
+
+/// A channel bound to another names when its checks are asked for, in a
+/// time zone or in none, and is answered as it is without the two keys:
+/// the same channels, and the same policy for it
+/// (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
+#[test]
+fn a_channels_check_schedule_changes_nothing_of_how_it_moves() {
+    let repo = Repo::new();
+    let answers = |times: &str| {
+        let at = repo.at(&live(times));
+        let audience = Audience::Channel(id(None, "live"));
+        let listed = repo.policy().listed(&at).unwrap();
+        let required = repo.policy().policy_for(&at, &audience).unwrap();
+        (listed, required)
+    };
+    let without = answers("");
+    assert!(
+        without.0.contains(&bound(manual(id(None, "live")), "beta")),
+        "{:?}",
+        without.0
+    );
+    for times in [
+        "check_schedule = \"0 2 * * *\"\ntimezone = \"America/New_York\"\n",
+        "check_schedule = \"30 1,13 * * MON-FRI\"\n",
+        "timezone = \"UTC\"\n",
+    ] {
+        assert_eq!(answers(times), without, "{times}");
+    }
+}
+
+/// The given `stable` is bound to `beta` with no word of the file's, so a
+/// table that names `check_schedule` alone is read for it.
+#[test]
+fn a_channels_check_schedule_stands_on_a_given_that_writes_no_binding() {
+    let repo = Repo::new();
+    let at = repo.at("[channels.stable]\ncheck_schedule = \"0 2 * * *\"\n");
+    assert_eq!(repo.policy().listed(&at), Ok(givens(None)));
+}
+
+/// A table that names `check_schedule` alone is a channel's own and no
+/// component's: `edge` is refused by its name, for being bound to none.
+#[test]
+fn a_channels_check_schedule_alone_makes_a_channels_table() {
+    let repo = Repo::new();
+    let at = repo.at("[channels.edge]\ncheck_schedule = \"0 2 * * *\"\n");
+    let refused = repo.policy().listed(&at).unwrap_err().to_string();
+    assert!(
+        refused.contains("[channels.edge] names check_schedule, and edge promotes from no other"),
+        "{refused}"
+    );
+}
+
+/// A line under a channel that an installation makes may name both keys,
+/// and the channel moves as its installation's words say.
+#[test]
+fn a_channels_check_schedule_stands_on_a_line_under_a_made_channel() {
+    let repo = Repo::new();
+    let installations = "[installations.us]\nchannel = \"stable\"\n\n\
+                         [installations.eu]\nchannel = \"stable\"\nafter = [\"us\"]\n\n";
+    let without = repo.at(installations);
+    let with = repo.at(&format!(
+        "{installations}[channels.eu]\ncheck_schedule = \"0 2 * * *\"\ntimezone = \"Europe/Berlin\"\n"
+    ));
+    let listed = repo.policy().listed(&with).unwrap();
+    assert!(
+        listed
+            .iter()
+            .any(|channel| channel.channel == id(None, "eu")),
+        "{listed:?}"
+    );
+    assert_eq!(repo.policy().listed(&without), Ok(listed));
 }

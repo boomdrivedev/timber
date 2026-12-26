@@ -249,6 +249,7 @@ fn the_machine_switched_from_the_revisions_worktree_holds_its_marker_whole_and_c
         Ok(Running {
             digest: version.index().clone(),
             converged_at: at,
+            note: None,
         })
     );
 

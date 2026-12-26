@@ -14,6 +14,7 @@ use timber_seams::{RepositoryName, Seam, SeamError, SeamResult, Source, Store, S
 
 use super::layout::Layout;
 use super::registry::Registry;
+use super::End;
 use crate::bindings::Table;
 
 /// The opener of each store a record names, for the repository the
@@ -24,6 +25,7 @@ use crate::bindings::Table;
 pub struct Recorded {
     repository: SeamResult<RepositoryName>,
     own: Option<Result<Table, SeamError>>,
+    end: End,
 }
 
 impl Recorded {
@@ -33,7 +35,13 @@ impl Recorded {
         Recorded {
             repository,
             own: None,
+            end: End::default(),
         }
+    }
+
+    /// The opener of stores whose every read is over by `end`.
+    pub fn ending(self, end: End) -> Recorded {
+        Recorded { end, ..self }
     }
 
     /// The opener opening [`BOUND`] as the binding's own store, `own`:
@@ -62,7 +70,7 @@ impl Recorded {
         let text = store.profile.as_str();
         if let (Seam::Store, BOUND, Some(own)) = (store.seam, text, &self.own) {
             let table = own.as_ref().map_err(Clone::clone)?;
-            return super::bind(table, false, repository);
+            return super::opened(table, repository, self.end);
         }
         let other = |said: String| {
             SeamError::unreadable(
@@ -83,9 +91,13 @@ impl Recorded {
                     SeamError::Refused(r) => other(r.said.unwrap_or_else(|| r.why.to_string())),
                     not => not,
                 })?;
-                Ok(Box::new(registry.for_repository(repository)))
+                Ok(Box::new(
+                    registry.for_repository(repository).ending(self.end),
+                ))
             }
-            Some(("layout", at)) if Path::new(at).is_absolute() => Ok(Box::new(Layout::open(at)?)),
+            Some(("layout", at)) if Path::new(at).is_absolute() => {
+                Ok(Box::new(Layout::open(at)?.ending(self.end)))
+            }
             Some(("layout", at)) => Err(other(format!(
                 "{at} is no absolute path, as a record names a layout"
             ))),
@@ -184,6 +196,42 @@ mod tests {
                 "{asked:?}"
             );
         }
+    }
+
+    /// A store of each kind, the binding's own among them, opened with an
+    /// end that is over reads nothing, and a registry is asked nothing.
+    #[test]
+    fn a_store_whose_end_is_over_reads_nothing() {
+        let stub = Stub::start(Behaviour::default(), &[]);
+        let dir = tempfile::tempdir().unwrap();
+        let at = dir.path().join("layout");
+        let digest = Layout::create(&at)
+            .unwrap()
+            .put_bytes(b"the site")
+            .unwrap()
+            .digest;
+        let own = Table::given(
+            Path::new("bindings.toml"),
+            "store",
+            "layout",
+            at.to_str().unwrap().into(),
+        );
+        let stores = Recorded::new(acme_site()).binding(Ok(own));
+        let over = stores.clone().ending(End::after(Default::default()));
+        let layout = format!("layout {}", at.display());
+        let registry = format!("registry {}", stub.repository("r1"));
+        for name in [layout.as_str(), BOUND, registry.as_str()] {
+            let read = over.open(&named(name)).unwrap().read(&digest);
+            let Err(SeamError::Unreadable(not)) = read else {
+                panic!("{name} answered {read:?}")
+            };
+            let words = not.said.unwrap();
+            assert!(words.contains("its time was over"), "{words}");
+        }
+        assert!(stub.asked().is_empty());
+        let within = stores.ending(End::after(std::time::Duration::from_secs(60)));
+        let held = Ok(Held::Bytes(b"the site".to_vec()));
+        assert_eq!(within.open(&named(&layout)).unwrap().read(&digest), held);
     }
 
     #[test]

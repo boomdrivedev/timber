@@ -14,15 +14,15 @@ use timber_fakes::{
     FakeStore, FakeTarget, Fakes, Fault, PolicyOp, ProjectionOp, SignerOp, StoreOp, Times, PROFILE,
 };
 use timber_seams::{
-    ActionCommit, Adapters, Approvers, Artifact, ArtifactMeta, AskedOf, Audience, Branch, Build,
-    BuildId, BuildTask, ChannelId, ChannelName, ChannelPattern, Checksum, Claim, ClaimKind,
-    ComponentName, CredentialName, Declarations, DeclaredChannel, Digest, DriveStore, Ecosystem,
-    EcosystemName, Envelope, Fingerprint, Given, HeldChannel, Installation, InstallationName,
-    Landing, Left, MemberId, NamedSigner, Outcome, Output, OutputName, OutputSetting, Pinned,
-    Policy, PolicyDigests, Projection, PromotionPolicy, Ran, Range, Report, Required,
-    RequiredClaim, Requirement, Revision, Root, RootFile, Seam, Seams, Secret, Signature,
-    SignedOver, Signer, SignerId, SoakTime, Source, Store, Target, TargetProfile, UnknownKey,
-    Upstream, Verdict, Verified, Version, WorkflowPolicy, IN_TOTO,
+    ActionCommit, Adapters, AppliedBy, Approvers, Artifact, ArtifactMeta, AskedCheck, AskedOf,
+    Audience, Branch, Build, BuildId, BuildTask, ChannelId, ChannelName, ChannelPattern, Checksum,
+    Claim, ClaimKind, ComponentName, CredentialName, Declarations, DeclaredChannel, Digest,
+    DriveStore, Ecosystem, EcosystemName, Envelope, Fingerprint, Given, HeldChannel, Installation,
+    InstallationName, Landing, Left, MemberId, NamedSigner, Outcome, Output, OutputName,
+    OutputSetting, Pinned, Policy, PolicyDigests, Projection, PromotionPolicy, Ran, Range, Report,
+    Required, RequiredClaim, Requirement, Revision, Root, RootFile, Seam, Seams, Secret, Signature,
+    SignedOver, Signer, SignerId, SoakTime, Source, Store, Target, TargetProfile, ToolTold,
+    UnknownKey, Upstream, Verdict, Verified, Version, WorkflowPolicy, IN_TOTO,
 };
 
 use crate::seams::adapters::AdaptersRig;
@@ -343,6 +343,27 @@ impl LandingRig for FakeLandingRig {
             self.fakes.landing.verdict(&at, signed(&at, recorded));
         }
         at
+    }
+
+    fn checked(&self, at: &Revision, results: &[Recorded]) {
+        for result in results {
+            self.fakes.landing.check(at, signed(at, result));
+        }
+    }
+
+    /// The fake landing runs none for real: it answers each ask as staged.
+    fn runs_checks(&self) -> bool {
+        true
+    }
+
+    fn answers(&self, _: &Revision, answer: &[AskedCheck]) {
+        for asked in answer {
+            self.fakes.landing.asked(&asked.check, asked.state.clone());
+        }
+    }
+
+    fn cannot_be_asked(&self) -> String {
+        self.unreachable()
     }
 
     /// A revision landed naming the one landed before it.
@@ -671,6 +692,16 @@ impl PolicyRig for FakePolicyRig {
         at
     }
 
+    /// `tool` set at a new revision and for the checkout, told of the
+    /// installations that it names.
+    fn telling(&self, _: &ComponentName, _: &[InstallationName], tool: &ToolTold) -> Revision {
+        let at = revision(&self.revisions);
+        self.policy.tells_at(&at, vec![tool.clone()]);
+        self.policy
+            .in_checkout(|checkout| checkout.tools = vec![tool.clone()]);
+        at
+    }
+
     /// The three set for the checkout alone.
     fn checkout_declares(
         &self,
@@ -682,6 +713,7 @@ impl PolicyRig for FakePolicyRig {
             *checkout = WorkflowPolicy {
                 patterns: vec![pattern.clone()],
                 installations: vec![installation.answered()],
+                tools: vec![],
                 action: Some(action.clone()),
                 secrets: None,
             }
@@ -1090,12 +1122,16 @@ impl FakeTargetRig {
     pub const READS: [&'static str; 3] = ["at", "archive", "files"];
     pub const FOREIGN: &'static str = "token";
 
+    /// The CI service that gives the fake target's credentials.
+    pub const SERVICE: &'static str = "builds";
+
     /// A fake target that holds a marker of what it applied.
     pub fn new() -> Self {
         let target = FakeTarget::new();
         target.reads(Self::READS);
         target.names_outputs("archive", false);
         target.names_outputs("files", true);
+        target.credentials_given_by(AppliedBy::Ci(Self::SERVICE.into()));
         FakeTargetRig {
             target,
             marker: true,
@@ -1221,6 +1257,10 @@ impl TargetRig for FakeTargetRig {
 
     fn handed(&self) -> Option<BTreeMap<CredentialName, Secret>> {
         Some(self.target.handed())
+    }
+
+    fn credentials_given_by(&self) -> Option<String> {
+        Some(Self::SERVICE.into())
     }
 }
 

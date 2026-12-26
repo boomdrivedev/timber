@@ -191,7 +191,7 @@ impl Layout {
     /// when it holds no image index.
     pub(super) fn read_index(&self) -> SeamResult<Index> {
         let path = self.index_path();
-        let bytes = fs::read(&path).map_err(|e| self.unreadable(&path, &e))?;
+        let bytes = self.whole(&path).map_err(|e| self.unreadable(&path, &e))?;
         Index::parse(&bytes)
             .map_err(|words| SeamError::unreadable(&self.source, path_text(&path), Some(words)))
     }
