@@ -1,0 +1,38 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 424,
+  "branch": "bolt/the-nix-cache-target-builds-the-versions-list",
+  "head": "b40e25dcdeef49debf0d5d896c17a381f6838798",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-24T00:38:15Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 49,
+  "state": "conflict",
+  "conflict": {
+    "paths": [
+      "crates/timber/src/profiles/target/mod.rs",
+      "crates/timber/src/profiles/target/nix_cache/mod.rs",
+      "crates/timber/src/profiles/target/nix_cache/snapshots/each_wrong_table_answers_as_its_snapshot@a-key-it-does-not-read.toml.snap",
+      "crates/timber/src/profiles/target/nix_cache/table.rs",
+      "crates/timber/src/profiles/target/nix_cache/tests.rs",
+      "crates/timber/src/profiles/target/nix_fleet/push/mod.rs",
+      "crates/timber/src/profiles/target/nix_fleet/push/tests.rs",
+      "crates/timber/tests/end_to_end/live/cachix.rs",
+      "crates/timber/tests/end_to_end/nix_cache.rs",
+      "openspec/specs/nix-cache-target/spec.md",
+      "site/src/content/docs/guides/integrations/targets.mdx"
+    ],
+    "with": []
+  },
+  "span": "00-40b80f4b7c90cadac1a724f43760d4a7-af31da99f786c2a0-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-24T00:38:47Z"
+  }
+}

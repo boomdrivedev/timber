@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 97,
+  "branch": "bolt/the-nix-cache-target-builds-the-versions-list",
+  "head": "e2f147052318ad1841c9e71c14d4451116fc5387",
+  "from": {
+    "agent": "change/the-nix-cache-target-makes-the-lists-paths-before-it-pushes",
+    "worktree": "change/the-nix-cache-target-makes-the-lists-paths-before-it-pushes",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--the-nix-cache-target-makes-the-lists-paths-before-it-pushes",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-16T20:52:53Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "c92c2e2243d66f1499ae017086dec4896377d537",
+    "on": "5438db1952296043b571a7eb776d56062da3ca07",
+    "submissions": [
+      97
+    ]
+  },
+  "result": "passed",
+  "landed_as": "2f401fbc3c269e79c193105bd32c6387799ca615",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 130000,
+  "span": "00-24e550c4cf669d100a07c4b3c9f65d7e-b524dd1554a16f86-01"
+}

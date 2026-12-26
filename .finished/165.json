@@ -1,0 +1,31 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 165,
+  "branch": "bolt/the-nix-cache-target-builds-the-versions-list",
+  "head": "e8bf50cfa8b4af48c91d9347d76de9e7a47a8f61",
+  "from": {
+    "agent": "fix/the-nix-cache-target-builds-the-versions-list-3",
+    "worktree": "fix/the-nix-cache-target-builds-the-versions-list-3",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--the-nix-cache-target-builds-the-versions-list-3",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-17T22:05:30Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "tested": {
+    "combination": "dffa6cb7672f0c9e5e881be06b4e240231bc75e4",
+    "on": "5cac25053097c911f6945f33d5e3acdd7b2181b1",
+    "submissions": [
+      165
+    ]
+  },
+  "withdrawn": {
+    "by": "operator",
+    "at": "2026-12-17T22:07:14Z"
+  },
+  "drive": "local",
+  "under_test_ms": 82000,
+  "span": "00-77b4ff6ae53fa3402a703b110f46eb02-6572d85d8a1c1982-01"
+}
