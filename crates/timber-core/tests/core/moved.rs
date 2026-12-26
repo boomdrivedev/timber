@@ -20,13 +20,14 @@ use timber_fakes::{
     DriveStoreOp, FakeSigner, FakeStore, FakeStores, Fault, PolicyOp, StoreOp, Times,
 };
 use timber_seams::{
-    Branch, BuildId, Check, Claim, ClaimKind, ComponentName, Digest, DriveStore, Envelope, Held,
-    Manifest, Name, NamedSigner, Outcome, Publish, Pushed, Put, Record, RepositoryName, Revision,
-    Seam, SeamError, SeamResult, Signer, SignerId, Source, Store, Stores, Verdict, Version, Why,
+    result_name, Branch, BuildId, Check, Claim, ClaimKind, ComponentName, Digest, DriveStore,
+    Envelope, Held, LandedResults, Manifest, Name, NamedSigner, Outcome, Publish, Pushed, Put,
+    Record, RepositoryName, Revision, Seam, SeamError, SeamResult, Signer, SignerId, Source, Store,
+    Stores, Verdict, Version, Why,
 };
 
 use crate::publish::installation;
-use crate::world::{build_of, output, store, two_components, World, LANDING};
+use crate::world::{self, build_of, output, store, two_components, World, LANDING};
 
 /// The store the newest record names in these tests, which the store
 /// left is.
@@ -497,6 +498,99 @@ fn an_entry_neither_store_holds_is_not_held() {
         ),
         other => panic!("lib answered {other:?}"),
     }
+}
+
+// Requirement: A move of the store carries each named result with its files
+
+/// The names that the bound store was asked to make under `cache/`, in
+/// order.
+fn cache_names_made(world: &World) -> Vec<Name> {
+    let calls = world.fakes.store.calls().into_iter();
+    calls
+        .filter(|call| call.op == StoreOp::Name)
+        .map(|call| Name::new(call.given["name"].as_str().unwrap()))
+        .filter(|name| name.as_str().starts_with("cache/"))
+        .collect()
+}
+
+/// `entry` as a move's answer lists it: its name after `cache/`.
+fn listed(name: &Name) -> BuildId {
+    BuildId::new(name.as_str().strip_prefix("cache/").unwrap())
+}
+
+#[test]
+fn a_move_carries_a_named_result_after_its_files() {
+    let world = World::new();
+    recorded_in(&world, &first());
+    let left = world.fakes.stores.add(FIRST);
+    let lines = world.results_in(&left, &["lib-pack", "lib-docs"]);
+    world.names(&lines);
+
+    let answer = publish_of(&world);
+
+    assert!(
+        matches!(lib(&answer), Ok(Published::Version { .. })),
+        "{answer:?}"
+    );
+    let results = lines.iter().map(|line| result_name(&line.digest));
+    let mut want: Vec<Name> = ["lib-docs", "lib-pack"]
+        .iter()
+        .map(|o| {
+            let build = build_of(o, &world.head);
+            let file = Digest::of(format!("the archive of {build}").as_bytes());
+            cache_name_at(&build, &file)
+        })
+        .collect();
+    want.extend(results);
+    assert_eq!(cache_names_made(&world), want);
+    let entries = answer.moved.unwrap().entries;
+    for name in &want {
+        let digest = left.resolve(name).unwrap();
+        assert_eq!(world.fakes.store.resolve(name), Ok(digest.clone()));
+        let carried = (listed(name), MovedEntry::Carried { digest });
+        assert!(entries.contains(&carried), "{entries:?}");
+    }
+}
+
+/// `bolt/x`'s newest landing names a result that neither store holds, one
+/// that a check failed in, and nothing of it is carried; the result of
+/// `main` is, and its version is offered.
+#[test]
+fn a_named_result_that_neither_store_holds_is_answered_not_held() {
+    let world = World::new();
+    recorded_in(&world, &first());
+    let left = world.fakes.stores.add(FIRST);
+    world.names(&world.results_in(&left, &["lib-pack", "lib-docs"]));
+    let bolt = Revision::new("b0172a0b0172a0");
+    world.fakes.landing.land(&Branch::new(BOLT), &bolt);
+    let gone = Digest::of(b"a result that is gone");
+    let failed = timber_seams::RanCheck {
+        outcome: Outcome::Fail,
+        ..world::passed("site:make", &BuildId::new("b7e1"), &[Digest::of(b"a file")])
+    };
+    let failed = world::result_in(&left, &world::signed_run(&[failed], LANDING));
+    let lines = [&gone, &failed].map(|digest| world::line("site:make", digest));
+    let named = LandedResults::Named(lines.to_vec());
+    world.fakes.landing.results(&bolt, named);
+
+    let answer = publish_of(&world);
+
+    assert!(
+        matches!(lib(&answer), Ok(Published::Version { .. })),
+        "{answer:?}"
+    );
+    let entries = answer.moved.unwrap().entries;
+    let became = |digest: &Digest| {
+        let mut entries = entries.iter();
+        let entry = entries.find(|(entry, _)| *entry == listed(&result_name(digest)));
+        entry.map(|(_, became)| became.clone())
+    };
+    assert_eq!(became(&gone), Some(MovedEntry::NotHeld));
+    let Some(MovedEntry::NotTaken { why }) = became(&failed) else {
+        panic!("{entries:?}")
+    };
+    assert!(why.contains("that check failed in it"), "{why}");
+    assert!(world.fakes.store.resolve(&result_name(&failed)).is_err());
 }
 
 /// The store the newest record names answers unreadable, and a named

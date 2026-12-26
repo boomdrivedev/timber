@@ -202,7 +202,7 @@ fn root(out: &mut dyn Write, rooted: &Rooted) -> io::Result<()> {
 
 /// The move of the store a publish read: the store left, the store
 /// bound and how many entries were carried and held already, then a line
-/// per entry the store left did not hold.
+/// per entry the store left did not hold and per signed result not taken.
 fn moved(out: &mut dyn Write, moved: &Moved) -> io::Result<()> {
     let (carried, held) = moved.counts();
     writeln!(
@@ -211,8 +211,10 @@ fn moved(out: &mut dyn Write, moved: &Moved) -> io::Result<()> {
         moved.from.profile, moved.to.profile
     )?;
     for (build, entry) in &moved.entries {
-        if *entry == MovedEntry::NotHeld {
-            writeln!(out, "  {build} not held in {}", moved.from.profile)?;
+        match entry {
+            MovedEntry::NotHeld => writeln!(out, "  {build} not held in {}", moved.from.profile)?,
+            MovedEntry::NotTaken { why } => writeln!(out, "  {build} not carried: {why}")?,
+            MovedEntry::Carried { .. } | MovedEntry::HeldAlready { .. } => {}
         }
     }
     Ok(())

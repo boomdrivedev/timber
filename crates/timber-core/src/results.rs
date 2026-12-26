@@ -9,10 +9,12 @@
 //! verdict as any other. A prune, a push of a landed revision and the carry
 //! to another store ask whose it is of no one, as they ask of no verdict.
 
+use std::collections::BTreeMap;
+
 use timber_seams::{
-    cache_name, cache_name_at, result_name, BuildId, Digest, Envelope, Held, LandedResult, Landing,
-    Outcome, RepositoryName, RootLeft, Seam, SeamError, SeamResult, Seams, SignedResult, Source,
-    Store, Verdict, Why,
+    cache_name, cache_name_at, result_name, Branch, BuildId, Check, Digest, Envelope, Held,
+    LandedResult, Landing, Outcome, RepositoryName, Revision, RootLeft, Seam, SeamError,
+    SeamResult, Seams, SignedResult, Source, Store, Verdict, Why,
 };
 
 use crate::cache::Listed;
@@ -97,11 +99,11 @@ fn not_taken(named: &LandedResult, why: String) -> SeamError {
 /// with the landing's command that makes both again.
 pub(crate) fn lost(
     landing: &dyn Landing,
-    landed: &Landed,
+    (branch, revision): (&Branch, &Revision),
     named: &LandedResult,
     file: Option<Digest>,
 ) -> SeamError {
-    match landing.again(landed.branch(), landed.revision(), &named.check) {
+    match landing.again(branch, revision, &named.check) {
         Ok(again) => SeamError::refused(
             &Source::new(Seam::Store, BOUND),
             Why::ResultNotStored {
@@ -133,6 +135,19 @@ pub(crate) fn held(store: &dyn Store, named: &LandedResult) -> SeamResult<Option
         Err(SeamError::Absent(_)) => Ok(None),
         Err(not) => Err(not),
     }
+}
+
+/// The refusal of the landing of `landing`, which says nothing of signed
+/// results where the earlier landing `earlier` does.
+pub(crate) fn silent(landing: &Revision, earlier: Revision) -> SeamError {
+    SeamError::refused(
+        &Source::new(Seam::Landing, BOUND),
+        Why::NoResults {
+            landing: landing.clone(),
+            earlier,
+        },
+        None,
+    )
 }
 
 /// What the result of `named` says, whoever signed it, from the bytes that a
@@ -211,6 +226,7 @@ pub(crate) fn verdicts(
     named: &[LandedResult],
     roots: impl FnOnce() -> SeamResult<Vec<RepositoryName>>,
 ) -> SeamResult<Vec<Verdict>> {
+    let at = (landed.branch(), landed.revision());
     let mut left = Left::Unasked(Some(roots));
     let mut found: Vec<Found> = Vec::new();
     let mut verdicts = Vec::new();
@@ -222,7 +238,7 @@ pub(crate) fn verdicts(
                     Some(bytes) => (bytes, None),
                     None => match left.holding(seams, one)? {
                         Some((root, bytes)) => (bytes, Some(root)),
-                        None => return Err(lost(seams.landing.as_ref(), landed, one, None)),
+                        None => return Err(lost(seams.landing.as_ref(), at, one, None)),
                     },
                 };
                 found.push(Found {
@@ -255,6 +271,71 @@ pub(crate) fn verdicts(
         )?;
     }
     Ok(verdicts)
+}
+
+/// The answer for each result of `named`, by its check, each on its own: its
+/// verdict as [`verdicts`] takes it from the bound store, or why it is not
+/// taken. No root left is read and nothing is written.
+pub(crate) fn each(
+    seams: &Seams,
+    listed: &Listed<'_>,
+    landed: &Landed,
+    named: &[LandedResult],
+) -> Vec<(Check, SeamResult<Verdict>)> {
+    let at = (landed.branch(), landed.revision());
+    let mut held = Once::new(seams.store.as_ref());
+    named
+        .iter()
+        .map(|one| {
+            let answer = held.bytes(one).and_then(|bytes| match bytes {
+                Some(bytes) => verdict(seams, listed, one, &bytes),
+                None => Err(lost(seams.landing.as_ref(), at, one, None)),
+            });
+            (one.check.clone(), answer)
+        })
+        .collect()
+}
+
+/// What each result of `named` says, whoever signed it, in the landing's
+/// order, each read from `store`; the first that `store` lacks, or that does
+/// not say what its line does, is the whole answer. `at` is the branch and
+/// the revision of the landing that names them.
+pub(crate) fn all(
+    landing: &dyn Landing,
+    store: &dyn Store,
+    at: (&Branch, &Revision),
+    named: &[LandedResult],
+) -> SeamResult<Vec<Said>> {
+    let mut held = Once::new(store);
+    named
+        .iter()
+        .map(|one| match held.bytes(one)? {
+            Some(bytes) => read(landing, one, &bytes),
+            None => Err(lost(landing, at, one, None)),
+        })
+        .collect()
+}
+
+/// A store that is asked once for each result, however many lines name it.
+struct Once<'a> {
+    store: &'a dyn Store,
+    held: BTreeMap<Digest, SeamResult<Option<Vec<u8>>>>,
+}
+
+impl<'a> Once<'a> {
+    fn new(store: &'a dyn Store) -> Once<'a> {
+        Once {
+            store,
+            held: BTreeMap::new(),
+        }
+    }
+
+    fn bytes(&mut self, named: &LandedResult) -> SeamResult<Option<Vec<u8>>> {
+        self.held
+            .entry(named.digest.clone())
+            .or_insert_with(|| held(self.store, named))
+            .clone()
+    }
 }
 
 /// The roots that the repository left, each opened the first time that a
@@ -351,7 +432,7 @@ fn copy_file(left: &dyn Store, seams: &Seams, build: &BuildId, digest: &Digest) 
 
 #[cfg(test)]
 mod tests {
-    use timber_seams::{Check, Envelope, RanCheck, Signature, SignerId};
+    use timber_seams::{RanCheck, Signature, SignerId};
 
     use super::*;
 

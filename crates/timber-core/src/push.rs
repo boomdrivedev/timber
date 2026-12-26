@@ -45,11 +45,11 @@ use std::{fs, io};
 use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
-    result_name, Branch, BuildId, Check, Digest, Held, Name, Outcome, Output, OutputName, Revision,
-    Seam, SeamError, SeamResult, Seams, Source, Store, Why,
+    result_name, Branch, BuildId, Check, Digest, Held, LandedResults, Name, Outcome, Output,
+    OutputName, Revision, Seam, SeamError, SeamResult, Seams, Source, Store, Why,
 };
 
-use crate::{answer_json, cache, Landed, BOUND};
+use crate::{answer_json, cache, results, Landed, BOUND};
 
 /// What a push is asked: the landed revision whose archives it writes,
 /// the branch that landed it, and the checkout it runs in, whose run
@@ -283,7 +283,9 @@ fn keep(store: &dyn Store, file: &Path, name: impl Fn(&Digest) -> Name) -> SeamR
 /// The cache entry of each build identity `ask.revision`'s passing
 /// verdicts name that the checkout at `ask.at` left with a pass, written
 /// by [`cache::write`] once each in the verdicts' order
-/// (a-host-pushes-only-the-cache-entries-of-its-own-tasks). The landing's
+/// (a-host-pushes-only-the-cache-entries-of-its-own-tasks). Where the
+/// landing names signed results, they are the builds that those give, read
+/// from the store. The landing's
 /// verdicts name checks, not the outputs the policy declares, so each
 /// entry is packed as an output named for the first passing verdict's
 /// check, carrying the files the build says the checkout's run left. A
@@ -296,9 +298,28 @@ fn keep(store: &dyn Store, file: &Path, name: impl Fn(&Digest) -> Name) -> SeamR
 pub fn push(seams: &Seams, ask: &PushAsk) -> SeamResult<Push> {
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &ask.revision)?;
     let mut builds: Vec<(BuildId, Check)> = Vec::new();
-    for verdict in seams.landing.verdicts_of(landed.revision())?.verdicts {
-        if verdict.outcome == Outcome::Pass && !builds.iter().any(|(b, _)| *b == verdict.build) {
-            builds.push((verdict.build, verdict.check));
+    let at = (landed.branch(), landed.revision());
+    let passed: Vec<(BuildId, Check)> = match seams.landing.results_of(at.1)? {
+        LandedResults::Named(named) => {
+            let said = results::all(seams.landing.as_ref(), seams.store.as_ref(), at, &named)?;
+            let checks = named.into_iter().map(|one| one.check);
+            said.into_iter()
+                .map(|said| said.build)
+                .zip(checks)
+                .collect()
+        }
+        LandedResults::Before => {
+            let verdicts = seams.landing.verdicts_of(at.1)?.verdicts.into_iter();
+            verdicts
+                .filter(|verdict| verdict.outcome == Outcome::Pass)
+                .map(|verdict| (verdict.build, verdict.check))
+                .collect()
+        }
+        LandedResults::Silent { earlier } => return Err(results::silent(at.1, earlier)),
+    };
+    for (build, check) in passed {
+        if !builds.iter().any(|(b, _)| *b == build) {
+            builds.push((build, check));
         }
     }
     let left = seams.build.left(&ask.at)?;

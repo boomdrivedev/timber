@@ -131,7 +131,8 @@ impl Serialize for Pruned {
 /// and the revision where the branch has not landed it, and the policy's,
 /// the landing's or the store's own answer where the keeping time, the
 /// newest landings and their verdicts from its source, or the listing
-/// cannot be had, nothing removed and, but for the listing, the store asked nothing
+/// cannot be had, nothing removed and, but for the listing and each signed
+/// result that a newest landing names, the store asked nothing
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed,
 /// each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store).
 pub fn prune(seams: &Seams, history: &History, ask: &PruneAsk) -> SeamResult<Pruned> {
@@ -140,7 +141,7 @@ pub fn prune(seams: &Seams, history: &History, ask: &PruneAsk) -> SeamResult<Pru
     let keeping = asked.policy().cache_kept(landed.revision())?;
     let unknown_keys = asked.unknown_keys()?;
     let kept_for = u64::from(keeping.days) * DAY;
-    let named = named(seams.landing.as_ref())?;
+    let named = named(seams.landing.as_ref(), seams.store.as_ref())?;
     let store = seams.store.as_ref();
     let entries = store
         .cache_entries()?

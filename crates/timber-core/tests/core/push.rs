@@ -5,10 +5,10 @@
 //! main paths, after and before a landing, are the conformance suite's
 //! cache scenarios.
 
-use crate::world::{eco, World, LANDING};
+use crate::world::{self, eco, World, LANDING};
 use timber_core::{cache_name_at, push, push_folder, PushAsk, PushedFolder, SIGNED_RESULT};
 use timber_fakes::{FakeStore, Fault, ProjectionOp, StoreOp, Times, NOW};
-use timber_seams::{result_name, BuildId, Digest, Left, Outcome, Seam, SeamError, SeamResult};
+use timber_seams::{result_name, BuildId, Digest, Left, Outcome, Seam, SeamError, SeamResult, Why};
 
 /// The checkout a check job's run is pushed from.
 const CHECKOUT: &str = "/runner/work/repo";
@@ -64,6 +64,38 @@ fn a_build_the_checkouts_run_did_not_leave_is_absent_naming_the_checkout() {
         .map(|c| c.given["build"].as_str().unwrap().to_string())
         .collect();
     assert_eq!(packed, ["b7e1"], "d5f6 was packed");
+}
+
+/// A landing that names signed results has the builds of their checks
+/// written, whoever signed them, and none that a verdict recorded names.
+#[test]
+fn a_push_after_a_landing_takes_the_builds_that_its_results_give() {
+    let world = World::new();
+    let ran = world::passed("web:dist", &BuildId::new("b7e1"), &[Digest::of(b"a file")]);
+    let run = world::signed_run(&[ran], "anyone");
+    let run = world::result_in(&world.fakes.store, &run);
+    world.names(&[world::line("web:dist", &run)]);
+    world.verdict("test", &BuildId::new("d5f6"), Outcome::Pass, LANDING);
+    let left = ["b7e1", "d5f6"].map(|b| left(b, "test", Outcome::Pass));
+    world.fakes.build.left_in(CHECKOUT, left.to_vec());
+    let ask = PushAsk {
+        branch: world.main.clone(),
+        revision: world.head.clone(),
+        at: CHECKOUT.into(),
+    };
+    let answer = push(&world.fakes.seams(), &ask).unwrap();
+    let [(build, Ok(_))] = answer.entries.as_slice() else {
+        panic!("{answer:?}")
+    };
+    assert_eq!(*build, BuildId::new("b7e1"));
+
+    world.fakes.store.forget(&result_name(&run));
+    match push(&world.fakes.seams(), &ask) {
+        Err(SeamError::Refused(r)) => {
+            assert!(matches!(r.why, Why::ResultNotStored { .. }), "{r:?}");
+        }
+        other => panic!("answered {other:?}"),
+    }
 }
 
 /// A folder of a run's files, each a name and its bytes.

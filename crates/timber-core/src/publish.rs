@@ -669,14 +669,7 @@ impl<'a> Run<'a> {
                         verdicts: seams.landing.verdicts_of(revision)?.verdicts,
                         named: Vec::new(),
                     }),
-                    LandedResults::Silent { earlier } => Err(SeamError::refused(
-                        &bound(Seam::Landing),
-                        Why::NoResults {
-                            landing: revision.clone(),
-                            earlier,
-                        },
-                        None,
-                    )),
+                    LandedResults::Silent { earlier } => Err(results::silent(revision, earlier)),
                 }
             })
             .clone()
@@ -698,7 +691,8 @@ impl<'a> Run<'a> {
             let store = find(self.seams, &self.listed, build, &read.verdicts);
             if matches!(store, Err(SeamError::Absent(_))) {
                 let file = verdict.files.first().cloned();
-                return results::lost(self.seams.landing.as_ref(), self.landed, named, file);
+                let at = (self.landed.branch(), self.landed.revision());
+                return results::lost(self.seams.landing.as_ref(), at, named, file);
             }
         }
         SeamError::refused(

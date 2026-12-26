@@ -7,7 +7,9 @@
 //! failing verdict, and a verdict of an older landing alone, names
 //! nothing. A verdict that names the files its run pushed names the entry
 //! of each too, under the build identity and the file's digest
-//! (a-pass-names-the-digest-of-each-file-its-check-made). Prune keeps what it names, and the first publish after the
+//! (a-pass-names-the-digest-of-each-file-its-check-made). Where the landing
+//! commit names signed results, each names the build and the files of its
+//! check, as the result says them. Prune keeps what it names, and the first publish after the
 //! store moves carries it; both read it here and nowhere else. Both act on
 //! what a list leaves out, and a list as last fetched leaves out what
 //! landed since, so it is answered from the landing's source alone.
@@ -16,9 +18,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 use timber_seams::{
-    cache_name_at, utc, Branch, BuildId, Digest, Landing, NewestLanding, Outcome, Read, Revision,
-    Seam, SeamError, SeamResult, Source, BOUND, CACHE,
+    cache_name_at, utc, Branch, BuildId, Digest, LandedResults, Landing, Name, NewestLanding,
+    Outcome, Read, Revision, Seam, SeamError, SeamResult, Source, Store, BOUND, CACHE,
 };
+
+use crate::results::{self, Said};
 
 /// A branch's newest landing and the build identity of each passing
 /// verdict the landing recorded for it, with the digest of each file that
@@ -80,35 +84,71 @@ impl Named {
 /// The entry of `build`'s file at `digest` as the store lists it: what its
 /// name holds after `cache/`.
 pub(crate) fn entry_at(build: &BuildId, digest: &Digest) -> BuildId {
-    let name = cache_name_at(build, digest);
+    after_cache(&cache_name_at(build, digest))
+}
+
+/// What `name`, one of the cache, holds after `cache/`.
+pub(crate) fn after_cache(name: &Name) -> BuildId {
     BuildId::new(name.as_str().strip_prefix(CACHE).unwrap_or(name.as_str()))
 }
 
-/// Each branch's newest landing, asked of `landing`, and the verdicts of
-/// each, asked in branch order and once for each revision, since branches
+/// Each branch's newest landing and what it names, as [`named_by`] reads
+/// them, the signed results that a landing names read from `store`, whoever
+/// signed them. A result that `store` lacks or that does not say what its
+/// line does, and a newest landing that says nothing of its results where an
+/// earlier one does, is the whole answer.
+pub fn named(landing: &dyn Landing, store: &dyn Store) -> SeamResult<Named> {
+    named_by(landing, |newest, said| match said {
+        LandedResults::Named(results) => {
+            let at = (&newest.branch, &newest.revision);
+            results::all(landing, store, at, &results)
+        }
+        // Its verdicts are what it recorded, which `named_by` reads.
+        LandedResults::Before => Ok(Vec::new()),
+        LandedResults::Silent { earlier } => Err(results::silent(&newest.revision, earlier)),
+    })
+}
+
+/// Each branch's newest landing, asked of `landing`, and what it names: the
+/// builds and files that `of` gives for what its commit says of signed
+/// results, or, where no landing up to it says anything of them, the verdicts
+/// of each, asked in branch order and once for each revision, since branches
 /// cut from one landing share it, keeping the build identity of each that
 /// passed; the first answer of either that is not one, or that was read as
 /// last fetched ([`from_the_source`]), is the whole answer.
-pub fn named(landing: &dyn Landing) -> SeamResult<Named> {
+pub(crate) fn named_by(
+    landing: &dyn Landing,
+    mut of: impl FnMut(&NewestLanding, LandedResults) -> SeamResult<Vec<Said>>,
+) -> SeamResult<Named> {
     let newest = landing.newest()?;
     from_the_source(&newest.read, || "each branch's newest landing".into())?;
     let mut landings = Vec::new();
     let mut passed: BTreeMap<Revision, BTreeMap<BuildId, BTreeSet<Digest>>> = BTreeMap::new();
-    for NewestLanding { branch, revision } in newest.landings {
-        if !passed.contains_key(&revision) {
-            let recorded = landing.verdicts_of(&revision)?;
-            from_the_source(&recorded.read, || format!("the verdicts of {revision}"))?;
-            let mut builds: BTreeMap<BuildId, BTreeSet<Digest>> = BTreeMap::new();
-            for verdict in recorded.verdicts {
-                if verdict.outcome == Outcome::Pass {
-                    builds
-                        .entry(verdict.build)
-                        .or_default()
-                        .extend(verdict.files);
+    for newest in newest.landings {
+        if !passed.contains_key(&newest.revision) {
+            let revision = &newest.revision;
+            let made: Vec<(BuildId, Vec<Digest>)> = match landing.results_of(revision)? {
+                LandedResults::Before => {
+                    let recorded = landing.verdicts_of(revision)?;
+                    from_the_source(&recorded.read, || format!("the verdicts of {revision}"))?;
+                    let passes = recorded.verdicts.into_iter();
+                    passes
+                        .filter(|verdict| verdict.outcome == Outcome::Pass)
+                        .map(|verdict| (verdict.build, verdict.files))
+                        .collect()
                 }
+                said => {
+                    let results = of(&newest, said)?.into_iter();
+                    results.map(|said| (said.build, said.files)).collect()
+                }
+            };
+            let mut builds: BTreeMap<BuildId, BTreeSet<Digest>> = BTreeMap::new();
+            for (build, files) in made {
+                builds.entry(build).or_default().extend(files);
             }
             passed.insert(revision.clone(), builds);
         }
+        let NewestLanding { branch, revision } = newest;
         let builds = passed[&revision].clone();
         landings.push(NamedLanding {
             branch,

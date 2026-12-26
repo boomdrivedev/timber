@@ -8,11 +8,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::json;
+
+use crate::world;
 use timber_core::{named, NamedLanding};
-use timber_fakes::{FakeLanding, FakeSigner, Fault, LandingOp, Times, NOW};
+use timber_fakes::{FakeLanding, FakeSigner, FakeStore, Fault, LandingOp, Times, NOW};
 use timber_seams::{
-    utc, Branch, BuildId, Check, Claim, ClaimKind, Digest, Outcome, Revision, Seam, SeamError,
-    Signer, SignerId, Source, Verdict,
+    utc, Branch, BuildId, Check, Claim, ClaimKind, Digest, LandedResults, Outcome, Revision, Seam,
+    SeamError, Signer, SignerId, Source, Verdict,
 };
 
 /// A verdict of `test` on `build` at `revision`, signed as the landing
@@ -62,7 +64,7 @@ fn named_takes_each_passing_verdict_of_each_branchs_newest_landing() {
     landing.verdict(&b1, verdict(&b1, "bbbb", Outcome::Pass));
     landing.verdict(&b1, verdict(&b1, "shared", Outcome::Pass));
 
-    let named = named(&landing).unwrap();
+    let named = named(&landing, &FakeStore::new()).unwrap();
 
     assert_eq!(
         named.landings,
@@ -90,7 +92,9 @@ fn named_takes_each_passing_verdict_of_each_branchs_newest_landing() {
         landing.calls().iter().map(|c| c.op).collect::<Vec<_>>(),
         [
             LandingOp::Newest,
+            LandingOp::ResultsOf,
             LandingOp::VerdictsOf,
+            LandingOp::ResultsOf,
             LandingOp::VerdictsOf
         ]
     );
@@ -112,12 +116,43 @@ fn named_takes_each_file_that_a_passing_verdict_names() {
         },
     );
 
-    let named = named(&landing).unwrap();
+    let named = named(&landing, &FakeStore::new()).unwrap();
 
     let at = |digest: &Digest| BuildId::new(format!("aaaa-{}", &digest.hex()[..32]));
     assert_eq!(named.builds(&at(&file)), std::slice::from_ref(&main));
     assert_eq!(named.builds(&BuildId::new("aaaa")), [main]);
     assert_eq!(named.builds(&at(&other)), Vec::<Branch>::new());
+}
+
+/// A landing that names signed results names the build of each named check
+/// and the files that its result gives for it, whoever signed it, and
+/// nothing of another check of the same run; and a landing that names none
+/// names nothing, whatever verdicts it recorded.
+#[test]
+fn a_named_results_files_are_the_entries_its_landing_names() {
+    let (landing, store) = (FakeLanding::new(), FakeStore::new());
+    let (main, m1) = (Branch::new("main"), Revision::new("m1"));
+    let (bolt, b1) = (Branch::new("bolt/x"), Revision::new("b1"));
+    landing.land(&main, &m1);
+    landing.land(&bolt, &b1);
+    let files = [Digest::of(b"one"), Digest::of(b"two")];
+    let dist = world::passed("web:dist", &BuildId::new("dist"), &files);
+    let docs = world::passed("web:docs", &BuildId::new("docs"), &files[..1]);
+    let run = world::signed_run(&[dist, docs], "a stranger");
+    let line = world::line("web:dist", &world::result_in(&store, &run));
+    landing.results(&m1, LandedResults::Named(vec![line]));
+    landing.results(&b1, LandedResults::Named(vec![]));
+    landing.verdict(&b1, verdict(&b1, "recorded", Outcome::Pass));
+
+    let named = named(&landing, &store).unwrap();
+
+    let of_dist = (BuildId::new("dist"), BTreeSet::from(files));
+    let of_main: Vec<_> = named.landings.iter().map(|l| l.builds.clone()).collect();
+    assert_eq!(of_main, [BTreeMap::new(), BTreeMap::from([of_dist])]);
+    assert!(landing
+        .calls()
+        .iter()
+        .all(|call| call.op != LandingOp::VerdictsOf));
 }
 
 /// A failing verdict of `main`'s newest landing names nothing, and
@@ -133,7 +168,7 @@ fn named_takes_no_failing_verdict_and_no_older_landing() {
     landing.verdict(&newest, verdict(&newest, "failed", Outcome::Fail));
     landing.verdict(&newest, verdict(&newest, "passed", Outcome::Pass));
 
-    let named = named(&landing).unwrap();
+    let named = named(&landing, &FakeStore::new()).unwrap();
 
     assert_eq!(
         named.landings,
@@ -160,7 +195,7 @@ fn named_answers_the_first_verdicts_that_cannot_be_read() {
         Times::Once,
     );
 
-    let answer = named(&landing);
+    let answer = named(&landing, &FakeStore::new());
 
     assert!(
         matches!(&answer, Err(SeamError::Unreadable(u))
@@ -169,7 +204,11 @@ fn named_answers_the_first_verdicts_that_cannot_be_read() {
     );
     assert_eq!(
         landing.calls().iter().map(|c| c.op).collect::<Vec<_>>(),
-        [LandingOp::Newest, LandingOp::VerdictsOf]
+        [
+            LandingOp::Newest,
+            LandingOp::ResultsOf,
+            LandingOp::VerdictsOf
+        ]
     );
 
     let unread = FakeLanding::new();
@@ -179,7 +218,10 @@ fn named_answers_the_first_verdicts_that_cannot_be_read() {
         Fault::Unreadable("connection refused".into()),
         Times::Once,
     );
-    assert!(matches!(named(&unread), Err(SeamError::Unreadable(_))));
+    assert!(matches!(
+        named(&unread, &FakeStore::new()),
+        Err(SeamError::Unreadable(_))
+    ));
     assert_eq!(
         unread.calls().iter().map(|c| c.op).collect::<Vec<_>>(),
         [LandingOp::Newest]
@@ -195,11 +237,11 @@ fn named_answers_nothing_read_as_last_fetched() {
     let landing = FakeLanding::new();
     landing.land(&Branch::new("main"), &Revision::new("m1"));
     landing.land(&Branch::new("bolt/x"), &Revision::new("b1"));
-    named(&landing).unwrap();
+    named(&landing, &FakeStore::new()).unwrap();
     let refused = |what: &str, asked: &[LandingOp]| {
         let since = landing.calls().len();
         assert_eq!(
-            named(&landing),
+            named(&landing, &FakeStore::new()),
             Err(SeamError::unreadable(
                 &Source::new(Seam::Landing, "bound"),
                 format!(
@@ -223,7 +265,9 @@ fn named_answers_nothing_read_as_last_fetched() {
         "the verdicts of m1",
         &[
             LandingOp::Newest,
+            LandingOp::ResultsOf,
             LandingOp::VerdictsOf,
+            LandingOp::ResultsOf,
             LandingOp::VerdictsOf,
         ],
     );
