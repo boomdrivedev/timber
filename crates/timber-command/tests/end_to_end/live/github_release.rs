@@ -912,6 +912,11 @@ impl TargetRig for GithubRig {
         };
         (installation, vec![setting])
     }
+
+    /// GitHub Actions, whose job's own token is the credential.
+    fn credentials_given_by(&self) -> Option<String> {
+        Some("github-actions".into())
+    }
 }
 
 #[test]

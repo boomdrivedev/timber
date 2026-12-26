@@ -1,8 +1,9 @@
 //! `timber init` alone sets up each installation of the policy at the
 //! branch's landed head ([`setup`]). `timber init actions` writes the
 //! workflow `.github/workflows/timber.yml`, under the checkout's root from
-//! the policy in that checkout, committed or not, as the core makes it, so
-//! a new repository lands its policy and its workflow in one merge
+//! the policy in that checkout, committed or not, as GitHub's profile makes
+//! it ([`github::workflow`]), so a new repository lands its policy and its
+//! workflow in one merge
 //! (every-merge-and-each-deploy-runs-one-timber-workflow,
 //! the-policy-is-read-from-a-landed-revision). `--branch` names the
 //! branch whose pushes the workflow runs on, and not where the policy is
@@ -26,9 +27,13 @@ use std::path::Path;
 use clap::{Args, Subcommand};
 use serde::Serialize;
 use serde_json::{json, Value};
-use timber_core::{actions, answer_json, ActionsAsk, WorkflowInstallation, WORKFLOW};
-use timber_seams::{Branch, Seam, SeamError, SeamResult, Source, Why};
+use timber_core::{answer_json, InstallationRun};
+use timber_seams::{
+    Branch, ComponentName, CredentialName, InstallationName, Seam, SeamError, SeamResult, Source,
+    Why,
+};
 
+use crate::profiles::workflow::github::{self, WORKFLOW};
 use crate::{render, Binding};
 use reading::{Differs, Reading};
 pub use setup::SetupArgs;
@@ -82,6 +87,28 @@ pub struct Initialized {
     pub installations: Vec<WorkflowInstallation>,
 }
 
+/// One installation applied in CI as the command answers it: the keys that
+/// its own place holds, and each credential that the job gives as its own
+/// token.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct WorkflowInstallation {
+    pub component: Option<ComponentName>,
+    pub name: InstallationName,
+    pub credentials: Vec<CredentialName>,
+    pub job_token: Vec<CredentialName>,
+}
+
+impl From<InstallationRun> for WorkflowInstallation {
+    fn from(run: InstallationRun) -> Self {
+        WorkflowInstallation {
+            component: run.component,
+            name: run.name,
+            credentials: run.credentials,
+            job_token: run.job_token,
+        }
+    }
+}
+
 /// What the command did, or the file it left because it differs.
 enum Done {
     Answered(Initialized),
@@ -131,12 +158,8 @@ fn ask(args: &ActionsArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResu
         .history(at)?
         .workdir()
         .ok_or_else(|| SeamError::absent(&checkout(), "working tree to write the workflow in"))?;
-    let workflow = actions(
-        &binding.seams,
-        &ActionsAsk {
-            branch: Branch::new(&args.branch),
-        },
-    )?;
+    let branch = Branch::new(&args.branch);
+    let workflow = github::workflow(&binding.seams, &branch)?;
     let path = root.join(WORKFLOW);
     let had = match std::fs::read(&path) {
         Ok(bytes) => Some(bytes),
@@ -161,8 +184,8 @@ fn ask(args: &ActionsArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResu
     Ok(Done::Answered(Initialized {
         path: WORKFLOW.into(),
         written,
-        branch: workflow.branch,
-        installations: workflow.installations,
+        branch,
+        installations: workflow.installations.into_iter().map(Into::into).collect(),
     }))
 }
 
@@ -190,7 +213,7 @@ fn installation_words(installation: &WorkflowInstallation) -> String {
         Some(component) => format!("{} of {component}", installation.name),
         None => installation.name.to_string(),
     };
-    let listed = |names: &[timber_seams::CredentialName]| -> String {
+    let listed = |names: &[CredentialName]| -> String {
         let names: Vec<&str> = names.iter().map(|name| name.as_str()).collect();
         match names.as_slice() {
             [first @ .., last] if !first.is_empty() => format!("{} and {last}", first.join(", ")),

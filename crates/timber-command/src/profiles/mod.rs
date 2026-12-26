@@ -17,3 +17,4 @@ pub mod setup;
 pub mod signer;
 pub mod store;
 pub mod target;
+pub mod workflow;

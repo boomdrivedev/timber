@@ -14,7 +14,7 @@ use timber_seams::{
     AppliedBy, Branch, ComponentName, InstallationName, Revision, SeamResult, Seams, Secrets,
 };
 
-use crate::actions::{credentials_of, in_github_actions, Credentials};
+use crate::actions::{credentials_of, Credentials};
 use crate::place::{address_of, joined_name, one_of_each_joined_name};
 use crate::{declared, History, Landed, Targets};
 
@@ -26,9 +26,9 @@ pub struct SetupAsk {
 }
 
 /// One installation the policy declares: its component, `repository` where
-/// the repository declares none; its name; the two joined, by which GitHub
-/// and its place name it; what runs its deploy, none where the policy names
-/// nothing; the address of its place, none where the policy names no store;
+/// the repository declares none; its name; the two joined, by which what
+/// runs it and its place name it; what runs its deploy, none where the policy
+/// names nothing; the address of its place, none where the policy names no store;
 /// and the credentials its target names, or why its target did not answer
 /// them, which is this installation's answer alone.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -39,13 +39,6 @@ pub struct SetupInstallation {
     pub applied_by: Option<AppliedBy>,
     pub address: Option<String>,
     pub credentials: SeamResult<Credentials>,
-}
-
-impl SetupInstallation {
-    /// Whether a job of `github-actions` runs its deploy.
-    pub fn in_github_actions(&self) -> bool {
-        in_github_actions(self.applied_by.as_ref())
-    }
 }
 
 /// Every installation of the policy at `revision`, the branch's landed
@@ -75,7 +68,7 @@ pub fn setup(seams: &Seams, history: &History, ask: &SetupAsk) -> SeamResult<Set
     declared(seams.policy.as_ref(), &landed)?;
     installations
         .sort_by(|a, b| (&a.channel.component, &a.name).cmp(&(&b.channel.component, &b.name)));
-    one_of_each_joined_name(&installations)?;
+    one_of_each_joined_name(&installations, &seams.ci)?;
     let secrets = seams.policy.secrets(landed.revision())?;
 
     let installations = installations

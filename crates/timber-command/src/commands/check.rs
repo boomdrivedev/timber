@@ -48,15 +48,14 @@ use std::path::Path;
 use clap::Args;
 use serde::Serialize;
 use serde_json::{json, Value};
-use timber_core::{
-    answer_json, reading, written_from, History, ReadInstallation, Targets, WORKFLOW,
-};
+use timber_core::{answer_json, reading, History, ReadInstallation, Targets};
 use timber_seams::{
     Branch, ComponentName, InstallationName, RequiredClaim, Seam, SeamError, SeamResult, Source,
     TargetProfile, Why,
 };
 
 use crate::profiles::policy::file::{InCheckout, PolicyFile, POLICY_FILE};
+use crate::profiles::workflow::github::{written_from, WORDS, WORKFLOW};
 use crate::{bindings, render};
 use release::{Broken, Parts};
 
@@ -216,7 +215,7 @@ fn check(at: &Path, strict: bool) -> Checked {
         .into_iter()
         .for_each(|not| refused.push(Refusal::of_policy(not)));
     if let Some(policy) = &policy {
-        match reading(policy.stated.clone(), targets, None) {
+        match reading(policy.stated.clone(), targets, None, &WORDS) {
             Ok(read) => {
                 installations = read
                     .installations
@@ -388,11 +387,11 @@ mod tests {
 
     use clap::Parser;
     use tempfile::TempDir;
-    use timber_fakes::{FakeSigner, Fakes, TargetOp};
+    use timber_fakes::{FakeSigner, FakeTarget, Fakes, TargetOp};
     use timber_seams::{
-        Artifact, ArtifactMeta, Asker, Cause, ChannelId, ChannelName, Claim, ClaimKind, Digest,
-        DriveStore, Ecosystem, EcosystemName, IndexMeta, Manifest, Moved, Promotion, Revision,
-        Satisfied, Signer, SignerId, Store, Version,
+        AppliedBy, Artifact, ArtifactMeta, Asker, Cause, ChannelId, ChannelName, Claim, ClaimKind,
+        Digest, DriveStore, Ecosystem, EcosystemName, IndexMeta, Manifest, Moved, Promotion,
+        Revision, Satisfied, Signer, SignerId, Store, Version,
     };
 
     use super::*;
@@ -1095,20 +1094,57 @@ kinds = [\"verdict\"]
         assert!(printed.contains("timber init actions"), "{printed}");
     }
 
-    /// `b-c` of `a` and `c` of `a-b` join into one name.
+    // Requirement: The GitHub profile alone writes the workflow
+
+    /// The policy names every part that the text is made from, and the file
+    /// that `timber init actions` writes of it is the one the check wants.
     #[test]
-    fn two_installations_of_one_name_in_ci_are_refused_as_the_workflow_refuses_them() {
-        let s = Scratch::of("");
+    fn init_actions_and_the_check_read_one_text() {
+        let policy = format!(
+            "[workflow]\naction = \"80a7b3ab2dbf9746b7fea6bd0ac36c1e24b8348b\"\n\n{}\
+             [channels.web.\"alpha/*\"]\nbranches = \"bolt/*\"\n\n{}",
+            secrets("\"access_token\""),
+            a_release_and_a_site(IN_A_JOB)
+        );
+        let s = Scratch::of(&policy);
+        let _ = fs::remove_file(s.at().join(WORKFLOW));
+
+        let mut fakes = Fakes::new();
+        let release = fakes.target(&TargetProfile::new("github_release"));
+        release.credentials(&InstallationName::new("github"), ["GITHUB_TOKEN"]);
+        release.credentials_given_by(AppliedBy::Ci("github-actions".into()));
+        let site = fakes.target(&TargetProfile::new("cloudflare_workers"));
+        site.credentials(&InstallationName::new("live"), ["CF_SITES"]);
+        let (code, printed) = over(&s, &fakes, &["init", "actions"]);
+        assert_eq!(code, render::OK, "{printed}");
+        let written = fs::read_to_string(s.at().join(WORKFLOW)).unwrap();
+        for held in [
+            "'bolt/**'",
+            "timber-action@80a7b3ab",
+            "TIMBER_SIGN_IN_ACCESS_TOKEN",
+            "GITHUB_TOKEN: ${{ github.token }}",
+        ] {
+            assert!(written.contains(held), "{held} is not in\n{written}");
+        }
+
+        let (code, printed) = s.check();
+        assert_eq!(code, render::OK, "{printed}");
+    }
+
+    /// `b-c` of `a` and `c` of `a-b`, which join into one name, each run by
+    /// `runs`, landed in a checkout that holds a `timber.yml`.
+    fn of_one_joined_name(runs: &str) -> Scratch {
         let component = |name: &str| {
             format!("[[component]]\nname = \"{name}\"\noutputs = []\npaths = [\"{name}/**\"]\nprefix = \"{name}-v\"\n\n")
         };
         let installed = |component: &str, name: &str| {
             format!(
                 "[installations.{component}.{name}]\nchannel = \"stable\"\n\
-                 runs = {{ ci = \"github-actions\" }}\n\
+                 runs = {{ {runs} }}\n\
                  target.cloudflare_workers = {{ folder = \"site\" }}\n\n"
             )
         };
+        let mut s = Scratch::of("");
         write(
             &s.at(),
             &format!(
@@ -1119,7 +1155,13 @@ kinds = [\"verdict\"]
                 installed("a-b", "c")
             ),
         );
-        let (code, printed) = s.check();
+        s.land(&[POLICY_FILE]);
+        s
+    }
+
+    #[test]
+    fn two_installations_of_one_name_in_ci_are_refused_as_the_workflow_refuses_them() {
+        let (code, printed) = of_one_joined_name(IN_A_JOB).check();
         assert_eq!(code, render::REFUSED, "{printed}");
         assert_eq!(printed.lines().count(), 1, "{printed}");
         assert!(printed.starts_with(".config/timber.toml: "), "{printed}");
@@ -1143,6 +1185,8 @@ kinds = [\"verdict\"]
 
     const IN_A_JOB: &str = "ci = \"github-actions\"";
 
+    const ON_A_HOST: &str = "kind = \"timber/apply\"";
+
     fn secrets(sign_in: &str) -> String {
         format!("[secrets]\nstore = \"awssm://eu-west-1\"\nsign_in = [{sign_in}]\n\n")
     }
@@ -1164,7 +1208,7 @@ kinds = [\"verdict\"]
 
     #[test]
     fn a_release_that_a_host_runs_with_no_store_is_refused() {
-        let policy = a_release_and_a_site("kind = \"timber/apply\"");
+        let policy = a_release_and_a_site(ON_A_HOST);
         let (code, printed) = Scratch::of(&policy).check();
         assert_eq!(code, render::REFUSED, "{printed}");
         assert_eq!(printed.lines().count(), 2, "{printed}");
@@ -1199,12 +1243,19 @@ kinds = [\"verdict\"]
 
     // Requirement: Apply reads the whole policy first, as timber check does
 
-    /// `timber apply live` in the checkout of `s`, over `fakes` and the real
-    /// policy file, git answered in the process: the exit code and the
-    /// document.
+    /// `timber apply live` in the checkout of `s`, as [`over`] runs it: the
+    /// exit code and the document.
     fn apply(s: &Scratch, fakes: &Fakes) -> (i32, String) {
+        over(s, fakes, &["apply", "live", "--component", "web", "--json"])
+    }
+
+    /// `args` as the command line runs them in the checkout of `s`, over
+    /// `fakes`, the real policy file and the GitHub profile's words, git
+    /// answered in the process: the exit code and what it printed.
+    fn over(s: &Scratch, fakes: &Fakes, args: &[&str]) -> (i32, String) {
         let mut seams = fakes.seams();
         seams.policy = Box::new(PolicyFile::new(s.at()));
+        seams.ci = WORDS;
         let binding = Ok(Binding {
             drive: crate::profiles::drive_store::drive::open::local(),
             seams,
@@ -1215,7 +1266,7 @@ kinds = [\"verdict\"]
             shared: std::sync::Arc::new(timber_fakes::FakeSharedHistory),
             merges: std::sync::Arc::new(timber_fakes::FakeTreeMerge::default()),
         });
-        let args = ["timber", "apply", "live", "--component", "web", "--json"];
+        let args = std::iter::once("timber").chain(args.iter().copied());
         let cli = Cli::try_parse_from(args).unwrap();
         let _git = crate::profiles::landing::checkout::git();
         let mut out = Vec::new();
@@ -1254,13 +1305,16 @@ kinds = [\"verdict\"]
     /// `beta` by main's job, applied to `live` through the command line
     /// over the real policy file: the exit code, the document with each
     /// hash that the tree changes named in place of itself, and whether the
-    /// target was asked to apply it.
-    fn applied(s: &Scratch) -> (i32, String, bool) {
+    /// target was asked to apply it. `set` sets what else the test needs of
+    /// the fakes, such as the credentials that the target names and the
+    /// address kept.
+    fn applied(s: &Scratch, set: impl FnOnce(&Fakes, &FakeTarget)) -> (i32, String, bool) {
         let main = SignerId::new("main");
         let mut fakes = Fakes::new();
         fakes.landing.land(&Branch::new(MAIN), &s.head);
         fakes.signer.hold(&SignerId::new("host"));
         let target = fakes.target(&TargetProfile::new("cloudflare_workers"));
+        set(&fakes, &target);
 
         let (web, version) = (ComponentName::new("web"), Version::new("0.1.0"));
         let repo = git2::Repository::open(s.at()).unwrap();
@@ -1383,9 +1437,132 @@ target.cloudflare_workers = { folder = \"site\" }
         assert!(refusals[0].to_string().contains("npm"), "{refusals:?}");
         assert_eq!(refusals[1]["file"], gates::SLUICE_FILE);
 
-        let (code, printed, asked) = applied(&breaks);
+        let (code, printed, asked) = applied(&breaks, |_, _| ());
         assert_eq!(code, render::OK, "{printed}");
         assert!(asked, "the target applied nothing: {printed}");
-        assert_eq!((code, printed, asked), applied(&kept));
+        assert_eq!((code, printed, asked), applied(&kept, |_, _| ()));
+    }
+
+    // Requirement: The refusal of a key's place is held word for word
+
+    /// Holds that `printed`, a command's document, refuses in `sentence`,
+    /// the whole of it.
+    fn refuses_in(printed: &str, sentence: &str) {
+        let said = format!("\"said\": \"{sentence}\"");
+        assert!(printed.contains(&said), "{said} is not in\n{printed}");
+    }
+
+    /// `timber check` and `timber apply live` over one policy with no
+    /// `[secrets]`, whose `web/live` reads a key and is run by `runs`, each
+    /// refused in `sentence`.
+    fn no_store_is_refused_in(runs: &str, sentence: &str) {
+        let s = Scratch::of(&live(&format!(
+            "runs = {{ {runs} }}\ntarget.cloudflare_workers = {{ folder = \"site\", \
+             credentials = {{ CLOUDFLARE_API_TOKEN = \"CF_SITES\" }} }}"
+        )));
+        let (code, printed) = check_in(&s.at(), &["check", "--json"]);
+        assert_eq!(code, render::REFUSED, "{printed}");
+        refuses_in(&printed, sentence);
+
+        let mut fakes = Fakes::new();
+        fakes.landing.land(&Branch::new(MAIN), &s.head);
+        let target = fakes.target(&TargetProfile::new("cloudflare_workers"));
+        target.credentials(&InstallationName::new("live"), ["CF_SITES"]);
+        let (code, printed) = apply(&s, &fakes);
+        assert_eq!(code, render::REFUSED, "{printed}");
+        refuses_in(&printed, sentence);
+    }
+
+    #[test]
+    fn refusal_words_no_store_in_a_job() {
+        no_store_is_refused_in(
+            IN_A_JOB,
+            "web/live reads a key, and the policy holds no [secrets], which says where its keys are: write [secrets] with store, their address, and sign_in, the names of what opens it, land it, and run timber init on a machine that is signed in to GitHub",
+        );
+    }
+
+    #[test]
+    fn refusal_words_no_store_on_a_host() {
+        no_store_is_refused_in(
+            ON_A_HOST,
+            "web/live reads a key, and the policy holds no [secrets], which says where its keys are: write [secrets] with store, their address, and sign_in, the names of what opens it, land it, and run timber init on the machine that applies it",
+        );
+    }
+
+    /// `timber apply live`, `runs` running it, whose key the policy says is
+    /// at `vault://b/web-live` and for which `kept` is kept, refused in
+    /// `sentence`.
+    fn the_address_is_refused_in(runs: &str, kept: Option<&str>, sentence: &str) {
+        let s = Scratch::of(&format!(
+            "{ACCEPTS}[secrets]\nstore = \"vault://b/{{installation}}\"\nsign_in = []\n\n\
+             {APPLIED}runs = {{ {runs} }}\n"
+        ));
+        let (code, printed, asked) = applied(&s, |fakes, target| {
+            target.credentials(&InstallationName::new("live"), ["CF_SITES"]);
+            if let Some(kept) = kept {
+                fakes.kept.keep("web/live", kept);
+            }
+        });
+        assert_eq!(code, render::REFUSED, "{printed}");
+        assert!(!asked, "the target applied: {printed}");
+        refuses_in(&printed, sentence);
+    }
+
+    #[test]
+    fn refusal_words_address_none_kept_in_a_job() {
+        the_address_is_refused_in(
+            IN_A_JOB,
+            None,
+            "the policy says that the keys of web/live are at vault://b/web-live, and GitHub keeps none for it: check that address, and run timber init on a machine that is signed in to GitHub, which keeps it",
+        );
+    }
+
+    #[test]
+    fn refusal_words_address_another_kept_in_a_job() {
+        the_address_is_refused_in(
+            IN_A_JOB,
+            Some("vault://a/web-live"),
+            "the policy says that the keys of web/live are at vault://b/web-live, and the one kept where it runs is vault://a/web-live: check that address, and run timber init on a machine that is signed in to GitHub, which keeps it",
+        );
+    }
+
+    #[test]
+    fn refusal_words_address_none_kept_on_a_host() {
+        the_address_is_refused_in(
+            ON_A_HOST,
+            None,
+            "the policy says that the keys of web/live are at vault://b/web-live, and this machine keeps none for it: check that address, and run timber init on this machine, which keeps it",
+        );
+    }
+
+    // Requirement: The refusal of one joined name is held word for word
+
+    /// `args` over the landed policy of `s`, refused in `sentence`.
+    fn the_policy_is_refused_in(s: &Scratch, args: &[&str], sentence: &str) {
+        let fakes = Fakes::new();
+        fakes.landing.land(&Branch::new(MAIN), &s.head);
+        let (code, printed) = over(s, &fakes, args);
+        assert_eq!(code, render::REFUSED, "{args:?}: {printed}");
+        refuses_in(&printed, sentence);
+    }
+
+    #[test]
+    fn refusal_words_one_joined_name_in_jobs() {
+        let sentence = "the installation b-c of a and installation c of a-b join into one name, a-b-c, whatever its case, and would share one place for their keys and one on GitHub: name them apart";
+        let s = of_one_joined_name(IN_A_JOB);
+        the_policy_is_refused_in(&s, &["init", "--json"], sentence);
+        the_policy_is_refused_in(&s, &["init", "actions", "--json"], sentence);
+        let (code, printed) = check_in(&s.at(), &["check", "--json"]);
+        assert_eq!(code, render::REFUSED, "{printed}");
+        refuses_in(&printed, sentence);
+    }
+
+    #[test]
+    fn refusal_words_one_joined_name_on_hosts() {
+        the_policy_is_refused_in(
+            &of_one_joined_name(ON_A_HOST),
+            &["init", "--json"],
+            "the installation b-c of a and installation c of a-b join into one name, a-b-c, whatever its case, and would share one place for their keys and one on GitHub: name them apart",
+        );
     }
 }

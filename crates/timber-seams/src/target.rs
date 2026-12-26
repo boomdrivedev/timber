@@ -4,8 +4,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    ChannelId, CredentialName, Digest, Given, OutputName, SeamResult, Source, TargetProfile,
-    Version,
+    AppliedBy, ChannelId, CredentialName, Digest, Given, OutputName, SeamResult, Source,
+    TargetProfile, Version,
 };
 
 text! {
@@ -150,6 +150,12 @@ pub trait Target {
     /// unreadable naming the key, as desired is
     /// (timber-keeps-no-credential).
     fn credentials(&self, installation: &Installation) -> SeamResult<Vec<CredentialName>>;
+
+    /// Whether `runs`, what runs an installation, gives the credentials
+    /// that the target answers for it, so that none is a key of its place.
+    /// The target answers it from its own code alone, runs nothing and
+    /// opens no credential.
+    fn run_gives_credentials(&self, runs: &AppliedBy) -> SeamResult<bool>;
 
     /// Each setting of `installation` whose value names an output or a
     /// list of outputs, a list that names none among them, in order by

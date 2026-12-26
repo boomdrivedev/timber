@@ -20,7 +20,7 @@ a projection (84 to 86, 137, 140), a target (88 to 91) and the drive store
 
 #### Scenario: Each seam's operations
 - **WHEN** a reader lists the operations of each seam's interface
-- **THEN** the store has put-bytes, put-artifact, put-copy, attach, claims-of, name, resolve, read, versions, cache-entries and remove-cache-entry; the build has ensure, report, left and restore; the landing has landed and verdicts-of; the signer has sign, verify and reads; the policy has policy-for, channels, installations, cache-kept and declarations; a projection has pack, render, serve, pinned, requires, satisfying and fetch; a target has desired, current, apply and report; the drive store has append and chain; and no interface has any other
+- **THEN** the store has put-bytes, put-artifact, put-copy, attach, claims-of, name, resolve, read, versions, cache-entries and remove-cache-entry; the build has ensure, report, left and restore; the landing has landed and verdicts-of; the signer has sign, verify and reads; the policy has policy-for, channels, installations, cache-kept and declarations; a projection has pack, render, serve, pinned, requires, satisfying and fetch; a target has desired, current, apply, report, credentials, outputs and run-gives-credentials; the drive store has append and chain; and no interface has any other
 
 #### Scenario: The seams name no tool
 - **WHEN** the seams' code is searched for the names core.1 rules out
@@ -2658,3 +2658,63 @@ has it, put-copy SHALL refuse naming both digests, with nothing written.
 
 - **WHEN** a manifest is put as a copy at the digest of other bytes
 - **THEN** it is refused naming that digest and the one the store would write, and a read of either is absent
+
+### Requirement: A target says whether what runs an installation gives its credentials
+
+Asked of what runs an installation, a CI service, a kind or a schedule, a
+target SHALL answer whether that gives the installation's credentials itself.
+Where it does, the credentials are no keys of the installation's place. A
+target SHALL answer it from its own code alone, run nothing and open no
+credential. The seam SHALL name no service and no target
+(`the-core-names-no-outside-system@1db04bfcca10`).
+
+#### Scenario: A target whose credentials are always keys
+
+- **WHEN** a target that no run gives a credential to is asked of a CI service, of a kind and of a schedule
+- **THEN** it answers no to each
+
+#### Scenario: A target that one CI service gives its credentials
+
+- **WHEN** a target that one CI service gives its credentials to is asked of that service, of another CI service, and of a kind and a schedule of the same name
+- **THEN** it answers yes to that service, and no to each other
+
+### Requirement: The binding gives the core the words about its CI service
+
+The binding SHALL give the core a CI service's name and what a refusal says
+of it: where a person runs the setup, that it keeps no address, and what two
+installations of one joined name would share on it. The seams' code SHALL
+hold no such words, and the GitHub profile SHALL hold GitHub's
+(`the-core-names-no-outside-system@1db04bfcca10`,
+`each-tool-takes-github-where-it-already-makes-a-choice@052924dfe31f`).
+
+#### Scenario: Another service's words
+
+- **WHEN** the core is given the words of the CI service `builds`, and refuses a key with no store and an address that is not kept, each of an installation that `builds` runs, and two installations of one joined name
+- **THEN** each refusal says the words given, and none says `GitHub`
+
+#### Scenario: A host's binding
+
+- **WHEN** a host binds its seams for an apply or for `timber init`
+- **THEN** the words bound are the GitHub profile's
+
+### Requirement: A CI service's words are said of what it runs alone
+
+Of the setup and the kept address, the core SHALL say the words given only
+where the service they are for runs the installation. For any other CI
+service it SHALL say what it says of a host, which names no service.
+
+#### Scenario: A service with no words
+
+- **WHEN** the core is given the words of the CI service `builds`, and refuses a key of an installation that the CI service `other` runs, with no store and then with no kept address
+- **THEN** each refusal says the words of a host, and none names `builds`
+
+### Requirement: The core's code names no GitHub
+
+The core's code SHALL name no GitHub, in code or in a comment
+(`the-core-names-no-outside-system@1db04bfcca10`). The name of a rule that a
+comment cites is the rule's and not the core's, and SHALL not count.
+
+#### Scenario: The files are searched
+
+- **WHEN** the core's sources `place.rs`, `setup.rs`, `apply.rs`, `lib.rs` and `output_settings.rs` are searched for `github`, in any case, the whole names of the two rules they cite left out
+- **THEN** it appears nowhere

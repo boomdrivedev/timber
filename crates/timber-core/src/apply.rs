@@ -69,7 +69,7 @@ use timber_seams::{
 };
 use timber_verify::checking::Versions;
 
-use crate::actions::takes_the_job_token;
+use crate::actions::given_by_its_run;
 use crate::check::{self, promotion_of, Chained, Subject};
 use crate::counted::{self, Waits};
 use crate::output_settings::{self, Revisions};
@@ -295,6 +295,7 @@ fn applying(
             component: ask.component.as_ref(),
             installation: &ask.installation,
         }),
+        &seams.ci,
     )
     .map_err(|refused| first_of(refused, &head))?;
 
@@ -478,8 +479,9 @@ fn applying(
     // 7: the credentials the target names for the installation, each read
     // once, before the target's tool starts; where one is not read, nothing
     // after is asked
-    // (an-apply-that-cannot-read-its-credential-changes-nothing). A GitHub
-    // release's in a job is the job's own token
+    // (an-apply-that-cannot-read-its-credential-changes-nothing). Those
+    // that the target says its run gives, as a release's in a job, are the
+    // job's own token
     // (a-github-release-target-runs-gh-with-a-token-read-at-use). Any other
     // is a key, read from the installation's own place once its address,
     // which the policy gives at the landed head and at no other revision, is
@@ -489,7 +491,7 @@ fn applying(
     let names = target.credentials(installation)?;
     let given = if names.is_empty() {
         Given::none()
-    } else if takes_the_job_token(&table, applied_by.as_ref()) {
+    } else if given_by_its_run(target, &names, applied_by.as_ref())? {
         seams.credentials.job_token(installation, &names)?
     } else {
         let place = place::checked(

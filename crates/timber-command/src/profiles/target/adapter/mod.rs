@@ -44,14 +44,15 @@ use std::path::{Component, Path, PathBuf};
 use serde_json::Value;
 use tempfile::TempDir;
 use timber_seams::{
-    Adapters, CredentialName, Digest, Given, Head, IndexMeta, Installation, OutputSetting,
-    RepositoryName, Running, Seam, SeamError, SeamResult, Source, Store, Target, TargetProfile,
-    Verified, Why, FILE,
+    Adapters, AppliedBy, CredentialName, Digest, Given, Head, IndexMeta, Installation,
+    OutputSetting, RepositoryName, Running, Seam, SeamError, SeamResult, Source, Store, Target,
+    TargetProfile, Verified, Why, FILE,
 };
 
 use crate::profiles::run::{Tool, GIT_REPOSITORY_ENV};
 use crate::profiles::target::file_artifact::{self, Words};
 use crate::profiles::target::Reaching;
+use crate::profiles::workflow::github;
 use code::{Applied, Code, Handed, Roles};
 use definition::Definition;
 use runs::{Applying, Runs};
@@ -381,6 +382,14 @@ impl Target for Adapter {
         let table = Table::read(&self.definition, installation, &self.source)?;
         let names: BTreeSet<CredentialName> = table.credentials.into_values().collect();
         Ok(names.into_iter().collect())
+    }
+
+    /// Yes for an adapter named [`github_release::NAME`], whoever defines
+    /// it, that GitHub Actions runs: the job's own token is its credential
+    /// (a-github-release-target-runs-gh-with-a-token-read-at-use). No
+    /// otherwise.
+    fn run_gives_credentials(&self, runs: &AppliedBy) -> SeamResult<bool> {
+        Ok(self.definition.name == github_release::NAME && github::runs(Some(runs)))
     }
 
     /// Each setting of the type `output` or `outputs`, by the

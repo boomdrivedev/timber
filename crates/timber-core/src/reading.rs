@@ -18,12 +18,12 @@
 use std::collections::BTreeMap;
 
 use timber_seams::{
-    ActionCommit, Adapters, Audience, ChannelId, ComponentName, Declarations, DeclaredInstallation,
-    Installation, InstallationName, Policy, Required, Revision, Seam, SeamError, SeamResult, Seams,
-    Secrets, Source, Target, TargetProfile, TargetTable,
+    ActionCommit, Adapters, Audience, ChannelId, CiWords, ComponentName, Declarations,
+    DeclaredInstallation, Installation, InstallationName, Policy, Required, Revision, Seam,
+    SeamError, SeamResult, Seams, Secrets, Source, Target, TargetProfile, TargetTable,
 };
 
-use crate::actions::takes_the_job_token;
+use crate::actions::given_by_its_run;
 use crate::{place, BOUND};
 
 /// What a policy states of each part an apply reads, each the policy
@@ -199,11 +199,12 @@ pub struct ReadInstallation<'a> {
 /// `asked`, the one asked for alone, since another's keys are none of that
 /// apply's, and with none, each, whatever runs it. It is read of the
 /// policy alone: the address kept where an apply runs is that apply's to
-/// ask.
+/// ask. `ci` is what the refusal says of the CI service it is of.
 pub fn reading<'a>(
     stated: Stated,
     targets: Targets<'a>,
     asked: Option<AskedFor<'_>>,
+    ci: &CiWords,
 ) -> Result<Reading<'a>, Vec<SeamError>> {
     let mut refused = Refused::default();
     let declarations = refused.or(stated.declarations);
@@ -230,6 +231,7 @@ pub fn reading<'a>(
                     &declared.channel,
                     &declared.name,
                     declared.applied_by.as_ref(),
+                    ci,
                 )));
             }
             ReadInstallation {
@@ -306,9 +308,9 @@ fn target<'a>(
         waits: declared.waits,
         settings: table.settings.clone(),
     })?;
+    let given = given_by_its_run(target.target(), &credentials, declared.applied_by.as_ref())?;
     Ok(Some(Found {
         target,
-        reads_a_key: !credentials.is_empty()
-            && !takes_the_job_token(table, declared.applied_by.as_ref()),
+        reads_a_key: !credentials.is_empty() && !given,
     }))
 }

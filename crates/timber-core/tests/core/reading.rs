@@ -5,7 +5,7 @@
 use serde_json::{json, Value};
 use timber_core::{reading, AskedFor, FoundTarget, Stated, Targets};
 use timber_fakes::{
-    AdaptersOp, FakeAdapters, FakePolicy, FakeTarget, Fault, PolicyOp, TargetOp, Times,
+    AdaptersOp, FakeAdapters, FakePolicy, FakeTarget, Fault, PolicyOp, TargetOp, Times, CI_WORDS,
 };
 use timber_seams::{
     AgentRules, AppliedBy, Approvers, Audience, ChannelId, ChannelName, ComponentName,
@@ -99,7 +99,7 @@ impl Judging {
             component: Some(&web),
             installation,
         });
-        reading(Stated::at(&self.policy, &head()), targets, asked).map(|read| {
+        reading(Stated::at(&self.policy, &head()), targets, asked, &CI_WORDS).map(|read| {
             read.installations
                 .into_iter()
                 .map(|i| (i.declared.name.to_string(), i.target.is_some()))
@@ -257,7 +257,10 @@ fn a_refusal_given_twice_is_answered_once() {
         bound: &bound,
         adapters: &judging.adapters,
     };
-    assert_eq!(reading(stated, targets, None).err(), Some(vec![same]));
+    assert_eq!(
+        reading(stated, targets, None, &CI_WORDS).err(),
+        Some(vec![same])
+    );
 }
 
 #[test]
@@ -382,7 +385,12 @@ fn a_reading_carries_the_declarations_and_the_target_it_asked() {
         bound: &bound,
         adapters: &judging.adapters,
     };
-    let Ok(read) = reading(Stated::at(&judging.policy, &head()), targets, None) else {
+    let Ok(read) = reading(
+        Stated::at(&judging.policy, &head()),
+        targets,
+        None,
+        &CI_WORDS,
+    ) else {
         panic!("refused a policy that reads")
     };
     assert_eq!(
@@ -399,7 +407,8 @@ fn a_reading_carries_the_declarations_and_the_target_it_asked() {
 // the policy holds no `[secrets]`
 
 /// `github`, a GitHub release that `by` runs, and `live` of the target
-/// `fake`, which nothing runs, each naming one credential.
+/// `fake`, which nothing runs, each naming one credential, which
+/// `github-actions` gives where it runs the installation.
 fn a_release_and_a_site(by: AppliedBy) -> Judging {
     let release = DeclaredInstallation {
         applied_by: Some(by),
@@ -414,6 +423,9 @@ fn a_release_and_a_site(by: AppliedBy) -> Judging {
             .target
             .credentials(&InstallationName::new(name), ["A_KEY"]);
     }
+    judging
+        .target
+        .credentials_given_by(AppliedBy::Ci("github-actions".into()));
     judging
 }
 

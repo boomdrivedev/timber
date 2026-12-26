@@ -14,13 +14,13 @@ use timber_fakes::{
     FakeStore, FakeTarget, Fakes, Fault, PolicyOp, ProjectionOp, SignerOp, StoreOp, Times, PROFILE,
 };
 use timber_seams::{
-    ActionCommit, Adapters, Approvers, Artifact, ArtifactMeta, AskedOf, Audience, Branch, Build,
-    BuildId, BuildTask, ChannelId, ChannelName, ChannelPattern, Checksum, Claim, ClaimKind,
-    ComponentName, CredentialName, Declarations, DeclaredChannel, Digest, DriveStore, Ecosystem,
-    EcosystemName, Envelope, Fingerprint, Given, HeldChannel, Installation, InstallationName,
-    Landing, Left, MemberId, NamedSigner, Outcome, Output, OutputName, OutputSetting, Pinned,
-    Policy, PolicyDigests, Projection, PromotionPolicy, Ran, Range, Report, Required,
-    RequiredClaim, Requirement, Revision, Root, RootFile, Seam, Seams, Secret, Signature,
+    ActionCommit, Adapters, AppliedBy, Approvers, Artifact, ArtifactMeta, AskedOf, Audience,
+    Branch, Build, BuildId, BuildTask, ChannelId, ChannelName, ChannelPattern, Checksum, Claim,
+    ClaimKind, ComponentName, CredentialName, Declarations, DeclaredChannel, Digest, DriveStore,
+    Ecosystem, EcosystemName, Envelope, Fingerprint, Given, HeldChannel, Installation,
+    InstallationName, Landing, Left, MemberId, NamedSigner, Outcome, Output, OutputName,
+    OutputSetting, Pinned, Policy, PolicyDigests, Projection, PromotionPolicy, Ran, Range, Report,
+    Required, RequiredClaim, Requirement, Revision, Root, RootFile, Seam, Seams, Secret, Signature,
     SignedOver, Signer, SignerId, SoakTime, Source, Store, Target, TargetProfile, UnknownKey,
     Upstream, Verdict, Verified, Version, WorkflowPolicy, IN_TOTO,
 };
@@ -1090,12 +1090,16 @@ impl FakeTargetRig {
     pub const READS: [&'static str; 3] = ["at", "archive", "files"];
     pub const FOREIGN: &'static str = "token";
 
+    /// The CI service that gives the fake target's credentials.
+    pub const SERVICE: &'static str = "builds";
+
     /// A fake target that holds a marker of what it applied.
     pub fn new() -> Self {
         let target = FakeTarget::new();
         target.reads(Self::READS);
         target.names_outputs("archive", false);
         target.names_outputs("files", true);
+        target.credentials_given_by(AppliedBy::Ci(Self::SERVICE.into()));
         FakeTargetRig {
             target,
             marker: true,
@@ -1221,6 +1225,10 @@ impl TargetRig for FakeTargetRig {
 
     fn handed(&self) -> Option<BTreeMap<CredentialName, Secret>> {
         Some(self.target.handed())
+    }
+
+    fn credentials_given_by(&self) -> Option<String> {
+        Some(Self::SERVICE.into())
     }
 }
 
