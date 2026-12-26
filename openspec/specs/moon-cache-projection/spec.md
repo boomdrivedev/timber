@@ -43,7 +43,8 @@ through the store seam, checking they are the entry's digest, and
 writing them as the archive of its task hash in the checkout's moon
 outputs directory, following a link there; it SHALL answer the task
 hashes the directory then holds of those given (85). An archive the
-directory holds already SHALL be left as it is.
+directory holds already SHALL be left as it is where it has the entry's
+digest, and replaced where it does not.
 
 #### Scenario: Entries rendered
 
@@ -62,8 +63,8 @@ directory holds already SHALL be left as it is.
 
 #### Scenario: An archive moon already holds
 
-- **WHEN** an entry is rendered for a task hash whose archive the directory holds already
-- **THEN** the archive is not written over, and the answer holds that build identity
+- **WHEN** an entry is rendered for a task hash whose archive the directory holds already, with other bytes
+- **THEN** the archive then holds the entry's bytes, and the answer holds that build identity
 
 ### Requirement: A build identity that is no task hash is refused
 

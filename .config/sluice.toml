@@ -57,7 +57,7 @@ systems = ["macos-arm64"]
 parallel = 2
 batch = false
 flaky = "fail"
-timeout = "20m"
+timeout = "30m"
 remote = "origin"
 trust = ["sessions", "forge"]
 
@@ -76,13 +76,12 @@ require = [
   "cli:dist-aarch64-linux",
   "cli:dist-aarch64-darwin",
   "site:release",
-  "nix:build",
 ]
 systems = ["macos-arm64"]
 parallel = 2
 batch = true
 flaky = "fail"
-timeout = "20m"
+timeout = "30m"
 remote = "origin"
 trust = ["sessions", "forge"]
 

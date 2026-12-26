@@ -2,7 +2,9 @@
 //! they need and nothing else.
 //!
 //! - The check of a drive's export ([`export`]): its form and its checks,
-//!   and the reading of the trusted root ([`trust`]). `timber verify
+//!   and the reading of the trusted root ([`trust`]). The hash tree of a
+//!   store's log and the reading of its heads are weir's crate
+//!   `weir-tree`'s. `timber verify
 //!   --export` runs it natively, through timber-core, and the page runs the
 //!   same source built as WebAssembly to check each link of a history as it
 //!   opens (the-page-checks-each-link-of-a-history-as-it-opens).
@@ -29,7 +31,7 @@ pub mod entries;
 // crates/timber-verify/src/events` writes them, here as in Boom's judge so
 // that the store writes and the check reads each event by the one
 // definition (weir-generates-timbers-store-events-into-the-check-of-a-drives-export).
-// cli:schema-generated checks them byte for byte, so neither rustfmt nor a
+// command:test checks them byte for byte, so neither rustfmt nor a
 // person edits them.
 #[rustfmt::skip]
 pub mod events;

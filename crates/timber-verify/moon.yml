@@ -19,7 +19,7 @@ tasks:
   # dependencies.
   lint:
     script: 'cargo clippy -p timber-verify --all-targets --all-features -- -D warnings && cargo clippy -p timber-verify --target wasm32-unknown-unknown -- -D warnings && sh crates/timber-verify/check-dependencies.sh'
-    inputs: ['/crates/timber-verify/**/*', '/crates/timber-seams/**/*', '/crates/timber-fakes/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    inputs: ['/crates/timber-verify/**/*', 'project://^?group=sources', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   # Apart from `test`, since it runs wasm-bindgen, wasm-opt and bun:

@@ -36,6 +36,13 @@ names `timber push --left` there instead. A check job on a runner that
 keeps nothing runs `timber push --left` too, before the landing is
 decided, and pushes what its own run left.
 
+`timber push <folder>`, with an absolute path, pushes the files that a
+run of the merge queue hands over. The queue names each file by its task
+hash, and timber writes each one under that hash and the digest of its
+bytes. The command exits 0 only once the store gives every file back. A
+publish or a sync of a run that pushed its files this way takes only the
+bytes whose digest the run's signed pass names.
+
 Where the landing carries verdicts, `timber publish` reads the
 landing's outputs from those cache entries: before moon is asked, it
 renders the entry of each task the landing passed into the checkout it
