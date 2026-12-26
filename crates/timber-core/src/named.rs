@@ -9,8 +9,8 @@
 //! of each too, under the build identity and the file's digest
 //! (a-pass-names-the-digest-of-each-file-its-check-made). Where the landing
 //! commit names signed results, each names the build and the files of its
-//! check, as the result says them. Prune keeps what it names, and the first publish after the
-//! store moves carries it; both read it here and nowhere else. Both act on
+//! check, as the result says them, to a prune alone. Prune keeps what it names, and the first publish after the
+//! store moves carries what the verdicts name; both read it here and nowhere else. Both act on
 //! what a list leaves out, and a list as last fetched leaves out what
 //! landed since, so it is answered from the landing's source alone.
 
@@ -18,8 +18,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 use timber_seams::{
-    cache_name_at, utc, Branch, BuildId, Digest, LandedResults, Landing, Name, NewestLanding,
-    Outcome, Read, Revision, Seam, SeamError, SeamResult, Source, Store, BOUND, CACHE,
+    cache_name_at, utc, Branch, BuildId, Digest, LandedResults, Landing, NewestLanding, Outcome,
+    Read, Revision, Seam, SeamError, SeamResult, Source, Store, BOUND, CACHE,
 };
 
 use crate::results::{self, Said};
@@ -84,20 +84,25 @@ impl Named {
 /// The entry of `build`'s file at `digest` as the store lists it: what its
 /// name holds after `cache/`.
 pub(crate) fn entry_at(build: &BuildId, digest: &Digest) -> BuildId {
-    after_cache(&cache_name_at(build, digest))
-}
-
-/// What `name`, one of the cache, holds after `cache/`.
-pub(crate) fn after_cache(name: &Name) -> BuildId {
+    let name = cache_name_at(build, digest);
     BuildId::new(name.as_str().strip_prefix(CACHE).unwrap_or(name.as_str()))
 }
 
+/// Each branch's newest landing and what its verdicts name, as [`named_by`]
+/// reads them, for the carry after a move of the store. It passes over a
+/// landing that names signed results, or that comes after one that does:
+/// such a landing names nothing here, since its own publish copies what it
+/// names.
+pub fn named(landing: &dyn Landing) -> SeamResult<Named> {
+    named_by(landing, |_, _| Ok(Vec::new()))
+}
+
 /// Each branch's newest landing and what it names, as [`named_by`] reads
-/// them, the signed results that a landing names read from `store`, whoever
+/// them, for a prune, the signed results that a landing names read from `store`, whoever
 /// signed them. A result that `store` lacks or that does not say what its
 /// line does, and a newest landing that says nothing of its results where an
 /// earlier one does, is the whole answer.
-pub fn named(landing: &dyn Landing, store: &dyn Store) -> SeamResult<Named> {
+pub fn named_in(landing: &dyn Landing, store: &dyn Store) -> SeamResult<Named> {
     named_by(landing, |newest, said| match said {
         LandedResults::Named(results) => {
             let at = (&newest.branch, &newest.revision);
@@ -116,7 +121,7 @@ pub fn named(landing: &dyn Landing, store: &dyn Store) -> SeamResult<Named> {
 /// cut from one landing share it, keeping the build identity of each that
 /// passed; the first answer of either that is not one, or that was read as
 /// last fetched ([`from_the_source`]), is the whole answer.
-pub(crate) fn named_by(
+fn named_by(
     landing: &dyn Landing,
     mut of: impl FnMut(&NewestLanding, LandedResults) -> SeamResult<Vec<Said>>,
 ) -> SeamResult<Named> {

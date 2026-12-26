@@ -6,19 +6,18 @@
 //! system and made a file. A publish and a sync take one only where a signer
 //! that the policy names for the check made it
 //! (a-claim-counts-only-through-a-signer-the-policy-names), and it is then a
-//! verdict as any other. A prune, a push of a landed revision and the carry
-//! to another store ask whose it is of no one, as they ask of no verdict.
+//! verdict as any other. A prune and a push of a landed revision ask whose it
+//! is of no one, as they ask of no verdict.
 
 use std::collections::BTreeMap;
 
 use timber_seams::{
     cache_name, cache_name_at, result_name, Branch, BuildId, Check, Digest, Envelope, Held,
-    LandedResult, Landing, Outcome, RepositoryName, Revision, RootLeft, Seam, SeamError,
-    SeamResult, Seams, SignedResult, Source, Store, Verdict, Why,
+    LandedResult, Landing, Name, Outcome, Refusal, RepositoryName, Revision, RootLeft, Seam,
+    SeamError, SeamResult, Seams, SignedResult, Source, Store, Verdict, Why,
 };
 
 use crate::cache::Listed;
-use crate::moved::made;
 use crate::{Landed, BOUND};
 
 /// What a result says of the check that its line names: the check's build
@@ -405,6 +404,30 @@ fn of(
         .collect();
     left.reverse();
     Ok(left)
+}
+
+/// `bytes`, which have `digest`, put into the bound store and then `name`
+/// made at them from nothing; a name that is there already is left where it
+/// is (a-name-moves-only-from-the-digest-it-is-expected-at).
+fn made(seams: &Seams, name: &Name, digest: &Digest, bytes: &[u8]) -> SeamResult<()> {
+    let put = seams.store.put_bytes(bytes)?;
+    if put.digest != *digest {
+        return Err(SeamError::refused(
+            &Source::new(Seam::Store, BOUND),
+            Why::OtherBytes {
+                expected: digest.clone(),
+                answered: put.digest,
+            },
+            None,
+        ));
+    }
+    match seams.store.name(name, digest, None) {
+        Err(SeamError::Refused(Refusal {
+            why: Why::NameAt { at: Some(_) },
+            ..
+        })) => Ok(()),
+        answer => answer,
+    }
 }
 
 /// The file at `digest` that `build` made put into the bound store under its

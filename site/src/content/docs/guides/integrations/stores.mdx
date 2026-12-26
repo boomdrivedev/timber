@@ -336,7 +336,9 @@ verdict of a branch's newest landing names, on main or on a bolt, from
 the store that record names into the store it binds, before it builds
 anything. An entry the bound store holds already is not read again, and
 one the store left does not hold is named in the answer and carried
-nowhere. Keep the store left readable, with its credential at hand,
+nowhere. A landing whose commit names signed results is passed over: its
+own publish copies each result, with its files, from a root that the
+repository left. Keep the store left readable, with its credential at hand,
 until that publish has run: where it cannot be read, the publish ends
 with its answer, records no publish, and the next publish carries
 again. So does a publish whose landing's remote does not answer: a list

@@ -8,7 +8,7 @@
 //! (publish-refuses-a-revision-that-has-not-landed); then the keeping
 //! time, read from the policy at that revision, and nothing is removed
 //! while it is not known; then each branch's newest landing and the
-//! verdicts of each, read through [`named`], and the store asked nothing
+//! verdicts of each, read through [`named_in`], and the store asked nothing
 //! while they cannot be read from the landing's source; then the store's
 //! cache entries, each answered on its own: an entry the store could not read carried as
 //! answered and never removed, an entry whose build identity, alone or
@@ -39,7 +39,7 @@ use timber_seams::{
     Branch, BuildId, Keeping, NewestLanding, Revision, SeamError, SeamResult, Seams, UnknownKey,
 };
 
-use crate::{answer_json, named, AskedPolicy, History, Landed};
+use crate::{answer_json, named_in, AskedPolicy, History, Landed};
 
 /// The seconds of a day of the keeping time.
 const DAY: u64 = 86_400;
@@ -141,7 +141,7 @@ pub fn prune(seams: &Seams, history: &History, ask: &PruneAsk) -> SeamResult<Pru
     let keeping = asked.policy().cache_kept(landed.revision())?;
     let unknown_keys = asked.unknown_keys()?;
     let kept_for = u64::from(keeping.days) * DAY;
-    let named = named(seams.landing.as_ref(), seams.store.as_ref())?;
+    let named = named_in(seams.landing.as_ref(), seams.store.as_ref())?;
     let store = seams.store.as_ref();
     let entries = store
         .cache_entries()?

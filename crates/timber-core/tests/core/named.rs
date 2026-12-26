@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::json;
 
 use crate::world;
-use timber_core::{named, NamedLanding};
+use timber_core::{named_in, NamedLanding};
 use timber_fakes::{FakeLanding, FakeSigner, FakeStore, Fault, LandingOp, Times, NOW};
 use timber_seams::{
     utc, Branch, BuildId, Check, Claim, ClaimKind, Digest, LandedResults, Outcome, Revision, Seam,
@@ -64,7 +64,7 @@ fn named_takes_each_passing_verdict_of_each_branchs_newest_landing() {
     landing.verdict(&b1, verdict(&b1, "bbbb", Outcome::Pass));
     landing.verdict(&b1, verdict(&b1, "shared", Outcome::Pass));
 
-    let named = named(&landing, &FakeStore::new()).unwrap();
+    let named = named_in(&landing, &FakeStore::new()).unwrap();
 
     assert_eq!(
         named.landings,
@@ -116,7 +116,7 @@ fn named_takes_each_file_that_a_passing_verdict_names() {
         },
     );
 
-    let named = named(&landing, &FakeStore::new()).unwrap();
+    let named = named_in(&landing, &FakeStore::new()).unwrap();
 
     let at = |digest: &Digest| BuildId::new(format!("aaaa-{}", &digest.hex()[..32]));
     assert_eq!(named.builds(&at(&file)), std::slice::from_ref(&main));
@@ -144,7 +144,7 @@ fn a_named_results_files_are_the_entries_its_landing_names() {
     landing.results(&b1, LandedResults::Named(vec![]));
     landing.verdict(&b1, verdict(&b1, "recorded", Outcome::Pass));
 
-    let named = named(&landing, &store).unwrap();
+    let named = named_in(&landing, &store).unwrap();
 
     let of_dist = (BuildId::new("dist"), BTreeSet::from(files));
     let of_main: Vec<_> = named.landings.iter().map(|l| l.builds.clone()).collect();
@@ -168,7 +168,7 @@ fn named_takes_no_failing_verdict_and_no_older_landing() {
     landing.verdict(&newest, verdict(&newest, "failed", Outcome::Fail));
     landing.verdict(&newest, verdict(&newest, "passed", Outcome::Pass));
 
-    let named = named(&landing, &FakeStore::new()).unwrap();
+    let named = named_in(&landing, &FakeStore::new()).unwrap();
 
     assert_eq!(
         named.landings,
@@ -195,7 +195,7 @@ fn named_answers_the_first_verdicts_that_cannot_be_read() {
         Times::Once,
     );
 
-    let answer = named(&landing, &FakeStore::new());
+    let answer = named_in(&landing, &FakeStore::new());
 
     assert!(
         matches!(&answer, Err(SeamError::Unreadable(u))
@@ -219,7 +219,7 @@ fn named_answers_the_first_verdicts_that_cannot_be_read() {
         Times::Once,
     );
     assert!(matches!(
-        named(&unread, &FakeStore::new()),
+        named_in(&unread, &FakeStore::new()),
         Err(SeamError::Unreadable(_))
     ));
     assert_eq!(
@@ -237,11 +237,11 @@ fn named_answers_nothing_read_as_last_fetched() {
     let landing = FakeLanding::new();
     landing.land(&Branch::new("main"), &Revision::new("m1"));
     landing.land(&Branch::new("bolt/x"), &Revision::new("b1"));
-    named(&landing, &FakeStore::new()).unwrap();
+    named_in(&landing, &FakeStore::new()).unwrap();
     let refused = |what: &str, asked: &[LandingOp]| {
         let since = landing.calls().len();
         assert_eq!(
-            named(&landing, &FakeStore::new()),
+            named_in(&landing, &FakeStore::new()),
             Err(SeamError::unreadable(
                 &Source::new(Seam::Landing, "bound"),
                 format!(
