@@ -63,8 +63,8 @@ then, it passed.
 
 ## 8. The whole way
 
-- [ ] 8.1 Add `crates/timber-command/tests/end_to_end/signed_results.rs` with `a_pushed_folder_is_published_by_the_result_its_landing_names`: a run's archive and a result signed with a real key, in sluice's form with no `pushed`, are pushed by the program into a layout; the recorder lands a commit with the line; a fresh clone with no `refs/sluice/runs` and no moon on its `PATH` publishes the archive's bytes; and with the result's name taken out of the layout, another landing's publish exits 1 and prints `sluice check <commit> --check <check> --again`. Check: `moon run command:test-files -- --features tools --test end_to_end signed_results::` passes.
-- [ ] 8.2 In the live tests `registry_ecr` and `registry_ghcr` of `crates/timber-command/tests/end_to_end/live`, push a signed result, read it back by its hash and push it again. Check: `cargo clippy -p timber-command --all-targets --all-features -- -D warnings` passes; the live runs themselves are by hand, with a person's credential.
+- [x] 8.1 Add `crates/timber-command/tests/end_to_end/signed_results.rs` with `a_pushed_folder_is_published_by_the_result_its_landing_names`: a run's archive and a result signed with a real key, in sluice's form with no `pushed`, are pushed by the program into a layout; the recorder lands a commit with the line; a fresh clone with no `refs/sluice/runs` and no moon on its `PATH` publishes the archive's bytes; and with the result's name taken out of the layout, another landing's publish exits 1 and prints `sluice check <commit> --check <check> --again`. Check: `moon run command:test-files -- --features tools --test end_to_end signed_results::` passes.
+- [x] 8.2 In the live tests `registry_ecr` and `registry_ghcr` of `crates/timber-command/tests/end_to_end/live`, push a signed result, read it back by its hash and push it again. Check: `cargo clippy -p timber-command --all-targets --all-features -- -D warnings` passes; the live runs themselves are by hand, with a person's credential.
 
 ## Workflow follow-up
 

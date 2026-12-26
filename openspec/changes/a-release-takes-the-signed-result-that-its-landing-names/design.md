@@ -70,7 +70,8 @@ search for another result where the named one is gone.
    the policy's own key, `keep_days` in this tree.
 9. **Tried without the new sluice:** the tests make results from sluice's
    own example without `pushed`, bare and in a bundle. One test of the
-   binary tier goes the whole way with a real signature.
+   binary tier goes the whole way with a real signature, a bundle as a pool's
+   run has one, since timber counts no other signature of sluice's.
 
 ## Risks / Trade-offs
 
@@ -78,6 +79,12 @@ search for another result where the named one is gone.
   writes, naming the file.
 - [A lost result stops every component of its landing] → The refusal has the
   command. A link that left a verdict out would say less than the landing.
+- [A host's own SSH key signed the result] → The release is refused as signed
+  by no signer that the policy names: sluice signs in its own SSH namespace,
+  and `host-key-signer` counts a signature in timber's alone. Until a result
+  was named, such a landing's files were found by the build's identity. Each
+  check that makes an output has to run on a pool that signs as a workflow,
+  before its repository's sluice writes a line.
 - [A bolt's result stands only in a root left] → Prune refuses until that
   bolt publishes again. The prune change decides whether that stays.
 

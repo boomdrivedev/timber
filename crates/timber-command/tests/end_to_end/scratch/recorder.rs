@@ -381,6 +381,34 @@ impl Recorder {
     /// as sluice signs it and recorded nowhere: with no word of a push, as a
     /// run signed before its push is.
     pub fn sign(&self, signer: &str, combination: &str, system: &str, results: &[Ran]) -> Vec<u8> {
+        let payload = Recorder::statement(combination, system, results);
+        let (key, keyid) = self.key(signer);
+        let mut pae = format!("DSSEv1 {} {IN_TOTO} {} ", IN_TOTO.len(), payload.len()).into_bytes();
+        pae.extend_from_slice(&payload);
+        let signed = self.keys.join(format!("{signer}.pae"));
+        fs::write(&signed, &pae).unwrap();
+        let _ = fs::remove_file(signed.with_extension("pae.sig"));
+        let out = Command::new(ssh_keygen())
+            .args(["-q", "-Y", "sign", "-n", "sluice-run", "-f"])
+            .arg(&key)
+            .arg(&signed)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        let sig = fs::read(signed.with_extension("pae.sig")).unwrap();
+        serde_json::to_vec(&Envelope {
+            payload: STANDARD.encode(&payload),
+            payload_type: IN_TOTO.into(),
+            signatures: vec![Signature {
+                keyid,
+                sig: STANDARD.encode(sig),
+            }],
+        })
+        .unwrap()
+    }
+
+    /// The statement that [`Recorder::sign`] signs.
+    pub fn statement(combination: &str, system: &str, results: &[Ran]) -> Vec<u8> {
         let statement = Statement {
             statement: "https://in-toto.io/Statement/v1",
             subject: results
@@ -412,30 +440,7 @@ impl Recorder {
                 at: "2026-10-19T12:00:00Z",
             },
         };
-        let payload = serde_json::to_vec(&statement).unwrap();
-        let (key, keyid) = self.key(signer);
-        let mut pae = format!("DSSEv1 {} {IN_TOTO} {} ", IN_TOTO.len(), payload.len()).into_bytes();
-        pae.extend_from_slice(&payload);
-        let signed = self.keys.join(format!("{signer}.pae"));
-        fs::write(&signed, &pae).unwrap();
-        let _ = fs::remove_file(signed.with_extension("pae.sig"));
-        let out = Command::new(ssh_keygen())
-            .args(["-q", "-Y", "sign", "-n", "sluice-run", "-f"])
-            .arg(&key)
-            .arg(&signed)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "{out:?}");
-        let sig = fs::read(signed.with_extension("pae.sig")).unwrap();
-        serde_json::to_vec(&Envelope {
-            payload: STANDARD.encode(&payload),
-            payload_type: IN_TOTO.into(),
-            signatures: vec![Signature {
-                keyid,
-                sig: STANDARD.encode(sig),
-            }],
-        })
-        .unwrap()
+        serde_json::to_vec(&statement).unwrap()
     }
 
     /// `bytes` added at `path` to `refs/sluice/runs/<signer>` on the
