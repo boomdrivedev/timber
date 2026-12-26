@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 572,
+  "branch": "bolt/timbers-core-names-no-github-in-its-workflow",
+  "head": "e84bbaa64564011ddb4892c0f165e6b35570ffd2",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-26T02:07:06Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 5,
+  "state": "landed",
+  "tested": {
+    "combination": "21527390e94a5431d79bda6feb08a707c00c2086",
+    "on": "cb720c64ff3229bf98f0180ec32e6e1f7d188e1f",
+    "submissions": [
+      572
+    ]
+  },
+  "result": "passed",
+  "landed_as": "99f07dcfaad3beba848b8323fa4594ecb3d9e216",
+  "under_test_ms": 1788000,
+  "runs_with_no_outcome": 3,
+  "span": "00-7cb2992afd85ba8ba6b5832c0bf9c8d8-7f41a6cb990d476d-01"
+}

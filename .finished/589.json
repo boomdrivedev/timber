@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 589,
+  "branch": "bolt/timbers-core-names-no-github-in-its-workflow",
+  "head": "954db16568737144eb8f3603df9ee54a1de417b2",
+  "from": {
+    "agent": "change/timbers-core-names-no-github-in-its-refusals",
+    "worktree": "change/timbers-core-names-no-github-in-its-refusals",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--timbers-core-names-no-github-in-its-refusals",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-26T17:52:16Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "0567bf28c09010f940383276ca815f59af93f8f6",
+    "on": "470d5a23970690ffe051ed8bd69559abc7d2c6cb",
+    "submissions": [
+      589
+    ]
+  },
+  "result": "passed",
+  "landed_as": "0c54c73566ad1e2f5803b0d8ea92dfab74ad2abe",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 1294000,
+  "span": "00-be193466b195855ac774f703556c16c5-050f1f3f4acc42e6-01"
+}

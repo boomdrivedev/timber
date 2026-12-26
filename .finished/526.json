@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 526,
+  "branch": "bolt/timbers-core-names-no-github-in-its-workflow",
+  "head": "9567679261debbe3eb99deff186c42443497250c",
+  "from": {
+    "agent": "change/timbers-workflow-file-comes-from-its-github-profile",
+    "worktree": "change/timbers-workflow-file-comes-from-its-github-profile",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--timbers-workflow-file-comes-from-its-github-profile",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-25T12:53:25Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "b8d1b4e1e408c2a5e4b0066ba2a869a7eb7cc930",
+    "on": "84d49ec5f46fc1a94f3e79a04b171ed58d51ebd1",
+    "submissions": [
+      526
+    ]
+  },
+  "result": "passed",
+  "landed_as": "7ec9c0aa8c5936175e170b84b4c34c07f7fd0357",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 1219000,
+  "span": "00-26e34969c9797475878396b4b143cc15-5066735a84a6eac4-01"
+}
