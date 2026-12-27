@@ -79,6 +79,26 @@ verdict of the build SHALL be carried, counted or not.
 - **WHEN** `studio`, listed for `cli:dist`, signed the replay
 - **THEN** the provenance carries `mini`'s pass byte for byte
 
+### Requirement: Only a pass of the output's own task chooses its files
+
+A publish SHALL take an output's build identity and the digests of its files
+only from passes of the task that makes it, whatever other check passed on that
+build and whichever is recorded first
+(`a-pass-names-the-digest-of-each-file-its-check-made`). Where two tasks'
+passes give one build other files, it SHALL be refused. A sync, which is told
+of no output, SHALL take no files of a build that counted passes of two checks
+name.
+
+#### Scenario: Another check's pass on the same build
+
+- **WHEN** `mini`, listed for `cli:test` alone, passed it on the archive's build and names a file, and `studio`, listed for `cli:dist`, names another
+- **THEN** the publish takes the file that `studio`'s pass names, whichever is recorded first
+
+#### Scenario: A sync of a build that two checks name
+
+- **WHEN** a sync finds counted passes of `cli:test` and `cli:dist` on one build, and they name files
+- **THEN** that entry is refused naming both checks, and every other entry is rendered
+
 ## MODIFIED Requirements
 
 ### Requirement: The landing's verdicts are carried as made

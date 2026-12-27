@@ -132,7 +132,13 @@ pub enum WhyWanting {
     /// the policy lists for a provenance, so nothing says that the build is
     /// this artifact's
     /// (a-claim-counts-only-through-a-signer-the-policy-names).
-    Unvouched { signers: Vec<SignerId> },
+    Unvouched {
+        signers: Vec<SignerId>,
+        /// The revision whose policy judged the landing, where it is another
+        /// and lists signers for a provenance, one of whom must have made it
+        /// too.
+        judging: Option<Revision>,
+    },
     /// No claim came nearer, and the policy at `revision`, the landed head,
     /// lists no entry of `signer`, whom the requirement names, so no claim
     /// it made counts for a new move
@@ -307,11 +313,14 @@ pub fn wanting_words(wanting: &RequiredClaim, why: &WhyWanting) -> String {
         }
         WhyWanting::Soaking { ran: None } => "no report started it".to_string(),
         WhyWanting::Uncounted(uncounted) => uncounted.to_string(),
-        WhyWanting::Unvouched { signers } => {
+        WhyWanting::Unvouched { signers, judging } => {
             let signers: Vec<&str> = signers.iter().map(SignerId::as_str).collect();
+            let too = judging.as_ref().map_or_else(String::new, |judging| {
+                format!(", and that the policy at {judging} lists by the same key or workflow")
+            });
             format!(
                 "the provenance that carries it is not this artifact's by a signer the policy \
-                 lists for a provenance: {}",
+                 lists for a provenance{too}: {}",
                 signers.join(", ")
             )
         }
@@ -859,6 +868,9 @@ pub struct Judging {
     /// The signers the policy at the landed head lists for a provenance, once
     /// a verdict asked for them ([`Judging::publishers`]).
     at_head_publishers: OnceLock<Vec<NamedSigner>>,
+    /// Those that the policy at the judging revision lists for one
+    /// ([`Judging::publishers_judging`]).
+    judging_publishers: OnceLock<Vec<NamedSigner>>,
     /// Each key that timber does not know and that the policy was read
     /// without, at the judging revision or at the one a move names, where
     /// it is below the landed head
@@ -1135,6 +1147,7 @@ impl Judging {
             counted,
             entries,
             at_head_publishers: OnceLock::new(),
+            judging_publishers: OnceLock::new(),
             unknown_keys,
             at,
             acted,
@@ -1729,6 +1742,7 @@ impl Judging {
                         bound,
                         entries: &self.entries,
                         at_head: self.publishers(checking.policy)?,
+                        judging: self.publishers_judging(checking.policy, asking.read_at)?,
                         on,
                         revision: &self.revision,
                         envelope,
@@ -1825,12 +1839,33 @@ impl Judging {
         if passes.iter().any(|(_, vouched)| !vouched) {
             let listed = self.publishers(checking.policy)?.iter();
             let signers = listed.map(|entry| entry.id.clone()).collect();
-            return Ok(Err(WhyWanting::Unvouched { signers }));
+            let judging = self.publishers_judging(checking.policy, asking.read_at)?;
+            let judging = (!judging.is_empty()).then(|| asking.read_at.clone());
+            return Ok(Err(WhyWanting::Unvouched { signers, judging }));
         }
         Ok(Err(match self.entries.unlisted(names) {
             Some((signer, revision)) => WhyWanting::Unlisted { signer, revision },
             None => WhyWanting::Missing,
         }))
+    }
+
+    /// The signers that `policy` lists for a provenance at `read_at`, the
+    /// revision that a requirement was read at, where it is the judging
+    /// revision and not the head, asked once; none otherwise
+    /// ([`SignerEntries::publishers_judging`]).
+    fn publishers_judging(
+        &self,
+        policy: &dyn Policy,
+        read_at: &Revision,
+    ) -> SeamResult<&[NamedSigner]> {
+        if *read_at == self.policy_at {
+            return Ok(&[]);
+        }
+        if self.judging_publishers.get().is_none() {
+            let listed = self.entries.publishers_judging(policy, read_at)?;
+            let _ = self.judging_publishers.set(listed);
+        }
+        Ok(self.judging_publishers.get().map_or(&[], Vec::as_slice))
     }
 
     /// The signers that `policy` lists at the landed head for a provenance,
@@ -1916,7 +1951,8 @@ impl Judging {
             let Some(claim) = Claim::from_envelope(envelope) else {
                 continue;
             };
-            if claim.kind != ClaimKind::Provenance || claim.revision != self.revision {
+            let of_it = claim.subject == *artifact && claim.revision == self.revision;
+            if claim.kind != ClaimKind::Provenance || !of_it {
                 continue;
             }
             let mut entries: Vec<NamedSigner> = Vec::new();

@@ -32,9 +32,14 @@ by which a policy would list the maker of a good signature on it, or none
 where the profile gives no such text. The answer SHALL count for nothing: it
 is given to a person in a refusal alone.
 
-#### Scenario: A profile that gives none
+#### Scenario: A pool's workflow
 
-- **WHEN** the listing is asked of the workflow identity's profile
+- **WHEN** the listing is asked of the workflow identity's profile for a record that a workflow on a branch signed
+- **THEN** it is the workflow's identity, as a policy's `workflow` line lists it
+
+#### Scenario: A signature that is not good
+
+- **WHEN** the record's payload was changed after it was signed
 - **THEN** the answer is none
 
 ### Requirement: A signer may give the fingerprint of a listing

@@ -14,6 +14,7 @@ use timber_seams::{
 };
 
 use crate::entries::{Names, SignerEntries};
+use crate::profiles::signer::workflow::means_workflow;
 use crate::provenance::Carried;
 use crate::reports::Reported;
 use crate::run::Run;
@@ -199,11 +200,13 @@ impl Carrier {
     /// `claim`, the provenance that `envelope` holds, found on `on`: it counts
     /// where it is about `on`, names `revision` where one is given, and one of
     /// `publishers`, the signers that the policy lists for a provenance, made
-    /// it. A policy that lists none has nobody to ask, and holds it to the
-    /// first two alone.
+    /// it, and one of `judging` too, those that the policy which judged the
+    /// landing lists, where it is another policy: one signer by both, as a
+    /// result counts ([`tell_carried`]). A policy that lists none has nobody
+    /// to ask, and holds it to the rest alone.
     pub fn told(
         bound: &[Box<dyn Signer>],
-        publishers: &[NamedSigner],
+        (publishers, judging): (&[NamedSigner], &[NamedSigner]),
         (on, revision): (&Digest, Option<&Revision>),
         (envelope, claim): (&Envelope, &Claim),
     ) -> SeamResult<Carrier> {
@@ -214,11 +217,17 @@ impl Carrier {
             counts: of_it,
             expired: None,
         };
-        if of_it && !publishers.is_empty() {
-            let told = tell(bound, publishers, on, envelope, Some(ClaimKind::Provenance))?;
-            carrier.counts = told.counts;
-            carrier.expired = told.made_by.filter(|_| told.counts && told.expired);
-        }
+        let by = |signers: &[NamedSigner]| {
+            tell(bound, signers, on, envelope, Some(ClaimKind::Provenance))
+        };
+        let told = match (publishers, judging) {
+            _ if !of_it => return Ok(carrier),
+            ([], []) => return Ok(carrier),
+            (one, []) | ([], one) => Some(by(one)?).filter(|told| told.counts),
+            (at_head, judging) => by_both(at_head, judging, by)?,
+        };
+        carrier.counts = told.is_some();
+        carrier.expired = told.filter(|t| t.expired).and_then(|t| t.made_by);
         Ok(carrier)
     }
 
@@ -237,6 +246,9 @@ pub struct Vouching<'a> {
     pub entries: &'a SignerEntries,
     /// The signers that the policy at the landed head lists for a provenance.
     pub at_head: &'a [NamedSigner],
+    /// Those that the policy which judged the landing lists for one, where it
+    /// is another policy ([`SignerEntries::publishers_judging`]).
+    pub judging: &'a [NamedSigner],
     /// What the provenance was found on.
     pub on: &'a Digest,
     pub revision: &'a Revision,
@@ -264,7 +276,12 @@ impl Vouching<'_> {
                 Some((_, carrier)) => carrier.clone(),
                 None => {
                     let of = (self.on, Some(self.revision));
-                    let carrier = Carrier::told(self.bound, &by, of, (self.envelope, self.claim))?;
+                    let carrier = Carrier::told(
+                        self.bound,
+                        (&by, self.judging),
+                        of,
+                        (self.envelope, self.claim),
+                    )?;
                     told.push((by, carrier.clone()));
                     carrier
                 }
@@ -315,6 +332,26 @@ pub fn tell_carried(
     let Some(judging) = entries.judging(names).filter(|_| told.counts) else {
         return Ok(told);
     };
+    Ok(match by_both(&listed, judging, by)? {
+        Some(counted) => Told {
+            checked: told.checked,
+            ..counted
+        },
+        None => Told {
+            counts: false,
+            ..told
+        },
+    })
+}
+
+/// What `by` tells of a claim that one signer counts by both of two policies'
+/// entries, `listed` and `judging`: told as expired where either tells it so,
+/// one that has not before one that has; none where no signer does.
+fn by_both(
+    listed: &[NamedSigner],
+    judging: &[NamedSigner],
+    by: impl Fn(&[NamedSigner]) -> SeamResult<Told>,
+) -> SeamResult<Option<Told>> {
     // One key may be listed under two names: each name that both policies
     // list is asked by itself, so its entry in both is what counts it.
     let mut both: Option<Told> = None;
@@ -328,24 +365,18 @@ pub fn tell_carried(
         );
         if at_head.counts && judged.counts {
             let expired = at_head.expired || judged.expired;
-            let counted = Told {
-                expired,
-                checked: told.checked.clone(),
-                ..at_head
-            };
+            let counted = Told { expired, ..at_head };
             if !expired {
-                return Ok(counted);
+                return Ok(Some(counted));
             }
             both.get_or_insert(counted);
         }
     }
-    Ok(both.unwrap_or(Told {
-        counts: false,
-        ..told
-    }))
+    Ok(both)
 }
 
-/// What [`tell`] tells, with what the signer seam told of the envelope's
+/// What [`tell`] tells, a claim counting only on the digest that its signed
+/// statement names, with what the signer seam told of the envelope's
 /// signature, none where no signer says it made it: the run of a CI job it
 /// was made in, none where it tells none
 /// (a-channel-move-is-signed-by-whoever-makes-it), and the member it was
@@ -359,10 +390,13 @@ pub fn tell_run(
     kind: Option<ClaimKind>,
 ) -> SeamResult<(Told, Option<Made>)> {
     let made = made_by(bound, signers, envelope, SignedAs::Claim)?;
+    let claim = Claim::from_envelope(envelope);
+    // What is signed names what it is about: where it hangs says nothing.
+    let of_it = claim.as_ref().is_some_and(|claim| claim.subject == *on);
     // What a report reports of `on`, none where its body is no report's of
     // it; a maker that names installations counts for no such body.
     let reported = match kind {
-        Some(ClaimKind::Report) => Claim::from_envelope(envelope)
+        Some(ClaimKind::Report) => claim
             .as_ref()
             .and_then(Reported::of)
             .filter(|r| r.index == *on),
@@ -371,7 +405,8 @@ pub fn tell_run(
     // A verdict is told here for no check, and none that a signer's `checks`
     // name.
     let never = [ClaimKind::Acceptance, ClaimKind::Verdict];
-    let counts = kind.is_some_and(|kind| !never.contains(&kind))
+    let counts = of_it
+        && kind.is_some_and(|kind| !never.contains(&kind))
         && made.as_ref().is_some_and(|m| {
             signers.iter().any(|s| {
                 s.id == m.signer
@@ -537,11 +572,11 @@ pub struct Uncounted {
     pub revision: Revision,
     pub because: Because,
     /// The fingerprint of the key that made it, where a profile gives one, for
-    /// a person to compare with the computer's.
+    /// a person to compare with the computer's; or the workflow that made it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub made_with: Option<String>,
     /// The fingerprint of the key that the policy lists under the signer's
-    /// name, where it is another.
+    /// name, where it is another, or the workflow that it lists.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub listed_with: Option<String>,
     /// Each line to write, in order; none where no line would let it count,
@@ -586,6 +621,8 @@ impl fmt::Display for Uncounted {
     /// one table together, with when they count.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let (signer, check, revision) = (&self.signer, &self.check, &self.revision);
+        let workflow = self.made_with.as_deref().filter(|by| means_workflow(by));
+        let what = workflow.map_or("key", |_| "workflow");
         write!(
             f,
             "a result recorded under the name {signer} does not count: "
@@ -600,8 +637,8 @@ impl fmt::Display for Uncounted {
                 let made = self.made_with.as_deref().unwrap_or("another");
                 write!(
                     f,
-                    "the key {made} made it, and this is NOT the key listed for {signer} in the \
-                     policy at {revision}"
+                    "the {what} {made} made it, and this is NOT the {what} listed for {signer} in \
+                     the policy at {revision}"
                 )?;
                 if let Some(listed) = &self.listed_with {
                     write!(f, ", {listed}")?;
@@ -621,8 +658,12 @@ impl fmt::Display for Uncounted {
                 write!(f, "the policy at {revision} lists no signer that made it")?;
             }
             Because::Key => {
-                write!(f, "the policy at {revision} lists no key that made it. ")?;
+                write!(f, "the policy at {revision} lists no {what} that made it. ")?;
                 match &self.made_with {
+                    Some(made) if workflow.is_some() => write!(
+                        f,
+                        "It was made by {made}: read that workflow and who may change it first"
+                    )?,
                     Some(made) => write!(
                         f,
                         "It was made with {made}: compare it on that computer first"
@@ -773,7 +814,13 @@ pub fn uncounted(
                 };
                 return Some(why(because, Vec::new()));
             };
-            let fingerprint = |of: &str| bound.iter().find_map(|s| s.fingerprint_of(of));
+            let fingerprint = |of: &str| {
+                let workflow = || means_workflow(of).then(|| of.to_string());
+                bound
+                    .iter()
+                    .find_map(|s| s.fingerprint_of(of))
+                    .or_else(workflow)
+            };
             let made_with = fingerprint(&made);
             if let Some(entry) = signers.iter().find(|entry| entry.id == *signer) {
                 return Some(Uncounted {
@@ -785,8 +832,13 @@ pub fn uncounted(
             if !result.is_said() {
                 return Some(why(Because::Statement, Vec::new()));
             }
+            let form = if means_workflow(&made) {
+                "workflow"
+            } else {
+                "ssh"
+            };
             let lines = [
-                format!("ssh = {}", text(&made)),
+                format!("{form} = {}", text(&made)),
                 format!("kinds = {}", list([ClaimKind::Verdict.name()])),
                 format!("checks = {}", list([check.as_str()])),
             ];

@@ -17,7 +17,7 @@ use std::cell::OnceCell;
 use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
-    no_cache_entries, Branch, BuildId, CacheEntry, ClaimKind, Contents, Digest, Ecosystem,
+    no_cache_entries, Branch, BuildId, CacheEntry, Check, ClaimKind, Contents, Digest, Ecosystem,
     NamedSigner, Outcome, Output, Policy, Refusal, Revision, Seam, SeamError, SeamResult, Seams,
     Source, UnknownKey, Verdict, Why,
 };
@@ -195,16 +195,16 @@ impl<'a> Listed<'a> {
         Ok(None)
     }
 
-    /// Why each pass of `build` among `verdicts` that names files does not
-    /// count, for a refusal over an entry that is not found; none where the
+    /// Why each pass of `check` on `build` among `verdicts` that names files
+    /// does not count, for a refusal over an entry that is not found; none where the
     /// policy does not answer, which is an answer of its own.
     pub(crate) fn uncounted(
         &self,
         seams: &Seams,
-        build: &BuildId,
+        (build, check): (&BuildId, &Check),
         verdicts: &[Verdict],
     ) -> Vec<Uncounted> {
-        let naming = verdicts.iter().filter(|v| names_files(v, build));
+        let naming = verdicts.iter().filter(|v| names_files(v, build, check));
         self.why_not(seams, naming, None)
     }
 
@@ -229,14 +229,62 @@ impl<'a> Listed<'a> {
     }
 }
 
-/// Whether `verdict` is a pass of `build` that names the files its run
-/// pushed.
-fn names_files(verdict: &Verdict, build: &BuildId) -> bool {
-    verdict.outcome == Outcome::Pass && verdict.build == *build && !verdict.files.is_empty()
+/// Whether `verdict` is a pass of `check` on `build` that names the files its
+/// run pushed.
+fn names_files(verdict: &Verdict, build: &BuildId, check: &Check) -> bool {
+    verdict.outcome == Outcome::Pass
+        && (&verdict.build, &verdict.check) == (build, check)
+        && !verdict.files.is_empty()
 }
 
-/// The digest that the cache entry of `build` is at, for a reader of a
-/// landing's `verdicts`. Where a pass of the build that counts by `listed`
+/// The check whose passes choose the files of `build` for a sync, which is
+/// told of no output: the one check that passes of the build are of. Where
+/// they are of more and one names files, it is the one that a pass which
+/// counts by `listed` is of, and refused where two checks' passes count, since
+/// a build is one task's and nothing says whose. None where no pass is of it.
+fn check_of<'v>(
+    seams: &Seams,
+    listed: &Listed<'_>,
+    build: &BuildId,
+    verdicts: &'v [Verdict],
+) -> SeamResult<Option<&'v Check>> {
+    let passes: Vec<&Verdict> = verdicts
+        .iter()
+        .filter(|v| v.outcome == Outcome::Pass && v.build == *build)
+        .collect();
+    let first = passes.first().map(|v| &v.check);
+    let one = passes.iter().all(|v| Some(&v.check) == first);
+    if one || passes.iter().all(|v| v.files.is_empty()) {
+        return Ok(first);
+    }
+    let mut counted: Option<&Check> = None;
+    for pass in passes {
+        if counted == Some(&pass.check) || !listed.counts(seams, pass)? {
+            continue;
+        }
+        if let Some(other) = counted {
+            return Err(two_tasks(build, other, &pass.check));
+        }
+        counted = Some(&pass.check);
+    }
+    Ok(counted.or(first))
+}
+
+/// The refusal of the files of `build`, which passes of two checks name.
+pub(crate) fn two_tasks(build: &BuildId, one: &Check, other: &Check) -> SeamError {
+    SeamError::refused(
+        &Source::new(Seam::Landing, BOUND),
+        Why::Said,
+        Some(format!(
+            "{one} and {other} both passed on the build {build}, which is one task's, so nothing \
+             says whose files are its own"
+        )),
+    )
+}
+
+/// The digest that the cache entry of `build`, which `check` made, is at, for
+/// a reader of a landing's `verdicts`. A pass of another check says nothing of
+/// it. Where a pass of `check` on the build that counts by `listed`
 /// names the files that its run pushed, it is the first of those digests
 /// that a name of the build's entry is at, and an entry at any other bytes
 /// is none of them (a-pass-names-the-digest-of-each-file-its-check-made);
@@ -245,13 +293,13 @@ fn names_files(verdict: &Verdict, build: &BuildId) -> bool {
 pub(crate) fn find(
     seams: &Seams,
     listed: &Listed<'_>,
-    build: &BuildId,
+    (build, check): (&BuildId, &Check),
     verdicts: &[Verdict],
 ) -> SeamResult<Digest> {
     let store = &seams.store;
     let mut named: Vec<&Digest> = Vec::new();
     for verdict in verdicts {
-        if names_files(verdict, build) && listed.counts(seams, verdict)? {
+        if names_files(verdict, build, check) && listed.counts(seams, verdict)? {
             named.extend(&verdict.files);
         }
     }
@@ -354,7 +402,11 @@ pub fn sync(seams: &Seams, history: &History, ask: &SyncAsk) -> SeamResult<Synce
     let entries = builds
         .into_iter()
         .map(|build| {
-            let answer = find(seams, &listed, &build, &verdicts).and_then(|digest| {
+            let found = check_of(seams, &listed, &build, &verdicts).and_then(|check| {
+                let check = check.expect("a pass names the build");
+                find(seams, &listed, (&build, check), &verdicts)
+            });
+            let answer = found.and_then(|digest| {
                 fill(
                     seams,
                     CacheEntry {

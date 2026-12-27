@@ -995,7 +995,7 @@ pub fn judge(
                 };
                 let carrier = Carrier::told(
                     &seams.signers,
-                    publishers,
+                    (publishers, &[]),
                     (on, located.revision.as_ref()),
                     (envelope, claim),
                 )?;

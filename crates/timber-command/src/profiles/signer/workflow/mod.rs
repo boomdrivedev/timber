@@ -545,6 +545,12 @@ impl Signer for Workflow {
         half::Workflow::under(self.instance.root.clone()).verify(attestation, signers, signed_as)
     }
 
+    /// The workflow whose good signature the envelope holds, by
+    /// timber-verify's half, reaching no service.
+    fn listing_of(&self, attestation: &Envelope, signed_as: SignedAs) -> Option<String> {
+        half::Workflow::under(self.instance.root.clone()).listing_of(attestation, signed_as)
+    }
+
     /// Whether `listing` is a workflow identity's, as timber-verify's half
     /// reads it, reaching no service
     /// (`a-listed-signer-that-cannot-be-read-is-unreadable`).

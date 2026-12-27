@@ -135,6 +135,25 @@ impl SignerEntries {
         Ok(publishers(&self.signers_at_head(policy)?))
     }
 
+    /// The signers for a provenance that `policy` lists at `read_at`, the
+    /// revision whose policy judged the landing, by whom a provenance vouches
+    /// too; none where the head is that revision, or the policy is absent
+    /// there (the-policy-is-read-from-a-landed-revision).
+    pub fn publishers_judging(
+        &self,
+        policy: &dyn Policy,
+        read_at: &Revision,
+    ) -> SeamResult<Vec<NamedSigner>> {
+        if *read_at == self.head {
+            return Ok(Vec::new());
+        }
+        match policy.older().signers(read_at) {
+            Ok(signers) => Ok(publishers(&signers)),
+            Err(SeamError::Absent(_)) => Ok(Vec::new()),
+            Err(not) => Err(not),
+        }
+    }
+
     /// The signers by which the provenance `carrier`, which carries `result`,
     /// is told: `at_head` those of the head, or, where a move counted either
     /// of the two, those that the policy lists at the revision that the newest

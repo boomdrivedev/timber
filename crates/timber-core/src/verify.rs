@@ -185,7 +185,7 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> SeamResult<V
         ));
     };
     let mut claims = Vec::new();
-    let mut publishers: Option<Vec<NamedSigner>> = None;
+    let mut publishers: Option<(Vec<NamedSigner>, Vec<NamedSigner>)> = None;
     let subjects =
         std::iter::once(index.clone()).chain(meta.artifacts().iter().map(|a| a.digest.clone()));
     for subject in subjects {
@@ -206,12 +206,16 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> SeamResult<V
                 continue;
             };
             if publishers.is_none() {
-                publishers = Some(entries.publishers_at_head(seams.policy.as_ref())?);
+                let policy = seams.policy.as_ref();
+                let at_head = entries.publishers_at_head(policy)?;
+                publishers = Some((at_head, entries.publishers_judging(policy, &policy_at)?));
             }
+            let (at_head, judging) = publishers.as_ref().expect("read above");
             let vouching = Vouching {
                 bound: &seams.signers,
                 entries: &entries,
-                at_head: publishers.as_deref().unwrap_or_default(),
+                at_head,
+                judging,
                 on: &subject,
                 revision: &revision,
                 envelope: &envelope,

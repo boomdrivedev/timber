@@ -248,6 +248,28 @@ impl Signer for Workflow {
         Err(refused(said.join("; ")))
     }
 
+    /// The identity of the workflow whose good signature the envelope holds,
+    /// as a policy's `workflow` line lists it; none where the signature is
+    /// not good, and for a run on no branch, such as a pull request's, whose
+    /// workflow no policy should name.
+    fn listing_of(&self, attestation: &Envelope, signed_as: SignedAs) -> Option<String> {
+        let identity = named_identity(attestation)?;
+        let (_, reference) = identity.split_once('@')?;
+        if !means_workflow(&identity) || !reference.starts_with("refs/heads/") {
+            return None;
+        }
+        let listed = [NamedSigner {
+            id: SignerId::new("its maker"),
+            verified_by: identity.clone(),
+            kinds: Vec::new(),
+            checks: Vec::new(),
+            root: None,
+            installations: None,
+        }];
+        let good = self.verify(attestation, &listed, signed_as).is_ok();
+        good.then_some(identity)
+    }
+
     /// Whether `listing` is a workflow identity's: its verifier begins
     /// `https://github.com/` and holds `/.github/workflows/`, whether or
     /// not it parses, so verify answers a broken one unreadable naming its

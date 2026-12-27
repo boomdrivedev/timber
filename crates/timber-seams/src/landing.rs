@@ -12,7 +12,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Branch, BuildId, Check, Digest, Envelope, Outcome, Read, Revision, SeamResult, SignerId, Source,
+    Branch, BuildId, Check, Digest, Envelope, Outcome, Read, Revision, SeamError, SeamResult,
+    SignerId, Source,
 };
 
 /// A verdict as the landing recorded it: its check, the build identity
@@ -168,6 +169,14 @@ pub trait Landing {
     /// result recorded here never enters what a publish signs
     /// (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
     fn checks_at(&self, revision: &Revision) -> SeamResult<Verdicts>;
+
+    /// Each signed record that this landing could not read, once, since it
+    /// was bound: unreadable naming the record and why. Such a record counts
+    /// for nothing and stops no answer of the two reads above, which answer
+    /// every record that they could read, and a command says each to a person.
+    fn passed_over(&self) -> Vec<SeamError> {
+        Vec::new()
+    }
 
     /// `checks` asked for at `revision`, a revision of `branch`, in one ask:
     /// where each stands, once each and in the order asked, answered

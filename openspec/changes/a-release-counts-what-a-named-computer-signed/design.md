@@ -148,7 +148,9 @@ It counts for the landings after the one that writes it.
 The key's public half is in the SSH signature. The signer seam gains
 `listing_of(envelope, SignedAs)`, which answers the listing that would name
 the key of a signature that is good in that name, and `fingerprint_of(listing)`,
-both none by default. The host key's profile alone answers them. A signature
+both none by default. The host key's profile answers both. The workflow
+identity's gives the identity of a run on a branch as its listing, and the words
+say to read that workflow first. A signature
 that does not verify gives no line, so a forged record never proposes a key.
 
 The names and checks come from a ref and a record, so they are written as
@@ -226,7 +228,35 @@ policy lists no signer of results, or there is none, the first pass is taken.
 Not taken: publishing by an uncounted pass and leaving the refusal to the
 move. The version's name would then be spent on a build that no channel takes.
 
-### 9. No claim is proposed to Boom
+A pass of another check on that build chooses nothing. `find` takes the files
+of the output's own task alone. A build is one task's, so where two outputs'
+tasks give one build other files, the publish refuses.
+
+A pass that counts and names no file leaves the build's own name to say where
+the bytes are, as before. No record that sluice has signed for a repository of
+the family names a file as of 2026-12-26, so a refusal there would stop each
+release. It can be added once sluice's records name them.
+
+### 9. A provenance vouches, and every claim counts, by what is signed
+
+- A provenance vouches for its results by one signer that the head and the
+  judging policy both list for a provenance (`Carrier::told`, `by_both`), as a
+  result counts by both. A provenance that is itself required is told by the
+  head's entry, as `each-check-of-a-move-works-out-the-acceptance` says.
+- `tell_run` counts a claim only on the digest that its statement names, so
+  every check of an attached claim asks it.
+- A follower with no copy of the repository has no judging revision to read,
+  and judges by the policy that it is given.
+
+### 10. A record that cannot be read stops nothing
+
+The landing passes over it and keeps it (`Landing::passed_over`), and `main`
+prints each on standard error after the command's answer. A release is refused
+only where a result that counts is missing. Not taken: carrying them in each
+answer, which would change every answer's form for a line that no reader acts
+on.
+
+### 11. No claim is proposed to Boom
 
 `a-claim-counts-only-through-a-signer-the-policy-names` holds the rule, and
 the signing names are how one profile keeps it, so they stay in the specs.
@@ -240,6 +270,10 @@ the signing names are how one profile keeps it, so they stay in the specs.
   guide says so.
 - [A policy that lists a signer of results, and none for an output's own task,
   publishes no more] → the refusal names the task and gives the line to write.
+  A repository that lacks one needs two landings: the one that lists the
+  signer, and the next, which is released.
+- [A landing that gives the publisher another key or workflow has a version that
+  no channel takes] → list the new one as a signer of its own first.
 - [A changed seam signature touches every test signer] → the compiler names
   each one, and one task changes them all with no change of behaviour.
 - [Tests that sign a verdict in timber's name now fail] → they are wrong

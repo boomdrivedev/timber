@@ -73,7 +73,7 @@ use timber_seams::{
     Source, Takes, UnknownKey, Verdict, Version, Why,
 };
 
-use crate::cache::{fill, find, Listed};
+use crate::cache::{fill, find, two_tasks, Listed};
 use crate::carry::{self, Rooted};
 use crate::cause::{combine, last_version, Takers, Unsaid, Visibility};
 use crate::check;
@@ -594,11 +594,15 @@ struct Run<'a> {
     policy: &'a dyn Policy,
     verdicts: Option<SeamResult<Vec<Verdict>>>,
     listed: Listed<'a>,
-    filled: BTreeMap<BuildId, SeamResult<bool>>,
+    filled: BTreeMap<BuildId, (Check, SeamResult<Option<Digest>>)>,
     layout: Option<SeamResult<Required>>,
     repository: Option<SeamResult<Option<RepositoryName>>>,
     takers: Takers<'a>,
 }
+
+/// The build that an output came from, the task that made it, whose passes
+/// alone choose the build and its files, and every verdict naming the build.
+type Built = (BuildId, Check, Vec<Verdict>);
 
 /// An output with what the build reported or restored of it, the
 /// ecosystem and projection that pack it, and the verdicts naming its
@@ -628,36 +632,45 @@ impl<'a> Run<'a> {
             .clone()
     }
 
-    /// Which of `builds`, each with the verdicts naming it, have cache
+    /// Which of `builds`, each with the task that made it and the verdicts
+    /// naming it, have cache
     /// entries the store holds, as [`find`] finds them, and a bound
     /// projection rendered at the ask's working tree, each resolved and
     /// rendered once per publish
     /// (a-host-pushes-only-the-cache-entries-of-its-own-tasks). An entry
     /// the store does not name, or that no projection renders, is left
     /// out; any other answer of the store or a render is the publish's
-    /// whole answer. The store is asked only to resolve and read
+    /// whole answer. A build that two tasks name is refused where their
+    /// passes give it other bytes, since a build is one task's. The store is asked only to resolve and read
     /// (only-a-publish-makes-an-artifact-of-a-cache-entry).
-    fn filled(&mut self, builds: &[(BuildId, Vec<Verdict>)]) -> SeamResult<BTreeSet<BuildId>> {
+    fn filled(&mut self, builds: &[Built]) -> SeamResult<BTreeSet<BuildId>> {
         let (seams, listed, tree) = (self.seams, &self.listed, &self.ask.tree);
         let mut filled = BTreeSet::new();
-        for (build, naming) in builds {
-            let answer = self.filled.entry(build.clone()).or_insert_with(|| {
-                let digest = match find(seams, listed, build, naming) {
-                    Ok(digest) => digest,
-                    Err(SeamError::Absent(_)) => return Ok(false),
-                    Err(not) => return Err(not),
-                };
-                let entry = CacheEntry {
-                    build: build.clone(),
-                    digest,
-                };
-                match fill(seams, entry, tree) {
-                    Ok(_) => Ok(true),
-                    Err(SeamError::Absent(_)) => Ok(false),
-                    Err(not) => Err(not),
-                }
+        let held = |answer: SeamResult<Digest>| match answer {
+            Ok(digest) => Ok(Some(digest)),
+            Err(SeamError::Absent(_)) => Ok(None),
+            Err(not) => Err(not),
+        };
+        for (build, check, naming) in builds {
+            let found = || held(find(seams, listed, (build, check), naming));
+            let (by, answer) = self.filled.entry(build.clone()).or_insert_with(|| {
+                let rendered = found().and_then(|digest| {
+                    let Some(digest) = digest else {
+                        return Ok(None);
+                    };
+                    let entry = CacheEntry {
+                        build: build.clone(),
+                        digest: digest.clone(),
+                    };
+                    held(fill(seams, entry, tree).map(|_| digest))
+                });
+                (check.clone(), rendered)
             });
-            if answer.clone()? {
+            let answer = answer.clone()?;
+            if by != check && found()? != answer {
+                return Err(two_tasks(build, by, check));
+            }
+            if answer.is_some() {
                 filled.insert(build.clone());
             }
         }
@@ -715,10 +728,10 @@ impl<'a> Run<'a> {
             builds.push(self.by_task(handed, verdicts)?);
         }
         let filled = self.filled(&builds)?;
-        if let Some(((handed, _, _), (build, naming))) = outputs
+        if let Some(((handed, _, _), (build, check, naming))) = outputs
             .iter()
             .zip(&builds)
-            .find(|(_, (build, _))| !filled.contains(build))
+            .find(|(_, (build, _, _))| !filled.contains(build))
         {
             return Err(SeamError::refused(
                 &bound(Seam::Store),
@@ -726,12 +739,13 @@ impl<'a> Run<'a> {
                     output: handed.output.clone(),
                     build: build.clone(),
                 },
-                check::words_of(&self.listed.uncounted(self.seams, build, naming)),
+                check::words_of(&self.listed.uncounted(self.seams, (build, check), naming)),
             ));
         }
         let revision = self.landed.revision();
         let mut judged = Vec::new();
-        for ((handed, ecosystem, projection), (build, naming)) in outputs.into_iter().zip(builds) {
+        for ((handed, ecosystem, projection), (build, _, naming)) in outputs.into_iter().zip(builds)
+        {
             let report = self.seams.build.restore(revision, &handed, &build)?;
             judged.push(Judged {
                 name: handed.output,
@@ -759,11 +773,7 @@ impl<'a> Run<'a> {
     /// refused saying why where no pass of its task counts, since a result that
     /// does not count chooses no build
     /// (a-claim-counts-only-through-a-signer-the-policy-names).
-    fn by_task(
-        &self,
-        output: &OutputTask,
-        verdicts: &[Verdict],
-    ) -> SeamResult<(BuildId, Vec<Verdict>)> {
+    fn by_task(&self, output: &OutputTask, verdicts: &[Verdict]) -> SeamResult<Built> {
         let of_task: Vec<&Verdict> = match &output.task {
             Some(task) => verdicts
                 .iter()
@@ -812,7 +822,7 @@ impl<'a> Run<'a> {
             .filter(|v| v.build == passing.build)
             .cloned()
             .collect();
-        Ok((passing.build.clone(), naming))
+        Ok((passing.build.clone(), first.check.clone(), naming))
     }
 
     /// The refusal of a version whose `output` is made by the task `check`,

@@ -102,10 +102,51 @@ the policy lists for a provenance. Where the policy lists no signer for a
 provenance, who made it SHALL decide nothing
 (`a-claim-counts-only-through-a-signer-the-policy-names`).
 
+#### Scenario: A provenance about another artifact
+
+- **WHEN** a listed signer's provenance that names another artifact hangs on the version's and carries a result
+- **THEN** the result does not count
+
 #### Scenario: A check that is no output's task
 
 - **WHEN** `[acceptance]` requires `cli:test`, which makes no output, and the only provenance that carries its result was made by no signer the policy lists for one
 - **THEN** the move is refused, and `beta` stays
+
+### Requirement: A provenance vouches by the judging policy too
+
+Where the requirement is read at a judging revision below the landed head, a
+provenance SHALL vouch for the results it carries only where one signer that
+both policies list for a provenance made it, by the entry of each
+(`the-policy-is-read-from-a-landed-revision`). A policy that lists none SHALL
+ask nothing. A refusal SHALL name the judging revision.
+
+#### Scenario: A landing that swaps the publisher's key
+
+- **WHEN** a landing lists the signer of its provenance with another key than the judging revision does, and the new key made the provenance
+- **THEN** no result that it carries counts, and the refusal names the judging revision
+
+#### Scenario: A key that both policies list
+
+- **WHEN** both policies list the key that made the provenance for one signer
+- **THEN** the results that it carries count
+
+### Requirement: A claim counts only for the artifact its statement names
+
+Every claim of timber's SHALL count only on the digest that its signed
+statement names as its subject, whatever it is attached to: a provenance, a
+test, a rebuild, a report and a build record alike. How an artifact was made
+SHALL be told only from a provenance that is about it
+(`a-claim-counts-only-through-a-signer-the-policy-names`).
+
+#### Scenario: A test of another artifact
+
+- **WHEN** `beta` requires a test by `studio`, and `studio`'s passed test that names another artifact is attached to the version's
+- **THEN** the move is refused as lacking the test
+
+#### Scenario: A test of the version's artifact
+
+- **WHEN** the test's statement names the version's artifact
+- **THEN** `beta` moves
 
 ### Requirement: An earlier pass counts only through a listed signer's replay
 
@@ -181,7 +222,7 @@ result count: `ssh`, `kinds` and `checks`, the one lacking, or the
 requirement with the signer among its `signers`. It SHALL say that a line
 counts for later landings alone. It SHALL give a key only from a good
 signature and for a name the policy does not list, with its fingerprint and
-the words to compare it on that computer first. Each name SHALL be written as
+the words to compare it on that computer first; and a workflow by its identity. Each name SHALL be written as
 TOML writes it.
 
 #### Scenario: A key to add
@@ -203,6 +244,11 @@ TOML writes it.
 
 - **WHEN** a carried result's signature does not verify under the key it holds
 - **THEN** the refusal names the signer and gives no key
+
+#### Scenario: A pool's workflow to add
+
+- **WHEN** no entry lists the workflow whose good signature is on `forge`'s result
+- **THEN** the words name the workflow, say to read it first, and give `[signers.forge]` with its `workflow` line, `kinds = ["verdict"]` and the check
 
 #### Scenario: A signer's name out of the bare form
 

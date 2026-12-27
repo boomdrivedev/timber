@@ -72,7 +72,10 @@ impl Computer {
         combination: &str,
         results: &[serde_json::Value],
     ) -> records::Held {
-        let statement = records::tests::statement(combination, SYSTEM, results);
+        let mut statement = records::tests::statement(combination, SYSTEM, results);
+        if results.iter().any(|result| result.get("files").is_some()) {
+            statement["predicate"]["pushed"] = json!(true);
+        }
         let payload = serde_json::to_vec(&statement).unwrap();
         let sig = self.sig(namespace, &payload);
         let bytes = serde_json::to_vec(&json!({

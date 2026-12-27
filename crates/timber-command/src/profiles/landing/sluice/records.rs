@@ -56,8 +56,8 @@ pub(super) fn found(remote: &str, signer: &str, path: &str) -> String {
 /// words, when they are neither a bare DSSE envelope nor a bundle of
 /// [`dsse::BUNDLE`] holding one, the envelope holds no run's statement, or
 /// the run breaks sluice's form of the files that it names ([`files`]).
-/// sluice writes no such file, so one is a record changed by hand, which
-/// is never answered as no verdict
+/// sluice writes no such file, so one is a record that something else wrote:
+/// it counts for nothing, and [`Sluice::held`] passes over it and names it
 /// (absent-refused-and-unreadable-are-three-answers).
 pub(super) fn record(
     source: &Source,
@@ -169,7 +169,10 @@ pub(super) fn verdicts(
 impl Sluice {
     /// Every record in the tree of each signer's ref `runs` names, by the
     /// commit the remote's listing gave it, under `prefix` where one is
-    /// given: each read once, by its blob, for the life of the handle.
+    /// given: each read once, by its blob, for the life of the handle. A
+    /// record that cannot be read is left out and kept to be named
+    /// ([`Landing::passed_over`](timber_seams::Landing::passed_over)), so who
+    /// may write a signer's ref can stop no release by it.
     pub(super) fn held(
         &self,
         remote: &str,
@@ -212,9 +215,17 @@ impl Sluice {
                 Some(record) => record,
                 None => {
                     let file = bytes.get(&blob).map(Vec::as_slice).unwrap_or_default();
-                    let record = record(self.source(), remote, &signer, &path, file)?;
-                    self.records.borrow_mut().insert(key, record.clone());
-                    record
+                    match record(self.source(), remote, &signer, &path, file) {
+                        Ok(record) => {
+                            self.records.borrow_mut().insert(key, record.clone());
+                            record
+                        }
+                        Err(not) => {
+                            let found = found(remote, &signer, &path);
+                            self.passed_over.borrow_mut().insert(found, not);
+                            continue;
+                        }
+                    }
                 }
             };
             held.push(Held {
@@ -250,6 +261,10 @@ impl Sluice {
             let header = String::from_utf8_lossy(&rest[..end]).to_string();
             rest = &rest[end + 1..];
             let words: Vec<&str> = header.split_whitespace().collect();
+            // One that the repository does not hold is read as no bytes.
+            if let [_, "missing"] = words.as_slice() {
+                continue;
+            }
             let [oid, _, size] = words.as_slice() else {
                 return Err(self
                     .git

@@ -63,7 +63,7 @@ fn naming_no_file() -> Vec<u8> {
 }
 
 /// The digest of each cache entry that the world's projection rendered.
-fn rendered(world: &FakeWorld) -> Vec<Value> {
+pub(super) fn rendered(world: &FakeWorld) -> Vec<Value> {
     let calls = world.fakes.projections[&Ecosystem::new(FILE)].calls();
     calls
         .iter()

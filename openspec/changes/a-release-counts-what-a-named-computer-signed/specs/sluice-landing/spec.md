@@ -1,5 +1,25 @@
 # Spec Delta
 
+## ADDED Requirements
+
+### Requirement: A record that cannot be read is passed over and named
+
+A file under a signer's ref that is no record of sluice's form SHALL count for
+nothing and SHALL stop no answer: verdicts-of and checks-at SHALL answer every
+record that they can read. The landing SHALL keep each one passed over, once,
+naming the remote, the signer's ref, its path and why, and a command SHALL
+print each beside its answer, and never within an answer in JSON.
+
+#### Scenario: One under the tested commit
+
+- **WHEN** a file that is no record is under the tested commit beside a signed record
+- **THEN** verdicts-of answers the signed record's verdicts, and the file is named
+
+#### Scenario: One under another commit
+
+- **WHEN** a result was replayed, and a file that is no record is under another commit
+- **THEN** verdicts-of answers the pass that ran, and the file is named
+
 ## MODIFIED Requirements
 
 ### Requirement: A replayed result is carried as the pass that ran

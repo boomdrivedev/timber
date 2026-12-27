@@ -138,6 +138,8 @@ pub struct Sluice {
     /// Each run record read, by the signer whose ref holds it and its
     /// blob, kept for the life of the handle.
     records: RefCell<BTreeMap<(String, String), records::Record>>,
+    /// Each record that could not be read, by where it was found.
+    passed_over: RefCell<BTreeMap<String, SeamError>>,
 }
 
 fn source() -> Source {
@@ -164,6 +166,7 @@ impl Sluice {
             git: Tool::new("git", source()),
             sluice: Tool::new("sluice", source()),
             records: RefCell::default(),
+            passed_over: RefCell::default(),
         }
     }
 
@@ -360,6 +363,12 @@ impl Landing for Sluice {
             verdicts,
             read: opened.read,
         })
+    }
+
+    /// The run records that are of no form that sluice writes, each naming
+    /// the remote, the signer's ref and its path.
+    fn passed_over(&self) -> Vec<SeamError> {
+        self.passed_over.borrow().values().cloned().collect()
     }
 
     /// Asked of sluice by one run of `sluice check` ([`asks`]) at the

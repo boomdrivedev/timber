@@ -465,7 +465,8 @@ fn the_policy_read_at_the_landed_revision(world: &FakeWorld) {
     );
 
     // The declarations, the channels and the signers' entries are the landed
-    // head's; the policy for the audience is the version's revision's, asked
+    // head's, and the signers by whom a provenance vouches are asked at the
+    // version's revision too; the policy for the audience is the version's revision's, asked
     // once, and the keys that it was read without are asked at that revision
     // alone.
     let (keys, asked): (Vec<_>, Vec<_>) = world.fakes.policy.calls()[before..]
@@ -483,7 +484,11 @@ fn the_policy_read_at_the_landed_revision(world: &FakeWorld) {
         asked.into_iter().partition(|c| c.op == PolicyOp::PolicyFor);
     assert_eq!(asked.len(), 1, "the policy was asked {} times", asked.len());
     for call in &at_head {
-        assert_eq!(call.given["revision"], later.as_str(), "{call:?}");
+        let at_own = call.op == PolicyOp::Signers && call.given["revision"] == world.head.as_str();
+        assert!(
+            at_own || call.given["revision"] == later.as_str(),
+            "{call:?}"
+        );
     }
     assert_eq!(verified.policy_at, world.head);
     assert_eq!(

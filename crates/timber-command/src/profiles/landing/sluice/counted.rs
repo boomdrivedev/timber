@@ -8,13 +8,15 @@
 use serde_json::{json, Value};
 use timber_conformance::world::{FakeWorld, HOST, WHEN};
 use timber_core::{
-    apply, judge, After, Applied, ApplyAsk, Carried, Located, Promoted, Provenance, Published,
+    apply, cache_name, cache_name_at, judge, sync, After, Applied, ApplyAsk, Carried, Located,
+    Promoted, Provenance, Published, SyncAsk,
 };
 use timber_seams::{
-    AskedOf, Asker, Cause, ChannelName, Check, Claim, ClaimKind, ComponentName, Digest, DriveStore,
-    Envelope, Held, InstallationName, Manifest, Moved, NamedSigner, Outcome, Promotion, Read,
-    Refusal, RequiredClaim, Satisfied, SeamError, SeamResult, Seams, Signature, SignerId, Standing,
-    Store, Verdict, Verdicts, Why, IN_TOTO, REPOSITORY_COMPONENT,
+    AskedOf, Asker, BuildId, Cause, ChannelName, Check, Claim, ClaimKind, ComponentName, Digest,
+    DriveStore, Envelope, Held, InstallationName, Manifest, Moved, NamedSigner, Outcome, Promotion,
+    Read, Refusal, RequiredClaim, Revision, Satisfied, SeamError, SeamResult, Seams, Signature,
+    SignerId, Standing, Store, TestOutcome, TestResult, Verdict, Verdicts, Why, IN_TOTO,
+    REPOSITORY_COMPONENT,
 };
 use timber_verify::checks::{judged, Requiring};
 use timber_verify::entries::SignerEntries;
@@ -22,6 +24,7 @@ use timber_verify::profiles::signer::host_key::{NAMESPACE, RESULT_NAMESPACE};
 
 use super::computer::{holds, policy, seams, site, studios, under, Computer, ARCHIVE, STUDIO};
 use super::followed::{beta, followed, published};
+use super::published::rendered;
 use super::records;
 
 /// Another commit, which never landed.
@@ -99,6 +102,93 @@ fn a_publish_takes_the_archive_of_the_pass_that_counts() {
     let earlier = [signed(&studio, STUDIO, ELSEWHERE, pass(&other))];
     let seams = landed(&world, &read(&world, &own, &earlier));
     assert_eq!(shipped(&world, published(&world, &seams)), its);
+}
+
+/// `mini` is listed for [`TEST`] alone, and its pass is on the archive's key
+/// and names a file: the archive is the one that `studio`'s pass of the
+/// archive's own task names, or, where that names none, the one at the
+/// build's own name, whichever pass is recorded first.
+#[test]
+fn a_publish_takes_the_files_of_the_archives_own_task_alone() {
+    let its = key("the landing");
+    for (names, first) in [(true, 0), (true, 1), (false, 0), (false, 1)] {
+        let (studio, mini) = (Computer::new(), Computer::new());
+        let of = |by: &Computer, check: &str| studios(&by.ssh(), "[\"verdict\"]", check);
+        let minis = of(&mini, TEST).replace("studio", "mini");
+        let world = under(&policy(&format!("{}\n{minis}", of(&studio, ARCHIVE.1))));
+        let store = &world.fakes.store;
+        let entry = |bytes: &[u8]| {
+            let digest = store.put_bytes(bytes).unwrap().digest;
+            let name = cache_name_at(&BuildId::new(its.as_str()), &digest);
+            store.name(&name, &digest, None).unwrap();
+            digest
+        };
+        let (archive, other) = (entry(b"the archive"), entry(b"another file"));
+        let named = |check: &str, digest: Option<&Digest>| {
+            let mut result = json!({ "check": check, "key": its, "outcome": "pass" });
+            if let Some(digest) = digest {
+                result["files"] = json!({ format!("{its}.tar.gz"): digest.hex() });
+            }
+            result
+        };
+        let head = world.head.as_str();
+        let archives = named(ARCHIVE.1, names.then_some(&archive));
+        let mut own = vec![
+            mini.record("mini", RESULT_NAMESPACE, head, &[named(TEST, Some(&other))]),
+            studio.record(STUDIO, RESULT_NAMESPACE, head, &[archives]),
+        ];
+        own.rotate_left(first);
+        let seams = landed(&world, &read(&world, &own, &[]));
+        published(&world, &seams);
+        let by_name = store.resolve(&cache_name(&BuildId::new(its.as_str())));
+        let taken = if names { archive } else { by_name.unwrap() };
+        assert_eq!(rendered(&world), [json!(taken)], "{names} {first}");
+    }
+}
+
+/// Two listed signers' passes of two checks name one build and other files:
+/// a sync, which is told of no output, takes neither, and one by a signer that
+/// the policy does not list stops nothing.
+#[test]
+fn a_sync_takes_no_files_of_a_build_that_two_checks_name() {
+    let its = key("the landing");
+    for listed in [true, false] {
+        let [studio, mini, unlisted] = [(); 3].map(|()| Computer::new());
+        let of = |by: &Computer, check: &str| studios(&by.ssh(), "[\"verdict\"]", check);
+        let minis = of(&mini, TEST).replace("studio", "mini");
+        let world = under(&policy(&format!("{}\n{minis}", of(&studio, ARCHIVE.1))));
+        let store = &world.fakes.store;
+        let named = |check: &str, bytes: &[u8]| {
+            let digest = store.put_bytes(bytes).unwrap().digest;
+            let name = cache_name_at(&BuildId::new(its.as_str()), &digest);
+            store.name(&name, &digest, None).unwrap();
+            let files = json!({ format!("{its}.tar.gz"): digest.hex() });
+            let result = json!({ "check": check, "key": its, "outcome": "pass", "files": files });
+            (result, digest)
+        };
+        let ((archive, digest), (other, _)) = (named(ARCHIVE.1, b"its"), named(TEST, b"other"));
+        let head = world.head.as_str();
+        let by = if listed { &mini } else { &unlisted };
+        let own = [
+            by.record("mini", RESULT_NAMESPACE, head, &[other]),
+            studio.record(STUDIO, RESULT_NAMESPACE, head, &[archive]),
+        ];
+        let seams = landed(&world, &read(&world, &own, &[]));
+        let ask = SyncAsk {
+            branch: world.main.clone(),
+            revision: world.head.clone(),
+            at: "checkout".into(),
+        };
+        let mut entries = sync(&seams, &world.history(), &ask).unwrap().entries;
+        assert_eq!(entries.len(), 1);
+        let answer = entries.remove(0).1;
+        if listed {
+            let said = refusal(answer).said.unwrap();
+            assert!(said.contains(TEST) && said.contains(ARCHIVE.1), "{said}");
+        } else {
+            assert_eq!(answer.unwrap().digest, digest);
+        }
+    }
 }
 
 // Requirement: An earlier pass counts only through a listed signer's replay
@@ -305,10 +395,15 @@ fn carrying(claim: &Claim, provenance: &Provenance, result: Carried, by: &Comput
     provenance.carried.push(result);
     let build = claim.build.clone().unwrap();
     let claim = provenance.claim(claim.subject.clone(), claim.revision.clone(), build);
+    signed_by(&claim, HOST, by)
+}
+
+/// `claim` as `by` signs it for timber, under the name `signer`.
+fn signed_by(claim: &Claim, signer: &str, by: &Computer) -> Envelope {
     let payload = claim.payload();
     let sig = by.sig(NAMESPACE, &payload).into_bytes();
     let signature = Signature {
-        signer: SignerId::new(HOST),
+        signer: SignerId::new(signer),
         keyid: String::new(),
         sig,
         material: None,
@@ -348,6 +443,106 @@ fn a_result_counts_only_in_a_provenance_that_a_listed_signer_made() {
             panic!("refused for another reason: {refusal:?}")
         };
         assert_eq!(check, &Some(Check::new(TEST)));
+    }
+}
+
+/// `text` with `press`, which signs provenances, listed by the key of `by`.
+fn with_press(text: &str, by: &Computer) -> String {
+    let press = format!(
+        "[signers.press]\nssh = \"{}\"\nkinds = [\"provenance\"]\n\n[acceptance]",
+        by.ssh()
+    );
+    text.replace("[acceptance]", &press)
+}
+
+/// A provenance vouches for the results that it carries only where the policy
+/// that judged the landing lists its maker too, by the key that made it.
+#[test]
+fn a_provenance_vouches_only_by_the_judging_policy_too() {
+    for swapped in [false, true] {
+        let [studio, before, after] = [(); 3].map(|()| Computer::new());
+        let text = testing(&studio);
+        let world = under(&with_press(&text, &before));
+        let by = if swapped { &after } else { &before };
+        holds(&world, &world.head, &with_press(&text, by));
+        let head = world.head.as_str();
+        let its = key("the landing");
+        let own = [studio.record(STUDIO, RESULT_NAMESPACE, head, &[pass(&its)])];
+        let seams = landed(&world, &read(&world, &own, &[]));
+        let version = published(&world, &seams);
+        let (archive, claim, provenance) = provenance(&world, &version);
+        let tested = json!({ "check": TEST, "key": its, "outcome": "pass" });
+        let record = studio.record(STUDIO, RESULT_NAMESPACE, head, &[tested]);
+        let labelled = Carried {
+            check: Check::new(TEST),
+            envelope: record.record.envelope,
+            ..provenance.carried[0].clone()
+        };
+        let envelope = carrying(&claim, &provenance, labelled, by);
+        world.fakes.store.attach(&archive, &envelope).unwrap();
+        let answer = followed_by_beta(&world, &seams, &version);
+        if !swapped {
+            assert!(matches!(answer, Ok(After::Promoted(_))), "{answer:?}");
+            continue;
+        }
+        let refusal = refusal(answer);
+        let Why::Wanting { check, .. } = &refusal.why else {
+            panic!("refused for another reason: {refusal:?}")
+        };
+        assert_eq!(check, &Some(Check::new(TEST)));
+        let said = refusal.said.unwrap_or_default();
+        assert!(said.contains(world.start.as_str()), "{said}");
+    }
+}
+
+// Requirement: A claim counts only for the artifact that its statement names
+
+/// `beta` requires a test by `studio`, which counts only where its signed
+/// statement names the archive that it is on.
+#[test]
+fn a_test_counts_only_for_the_artifact_that_its_statement_names() {
+    for its_own in [false, true] {
+        let studio = Computer::new();
+        let text = policy(&studios(
+            &studio.ssh(),
+            "[\"verdict\", \"test\"]",
+            ARCHIVE.1,
+        ));
+        let (rest, _) = text.rsplit_once("]\n").unwrap();
+        let test = "{ kind = \"test\", signers = [\"studio\"] }";
+        let world = under(&format!("{rest}  {test},\n]\n"));
+        let head = world.head.as_str();
+        let result = pass(&key("the landing"));
+        let own = [studio.record(STUDIO, RESULT_NAMESPACE, head, &[result])];
+        let seams = landed(&world, &read(&world, &own, &[]));
+        let version = published(&world, &seams);
+        let (archive, _) = archive_of(&world, &version);
+        let about = if its_own {
+            archive.clone()
+        } else {
+            Digest::of(b"another artifact")
+        };
+        let test = TestResult {
+            result: TestOutcome::Passed,
+            suite: None,
+            installation: None,
+        };
+        let claim = test.claim(about, Revision::new(head), None);
+        let envelope = signed_by(&claim, STUDIO, &studio);
+        world.fakes.store.attach(&archive, &envelope).unwrap();
+        let answer = followed_by_beta(&world, &seams, &version);
+        assert_eq!(answer.is_ok(), its_own, "{answer:?}");
+        if !its_own {
+            let refusal = refusal(answer);
+            let wanting = matches!(
+                refusal.why,
+                Why::Wanting {
+                    kind: ClaimKind::Test,
+                    ..
+                }
+            );
+            assert!(wanting, "{refusal:?}");
+        }
     }
 }
 

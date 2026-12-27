@@ -281,6 +281,40 @@ fn sealed(key: &PrivateKey, namespace: &str, payload: Vec<u8>) -> Envelope {
     )
 }
 
+/// A claim of each kind counts on the digest that its signed statement names,
+/// and on no other, though a listed key signed it.
+#[test]
+fn tell_counts_a_claim_only_on_the_subject_that_its_statement_names() {
+    let key = PrivateKey::random(&mut OsRng, Algorithm::Ed25519).unwrap();
+    let bound: Vec<Box<dyn Signer>> = vec![Box::new(HostKey::at(0))];
+    let (its, other) = (Digest::of(b"its own"), Digest::of(b"another"));
+    for kind in [
+        ClaimKind::Provenance,
+        ClaimKind::Rebuild,
+        ClaimKind::Test,
+        ClaimKind::Link,
+        ClaimKind::Promotion,
+    ] {
+        let claim = Claim {
+            subject: its.clone(),
+            kind,
+            revision: revision(),
+            build: None,
+            body: json!({}),
+        };
+        let envelope = sealed(&key, NAMESPACE, claim.payload());
+        let listed = [NamedSigner {
+            verified_by: key.public_key().to_openssh().unwrap(),
+            ..studio(&[kind], &[])
+        }];
+        for (on, counts) in [(&its, true), (&other, false)] {
+            let told = tell(&bound, &listed, on, &envelope, Some(kind)).unwrap();
+            assert_eq!(told.counts, counts, "{kind}");
+            assert_eq!(told.made_by, Some(SignerId::new("studio")));
+        }
+    }
+}
+
 /// The one rule, over entries that the caller hands in: the signing name,
 /// the check and the entry's key decide, and never the name, here none, that
 /// the envelope gives its signer.
