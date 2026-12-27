@@ -8764,6 +8764,7 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
+ "ssh-key",
  "tempfile",
  "timber-fakes",
  "timber-seams",

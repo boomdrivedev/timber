@@ -48,7 +48,7 @@ impl fmt::Display for Ran {
 /// What an envelope is told as, which the core says by where it holds the
 /// envelope and never by what the envelope says of itself
 /// (a-claim-counts-only-through-a-signer-the-policy-names).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SignedAs {
     /// A claim of timber's.

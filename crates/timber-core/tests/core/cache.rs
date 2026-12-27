@@ -6,6 +6,7 @@
 //! scenarios.
 
 use crate::common::Fixture;
+use crate::computer::{self, Computer};
 use serde_json::json;
 use timber_core::cache::Written;
 use timber_core::{cache_name, cache_name_at, sync, write, Filled, SyncAsk, Synced, BOUND};
@@ -16,6 +17,7 @@ use timber_seams::{
     Pin, Pinned, Projection, Range, Rendered, Request, Requirement, Response, Revision, Seam,
     SeamError, SeamResult, Signer, SignerId, Store, Upstream, Verdict, Version, Why,
 };
+use timber_verify::profiles::signer::host_key::RESULT_NAMESPACE;
 
 fn site() -> Output {
     Output {
@@ -238,6 +240,13 @@ fn asked(fakes: &Fakes) -> SeamResult<Synced> {
     sync(&fakes.seams(), &repo.history(), &ask())
 }
 
+/// [`synced`], `studio`'s signatures told by the real host key half.
+fn synced_with_a_computer(fakes: &Fakes) -> Synced {
+    let fixture = Fixture::new();
+    let repo = fixture.repo("repo");
+    sync(&computer::seams(fakes), &repo.history(), &ask()).unwrap()
+}
+
 fn synced(fakes: &Fakes) -> Synced {
     asked(fakes).unwrap_or_else(|not| panic!("the sync answered {not:?}"))
 }
@@ -335,4 +344,50 @@ fn a_build_whose_run_pushed_its_files_is_synced_only_at_a_digest_that_its_pass_n
     let name = cache_name_at(&b7e1(), &named);
     store.name(&name, &named, None).unwrap();
     assert_eq!(filled(&synced(&fakes).entries[0].1).digest, named);
+}
+
+// Requirement: A computer's pass gives the digests of the files a publish
+// takes
+
+/// The fakes with the revision landed, `studio`'s signed pass of `test` on
+/// `b7e1` naming the file its run pushed, and the store holding that file
+/// under the build identity and its digest; and the digest.
+fn a_computers_files(studio: &Computer) -> (Fakes, Digest) {
+    let fakes = fakes();
+    fakes.landing.land(&main(), &landed());
+    let named = fakes.store.put_bytes(b"the run's").unwrap().digest;
+    let mut pass = studio.pass(RESULT_NAMESPACE, &landed(), "test", "b7e1");
+    pass.files = vec![named.clone()];
+    fakes.landing.verdict(&landed(), pass);
+    let name = cache_name_at(&b7e1(), &named);
+    fakes.store.name(&name, &named, None).unwrap();
+    (fakes, named)
+}
+
+#[test]
+fn a_computers_files_are_found_at_the_digests_its_listed_key_signed() {
+    let studio = Computer::new();
+    let (fakes, named) = a_computers_files(&studio);
+    let listed = studio.listed(&[ClaimKind::Verdict], &["test"]);
+    fakes.policy.signers(&[listed]);
+    let synced = synced_with_a_computer(&fakes);
+    assert_eq!(filled(&synced.entries[0].1).digest, named);
+}
+
+/// The landing itself lists `studio`, and its judging revision does not.
+#[test]
+fn a_computers_files_give_no_digest_where_the_judging_revision_lists_no_key() {
+    let studio = Computer::new();
+    let (fakes, _) = a_computers_files(&studio);
+    let judging = Revision::new("0a1b2c3");
+    fakes.landing.land_judged(&main(), &landed(), &judging);
+    fakes.policy.signers_at(&judging, &[]);
+    let listed = studio.listed(&[ClaimKind::Verdict], &["test"]);
+    fakes.policy.signers_at(&landed(), &[listed]);
+    match &synced_with_a_computer(&fakes).entries[0].1 {
+        Err(SeamError::Absent(a)) => {
+            assert!(a.what.contains(cache_name(&b7e1()).as_str()), "{}", a.what)
+        }
+        other => panic!("answered {other:?}, not absent under the build's own name"),
+    }
 }

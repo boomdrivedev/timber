@@ -68,7 +68,10 @@ pub fn merged(required: &Required) -> Vec<NamedSigner> {
 /// each of `signers` must be read by some bound signer profile: the first
 /// listing that none reads ends it unreadable, naming the listing and its
 /// signer, and nothing is told
-/// (`a-listed-signer-that-cannot-be-read-is-unreadable`). For a report, the
+/// (`a-listed-signer-that-cannot-be-read-is-unreadable`). A verdict told
+/// for its check, a landing's or one that a provenance carries, is asked as
+/// the merge queue's result, and every other envelope as a claim of
+/// timber's ([`SignedAs`]). For a report, the
 /// installation it reports of `on`. It counts only when its maker may claim
 /// its kind, and for a verdict its check
 /// (a-claim-counts-only-through-a-signer-the-policy-names), and for a
@@ -120,9 +123,15 @@ pub fn tell_run(
             Some("no signer profile this host binds reads it".into()),
         ));
     }
+    // Said by where the caller holds the envelope, never by what the envelope
+    // says of itself.
+    let signed_as = match (kind, &check) {
+        (Some(ClaimKind::Verdict), Some(_)) => SignedAs::Result,
+        _ => SignedAs::Claim,
+    };
     let mut made = None;
     for signer in bound {
-        match signer.verify(envelope, signers, SignedAs::Claim) {
+        match signer.verify(envelope, signers, signed_as) {
             Ok(m) => {
                 made = Some(m);
                 break;
