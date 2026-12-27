@@ -232,17 +232,14 @@ mod tests {
     #[test]
     fn a_job_of_the_test_copy_asks_for_its_clouds_origin() {
         let endpoint = token_endpoint();
-        let job = in_a_job(
-            &endpoint,
-            &[(TIMBER_CLOUD, "https://timber.codecorral.dev")],
-        );
-        let ran = run("get", "registry.codecorral.dev", job);
+        let job = in_a_job(&endpoint, &[(TIMBER_CLOUD, "https://timber.example.com")]);
+        let ran = run("get", "registry.example.com", job);
         assert_eq!(ran.code, 0, "{ran:?}");
         assert_eq!(
             ran.out,
-            r#"{"ServerURL":"registry.codecorral.dev","Username":"<token>","Secret":"id-1"}"#
+            r#"{"ServerURL":"registry.example.com","Username":"<token>","Secret":"id-1"}"#
         );
-        assert_eq!(audiences(&endpoint), ["https://timber.codecorral.dev"]);
+        assert_eq!(audiences(&endpoint), ["https://timber.example.com"]);
     }
 
     // Requirement: The helper answers no credential where a job gives none

@@ -326,19 +326,40 @@ where it is not
 4. Require `#check-timber` in each gate of the merge queue in the same
    change as the task. sluice lands no tree whose gate requires a check
    that no task gives (`a-gate-never-passes-on-a-check-that-nothing-gives`).
-5. End each run of the merge queue with the push of its cache entries.
-   Write into `.config/sluice.toml`, as it stands, on every machine and in
-   every pool:
+5. Push the files that the checks made, in the way that the repository's
+   sluice needs. Run `git log -1` on the branch, as its remote holds it,
+   after a landing, and look for a line that starts with
+   `Sluice-Signed-Result:`.
+
+   With no such line, or before the first landing, a machine of the
+   person's own pushes after the landing. Write into `.config/sluice.toml`:
+
+   ```toml
+   [tests]
+   release = "git fetch -q origin main && timber push origin/main"
+   ```
+
+   sluice runs it in the checkout that ran the checks. A branch with a hold
+   names `timber push --left` there instead. In a pool, a step of the
+   repository's own in the `checks` job, between its two `# sluice:` lines,
+   runs `timber push --left` in `$SLUICE_CHECKOUT`, with a credential that
+   writes cache entries alone.
+
+   With the line, each run ends with the push, on every machine and in
+   every pool. Write this, and no `[tests] release` that pushes:
 
    ```toml
    [cache]
    push = "timber push {folder}"
    ```
 
-   sluice hands it the files that the run's passed checks made, and signs
-   a pass only after it exits 0
-   (`a-run-ends-with-the-push-of-its-cache-entries`). Write no `[tests]`
-   command that fetches the branch and pushes after a landing.
+   sluice hands it the files that the run's passed checks made and the
+   run's signed result, and no pass counts before it exits 0
+   (`a-run-ends-with-the-push-of-its-cache-entries`).
+
+   Where the first landing shows the line, change over: a publish of such a
+   landing takes the signed results that the line names, and the push after
+   a landing writes none.
 
 In moon, with timber pinned by devenv:
 
@@ -417,8 +438,8 @@ say so when asked, and look at each by hand:
 
 - that the runner has the task that `[build.outputs]` names;
 - that a component's paths hold every file its outputs are built from;
-- that each run of the merge queue ends with the push that
-  `.config/sluice.toml` names, `[cache] push = "timber push {folder}"`.
+- that the files of each run's checks are pushed to the store, by the way
+  of step 5 that the repository's sluice needs.
 
 `timber apply` judges no rule of a release.
 

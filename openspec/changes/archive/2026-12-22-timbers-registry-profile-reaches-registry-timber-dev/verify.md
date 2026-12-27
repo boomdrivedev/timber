@@ -85,14 +85,14 @@ run only on the pool.
 
 ## Known when this lands
 
-- A file over 64 MiB goes in parts to `ghcr.io` too, as
-  boomdrive-planner ruled on this change under
+- A file over 64 MiB goes in parts to `ghcr.io` too, as to every
+  registry, under
   `timber-sends-a-file-over-64-mib-to-a-registry-in-parts@ad3807fcd735`.
   A user reported in 2023 that `ghcr.io` answers 416 to a part with a
   `Content-Range` over 4 MiB
   (<https://github.com/containers/image/pull/1869#issuecomment-1652116318>).
   This was not tried. If it still holds, such a publish is refused, and
-  nothing falls back to one `PUT`. The largest release file of any tool is
-  29 MiB, by the planner's word.
+  nothing falls back to one `PUT`. A file of
+  64 MiB or less goes in one `PUT`.
 - The live check `cli:sign-in-hosted-registry` waits on a version of
   timber's action that carries this change. Ops run it then.
