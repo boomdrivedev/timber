@@ -128,9 +128,8 @@ pub enum WhyWanting {
     /// (a-claim-counts-only-through-a-signer-the-policy-names).
     Uncounted(Uncounted),
     /// A passing verdict of the check and the build counts, and the
-    /// provenance that carries it is none of this artifact by `signers`, whom
-    /// that may vouch for it, so nothing says that the build is
-    /// this artifact's
+    /// provenance that carries it is none of this artifact by `signers`, who
+    /// may vouch for it, so nothing says that the build is this artifact's
     /// (a-claim-counts-only-through-a-signer-the-policy-names).
     Unvouched {
         signers: Vec<SignerId>,
