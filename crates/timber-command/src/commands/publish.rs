@@ -116,6 +116,7 @@ fn ask(args: &PublishArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResu
     let branch = Branch::new(&args.branch);
     let ask = Ask {
         visibility: visibility::read(&history, &branch),
+        drive: args.drive.clone(),
         fresh_mark: fresh_mark()?,
         branch,
         revision: history.resolve(&args.revision)?,

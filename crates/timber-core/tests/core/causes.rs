@@ -700,6 +700,7 @@ impl Side {
 
     fn publishes(&self, revision: &Revision) -> Made {
         let ask = Ask {
+            drive: None,
             fresh_mark: mark(self.fresh),
             visibility: Ok(self.visibility),
             ..asked(&self.world, "lib", revision)

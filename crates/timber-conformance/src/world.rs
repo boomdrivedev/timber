@@ -578,6 +578,7 @@ impl FakeWorld {
             store: self.store(),
             tree: self.repo().path.display().to_string(),
             at: timber_fakes::NOW,
+            drive: None,
             fresh_mark: timber_seams::Mark::of([7; 16]),
             visibility: Ok(timber_core::Visibility::Public),
         }
