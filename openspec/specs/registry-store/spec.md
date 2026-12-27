@@ -260,6 +260,29 @@ realm, and what to do (`timber-keeps-no-credential`).
 - **WHEN** the registry redirects a read to another host, which answers 401 naming an `https` realm
 - **THEN** the realm is asked nothing, and the read is refused naming the registry, the other host's address and the realm
 
+### Requirement: The next address is one that the registry's own host names
+
+The registry store SHALL take the address of an upload, of a declined mount
+and of a listing's next page only from an answer of the registry's own host.
+One that is named by an answer that came from or through another host SHALL be
+refused, a path among them, naming the registry, that host's address, and
+what to do (`timber-keeps-no-credential`).
+
+#### Scenario: An upload opened after a redirect
+
+- **WHEN** the registry redirects the start of an upload to another host, whose answer gives a `Location` at a third host, or a path
+- **THEN** that address is asked nothing, and the upload is refused naming the registry and the other host's address
+
+#### Scenario: A next page named after a redirect
+
+- **WHEN** the registry redirects a listing to another host, whose answer gives a `Link` at a third host, or a path
+- **THEN** that address is asked nothing, and the listing is refused naming the registry and the other host's address
+
+#### Scenario: A next page at another host
+
+- **WHEN** the registry's own host answers a page whose `Link` is an `https` address of another host
+- **THEN** that page is read with no login, and is refused where it names a further page
+
 ### Requirement: The store's conformance scenarios pass against real registries
 
 The suite's store group SHALL pass against zot and against the

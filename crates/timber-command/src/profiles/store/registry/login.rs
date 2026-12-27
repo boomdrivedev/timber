@@ -2,7 +2,8 @@
 //! over `https`, and a realm that this host's own 401 names, over `https`
 //! too, at whatever host it is, as Docker's registry and GitLab's name one.
 //! Another address that the registry names is asked with no login. One over
-//! `http`, or one of this computer's own, is asked nothing. A registry that
+//! `http`, or one of this computer's own, is asked nothing, and so is one
+//! that an answer of another host names. A registry that
 //! itself stands on this computer's loopback address is spoken to over
 //! `http`, and names an `http` address there and nowhere else.
 
@@ -101,7 +102,9 @@ fn on_this_computer(host: &str) -> bool {
 mod tests {
     use std::sync::{Arc, Mutex};
 
-    use timber_seams::{Digest, RepositoryName, SeamError, SeamResult};
+    use timber_seams::{
+        Digest, Ecosystem, EcosystemName, RepositoryName, SeamError, SeamResult, Store as _,
+    };
 
     use super::super::client::tests::under_docker_config;
     use super::super::served::{self, Request};
@@ -229,8 +232,9 @@ mod tests {
         words
     }
 
-    /// Addresses that a registry on another computer names in vain, each with
-    /// the registry's own port, so that no other host is at it.
+    /// Addresses that a registry on another computer names in vain. None
+    /// carries a port, so each is at its scheme's own, where no test serves a
+    /// host.
     const NOT_FROM_FAR: [&str; 11] = [
         "http://other.example",
         "http://reg.example",
@@ -429,5 +433,130 @@ mod tests {
         let read = at(&registry, |store| store.tag_at(IN, "v1"));
         assert_eq!(read, Ok(Some(Digest::of(b"{}"))));
         assert_eq!(asked.lock().unwrap().len(), 1);
+    }
+
+    /// The tags that `store` lists of the npm name `site`, as versions.
+    fn listed(store: &Registry) -> SeamResult<Vec<String>> {
+        let versions = store.versions(&Ecosystem::new("npm"), &EcosystemName::new("site"))?;
+        Ok(versions.iter().map(ToString::to_string).collect())
+    }
+
+    /// A page of a listing that holds the tag `tag`, and names the next page
+    /// `next` where it is given.
+    fn page(tag: &str, next: Option<&str>) -> String {
+        let link = next.map(|next| format!("link: <{next}>; rel=\"next\"\r\n"));
+        let tags = format!(r#"{{"tags":["{tag}"]}}"#);
+        reply("200 OK", &link.unwrap_or_default(), &tags)
+    }
+
+    /// What `ask` answers of a registry that sends the start of an upload, and
+    /// a listing, on to another host, whose answer names `given` as the next
+    /// address. Beside it, the registry, the address it sent the request on
+    /// to, and what the registry was asked.
+    fn sent_on(
+        given: &str,
+        ask: impl FnOnce(&Registry) -> SeamResult<()>,
+    ) -> (SeamResult<()>, String, String, Asked) {
+        let given = given.to_string();
+        let (other, _) = host("https://bytes.example", move |request| {
+            match request.path().starts_with("/list?") {
+                true => page("1.0.0", Some(&given)),
+                false => reply("202 Accepted", &format!("location: {given}\r\n"), ""),
+            }
+        });
+        let on = other.clone();
+        let (registry, asked) = host(FAR, move |request| {
+            let to = |path| format!("location: {on}{path}?key=signed-key\r\n");
+            match (authorization(request), request.method()) {
+                (None, _) => reply(
+                    "401 Unauthorized",
+                    "www-authenticate: Basic realm=\"r\"\r\n",
+                    "",
+                ),
+                (_, "HEAD") => reply("404 Not Found", "", ""),
+                (_, "POST") => reply("303 See Other", &to("/open"), ""),
+                (_, "GET") if request.path().ends_with("/tags/list") => {
+                    reply("307 Temporary Redirect", &to("/list"), "")
+                }
+                (_, "GET") if request.path().starts_with("/next?") => page("2.0.0", None),
+                (_, "GET") => reply("200 OK", "", "site"),
+                _ => reply("201 Created", "", ""),
+            }
+        });
+        (at(&registry, ask), registry, other, asked)
+    }
+
+    /// That `ask` is refused, and asks nothing of the address that another
+    /// host's answer, at the path `from`, names: one at a third host, or a
+    /// path.
+    fn refused_after_a_redirect(from: &str, ask: fn(&Registry) -> SeamResult<()>) {
+        let (third, asked) = host("https://third.example", |request| match request.method() {
+            "GET" => page("2.0.0", None),
+            _ => reply("201 Created", "", ""),
+        });
+        let given = format!("{third}/next?key=signed-key");
+        let (not, registry, other, _) = sent_on(&given, ask);
+        let words = refusal(not, &registry, &format!("{other}{from}"));
+        assert!(words.contains(&format!("{third}/next")), "{words}");
+        assert!(asked.lock().unwrap().is_empty(), "it was asked");
+
+        let (not, registry, other, asked) = sent_on("/next?key=signed-key", ask);
+        refusal(not, &registry, &format!("{other}{from}"));
+        let asked = asked.lock().unwrap();
+        assert!(
+            asked.iter().all(|(line, ..)| !line.contains(" /next")),
+            "{asked:?}"
+        );
+    }
+
+    #[test]
+    fn an_upload_address_named_after_a_redirect_to_another_host_is_refused() {
+        refused_after_a_redirect("/open", |store| {
+            store.upload(IN, &Digest::of(b"site"), b"site")
+        });
+    }
+
+    #[test]
+    fn a_declined_mounts_address_named_after_a_redirect_to_another_host_is_refused() {
+        refused_after_a_redirect("/open", |store| {
+            store.mount(IN, &Digest::of(b"site"), "acme/store/acme/web")
+        });
+    }
+
+    #[test]
+    fn a_next_page_named_after_a_redirect_to_another_host_is_refused() {
+        refused_after_a_redirect("/list", |store| listed(store).map(drop));
+    }
+
+    #[test]
+    fn a_next_page_at_another_https_host_is_read_with_no_login() {
+        let (pages, asked) = host("https://pages.example", |_| page("2.0.0", None));
+        let next = format!("{pages}/next?last=1.0.0");
+        let (registry, _) = host(FAR, move |request| match authorization(request) {
+            Some(_) => page("1.0.0", Some(&next)),
+            None => reply(
+                "401 Unauthorized",
+                "www-authenticate: Basic realm=\"r\"\r\n",
+                "",
+            ),
+        });
+        let read = at(&registry, listed);
+        assert_eq!(read, Ok(vec!["1.0.0".to_string(), "2.0.0".to_string()]));
+        let asked = asked.lock().unwrap();
+        assert_eq!(asked.len(), 1);
+        assert_eq!(asked[0].1, None);
+    }
+
+    /// A page at another host is an answer of that host, with no redirect too.
+    #[test]
+    fn a_next_page_that_a_page_at_another_host_names_is_refused() {
+        let (third, asked) = host("https://third.example", |_| page("3.0.0", None));
+        let next = format!("{third}/next?key=signed-key");
+        let (pages, _) = host("https://pages.example", move |_| page("2.0.0", Some(&next)));
+        let next = format!("{pages}/next?key=signed-key");
+        let (registry, _) = host(FAR, move |_| page("1.0.0", Some(&next)));
+        let words = refusal(at(&registry, listed), &registry, &format!("{pages}/next"));
+        assert!(words.contains(&format!("{third}/next")), "{words}");
+        assert!(asked.lock().unwrap().is_empty(), "it was asked");
     }
 }

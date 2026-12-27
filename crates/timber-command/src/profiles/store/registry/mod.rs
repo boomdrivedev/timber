@@ -647,7 +647,7 @@ impl Registry {
         if opened.status != StatusCode::ACCEPTED {
             return Err(self.other_put(repository, &url, &opened));
         }
-        let location = opened.location(&self.origin).ok_or_else(|| {
+        let location = self.client.location(&opened)?.ok_or_else(|| {
             self.unread(
                 &url,
                 "the registry opened an upload and answered no Location".into(),
@@ -1407,7 +1407,7 @@ impl Registry {
                 let Some(bytes) = self.blob(from, digest)? else {
                     return Err(SeamError::absent(&self.source, digest.to_string()));
                 };
-                let location = answered.location(&self.origin).ok_or_else(|| {
+                let location = self.client.location(&answered)?.ok_or_else(|| {
                     self.unread(
                         &url,
                         "the registry declined the mount and answered no Location".into(),
@@ -1761,7 +1761,7 @@ impl Registry {
                     listed.push(descriptor);
                 }
             }
-            match answered.next_page(&self.origin) {
+            match self.client.next_page(&answered)? {
                 Some(next) => url = next,
                 None => return Ok(Some(listed)),
             }
@@ -2132,7 +2132,7 @@ impl Store for Registry {
                 };
                 versions.push(Version::new(version));
             }
-            match answered.next_page(&self.origin) {
+            match self.client.next_page(&answered)? {
                 Some(next) => url = next,
                 None => return Ok(versions),
             }
@@ -2193,7 +2193,7 @@ impl Store for Registry {
                 });
                 entries.push((BuildId::new(build), entry));
             }
-            match answered.next_page(&self.origin) {
+            match self.client.next_page(&answered)? {
                 Some(next) => url = next,
                 None => return Ok(entries),
             }

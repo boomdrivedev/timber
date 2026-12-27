@@ -63,20 +63,6 @@ impl Answered {
         self.headers.get(name).and_then(|v| v.to_str().ok())
     }
 
-    /// The address that `Location` gives, of the registry at `origin` where
-    /// it names no host of its own.
-    pub(super) fn location(&self, origin: &str) -> Option<Address> {
-        let location = self.header("location")?;
-        Some(Address::under(origin, location))
-    }
-
-    /// The address that `Link` gives as the next page's, as
-    /// [`Answered::location`] reads one.
-    pub(super) fn next_page(&self, origin: &str) -> Option<Address> {
-        let next = self.header("link").and_then(next)?;
-        Some(Address::under(origin, &next))
-    }
-
     /// The digest that the registry names what it answered by.
     pub(super) fn content_digest(&self) -> Option<Digest> {
         let digest = self.header("docker-content-digest")?;
@@ -442,6 +428,45 @@ impl Client {
             }
             _ => error.to_string(),
         }
+    }
+
+    /// The address that the `Location` of `answered` gives, at the registry
+    /// where it names no host; none where it gives none, and refused where
+    /// another host than the registry's own gave it.
+    pub(super) fn location(&self, answered: &Answered) -> SeamResult<Option<Address>> {
+        self.next_address(answered, answered.header("location"))
+    }
+
+    /// The address that the `Link` of `answered` gives as the next page's, as
+    /// [`Client::location`] reads one.
+    pub(super) fn next_page(&self, answered: &Answered) -> SeamResult<Option<Address>> {
+        let next = answered.header("link").and_then(next);
+        self.next_address(answered, next.as_deref())
+    }
+
+    /// The address `given` by a header of `answered` to be asked next.
+    fn next_address(
+        &self,
+        answered: &Answered,
+        given: Option<&str>,
+    ) -> SeamResult<Option<Address>> {
+        let Some(given) = given else {
+            return Ok(None);
+        };
+        let Some(elsewhere) = &answered.elsewhere else {
+            return Ok(Some(Address::under(self.origin(), given)));
+        };
+        let given = Address(given.to_string());
+        let named = match given.uri().is_some_and(|uri| uri.host().is_some()) {
+            true => self.named(&given),
+            false => "a path".into(),
+        };
+        Err(self.barred(format!(
+            "sent the request on to {}, and the answer names {named} as the next address to ask; \
+             that address is taken only from an answer of the registry's own host, so set the \
+             registry to answer the request itself",
+            self.named(elsewhere)
+        )))
     }
 
     /// `method` of `url`, a request for `repository`, with `headers` and

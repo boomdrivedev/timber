@@ -196,7 +196,10 @@ the repository's own refs. An empty file is no file.
   another host is sent the bytes and no login. timber refuses a realm or
   an upload address that is not `https`, or that is this computer's own,
   and names it: set the registry, or the proxy in front of it, to name
-  its public `https` address. A registry on this computer, such as
+  its public `https` address. The address of an upload, and of a listing's
+  next page, is taken only from an answer of the registry's own host: a
+  registry that redirects such a request to another host, which then names
+  the address, is refused. A registry on this computer, such as
   `localhost:5000`, is reached over `http`, and names an `http` address
   on this computer alone.
 - `[store]`, and the given layout in its place, bind a drive of no
