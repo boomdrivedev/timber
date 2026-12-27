@@ -464,12 +464,12 @@ protocol, so a timber of any later protocol reads them.
 #### Scenario: A service manager's process
 
 - **WHEN** a client connects to a process of 0.51.0 started with `--managed`
-- **THEN** the first line names `timber`, protocol 10, `0.51.0`, and that a service manager started it
+- **THEN** the first line names `timber`, protocol 9, `0.51.0`, and that a service manager started it
 
 #### Scenario: A build with no version
 
 - **WHEN** a client connects to a process whose binary has no `timber.version` beside it, started without `--managed`
-- **THEN** the first line names protocol 10 and an empty version, and that no service manager started it
+- **THEN** the first line names protocol 9 and an empty version, and that no service manager started it
 
 ### Requirement: timber reads its version from its installer's file
 
@@ -700,83 +700,3 @@ one on purpose (`an-older-client-never-ends-a-newer-resident`).
 
 - **WHEN** a process of 0.51.0 has run and ended, and `timber status --page` of 0.50.0 runs
 - **THEN** it is unreadable with those words, and starts nothing
-
-### Requirement: The process names a drive's registry
-
-Asked on `drive-store.sock` for a drive's registry, the process SHALL
-answer the registry that the cloud names with the sync token of that
-drive's store, its `name`, its `path` and whether it is `hosted`, or none
-where the cloud names none. Where the store has no sync or the cloud gives
-no token, it SHALL answer unreadable in the sync's words.
-
-#### Scenario: A drive with a registry
-
-- **WHEN** a client asks for the registry of `d1`, and the cloud's sync token names `registry.timber.dev/acme`, `shop` and `hosted`
-- **THEN** the process answers those three
-
-#### Scenario: A drive with no sync
-
-- **WHEN** a client asks for the registry of a drive that no `host.toml` names
-- **THEN** the process answers unreadable, naming the drive's store
-
-### Requirement: The process gives a registry statement to its asker alone
-
-Asked for a registry statement for a drive and an origin, the process SHALL
-answer the statement that weir signs with the key of the host that the
-drive's `host.toml` attaches, for that origin and that moment. It SHALL
-write the statement to the asker alone, keep none, and hold none in a file
-of its state folder or in any debug text.
-An ask SHALL wait on no store's lock
-(`a-hosts-statement-for-each-call-and-the-sockets-upgrade-comes-from-weir-attach`).
-
-#### Scenario: A statement for an origin
-
-- **WHEN** a client asks for a statement for `d1` and `https://app.timber.dev`, and then once more
-- **THEN** each answer is a statement of its own that the host's key verifies for that origin, and no file in the process's state folder holds either
-
-#### Scenario: A store that is busy
-
-- **WHEN** another ask holds the lock of `d1`'s store, and a client asks for a statement for `d1`
-- **THEN** the statement is answered while the lock is held
-
-#### Scenario: A drive with no account
-
-- **WHEN** a client asks for a statement for a drive that no `host.toml` names
-- **THEN** the process answers unreadable naming the drive, and reads no key
-
-#### Scenario: A host.toml that does not read
-
-- **WHEN** a client asks for a statement for `d1`, and the one `host.toml` is no attachment
-- **THEN** the process answers unreadable naming that file, and reads no key
-
-### Requirement: The process signs a statement for its own cloud alone
-
-The process SHALL sign a registry statement for one origin: that of the
-cloud it serves, `TIMBER_CLOUD`'s as the process starts, else
-`https://app.timber.dev`. Asked for any other origin, or for text that is
-none, it SHALL read no key, and SHALL answer unreadable naming its own,
-saying that it took the address as it started and has to be started again
-for another `TIMBER_CLOUD`.
-
-#### Scenario: Another origin
-
-- **WHEN** a client asks for a statement for `d1` and `https://tokens.example`, `http://app.timber.dev` or `https://app.timber.dev:8443`
-- **THEN** the process answers unreadable naming `https://app.timber.dev`, and the host's key is not read
-
-### Requirement: The process answers its own user alone
-
-timber's state folder SHALL have the mode 0700 and `drive-store.sock` the
-mode 0600 whatever the umask of the process, a folder that others could
-reach among them. The process SHALL read the user of each asker from the
-system, and SHALL close the connection with no line written where it is
-not the process's own user, or where the system gives none.
-
-#### Scenario: An open umask
-
-- **WHEN** the process starts with the umask 000 over a state folder of the mode 0755
-- **THEN** the folder has the mode 0700, and the socket 0600
-
-#### Scenario: Another user
-
-- **WHEN** a process of another user connects to the socket
-- **THEN** the connection is closed, and it gets neither the `hello` nor an answer

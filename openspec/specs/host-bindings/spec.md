@@ -1144,6 +1144,19 @@ is one. Nothing SHALL be built or written.
 - **WHEN** a job of the drive `d1` publishes, and its trade answer's `registry` is the string `localhost:5000/acme/shop`
 - **THEN** publish answers unreadable naming the cloud's origin and that value, and nothing is built, put or tagged
 
+### Requirement: An attached host binds no registry for an account's drive
+
+Outside a GitHub Actions job, for a drive that an account's `host.toml`
+names, publish, rebuild, push, `push --left` and prune SHALL read no
+`[store]` of the file. Each SHALL answer unreadable, naming the drive and
+saying that the host's sign-in names no registry. This SHALL come before
+anything is built or written.
+
+#### Scenario: A host attached to the drive's account
+
+- **WHEN** an account's `host.toml` names the drive `d1`, the file names `[store] layout = "/srv/timber"`, and publish runs for `d1` outside a job
+- **THEN** publish answers unreadable naming `d1` and the host's sign-in, and nothing is written into `/srv/timber`
+
 ### Requirement: A reader of an account's drive binds no store
 
 For an account's drive, promote, follow, apply, verify and status SHALL
@@ -1169,9 +1182,8 @@ artifact and upstream spaces, which no record of the drive names.
 
 ### Requirement: timber reads no registry variable
 
-No setting of the process SHALL name a store or a registry, but
-`SLUICE_REGISTRY` for a pool's push of a folder. A job's registry SHALL be
-its trade answer's alone for every other command, and `TIMBER_REGISTRY`, or
+No setting of the process SHALL name a store or a registry. A job's
+registry SHALL be its trade answer's alone, and `TIMBER_REGISTRY`, or
 any other variable, SHALL change no binding.
 
 #### Scenario: A job that sets TIMBER_REGISTRY
@@ -1179,19 +1191,14 @@ any other variable, SHALL change no binding.
 - **WHEN** a job of the drive `d1` sets `TIMBER_REGISTRY` to `localhost:5000/other`, and its trade answer names `localhost:5000/acme/shop`
 - **THEN** publish writes under `localhost:5000/acme/shop`, and nothing under `localhost:5000/other`
 
-#### Scenario: Another command in a run that sets SLUICE_REGISTRY
-
-- **WHEN** a job of the drive `d1` sets `SLUICE_REGISTRY` to `localhost:5000/other`, its trade answer names `localhost:5000/acme/shop`, and publish and `timber push --left` each run
-- **THEN** each writes under `localhost:5000/acme/shop`, and nothing under `localhost:5000/other`
-
 ### Requirement: A job's hosted registry is signed in to as the job
 
 Where a job's trade answer marks its drive's registry `hosted`, the
 binding SHALL sign in as the job, with the job's cloud origin, at the
 host of that registry's `name`: in the store it binds, and in each store
 that a version's record names at that host. Where the answer's registry
-is not hosted, every store's credential SHALL be the host's Docker
-configuration's.
+is not hosted, and outside a job, every store's credential SHALL be the
+host's Docker configuration's.
 
 #### Scenario: A hosted publish
 
@@ -1244,157 +1251,3 @@ saying that timber runs in a CI job.
 
 - **WHEN** `GITHUB_ACTIONS` is `true`, the binding is made for `timber qualify`, and a check is asked for
 - **THEN** the ask is refused saying that timber runs in a CI job, no `sluice` is run, and landed answers as on a host
-
-### Requirement: An attached host binds the registry of an account's drive
-
-Outside a GitHub Actions job, for a drive that an account's `host.toml`
-names, publish, rebuild, push and prune SHALL bind the registry that the
-cloud names with the sync token of the drive's store. Each SHALL ask the
-host's serving process for it, and SHALL read no `[store]` of the file
-(`timber-binds-the-registry-of-the-checkouts-drive`).
-
-#### Scenario: A host attached to the drive's account
-
-- **WHEN** an account's `host.toml` names the drive `d1`, the file names `[store] layout = "/srv/timber"`, the cloud names the registry `registry.timber.dev/acme` with the path `shop` and `hosted`, and publish, rebuild, `push --left`, `push <folder>` and prune are each bound for `d1`
-- **THEN** each binds `registry.timber.dev/acme/shop`, and nothing is written into `/srv/timber`
-
-### Requirement: An attached host with no registry writes none
-
-Where the cloud names no registry for the drive of an attached host, each
-command that binds it SHALL be refused naming the drive, as in a job.
-Where the host's sync gives no token, each SHALL answer unreadable with the
-sync's words. Nothing SHALL be built or written.
-
-#### Scenario: An account with no registry
-
-- **WHEN** the sync token for `d1` names no registry, and `timber push --left` runs for `d1` on an attached host
-- **THEN** the push is refused naming `d1` and the account's registry
-
-#### Scenario: A cloud that is away
-
-- **WHEN** the serving process can get no sync token, and `timber push --left` runs for `d1` on an attached host
-- **THEN** the push answers unreadable with the sync's words, and nothing is put
-
-### Requirement: An attached host signs in to the hosted registry with its key
-
-Where the cloud marks the registry of an attached host's drive `hosted`,
-the binding SHALL sign in as the host at that registry's host: in the store
-it binds, and in each store that a version's record names there. The
-cloud's origin SHALL be `TIMBER_CLOUD`'s, else `https://app.timber.dev`,
-and never the origin in `host.toml`.
-
-#### Scenario: A host's push
-
-- **WHEN** `timber push --left` runs for `d1` on a host attached at `https://app.boomdrive.dev`, `TIMBER_CLOUD` is not set, and the cloud names `registry.timber.dev/acme` with the path `shop` and `hosted`
-- **THEN** the push signs in with the host's statement for `https://app.timber.dev`, and asks for `acme/shop/acme/site/cache/moon` alone
-
-#### Scenario: A person's login beside it
-
-- **WHEN** the Docker configuration of the same host holds a login for `registry.timber.dev`
-- **THEN** the push reads no Docker configuration, and that login is never sent
-
-### Requirement: An attached host's push refuses an outside registry
-
-Where the cloud names a registry that is not `hosted` for the drive of an
-attached host, each form of `timber push` SHALL be refused, naming the
-registry, before anything is written, and SHALL read no Docker
-configuration. Publish, rebuild and prune SHALL bind it with the host's
-own login
-(`an-outside-registry-is-reached-with-the-callers-own-credential`).
-
-#### Scenario: A push to an account's own registry
-
-- **WHEN** the cloud names `ghcr.io/acme-inc` with the path `shop`, not `hosted`, for `d1`, and `timber push`, `timber push --left` and `timber push <folder>` each run on an attached host
-- **THEN** each is refused naming `ghcr.io/acme-inc/shop`, and nothing reaches `ghcr.io`
-
-#### Scenario: A publish to the same registry
-
-- **WHEN** publish runs for `d1` on the same host
-- **THEN** it binds `ghcr.io/acme-inc/shop`, with the credential of the host's Docker configuration
-
-### Requirement: A pool's push of a folder takes the registry its run gives
-
-On a computer that is attached to no account, `timber push <folder>` SHALL
-bind the registry that `SLUICE_REGISTRY` names, a registry's host and a
-root, where the variable is set and not empty. It SHALL make no trade, ask
-no identity token and read no `[store]` of the file. An address of another
-form SHALL be unreadable, naming the variable and its value.
-
-#### Scenario: A pool's run
-
-- **WHEN** `SLUICE_REGISTRY` is `registry.timber.dev/acme/shop`, `DOCKER_CONFIG` names a folder that holds a login for `registry.timber.dev`, and `timber push <folder>` runs in a job of the drive `d1`, in a checkout of `acme/site`
-- **THEN** the files are written under `registry.timber.dev/acme/shop/acme/site/cache/`, and no trade is made
-
-#### Scenario: An address that is none
-
-- **WHEN** `SLUICE_REGISTRY` is `registry.timber.dev`
-- **THEN** the push answers unreadable naming `SLUICE_REGISTRY` and `registry.timber.dev`, and nothing is written
-
-#### Scenario: A run that gives none
-
-- **WHEN** `SLUICE_REGISTRY` is empty or not set, and `timber push <folder>` runs in a job of the drive `d1`
-- **THEN** the push binds the registry that the job's trade names, as `timber push --left` does
-
-### Requirement: A computer that is attached to an account reads no run's registry
-
-Where the accounts folder of flume's configuration holds a `host.toml`,
-whether or not it reads, `timber push <folder>` SHALL NOT bind the registry
-of `SLUICE_REGISTRY`, whatever the drive. Outside a job it SHALL ignore the
-variable and bind as `timber push --left` does. In a job where the variable
-is set and not empty, it SHALL be refused, naming the variable and saying
-that the computer is attached to an account. It SHALL then ask no identity
-token, make no trade and send nothing.
-
-#### Scenario: A job on an attached computer
-
-- **WHEN** a job on such a computer sets `SLUICE_REGISTRY` to `localhost:5000/other`, an identity token can be had there, and `timber push <folder>` runs for `d1` or `local`
-- **THEN** the push is refused naming `SLUICE_REGISTRY` and the attached computer, no identity token is asked, and nothing is sent
-
-#### Scenario: The variable on an attached host
-
-- **WHEN** `SLUICE_REGISTRY` is `localhost:5000/other` on an attached host, the cloud names `registry.timber.dev/acme/shop` for `d1`, and `timber push <folder>` runs for `d1`
-- **THEN** the push binds `registry.timber.dev/acme/shop`, and nothing reaches `localhost:5000`
-
-#### Scenario: A drive that the account does not name
-
-- **WHEN** the same computer's `host.toml` names `d1` alone, and `timber push <folder>` runs for the drive `local` or `d2`
-- **THEN** the push binds the file's `[store]`, and nothing reaches `localhost:5000`
-
-### Requirement: A run's push takes the run's own login alone
-
-A push that binds the registry of `SLUICE_REGISTRY` SHALL take the login
-that the `config.json` in the folder that `DOCKER_CONFIG` names holds for
-that registry's host. It SHALL run no credential helper, and SHALL read no
-other Docker configuration. Where the variable is not set or is empty, or
-the folder holds no login for the host, the push SHALL be refused, naming
-`DOCKER_CONFIG` and the host, and SHALL send nothing.
-
-#### Scenario: A run with no login
-
-- **WHEN** `SLUICE_REGISTRY` names a registry, the `.docker` folder of the same home holds a login for its host, and `DOCKER_CONFIG` is not set, is empty, or names a folder with no login for the host
-- **THEN** the push is refused naming `DOCKER_CONFIG` and the host, and neither the registry nor a realm is asked
-
-#### Scenario: A helper beside the login
-
-- **WHEN** the run's `config.json` holds a login for the host, and names a credential helper for it too
-- **THEN** the push takes the login that the file holds, and runs no helper
-
-#### Scenario: A helper alone
-
-- **WHEN** the run's `config.json` names a credential helper for the host, and holds no login for it
-- **THEN** the push is refused, and no helper is run
-
-### Requirement: An unreadable host.toml is no lack of an account
-
-Where no `host.toml` that reads names the drive, and one does not read, or
-the accounts folder does not, publish, rebuild, prune and each form of push
-SHALL answer unreadable, naming that file, before anything is built or
-written. A command that binds no store for an account's drive SHALL answer
-the same of its bound store. The drive `local` is no account's, and SHALL
-be bound by the file
-(`absent-refused-and-unreadable-are-three-answers`).
-
-#### Scenario: A broken host.toml
-
-- **WHEN** an account's `host.toml` is no attachment, the file names `[store] layout = "/srv/timber"`, and each form of push, publish, rebuild and prune run for `d1`
-- **THEN** each answers unreadable naming that `host.toml`, and nothing is written into `/srv/timber`
