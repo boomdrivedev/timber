@@ -1,62 +1,80 @@
 # Verify: a-release-counts-what-a-named-computer-signed
 
 Verified on 2026-12-26 against
-`change/a-release-counts-what-a-named-computer-signed` at `083e892f3`, cut
-from `bolt/timber-next` at `042d095`. The checks pass, every task is done,
-the change is valid under `--strict`, and the work meets each requirement of
-its specs.
+`change/a-release-counts-what-a-named-computer-signed` at `08c15f924`, on
+`bolt/timber-next` at `3ff550b54`. The checks pass, every task is done and
+the change is valid, but **one scenario of `move-checks` is not met**, so
+the change is not archived.
+
+## What falls short
+
+`move-checks`, "An earlier pass counts only through a listed signer's
+replay", scenario "A replay by no listed signer": the pass must not count.
+Through a publish it does.
+
+- `Run::by_task` in `crates/timber-core/src/publish.rs` gives the provenance
+  every verdict of the build, counted or not.
+- `Carried::from_landing` in `crates/timber-verify/src/provenance.rs` drops
+  the verdict's `replays`.
+- `Recorded::from(&Carried)` in `crates/timber-verify/src/told.rs` then has
+  no replay to ask about, so `stands` answers yes in every check of a move,
+  in a layout and in `verify`.
+
+Design 7 rests on the publish saying which of its passes count for its
+version. It does not say so today.
+
+Shown by a test written for this and then removed, over the world of
+`counted.rs`, with real keys and the landing's own reader:
+
+- The policy lists `studio` and `mini` for `cli:dist`, and `[acceptance]`
+  requires it of `mini` alone.
+- `studio` ran and passed `cli:dist` for the landing. `mini` passed it on
+  the same key and system for another commit.
+- With no replay recorded, `beta` is refused: "the requirement in the policy
+  at aa72690b does not name the signer that made it".
+- With a replay by a key that the policy does not list, and nothing else
+  changed, `beta` moves to 0.2.0.
+
+So anyone who can write a run record can bring an earlier pass that meets a
+requirement. The pass must be a genuine one by the required signer, on the
+same key, check and system, beside another pass of that build that counts.
+
+The existing tests miss it. `an_earlier_pass_meets_a_check_only_through_a_listed_signers_replay`
+asks a channel's required check, which reads the landing, and
+`result_by_counts_a_replayed_pass_through_a_listed_signers_replay` hands the
+replays in. None goes through a provenance.
 
 ## The checks
 
-`sluice exec bolt/timber-next`, run once: exit 0, 25 tasks passed and
-recorded for `083e892`. Tests passed: `verify` 369 and 3, `core` 785 and 36,
-`seams` 136, `fakes` 46, `conformance` 43 and 11, `command` 1537 and 64,
-`cli` 1. `verify:module`, `site:build`, `site:test`, `nix:test`,
-`root:changes` and each lint and format task passed too.
+`sluice exec bolt/timber-next`, run once: exit 0, 25 tasks passed, one of
+them replayed, and 24 results recorded for `08c15f9`. Tests passed:
+`verify` 380 and 3, `seams` 136, `fakes` 46, `conformance` 43 and 11,
+`command` 1544 and 64, `site` 42, `verify:module` 25. `core:test` passed too.
 
 Not run here:
 
 - `cli:dist-*` and `site:release`, which sluice left out since they run only
   in `forge`.
-- `check-tools`, which no gate requires. Task 6.4's assertions in
-  `end_to_end/laptop.rs` are in it, so they were read and not run by this
-  stage.
-
-sluice also said that `crates/timber-core/tests/core/publish.rs` would
-conflict with #613, `fix/timber-next--two-publishes-at-once-lose-nothing`.
-Whichever lands second takes the other's tests.
+- `check-tools`, which no gate requires. Task 6.4's assertions are in it.
 
 ## OpenSpec
 
-- `openspec instructions apply --change ... --json`: `all_done`, 22 of 22.
+- `openspec instructions apply --change ... --json`: `all_done`, 32 of 32.
 - `openspec validate ... --strict`: valid, exit 0.
+- `openspec archive`: not run.
 
-## The specs
+## The other requirements
 
-Each requirement, and what holds it. All of these ran in the checks above.
+Read against the code and the tests that the checks ran; no other gap found.
 
-| capability | requirement | held by |
-|---|---|---|
-| host-key-signer | One signing name for what is asked | `signing_name_*`, `a_signature_in_another_namespace_is_refused_naming_it`, `sluices_example_is_kept_as_sluice_signed_it` |
-| host-key-signer | sign signs in timber's name alone | `a_verdict_that_timber_signs_is_no_result` |
-| host-key-signer | The listing that would name a key | `listing_of_*` |
-| host-key-signer | verify by the listed public key | the profile's earlier tests, now asked as a claim |
-| seam-contracts | Asked of a claim or of a result | `told_as_*` |
-| seam-contracts | A signer may give the listing | the seam's default, none, which the workflow, KMS and passkey profiles keep; no test asks the workflow's |
-| seam-fakes | The fake records what it was asked | `signed_as_*` |
-| attestation-verification | A computer's carried verdict counts | `told_as_a_result_a_move_carried_as_a_verdict_does_not_count` counts the real result beside the move; another check by `result_by_counts_a_listed_key_in_the_merge_queues_name_alone` |
-| attestation-verification | Verify counts as a new move would | `own_key_is_not_counted_by_verify` |
-| move-checks | A computer's result counts | `a_listed_computers_result_is_released`, `refused_*` |
-| move-checks | A key for results moves no channel | `moves_nothing_*` |
-| move-checks | No change names its own key | `own_key_*`, `judging_*` |
-| move-checks | A refusal names the signer and why | `uncounted_*` of `core` |
-| move-checks | A refusal gives the line | `uncounted_*` of `verify`, and `refused_with_the_key_taken_out_and_released_once_its_lines_are_written` |
-| version-checks | A computer's pass meets a check | `a_computers_pass_*` |
-| version-checks | A refusal names each pass | `uncounted_pass_*` |
-| publishing | A pass gives the files' digests | `a_computers_files_*` |
-| publishing | A refused publish names the pass | `uncounted_files_*` |
-
-The code follows the design's decisions 1 to 5: `result_by` is the one rule
-that a move, a required check, a publish, a layout and `verify` ask, and it
-is told as a result by where the caller holds the envelope. The guides say
-what task 7.1 asks.
+| capability | held by |
+|---|---|
+| host-key-signer | `signing_name_*`, `listing_of_*`, `fingerprint_of_*`, `a_verdict_that_timber_signs_is_no_result`, `sluices_example_is_kept_as_sluice_signed_it` |
+| seam-contracts | `told_as_*`; the seam's defaults for a listing and a fingerprint, which no test asks of the workflow's profile |
+| seam-fakes | `signed_as_*` |
+| sluice-landing | the replay tests of `records.rs` |
+| attestation-verification | `told_as_*`, `own_key_is_not_counted_by_verify`; a provenance by no listed signer is held by the `Vouching` that a move asks too, and no test asks `verify` for it |
+| consumer-layouts | `a_layout_holds_a_version_only_on_a_result_that_says_its_check_passed` |
+| version-checks | `a_computers_pass_*`, `uncounted_pass_*`, `an_earlier_pass_meets_a_check_only_through_a_listed_signers_replay` |
+| publishing | `a_computers_files_*`, `uncounted_files_*`, `a_publish_takes_the_archive_of_the_pass_that_counts`, `refused_*` |
+| move-checks, the rest | `a_listed_computers_result_is_released`, `refused_*`, `moves_nothing_*`, `own_key_*`, `judging_*`, `uncounted_*`, `result_by_*`, `an_apply_holds_a_result_that_its_move_names_to_the_judging_policy`, `a_result_counts_only_in_a_provenance_that_a_listed_signer_made` |
