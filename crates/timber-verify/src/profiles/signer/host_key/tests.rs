@@ -9,7 +9,7 @@ use ssh_key::{Algorithm, HashAlg, LineEnding, PrivateKey};
 use timber_fakes::FakeSigner;
 use timber_seams::{
     Claim, ClaimKind, Digest, Envelope, Made, NamedSigner, Revision, SeamError, SeamResult,
-    Signature, Signer, SignerId, Why, IN_TOTO,
+    Signature, SignedAs, Signer, SignerId, Why, IN_TOTO,
 };
 
 use super::*;
@@ -181,7 +181,7 @@ proptest! {
         let key = new_key();
         let envelope = signed(&claim, &key, "host");
         let signers = [listing("host", &key, None)];
-        prop_assert_eq!(verifier().verify(&envelope, &signers), made("host", false));
+        prop_assert_eq!(verifier().verify(&envelope, &signers, SignedAs::Claim), made("host", false));
         let fingerprint = key.public_key().fingerprint(HashAlg::Sha256).to_string();
         let retyped = Envelope {
             payload_type: "application/json".into(),
@@ -195,7 +195,7 @@ proptest! {
             });
         }
         for changed in changed {
-            let said = none_of(verifier().verify(&changed, &signers), &["host"]);
+            let said = none_of(verifier().verify(&changed, &signers, SignedAs::Claim), &["host"]);
             prop_assert!(said.contains(&fingerprint), "{}", said);
         }
     }
@@ -207,7 +207,10 @@ fn the_name_the_envelope_gives_itself_decides_nothing() {
     let mut envelope = signed_by(&key);
     envelope.signatures[0].signer = SignerId::new("gate");
     let signers = [listing("gate", &other, None), listing("host", &key, None)];
-    assert_eq!(verifier().verify(&envelope, &signers), made("host", false));
+    assert_eq!(
+        verifier().verify(&envelope, &signers, SignedAs::Claim),
+        made("host", false)
+    );
 }
 
 #[test]
@@ -216,7 +219,10 @@ fn another_profiles_envelope_is_refused_never_unreadable() {
     fake.hold(&SignerId::new("host"));
     let envelope = fake.sign(&claim(), &SignerId::new("host")).unwrap();
     let signers = [listing("host", &new_key(), None)];
-    let said = none_of(verifier().verify(&envelope, &signers), &["host"]);
+    let said = none_of(
+        verifier().verify(&envelope, &signers, SignedAs::Claim),
+        &["host"],
+    );
     assert_eq!(said, "the signature is not an SSH signature");
     let binary = Envelope {
         signatures: vec![Signature {
@@ -227,7 +233,10 @@ fn another_profiles_envelope_is_refused_never_unreadable() {
         }],
         ..envelope
     };
-    let said = none_of(verifier().verify(&binary, &signers), &["host"]);
+    let said = none_of(
+        verifier().verify(&binary, &signers, SignedAs::Claim),
+        &["host"],
+    );
     assert_eq!(said, "the signature is not an SSH signature");
 }
 
@@ -251,7 +260,7 @@ fn a_signature_in_another_namespace_is_refused_naming_it() {
         },
     );
     let said = none_of(
-        verifier().verify(&envelope, &[listing("host", &key, None)]),
+        verifier().verify(&envelope, &[listing("host", &key, None)], SignedAs::Claim),
         &["host"],
     );
     assert_eq!(
@@ -272,14 +281,21 @@ fn whichever_of_an_envelopes_signatures_the_listed_key_made_verifies() {
         ..host.clone()
     };
     let signers = [listing("host", &key, None)];
-    assert_eq!(verifier().verify(&both, &signers), made("host", false));
+    assert_eq!(
+        verifier().verify(&both, &signers, SignedAs::Claim),
+        made("host", false)
+    );
 
     let elsewhere = Envelope {
         signatures: [both.signatures.clone(), signed_by(&other).signatures].concat(),
         ..host.clone()
     };
     let said = none_of(
-        verifier().verify(&elsewhere, &[listing("gate", &new_key(), None)]),
+        verifier().verify(
+            &elsewhere,
+            &[listing("gate", &new_key(), None)],
+            SignedAs::Claim,
+        ),
         &["gate"],
     );
     let fingerprint = |k: &PrivateKey| k.public_key().fingerprint(HashAlg::Sha256).to_string();
@@ -294,7 +310,10 @@ fn whichever_of_an_envelopes_signatures_the_listed_key_made_verifies() {
         signatures: vec![],
         ..host
     };
-    let said = none_of(verifier().verify(&none, &signers), &["host"]);
+    let said = none_of(
+        verifier().verify(&none, &signers, SignedAs::Claim),
+        &["host"],
+    );
     assert_eq!(said, "the envelope holds no signature");
 }
 
@@ -311,11 +330,11 @@ fn a_signer_verified_by_a_keys_name_is_passed_over_and_checked() {
     };
     let signers = [by_name.clone(), listing("host", &key, None)];
     assert_eq!(
-        verifier().verify(&signed_by(&key), &signers),
+        verifier().verify(&signed_by(&key), &signers, SignedAs::Claim),
         made("host", false)
     );
     none_of(
-        verifier().verify(&signed_by(&new_key()), &signers),
+        verifier().verify(&signed_by(&new_key()), &signers, SignedAs::Claim),
         &["landing", "host"],
     );
 }
@@ -347,7 +366,7 @@ fn a_listing_still_standing_is_not_expired() {
     let key = new_key();
     let signers = [listing("host", &key, Some(&ahead))];
     assert_eq!(
-        verifier().verify(&signed_by(&key), &signers),
+        verifier().verify(&signed_by(&key), &signers, SignedAs::Claim),
         made("host", false)
     );
 }
@@ -382,7 +401,7 @@ fn a_listing_that_cannot_be_read_makes_verify_unreadable_naming_its_signer() {
                 installations: None,
             },
         ];
-        match verifier().verify(&envelope, &signers) {
+        match verifier().verify(&envelope, &signers, SignedAs::Claim) {
             Err(SeamError::Unreadable(u)) => {
                 assert_eq!(u.source, HostKey::source());
                 assert_eq!(u.what, "the key the policy lists for the signer gate");
@@ -403,7 +422,7 @@ fn s5_a_verdict_from_another_host_is_refused_naming_its_key() {
     };
     let envelope = signed(&verdict, &second, "another host");
     let said = none_of(
-        verifier().verify(&envelope, &[listing("host", &first, None)]),
+        verifier().verify(&envelope, &[listing("host", &first, None)], SignedAs::Claim),
         &["host"],
     );
     let fingerprint = second.public_key().fingerprint(HashAlg::Sha256).to_string();

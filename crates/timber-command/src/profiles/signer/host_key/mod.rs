@@ -27,8 +27,8 @@ use std::time::UNIX_EPOCH;
 use ssh_key::rand_core::{OsRng, RngCore};
 use ssh_key::{Algorithm, HashAlg, LineEnding, PrivateKey};
 use timber_seams::{
-    Claim, Envelope, Made, NamedSigner, SeamError, SeamResult, Signature, Signer, SignerId, Source,
-    Why, IN_TOTO,
+    Claim, Envelope, Made, NamedSigner, SeamError, SeamResult, Signature, SignedAs, Signer,
+    SignerId, Source, Why, IN_TOTO,
 };
 use timber_verify::profiles::signer::host_key as half;
 
@@ -358,8 +358,13 @@ impl Signer for HostKey {
     /// by timber-verify's half at this profile's moment
     /// (a-lapsed-signers-signature-is-made-and-expired). No key file is
     /// read and nothing is reached.
-    fn verify(&self, attestation: &Envelope, signers: &[NamedSigner]) -> SeamResult<Made> {
-        self.half().verify(attestation, signers)
+    fn verify(
+        &self,
+        attestation: &Envelope,
+        signers: &[NamedSigner],
+        signed_as: SignedAs,
+    ) -> SeamResult<Made> {
+        self.half().verify(attestation, signers, signed_as)
     }
 
     /// Whether `listing` is a host key's, as timber-verify's half reads

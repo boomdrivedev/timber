@@ -21,7 +21,8 @@ use timber_seams::{
     Approvers, AskedOf, Audience, Branch, BuildTask, ChannelId, ChannelName, Check, Claim,
     ClaimKind, Component, ComponentName, Declarations, Ecosystem, Envelope, Link, Made,
     NamedSigner, Outcome, OutputName, Ran, Required, RequiredClaim, Revision, Seam, SeamError,
-    SeamResult, Seams, Signer, SignerId, Source, Store, Verdict, Why, REPOSITORY_COMPONENT,
+    SeamResult, Seams, SignedAs, Signer, SignerId, Source, Store, Verdict, Why,
+    REPOSITORY_COMPONENT,
 };
 
 use super::fixtures::{SLUICE_ARM64, SLUICE_X64};
@@ -270,7 +271,7 @@ fn each_pool_record_of_sluices_landing_is_forges_run_on_main() {
     let workflow = Workflow::verifying(Instance::public_good());
     for verdict in &verdicts {
         assert_eq!(
-            workflow.verify(&verdict.envelope, &[forge()]),
+            workflow.verify(&verdict.envelope, &[forge()], SignedAs::Claim),
             Ok(Made {
                 signer: SignerId::new("forge"),
                 expired: false,
@@ -293,7 +294,8 @@ fn a_bundle_carried_beside_another_payload_is_refused() {
         payload: arm64.envelope.payload,
         ..x64.envelope
     };
-    let refused = Workflow::verifying(Instance::public_good()).verify(&swapped, &[forge()]);
+    let refused =
+        Workflow::verifying(Instance::public_good()).verify(&swapped, &[forge()], SignedAs::Claim);
     let Err(SeamError::Refused(refusal)) = refused else {
         panic!("not refused: {refused:?}")
     };

@@ -17,7 +17,8 @@ use serde_json::json;
 use timber_command::profiles::signer::host_key::pae;
 use timber_command::profiles::signer::workflow::{Job, Retry, Workflow};
 use timber_seams::{
-    Claim, ClaimKind, Digest, Envelope, Revision, SeamError, SeamResult, Signer, SignerId, IN_TOTO,
+    Claim, ClaimKind, Digest, Envelope, Revision, SeamError, SeamResult, SignedAs, Signer,
+    SignerId, IN_TOTO,
 };
 use x509_cert::der::{Decode, Encode};
 
@@ -331,6 +332,7 @@ fn a_run_of_a_tag_is_a_run_on_no_branch() {
         .verify(
             &envelope,
             &[listed("release", &StandIn::identity_on("refs/tags/v1.0.0"))],
+            SignedAs::Claim,
         )
         .unwrap();
     assert_eq!(made.signer, SignerId::new("release"));
@@ -353,8 +355,11 @@ fn a_certificate_from_another_authority_is_refused_with_the_verifiers_words_on_t
     let stand_in = StandIn::start();
     let envelope = signed_then_stopped(&stand_in);
     let (checked, said) = refused(
-        Workflow::verifying(stand_in.instance_under_another_authority())
-            .verify(&envelope, &[main_listed()]),
+        Workflow::verifying(stand_in.instance_under_another_authority()).verify(
+            &envelope,
+            &[main_listed()],
+            SignedAs::Claim,
+        ),
     );
     assert_eq!(checked, [main()]);
     assert!(said.contains("for main: "), "{said}");
@@ -368,7 +373,8 @@ fn an_entry_the_log_does_not_hold_is_refused() {
     let mut envelope = signed_then_stopped(&stand_in);
     let material = envelope.signatures[0].material.as_mut().unwrap();
     material["tlogEntries"][0]["inclusionProof"]["rootHash"] = json!(STANDARD.encode([0u8; 32]));
-    let (checked, said) = refused(bound(&stand_in).verify(&envelope, &[main_listed()]));
+    let (checked, said) =
+        refused(bound(&stand_in).verify(&envelope, &[main_listed()], SignedAs::Claim));
     assert_eq!(checked, [main()]);
     assert!(said.to_lowercase().contains("root"), "{said}");
 }
@@ -386,7 +392,7 @@ fn the_name_the_envelope_gives_decides_nothing() {
         "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl desk",
     );
     let made = bound(&stand_in)
-        .verify(&envelope, &[desk, main_listed()])
+        .verify(&envelope, &[desk, main_listed()], SignedAs::Claim)
         .unwrap();
     assert_eq!(made.signer, main());
 }
@@ -400,7 +406,7 @@ fn with_no_signer_listed_by_a_workflow_the_refusal_names_the_certificates_identi
         "desk",
         "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl desk",
     );
-    let (checked, said) = refused(bound(&stand_in).verify(&envelope, &[desk]));
+    let (checked, said) = refused(bound(&stand_in).verify(&envelope, &[desk], SignedAs::Claim));
     assert_eq!(checked, [SignerId::new("desk")]);
     assert!(
         said.contains("no signer checked is listed by a workflow identity"),
@@ -425,7 +431,7 @@ fn verified_a_day_after_its_certificates_life_it_is_not_expired() {
     stand_in.back(Duration::from_secs(86_400));
     let envelope = signed_then_stopped(&stand_in);
     let made = bound(&stand_in)
-        .verify(&envelope, &[main_listed()])
+        .verify(&envelope, &[main_listed()], SignedAs::Claim)
         .unwrap();
     assert_eq!((made.signer, made.expired), (main(), false));
 }
@@ -445,7 +451,8 @@ fn a_host_keys_envelope_is_refused_reaching_nothing() {
             material: None,
         },
     );
-    let (checked, said) = refused(bound(&stand_in).verify(&envelope, &[main_listed()]));
+    let (checked, said) =
+        refused(bound(&stand_in).verify(&envelope, &[main_listed()], SignedAs::Claim));
     assert_eq!(checked, [main()]);
     assert!(
         said.contains("no signature carrying a certificate"),
@@ -475,6 +482,7 @@ fn a_keys_envelope_against_a_listing_that_names_no_ref_is_unreadable_naming_main
             "main",
             "https://github.com/acme/shop/.github/workflows/ci.yml",
         )],
+        SignedAs::Claim,
     );
     let Err(SeamError::Unreadable(u)) = answer else {
         panic!("a key's envelope against a listing naming no ref answered {answer:?}")
@@ -493,7 +501,8 @@ fn a_certificate_another_issuer_issued_is_refused_naming_github_actions_issuer()
     let stand_in = StandIn::start();
     stand_in.issuing_for("https://token.ci.example.com");
     let envelope = signed_then_stopped(&stand_in);
-    let (checked, said) = refused(bound(&stand_in).verify(&envelope, &[main_listed()]));
+    let (checked, said) =
+        refused(bound(&stand_in).verify(&envelope, &[main_listed()], SignedAs::Claim));
     assert_eq!(checked, [main()]);
     assert!(
         said.contains(timber_command::profiles::signer::workflow::ISSUER),
@@ -513,8 +522,8 @@ fn the_verify_only_profile_signs_nothing_and_verifies_alike() {
     let what = absent(verifying.sign(&provenance("published"), &main()));
     assert!(what.contains("no identity is at hand"), "{what}");
     assert_eq!(
-        verifying.verify(&envelope, &[main_listed()]),
-        bound(&stand_in).verify(&envelope, &[main_listed()])
+        verifying.verify(&envelope, &[main_listed()], SignedAs::Claim),
+        bound(&stand_in).verify(&envelope, &[main_listed()], SignedAs::Claim)
     );
     assert_eq!(stand_in.connections(), connections);
 }
@@ -531,7 +540,9 @@ fn an_envelope_a_job_signed_under_the_public_good_instance_is_refused_under_the_
     let ci = listed("ci", identity);
     let given =
         Workflow::verifying(timber_command::profiles::signer::workflow::Instance::public_good());
-    let made = given.verify(&envelope, std::slice::from_ref(&ci)).unwrap();
+    let made = given
+        .verify(&envelope, std::slice::from_ref(&ci), SignedAs::Claim)
+        .unwrap();
     assert_eq!(
         made,
         timber_seams::Made {
@@ -545,7 +556,7 @@ fn an_envelope_a_job_signed_under_the_public_good_instance_is_refused_under_the_
         }
     );
     let stand_in = StandIn::start();
-    let (checked, said) = refused(bound(&stand_in).verify(&envelope, &[ci]));
+    let (checked, said) = refused(bound(&stand_in).verify(&envelope, &[ci], SignedAs::Claim));
     assert_eq!(checked, [SignerId::new("ci")]);
     assert!(said.contains(identity), "{said}");
     assert_eq!(stand_in.connections(), 0);

@@ -28,7 +28,7 @@ use sigstore_types::{
 use sigstore_verify::{VerificationPolicy, VerificationResult, Verifier};
 use timber_seams::{
     Branch, Claim, Envelope, Made, NamedSigner, Ran, Revision, Seam, SeamError, SeamResult,
-    Signature, Signer, SignerId, Source, Why,
+    Signature, SignedAs, Signer, SignerId, Source, Why,
 };
 
 mod listing;
@@ -152,7 +152,12 @@ impl Signer for Workflow {
     /// carrying a certificate and a log entry, as a key's, and naming the
     /// signers checked and the identity the certificate names where none
     /// of them made it (80).
-    fn verify(&self, attestation: &Envelope, signers: &[NamedSigner]) -> SeamResult<Made> {
+    fn verify(
+        &self,
+        attestation: &Envelope,
+        signers: &[NamedSigner],
+        _signed_as: SignedAs,
+    ) -> SeamResult<Made> {
         let source = Workflow::source();
         let refused = |said: String| {
             SeamError::refused(

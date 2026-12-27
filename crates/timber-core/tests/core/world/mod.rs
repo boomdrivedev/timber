@@ -18,8 +18,8 @@ use timber_seams::{
     ComponentName, Contents, Declarations, Digest, Ecosystem, Envelope, Fetched, Held, IndexMeta,
     Layout, Manifest, MemberId, Miss, Name, NamedSigner, Outcome, Output, OutputName, PackAt,
     Packed, Pin, Pinned, Projection, Put, Range, Rendered, Report, Request, RequiredClaim,
-    Requirement, Response, Revision, Root, Seam, SeamResult, Seams, Signature, Signer, SignerId,
-    Source, Store, Upstream, Verdict, Version,
+    Requirement, Response, Revision, Root, Seam, SeamResult, Seams, Signature, SignedAs, Signer,
+    SignerId, Source, Store, Upstream, Verdict, Version,
 };
 
 use crate::common::{Fixture, Repo, CLIFF_TOML, POLICY_FILE};
@@ -301,6 +301,7 @@ impl Signer for Keyed {
         &self,
         attestation: &Envelope,
         signers: &[NamedSigner],
+        signed_as: SignedAs,
     ) -> SeamResult<timber_seams::Made> {
         let key = self.under.get(&attestation.digest());
         let under: Vec<NamedSigner> = signers
@@ -311,7 +312,7 @@ impl Signer for Keyed {
             })
             .cloned()
             .collect();
-        self.inner.verify(attestation, &under)
+        self.inner.verify(attestation, &under, signed_as)
     }
 
     fn reads(&self, listing: &NamedSigner) -> bool {

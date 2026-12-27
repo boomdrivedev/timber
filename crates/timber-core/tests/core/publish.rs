@@ -26,7 +26,7 @@ use timber_seams::{
     Contents, Digest, Envelope, Fetched, Held, IndexMeta, Layout, Link, Manifest, Miss, Name,
     NamedSigner, Output, PackAt, Packed, Pin, Pinned, Projection, Range, Record, Rendered, Request,
     Required, RequiredClaim, Requirement, Response, Revision, Seam, SeamError, SeamResult,
-    SignerId, Source, Store, Upstream, Version, Why,
+    SignedAs, SignerId, Source, Store, Upstream, Version, Why,
 };
 use timber_seams::{
     AgentRules, Approvers, ChannelId, ChannelName, Check, DeclaredInstallation, InstallationName,
@@ -1188,8 +1188,9 @@ impl timber_seams::Signer for LockedForLinks {
         &self,
         attestation: &Envelope,
         signers: &[NamedSigner],
+        signed_as: SignedAs,
     ) -> SeamResult<timber_seams::Made> {
-        self.0.verify(attestation, signers)
+        self.0.verify(attestation, signers, signed_as)
     }
     fn reads(&self, listing: &NamedSigner) -> bool {
         self.0.reads(listing)

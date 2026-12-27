@@ -22,8 +22,8 @@ use timber_seams::{
     DeclaredChannel, DeclaredInstallation, Digest, DriveStore, InstallationName,
     InstallationReport, MemberId, Moved, NamedSigner, Outcome, OutputName, Promotion,
     PromotionPolicy, Ran, Record, Required, RequiredClaim, Revision, Seam, SeamError, SeamResult,
-    Signer, SignerId, SoakTime, Source, Standing, Store, Suite, Team, TestOutcome, TestResult,
-    Unbuilt, Unmet, Version, Why,
+    SignedAs, Signer, SignerId, SoakTime, Source, Standing, Store, Suite, Team, TestOutcome,
+    TestResult, Unbuilt, Unmet, Version, Why,
 };
 
 fn named(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
@@ -2176,7 +2176,11 @@ fn person_made_through(world: &World, signer: &str, listing: NamedSigner) -> tim
             &SignerId::new(signer),
         )
         .unwrap();
-    world.fakes.signer.verify(&envelope, &[listing]).unwrap()
+    world
+        .fakes
+        .signer
+        .verify(&envelope, &[listing], SignedAs::Claim)
+        .unwrap()
 }
 
 #[test]

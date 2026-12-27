@@ -14,8 +14,8 @@ use timber_core::{newest, Newest, Reported};
 use timber_fakes::{FakeSigner, Fakes};
 use timber_seams::{
     ChannelName, Claim, ClaimKind, ComponentName, Digest, DriveStore, Envelope, InstallationName,
-    InstallationReport, Made, NamedSigner, Record, Revision, Seam, SeamError, SeamResult, Signer,
-    SignerId, Source, Version, Why,
+    InstallationReport, Made, NamedSigner, Record, Revision, Seam, SeamError, SeamResult, SignedAs,
+    Signer, SignerId, Source, Version, Why,
 };
 
 /// The signer the policy lets claim a report.
@@ -182,7 +182,12 @@ impl Signer for KeyService {
         ))
     }
 
-    fn verify(&self, attestation: &Envelope, signers: &[NamedSigner]) -> SeamResult<Made> {
+    fn verify(
+        &self,
+        attestation: &Envelope,
+        signers: &[NamedSigner],
+        _signed_as: SignedAs,
+    ) -> SeamResult<Made> {
         let source = Source::new(Seam::Signer, "kms");
         if attestation.signatures.iter().any(|s| s.keyid == KEY) {
             self.asked.set(self.asked.get() + 1);

@@ -34,8 +34,8 @@ use sigstore_sign::{SigningContext, SigningServices};
 use sigstore_trust_root::{SigningConfig, SigstoreInstance, TrustedRoot};
 use sigstore_types::SignatureContent;
 use timber_seams::{
-    Claim, Envelope, Made, NamedSigner, SeamError, SeamResult, Signature, Signer, SignerId, Source,
-    IN_TOTO,
+    Claim, Envelope, Made, NamedSigner, SeamError, SeamResult, Signature, SignedAs, Signer,
+    SignerId, Source, IN_TOTO,
 };
 use timber_verify::profiles::signer::workflow::{self as half, words, Root};
 
@@ -519,8 +519,13 @@ impl Signer for Workflow {
     /// whose signature the envelope holds, told by timber-verify's half
     /// under the bound instance's trusted root, reaching nothing
     /// (a-bundle-is-verified-under-a-given-root-with-no-service).
-    fn verify(&self, attestation: &Envelope, signers: &[NamedSigner]) -> SeamResult<Made> {
-        half::Workflow::under(self.instance.root.clone()).verify(attestation, signers)
+    fn verify(
+        &self,
+        attestation: &Envelope,
+        signers: &[NamedSigner],
+        signed_as: SignedAs,
+    ) -> SeamResult<Made> {
+        half::Workflow::under(self.instance.root.clone()).verify(attestation, signers, signed_as)
     }
 
     /// Whether `listing` is a workflow identity's, as timber-verify's half

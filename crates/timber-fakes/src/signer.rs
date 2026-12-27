@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::json;
 use timber_seams::{
     canonical, Branch, Claim, Digest, Envelope, Made, MemberId, NamedSigner, Ran, Root, Seam,
-    SeamError, SeamResult, Signature, Signer, SignerId, Why, IN_TOTO,
+    SeamError, SeamResult, Signature, SignedAs, Signer, SignerId, Why, IN_TOTO,
 };
 
 use crate::form;
@@ -180,7 +180,12 @@ impl Signer for FakeSigner {
         )
     }
 
-    fn verify(&self, attestation: &Envelope, signers: &[NamedSigner]) -> SeamResult<Made> {
+    fn verify(
+        &self,
+        attestation: &Envelope,
+        signers: &[NamedSigner],
+        _signed_as: SignedAs,
+    ) -> SeamResult<Made> {
         let given = json!({ "attestation": attestation, "signers": signers });
         let what = format!("the signature of {}", attestation.digest());
         self.ask(SignerOp::Verify, given, what, |s, source| {

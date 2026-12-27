@@ -8,7 +8,7 @@ use serde_json::json;
 use timber_command::profiles::signer::passkey::Passkeys;
 use timber_seams::{
     Claim, ClaimKind, Digest, Envelope, Made, MemberId, NamedSigner, Revision, Root, SeamError,
-    Signature, Signer, SignerId, Why,
+    Signature, SignedAs, Signer, SignerId, Why,
 };
 
 use crate::keyless::member::{envelope, Departure};
@@ -139,7 +139,7 @@ fn a_host_keys_envelope_is_refused_unreached() {
         },
     );
     let said = refused(
-        Passkeys.verify(&held, &[chuck(stand_in.root_bytes())]),
+        Passkeys.verify(&held, &[chuck(stand_in.root_bytes())], SignedAs::Claim),
         &["chuck"],
     );
     assert!(
@@ -159,7 +159,7 @@ fn a_members_yes_is_told_with_every_service_gone() {
     let opened = stand_in.connections();
     chucks(
         Passkeys
-            .verify(&held, &[chuck(stand_in.root_bytes())])
+            .verify(&held, &[chuck(stand_in.root_bytes())], SignedAs::Claim)
             .unwrap(),
     );
     assert_eq!(stand_in.connections(), opened, "verify opened a connection");
@@ -172,7 +172,11 @@ fn a_certificate_from_another_authority_is_refused() {
     let stand_in = StandIn::start();
     let held = chucks_yes(&stand_in);
     let said = refused(
-        Passkeys.verify(&held, &[chuck(stand_in.root_under_another_authority())]),
+        Passkeys.verify(
+            &held,
+            &[chuck(stand_in.root_under_another_authority())],
+            SignedAs::Claim,
+        ),
         &["chuck"],
     );
     assert!(said.contains("under the root acme"), "{said}");
@@ -183,7 +187,11 @@ fn an_entry_no_log_of_the_root_holds_is_refused() {
     let stand_in = StandIn::start();
     let held = chucks_yes(&stand_in);
     let said = refused(
-        Passkeys.verify(&held, &[chuck(stand_in.root_under_another_log())]),
+        Passkeys.verify(
+            &held,
+            &[chuck(stand_in.root_under_another_log())],
+            SignedAs::Claim,
+        ),
         &["chuck"],
     );
     assert!(said.contains("under the root acme"), "{said}");
@@ -197,7 +205,7 @@ fn a_payload_changed_after_signing_is_refused() {
     statement["predicate"]["channel"] = json!("beta");
     held.payload = serde_json::to_vec(&statement).unwrap();
     refused(
-        Passkeys.verify(&held, &[chuck(stand_in.root_bytes())]),
+        Passkeys.verify(&held, &[chuck(stand_in.root_bytes())], SignedAs::Claim),
         &["chuck"],
     );
 }
@@ -209,7 +217,7 @@ fn a_certificate_with_no_assertion_is_refused() {
     let stand_in = StandIn::start();
     let held = yes(&stand_in, "mbr_7Q2", Departure::NoAssertion);
     let said = refused(
-        Passkeys.verify(&held, &[chuck(stand_in.root_bytes())]),
+        Passkeys.verify(&held, &[chuck(stand_in.root_bytes())], SignedAs::Claim),
         &["chuck"],
     );
     assert!(
@@ -223,7 +231,7 @@ fn an_assertion_over_another_key_is_refused() {
     let stand_in = StandIn::start();
     let held = yes(&stand_in, "mbr_7Q2", Departure::AssertionOverAnotherKey);
     let said = refused(
-        Passkeys.verify(&held, &[chuck(stand_in.root_bytes())]),
+        Passkeys.verify(&held, &[chuck(stand_in.root_bytes())], SignedAs::Claim),
         &["chuck"],
     );
     assert!(
@@ -237,7 +245,7 @@ fn an_assertion_with_the_user_not_verified_is_refused() {
     let stand_in = StandIn::start();
     let held = yes(&stand_in, "mbr_7Q2", Departure::UserNotVerified);
     let said = refused(
-        Passkeys.verify(&held, &[chuck(stand_in.root_bytes())]),
+        Passkeys.verify(&held, &[chuck(stand_in.root_bytes())], SignedAs::Claim),
         &["chuck"],
     );
     assert!(said.contains("the user was not verified"), "{said}");
@@ -250,7 +258,7 @@ fn another_member_of_the_same_account_is_refused_naming_the_member() {
     let stand_in = StandIn::start();
     let held = yes(&stand_in, "mbr_9K4", Departure::None);
     let said = refused(
-        Passkeys.verify(&held, &[chuck(stand_in.root_bytes())]),
+        Passkeys.verify(&held, &[chuck(stand_in.root_bytes())], SignedAs::Claim),
         &["chuck"],
     );
     assert!(said.contains("mbr_9K4"), "{said}");
@@ -261,7 +269,7 @@ fn the_same_member_under_another_root_is_refused() {
     let (acme, other) = (StandIn::start(), StandIn::start());
     let held = chucks_yes(&other);
     let said = refused(
-        Passkeys.verify(&held, &[chuck(acme.root_bytes())]),
+        Passkeys.verify(&held, &[chuck(acme.root_bytes())], SignedAs::Claim),
         &["chuck"],
     );
     assert!(said.contains("under the root acme"), "{said}");
@@ -275,7 +283,11 @@ fn the_name_the_envelope_gives_its_signer_decides_nothing() {
     let held = envelope(&bundle, "desk");
     chucks(
         Passkeys
-            .verify(&held, &[desk(), chuck(stand_in.root_bytes())])
+            .verify(
+                &held,
+                &[desk(), chuck(stand_in.root_bytes())],
+                SignedAs::Claim,
+            )
             .unwrap(),
     );
 }
@@ -292,6 +304,7 @@ fn the_first_listing_naming_the_member_answers() {
                 chuck(stand_in.root_bytes()),
                 member("again", "mbr_7Q2", stand_in.root_bytes()),
             ],
+            SignedAs::Claim,
         )
         .unwrap();
     assert_eq!(made.signer, SignerId::new("chuck"));
@@ -306,7 +319,7 @@ fn a_yes_verified_a_day_after_its_certificates_life_is_not_expired() {
     let held = chucks_yes(&stand_in);
     chucks(
         Passkeys
-            .verify(&held, &[chuck(stand_in.root_bytes())])
+            .verify(&held, &[chuck(stand_in.root_bytes())], SignedAs::Claim)
             .unwrap(),
     );
 }
@@ -328,7 +341,11 @@ fn a_yes_under_a_root_that_rotated_its_authority_counts() {
         root["certificateAuthorities"][0]["validFor"]["end"].is_string(),
         "{root}"
     );
-    chucks(Passkeys.verify(&held, &[chuck(rotated)]).unwrap());
+    chucks(
+        Passkeys
+            .verify(&held, &[chuck(rotated)], SignedAs::Claim)
+            .unwrap(),
+    );
 }
 
 // Requirement: A listing whose root cannot be read is unreadable
@@ -337,7 +354,11 @@ fn a_yes_under_a_root_that_rotated_its_authority_counts() {
 fn a_listing_whose_root_names_no_log_is_unreadable() {
     let stand_in = StandIn::start();
     let held = chucks_yes(&stand_in);
-    match Passkeys.verify(&held, &[chuck(stand_in.root_with_no_log())]) {
+    match Passkeys.verify(
+        &held,
+        &[chuck(stand_in.root_with_no_log())],
+        SignedAs::Claim,
+    ) {
         Err(SeamError::Unreadable(u)) => {
             assert!(u.what.contains("chuck") && u.what.contains("acme"), "{u:?}");
             assert!(
@@ -357,7 +378,11 @@ fn a_listing_whose_root_does_not_parse_is_unreadable() {
     let stand_in = StandIn::start();
     let held = chucks_yes(&stand_in);
     assert!(matches!(
-        Passkeys.verify(&held, &[chuck(b"{ \"hello\": \"world\" }".to_vec())]),
+        Passkeys.verify(
+            &held,
+            &[chuck(b"{ \"hello\": \"world\" }".to_vec())],
+            SignedAs::Claim
+        ),
         Err(SeamError::Unreadable(_))
     ));
 }
@@ -416,8 +441,9 @@ impl Signer for DeviceAndProfile {
         &self,
         attestation: &Envelope,
         signers: &[NamedSigner],
+        signed_as: SignedAs,
     ) -> timber_seams::SeamResult<Made> {
-        Passkeys.verify(attestation, signers)
+        Passkeys.verify(attestation, signers, signed_as)
     }
 
     fn reads(&self, listing: &NamedSigner) -> bool {

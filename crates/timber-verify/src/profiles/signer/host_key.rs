@@ -10,8 +10,8 @@
 
 use ssh_key::{HashAlg, SshSig};
 use timber_seams::{
-    Claim, Envelope, Made, NamedSigner, Seam, SeamError, SeamResult, Signature, Signer, SignerId,
-    Source, Why,
+    Claim, Envelope, Made, NamedSigner, Seam, SeamError, SeamResult, Signature, SignedAs, Signer,
+    SignerId, Source, Why,
 };
 
 mod listed;
@@ -64,7 +64,12 @@ impl Signer for HostKey {
     /// (a-claim-counts-only-through-a-signer-the-policy-names). A
     /// signature this profile cannot read is refused, never unreadable, so
     /// the core asks the next signer bound.
-    fn verify(&self, attestation: &Envelope, signers: &[NamedSigner]) -> SeamResult<Made> {
+    fn verify(
+        &self,
+        attestation: &Envelope,
+        signers: &[NamedSigner],
+        _signed_as: SignedAs,
+    ) -> SeamResult<Made> {
         let source = HostKey::source();
         let mut keys = Vec::new();
         for named in signers {

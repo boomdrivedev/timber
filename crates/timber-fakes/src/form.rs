@@ -228,7 +228,7 @@ fn byproduct(carried: &Value) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use timber_seams::{BuildId, FetchBody, NamedSigner, Promotion, Revision, Signer};
+    use timber_seams::{BuildId, FetchBody, NamedSigner, Promotion, Revision, SignedAs, Signer};
 
     use super::*;
     use crate::FakeSigner;
@@ -369,7 +369,7 @@ mod tests {
         for form in Form::ALL {
             let envelope = signed_in(form, || signer.sign(&claim, &host).unwrap());
             assert_eq!(envelope.payload, payload(&claim, form));
-            let told = signer.verify(&envelope, std::slice::from_ref(&listed));
+            let told = signer.verify(&envelope, std::slice::from_ref(&listed), SignedAs::Claim);
             assert_eq!(told.unwrap().signer, host);
         }
         assert_eq!(signer.sign(&claim, &host).unwrap().payload, claim.payload());

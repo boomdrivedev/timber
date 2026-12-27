@@ -7,7 +7,7 @@
 use serde::Serialize;
 use timber_seams::{
     Check, Claim, ClaimKind, Digest, Envelope, InstallationName, Made, NamedSigner, Required, Seam,
-    SeamError, SeamResult, Signer, SignerId, Source, BOUND,
+    SeamError, SeamResult, SignedAs, Signer, SignerId, Source, BOUND,
 };
 
 use crate::reports::Reported;
@@ -122,7 +122,7 @@ pub fn tell_run(
     }
     let mut made = None;
     for signer in bound {
-        match signer.verify(envelope, signers) {
+        match signer.verify(envelope, signers, SignedAs::Claim) {
             Ok(m) => {
                 made = Some(m);
                 break;
