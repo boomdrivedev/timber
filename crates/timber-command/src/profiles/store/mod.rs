@@ -8,7 +8,6 @@ pub mod recorded;
 pub mod registry;
 
 use std::ffi::OsStr;
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
@@ -132,10 +131,11 @@ pub fn given(file: &Path, xdg_data_home: Option<&OsStr>, home: Option<&Path>) ->
 
 /// The store `[store]` names (the-host-binds-its-seams-in-one-file):
 /// `layout`, the OCI layout at its path, made there when `make` and the
-/// path is missing or an empty directory, as a publish's is the first
-/// time, at the first operation asked of it and never at its binding, so
-/// a publish refused before it asks the store anything leaves nothing
-/// behind (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
+/// path is missing, an empty directory or a layout half made, as a
+/// publish's is the first time, at the first operation asked of it and
+/// never at its binding, so a publish refused before it asks the store
+/// anything leaves nothing behind
+/// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
 /// publish-refuses-a-revision-that-has-not-landed); and opened otherwise,
 /// so a layout that is not there is unreadable in the operating system's
 /// words; `registry`, the registry and the root it names,
@@ -178,7 +178,7 @@ pub fn bind_for(
     match table.key() {
         "layout" => {
             let path = table.path()?;
-            if make && missing_or_empty(&path) {
+            if make && Layout::is_unmade(&path) {
                 return Ok(Box::new(Unmade {
                     path,
                     layout: OnceLock::new(),
@@ -278,10 +278,10 @@ fn registry(table: &Table) -> SeamResult<Registry> {
     })
 }
 
-/// A layout a publish or a push makes at `path`, missing or an empty
-/// directory when it was bound, at the first operation asked of it: made
-/// there where the path is still missing or empty, and opened where
-/// another binding of it made it first.
+/// A layout a publish or a push makes at `path`, not made when it was
+/// bound, at the first operation asked of it: made there where it is still
+/// not made, and opened where another binding of it, or another process,
+/// made it first.
 struct Unmade {
     path: PathBuf,
     layout: OnceLock<SeamResult<Layout>>,
@@ -290,13 +290,7 @@ struct Unmade {
 impl Unmade {
     fn layout(&self) -> SeamResult<&Layout> {
         self.layout
-            .get_or_init(|| {
-                if missing_or_empty(&self.path) {
-                    Layout::create(&self.path)
-                } else {
-                    Layout::open(&self.path)
-                }
-            })
+            .get_or_init(|| Layout::create(&self.path))
             .as_ref()
             .map_err(Clone::clone)
     }
@@ -345,15 +339,6 @@ impl Store for Unmade {
 
     fn remove_cache_entry(&self, build: &BuildId, at: &Digest) -> SeamResult<()> {
         self.layout()?.remove_cache_entry(build, at)
-    }
-}
-
-/// Whether nothing is at `path`, or an empty directory is; a directory
-/// that cannot be read is neither, and its open says why.
-fn missing_or_empty(path: &Path) -> bool {
-    match fs::read_dir(path) {
-        Ok(mut entries) => entries.next().is_none(),
-        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
     }
 }
 
@@ -410,6 +395,28 @@ mod tests {
         );
         let put = store.put_bytes(b"abc").unwrap();
         assert_eq!(cache.read(&put.digest), Ok(Held::Bytes(b"abc".to_vec())));
+        assert!(bind(&table, false, unnamed(), &SignIn::default()).is_ok());
+    }
+
+    #[test]
+    fn a_publish_that_finds_a_layout_half_made_by_another_finishes_it() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("layout");
+        std::fs::create_dir_all(path.join("blobs/sha256")).unwrap();
+        let table = Table::given(&file(), "store", "layout", path.to_str().unwrap().into());
+        let unnamed = || {
+            Err(SeamError::absent(
+                &Source::new(Seam::Store, "test"),
+                "repository",
+            ))
+        };
+        assert!(
+            bind(&table, false, unnamed(), &SignIn::default()).is_err(),
+            "a read made it"
+        );
+        let store =
+            bind(&table, true, unnamed(), &SignIn::default()).expect("bound while half made");
+        store.put_bytes(b"abc").expect("made whole and written");
         assert!(bind(&table, false, unnamed(), &SignIn::default()).is_ok());
     }
 

@@ -44,7 +44,7 @@ use timber_core::{
     answer_json, sync_checkout, CheckoutAsk, CheckoutSynced, HeldPin, History, Layouts, PinAnswer,
     PolicyOf, RangeAnswer, Refresh, RepositoryName, Under, LOCAL,
 };
-use timber_seams::{Branch, Ecosystem, SeamError, SeamResult, Source, Why};
+use timber_seams::{printable, Branch, Ecosystem, SeamError, SeamResult, Source, Why};
 
 use crate::commands::now;
 use crate::commands::serve::{self, host, host::Host, host::Serving};
@@ -413,6 +413,7 @@ fn text(out: &mut dyn Write, answer: &SeamResult<CheckoutSynced>) -> io::Result<
         )?;
     }
     for (build, entry) in &synced.entries {
+        let build = printable(build.as_str());
         match entry {
             Ok(filled) => {
                 let by: Vec<&str> = filled.rendered.iter().map(|e| e.as_str()).collect();
@@ -423,11 +424,12 @@ fn text(out: &mut dyn Write, answer: &SeamResult<CheckoutSynced>) -> io::Result<
                     filled.digest
                 )?;
             }
-            Err(SeamError::Absent(a)) => writeln!(out, "{build} absent: {}", a.what)?,
+            Err(SeamError::Absent(a)) => writeln!(out, "{build} absent: {}", printable(&a.what))?,
             Err(not) => render::not(out, &format!("{build}: "), not)?,
         }
     }
     for (check, not) in &synced.not_taken {
+        let check = printable(check.as_str());
         render::not(out, &format!("{check}: "), not)?;
     }
     for (ecosystem, layout) in &synced.layouts {

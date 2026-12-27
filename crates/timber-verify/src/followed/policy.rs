@@ -153,8 +153,6 @@ fn told(
             digest,
             envelope,
             Some(ClaimKind::PolicyLanding),
-            None,
-            None,
         )
         .map(|(_, made)| made)
     };

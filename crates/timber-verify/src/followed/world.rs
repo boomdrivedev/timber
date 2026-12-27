@@ -4,13 +4,12 @@
 
 use std::collections::BTreeMap;
 
-use serde_json::json;
-use timber_fakes::form::signed_in;
+use timber_fakes::form::{ran, signed_by, signed_in};
 use timber_fakes::{FakeSigner, Form};
 use timber_seams::{
-    Asker, Branch, BuildId, Cause, ChannelName, Check, Claim, ClaimKind, ComponentName, Digest,
-    Ecosystem, EcosystemName, Envelope, Moved, Outcome, OutputName, PolicyLanding, Promotion,
-    Revision, RootFile, Satisfied, Seam, SeamError, SeamResult, Signer, SignerId, Version, Why,
+    Asker, Branch, BuildId, Cause, ChannelName, Check, Claim, ComponentName, Digest, Ecosystem,
+    EcosystemName, Envelope, Moved, Outcome, OutputName, PolicyLanding, Promotion, Revision,
+    RootFile, Satisfied, Seam, SeamError, SeamResult, Signer, SignerId, Version, Why,
 };
 
 use super::policy::WORKFLOW;
@@ -182,6 +181,14 @@ impl World {
         }
     }
 
+    /// The merge queue's statement that `cli:test` passed on `build` at
+    /// `of`'s revision, signed as `by`.
+    fn run(&self, of: &Published, build: &BuildId, by: &str) -> Envelope {
+        self.signer.hold(&SignerId::new(by));
+        let passed = [("cli:test", Outcome::Pass)];
+        signed_by(by, ran(of.revision.as_str(), build.as_str(), &passed))
+    }
+
     /// The provenance of `of` by `signer`, carrying the verdict of
     /// `cli:test` that `verdict_by` signed, none where none.
     pub fn provenance(&self, of: &Published, signer: &str, verdict_by: Option<&str>) -> Envelope {
@@ -197,16 +204,7 @@ impl World {
                 build: build.clone(),
                 outcome: Outcome::Pass,
                 signer: SignerId::new(by),
-                envelope: self.signed(
-                    &Claim {
-                        subject: Digest::of(build.as_str().as_bytes()),
-                        kind: ClaimKind::Verdict,
-                        revision: of.revision.clone(),
-                        build: Some(build.clone()),
-                        body: json!({ "check": "cli:test", "outcome": "pass" }),
-                    },
-                    by,
-                ),
+                envelope: self.run(of, &build, by),
             })
             .into_iter()
             .collect();

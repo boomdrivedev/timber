@@ -729,6 +729,19 @@ pub enum Why {
     /// `revision`, the one its tag names
     /// (every-claim-names-its-revision-and-its-build).
     MoveRevision { named: Revision, revision: Revision },
+    /// A move's claim names the policy at `named`, which is neither
+    /// `landing`, its version's own, nor a later commit on the branch's
+    /// first-parent line (the-policy-is-read-from-a-landed-revision).
+    MovePolicy { named: Revision, landing: Revision },
+    /// A move's claim names the policy at `named`, which this clone does not
+    /// hold or its `branch` has not reached, so the clone cannot say where it
+    /// stands on the branch. `remote` is the one that the branch follows, none
+    /// where it follows none (the-policy-is-read-from-a-landed-revision).
+    CloneBehind {
+        named: Revision,
+        branch: Branch,
+        remote: Option<String>,
+    },
     /// A refusal that names nothing beyond the source's own words.
     Said,
 }
@@ -1371,6 +1384,29 @@ impl fmt::Display for Why {
                 f,
                 "the move names the revision {named}, and its version's is {revision}"
             ),
+            Why::MovePolicy { named, landing } => write!(
+                f,
+                "the move names the policy at {named}, which is neither its version's landing \
+                 {landing} nor a later commit of the branch"
+            ),
+            Why::CloneBehind {
+                named,
+                branch,
+                remote,
+            } => {
+                write!(
+                    f,
+                    "the move names the policy at {named}, and this clone is behind it: its \
+                     {branch} does not reach that commit. Bring it up to date"
+                )?;
+                if let Some(remote) = remote {
+                    write!(
+                        f,
+                        " with `git switch {branch} && git pull --ff-only {remote} {branch}`"
+                    )?;
+                }
+                write!(f, ", and ask again")
+            }
             Why::Said => write!(f, "it refused"),
         }
     }
@@ -1712,6 +1748,36 @@ mod tests {
                     revision: Revision::new("4f2a9c1"),
                 },
                 "the move names the revision 7b0e3d9, and its version's is 4f2a9c1".into(),
+            ),
+            (
+                Why::MovePolicy {
+                    named: Revision::new("7b0e3d9"),
+                    landing: Revision::new("4f2a9c1"),
+                },
+                "the move names the policy at 7b0e3d9, which is neither its version's landing \
+                 4f2a9c1 nor a later commit of the branch"
+                    .into(),
+            ),
+            (
+                Why::CloneBehind {
+                    named: Revision::new("7b0e3d9"),
+                    branch: Branch::new("main"),
+                    remote: Some("origin".into()),
+                },
+                "the move names the policy at 7b0e3d9, and this clone is behind it: its main \
+                 does not reach that commit. Bring it up to date with `git switch main && git \
+                 pull --ff-only origin main`, and ask again"
+                    .into(),
+            ),
+            (
+                Why::CloneBehind {
+                    named: Revision::new("7b0e3d9"),
+                    branch: Branch::new("main"),
+                    remote: None,
+                },
+                "the move names the policy at 7b0e3d9, and this clone is behind it: its main \
+                 does not reach that commit. Bring it up to date, and ask again"
+                    .into(),
             ),
         ] {
             assert_eq!(why.to_string(), words);

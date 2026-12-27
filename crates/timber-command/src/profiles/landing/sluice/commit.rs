@@ -8,8 +8,7 @@
 //! runs git.
 
 use timber_seams::{Check, Digest, LandedResult, Revision};
-
-use super::files::is_sha256;
+use timber_verify::run::files::is_sha256;
 
 /// The trailer that names the submission a landing commit landed.
 pub(super) const SUBMISSION: &str = "Sluice-Submission";

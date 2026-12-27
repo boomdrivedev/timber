@@ -18,14 +18,12 @@ use timber_core::{
     cache_name, cache_name_at, publish, push_folder, Moved, MovedEntry, Publish as Answer,
     Published,
 };
-use timber_fakes::{
-    DriveStoreOp, FakeSigner, FakeStore, FakeStores, Fault, PolicyOp, StoreOp, Times,
-};
+use timber_fakes::{DriveStoreOp, FakeStore, FakeStores, Fault, PolicyOp, StoreOp, Times};
 use timber_seams::{
-    result_name, Branch, BuildId, Check, Claim, ClaimKind, ComponentName, Digest, DriveStore,
-    Envelope, Held, LandedResults, Manifest, Name, NamedSigner, Outcome, Publish, Pushed, Put,
-    Record, RepositoryName, Revision, Seam, SeamError, SeamResult, Signer, SignerId, Source, Store,
-    Stores, Verdict, Version, Why,
+    result_name, Branch, BuildId, Check, ClaimKind, ComponentName, Digest, DriveStore, Envelope,
+    Held, LandedResults, Manifest, Name, NamedSigner, Outcome, Publish, Pushed, Put, Record,
+    RepositoryName, Revision, Seam, SeamError, SeamResult, SignerId, Source, Store, Stores,
+    Verdict, Version, Why,
 };
 
 use crate::publish::installation;
@@ -81,25 +79,7 @@ fn passed(world: &World, revision: &Revision, check: &str, build: &BuildId) -> V
 
 /// The verdict that [`passed`] records.
 fn verdict_of(revision: &Revision, check: &str, build: &BuildId) -> Verdict {
-    let id = SignerId::new(LANDING);
-    let theirs = FakeSigner::new();
-    theirs.hold(&id);
-    let claim = Claim {
-        subject: Digest::of(build.as_str().as_bytes()),
-        kind: ClaimKind::Verdict,
-        revision: revision.clone(),
-        build: Some(build.clone()),
-        body: json!({ "check": check, "outcome": Outcome::Pass }),
-    };
-    Verdict {
-        check: Check::new(check),
-        build: build.clone(),
-        outcome: Outcome::Pass,
-        signer: id.clone(),
-        envelope: theirs.sign(&claim, &id).unwrap(),
-        found: format!("the fake landing's record of {check} on {build}"),
-        files: Vec::new(),
-    }
+    world::verdict_at(revision, &[(check, Outcome::Pass)], build, LANDING).remove(0)
 }
 
 /// `bolt/x` landed at a revision of its own, a passing verdict of its

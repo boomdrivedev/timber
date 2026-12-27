@@ -3,6 +3,7 @@
 //! fake signer, and judged by the one module every move, each apply and
 //! status ask.
 
+use crate::computer::{self, Computer, STUDIO};
 use crate::world::{verdict_at, E2E, FORGE, TOOLS};
 use proptest::prelude::*;
 use timber_core::checks::{self, Checks, Requiring};
@@ -10,8 +11,9 @@ use timber_core::SignerEntries;
 use timber_fakes::{Fakes, LandingOp, NOW};
 use timber_seams::{
     AskedOf, BuildId, Check, CheckStanding, ClaimKind, Digest, NamedSigner, Outcome, Read,
-    RequiredClaim, Revision, Seam, SeamError, SeamResult, SignerId, Standing, Verdict,
+    RequiredClaim, Revision, Seam, SeamError, SeamResult, Seams, SignerId, Standing, Verdict,
 };
+use timber_verify::profiles::signer::host_key::{NAMESPACE, RESULT_NAMESPACE};
 
 const BOX: &str = "box";
 
@@ -74,11 +76,20 @@ fn judged(
     required: &[RequiredClaim],
     counted: &[Digest],
 ) -> SeamResult<Option<Checks>> {
-    let seams = fakes.seams();
+    judged_over(&fakes.seams(), required, counted)
+}
+
+/// [`judged`], over `seams`.
+fn judged_over(
+    seams: &Seams,
+    required: &[RequiredClaim],
+    counted: &[Digest],
+) -> SeamResult<Option<Checks>> {
     let head = Revision::new("9c8b7a6");
     let requiring = Requiring {
         signers: &seams.signers,
         entries: &SignerEntries::at_head(seams.policy.as_ref(), &head, &head)?,
+        policy: seams.policy.as_ref(),
         required,
         read_at: &head,
         revision: &revision(),
@@ -122,6 +133,34 @@ fn failed_by(by: &str) -> Standing {
 }
 
 const MISSING: Standing = Standing::Missing { expired: None };
+
+// Requirement: A listed computer's pass meets a required check
+
+/// How [`TOOLS`], required of `studio`, listed by its key, stands on its
+/// pass signed in the signing name `namespace`, and that pass.
+fn a_computers_pass(namespace: &str) -> (Standing, Verdict) {
+    let studio = Computer::new();
+    let pass = studio.pass(namespace, &revision(), TOOLS, "aarch64-darwin");
+    let fakes = holding(std::slice::from_ref(&pass));
+    let listed = studio.listed(&[ClaimKind::Verdict], &[TOOLS]);
+    let required = [required(ClaimKind::Check, Some(TOOLS), vec![listed])];
+    let judged = judged_over(&computer::seams(&fakes), &required, &[]);
+    let mut standings = judged.unwrap().unwrap().standings;
+    (standings.remove(0).standing, pass)
+}
+
+#[test]
+fn a_computers_pass_by_a_listed_key_meets_the_check() {
+    let (standing, pass) = a_computers_pass(RESULT_NAMESPACE);
+    assert_eq!(pass.signer, SignerId::new(STUDIO));
+    assert_eq!(standing, passed(&pass));
+}
+
+#[test]
+fn a_computers_pass_in_timbers_signing_name_leaves_it_missing() {
+    let (standing, _) = a_computers_pass(NAMESPACE);
+    assert_eq!(standing, MISSING);
+}
 
 // Requirement: A required check is met by a pass at the version's own
 // revision

@@ -165,12 +165,13 @@ fn carried(envelope: &Envelope) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use proptest::prelude::*;
-    use ssh_key::{PublicKey, SshSig};
-    use timber_seams::{Digest, IN_TOTO};
-    use timber_verify::profiles::signer::host_key::pae;
+    use ssh_key::SshSig;
+    use timber_seams::{ClaimKind, Digest, NamedSigner, SignedAs, Signer, IN_TOTO};
+    use timber_verify::profiles::signer::host_key::RESULT_NAMESPACE;
 
     use super::super::fixtures::{HOST, NAMED, NAMED_KEY, NAMED_STATEMENT, POOL};
     use super::*;
+    use crate::profiles::signer::host_key::HostKey;
 
     /// An envelope of a payload type and a payload, with up to three
     /// signatures, each with a key id or none, all found under `forge`.
@@ -272,16 +273,20 @@ mod tests {
         let held: Value = serde_json::from_slice(&envelope.payload).unwrap();
         let decoded: Value = serde_json::from_str(NAMED_STATEMENT).unwrap();
         assert_eq!(held, decoded);
-        let [signature] = <[Signature; 1]>::try_from(envelope.signatures).unwrap();
-        let signature = SshSig::from_pem(&signature.sig).unwrap();
-        PublicKey::from_openssh(NAMED_KEY)
-            .unwrap()
-            .verify(
-                "sluice-run",
-                &pae(&envelope.payload_type, &envelope.payload),
-                &signature,
-            )
+        let signature = SshSig::from_pem(&envelope.sole().unwrap().sig).unwrap();
+        assert_eq!(signature.namespace(), RESULT_NAMESPACE);
+        let signers = [NamedSigner {
+            id: SignerId::new("studio"),
+            verified_by: NAMED_KEY.into(),
+            kinds: vec![ClaimKind::Verdict],
+            checks: vec![],
+            root: None,
+            installations: None,
+        }];
+        let made = HostKey::verifying()
+            .verify(&envelope, &signers, SignedAs::Result)
             .expect("the example's signature is its signer's");
+        assert_eq!(made.signer, SignerId::new("studio"));
     }
 
     #[test]

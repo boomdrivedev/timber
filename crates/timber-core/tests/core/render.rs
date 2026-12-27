@@ -27,7 +27,7 @@ use timber_core::{
     render, sync_checkout, Carried, CheckoutAsk, Layouts, Located, MissAsk, Own, PolicyOf,
     Provenance, PublicPolicy, Refresh, RenderAsk, RepositoryName, Under, CACHE,
 };
-use timber_fakes::form::signed_in;
+use timber_fakes::form::{ran, signed_by, signed_in};
 use timber_fakes::{
     FakeProjection, FakeSigner, Fakes, Fault, Form, PolicyOp, ProjectionOp, StoreOp, Times,
 };
@@ -497,12 +497,8 @@ fn provenance_of(located: &Located, checks: &[&str]) -> Envelope {
     let carried = checks
         .iter()
         .map(|check| {
-            let envelope = signed(
-                &Digest::of(build.as_str().as_bytes()),
-                ClaimKind::Verdict,
-                json!({ "check": check, "outcome": "pass" }),
-                LANDING,
-            );
+            let run = ran("p1b11s4", build.as_str(), &[(check, Outcome::Pass)]);
+            let envelope = signed_by(LANDING, run);
             Carried::from_landing(
                 &Verdict {
                     check: Check::new(*check),
@@ -512,6 +508,7 @@ fn provenance_of(located: &Located, checks: &[&str]) -> Envelope {
                     envelope,
                     found: format!("the landing's record of {check}"),
                     files: Vec::new(),
+                    replays: Vec::new(),
                 },
                 &Revision::new("p1b11s4"),
             )
@@ -526,12 +523,12 @@ fn provenance_of(located: &Located, checks: &[&str]) -> Envelope {
         outcome: Outcome::Pass,
         carried,
     };
-    signed(
-        &located.artifact.digest,
-        ClaimKind::Provenance,
-        serde_json::to_value(body).unwrap(),
-        HOST,
-    )
+    let claim = body.claim(
+        located.artifact.digest.clone(),
+        Revision::new("p1b11s4"),
+        build,
+    );
+    signed_by(HOST, claim.payload())
 }
 
 /// The version `pkg 1.1.0` published to a fresh world's store, and the
@@ -566,7 +563,7 @@ fn every_required_claim_satisfied_on_the_index_or_the_artifact_holds_the_version
         judge(
             &fakes.seams(),
             &governed(),
-            &required,
+            (&required, &provenance().signers),
             &located,
             std::slice::from_ref(&moves),
             &on_artifact
@@ -579,7 +576,7 @@ fn every_required_claim_satisfied_on_the_index_or_the_artifact_holds_the_version
     let answer = judge(
         &fakes.seams(),
         &governed(),
-        &required,
+        (&required, &provenance().signers),
         &located,
         &[moves],
         &other_check,
@@ -650,7 +647,7 @@ proptest! {
         let answer = judge(
             &fakes.seams(),
             &governed(),
-            std::slice::from_ref(&required),
+            (std::slice::from_ref(&required), &provenance().signers),
             &located,
             &[],
             &on_artifact,
@@ -766,7 +763,7 @@ fn judged_for(
     judge(
         &fakes.seams(),
         &Branch::new(branch),
-        required,
+        (required, &provenance().signers),
         located,
         &on_index,
         &on_artifact,
@@ -999,7 +996,7 @@ fn a_members_person_promotion_holds_the_version_reading_no_other_artifacts_claim
         judge(
             &fakes.seams(),
             &governed(),
-            &required,
+            (&required, &provenance().signers),
             &located,
             &on_index,
             &on_artifact
@@ -1477,20 +1474,16 @@ impl Checkout {
 /// A passing verdict of `test` on `build` at the landed revision, as the
 /// landing signs it.
 fn passing(build: &str) -> Verdict {
-    let claim = signed(
-        &Digest::of(build.as_bytes()),
-        ClaimKind::Verdict,
-        json!({ "check": "test", "outcome": "pass" }),
-        LANDING,
-    );
+    let run = ran(LANDED, build, &[("test", Outcome::Pass)]);
     Verdict {
         check: Check::new("test"),
         build: BuildId::new(build),
         outcome: Outcome::Pass,
         signer: SignerId::new(LANDING),
-        envelope: claim,
+        envelope: signed_by(LANDING, run),
         found: format!("the fake landing's record of test on {build}"),
         files: Vec::new(),
+        replays: Vec::new(),
     }
 }
 

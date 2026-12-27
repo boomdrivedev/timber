@@ -10,7 +10,10 @@
 //! (a-claim-counts-only-through-a-signer-the-policy-names), by the
 //! signer's entry at the landed head, or, for a result that a move counted,
 //! at the revision that move names ([`SignerEntries`],
-//! each-check-of-a-move-works-out-the-acceptance). A failure
+//! each-check-of-a-move-works-out-the-acceptance). A pass of another commit
+//! meets it only through a replay at that revision that a signer signed whom
+//! the policy lets claim a verdict of it, whether or not the check names that
+//! signer ([`Recorded::stands`]). A failure
 //! there by such a signer leaves it failed, on any system and beside any
 //! pass, whether or not that signer has since expired; a failure by
 //! another changes nothing. An expired signer's pass meets none
@@ -21,35 +24,44 @@
 //! requirement is read at the head, so a result counts for it only by a
 //! signer it names there.
 //!
+//! A record at the revision that cannot be read, under the name of a signer
+//! that the check names, could be a failure, so it leaves the check
+//! unreadable, unless a pass that the move counted meets it.
+//!
 //! The results are asked once, and only where a check is required. A copy
 //! of it as last fetched proves no absence: it may lack a pass or a
 //! failure, so an act counts from it only what its move counted already
 //! ([`Checks::acted_on`]).
 
 use timber_seams::{
-    utc, Check, CheckStanding, ClaimKind, Digest, Outcome, Read, RequiredClaim, Revision, Seam,
-    SeamError, SeamResult, Signer, SignerId, Source, Standing, Verdict, Verdicts, BOUND,
+    utc, Check, CheckStanding, ClaimKind, Digest, Outcome, Policy, Read, RequiredClaim, Revision,
+    Seam, SeamError, SeamResult, Signer, SignerId, Source, Standing, UnreadRecord, Verdict,
+    Verdicts, BOUND,
 };
 
 use crate::entries::{Names, SignerEntries};
-use crate::told::tell;
+use crate::told::{result_by, Recorded};
 
 /// How each check required stands at a revision, in the policy's order,
-/// and how the landing read the results.
+/// each pass of a missing one that did not count, in the landing's order,
+/// for a refusal to say why, and how the landing read the results.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Checks {
     pub standings: Vec<CheckStanding>,
+    pub uncounted: Vec<Verdict>,
     pub read: Read,
 }
 
 /// What the checks that a channel requires of a version are judged by: the
 /// channel's own requirements, `required`, read at `read_at`; the version's
 /// own `revision`; the claims that the channel's move `counted` already;
-/// and the bound signers and the entry that each result is told by.
+/// the bound signers and the entry that each result is told by; and the
+/// policy, asked who may have signed a replay only where there is one.
 #[derive(Clone, Copy)]
 pub struct Requiring<'a> {
     pub signers: &'a [Box<dyn Signer>],
     pub entries: &'a SignerEntries,
+    pub policy: &'a dyn Policy,
     pub required: &'a [RequiredClaim],
     pub read_at: &'a Revision,
     pub revision: &'a Revision,
@@ -77,6 +89,7 @@ pub fn judged(
     }
     let checks: Vec<Check> = claims.iter().map(|(_, check)| check.clone()).collect();
     let results = results(&checks)?;
+    let mut uncounted: Vec<Verdict> = Vec::new();
     let standings = claims
         .into_iter()
         .map(|(claim, check)| {
@@ -85,15 +98,36 @@ pub fn judged(
                 .iter()
                 .filter(|result| result.check == check)
                 .collect();
+            let (standing, passes) = standing(requiring, claim, &of_it)?;
+            // One that cannot be read could be a failure by a signer whom the
+            // check names, and only a pass that the move counted stands
+            // beside a failure.
+            let kept = matches!(&standing, Standing::Passed { envelope, .. }
+                if requiring.counted.contains(envelope));
+            let named = |record: &&UnreadRecord| {
+                claim
+                    .signers
+                    .iter()
+                    .any(|signer| signer.id == record.signer)
+            };
+            if let Some(record) = results.unread.iter().find(named).filter(|_| !kept) {
+                return Err(record.why.clone());
+            }
+            for pass in passes {
+                if !uncounted.contains(pass) {
+                    uncounted.push(pass.clone());
+                }
+            }
             Ok(CheckStanding {
                 check,
                 signers: claim.signers.iter().map(|s| s.id.clone()).collect(),
-                standing: standing(requiring, claim, &of_it)?,
+                standing,
             })
         })
         .collect::<SeamResult<Vec<_>>>()?;
     Ok(Some(Checks {
         standings,
+        uncounted,
         read: results.read,
     }))
 }
@@ -119,35 +153,41 @@ struct Counts {
 /// What `results`, those of `wanted`'s check in the landing's order, come
 /// to: passed by one that a move counted, whatever else is recorded;
 /// failed by the first failure that counts; passed by the first pass that
-/// counts and whose signer has not expired; and missing otherwise.
-fn standing(
+/// counts and whose signer has not expired; and missing otherwise, with each
+/// pass that did not count.
+fn standing<'v>(
     requiring: &Requiring<'_>,
     wanted: &RequiredClaim,
-    results: &[&Verdict],
-) -> SeamResult<Standing> {
+    results: &[&'v Verdict],
+) -> SeamResult<(Standing, Vec<&'v Verdict>)> {
     let names = Names {
         signers: &wanted.signers,
         read_at: requiring.read_at,
     };
     let mut counts: Vec<Counts> = Vec::new();
+    let mut uncounted: Vec<&Verdict> = Vec::new();
     for result in results {
         let envelope = result.envelope.digest();
-        let told = tell(
+        let recorded = Recorded::from(*result);
+        let told = result_by(
             requiring.signers,
             &requiring.entries.of(names, &result.envelope),
-            &envelope,
-            &result.envelope,
-            Some(ClaimKind::Verdict),
-            Some(result.check.clone()),
-            None,
+            recorded.by_itself(),
         )?;
-        if let (true, Some(by)) = (told.counts, told.made_by) {
+        let counted = told.counts
+            && (result.replays.is_empty() || {
+                let listed = requiring.entries.all(requiring.policy, &result.envelope)?;
+                recorded.stands(requiring.signers, &listed)?
+            });
+        if let (true, Some(by)) = (counted, told.made_by) {
             counts.push(Counts {
                 by,
                 envelope,
                 passed: result.outcome == Outcome::Pass,
                 expired: told.expired,
             });
+        } else if result.outcome == Outcome::Pass {
+            uncounted.push(result);
         }
     }
     // One record may hold a pass and a failure of the check, which a move
@@ -166,7 +206,7 @@ fn standing(
     let passed = counts
         .iter()
         .find(|result| result.passed && !result.expired);
-    Ok(match (kept, failed, passed) {
+    let standing = match (kept, failed, passed) {
         (Some(pass), _, _) | (None, None, Some(pass)) => Standing::Passed {
             by: pass.by.clone(),
             envelope: pass.envelope.clone(),
@@ -177,7 +217,11 @@ fn standing(
         (None, None, None) => Standing::Missing {
             expired: counts.first().map(|result| result.by.clone()),
         },
-    })
+    };
+    if !matches!(standing, Standing::Missing { .. }) {
+        uncounted.clear();
+    }
+    Ok((standing, uncounted))
 }
 
 impl Checks {

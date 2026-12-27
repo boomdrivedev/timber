@@ -12,13 +12,13 @@
 use std::collections::BTreeMap;
 
 use timber_seams::{
-    cache_name, cache_name_at, result_name, Branch, BuildId, Check, Digest, Envelope, Held,
-    LandedResult, Landing, Name, Outcome, Refusal, RepositoryName, Revision, RootLeft, Seam,
-    SeamError, SeamResult, Seams, SignedResult, Source, Store, Verdict, Why,
+    cache_name, cache_name_at, printable, result_name, Branch, BuildId, Check, Digest, Envelope,
+    Held, LandedResult, Landing, Name, Outcome, Refusal, RepositoryName, Revision, RootLeft, Seam,
+    SeamError, SeamResult, Seams, SignedResult, SignerId, Source, Store, Verdict, Why,
 };
 
 use crate::cache::Listed;
-use crate::{Landed, BOUND};
+use crate::{Landed, Recorded, BOUND};
 
 /// What a result says of the check that its line names: the check's build
 /// identity, the digest of each file that it made, and the result's envelope
@@ -168,23 +168,22 @@ fn verdict(
     bytes: &[u8],
 ) -> SeamResult<Verdict> {
     let said = read(seams.landing.as_ref(), named, bytes)?;
-    let told = listed.told(seams, &said.envelope, &named.check)?;
+    // Its bytes name no signer, and nobody recorded it under a name.
+    let nobody = SignerId::new("");
+    let result = Recorded {
+        signer: &nobody,
+        check: &named.check,
+        build: &said.build,
+        outcome: Outcome::Pass,
+        envelope: &said.envelope,
+        replays: &[],
+    };
+    let told = listed.told(seams, result)?;
     let signer = match told.made_by {
         Some(signer) if told.counts => signer,
-        Some(signer) => {
-            return Err(not_taken(
-                named,
-                format!(
-                    "the policy lets {signer}, who signed it, claim no verdict of {}",
-                    named.check
-                ),
-            ))
-        }
-        None => {
-            return Err(not_taken(
-                named,
-                "no signer that the policy names signed it".to_string(),
-            ))
+        maker => {
+            let why = uncounted_words(seams, listed, result, maker.as_ref());
+            return Err(not_taken(named, why));
         }
     };
     let mut envelope = said.envelope;
@@ -199,7 +198,33 @@ fn verdict(
         envelope,
         found: result_name(&named.digest).to_string(),
         files: said.files,
+        replays: Vec::new(),
     })
+}
+
+/// Why `result` does not count, for its refusal: what the policy lacks for
+/// `maker`, the signer that it names for what made it; or that it names none,
+/// with what made it where a signer profile tells that.
+fn uncounted_words(
+    seams: &Seams,
+    listed: &Listed<'_>,
+    result: Recorded<'_>,
+    maker: Option<&SignerId>,
+) -> String {
+    let signer = maker.unwrap_or(result.signer);
+    let why = listed.why(seams, Recorded { signer, ..result }, None);
+    match (maker, why) {
+        (Some(_), Some(why)) => why.to_string(),
+        (Some(signer), None) => format!("it does not count by the policy's entry of {signer}"),
+        (None, why) => {
+            let made = why.and_then(|why| why.made_with);
+            let made = made.map(|by| format!(", and {} made it", printable(&by)));
+            format!(
+                "no signer that the policy names signed it{}",
+                made.unwrap_or_default()
+            )
+        }
+    }
 }
 
 /// A result's bytes once found, and the root left that held them, none for
@@ -452,7 +477,7 @@ fn copy_file(left: &dyn Store, seams: &Seams, build: &BuildId, digest: &Digest) 
 
 #[cfg(test)]
 mod tests {
-    use timber_seams::{RanCheck, Signature, SignerId};
+    use timber_seams::{RanCheck, Signature};
 
     use super::*;
 

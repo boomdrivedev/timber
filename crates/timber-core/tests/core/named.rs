@@ -38,6 +38,7 @@ fn verdict(revision: &Revision, build: &str, outcome: Outcome) -> Verdict {
         envelope: theirs.sign(&claim, &id).unwrap(),
         found: format!("the fake landing's record of test on {build}"),
         files: Vec::new(),
+        replays: vec![],
     }
 }
 

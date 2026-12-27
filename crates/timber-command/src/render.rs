@@ -13,7 +13,7 @@ use std::io::{self, Write};
 use serde::Serialize;
 use serde_json::Value;
 use timber_core::{answer_json, Told, Waits};
-use timber_seams::{SeamError, SeamResult, UnknownKey};
+use timber_seams::{printable, SeamError, SeamResult, UnknownKey};
 use weir_resident::store::DriveId;
 
 /// An answer.
@@ -96,8 +96,9 @@ pub fn drive_line(out: &mut dyn Write, drive: Option<&DriveId>) -> io::Result<()
     }
 }
 
-/// `not` as a person reads it: timber's reason, then the source's own
-/// words on a line of their own, unchanged
+/// `not` as a person reads it: timber's reason on one line, [`printable`]
+/// since it can name what came from outside, then the source's own words on a
+/// line of their own, unchanged
 /// (absent-refused-and-unreadable-are-three-answers).
 pub fn not(out: &mut dyn Write, indent: &str, not: &SeamError) -> io::Result<()> {
     let mut reason = not.clone();
@@ -106,7 +107,7 @@ pub fn not(out: &mut dyn Write, indent: &str, not: &SeamError) -> io::Result<()>
         SeamError::Refused(r) => r.said.take(),
         SeamError::Unreadable(u) => u.said.take(),
     };
-    writeln!(out, "{indent}{reason}")?;
+    writeln!(out, "{indent}{}", printable(&reason.to_string()))?;
     if let Some(said) = said {
         out.write_all(said.as_bytes())?;
         if !said.ends_with('\n') {
@@ -155,7 +156,11 @@ pub fn told(told: &Told) -> String {
     } else {
         "kept, does not count"
     };
-    format!("{kind}{of} on {}{carried}: {made}; {counts}", told.on)
+    // Whoever made the claim chose the names in it.
+    printable(&format!(
+        "{kind}{of} on {}{carried}: {made}; {counts}",
+        told.on
+    ))
 }
 
 /// `seconds` since the Unix epoch as an RFC 3339 time in UTC, as every
@@ -285,6 +290,26 @@ mod tests {
              left out of the policy at 4f2a9c1: colour, which timber does not know\n"
         );
         assert_eq!(written(&[]), "");
+    }
+
+    /// A name from outside in timber's own reason, and in what a claim is told
+    /// by, is on that one line; the source's words stay as the source gave them.
+    #[test]
+    fn a_name_that_breaks_a_line_is_told_on_one() {
+        let source = timber_seams::Source::new(timber_seams::Seam::Landing, "fake");
+        let words = "first\nsecond";
+        let read = SeamError::unreadable(&source, "a\n::error::b", Some(words.into()));
+        let mut out = Vec::new();
+        not(&mut out, "", &read).unwrap();
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "the landing (fake) could not read a\\n:\\u{3a}error:\\u{3a}b\nfirst\nsecond\n"
+        );
+        let line = told(&report(Some("x\r\n::error::y"), true));
+        assert!(
+            line.ends_with("made by x\\r\\n:\\u{3a}error:\\u{3a}y; counts"),
+            "{line}"
+        );
     }
 
     #[test]

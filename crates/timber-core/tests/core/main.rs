@@ -3,6 +3,7 @@
 //! to with git (rule logic-is-tested-as-units-and-few-tests-run-the-binary).
 
 mod common;
+mod computer;
 mod world;
 
 mod actions;

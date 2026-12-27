@@ -85,6 +85,8 @@
 //!
 //! The store never makes a repository. A loopback host is spoken to over
 //! plain HTTP, as Docker speaks to one, and every other over HTTPS. A
+//! login goes to the registry's own host and to a realm that this host
+//! names, and an upload to another host is sent the bytes alone. A
 //! digest or name the registry does not hold is absent; a registry that
 //! refuses is refused in its own words; one that cannot be reached, or
 //! answers what cannot be read, or fails with a 5xx, is unreadable in the
@@ -94,6 +96,7 @@
 mod client;
 pub mod helper;
 mod hosted;
+mod login;
 mod tag;
 
 #[cfg(test)]
@@ -335,8 +338,8 @@ impl Registry {
         if root.split('/').any(str::is_empty) {
             return Err(refused("its root holds an empty part"));
         }
-        let scheme = if loopback(host) { "http" } else { "https" };
-        let origin = format!("{scheme}://{host}");
+        let client = Client::new(host, &source);
+        let origin = client.origin().to_string();
         Ok(Registry {
             repository: repository.to_string(),
             host: host.to_string(),
@@ -347,7 +350,7 @@ impl Registry {
             )),
             base: format!("{origin}/v2/{root}/"),
             origin,
-            client: Client::new(host, &source),
+            client,
             source,
             hook: None,
             bound: BOUND,
@@ -723,7 +726,7 @@ impl Registry {
         if opened.status != StatusCode::ACCEPTED {
             return Err(self.other_put(repository, &url, &opened));
         }
-        let location = opened.location(&self.origin).ok_or_else(|| {
+        let location = self.client.location(&opened)?.ok_or_else(|| {
             self.unread(
                 &url,
                 "the registry opened an upload and answered no Location".into(),
@@ -740,7 +743,8 @@ impl Registry {
     /// location naming the digest with no body. A part answered other
     /// than 202 ends the upload, refused in the registry's words naming
     /// the upload, or unreadable for a 5xx or a 202 with no `Location`,
-    /// and nothing more is sent; no part is sent again
+    /// and one whose `Location` another host than the registry's own gave is
+    /// refused ([`Client::location`]), and nothing more is sent; no part is sent again
     /// (timber-sends-a-file-over-64-mib-to-a-registry-in-parts).
     fn upload_to(
         &self,
@@ -806,7 +810,7 @@ impl Registry {
                 )),
             ));
         }
-        patched.location(&self.origin).ok_or_else(|| {
+        self.client.location(&patched)?.ok_or_else(|| {
             self.unread(
                 location,
                 format!(
@@ -1562,7 +1566,7 @@ impl Registry {
                 let Some(bytes) = self.blob(from, digest)? else {
                     return Err(SeamError::absent(&self.source, digest.to_string()));
                 };
-                let location = answered.location(&self.origin).ok_or_else(|| {
+                let location = self.client.location(&answered)?.ok_or_else(|| {
                     self.unread(
                         &url,
                         "the registry declined the mount and answered no Location".into(),
@@ -1919,7 +1923,7 @@ impl Registry {
                     listed.push(descriptor);
                 }
             }
-            match answered.next_page(&self.origin) {
+            match self.client.next_page(&answered)? {
                 Some(next) => url = next,
                 None => return Ok(Some(listed)),
             }
@@ -2290,7 +2294,7 @@ impl Store for Registry {
                 };
                 versions.push(Version::new(version));
             }
-            match answered.next_page(&self.origin) {
+            match self.client.next_page(&answered)? {
                 Some(next) => url = next,
                 None => return Ok(versions),
             }
@@ -2351,7 +2355,7 @@ impl Store for Registry {
                 });
                 entries.push((BuildId::new(build), entry));
             }
-            match answered.next_page(&self.origin) {
+            match self.client.next_page(&answered)? {
                 Some(next) => url = next,
                 None => return Ok(entries),
             }

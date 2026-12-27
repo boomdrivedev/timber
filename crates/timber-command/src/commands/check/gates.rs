@@ -12,8 +12,8 @@ use sluice_core::policy::{Policy, Pool, Rules};
 use sluice_seams::Setting;
 use timber_seams::{Seam, SeamError, SeamResult, Source};
 
-use super::release::key;
 use crate::profiles::policy::file::in_working_tree;
+use timber_verify::written::key;
 
 /// Where sluice's policy lies in a repository.
 pub const SLUICE_FILE: &str = sluice_core::policy::POLICY_PATH;

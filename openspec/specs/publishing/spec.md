@@ -254,12 +254,13 @@ absent naming the signer (17).
 
 ### Requirement: The landing's verdicts are carried as made
 
-A provenance claim SHALL carry every verdict of the landing that names
-the artifact's build identity, each envelope byte for byte as the
-landing recorded it with every signature and key id it holds, and say
-where it was found: the landing, the revision it was asked for, and
-where the landing says it found the verdict. timber SHALL never
-re-sign another party's verdict as its own (12, core.8, C.5).
+A provenance claim SHALL carry each verdict of the landing that names the
+artifact's build identity, but an earlier pass that no listed signer
+replayed. Each envelope SHALL be byte for byte as the landing recorded it,
+with every signature and key id it holds. The claim SHALL say where it was
+found: the landing, the revision it was asked for, and where the landing says
+it found the verdict. timber SHALL never re-sign another party's verdict as
+its own (12, core.8, C.5).
 
 #### Scenario: A verdict carried byte for byte
 
@@ -328,6 +329,25 @@ nothing else, and answer the same index (5, 18, 113, 138, 144, S2).
 
 - **WHEN** a revision is published twice and the fake projection packs different bytes the second time
 - **THEN** the second publish is refused naming the artifact, the digest the index names and the digest packed now, the store records no put and no name, and the version's name still names the first index
+
+### Requirement: A publish whose record is not kept says that its version is out
+
+A publish names its version before it hands the drive store the version's
+record. Where the drive store cannot be read for that record, the
+component's answer SHALL be unreadable with the drive store's own words,
+and SHALL say that the version is published, that its record is not kept,
+and the one command that records it: `timber publish` of the same revision,
+with the branch, the component and the drive that the asker named.
+
+#### Scenario: The drive store is held as a publish records
+
+- **WHEN** `lib` is published and another command holds the drive's store past the record's wait
+- **THEN** the version's name is at its index, and the answer is unreadable, saying that `lib` 0.2.0 is published, that its record is not kept, and the `timber publish` command that records it
+
+#### Scenario: The command the answer names
+
+- **WHEN** that command runs once the store is free
+- **THEN** the drive store holds one record of the version, at the same index
 
 ### Requirement: A publish answers what a program reads
 
@@ -1411,3 +1431,137 @@ its signer, with the store name it was read by as where it was found
 
 - **WHEN** a version published from a named result is verified under an acceptance that requires the verdict of its output's task
 - **THEN** the verdict counts, with no landing, no `refs/sluice/runs` and no signed result in the store asked
+
+### Requirement: A computer's pass gives the digests of the files a publish takes
+
+A publish SHALL take an output's cache entry by the digests of the files
+that a passing result names, where a key that the judging revision's policy
+lists for that check signed the result in the merge queue's signing name, as
+it does for a workflow signer's.
+
+#### Scenario: Files that a computer pushed
+
+- **WHEN** `studio` is listed by its key for `cli:dist`, its signed pass names a file that its run pushed, and the store holds the entry under the build identity and that digest
+- **THEN** the publish offers the version from that entry, and builds nothing
+
+#### Scenario: A signer that the landing itself adds
+
+- **WHEN** the landing adds `[signers.studio]`, and the judging revision lists no `studio`
+- **THEN** the digests that `studio`'s pass names are not taken
+
+### Requirement: A publish refused for an entry names the pass that did not count
+
+Where an output's cache entry is not found, and a pass of its build names
+files and does not count, the refusal SHALL also name the signer it was
+recorded under, what the policy at the judging revision lacks, and the line
+of `[signers]` that would name it.
+
+#### Scenario: A pass by a key not listed
+
+- **WHEN** the store holds the entry only under the digest that `studio`'s pass of `cli:dist` names, and no entry of the policy lists `studio`'s key
+- **THEN** the publish is refused naming the output and its build identity, and its words name `studio` and give its `[signers.studio]` lines
+
+#### Scenario: Every pass counts
+
+- **WHEN** the pass that names the files counts, and the store holds no entry at their digests
+- **THEN** the refusal names the output and its build identity alone, as before
+
+### Requirement: Only a result that counts chooses the build a publish takes
+
+Where the policy at the judging revision lists a signer of results, a
+publish SHALL take each output's build identity from the first pass of its
+task that counts by that policy. Where passes are recorded and none counts,
+it SHALL be refused, naming the output, the task and why each does not count,
+with nothing offered. A policy that lists no signer of results SHALL publish
+as it would without this requirement
+(`a-claim-counts-only-through-a-signer-the-policy-names`).
+
+#### Scenario: Two passes of one task
+
+- **WHEN** a pass of `cli:dist` that counts by no signer of the policy is recorded before one by `studio`, which counts
+- **THEN** the publish takes the build that `studio`'s pass names
+
+#### Scenario: No pass counts
+
+- **WHEN** no pass of `cli:dist` counts by the policy at the judging revision
+- **THEN** the publish is refused naming the output, `cli:dist`, the revision and why, and offers nothing
+
+#### Scenario: No signer of results is listed
+
+- **WHEN** the policy lists no signer that may claim a verdict
+- **THEN** the publish takes the first pass of each output's task
+
+### Requirement: A provenance carries an earlier pass only by a listed signer's replay
+
+A provenance SHALL carry a pass of another commit only where a signer that
+the policy at the judging revision lets claim a verdict of its check signed a
+replay that answers with it
+(`a-replay-counts-only-through-a-trusted-pass-for-its-key`). A policy that
+lists no signer of results SHALL let none be carried. Every other verdict of
+the build SHALL be carried, counted or not.
+
+#### Scenario: A replay by no listed signer
+
+- **WHEN** `mini` passed `cli:dist` for another commit, and only a key that the policy does not list signed the replay
+- **THEN** the provenance carries no pass of `mini`'s, and carries every verdict of the build that the landing's own runs recorded
+
+#### Scenario: A replay by a listed signer
+
+- **WHEN** `studio`, listed for `cli:dist`, signed the replay
+- **THEN** the provenance carries `mini`'s pass byte for byte
+
+#### Scenario: A landing that lists the first signers of results
+
+- **WHEN** the policy at the judging revision lists no signer of results, the landing lists `studio` and `mini`, and `studio` signed the replay
+- **THEN** the version is published, and its provenance carries no pass of `mini`'s for another commit
+
+### Requirement: Only a pass of the output's own task chooses its files
+
+A publish SHALL take an output's build identity and the digests of its files
+only from passes of the task that makes it, whatever other check passed on that
+build and whichever is recorded first
+(`a-pass-names-the-digest-of-each-file-its-check-made`). Where two tasks'
+passes give one build other files, it SHALL be refused. A sync, which is told
+of no output, SHALL take no files of a build that counted passes of two checks
+name.
+
+#### Scenario: Another check's pass on the same build
+
+- **WHEN** `mini`, listed for `cli:test` alone, passed it on the archive's build and names a file, and `studio`, listed for `cli:dist`, names another
+- **THEN** the publish takes the file that `studio`'s pass names, whichever is recorded first
+
+#### Scenario: A sync of a build that two checks name
+
+- **WHEN** a sync finds counted passes of `cli:test` and `cli:dist` on one build, and they name files
+- **THEN** that entry is refused naming both checks, and every other entry is rendered
+
+### Requirement: A record that cannot be read stops no publish beside a pass that counts
+
+A record of the tested commit that cannot be read SHALL be none of the
+verdicts of a publish or of a sync, whatever ref it is in, and the command
+SHALL name it. Where a pass of an output's task counts, it SHALL stop
+nothing: the landing says that the gate passed, and timber does not judge the
+gate a second time.
+
+#### Scenario: Beside a pass that counts
+
+- **WHEN** `studio`, listed for a verdict, passed the archive's task, and a file under the tested commit in the ref of `studio`, or of any other name, is no record
+- **THEN** the version is published with the archive of that pass, and a sync renders its entry
+
+### Requirement: A refusal with no pass that counts names each record that cannot be read
+
+Where the policy lists a signer of results and no pass of an output's task
+counts, a publish SHALL be refused, and the refusal SHALL name each record of
+the tested commit that cannot be read, since one of them could be that pass
+(`absent-refused-and-unreadable-are-three-answers`). A landing with such a
+record and no verdict SHALL be refused so too, and nothing built in its place.
+
+#### Scenario: Beside a failure
+
+- **WHEN** the one verdict of the archive's task failed, and a file under the tested commit is no record
+- **THEN** the publish is refused naming the failed build and the file, and offers nothing
+
+#### Scenario: Beside nothing
+
+- **WHEN** a file that is no record is all that the tested commit has
+- **THEN** the publish is refused naming the file, and the build is asked for nothing

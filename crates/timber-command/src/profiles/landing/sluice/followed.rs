@@ -15,13 +15,15 @@ use std::collections::BTreeMap;
 use timber_conformance::fakes::named;
 use timber_conformance::world::{one_component_declared, FakeWorld, FILE, HOST};
 use timber_core::{
-    follow_publish, publish, After, Promoted, Provenance, Published, PublishedArtifact,
+    follow_publish, publish, uncounted, After, Promoted, Provenance, Published, PublishedArtifact,
+    Recorded,
 };
 use timber_seams::{
     Approvers, AskedOf, Audience, Branch, BuildTask, ChannelId, ChannelName, Check, Claim,
     ClaimKind, Component, ComponentName, Declarations, Ecosystem, Envelope, Link, Made,
     NamedSigner, Outcome, OutputName, Ran, Required, RequiredClaim, Revision, Seam, SeamError,
-    SeamResult, Seams, Signer, SignerId, Source, Store, Verdict, Why, REPOSITORY_COMPONENT,
+    SeamResult, Seams, SignedAs, Signer, SignerId, Source, Store, Verdict, Why,
+    REPOSITORY_COMPONENT,
 };
 
 use super::fixtures::{SLUICE_ARM64, SLUICE_X64};
@@ -140,7 +142,7 @@ fn verdict_of(task: &str) -> RequiredClaim {
     }
 }
 
-fn beta() -> ChannelId {
+pub(super) fn beta() -> ChannelId {
     ChannelId::new(None, ChannelName::new("beta"))
 }
 
@@ -202,7 +204,7 @@ fn seams(world: &FakeWorld) -> Seams {
 }
 
 /// The world's head published over `seams`: the one version.
-fn published(world: &FakeWorld, seams: &Seams) -> Published {
+pub(super) fn published(world: &FakeWorld, seams: &Seams) -> Published {
     let mut answered = publish(seams, &world.history(), &world.ask(&world.head))
         .expect("the publish")
         .components;
@@ -212,7 +214,7 @@ fn published(world: &FakeWorld, seams: &Seams) -> Published {
 
 /// `beta`'s answer to the policy's move on `version` of `component`, or
 /// of the one component.
-fn followed(
+pub(super) fn followed(
     world: &FakeWorld,
     seams: &Seams,
     version: &str,
@@ -270,7 +272,7 @@ fn each_pool_record_of_sluices_landing_is_forges_run_on_main() {
     let workflow = Workflow::verifying(Instance::public_good());
     for verdict in &verdicts {
         assert_eq!(
-            workflow.verify(&verdict.envelope, &[forge()]),
+            workflow.verify(&verdict.envelope, &[forge()], SignedAs::Claim),
             Ok(Made {
                 signer: SignerId::new("forge"),
                 expired: false,
@@ -284,6 +286,54 @@ fn each_pool_record_of_sluices_landing_is_forges_run_on_main() {
     }
 }
 
+/// The pool's workflow, whose signature on its own record is good, is given as
+/// a policy would list it, and none for a payload that it did not sign.
+#[test]
+fn a_pool_records_workflow_is_given_as_a_policy_lists_it() {
+    let workflow = Workflow::verifying(Instance::public_good());
+    let envelope = &landed_verdicts()[0].envelope;
+    let given = workflow.listing_of(envelope, SignedAs::Result);
+    assert_eq!(given, Some(forge().verified_by));
+    let mut changed = envelope.clone();
+    changed.payload.push(b' ');
+    assert_eq!(workflow.listing_of(&changed, SignedAs::Result), None);
+}
+
+/// A policy that lists nobody of the pool's name is given the lines that
+/// would name its workflow, and one that lists another workflow under that
+/// name is given none.
+#[test]
+fn a_refusal_gives_the_line_that_would_name_a_pools_workflow() {
+    let bound: Vec<Box<dyn Signer>> = vec![Box::new(Workflow::verifying(Instance::public_good()))];
+    let verdict = &landed_verdicts()[0];
+    let at = Revision::new("4f2a9c1");
+    let why = |signers: &[NamedSigner]| {
+        let result = Recorded::from(verdict);
+        uncounted(&bound, (&at, signers), None, result)
+            .unwrap()
+            .to_string()
+    };
+    let identity = forge().verified_by;
+    let unlisted = why(&[]);
+    let line = format!(
+        "It was made by {identity}: read that workflow and who may change it first. To name it, \
+         write under [signers.forge]: workflow = \"{identity}\", kinds = [\"verdict\"], \
+         checks = [\"{}\"]",
+        X64.1
+    );
+    assert!(unlisted.contains(&line), "{unlisted}");
+    let another = NamedSigner {
+        verified_by: identity.replace("sluice.yml", "other.yml"),
+        ..forge()
+    };
+    let other = why(&[another]);
+    assert!(
+        other.contains("NOT the workflow listed for forge"),
+        "{other}"
+    );
+    assert!(!other.contains("write under"), "{other}");
+}
+
 /// A bundle carried beside a payload other than its own envelope's tells
 /// nothing of that payload: refused, saying so.
 #[test]
@@ -293,7 +343,8 @@ fn a_bundle_carried_beside_another_payload_is_refused() {
         payload: arm64.envelope.payload,
         ..x64.envelope
     };
-    let refused = Workflow::verifying(Instance::public_good()).verify(&swapped, &[forge()]);
+    let refused =
+        Workflow::verifying(Instance::public_good()).verify(&swapped, &[forge()], SignedAs::Claim);
     let Err(SeamError::Refused(refusal)) = refused else {
         panic!("not refused: {refused:?}")
     };

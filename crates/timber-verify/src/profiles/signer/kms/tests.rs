@@ -8,7 +8,7 @@ use p256::ecdsa::SigningKey;
 use serde_json::json;
 use ssh_key::rand_core::OsRng;
 use ssh_key::{Algorithm, HashAlg, LineEnding, PrivateKey};
-use timber_seams::{BuildId, ClaimKind, Digest, Revision, IN_TOTO};
+use timber_seams::{BuildId, ClaimKind, Digest, Revision, SignedAs, IN_TOTO};
 
 use super::*;
 use crate::profiles::signer::host_key::{pae, NAMESPACE};
@@ -66,7 +66,7 @@ fn reaching_no_service_a_p256_signature_against_a_listed_key_is_unreadable_namin
     // The half holds no HTTP client, no credentials and no endpoint: the
     // answer is made with nothing to reach KMS through.
     {
-        match Kms.verify(&envelope, &signers) {
+        match Kms.verify(&envelope, &signers, SignedAs::Claim) {
             Err(SeamError::Unreadable(u)) => {
                 assert_eq!(u.source, Kms::source());
                 assert_eq!(
@@ -109,7 +109,7 @@ fn reaching_no_service_a_host_keys_envelope_is_refused_unreached() {
         listed("fleet", ARN),
         listed("laptop", &key.public_key().to_openssh().unwrap()),
     ];
-    match Kms.verify(&envelope, &signers) {
+    match Kms.verify(&envelope, &signers, SignedAs::Claim) {
         Err(SeamError::Refused(r)) => {
             assert_eq!(r.source, Kms::source());
             assert_eq!(
@@ -157,6 +157,7 @@ fn a_key_arn_listed_is_read_whether_or_not_it_parses() {
     match Kms.verify(
         &p256_signed(&report()),
         &[listed("fleet", "arn:aws:kms:us-east-1:key")],
+        SignedAs::Claim,
     ) {
         Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source, Kms::source());
