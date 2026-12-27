@@ -10,6 +10,7 @@ Each check runs from the repository's root, outside the devenv shell.
 - [x] 1.4 Refuse each act where the account names no registry, with the held fix's test. Check: `sluice exec main -- cargo test -p timber-command --lib bindings::tests::an_attached_host_whose_account_names_no_registry_binds_a_store_refusing_each_put`
 - [x] 1.5 Answer unreadable in the sync's words where it gives no token, with the held fix's test. Check: `sluice exec main -- cargo test -p timber-command --lib bindings::tests::an_attached_host_whose_sync_gives_no_token_is_unreadable_in_its_words`
 - [x] 1.6 Refuse a push on an attached host whose registry is not `hosted`, naming it, and bind a publish there; the test's Docker configuration fails if it is read by the push. Check, a new test: `sluice exec main -- cargo test -p timber-command --lib bindings::tests::an_attached_hosts_push_to_an_outside_registry_is_refused_naming_it`
+- [x] 1.7 Take the protocol's number from `PROTOCOL` in the tests of `commands/status.rs` and `commands/sync.rs` that reach a process of this protocol, and a number above it in `reach.rs`'s test of a later protocol. Check: `sluice exec main -- moon run command:test`
 
 ## 2. The host signs in with its key
 
