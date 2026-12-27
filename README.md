@@ -40,12 +40,13 @@ your account.
   offers the cache entries they name.
 - **verify.** Says which signer the policy names made each claim on a
   version, and whether each counts.
-- **push.** Writes cache entries to the store. The merge queue ends each
-  run with it, by `[cache] push = "timber push {folder}"` in
+- **push.** Writes the cache entries that a landing's build left in this
+  checkout to the store, after the landing; with `--left`, those that its
+  run left, before it. Where sluice's landing commits carry the line
+  `Sluice-Signed-Result`, the merge queue ends each run with the push
+  instead, by `[cache] push = "timber push {folder}"` in
   `.config/sluice.toml`, and hands it the files that the run's passed
-  checks made. By hand, `timber push <revision>` writes those a landing's
-  build left in this checkout, and `--left` those its run left before a
-  landing.
+  checks made.
 - **sync.** Renders into a checkout the cache entries a landed
   revision's verdicts name, where moon reads them, and each layout of
   the versions its lockfiles pin that the policy admits, refusing the

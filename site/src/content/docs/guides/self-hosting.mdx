@@ -1691,10 +1691,52 @@ version `stable` moved from, one more promotion (34).
 
 ## After a landing
 
-timber starts nothing of its own after a landing: each run of the merge
-queue ends with the push of what its checks made, and whatever learns
-that the work landed publishes it. The repository's `.config/sluice.toml`
-names the push:
+timber starts nothing of its own after a landing. A push puts the files
+that the checks made in the store's cache, and whatever learns that the
+work landed publishes it from there.
+
+### Which push your sluice needs
+
+There are two ways to push, and the landing commits of your sluice say
+which one is yours. After a landing, read the newest commit of the branch:
+
+```sh
+git fetch origin main
+git log -1 origin/main
+```
+
+- Where its message has no line that starts with `Sluice-Signed-Result:`,
+  push after the landing.
+- Where it has one, end each run with the push.
+
+Before your first landing, set up the push after the landing. Read the
+commit once the work has landed, and change over where it has the line: a
+publish of such a landing takes the signed results that the line names, and
+the push after the landing writes none.
+
+**Push after the landing.** sluice runs each candidate's checks in a place
+of its own, and the push runs in that place, the checkout that ran the
+checks. The repository's `.config/sluice.toml` names it as the release
+command, which sluice runs in the place once it has landed. The place holds
+the candidate's revision, so the command fetches and names the landed one:
+
+```toml
+[tests]
+release = "git fetch -q origin main && timber push origin/main"
+```
+
+`timber push <revision>` writes, as cache entries, the archives of each
+task that both the landing's passing verdicts and that checkout's own run
+name, and answers every other absent, naming the checkout. In a checkout
+whose run left nothing, it writes nothing. sluice may run a release more
+than once, and a push that is repeated writes nothing. A branch with a
+hold, whose places sluice releases before the landing, names
+`timber push --left` there instead, which writes what the checkout's own
+run left and asks no landing.
+
+**End each run with the push.** Where the landing commits have the line,
+the repository's `.config/sluice.toml` names the push as the end of each
+run, the same on a machine of your own and in a pool:
 
 ```toml
 [cache]
@@ -1705,23 +1747,17 @@ sluice puts the files that the run's passed checks made in a folder, with
 the run's signed result, and runs the command with the folder's path in
 place of `{folder}`. timber writes each file as a cache entry and the
 signed result last. The command exits 0 only once the store holds each
-one, and a pass is signed only after that. A push that is repeated writes
-only what is missing. The command is the same on a machine of your own and
-in a pool.
+one, and no pass counts before that. A push that is repeated writes only
+what is missing. This way needs no `[tests] release` that pushes.
 
-Two other forms are for you to run by hand, in the checkout that ran the
-checks. `timber push <revision>` writes the archives of each task that
-both the landing's passing verdicts and that checkout's own run name, and
-answers every other absent, naming the checkout. `timber push --left`
-writes what the checkout's own run left, and asks no landing.
+### The publish
 
 Which of two ways to publish is yours depends on where your checks run.
 
 **You land from your own machines.** sluice runs the checks on hosts you
-keep, and the push that ends each run signs in as the host does: on a host
-attached to an account, with the host's key at the cloud's own registry,
-and for a drive of no account, with the login of the registry that the
-host's file names.
+keep, and either push signs in as the host does: on a host attached to an
+account, with the host's key at the cloud's own registry, and for a drive
+of no account, with the login of the registry that the host's file names.
 
 Whatever submitted the work waits for it: crew, or `wt submit` waiting.
 Once it learns the work landed, it publishes, on the host that ran the
@@ -1737,17 +1773,53 @@ version, naming the output and its task hash, when the store holds no
 entry for one (118, C.16).
 
 **Your checks run on sluice's Actions pool.** No runner keeps what the
-checks built, so the push that ends each run is the one way its files
-reach the store, and a workflow of the repository's own publishes after
-the landing.
+checks built, so each run pushes its files before the landing is decided,
+and a workflow of the repository's own publishes after the landing.
 
 ### The run job's push
 
-The push is the same `[cache] push = "timber push {folder}"`, and the
-pool's workflow takes no step of yours for it. The job that runs the
-checks holds no key and no credential that writes a registry, so no check
-can read one. The push runs apart from the checks, and the run gives it
-two settings:
+Here too the landing commits say which push is yours (see
+[which push your sluice needs](#which-push-your-sluice-needs)).
+
+**With no `Sluice-Signed-Result` line,** the push is a step of your own in
+the `checks` job of the pool's workflow, between its two `# sluice:` lines.
+It runs `timber push --left` in the checkout that the checks ran in,
+whether they passed or not, since only the tasks that passed are pushed.
+The step installs `timber` from its GitHub release, names the registry and
+nothing else in its bindings file, and reaches the registry through
+Docker's credential helper for ECR. The job holds no identity token, so the
+credential is an access key kept as repository secrets, not a role assumed
+by OIDC, and it may write cache entries alone:
+
+```yaml
+# In the checks job, between the two `# sluice:` lines.
+- name: Push what the run left
+  env:
+    AWS_ACCESS_KEY_ID: ${{ secrets.TIMBER_CACHE_KEY_ID }}
+    AWS_SECRET_ACCESS_KEY: ${{ secrets.TIMBER_CACHE_SECRET_KEY }}
+    AWS_REGION: us-east-1
+    GH_TOKEN: ${{ github.token }}
+  run: |
+    tag=$(gh release view --repo boomdrivedev/timber --json tagName --jq .tagName)
+    gh release download "$tag" --repo boomdrivedev/timber \
+      --pattern timber-x86_64-linux.tar.gz --output - | tar -xz -C "$RUNNER_TEMP"
+    printf '%s\n' "${tag#v}" > "$RUNNER_TEMP/timber.version"
+    sudo apt-get install -y amazon-ecr-credential-helper
+    mkdir -p ~/.docker ~/.config/timber
+    echo '{"credHelpers":{"123456789012.dkr.ecr.us-east-1.amazonaws.com":"ecr-login"}}' \
+      > ~/.docker/config.json
+    printf '[store]\nregistry = "%s"\n' \
+      123456789012.dkr.ecr.us-east-1.amazonaws.com/timber > ~/.config/timber/config.toml
+    # The checkout that the checks ran in.
+    cd "$SLUICE_CHECKOUT"
+    "$RUNNER_TEMP/timber" push --left --json
+```
+
+**With the line,** the push is the same
+`[cache] push = "timber push {folder}"` as on a machine of your own, and the
+pool's workflow takes no step of yours for it. The job that runs the checks
+holds no key and no credential that writes a registry, so no check can read
+one. The push runs apart from the checks, and the run gives it two settings:
 
 - `SLUICE_REGISTRY` is the registry's address, `<host>/<root>`, such as
   `123456789012.dkr.ecr.us-east-1.amazonaws.com/timber`.
@@ -1971,8 +2043,8 @@ yet, so look at each by hand:
 
 - that the runner has the task that `[build.outputs]` names;
 - that a component's paths hold every file its outputs are built from;
-- that each run of the merge queue ends with the push that
-  `.config/sluice.toml` names, `[cache] push = "timber push {folder}"`.
+- that the files of each run's checks are pushed to the store, by
+  [the push that your sluice needs](#which-push-your-sluice-needs).
 
 **The task.** A repository runs the check from a task of its own. Pin
 timber with the repository's other tools, and give the task the tag

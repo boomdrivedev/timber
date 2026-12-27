@@ -25,8 +25,8 @@ It SHALL write the token nowhere else (`timber-keeps-no-credential`).
 
 #### Scenario: A job of the test copy
 
-- **WHEN** the same job sets `TIMBER_CLOUD` to `https://timber.codecorral.dev` and asks for `registry.codecorral.dev`
-- **THEN** the token URL is asked with the audience `https://timber.codecorral.dev`
+- **WHEN** the same job sets `TIMBER_CLOUD` to `https://timber.example.com` and asks for `registry.example.com`
+- **THEN** the token URL is asked with the audience `https://timber.example.com`
 
 ### Requirement: The helper answers no credential where a job gives none
 

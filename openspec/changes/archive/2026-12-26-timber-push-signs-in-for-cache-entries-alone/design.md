@@ -166,8 +166,8 @@ answers unreadable, naming it, where no other file names the drive. A
 command that writes a registry then binds nothing.
 
 `timber-binds-the-registry-of-the-checkouts-drive@0530fb986adc` says that
-no variable names the registry. This departs from it for this one command,
-by the design agent's ruling on this unit: the push command of a pool's run
+no variable names the registry. This departs from it for this one command:
+the push command of a pool's run
 holds no identity token to learn the registry with, and the merge queue
 hands it the address beside the credential.
 

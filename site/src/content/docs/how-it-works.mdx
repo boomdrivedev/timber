@@ -23,11 +23,28 @@ registry. Its answer is machine-readable: the digest, the version and
 each attestation's reference, so another system can take it as its
 input. Neither sluice nor moon knows timber exists.
 
-Each run of the merge queue ends with `timber push <folder>`, which puts
-the files that the run's passed checks made in the store's cache. The
+`timber push` puts the files that the checks made in the store's cache, in
+one of two ways. A repository's landing commits say which one its sluice
+needs: `git log -1` on the branch shows a line that starts with
+`Sluice-Signed-Result:`, or it shows none.
+
+With no such line, `timber push <revision>` runs after the landing, in the
+checkout that ran its checks. Each task that both the landing passed and
+that checkout's own run left becomes a cache entry under its task hash,
+and every other is answered absent, naming the checkout. On a sluice host
+that checkout is the candidate's place, and the `[tests] release` command,
+which sluice runs in the place once it has landed, runs the push there and
+names the landed revision. A branch with a hold, whose places sluice
+releases before the landing, names `timber push --left` there instead,
+which writes what the checkout's own run left and asks no landing. A check
+job on a runner that keeps nothing runs `timber push --left` too, before
+the landing is decided.
+
+With the line, each run of the merge queue ends with
+`timber push <folder>`, on a machine of your own and in a pool. The
 repository's `.config/sluice.toml` names it as
-`[cache] push = "timber push {folder}"`, and a pass is signed only after
-it exits 0. The queue names each file by its task
+`[cache] push = "timber push {folder}"`, and no pass counts before it
+exits 0. The queue names each file by its task
 hash, and timber writes each one under that hash and the digest of its
 bytes. The file `signed-result.json` is the run's signed result. timber
 writes it last, under the hash of its bytes, once the store has given
@@ -37,12 +54,6 @@ and the command exits 0 only once the store gives every file back; a
 second push writes what is missing. A publish or a sync of a run that
 pushed its files this way takes only the bytes whose digest the run's
 signed pass names.
-
-Two other forms are run by hand, in the checkout that ran the checks.
-`timber push <revision>` writes the archive of each task that both the
-landing passed and that checkout's own run left, under its task hash, and
-answers every other absent, naming the checkout. `timber push --left`
-writes what the checkout's own run left, and asks no landing.
 
 Where the landing carries verdicts, `timber publish` reads the
 landing's outputs from those cache entries: before moon is asked, it
