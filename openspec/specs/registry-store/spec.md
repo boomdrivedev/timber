@@ -212,6 +212,77 @@ name none in the bindings file (64, core.21).
 - **WHEN** the registry answers that a credential is required and the host has none for it
 - **THEN** the operation is refused carrying the registry's words, and names the registry
 
+### Requirement: A login goes to the registry's own host alone
+
+The registry store SHALL send the registry's login to the registry's own
+scheme, host and port alone, and over `https`. An address at another host
+that the registry names, as an upload's, SHALL be asked with no login. One
+that is not `https`, or is this computer's own, SHALL be refused, naming the
+registry, the address with no query, and what to do. A registry on this
+computer's loopback address MAY be reached, and MAY name an address there,
+over `http` (`timber-keeps-no-credential`).
+
+#### Scenario: An upload at another host
+
+- **WHEN** the registry opens an upload at an `https` address of another host
+- **THEN** that host is sent the bytes and no login, and is sent none where it answers 401
+
+#### Scenario: An upload over http
+
+- **WHEN** a registry on another computer opens an upload at an `http` address, its own host's among them, or at `https://127.0.0.1`
+- **THEN** nothing is sent there, and the upload is refused naming the registry and the address, and saying to name its public `https` address
+
+#### Scenario: A registry on the loopback address
+
+- **WHEN** the registry `127.0.0.1:5000` opens an upload at its own `http` address, and then one at an `http` address of another computer
+- **THEN** the first is sent the bytes and the login, and the second is refused
+
+### Requirement: A realm is one that the registry's own host names
+
+The registry store SHALL ask a token only of a realm that the registry's own
+host names, at any host, and that is an address which the registry may name.
+A realm named by an answer that came from or through another host, after a
+redirect, SHALL be refused, naming the registry, that host's address, the
+realm, and what to do (`timber-keeps-no-credential`).
+
+#### Scenario: A realm at another host
+
+- **WHEN** the registry's own host answers 401 naming a realm at an `https` address of another host, as Docker's registry and GitLab's do
+- **THEN** the realm is asked for the token with the login
+
+#### Scenario: A realm over http
+
+- **WHEN** a registry on another computer names a realm at an `http` address, or at this computer's loopback address
+- **THEN** the realm is asked nothing, and the operation is refused naming the registry and the realm
+
+#### Scenario: A realm named after a redirect
+
+- **WHEN** the registry redirects a read to another host, which answers 401 naming an `https` realm
+- **THEN** the realm is asked nothing, and the read is refused naming the registry, the other host's address and the realm
+
+### Requirement: The next address is one that the registry's own host names
+
+The registry store SHALL take the address of an upload, of a declined mount
+and of a listing's next page only from an answer of the registry's own host.
+One that is named by an answer that came from or through another host SHALL be
+refused, a path among them, naming the registry, that host's address, and
+what to do (`timber-keeps-no-credential`).
+
+#### Scenario: An upload opened after a redirect
+
+- **WHEN** the registry redirects the start of an upload to another host, whose answer gives a `Location` at a third host, or a path
+- **THEN** that address is asked nothing, and the upload is refused naming the registry and the other host's address
+
+#### Scenario: A next page named after a redirect
+
+- **WHEN** the registry redirects a listing to another host, whose answer gives a `Link` at a third host, or a path
+- **THEN** that address is asked nothing, and the listing is refused naming the registry and the other host's address
+
+#### Scenario: A next page at another host
+
+- **WHEN** the registry's own host answers a page whose `Link` is an `https` address of another host
+- **THEN** that page is read with no login, and is refused where it names a further page
+
 ### Requirement: The store's conformance scenarios pass against real registries
 
 The suite's store group SHALL pass against zot and against the

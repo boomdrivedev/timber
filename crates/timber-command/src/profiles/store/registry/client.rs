@@ -16,7 +16,8 @@
 //! `service` is the challenge's either way. What authorizes the next
 //! request to each repository is held in memory by the one handle and
 //! written nowhere, so a token scoped to one repository is kept beside
-//! another's.
+//! another's. The login goes to the registry's own host alone and to the
+//! realm that this host names, as `login` holds each address to.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -30,11 +31,13 @@ use serde::de::{DeserializeOwned, IgnoredAny};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use timber_seams::{Digest, SeamError, SeamResult, Source, Why};
-use ureq::http::{HeaderMap, Method, Request, StatusCode};
+use ureq::http::{HeaderMap, Method, Request, StatusCode, Uri};
+use ureq::ResponseExt as _;
 
 use crate::profiles::run::Tool;
 use crate::profiles::sent::{status_line, Sent};
 use crate::profiles::store::oci::{self, Referrers};
+use crate::profiles::store::registry::login::Home;
 use crate::profiles::store::End;
 
 /// What the registry answered: its status, headers and whole body. The body
@@ -47,6 +50,10 @@ pub(super) struct Answered {
     body: Vec<u8>,
     /// The credential that the request was sent with.
     sent: Sent,
+    /// The first address not the registry's own that the answer came from or
+    /// through, as a redirect leads to one; none where the registry's own
+    /// host gave it.
+    elsewhere: Option<Address>,
 }
 
 impl Answered {
@@ -54,20 +61,6 @@ impl Answered {
     /// here alone, so an address in one is taken as an [`Address`].
     fn header(&self, name: &str) -> Option<&str> {
         self.headers.get(name).and_then(|v| v.to_str().ok())
-    }
-
-    /// The address that `Location` gives, of the registry at `origin` where
-    /// it names no host of its own.
-    pub(super) fn location(&self, origin: &str) -> Option<Address> {
-        let location = self.header("location")?;
-        Some(Address::under(origin, location))
-    }
-
-    /// The address that `Link` gives as the next page's, as
-    /// [`Answered::location`] reads one.
-    pub(super) fn next_page(&self, origin: &str) -> Option<Address> {
-        let next = self.header("link").and_then(next)?;
-        Some(Address::under(origin, &next))
     }
 
     /// The digest that the registry names what it answered by.
@@ -178,6 +171,13 @@ impl Answered {
 /// a path can hold a secret (no-tool-repeats-a-secret-or-a-private-name).
 pub(super) struct Address(String);
 
+impl std::fmt::Debug for Address {
+    /// That it is one, and none of its text.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Address")
+    }
+}
+
 impl Address {
     /// `location`, or what it names at `origin` where it gives no host.
     pub(super) fn under(origin: &str, location: &str) -> Address {
@@ -196,6 +196,12 @@ impl Address {
     pub(super) fn asking(&self, query: &str) -> Address {
         let sep = if self.0.contains('?') { '&' } else { '?' };
         Address(format!("{}{sep}{query}", self.0))
+    }
+
+    /// This address as a request to it reads it; none where it cannot be
+    /// asked.
+    fn uri(&self) -> Option<Uri> {
+        self.0.parse().ok()
     }
 }
 
@@ -360,6 +366,8 @@ struct Token {
 pub(super) struct Client {
     agent: ureq::Agent,
     host: String,
+    /// The registry's own host, as each address is held to it.
+    home: Home,
     source: Source,
     authorization: RefCell<BTreeMap<String, String>>,
     /// Each credential that a request was sent with, in each form that its
@@ -372,15 +380,29 @@ pub(super) struct Client {
 
 impl Client {
     pub(super) fn new(host: &str, source: &Source) -> Client {
-        let config = ureq::Agent::config_builder().http_status_as_error(false);
+        let config = ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .save_redirect_history(true);
         Client {
             agent: agent(config),
             host: host.to_string(),
+            home: Home::new(host),
             source: source.clone(),
             authorization: RefCell::new(BTreeMap::new()),
             sent: RefCell::default(),
             end: End::default(),
         }
+    }
+
+    /// The registry's scheme, host and port.
+    pub(super) fn origin(&self) -> &str {
+        self.home.origin()
+    }
+
+    /// The refusal of what the registry named, in `words`.
+    fn barred(&self, words: String) -> SeamError {
+        let words = format!("the registry {} {words}", self.host);
+        SeamError::refused(&self.source, Why::Said, Some(words))
     }
 
     /// How every answer names `address`: its scheme, host, port and path, and
@@ -408,14 +430,55 @@ impl Client {
         }
     }
 
+    /// The address that the `Location` of `answered` gives, at the registry
+    /// where it names no host; none where it gives none, and refused where
+    /// another host than the registry's own gave it.
+    pub(super) fn location(&self, answered: &Answered) -> SeamResult<Option<Address>> {
+        self.next_address(answered, answered.header("location"))
+    }
+
+    /// The address that the `Link` of `answered` gives as the next page's, as
+    /// [`Client::location`] reads one.
+    pub(super) fn next_page(&self, answered: &Answered) -> SeamResult<Option<Address>> {
+        let next = answered.header("link").and_then(next);
+        self.next_address(answered, next.as_deref())
+    }
+
+    /// The address `given` by a header of `answered` to be asked next.
+    fn next_address(
+        &self,
+        answered: &Answered,
+        given: Option<&str>,
+    ) -> SeamResult<Option<Address>> {
+        let Some(given) = given else {
+            return Ok(None);
+        };
+        let Some(elsewhere) = &answered.elsewhere else {
+            return Ok(Some(Address::under(self.origin(), given)));
+        };
+        let given = Address(given.to_string());
+        let named = match given.uri().is_some_and(|uri| uri.host().is_some()) {
+            true => self.named(&given),
+            false => "a path".into(),
+        };
+        Err(self.barred(format!(
+            "sent the request on to {}, and the answer names {named} as the next address to ask; \
+             that address is taken only from an answer of the registry's own host, so set the \
+             registry to answer the request itself",
+            self.named(elsewhere)
+        )))
+    }
+
     /// `method` of `url`, a request for `repository`, with `headers` and
     /// `body`, answered as the registry answered it; a challenge answered
     /// once with the host's credential and the request sent once more,
     /// what authorized it kept under `repository` as the caller names it,
     /// never as read back from `url`, whose path a repository's own may
-    /// hold an operation's word in. Unreadable naming `url` in the
-    /// client's words where no connection is made or the answer cannot be
-    /// read.
+    /// hold an operation's word in. An address that is not the registry's
+    /// own, as an upload's can be, is asked with no credential, whatever it
+    /// answers, and refused where the registry may not name it. Unreadable
+    /// naming `url` in the client's words where no connection is made or the
+    /// answer cannot be read.
     pub(super) fn send(
         &self,
         repository: &str,
@@ -424,6 +487,15 @@ impl Client {
         headers: &[(&str, &str)],
         body: Option<&[u8]>,
     ) -> SeamResult<Answered> {
+        if let Some(other) = url.uri().filter(|uri| !self.home.holds(uri)) {
+            return match self.home.bars(&other) {
+                Some(why) => Err(self.barred(format!(
+                    "names {} as the next address to ask, {why}",
+                    self.named(url)
+                ))),
+                None => self.once(&method, url, headers, body, None),
+            };
+        }
         let held = self.authorization.borrow().get(repository).cloned();
         let first = self.once(&method, url, headers, body, held.as_deref())?;
         if first.status != StatusCode::UNAUTHORIZED {
@@ -432,6 +504,9 @@ impl Client {
         let Some(challenge) = first.header("www-authenticate").and_then(challenge) else {
             return Ok(first);
         };
+        if let Challenge::Bearer { realm, .. } = &challenge {
+            self.may_name(realm, first.elsewhere.as_ref())?;
+        }
         let Some(authorization) = self.authorize(&challenge, &method, repository)? else {
             return Ok(first);
         };
@@ -439,6 +514,33 @@ impl Client {
             .borrow_mut()
             .insert(repository.to_string(), authorization.clone());
         self.once(&method, url, headers, body, Some(&authorization))
+    }
+
+    /// Refused where the login may not go to `realm`, which a 401 names: one
+    /// that the registry may not name, or one that is named by an answer from
+    /// `elsewhere` than the registry's own host.
+    fn may_name(&self, realm: &str, elsewhere: Option<&Address>) -> SeamResult<()> {
+        let realm = Address(realm.to_string());
+        let named = self.named(&realm);
+        if let Some(elsewhere) = elsewhere {
+            return Err(self.barred(format!(
+                "sent the request on to {}, and the answer names {named} as the realm of a \
+                 token; the login goes only to a realm that the registry's own host names over \
+                 https, so set the registry to answer the request itself, or to send it on to an \
+                 address that needs no login",
+                self.named(elsewhere)
+            )));
+        }
+        let why = realm.uri().and_then(|uri| match self.home.holds(&uri) {
+            true => None,
+            false => self.home.bars(&uri),
+        });
+        match why {
+            Some(why) => {
+                Err(self.barred(format!("names {named} as the realm of its token, {why}")))
+            }
+            None => Ok(()),
+        }
     }
 
     /// `method` of `url`, a request to another service than the registry,
@@ -518,6 +620,9 @@ impl Client {
                 .run(self.connected(request.body(body)?, fresh)?)?,
             None => self.agent.run(self.connected(request.body(())?, fresh)?)?,
         };
+        let through = response.get_redirect_history().unwrap_or_default();
+        let elsewhere = through.iter().find(|uri| !self.home.holds(uri));
+        let elsewhere = elsewhere.map(|uri| Address(uri.to_string()));
         let body = response
             .body_mut()
             .with_config()
@@ -528,6 +633,7 @@ impl Client {
             headers: response.headers().clone(),
             body,
             sent: authorization.map(Sent::authorizing).unwrap_or_default(),
+            elsewhere,
         })
     }
 
@@ -1298,6 +1404,7 @@ pub(super) mod tests {
                 headers: HeaderMap::new(),
                 body: body.into(),
                 sent: Sent::authorizing(&format!("Basic {basic}")),
+                elsewhere: None,
             }
         };
         let deep = format!(r#"{}"p\u003cq""#, "[".repeat(500));
