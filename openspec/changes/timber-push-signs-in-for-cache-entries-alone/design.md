@@ -75,6 +75,10 @@ at each challenge, within the read's end. `admits`, the form and the
 redaction of what was sent stay one path. A push longer than 5 minutes
 meets a 401, and signs in again with a new statement.
 
+A store opened from a record takes the sign-in and the end by two builders,
+`signing_in` and `ending`, in `opened` and in `Recorded::bound_for`. One
+test opens each with both.
+
 The origin is timber's cloud, `TIMBER_CLOUD`'s or
 `https://app.timber.dev`, on a host as in a job. It is not `host.toml`'s
 `cloud_origin`: a host attaches at `https://app.boomdrive.dev`, and the

@@ -42,6 +42,24 @@ statement's text.
 - **WHEN** the cloud's realm answers 401 with a body that holds the statement it was sent
 - **THEN** the push's answer names the realm and its status, and holds no text of the statement
 
+### Requirement: A record's store keeps its sign-in and its end together
+
+A store opened from a version's record with both a sign-in and an end SHALL
+sign in to the hosted registry as that sign-in says, and SHALL ask for its
+credential within the end. Once the end is over, it SHALL ask no identity
+token and no statement, and SHALL send nothing. This SHALL hold for the
+binding's own store as for a registry that the record names.
+
+#### Scenario: A read within its end
+
+- **WHEN** a store is opened with a job's sign-in and an end 60 seconds away, once as the binding's own and once from a record that names `registry registry.timber.dev/acme/shop`, and a name is read in each
+- **THEN** each read signs in with the job's identity token, and no Docker configuration is read
+
+#### Scenario: A read past its end
+
+- **WHEN** the same two stores are opened with an end that is over, and a name is read in each
+- **THEN** each read is unreadable, saying that its time was over, no identity token is asked, and nothing reaches the registry or the realm
+
 ### Requirement: One login of a registry's host serves each repository of a push
 
 The registry profile SHALL look up a login in the Docker configuration by
