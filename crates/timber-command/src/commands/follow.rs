@@ -27,6 +27,7 @@ use timber_core::after::{follow, After, FollowAsk, Follows};
 use timber_core::{follow_publish, FollowPublish, PublishFollowed};
 use timber_seams::{Branch, ChannelId, ComponentName, SeamError, SeamResult, Version};
 
+use crate::commands::asked::{self, Moves};
 use crate::commands::{now, promote};
 use crate::{render, unsigned, Binding};
 
@@ -102,14 +103,21 @@ fn ask(args: &FollowArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResul
     let history = binding.history(at)?;
     let branch = Branch::new(&args.branch);
     let component = args.component.as_ref().map(ComponentName::new);
-    match &args.version {
+    let version = args.version.as_ref().map(Version::new);
+    let moves = Moves {
+        component: component.as_ref(),
+        version: version.as_ref(),
+        ..Moves::default()
+    };
+    asked::moves(binding, &history, &branch, moves)?;
+    match version {
         Some(version) => follow_publish(
             &binding.seams,
             &history,
             &FollowPublish {
                 branch,
                 component,
-                version: Version::new(version),
+                version,
                 signer,
                 at: now(),
             },

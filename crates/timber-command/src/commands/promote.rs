@@ -28,9 +28,11 @@ use timber_core::{
     promote, record_signed, Asked, Followed, Mirrored, PromoteAsk, Promoted, RecordAsk, To,
 };
 use timber_seams::{
-    Branch, ChannelName, ComponentName, Envelope, Moved, SeamError, SeamResult, SignerId, Version,
+    Branch, ChannelName, Claim, ComponentName, Envelope, Moved, Promotion, SeamError, SeamResult,
+    SignerId, Version,
 };
 
+use crate::commands::asked::{self, Moves};
 use crate::commands::bundle::{member_of, read_bundle};
 use crate::commands::now;
 use crate::{render, Binding};
@@ -108,11 +110,21 @@ fn record(
 ) -> SeamResult<Promoted> {
     let binding = binding.as_ref().map_err(SeamError::clone)?;
     let history = binding.history(at)?;
+    let branch = Branch::new(&args.branch);
+    // One that holds no move is the core's to refuse.
+    if let Some(signed) = Claim::from_envelope(&envelope).and_then(|c| Promotion::of(&c)) {
+        let moves = Moves {
+            component: Some(&signed.component),
+            channel: Some(&signed.channel),
+            version: Some(&signed.to.version),
+        };
+        asked::moves(binding, &history, &branch, moves)?;
+    }
     record_signed(
         &binding.seams,
         &history,
         &RecordAsk {
-            branch: Branch::new(&args.branch),
+            branch,
             envelope,
             at: now(),
         },
@@ -133,6 +145,15 @@ fn ask(args: &PromoteArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResu
         from: args.from.as_ref().map(Version::new),
         at: now(),
     };
+    let moves = Moves {
+        component: ask.component.as_ref(),
+        channel: Some(&ask.channel),
+        version: match &ask.to {
+            To::Version(version) => Some(version),
+            To::Back => None,
+        },
+    };
+    asked::moves(binding, &history, &ask.branch, moves)?;
     promote(&binding.seams, &history, &ask)
 }
 
