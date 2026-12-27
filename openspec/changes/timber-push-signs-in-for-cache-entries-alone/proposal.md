@@ -34,7 +34,8 @@ main.
   the Docker configuration that the run's `DOCKER_CONFIG` names, by the
   registry's host. It runs no credential helper, and is refused where that
   folder holds no login for the host. No other command reads the variable,
-  and a computer that is attached to an account never does.
+  and a computer that is attached to an account binds none that it names:
+  outside a job it is ignored, and in a job the push is refused.
 - **The serving process answers its own user alone**, on a socket and in a
   folder that no other user reaches, and signs for its own cloud alone.
 - **A `host.toml` that does not read is unreadable, by name**, and nothing

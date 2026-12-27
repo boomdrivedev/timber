@@ -154,7 +154,8 @@
 //! run gives it the registry, together with [`DOCKER_CONFIG`], whose folder
 //! holds the run's one login: it binds that registry with no trade, whatever
 //! the drive, and is refused where the folder holds no login for it. A
-//! computer that is attached to an account reads neither
+//! computer that is attached to an account reads neither: outside a job the
+//! push signs in as the computer does, and in a job it is refused
 //! (a-run-ends-with-the-push-of-its-cache-entries).
 //! For an account's drive, promote, follow, apply, verify and
 //! status bind no store, an empty one named `unbound` that takes no
@@ -1423,17 +1424,20 @@ pub fn bind_in(
     // A pool's run gives its push of a folder the registry, beside the
     // credential in the run's Docker configuration, so the push makes no
     // trade. A computer that is attached to an account reads no such
-    // setting, whatever the drive and in a job too.
+    // setting, whatever the drive: outside a job the push signs in as the
+    // computer does, and in a job it is refused, since a run's push never
+    // takes the job's identity.
     let computer = place.accounts.clone().or_else(|| accounts_beside(file));
+    let on_attached = || {
+        computer
+            .is_some_and(|accounts| Accounts::at(&accounts, &place.state).attach_this_computer())
+    };
     let given_by_run = match (command, &place.run_registry) {
-        (For::Folder, Some(run))
-            if !run.address.is_empty()
-                && !computer.is_some_and(|accounts| {
-                    Accounts::at(&accounts, &place.state).attach_this_computer()
-                }) =>
-        {
-            Some(run_registry(file, run)?)
-        }
+        (For::Folder, Some(run)) if !run.address.is_empty() => match (on_attached(), &place.job) {
+            (false, _) => Some(run_registry(file, run)?),
+            (true, None) => None,
+            (true, Some(_)) => return Err(run_on_attached()),
+        },
         _ => None,
     };
     let signed_in = of_account && given_by_run.is_none() && command.writes_registry();
@@ -1913,6 +1917,19 @@ fn sign_in_at(
     };
     let host = signed.name.split('/').next().unwrap_or(&signed.name);
     Ok(SignIn::hosted(Hosted::new(host, origin, asks)))
+}
+
+/// The refusal of a run's push in a job on a computer that is attached to an
+/// account, before a token is asked or anything is sent.
+fn run_on_attached() -> SeamError {
+    SeamError::refused(
+        &Source::new(Seam::Host, "run"),
+        Why::Said,
+        Some(format!(
+            "this computer is attached to an account, so a run's registry, {SLUICE_REGISTRY}, is \
+             not read here, and a run's push never signs in as the job, so nothing was sent"
+        )),
+    )
 }
 
 /// The registry that a pool's run gives its push of a folder, at the value

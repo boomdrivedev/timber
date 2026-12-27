@@ -275,7 +275,9 @@ with the host's key for the cloud's origin and good for 300 seconds, and
 the command sends it only to the cloud's token service. No Docker
 configuration is read for that host, and the key never leaves the serving
 process. Where the key cannot be read, the command is unreadable in those
-words and sends nothing. Where a `host.toml` cannot be read, and no other
+words and sends nothing. The serving process signs for one
+cloud alone, `TIMBER_CLOUD`'s as it starts or `https://app.timber.dev`, so
+start it again after you change that setting. Where a `host.toml` cannot be read, and no other
 names the drive, the command is unreadable naming that file, and nothing is
 pushed.
 
@@ -294,7 +296,9 @@ push writes. The push then makes no trade, asks for no identity token and
 reads no `[store]`. An address of another form is unreadable, naming the
 variable and the address. Where the variable is empty or not set, the push
 binds as `push --left` does. A computer that is attached to an account
-reads neither variable, whatever the drive.
+binds no run's registry, whatever the drive: outside a job the variable is
+ignored, and in a job the push is refused by name, with no identity token
+asked and nothing sent.
 
 A job's other tools, docker among them, sign in to the cloud's registry
 through `docker-credential-timber`, the credential helper that ships

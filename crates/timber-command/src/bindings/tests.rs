@@ -3115,7 +3115,7 @@ fn a_run_registry_changes_no_other_command_and_no_attached_host() {
 }
 
 #[test]
-fn a_run_registry_is_not_read_in_a_job_on_an_attached_computer() {
+fn a_run_registry_in_a_job_on_an_attached_computer_is_refused_and_asks_no_token() {
     let host = Host::new();
     let repo = a_jobs_checkout_naming_another_registry(&host);
     let login = a_runs_login("localhost:5000");
@@ -3123,12 +3123,26 @@ fn a_run_registry_is_not_read_in_a_job_on_an_attached_computer() {
     let beside = accounts_beside(&host.file()).unwrap();
     fs::create_dir_all(beside.parent().unwrap()).unwrap();
     fs::rename(accounts(&host, true), &beside).unwrap();
-    let other = "localhost:5000/elsewhere";
-    let push = in_a_run(&host, &repo, For::Folder, other, Some(login.path())).unwrap();
-    assert_eq!(
-        push.store,
-        Source::new(Seam::Store, "registry localhost:5000/acme/shop")
+    // The job has an identity token at hand, and a cloud that would trade it.
+    let (endpoint, cloud) = (
+        stand_ins::token_endpoint(),
+        stand_ins::cloud(200, serde_json::json!({})),
     );
+    let run = given_by("localhost:5000/elsewhere", Some(login.path()));
+    for drive in [d1(), open::local()] {
+        let job = stand_ins::standing_in(&endpoint, &cloud);
+        match host.bind_run_of(&repo, For::Folder, job, &drive, run.clone()) {
+            Err(SeamError::Refused(refused)) => {
+                let said = refused.said.unwrap();
+                assert!(said.contains("SLUICE_REGISTRY"), "{said}");
+                assert!(said.contains("attached to an account"), "{said}");
+            }
+            Err(other) => panic!("{drive:?} answered {other:?}"),
+            Ok(_) => panic!("{drive:?} bound"),
+        }
+    }
+    assert!(endpoint.asked().is_empty(), "an identity token was asked");
+    assert!(cloud.asked().is_empty(), "a trade was made");
 }
 
 #[test]

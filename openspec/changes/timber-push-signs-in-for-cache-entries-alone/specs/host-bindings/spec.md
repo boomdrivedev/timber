@@ -93,9 +93,17 @@ form SHALL be unreadable, naming the variable and its value.
 ### Requirement: A computer that is attached to an account reads no run's registry
 
 Where the accounts folder of flume's configuration holds a `host.toml`,
-whether or not it reads, `timber push <folder>` SHALL NOT read
-`SLUICE_REGISTRY`, whatever the drive, and in a job too. It SHALL bind as
-`timber push --left` does.
+whether or not it reads, `timber push <folder>` SHALL NOT bind the registry
+of `SLUICE_REGISTRY`, whatever the drive. Outside a job it SHALL ignore the
+variable and bind as `timber push --left` does. In a job where the variable
+is set and not empty, it SHALL be refused, naming the variable and saying
+that the computer is attached to an account. It SHALL then ask no identity
+token, make no trade and send nothing.
+
+#### Scenario: A job on an attached computer
+
+- **WHEN** a job on such a computer sets `SLUICE_REGISTRY` to `localhost:5000/other`, an identity token can be had there, and `timber push <folder>` runs for `d1` or `local`
+- **THEN** the push is refused naming `SLUICE_REGISTRY` and the attached computer, no identity token is asked, and nothing is sent
 
 #### Scenario: The variable on an attached host
 

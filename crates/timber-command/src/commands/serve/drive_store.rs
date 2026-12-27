@@ -60,7 +60,7 @@ use weir_resident::store::{DriveId, OpenError, OpenStore};
 use super::host::Host;
 use super::resident::Resident;
 use super::versions;
-use crate::profiles::drive_store::drive::job::cloud_of;
+use crate::profiles::drive_store::drive::job::{cloud_of, TIMBER_CLOUD};
 use crate::profiles::drive_store::drive::live::{Keeping, LiveDriveStore, Reading};
 use crate::profiles::drive_store::drive::open::{self, Accounts, SyncBy};
 use crate::profiles::drive_store::drive::protocol::{
@@ -355,7 +355,8 @@ impl Leading {
         let cloud = self.cloud.as_ref().map_err(|words| unread(words.clone()))?;
         if Origin::of_address(origin).ok().as_ref() != Some(cloud) {
             return Err(unread(format!(
-                "this serving process signs the host in to {} alone",
+                "this serving process signs the host in to {} alone, the address it took as \
+                 it started; for another {TIMBER_CLOUD}, start it again",
                 cloud.as_str()
             )));
         }
@@ -1214,6 +1215,10 @@ pub(super) mod tests {
             match ask(&mut connected(&leading), &asked("d1", ask_for)).answer {
                 Err(SeamError::Unreadable(not)) => {
                     assert_eq!(not.what, statement_for(origin));
+                    let said = not.said.unwrap();
+                    for named in ["https://app.timber.dev alone", "TIMBER_CLOUD", "again"] {
+                        assert!(said.contains(named), "{said}");
+                    }
                 }
                 Err(other) => panic!("{origin} answered {other:?}"),
                 Ok(_) => panic!("{origin} was given a statement"),

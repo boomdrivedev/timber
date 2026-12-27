@@ -51,9 +51,11 @@ An ask SHALL wait on no store's lock
 ### Requirement: The process signs a statement for its own cloud alone
 
 The process SHALL sign a registry statement for one origin: that of the
-cloud it serves, `TIMBER_CLOUD`'s in the process's own settings, else
+cloud it serves, `TIMBER_CLOUD`'s as the process starts, else
 `https://app.timber.dev`. Asked for any other origin, or for text that is
-none, it SHALL answer unreadable naming its own, and SHALL read no key.
+none, it SHALL read no key, and SHALL answer unreadable naming its own,
+saying that it took the address as it started and has to be started again
+for another `TIMBER_CLOUD`.
 
 #### Scenario: Another origin
 

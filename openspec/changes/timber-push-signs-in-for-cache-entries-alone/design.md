@@ -65,7 +65,11 @@ process alone reads the host's key.
 
 The asker does not choose who the statement is for. The process signs for
 the origin of its own cloud alone, read from its own `TIMBER_CLOUD` as it
-starts, and reads no key for another. Its state folder is 0700 and its
+starts, else `https://app.timber.dev`, and reads no key for another. The
+cloud takes a statement only for the origin that the call reached, so one
+is worth nothing at any other address. The refusal says that the address
+was taken at the start, and that the process has to be started again for
+another `TIMBER_CLOUD`. Its state folder is 0700 and its
 socket 0600 whatever the umask, and it answers only an asker whose user,
 as the system gives it, is its own. `Answer` and `Put` print no text of
 what was answered.
@@ -128,9 +132,13 @@ configuration is read, so a run's push never takes a person's login. With
 no such login the push is refused in binding, before anything is sent.
 
 A computer is attached where its accounts folder holds a `host.toml`,
-whether or not it reads. There the variable is not read at all, whatever
-the drive and in a job too, so a value left there moves no push. It is not
-tied to `GITHUB_ACTIONS`, since a pool can run outside GitHub.
+whether or not it reads. There no run's registry is bound, whatever the
+drive. Outside a job the setting is ignored, and the push signs in with the
+computer's key, so a value left there moves no push. In a job the push is
+refused by name, with no token asked and nothing sent: a run's push never
+uses the job's identity, and going on to the trade would do that, or fail
+on a missing token, which misleads. The variable itself is not tied to
+`GITHUB_ACTIONS`, since a pool can run outside GitHub.
 
 A `host.toml` that does not read may name the drive, so `Accounts::named`
 answers unreadable, naming it, where no other file names the drive. A
