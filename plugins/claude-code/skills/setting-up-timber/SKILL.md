@@ -326,6 +326,19 @@ where it is not
 4. Require `#check-timber` in each gate of the merge queue in the same
    change as the task. sluice lands no tree whose gate requires a check
    that no task gives (`a-gate-never-passes-on-a-check-that-nothing-gives`).
+5. End each run of the merge queue with the push of its cache entries.
+   Write into `.config/sluice.toml`, as it stands, on every machine and in
+   every pool:
+
+   ```toml
+   [cache]
+   push = "timber push {folder}"
+   ```
+
+   sluice hands it the files that the run's passed checks made, and signs
+   a pass only after it exits 0
+   (`a-run-ends-with-the-push-of-its-cache-entries`). Write no `[tests]`
+   command that fetches the branch and pushes after a landing.
 
 In moon, with timber pinned by devenv:
 
@@ -401,7 +414,8 @@ say so when asked, and look at each by hand:
 
 - that the runner has the task that `[build.outputs]` names;
 - that a component's paths hold every file its outputs are built from;
-- that each run of the merge queue ends with `timber push --left`.
+- that each run of the merge queue ends with the push that
+  `.config/sluice.toml` names, `[cache] push = "timber push {folder}"`.
 
 `timber apply` judges no rule of a release.
 

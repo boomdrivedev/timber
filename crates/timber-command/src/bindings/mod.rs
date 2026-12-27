@@ -135,18 +135,26 @@
 //! Which store a command binds is its drive's to say
 //! (timber-binds-the-registry-of-the-checkouts-drive). A drive of no
 //! account, `local`, and outside a job a drive that no account's
-//! `host.toml` names, binds the file's `[store]`, or the given layout. In
-//! a job, every drive but `local` is an account's: publish, rebuild,
-//! push, `push --left` and prune reach its store in binding, so its
-//! trade is made, and bind the registry the trade's answer names, as
-//! `[store] registry` binds one and named so, the file's `[store]` not
-//! read and no variable read for it; where the account names none, a
-//! store whose every act is refused naming the drive and the account's
-//! setting; and where the cloud named none, the binding is unreadable
-//! naming the cloud's origin, nothing bound. On an attached host, whose
-//! sign-in names no registry yet, those commands are unreadable for an
-//! account's drive, naming the drive and the host's sign-in, nothing
-//! opened. For an account's drive, promote, follow, apply, verify and
+//! `host.toml` names, binds the file's `[store]`, or the given layout.
+//! Every other drive is an account's, and publish, rebuild, push,
+//! `push --left`, `push <folder>` and prune bind the registry that the
+//! cloud names for it, as `[store] registry` binds one and named so, the
+//! file's `[store]` not read: in a job the one its trade's answer names, its
+//! store reached in binding, and on an attached host the one the cloud names
+//! with the store's sync token, asked of the serving process. Where the
+//! account names none, a store is bound whose every act is refused naming
+//! the drive and the account's setting; and where the cloud named none, the
+//! binding is unreadable naming the cloud, nothing bound. At the cloud's own
+//! registry a job signs in with its identity token, and an attached host
+//! with its registry statement, a new one at each challenge, given by the
+//! serving process, which alone reads the host's key
+//! (a-host-signs-in-to-the-registry-with-its-key-and-a-job-with-githubs-token).
+//! A push on an attached host to any other registry is refused in binding,
+//! naming it. `push <folder>` alone reads [`SLUICE_REGISTRY`], where a pool's
+//! run gives it the registry: off an attached host it binds that registry
+//! with no trade, its credential the Docker configuration's that the run
+//! gives, whatever the drive (a-run-ends-with-the-push-of-its-cache-entries).
+//! For an account's drive, promote, follow, apply, verify and
 //! status bind no store, an empty one named `unbound` that takes no
 //! write, and read each version in the store its record names; a drive of
 //! no account reads there too, and in its bound store a version with no

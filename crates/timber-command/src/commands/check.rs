@@ -33,9 +33,9 @@
 //! says nothing of them: that the task `[build.outputs]` names is a task of
 //! the runner, and that a component's paths hold every file its outputs,
 //! its flake and its plugins are built from, which both wait on a reader of
-//! the runner's tasks in a library of sluice's; and that the command for
-//! the end of each run is `timber push --left`, which waits on sluice's
-//! setting for it.
+//! the runner's tasks in a library of sluice's; and that the command that
+//! ends each run is `timber push {folder}`, `.config/sluice.toml`'s
+//! `[cache] push`, which waits on the reader of that setting.
 
 mod gates;
 mod release;
