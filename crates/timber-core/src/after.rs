@@ -174,8 +174,6 @@ pub fn newest_of(
             &attached.index,
             &attached.envelope,
             Some(ClaimKind::Report),
-            None,
-            None,
         )
         .map_err(|not| untold(reports, attached, not))?;
         if told.counts {

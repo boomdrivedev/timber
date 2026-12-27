@@ -7,15 +7,15 @@
 
 use crate::common::Fixture;
 use crate::computer::{self, Computer};
-use serde_json::json;
 use timber_core::cache::Written;
 use timber_core::{cache_name, cache_name_at, sync, write, Filled, SyncAsk, Synced, BOUND};
-use timber_fakes::{Call, FakeSigner, Fakes, LandingOp, StoreOp};
+use timber_fakes::form::{ran, signed_by};
+use timber_fakes::{Call, Fakes, LandingOp, StoreOp};
 use timber_seams::{
-    Artifact, ArtifactMeta, Branch, BuildId, Check, Claim, ClaimKind, Contents, Digest, Ecosystem,
+    Artifact, ArtifactMeta, Branch, BuildId, Check, ClaimKind, Contents, Digest, Ecosystem,
     EcosystemName, Fetched, Layout, Miss, NamedSigner, Outcome, Output, OutputName, PackAt, Packed,
     Pin, Pinned, Projection, Range, Rendered, Request, Requirement, Response, Revision, Seam,
-    SeamError, SeamResult, Signer, SignerId, Store, Upstream, Verdict, Version, Why,
+    SeamError, SeamResult, SignerId, Store, Upstream, Verdict, Version, Why,
 };
 use timber_verify::profiles::signer::host_key::RESULT_NAMESPACE;
 
@@ -193,24 +193,16 @@ fn ask() -> SyncAsk {
 /// A verdict of `test` on `build` at the landed revision, signed as the
 /// landing signs.
 fn verdict(build: &str, outcome: Outcome) -> Verdict {
-    let id = SignerId::new("landing");
-    let theirs = FakeSigner::new();
-    theirs.hold(&id);
-    let claim = Claim {
-        subject: Digest::of(build.as_bytes()),
-        kind: ClaimKind::Verdict,
-        revision: landed(),
-        build: Some(BuildId::new(build)),
-        body: json!({ "check": "test", "outcome": outcome }),
-    };
+    let run = ran(landed().as_str(), build, &[("test", outcome)]);
     Verdict {
         check: Check::new("test"),
         build: BuildId::new(build),
         outcome,
-        signer: id.clone(),
-        envelope: theirs.sign(&claim, &id).unwrap(),
+        signer: SignerId::new("landing"),
+        envelope: signed_by("landing", run),
         found: format!("the fake landing's record of test on {build}"),
         files: Vec::new(),
+        replays: Vec::new(),
     }
 }
 

@@ -739,10 +739,11 @@ require = [{ kind = "verdict", check = "core:test", signers = ["box"] }]
 
 A computer that signs results, as `box` does, counts by its table
 alone. Where a version carries a passing result that does not count, the
-refusal of its move names the signer, says what the policy lacks, and
-gives the line to write and its table: the computer's `ssh` line, its
-`kinds` or `checks`, or the requirement with the signer in it. Write the
-line and merge it. It counts for the merges after that one (see
+refusal of its move names the name that it was recorded under, says what
+the policy lacks, and gives the line to write and its table: the
+computer's `ssh` line, its `kinds` or `checks`, or the requirement with
+the signer in it. Compare a key's fingerprint on that computer first, then
+write the line and merge it. It counts for the merges after that one (see
 [signers](/guides/integrations/signers/#what-a-signer-may-claim)).
 
 A signer's one key besides `kinds` and `checks` is what its signer

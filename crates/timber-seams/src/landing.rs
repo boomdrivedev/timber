@@ -34,6 +34,23 @@ pub struct Verdict {
     /// (a-pass-names-the-digest-of-each-file-its-check-made).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<Digest>,
+    /// Each result of the revision's own that answers this pass of another
+    /// commit for it, on the pass's check, key and system. Empty for a
+    /// result of the revision's own. A pass of another commit counts only
+    /// where one of these counts too
+    /// (a-replay-counts-only-through-a-trusted-pass-for-its-key).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub replays: Vec<Replay>,
+}
+
+/// A signed result that answers a check from an earlier pass, as the
+/// landing recorded it: the signer under whose name it was found, its
+/// envelope as it was made, and where it was found.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Replay {
+    pub signer: SignerId,
+    pub envelope: Envelope,
+    pub found: String,
 }
 
 /// Whether a branch has landed a revision, and how that was read. A yes

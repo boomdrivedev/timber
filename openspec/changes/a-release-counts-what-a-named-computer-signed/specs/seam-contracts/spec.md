@@ -36,3 +36,26 @@ is given to a person in a refusal alone.
 
 - **WHEN** the listing is asked of the workflow identity's profile
 - **THEN** the answer is none
+
+### Requirement: A signer may give the fingerprint of a listing
+
+The signer SHALL answer, for the text of a listing, the fingerprint by which
+a person compares its key on the computer that holds it, or none where the
+profile gives none. The answer SHALL count for nothing.
+
+#### Scenario: A profile that gives no fingerprint
+
+- **WHEN** the fingerprint is asked of the workflow identity's profile
+- **THEN** the answer is none
+
+### Requirement: A verdict carries the replays that answer with it
+
+A verdict that the landing answers for a pass of another commit SHALL carry
+each replay by which it is the revision's: the signer it was recorded under,
+its envelope as made and where it was found. A verdict of the revision's own
+SHALL carry none. The landing SHALL not judge who signed a replay.
+
+#### Scenario: A pass of the revision's own
+
+- **WHEN** a verdict is of a check that ran for the revision
+- **THEN** it carries no replay, and is written in the form it had before

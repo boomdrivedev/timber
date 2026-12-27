@@ -31,8 +31,11 @@
 
 **Non-Goals:**
 
-- Holding a carried verdict's check to the name that the signed statement
-  inside gives. The provenance's signer says it, as today.
+- Holding a result to its repository. The merge queue's statement names none
+  today. The guide says to list a computer's key only where you trust every
+  repository that it signs for.
+- Refusing a policy that asks a verdict and lists no signer for a
+  provenance. Such a policy counts as today.
 - A line in the answer of a follow that waits for a check. A wait is no
   refusal, and `timber promote` gives the line.
 
@@ -41,10 +44,10 @@
 ### 1. The caller says what the envelope is told as
 
 The signer seam's `verify` takes a third argument, `SignedAs`: `Claim`, a
-claim of timber's, or `Result`, a merge queue's result. `tell_run` gives
-`Result` where it is asked of a verdict together with its check, which is
-how a landing's result and a verdict carried in a provenance are told, and
-`Claim` for everything else. The export's check gives `Claim`.
+claim of timber's, or `Result`, a merge queue's result. `result_by` alone
+gives `Result`: a landing's result and one carried in a provenance are told
+by it. `tell` and `tell_run` give `Claim`, for every attached claim, and so
+does the export's check.
 
 Not taken: reading the name from the payload's predicate type. It is what
 the claim says of itself, which never counts
@@ -70,19 +73,15 @@ kept apart by `kinds`, and a workflow's by its own file.
 
 ### 3. A result must count under both policies
 
-`SignerEntries` gains `judging(names, envelope)`: the requirement's own
-entries, where the head is another revision and no move counted the envelope,
-and none otherwise. A function `tell_result` beside `tell` tells a result by
-the head's entry, as today, and where `judging` gives entries, by those too.
-It counts only where both count it through a signer of one id. The check of
-a move and `timber verify` both call it, so they agree.
+`SignerEntries::judging(names)` answers the requirement's own entries where
+the head is another revision, and none otherwise. `tell_carried`, in
+`told.rs`, tells a carried result by the head's entry, or by the move's for
+one that the move counted, and where `judging` gives entries, by those too. It
+counts only where both count it through a signer of one id. Every check of a
+move and `timber verify` call it, so they agree.
 
-Under it, one function, `result_by`, answers who may sign a result and in
-which signing name, from the listed signers, the check and the envelope.
-Every reader of a result asks it: a move, a required check, a publish, a
-layout and `verify`. The caller hands in the signers of the revision it
-judges by, and the function reads no policy, so a release that takes the
-results that its landing names can ask it too.
+What a move names as counted picks between the entry at the head and the one
+at the move's revision. The judging policy is asked in either case.
 
 - Dropping or narrowing a signer at the head still stops each new move at
   once, as the accepted claim says.
@@ -90,31 +89,43 @@ results that its landing names can ask it too.
   check, has none of its own results counted by it. Landings after it do.
 - The two are compared by what they tell and not by their text, so a landing
   that writes the same identity another way stops nothing.
-- A result that a move counted keeps counting by that move's entry.
+- An expired signer's result that a move counted keeps counting
+  (`a-lapsed-signers-signature-is-made-and-expired`).
 - A channel's own requirements are read at the head, where the two policies
   are one, so nothing changes for them.
+- A version whose landing names no judging revision is judged by its own
+  policy, as the accepted claim says
+  (`the-policy-is-read-from-a-landed-revision`).
 
 This adds to `each-check-of-a-move-works-out-the-acceptance` and departs from
 none of it: the head's entry is still read and still decides. It covers
-results alone, since the brief is of results, and a provenance is signed
-after the landing by the publisher that the head lists.
+results alone, since a provenance is signed after the landing by the publisher
+that the head lists.
 
 ### 4. Why a result does not count, and the line that would name it
 
-A new `Uncounted` in `crates/timber-verify/src/told.rs` holds the signer
-under whose name the landing recorded the result, the check, the revision of
-the policy that lacks it, `because`, and `lines`, each a table's header and
-the line under it. One function, `uncounted`, works it out from the bound
-signers, all the signers that the policy names at a revision, and the
-requirement, if there is one:
+`Uncounted` in `crates/timber-verify/src/told.rs` holds the name the landing
+recorded the result under, the check, the revision of the policy that lacks
+it, `because`, the fingerprints `made_with` and `listed_with`, and `lines`,
+each a table's header and the line under it. One function, `uncounted`, works
+it out from the bound signers, all the signers that the policy names at a
+revision, and the requirement, if there is one:
 
 | `because` | when | lines |
 |---|---|---|
 | `signing_name` | the signature is in timber's own name | none, and the words say in which name a result counts |
-| `key` | no entry lists what made it | `[signers.<name>]` with `ssh`, `kinds` and `checks`, or `ssh` alone where the table is there with another key |
-| `kind` | its entry may claim no verdict | `kinds`, with `verdict` added |
-| `check` | its entry lacks the check | `checks`, with the check added |
+| `key` | the policy lists nobody of that name, and no entry lists what made it | `[signers.<name>]` with `ssh`, `kinds` and `checks` |
+| `other_key` | the policy lists that name with another key | none, and the words give both fingerprints |
+| `statement` | the signed statement does not say what is written around it | none |
+| `kind` | the entry that lists its maker may claim no verdict | `kinds`, with `verdict` added |
+| `check` | that entry lacks the check | `checks`, with the check added |
 | `requirement` | the requirement does not name it | the requirement, with the signer added to `signers` |
+| `replay` | an earlier pass, and no listed signer signed its replay | none |
+
+The name is proved by nothing, so the words say "a result recorded under the
+name studio" and never that studio signed it. A key is given with its
+fingerprint and "compare it on that computer first", and never where the
+policy lists a key for that name: the line would take a real key's place.
 
 Where the requirement does not name the signer either, its line is given
 beside the first. The policy asked is the one the requirement was read at.
@@ -124,9 +135,10 @@ lists no such signer keeps today's `Unlisted` answer.
 An example, for a check built on a computer whose key is not listed:
 
 ```text
-the artifact sha256:9f2c… lacks verdict of cli:dist-aarch64-darwin: the
-result by studio does not count: the policy at 4f2a9c1 lists no key that
-made it. To name it, write under [signers.studio]:
+the artifact sha256:9f2c… of 1.4.0 lacks verdict of cli:dist-aarch64-darwin:
+a result recorded under the name studio does not count: the policy at 4f2a9c1
+lists no key that made it. It was made with SHA256:pV3m…: compare it on that
+computer first. To name it, write under [signers.studio]:
 ssh = "ssh-ed25519 AAAA…", kinds = ["verdict"],
 checks = ["cli:dist-aarch64-darwin"]; and under [acceptance]:
 { kind = "verdict", check = "cli:dist-aarch64-darwin", signers = ["forge", "studio"] }.
@@ -135,9 +147,9 @@ It counts for the landings after the one that writes it.
 
 The key's public half is in the SSH signature. The signer seam gains
 `listing_of(envelope, SignedAs)`, which answers the listing that would name
-the key of a signature that is good in that name, and none by default. The
-host key's profile alone answers one. A signature that does not verify gives
-no line, so a forged record never proposes a key.
+the key of a signature that is good in that name, and `fingerprint_of(listing)`,
+both none by default. The host key's profile alone answers them. A signature
+that does not verify gives no line, so a forged record never proposes a key.
 
 The names and checks come from a ref and a record, so they are written as
 TOML keys and strings are, quoted and escaped.
@@ -152,12 +164,57 @@ TOML keys and strings are, quoted and escaped.
   refusal is recorded.
 - A publish refused `Why::NotInStore` puts them in `said` where a pass of
   that build names files and does not count.
+- A publish that no pass of an output's task counts for is refused
+  `Why::Said`, with the output, the task, the judging revision and the words
+  of each pass. A refusal is recorded, so its shape gains no new kind.
+- Every refusal over a wanting claim names the version, beside its artifact.
 
 `uncounted` runs on a refusal's path alone, so an answer that counts asks
 nothing more. Where the policy answers absent for the revision, the answer is
 `Missing`, as today.
 
-### 6. No claim is proposed to Boom
+### 6. What happened is read from the signed statement alone
+
+`timber_verify::run` is the one reader of the merge queue's signed statement.
+`Run::ran(check, build)` says whether the check ran on that build and passed,
+and `Run::replayed(check, build)` whether it was replayed. The landing's
+reader, a publish, a required check, a move, a layout and `verify` all ask it
+through `result_by`. The check, the build and the outcome that a verdict or a
+provenance writes beside the statement decide nothing. Where one differs, the
+result does not count.
+
+A pass's commit and repository are not compared: a replay is of another commit
+by its nature, and the statement names no repository.
+
+### 7. The key belongs to this version
+
+- Where records are read, by a publish and a required check, the landing
+  answers those of the tested commit. A pass of another commit is answered
+  with the replays that brought it, `Verdict.replays`, and `result_by` asks
+  that a signer whom the policy lets claim a verdict of the check signed one,
+  with the same check, key and system
+  (`a-replay-counts-only-through-a-trusted-pass-for-its-key`). The system is
+  compared between the two statements, never with the artifact.
+- Where a provenance carries the result, in a move, an apply, a layout and
+  `verify`, `Carrier` asks that the provenance is about the artifact and the
+  version's revision, and that a signer listed for a provenance made it. The
+  publish that made it carries no replay: it says of its own passes which
+  count for its version.
+- One key under two names counts by any entry that may claim the check.
+
+Not taken: asking the provenance's signer only for the checks that make an
+output. A test's verdict is carried in the same way and is worth as much.
+
+### 8. A publish takes the build of a pass that counts
+
+`Listed::first_counted` answers the first pass of an output's task that counts
+by the judging revision's policy, and its build is the one published. Where the
+policy lists no signer of results, or there is none, the first pass is taken.
+
+Not taken: publishing by an uncounted pass and leaving the refusal to the
+move. The version's name would then be spent on a build that no channel takes.
+
+### 9. No claim is proposed to Boom
 
 `a-claim-counts-only-through-a-signer-the-policy-names` holds the rule, and
 the signing names are how one profile keeps it, so they stay in the specs.
@@ -169,6 +226,8 @@ the signing names are how one profile keeps it, so they stay in the specs.
   the judging policy] → it is so today for the old key. List the new key as
   a signer of its own first, and drop the old one in a later landing. The
   guide says so.
+- [A policy that lists a signer of results, and none for an output's own task,
+  publishes no more] → the refusal names the task and gives the line to write.
 - [A changed seam signature touches every test signer] → the compiler names
   each one, and one task changes them all with no change of behaviour.
 - [Tests that sign a verdict in timber's name now fail] → they are wrong
@@ -181,5 +240,6 @@ the signing names are how one profile keeps it, so they stay in the specs.
 ## Migration Plan
 
 No file or store changes form. A policy that lists no `ssh` signer for
-results answers as before, but for decision 3. To go back, release the
+results publishes as before. A version whose provenance no listed signer made
+is refused by its results. To go back, release the
 version before.

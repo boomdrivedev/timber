@@ -66,11 +66,11 @@ use serde_json::{json, Value};
 use timber_seams::cause::Cause;
 use timber_seams::{
     artifact_name, version_name, Act, Artifact, ArtifactMeta, Audience, Branch, BuildId, Bump,
-    CacheEntry, Caused, Claim, ClaimKind, Component, ComponentName, Declarations, DeclaredPolicy,
-    Digest, Ecosystem, EcosystemName, Envelope, Held, IndexMeta, Link, Manifest, Mark, Name,
-    Outcome, Output, OutputName, OutputTask, PackAt, Policy, Projection, Record, Report,
-    RepositoryName, Required, Revision, Seam, SeamError, SeamResult, Seams, SignerId, Source,
-    Takes, UnknownKey, Verdict, Version, Why,
+    CacheEntry, Caused, Check, Claim, ClaimKind, Component, ComponentName, Declarations,
+    DeclaredPolicy, Digest, Ecosystem, EcosystemName, Envelope, Held, IndexMeta, Link, Manifest,
+    Mark, Name, Outcome, Output, OutputName, OutputTask, PackAt, Policy, Projection, Record,
+    Report, RepositoryName, Required, Revision, Seam, SeamError, SeamResult, Seams, SignerId,
+    Source, Takes, UnknownKey, Verdict, Version, Why,
 };
 
 use crate::cache::{fill, find, Listed};
@@ -82,8 +82,8 @@ use crate::stored;
 use crate::{
     also, answer_json, claim, declared_judged, derive, layout_policy_body, layout_policy_claims,
     noted_of, paths_hold, policy_at, recorded, touched, AskedPolicy, At, Carried, DeclaredAt,
-    Derived, History, Judging, Landed, Provenance, Refusing, Tag, Versioned, BOUND, LOCAL, NOTES,
-    REPOSITORY,
+    Derived, History, Judging, Landed, Provenance, Refusing, Requirement, Tag, Versioned,
+    ACCEPTANCE_TABLE, BOUND, LOCAL, NOTES, REPOSITORY,
 };
 
 /// What a publish is asked: the revision, the branch that landed it, the
@@ -712,7 +712,7 @@ impl<'a> Run<'a> {
     ) -> SeamResult<Vec<Judged<'a>>> {
         let mut builds = Vec::new();
         for (handed, _, _) in &outputs {
-            builds.push(by_task(handed, verdicts)?);
+            builds.push(self.by_task(handed, verdicts)?);
         }
         let filled = self.filled(&builds)?;
         if let Some(((handed, _, _), (build, naming))) = outputs
@@ -742,6 +742,106 @@ impl<'a> Run<'a> {
             });
         }
         Ok(judged)
+    }
+
+    /// Where the landing carries `verdicts`, `output` passes only by a passing
+    /// verdict of its task, the check the declarations name for it, that counts
+    /// by the policy at the judging revision ([`Listed::first_counted`]): the
+    /// build identity the first of them names, in the landing's order, and every
+    /// verdict naming that build, pass or not, counted or not, to be carried in
+    /// its provenance
+    /// (publish-offers-only-what-the-verdicts-name-and-moves-nothing,
+    /// timber-signs-only-what-its-own-party-observed). Refused unchecked,
+    /// naming the checks the verdicts are of, where it has no task or no
+    /// verdict is of its task; refused not passed, naming the first failed
+    /// verdict's build identity, where every verdict of its task failed; and
+    /// refused saying why where no pass of its task counts, since a result that
+    /// does not count chooses no build
+    /// (a-claim-counts-only-through-a-signer-the-policy-names).
+    fn by_task(
+        &self,
+        output: &OutputTask,
+        verdicts: &[Verdict],
+    ) -> SeamResult<(BuildId, Vec<Verdict>)> {
+        let of_task: Vec<&Verdict> = match &output.task {
+            Some(task) => verdicts
+                .iter()
+                .filter(|v| v.check.as_str() == task.as_str())
+                .collect(),
+            None => Vec::new(),
+        };
+        let Some(first) = of_task.first() else {
+            let mut checks = Vec::new();
+            for verdict in verdicts {
+                if !checks.contains(&verdict.check) {
+                    checks.push(verdict.check.clone());
+                }
+            }
+            return Err(SeamError::refused(
+                &bound(Seam::Landing),
+                Why::Unchecked {
+                    output: output.output.clone(),
+                    task: output.task.clone(),
+                    checks,
+                },
+                None,
+            ));
+        };
+        let passes: Vec<&Verdict> = of_task
+            .iter()
+            .copied()
+            .filter(|v| v.outcome == Outcome::Pass)
+            .collect();
+        if passes.is_empty() {
+            return Err(SeamError::refused(
+                &bound(Seam::Landing),
+                Why::NotPassed {
+                    output: output.output.clone(),
+                    build: first.build.clone(),
+                    outcome: Outcome::Fail,
+                },
+                None,
+            ));
+        }
+        let Some(passing) = self.listed.first_counted(self.seams, &passes)? else {
+            return Err(self.none_counts(output, &first.check, &passes));
+        };
+        let naming = verdicts
+            .iter()
+            .filter(|v| v.build == passing.build)
+            .cloned()
+            .collect();
+        Ok((passing.build.clone(), naming))
+    }
+
+    /// The refusal of a version whose `output` is made by the task `check`,
+    /// none of whose `passes` counts: why each does not, with the lines that
+    /// would name its signer in what the policy requires of a version too.
+    fn none_counts(&self, output: &OutputTask, check: &Check, passes: &[&Verdict]) -> SeamError {
+        let required = policy_at(self.policy, self.judging, &Audience::Acceptance);
+        let claims = required.map_or_else(|_| Vec::new(), |required| required.claims().to_vec());
+        let asked = claims
+            .iter()
+            .find(|claim| claim.kind == ClaimKind::Verdict && claim.check.as_ref() == Some(check));
+        let requirement = asked.map(|claim| Requirement {
+            claim,
+            table: ACCEPTANCE_TABLE,
+        });
+        let of_it = passes.iter().copied();
+        let why = check::words_of(&self.listed.why_not(self.seams, of_it, requirement));
+        let none = format!(
+            "{} is made by {check}, and no pass of it counts by the policy at {}",
+            output.output,
+            self.judging.revision()
+        );
+        SeamError::refused(
+            &bound(Seam::Landing),
+            Why::Said,
+            Some(match why {
+                Some(why) => format!("{none}: {why}"),
+                None => none,
+            }),
+        )
     }
 
     /// The publishing repository, by the owner and name of its landed
@@ -1615,57 +1715,4 @@ fn passed(output: &OutputName, report: &Report) -> SeamResult<()> {
         },
         None,
     ))
-}
-
-/// Where the landing carries `verdicts`, `output` passes only by a passing
-/// verdict of its task, the check the declarations name for it: the build
-/// identity the first of them names, in the landing's order, and every
-/// verdict naming that build, pass or not, to be carried in its provenance
-/// (publish-offers-only-what-the-verdicts-name-and-moves-nothing,
-/// timber-signs-only-what-its-own-party-observed). Refused unchecked,
-/// naming the checks the verdicts are of, where it has no task or no
-/// verdict is of its task; refused not passed, naming the first failed
-/// verdict's build identity, where every verdict of its task failed.
-fn by_task(output: &OutputTask, verdicts: &[Verdict]) -> SeamResult<(BuildId, Vec<Verdict>)> {
-    let of_task: Vec<&Verdict> = match &output.task {
-        Some(task) => verdicts
-            .iter()
-            .filter(|v| v.check.as_str() == task.as_str())
-            .collect(),
-        None => Vec::new(),
-    };
-    let Some(first) = of_task.first() else {
-        let mut checks = Vec::new();
-        for verdict in verdicts {
-            if !checks.contains(&verdict.check) {
-                checks.push(verdict.check.clone());
-            }
-        }
-        return Err(SeamError::refused(
-            &bound(Seam::Landing),
-            Why::Unchecked {
-                output: output.output.clone(),
-                task: output.task.clone(),
-                checks,
-            },
-            None,
-        ));
-    };
-    let Some(passing) = of_task.iter().find(|v| v.outcome == Outcome::Pass) else {
-        return Err(SeamError::refused(
-            &bound(Seam::Landing),
-            Why::NotPassed {
-                output: output.output.clone(),
-                build: first.build.clone(),
-                outcome: Outcome::Fail,
-            },
-            None,
-        ));
-    };
-    let naming = verdicts
-        .iter()
-        .filter(|v| v.build == passing.build)
-        .cloned()
-        .collect();
-    Ok((passing.build.clone(), naming))
 }

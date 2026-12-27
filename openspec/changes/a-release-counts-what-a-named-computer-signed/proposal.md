@@ -21,11 +21,21 @@ nothing, although the file reads. Step 8 of the milestone needs it.
   signature is tried in both, so a signature for one is worth nothing for
   the other, whatever `kinds` its key is listed with.
 - A result that `[acceptance]` requires counts only where the policy under
-  which the landing was judged counts it too. Today a landing that gives a
-  listed signer another key has its own results told by that new key.
+  which the landing was judged counts it too, in every check of a move: a new
+  move's, an apply's, a follower's and `timber verify`'s.
+- What a result says is read from the merge queue's signed statement alone:
+  the check, the build, the outcome and whether it was replayed.
+- A carried result counts only in a provenance that counts, for every check,
+  and an earlier pass only through a replay that a listed signer signed. A
+  layout holds a version by the same rule.
+- Only a result that counts chooses the build that a publish takes. Where no
+  pass of an output's task counts, the publish refuses and says why. A policy
+  that lists no signer of results publishes as before.
 - A refusal over a result that is there and does not count names the signer
   that is missing and why, and gives the line of the policy that would name
-  it: the key, the kind, the check, or the requirement's `signers`. A
+  it: the key, the kind, the check, or the requirement's `signers`. The name
+  a result is recorded under is told as that, never as who signed it. A key
+  comes with its fingerprint to compare, and never in place of a listed one. A
   publish that lacks a cache entry, and a refusal of a channel's required
   check, say the same.
 - The guides say how a computer's key is listed for results.
@@ -64,8 +74,13 @@ None.
   the judging policy counts it too, and a refusal names the missing signer
   and its line.
 - `version-checks`: a refusal of a required check names the same.
-- `publishing`: a publish refused for a cache entry names the pass that did
-  not count and its line.
+- `publishing`: only a result that counts chooses the build that a publish
+  takes, and a publish refused for a cache entry names the pass that did not
+  count and its line.
+- `sluice-landing`: an earlier pass is answered for the same check alone, and
+  carries the replays that it answers.
+- `consumer-layouts`: a layout holds a version by a result only as a check of
+  a move counts it.
 
 ## Impact
 

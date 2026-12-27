@@ -14,14 +14,15 @@
 use serde::{Serialize, Serializer};
 use timber_seams::{
     Artifact, Audience, Branch, Claim, Component, ComponentName, Declarations, Digest, Held,
-    Manifest, Promotion, Revision, Seam, SeamError, SeamResult, Seams, Source, Store, UnknownKey,
-    Version,
+    Manifest, NamedSigner, Promotion, Revision, Seam, SeamError, SeamResult, Seams, Source, Store,
+    UnknownKey, Version,
 };
 
 use crate::promotion::listed;
 use crate::{
     also, answer_json, as_of, channels_at, check, counted, declared, landed, merged, stored, tell,
-    tell_result, At, History, Landed, Names, Provenance, SignerEntries, Told, BOUND, LOCAL, NOTES,
+    tell_carried, At, History, Landed, Names, Provenance, SignerEntries, Told, Vouching, BOUND,
+    LOCAL, NOTES,
 };
 
 /// What verify is asked: the version, of the one component named or the
@@ -99,7 +100,7 @@ fn local() -> Source {
 /// move reads them. Each claim's signer is told by its entry at the head,
 /// or, for a claim that a move of the version counted, at the revision that
 /// move names ([`counted_entries`]), and a carried verdict that no move
-/// counted by the entry in the policy read too ([`tell_result`]) (each-check-of-a-move-works-out-the-acceptance,
+/// counted by the entry in the policy read too ([`tell_carried`]) (each-check-of-a-move-works-out-the-acceptance,
 /// the-policy-is-read-from-a-landed-revision,
 /// every-act-resolves-a-name-to-a-digest-first,
 /// a-lapsed-signers-signature-is-made-and-expired,
@@ -184,6 +185,7 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> SeamResult<V
         ));
     };
     let mut claims = Vec::new();
+    let mut publishers: Option<Vec<NamedSigner>> = None;
     let subjects =
         std::iter::once(index.clone()).chain(meta.artifacts().iter().map(|a| a.digest.clone()));
     for subject in subjects {
@@ -195,22 +197,34 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> SeamResult<V
                 &subject,
                 &envelope,
                 claim.as_ref().map(|c| c.kind),
-                None,
-                None,
             )?;
-            let carried_in = told.envelope.clone();
             claims.push(told);
             let Some(provenance) = claim.as_ref().and_then(Provenance::of) else {
                 continue;
             };
-            for carried in &provenance.carried {
-                claims.push(tell_result(
+            let Some(claim) = claim.as_ref().filter(|_| !provenance.carried.is_empty()) else {
+                continue;
+            };
+            if publishers.is_none() {
+                publishers = Some(entries.publishers_at_head(seams.policy.as_ref())?);
+            }
+            let vouching = Vouching {
+                bound: &seams.signers,
+                entries: &entries,
+                at_head: publishers.as_deref().unwrap_or_default(),
+                on: &subject,
+                revision: &revision,
+                envelope: &envelope,
+                claim,
+            };
+            for (carried, carrier) in vouching.each(&provenance.carried)? {
+                let of = (&entries, names);
+                claims.push(tell_carried(
                     &seams.signers,
-                    (&entries, names),
+                    of,
                     &subject,
-                    &carried.envelope,
-                    &carried.check,
-                    &carried_in,
+                    &carrier,
+                    carried,
                 )?);
             }
         }

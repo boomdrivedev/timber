@@ -7,11 +7,11 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use serde_json::json;
 use timber_core::{
     cache_name, promote, publish, record_signed, Ask, Asked, History, PromoteAsk, Promoted,
     Publish, Published, RecordAsk, NOTES,
 };
+use timber_fakes::form::{ran, signed_by};
 use timber_fakes::{FakeProjection, FakeSigner, FakeStore, Fakes};
 use timber_seams::{
     Artifact, AskedOf, Branch, BuildId, BuildTask, Check, Claim, ClaimKind, Component,
@@ -127,6 +127,23 @@ pub fn declarations_of(policy: &str) -> Declarations {
 
 pub const HOST: &str = "host";
 pub const LANDING: &str = "landing";
+
+/// The signer of the results of the tasks that make outputs, whom each
+/// policy that lists a signer of a result lists too.
+pub const MAKER: &str = "maker";
+
+/// [`MAKER`]'s entry, for a verdict of each task that `declared` names.
+fn maker(declared: &Declarations) -> NamedSigner {
+    let tasks = declared.tasks.values();
+    NamedSigner {
+        id: SignerId::new(MAKER),
+        verified_by: format!("{MAKER}'s key"),
+        kinds: vec![ClaimKind::Verdict],
+        checks: tasks.map(|task| Check::new(task.as_str())).collect(),
+        root: None,
+        installations: None,
+    }
+}
 
 /// The store as the host's bindings name it, which the record keeps of
 /// each version (the-host-binds-its-seams-in-one-file).
@@ -489,6 +506,7 @@ impl World {
         let mut fakes = Fakes::new();
         fakes.stores.bind(&store().profile, fakes.store.clone());
         fakes.policy.declares(self.declared.clone());
+        fakes.policy.makers(&[maker(&self.declared)]);
         fakes.landing.land(&self.main, &self.head);
         fakes.signer.hold(&SignerId::new(HOST));
         fakes.signer.in_run(&SignerId::new(HOST), Some(&self.main));
@@ -627,7 +645,7 @@ impl World {
             .iter()
             .map(|o| {
                 let task = format!("{o}:make");
-                self.verdict(&task, &build_of(o, &self.head), Outcome::Pass, LANDING)
+                self.verdict(&task, &build_of(o, &self.head), Outcome::Pass, MAKER)
             })
             .collect()
     }
@@ -659,22 +677,7 @@ pub fn verdict_at(
     signer: &str,
 ) -> Vec<Verdict> {
     let id = SignerId::new(signer);
-    let theirs = FakeSigner::new();
-    theirs.hold(&id);
-    let body = match checks {
-        [(check, outcome)] => {
-            json!({ "check": check, "outcome": outcome, "their own": [0, 255] })
-        }
-        several => json!({ "results": several }),
-    };
-    let claim = Claim {
-        subject: Digest::of(build.as_str().as_bytes()),
-        kind: ClaimKind::Verdict,
-        revision: revision.clone(),
-        build: Some(build.clone()),
-        body,
-    };
-    let envelope = timber_seams::Signer::sign(&theirs, &claim, &id).unwrap();
+    let envelope = signed_by(signer, ran(revision.as_str(), build.as_str(), checks));
     checks
         .iter()
         .map(|(check, outcome)| Verdict {
@@ -685,6 +688,7 @@ pub fn verdict_at(
             envelope: envelope.clone(),
             found: format!("the fake landing's record of {check} on {build}"),
             files: Vec::new(),
+            replays: Vec::new(),
         })
         .collect()
 }

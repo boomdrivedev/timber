@@ -35,3 +35,28 @@ of `[signers]` that would name it.
 
 - **WHEN** the pass that names the files counts, and the store holds no entry at their digests
 - **THEN** the refusal names the output and its build identity alone, as before
+
+### Requirement: Only a result that counts chooses the build a publish takes
+
+Where the policy at the judging revision lists a signer of results, a
+publish SHALL take each output's build identity from the first pass of its
+task that counts by that policy. Where passes are recorded and none counts,
+it SHALL be refused, naming the output, the task and why each does not count,
+with nothing offered. A policy that lists no signer of results SHALL publish
+as it would without this requirement
+(`a-claim-counts-only-through-a-signer-the-policy-names`).
+
+#### Scenario: Two passes of one task
+
+- **WHEN** a pass of `cli:dist` that counts by no signer of the policy is recorded before one by `studio`, which counts
+- **THEN** the publish takes the build that `studio`'s pass names
+
+#### Scenario: No pass counts
+
+- **WHEN** no pass of `cli:dist` counts by the policy at the judging revision
+- **THEN** the publish is refused naming the output, `cli:dist`, the revision and why, and offers nothing
+
+#### Scenario: No signer of results is listed
+
+- **WHEN** the policy lists no signer that may claim a verdict
+- **THEN** the publish takes the first pass of each output's task

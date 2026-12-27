@@ -3,6 +3,7 @@
 //! test makes the second.
 
 use std::cell::Cell;
+use std::collections::BTreeMap;
 
 use base64::prelude::{Engine, BASE64_STANDARD};
 use serde_json::{json, Map, Value};
@@ -126,6 +127,47 @@ pub fn signed_by(signer: &str, payload: Vec<u8>) -> Envelope {
             material: None,
         },
     )
+}
+
+/// sluice's statement of a run of `results` on `system` for `commit`: the
+/// subject of each result's check, then one for each file that it names, in
+/// the byte order of their names.
+pub fn run(commit: &str, system: &str, results: &[Value]) -> Value {
+    let mut subject = Vec::new();
+    for result in results {
+        let check = result["check"].as_str().expect("a result's check");
+        subject.push(json!({
+            "name": format!("{check}@{system}"),
+            "digest": { "sha256": result["key"] },
+        }));
+        let files: BTreeMap<&String, &Value> =
+            result["files"].as_object().into_iter().flatten().collect();
+        for (file, digest) in files {
+            subject.push(json!({ "name": file, "digest": { "sha256": digest } }));
+        }
+    }
+    json!({
+        "_type": STATEMENT,
+        "subject": subject,
+        "predicateType": "https://agentplot.github.io/sluice/run/v1",
+        "predicate": {
+            "results": results,
+            "claims": { "executor": "process", "confined": false, "system": system },
+            "branch": "main",
+            "combination": commit,
+            "at": "2026-10-19T12:00:00Z",
+        },
+    })
+}
+
+/// The bytes that a signer signs for a run at `commit` whose checks each
+/// ran on the key `build` and came to an outcome.
+pub fn ran(commit: &str, build: &str, checks: &[(&str, Outcome)]) -> Vec<u8> {
+    let results: Vec<Value> = checks
+        .iter()
+        .map(|(check, outcome)| json!({ "check": check, "key": build, "outcome": outcome }))
+        .collect();
+    serde_json::to_vec(&run(commit, "x86_64-linux", &results)).expect("a statement is plain data")
 }
 
 /// The predicate of a kind of timber's own, its moment as text.

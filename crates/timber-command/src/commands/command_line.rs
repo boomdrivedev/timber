@@ -18,6 +18,7 @@ use timber_core::{
     Ask, CheckoutAsk, History, InForceAsk, Layouts, LeftAsk, PromoteAsk, PushAsk, Reported,
     RepositoryName, To,
 };
+use timber_fakes::form::{ran, signed_by};
 use timber_fakes::{
     FakeSharedHistory, FakeTarget, Fakes, Fault, PolicyOp, StoreOp, TargetOp, Times,
 };
@@ -389,24 +390,16 @@ fn passed(host: &Host, build: &str) {
 /// A passing verdict of `test` on `build` at `head`, signed as the
 /// landing signs.
 fn verdict(head: &Revision, build: &str) -> Verdict {
-    let id = SignerId::new("landing");
-    let theirs = timber_fakes::FakeSigner::new();
-    theirs.hold(&id);
-    let claim = Claim {
-        subject: Digest::of(build.as_bytes()),
-        kind: ClaimKind::Verdict,
-        revision: head.clone(),
-        build: Some(BuildId::new(build)),
-        body: serde_json::json!({ "check": "test", "outcome": Outcome::Pass }),
-    };
+    let run = ran(head.as_str(), build, &[("test", Outcome::Pass)]);
     Verdict {
         check: Check::new("test"),
         build: BuildId::new(build),
         outcome: Outcome::Pass,
-        signer: id.clone(),
-        envelope: theirs.sign(&claim, &id).unwrap(),
+        signer: SignerId::new("landing"),
+        envelope: signed_by("landing", run),
         found: format!("the fake landing's record of test on {build}"),
         files: Vec::new(),
+        replays: Vec::new(),
     }
 }
 
@@ -3444,18 +3437,9 @@ fn check_recorded(host: &Host, check: &str, outcome: Outcome) -> Digest {
 
 /// [`check_recorded`], recorded by `signer`.
 fn check_recorded_by(host: &Host, signer: &str, check: &str, outcome: Outcome) -> Digest {
-    let id = SignerId::new(signer);
-    let theirs = timber_fakes::FakeSigner::new();
-    theirs.hold(&id);
     let build = BuildId::new(format!("{check} on x86_64-linux"));
-    let claim = Claim {
-        subject: Digest::of(build.as_str().as_bytes()),
-        kind: ClaimKind::Verdict,
-        revision: host.head.clone(),
-        build: Some(build.clone()),
-        body: json!({ "check": check, "outcome": outcome }),
-    };
-    let envelope = theirs.sign(&claim, &id).unwrap();
+    let run = ran(host.head.as_str(), build.as_str(), &[(check, outcome)]);
+    let envelope = signed_by(signer, run);
     let digest = envelope.digest();
     host.fakes.landing.check(
         &host.head,
@@ -3463,10 +3447,11 @@ fn check_recorded_by(host: &Host, signer: &str, check: &str, outcome: Outcome) -
             check: Check::new(check),
             build,
             outcome,
-            signer: id,
+            signer: SignerId::new(signer),
             envelope,
             found: format!("the fake landing's record of {check}"),
             files: Vec::new(),
+            replays: Vec::new(),
         },
     );
     digest

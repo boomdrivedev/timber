@@ -63,6 +63,17 @@ no file.
 - **WHEN** the listing is asked, as a result's, of an envelope signed in `timber-claim`
 - **THEN** the answer is none
 
+### Requirement: The profile gives the fingerprint of a listed key
+
+Asked for the fingerprint of an `ssh` listing, the profile SHALL answer the
+SHA-256 fingerprint of its key, as `ssh-keygen -l` prints it, and none for a
+listing that is no SSH key. A comment after the key SHALL change nothing.
+
+#### Scenario: One key listed two ways
+
+- **WHEN** the fingerprint is asked of a key's listing with a comment and of the same one without
+- **THEN** both answers are the same, and are what `ssh-keygen -l` prints of the key
+
 ## MODIFIED Requirements
 
 ### Requirement: verify tells a claim by the public key the policy lists

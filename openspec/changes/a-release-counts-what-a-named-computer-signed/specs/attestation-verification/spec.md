@@ -19,13 +19,19 @@ signer's.
 - **WHEN** `box`'s `checks` list `image:build` alone
 - **THEN** the verdict of `notes:build` is told as made by `box`, and does not count
 
-### Requirement: Verify counts a result as a new move would
+### Requirement: Verify counts a result as a check of a move does
 
-Verify SHALL count a carried verdict that no move counted only where a
-check of a new move would count it: by its signer's entry at the landed head
-and by the entry in the policy that verify read the requirement from.
+Verify SHALL count a carried verdict only where a check of a move would
+count it: by its signer's entry at the landed head, and by the entry in the
+policy that verify read the requirement from. What the result says SHALL be
+read from the merge queue's signed statement alone.
 
 #### Scenario: A landing that changes a signer's key
 
 - **WHEN** a landing gives `box` another key, its version carries a result by that new key, and `timber verify` reads the acceptance at the judging revision, which lists the older key
 - **THEN** the verdict does not count
+
+#### Scenario: A provenance by no listed signer
+
+- **WHEN** an artifact's only provenance was made by no signer that the policy lists for a provenance, and it carries a result that `box` signed
+- **THEN** the verdict does not count, whatever its check

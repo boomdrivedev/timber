@@ -683,9 +683,11 @@ fn a_provenance_and_its_carried_verdicts_are_told_by_their_signers() {
         "test, lint and the task's, of each output"
     );
     for told in &carried {
-        assert_eq!(told.made_by, Some(SignerId::new(LANDING)));
         assert_eq!(told.kind, Some(ClaimKind::Verdict));
         let check = told.check.as_ref().unwrap().as_str();
+        // The acceptance names no signer of the tasks' results.
+        let named = matches!(check, "test" | "lint").then(|| SignerId::new(LANDING));
+        assert_eq!(told.made_by, named, "{told:?}");
         assert_eq!(told.counts, check == "test", "{told:?}");
     }
     assert_eq!(carried[0].carried_in, Some(provenances[0].envelope.clone()));

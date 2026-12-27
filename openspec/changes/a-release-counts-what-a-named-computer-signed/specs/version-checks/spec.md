@@ -36,3 +36,15 @@ its form.
 
 - **WHEN** no pass of `shop:load-test` is recorded at the version's revision
 - **THEN** the refusal's words are as before
+
+### Requirement: An earlier pass meets a required check only through a listed signer's replay
+
+A pass of another commit SHALL meet a required check only where it counts
+itself, and a signer that the policy lets claim a verdict of the check signed
+the replay that answers with it at the version's revision
+(`a-replay-counts-only-through-a-trusted-pass-for-its-key`).
+
+#### Scenario: A replay by no listed signer
+
+- **WHEN** `forge` passed `shop:load-test` for an earlier commit, and no signer that the policy lists for it signed the replay at the version's revision
+- **THEN** the check is missing, and the refusal says why the pass does not count

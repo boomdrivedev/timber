@@ -32,31 +32,62 @@ use super::records;
 use crate::profiles::signer::host_key::HostKey;
 
 /// The computer's name: its signer's, and its ref's.
-const STUDIO: &str = "studio";
+pub(super) const STUDIO: &str = "studio";
+
+/// The system that the computer runs on.
+const SYSTEM: &str = "darwin-arm64";
 
 /// The one archive, and the task that makes it.
-const ARCHIVE: (&str, &str) = ("cli.tar.gz", "cli:dist");
+pub(super) const ARCHIVE: (&str, &str) = ("cli.tar.gz", "cli:dist");
 
 /// The computer's key.
-struct Computer(PrivateKey);
+pub(super) struct Computer(PrivateKey);
 
 impl Computer {
-    fn new() -> Computer {
+    pub(super) fn new() -> Computer {
         Computer(PrivateKey::random(&mut OsRng, Algorithm::Ed25519).unwrap())
     }
 
     /// The key as a policy's `ssh` line lists it.
-    fn ssh(&self) -> String {
+    pub(super) fn ssh(&self) -> String {
         self.0.public_key().to_openssh().unwrap()
     }
 
     /// The armored signature of `payload`, an in-toto statement, in the
     /// signing name `namespace`.
-    fn sig(&self, namespace: &str, payload: &[u8]) -> String {
+    pub(super) fn sig(&self, namespace: &str, payload: &[u8]) -> String {
         self.0
             .sign(namespace, HashAlg::Sha512, &pae(IN_TOTO, payload))
             .and_then(|sig| sig.to_pem(LineEnding::LF))
             .unwrap()
+    }
+
+    /// The record of a run of `results` for `combination` on the computer's
+    /// system, signed in `namespace` and found under `name`'s ref, as this
+    /// landing's own reader reads it.
+    pub(super) fn record(
+        &self,
+        name: &str,
+        namespace: &str,
+        combination: &str,
+        results: &[serde_json::Value],
+    ) -> records::Held {
+        let statement = records::tests::statement(combination, SYSTEM, results);
+        let payload = serde_json::to_vec(&statement).unwrap();
+        let sig = self.sig(namespace, &payload);
+        let bytes = serde_json::to_vec(&json!({
+            "payload": STANDARD.encode(&payload),
+            "payloadType": IN_TOTO,
+            "signatures": [{ "keyid": name, "sig": STANDARD.encode(sig) }],
+        }))
+        .unwrap();
+        let source = Source::new(Seam::Landing, "sluice");
+        let path = format!("{combination}/{SYSTEM}/0123456789abcdef.json");
+        records::Held {
+            signer: name.into(),
+            record: records::record(&source, "origin", name, &path, &bytes).unwrap(),
+            path,
+        }
     }
 
     /// The verdict of the archive's task that this landing reads from the
@@ -65,22 +96,7 @@ impl Computer {
         let key = Digest::of(revision.as_str().as_bytes()).hex().to_string();
         let results = [json!({ "check": ARCHIVE.1, "key": key, "outcome": "pass" })];
         let combination = revision.as_str();
-        let statement = records::tests::statement(combination, "darwin-arm64", &results);
-        let payload = serde_json::to_vec(&statement).unwrap();
-        let sig = self.sig(namespace, &payload);
-        let bytes = serde_json::to_vec(&json!({
-            "payload": STANDARD.encode(&payload),
-            "payloadType": IN_TOTO,
-            "signatures": [{ "keyid": STUDIO, "sig": STANDARD.encode(sig) }],
-        }))
-        .unwrap();
-        let source = Source::new(Seam::Landing, "sluice");
-        let path = format!("{combination}/darwin-arm64/0123456789abcdef.json");
-        let held = records::Held {
-            signer: STUDIO.into(),
-            record: records::record(&source, "origin", STUDIO, &path, &bytes).unwrap(),
-            path,
-        };
+        let held = self.record(STUDIO, namespace, combination, &results);
         let mut verdicts = records::verdicts("origin", combination, &[held], || {
             panic!("no result was replayed")
         })
@@ -91,14 +107,14 @@ impl Computer {
 }
 
 /// `studio`'s table with `ssh`, for `kinds` and a verdict of `check`.
-fn studios(ssh: &str, kinds: &str, check: &str) -> String {
+pub(super) fn studios(ssh: &str, kinds: &str, check: &str) -> String {
     format!("[signers.studio]\nssh = \"{ssh}\"\nkinds = {kinds}\nchecks = [\"{check}\"]\n")
 }
 
 /// A policy file: main's CI job, which publishes and moves `beta`, the
 /// pool's workflow `forge`, `studio`'s table where there is one, and the
 /// archive's verdict required of `forge` or, where it has a table, `studio`.
-fn policy(studio: &str) -> String {
+pub(super) fn policy(studio: &str) -> String {
     let signers = if studio.is_empty() {
         "[\"forge\"]"
     } else {
@@ -136,7 +152,7 @@ fn one_archive() -> Declarations {
 }
 
 /// The policy at `revision` is `text`, as the policy file's reader reads it.
-fn holds(world: &FakeWorld, revision: &Revision, text: &str) {
+pub(super) fn holds(world: &FakeWorld, revision: &Revision, text: &str) {
     let from = ReadFrom::Revision(revision.clone());
     let text = Some(text.as_bytes().to_vec());
     let read = Parsed::new(from, Givens::shipped().unwrap(), text, &|_| Ok(None)).unwrap();
@@ -150,7 +166,7 @@ fn holds(world: &FakeWorld, revision: &Revision, text: &str) {
 
 /// The world's start and head under the policy `text`, the head landed and
 /// judged by the start's; `beta` follows each publish.
-fn under(text: &str) -> FakeWorld {
+pub(super) fn under(text: &str) -> FakeWorld {
     let world = FakeWorld::new();
     world.fakes.policy.declares(one_archive());
     world.fakes.policy.auto(&beta(), false);
@@ -163,14 +179,14 @@ fn under(text: &str) -> FakeWorld {
 }
 
 /// The world's seams, the host key profile bound verify-only.
-fn seams(world: &FakeWorld) -> Seams {
+pub(super) fn seams(world: &FakeWorld) -> Seams {
     let mut seams = world.seams();
     seams.signers.push(Box::new(HostKey::verifying()));
     seams
 }
 
 /// `revision` published on `verdict`, which the landing recorded for it,
-/// and `beta`'s answer to the version.
+/// and `beta`'s answer to the version; or the publish's refusal.
 fn released(world: &FakeWorld, revision: &Revision, verdict: &Verdict) -> SeamResult<After> {
     let verdicts = std::slice::from_ref(verdict);
     let landing = &world.fakes.landing;
@@ -178,13 +194,9 @@ fn released(world: &FakeWorld, revision: &Revision, verdict: &Verdict) -> SeamRe
     world.pushed(verdicts);
     world.outputs(revision, &[(ARCHIVE.0, Outcome::Pass)]);
     let seams = seams(world);
-    let version = if *revision == world.head {
-        published(world, &seams)
-    } else {
-        let ask = world.ask(revision);
-        let mut answered = timber_core::publish(&seams, &world.history(), &ask).unwrap();
-        answered.components.remove(0).1.unwrap()
-    };
+    let ask = world.ask(revision);
+    let mut answered = timber_core::publish(&seams, &world.history(), &ask).unwrap();
+    let version = answered.components.remove(0).1?;
     let Published::Version { version, .. } = version else {
         panic!("{revision} is a new version")
     };
@@ -199,24 +211,24 @@ fn counted(answer: SeamResult<After>) -> Vec<Digest> {
     }
 }
 
-/// The words of `beta`'s refusal for want of the archive's verdict, `beta`
-/// where it was.
+/// The words of the refusal of a version whose archive no result that counts
+/// made, `beta` where it was.
 fn refused(world: &FakeWorld, answer: SeamResult<After>) -> String {
     let refusal = match answer {
         Err(SeamError::Refused(refusal)) => refusal,
-        other => panic!("beta was not refused: {other:?}"),
+        other => panic!("not refused: {other:?}"),
     };
-    let Why::Wanting { check, .. } = &refusal.why else {
-        panic!("refused for another reason: {refusal:?}")
-    };
-    assert_eq!(check.as_ref().map(|c| c.as_str()), Some(ARCHIVE.1));
+    assert_eq!(refusal.why, Why::Said);
     let chain = world.fakes.drive_store.chain(&beta());
     assert!(matches!(chain, Err(SeamError::Absent(_))), "beta moved");
     let said = refusal.said.unwrap();
-    assert!(
-        said.contains("the result by studio does not count"),
-        "{said}"
+    let of_it = format!(
+        "{} is made by {}, and no pass of it counts",
+        ARCHIVE.0, ARCHIVE.1
     );
+    assert!(said.contains(&of_it), "{said}");
+    let named = "a result recorded under the name studio does not count";
+    assert!(said.contains(named), "{said}");
     said
 }
 
@@ -330,7 +342,7 @@ fn refused_with_the_result_in_timbers_own_name_gives_no_line() {
 // Requirement: A key listed for results moves no channel
 
 /// The installation that follows `beta`.
-fn site() -> DeclaredInstallation {
+pub(super) fn site() -> DeclaredInstallation {
     DeclaredInstallation {
         name: InstallationName::new("site"),
         channel: beta(),

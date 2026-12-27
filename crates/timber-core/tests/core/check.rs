@@ -6,7 +6,7 @@
 use crate::computer::{self, Computer, STUDIO};
 use crate::world::{
     build_of, chuck, required_check, seams_keyed, verdict_at, version_of, World, CHUCK, E2E, FORGE,
-    HOST, LANDING, MEMBER, TOOLS,
+    HOST, LANDING, MAKER, MEMBER, TOOLS,
 };
 use proptest::prelude::*;
 use serde_json::json;
@@ -213,6 +213,7 @@ fn wanting(count: Count) -> (Digest, RequiredClaim, WhyWanting) {
             artifact,
             wanting,
             why,
+            ..
         } => (artifact, wanting, why),
         Count::Counted { .. } => panic!("the version was counted"),
         Count::ChecksWanting { .. } => panic!("a check was not met: {count:?}"),
@@ -1004,7 +1005,7 @@ fn published_by_studio<'a>(
 }
 
 /// `lib` published at `at`, each output's build carrying what `pass` gives
-/// it and the landing's pass of its task.
+/// it and the maker's pass of its task.
 fn published_passing(
     world: &World,
     at: &Revision,
@@ -1013,7 +1014,7 @@ fn published_passing(
     for o in ["lib-pack", "lib-docs"] {
         let build = build_of(o, at);
         let task = format!("{o}:make");
-        let made = verdict_at(at, &[(&task, Outcome::Pass)], &build, LANDING).remove(0);
+        let made = verdict_at(at, &[(&task, Outcome::Pass)], &build, MAKER).remove(0);
         if let Some(pass) = pass(&build) {
             world.fakes.landing.verdict(at, pass);
         }
@@ -1101,11 +1102,8 @@ fn own_key_swapped_by_the_landing_does_not_count() {
         };
         let why = uncounted(why);
         assert_eq!(why.signer, SignerId::new(STUDIO));
-        assert_eq!((&why.revision, why.because), (lacks_it, Because::Key));
-        assert_eq!(
-            lines(&why),
-            [format!("[signers.studio] ssh = \"{signed_by}\"")]
-        );
+        assert_eq!((&why.revision, why.because), (lacks_it, Because::OtherKey));
+        assert_eq!(lines(&why), [] as [String; 0]);
     }
 }
 
@@ -1619,7 +1617,7 @@ fn task_verdict(task: &str) -> RequiredClaim {
         check: Some(Check::new(task)),
         ..wanted(
             ClaimKind::Verdict,
-            named(LANDING, &[ClaimKind::Verdict], &[task]),
+            named(MAKER, &[ClaimKind::Verdict], &[task]),
             AskedOf::Built,
         )
     }
@@ -1808,6 +1806,9 @@ fn a_told_outputs_verdict_counts_only_in_the_provenances_that_told_it() {
         "elsewhere",
     );
     world.tasks_passed(&["lib-docs"]);
+    world.pushed(&["lib-pack", "lib-docs"]);
+    // The publish is under a policy that lists no signer of a result.
+    let published = world.publish_one(&world.ask_for("lib")).unwrap();
     world.fakes.policy.require(
         Audience::Acceptance,
         Required::Acceptance {
@@ -1818,11 +1819,9 @@ fn a_told_outputs_verdict_counts_only_in_the_provenances_that_told_it() {
             ],
         },
     );
-    world.pushed(&["lib-pack", "lib-docs"]);
-    let published = world.publish_one(&world.ask_for("lib")).unwrap();
     let all = artifacts(&published);
     let other = build_of("lib-pack-other", &world.head);
-    let theirs = world.verdict("lib-pack:make", &other, Outcome::Pass, LANDING);
+    let theirs = world.verdict("lib-pack:make", &other, Outcome::Pass, MAKER);
     for artifact in &all {
         provenance_again(
             &world,
@@ -3760,6 +3759,7 @@ fn claim_form_judges_another_builders_artifact_as_built() {
             &another_builders(&world, None),
         );
     }
+    lists_the_builder(&world);
     let counted = required(vec![either.clone()]);
     assert!(matches!(counted, Count::Counted { .. }), "{counted:?}");
     // Every artifact but the notes carries the verdict in its publisher's
@@ -3767,6 +3767,16 @@ fn claim_form_judges_another_builders_artifact_as_built() {
     let (artifact, claim, why) = wanting(required(vec![either, tested()]));
     assert_eq!((artifact, claim), (notes, tested()));
     assert_eq!(why, WhyWanting::Missing);
+}
+
+/// The policy lists the host and another builder for a provenance, and the
+/// landing for a verdict of `test`.
+fn lists_the_builder(world: &World) {
+    world.fakes.policy.signers(&[
+        named(HOST, &[ClaimKind::Provenance], &[]),
+        named("builder", &[ClaimKind::Provenance], &[]),
+        named(LANDING, &[ClaimKind::Verdict], &["test"]),
+    ]);
 }
 
 /// Another builder's provenance of `world`'s head, which names no
@@ -3804,6 +3814,7 @@ fn notes_with(predicate: &dyn Fn(&World) -> serde_json::Value) -> (Digest, Count
         };
         attach_slsa(&world, &artifact, "builder", &predicate);
     }
+    lists_the_builder(&world);
     world.fakes.policy.require(
         Audience::Acceptance,
         Required::Acceptance {

@@ -362,6 +362,17 @@ fn listing_of_the_other_signing_name_is_none() {
 }
 
 #[test]
+fn fingerprint_of_a_listing_is_its_keys_whatever_its_comment() {
+    // The key and the fingerprint are what `ssh-keygen -l` printed of it.
+    let bare = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBUqR8PqSKYD6eYVtKRssDrZ1EmCgq9AmciW0wDpJp0D";
+    let printed = Some("SHA256:icMcuWiJov1EG0uETruR4DFC/85Y6mDAld8qY/6rP2A".to_string());
+    assert_eq!(verifier().fingerprint_of(bare), printed);
+    let commented = format!("{bare} studio@acme");
+    assert_eq!(verifier().fingerprint_of(&commented), printed);
+    assert_eq!(verifier().fingerprint_of("hello"), None);
+}
+
+#[test]
 fn whichever_of_an_envelopes_signatures_the_listed_key_made_verifies() {
     let (key, other) = (new_key(), new_key());
     let host = signed_by(&key);

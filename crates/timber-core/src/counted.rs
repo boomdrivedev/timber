@@ -334,8 +334,6 @@ fn signed_by(
         policy,
         envelope,
         Some(ClaimKind::PolicyChange),
-        None,
-        None,
     )?;
     Ok(match made {
         Some(made) if told.counts => check::member(channel, Asker::Person, &made).is_ok(),
@@ -536,8 +534,6 @@ fn head_alone(
         on,
         envelope,
         Some(ClaimKind::Promotion),
-        None,
-        None,
     )
     .ok()?;
     made.filter(|m| told.counts && m.member.is_some())

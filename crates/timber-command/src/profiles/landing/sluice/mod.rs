@@ -33,7 +33,6 @@
 mod asks;
 mod commit;
 mod dsse;
-mod files;
 mod records;
 
 /// sluice's run records as its signers wrote them, each in one of its two
@@ -84,6 +83,8 @@ mod fixtures {
 
 #[cfg(test)]
 mod computer;
+#[cfg(test)]
+mod counted;
 
 #[cfg(test)]
 mod followed;

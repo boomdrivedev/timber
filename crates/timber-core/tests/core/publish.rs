@@ -514,10 +514,12 @@ fn uncounted_files_of_a_key_not_listed_name_it_with_its_lines() {
     store.name(&name, &named, None).unwrap();
     let refusal = refused_for_studios_entry(&world, &studio, named, &[]);
     let expected = format!(
-        "the result by studio does not count: the policy at {} lists no key that made it. \
+        "a result recorded under the name studio does not count: the policy at {} lists no key \
+         that made it. It was made with {}: compare it on that computer first. \
          To name it, write under [signers.studio]: ssh = \"{}\", kinds = [\"verdict\"], \
          checks = [\"lib-pack:make\"]. It counts for the landings after the one that writes it",
         world.head,
+        studio.fingerprint(),
         studio.ssh()
     );
     assert_eq!(refusal.said, Some(expected));

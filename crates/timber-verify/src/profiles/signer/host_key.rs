@@ -160,6 +160,12 @@ impl Signer for HostKey {
             .map(|listing| listing.trim_end().to_string())
     }
 
+    /// The SHA-256 fingerprint of the key that `listing` lists, as `ssh-keygen
+    /// -l` prints it. It reads no file.
+    fn fingerprint_of(&self, listing: &str) -> Option<String> {
+        listed::key_of(listing).map(|key| key.fingerprint(HashAlg::Sha256).to_string())
+    }
+
     /// Whether `listing` is a host key's: a word of its verifier names an
     /// SSH key type, whether or not the rest of it parses, so verify
     /// answers a broken one unreadable naming its signer. It reads the

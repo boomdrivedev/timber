@@ -375,6 +375,11 @@ impl Signer for HostKey {
         self.half().listing_of(attestation, signed_as)
     }
 
+    /// The key's fingerprint, by timber-verify's half.
+    fn fingerprint_of(&self, listing: &str) -> Option<String> {
+        self.half().fingerprint_of(listing)
+    }
+
     /// Whether `listing` is a host key's, as timber-verify's half reads
     /// it. The signing, the verify-only and the given profile answer it
     /// alike, reading no key file

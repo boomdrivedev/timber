@@ -10,7 +10,9 @@
 //! (a-claim-counts-only-through-a-signer-the-policy-names), by the
 //! signer's entry at the landed head, or, for a result that a move counted,
 //! at the revision that move names ([`SignerEntries`],
-//! each-check-of-a-move-works-out-the-acceptance). A failure
+//! each-check-of-a-move-works-out-the-acceptance). A pass of another commit
+//! meets it only through a replay at that revision that such a signer signed
+//! too ([`result_by`]). A failure
 //! there by such a signer leaves it failed, on any system and beside any
 //! pass, whether or not that signer has since expired; a failure by
 //! another changes nothing. An expired signer's pass meets none
@@ -32,7 +34,7 @@ use timber_seams::{
 };
 
 use crate::entries::{Names, SignerEntries};
-use crate::told::result_by;
+use crate::told::{result_by, Recorded};
 
 /// How each check required stands at a revision, in the policy's order,
 /// each pass of a missing one that did not count, in the landing's order,
@@ -147,8 +149,7 @@ fn standing<'v>(
         let told = result_by(
             requiring.signers,
             &requiring.entries.of(names, &result.envelope),
-            &result.check,
-            &result.envelope,
+            Recorded::from(*result),
         )?;
         if let (true, Some(by)) = (told.counts, told.made_by) {
             counts.push(Counts {

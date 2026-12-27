@@ -18,68 +18,16 @@
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 
-use serde::Deserialize;
 use timber_seams::{
-    BuildId, Check, Envelope, Outcome, SeamError, SeamResult, SignerId, Source, Verdict, IN_TOTO,
+    BuildId, Check, Envelope, Outcome, Replay, SeamError, SeamResult, SignerId, Source, Verdict,
 };
+use timber_verify::run::{files, Run, RunResult};
 
-use super::files::{self, Files, Pushed};
 use super::{dsse, Sluice};
 use crate::profiles::run::GIT_REPOSITORY_ENV;
 
-/// The type every in-toto statement names itself by.
-const STATEMENT: &str = "https://in-toto.io/Statement/v1";
-
-/// The predicate type of a sluice run.
-const RUN: &str = "https://agentplot.github.io/sluice/run/v1";
-
 /// Where each signer's records are, on the remote.
 pub(super) const RUNS: &str = "refs/sluice/runs/";
-
-#[derive(Deserialize)]
-struct Statement {
-    #[serde(rename = "_type")]
-    statement: String,
-    subject: Vec<Subject>,
-    #[serde(rename = "predicateType")]
-    predicate_type: String,
-    predicate: Run,
-}
-
-/// A subject of a run's statement: a result's check, or a file it names.
-#[derive(Debug, Deserialize, PartialEq, Eq)]
-pub(super) struct Subject {
-    pub name: String,
-    pub digest: BTreeMap<String, String>,
-}
-
-/// What this profile reads of a run: its results, the system it ran on,
-/// its combination, and whether it pushed the files that its results
-/// name; every other field is sluice's own.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub(super) struct Run {
-    pub results: Vec<RunResult>,
-    pub claims: Claims,
-    pub combination: String,
-    #[serde(default)]
-    pub pushed: Pushed,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub(super) struct RunResult {
-    pub check: String,
-    pub key: String,
-    pub outcome: Outcome,
-    #[serde(default)]
-    pub replayed: bool,
-    #[serde(default)]
-    pub files: Files,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub(super) struct Claims {
-    pub system: String,
-}
 
 /// A run record as read: its envelope whole, every signature found under
 /// the signer whose ref holds it, and the run its statement holds.
@@ -120,30 +68,7 @@ pub(super) fn record(
 ) -> SeamResult<Record> {
     let read = || -> Result<Record, String> {
         let envelope = dsse::read(bytes, &SignerId::new(signer))?;
-        if envelope.payload_type != IN_TOTO {
-            return Err(format!(
-                "the envelope holds {}, not an in-toto statement",
-                envelope.payload_type
-            ));
-        }
-        let statement: Statement = serde_json::from_slice(&envelope.payload)
-            .map_err(|e| format!("the envelope holds no run's statement: {e}"))?;
-        if statement.statement != STATEMENT {
-            return Err(format!(
-                "the statement is {}, not {STATEMENT}",
-                statement.statement
-            ));
-        }
-        if statement.predicate_type != RUN {
-            return Err(format!(
-                "the statement's predicate is {}, not a run",
-                statement.predicate_type
-            ));
-        }
-        let run = statement.predicate;
-        if files::subjects(&run)? != statement.subject {
-            return Err("the statement's subjects are not its results and their files".into());
-        }
+        let run = Run::read(&envelope)?;
         Ok(Record { envelope, run })
     };
     read().map_err(|why| SeamError::unreadable(source, found(remote, signer, path), Some(why)))
@@ -159,16 +84,19 @@ fn verdict(remote: &str, held: &Held, result: &RunResult) -> Verdict {
         envelope: held.record.envelope.clone(),
         found: found(remote, &held.signer, &held.path),
         files: files::pushed(&held.record.run, result),
+        replays: Vec::new(),
     }
 }
 
 /// The verdicts of `combination`'s records among `under`, the records
 /// under its path in every signer's ref: one per result of each whose
 /// statement names it, a record whose statement names another left out.
-/// A replayed result is carried as every pass recorded on its key and its
-/// system by a result that was not replayed, among every record `all`
-/// reads, which it reads only when a result was replayed; a replay with
-/// no such pass gives no verdict, and its own envelope is never carried.
+/// A passing result that was replayed is carried as every pass of its check
+/// recorded on its key and its system by a result that was not replayed,
+/// among every record `all` reads, which it reads only when a result was
+/// replayed. Such a pass of another commit carries each replay that answers
+/// it, so whoever counts it asks who signed them too; a replay with no such
+/// pass gives no verdict.
 pub(super) fn verdicts(
     remote: &str,
     combination: &str,
@@ -176,17 +104,16 @@ pub(super) fn verdicts(
     all: impl FnOnce() -> SeamResult<Vec<Held>>,
 ) -> SeamResult<Vec<Verdict>> {
     let mut verdicts = Vec::new();
-    let mut replayed = Vec::new();
+    let mut replayed: Vec<(&RunResult, &Held)> = Vec::new();
     for held in under {
-        let run = &held.record.run;
-        if run.combination != combination {
+        if held.record.run.combination != combination {
             continue;
         }
-        for result in &run.results {
-            if result.replayed {
-                replayed.push((result.key.as_str(), run.claims.system.as_str()));
-            } else {
+        for result in &held.record.run.results {
+            if !result.replayed {
                 verdicts.push(verdict(remote, held, result));
+            } else if result.outcome == Outcome::Pass {
+                replayed.push((result, held));
             }
         }
     }
@@ -194,21 +121,48 @@ pub(super) fn verdicts(
         return Ok(verdicts);
     }
     let all = all()?;
-    for (key, system) in replayed {
+    let mut answered: Vec<Verdict> = Vec::new();
+    for (replay, by) in replayed {
+        let system = &by.record.run.claims.system;
         for held in &all {
-            if held.record.run.claims.system != system {
+            if held.record.run.claims.system != *system {
                 continue;
             }
             for result in &held.record.run.results {
-                let ran_and_passed =
-                    !result.replayed && result.key == key && result.outcome == Outcome::Pass;
-                let carried = verdict(remote, held, result);
-                if ran_and_passed && !verdicts.contains(&carried) {
-                    verdicts.push(carried);
+                if result.replayed
+                    || result.outcome != Outcome::Pass
+                    || (&result.check, &result.key) != (&replay.check, &replay.key)
+                {
+                    continue;
+                }
+                let pass = verdict(remote, held, result);
+                // One of the revision's own stands for it already.
+                if verdicts.contains(&pass) {
+                    continue;
+                }
+                let same = |held: &Verdict| {
+                    let bare = Verdict {
+                        replays: Vec::new(),
+                        ..held.clone()
+                    };
+                    bare == pass
+                };
+                let at = answered.iter().position(same).unwrap_or_else(|| {
+                    answered.push(pass);
+                    answered.len() - 1
+                });
+                let replay = Replay {
+                    signer: SignerId::new(by.signer.clone()),
+                    envelope: by.record.envelope.clone(),
+                    found: found(remote, &by.signer, &by.path),
+                };
+                if !answered[at].replays.contains(&replay) {
+                    answered[at].replays.push(replay);
                 }
             }
         }
     }
+    verdicts.extend(answered);
     Ok(verdicts)
 }
 
@@ -322,7 +276,9 @@ pub(super) mod tests {
     use base64::engine::general_purpose::STANDARD;
     use base64::Engine;
     use serde_json::{json, Value};
-    use timber_seams::Seam;
+    pub use timber_fakes::form::run as statement;
+    use timber_seams::{Seam, IN_TOTO};
+    use timber_verify::run::files::Files;
 
     use super::super::fixtures::{NAMED, NAMED_STATEMENT, POOL};
     use super::*;
@@ -340,36 +296,6 @@ pub(super) mod tests {
             r["replayed"] = json!(true);
         }
         r
-    }
-
-    /// sluice's statement of a run of `results` on `system` for
-    /// `combination`: the subject of each result's check, then one for each
-    /// file that it names, in the byte order of their names.
-    pub fn statement(combination: &str, system: &str, results: &[Value]) -> Value {
-        let mut subject = Vec::new();
-        for result in results {
-            subject.push(json!({
-                "name": format!("{}@{system}", result["check"].as_str().unwrap()),
-                "digest": { "sha256": result["key"] },
-            }));
-            let files: BTreeMap<&String, &Value> =
-                result["files"].as_object().into_iter().flatten().collect();
-            for (file, digest) in files {
-                subject.push(json!({ "name": file, "digest": { "sha256": digest } }));
-            }
-        }
-        json!({
-            "_type": STATEMENT,
-            "subject": subject,
-            "predicateType": RUN,
-            "predicate": {
-                "results": results,
-                "claims": { "executor": "process", "confined": false, "system": system },
-                "branch": "main",
-                "combination": combination,
-                "at": "2026-10-19T12:00:00Z",
-            },
-        })
     }
 
     /// `statement` in a host's envelope, signed with a key named `keyid`.
@@ -514,7 +440,23 @@ pub(super) mod tests {
                 "SHA256:f0rge",
             ),
         );
-        let every = vec![replay.clone(), ran.clone(), elsewhere, failed];
+        let of_another_check = held(
+            "forge",
+            "beef00/linux-x64/5555555555555555.json",
+            &run(
+                "beef00",
+                "linux-x64",
+                &[result("app:lint", "4863a9af", "pass", false)],
+                "SHA256:f0rge",
+            ),
+        );
+        let every = vec![
+            replay.clone(),
+            ran.clone(),
+            elsewhere,
+            failed,
+            of_another_check,
+        ];
         let read = verdicts(REMOTE, "c0ffee", std::slice::from_ref(&replay), || {
             Ok(every)
         })

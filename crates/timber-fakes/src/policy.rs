@@ -117,6 +117,9 @@ pub struct PolicyState {
     first: Option<Revision>,
     first_from: BTreeMap<Revision, Option<Revision>>,
     signers: Vec<NamedSigner>,
+    /// Whoever signs the results of the tasks that make outputs, listed beside
+    /// every signer of another result.
+    makers: Vec<NamedSigner>,
     signers_at: BTreeMap<Revision, Vec<NamedSigner>>,
     action: Option<ActionCommit>,
     secrets: Option<Secrets>,
@@ -175,6 +178,14 @@ impl FakePolicy {
     /// signers answer gives them in place of those the policies held name.
     pub fn signers(&self, signers: &[NamedSigner]) {
         self.state().signers = signers.to_vec();
+    }
+
+    /// At each revision where the policy lists a signer of a merge queue's
+    /// results, it lists each of `makers` too, who sign those of the tasks
+    /// that make outputs: a publish takes the build of a result that counts
+    /// alone.
+    pub fn makers(&self, makers: &[NamedSigner]) {
+        self.state().makers = makers.to_vec();
     }
 
     /// The policy names `signers` at `revision`, over those it names at
@@ -791,11 +802,25 @@ impl Policy for Asked<'_> {
             given,
             format!("the signers at {revision}"),
             |s, _| {
-                Ok(match s.signers_at.get(revision) {
+                let mut signers = match s.signers_at.get(revision) {
                     Some(signers) => signers.clone(),
                     None if !s.signers.is_empty() => s.signers.clone(),
                     None => named_at(s, revision),
-                })
+                };
+                let results = |entry: &NamedSigner| entry.kinds.contains(&ClaimKind::Verdict);
+                if signers.iter().any(results) {
+                    for maker in &s.makers {
+                        match signers.iter_mut().find(|entry| entry.id == maker.id) {
+                            None => signers.push(maker.clone()),
+                            Some(entry) => {
+                                let held = std::mem::take(&mut entry.checks);
+                                let more = maker.checks.iter().filter(|c| !held.contains(c));
+                                entry.checks = held.iter().chain(more).cloned().collect();
+                            }
+                        }
+                    }
+                }
+                Ok(signers)
             },
         )
     }

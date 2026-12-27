@@ -8,10 +8,11 @@
 //! that lands later stops no apply of it.
 
 use timber_seams::{
-    Digest, Envelope, NamedSigner, Policy, Revision, SeamResult, SignerId, UnknownKey,
+    Digest, Envelope, NamedSigner, Policy, Revision, SeamError, SeamResult, SignerId, UnknownKey,
 };
 
 use crate::landed::{also, Landed};
+use crate::told::publishers;
 
 /// The signers a requirement names, each with its entry as the policy at
 /// `read_at` gives it, which every requirement read there carries.
@@ -122,14 +123,52 @@ impl SignerEntries {
 
     /// The entries that `names` carries, by which a result must count too:
     /// those of the revision they were read at, where the head is another
-    /// revision and no move counted `envelope` already; none otherwise, the
-    /// entries that [`SignerEntries::of`] gives being all that is asked. So a
-    /// change that gives a listed signer a new key has none of its own
-    /// results counted by it (the-policy-is-read-from-a-landed-revision).
-    pub fn judging<'a>(&self, names: Names<'a>, envelope: &Envelope) -> Option<&'a [NamedSigner]> {
-        let digest = envelope.digest();
-        let counted = self.moves.iter().any(|by| by.claims.contains(&digest));
-        (*names.read_at != self.head && !counted).then_some(names.signers)
+    /// revision; none otherwise, the entries that [`SignerEntries::of`] gives
+    /// being all that is asked. So a change that gives a listed signer a new
+    /// key has none of its own results counted by it, in a new move or in one
+    /// made already: a move says which claims it counted, and that is its own
+    /// word (the-policy-is-read-from-a-landed-revision). The revision that the
+    /// requirement was read at never changes, so a result that rightly counted
+    /// at its move counts at each later apply.
+    pub fn judging<'a>(&self, names: Names<'a>) -> Option<&'a [NamedSigner]> {
+        (*names.read_at != self.head).then_some(names.signers)
+    }
+
+    /// The signers that `policy` lists at the head for a provenance, whom
+    /// [`SignerEntries::publishers`] is asked with; none where it is absent
+    /// there.
+    pub fn publishers_at_head(&self, policy: &dyn Policy) -> SeamResult<Vec<NamedSigner>> {
+        if !self.at_head.is_empty() {
+            return Ok(publishers(&self.at_head));
+        }
+        match policy.signers(&self.head) {
+            Ok(signers) => Ok(publishers(&signers)),
+            Err(SeamError::Absent(_)) => Ok(Vec::new()),
+            Err(not) => Err(not),
+        }
+    }
+
+    /// The signers by which the provenance `carrier`, which carries `result`,
+    /// is told: `at_head` those of the head, or, where a move counted either
+    /// of the two, those that the policy lists at the revision that the newest
+    /// such move names, so a publisher that a later policy drops stops no
+    /// apply of a move that stands.
+    pub fn publishers(
+        &self,
+        at_head: &[NamedSigner],
+        carrier: &Digest,
+        result: &Digest,
+    ) -> Vec<NamedSigner> {
+        let counted = self
+            .moves
+            .iter()
+            .rev()
+            .find(|by| by.claims.contains(carrier) || by.claims.contains(result))
+            .filter(|by| by.revision != self.head);
+        match counted {
+            Some(by) => publishers(&by.signers),
+            None => at_head.to_vec(),
+        }
     }
 
     /// The entries of `names` at the head, by which a new move counts each
@@ -322,7 +361,7 @@ mod tests {
             read_at: &judging,
         };
         let entries = SignerEntries::at_head(&policy, &at(HEAD), &judging).unwrap();
-        assert_eq!(entries.judging(names, &envelope("a")), Some(&named[..]));
+        assert_eq!(entries.judging(names), Some(&named[..]));
     }
 
     #[test]
@@ -333,11 +372,11 @@ mod tests {
             read_at: &head,
         };
         let entries = SignerEntries::at_head(&policy, &head, &head).unwrap();
-        assert_eq!(entries.judging(names, &envelope("a")), None);
+        assert_eq!(entries.judging(names), None);
     }
 
     #[test]
-    fn judging_gives_none_of_an_envelope_that_a_move_counted() {
+    fn judging_is_the_same_whatever_a_move_counted() {
         let (policy, named, judging) = (policy(), named(), at(JUDGING));
         let names = Names {
             signers: &named,
@@ -348,9 +387,28 @@ mod tests {
             entries
                 .counted_by(&policy, &landed(revision), &[envelope("a").digest()])
                 .unwrap();
-            assert_eq!(entries.judging(names, &envelope("a")), None);
-            assert_eq!(entries.judging(names, &envelope("b")), Some(&named[..]));
+            assert_eq!(entries.judging(names), Some(&named[..]));
         }
+    }
+
+    /// The provenance that carries a result is told by the head's publishers,
+    /// or by those of the revision that a move which counted either names.
+    #[test]
+    fn publishers_are_the_heads_or_those_of_the_move_that_counted_either() {
+        let policy = policy();
+        let mut entries = SignerEntries::at_head(&policy, &at(HEAD), &at(HEAD)).unwrap();
+        let at_head = entries.publishers_at_head(&policy).unwrap();
+        assert_eq!(at_head, [listed("host", "new")]);
+        let digest = |of: &str| envelope(of).digest();
+        entries
+            .counted_by(&policy, &landed(JUDGING), &[digest("a")])
+            .unwrap();
+        let of = |carrier: &str, result: &str| {
+            entries.publishers(&at_head, &digest(carrier), &digest(result))
+        };
+        assert_eq!(of("a", "b"), named());
+        assert_eq!(of("b", "a"), named());
+        assert_eq!(of("b", "c"), at_head);
     }
 
     #[test]

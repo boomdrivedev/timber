@@ -264,6 +264,7 @@ mod tests {
             ),
             found: "a test".into(),
             files: Vec::new(),
+            replays: Vec::new(),
         }
     }
 

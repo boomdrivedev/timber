@@ -115,7 +115,28 @@ A change's own results never count by a key that the change itself
 names. A result counts for a move only where the policy that judged the
 version's merge counts it, and the merged head's policy too. The merge
 that lists `studio` is therefore released on `forge`'s result, and the
-merges after it on either one.
+merges after it on either one. Every move, apply, follow and `timber
+verify` asks this, whatever the move says that it counted.
+
+What a result says is read from sluice's signed statement alone: the
+check, the build and whether it passed. A version's result counts only in
+a provenance by a signer that the policy lists for `provenance`, where it
+lists one. A pass that sluice replayed from an earlier commit counts only
+where a signer listed for the check signed the replay too.
+
+Once the policy lists a signer of results, a publish takes each output
+from a pass that counts, and refuses where none does. So list a signer for
+the task of each output.
+
+A refusal over a result by a key that the policy does not list gives the
+lines to write, with the key's fingerprint. The name in it is the one that
+the result was recorded under, and nothing proves it. Compare the
+fingerprint on that computer first, with `ssh-keygen -lf` and its public
+key file. Where the policy lists another key under that name, the refusal
+gives both fingerprints and no line.
+
+List a computer's key only where you trust every repository that it signs
+for.
 
 To give a computer a new key, list the new key first as a signer of its
 own, such as `[signers.studio-2]`, and name it in the requirement beside

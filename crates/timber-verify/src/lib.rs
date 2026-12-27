@@ -48,6 +48,7 @@ pub mod policy;
 pub mod profiles;
 pub mod provenance;
 pub mod reports;
+pub mod run;
 pub mod soak;
 pub mod told;
 pub mod trust;

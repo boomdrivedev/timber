@@ -23,7 +23,7 @@ use timber_verify::followed::{moves_told_by, Bytes, Records};
 use timber_verify::index::{Descriptor, ImageIndex, Names, IMAGE_INDEX, REVISION, VERSION};
 use timber_verify::policy::{Givens, Parsed, ReadFrom};
 
-use crate::world::{self, build_of, version_of, World, HOST, LANDING};
+use crate::world::{self, build_of, version_of, World, HOST, MAKER};
 
 /// The world's policy with the signers of its claims, what each version
 /// carries, and `edge`, which follows `beta`.
@@ -34,10 +34,15 @@ fn policy() -> String {
 workflow = "https://github.com/acme/shop/.github/workflows/timber.yml@refs/heads/main"
 kinds = ["provenance", "promotion"]
 
-[signers.{LANDING}]
+[signers.{MAKER}]
 workflow = "https://github.com/acme/shop/.github/workflows/sluice.yml@refs/heads/main"
 kinds = ["verdict"]
 checks = ["lib-pack:make", "lib-docs:make"]
+
+[signers.other]
+workflow = "https://github.com/acme/shop/.github/workflows/other.yml@refs/heads/main"
+kinds = ["verdict"]
+checks = ["lib-docs:make"]
 
 [signers.reviewer]
 ssh = "ssh-ed25519 AAAA"
@@ -46,8 +51,8 @@ kinds = ["review"]
 [acceptance]
 require = [
   {{ kind = "provenance", signers = ["{HOST}"] }},
-  {{ kind = "verdict", check = "lib-pack:make", signers = ["{LANDING}"] }},
-  {{ kind = "verdict", check = "lib-docs:make", signers = ["{LANDING}"] }},
+  {{ kind = "verdict", check = "lib-pack:make", signers = ["{MAKER}"] }},
+  {{ kind = "verdict", check = "lib-docs:make", signers = ["{MAKER}"] }},
   {{ kind = "review", signers = ["reviewer"] }},
 ]
 
@@ -169,8 +174,8 @@ enum Fails {
     Revision,
     /// The version was published in a run on `dev`.
     BuildRecord,
-    /// The verdict of an output's task is by no signer that the policy
-    /// names, so the version lacks the one it asks.
+    /// The verdict of an output's task is by no signer that the
+    /// requirement names, so the version lacks the one it asks.
     Verdict,
     /// The review is missing.
     Review,
@@ -236,7 +241,7 @@ impl Publisher {
         match fails {
             Fails::Verdict => {
                 let build = build_of("lib-docs", &world.head);
-                world.verdict("lib-docs:make", &build, Outcome::Pass, "mallory");
+                world.verdict("lib-docs:make", &build, Outcome::Pass, "other");
             }
             _ => {
                 world.tasks_passed(&["lib-docs"]);

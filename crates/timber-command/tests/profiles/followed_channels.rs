@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::json;
 use timber_command::profiles::signer::workflow::Workflow;
+use timber_fakes::form::ran;
 use timber_seams::{
     Asker, Branch, BuildId, Cause, ChannelName, Check, Claim, ClaimKind, ComponentName, Digest,
     Ecosystem, EcosystemName, Envelope, Moved, Outcome, OutputName, PolicyLanding, Promotion,
@@ -222,13 +223,28 @@ impl Shop {
     /// `claim` signed as `signer` by a job of the workflow file `file` on
     /// `reference`, at the claim's revision.
     fn signed(&self, claim: &Claim, signer: &str, file: &str, reference: &str) -> Envelope {
-        self.stand_in.runs(file);
-        self.stand_in.run_on(reference, claim.revision.as_str());
         let signer = SignerId::new(signer);
-        Workflow::new(signer.clone(), self.stand_in.instance())
-            .asking(self.stand_in.job())
+        self.job(&signer, file, (reference, &claim.revision))
             .sign(claim, &signer)
             .unwrap()
+    }
+
+    /// The merge queue's statement that `cli:test` passed on `build` at the
+    /// revision `at`, signed as `forge` by its workflow on main.
+    fn passed(&self, build: &BuildId, at: &Revision) -> Envelope {
+        let forge = SignerId::new("forge");
+        let run = ran(at.as_str(), build.as_str(), &[("cli:test", Outcome::Pass)]);
+        self.job(&forge, SLUICE, (MAIN, at))
+            .sign_statement(run, &forge)
+            .unwrap()
+    }
+
+    /// The profile of a job of the workflow file `file`, on the reference and
+    /// at the revision `at`, that signs as `signer`.
+    fn job(&self, signer: &SignerId, file: &str, at: (&str, &Revision)) -> Workflow {
+        self.stand_in.runs(file);
+        self.stand_in.run_on(at.0, at.1.as_str());
+        Workflow::new(signer.clone(), self.stand_in.instance()).asking(self.stand_in.job())
     }
 
     /// `claim` signed on chuck's device.
@@ -302,27 +318,18 @@ impl Shop {
         .unwrap();
         let digest = Digest::of(&index);
         self.records.indexes.insert(digest.clone(), Bytes(index));
-        let build = BuildId::new(format!("shop-{version}"));
-        let verdict = judged.then(|| {
-            let claim = Claim {
-                subject: Digest::of(build.as_str().as_bytes()),
-                kind: ClaimKind::Verdict,
+        let build = BuildId::new(Digest::of(format!("shop-{version}").as_bytes()).hex());
+        let verdict = judged.then(|| Carried {
+            found: Found {
+                seam: Seam::Landing,
                 revision: revision(n),
-                build: Some(build.clone()),
-                body: json!({ "check": "cli:test", "outcome": "pass" }),
-            };
-            Carried {
-                found: Found {
-                    seam: Seam::Landing,
-                    revision: revision(n),
-                    at: "the merge queue's record".into(),
-                },
-                check: Check::new("cli:test"),
-                build: build.clone(),
-                outcome: Outcome::Pass,
-                signer: SignerId::new("forge"),
-                envelope: self.signed(&claim, "forge", SLUICE, MAIN),
-            }
+                at: "the merge queue's record".into(),
+            },
+            check: Check::new("cli:test"),
+            build: build.clone(),
+            outcome: Outcome::Pass,
+            signer: SignerId::new("forge"),
+            envelope: self.passed(&build, &revision(n)),
         });
         let provenance = Provenance {
             output: OutputName::new("shop"),

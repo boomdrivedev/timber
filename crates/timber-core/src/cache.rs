@@ -17,9 +17,9 @@ use std::cell::OnceCell;
 use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
-    no_cache_entries, Branch, BuildId, CacheEntry, Contents, Digest, Ecosystem, NamedSigner,
-    Outcome, Output, Policy, Refusal, Revision, Seam, SeamError, SeamResult, Seams, Source,
-    UnknownKey, Verdict, Why,
+    no_cache_entries, Branch, BuildId, CacheEntry, ClaimKind, Contents, Digest, Ecosystem,
+    NamedSigner, Outcome, Output, Policy, Refusal, Revision, Seam, SeamError, SeamResult, Seams,
+    Source, UnknownKey, Verdict, Why,
 };
 
 /// The cache name's one spelling, the seams'
@@ -27,7 +27,8 @@ use timber_seams::{
 pub use timber_seams::{cache_name, cache_name_at, CACHE};
 
 use crate::{
-    answer_json, result_by, uncounted, AskedPolicy, At, History, Landed, Recorded, Uncounted, BOUND,
+    answer_json, result_by, uncounted, AskedPolicy, At, History, Landed, Recorded, Requirement,
+    Uncounted, BOUND,
 };
 
 /// What a write answers: the entry packed, the projection that packed
@@ -128,19 +129,39 @@ impl<'a> Listed<'a> {
         }
     }
 
-    /// Whether `verdict` counts: its signature is good, and the policy lists
-    /// its signer for its check, as [`result_by`] tells every result
+    fn signers(&self) -> &SeamResult<Vec<NamedSigner>> {
+        self.read.get_or_init(|| self.policy.signers(self.judging))
+    }
+
+    /// Whether `verdict` counts, as [`result_by`] tells every result
     /// (a-claim-counts-only-through-a-signer-the-policy-names).
     fn counts(&self, seams: &Seams, verdict: &Verdict) -> SeamResult<bool> {
-        let read = || self.policy.signers(self.judging);
-        let signers = self.read.get_or_init(read).as_ref();
-        let told = result_by(
-            &seams.signers,
-            signers.map_err(SeamError::clone)?,
-            &verdict.check,
-            &verdict.envelope,
-        )?;
+        let signers = self.signers().as_ref().map_err(SeamError::clone)?;
+        let told = result_by(&seams.signers, signers, Recorded::from(verdict))?;
         Ok(told.counts)
+    }
+
+    /// The first of `passes` that counts, whose build a publish takes; none
+    /// where none does. A policy that lists no signer of a merge queue's
+    /// results, or no policy, asks nothing of one, and the first is taken.
+    pub(crate) fn first_counted<'v>(
+        &self,
+        seams: &Seams,
+        passes: &[&'v Verdict],
+    ) -> SeamResult<Option<&'v Verdict>> {
+        let by_results = match self.signers() {
+            Ok(signers) => signers
+                .iter()
+                .any(|entry| entry.kinds.contains(&ClaimKind::Verdict)),
+            Err(SeamError::Absent(_)) => false,
+            Err(not) => return Err(not.clone()),
+        };
+        for pass in passes {
+            if !by_results || self.counts(seams, pass)? {
+                return Ok(Some(pass));
+            }
+        }
+        Ok(None)
     }
 
     /// Why each pass of `build` among `verdicts` that names files does not
@@ -152,21 +173,25 @@ impl<'a> Listed<'a> {
         build: &BuildId,
         verdicts: &[Verdict],
     ) -> Vec<Uncounted> {
-        let read = || self.policy.signers(self.judging);
-        let Ok(signers) = self.read.get_or_init(read) else {
+        let naming = verdicts.iter().filter(|v| names_files(v, build));
+        self.why_not(seams, naming, None)
+    }
+
+    /// Why each of `passes` that does not count does not, each answer once,
+    /// with what `requirement` lacks where there is one.
+    pub(crate) fn why_not<'v>(
+        &self,
+        seams: &Seams,
+        passes: impl Iterator<Item = &'v Verdict>,
+        requirement: Option<Requirement<'_>>,
+    ) -> Vec<Uncounted> {
+        let Ok(signers) = self.signers() else {
             return Vec::new();
         };
         let mut answers: Vec<Uncounted> = Vec::new();
-        for verdict in verdicts
-            .iter()
-            .filter(|verdict| names_files(verdict, build))
-        {
-            let result = Recorded {
-                signer: &verdict.signer,
-                check: &verdict.check,
-                envelope: &verdict.envelope,
-            };
-            let why = uncounted(&seams.signers, (self.judging, signers), None, result);
+        for pass in passes {
+            let by = (self.judging, signers.as_slice());
+            let why = uncounted(&seams.signers, by, requirement, Recorded::from(pass));
             answers.extend(why.filter(|why| !answers.contains(why)));
         }
         answers

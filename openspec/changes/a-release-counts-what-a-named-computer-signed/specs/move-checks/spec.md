@@ -48,10 +48,13 @@ may claim.
 
 ### Requirement: A change cannot name the key that its own results count by
 
-A result that `[acceptance]` requires SHALL count for a new move only
-where the policy at the judging revision counts it too, through its own
-entry of the same signer. A result that a move counted SHALL keep counting by
-that move's entry (`the-policy-is-read-from-a-landed-revision`).
+A result that `[acceptance]` requires SHALL count only where the policy at
+the judging revision counts it too, through its own entry of the same signer.
+Every check of a move SHALL ask it, a new move's, an apply's and a
+follower's, whatever the move names as counted
+(`the-policy-is-read-from-a-landed-revision`). An expired signer's result
+that a move counted SHALL keep counting. A refusal SHALL name the version,
+the signer and the judging revision.
 
 #### Scenario: A landing that lists a computer
 
@@ -63,6 +66,11 @@ that move's entry (`the-policy-is-read-from-a-landed-revision`).
 - **WHEN** the judging revision lists `studio` with one key, the landing lists it with another, and the other key signed the landing's result
 - **THEN** a move to its version is refused, naming `studio` and the judging revision
 
+#### Scenario: A move that names a result the judging policy does not count
+
+- **WHEN** a move of `beta` names as counted a result by a key that the judging revision does not list for `studio`
+- **THEN** an apply refuses the move, naming the version, `studio` and the judging revision, and what is installed stays
+
 #### Scenario: One identity written another way
 
 - **WHEN** the landing adds a comment after `studio`'s key, and the key signed the result
@@ -73,18 +81,78 @@ that move's entry (`the-policy-is-read-from-a-landed-revision`).
 - **WHEN** `beta` moved to a version counting `studio`'s result, and the head then lists `studio` with another key
 - **THEN** an apply of that move counts the result
 
+### Requirement: What a result says is read from its signed statement alone
+
+A carried result SHALL count only where the merge queue's signed statement
+inside it says that the check ran on the build it is carried for, and
+passed. What is written around the statement SHALL decide nothing, and a
+result whose statement says otherwise SHALL not count
+(`a-claim-counts-only-through-a-signer-the-policy-names`).
+
+#### Scenario: A statement of another check
+
+- **WHEN** a provenance carries as `cli:dist` a result whose signed statement holds no pass of `cli:dist` on that build
+- **THEN** the result does not count, and the refusal says that its signed statement does not say so
+
+### Requirement: A carried result counts only in a provenance that counts
+
+A carried result SHALL count, for every check, only in a provenance that is
+about the artifact and the version's revision, and that a signer made whom
+the policy lists for a provenance. Where the policy lists no signer for a
+provenance, who made it SHALL decide nothing
+(`a-claim-counts-only-through-a-signer-the-policy-names`).
+
+#### Scenario: A check that is no output's task
+
+- **WHEN** `[acceptance]` requires `cli:test`, which makes no output, and the only provenance that carries its result was made by no signer the policy lists for one
+- **THEN** the move is refused, and `beta` stays
+
+### Requirement: An earlier pass counts only through a listed signer's replay
+
+A pass of another commit that the merge queue replayed SHALL count only
+where it counts itself, and a signer the policy lets claim a verdict of the
+check signed the replay: a passing result of the same check, build and
+system (`a-replay-counts-only-through-a-trusted-pass-for-its-key`). The two
+may be by two signers.
+
+#### Scenario: A replay by a listed signer
+
+- **WHEN** `forge` ran `cli:test`, and `studio`, listed for `cli:test`, signed the replay of it for the landing
+- **THEN** the pass counts as `forge`'s
+
+#### Scenario: A replay by no listed signer
+
+- **WHEN** no signer that the policy lists for `cli:test` signed a replay of the pass
+- **THEN** the pass does not count, and the refusal says that no such signer signed a replay
+
+### Requirement: A key listed under two names counts by either
+
+Where the policy lists one key under several signers, a result by it SHALL
+count through any of them that the requirement names and that may claim a
+verdict of the check.
+
+#### Scenario: One name lists another check
+
+- **WHEN** `studio` and `studio-site` list one key, `studio-site` first and for `site:release` alone, and `cli:dist` is required of both
+- **THEN** its result of `cli:dist` counts as `studio`'s
+
 ### Requirement: A refusal over a result that does not count names its signer and why
 
 Where a passing result of the required check and build is carried and does
-not count, the refusal SHALL name the signer it was recorded under, the
-revision of the policy that does not name it, and which is lacking: the key,
-the kind, the check, or its name in the requirement; or that it was signed
-in timber's own signing name. An expired signer SHALL be named before it.
+not count, the refusal SHALL name the name it was recorded under, never as
+who made it, the policy's revision, and what is lacking: the key, the kind,
+the check, its name in the requirement, a replay, its statement's words, or
+the merge queue's signing name. An expired signer SHALL be named before it.
 
 #### Scenario: A key not listed
 
 - **WHEN** no entry of the policy lists the key that signed `studio`'s pass of `cli:dist`
-- **THEN** the refusal names `studio`, `cli:dist` and the revision, and says that no entry lists the key
+- **THEN** the refusal says that a result recorded under the name `studio` does not count, names `cli:dist` and the revision, and says that no entry lists the key
+
+#### Scenario: Another key than the one listed
+
+- **WHEN** the policy lists `studio` with one key, and another key signed the result recorded under that name
+- **THEN** the refusal says that this is NOT the key listed for `studio`, gives both keys' fingerprints, and gives no line
 
 #### Scenario: Signed in timber's name
 
@@ -98,17 +166,18 @@ in timber's own signing name. An expired signer SHALL be named before it.
 
 ### Requirement: The refusal gives the line that would name the signer
 
-Such a refusal SHALL give each line of the policy that would let the result
-count, under its table: the signer's `ssh`, `kinds` and `checks`, the one of
-them that is lacking, or the requirement with the signer among its
-`signers`. It SHALL say that the line counts for later landings alone. A key
-SHALL be given only from a signature that is good, and each name written as
+Such a refusal SHALL give, under its table, each line that would let the
+result count: `ssh`, `kinds` and `checks`, the one lacking, or the
+requirement with the signer among its `signers`. It SHALL say that a line
+counts for later landings alone. It SHALL give a key only from a good
+signature and for a name the policy does not list, with its fingerprint and
+the words to compare it on that computer first. Each name SHALL be written as
 TOML writes it.
 
 #### Scenario: A key to add
 
 - **WHEN** no entry lists `studio`'s key, and `[acceptance]` names `forge` alone
-- **THEN** the words give `[signers.studio]` with the key's `ssh` line, `kinds = ["verdict"]` and `checks = ["cli:dist"]`, and the requirement with `signers = ["forge", "studio"]`
+- **THEN** the words give the key's fingerprint, say to compare it on that computer first, and give `[signers.studio]` with the key's `ssh` line, `kinds = ["verdict"]` and `checks = ["cli:dist"]`, and the requirement with `signers = ["forge", "studio"]`
 
 #### Scenario: A check to add
 

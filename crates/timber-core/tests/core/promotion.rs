@@ -2638,12 +2638,14 @@ fn uncounted_pass_by_a_key_not_listed_is_named_with_its_lines() {
     let (checks, said) = refused_wanting_tools(&world);
     assert_eq!(checks, [TOOLS_MISSING]);
     let expected = format!(
-        "the result by studio does not count: the policy at {} lists no key that made it. \
+        "a result recorded under the name studio does not count: the policy at {} lists no key \
+         that made it. It was made with {}: compare it on that computer first. \
          To name it, write under [signers.studio]: ssh = \"{}\", kinds = [\"verdict\"], \
          checks = [\"{TOOLS}\"]; and under [channels.lib.stable]: \
          {{ kind = \"check\", check = \"{TOOLS}\", signers = [\"{FORGE}\", \"studio\"] }}. \
          It counts for the landings after the one that writes it",
         world.head,
+        studio.fingerprint(),
         studio.ssh()
     );
     assert_eq!(said, Some(expected));

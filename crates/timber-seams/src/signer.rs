@@ -92,6 +92,13 @@ pub trait Signer {
         None
     }
 
+    /// The fingerprint of the key that `listing` lists, by which a person
+    /// compares it with the one on a computer; none where it lists no key of
+    /// this profile's.
+    fn fingerprint_of(&self, _listing: &str) -> Option<String> {
+        None
+    }
+
     /// Whether `listing`'s verifier is of this profile's own form, a
     /// listing of that form that does not parse included, so that `verify`
     /// answers it unreadable naming its signer. The core asks it of each

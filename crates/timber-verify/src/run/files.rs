@@ -18,30 +18,29 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::Deserialize;
 use timber_seams::{Digest, Outcome};
 
-use super::records::{Run, RunResult, Subject};
+use super::{Run, RunResult, Subject};
 
 /// The files that a result names, each by its name with its digest, in
 /// the byte order of their names.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(transparent)]
-pub(super) struct Files(BTreeMap<String, String>);
+pub struct Files(BTreeMap<String, String>);
 
 /// Whether the run pushed the files that it names, where it says.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(transparent)]
-pub(super) struct Pushed(Option<bool>);
+pub struct Pushed(Option<bool>);
 
-#[cfg(test)]
 impl Pushed {
     /// A run's word that it pushed its files, or that it did not.
-    pub(super) fn of(pushed: bool) -> Pushed {
+    pub fn of(pushed: bool) -> Pushed {
         Pushed(Some(pushed))
     }
 }
 
 /// The digest of each file that `result` names, where `run` pushed them:
 /// what its cache entries are found by. The run was held to the form.
-pub(super) fn pushed(run: &Run, result: &RunResult) -> Vec<Digest> {
+pub fn pushed(run: &Run, result: &RunResult) -> Vec<Digest> {
     if run.pushed.0 != Some(true) {
         return Vec::new();
     }
@@ -141,7 +140,9 @@ fn subject(name: String, digest: &str) -> Subject {
 mod tests {
     use serde_json::{json, Value};
 
-    use super::super::records::tests::{read, statement};
+    use timber_fakes::form::run as statement;
+
+    use super::super::tests::read;
     use super::*;
 
     const KEY: &str = "4863a9af";
