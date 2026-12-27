@@ -62,16 +62,22 @@ fn naming_no_file() -> Vec<u8> {
     signed(&statement, "k")
 }
 
-/// The digest of each cache entry that the world's projection rendered.
+/// The digest of each cache entry that the world's projection rendered, once
+/// each, in the order first rendered: a publish renders each before each of
+/// its two restores.
 pub(super) fn rendered(world: &FakeWorld) -> Vec<Value> {
     let calls = world.fakes.projections[&Ecosystem::new(FILE)].calls();
-    calls
-        .iter()
-        .filter(|c| c.op == ProjectionOp::Render)
+    let mut rendered: Vec<Value> = Vec::new();
+    let renders = calls.iter().filter(|c| c.op == ProjectionOp::Render);
+    for entry in renders
         .filter_map(|c| c.given["contents"]["cache_entries"].as_array())
         .flatten()
-        .map(|entry| entry["digest"].clone())
-        .collect()
+    {
+        if !rendered.contains(&entry["digest"]) {
+            rendered.push(entry["digest"].clone());
+        }
+    }
+    rendered
 }
 
 /// The record that holds `bytes`.

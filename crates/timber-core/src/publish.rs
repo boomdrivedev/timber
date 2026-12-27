@@ -63,8 +63,13 @@
 //! are, an output that none of them is of is built so only where the policy
 //! at the judging revision names a setup for its component or lists no
 //! signer of results, and refuses the version otherwise
-//! (timber-carries-sluices-signed-results-into-its-store). A component that declares no outputs asks the
-//! build nothing. The index names what caused the version and the way it
+//! (timber-carries-sluices-signed-results-into-its-store). Every output is
+//! judged before one is built, and every one is built before one is restored.
+//! An output is restored once before the name is claimed, so one that cannot be
+//! claims none, and again after the notes, from its entry's own bytes, so no
+//! command of the repository runs between that restore and its pack
+//! (each-file-is-built-once-and-taken-everywhere-by-its-digest). A component
+//! that declares no outputs asks the build nothing. The index names what caused the version and the way it
 //! came (each-version-carries-the-path-of-what-caused-it), read once the
 //! outputs are offered. A publish offers and does nothing more: it never
 //! accepts, promotes, moves a channel or reaches a target.
@@ -458,7 +463,7 @@ fn components(
         recorded: None,
         named: BTreeMap::new(),
         listed: Listed::at(policy, judging.revision()),
-        filled: BTreeMap::new(),
+        found: BTreeMap::new(),
         layout: None,
         repository: None,
         takers: Takers::new(seams.stores.as_ref()),
@@ -601,9 +606,9 @@ fn policy(seams: &Seams, asked: &dyn Policy, landed: &Landed) -> SeamResult<Decl
 /// read once for the revision, or those of the signed results that its commit
 /// names, read once for each set of checks that a component takes; the signers whose passes' digests of files count, read at the
 /// judging revision
-/// (a-pass-names-the-digest-of-each-file-its-check-made); whether the cache
-/// entry of each build identity an output came from was rendered from the
-/// store, each resolved and rendered once, and only where there are verdicts
+/// (a-pass-names-the-digest-of-each-file-its-check-made); the cache entry
+/// that the store holds of each build identity an output came from, each
+/// resolved once, and only where there are verdicts
 /// (a-host-pushes-only-the-cache-entries-of-its-own-tasks); the policy
 /// for layouts, read once at the judging revision where an index is put
 /// (a-consumers-layout-policy-comes-from-its-landed-file-or-the-publishers-claim),
@@ -623,7 +628,7 @@ struct Run<'a> {
     recorded: Option<SeamResult<Read>>,
     named: BTreeMap<BTreeSet<Check>, SeamResult<Read>>,
     listed: Listed<'a>,
-    filled: BTreeMap<BuildId, (Check, SeamResult<Option<Digest>>)>,
+    found: BTreeMap<BuildId, (Check, SeamResult<Option<Digest>>)>,
     layout: Option<SeamResult<Required>>,
     repository: Option<SeamResult<Option<RepositoryName>>>,
     takers: Takers<'a>,
@@ -676,6 +681,19 @@ struct Judged<'a> {
     report: Report,
     ecosystem: Ecosystem,
     projection: &'a dyn Projection,
+    verdicts: Vec<Verdict>,
+}
+
+/// An output that a passing verdict names, judged and not yet restored: its
+/// task, the ecosystem and projection that pack it, the build it came from,
+/// the cache entry of it that the store holds, and the verdicts that its
+/// provenance carries.
+struct Checked<'a> {
+    handed: OutputTask,
+    ecosystem: Ecosystem,
+    projection: &'a dyn Projection,
+    built: Built,
+    entry: CacheEntry,
     verdicts: Vec<Verdict>,
 }
 
@@ -808,49 +826,33 @@ impl<'a> Run<'a> {
         )
     }
 
-    /// Which of `builds`, each with the task that made it and the verdicts
-    /// naming it, have cache
-    /// entries the store holds, as [`find`] finds them, and a bound
-    /// projection rendered at the ask's working tree, each resolved and
-    /// rendered once per publish
-    /// (a-host-pushes-only-the-cache-entries-of-its-own-tasks). An entry
-    /// the store does not name, or that no projection renders, is left
-    /// out; any other answer of the store or a render is the publish's
-    /// whole answer. A build that two tasks name is refused where their
-    /// passes give it other bytes, since a build is one task's. The store is asked only to resolve and read
+    /// The cache entry of `built` that the store holds, as [`find`] finds it,
+    /// resolved once per publish
+    /// (a-host-pushes-only-the-cache-entries-of-its-own-tasks); none where the
+    /// store does not name it, and any other answer of the store is the
+    /// publish's whole answer. A build that two tasks name is refused where
+    /// their passes give it other bytes, since a build is one task's. The store
+    /// is asked only to resolve
     /// (only-a-publish-makes-an-artifact-of-a-cache-entry).
-    fn filled(&mut self, builds: &[Built]) -> SeamResult<BTreeSet<BuildId>> {
-        let (seams, listed, tree) = (self.seams, &self.listed, &self.ask.tree);
-        let mut filled = BTreeSet::new();
-        let held = |answer: SeamResult<Digest>| match answer {
+    fn entry(&mut self, (build, check, naming): &Built) -> SeamResult<Option<CacheEntry>> {
+        let (seams, listed) = (self.seams, &self.listed);
+        let found = || match find(seams, listed, (build, check), naming) {
             Ok(digest) => Ok(Some(digest)),
             Err(SeamError::Absent(_)) => Ok(None),
             Err(not) => Err(not),
         };
-        for (build, check, naming) in builds {
-            let found = || held(find(seams, listed, (build, check), naming));
-            let (by, answer) = self.filled.entry(build.clone()).or_insert_with(|| {
-                let rendered = found().and_then(|digest| {
-                    let Some(digest) = digest else {
-                        return Ok(None);
-                    };
-                    let entry = CacheEntry {
-                        build: build.clone(),
-                        digest: digest.clone(),
-                    };
-                    held(fill(seams, entry, tree).map(|_| digest))
-                });
-                (check.clone(), rendered)
-            });
-            let answer = answer.clone()?;
-            if by != check && found()? != answer {
-                return Err(two_tasks(build, by, check));
-            }
-            if answer.is_some() {
-                filled.insert(build.clone());
-            }
+        let (by, answer) = self
+            .found
+            .entry(build.clone())
+            .or_insert_with(|| (check.clone(), found()));
+        let answer = answer.clone()?;
+        if by != check && found()? != answer {
+            return Err(two_tasks(build, by, check));
         }
-        Ok(filled)
+        Ok(answer.map(|digest| CacheEntry {
+            build: build.clone(),
+            digest,
+        }))
     }
 
     /// Whether the build makes `output`, one of the component named
@@ -908,50 +910,82 @@ impl<'a> Run<'a> {
         Ok(judged)
     }
 
-    /// Each of `outputs`, handed with its task, restored where the
-    /// landing carries the verdicts of `read`, and the build asked to make nothing
-    /// (a-publish-runs-no-build-tool,
-    /// a-publish-with-verdicts-asks-the-build-seam-for-nothing): each is
-    /// judged in declared order by the verdicts of its task, the first that
-    /// fails refusing the version; then the cache entries of the outputs'
-    /// build identities alone are rendered, the first output whose entry
-    /// was not refusing the version, its words saying why each pass that
-    /// names files of that build does not count
+    /// Each of `outputs`, handed with its task, judged where the landing
+    /// carries the verdicts of `read`, with nothing built, rendered or
+    /// restored: by the verdicts of its task, in declared order, the first
+    /// that fails refusing the version; then by the cache entry of its build
+    /// identity alone, the first output whose entry the store lacks refusing
+    /// the version, its words saying why each pass that names files of that
+    /// build does not count
     /// (publish-offers-only-what-the-verdicts-name-and-moves-nothing,
-    /// absent-refused-and-unreadable-are-three-answers); then the build
-    /// restores each output from its entry, any other answer of a restore
-    /// the whole answer.
-    fn restored(
+    /// absent-refused-and-unreadable-are-three-answers).
+    fn checked(
         &mut self,
         outputs: Vec<(OutputTask, Ecosystem, &'a dyn Projection)>,
         read: &Read,
-    ) -> SeamResult<Vec<Judged<'a>>> {
+    ) -> SeamResult<Vec<Checked<'a>>> {
         let mut builds = Vec::new();
         for (handed, _, _) in &outputs {
             builds.push(self.by_task(handed, read)?);
         }
-        let filled = self.filled(&builds)?;
-        if let Some(((handed, _, _), built)) = outputs
-            .iter()
-            .zip(&builds)
-            .find(|(_, (build, _, _))| !filled.contains(build))
-        {
-            return Err(self.not_stored(handed, built, read));
+        let mut entries = Vec::new();
+        for built in &builds {
+            entries.push(self.entry(built)?);
         }
-        let revision = self.landed.revision();
-        let mut judged = Vec::new();
-        for ((handed, ecosystem, projection), (build, _, naming)) in outputs.into_iter().zip(builds)
+        let mut checked = Vec::new();
+        for (((handed, ecosystem, projection), built), entry) in
+            outputs.into_iter().zip(builds).zip(entries)
         {
-            let report = self.seams.build.restore(revision, &handed, &build)?;
-            judged.push(Judged {
-                name: handed.output,
-                report,
+            let Some(entry) = entry else {
+                return Err(self.not_stored(&handed, &built, read));
+            };
+            let verdicts = self.listed.carried(self.seams, built.2.clone())?;
+            checked.push(Checked {
+                handed,
                 ecosystem,
                 projection,
-                verdicts: self.listed.carried(self.seams, naming)?,
+                built,
+                entry,
+                verdicts,
             });
         }
-        Ok(judged)
+        Ok(checked)
+    }
+
+    /// Each of `outputs` restored, and the build asked to make nothing
+    /// (a-publish-runs-no-build-tool,
+    /// a-publish-with-verdicts-asks-the-build-seam-for-nothing): the cache
+    /// entry of each one's build rendered at the ask's working tree, one that
+    /// no projection renders refusing the version as one the store lacks does;
+    /// then each output written by the build from its entry's own bytes, over
+    /// what is there. Any other answer of a render or a restore is the whole
+    /// answer. What a command of the repository writes after it is not
+    /// checked, so the last restore comes after the last such command.
+    fn restored(&self, outputs: &[Checked<'a>], read: &Read) -> SeamResult<Vec<Judged<'a>>> {
+        let mut rendered = BTreeSet::new();
+        for output in outputs {
+            if !rendered.insert(&output.entry.build) {
+                continue;
+            }
+            match fill(self.seams, output.entry.clone(), &self.ask.tree) {
+                Ok(_) => {}
+                Err(SeamError::Absent(_)) => {
+                    return Err(self.not_stored(&output.handed, &output.built, read));
+                }
+                Err(not) => return Err(not),
+            }
+        }
+        let (build, revision) = (&self.seams.build, self.landed.revision());
+        let restored = outputs.iter().map(|output| {
+            Ok(Judged {
+                name: output.handed.output.clone(),
+                report: build.restore(revision, &output.handed, &output.entry)?,
+                ecosystem: output.ecosystem.clone(),
+                projection: output.projection,
+                verdicts: output.verdicts.clone(),
+            })
+        });
+        restored.collect()
     }
 
     /// Where the landing carries the verdicts of `read`, `output` passes only by a passing
@@ -1233,8 +1267,10 @@ impl<'a> Run<'a> {
 
         // Each output handed with the build task the declarations name for
         // it (`the-policy-seam-answers-the-repositorys-declarations`), then
-        // restored from the store or built here, as `made_here` says of each,
-        // the restored first, so one that is refused has nothing built; a
+        // taken from the store or built here, as `made_here` says of each.
+        // Every one taken is judged first, so a refused one has nothing built;
+        // then the build runs; and only then is any restored, over what the
+        // build left in its place. A
         // component that declares no outputs asks the build nothing and
         // renders no entry
         // (a-publish-runs-no-build-tool,
@@ -1259,14 +1295,15 @@ impl<'a> Run<'a> {
                 stored.push(output);
             }
         }
-        let mut outputs = Vec::new();
-        if !stored.is_empty() {
-            outputs.extend(self.restored(stored, &read)?);
-        }
-        if !here.is_empty() {
-            outputs.extend(self.ensured(here)?);
-        }
-        outputs.sort_by_key(|judged| component.outputs.iter().position(|o| *o == judged.name));
+        let checked = self.checked(stored, &read)?;
+        let mut outputs = if here.is_empty() {
+            Vec::new()
+        } else {
+            self.ensured(here)?
+        };
+        // Restored here for its answer alone, so one that cannot be restored
+        // claims no name.
+        self.restored(&checked, &read)?;
 
         // The publishing repository, read before anything is claimed or
         // packed, so a configuration that cannot be read offers
@@ -1306,6 +1343,14 @@ impl<'a> Run<'a> {
             Err(SeamError::Absent(_)) => (None, false),
             Err(not) => return Err(not),
         };
+
+        // Each checked output restored again, since the template of the notes
+        // can run a command of the repository, and git its hooks. From here to
+        // the last pack nothing of the repository runs, so what is packed is
+        // the bytes that the checks passed
+        // (each-file-is-built-once-and-taken-everywhere-by-its-digest).
+        outputs.extend(self.restored(&checked, &read)?);
+        outputs.sort_by_key(|judged| component.outputs.iter().position(|o| *o == judged.name));
 
         // Each output packed at its build identity with the version, its
         // component, the component's outputs as the build left them and

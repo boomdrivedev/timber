@@ -2109,21 +2109,33 @@ no `agents` as `manual`, naming no approver and no access, and an
 ### Requirement: The build restores an output from its rendered entry
 
 The build SHALL answer restore, given an output, its build task and a
-build identity whose cache entry a projection rendered on the host, with
-that build identity, a pass, and where the output's files are, read from
-that entry alone, or absent naming the output where no entry of that
-build identity holds its files. Restore SHALL run no build tool and make
+cache entry that a projection rendered on the host, with the entry's build
+identity, a pass, and where the output's files are, written from that entry
+alone, or absent naming the output where no entry of that build identity
+holds its files. Restore SHALL run no build tool and make
 nothing (`a-publish-with-verdicts-asks-the-build-seam-for-nothing@46d5e8f58815`).
 
 #### Scenario: An output restored
 
-- **WHEN** restore is asked for `site` with the build identity whose entry a projection rendered on the host
+- **WHEN** restore is asked for `site` with the entry that a projection rendered on the host
 - **THEN** the answer is that build identity, a pass and where `site`'s files are, and no build tool ran
 
 #### Scenario: No entry of the build identity
 
-- **WHEN** restore is asked for `site` with a build identity no entry on the host holds
+- **WHEN** restore is asked for `site` with an entry of a build identity that no entry on the host holds
 - **THEN** the answer is absent naming `site`
+
+### Requirement: The build restores the bytes of the entry it is given
+
+Where the host holds the build identity's entry at other bytes than the
+entry that restore is given, the build SHALL refuse the restore, naming both
+digests, and SHALL write nothing
+(`each-file-is-built-once-and-taken-everywhere-by-its-digest`).
+
+#### Scenario: An entry held at other bytes
+
+- **WHEN** restore is asked with an entry, and the host holds other bytes for its build identity
+- **THEN** it is refused naming the entry's digest and that of the bytes held, and no file is written
 
 ### Requirement: The channels answer carries the channel patterns apart
 

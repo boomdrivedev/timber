@@ -148,7 +148,7 @@ report.
 #### Scenario: The cache filled before the asking
 
 - **WHEN** a landing with verdicts is published and the store holds the cache entry of each output's build identity
-- **THEN** each entry's render into the checkout precedes the restore of its output, and the fake build records no ensure and no report
+- **THEN** each entry's render into the checkout precedes each restore of its output, and the fake build records no ensure and no report
 
 ### Requirement: An output is a pass only by the build and the landing together
 
@@ -522,7 +522,7 @@ been built and its outcome read (core.12).
 Where the landing carries verdicts, a publish SHALL resolve the cache
 entry of each output's build identity, once each, and render each the
 store holds into the checkout through every bound projection that renders
-cache entries, before the build is asked to restore it (52, 135). It
+cache entries, before each time the build is asked to restore it (52, 135). It
 SHALL ask the store only to resolve and read for this, write nothing to
 it, and a render's refusal or unreadable answer SHALL be the publish's
 whole answer.
@@ -943,13 +943,14 @@ Where the landing carries verdicts, a publish SHALL ask the build seam no
 ensure and no report. It SHALL ask the build to restore each output,
 handed its task and the build identity of its passing verdict, from the
 entry rendered from the store, and pack what the build answers. Any other
-answer of a restore SHALL be the publish's whole answer, before the name
-is claimed (`a-publish-runs-no-build-tool@425b9e23a77d`).
+answer of a restore SHALL be the publish's whole answer. Each output SHALL
+be restored before the name is claimed, so one that cannot be restored
+claims none (`a-publish-runs-no-build-tool@425b9e23a77d`).
 
 #### Scenario: Each output restored
 
 - **WHEN** a landing whose verdicts pass on both outputs' tasks is published and the store holds both entries
-- **THEN** the fake build records a restore of each output with its task and its verdict's build identity, and no ensure and no report, and each provenance claim names that build identity
+- **THEN** the fake build records restores of each output, each with its task, its verdict's build identity and its entry's digest, and no ensure and no report, and each provenance claim names that build identity
 
 #### Scenario: An entry that restores nothing
 
@@ -1321,12 +1322,36 @@ for the output's component, or lists no signer of results
 #### Scenario: One output of two named
 
 - **WHEN** the landing names a result of one output's task, and the component names a setup
-- **THEN** that output is restored from the store, and the build makes the other alone
+- **THEN** the build makes the other alone, and that output is then restored from the store
 
 #### Scenario: A landing that takes the signers out of the policy
 
 - **WHEN** the landing says that it has no result, its own policy lists no signer of results, and the one at its judging revision lists one
 - **THEN** the publish is refused, as the policy at the judging revision says
+
+### Requirement: A checked output ships the bytes that its checks passed
+
+A publish SHALL judge every output of a component before the build makes
+one, and SHALL make every output that it makes before it restores one. It
+SHALL restore each checked output from its entry after the name is claimed
+and the notes are rendered, and SHALL run no command of the repository
+between that restore and the output's pack
+(`each-file-is-built-once-and-taken-everywhere-by-its-digest`).
+
+#### Scenario: A build that writes into a checked output's file
+
+- **WHEN** the landing names a result of one of a component's two outputs, the component names a setup, and the build of the other writes into the first one's file
+- **THEN** the first one's artifact holds the bytes that its checks passed, and the other's holds what the build made
+
+#### Scenario: A template of the notes that writes into a checked output's file
+
+- **WHEN** a command that the notes' template names writes into the file of a restored output
+- **THEN** the output's artifact holds the bytes that its checks passed
+
+#### Scenario: A refused output beside one to build
+
+- **WHEN** the store lacks the file of the output that the landing names, and the component's other output is one to build
+- **THEN** the publish is refused naming the result, the build is asked nothing, and no tag is claimed
 
 ### Requirement: An entry before the last of its push is not released
 

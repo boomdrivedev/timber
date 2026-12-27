@@ -17,15 +17,15 @@ use timber_fakes::{
 };
 use timber_seams::{
     ActionCommit, Adapters, AppliedBy, Approvers, Artifact, ArtifactMeta, AskedCheck, AskedOf,
-    Audience, Branch, Build, BuildId, BuildTask, ChannelId, ChannelName, ChannelPattern, Checksum,
-    Claim, ClaimKind, ComponentName, CredentialName, Declarations, DeclaredChannel, Digest,
-    DriveStore, Ecosystem, EcosystemName, Envelope, Fingerprint, Given, HeldChannel, Installation,
-    InstallationName, LandedResult, LandedResults, Landing, Left, MemberId, NamedSigner, Outcome,
-    Output, OutputName, OutputSetting, Pinned, Policy, PolicyDigests, Projection, PromotionPolicy,
-    Ran, RanCheck, Range, Report, Required, RequiredClaim, Requirement, Revision, Root, RootFile,
-    Seam, Seams, Secret, Signature, SignedOver, SignedResult, Signer, SignerId, SoakTime, Source,
-    Store, Target, TargetProfile, ToolTold, UnknownKey, Upstream, Verdict, Verified, Version,
-    WorkflowPolicy, IN_TOTO,
+    Audience, Branch, Build, BuildId, BuildTask, CacheEntry, ChannelId, ChannelName,
+    ChannelPattern, Checksum, Claim, ClaimKind, ComponentName, CredentialName, Declarations,
+    DeclaredChannel, Digest, DriveStore, Ecosystem, EcosystemName, Envelope, Fingerprint, Given,
+    HeldChannel, Installation, InstallationName, LandedResult, LandedResults, Landing, Left,
+    MemberId, NamedSigner, Outcome, Output, OutputName, OutputSetting, Pinned, Policy,
+    PolicyDigests, Projection, PromotionPolicy, Ran, RanCheck, Range, Report, Required,
+    RequiredClaim, Requirement, Revision, Root, RootFile, Seam, Seams, Secret, Signature,
+    SignedOver, SignedResult, Signer, SignerId, SoakTime, Source, Store, Target, TargetProfile,
+    ToolTold, UnknownKey, Upstream, Verdict, Verified, Version, WorkflowPolicy, IN_TOTO,
 };
 
 use crate::seams::adapters::AdaptersRig;
@@ -212,7 +212,7 @@ impl BuildRig for FakeBuildRig {
     /// The output scripted made at the revision, a pass, as `revision`
     /// scripts it; the second host is the rig's own fake build, so its
     /// entry is where the rig's host finds it.
-    fn rendered(&self, revision: &Revision, output: &OutputName) -> BuildId {
+    fn rendered(&self, revision: &Revision, output: &OutputName) -> CacheEntry {
         let build = BuildId::new(format!("{output}@{}", &revision.as_str()[32..]));
         self.second.made(
             revision,
@@ -223,7 +223,10 @@ impl BuildRig for FakeBuildRig {
                 files: vec![format!("dist/{output}")],
             },
         );
-        build
+        CacheEntry {
+            digest: Digest::of(format!("the archive of {build}").as_bytes()),
+            build,
+        }
     }
 
     /// The fake runs no task, so it is handed each output's own name.

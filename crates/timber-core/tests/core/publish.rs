@@ -200,15 +200,18 @@ fn a_publish_with_verdicts_restores_each_output_and_asks_no_ensure_or_report() {
     let calls = world.fakes.build.calls();
     assert_eq!(
         calls.iter().map(|c| c.op).collect::<Vec<_>>(),
-        [BuildOp::Restore, BuildOp::Restore]
+        [BuildOp::Restore; 4]
     );
-    for (call, o) in calls.iter().zip(LIB) {
+    for (call, o) in calls.iter().zip([LIB, LIB].concat()) {
         assert_eq!(
             call.given,
             serde_json::json!({
                 "revision": world.head.as_str(),
                 "output": { "output": o, "task": format!("{o}:make") },
                 "build": world::build_of(o, &world.head).as_str(),
+                "digest": Digest::of(
+                    format!("the archive of {}", world::build_of(o, &world.head)).as_bytes(),
+                ),
             })
         );
     }
@@ -255,7 +258,7 @@ impl timber_seams::Build for Restoring {
         &self,
         revision: &timber_seams::Revision,
         output: &timber_seams::OutputTask,
-        build: &BuildId,
+        entry: &timber_seams::CacheEntry,
     ) -> SeamResult<timber_seams::Report> {
         let rendered = self
             .projections
@@ -273,7 +276,7 @@ impl timber_seams::Build for Restoring {
         self.seen
             .borrow_mut()
             .push((output.output.as_str().to_string(), rendered));
-        self.inner.restore(revision, output, build)
+        self.inner.restore(revision, output, entry)
     }
 }
 
@@ -296,8 +299,8 @@ fn the_entry_of_each_outputs_build_is_rendered_before_its_restore() {
         .1
         .unwrap();
     let seen = seen.borrow();
-    assert_eq!(seen.len(), 2, "{seen:?}");
-    for ((output, rendered), o) in seen.iter().zip(LIB) {
+    assert_eq!(seen.len(), 4, "{seen:?}");
+    for ((output, rendered), o) in seen.iter().zip([LIB, LIB].concat()) {
         assert_eq!(output, o);
         assert!(
             rendered.contains(&world::build_of(o, &world.head)),
@@ -433,13 +436,9 @@ fn two_passing_verdicts_of_one_task_take_the_first() {
         .iter()
         .map(|c| c.given["build"].as_str().unwrap().to_string())
         .collect();
-    assert_eq!(
-        restored,
-        [
-            first.to_string(),
-            world::build_of("lib-docs", &world.head).to_string()
-        ]
-    );
+    let taken = [first.clone(), world::build_of("lib-docs", &world.head)];
+    let taken = taken.map(|build| build.to_string());
+    assert_eq!(restored, [taken.clone(), taken].concat());
     let Published::Version { artifacts, .. } = &published else {
         panic!("{published:?}")
     };
@@ -530,7 +529,7 @@ fn a_version_is_made_from_the_results_its_landing_names() {
     let published = world.publish_one(&world.ask_for("lib")).unwrap();
 
     let ops: Vec<BuildOp> = world.fakes.build.calls().iter().map(|c| c.op).collect();
-    assert_eq!(ops, [BuildOp::Restore, BuildOp::Restore]);
+    assert_eq!(ops, [BuildOp::Restore; 4]);
     assert_eq!(rendered(&world), files);
     assert_eq!(asked_of_the_landing(&world), [LandingOp::ResultsOf]);
     let hashes: Vec<String> = lines
@@ -918,9 +917,14 @@ fn an_output_with_no_line_is_built_with_its_setup_beside_one_that_has_a_line() {
     let published = world.publish_one(&world.ask_for("lib")).unwrap();
     assert_eq!(
         asked_of_the_build(&world),
-        [BuildOp::Restore, BuildOp::Ensure, BuildOp::Report]
+        [
+            BuildOp::Ensure,
+            BuildOp::Report,
+            BuildOp::Restore,
+            BuildOp::Restore
+        ]
     );
-    let ensured = &world.fakes.build.calls()[1].given["outputs"];
+    let ensured = &world.fakes.build.calls()[0].given["outputs"];
     assert_eq!(
         *ensured,
         serde_json::json!([{ "output": "lib-docs", "task": "lib-docs:make" }])
@@ -930,6 +934,161 @@ fn an_output_with_no_line_is_built_with_its_setup_beside_one_that_has_a_line() {
     };
     for (artifact, o) in artifacts.iter().zip(LIB) {
         assert_eq!(artifact.build, world::build_of(o, &world.head));
+    }
+}
+
+/// Every output is judged before one is built, whichever the component
+/// declares first.
+#[test]
+fn a_named_output_that_the_store_lacks_has_nothing_built_beside_it() {
+    for named in LIB {
+        let world = at_none(true);
+        let build = world::build_of(named, &world.head);
+        let task = format!("{named}:make");
+        let lost = world::passed(&task, &build, &[Digest::of(b"never pushed")]);
+        let run = world::signed_run(&[lost], world::LANDING);
+        let result = world::result_in(&world.fakes.store, &run);
+        world.names(&[world::line(&task, &result)]);
+        let (since, tags) = (world.fakes.store.calls().len(), world.repo.tags(None));
+        let r = refused(world.publish_one(&world.ask_for("lib")));
+        assert!(matches!(r.why, Why::ResultNotStored { .. }), "{r:?}");
+        assert_eq!(asked_of_the_build(&world), []);
+        assert_eq!(world.repo.tags(None), tags, "a tag was claimed");
+        none_offered_since(&world, since);
+    }
+}
+
+/// The files of the checkout that a build and the packs share, each path's
+/// words.
+type Files = std::rc::Rc<std::cell::RefCell<std::collections::BTreeMap<String, String>>>;
+
+/// The fake build over `files`: an ensure's commands write into the file of
+/// every output of `lib`, and a restore writes the checked file. It keeps
+/// whether the version's name was claimed at each restore.
+struct Overwriting {
+    world: std::rc::Rc<World>,
+    files: Files,
+    claimed: std::rc::Rc<std::cell::RefCell<Vec<bool>>>,
+}
+
+impl timber_seams::Build for Overwriting {
+    fn ensure(&self, at: &Revision, outputs: &[timber_seams::OutputTask]) -> SeamResult<()> {
+        for o in LIB {
+            let file = format!("dist/{o}.tar");
+            self.files.borrow_mut().insert(file, "built".into());
+        }
+        self.world.fakes.build.ensure(at, outputs)
+    }
+
+    fn report(
+        &self,
+        at: &Revision,
+        output: &timber_seams::OutputTask,
+    ) -> SeamResult<timber_seams::Report> {
+        self.world.fakes.build.report(at, output)
+    }
+
+    fn left(&self, at: &str) -> SeamResult<Vec<timber_seams::Left>> {
+        self.world.fakes.build.left(at)
+    }
+
+    fn restore(
+        &self,
+        at: &Revision,
+        output: &timber_seams::OutputTask,
+        entry: &timber_seams::CacheEntry,
+    ) -> SeamResult<timber_seams::Report> {
+        let report = self.world.fakes.build.restore(at, output, entry)?;
+        for file in &report.files {
+            self.files
+                .borrow_mut()
+                .insert(file.clone(), "checked".into());
+        }
+        let tags = self.world.repo.tags(None);
+        let claimed = tags.iter().any(|tag| tag == "lib-v0.2.0");
+        self.claimed.borrow_mut().push(claimed);
+        Ok(report)
+    }
+}
+
+/// The projection, whose artifact's bytes are the words of the output's one
+/// file as the pack finds them in `files`.
+struct Reading {
+    inner: FakeProjection,
+    files: Files,
+}
+
+impl Projection for Reading {
+    fn pack(
+        &self,
+        output: &Output,
+        at: &BuildId,
+        version: Option<&PackAt<'_>>,
+    ) -> SeamResult<Packed> {
+        let bytes = self.files.borrow()[&output.files[0]].clone().into_bytes();
+        let packed = self.inner.pack(output, at, version)?;
+        Ok(Packed { bytes, ..packed })
+    }
+
+    fn render(&self, contents: Contents<'_>, at: &str) -> SeamResult<Rendered> {
+        self.inner.render(contents, at)
+    }
+
+    fn serve(&self, layout: &Layout, request: &Request, miss: Miss<'_>) -> SeamResult<Response> {
+        self.inner.serve(layout, request, miss)
+    }
+
+    fn pinned(&self, checkout: &str) -> SeamResult<Vec<Pin>> {
+        self.inner.pinned(checkout)
+    }
+
+    fn requires(&self, held: &Artifact) -> SeamResult<Vec<Requirement>> {
+        self.inner.requires(held)
+    }
+
+    fn satisfying(&self, range: &Range, versions: &[Version]) -> SeamResult<Vec<Version>> {
+        self.inner.satisfying(range, versions)
+    }
+
+    fn fetch(&self, upstream: &Upstream, pin: &Pinned) -> SeamResult<Fetched> {
+        self.inner.fetch(upstream, pin)
+    }
+}
+
+#[test]
+fn a_checked_outputs_own_bytes_ship_whatever_a_build_beside_it_writes() {
+    for (named, built) in [(LIB[0], LIB[1]), (LIB[1], LIB[0])] {
+        let world = std::rc::Rc::new(at_none(true));
+        world.names(&world.results_in(&world.fakes.store, &[named]));
+        let (files, claimed) = (Files::default(), std::rc::Rc::default());
+        let mut seams = world.fakes.seams();
+        let history = world.history();
+        seams.build = Box::new(Overwriting {
+            world: std::rc::Rc::clone(&world),
+            files: files.clone(),
+            claimed: std::rc::Rc::clone(&claimed),
+        });
+        for (ecosystem, inner) in &world.fakes.projections {
+            let reading = Reading {
+                inner: inner.clone(),
+                files: files.clone(),
+            };
+            seams
+                .projections
+                .insert(ecosystem.clone(), Box::new(reading));
+        }
+        let mut answer = publish(&seams, &history, &world.ask_for("lib")).unwrap();
+        let published = answer.components.remove(0).1.unwrap();
+        let Published::Version { artifacts, .. } = &published else {
+            panic!("{published:?}")
+        };
+        for (o, words) in [(named, "checked"), (built, "built")] {
+            let artifact = artifacts.iter().find(|a| a.output == output(o)).unwrap();
+            assert_eq!(artifact.bytes, Digest::of(words.as_bytes()), "{o}");
+        }
+        // Once before the name is claimed, and again after the notes, whose
+        // template can run a command of the repository.
+        assert_eq!(*claimed.borrow(), [false, true]);
     }
 }
 

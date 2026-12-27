@@ -37,8 +37,8 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use timber_seams::{
-    Build, BuildId, BuildTask, Left, Outcome, OutputName, OutputTask, Report, Revision, Seam,
-    SeamError, SeamResult, Source, Why,
+    Build, BuildId, BuildTask, CacheEntry, Left, Outcome, OutputName, OutputTask, Report, Revision,
+    Seam, SeamError, SeamResult, Source, Why,
 };
 
 use crate::profiles::run::{Ran, Tool, GIT_REPOSITORY_ENV};
@@ -326,30 +326,32 @@ impl Build for Moon {
         Ok(left)
     }
 
-    /// `build`, a pass, and the files moon's archive of `build` holds
+    /// The build of `entry`, a pass, and the files moon's archive of it holds
     /// outside `.moon/`, each written from the archive into the revision's
     /// checkout over what is there, as its path in the checkout; the
     /// checkout made and its outputs shared where it is missing, as ensure
     /// makes it, so the archive a projection rendered in the bound
     /// repository's outputs directory is the one read. Absent naming the
-    /// output where the directory holds no archive of `build` or the
+    /// output where the directory holds no archive of the build or the
     /// archive holds no file; refused, before the checkout is made, where
-    /// `build` is not a task hash. No moon runs
+    /// the build is not a task hash, and before a file is written, where the
+    /// archive's bytes are not the entry's. No moon runs
     /// (a-publish-with-verdicts-asks-the-build-seam-for-nothing,
     /// the-moon-build-reads-an-outputs-files-from-its-archive-in-the-checkout).
     fn restore(
         &self,
         revision: &Revision,
         output: &OutputTask,
-        build: &BuildId,
+        entry: &CacheEntry,
     ) -> SeamResult<Report> {
+        let build = &entry.build;
         let common = self.common()?;
         archive::checked(build)?;
         let commit = self.commit(revision)?;
         let checkout = self.checkout(&common, &commit)?;
         let name = &output.output;
         let absent = || SeamError::absent(self.source(), format!("output {name} at {commit}"));
-        let files = match archive::restore(&checkout, build)? {
+        let files = match archive::restore(&checkout, entry)? {
             Some(files) if !files.is_empty() => files,
             _ => return Err(absent()),
         };
@@ -386,7 +388,7 @@ pub(super) mod tests {
     use tempfile::TempDir;
     use timber_seams::Outcome;
 
-    use super::archive::tests::archived;
+    use super::archive::tests::{archived, entry};
     use super::report::tests::{APP_TEST, RAN, WEB_BUILD};
     use super::*;
     use crate::profiles::run::stand_in::StandIn;
@@ -787,7 +789,8 @@ pub(super) mod tests {
             report.build
         );
         assert_eq!(
-            moon.restore(&landed, &site, &report.build).map(|r| r.files),
+            moon.restore(&landed, &site, &entry(repo.path(), WEB_BUILD))
+                .map(|r| r.files),
             Ok(report.files)
         );
         assert_eq!(stub.asked(), ensured, "a read ran moon");
@@ -898,7 +901,7 @@ pub(super) mod tests {
             moon.ensure(&revision, std::slice::from_ref(&site)),
             moon.report(&revision, &site).map(|_| ()),
             moon.left(gone.to_str().unwrap()).map(|_| ()),
-            moon.restore(&revision, &site, &BuildId::new(WEB_BUILD))
+            moon.restore(&revision, &site, &entry(&gone, WEB_BUILD))
                 .map(|_| ()),
         ] {
             match answer {
@@ -945,7 +948,7 @@ pub(super) mod tests {
             moon.restore(
                 &landed,
                 &handed("site", Some("web:build")),
-                &BuildId::new(WEB_BUILD)
+                &entry(repo.path(), WEB_BUILD)
             ),
             Ok(Report {
                 build: BuildId::new(WEB_BUILD),
@@ -974,7 +977,7 @@ pub(super) mod tests {
             moon.restore(
                 &landed,
                 &handed("site", Some("web:build")),
-                &BuildId::new(WEB_BUILD)
+                &entry(repo.path(), WEB_BUILD)
             ),
             Err(SeamError::absent(
                 &source(),
@@ -1003,7 +1006,7 @@ pub(super) mod tests {
             moon.restore(
                 &landed,
                 &handed("site", Some("web:lint")),
-                &BuildId::new(WEB_BUILD)
+                &entry(repo.path(), WEB_BUILD)
             ),
             Err(SeamError::absent(
                 &source(),
@@ -1030,7 +1033,7 @@ pub(super) mod tests {
         match moon.restore(
             &landed,
             &handed("site", Some("web:build")),
-            &BuildId::new("../escape"),
+            &entry(repo.path(), "../escape"),
         ) {
             Err(SeamError::Refused(r)) => assert_eq!(
                 r.said.as_deref(),
@@ -1059,7 +1062,7 @@ pub(super) mod tests {
         match moon.restore(
             &landed,
             &handed("site", Some("web:build")),
-            &BuildId::new(WEB_BUILD),
+            &entry(repo.path(), WEB_BUILD),
         ) {
             Err(SeamError::Refused(r)) => assert!(
                 r.said

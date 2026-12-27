@@ -654,16 +654,16 @@ set that may claim one, where the test set none (C.10).
 ### Requirement: The fake build restores what a test scripts
 
 The fake build SHALL answer restore of an output at a revision, given a
-build identity, with that build identity, a pass and the files the test
+cache entry, with its build identity, a pass and the files the test
 scripted the output as leaving at the revision, and absent naming the
 output where the test scripted none; it SHALL record each asking with
-the revision, the output, its task and the build identity, and build
-nothing.
+the revision, the output, its task and the entry's build identity and
+digest, and build nothing.
 
 #### Scenario: An output scripted
 
-- **WHEN** a test scripts `site` as leaving `dist/site` at a revision, and the core asks the fake build to restore `site` there with the build identity `b7e1`
-- **THEN** the answer is `b7e1`, a pass and `dist/site`, and the fake's record holds one restore naming the revision, `site`, its task and `b7e1`
+- **WHEN** a test scripts `site` as leaving `dist/site` at a revision, and the core asks the fake build to restore `site` there with an entry of the build identity `b7e1`
+- **THEN** the answer is `b7e1`, a pass and `dist/site`, and the fake's record holds one restore naming the revision, `site`, its task, `b7e1` and the entry's digest
 
 #### Scenario: An output not scripted
 

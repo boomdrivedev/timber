@@ -20,7 +20,7 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Component, Path, PathBuf};
 
 use flate2::read::GzDecoder;
-use timber_seams::{BuildId, SeamError, SeamResult, Why};
+use timber_seams::{BuildId, CacheEntry, Digest, SeamError, SeamResult, Why};
 
 use super::report::OUTPUTS;
 use super::source;
@@ -40,18 +40,30 @@ pub(super) fn files(checkout: &Path, build: &BuildId) -> SeamResult<Option<Vec<P
     scan(&at, file).map(Some)
 }
 
-/// The files the archive of `build` in `checkout`'s outputs directory
-/// holds outside `.moon/`, each written from the archive into `checkout`
-/// over what is there, as `files` answers them; `None`, and nothing
-/// written, where the directory holds no archive of `build`. An entry
-/// whose way into the checkout leads through a link is refused naming it,
-/// and every entry is read before the first file is written.
-pub(super) fn restore(checkout: &Path, build: &BuildId) -> SeamResult<Option<Vec<PathBuf>>> {
-    let at = archive(checkout, build)?;
-    let Some(file) = open(&at)? else {
-        return Ok(None);
+/// The files the archive of `entry`'s build in `checkout`'s outputs
+/// directory holds outside `.moon/`, each written from the archive into
+/// `checkout` over what is there, as `files` answers them; `None`, and
+/// nothing written, where the directory holds no archive of the build. The
+/// archive is read once, and refused naming both digests where its bytes are
+/// not `entry`'s, so each file written is of the bytes that `entry` names. An
+/// entry whose way into the checkout leads through a link is refused naming
+/// it, and every entry is read before the first file is written.
+pub(super) fn restore(checkout: &Path, entry: &CacheEntry) -> SeamResult<Option<Vec<PathBuf>>> {
+    let at = archive(checkout, &entry.build)?;
+    let bytes = match fs::read(&at) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(unreadable(&at, &e)),
     };
-    let files = scan(&at, file)?;
+    let holds = Digest::of(&bytes);
+    if holds != entry.digest {
+        return Err(refused(format!(
+            "the archive {} is {holds}, and the cache entry of its build is {}",
+            at.display(),
+            entry.digest
+        )));
+    }
+    let files = scan(&at, bytes.as_slice())?;
     for file in &files {
         if let Some(link) = through_a_link(checkout, file) {
             return Err(refused(format!(
@@ -62,10 +74,7 @@ pub(super) fn restore(checkout: &Path, build: &BuildId) -> SeamResult<Option<Vec
             )));
         }
     }
-    let Some(file) = open(&at)? else {
-        return Ok(None);
-    };
-    let mut tar = tar::Archive::new(GzDecoder::new(file));
+    let mut tar = tar::Archive::new(GzDecoder::new(bytes.as_slice()));
     let entries = tar.entries().map_err(|e| unreadable(&at, &e))?;
     for entry in entries {
         let mut entry = entry.map_err(|e| unreadable(&at, &e))?;
@@ -111,7 +120,7 @@ fn open(at: &Path) -> SeamResult<Option<File>> {
 /// Every regular-file entry of the archive at `at` outside `.moon/`, as a
 /// path from the checkout's root, sorted, once each, every entry's path
 /// checked.
-fn scan(at: &Path, file: File) -> SeamResult<Vec<PathBuf>> {
+fn scan(at: &Path, file: impl io::Read) -> SeamResult<Vec<PathBuf>> {
     let mut tar = tar::Archive::new(GzDecoder::new(file));
     let entries = tar.entries().map_err(|e| unreadable(at, &e))?;
     let mut files = Vec::new();
@@ -213,7 +222,7 @@ pub(super) mod tests {
     use flate2::write::GzEncoder;
     use flate2::Compression;
     use tempfile::TempDir;
-    use timber_seams::{BuildId, SeamError};
+    use timber_seams::{BuildId, CacheEntry, Digest, SeamError};
 
     use super::super::report::OUTPUTS;
     use super::{files, restore};
@@ -250,6 +259,16 @@ pub(super) mod tests {
         }
         tar.into_inner().unwrap().finish().unwrap();
         at
+    }
+
+    /// The cache entry of `hash`, whose bytes are those of its archive in
+    /// `checkout`'s outputs directory, or none where that holds no archive.
+    pub(in crate::profiles::build::moon) fn entry(checkout: &Path, hash: &str) -> CacheEntry {
+        let at = checkout.join(OUTPUTS).join(format!("{hash}.tar.gz"));
+        CacheEntry {
+            build: BuildId::new(hash),
+            digest: Digest::of(&fs::read(at).unwrap_or_default()),
+        }
     }
 
     const HASH: &str = "2d0b92021fe57b605be7";
@@ -306,7 +325,7 @@ pub(super) mod tests {
         fs::create_dir_all(checkout.path().join("web/dist")).unwrap();
         fs::write(checkout.path().join("web/dist/site.txt"), "an older site").unwrap();
         assert_eq!(
-            restore(checkout.path(), &build(HASH)),
+            restore(checkout.path(), &entry(checkout.path(), HASH)),
             Ok(Some(named.clone()))
         );
         assert_eq!(written(checkout.path()), named);
@@ -315,6 +334,28 @@ pub(super) mod tests {
             "the site"
         );
         assert!(!checkout.path().join(".moon/cache/states").exists());
+    }
+
+    #[test]
+    fn an_archive_of_other_bytes_than_the_entrys_is_refused_and_writes_nothing() {
+        let checkout = TempDir::new().unwrap();
+        archived(checkout.path(), HASH, &[("web/dist/site.txt", b"checked")]);
+        let checked = entry(checkout.path(), HASH);
+        let at = archived(checkout.path(), HASH, &[("web/dist/site.txt", b"built")]);
+        let built = entry(checkout.path(), HASH);
+        match restore(checkout.path(), &checked) {
+            Err(SeamError::Refused(r)) => assert_eq!(
+                r.said,
+                Some(format!(
+                    "the archive {} is {}, and the cache entry of its build is {}",
+                    at.display(),
+                    built.digest,
+                    checked.digest
+                ))
+            ),
+            other => panic!("answered {other:?}"),
+        }
+        assert_eq!(written(checkout.path()), Vec::<PathBuf>::new());
     }
 
     #[test]
@@ -327,7 +368,10 @@ pub(super) mod tests {
             &[("web/dist/site.txt", b"the site")],
         );
         assert_eq!(files(checkout.path(), &build(HASH)), Ok(None));
-        assert_eq!(restore(checkout.path(), &build(HASH)), Ok(None));
+        assert_eq!(
+            restore(checkout.path(), &entry(checkout.path(), HASH)),
+            Ok(None)
+        );
         assert_eq!(written(checkout.path()), Vec::<PathBuf>::new());
     }
 
@@ -344,7 +388,7 @@ pub(super) mod tests {
         for named in ["../escape", "", "B7E1", "b7e1/../b7e1"] {
             for answer in [
                 files(checkout.path(), &build(named)),
-                restore(checkout.path(), &build(named)),
+                restore(checkout.path(), &entry(checkout.path(), named)),
             ] {
                 match answer {
                     Err(SeamError::Refused(r)) => assert!(
@@ -365,24 +409,24 @@ pub(super) mod tests {
         let root = TempDir::new().unwrap();
         let checkout = root.path().join("checkout");
         fs::create_dir_all(&checkout).unwrap();
-        for entry in ["../outside.txt", "web/../../outside.txt", "/outside.txt"] {
+        for path in ["../outside.txt", "web/../../outside.txt", "/outside.txt"] {
             archived(
                 &checkout,
                 HASH,
-                &[("web/dist/site.txt", b"the site"), (entry, b"outside")],
+                &[("web/dist/site.txt", b"the site"), (path, b"outside")],
             );
             for answer in [
                 files(&checkout, &build(HASH)),
-                restore(&checkout, &build(HASH)),
+                restore(&checkout, &entry(&checkout, HASH)),
             ] {
                 match answer {
                     Err(SeamError::Refused(r)) => assert!(
                         r.said
                             .as_deref()
-                            .is_some_and(|s| s.contains(&format!("the entry {entry},"))),
+                            .is_some_and(|s| s.contains(&format!("the entry {path},"))),
                         "{r:?}"
                     ),
-                    other => panic!("{entry} answered {other:?}"),
+                    other => panic!("{path} answered {other:?}"),
                 }
             }
             assert_eq!(written(&checkout), Vec::<PathBuf>::new());
@@ -392,7 +436,7 @@ pub(super) mod tests {
         let away = TempDir::new().unwrap();
         std::os::unix::fs::symlink(away.path(), checkout.join("web")).unwrap();
         archived(&checkout, HASH, &[("web/dist/site.txt", b"the site")]);
-        match restore(&checkout, &build(HASH)) {
+        match restore(&checkout, &entry(&checkout, HASH)) {
             Err(SeamError::Refused(r)) => assert!(
                 r.said
                     .as_deref()
@@ -413,7 +457,7 @@ pub(super) mod tests {
         fs::write(&at, "not a gzipped tar").unwrap();
         for answer in [
             files(checkout.path(), &build(HASH)),
-            restore(checkout.path(), &build(HASH)),
+            restore(checkout.path(), &entry(checkout.path(), HASH)),
         ] {
             match answer {
                 Err(SeamError::Unreadable(u)) => {
