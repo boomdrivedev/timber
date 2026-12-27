@@ -226,6 +226,17 @@ required = ["#check-static", "web:dist"]
                 command: None,
             }
         );
+        // The names of before, `required` and `[place]`, read as the names now.
+        for (table, key) in [
+            ("place", "required"),
+            ("place", "require"),
+            ("runs_on", "required"),
+            ("runs_on", "require"),
+        ] {
+            let text = POOLED.replace("required =", &format!("{key} ="));
+            let text = format!("{text}\n[{table}]\n\"web:dist\" = [\"forge\"]\n");
+            assert_eq!(read(&text).as_ref(), Ok(&gates), "{text}");
+        }
         assert_eq!(gates.main.unwrap().table(), "[branches.main]");
         assert_eq!(gates.bolts[0].table(), "[branches.\"bolt/*\"]");
     }
