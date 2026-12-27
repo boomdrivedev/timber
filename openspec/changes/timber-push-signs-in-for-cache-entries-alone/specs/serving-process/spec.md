@@ -54,13 +54,29 @@ The process SHALL sign a registry statement for one origin: that of the
 cloud it serves, `TIMBER_CLOUD`'s as the process starts, else
 `https://app.timber.dev`. Asked for any other origin, or for text that is
 none, it SHALL read no key, and SHALL answer unreadable naming its own,
-saying that it took the address as it started and has to be started again
-for another `TIMBER_CLOUD`.
+saying that another cloud is served by a `timber serve` that a person
+starts with `TIMBER_CLOUD`.
 
 #### Scenario: Another origin
 
 - **WHEN** a client asks for a statement for `d1` and `https://tokens.example`, `http://app.timber.dev` or `https://app.timber.dev:8443`
-- **THEN** the process answers unreadable naming `https://app.timber.dev`, and the host's key is not read
+- **THEN** the process answers unreadable naming `https://app.timber.dev` and `timber serve` with `TIMBER_CLOUD`, and the host's key is not read
+
+#### Scenario: A process started for another cloud
+
+- **WHEN** a person starts `timber serve` with `TIMBER_CLOUD` set to `https://timber.example`, and a client asks for a statement for `d1` and that origin, and then for `https://app.timber.dev`
+- **THEN** the first answer is a statement that the host's key verifies for `https://timber.example`, and the second is unreadable naming `https://timber.example`
+
+### Requirement: A process that a command starts takes no cloud
+
+A command that starts the serving process SHALL start it without
+`TIMBER_CLOUD`, whatever the command's own holds, since the process serves
+every later command of the host.
+
+#### Scenario: A command with another cloud
+
+- **WHEN** a command whose `TIMBER_CLOUD` is `https://timber.example` finds no serving process and starts one
+- **THEN** the process it starts has no `TIMBER_CLOUD`, and signs for `https://app.timber.dev` alone
 
 ### Requirement: The process answers its own user alone
 
@@ -78,7 +94,20 @@ not the process's own user, or where the system gives none.
 #### Scenario: Another user
 
 - **WHEN** a process of another user connects to the socket
-- **THEN** the connection is closed, and it gets neither the `hello` nor an answer
+- **THEN** the connection is closed, it gets neither the `hello` nor an answer, and an ask that it wrote is not taken
+
+### Requirement: A command speaks to its own user's process alone
+
+A command that connects to `drive-store.sock` SHALL read from the system
+the user of the process at the other end. Where that is not the command's
+own user, or the system gives none, it SHALL write nothing to the process,
+and SHALL answer unreadable, naming the socket and the two users that it
+knows.
+
+#### Scenario: Another user's process
+
+- **WHEN** a process of another user listens on the socket, and a command of this user asks for a store
+- **THEN** the command answers unreadable naming the socket and both users, and the process hears no line
 
 ## MODIFIED Requirements
 

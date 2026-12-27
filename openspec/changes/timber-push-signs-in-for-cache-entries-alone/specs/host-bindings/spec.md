@@ -73,7 +73,8 @@ On a computer that is attached to no account, `timber push <folder>` SHALL
 bind the registry that `SLUICE_REGISTRY` names, a registry's host and a
 root, where the variable is set and not empty. It SHALL make no trade, ask
 no identity token and read no `[store]` of the file. An address of another
-form SHALL be unreadable, naming the variable and its value.
+form, one that is no UTF-8 text among them, SHALL be unreadable, naming
+the variable and its value.
 
 #### Scenario: A pool's run
 
@@ -85,9 +86,27 @@ form SHALL be unreadable, naming the variable and its value.
 - **WHEN** `SLUICE_REGISTRY` is `registry.timber.dev`
 - **THEN** the push answers unreadable naming `SLUICE_REGISTRY` and `registry.timber.dev`, and nothing is written
 
+#### Scenario: An address that is no text
+
+- **WHEN** `SLUICE_REGISTRY` holds bytes that are no UTF-8 text, and `timber push <folder>` runs in a job of the drive `d1`
+- **THEN** the push answers unreadable naming `SLUICE_REGISTRY`, no trade is made, and nothing is written
+
+### Requirement: A run's empty address never becomes the job's sign-in
+
+On a computer that is attached to no account, where `SLUICE_REGISTRY` is
+set and empty, `timber push <folder>` in a job SHALL be refused, naming the
+variable. It SHALL then ask no identity token, make no trade and send
+nothing. With the variable not set in a job, and with it empty or not set
+outside a job, the push SHALL bind as `timber push --left` does.
+
+#### Scenario: An empty address in a job
+
+- **WHEN** `SLUICE_REGISTRY` is set and empty, an identity token can be had, and `timber push <folder>` runs in a job for `d1` or `local`
+- **THEN** the push is refused naming `SLUICE_REGISTRY`, no identity token is asked, and nothing is sent
+
 #### Scenario: A run that gives none
 
-- **WHEN** `SLUICE_REGISTRY` is empty or not set, and `timber push <folder>` runs in a job of the drive `d1`
+- **WHEN** `SLUICE_REGISTRY` is not set, and `timber push <folder>` runs in a job of the drive `d1`
 - **THEN** the push binds the registry that the job's trade names, as `timber push --left` does
 
 ### Requirement: A computer that is attached to an account reads no run's registry
@@ -95,15 +114,20 @@ form SHALL be unreadable, naming the variable and its value.
 Where the accounts folder of flume's configuration holds a `host.toml`,
 whether or not it reads, `timber push <folder>` SHALL NOT bind the registry
 of `SLUICE_REGISTRY`, whatever the drive. Outside a job it SHALL ignore the
-variable and bind as `timber push --left` does. In a job where the variable
-is set and not empty, it SHALL be refused, naming the variable and saying
-that the computer is attached to an account. It SHALL then ask no identity
-token, make no trade and send nothing.
+variable and bind as `timber push --left` does. In a job, whether the
+variable is set, empty or not set, it SHALL be refused, naming the variable
+and saying that the computer is attached to an account. It SHALL then ask
+no identity token, make no trade and send nothing.
 
 #### Scenario: A job on an attached computer
 
 - **WHEN** a job on such a computer sets `SLUICE_REGISTRY` to `localhost:5000/other`, an identity token can be had there, and `timber push <folder>` runs for `d1` or `local`
 - **THEN** the push is refused naming `SLUICE_REGISTRY` and the attached computer, no identity token is asked, and nothing is sent
+
+#### Scenario: A job with no address on an attached computer
+
+- **WHEN** a job on such a computer sets no `SLUICE_REGISTRY`, or an empty one, and `timber push <folder>` runs for `d1` or `local`
+- **THEN** the push is refused in the same words, no identity token is asked, and nothing is sent
 
 #### Scenario: The variable on an attached host
 
@@ -138,6 +162,30 @@ the folder holds no login for the host, the push SHALL be refused, naming
 
 - **WHEN** the run's `config.json` names a credential helper for the host, and holds no login for it
 - **THEN** the push is refused, and no helper is run
+
+### Requirement: A run's Docker configuration is a plain file outside the checkout
+
+For a push that binds the registry of `SLUICE_REGISTRY`, the folder that
+`DOCKER_CONFIG` names SHALL be an absolute path outside the working tree
+that the push runs in, by its names and once its symlinks are followed.
+The folder's `config.json` SHALL be a plain file and no symlink. Where one
+of these does not hold, the push SHALL be refused, naming `DOCKER_CONFIG`
+and the path, before it reads the file or sends anything.
+
+#### Scenario: A relative folder
+
+- **WHEN** `SLUICE_REGISTRY` names a registry, and `DOCKER_CONFIG` is `docker`
+- **THEN** the push is refused naming `DOCKER_CONFIG` and `docker`, and nothing is sent
+
+#### Scenario: A folder in the checkout
+
+- **WHEN** `DOCKER_CONFIG` names a folder of the working tree that holds a login for the host, or a symlink outside the tree to such a folder, or a symlink in the tree to a folder outside it
+- **THEN** each push is refused naming `DOCKER_CONFIG` and the folder, and nothing is sent
+
+#### Scenario: A configuration that is a symlink
+
+- **WHEN** the folder lies outside the checkout, and its `config.json` is a symlink to a file that holds a login for the host, or a folder, or a socket
+- **THEN** the push is refused naming `DOCKER_CONFIG` and that `config.json`, and nothing is sent
 
 ### Requirement: An unreadable host.toml is no lack of an account
 

@@ -33,11 +33,15 @@ main.
   reads the registry's address in `SLUICE_REGISTRY`, and its credential in
   the Docker configuration that the run's `DOCKER_CONFIG` names, by the
   registry's host. It runs no credential helper, and is refused where that
-  folder holds no login for the host. No other command reads the variable,
-  and a computer that is attached to an account binds none that it names:
-  outside a job it is ignored, and in a job the push is refused.
+  folder holds no login for the host, is no absolute path or lies in the
+  checkout, or where its `config.json` is no plain file. In a job, an empty
+  address is refused. No other command reads the variable, and a computer
+  that is attached to an account binds none that it names: outside a job it
+  is ignored, and in a job a push of a folder is refused.
 - **The serving process answers its own user alone**, on a socket and in a
-  folder that no other user reaches, and signs for its own cloud alone.
+  folder that no other user reaches, and signs for its own cloud alone. A
+  command speaks to its own user's process alone, and starts one without
+  its own `TIMBER_CLOUD`.
 - **A `host.toml` that does not read is unreadable, by name**, and nothing
   is pushed.
 - **Each token is asked for the one repository of its request**, a read's as
@@ -84,7 +88,7 @@ None.
 
 - Code, all in `crates/timber-command/src/`: `bindings/mod.rs`,
   `profiles/drive_store/drive/` (`protocol.rs`, `client.rs`, `live.rs`,
-  `open.rs`, `job.rs`, `reach.rs`), `commands/serve/` (`mod.rs`, `host.rs`,
+  `open.rs`, `job.rs`, `peer.rs`, `reach.rs`), `commands/serve/` (`mod.rs`, `host.rs`,
   `drive_store.rs`), `profiles/setup/host.rs`, `profiles/store/mod.rs`,
   `profiles/store/registry/` (`mod.rs`, `client.rs`, `hosted.rs`), `lib.rs`.
 - Module documentation: `commands/push.rs`, `commands/check.rs` and

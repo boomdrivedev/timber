@@ -67,11 +67,15 @@ The asker does not choose who the statement is for. The process signs for
 the origin of its own cloud alone, read from its own `TIMBER_CLOUD` as it
 starts, else `https://app.timber.dev`, and reads no key for another. The
 cloud takes a statement only for the origin that the call reached, so one
-is worth nothing at any other address. The refusal says that the address
-was taken at the start, and that the process has to be started again for
-another `TIMBER_CLOUD`. Its state folder is 0700 and its
-socket 0600 whatever the umask, and it answers only an asker whose user,
-as the system gives it, is its own. `Answer` and `Put` print no text of
+is worth nothing at any other address. A command starts the process
+without `TIMBER_CLOUD`, since the process serves every later command of the
+host. Another cloud is served by a `timber serve` that a person starts with
+the variable, and the refusal says so.
+
+The process's state folder is 0700 and its socket 0600 whatever the umask.
+Each end of the socket reads the other's user from the system, by one
+function: the process answers only an asker of its own user, and a command
+writes nothing to a process of another. `Answer` and `Put` print no text of
 what was answered.
 
 Not taken: the command signs by itself. weir's resident reads the key as
@@ -122,7 +126,15 @@ would then have no push at all.
 `SLUICE_REGISTRY` and `DOCKER_CONFIG`, so a test gives its own. Where the
 address is set and not empty, and the computer is attached to no account,
 the binding is `[store] registry` of that address: no trade, no identity
-token, no file's `[store]`. Unset, a job binds as `push --left` does.
+token, no file's `[store]`. An address that is no UTF-8 text is one of
+another form, and unreadable.
+
+In a job, `timber push <folder>` with `SLUICE_REGISTRY` set and empty is
+refused, naming the variable, and never signs in as the job. With the
+variable not set, a job signs in by itself, as `push --left` does, except on
+a computer that is attached to an account: there a push of a folder in a
+job is refused as it is with the variable. Outside a job there is no job to
+sign in as, and an empty address binds as none does.
 
 The two settings are read together. The login is the one that the
 `config.json` in `DOCKER_CONFIG`'s folder itself holds for the registry's
@@ -131,11 +143,20 @@ host: an `identitytoken` is traded at the realm for each repository, and an
 configuration is read, so a run's push never takes a person's login. With
 no such login the push is refused in binding, before anything is sent.
 
+`DOCKER_CONFIG` is an absolute path outside the checkout, the whole working
+tree that the push runs in, and its `config.json` is a plain file and no
+symlink: a check writes the checkout, and could put a login there. The
+folder is held outside the tree by its names and once its symlinks are
+followed. The file is held to its kind each time that it is read, at the
+binding and at each challenge, and is opened so that no symlink put there
+between is followed.
+
 A computer is attached where its accounts folder holds a `host.toml`,
 whether or not it reads. There no run's registry is bound, whatever the
 drive. Outside a job the setting is ignored, and the push signs in with the
 computer's key, so a value left there moves no push. In a job the push is
-refused by name, with no token asked and nothing sent: a run's push never
+refused by name, whether the variable is set, empty or not set, with no
+token asked and nothing sent: a run's push never
 uses the job's identity, and going on to the trade would do that, or fail
 on a missing token, which misleads. The variable itself is not tied to
 `GITHUB_ACTIONS`, since a pool can run outside GitHub.
