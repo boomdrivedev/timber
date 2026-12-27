@@ -1,14 +1,15 @@
 //! The verify half of the host key signer: a claim's SSH signature over
-//! the envelope's DSSE pre-authentication encoding, in timber's own
-//! namespace, told apart by the public key the policy lists for each
+//! the envelope's DSSE pre-authentication encoding, in the one signing
+//! name of what it is told as, timber's own for a claim and the merge
+//! queue's for its result, told apart by the public key the policy lists for each
 //! signer, and a listing's `valid-before` told against a moment it is
 //! given, in seconds since the epoch. It reads no key file and no clock:
 //! the binary gives its clock's moment, and the page gives the moment of
 //! its check (a-lapsed-signers-signature-is-made-and-expired). The
-//! binary's host key profile signs, and calls this half for `verify` and
-//! `reads`.
+//! binary's host key profile signs, and calls this half for `verify`,
+//! `listing_of` and `reads`.
 
-use ssh_key::{HashAlg, SshSig};
+use ssh_key::{HashAlg, PublicKey, SshSig};
 use timber_seams::{
     Claim, Envelope, Made, NamedSigner, Seam, SeamError, SeamResult, Signature, SignedAs, Signer,
     SignerId, Source, Why,
@@ -22,6 +23,20 @@ mod tests;
 /// made for anything else, a run of sluice's or a commit of git's, never
 /// verifies as a claim.
 pub const NAMESPACE: &str = "timber-claim";
+
+/// The SSH signature namespace that the merge queue, sluice, signs each
+/// result in, so a result counts in it alone and nothing that timber signs
+/// verifies as one.
+pub const RESULT_NAMESPACE: &str = "sluice-run";
+
+/// The one namespace that a signature is told in for what its envelope is
+/// told as.
+pub fn namespace_of(signed_as: SignedAs) -> &'static str {
+    match signed_as {
+        SignedAs::Claim => NAMESPACE,
+        SignedAs::Result => RESULT_NAMESPACE,
+    }
+}
 
 /// The host key profile bound to verify only, telling a listing's
 /// `valid-before` against the moment `at`, in seconds since the epoch.
@@ -54,8 +69,8 @@ impl Signer for HostKey {
     }
 
     /// The first of `signers`, in order, whose listed key made a valid
-    /// signature in timber's namespace over exactly this envelope,
-    /// whichever of the envelope's signatures that is
+    /// signature over exactly this envelope, in the namespace of what it is
+    /// told as and in no other ([`namespace_of`]), whichever of the envelope's signatures that is
     /// (timber-signs-only-what-its-own-party-observed), expired once its
     /// listing's `valid-before` is at or before the moment this half was
     /// given (a-lapsed-signers-signature-is-made-and-expired). No key file
@@ -68,9 +83,10 @@ impl Signer for HostKey {
         &self,
         attestation: &Envelope,
         signers: &[NamedSigner],
-        _signed_as: SignedAs,
+        signed_as: SignedAs,
     ) -> SeamResult<Made> {
         let source = HostKey::source();
+        let namespace = namespace_of(signed_as);
         let mut keys = Vec::new();
         for named in signers {
             if let Some(key) = listed::read(named)? {
@@ -87,11 +103,15 @@ impl Signer for HostKey {
             )
         };
         let signed = pae(&attestation.payload_type, &attestation.payload);
-        let sigs: Vec<_> = attestation.signatures.iter().map(read_sig).collect();
+        let sigs: Vec<_> = attestation
+            .signatures
+            .iter()
+            .map(|held| read_sig(held, namespace))
+            .collect();
         let made = keys.iter().find(|(_, listed)| {
             sigs.iter().flatten().any(|sig| {
                 listed.key.key_data() == sig.public_key()
-                    && listed.key.verify(NAMESPACE, &signed, sig).is_ok()
+                    && listed.key.verify(namespace, &signed, sig).is_ok()
             })
         });
         if let Some((named, listed)) = made {
@@ -123,6 +143,23 @@ impl Signer for HostKey {
         }))
     }
 
+    /// The public key of the envelope's first SSH signature that is good over
+    /// it in the namespace of what it is told as, as an `ssh` line lists it,
+    /// its type and its body; none where no signature is good. It reads no
+    /// file.
+    fn listing_of(&self, attestation: &Envelope, signed_as: SignedAs) -> Option<String> {
+        let namespace = namespace_of(signed_as);
+        let signed = pae(&attestation.payload_type, &attestation.payload);
+        attestation
+            .signatures
+            .iter()
+            .filter_map(|held| read_sig(held, namespace).ok())
+            .map(|sig| (PublicKey::new(sig.public_key().clone(), ""), sig))
+            .find(|(key, sig)| key.verify(namespace, &signed, sig).is_ok())
+            .and_then(|(key, _)| key.to_openssh().ok())
+            .map(|listing| listing.trim_end().to_string())
+    }
+
     /// Whether `listing` is a host key's: a word of its verifier names an
     /// SSH key type, whether or not the rest of it parses, so verify
     /// answers a broken one unreadable naming its signer. It reads the
@@ -134,15 +171,15 @@ impl Signer for HostKey {
 }
 
 /// One of an envelope's signatures, read as an SSH signature in
-/// timber's namespace, or the words saying why it is none.
-fn read_sig(held: &Signature) -> Result<SshSig, String> {
+/// `namespace`, or the words saying why it is none.
+fn read_sig(held: &Signature, namespace: &str) -> Result<SshSig, String> {
     let sig = std::str::from_utf8(&held.sig)
         .ok()
         .and_then(|pem| SshSig::from_pem(pem).ok())
         .ok_or_else(|| "the signature is not an SSH signature".to_string())?;
-    if sig.namespace() != NAMESPACE {
+    if sig.namespace() != namespace {
         return Err(format!(
-            "the signature was made in the namespace {}, not {NAMESPACE}",
+            "the signature was made in the signing name {}, not {namespace}",
             sig.namespace()
         ));
     }

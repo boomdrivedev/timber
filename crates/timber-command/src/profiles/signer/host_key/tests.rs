@@ -11,7 +11,7 @@ use ssh_key::rand_core::OsRng;
 use ssh_key::{Algorithm, LineEnding, PrivateKey, SshSig};
 use tempfile::TempDir;
 use timber_seams::{
-    Claim, ClaimKind, Digest, Envelope, Made, NamedSigner, Revision, SeamError, SeamResult,
+    Check, Claim, ClaimKind, Digest, Envelope, Made, NamedSigner, Revision, SeamError, SeamResult,
     SignedAs, Signer, SignerId, Why, IN_TOTO,
 };
 
@@ -619,4 +619,38 @@ fn a_listed_key_with_a_broken_body_is_read_and_verify_names_it() {
         }
         other => panic!("verify answered {other:?}, not unreadable"),
     }
+}
+
+/// A key that signs for timber signs no result of the merge queue's: a
+/// verdict it signs is a claim of timber's and never told as a result.
+#[test]
+fn a_verdict_that_timber_signs_is_no_result() {
+    let dir = TempDir::new().unwrap();
+    let key = new_key();
+    let host = host(&written(dir.path(), "host", &key));
+    let verdict = Claim {
+        kind: ClaimKind::Verdict,
+        body: json!({ "check": "cli:dist", "outcome": "pass" }),
+        ..claim()
+    };
+    let envelope = host.sign(&verdict, &SignerId::new("host")).unwrap();
+    let listing = host.listing_of(&envelope, SignedAs::Claim).unwrap();
+    let own = [NamedSigner {
+        id: SignerId::new("host"),
+        verified_by: listing,
+        kinds: vec![ClaimKind::Verdict],
+        checks: vec![Check::new("cli:dist")],
+        root: None,
+        installations: None,
+    }];
+    let made = host.verify(&envelope, &own, SignedAs::Claim).unwrap();
+    assert_eq!(made.signer, SignerId::new("host"));
+    match host.verify(&envelope, &own, SignedAs::Result) {
+        Err(SeamError::Refused(r)) => assert_eq!(
+            r.said.as_deref(),
+            Some("the signature was made in the signing name timber-claim, not sluice-run")
+        ),
+        other => panic!("answered {other:?}, not refused"),
+    }
+    assert_eq!(host.listing_of(&envelope, SignedAs::Result), None);
 }

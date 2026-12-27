@@ -31,9 +31,14 @@ fn claim() -> Claim {
 /// `claim` signed with `key` as the binary's host key profile signs it,
 /// the signature naming `signer`.
 fn signed(claim: &Claim, key: &PrivateKey, signer: &str) -> Envelope {
+    signed_in(NAMESPACE, claim, key, signer)
+}
+
+/// `claim` signed with `key` in the signing name `namespace`.
+fn signed_in(namespace: &str, claim: &Claim, key: &PrivateKey, signer: &str) -> Envelope {
     let payload = claim.payload();
     let sig = key
-        .sign(NAMESPACE, HashAlg::Sha512, &pae(IN_TOTO, &payload))
+        .sign(namespace, HashAlg::Sha512, &pae(IN_TOTO, &payload))
         .and_then(|sig| sig.to_pem(LineEnding::LF))
         .unwrap();
     Envelope::signed(
@@ -265,8 +270,95 @@ fn a_signature_in_another_namespace_is_refused_naming_it() {
     );
     assert_eq!(
         said,
-        "the signature was made in the namespace git, not timber-claim"
+        "the signature was made in the signing name git, not timber-claim"
     );
+}
+
+/// `kind` said of a build, as the claim of that kind.
+fn of_kind(kind: ClaimKind) -> Claim {
+    Claim { kind, ..claim() }
+}
+
+#[test]
+fn signing_name_of_a_result_is_the_merge_queues() {
+    let key = new_key();
+    let envelope = signed_in(RESULT_NAMESPACE, &of_kind(ClaimKind::Verdict), &key, "box");
+    assert_eq!(
+        verifier().verify(
+            &envelope,
+            &[listing("studio", &key, None)],
+            SignedAs::Result
+        ),
+        made("studio", false)
+    );
+}
+
+#[test]
+fn signing_name_of_timbers_makes_no_result() {
+    let key = new_key();
+    let envelope = signed_in(NAMESPACE, &of_kind(ClaimKind::Verdict), &key, "studio");
+    let said = none_of(
+        verifier().verify(
+            &envelope,
+            &[listing("studio", &key, None)],
+            SignedAs::Result,
+        ),
+        &["studio"],
+    );
+    assert_eq!(
+        said,
+        "the signature was made in the signing name timber-claim, not sluice-run"
+    );
+}
+
+#[test]
+fn signing_name_of_the_merge_queues_makes_no_claim() {
+    let key = new_key();
+    let promotion = of_kind(ClaimKind::Promotion);
+    let envelope = signed_in(RESULT_NAMESPACE, &promotion, &key, "studio");
+    let said = none_of(
+        verifier().verify(&envelope, &[listing("studio", &key, None)], SignedAs::Claim),
+        &["studio"],
+    );
+    assert_eq!(
+        said,
+        "the signature was made in the signing name sluice-run, not timber-claim"
+    );
+}
+
+#[test]
+fn listing_of_a_result_names_its_maker_once_listed() {
+    let key = new_key();
+    let envelope = signed_in(RESULT_NAMESPACE, &of_kind(ClaimKind::Verdict), &key, "box");
+    let line = verifier().listing_of(&envelope, SignedAs::Result).unwrap();
+    let words: Vec<&str> = line.split(' ').collect();
+    assert_eq!((words.len(), words[0]), (2, "ssh-ed25519"), "{line}");
+    let studio = NamedSigner {
+        id: SignerId::new("studio"),
+        ..listed_x(&line)
+    };
+    assert_eq!(
+        verifier().verify(&envelope, &[studio], SignedAs::Result),
+        made("studio", false)
+    );
+}
+
+#[test]
+fn listing_of_a_changed_result_is_none() {
+    let key = new_key();
+    let envelope = signed_in(RESULT_NAMESPACE, &of_kind(ClaimKind::Verdict), &key, "box");
+    let changed = Envelope {
+        payload: of_kind(ClaimKind::Test).payload(),
+        ..envelope
+    };
+    assert_eq!(verifier().listing_of(&changed, SignedAs::Result), None);
+}
+
+#[test]
+fn listing_of_the_other_signing_name_is_none() {
+    let envelope = signed(&of_kind(ClaimKind::Verdict), &new_key(), "box");
+    assert_eq!(verifier().listing_of(&envelope, SignedAs::Result), None);
+    assert!(verifier().listing_of(&envelope, SignedAs::Claim).is_some());
 }
 
 #[test]
