@@ -37,6 +37,11 @@ statement's text.
 - **WHEN** the hosted registry answers a host's push with a challenge whose realm is `https://tokens.example/token`, and the cloud is `https://app.timber.dev`
 - **THEN** the push is refused naming both, the serving process is asked no statement, and nothing reaches `tokens.example`
 
+#### Scenario: Another port or scheme
+
+- **WHEN** the cloud is `https://app.timber.dev`, and the realm is `https://app.timber.dev:8443/registry/token` or `http://app.timber.dev/registry/token`
+- **THEN** the push is refused, and no statement is asked
+
 #### Scenario: A realm that repeats the statement
 
 - **WHEN** the cloud's realm answers 401 with a body that holds the statement it was sent
@@ -71,14 +76,50 @@ the challenge's realm for each repository that it writes.
 - **WHEN** `DOCKER_CONFIG` names a folder whose `config.json` holds one `identitytoken` under the registry's host, and a folder with an archive and `signed-result.json` is pushed to that host's `acme/shop`
 - **THEN** the realm is asked with that token for `acme/shop/acme/site/cache/moon` and for `acme/shop/acme/site/cache/runs`, and both are written
 
+### Requirement: A token is asked for the one repository of its request
+
+The registry profile SHALL form the scope of each token from the
+repository of the request and its method, and never from the challenge. It
+SHALL refuse a repository's name that is no path of letters, digits, `.`,
+`_` and `-`, naming it, before a credential is read or a realm is asked.
+
+#### Scenario: A challenge for another repository
+
+- **WHEN** a registry answers a tag read in `acme/shop` with a `Bearer` challenge whose scope names `pull,push` on `acme/other`
+- **THEN** the store asks the realm for `repository:acme/shop:pull` alone
+
+#### Scenario: A name that holds a second scope
+
+- **WHEN** a request is made for a repository named `one:pull,push repository:another`, and the registry answers with a `Bearer` challenge
+- **THEN** the request is refused naming that text, and the realm is not asked
+
 ## MODIFIED Requirements
+
+### Requirement: A write asks to pull and push its repository
+
+Where a registry answers a write, a put, an upload or a mount, with a
+`Bearer` challenge, the registry profile SHALL ask the challenge's realm
+for a token scoped to pull and push the repository the write is for,
+whatever the challenge names. A read SHALL ask to pull the repository it
+is for, whatever the challenge names (64, C.1).
+
+#### Scenario: A write challenged for pull alone
+
+- **WHEN** a registry answers a manifest put with a `Bearer` challenge whose scope names only `pull` on the repository
+- **THEN** the store asks the realm for `repository:<repository>:pull,push`, and sends the put once more with the token answered
+
+#### Scenario: A read challenged for pull
+
+- **WHEN** a registry answers a tag read with a `Bearer` challenge whose scope names `pull` on the repository
+- **THEN** the store asks the realm for `repository:<repository>:pull`
 
 ### Requirement: The credential is the host's, reached at use
 
 The registry profile SHALL reach a registry's credential at the moment of
 use through the Docker configuration and the credential helper it names,
 but for the registry that a sign-in marks hosted, whose credential is the
-job's identity token or the host's statement. It SHALL keep no credential,
+job's identity token or the host's statement, and for a run's push, whose
+credential is the run's own login. It SHALL keep no credential,
 write none into any file, and name none in the bindings file (64, core.21).
 
 #### Scenario: A registry behind a credential helper

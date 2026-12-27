@@ -431,6 +431,32 @@ mod tests {
     }
 
     #[test]
+    fn a_hosted_realm_is_at_the_clouds_scheme_host_and_port_alone() {
+        let endpoint = token_endpoint();
+        let cloud = Origin::of_address("https://app.timber.dev").unwrap();
+        let asks = Asks::Job(standing_in_at(&endpoint, CLOUD));
+        let hosted = Hosted::new("registry.timber.dev", cloud, asks);
+        let source = Source::new(Seam::Store, "test");
+        let admits = |realm: &str| hosted.admits(realm, realm, &source).is_ok();
+        for realm in [
+            "https://app.timber.dev/registry/token",
+            "https://app.timber.dev:443/registry/token",
+        ] {
+            assert!(admits(realm), "{realm}");
+        }
+        for realm in [
+            "http://app.timber.dev/registry/token",
+            "https://app.timber.dev:8443/registry/token",
+            "https://app.timber.dev.tokens.example/registry/token",
+            "https://app.timber.dev@tokens.example/registry/token",
+            "https://timber.dev/registry/token",
+            "/registry/token",
+        ] {
+            assert!(!admits(realm), "{realm}");
+        }
+    }
+
+    #[test]
     fn a_host_with_no_key_is_unreadable_and_sends_nothing() {
         const WORDS: &str = "the host's key cannot be read: the keychain is locked";
         let (port, realmed) = stand_ins::realm();

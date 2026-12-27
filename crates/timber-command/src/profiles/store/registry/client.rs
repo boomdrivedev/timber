@@ -5,12 +5,14 @@
 //! request the registry challenges answered once with the host's Docker
 //! credential, reached at that moment through the host's Docker
 //! configuration and the helper it names, as `Basic` or as a `Bearer`
-//! token asked of the challenge's realm: a read for the scope the
-//! challenge names, a delete for `repository:<repository>:pull,delete`,
+//! token asked of the challenge's realm: a read for
+//! `repository:<repository>:pull`, a delete for
+//! `repository:<repository>:pull,delete`,
 //! and any other write, any method but `GET`, `HEAD` and `DELETE`, for
 //! `repository:<repository>:pull,push`, whatever the challenge names, as
 //! a registry that names `pull` alone for a write would answer a token
-//! that cannot push (timber-keeps-no-credential,
+//! that cannot push, and one that names another repository would answer a
+//! token for that one (timber-keeps-no-credential,
 //! prune-removes-each-cache-entry-once-its-keeping-time-has-passed;
 //! the-registry-store-on-githubs-registry-asks-to-pull-and-push).
 //! `service` is the challenge's either way. What authorizes the next
@@ -21,12 +23,13 @@
 //! credential is the job's identity token for the cloud's origin, or the
 //! host's registry statement for it, asked at each challenge and sent only
 //! to a realm at that origin, and a `Basic` challenge is answered with none
-//! ([`super::hosted`]).
+//! ([`super::hosted`]). The client of a run's push takes the login that the
+//! run's own Docker configuration holds, and runs no helper.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use base64::Engine as _;
@@ -370,6 +373,9 @@ pub(super) struct Client {
     source: Source,
     authorization: RefCell<BTreeMap<String, String>>,
     hosted: Option<Hosted>,
+    /// The folder of the Docker configuration that alone gives the login,
+    /// with no helper run, where a pool's run gives it.
+    run: Option<PathBuf>,
     /// Each credential that a request was sent with, in each form that its
     /// reader can give it back in, which no address in an answer holds. It
     /// is over with the client, as `authorization` is.
@@ -387,6 +393,7 @@ impl Client {
             source: source.clone(),
             authorization: RefCell::new(BTreeMap::new()),
             hosted: None,
+            run: None,
             sent: RefCell::default(),
             end: End::default(),
         }
@@ -422,6 +429,12 @@ impl Client {
     /// otherwise.
     pub(super) fn signing_in(&mut self, hosted: Option<Hosted>) {
         self.hosted = hosted;
+    }
+
+    /// The client taking the login that the Docker configuration in `run`
+    /// holds for the registry, and no other, where it is given.
+    pub(super) fn taking_a_runs_login(&mut self, run: Option<PathBuf>) {
+        self.run = run;
     }
 
     /// `method` of `url`, a request for `repository`, with `headers` and
@@ -565,11 +578,39 @@ impl Client {
         Ok(request.build())
     }
 
+    /// The one scope a token is asked for: a read's for pulling `repository`,
+    /// a delete's for pulling and deleting in it, and another write's for
+    /// pulling and pushing it. Refused where `repository` is no path of
+    /// letters, digits, `.`, `_` and `-`, since any other character could
+    /// name a second repository or action in the scope.
+    fn scope(&self, method: &Method, repository: &str) -> SeamResult<String> {
+        let part = |part: &str| {
+            !matches!(part, "" | "." | "..")
+                && part
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+        };
+        if !repository.split('/').all(part) {
+            return Err(SeamError::refused(
+                &self.source,
+                Why::Said,
+                Some(format!(
+                    "{repository:?} is no repository's path, so no token was asked for it"
+                )),
+            ));
+        }
+        let actions = match *method {
+            Method::GET | Method::HEAD => "pull",
+            Method::DELETE => "pull,delete",
+            _ => "pull,push",
+        };
+        Ok(format!("repository:{repository}:{actions}"))
+    }
+
     /// What authorizes a `method` request for `repository` that
     /// `challenge` was answered to: the host's credential as `Basic`, or a
-    /// token the realm answers for it, a read's for the scope the
-    /// challenge names, a delete's for pulling and deleting in
-    /// `repository` and another write's for pulling and pushing it;
+    /// token the realm answers for it, for [`Client::scope`] whatever scope
+    /// the challenge names;
     /// none where the host holds no credential for the registry, so the
     /// challenge is the answer. The hosted registry's client answers a
     /// `Basic` challenge with none, and a realm not at the cloud's origin
@@ -589,6 +630,11 @@ impl Client {
                 }
             }
         }
+        // Before the credential is read, which a name that is refused needs not.
+        let scope = match challenge {
+            Challenge::Basic => None,
+            Challenge::Bearer { .. } => Some(self.scope(method, repository)?),
+        };
         let credential = self.credential()?;
         match challenge {
             Challenge::Basic => Ok(match credential {
@@ -598,21 +644,10 @@ impl Client {
                 )),
                 Some(DockerCredential::IdentityToken(_)) | None => None,
             }),
-            Challenge::Bearer {
-                realm,
-                service,
-                scope,
-            } => {
-                let scope = if *method == Method::DELETE {
-                    Some(format!("repository:{repository}:pull,delete"))
-                } else if ![Method::GET, Method::HEAD].contains(method) {
-                    Some(format!("repository:{repository}:pull,push"))
-                } else {
-                    scope.clone()
-                };
-                let query: Vec<String> = [("service", service), ("scope", &scope)]
+            Challenge::Bearer { realm, service, .. } => {
+                let query: Vec<String> = [("service", service.as_ref()), ("scope", scope.as_ref())]
                     .into_iter()
-                    .filter_map(|(k, v)| v.as_ref().map(|v| format!("{k}={}", encoded(v))))
+                    .filter_map(|(k, v)| v.map(|v| format!("{k}={}", encoded(v))))
                     .collect();
                 let realm = Address(realm.clone());
                 let asked = match credential {
@@ -685,11 +720,15 @@ impl Client {
     /// with none of what it printed. The hosted registry's is the job's
     /// identity token for the cloud's origin, or the host's registry
     /// statement for it, asked now and over by the client's end, and no
-    /// Docker configuration is read.
+    /// Docker configuration is read. A run's push takes the run's own login
+    /// alone ([`Client::login_of_a_run`]).
     fn credential(&self) -> SeamResult<Option<DockerCredential>> {
         if let Some(hosted) = &self.hosted {
             let token = hosted.token(self.end, &self.source)?;
             return Ok(Some(DockerCredential::IdentityToken(token)));
+        }
+        if let Some(folder) = &self.run {
+            return self.login_of_a_run(folder).map(Some);
         }
         let named = std::env::var_os("DOCKER_CONFIG");
         // A test that read the host's configuration would ask the helper
@@ -702,6 +741,41 @@ impl Client {
             "a test reached the host's Docker configuration; run it under_docker_config"
         );
         self.credential_at(configuration(named, std::env::var_os("HOME")))
+    }
+
+    /// The login that the Docker configuration in `folder` itself holds for
+    /// the registry; a helper that it names is not run. Refused naming
+    /// `DOCKER_CONFIG` and the registry's host where it holds none, and
+    /// unreadable naming both where it cannot be read, so a run's push never
+    /// takes another login of the computer it runs on.
+    pub(super) fn login_of_a_run(&self, folder: &Path) -> SeamResult<DockerCredential> {
+        let file = folder.join("config.json");
+        let of = |file: &Path| {
+            format!(
+                "the login for {} in {}, which DOCKER_CONFIG names",
+                self.host,
+                file.display()
+            )
+        };
+        let unread = |said: String| SeamError::unreadable(&self.source, of(&file), Some(said));
+        let none = || no_login_of_a_run(&self.source, &self.host);
+        if folder.as_os_str().is_empty() {
+            return Err(none());
+        }
+        let text = match std::fs::read(&file) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(none()),
+            Err(e) => return Err(unread(e.to_string())),
+        };
+        let held = match serde_json::from_slice::<Config>(&text) {
+            Ok(config) => config.held(&self.host),
+            Err(_) => Err(CredentialRetrievalError::ConfigReadError),
+        };
+        match held {
+            Ok(login) => Ok(login),
+            Err(CredentialRetrievalError::NoCredentialConfigured) => Err(none()),
+            Err(e) => Err(unread(unfound(&e))),
+        }
     }
 
     /// The credential that the Docker configuration `file` gives, which both
@@ -746,28 +820,10 @@ impl Client {
         text: &[u8],
         left: Duration,
     ) -> Result<Result<DockerCredential, CredentialRetrievalError>, String> {
-        /// The file, in the form that the crate holds it to, a member that
-        /// is given twice among it.
-        #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct Config {
-            auths: Option<BTreeMap<String, Entry>>,
-            creds_store: Option<String>,
-            cred_helpers: Option<BTreeMap<String, String>>,
-        }
-        #[derive(Deserialize, Serialize)]
-        struct Entry {
-            auth: Option<String>,
-            username: Option<String>,
-            password: Option<String>,
-            identitytoken: Option<String>,
-        }
         let Ok(config) = serde_json::from_slice::<Config>(text) else {
             return Ok(Err(CredentialRetrievalError::ConfigReadError));
         };
-        // With no helper in it, the crate runs none.
-        let itself = json!({ "auths": config.auths }).to_string();
-        let held = docker_credential::get_credential_from_reader(itself.as_bytes(), &self.host);
+        let held = config.held(&self.host);
         let own = config.cred_helpers.unwrap_or_default().remove(&self.host);
         if let Some(helper) = own.filter(|helper| !helper.is_empty()) {
             return self.helped(&helper, left);
@@ -812,6 +868,46 @@ impl Client {
             }
             Err(_) => Err(CredentialRetrievalError::MalformedHelperResponse),
         })
+    }
+}
+
+/// The refusal of a run's push that has no login of the run's for the
+/// registry at `host`.
+pub(super) fn no_login_of_a_run(source: &Source, host: &str) -> SeamError {
+    SeamError::refused(
+        source,
+        Why::Said,
+        Some(format!(
+            "DOCKER_CONFIG names no folder whose config.json holds a login for {host}, and a \
+             run's push takes that login alone, with no credential helper, so nothing was sent"
+        )),
+    )
+}
+
+/// A Docker configuration, in the form that `docker_credential` holds it
+/// to, a member that is given twice among it.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Config {
+    auths: Option<BTreeMap<String, Entry>>,
+    creds_store: Option<String>,
+    cred_helpers: Option<BTreeMap<String, String>>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct Entry {
+    auth: Option<String>,
+    username: Option<String>,
+    password: Option<String>,
+    identitytoken: Option<String>,
+}
+
+impl Config {
+    /// The credential that the file itself holds for the registry at
+    /// `host`: with no helper given to it, the crate runs none.
+    fn held(&self, host: &str) -> Result<DockerCredential, CredentialRetrievalError> {
+        let itself = json!({ "auths": self.auths }).to_string();
+        docker_credential::get_credential_from_reader(itself.as_bytes(), host)
     }
 }
 
@@ -978,8 +1074,77 @@ pub(super) mod tests {
         assert_eq!(
             asked.lock().unwrap().last().map(String::as_str),
             Some("service=stub&scope=repository%3Aone%3Apull"),
-            "a read asked other than the challenge's scope"
+            "a read asked other than to pull its repository"
         );
+    }
+
+    /// Each scope that a realm is asked, as a client sends `method` for
+    /// `repository` to a registry whose challenge names `scope`, and what it
+    /// answers.
+    fn scopes(
+        method: Method,
+        repository: &str,
+        scope: &'static str,
+    ) -> (Vec<String>, SeamResult<StatusCode>) {
+        use crate::profiles::store::registry::hosted::stand_ins::realm;
+
+        let (realm, asked) = realm();
+        let port = stub(1, move |_| {
+            format!(
+                "HTTP/1.1 401 Unauthorized\r\nwww-authenticate: Bearer \
+                 realm=\"http://127.0.0.1:{realm}/token\"{scope}\r\n\
+                 content-length: 0\r\nconnection: close\r\n\r\n"
+            )
+        });
+        let source = Source::new(timber_seams::Seam::Store, "OCI registry stub");
+        let client = Client::new(&format!("127.0.0.1:{port}"), &source);
+        let url = Address(format!("http://127.0.0.1:{port}/v2/one/manifests/x"));
+        let none = tempfile::TempDir::new().unwrap();
+        let sent = under_docker_config(none.path(), || {
+            client.send(repository, method, &url, &[], None)
+        });
+        let asked = asked.lock().unwrap();
+        let scopes = asked.iter().filter_map(|ask| ask.field("scope")).collect();
+        (scopes, sent.map(|answered| answered.status))
+    }
+
+    #[test]
+    fn a_read_asks_to_pull_the_repository_it_reads_whatever_the_challenge_names() {
+        for named in [
+            "",
+            ",scope=\"repository:one:pull\"",
+            ",scope=\"repository:one:pull,push,delete\"",
+            ",scope=\"repository:another:pull,push\"",
+            ",scope=\"repository:one:pull repository:another:pull\"",
+        ] {
+            for method in [Method::GET, Method::HEAD] {
+                let (asked, _) = scopes(method, "one", named);
+                assert_eq!(asked, ["repository:one:pull"], "{named}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_repositorys_name_that_would_widen_a_scope_is_refused_before_a_token_is_asked() {
+        for crafted in [
+            "one:pull,push repository:another",
+            "one repository:another",
+            "one:push",
+            "one,another",
+            "one/../another",
+            "one//another",
+            "/one",
+            "",
+        ] {
+            for method in [Method::GET, Method::PUT, Method::DELETE] {
+                let (asked, sent) = scopes(method, crafted, "");
+                assert!(asked.is_empty(), "{crafted}: {asked:?}");
+                assert!(
+                    matches!(sent, Err(SeamError::Refused(_))),
+                    "{crafted}: {sent:?}"
+                );
+            }
+        }
     }
 
     /// What `f` answers with DOCKER_CONFIG at `dir`, the client reading
@@ -1451,7 +1616,7 @@ pub(super) mod tests {
                 let client = Client::new(&format!("127.0.0.1:{port}"), &source);
                 let url = Address(format!("http://127.0.0.1:{port}/v2/"));
                 let words = match under_docker_config(dir.path(), || {
-                    client.send("", Method::GET, &url, &[], None)
+                    client.send("one", Method::GET, &url, &[], None)
                 }) {
                     Ok(answered) => answered.words(),
                     Err(not) => not.to_string(),
@@ -1514,7 +1679,11 @@ pub(super) mod tests {
             let port = super::super::served::serve(move |request| {
                 let headers = request.headers();
                 let host = &headers.iter().find(|(name, _)| name == "host").unwrap().1;
-                let (status, more, body) = match request.path() {
+                let path = request
+                    .path()
+                    .split_once('?')
+                    .map_or(request.path(), |(path, _)| path);
+                let (status, more, body) = match path {
                     "/token" => ("200 OK", String::new(), body),
                     _ => {
                         let realm = format!("Bearer realm=\"http://{host}/token\"");
@@ -1537,7 +1706,9 @@ pub(super) mod tests {
             let client = Client::new(&format!("127.0.0.1:{port}"), &source);
             let url = Address(format!("http://127.0.0.1:{port}/v2/"));
             let not = under_docker_config(dir.path(), || {
-                client.send("", Method::GET, &url, &[], None).unwrap_err()
+                client
+                    .send("one", Method::GET, &url, &[], None)
+                    .unwrap_err()
             });
             let SeamError::Unreadable(told) = not else {
                 panic!("{body}: {not:?}")

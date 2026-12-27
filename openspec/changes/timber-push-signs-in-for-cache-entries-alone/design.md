@@ -63,6 +63,13 @@ to no log, and the client's type for it prints no text of it. A store that
 a command holds alone answers `registry_statement` unreadable: the serving
 process alone reads the host's key.
 
+The asker does not choose who the statement is for. The process signs for
+the origin of its own cloud alone, read from its own `TIMBER_CLOUD` as it
+starts, and reads no key for another. Its state folder is 0700 and its
+socket 0600 whatever the umask, and it answers only an asker whose user,
+as the system gives it, is its own. `Answer` and `Put` print no text of
+what was answered.
+
 Not taken: the command signs by itself. weir's resident reads the key as
 its child, and a tool signs no statement of its own
 (`a-hosts-statement-for-each-call-and-the-sockets-upgrade-comes-from-weir-attach`).
@@ -84,7 +91,9 @@ The origin is timber's cloud, `TIMBER_CLOUD`'s or
 `cloud_origin`: a host attaches at `https://app.boomdrive.dev`, and the
 registry's token service is at `https://app.timber.dev`. A statement signed
 for the first would be refused at the second. `JobSync::reading` and the
-host read the variable through one function.
+host read the variable through one function. The serving process holds its
+statements to the same origin; `host.toml` names no origin of a registry's
+token service.
 
 `bind_in` makes the sign-in from the answer to `registry`, with one ask for
 each binding, for the store it binds and each store a record names at that
@@ -105,18 +114,27 @@ would then have no push at all.
 ### 5. A pool's run gives the address in `SLUICE_REGISTRY`
 
 `timber push <folder>` gets a binding of its own, `For::Folder`, with
-`For::Left`'s seams. `DriveStorePlace` carries the variable's value, so a
-test gives its own. Where it is set and not empty, and no `host.toml` names
-the drive outside a job, the binding is `[store] registry` of that address:
-no trade, no identity token, no file's `[store]`. The credential is the
-Docker configuration's, looked up by the registry's host alone, which
-`Client::credential` already does: an `identitytoken` is traded at the
-realm for each repository, and an `auth` is sent as a password. Unset, a
-job binds as `push --left` does.
+`For::Left`'s seams. `DriveStorePlace` carries the values of
+`SLUICE_REGISTRY` and `DOCKER_CONFIG`, so a test gives its own. Where the
+address is set and not empty, and the computer is attached to no account,
+the binding is `[store] registry` of that address: no trade, no identity
+token, no file's `[store]`. Unset, a job binds as `push --left` does.
 
-The variable is not tied to `GITHUB_ACTIONS`, since a pool can run outside
-GitHub. On an attached host it is not read at all, so a value left there
-moves no push off the host's own sign-in.
+The two settings are read together. The login is the one that the
+`config.json` in `DOCKER_CONFIG`'s folder itself holds for the registry's
+host: an `identitytoken` is traded at the realm for each repository, and an
+`auth` is sent as a password. No helper is run and no other Docker
+configuration is read, so a run's push never takes a person's login. With
+no such login the push is refused in binding, before anything is sent.
+
+A computer is attached where its accounts folder holds a `host.toml`,
+whether or not it reads. There the variable is not read at all, whatever
+the drive and in a job too, so a value left there moves no push. It is not
+tied to `GITHUB_ACTIONS`, since a pool can run outside GitHub.
+
+A `host.toml` that does not read may name the drive, so `Accounts::named`
+answers unreadable, naming it, where no other file names the drive. A
+command that writes a registry then binds nothing.
 
 `timber-binds-the-registry-of-the-checkouts-drive@0530fb986adc` says that
 no variable names the registry. This departs from it for this one command,
@@ -124,7 +142,13 @@ by the design agent's ruling on this unit: the push command of a pool's run
 holds no identity token to learn the registry with, and the merge queue
 hands it the address beside the credential.
 
-### 6. The docs name one push
+### 6. A token's scope is the request's own
+
+`Client::scope` forms the scope of a read as it does a write's, from the
+repository of the request, and never from the challenge. It refuses a name
+with a character that could end the repository's part of a scope.
+
+### 7. The docs name one push
 
 Every page names `[cache] push = "timber push {folder}"`. The run hands
 over the files of its passed checks, and a pass is signed only after the
@@ -146,8 +170,8 @@ says what a run gives the command: `SLUICE_REGISTRY` and `DOCKER_CONFIG`.
 - [Prune on an attached host] → The cloud gives a host no `delete`, so a
   removal is refused in the registry's words, and nothing else changes.
 - [A process on the host asks for a statement] → The socket is the
-  person's own, the statement is good for one origin and 300 seconds, and
-  sluice keeps a check from the tools' sockets.
+  person's own, the process signs for its own cloud alone, the statement is
+  good for 300 seconds, and sluice keeps a check from the tools' sockets.
 
 ## Migration Plan
 

@@ -23,14 +23,15 @@ no token, it SHALL answer unreadable in the sync's words.
 Asked for a registry statement for a drive and an origin, the process SHALL
 answer the statement that weir signs with the key of the host that the
 drive's `host.toml` attaches, for that origin and that moment. It SHALL
-write the statement to the asker alone, keep none, and hold none in a log.
+write the statement to the asker alone, keep none, and hold none in a file
+of its state folder or in any debug text.
 An ask SHALL wait on no store's lock
 (`a-hosts-statement-for-each-call-and-the-sockets-upgrade-comes-from-weir-attach`).
 
 #### Scenario: A statement for an origin
 
 - **WHEN** a client asks for a statement for `d1` and `https://app.timber.dev`, and then once more
-- **THEN** each answer is a statement of its own that the host's key verifies for that origin, and neither is in the process's log
+- **THEN** each answer is a statement of its own that the host's key verifies for that origin, and no file in the process's state folder holds either
 
 #### Scenario: A store that is busy
 
@@ -41,6 +42,41 @@ An ask SHALL wait on no store's lock
 
 - **WHEN** a client asks for a statement for a drive that no `host.toml` names
 - **THEN** the process answers unreadable naming the drive, and reads no key
+
+#### Scenario: A host.toml that does not read
+
+- **WHEN** a client asks for a statement for `d1`, and the one `host.toml` is no attachment
+- **THEN** the process answers unreadable naming that file, and reads no key
+
+### Requirement: The process signs a statement for its own cloud alone
+
+The process SHALL sign a registry statement for one origin: that of the
+cloud it serves, `TIMBER_CLOUD`'s in the process's own settings, else
+`https://app.timber.dev`. Asked for any other origin, or for text that is
+none, it SHALL answer unreadable naming its own, and SHALL read no key.
+
+#### Scenario: Another origin
+
+- **WHEN** a client asks for a statement for `d1` and `https://tokens.example`, `http://app.timber.dev` or `https://app.timber.dev:8443`
+- **THEN** the process answers unreadable naming `https://app.timber.dev`, and the host's key is not read
+
+### Requirement: The process answers its own user alone
+
+timber's state folder SHALL have the mode 0700 and `drive-store.sock` the
+mode 0600 whatever the umask of the process, a folder that others could
+reach among them. The process SHALL read the user of each asker from the
+system, and SHALL close the connection with no line written where it is
+not the process's own user, or where the system gives none.
+
+#### Scenario: An open umask
+
+- **WHEN** the process starts with the umask 000 over a state folder of the mode 0755
+- **THEN** the folder has the mode 0700, and the socket 0600
+
+#### Scenario: Another user
+
+- **WHEN** a process of another user connects to the socket
+- **THEN** the connection is closed, and it gets neither the `hello` nor an answer
 
 ## MODIFIED Requirements
 

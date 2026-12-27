@@ -69,15 +69,15 @@ own login
 
 ### Requirement: A pool's push of a folder takes the registry its run gives
 
-But on an attached host for its account's drive, `timber push <folder>`
-SHALL bind the registry that `SLUICE_REGISTRY` names, a registry's host and
-a root, where the variable is set and not empty. It SHALL make no trade,
-ask no identity token and read no `[store]` of the file. An address of
-another form SHALL be unreadable, naming the variable and its value.
+On a computer that is attached to no account, `timber push <folder>` SHALL
+bind the registry that `SLUICE_REGISTRY` names, a registry's host and a
+root, where the variable is set and not empty. It SHALL make no trade, ask
+no identity token and read no `[store]` of the file. An address of another
+form SHALL be unreadable, naming the variable and its value.
 
 #### Scenario: A pool's run
 
-- **WHEN** `SLUICE_REGISTRY` is `registry.timber.dev/acme/shop`, and `timber push <folder>` runs in a job of the drive `d1`, in a checkout of `acme/site`
+- **WHEN** `SLUICE_REGISTRY` is `registry.timber.dev/acme/shop`, `DOCKER_CONFIG` names a folder that holds a login for `registry.timber.dev`, and `timber push <folder>` runs in a job of the drive `d1`, in a checkout of `acme/site`
 - **THEN** the files are written under `registry.timber.dev/acme/shop/acme/site/cache/`, and no trade is made
 
 #### Scenario: An address that is none
@@ -85,15 +85,66 @@ another form SHALL be unreadable, naming the variable and its value.
 - **WHEN** `SLUICE_REGISTRY` is `registry.timber.dev`
 - **THEN** the push answers unreadable naming `SLUICE_REGISTRY` and `registry.timber.dev`, and nothing is written
 
+#### Scenario: A run that gives none
+
+- **WHEN** `SLUICE_REGISTRY` is empty or not set, and `timber push <folder>` runs in a job of the drive `d1`
+- **THEN** the push binds the registry that the job's trade names, as `timber push --left` does
+
+### Requirement: A computer that is attached to an account reads no run's registry
+
+Where the accounts folder of flume's configuration holds a `host.toml`,
+whether or not it reads, `timber push <folder>` SHALL NOT read
+`SLUICE_REGISTRY`, whatever the drive, and in a job too. It SHALL bind as
+`timber push --left` does.
+
 #### Scenario: The variable on an attached host
 
 - **WHEN** `SLUICE_REGISTRY` is `localhost:5000/other` on an attached host, the cloud names `registry.timber.dev/acme/shop` for `d1`, and `timber push <folder>` runs for `d1`
 - **THEN** the push binds `registry.timber.dev/acme/shop`, and nothing reaches `localhost:5000`
 
-#### Scenario: A run that gives none
+#### Scenario: A drive that the account does not name
 
-- **WHEN** `SLUICE_REGISTRY` is empty or not set, and `timber push <folder>` runs in a job of the drive `d1`
-- **THEN** the push binds the registry that the job's trade names, as `timber push --left` does
+- **WHEN** the same computer's `host.toml` names `d1` alone, and `timber push <folder>` runs for the drive `local` or `d2`
+- **THEN** the push binds the file's `[store]`, and nothing reaches `localhost:5000`
+
+### Requirement: A run's push takes the run's own login alone
+
+A push that binds the registry of `SLUICE_REGISTRY` SHALL take the login
+that the `config.json` in the folder that `DOCKER_CONFIG` names holds for
+that registry's host. It SHALL run no credential helper, and SHALL read no
+other Docker configuration. Where the variable is not set or is empty, or
+the folder holds no login for the host, the push SHALL be refused, naming
+`DOCKER_CONFIG` and the host, and SHALL send nothing.
+
+#### Scenario: A run with no login
+
+- **WHEN** `SLUICE_REGISTRY` names a registry, the `.docker` folder of the same home holds a login for its host, and `DOCKER_CONFIG` is not set, is empty, or names a folder with no login for the host
+- **THEN** the push is refused naming `DOCKER_CONFIG` and the host, and neither the registry nor a realm is asked
+
+#### Scenario: A helper beside the login
+
+- **WHEN** the run's `config.json` holds a login for the host, and names a credential helper for it too
+- **THEN** the push takes the login that the file holds, and runs no helper
+
+#### Scenario: A helper alone
+
+- **WHEN** the run's `config.json` names a credential helper for the host, and holds no login for it
+- **THEN** the push is refused, and no helper is run
+
+### Requirement: An unreadable host.toml is no lack of an account
+
+Where no `host.toml` that reads names the drive, and one does not read, or
+the accounts folder does not, publish, rebuild, prune and each form of push
+SHALL answer unreadable, naming that file, before anything is built or
+written. A command that binds no store for an account's drive SHALL answer
+the same of its bound store. The drive `local` is no account's, and SHALL
+be bound by the file
+(`absent-refused-and-unreadable-are-three-answers`).
+
+#### Scenario: A broken host.toml
+
+- **WHEN** an account's `host.toml` is no attachment, the file names `[store] layout = "/srv/timber"`, and each form of push, publish, rebuild and prune run for `d1`
+- **THEN** each answers unreadable naming that `host.toml`, and nothing is written into `/srv/timber`
 
 ## MODIFIED Requirements
 

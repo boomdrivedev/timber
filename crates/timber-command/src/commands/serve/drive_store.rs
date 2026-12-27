@@ -60,6 +60,7 @@ use weir_resident::store::{DriveId, OpenError, OpenStore};
 use super::host::Host;
 use super::resident::Resident;
 use super::versions;
+use crate::profiles::drive_store::drive::job::cloud_of;
 use crate::profiles::drive_store::drive::live::{Keeping, LiveDriveStore, Reading};
 use crate::profiles::drive_store::drive::open::{self, Accounts, SyncBy};
 use crate::profiles::drive_store::drive::protocol::{
@@ -123,6 +124,9 @@ pub struct Leading {
     event_wait: Duration,
     indexes: Indexes,
     index_reads: Duration,
+    /// The one origin that a registry statement is given for, or why
+    /// `TIMBER_CLOUD` names none.
+    cloud: Result<Origin, String>,
 }
 
 fn source() -> Source {
@@ -170,7 +174,15 @@ impl Leading {
             event_wait: EVENT_WAIT,
             indexes: Mutex::default(),
             index_reads: INDEX_READS,
+            cloud: cloud_of(None),
         })
+    }
+
+    /// The lead that signs the host in to the cloud at `setting`,
+    /// `TIMBER_CLOUD`'s value, in place of timber's cloud.
+    pub fn at_cloud(mut self, setting: Option<&str>) -> Leading {
+        self.cloud = cloud_of(setting);
+        self
     }
 
     /// The lead with `wait` in place of [`EVENT_WAIT`].
@@ -330,30 +342,38 @@ impl Leading {
 
     /// The statement that signs the host in to the cloud's registry at
     /// `origin`, signed now by weir with the key of the host that the
-    /// `host.toml` naming `drive` attaches; unreadable naming the drive,
-    /// with no key read, where none names it. The answer is a credential,
+    /// `host.toml` naming `drive` attaches. Unreadable, with no key read,
+    /// for any origin but this process's own cloud's, naming that; for a
+    /// drive that none names, naming it; and where a `host.toml` does not
+    /// read, naming the file. The answer is a credential,
     /// for its asker alone: it is kept nowhere and in no log
     /// (a-host-signs-in-to-the-registry-with-its-key-and-a-job-with-githubs-token,
     /// a-hosts-statement-for-each-call-and-the-sockets-upgrade-comes-from-weir-attach).
     fn registry_statement(&self, drive: &DriveId, origin: &str) -> SeamResult<serde_json::Value> {
         let unread =
             |said: String| SeamError::unreadable(&source(), statement_for(origin), Some(said));
-        let Some((accounts, host_toml)) = self
-            .accounts
-            .as_ref()
-            .and_then(|accounts| Some((accounts, accounts.naming(drive)?)))
-        else {
+        let cloud = self.cloud.as_ref().map_err(|words| unread(words.clone()))?;
+        if Origin::of_address(origin).ok().as_ref() != Some(cloud) {
+            return Err(unread(format!(
+                "this serving process signs the host in to {} alone",
+                cloud.as_str()
+            )));
+        }
+        let named = match &self.accounts {
+            Some(accounts) => accounts.named(drive)?.map(|path| (accounts, path)),
+            None => None,
+        };
+        let Some((accounts, host_toml)) = named else {
             return Err(unread(format!(
                 "no account of this computer names the drive {}",
                 drive.as_str()
             )));
         };
-        let origin = Origin::of_address(origin).map_err(|error| unread(error.to_string()))?;
         let statements = accounts.statements();
         let halt = Halt::default();
         let statement = self
             .runtime
-            .block_on(statements.statement(&host_toml, &origin, &halt))
+            .block_on(statements.statement(&host_toml, cloud, &halt))
             .map_err(|error| unread(error.to_string()))?;
         Ok(statement.as_str().into())
     }
@@ -526,9 +546,10 @@ impl Leading {
         self.connection(stream)?.serve(host)
     }
 
-    /// The process id of the asker at the other end of `stream`, as the
-    /// system gives it, 0 where it gives none.
-    fn asker(&self, stream: &UnixStream) -> u32 {
+    /// The user and the process id of the asker at the other end of
+    /// `stream`, as the system gives them: no user where it gives none, and
+    /// 0 for no process id.
+    fn asker(&self, stream: &UnixStream) -> (Option<u32>, u32) {
         let _on = self.runtime.enter();
         let read = || {
             // Every copy of the socket is non-blocking while tokio holds one,
@@ -536,9 +557,13 @@ impl Leading {
             stream.set_nonblocking(true)?;
             tokio::net::UnixStream::from_std(stream.try_clone()?)?.peer_cred()
         };
-        let asker = read().ok().and_then(|asker| asker.pid());
+        let asker = read().ok();
         let _ = stream.set_nonblocking(false);
-        asker.and_then(|pid| pid.try_into().ok()).unwrap_or(0)
+        let pid = asker.as_ref().and_then(|asker| asker.pid());
+        (
+            asker.map(|asker| asker.uid()),
+            pid.and_then(|pid| pid.try_into().ok()).unwrap_or(0),
+        )
     }
 
     /// `asked`, a command's ask or a question, answered as the line to
@@ -612,11 +637,15 @@ impl Connection {
     /// other line is a command's ask. A line that does not read is answered
     /// unreadable with the parser's words, and one without its end is taken
     /// as none. An ask of a store and a question start the process's idle
-    /// time again, and nothing else on the connection does.
+    /// time again, and nothing else on the connection does. An asker of
+    /// another user than the process's own gets no line.
     pub fn serve(self, host: &Host) -> io::Result<()> {
         let leading = &self.leading;
         let resident = &leading.resident;
-        let asker = leading.asker(&self.stream);
+        let (user, asker) = leading.asker(&self.stream);
+        if !answers(user, own_user()) {
+            return Ok(());
+        }
         let mut writer = self.stream.try_clone()?;
         let hello = Hello::of(resident.version(), resident.managed());
         put(&mut writer, &line(&hello)?)?;
@@ -674,6 +703,18 @@ impl Connection {
         }
         answered
     }
+}
+
+/// The user that this process runs as.
+fn own_user() -> u32 {
+    // SAFETY: it takes nothing, reads the process's own user and never fails.
+    unsafe { libc::geteuid() }
+}
+
+/// Whether an asker of the user `asker`, none where the system gives none,
+/// is answered by a process of the user `own`.
+fn answers(asker: Option<u32>, own: u32) -> bool {
+    asker == Some(own)
 }
 
 /// The answer to a line that does not read.
@@ -1128,6 +1169,91 @@ pub(super) mod tests {
         }
     }
 
+    /// Each file in `folder` and in the folders within it.
+    fn files_under(folder: &Path) -> Vec<PathBuf> {
+        let mut files = Vec::new();
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            match path.is_dir() {
+                true => files.extend(files_under(&path)),
+                false if path.is_file() => files.push(path),
+                false => {}
+            }
+        }
+        files
+    }
+
+    /// The lead of the stores in `state`, whose account attaches the drive
+    /// `d1` with the key that it answers.
+    fn holding_a_key(state: &Path) -> (Leading, Arc<OneKey>) {
+        let key = HostKey::make().unwrap();
+        let accounts = attaching(state, &key.id());
+        let keys = Arc::new(OneKey {
+            key,
+            reads: AtomicUsize::new(0),
+        });
+        let accounts = Accounts::with_keys(&accounts, keys.clone());
+        (Leading::new(state, Some(accounts)).unwrap(), keys)
+    }
+
+    #[test]
+    fn a_registry_statement_for_another_origin_is_unreadable_and_reads_no_key() {
+        let state = TempDir::new().unwrap();
+        let (leading, keys) = holding_a_key(state.path());
+        let leading = Arc::new(leading);
+        for origin in [
+            "https://tokens.example",
+            "http://app.timber.dev",
+            "https://app.timber.dev:8443",
+            "https://app.timber.dev.tokens.example",
+            "no origin",
+        ] {
+            let ask_for = Ask::RegistryStatement {
+                origin: origin.into(),
+            };
+            match ask(&mut connected(&leading), &asked("d1", ask_for)).answer {
+                Err(SeamError::Unreadable(not)) => {
+                    assert_eq!(not.what, statement_for(origin));
+                }
+                Err(other) => panic!("{origin} answered {other:?}"),
+                Ok(_) => panic!("{origin} was given a statement"),
+            }
+        }
+        assert_eq!(keys.reads.load(Ordering::SeqCst), 0, "the key was read");
+    }
+
+    #[test]
+    fn a_registry_statement_under_an_unreadable_host_toml_names_the_file() {
+        let state = TempDir::new().unwrap();
+        let leading = Arc::new(attached(state.path()));
+        let path = state.path().join("accounts/acc-a").join(HOST_TOML);
+        std::fs::write(&path, "drives = 5").unwrap();
+        let ask_for = Ask::RegistryStatement {
+            origin: "https://app.timber.dev".into(),
+        };
+        match ask(&mut connected(&leading), &asked("d1", ask_for)).answer {
+            Err(SeamError::Unreadable(not)) => {
+                let said = format!("{} {}", not.what, not.said.unwrap_or_default());
+                assert!(said.contains(&path.display().to_string()), "{said}");
+            }
+            other => panic!("an unreadable host.toml answered {other:?}"),
+        }
+    }
+
+    // Requirement: The process answers its own user alone
+
+    #[test]
+    fn an_asker_of_another_user_or_of_none_known_is_not_answered() {
+        let own = own_user();
+        assert!(answers(Some(own), own));
+        for other in [Some(own + 1), None] {
+            assert!(!answers(other, own), "{other:?}");
+        }
+        if own != 0 {
+            assert!(!answers(Some(0), own));
+        }
+    }
+
     #[test]
     fn led_gives_a_registry_statement_for_the_origin_asked_while_the_store_is_held() {
         const CLOUD: &str = "https://app.timber.dev";
@@ -1174,12 +1300,9 @@ pub(super) mod tests {
                 ))
                 .unwrap();
             assert!(text == formed.as_str(), "the host's key did not sign it");
-            for entry in std::fs::read_dir(state.path()).unwrap() {
-                let path = entry.unwrap().path();
-                if path.is_file() {
-                    let kept = String::from_utf8_lossy(&std::fs::read(path).unwrap()).into_owned();
-                    assert!(!kept.contains(text), "a file of the state holds it");
-                }
+            for path in files_under(state.path()) {
+                let kept = String::from_utf8_lossy(&std::fs::read(&path).unwrap()).into_owned();
+                assert!(!kept.contains(text), "{} holds it", path.display());
             }
         }
         drop(held);

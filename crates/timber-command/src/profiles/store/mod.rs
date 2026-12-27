@@ -31,6 +31,7 @@ use registry::{Hosted, Registry};
 #[derive(Clone, Debug, Default)]
 pub struct SignIn {
     hosted: Option<Hosted>,
+    run: Option<PathBuf>,
 }
 
 impl SignIn {
@@ -39,7 +40,23 @@ impl SignIn {
     pub fn hosted(hosted: Hosted) -> SignIn {
         SignIn {
             hosted: Some(hosted),
+            run: None,
         }
+    }
+
+    /// The sign-in of a run's push, at every registry with the login that
+    /// the Docker configuration in `folder` itself holds for its host, and
+    /// with no other (a-run-ends-with-the-push-of-its-cache-entries).
+    pub fn of_a_run(folder: PathBuf) -> SignIn {
+        SignIn {
+            hosted: None,
+            run: Some(folder),
+        }
+    }
+
+    /// The folder of the Docker configuration that a run gives its push.
+    pub fn run(&self) -> Option<&Path> {
+        self.run.as_deref()
     }
 
     /// The job's or the host's sign-in at `host`, where it is the hosted registry's

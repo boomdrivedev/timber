@@ -11,6 +11,7 @@
 //! It then asks the next process for each drive whose event waited, so that
 //! the next one leads its store.
 
+use std::fmt;
 use std::io::{self, BufRead as _, BufReader, Read as _, Write as _};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -47,8 +48,9 @@ pub fn cannot_end() -> String {
     )
 }
 
-/// What became of a line written to the process.
-#[derive(Debug)]
+/// What became of a line written to the process. Its debug text holds
+/// nothing of the line that came back, which can be a credential
+/// (no-tool-repeats-a-secret-or-a-private-name).
 pub enum Put {
     /// The process answered it.
     Answered(Answer),
@@ -61,6 +63,20 @@ pub enum Put {
     /// A line came that is no answer: why, and the line, which may hold a
     /// part of the answer.
     Unread { why: String, line: String },
+}
+
+impl fmt::Debug for Put {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Put::Answered(answer) => f.debug_tuple("Answered").field(answer).finish(),
+            Put::NotTaken => f.write_str("NotTaken"),
+            Put::Lost(said) => f.debug_tuple("Lost").field(said).finish(),
+            Put::Unread { why, .. } => f
+                .debug_struct("Unread")
+                .field("why", why)
+                .finish_non_exhaustive(),
+        }
+    }
 }
 
 /// A connection to a serving process, past its `hello`.
@@ -707,6 +723,23 @@ mod table {
         let process = process(&command, PROTOCOL, "0.50.0");
         assert_eq!(command.asks(), "0.50.0");
         assert_asked_nothing(&process, &command);
+    }
+
+    #[test]
+    fn what_an_answer_holds_is_never_in_its_debug_text() {
+        const STATEMENT: &str = "host.a-key.1796000000.a-signature";
+        let answered = Put::Answered(Answer {
+            answer: Ok(STATEMENT.into()),
+        });
+        let unread = Put::Unread {
+            why: "it was cut off".into(),
+            line: STATEMENT.into(),
+        };
+        for put in [answered, unread] {
+            let told = format!("{put:?}");
+            assert!(!told.contains("a-signature"), "{told}");
+            assert!(!told.contains("a-key"), "{told}");
+        }
     }
 
     #[test]

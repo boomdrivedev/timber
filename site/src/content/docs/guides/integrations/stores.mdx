@@ -275,7 +275,9 @@ with the host's key for the cloud's origin and good for 300 seconds, and
 the command sends it only to the cloud's token service. No Docker
 configuration is read for that host, and the key never leaves the serving
 process. Where the key cannot be read, the command is unreadable in those
-words and sends nothing.
+words and sends nothing. Where a `host.toml` cannot be read, and no other
+names the drive, the command is unreadable naming that file, and nothing is
+pushed.
 
 A host's push writes to the cloud's own registry alone. Where the account
 names another one, each form of push is refused naming it, before it is
@@ -285,11 +287,14 @@ bind it, with the host's own login of that registry.
 A pool's run gives its push the registry. `timber push <folder>` reads its
 address, `<host>/<root>`, in `SLUICE_REGISTRY`, and its credential in the
 Docker configuration in the folder that `DOCKER_CONFIG` names, by the
-registry's host. One `identitytoken` there serves each repository that the
+registry's host. It takes the login that the folder's `config.json` holds,
+and runs no credential helper; with none there it is refused, and sends
+nothing. One `identitytoken` there serves each repository that the
 push writes. The push then makes no trade, asks for no identity token and
 reads no `[store]`. An address of another form is unreadable, naming the
 variable and the address. Where the variable is empty or not set, the push
-binds as `push --left` does. An attached host reads no such variable.
+binds as `push --left` does. A computer that is attached to an account
+reads neither variable, whatever the drive.
 
 A job's other tools, docker among them, sign in to the cloud's registry
 through `docker-credential-timber`, the credential helper that ships

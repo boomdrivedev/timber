@@ -107,6 +107,7 @@ pub(crate) mod served;
 pub(crate) mod stub;
 
 use std::cell::{OnceCell, RefCell};
+use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
@@ -413,7 +414,16 @@ impl Registry {
     /// (docker-credential-timber-signs-in-to-the-clouds-registry).
     pub fn signing_in(mut self, sign_in: &SignIn) -> Registry {
         self.client.signing_in(sign_in.at(&self.host).cloned());
+        self.client
+            .taking_a_runs_login(sign_in.run().map(Path::to_path_buf));
         self
+    }
+
+    /// That the Docker configuration in `folder`, `DOCKER_CONFIG`'s, itself
+    /// holds a login for this registry's host; refused or unreadable naming
+    /// both where it does not, with nothing sent.
+    pub fn held_by_a_run(&self, folder: &Path) -> SeamResult<()> {
+        self.client.login_of_a_run(folder).map(drop)
     }
 
     /// The registry with each request to it, and each run of a credential

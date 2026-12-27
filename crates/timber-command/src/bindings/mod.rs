@@ -151,9 +151,11 @@
 //! (a-host-signs-in-to-the-registry-with-its-key-and-a-job-with-githubs-token).
 //! A push on an attached host to any other registry is refused in binding,
 //! naming it. `push <folder>` alone reads [`SLUICE_REGISTRY`], where a pool's
-//! run gives it the registry: off an attached host it binds that registry
-//! with no trade, its credential the Docker configuration's that the run
-//! gives, whatever the drive (a-run-ends-with-the-push-of-its-cache-entries).
+//! run gives it the registry, together with [`DOCKER_CONFIG`], whose folder
+//! holds the run's one login: it binds that registry with no trade, whatever
+//! the drive, and is refused where the folder holds no login for it. A
+//! computer that is attached to an account reads neither
+//! (a-run-ends-with-the-push-of-its-cache-entries).
 //! For an account's drive, promote, follow, apply, verify and
 //! status bind no store, an empty one named `unbound` that takes no
 //! write, and read each version in the store its record names; a drive of
@@ -224,7 +226,7 @@
 //! a-reconciler-verifies-before-every-apply).
 
 use std::collections::BTreeMap;
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -266,6 +268,10 @@ pub const FILE: &str = "timber/config.toml";
 /// of the registry, `<host>/<root>`, beside the Docker configuration that
 /// holds its credential.
 pub const SLUICE_REGISTRY: &str = "SLUICE_REGISTRY";
+
+/// The setting that names the folder of a Docker configuration, in which a
+/// pool's run gives its push of a folder the one login it takes.
+pub const DOCKER_CONFIG: &str = "DOCKER_CONFIG";
 
 /// The bindings file's path: under `xdg_config_home` where it is set and
 /// not empty, else under `home`'s `.config`; `None` where neither is set.
@@ -738,7 +744,9 @@ pub enum For {
     Left,
     /// `push <folder>`, at the end of a run, bound as `push --left` is, but
     /// that it writes the registry a pool's run gives it in
-    /// [`SLUICE_REGISTRY`] (a-run-ends-with-the-push-of-its-cache-entries).
+    /// [`SLUICE_REGISTRY`], with the login in the folder that
+    /// [`DOCKER_CONFIG`] names
+    /// (a-run-ends-with-the-push-of-its-cache-entries).
     Folder,
     Rebuild,
     Promote,
@@ -1263,7 +1271,7 @@ pub fn bind(
 /// (the-first-asker-starts-the-hosts-serving-process). Beside them, two of
 /// the process's settings that say which registry a binding writes and at
 /// which cloud it signs in: `TIMBER_CLOUD`'s value, for an attached host, and
-/// [`SLUICE_REGISTRY`]'s, for a push of a folder.
+/// [`SLUICE_REGISTRY`]'s with [`DOCKER_CONFIG`]'s, for a push of a folder.
 #[derive(Clone)]
 pub struct DriveStorePlace {
     pub state: PathBuf,
@@ -1271,7 +1279,17 @@ pub struct DriveStorePlace {
     pub job: Option<JobSync>,
     pub start: Starter,
     pub cloud: Option<String>,
-    pub run_registry: Option<String>,
+    pub run_registry: Option<RunRegistry>,
+}
+
+/// What a pool's run gives its push of a folder
+/// (a-run-ends-with-the-push-of-its-cache-entries): the registry's address,
+/// [`SLUICE_REGISTRY`]'s value, and the folder of the Docker configuration
+/// that holds the run's one login, `DOCKER_CONFIG`'s, where it is set.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunRegistry {
+    pub address: String,
+    pub docker_config: Option<OsString>,
 }
 
 impl DriveStorePlace {
@@ -1302,7 +1320,12 @@ impl DriveStorePlace {
             job,
             state,
             cloud: std::env::var(cloud::TIMBER_CLOUD).ok(),
-            run_registry: std::env::var(SLUICE_REGISTRY).ok(),
+            run_registry: std::env::var(SLUICE_REGISTRY)
+                .ok()
+                .map(|address| RunRegistry {
+                    address,
+                    docker_config: std::env::var_os(DOCKER_CONFIG),
+                }),
         })
     }
 }
@@ -1385,26 +1408,42 @@ pub fn bind_in(
     // sync, the policy command and every command for a drive of no account
     // bind the file's `[store]`, or the given layout.
     let in_job = place.job.is_some() && !crate::profiles::drive_store::drive::open::is_local(drive);
+    // A `host.toml` that does not read may name the drive, so a command that
+    // writes a registry binds none, and a reader's bound store answers why.
     let attached_by = match (&place.job, &place.accounts) {
-        (None, Some(folder)) => Accounts::at(folder, &place.state).naming(drive),
-        _ => None,
+        (None, Some(folder)) => Accounts::at(folder, &place.state).named(drive),
+        _ => Ok(None),
     };
-    let of_account = in_job || attached_by.is_some();
+    let (attached, unread) = match attached_by {
+        Ok(named) => (named.is_some(), None),
+        Err(not) if command.writes_registry() => return Err(not),
+        Err(not) => (false, command.reads_records().then_some(not)),
+    };
+    let of_account = in_job || attached;
     // A pool's run gives its push of a folder the registry, beside the
     // credential in the run's Docker configuration, so the push makes no
-    // trade; an attached host's push reads no such setting, and keeps its
-    // own sign-in.
-    let given_by_run = match (command, &attached_by, &place.run_registry) {
-        (For::Folder, None, Some(address)) if !address.is_empty() => {
-            Some(run_registry(file, address)?)
+    // trade. A computer that is attached to an account reads no such
+    // setting, whatever the drive and in a job too.
+    let computer = place.accounts.clone().or_else(|| accounts_beside(file));
+    let given_by_run = match (command, &place.run_registry) {
+        (For::Folder, Some(run))
+            if !run.address.is_empty()
+                && !computer.is_some_and(|accounts| {
+                    Accounts::at(&accounts, &place.state).attach_this_computer()
+                }) =>
+        {
+            Some(run_registry(file, run)?)
         }
         _ => None,
     };
     let signed_in = of_account && given_by_run.is_none() && command.writes_registry();
+    let (given_by_run, run_login) = given_by_run.unzip();
     let from_file = if signed_in {
         None
     } else if let Some(registry) = given_by_run {
         Some(Ok(registry))
+    } else if let Some(not) = unread {
+        Some(Err(not))
     } else if of_account && command.reads_records() {
         Some(Err(SeamError::absent(
             &Source::new(Seam::Store, "unbound"),
@@ -1484,9 +1523,10 @@ pub fn bind_in(
             // A job's reader whose store was reached signs in where its
             // trade said; any other binding reads the Docker configuration.
             let traded = client.registry().filter(|_| in_job);
-            let sign_in = match traded {
-                Some(registry) => sign_in_at(&registry, place, &client)?,
-                None => SignIn::default(),
+            let sign_in = match (run_login, traded) {
+                (Some(login), _) => login,
+                (None, Some(registry)) => sign_in_at(&registry, place, &client)?,
+                (None, None) => SignIn::default(),
             };
             (bound, sign_in)
         }
@@ -1875,13 +1915,16 @@ fn sign_in_at(
     Ok(SignIn::hosted(Hosted::new(host, origin, asks)))
 }
 
-/// The registry that a pool's run gives its push of a folder, `address`, the
-/// value of [`SLUICE_REGISTRY`], as `[store] registry` binds one; unreadable
-/// naming the variable and its value where it is no registry's host and
-/// root. Its credential is the Docker configuration's, for the registry's
-/// host.
-fn run_registry(file: &Path, address: &str) -> SeamResult<Table> {
-    Registry::new(address).map_err(|not| {
+/// The registry that a pool's run gives its push of a folder, at the value
+/// of [`SLUICE_REGISTRY`], as `[store] registry` binds one, and the sign-in
+/// with the run's one login; unreadable naming the variable and its value
+/// where it is no registry's host and root. Refused naming
+/// [`DOCKER_CONFIG`] and the registry's host, with nothing sent, where that
+/// setting names no folder whose configuration itself holds a login for the
+/// host: a run's push takes no other login of the computer it runs on.
+fn run_registry(file: &Path, run: &RunRegistry) -> SeamResult<(Table, SignIn)> {
+    let address = run.address.as_str();
+    let registry = Registry::new(address).map_err(|not| {
         SeamError::unreadable(
             &Source::new(Seam::Host, "run"),
             format!("{SLUICE_REGISTRY}, the registry that the run gives its push, {address}"),
@@ -1893,7 +1936,10 @@ fn run_registry(file: &Path, address: &str) -> SeamResult<Table> {
             }),
         )
     })?;
-    Ok(Table::given(file, "store", "registry", address.into()))
+    let folder = PathBuf::from(run.docker_config.clone().unwrap_or_default());
+    registry.held_by_a_run(&folder)?;
+    let table = Table::given(file, "store", "registry", address.into());
+    Ok((table, SignIn::of_a_run(folder)))
 }
 
 /// The remote of the landing the host binds in the repository at

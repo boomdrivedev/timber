@@ -1706,14 +1706,18 @@ two settings:
 
 - `SLUICE_REGISTRY` is the registry's address, `<host>/<root>`, such as
   `123456789012.dkr.ecr.us-east-1.amazonaws.com/timber`.
-- `DOCKER_CONFIG` names the folder of a Docker configuration that holds
-  the credential for the registry's host. One login there serves each
-  repository that the push writes.
+- `DOCKER_CONFIG` names the folder of a Docker configuration whose
+  `config.json` holds the login for the registry's host. One login there
+  serves each repository that the push writes. The push takes that login
+  alone and runs no credential helper. Where the setting names no such
+  folder, the push is refused, naming `DOCKER_CONFIG` and the host, and
+  sends nothing.
 
 With them the push asks for no identity token and reads no `[store]`. An
 address of another form is refused before anything is written, naming
 `SLUICE_REGISTRY` and the address. A run that gives no address leaves the
-push to the registry that the job's sign-in names for the drive.
+push to the registry that the job's sign-in names for the drive. A
+computer that is attached to an account reads neither setting.
 
 ### The cache key's scope
 

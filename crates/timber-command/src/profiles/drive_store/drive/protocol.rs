@@ -5,6 +5,8 @@
 //! each (residents-speak-json-lines-over-a-unix-socket,
 //! timbers-serving-process-leads-its-stores-and-a-command-opens-one-alone-where-none-answers).
 
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use timber_seams::{
@@ -221,10 +223,21 @@ pub enum About {
 }
 
 /// One line the serving process answers: what the operation answered, in
-/// its machine-readable form, or why not.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// its machine-readable form, or why not. What it answered can be a
+/// credential, so its debug text holds none of it
+/// (no-tool-repeats-a-secret-or-a-private-name).
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Answer {
     pub answer: SeamResult<Value>,
+}
+
+impl fmt::Debug for Answer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.answer {
+            Ok(_) => f.write_str("Answer(not shown)"),
+            Err(not) => f.debug_tuple("Answer").field(not).finish(),
+        }
+    }
 }
 
 /// What an ask for a registry statement could not read, for `origin`.
