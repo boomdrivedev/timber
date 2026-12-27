@@ -83,6 +83,9 @@ mod fixtures {
 }
 
 #[cfg(test)]
+mod computer;
+
+#[cfg(test)]
 mod followed;
 
 #[cfg(test)]

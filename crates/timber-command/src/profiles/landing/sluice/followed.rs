@@ -141,7 +141,7 @@ fn verdict_of(task: &str) -> RequiredClaim {
     }
 }
 
-fn beta() -> ChannelId {
+pub(super) fn beta() -> ChannelId {
     ChannelId::new(None, ChannelName::new("beta"))
 }
 
@@ -203,7 +203,7 @@ fn seams(world: &FakeWorld) -> Seams {
 }
 
 /// The world's head published over `seams`: the one version.
-fn published(world: &FakeWorld, seams: &Seams) -> Published {
+pub(super) fn published(world: &FakeWorld, seams: &Seams) -> Published {
     let mut answered = publish(seams, &world.history(), &world.ask(&world.head))
         .expect("the publish")
         .components;
@@ -213,7 +213,7 @@ fn published(world: &FakeWorld, seams: &Seams) -> Published {
 
 /// `beta`'s answer to the policy's move on `version` of `component`, or
 /// of the one component.
-fn followed(
+pub(super) fn followed(
     world: &FakeWorld,
     seams: &Seams,
     version: &str,
