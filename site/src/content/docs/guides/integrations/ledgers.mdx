@@ -152,8 +152,12 @@ own words, and unreadable where it was never read so (60, 61).
 The host's one serving process leads timber's store of each drive a
 command asks of it, on `drive-store.sock` in the state folder, and syncs it.
 A command asks the serving process where one answers. Where none does,
-it opens the store alone, with no backend, for its own length, and waits
-up to 30 seconds while another command holds it. A command that writes
+it opens the store alone, with no backend, and waits up to 30 seconds
+while another command holds it. Outside a job, a publish, a follow and a
+promote hold the store for each act on it alone, so it is free while they
+build, sign or call the registry, and a second command is answered at
+once. Every other command holds it for its own length, but that an apply
+lets it go while its target applies. A command that writes
 to a drive an account names starts the serving process, as the first
 asker does; a read starts none. The socket also answers
 [another tool's question about a drive's versions](/guides/integrations/surfaces/#for-another-tool-on-the-host).
@@ -182,6 +186,11 @@ commits one `Promoted` event.
 Two hosts that sync one drive can each append after one head between a
 pull and a push; every reader then refuses the chain as a fork, naming
 both, and never chooses between them.
+
+A refusal's words in a synced store hold `<path>` for a path of the
+computer, and `<secret>` for a secret. The command prints them whole, and
+a store that never syncs holds them as they were said, but where they hold
+a secret.
 
 ## The events
 
