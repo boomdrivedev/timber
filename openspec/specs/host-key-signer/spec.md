@@ -95,10 +95,10 @@ absent and never refused (58, 59, core.19).
 ### Requirement: verify tells a claim by the public key the policy lists
 
 verify SHALL answer the first signer given, in order, whose verifier is
-an SSH public key that made a valid signature, in the signing name of
-what it is asked as, over exactly the envelope's payload and payload type
-(80, C.8). It SHALL read no key file and reach nothing. The name the
-envelope gives its signer SHALL decide nothing (core.7).
+an SSH public key that made a valid signature in timber's namespace
+over exactly the envelope's payload and payload type (80, C.8). It SHALL
+read no key file and reach nothing. The name the envelope gives its
+signer SHALL decide nothing (core.7).
 
 #### Scenario: Verified with no key file on the machine
 
@@ -311,64 +311,3 @@ other listing. It SHALL read no file and reach nothing to answer
 
 - **WHEN** reads is asked of the listings `hello` and `arn:aws:kms:us-east-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab`
 - **THEN** it answers that the profile reads neither
-
-### Requirement: Each signature is told in the one signing name of what it is asked as
-
-verify SHALL tell a merge queue's result in the merge queue's signing
-name, `sluice-run`, alone, and every claim of timber's in timber's,
-`timber-claim`, alone. It SHALL try no signature in a second name. A
-signature in the other name SHALL be refused as made by none of the
-signers checked, its words naming the name it was made in and the one asked.
-
-#### Scenario: A result signed by sluice
-
-- **WHEN** a record that a computer signed as sluice signs one is verified as a result, against a signer listing its key
-- **THEN** verify names that signer
-
-#### Scenario: A result signed in timber's name
-
-- **WHEN** the same statement is signed by the same key in `timber-claim` and verified as a result
-- **THEN** verify is refused, its words naming `timber-claim` and `sluice-run`
-
-#### Scenario: A move signed in the merge queue's name
-
-- **WHEN** a promotion is signed by a listed key in `sluice-run` and verified as a claim of timber's
-- **THEN** verify is refused, its words naming both names
-
-#### Scenario: sluice's own example
-
-- **WHEN** the signed run that sluice publishes as its example is verified as a result, against its example key
-- **THEN** verify names that key's signer
-
-### Requirement: sign signs in timber's name alone
-
-sign SHALL sign every claim in `timber-claim`, a verdict among them, so
-nothing that timber signs verifies as a merge queue's result.
-
-#### Scenario: A verdict that timber signed
-
-- **WHEN** the profile signs a claim of the kind verdict and the envelope is verified as a result against its own key
-- **THEN** verify is refused
-
-### Requirement: The profile gives the listing that would name a key
-
-Asked for the listing that would name an envelope's maker, the profile
-SHALL answer the public key of the envelope's first SSH signature that is
-good over its payload in the signing name asked, as a policy's `ssh` line
-lists it. It SHALL answer none where no signature is good, and SHALL read
-no file.
-
-#### Scenario: A result by a key no policy lists
-
-- **WHEN** the listing is asked of a result that a computer signed
-- **THEN** it is `ssh-ed25519` and the key's body, and a signer of that listing is told as the result's maker
-
-#### Scenario: A changed result
-
-- **WHEN** the result's payload is changed after it was signed
-- **THEN** the answer is none
-
-#### Scenario: The other name
-
-- **WHEN** the listing is asked, as a result's, of an envelope signed in `timber-claim`
-- **THEN** the answer is none
