@@ -190,6 +190,15 @@ the repository's own refs. An empty file is no file.
   is the host's Docker configuration and the credential helper it names
   for the registry, ECR's `ecr-login` among them, reached when the
   registry asks for one and kept nowhere (64).
+  timber sends it to the registry's own host alone, over `https`, and to
+  the realm that this host names for its token, such as
+  `https://auth.docker.io/token`. An upload that the registry opens at
+  another host is sent the bytes and no login. timber refuses a realm or
+  an upload address that is not `https`, or that is this computer's own,
+  and names it: set the registry, or the proxy in front of it, to name
+  its public `https` address. A registry on this computer, such as
+  `localhost:5000`, is reached over `http`, and names an `http` address
+  on this computer alone.
 - `[store]`, and the given layout in its place, bind a drive of no
   account: the drive `local`, and, outside a GitHub Actions job, a
   drive that no account's `host.toml` names. In a GitHub Actions job,

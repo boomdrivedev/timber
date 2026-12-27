@@ -74,6 +74,8 @@
 //!
 //! The store never makes a repository. A loopback host is spoken to over
 //! plain HTTP, as Docker speaks to one, and every other over HTTPS. A
+//! login goes to the registry's own host and to a realm that this host
+//! names, and an upload to another host is sent the bytes alone. A
 //! digest or name the registry does not hold is absent; a registry that
 //! refuses is refused in its own words; one that cannot be reached, or
 //! answers what cannot be read, or fails with a 5xx, is unreadable in the
@@ -81,6 +83,7 @@
 //! (absent-refused-and-unreadable-are-three-answers).
 
 mod client;
+mod login;
 mod tag;
 
 #[cfg(test)]
@@ -304,8 +307,8 @@ impl Registry {
         if root.split('/').any(str::is_empty) {
             return Err(refused("its root holds an empty part"));
         }
-        let scheme = if loopback(host) { "http" } else { "https" };
-        let origin = format!("{scheme}://{host}");
+        let client = Client::new(host, &source);
+        let origin = client.origin().to_string();
         Ok(Registry {
             repository: repository.to_string(),
             host: host.to_string(),
@@ -316,7 +319,7 @@ impl Registry {
             )),
             base: format!("{origin}/v2/{root}/"),
             origin,
-            client: Client::new(host, &source),
+            client,
             source,
             hook: None,
             bound: BOUND,
