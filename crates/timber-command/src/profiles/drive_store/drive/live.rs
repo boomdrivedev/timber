@@ -51,6 +51,7 @@ use timber_seams::{
 };
 use weir_resident::health::SyncHealth;
 use weir_resident::store::{DriveId, OpenStore};
+use weir_words::Known;
 
 use super::events::{v1, v3, Event};
 use super::open::store_id;
@@ -296,12 +297,12 @@ impl<'a> LiveDriveStore<'a> {
 
     /// The rows the store's tables answer `sql` with, in order.
     fn rows(&self, sql: &str, what: &str) -> SeamResult<Vec<Map<String, Value>>> {
-        let leader = self.store.leader().ok_or_else(|| {
+        let tables = self.store.tables().ok_or_else(|| {
             self.unreadable(what, format!("the store {} is shut", self.store.id()))
         })?;
-        leader
-            .query(sql)
-            .map_err(|error| self.unreadable(what, error.to_string()))
+        tables
+            .rows(sql, &[])
+            .map_err(|error| self.unreadable(what, error))
     }
 
     /// The rows of `table` that `filter` keeps, of each root oldest first,
@@ -622,9 +623,9 @@ impl<'a> LiveDriveStore<'a> {
                 index: refused.index.as_ref().map(ToString::to_string),
                 source: v3::Source {
                     seam: source_seam(refused.source.seam),
-                    profile: refused.source.profile.clone(),
+                    profile: recorded_words(&refused.source.profile),
                 },
-                words: refused.words.clone(),
+                words: recorded_words(&refused.words),
                 at: utc(refused.at),
             }),
         };
@@ -850,6 +851,14 @@ impl<'a> LiveDriveStore<'a> {
     pub fn sync(&self) -> SeamResult<StoreSync> {
         Ok(sync_of(&self.store.health()))
     }
+}
+
+/// A refusal's text as its event holds it in every store: with weir's
+/// stand-in for each path of the computer and each secret, since a drive
+/// that is local today sends its whole history once it joins a cloud
+/// (no-tool-repeats-a-secret-or-a-private-name).
+fn recorded_words(text: &str) -> String {
+    weir_words::clean(text, &Known::default()).words
 }
 
 /// Writes `at` as the moment of the last read from the source to `path`,
@@ -1377,9 +1386,9 @@ mod tests {
 
     fn rows(store: &OpenStore) -> Vec<Map<String, Value>> {
         store
-            .leader()
+            .tables()
             .expect("the store is open")
-            .query("select * from policies order by seq")
+            .rows("select * from policies order by seq", &[])
             .unwrap()
     }
 
@@ -1428,9 +1437,9 @@ mod tests {
             assert_eq!(held.read, Read::Source);
             assert!(matches!(site.signed_policies(), Err(SeamError::Absent(_))));
             let written = store
-                .leader()
+                .tables()
                 .expect("the store is open")
-                .query("select * from signed_policies order by seq")
+                .rows("select * from signed_policies order by seq", &[])
                 .unwrap();
             assert_eq!(written.len(), 2, "{written:?}");
             assert_eq!(written[0]["repository"], "acme/app");
@@ -1443,7 +1452,8 @@ mod tests {
     }
 
     /// A refusal of the act `policy` is written as the event's act and
-    /// read back as it was recorded.
+    /// read back as it was recorded, but for a path in its source and its
+    /// words, which a store with no sync too holds as a stand-in.
     #[test]
     fn a_refusal_of_the_act_policy_reads_back() {
         kit::run(Setup::default(), |kit| async move {
@@ -1460,15 +1470,20 @@ mod tests {
                 channel: None,
                 installation: None,
                 index: None,
-                source: Source::new(Seam::Policy, "bound"),
-                words: "alice's signed policy counts for no channel".into(),
+                source: Source::new(Seam::Policy, "file /Users/alice/app/timber.toml"),
+                words: "alice's signed policy in /Users/alice/app counts for no channel".into(),
                 at: 1_793_000_000,
             };
             drive_store
                 .record(&Record::Refusal(refused.clone()))
                 .await
                 .unwrap();
-            assert_eq!(drive_store.refusals(), Ok(vec![refused]));
+            let held = ActRefused {
+                source: Source::new(Seam::Policy, "file <path>"),
+                words: "alice's signed policy in <path> counts for no channel".into(),
+                ..refused
+            };
+            assert_eq!(drive_store.refusals(), Ok(vec![held]));
         });
     }
 
@@ -1629,9 +1644,9 @@ mod tests {
             assert_eq!(drive_store.channels(), Ok(vec![beta]));
 
             let written = store
-                .leader()
+                .tables()
                 .expect("the store is open")
-                .query("select * from promotions order by seq")
+                .rows("select * from promotions order by seq", &[])
                 .unwrap();
             assert_eq!(written.len(), made.len(), "{written:?}");
             for (n, (row, envelope)) in written.iter().zip(&made).enumerate() {
@@ -1701,9 +1716,9 @@ mod tests {
                 .await
                 .unwrap();
             let written = store
-                .leader()
+                .tables()
                 .expect("the store is open")
-                .query("select * from refusals order by seq")
+                .rows("select * from refusals order by seq", &[])
                 .unwrap();
             assert_eq!(written.len(), 1, "{written:?}");
             let source: Value = match &written[0]["source"] {
@@ -1997,7 +2012,7 @@ mod tests {
             })
             .collect();
             let event = declared(v3::Repository("acme/app".into()), &made).unwrap();
-            Event::read("v3.Declared", serde_json::to_value(&event).unwrap())
+            Event::write("v3.Declared", serde_json::to_value(&event).unwrap())
                 .expect("version 3 refused a claim kind");
             recorded(&kit, &store, std::slice::from_ref(&made)).await;
             assert_eq!(held(&kit, &store), Ok(vec![made]));

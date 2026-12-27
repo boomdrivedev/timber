@@ -384,9 +384,9 @@ impl Publisher {
     }
 
     /// What an apply of `edge` answers, the last move its channel's head,
-    /// and whether the target was asked anything but the credentials its
-    /// settings name, by which the reading of the policy judges those
-    /// settings.
+    /// and whether the target was asked anything but the settings it is
+    /// to be handed and the credentials they name, by which the reading of
+    /// the policy judges those settings.
     fn applied(&self) -> (SeamResult<()>, bool) {
         self.world.fakes.signer.hold(&SignerId::new(HOST));
         let applied = apply(
@@ -401,10 +401,12 @@ impl Publisher {
             },
         );
         let target = &self.world.fakes.targets[&TargetProfile::new("fake")];
-        let asked = target
-            .calls()
-            .iter()
-            .any(|c| !matches!(c.op, TargetOp::Credentials | TargetOp::RunGivesCredentials));
+        let asked = target.calls().iter().any(|c| {
+            !matches!(
+                c.op,
+                TargetOp::SettingsHanded | TargetOp::Credentials | TargetOp::RunGivesCredentials
+            )
+        });
         (applied.map(|_| ()), asked)
     }
 }

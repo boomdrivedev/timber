@@ -290,15 +290,19 @@ fn applied(world: &FakeWorld) -> SeamResult<Applied> {
 }
 
 /// What the fake target was asked of what it runs, or to apply, in order:
-/// every operation but the credentials its settings name, by which the
-/// reading of the policy judges those settings, whether what runs an
-/// installation gives them, and which settings name outputs.
+/// every operation but the settings it is to be handed and the credentials
+/// they name, by which the reading of the policy judges those settings,
+/// whether what runs an installation gives them, and which settings name
+/// outputs.
 pub(super) fn asked(target: &FakeTarget) -> Vec<Call<TargetOp>> {
     let mut calls = target.calls();
     calls.retain(|c| {
         !matches!(
             c.op,
-            TargetOp::Credentials | TargetOp::RunGivesCredentials | TargetOp::Outputs
+            TargetOp::SettingsHanded
+                | TargetOp::Credentials
+                | TargetOp::RunGivesCredentials
+                | TargetOp::Outputs
         )
     });
     calls

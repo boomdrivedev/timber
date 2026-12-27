@@ -21,7 +21,7 @@ pub const SLUICE_FILE: &str = sluice_core::policy::POLICY_PATH;
 /// The revision of sluice whose reader this is, as Cargo.lock names it. A
 /// refusal names it, since a newer sluice may know a key that this one
 /// refuses.
-pub const SLUICE_REVISION: &str = "9804b334d12d52f03af71b92ecd9860b799c2f42";
+pub const SLUICE_REVISION: &str = "76b5facd39538a5cb0f873d172210d3ea64b36f6";
 
 /// The branch whose gate each output's task stands in.
 const MAIN: &str = "main";
@@ -226,6 +226,17 @@ required = ["#check-static", "web:dist"]
                 command: None,
             }
         );
+        // The names of before, `required` and `[place]`, read as the names now.
+        for (table, key) in [
+            ("place", "required"),
+            ("place", "require"),
+            ("runs_on", "required"),
+            ("runs_on", "require"),
+        ] {
+            let text = POOLED.replace("required =", &format!("{key} ="));
+            let text = format!("{text}\n[{table}]\n\"web:dist\" = [\"forge\"]\n");
+            assert_eq!(read(&text).as_ref(), Ok(&gates), "{text}");
+        }
         assert_eq!(gates.main.unwrap().table(), "[branches.main]");
         assert_eq!(gates.bolts[0].table(), "[branches.\"bolt/*\"]");
     }
@@ -306,6 +317,14 @@ required = ["#check-static", "web:dist"]
                 held.push(name);
             }
         }
-        assert_eq!(held, ["sluice-core", "sluice-seams", "sluice-setup"]);
+        assert_eq!(
+            held,
+            [
+                "sluice-core",
+                "sluice-events",
+                "sluice-seams",
+                "sluice-setup"
+            ]
+        );
     }
 }
