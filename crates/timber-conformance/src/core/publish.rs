@@ -1890,17 +1890,20 @@ fn a_landing_that_touched_no_component(_: &FakeWorld) {
     assert_eq!(publish.policy, Ok(held[0].clone()));
 }
 
-/// The policy's installations unreadable with `bad table`: the version is
+/// The policy's installations and its channels unreadable with `bad table`
+/// each time they are asked, as one broken table leaves both: the version is
 /// published, the policy answers unreadable with those words, and the
 /// drive store holds no policy and no refusal
 /// (absent-refused-and-unreadable-are-three-answers).
 fn a_policy_that_cannot_be_read(world: &FakeWorld) {
     passing(world, &world.head);
-    world.fakes.policy.fault(
-        PolicyOp::Installations,
-        Fault::Unreadable("bad table".into()),
-        Times::UntilHealed,
-    );
+    for op in [PolicyOp::Channels, PolicyOp::Installations] {
+        world.fakes.policy.fault(
+            op,
+            Fault::Unreadable("bad table".into()),
+            Times::UntilHealed,
+        );
+    }
     let publish = ok(world.publish(&world.ask(&world.head)), "the publish");
     assert!(
         matches!(
@@ -2092,17 +2095,24 @@ fn a_landings_gates_recorded(world: &FakeWorld) {
     );
 }
 
-/// The policy for the next audience the publish asks unreadable with `bad
-/// table`: the version is published, the publish's policy answers
+/// The policy for the channel `stable` unreadable with `bad table` each time
+/// it is asked: the version is published, the publish's policy answers
 /// unreadable with those words, and the drive store holds no policy
 /// (absent-refused-and-unreadable-are-three-answers).
 fn a_gates_policy_that_cannot_be_read(world: &FakeWorld) {
     passing(world, &world.head);
-    world.fakes.policy.fault(
-        PolicyOp::PolicyFor,
-        Fault::Unreadable("bad table".into()),
-        Times::Once,
+    let stable = ChannelId::new(None, ChannelName::new(crate::world::STABLE));
+    let stable = Audience::Channel(stable);
+    world.fakes.policy.require(
+        stable.clone(),
+        Required::Channel {
+            claims: vec![required_of(ClaimKind::Verdict, Some("test"), LANDING)],
+            bound_to: None,
+            promoted_by: vec![],
+            approvers: Approvers::NoneNamed(vec![]),
+        },
     );
+    world.fakes.policy.cannot_read(stable, "bad table");
     let publish = ok(world.publish(&world.ask(&world.head)), "the publish");
     assert!(
         matches!(

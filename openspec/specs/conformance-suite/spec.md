@@ -2068,7 +2068,7 @@ component is published.
 
 #### Scenario: A gate's policy that cannot be read
 
-- **WHEN** the fake policy answers the next policy for an audience it is asked unreadable with the words `bad table`, and the landed revision is published
+- **WHEN** the fake policy answers the policy for `stable` unreadable with the words `bad table` each time it is asked, and the landed revision is published
 - **THEN** the version is published, the publish's policy answers unreadable with `bad table`, and the fake drive store holds no policy
 
 ### Requirement: The drive store's group holds signed policies

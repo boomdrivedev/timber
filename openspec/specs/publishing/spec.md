@@ -909,16 +909,35 @@ acceptance SHALL require no claim, as a check of a move reads it.
 
 ### Requirement: A channel's policy that cannot be read stops no component
 
-Where the policy for acceptance or for a channel in force answers
-unreadable, or a channel's is absent, the publish's policy SHALL be that
-answer, the drive store SHALL record no policy, and each component SHALL be
-published as if the policy were read
-(`timbers-records-are-events-of-its-store-for-each-drive`).
+Where the landed revision's policy for acceptance or for a channel in force
+answers unreadable, or a channel's is absent, the publish's policy SHALL be
+that answer, and the drive store SHALL record no policy
+(`timbers-records-are-events-of-its-store-for-each-drive`). A channel's
+policy that cannot be read, each time it is asked, SHALL stop no component.
 
 #### Scenario: A gate's policy unreadable
 
-- **WHEN** the fake policy answers the next policy for an audience it is asked unreadable with the words `bad table`, and the landed revision is published
+- **WHEN** the fake policy answers the policy for `stable` unreadable with the words `bad table` each time it is asked, and the landed revision is published
 - **THEN** the version is published, the publish's policy answers unreadable with `bad table`, and the fake drive store holds no policy
+
+### Requirement: A version needs only the tables that it uses
+
+A publish SHALL read for a version, at the judging revision, its component,
+the claims required of each version and of a layout, and the signers. Where
+one of these cannot be read, the component SHALL answer unreadable with its
+source's words before a name is claimed. A table of a channel or of an
+installation that cannot be read there SHALL stop no version, so the landing
+that mends the table is published.
+
+#### Scenario: A landing that mends a channel's table
+
+- **WHEN** the policy for a channel in force at the judging revision cannot be read, the landed revision's can, and the landed revision is published
+- **THEN** its version is published, and the publish's policy is the landed revision's
+
+#### Scenario: What each version requires cannot be read
+
+- **WHEN** the policy for acceptance is unreadable with the words `bad table` each time it is asked
+- **THEN** the component answers unreadable with `bad table`, and no tag is claimed
 
 ### Requirement: A landing's policy whose channels or installations cannot be read or held stops no component
 
@@ -931,7 +950,7 @@ be recorded for it, since an answer absent or unreadable records none
 
 #### Scenario: Installations that cannot be read
 
-- **WHEN** the fake policy answers the installations unreadable with the words `bad table`, and a revision is published as `0.2.0` of `lib`
+- **WHEN** the fake policy answers the installations and the channels unreadable with the words `bad table` each time it is asked, and a revision is published as `0.2.0` of `lib`
 - **THEN** `0.2.0` is published and recorded, the publish's policy answers unreadable with `bad table`, and the fake drive store holds no policy and no refusal
 
 #### Scenario: A drive store that cannot hold the policy
@@ -1282,7 +1301,8 @@ requires the same claims SHALL be signed no second time (10, 113).
 The checks of a component's release SHALL be the task of each of its
 outputs, and each check whose verdict the policy at the judging revision
 requires of a version, of one that a channel of the component takes, or of
-a layout. Where the landing commit names signed results, a publish SHALL
+a layout. A channel whose policy cannot be read SHALL add no check. Where
+the landing commit names signed results, a publish SHALL
 read those of these checks and no other, so a result of another check stops
 nothing, whatever its line says and whether the store holds it.
 
