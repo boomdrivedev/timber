@@ -1,6 +1,6 @@
 //! Prune over the fakes, one property over every listing: the keeping
 //! time read at a landed revision, each cache entry past it removed at
-//! the digest it was listed at but each a branch's newest landing names,
+//! the digest and the moment it was listed at but each a landing names,
 //! each answered on its own, and nothing but those entries removed or
 //! asked (prune-removes-each-cache-entry-once-its-keeping-time-has-passed,
 //! each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store);
@@ -12,7 +12,7 @@ use crate::common::Fixture;
 use crate::world::{file_in, line, misspelled, passed, result_in, signed_run, World};
 use proptest::prelude::*;
 use serde_json::json;
-use timber_core::{cache_name, cache_name_at, prune, Fate, PruneAsk};
+use timber_core::{cache_name, cache_name_at, prune, Fate, LostResult, PruneAsk};
 use timber_fakes::{FakeSigner, FakeStore, Fakes, Fault, LandingOp, PolicyOp, StoreOp, Times};
 use timber_seams::{
     result_name, Branch, BuildId, Check, Claim, ClaimKind, Digest, Ecosystem, EcosystemName,
@@ -49,7 +49,13 @@ enum Kind {
     /// Pushed again at other bytes between the listing and its removal,
     /// as another host's push leaves it.
     Repushed,
+    /// Pushed again at the same bytes between the listing and its removal,
+    /// at [`AGAIN`].
+    SameBytes,
 }
+
+/// The moment of a push between a listing and a removal.
+const AGAIN: u64 = NOW + 5;
 
 /// When an entry was pushed.
 #[derive(Clone, Copy, Debug)]
@@ -77,6 +83,7 @@ fn kind() -> impl Strategy<Value = Kind> {
         1 => Just(Kind::Unreadable),
         1 => Just(Kind::Gone),
         1 => Just(Kind::Repushed),
+        1 => Just(Kind::SameBytes),
     ]
 }
 
@@ -132,13 +139,15 @@ fn keep() -> impl Strategy<Value = Keep> {
 
 /// A store that lists its fake's entries and, after them, those named
 /// unreadable; and, once it has listed, forgets the entries named gone
-/// and pushes again those named repushed, before prune removes any. It
+/// and pushes again those named repushed, at other bytes, and those named
+/// for the same bytes, before prune removes any. It
 /// answers prune's two cache operations alone: any other is a failure.
 struct Listing {
     inner: FakeStore,
     unread: Vec<BuildId>,
     gone: Vec<BuildId>,
     repushed: Vec<BuildId>,
+    same_bytes: Vec<BuildId>,
 }
 
 impl Store for Listing {
@@ -165,6 +174,9 @@ impl Store for Listing {
                 .put_bytes(format!("{build} pushed again").as_bytes())?
                 .digest;
             self.inner.name(&name, &again, at.as_ref())?;
+        }
+        for build in &self.same_bytes {
+            self.inner.pushed(build, Some(AGAIN));
         }
         Ok(listed)
     }
@@ -203,10 +215,12 @@ impl Store for Listing {
 /// The cache entry of `build` held in `store`, pushed at `at`, or with
 /// no moment; its digest.
 fn entry(store: &FakeStore, build: &BuildId, at: Option<u64>) -> Digest {
-    let digest = store
-        .put_bytes(format!("the archive of {build}").as_bytes())
-        .unwrap()
-        .digest;
+    entry_of(store, build, &format!("the archive of {build}"), at)
+}
+
+/// [`entry`] at `bytes`.
+fn entry_of(store: &FakeStore, build: &BuildId, bytes: &str, at: Option<u64>) -> Digest {
+    let digest = store.put_bytes(bytes.as_bytes()).unwrap().digest;
     store.name(&cache_name(build), &digest, None).unwrap();
     store.pushed(build, at);
     digest
@@ -216,18 +230,20 @@ proptest! {
     /// Whatever the store lists and whatever keeping time the policy
     /// gives, prune refuses a revision its branch has not landed and
     /// removes nothing while it cannot read the keeping time; else it
-    /// reads each branch's newest landing and its verdicts, and answers
-    /// each entry in the listing's order: one listed unreadable carried as
+    /// asks for each branch's newest landing, for the recent landings and
+    /// for the newest ones' verdicts, and answers
+    /// each entry, a build's or a signed result, in the listing's order: one listed unreadable carried as
     /// listed, one a passing verdict of a branch's newest landing names
     /// kept however old naming that branch, one pushed within its time
     /// kept until it passes, and any other, one with no moment among them,
     /// removed at the digest it was listed at: gone already where it went
-    /// before, refused where it was pushed again since, which keeps the
+    /// before, refused where it was pushed again since at other bytes and
+    /// kept where it was at the same ones, which keeps the
     /// newer push. Every name outside the cache, every entry kept and
     /// every held object stays, and nothing is asked of the store but its
     /// two cache operations, nor of the policy but the keeping time, nor
-    /// of the landing but landed, newest and the newest landings'
-    /// verdicts, nor of any other seam
+    /// of the landing but landed, newest, the recent landings and the newest
+    /// landings' verdicts, nor of any other seam
     /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed,
     /// each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store,
     /// publish-refuses-a-revision-that-has-not-landed).
@@ -235,7 +251,7 @@ proptest! {
     fn prune_removes_each_entry_past_its_keeping_time_at_its_listed_digest_and_nothing_else(
         landed in prop::bool::weighted(0.9),
         keeping in keep(),
-        entries in prop::collection::vec((kind(), moment(), namer()), 0..8),
+        entries in prop::collection::vec((kind(), moment(), namer(), any::<bool>()), 0..8),
     ) {
         let mut fakes = Fakes::new();
         let projection = fakes.projection(&Ecosystem::new("eco-a"));
@@ -270,8 +286,18 @@ proptest! {
         }
         let mut listed = Vec::new();
         let mut unread = Vec::new();
-        for (n, (kind, moment, namer)) in entries.iter().enumerate() {
-            let build = BuildId::new(format!("b{n:02}"));
+        for (n, (kind, moment, namer, signed)) in entries.iter().enumerate() {
+            // No verdict names a signed result.
+            let namer = namer.filter(|_| !signed);
+            let (build, bytes) = if *signed {
+                let bytes = format!("the signed result {n}");
+                let hex = Digest::of(bytes.as_bytes()).hex().to_string();
+                (BuildId::new(format!("runs/sha256-{hex}")), bytes)
+            } else {
+                let build = BuildId::new(format!("b{n:02}"));
+                let bytes = format!("the archive of {build}");
+                (build, bytes)
+            };
             let at = match *moment {
                 Moment::None => None,
                 Moment::Ago(seconds) => Some(NOW - seconds),
@@ -289,10 +315,11 @@ proptest! {
             if *kind == Kind::Unreadable {
                 unread.push(build);
             } else {
-                let digest = entry(store, &build, at);
+                let digest = entry_of(store, &build, &bytes, at);
                 listed.push((build, *kind, at, digest, named));
             }
         }
+        listed.sort_by(|one, other| one.0.cmp(&other.0));
         let before = store.contents();
         let since = store.calls().len();
         let only = |kind| -> Vec<BuildId> {
@@ -304,6 +331,7 @@ proptest! {
             unread: unread.clone(),
             gone: only(Kind::Gone),
             repushed: only(Kind::Repushed),
+            same_bytes: only(Kind::SameBytes),
         });
 
         let fixture = Fixture::new();
@@ -328,7 +356,7 @@ proptest! {
                 panic!("a revision not landed was pruned: {answer:?}")
             };
             prop_assert_eq!(&r.why, &Why::NotLanded { branch: main, revision });
-            prop_assert_eq!(&landing_ops, &[LandingOp::Landed]);
+            prop_assert_eq!(&landing_ops, &[LandingOp::Landed, LandingOp::NamingSince]);
             prop_assert!(policy.is_empty(), "the policy was asked");
             prop_assert!(asked.is_empty(), "the store was asked {asked:?}");
             return Ok(());
@@ -350,6 +378,7 @@ proptest! {
             &[
                 LandingOp::Landed,
                 LandingOp::Newest,
+                LandingOp::NamingSince,
                 LandingOp::ResultsOf,
                 LandingOp::VerdictsOf,
                 LandingOp::ResultsOf,
@@ -374,7 +403,11 @@ proptest! {
             if let Some(branch) = named {
                 prop_assert_eq!(
                     fate,
-                    &Ok(Fate::Named { pushed: *at, branches: vec![branch.clone()] })
+                    &Ok(Fate::Named {
+                        pushed: *at,
+                        branches: vec![branch.clone()],
+                        landing: None,
+                    })
                 );
                 continue;
             }
@@ -383,10 +416,13 @@ proptest! {
                 prop_assert_eq!(fate, &Ok(Fate::Kept { pushed: at, until: at + kept_for }));
                 continue;
             }
-            removals.push(serde_json::json!({ "build": build, "at": digest }));
+            removals.push(serde_json::json!({ "build": build, "at": digest, "pushed": at }));
             match kind {
                 Kind::Held => prop_assert_eq!(fate, &Ok(Fate::Removed { pushed: *at })),
                 Kind::Gone => prop_assert_eq!(fate, &Ok(Fate::GoneAlready { pushed: *at })),
+                Kind::SameBytes => {
+                    prop_assert_eq!(fate, &Ok(Fate::PushedAgain { pushed: Some(AGAIN) }))
+                }
                 _ => prop_assert!(
                     matches!(fate, Err(SeamError::Refused(r)) if matches!(r.why, Why::NameAt { .. })),
                     "{} pushed again answered {:?}", build, fate
@@ -421,6 +457,7 @@ proptest! {
                 Kind::Held if passed(*at) => prop_assert_eq!(now, None),
                 Kind::Held => prop_assert_eq!(now, Some(digest)),
                 Kind::Gone => prop_assert_eq!(now, None),
+                Kind::SameBytes => prop_assert_eq!(now, Some(digest)),
                 _ => prop_assert!(now.is_some_and(|d| d != digest), "{}'s new push went", build),
             }
         }
@@ -474,6 +511,43 @@ fn prune_asks_the_store_nothing_where_the_newest_landings_cannot_be_read() {
         &fakes.store.calls()[since..]
     );
     assert_eq!(fakes.store.contents(), before);
+}
+
+/// Where the landing answers the recent landings unreadable, and where the
+/// clone is not whole, prune answers that and the store is asked nothing.
+#[test]
+fn a_clone_that_is_not_whole_removes_nothing_and_asks_the_store_nothing() {
+    let world = World::new();
+    let store = &world.fakes.store;
+    entry(store, &BuildId::new("b00"), None);
+    let (before, since) = (store.contents(), store.calls().len());
+    let landing = &world.fakes.landing;
+    let silent = Fault::Unreadable("connection refused".into());
+    landing.fault(LandingOp::NamingSince, silent, Times::Once);
+    let answer = pruned(&world);
+    assert!(
+        matches!(&answer, Err(SeamError::Unreadable(u)) if u.said.as_deref() == Some("connection refused")),
+        "{answer:?}"
+    );
+    landing.not_whole("the clone is shallow");
+    let answer = pruned(&world);
+    assert!(
+        matches!(&answer, Err(SeamError::Refused(r)) if r.said.as_deref() == Some("the clone is shallow")),
+        "{answer:?}"
+    );
+    // A landing that such a clone does not show is no word on the landing.
+    let ask = PruneAsk {
+        branch: world.main.clone(),
+        revision: Revision::new("not shown"),
+        now: NOW,
+    };
+    let answer = prune(&world.fakes.seams(), &world.history(), &ask);
+    assert!(
+        matches!(&answer, Err(SeamError::Refused(r)) if r.said.as_deref() == Some("the clone is shallow")),
+        "{answer:?}"
+    );
+    assert_eq!(store.calls().len(), since);
+    assert_eq!(store.contents(), before);
 }
 
 /// Two runs of one build left other bytes, each under the build and its own
@@ -545,20 +619,188 @@ fn pruned(world: &World) -> SeamResult<timber_core::Pruned> {
     prune(&world.fakes.seams(), &world.history(), &ask)
 }
 
+/// What became of the entry that `name` names.
+fn fate(pruned: &timber_core::Pruned, name: &Name) -> Fate {
+    let mut entries = pruned.entries.iter();
+    let entry = entries.find(|(build, _)| cache_name(build) == *name);
+    entry.unwrap().1.clone().unwrap()
+}
+
+/// The entry named by the newest landings of `branches`, or by `landing`, and
+/// pushed `days` ago.
+fn named(days: u64, branches: &[&Branch], landing: Option<&Revision>) -> Fate {
+    Fate::Named {
+        pushed: Some(NOW - days * DAY),
+        branches: branches.iter().copied().cloned().collect(),
+        landing: landing.cloned(),
+    }
+}
+
+/// A signed result of `check` in the world's store, whose one file holds
+/// `bytes`, both pushed `days` ago: its line, its name and the file's.
+fn result_of(world: &World, check: &str, bytes: &str, days: u64) -> (LandedResult, [Name; 2]) {
+    let (build, store) = (BuildId::new("b7e1"), &world.fakes.store);
+    let file = file_in(store, &build, bytes);
+    let run = signed_run(
+        &[passed(check, &build, std::slice::from_ref(&file))],
+        "anyone",
+    );
+    let line = line(check, &result_in(store, &run));
+    let names = [result_name(&line.digest), cache_name_at(&build, &file)];
+    for name in &names {
+        let listed = name.as_str().strip_prefix("cache/").unwrap();
+        store.pushed(&BuildId::new(listed), Some(NOW - days * DAY));
+    }
+    (line, names)
+}
+
+/// `main` lands `revision`, dated `days` ago, by the results of `lines`.
+fn lands(
+    world: &World,
+    branch: &Branch,
+    revision: &str,
+    days: u64,
+    lines: &[&LandedResult],
+) -> Revision {
+    let revision = Revision::new(revision);
+    let landing = &world.fakes.landing;
+    landing.land(branch, &revision);
+    let lines = lines.iter().copied().cloned().collect();
+    landing.results(&revision, LandedResults::Named(lines));
+    landing.dated(&revision, NOW - days * DAY);
+    revision
+}
+
+#[test]
+fn a_signed_result_goes_at_its_time_and_stays_while_a_newest_landing_names_it() {
+    let world = World::new();
+    let (kept, names) = result_of(&world, "web:dist", "one", 90);
+    let (_, old) = result_of(&world, "web:dist", "two", 31);
+    let (_, young) = result_of(&world, "web:dist", "three", 29);
+    lands(&world, &world.main, "m1", 90, &[&kept]);
+    let pruned = pruned(&world).unwrap();
+    for name in &names {
+        assert_eq!(fate(&pruned, name), named(90, &[&world.main], None));
+    }
+    for name in &old {
+        let pushed = Some(NOW - 31 * DAY);
+        assert_eq!(fate(&pruned, name), Fate::Removed { pushed });
+        assert!(world.fakes.store.resolve(name).is_err());
+    }
+    for name in &young {
+        let (pushed, until) = (NOW - 29 * DAY, NOW + DAY);
+        assert_eq!(fate(&pruned, name), Fate::Kept { pushed, until });
+    }
+}
+
+/// `main` landed `days` ago by a result of forty days ago, and again today by
+/// none: within the keeping time the earlier landing keeps the result and its
+/// file, and at its end it does not.
+#[test]
+fn what_a_landing_within_the_keeping_time_names_stays_and_goes_after() {
+    for (days, keeps, stays) in [
+        (20, None, true),
+        (30, None, false),
+        (31, None, false),
+        (20, Some(14), false),
+    ] {
+        let world = World::new();
+        let (line, names) = result_of(&world, "web:dist", "one", 40);
+        let earlier = lands(&world, &world.main, "m1", days, &[&line]);
+        lands(&world, &world.main, "m2", 0, &[]);
+        if let Some(keeps) = keeps {
+            world.fakes.policy.keeps_at(&world.head, keeps);
+        }
+        let pruned = pruned(&world).unwrap();
+        for name in &names {
+            let held = world.fakes.store.resolve(name).is_ok();
+            assert_eq!(held, stays, "{days} days, kept {keeps:?}");
+            let expected = if stays {
+                named(40, &[], Some(&earlier))
+            } else {
+                Fate::Removed {
+                    pushed: Some(NOW - 40 * DAY),
+                }
+            };
+            assert_eq!(fate(&pruned, name), expected);
+        }
+    }
+}
+
+#[test]
+fn a_deleted_bolts_landing_keeps_its_result() {
+    let world = World::new();
+    let bolt = Branch::new("bolt/x");
+    let (of_the_bolt, names) = result_of(&world, "web:dist", "one", 40);
+    let (of_main, _) = result_of(&world, "web:dist", "two", 40);
+    let landed = lands(&world, &bolt, "b1", 10, &[&of_the_bolt]);
+    lands(&world, &world.main, "m1", 9, &[&of_main]);
+    world.fakes.landing.reached(&landed);
+    world.fakes.landing.delete(&bolt);
+    let pruned = pruned(&world).unwrap();
+    for name in &names {
+        assert_eq!(fate(&pruned, name), named(40, &[], Some(&landed)));
+        assert!(world.fakes.store.resolve(name).is_ok());
+    }
+}
+
+#[test]
+fn a_result_pushed_again_since_the_listing_stays() {
+    let world = World::new();
+    let (_, [result, file]) = result_of(&world, "web:dist", "one", 40);
+    let listed = result.as_str().strip_prefix("cache/").unwrap();
+    let mut seams = world.fakes.seams();
+    seams.store = Box::new(Listing {
+        inner: world.fakes.store.clone(),
+        unread: vec![],
+        gone: vec![],
+        repushed: vec![],
+        same_bytes: vec![BuildId::new(listed)],
+    });
+    let ask = PruneAsk {
+        branch: world.main.clone(),
+        revision: world.head.clone(),
+        now: NOW,
+    };
+    let pruned = prune(&seams, &world.history(), &ask).unwrap();
+    let again = Fate::PushedAgain {
+        pushed: Some(AGAIN),
+    };
+    assert_eq!(fate(&pruned, &result), again);
+    let json = serde_json::to_value(&again).unwrap();
+    assert_eq!(json, json!({ "fate": "pushed_again", "pushed": AGAIN }));
+    assert!(world.fakes.store.resolve(&result).is_ok());
+    assert!(world.fakes.store.resolve(&file).is_err());
+}
+
+#[test]
+fn a_named_result_of_other_bytes_refuses_the_prune() {
+    let world = World::new();
+    let store = &world.fakes.store;
+    let (line, [name, _]) = result_of(&world, "web:dist", "one", 40);
+    let other = store.put_bytes(b"other bytes").unwrap().digest;
+    store.name(&name, &other, Some(&line.digest)).unwrap();
+    lands(&world, &world.main, "m1", 0, &[&line]);
+    let before = store.contents();
+    let answer = pruned(&world);
+    let Err(not @ SeamError::Refused(_)) = answer else {
+        panic!("other bytes were taken: {answer:?}")
+    };
+    for digest in [&line.digest, &other] {
+        assert!(not.to_string().contains(digest.as_str()), "{not}");
+    }
+    assert_eq!(store.contents(), before);
+}
+
 #[test]
 fn an_entry_that_a_named_result_names_is_kept_and_another_runs_is_not() {
     let (world, line, [kept, gone]) = naming_a_result();
     let pruned = pruned(&world).unwrap();
-    let fate = |name: &Name| {
-        let mut entries = pruned.entries.iter();
-        let entry = entries.find(|(build, _)| cache_name(build) == *name);
-        entry.unwrap().1.clone().unwrap()
-    };
-    let Fate::Named { branches, .. } = fate(&kept) else {
-        panic!("{pruned:?}")
-    };
-    assert_eq!(branches, std::slice::from_ref(&world.main));
-    assert!(matches!(fate(&gone), Fate::Removed { .. }), "{pruned:?}");
+    assert_eq!(fate(&pruned, &kept), named(90, &[&world.main], None));
+    assert!(
+        matches!(fate(&pruned, &gone), Fate::Removed { .. }),
+        "{pruned:?}"
+    );
     let store = &world.fakes.store;
     assert!(store.resolve(&kept).is_ok());
     assert!(store.resolve(&gone).is_err());
@@ -568,24 +810,42 @@ fn an_entry_that_a_named_result_names_is_kept_and_another_runs_is_not() {
     );
 }
 
+/// Of two results that the newest landing names, the store lacks one: it is
+/// said, the other keeps its file, and an entry that nothing names goes.
 #[test]
-fn a_named_result_that_is_gone_refuses_the_prune() {
-    let (world, line, _) = naming_a_result();
-    world.fakes.store.forget(&result_name(&line.digest));
-    let before = world.fakes.store.contents();
-    match pruned(&world) {
-        Err(SeamError::Refused(r)) => assert_eq!(
-            r.why,
-            Why::ResultNotStored {
-                check: Check::new("web:dist"),
-                result: line.digest,
-                file: None,
-                again: format!("fake again main {} web:dist", world.head),
-            }
-        ),
-        other => panic!("answered {other:?}"),
+fn a_named_result_that_is_gone_is_said_and_the_prune_goes_on() {
+    let world = World::new();
+    let (lost, names) = result_of(&world, "web:docs", "one", 90);
+    let (held, held_names) = result_of(&world, "web:dist", "two", 90);
+    let landing = lands(&world, &world.main, "m1", 0, &[&lost, &held]);
+    world.fakes.store.forget(&names[0]);
+    let pruned = pruned(&world).unwrap();
+    assert_eq!(
+        pruned.lost,
+        [LostResult {
+            check: lost.check.clone(),
+            system: lost.system.clone(),
+            result: lost.digest.clone(),
+            landing: landing.clone(),
+        }]
+    );
+    let json = serde_json::to_value(&pruned).unwrap();
+    assert_eq!(
+        json["lost"],
+        json!([{
+            "check": "web:docs",
+            "system": lost.system,
+            "result": lost.digest,
+            "landing": "m1",
+        }])
+    );
+    for name in &held_names {
+        assert_eq!(fate(&pruned, name), named(90, &[&world.main], None));
     }
-    assert_eq!(world.fakes.store.contents(), before);
+    assert!(
+        matches!(fate(&pruned, &names[1]), Fate::Removed { .. }),
+        "{pruned:?}"
+    );
 }
 
 #[test]

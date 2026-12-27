@@ -1,31 +1,47 @@
-//! `timber prune`: a repository's cache entries removed once the keeping
-//! time its policy gives at a landed revision has passed since their push,
-//! but each that a branch's newest landing names, which stays however old
+//! `timber prune`: a repository's cache entries, each build's and each
+//! signed result, removed once the keeping time its policy gives at a landed
+//! revision has passed since their push, but each that a branch's newest
+//! landing or a landing within the keeping time names
 //! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed,
 //! each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store).
-//! The landing is asked first, and a revision its branch has not landed
-//! is refused before anything else is asked
-//! (publish-refuses-a-revision-that-has-not-landed); then the keeping
-//! time, read from the policy at that revision, and nothing is removed
-//! while it is not known; then each branch's newest landing and the
-//! verdicts of each, read through [`named_in`], and the store asked nothing
-//! while they cannot be read from the landing's source; then the store's
-//! cache entries, each answered on its own: an entry the store could not read carried as
-//! answered and never removed, an entry whose build identity, alone or
-//! with the digest of a file, a passing verdict of a branch's newest
-//! landing names kept naming each such branch, an entry with no push moment removed, since it was pushed
-//! before moments were written, an entry whose time has passed removed at
-//! the digest it was listed at, and any other kept, naming when its time
-//! passes. One removal never stops the next, and a removal
-//! answered absent is gone already, which another prune or the store's
-//! own retention did.
+//!
+//! Prune asks in this order, and any answer but one it can act on ends it
+//! with nothing removed:
+//!
+//! 1. The landing, whether its branch landed the revision
+//!    (publish-refuses-a-revision-that-has-not-landed). Where it does not say
+//!    yes, a clone that is not whole is the refusal, since what the clone
+//!    lacks can be why.
+//! 2. The policy at that revision, for the keeping time.
+//! 3. The landing, for each branch's newest landing, and then for the
+//!    landings that are dated within the keeping time and name signed
+//!    results; it refuses the second in a clone that is not whole. What they
+//!    name is read through [`named_in`]: the verdicts of a newest landing, or
+//!    the signed results that a landing names, each read from the store.
+//! 4. The store, for its cache entries.
+//!
+//! Each entry is then answered on its own, and one never stops the next:
+//!
+//! - One that the store could not read is carried as answered.
+//! - One that a landing names is kept however old, naming each branch whose
+//!   newest landing names it, or else the newest landing that does.
+//! - One whose time has not passed is kept, naming when it passes.
+//! - Any other, one with no push moment among them, since it was pushed
+//!   before moments were written, is removed at the digest and the moment
+//!   it was listed at. One gone by then is gone already, which another prune
+//!   or the store's own retention did, and one pushed again by then stays.
+//!
+//! A signed result that a landing names and the store lacks is said, and
+//! stops nothing: what it gave is not known, and a release of that landing is
+//! refused whatever prune does.
 //!
 //! Prune asks the landing, the policy, the history for its branch's head
-//! and the store's two cache operations alone: no drive store, signer,
-//! projection or target, and no other operation of the store. It removes cache entries and nothing
-//! else, the store seam having no removal that names another name, so
-//! anything accepted or released stays, and it reads no git ref but the
-//! branch and writes none, so the record of claimed versions
+//! and the store alone: no drive store, signer, projection or target, and of
+//! the store its two cache operations and the reads of the named results. It
+//! removes cache entries and nothing else, the store seam having no removal
+//! that names another name, so anything accepted or released stays, and it
+//! reads no git ref but the landing's branches and tags and writes none, so
+//! the record of claimed versions
 //! (the-version-is-derived-and-claimed-before-anything-is-packed) and the
 //! promotion chain
 //! (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved) are
@@ -36,10 +52,11 @@
 use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
-    Branch, BuildId, Keeping, NewestLanding, Revision, SeamError, SeamResult, Seams, UnknownKey,
+    Branch, BuildId, Keeping, Landing, NewestLanding, Refusal, Revision, SeamError, SeamResult,
+    Seams, UnknownKey, Why,
 };
 
-use crate::{answer_json, named_in, AskedPolicy, History, Landed};
+use crate::{answer_json, named_in, AskedPolicy, History, Landed, LostResult};
 
 /// The seconds of a day of the keeping time.
 const DAY: u64 = 86_400;
@@ -69,13 +86,19 @@ pub enum Fate {
     /// Kept: pushed at `pushed`, its time passing at `until`.
     Kept { pushed: u64, until: u64 },
     /// Kept however old: pushed at `pushed`, or, where none, before push
-    /// moments were written, and named by a passing verdict of the newest
-    /// landing of each of `branches`
+    /// moments were written, and named by the newest landing of each of
+    /// `branches`; or, where no branch's newest names it, by `landing`, the
+    /// newest landing within the keeping time that does
     /// (each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store).
     Named {
         pushed: Option<u64>,
         branches: Vec<Branch>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        landing: Option<Revision>,
     },
+    /// Kept: its time had passed as it was listed, and it was pushed again
+    /// since, at `pushed`, or, where none, with no push moment.
+    PushedAgain { pushed: Option<u64> },
 }
 
 /// What a prune answers: the branch, the landed revision and the
@@ -93,6 +116,8 @@ pub struct Pruned {
     /// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
     pub unknown_keys: Vec<UnknownKey>,
     pub entries: Vec<(BuildId, SeamResult<Fate>)>,
+    /// Each signed result that a landing names and the store lacks, once.
+    pub lost: Vec<LostResult>,
 }
 
 /// Each entry's answer as a program reads it, the build identity beside
@@ -116,6 +141,7 @@ impl Serialize for Pruned {
             "keeping": self.keeping,
             "landings": self.landings,
             "entries": entries_json(&self.entries),
+            "lost": self.lost,
         });
         if !self.unknown_keys.is_empty() {
             value["unknown_keys"] = json!(self.unknown_keys);
@@ -124,35 +150,51 @@ impl Serialize for Pruned {
     }
 }
 
+/// The refusal of a clone that is not whole, or `not` where `landing` gives
+/// none: git shows the last commit that a shallow clone holds with no parents,
+/// so a landing there reads as no landing.
+fn for_what_the_clone_lacks(landing: &dyn Landing, now: u64, not: SeamError) -> SeamError {
+    match landing.naming_since(now) {
+        Err(lacks @ SeamError::Refused(_)) => lacks,
+        _ => not,
+    }
+}
+
 /// Each cache entry the store holds removed once `keeping`'s days have
 /// passed since its push by `ask.now`, at or after the moment its time
-/// passes, but each that a passing verdict of a branch's newest landing
-/// names, kept however old, as the module says; refused naming the branch
+/// passes, but each that a branch's newest landing or a landing within the
+/// keeping time names, as the module says; refused naming the branch
 /// and the revision where the branch has not landed it, and the policy's,
 /// the landing's or the store's own answer where the keeping time, the
-/// newest landings and their verdicts from its source, or the listing
+/// landings and what they name, or the listing
 /// cannot be had, nothing removed and, but for the listing and each signed
-/// result that a newest landing names, the store asked nothing
+/// result that a landing names, the store asked nothing
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed,
 /// each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store).
 pub fn prune(seams: &Seams, history: &History, ask: &PruneAsk) -> SeamResult<Pruned> {
-    let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &ask.revision)?;
+    let landing = seams.landing.as_ref();
+    let landed = Landed::check(landing, &ask.branch, &ask.revision)
+        .map_err(|not| for_what_the_clone_lacks(landing, ask.now, not))?;
     let asked = AskedPolicy::of(seams, history, &landed);
     let keeping = asked.policy().cache_kept(landed.revision())?;
     let unknown_keys = asked.unknown_keys()?;
     let kept_for = u64::from(keeping.days) * DAY;
-    let named = named_in(seams.landing.as_ref(), seams.store.as_ref())?;
+    let since = ask.now.saturating_sub(kept_for);
+    let named = named_in(landing, seams.store.as_ref(), since)?;
     let store = seams.store.as_ref();
     let entries = store
         .cache_entries()?
         .into_iter()
         .map(|(build, listed)| {
             let fate = listed.and_then(|pushed| {
-                let branches = named.builds(&build);
-                if !branches.is_empty() {
+                let branches = named.newest.builds(&build);
+                let recent = named.recent.get(&build);
+                if !branches.is_empty() || recent.is_some() {
+                    let landing = recent.filter(|_| branches.is_empty()).cloned();
                     return Ok(Fate::Named {
                         pushed: pushed.at,
                         branches,
+                        landing,
                     });
                 }
                 if let Some(at) = pushed.at {
@@ -164,6 +206,10 @@ pub fn prune(seams: &Seams, history: &History, ask: &PruneAsk) -> SeamResult<Pru
                 match store.remove_cache_entry(&build, &pushed) {
                     Ok(()) => Ok(Fate::Removed { pushed: pushed.at }),
                     Err(SeamError::Absent(_)) => Ok(Fate::GoneAlready { pushed: pushed.at }),
+                    Err(SeamError::Refused(Refusal {
+                        why: Why::PushedAgain { at },
+                        ..
+                    })) => Ok(Fate::PushedAgain { pushed: at }),
                     Err(not) => Err(not),
                 }
             });
@@ -174,8 +220,9 @@ pub fn prune(seams: &Seams, history: &History, ask: &PruneAsk) -> SeamResult<Pru
         branch: ask.branch.clone(),
         revision: landed.revision().clone(),
         keeping,
-        landings: named.newest(),
+        landings: named.newest.newest(),
         unknown_keys,
         entries,
+        lost: named.lost,
     })
 }
