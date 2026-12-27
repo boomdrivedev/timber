@@ -21,10 +21,12 @@
 //! the binary, so it is in the binary tier.
 
 use std::fs;
+use std::future::Future;
 use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
@@ -1000,11 +1002,20 @@ impl weir_attach::KeyStore for NoKeys {
         Err(weir_attach::KeyError::NoStore("no key".into()))
     }
 
-    fn read(
-        &self,
-        _: &weir_attach::KeyName,
-    ) -> Result<Option<weir_attach::HostKey>, weir_attach::KeyError> {
-        Err(weir_attach::KeyError::NoStore("no key".into()))
+    fn read<'a>(
+        &'a self,
+        _: &'a weir_attach::KeyName,
+        _: &'a weir_bounded::Halt,
+    ) -> Pin<
+        Box<
+            dyn Future<Output = Result<Option<weir_attach::HostKey>, weir_attach::KeyError>>
+                + Send
+                + 'a,
+        >,
+    > {
+        Box::pin(std::future::ready(Err(weir_attach::KeyError::NoStore(
+            "no key".into(),
+        ))))
     }
 }
 
@@ -1078,7 +1089,7 @@ fn lib(version: &str) -> Publish {
         revision: Revision::new("4f2a9c1"),
         branch: Branch::new(MAIN),
         index: Digest::of(version.as_bytes()),
-        store: Source::new(Seam::Store, "layout, /srv/timber"),
+        store: Source::new(Seam::Store, "registry ghcr.io/acme/app"),
         notes: None,
         link: None,
     }

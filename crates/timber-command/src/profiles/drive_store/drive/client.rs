@@ -105,6 +105,8 @@ pub struct Client {
     syncing: Duration,
     way: Arc<Mutex<Option<Way>>>,
     reached: Arc<AtomicBool>,
+    /// Whether each act lets the way go at its end.
+    each_act: bool,
 }
 
 impl Clone for Client {
@@ -123,6 +125,7 @@ impl Clone for Client {
             syncing: self.syncing,
             way: self.way.clone(),
             reached: self.reached.clone(),
+            each_act: self.each_act,
         }
     }
 }
@@ -175,7 +178,7 @@ impl Client {
         start: Starter,
     ) -> Client {
         let synced = job.is_none()
-            && accounts.is_some_and(|folder| Accounts::at(folder).naming(drive).is_some());
+            && accounts.is_some_and(|folder| Accounts::at(folder, state).naming(drive).is_some());
         Client {
             state: state.to_path_buf(),
             drive: drive.clone(),
@@ -190,6 +193,7 @@ impl Client {
             syncing: job::WAIT,
             way: Arc::new(Mutex::new(None)),
             reached: Arc::new(AtomicBool::new(false)),
+            each_act: false,
         }
     }
 
@@ -242,6 +246,16 @@ impl Client {
     /// each write's push, in place of [`job::WAIT`].
     pub fn syncing(mut self, wait: Duration) -> Client {
         self.syncing = wait;
+        self
+    }
+
+    /// The client holding its way to the store for each act alone where
+    /// `each_act` says so, and it and its siblings let the way go as the act
+    /// is answered or fails, in place of keeping it for the command's
+    /// length. In a job it keeps its store all the same
+    /// (a-call-that-can-wait-never-holds-a-queue).
+    pub fn holding_for_each_act(mut self, each_act: bool) -> Client {
+        self.each_act = each_act;
         self
     }
 
@@ -401,13 +415,23 @@ impl Client {
         Ok(way)
     }
 
+    /// `ask` answered ([`Client::answer`]), and the way to the store let go
+    /// then where the client holds it for each act alone.
+    fn ask<T: DeserializeOwned>(&self, writes: bool, ask: Ask) -> SeamResult<T> {
+        let answer = self.answer(writes, ask);
+        if self.each_act {
+            self.let_go();
+        }
+        answer
+    }
+
     /// `ask` answered through the way an operation that `writes` or reads
     /// takes, as `T`. Where the serving process ends and did not take the
     /// ask, the command takes a way again, as its first act did, or waits
     /// for the service manager's next process where a service manager
     /// started that one, and sends the ask again, all within the client's
     /// wait. An ask that the process may have taken is never sent again.
-    fn ask<T: DeserializeOwned>(&self, writes: bool, ask: Ask) -> SeamResult<T> {
+    fn answer<T: DeserializeOwned>(&self, writes: bool, ask: Ask) -> SeamResult<T> {
         let keeping = self.keeping()?;
         let until = Instant::now() + self.wait;
         let mut way = self.way(writes)?;
@@ -582,7 +606,9 @@ impl DriveStore for Client {
 
 #[cfg(test)]
 mod tests {
+    use std::future::Future;
     use std::os::unix::net::UnixListener;
+    use std::pin::Pin;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Mutex;
 
@@ -591,6 +617,7 @@ mod tests {
         AppliedBy, Branch, ChannelName, PolicyChannel, PolicyInstallation, Revision, Version,
     };
     use weir_attach::{HostKey, KeyError, KeyName, KeyStore};
+    use weir_bounded::Halt;
 
     use serde_json::json;
 
@@ -622,7 +649,7 @@ mod tests {
             revision: Revision::new("4f2a9c1"),
             branch: Branch::new("main"),
             index: Digest::of(version.as_bytes()),
-            store: Source::new(Seam::Store, "layout, /srv/timber"),
+            store: Source::new(Seam::Store, "registry ghcr.io/acme/app"),
             notes: None,
             link: None,
         }
@@ -707,8 +734,12 @@ mod tests {
             Err(KeyError::NoStore("no key".into()))
         }
 
-        fn read(&self, _: &KeyName) -> Result<Option<HostKey>, KeyError> {
-            Err(KeyError::NoStore("no key".into()))
+        fn read<'a>(
+            &'a self,
+            _: &'a KeyName,
+            _: &'a Halt,
+        ) -> Pin<Box<dyn Future<Output = Result<Option<HostKey>, KeyError>> + Send + 'a>> {
+            Box::pin(std::future::ready(Err(KeyError::NoStore("no key".into()))))
         }
     }
 
@@ -962,6 +993,20 @@ mod tests {
             client.published(None).unwrap(),
             [publish("0.1.0"), publish("0.2.0")]
         );
+
+        // One that holds the store for each act alone lets it go itself, and
+        // so does a root left's.
+        drop(leading);
+        let state = TempDir::new().unwrap();
+        let (start, _) = counting();
+        let client = Client::new(state.path(), &local(), &app(), &[], None, None, start)
+            .holding_for_each_act(true);
+        for client in [client.for_root(&app()), client] {
+            assert!(matches!(client.chain(&beta()), Err(SeamError::Absent(_))));
+            assert!(client.holds_nothing(), "a read kept the store");
+            client.record(&Record::Publish(publish("0.1.0"))).unwrap();
+            assert!(client.holds_nothing(), "a write kept the store");
+        }
     }
 
     #[test]
@@ -970,8 +1015,10 @@ mod tests {
         let (start, _) = counting();
         let (endpoint, cloud) = (token_endpoint(), refusing());
         let job = standing_in(&endpoint, &cloud);
-        let client = Client::new(state.path(), &local(), &app(), &[], None, Some(job), start);
+        let client = Client::new(state.path(), &local(), &app(), &[], None, Some(job), start)
+            .holding_for_each_act(true);
         client.append(&beta(), &nth(&beta(), 1), None).unwrap();
+        assert!(client.holds_alone(), "the job's act let its store go");
         client.let_go();
         assert!(client.holds_alone(), "the job's command let its store go");
     }

@@ -108,7 +108,13 @@
 //! `~/.local/state/timber`, synced where an account's `host.toml` in
 //! flume's accounts folder beside the bindings file names the drive, and
 //! asked of the serving process or opened alone at its first operation,
-//! never in binding it. It keeps the records of the repository the
+//! never in binding it. A publish, a follow, a promote and a qualify let it
+//! go at the end of each act on it and take it again at the next, so none
+//! holds it while it builds, signs, calls the registry or asks the landing
+//! to run a check
+//! (a-call-that-can-wait-never-holds-a-queue); every other command holds it
+//! for its own length, but that an apply lets it go while its target
+//! applies. It keeps the records of the repository the
 //! landing's remote names, and a root left's drive store is the same store's,
 //! keeping that root's records apart. A `[ledger]` table is unreadable
 //! naming it, saying that each chain is kept in timber's store for the
@@ -1306,7 +1312,7 @@ pub fn bind_in(
     // bind the file's `[store]`, or the given layout.
     let in_job = place.job.is_some() && !crate::profiles::drive_store::drive::open::is_local(drive);
     let attached_by = match (&place.job, &place.accounts) {
-        (None, Some(folder)) => Accounts::at(folder).naming(drive),
+        (None, Some(folder)) => Accounts::at(folder, &place.state).naming(drive),
         _ => None,
     };
     let of_account = in_job || attached_by.is_some();
@@ -1376,7 +1382,11 @@ pub fn bind_in(
         place.accounts.as_deref(),
         place.job.clone(),
         place.start.clone(),
-    );
+    )
+    .holding_for_each_act(matches!(
+        command,
+        For::Publish | For::Follow | For::Promote | For::Qualify
+    ));
     // A job's writing command holds its store and reads it from its
     // source before it acts on anything, so a store it cannot reach ends
     // the command before it pushes, tags or moves anything; its runner
