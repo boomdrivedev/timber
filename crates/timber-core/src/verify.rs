@@ -13,15 +13,15 @@
 
 use serde::{Serialize, Serializer};
 use timber_seams::{
-    Artifact, Audience, Branch, Claim, ClaimKind, Component, ComponentName, Declarations, Digest,
-    Held, Manifest, Promotion, Revision, Seam, SeamError, SeamResult, Seams, Source, Store,
-    UnknownKey, Version,
+    Artifact, Audience, Branch, Claim, Component, ComponentName, Declarations, Digest, Held,
+    Manifest, Promotion, Revision, Seam, SeamError, SeamResult, Seams, Source, Store, UnknownKey,
+    Version,
 };
 
 use crate::promotion::listed;
 use crate::{
     also, answer_json, as_of, channels_at, check, counted, declared, landed, merged, stored, tell,
-    At, History, Landed, Names, Provenance, SignerEntries, Told, BOUND, LOCAL, NOTES,
+    tell_result, At, History, Landed, Names, Provenance, SignerEntries, Told, BOUND, LOCAL, NOTES,
 };
 
 /// What verify is asked: the version, of the one component named or the
@@ -98,7 +98,8 @@ fn local() -> Source {
 /// judging revision of the version's landed one does, as each check of a
 /// move reads them. Each claim's signer is told by its entry at the head,
 /// or, for a claim that a move of the version counted, at the revision that
-/// move names ([`counted_entries`]) (each-check-of-a-move-works-out-the-acceptance,
+/// move names ([`counted_entries`]), and a carried verdict that no move
+/// counted by the entry in the policy read too ([`tell_result`]) (each-check-of-a-move-works-out-the-acceptance,
 /// the-policy-is-read-from-a-landed-revision,
 /// every-act-resolves-a-name-to-a-digest-first,
 /// a-lapsed-signers-signature-is-made-and-expired,
@@ -203,14 +204,13 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> SeamResult<V
                 continue;
             };
             for carried in &provenance.carried {
-                claims.push(tell(
+                claims.push(tell_result(
                     &seams.signers,
-                    &entries.of(names, &carried.envelope),
+                    (&entries, names),
                     &subject,
                     &carried.envelope,
-                    Some(ClaimKind::Verdict),
-                    Some(carried.check.clone()),
-                    Some(carried_in.clone()),
+                    &carried.check,
+                    &carried_in,
                 )?);
             }
         }

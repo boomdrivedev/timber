@@ -285,7 +285,7 @@ pub fn person_moves(
 
 /// The fake signer, each of whose signatures verifies through a listing of
 /// its signer under one key alone, as a real one's does: the key each
-/// envelope of `under` was signed by. An envelope it does not name verifies
+/// envelope of `under` was signed by, whatever comment follows it. An envelope it does not name verifies
 /// through any listing of its signer, as the fake's own does.
 pub struct Keyed {
     pub inner: FakeSigner,
@@ -307,8 +307,10 @@ impl Signer for Keyed {
         let under: Vec<NamedSigner> = signers
             .iter()
             .filter(|listing| {
-                key.is_none_or(|key| listing.verified_by == *key)
-                    || attestation.sole().is_none_or(|s| s.signer != listing.id)
+                key.is_none_or(|key| {
+                    let comment = listing.verified_by.strip_prefix(key.as_str());
+                    comment.is_some_and(|c| c.is_empty() || c.starts_with(' '))
+                }) || attestation.sole().is_none_or(|s| s.signer != listing.id)
             })
             .cloned()
             .collect();

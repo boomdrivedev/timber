@@ -3,6 +3,7 @@
 //! judging revision, and then a channel's own, at the branch's landed
 //! head.
 
+use crate::computer::STUDIO;
 use crate::world::{
     build_of, chuck, required_check, seams_keyed, verdict_at, version_of, World, CHUCK, E2E, FORGE,
     HOST, LANDING, MEMBER, TOOLS,
@@ -152,14 +153,29 @@ fn judged_in(
     at: u64,
     acted: bool,
 ) -> SeamResult<(Judging, Count)> {
+    let satisfied = timber_seams::Satisfied {
+        revision: world.history().head(&world.main)?,
+        claims: counted.to_vec(),
+    };
+    let counted = (!counted.is_empty()).then_some(&satisfied);
+    judged_after(world, seams, subject, required, counted, at, acted)
+}
+
+/// [`judged_in`], `counted` being what a move before counted and the
+/// revision whose policy it counted under.
+fn judged_after(
+    world: &World,
+    seams: &timber_seams::Seams,
+    subject: &Subject,
+    required: &Required,
+    counted: Option<&timber_seams::Satisfied>,
+    at: u64,
+    acted: bool,
+) -> SeamResult<(Judging, Count)> {
     let history = world.history();
     let head = history.head(&world.main)?;
     let at_head = Landed::check(seams.landing.as_ref(), &world.main, &head)?;
     let component = lib(world);
-    let satisfied = timber_seams::Satisfied {
-        revision: head.clone(),
-        claims: counted.to_vec(),
-    };
     check::judge(
         seams,
         &history,
@@ -168,7 +184,7 @@ fn judged_in(
             at_head: &at_head,
             component: &component,
             subject,
-            counted: (!counted.is_empty()).then_some(&satisfied),
+            counted,
             at,
             acted,
         },
@@ -945,6 +961,153 @@ fn a_version_beta_holds_is_judged_again_for_stable() {
         "{refused:?}"
     );
     assert!(refused.said.as_deref().unwrap().contains(head.as_str()));
+}
+
+// Requirement: A change cannot name the key that its own results count by
+
+/// `studio`, a computer listed under `key` for a verdict of `test`.
+fn studio(key: &str) -> NamedSigner {
+    keyed(named(STUDIO, &[ClaimKind::Verdict], &["test"]), key)
+}
+
+/// A verdict of `test` from any of `signers`.
+fn tested_by(signers: Vec<NamedSigner>) -> RequiredClaim {
+    RequiredClaim {
+        signers,
+        ..tested()
+    }
+}
+
+/// `lib` published at `at`, each output's build carrying `studio`'s pass of
+/// `test` and the landing's of its task: its version, and the envelope of
+/// each of `studio`'s passes under `key`.
+fn published_by_studio<'a>(
+    world: &World,
+    at: &Revision,
+    key: &'a str,
+) -> (Version, Vec<(Digest, &'a str)>) {
+    let mut under = Vec::new();
+    for o in ["lib-pack", "lib-docs"] {
+        let build = build_of(o, at);
+        let task = format!("{o}:make");
+        let pass = verdict_at(at, &[("test", Outcome::Pass)], &build, STUDIO).remove(0);
+        under.push((pass.envelope.digest(), key));
+        let made = verdict_at(at, &[(&task, Outcome::Pass)], &build, LANDING).remove(0);
+        world.fakes.landing.verdict(at, pass);
+        world.fakes.landing.verdict(at, made);
+        let store = &world.fakes.store;
+        let archive = format!("the archive of {build}");
+        let digest = store.put_bytes(archive.as_bytes()).unwrap().digest;
+        store
+            .name(&timber_core::cache_name(&build), &digest, None)
+            .unwrap();
+    }
+    (published_next(world, at), under)
+}
+
+/// `version` judged for a new move, each envelope of `under` verifying
+/// under the key beside it alone.
+fn judged_keyed(world: &World, version: &Version, under: &[(Digest, &str)]) -> Count {
+    let (subject, asks) = (Subject::Named(version.clone()), channel(vec![]));
+    let seams = seams_keyed(world, under);
+    judged_after(
+        world,
+        &seams,
+        &subject,
+        &asks,
+        None,
+        timber_fakes::NOW,
+        false,
+    )
+    .unwrap()
+    .1
+}
+
+/// A world whose head was judged by the policy at its start, which requires
+/// a verdict of `test` from `before`, and whose own policy requires it from
+/// `after`.
+fn studio_changed(before: &[NamedSigner], after: &[NamedSigner]) -> World {
+    let world = World::new();
+    let landing = &world.fakes.landing;
+    landing.land_judged(&world.main, &world.head, &world.start);
+    for (at, signers) in [(&world.start, before), (&world.head, after)] {
+        accepts_at(&world, at, vec![provenance(), tested_by(signers.to_vec())]);
+        let listed = [&[host()], signers].concat();
+        world.fakes.policy.signers_at(at, &listed);
+    }
+    world
+}
+
+/// The landing that lists `studio` is not released on `studio`'s result,
+/// and the next one is.
+#[test]
+fn own_key_listed_by_the_landing_counts_from_the_next_one() {
+    let landing = named(LANDING, &[ClaimKind::Verdict], &["test"]);
+    let both = [landing.clone(), studio("k1")];
+    let world = studio_changed(&[landing], &both);
+    let (version, under) = published_by_studio(&world, &world.head, "k1");
+    let (_, claim, _) = wanting(judged_keyed(&world, &version, &under));
+    assert_eq!(claim.check, tested().check);
+
+    let next = world.next("feat: lib grows more");
+    let landing = &world.fakes.landing;
+    landing.land_judged(&world.main, &next, &world.head);
+    accepts_at(&world, &next, vec![provenance(), tested_by(both.to_vec())]);
+    let listed = [&[host()], &both[..]].concat();
+    world.fakes.policy.signers_at(&next, &listed);
+    let (version, under) = published_by_studio(&world, &next, "k1");
+    let count = judged_keyed(&world, &version, &under);
+    assert!(matches!(count, Count::Counted { .. }), "{count:?}");
+}
+
+/// A landing that lists another key for `studio` is released neither on a
+/// result by the new key nor on one by the older.
+#[test]
+fn own_key_swapped_by_the_landing_does_not_count() {
+    for signed_by in ["k2", "k1"] {
+        let world = studio_changed(&[studio("k1")], &[studio("k2")]);
+        let (version, under) = published_by_studio(&world, &world.head, signed_by);
+        let (_, claim, _) = wanting(judged_keyed(&world, &version, &under));
+        assert_eq!(claim, tested_by(vec![studio("k1")]), "{signed_by}");
+    }
+}
+
+/// The landing adds a comment after `studio`'s key, which stays the same.
+#[test]
+fn own_key_written_another_way_counts() {
+    let world = studio_changed(&[studio("k1")], &[studio("k1 studio@acme")]);
+    let (version, under) = published_by_studio(&world, &world.head, "k1");
+    let count = judged_keyed(&world, &version, &under);
+    assert!(matches!(count, Count::Counted { .. }), "{count:?}");
+}
+
+/// A move counted `studio`'s result, and the head lists `studio` under
+/// another key since: an apply of that move counts it, and a new move does
+/// not.
+#[test]
+fn own_key_changed_after_a_move_keeps_what_it_counted() {
+    let world = studio_changed(&[studio("k1")], &[studio("k1")]);
+    let (version, under) = published_by_studio(&world, &world.head, "k1");
+    let Count::Counted { claims } = judged_keyed(&world, &version, &under) else {
+        panic!("studio's result did not count while its key was listed")
+    };
+    let moved_at = timber_seams::Satisfied {
+        revision: world.head.clone(),
+        claims,
+    };
+    listing_after(&world, &[host(), studio("k2")]);
+    wanting(judged_keyed(&world, &version, &under));
+    let (_, count) = judged_after(
+        &world,
+        &seams_keyed(&world, &under),
+        &Subject::Named(version),
+        &channel(vec![]),
+        Some(&moved_at),
+        timber_fakes::NOW,
+        false,
+    )
+    .unwrap();
+    assert!(matches!(count, Count::Counted { .. }), "{count:?}");
 }
 
 // Requirement: A refusal says that the landed head no longer lists a signer

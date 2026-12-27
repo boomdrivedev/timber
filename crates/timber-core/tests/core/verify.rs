@@ -1254,3 +1254,49 @@ fn told_as_a_result_a_move_carried_as_a_verdict_does_not_count() {
     assert_eq!(told(&results[0]), (Some(SignerId::new(STUDIO)), true));
     assert_eq!(told(&results[1]), (None, false));
 }
+
+// Requirement: Verify counts a result as a new move would
+
+/// The landing of `0.2.0` lists another key for the landing's signer, whose
+/// results on it are by that key: none counts, where the judging revision
+/// lists the older one, and each does where it lists the same.
+#[test]
+fn own_key_is_not_counted_by_verify() {
+    let landing = |key: &str| NamedSigner {
+        verified_by: key.into(),
+        ..named(LANDING, &[ClaimKind::Verdict], &["test"])
+    };
+    for (judged_by, counts) in [("k1", false), ("k2", true)] {
+        let (world, _) = published();
+        let fakes = &world.fakes;
+        fakes
+            .landing
+            .land_judged(&world.main, &world.head, &world.start);
+        for (at, key) in [(&world.start, judged_by), (&world.head, "k2")] {
+            let mut required = acceptance();
+            let Required::Acceptance { claims } = &mut required else {
+                unreachable!()
+            };
+            claims[1].signers = vec![landing(key)];
+            fakes.policy.require_at(at, Audience::Acceptance, required);
+            let signers = [publisher("host's key"), landing(key)];
+            fakes.policy.signers_at(at, &signers);
+        }
+        let results: Vec<Digest> = carried(&verified(&world, &ask("0.2.0")).unwrap())
+            .into_iter()
+            .map(|told| told.envelope.clone())
+            .collect();
+        let under: Vec<(Digest, &str)> = results.into_iter().map(|e| (e, "k2")).collect();
+        let seams = world::seams_keyed(&world, &under);
+        let verified = verify(&seams, &world.history(), &ask("0.2.0")).unwrap();
+        assert_eq!(verified.policy_at, world.start);
+        let tests: Vec<&Told> = carried(&verified)
+            .into_iter()
+            .filter(|told| told.check == Some(Check::new("test")))
+            .collect();
+        assert!(!tests.is_empty());
+        for told in tests {
+            assert_eq!(told.counts, counts, "{judged_by}: {told:?}");
+        }
+    }
+}

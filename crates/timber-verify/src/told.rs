@@ -10,6 +10,7 @@ use timber_seams::{
     SeamError, SeamResult, SignedAs, Signer, SignerId, Source, BOUND,
 };
 
+use crate::entries::{Names, SignerEntries};
 use crate::reports::Reported;
 
 /// One attestation told: the digest it is attached to, its envelope's
@@ -93,6 +94,60 @@ pub fn tell(
     carried_in: Option<Digest>,
 ) -> SeamResult<Told> {
     Ok(tell_run(bound, signers, on, envelope, kind, check, carried_in)?.0)
+}
+
+/// `envelope`, a merge queue's result of `check` carried in the provenance
+/// `carried_in` of `on`, told by the entries of `names` that count it
+/// ([`SignerEntries::of`]), and, where the requirement was read below the
+/// landed head and no move counted the result, by the requirement's own too
+/// ([`SignerEntries::judging`]): it counts only where one signer counts it
+/// by both, so no change has its own results counted by a key that it names
+/// (the-policy-is-read-from-a-landed-revision,
+/// a-claim-counts-only-through-a-signer-the-policy-names). It is told as
+/// expired where either entry tells it so.
+pub fn tell_result(
+    bound: &[Box<dyn Signer>],
+    (entries, names): (&SignerEntries, Names<'_>),
+    on: &Digest,
+    envelope: &Envelope,
+    check: &Check,
+    carried_in: &Digest,
+) -> SeamResult<Told> {
+    let by = |signers: &[NamedSigner]| {
+        tell(
+            bound,
+            signers,
+            on,
+            envelope,
+            Some(ClaimKind::Verdict),
+            Some(check.clone()),
+            Some(carried_in.clone()),
+        )
+    };
+    let listed = entries.of(names, envelope);
+    let mut told = by(&listed)?;
+    let Some(judging) = entries.judging(names, envelope).filter(|_| told.counts) else {
+        return Ok(told);
+    };
+    let judged = by(judging)?;
+    if judged.counts && judged.made_by != told.made_by {
+        // One key under two names: the head's entry of the signer that the
+        // judging policy counts it by decides.
+        let same: Vec<NamedSigner> = listed
+            .into_iter()
+            .filter(|entry| Some(&entry.id) == judged.made_by.as_ref())
+            .collect();
+        let again = by(&same)?;
+        if again.counts {
+            told = Told {
+                checked: told.checked,
+                ..again
+            };
+        }
+    }
+    told.counts = judged.counts && judged.made_by == told.made_by;
+    told.expired |= judged.expired;
+    Ok(told)
 }
 
 /// What [`tell`] tells, with what the signer seam told of the envelope's

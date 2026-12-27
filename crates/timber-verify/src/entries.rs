@@ -120,6 +120,18 @@ impl SignerEntries {
         }
     }
 
+    /// The entries that `names` carries, by which a result must count too:
+    /// those of the revision they were read at, where the head is another
+    /// revision and no move counted `envelope` already; none otherwise, the
+    /// entries that [`SignerEntries::of`] gives being all that is asked. So a
+    /// change that gives a listed signer a new key has none of its own
+    /// results counted by it (the-policy-is-read-from-a-landed-revision).
+    pub fn judging<'a>(&self, names: Names<'a>, envelope: &Envelope) -> Option<&'a [NamedSigner]> {
+        let digest = envelope.digest();
+        let counted = self.moves.iter().any(|by| by.claims.contains(&digest));
+        (*names.read_at != self.head && !counted).then_some(names.signers)
+    }
+
     /// The entries of `names` at the head, by which a new move counts each
     /// claim, passing over a name the head lists no entry for.
     pub fn listed(&self, names: Names<'_>) -> Vec<NamedSigner> {
@@ -300,6 +312,45 @@ mod tests {
         assert_eq!(entries.of(names, &envelope("a")), named);
         assert_eq!(entries.unlisted(names), None);
         assert_eq!(signers_asked(&policy), 0);
+    }
+
+    #[test]
+    fn judging_gives_the_requirements_own_entries_below_the_head() {
+        let (policy, named, judging) = (policy(), named(), at(JUDGING));
+        let names = Names {
+            signers: &named,
+            read_at: &judging,
+        };
+        let entries = SignerEntries::at_head(&policy, &at(HEAD), &judging).unwrap();
+        assert_eq!(entries.judging(names, &envelope("a")), Some(&named[..]));
+    }
+
+    #[test]
+    fn judging_gives_none_of_a_requirement_read_at_the_head() {
+        let (policy, named, head) = (policy(), named(), at(HEAD));
+        let names = Names {
+            signers: &named,
+            read_at: &head,
+        };
+        let entries = SignerEntries::at_head(&policy, &head, &head).unwrap();
+        assert_eq!(entries.judging(names, &envelope("a")), None);
+    }
+
+    #[test]
+    fn judging_gives_none_of_an_envelope_that_a_move_counted() {
+        let (policy, named, judging) = (policy(), named(), at(JUDGING));
+        let names = Names {
+            signers: &named,
+            read_at: &judging,
+        };
+        for revision in [JUDGING, HEAD] {
+            let mut entries = SignerEntries::at_head(&policy, &at(HEAD), &judging).unwrap();
+            entries
+                .counted_by(&policy, &landed(revision), &[envelope("a").digest()])
+                .unwrap();
+            assert_eq!(entries.judging(names, &envelope("a")), None);
+            assert_eq!(entries.judging(names, &envelope("b")), Some(&named[..]));
+        }
     }
 
     #[test]

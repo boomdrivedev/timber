@@ -59,7 +59,7 @@ use crate::entries::{Names, SignerEntries};
 use crate::landed::{also, as_of, policy_at, At, Landed};
 use crate::provenance::{self, Provenance};
 use crate::soak::{self, Soak, Soaking};
-use crate::told::{merged, tell, tell_run};
+use crate::told::{merged, tell, tell_result, tell_run};
 
 /// Semantic version precedence, a version the rules do not read after
 /// every one they do, by its text.
@@ -1568,8 +1568,9 @@ impl Judging {
     /// `wanted` names within its reach
     /// (a-claim-counts-only-through-a-signer-the-policy-names), by the entry
     /// the head gives it, or the move that counted the claim already
-    /// ([`SignerEntries`]), never from
-    /// an identity that has expired unless a move counted it
+    /// ([`SignerEntries`]), a verdict by the entry that `wanted` carries
+    /// too where the policy it was read from is another ([`tell_result`]),
+    /// never from an identity that has expired unless a move counted it
     /// (a-lapsed-signers-signature-is-made-and-expired), and a report only
     /// of the installation `wanted` names. A verdict counts carried in the
     /// provenance alone, for the check required and the provenance's
@@ -1625,14 +1626,13 @@ impl Judging {
                         {
                             continue;
                         }
-                        told.push(tell(
+                        told.push(tell_result(
                             bound,
-                            &self.entries.of(names, &carried.envelope),
+                            (&self.entries, names),
                             on,
                             &carried.envelope,
-                            Some(ClaimKind::Verdict),
-                            Some(carried.check.clone()),
-                            Some(envelope.digest()),
+                            &carried.check,
+                            &envelope.digest(),
                         )?);
                     }
                     told
