@@ -24,6 +24,7 @@ use weir_attach::{CallLabels, HostKey, KeyError, KeyName, KeyStore};
 use weir_bounded::Halt;
 use weir_resident::check::{Fields, Spoken};
 use weir_resident::children::Children;
+use weir_resident::registry_statement::RegistryStatements;
 use weir_resident::store::{Build, DriveId, Folders, OpenError, OpenStore, Opening, STORES};
 use weir_resident::sync::{Attached, AttachedTokens};
 use weir_resident::tasks::Tasks;
@@ -293,14 +294,25 @@ impl Accounts {
     /// backend.
     pub fn attached(&self, drive: &DriveId) -> Option<Attached> {
         let host_toml = self.naming(drive)?;
-        let labels = CallLabels::new(HOST_CALLS_WORD, HOST_CALLS_SCHEME)
-            .expect("the host's calls' labels are labels");
-        let tokens = AttachedTokens::new(&host_toml, self.keys.clone(), labels);
+        let tokens = AttachedTokens::new(&host_toml, self.keys.clone(), host_calls());
         Some(Attached {
             host_toml,
             tokens: Arc::new(tokens),
         })
     }
+
+    /// The registry statements of the hosts these accounts attach, each
+    /// signed by weir with the host's key, read at its ask
+    /// (a-hosts-statement-for-each-call-and-the-sockets-upgrade-comes-from-weir-attach).
+    pub fn statements(&self) -> RegistryStatements {
+        RegistryStatements::new(self.keys.clone(), host_calls())
+    }
+}
+
+/// The labels of each call the host signs to the cloud.
+fn host_calls() -> CallLabels {
+    CallLabels::new(HOST_CALLS_WORD, HOST_CALLS_SCHEME)
+        .expect("the host's calls' labels are labels")
 }
 
 /// The accounts folder of flume's configuration: `flume/accounts/` under

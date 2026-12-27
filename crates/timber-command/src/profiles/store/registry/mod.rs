@@ -123,7 +123,7 @@ use super::oci::{
 };
 use super::{End, SignIn};
 use client::{encoded, Address, Answered, Client};
-pub use hosted::Hosted;
+pub use hosted::{Asks, Hosted};
 
 /// What a cache entry's name begins with, and the space of repositories
 /// under the repository's own its entries are held in, one per build
@@ -406,8 +406,9 @@ impl Registry {
     }
 
     /// The store signing in as `sign_in` says: as the job, with its
-    /// identity token for the cloud's origin, where `sign_in` marks this
-    /// registry's host the cloud's own registry's, and through the host's
+    /// identity token for the cloud's origin, or as the attached host, with
+    /// its registry statement, where `sign_in` marks this registry's host
+    /// the cloud's own registry's, and through the host's
     /// Docker configuration otherwise, for every other host
     /// (docker-credential-timber-signs-in-to-the-clouds-registry).
     pub fn signing_in(mut self, sign_in: &SignIn) -> Registry {

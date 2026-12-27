@@ -147,6 +147,8 @@ impl Host {
                 accounts: self.accounts(),
                 job: None,
                 start: crate::profiles::drive_store::drive::client::detached(self.state.clone()),
+                cloud: None,
+                run_registry: None,
             },
         )
     }

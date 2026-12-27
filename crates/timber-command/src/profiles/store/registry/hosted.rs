@@ -1,9 +1,11 @@
-//! A job's sign-in to the cloud's own registry: where a job's trade answer
-//! marks its drive's registry hosted, the client of that registry's host
-//! answers each `Bearer` challenge with the job's identity token for the
-//! cloud's origin, asked at that moment, as the refresh token of the
-//! challenge's realm, and reads no Docker configuration for the host, so a
-//! password a job's step wrote for it is never sent
+//! The sign-in of a job or of an attached host to the cloud's own registry:
+//! where the cloud marks the drive's registry hosted, the client of that
+//! registry's host answers each `Bearer` challenge with a token asked at
+//! that moment, as the refresh token of the challenge's realm: a job's
+//! identity token for the cloud's origin, or the registry statement for it
+//! that weir signs with the host's key, which the serving process gives. It
+//! reads no Docker configuration for the host, so neither a password a
+//! job's step wrote for it nor a person's login is ever sent
 //! (docker-credential-timber-signs-in-to-the-clouds-registry,
 //! a-host-signs-in-to-the-registry-with-its-key-and-a-job-with-githubs-token).
 //! The token goes only to a realm at the cloud's origin, read as weir
@@ -12,30 +14,53 @@
 //! only inside the `Bearer` the realm answers, in the client's memory,
 //! and written nowhere (timber-keeps-no-credential).
 
+use std::fmt;
+
 use timber_seams::{SeamError, SeamResult, Source, Why};
 use weir_attach::Origin;
 
+use crate::profiles::drive_store::drive::client::{Client, HostStatement};
 use crate::profiles::drive_store::drive::job::JobSync;
+use crate::profiles::drive_store::drive::protocol::statement_for;
 use crate::profiles::store::End;
 
-/// The cloud's own registry a job signs in to as itself: the registry's
-/// host, as a registry's root names it, the cloud's origin, and the job
-/// whose identity token it asks.
+/// What gives the token of a sign-in to the cloud's own registry.
+#[derive(Clone)]
+pub enum Asks {
+    /// A job, its identity token.
+    Job(JobSync),
+    /// An attached host, its registry statement, asked of the serving
+    /// process by the client of the drive's store.
+    Host(Client),
+}
+
+impl fmt::Debug for Asks {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Asks::Job(job) => f.debug_tuple("Job").field(job).finish(),
+            Asks::Host(_) => f.write_str("Host"),
+        }
+    }
+}
+
+/// The cloud's own registry a job or an attached host signs in to as
+/// itself: the registry's host, as a registry's root names it, the cloud's
+/// origin, and what gives the token.
 #[derive(Clone, Debug)]
 pub struct Hosted {
     host: String,
     cloud: Origin,
-    job: JobSync,
+    asks: Asks,
 }
 
 impl Hosted {
     /// The registry at `host`, such as `registry.timber.dev`, signed in to
-    /// as `job` with its identity token for `cloud`. Nothing is reached.
-    pub fn new(host: &str, cloud: Origin, job: JobSync) -> Hosted {
+    /// with the token that `asks` gives for `cloud`. Nothing is reached.
+    pub fn new(host: &str, cloud: Origin, asks: Asks) -> Hosted {
         Hosted {
             host: host.to_string(),
             cloud,
-            job,
+            asks,
         }
     }
 
@@ -49,20 +74,32 @@ impl Hosted {
         &self.cloud
     }
 
-    /// The job's identity token for the cloud's origin, asked now and over
-    /// by `end`; unreadable naming the job's token for that origin, in the
-    /// job's words, where it cannot be had, and with nothing asked once
+    /// The job's identity token, or a new registry statement of the host's,
+    /// for the cloud's origin, asked now and over by `end`; unreadable
+    /// naming the token and that origin, in the job's or the serving
+    /// process's words, where it cannot be had, and with nothing asked once
     /// `end` is over.
     pub(super) fn token(&self, end: End, source: &Source) -> SeamResult<String> {
+        let cloud = self.cloud.as_str();
         let unread = |said: String| {
-            let what = format!("the job's identity token for {}", self.cloud.as_str());
+            let what = match &self.asks {
+                Asks::Job(_) => format!("the job's identity token for {cloud}"),
+                Asks::Host(_) => statement_for(cloud),
+            };
             SeamError::unreadable(source, what, Some(said))
         };
-        match end.left().map_err(|over| unread(over.to_string()))? {
-            Some(left) => self.job.identity_token_within(left),
-            None => self.job.identity_token(),
+        let left = end.left().map_err(|over| unread(over.to_string()))?;
+        match &self.asks {
+            Asks::Job(job) => match left {
+                Some(left) => job.identity_token_within(left),
+                None => job.identity_token(),
+            }
+            .map_err(|unasked| unread(unasked.to_string())),
+            Asks::Host(client) => client
+                .registry_statement(cloud, left)
+                .map(HostStatement::into_text)
+                .map_err(|not| unread(not.to_string())),
         }
-        .map_err(|unasked| unread(unasked.to_string()))
     }
 
     /// That `realm`, a challenge's, is at the cloud's origin; refused
@@ -73,17 +110,22 @@ impl Hosted {
     pub(super) fn admits(&self, realm: &str, named: &str, source: &Source) -> SeamResult<()> {
         match Origin::of_address(realm) {
             Ok(origin) if origin == self.cloud => Ok(()),
-            _ => Err(SeamError::refused(
-                source,
-                Why::Said,
-                Some(format!(
-                    "the registry {} asks for its token at {named}, which is not at the cloud's \
-                     origin {}, and the job's identity token goes only to the cloud's token \
-                     service",
-                    self.host,
-                    self.cloud.as_str()
-                )),
-            )),
+            _ => {
+                let token = match &self.asks {
+                    Asks::Job(_) => "the job's identity token",
+                    Asks::Host(_) => "the host's registry statement",
+                };
+                Err(SeamError::refused(
+                    source,
+                    Why::Said,
+                    Some(format!(
+                        "the registry {} asks for its token at {named}, which is not at the \
+                         cloud's origin {}, and {token} goes only to the cloud's token service",
+                        self.host,
+                        self.cloud.as_str()
+                    )),
+                ))
+            }
         }
     }
 }
@@ -100,7 +142,7 @@ pub(crate) mod stand_ins {
     use base64::Engine as _;
     use weir_attach::Origin;
 
-    use super::Hosted;
+    use super::{Asks, Hosted};
     use crate::profiles::drive_store::drive::job::stand_ins::standing_in_at;
     use crate::profiles::loopback::Loopback;
     use crate::profiles::store::registry::stub::Stub;
@@ -202,7 +244,7 @@ pub(crate) mod stand_ins {
         SignIn::hosted(Hosted::new(
             &format!("127.0.0.1:{}", stub.port),
             Origin::of_address(&address).unwrap(),
-            standing_in_at(endpoint, &address),
+            Asks::Job(standing_in_at(endpoint, &address)),
         ))
     }
 
@@ -218,12 +260,22 @@ pub(crate) mod stand_ins {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
+    use tempfile::TempDir;
     use timber_seams::Seam;
+    use ureq::http::Method;
 
+    use super::super::client::{Address, Client as RegistryClient};
+    use super::super::{served, under_docker_config};
     use super::*;
+    use crate::profiles::drive_store::drive::client::Starter;
     use crate::profiles::drive_store::drive::job::stand_ins::{standing_in_at, token_endpoint};
+    use crate::profiles::drive_store::drive::protocol::{Answer, PROTOCOL};
+    use crate::profiles::drive_store::drive::stand_in::{hello, ok, Does, StandIn};
 
     const CLOUD: &str = "https://cloud.example";
 
@@ -233,7 +285,7 @@ mod tests {
         let hosted = Hosted::new(
             "registry.example",
             Origin::of_address(CLOUD).unwrap(),
-            standing_in_at(&endpoint, CLOUD),
+            Asks::Job(standing_in_at(&endpoint, CLOUD)),
         );
         let source = Source::new(Seam::Store, "test");
         let Err(SeamError::Unreadable(not)) = hosted.token(End::after(Duration::ZERO), &source)
@@ -247,5 +299,186 @@ mod tests {
         let within = End::after(Duration::from_secs(60));
         assert_eq!(hosted.token(within, &source), Ok("id-1".into()));
         assert_eq!(stand_ins::audiences(&endpoint), [CLOUD]);
+    }
+
+    // Requirement: A host signs in to the hosted registry with its statement
+    // Requirement: The host's statement goes only to the cloud's realm
+
+    /// The repository of a host's push in these tests.
+    const CACHE: &str = "acme/shop/acme/site/cache/moon";
+
+    /// A registry served in the test's process that answers its n-th
+    /// request, from 1, 401 with a challenge of `realm` where `challenges`
+    /// says so, and 201 otherwise; its host and each `authorization` it was
+    /// sent.
+    fn registry(
+        realm: &str,
+        challenges: impl Fn(usize) -> bool + Send + Sync + 'static,
+    ) -> (String, Arc<Mutex<Vec<Option<String>>>>) {
+        let sent: Arc<Mutex<Vec<Option<String>>>> = Arc::default();
+        let kept = Arc::clone(&sent);
+        let challenge = format!("www-authenticate: Bearer realm=\"{realm}\"\r\n");
+        let port = served::serve(move |request| {
+            let authorization = request
+                .headers()
+                .into_iter()
+                .find(|(name, _)| name == "authorization");
+            let mut sent = kept.lock().unwrap();
+            sent.push(authorization.map(|(_, value)| value));
+            let (status, header) = match challenges(sent.len()) {
+                true => ("401 Unauthorized", challenge.as_str()),
+                false => ("201 Created", ""),
+            };
+            let head = format!("HTTP/1.1 {status}\r\n{header}content-length: 0\r\n");
+            Some(format!("{head}connection: close\r\n\r\n").into_bytes())
+        });
+        (format!("127.0.0.1:{port}"), sent)
+    }
+
+    /// A serving process in `state` that does `does` with each line, and
+    /// the client of the registry at `host`, signed in as the host at the
+    /// cloud `cloud` through it.
+    fn attached(
+        state: &Path,
+        host: &str,
+        cloud: &str,
+        does: impl Fn(&str) -> Does + Send + Sync + 'static,
+    ) -> (StandIn, RegistryClient) {
+        let process = StandIn::start(state, hello(PROTOCOL, "0.51.0", true), None, does);
+        let repository = timber_seams::RepositoryName {
+            owner: "acme".into(),
+            name: "site".into(),
+        };
+        let drive = weir_resident::store::DriveId::new("d1").unwrap();
+        let start: Starter = Arc::new(|| panic!("a sign-in started a serving process"));
+        let store = Client::new(state, &drive, &repository, &[], None, None, start);
+        let cloud = Origin::of_address(cloud).unwrap();
+        let mut client = RegistryClient::new(host, &Source::new(Seam::Store, "test"));
+        client.signing_in(Some(Hosted::new(host, cloud, Asks::Host(store))));
+        (process, client)
+    }
+
+    /// An entry written to [`CACHE`] through `client`.
+    fn put(client: &RegistryClient, host: &str) -> SeamResult<u16> {
+        let url = Address::under(&format!("http://{host}"), &format!("/v2/{CACHE}/x"));
+        client
+            .send(CACHE, Method::PUT, &url, &[], Some(b"an entry"))
+            .map(|answered| answered.status.as_u16())
+    }
+
+    #[test]
+    fn a_host_signs_in_with_a_new_statement_at_each_challenge() {
+        let (port, realmed) = stand_ins::realm();
+        let cloud = format!("http://127.0.0.1:{port}");
+        // The second entry's request, the third, is answered as one whose
+        // token is over.
+        let (host, sent) = registry(&format!("{cloud}/registry/token"), |n| n == 1 || n == 3);
+        let state = TempDir::new().unwrap();
+        let given = AtomicUsize::new(0);
+        let (process, client) = attached(state.path(), &host, &cloud, move |_| {
+            let n = given.fetch_add(1, Ordering::SeqCst) + 1;
+            ok(format!("statement-{n}").into())
+        });
+        let login = TempDir::new().unwrap();
+        let auths = serde_json::json!({ "auths": { &host: { "auth": stand_ins::basic() } } });
+        std::fs::write(login.path().join("config.json"), auths.to_string()).unwrap();
+        under_docker_config(login.path(), || {
+            assert_eq!(put(&client, &host), Ok(201));
+            assert_eq!(put(&client, &host), Ok(201));
+        });
+
+        let realmed = realmed.lock().unwrap().clone();
+        assert_eq!(realmed.len(), 2, "{realmed:#?}");
+        for (n, ask) in realmed.iter().enumerate() {
+            assert_eq!((ask.method.as_str(), &ask.authorization), ("POST", &None));
+            assert_eq!(ask.path, "/registry/token");
+            assert_eq!(ask.field("grant_type").as_deref(), Some("refresh_token"));
+            let statement = format!("statement-{}", n + 1);
+            assert_eq!(ask.field("refresh_token"), Some(statement));
+            let scope = format!("repository:{CACHE}:pull,push");
+            assert_eq!(ask.field("scope"), Some(scope));
+        }
+        let sent = sent.lock().unwrap();
+        assert!(sent[0].is_none());
+        assert!(sent[1..]
+            .iter()
+            .all(|sent| sent.as_deref().unwrap().starts_with("Bearer ")));
+        let heard = process.heard();
+        assert_eq!(heard.len(), 2, "{heard:?}");
+        assert!(heard.iter().all(|line| line.contains(&cloud)), "{heard:?}");
+    }
+
+    #[test]
+    fn a_hosts_statement_is_not_asked_for_a_realm_elsewhere() {
+        let (host, sent) = registry("https://tokens.example/token", |_| true);
+        let state = TempDir::new().unwrap();
+        let (process, client) = attached(state.path(), &host, CLOUD, |line| {
+            panic!("the serving process was asked {line}")
+        });
+        let Err(SeamError::Refused(not)) = put(&client, &host) else {
+            panic!("a realm elsewhere was asked")
+        };
+        let said = not.said.unwrap();
+        for named in [
+            "https://tokens.example/token",
+            CLOUD,
+            "the host's registry statement",
+        ] {
+            assert!(said.contains(named), "{said}");
+        }
+        assert!(process.heard().is_empty());
+        assert_eq!(sent.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_host_with_no_key_is_unreadable_and_sends_nothing() {
+        const WORDS: &str = "the host's key cannot be read: the keychain is locked";
+        let (port, realmed) = stand_ins::realm();
+        let cloud = format!("http://127.0.0.1:{port}");
+        let (host, sent) = registry(&format!("{cloud}/registry/token"), |_| true);
+        let state = TempDir::new().unwrap();
+        let (_process, client) = attached(state.path(), &host, &cloud, |_| {
+            let source = Source::new(Seam::DriveStore, "serve");
+            let answer = Err(SeamError::unreadable(&source, "it", Some(WORDS.into())));
+            Does::Says(serde_json::to_string(&Answer { answer }).unwrap())
+        });
+        // A read of a Docker configuration fails this test by itself, since
+        // it names none.
+        let Err(SeamError::Unreadable(not)) = put(&client, &host) else {
+            panic!("a host with no key pushed")
+        };
+        assert_eq!(not.what, statement_for(&cloud));
+        assert!(not.said.unwrap().contains(WORDS));
+        assert!(realmed.lock().unwrap().is_empty());
+        assert_eq!(sent.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn no_answer_repeats_a_hosts_statement() {
+        const STATEMENT: &str = "host.a+key.1796000000.a/signature";
+        for status in ["401 Unauthorized", "200 OK"] {
+            let port = served::serve(move |request| {
+                let form = String::from_utf8_lossy(&request.body).into_owned();
+                let body = format!("{STATEMENT} was refused: {form}");
+                let head = format!("HTTP/1.1 {status}\r\ncontent-length: {}", body.len());
+                Some(format!("{head}\r\nconnection: close\r\n\r\n{body}").into_bytes())
+            });
+            let cloud = format!("http://127.0.0.1:{port}");
+            let (host, _) = registry(&format!("{cloud}/registry/token"), |_| true);
+            let state = TempDir::new().unwrap();
+            let (_process, client) =
+                attached(state.path(), &host, &cloud, |_| ok(STATEMENT.into()));
+            let not = put(&client, &host).expect_err("a realm with no token let a push in");
+            let told = not.to_string();
+            assert!(told.contains(&status[..3]), "{told}");
+            assert!(told.contains(&format!("{cloud}/registry/token")), "{told}");
+            for told in [told, format!("{not:?}")] {
+                assert!(
+                    !told.contains("a+key") && !told.contains("a%2Bkey"),
+                    "{told}"
+                );
+                assert!(!told.contains("signature"), "{told}");
+            }
+        }
     }
 }

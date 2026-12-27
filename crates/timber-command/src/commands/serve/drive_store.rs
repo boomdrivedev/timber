@@ -9,6 +9,12 @@
 //! which keeps the process from ending
 //! (a-refused-push-waits-on-its-copy-and-is-shown).
 //!
+//! It answers two asks of a drive's attachment: the registry that the cloud
+//! names for the drive, through the led store, and the statement that signs
+//! the host in to that registry, which waits on no store
+//! (timber-binds-the-registry-of-the-checkouts-drive,
+//! a-host-signs-in-to-the-registry-with-its-key-and-a-job-with-githubs-token).
+//!
 //! It holds, too, what an answer to another tool on the host reads: the
 //! drive store over one drive's led store, which reads and never writes,
 //! and the wait for an event that the asker heard of, which lets the
@@ -45,6 +51,8 @@ use tokio::runtime::Runtime;
 use tokio::signal::unix::{signal, SignalKind};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
+use weir_attach::Origin;
+use weir_bounded::Halt;
 use weir_resident::health::SyncHealth;
 use weir_resident::run::Why;
 use weir_resident::store::{DriveId, OpenError, OpenStore};
@@ -55,7 +63,7 @@ use super::versions;
 use crate::profiles::drive_store::drive::live::{Keeping, LiveDriveStore, Reading};
 use crate::profiles::drive_store::drive::open::{self, Accounts, SyncBy};
 use crate::profiles::drive_store::drive::protocol::{
-    answer, Answer, Ask, Asked, AskedToEnd, Ends, Hello, Question, TakeOver, Waiting,
+    answer, statement_for, Answer, Ask, Asked, AskedToEnd, Ends, Hello, Question, TakeOver, Waiting,
 };
 
 /// How long the serving process waits for a store a command holds alone
@@ -307,13 +315,47 @@ impl Leading {
     }
 
     /// `asked` answered by the drive store of its repository in its drive's
-    /// store, under the store's one lock.
+    /// store, under the store's one lock; but an ask for a registry
+    /// statement is answered before any store is led, so it waits on none.
     pub fn ask(&self, asked: Asked) -> SeamResult<serde_json::Value> {
         let drive = open::drive(Some(&asked.drive), None)?;
+        if let Ask::RegistryStatement { origin } = &asked.ask {
+            return self.registry_statement(&drive, origin);
+        }
         let keeping = Keeping::new(&asked.repository, &asked.roots);
         self.within(&drive, &keeping, Instant::now() + WAIT, |drive_store| {
             self.runtime.block_on(answer(drive_store, asked.ask))
         })
+    }
+
+    /// The statement that signs the host in to the cloud's registry at
+    /// `origin`, signed now by weir with the key of the host that the
+    /// `host.toml` naming `drive` attaches; unreadable naming the drive,
+    /// with no key read, where none names it. The answer is a credential,
+    /// for its asker alone: it is kept nowhere and in no log
+    /// (a-host-signs-in-to-the-registry-with-its-key-and-a-job-with-githubs-token,
+    /// a-hosts-statement-for-each-call-and-the-sockets-upgrade-comes-from-weir-attach).
+    fn registry_statement(&self, drive: &DriveId, origin: &str) -> SeamResult<serde_json::Value> {
+        let unread =
+            |said: String| SeamError::unreadable(&source(), statement_for(origin), Some(said));
+        let Some((accounts, host_toml)) = self
+            .accounts
+            .as_ref()
+            .and_then(|accounts| Some((accounts, accounts.naming(drive)?)))
+        else {
+            return Err(unread(format!(
+                "no account of this computer names the drive {}",
+                drive.as_str()
+            )));
+        };
+        let origin = Origin::of_address(origin).map_err(|error| unread(error.to_string()))?;
+        let statements = accounts.statements();
+        let halt = Halt::default();
+        let statement = self
+            .runtime
+            .block_on(statements.statement(&host_toml, &origin, &halt))
+            .map_err(|error| unread(error.to_string()))?;
+        Ok(statement.as_str().into())
     }
 
     /// `act` run with the drive store of `keeping`'s records in `drive`'s
@@ -834,13 +876,13 @@ pub(super) mod tests {
     use std::future::Future;
     use std::io::Read as _;
     use std::pin::Pin;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
 
     use serde_json::{json, Value};
     use tempfile::TempDir;
     use timber_seams::{Branch, ChannelName, Revision, Version};
     use weir_attach::{HostKey, KeyError, KeyName, KeyStore};
-    use weir_bounded::Halt;
     use weir_resident::health::{CloudSync, Heads, SyncFailure};
 
     use super::*;
@@ -1014,13 +1056,24 @@ pub(super) mod tests {
     /// The lead of the stores in `state`, whose account attaches the drive
     /// `d1` to an origin that no sync reaches.
     pub(in crate::commands::serve) fn attached(state: &Path) -> Leading {
+        let accounts = attaching(state, "hst-21fe31dfa154a261626bf854046fd227");
+        Leading::new(
+            state,
+            Some(Accounts::with_keys(&accounts, Arc::new(NoKeys))),
+        )
+        .unwrap()
+    }
+
+    /// The accounts folder of `state`, whose account attaches the host
+    /// `host` and names the drive `d1`, at an origin that no sync reaches.
+    fn attaching(state: &Path, host: &str) -> PathBuf {
         let accounts = state.join("accounts");
         let folder = accounts.join("acc-a");
         std::fs::create_dir_all(&folder).unwrap();
         weir_attach::write_attachment(
             &folder.join(HOST_TOML),
             &weir_attach::Attachment {
-                host_id: "hst-21fe31dfa154a261626bf854046fd227".into(),
+                host_id: host.into(),
                 account_id: "acc-a".into(),
                 cloud_origin: weir_attach::Origin::of_address("http://127.0.0.1:9").unwrap(),
                 drives: vec![weir_attach::Drive {
@@ -1032,11 +1085,113 @@ pub(super) mod tests {
             },
         )
         .unwrap();
-        Leading::new(
-            state,
-            Some(Accounts::with_keys(&accounts, Arc::new(NoKeys))),
-        )
-        .unwrap()
+        accounts
+    }
+
+    // Requirement: The process names a drive's registry
+
+    #[test]
+    fn led_registry_of_a_drive_with_no_sync_is_unreadable() {
+        let state = TempDir::new().unwrap();
+        let leading = Arc::new(attached(state.path()));
+        match ask(&mut connected(&leading), &asked("d2", Ask::Registry)).answer {
+            Err(SeamError::Unreadable(not)) => {
+                assert_eq!(not.what, "the drive's registry");
+                let said = not.said.unwrap();
+                assert!(said.contains("timber_d2"), "{said}");
+                assert!(said.contains("no backend"), "{said}");
+            }
+            other => panic!("a drive that no host.toml names answered {other:?}"),
+        }
+    }
+
+    // Requirement: The process gives a registry statement to its asker alone
+
+    /// A credential store in memory that holds one key and counts its reads.
+    struct OneKey {
+        key: HostKey,
+        reads: AtomicUsize,
+    }
+
+    impl KeyStore for OneKey {
+        fn keep(&self, _: &KeyName, _: &HostKey) -> Result<(), KeyError> {
+            Err(KeyError::NoStore("no key is kept".into()))
+        }
+
+        fn read<'a>(
+            &'a self,
+            _: &'a KeyName,
+            _: &'a Halt,
+        ) -> Pin<Box<dyn Future<Output = Result<Option<HostKey>, KeyError>> + Send + 'a>> {
+            self.reads.fetch_add(1, Ordering::SeqCst);
+            Box::pin(std::future::ready(Ok(Some(self.key.clone()))))
+        }
+    }
+
+    #[test]
+    fn led_gives_a_registry_statement_for_the_origin_asked_while_the_store_is_held() {
+        const CLOUD: &str = "https://app.timber.dev";
+        let state = TempDir::new().unwrap();
+        let key = HostKey::make().unwrap();
+        let accounts = attaching(state.path(), &key.id());
+        let keys = Arc::new(OneKey {
+            key,
+            reads: AtomicUsize::new(0),
+        });
+        let leading = Arc::new(
+            Leading::new(
+                state.path(),
+                Some(Accounts::with_keys(&accounts, keys.clone())),
+            )
+            .unwrap(),
+        );
+        let d1 = DriveId::new("d1").unwrap();
+        let led = leading.led(&d1, Instant::now() + READ).unwrap();
+        let held = led.lock().unwrap();
+
+        let statement = |drive: &str| {
+            let origin = CLOUD.to_string();
+            asked(drive, Ask::RegistryStatement { origin })
+        };
+        let mut connection = connected(&leading);
+        // The store's own sync reads the key too, so each ask is counted by
+        // the reads that it adds to.
+        for _ in 0..2 {
+            let before = keys.reads.load(Ordering::SeqCst);
+            let answer = ask(&mut connection, &statement("d1")).answer.unwrap();
+            assert!(keys.reads.load(Ordering::SeqCst) > before);
+            let text = answer.as_str().unwrap();
+            let time: i64 = text.split('.').nth(2).unwrap().parse().unwrap();
+            let formed = leading
+                .runtime
+                .block_on(weir_attach::registry_statement(
+                    &weir_attach::CallLabels::new("boomdrive", "BoomdriveHost").unwrap(),
+                    &accounts.join("acc-a").join(HOST_TOML),
+                    keys.as_ref(),
+                    &Origin::of_address(CLOUD).unwrap(),
+                    time::OffsetDateTime::from_unix_timestamp(time).unwrap(),
+                    &Halt::default(),
+                ))
+                .unwrap();
+            assert!(text == formed.as_str(), "the host's key did not sign it");
+            for entry in std::fs::read_dir(state.path()).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_file() {
+                    let kept = String::from_utf8_lossy(&std::fs::read(path).unwrap()).into_owned();
+                    assert!(!kept.contains(text), "a file of the state holds it");
+                }
+            }
+        }
+        drop(held);
+
+        match ask(&mut connection, &statement("d2")).answer {
+            Err(SeamError::Unreadable(not)) => {
+                assert_eq!(not.what, statement_for(CLOUD));
+                assert!(not.said.unwrap().contains("the drive d2"));
+            }
+            other => panic!("a drive that no host.toml names answered {other:?}"),
+        }
+        assert_eq!(leading.drives(), ["d1"], "the ask led a store");
     }
 
     #[test]

@@ -51,7 +51,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::task::Poll;
 use std::time::Duration;
 
-use serde::{Deserialize, Deserializer};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use timber_seams::{Seam, SeamError, SeamResult, Source, Why};
 use time::format_description::well_known::Rfc3339;
@@ -77,12 +77,31 @@ pub const GITHUB_REPOSITORY_ID: &str = "GITHUB_REPOSITORY_ID";
 /// timber's cloud, the address of a job that sets no `TIMBER_CLOUD`.
 pub const CLOUD: &str = "https://app.timber.dev";
 
+/// The origin of timber's cloud, in a job as on a host: `setting`, the value
+/// of `TIMBER_CLOUD`, else [`CLOUD`] where it is unset or empty; and words
+/// naming `TIMBER_CLOUD`, the address and weir's words where weir does not
+/// take it.
+pub fn cloud_of(setting: Option<&str>) -> Result<Origin, String> {
+    match setting.filter(|address| !address.is_empty()) {
+        None => Ok(Origin::of_address(CLOUD).expect("timber's cloud is an origin weir takes")),
+        Some(address) => {
+            Origin::of_address(address).map_err(|error| format!("{TIMBER_CLOUD}: {error}"))
+        }
+    }
+}
+
+/// The refusal of a cloud's address in `words`, [`cloud_of`]'s.
+pub fn cloud_refused(words: &str) -> SeamError {
+    SeamError::refused(&cloud_source(), Why::Said, Some(words.to_string()))
+}
+
 /// The source a cloud's address that weir does not take is refused as.
 pub fn cloud_source() -> Source {
     Source::new(Seam::Host, "cloud")
 }
 
-/// The registry a job's trade answer names for its drive
+/// The registry that the cloud names for a drive: in a job's trade answer,
+/// or, on an attached host, with the store's sync token
 /// (timber-binds-the-registry-of-the-checkouts-drive).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum JobRegistry {
@@ -104,7 +123,7 @@ pub enum JobRegistry {
 /// registry is the cloud's own. A job binds the root whatever `hosted`
 /// says. No other field is read, so a field the cloud adds comes in a new
 /// version of its answer (a-released-schema-version-only-grows).
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SignedIn {
     /// The registry the account names, such as `ghcr.io/acme-inc`.
@@ -127,7 +146,7 @@ impl JobRegistry {
     /// answer: an object of `name`, `path` and `hosted` alone, whose root
     /// [`Registry::new`] takes; `null`; none where the answer holds no
     /// such key; and any other value kept as its JSON text.
-    fn of(answered: Option<&Value>) -> JobRegistry {
+    pub(super) fn of(answered: Option<&Value>) -> JobRegistry {
         match answered {
             None => JobRegistry::Unnamed(None),
             Some(Value::Null) => JobRegistry::None,
@@ -190,12 +209,7 @@ impl JobSync {
         if setting(GITHUB_ACTIONS).as_deref() != Some("true") {
             return None;
         }
-        let cloud = match setting(TIMBER_CLOUD).filter(|address| !address.is_empty()) {
-            None => Ok(Origin::of_address(CLOUD).expect("timber's cloud is an origin weir takes")),
-            Some(address) => {
-                Origin::of_address(&address).map_err(|error| format!("{TIMBER_CLOUD}: {error}"))
-            }
-        };
+        let cloud = cloud_of(setting(TIMBER_CLOUD).as_deref());
         let principal = match setting(GITHUB_REPOSITORY_ID) {
             Some(id) if !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()) => {
                 Ok(format!("job:gh-repo-{id}"))
@@ -260,9 +274,7 @@ impl JobSync {
     /// The cloud's origin; refused naming `TIMBER_CLOUD`, the address and
     /// weir's words where weir does not take the address.
     pub fn cloud(&self) -> SeamResult<&Origin> {
-        self.cloud
-            .as_ref()
-            .map_err(|words| SeamError::refused(&cloud_source(), Why::Said, Some(words.clone())))
+        self.cloud.as_ref().map_err(|words| cloud_refused(words))
     }
 
     /// The job's principal, `job:gh-repo-<id>`; or words naming

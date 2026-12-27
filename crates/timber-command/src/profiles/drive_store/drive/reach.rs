@@ -58,6 +58,9 @@ pub enum Put {
     /// No answer came, in these words, and the process may have taken the
     /// line.
     Lost(String),
+    /// A line came that is no answer: why, and the line, which may hold a
+    /// part of the answer.
+    Unread { why: String, line: String },
 }
 
 /// A connection to a serving process, past its `hello`.
@@ -121,7 +124,10 @@ impl Asking {
             Ok(_) if Ends::is(&answer) => Put::NotTaken,
             Ok(_) => match serde_json::from_str(&answer) {
                 Ok(answer) => Put::Answered(answer),
-                Err(e) => Put::Lost(format!("{e}: {answer}")),
+                Err(e) => Put::Unread {
+                    why: e.to_string(),
+                    line: answer,
+                },
             },
             Err(e) => Put::Lost(e.to_string()),
         }
@@ -146,7 +152,7 @@ impl Asking {
             ),
             Put::Answered(Answer { answer: Err(_) }) => Handed::Refuses,
             Put::NotTaken => Handed::Ends(Vec::new()),
-            Put::Lost(_) => Handed::Lost,
+            Put::Lost(_) | Put::Unread { .. } => Handed::Lost,
         }
     }
 
@@ -542,6 +548,7 @@ impl Reaching {
                 Put::Answered(Answer { answer: Err(not) }) => unled(drive, not.to_string()),
                 Put::NotTaken => return unled(drive, "the process ends".into()),
                 Put::Lost(said) => return unled(drive, said),
+                Put::Unread { why, line } => return unled(drive, format!("{why}: {line}")),
             }
         }
     }

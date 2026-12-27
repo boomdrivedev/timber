@@ -24,6 +24,7 @@
 //! (a-ci-job-reaches-its-drives-timber-store-by-its-forge-identity).
 
 use std::cell::RefCell;
+use std::fmt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -43,7 +44,7 @@ use super::alone::Alone;
 use super::job::{self, JobSync, Wait};
 use super::live::{Keeping, Reading};
 use super::open::{self, Accounts, SyncBy};
-use super::protocol::{Ask, Asked};
+use super::protocol::{statement_for, Ask, Asked};
 use super::reach::{Asking, Put, Reaching, Say};
 
 /// How long a command waits for a store another command holds alone.
@@ -127,6 +128,25 @@ impl Clone for Client {
             reached: self.reached.clone(),
             each_act: self.each_act,
         }
+    }
+}
+
+/// A host's registry statement, which signs the host in to the cloud's
+/// registry for 300 seconds: a credential, so its debug text holds none of
+/// it (no-tool-repeats-a-secret-or-a-private-name).
+#[derive(Clone, PartialEq, Eq)]
+pub struct HostStatement(String);
+
+impl HostStatement {
+    /// The statement's text, the credential itself.
+    pub fn into_text(self) -> String {
+        self.0
+    }
+}
+
+impl fmt::Debug for HostStatement {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("HostStatement(not shown)")
     }
 }
 
@@ -268,6 +288,49 @@ impl Client {
             .as_ref()
             .filter(|_| self.reached.load(Ordering::SeqCst))
             .map(JobSync::registry)
+    }
+
+    /// The registry that the cloud names for the drive to this attached
+    /// host, asked of the serving process, which holds the store's sync and
+    /// is started where none answers
+    /// (timber-binds-the-registry-of-the-checkouts-drive).
+    pub fn attached_registry(&self) -> SeamResult<job::JobRegistry> {
+        let answered: serde_json::Value = self.ask(true, Ask::Registry)?;
+        Ok(job::JobRegistry::of(Some(&answered)))
+    }
+
+    /// The statement that signs this attached host in to the cloud's
+    /// registry at `origin`, asked of the serving process, which reads the
+    /// host's key and signs through weir, and is started where none answers;
+    /// each ask is over by `within`, where it is given. The statement is
+    /// kept nowhere
+    /// (a-host-signs-in-to-the-registry-with-its-key-and-a-job-with-githubs-token,
+    /// a-hosts-statement-for-each-call-and-the-sockets-upgrade-comes-from-weir-attach).
+    pub fn registry_statement(
+        &self,
+        origin: &str,
+        within: Option<Duration>,
+    ) -> SeamResult<HostStatement> {
+        let mut asking = self.clone();
+        asking.answered = within.or(self.answered);
+        if let Some(within) = within {
+            asking = asking.waiting(self.wait.min(within));
+        }
+        let origin = origin.to_string();
+        let answered: serde_json::Value = asking.ask(
+            true,
+            Ask::RegistryStatement {
+                origin: origin.clone(),
+            },
+        )?;
+        match answered {
+            serde_json::Value::String(text) if !text.is_empty() => Ok(HostStatement(text)),
+            _ => Err(SeamError::unreadable(
+                &self.source(),
+                statement_for(&origin),
+                Some("the serving process answered none".into()),
+            )),
+        }
     }
 
     /// The store reached: its way taken, and in a job the store held alone
@@ -469,6 +532,15 @@ impl Client {
                 Put::Lost(said) => {
                     *way = None;
                     return Err(self.reaching.unread(said));
+                }
+                Put::Unread { why, line } => {
+                    *way = None;
+                    return Err(self.reaching.unread(if ask.answers_a_credential() {
+                        "its line is no answer, and is not shown, since it may hold a credential"
+                            .into()
+                    } else {
+                        format!("{why}: {line}")
+                    }));
                 }
                 Put::NotTaken => {}
             }
@@ -797,6 +869,52 @@ mod tests {
             Ok(())
         });
         (start, starts)
+    }
+
+    // Requirement: The host's statement goes only to the cloud's realm
+
+    #[test]
+    fn a_registry_statement_is_never_printed() {
+        const STATEMENT: &str = "host.a-key.1796000000.a-signature";
+        const CLOUD: &str = "https://app.timber.dev";
+        let within = Some(Duration::from_secs(20));
+        let state = TempDir::new().unwrap();
+        let first = process(state.path(), false, |_| ok(json!(STATEMENT)));
+        let (client, _) = asking(state.path());
+        let statement = client.registry_statement(CLOUD, within).unwrap();
+        assert_eq!(format!("{statement:?}"), "HostStatement(not shown)");
+        assert_eq!(statement.into_text(), STATEMENT);
+        let heard = first.heard();
+        let ask: serde_json::Value = serde_json::from_str(&heard[0]).unwrap();
+        assert_eq!(
+            ask["ask"],
+            json!({ "op": "registry_statement", "origin": CLOUD })
+        );
+        first.end();
+
+        // A line cut off within the statement, and an answer of another form.
+        let cut = format!(r#"{{"answer":{{"Ok":"{STATEMENT}"#);
+        let other = json!({ "answer": { "Ok": { "statement": STATEMENT } } }).to_string();
+        for line in [cut, other] {
+            let state = TempDir::new().unwrap();
+            let _process = process(state.path(), false, move |_| Does::Says(line.clone()));
+            let (client, _) = asking(state.path());
+            let not = client.registry_statement(CLOUD, within).unwrap_err();
+            for told in [format!("{not}"), format!("{not:?}")] {
+                assert!(!told.contains("a-signature"), "{told}");
+                assert!(!told.contains("a-key"), "{told}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_store_held_alone_gives_no_registry_statement() {
+        let state = TempDir::new().unwrap();
+        let (client, _) = asking(state.path());
+        let not = client.registry_statement("https://app.timber.dev", None);
+        let (what, said) = unreadable(not.map(drop));
+        assert!(what.contains("https://app.timber.dev"), "{what}");
+        assert!(said.contains("the serving process alone"), "{said}");
     }
 
     #[test]

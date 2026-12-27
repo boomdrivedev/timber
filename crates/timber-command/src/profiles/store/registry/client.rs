@@ -16,11 +16,12 @@
 //! `service` is the challenge's either way. What authorizes the next
 //! request to each repository is held in memory by the one handle and
 //! written nowhere, so a token scoped to one repository is kept beside
-//! another's. The client of the cloud's own registry, where a job's
-//! sign-in marks it hosted, reads no Docker configuration: its credential
-//! is the job's identity token for the cloud's origin, asked at each
-//! challenge and sent only to a realm at that origin, and a `Basic`
-//! challenge is answered with none ([`super::hosted`]).
+//! another's. The client of the cloud's own registry, where a job's or a
+//! host's sign-in marks it hosted, reads no Docker configuration: its
+//! credential is the job's identity token for the cloud's origin, or the
+//! host's registry statement for it, asked at each challenge and sent only
+//! to a realm at that origin, and a `Basic` challenge is answered with none
+//! ([`super::hosted`]).
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -361,8 +362,8 @@ struct Token {
 
 /// The connection to one registry host: the agent, the host the
 /// credential is the host's for, what authorizes the next request to
-/// each repository it has been answered for, and the job's sign-in where
-/// the host is the cloud's own registry's.
+/// each repository it has been answered for, and the job's or the attached
+/// host's sign-in where the host is the cloud's own registry's.
 pub(super) struct Client {
     agent: ureq::Agent,
     host: String,
@@ -416,8 +417,8 @@ impl Client {
         }
     }
 
-    /// The client signing in as the job at the cloud's own registry where
-    /// `hosted` is given, and through the host's Docker configuration
+    /// The client signing in as the job or the host at the cloud's own
+    /// registry where `hosted` is given, and through the host's Docker configuration
     /// otherwise.
     pub(super) fn signing_in(&mut self, hosted: Option<Hosted>) {
         self.hosted = hosted;
@@ -649,11 +650,13 @@ impl Client {
                     }
                 };
                 if !asked.status.is_success() {
-                    return Err(SeamError::refused(
-                        &self.source,
-                        Why::Said,
-                        Some(asked.words()),
-                    ));
+                    // The cloud's own words come from another host than the
+                    // registry's, so they name it.
+                    let said = match &self.hosted {
+                        Some(_) => format!("{}: {}", self.named(&realm), asked.words()),
+                        None => asked.words(),
+                    };
+                    return Err(SeamError::refused(&self.source, Why::Said, Some(said)));
                 }
                 // With no word of the parser's, which quotes what it read: what
                 // a realm answered can be a token under another name.
@@ -680,8 +683,9 @@ impl Client {
     /// configuration or helper that cannot be read is unreadable naming
     /// the credential, in the reader's words, and one that failed is told
     /// with none of what it printed. The hosted registry's is the job's
-    /// identity token for the cloud's origin, asked now and over by the
-    /// client's end, and no Docker configuration is read.
+    /// identity token for the cloud's origin, or the host's registry
+    /// statement for it, asked now and over by the client's end, and no
+    /// Docker configuration is read.
     fn credential(&self) -> SeamResult<Option<DockerCredential>> {
         if let Some(hosted) = &self.hosted {
             let token = hosted.token(self.end, &self.source)?;
@@ -1163,7 +1167,7 @@ pub(super) mod tests {
         client.signing_in(Some(Hosted::new(
             &host,
             weir_attach::Origin::of_address(cloud).unwrap(),
-            standing_in_at(&endpoint, cloud),
+            crate::profiles::store::registry::Asks::Job(standing_in_at(&endpoint, cloud)),
         )));
         let url = Address(format!("http://{host}/v2/one/manifests/x"));
         let Err(SeamError::Refused(not)) = client.send("one", Method::GET, &url, &[], None) else {

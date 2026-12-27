@@ -24,16 +24,17 @@ use registry::{Hosted, Registry};
 
 /// How each registry a binding builds signs in: through the host's Docker
 /// configuration, as the default signs in, or, at the host of the
-/// registry a job's trade answer marks hosted, as the job, with its
-/// identity token for the cloud's origin
-/// (docker-credential-timber-signs-in-to-the-clouds-registry).
+/// registry the cloud marks hosted, as the job, with its identity token for
+/// the cloud's origin, or as the attached host, with its registry statement
+/// (docker-credential-timber-signs-in-to-the-clouds-registry,
+/// a-host-signs-in-to-the-registry-with-its-key-and-a-job-with-githubs-token).
 #[derive(Clone, Debug, Default)]
 pub struct SignIn {
     hosted: Option<Hosted>,
 }
 
 impl SignIn {
-    /// The sign-in as the job at `hosted`'s host, and through the host's
+    /// The sign-in as the job or the host at `hosted`'s host, and through the host's
     /// Docker configuration at every other.
     pub fn hosted(hosted: Hosted) -> SignIn {
         SignIn {
@@ -41,7 +42,7 @@ impl SignIn {
         }
     }
 
-    /// The job's sign-in at `host`, where it is the hosted registry's
+    /// The job's or the host's sign-in at `host`, where it is the hosted registry's
     /// host; none at any other.
     pub fn at(&self, host: &str) -> Option<&Hosted> {
         self.hosted
@@ -147,8 +148,8 @@ pub fn bind(
 /// unreadable, that answer kept for every write and every name of the
 /// repository's own spaces. A layout holds every name as written,
 /// whatever it is bound for. A registry signs in as `sign_in` says: as
-/// the job at the cloud's own registry's host, and through the host's
-/// Docker configuration at every other.
+/// the job or the attached host at the cloud's own registry's host, and
+/// through the host's Docker configuration at every other.
 pub fn bind_for(
     table: &Table,
     make: bool,

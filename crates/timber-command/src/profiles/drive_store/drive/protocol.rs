@@ -8,8 +8,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use timber_seams::{
-    ChannelId, ComponentName, Digest, Envelope, InstallationName, Record, RepositoryName,
-    SeamResult,
+    ChannelId, ComponentName, Digest, Envelope, InstallationName, Record, RepositoryName, Seam,
+    SeamError, SeamResult, Source,
 };
 
 use super::live::LiveDriveStore;
@@ -40,9 +40,13 @@ pub const SOCKET: &str = "drive-store.sock";
 /// serving process of version 8 or before cannot read, and writes a last
 /// line as it ends ([`Ends`])
 /// (an-older-client-never-ends-a-newer-resident,
-/// the-service-manager-starts-each-resident). The forms of the `hello`, of
-/// that ask and of the last line stay in each later version, so a timber of
-/// any version from 9 reads them of another.
+/// the-service-manager-starts-each-resident). Version 10 takes the asks
+/// `registry` and `registry_statement`, which a serving process of version
+/// 9 cannot read (timber-binds-the-registry-of-the-checkouts-drive,
+/// a-host-signs-in-to-the-registry-with-its-key-and-a-job-with-githubs-token).
+/// The forms of the `hello`, of the ask to take over and of the last line
+/// stay in each later version, so a timber of any version from 9 reads them
+/// of another.
 ///
 /// A command speaks its own version alone. A question's form stays in each
 /// later version, so another tool asks it of any serving process whose
@@ -50,7 +54,7 @@ pub const SOCKET: &str = "drive-store.sock";
 /// a version, and loses and changes none, so an asker passes over a field
 /// that it does not know, and one that the process does not give yet says
 /// nothing.
-pub const PROTOCOL: u32 = 9;
+pub const PROTOCOL: u32 = 10;
 
 /// The first version of the protocol that takes [`TakeOver`].
 pub const TAKES_OVER: u32 = 9;
@@ -134,7 +138,8 @@ impl Ends {
     }
 }
 
-/// One of the drive store's operations.
+/// One of the drive store's operations, or an ask of what the drive's
+/// attachment gives.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Ask {
@@ -161,6 +166,21 @@ pub enum Ask {
     SignedPolicies,
     Sync,
     Read,
+    /// The drive's registry, as the cloud names it with the store's sync
+    /// token, or none where it names none.
+    Registry,
+    /// The statement that signs the host in to the cloud's registry at
+    /// `origin`, a credential, which the serving process answers itself.
+    RegistryStatement {
+        origin: String,
+    },
+}
+
+impl Ask {
+    /// Whether the answer is a credential, which no word of timber's holds.
+    pub fn answers_a_credential(&self) -> bool {
+        matches!(self, Ask::RegistryStatement { .. })
+    }
 }
 
 /// One line an asker writes: the drive whose store it asks, the
@@ -207,7 +227,14 @@ pub struct Answer {
     pub answer: SeamResult<Value>,
 }
 
+/// What an ask for a registry statement could not read, for `origin`.
+pub fn statement_for(origin: &str) -> String {
+    format!("the host's registry statement for {origin}")
+}
+
 /// `ask` answered by `drive_store`, each answer in its machine-readable form.
+/// A registry statement is unreadable here: the serving process alone reads
+/// the host's key, and answers that ask with no store.
 pub async fn answer(drive_store: &LiveDriveStore<'_>, ask: Ask) -> SeamResult<Value> {
     fn value(answer: impl Serialize) -> Value {
         serde_json::to_value(answer).expect("a seam's answer is plain data")
@@ -234,6 +261,14 @@ pub async fn answer(drive_store: &LiveDriveStore<'_>, ask: Ask) -> SeamResult<Va
         Ask::SignedPolicies => value(drive_store.signed_policies()?),
         Ask::Sync => value(drive_store.sync()?),
         Ask::Read => value(drive_store.read_now()?),
+        Ask::Registry => value(drive_store.registry().await?),
+        Ask::RegistryStatement { origin } => {
+            return Err(SeamError::unreadable(
+                &Source::new(Seam::DriveStore, "drive"),
+                statement_for(&origin),
+                Some("the serving process alone reads the host's key, and none was asked".into()),
+            ))
+        }
     })
 }
 
@@ -242,21 +277,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_hello_names_protocol_9_its_version_who_started_it_and_its_build() {
+    fn the_hello_names_protocol_10_its_version_who_started_it_and_its_build() {
         let line = |hello| serde_json::to_string(&hello).unwrap();
         assert_eq!(
             line(Hello::of("0.51.0", true)),
-            r#"{"hello":"timber","protocol":9,"version":"0.51.0","managed":true,"tree":"unknown","built_by":"unknown"}"#
+            r#"{"hello":"timber","protocol":10,"version":"0.51.0","managed":true,"tree":"unknown","built_by":"unknown"}"#
         );
         assert_eq!(
             line(Hello::of("", false)),
-            r#"{"hello":"timber","protocol":9,"version":"","managed":false,"tree":"unknown","built_by":"unknown"}"#
+            r#"{"hello":"timber","protocol":10,"version":"","managed":false,"tree":"unknown","built_by":"unknown"}"#
         );
     }
 
     #[test]
     fn a_hello_that_gives_less_reads_with_the_rest_empty() {
-        for protocol in [7, 8, 9] {
+        for protocol in [7, 8, 9, 10] {
             let line = format!(r#"{{"hello":"timber","protocol":{protocol}}}"#);
             let hello: Hello = serde_json::from_str(&line).unwrap();
             assert_eq!(
@@ -319,6 +354,22 @@ mod tests {
         assert_eq!(
             serde_json::to_value(Ask::SignedPolicies).unwrap(),
             serde_json::json!({ "op": "signed_policies" })
+        );
+    }
+
+    #[test]
+    fn the_asks_of_the_registry_are_named_in_words() {
+        assert_eq!(
+            serde_json::to_value(Ask::Registry).unwrap(),
+            serde_json::json!({ "op": "registry" })
+        );
+        let origin = "https://app.timber.dev";
+        assert_eq!(
+            serde_json::to_value(Ask::RegistryStatement {
+                origin: origin.into()
+            })
+            .unwrap(),
+            serde_json::json!({ "op": "registry_statement", "origin": origin })
         );
     }
 
