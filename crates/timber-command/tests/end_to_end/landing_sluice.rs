@@ -11,6 +11,7 @@
 
 use crate::scratch;
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 
@@ -844,13 +845,13 @@ fn the_results_a_landing_commit_names_are_answered_with_no_remote() {
         digest: Digest::of(check.as_bytes()),
     };
     assert_eq!(
-        rig.landing.results_of(&landed),
+        rig.landing.results_of(&landed, None),
         Ok(LandedResults::Named(vec![
             named("@acme/site:build"),
             named("cli:build")
         ]))
     );
-    match rig.landing.results_of(&Revision::new(&other)) {
+    match rig.landing.results_of(&Revision::new(&other), None) {
         Err(SeamError::Unreadable(u)) => {
             assert!(u.what.contains(&other), "{u:?}");
             let said = u.said.unwrap();
@@ -860,9 +861,55 @@ fn the_results_a_landing_commit_names_are_answered_with_no_remote() {
     }
     let held_nowhere = Revision::new("0".repeat(40));
     assert!(matches!(
-        rig.landing.results_of(&held_nowhere),
+        rig.landing.results_of(&held_nowhere, None),
         Err(SeamError::Absent(_))
     ));
+}
+
+#[test]
+fn a_line_of_a_check_not_asked_about_is_no_part_of_the_answer() {
+    let rig = SluiceRig::new();
+    let lines = [&line_of("cli:build"), "site:build@linux-x64 sha256:c0ffee"];
+    let landed = Revision::new(rig.recorder.land_with(&lines));
+    let of = |check: &str| {
+        let of = BTreeSet::from([Check::new(check)]);
+        rig.landing.results_of(&landed, Some(&of))
+    };
+    let named = LandedResult {
+        check: Check::new("cli:build"),
+        system: SYSTEM.into(),
+        digest: Digest::of(b"cli:build"),
+    };
+    assert_eq!(of("cli:build"), Ok(LandedResults::Named(vec![named])));
+    assert_eq!(of("web:docs"), Ok(LandedResults::OfOthers));
+    assert!(matches!(of("site:build"), Err(SeamError::Unreadable(_))));
+}
+
+#[test]
+fn an_entry_before_the_last_of_its_push_names_the_last_where_the_clone_has_it() {
+    let rig = SluiceRig::new();
+    let land = |line: &str| Revision::new(rig.recorder.land_with(&[line]));
+    let entries = [land("later-entry"), land("later-entry")];
+    let of = |entry| rig.landing.results_of(entry, None);
+    for entry in &entries {
+        assert_eq!(of(entry), Ok(LandedResults::LaterEntry { later: None }));
+    }
+    let last = land(&line_of("cli:build"));
+    land("none");
+    let repo = &rig.scratch.repo;
+    for entry in &entries {
+        let later = Some(last.clone());
+        assert_eq!(of(entry), Ok(LandedResults::LaterEntry { later }));
+    }
+    // A branch that merged the line stands on it by another parent.
+    repo.git(&["reset", "-q", "--hard", entries[0].as_str()]);
+    repo.git(&["update-ref", "-d", "refs/remotes/origin/main"]);
+    repo.git(&["checkout", "-q", "-b", "side", &format!("{}^", entries[0])]);
+    repo.git(&["merge", "-q", "--no-ff", "-m", "a merge", last.as_str()]);
+    assert_eq!(
+        of(&entries[0]),
+        Ok(LandedResults::LaterEntry { later: None })
+    );
 }
 
 #[test]
@@ -880,10 +927,13 @@ fn a_landing_with_no_line_names_the_earlier_one_that_has_one() {
     repo.git(&["reset", "-q", "--hard", &owners]);
     repo.git(&["push", "-q", "origin", MAIN]);
     let silent = land();
-    assert_eq!(rig.landing.results_of(&first), Ok(LandedResults::Before));
+    assert_eq!(
+        rig.landing.results_of(&first, None),
+        Ok(LandedResults::Before)
+    );
     for revision in [Revision::new(owners), silent] {
         assert_eq!(
-            rig.landing.results_of(&revision),
+            rig.landing.results_of(&revision, None),
             Ok(LandedResults::Silent {
                 earlier: earlier.clone()
             })

@@ -149,6 +149,20 @@ pub(crate) fn silent(landing: &Revision, earlier: Revision) -> SeamError {
     )
 }
 
+/// The refusal of the landing of `landing`, an entry before the last of its
+/// push, which `later` is where the repository holds it: the last holds the
+/// work of the whole push.
+pub(crate) fn before_the_last(landing: &Revision, later: Option<Revision>) -> SeamError {
+    SeamError::refused(
+        &Source::new(Seam::Landing, BOUND),
+        Why::LaterEntry {
+            landing: landing.clone(),
+            later,
+        },
+        None,
+    )
+}
+
 /// What the result of `named` says, whoever signed it, from the bytes that a
 /// store holds.
 pub(crate) fn read(landing: &dyn Landing, named: &LandedResult, bytes: &[u8]) -> SeamResult<Said> {

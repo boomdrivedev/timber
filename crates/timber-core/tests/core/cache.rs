@@ -419,6 +419,20 @@ fn a_strangers_result_renders_nothing() {
 }
 
 #[test]
+fn a_sync_of_an_entry_before_the_last_of_its_push_is_refused() {
+    let fakes = landed_with(&[("b7e1", Outcome::Pass)], &["b7e1"]);
+    let said = LandedResults::LaterEntry { later: None };
+    fakes.landing.results(&landed(), said);
+    let answer = asked(&fakes);
+    let landing = landed();
+    assert!(
+        matches!(&answer, Err(SeamError::Refused(r))
+            if r.why == Why::LaterEntry { landing, later: None }),
+        "{answer:?}"
+    );
+}
+
+#[test]
 fn a_sync_of_a_landing_that_says_nothing_after_one_that_does_is_refused() {
     let fakes = landed_with(&[("b7e1", Outcome::Pass)], &["b7e1"]);
     let earlier = Revision::new("0a1b2c3");

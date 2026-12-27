@@ -2779,10 +2779,11 @@ has it, put-copy SHALL refuse naming both digests, with nothing written.
 
 ### Requirement: The landing answers the results that a landing names
 
-The landing SHALL answer, for a landed revision, one of three: the signed
-results that its landing commit names, each a check, a system and the
-SHA-256 of the result's bytes, an empty set where the commit says that
-there is none; that no landing of the branch up to it says anything of
+The landing SHALL answer, for a landed revision, the signed results that its
+landing commit names, each a check, a system and the SHA-256 of the result's
+bytes, an empty set where the commit says that there is none; or that a
+later landing of its push names them, with that one where the repository
+holds it; or that no landing of the branch up to it says anything of
 results; or that it says nothing of them and an earlier one does, naming
 that one.
 
@@ -2795,6 +2796,23 @@ that one.
 
 - **WHEN** neither a landing nor any before it says anything of results
 - **THEN** the answer is that none does, neither absent nor unreadable
+
+### Requirement: The landing is asked about some checks or every one
+
+An asker MAY name the checks that it asks a landing's results of. The
+landing SHALL then answer the results of those checks alone, and, where its
+commit names results and none of theirs, SHALL say so, apart from a commit
+that says that there is none.
+
+#### Scenario: One check of two
+
+- **WHEN** a landing names a result of `app:build` and one of `site:release`, and is asked of `app:build`
+- **THEN** the answer holds the result of `app:build` alone
+
+#### Scenario: No check of those named
+
+- **WHEN** the same landing is asked of `docs:build`
+- **THEN** the answer is that it names results and none of `docs:build`
 
 ### Requirement: The landing reads a signed result
 
@@ -2886,6 +2904,22 @@ round-trip through the machine-readable form (57, 58).
 
 - **WHEN** the refusal naming a landing and the earlier one is written as JSON and read back
 - **THEN** it reads as the same refusal
+
+### Requirement: An entry before the last of its push is a refusal of its own
+
+The refusal for a landing whose results a later landing of the same push
+names SHALL name the landing, and the later one where it is known, and SHALL
+round-trip through the machine-readable form (57, 58).
+
+#### Scenario: The refusal round-trips
+
+- **WHEN** the refusal is written as JSON and read back, with the later landing and without it
+- **THEN** each reads as the same refusal
+
+#### Scenario: The words
+
+- **WHEN** the refusal is said as text
+- **THEN** it says that a later landing of the same push holds the work, and names that landing or says that this clone does not have it
 
 ### Requirement: The landing asks for checks at a landed revision
 

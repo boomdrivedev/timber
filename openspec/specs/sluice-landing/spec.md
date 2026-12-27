@@ -575,11 +575,49 @@ read no ref, no remote and no record of sluice's for them.
 - **WHEN** the remote does not answer, and the repository holds a landing commit with one line
 - **THEN** the landing answers that result
 
+### Requirement: Only the lines of the checks asked about are read
+
+Asked about some checks, the landing SHALL read the
+`Sluice-Signed-Result` lines of those checks alone. A line of another
+check, in any form, SHALL be no part of the answer and SHALL stop nothing.
+Where the commit has lines, and none of a check asked about, the landing
+SHALL answer that, never that the commit names no result. A line is of the
+check that its first word names, with or without a system.
+
+#### Scenario: Another check's line in another form
+
+- **WHEN** a landing commit has a line of `cli:build@linux-x64` with its hash and the line `site:build@linux-x64 sha256:c0ffee`, and is asked about `cli:build`
+- **THEN** the landing answers the one result of `cli:build`
+
+#### Scenario: No line of the check
+
+- **WHEN** the same commit is asked about `web:docs`
+- **THEN** the landing answers that it names results and none of `web:docs`
+
+### Requirement: An entry before the last of its push says so
+
+Where a landing commit's one line is `Sluice-Signed-Result: later-entry`,
+the landing SHALL answer, whichever checks it is asked about, that a later
+landing of the same push names the results. It SHALL name that landing
+where the repository holds it: on the first-parent line of a branch, above
+an unbroken row of landing commits that each say `later-entry`, the first
+that says another value.
+
+#### Scenario: Two entries before the last
+
+- **WHEN** two landing commits in a row say `later-entry`, and the next names a result of `cli:build` or says `none`
+- **THEN** the landing answers for each of the two that a later landing names the results, and names the third
+
+#### Scenario: The last is not held
+
+- **WHEN** the repository holds no landing commit above one that says `later-entry`, or holds one above it only by another parent than the first
+- **THEN** the landing answers that a later landing names the results, and names none
+
 ### Requirement: A line in another form is unreadable
 
-A landing commit with a `Sluice-Signed-Result` line in another form, with
-two lines of one check on one system, or with `none` beside another line,
-SHALL be unreadable, naming the
+A landing commit with a `Sluice-Signed-Result` line in another form or two
+lines of one check on one system, of a check asked about, or with `none` or
+`later-entry` beside another line, SHALL be unreadable, naming the
 commit and the line, never a landing that names no result
 (`absent-refused-and-unreadable-are-three-answers`).
 
@@ -595,8 +633,8 @@ commit and the line, never a landing that names no result
 
 #### Scenario: None beside a result
 
-- **WHEN** a landing commit has the line `none` and a line of `cli:build@linux-x64`
-- **THEN** the answer is unreadable, naming the commit
+- **WHEN** a landing commit has the line `none` or `later-entry`, and a line of `cli:build@linux-x64`
+- **THEN** the answer is unreadable, naming the commit, whichever checks it is asked about
 
 ### Requirement: A landing with no line after one with a line is told apart
 

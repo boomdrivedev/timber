@@ -28,10 +28,10 @@ use timber_seams::{
 };
 use timber_seams::{
     Act, AppliedBy, Artifact, AskedOf, Audience, BuildId, Claim, ClaimKind, ComponentName,
-    Contents, Digest, Envelope, Fetched, Held, IndexMeta, LandedResults, Layout, Link, Manifest,
-    Miss, Name, NamedSigner, Output, PackAt, Packed, Pin, Pinned, Projection, Range, Record,
-    Rendered, Request, Required, RequiredClaim, Requirement, Response, Revision, Seam, SeamError,
-    SeamResult, SignedAs, SignerId, Source, Store, Upstream, Version, Why,
+    Contents, Digest, Envelope, Fetched, Held, IndexMeta, LandedResult, LandedResults, Layout,
+    Link, Manifest, Miss, Name, NamedSigner, Output, PackAt, Packed, Pin, Pinned, Projection,
+    Range, Record, Rendered, Request, Required, RequiredClaim, Requirement, Response, Revision,
+    Seam, SeamError, SeamResult, SignedAs, SignerId, Source, Store, Upstream, Version, Why,
 };
 use timber_verify::profiles::signer::host_key::RESULT_NAMESPACE;
 
@@ -600,32 +600,135 @@ fn unchecked(o: &str, checks: &[&str]) -> Why {
 // Requirement: A lost result refuses the release with its repair
 
 #[test]
-fn a_lost_result_claims_nothing_for_any_component() {
-    let mut world = lib_with_no_outputs();
+fn a_lost_result_claims_nothing_for_the_component_that_takes_it() {
+    let mut world = World::new();
     world.head = world.next_touching("feat: both grow", &["crates/lib", "site"]);
-    let mut lines = world.results_in(&world.fakes.store, &["lib-pack", "site"]);
+    let mut lines = world.results_in(&world.fakes.store, &["lib-pack", "lib-docs", "site"]);
     let gone = Digest::of(b"a result that is gone");
     lines[0].digest = gone.clone();
     world.names(&lines);
-    let since = world.fakes.store.calls().len();
     let answer = world.publish(&world.ask()).unwrap();
-    assert_eq!(answer.components.len(), 2, "{answer:?}");
-    for (component, answer) in answer.components {
-        assert_eq!(
-            refused(answer).why,
-            Why::ResultNotStored {
-                check: Check::new("lib-pack:make"),
-                result: gone.clone(),
-                file: None,
-                again: format!("fake again main {} lib-pack:make", world.head),
-            },
-            "{component}"
-        );
-    }
-    assert_eq!(world.fakes.build.calls(), []);
-    none_offered_since(&world, since);
+    let mut components = answer.components.into_iter().map(|(_, answer)| answer);
+    let (lib, web) = (components.next().unwrap(), components.next().unwrap());
+    assert_eq!(
+        refused(lib).why,
+        Why::ResultNotStored {
+            check: Check::new("lib-pack:make"),
+            result: gone,
+            file: None,
+            again: format!("fake again main {} lib-pack:make", world.head),
+        }
+    );
+    // `web` takes no file of that check.
+    assert!(matches!(web, Ok(Published::Version { .. })), "{web:?}");
+    assert_eq!(
+        world
+            .fakes
+            .build
+            .calls()
+            .iter()
+            .filter(|c| c.op == BuildOp::Ensure)
+            .count(),
+        0
+    );
     let tags = world.repo.tags(None);
-    assert!(!tags.iter().any(|t| t.starts_with("web-v0.2")), "{tags:?}");
+    assert!(!tags.iter().any(|t| t.starts_with("lib-v0.2")), "{tags:?}");
+}
+
+// Requirement: A release reads the results of its own checks alone
+
+/// The results named for `lib`'s own outputs, with `other` beside them.
+fn beside(world: &World, other: LandedResult) {
+    let mut lines = world.results_in(&world.fakes.store, &LIB);
+    lines.push(other);
+    world.names(&lines);
+}
+
+#[test]
+fn a_lost_result_of_a_check_that_the_release_does_not_take_stops_nothing() {
+    let world = World::new();
+    beside(&world, world::line("web:docs", &Digest::of(b"gone")));
+    let published = world.publish_one(&world.ask_for("lib")).unwrap();
+    let (_, index) = version_of(&published);
+    let claims = world.fakes.store.claims_of(index).unwrap();
+    let mut links = claims.iter().filter_map(Claim::from_envelope);
+    let link = links.find_map(|claim| Link::of(&claim)).expect("a link");
+    assert_eq!(link.verdicts.len(), LIB.len());
+}
+
+/// The policy requires the check's verdict of each version, or of one that a
+/// channel takes, so the version carries it or is not made.
+#[test]
+fn a_lost_result_of_a_check_that_the_policy_requires_refuses_the_release() {
+    let stable = ChannelId::new(Some(ComponentName::new("lib")), ChannelName::new("stable"));
+    let claims = vec![RequiredClaim {
+        kind: ClaimKind::Verdict,
+        check: Some(Check::new("web:docs")),
+        installation: None,
+        suite: None,
+        soak_time: None,
+        signers: Vec::new(),
+        asked_of: AskedOf::Version,
+    }];
+    let of_a_channel = Required::Channel {
+        claims: claims.clone(),
+        bound_to: None,
+        promoted_by: Vec::new(),
+        approvers: Approvers::NoneNamed(Vec::new()),
+    };
+    for (audience, required) in [
+        (Audience::Acceptance, Required::Acceptance { claims }),
+        (Audience::Channel(stable), of_a_channel),
+    ] {
+        let world = World::new();
+        let gone = Digest::of(b"gone");
+        beside(&world, world::line("web:docs", &gone));
+        world.fakes.policy.require(audience.clone(), required);
+        let r = refused(world.publish_one(&world.ask_for("lib")));
+        let Why::ResultNotStored { check, result, .. } = r.why else {
+            panic!("{audience:?}: {r:?}")
+        };
+        assert_eq!((check, result), (Check::new("web:docs"), gone));
+    }
+}
+
+#[test]
+fn an_output_whose_check_no_line_names_is_refused_and_not_built() {
+    let world = World::new();
+    world.names(&[world::line("web:docs", &Digest::of(b"gone"))]);
+    let r = refused(world.publish_one(&world.ask_for("lib")));
+    assert_eq!(r.why, unchecked("lib-pack", &[]));
+    assert_eq!(world.fakes.build.calls(), []);
+}
+
+// Requirement: A landing before the last of its push is refused
+
+#[test]
+fn an_entry_before_the_last_of_its_push_is_refused_naming_the_last() {
+    for world in [World::new(), lib_with_no_outputs()] {
+        world.tasks_passed(&LIB);
+        world.pushed(&LIB);
+        for later in [Some(Revision::new("1a57")), None] {
+            world.fakes.landing.results(
+                &world.head,
+                LandedResults::LaterEntry {
+                    later: later.clone(),
+                },
+            );
+            let since = world.fakes.store.calls().len();
+            let r = refused(world.publish_one(&world.ask_for("lib")));
+            assert_eq!(
+                r.why,
+                Why::LaterEntry {
+                    landing: world.head.clone(),
+                    later,
+                }
+            );
+            assert_eq!(world.fakes.build.calls(), []);
+            none_offered_since(&world, since);
+        }
+        assert_eq!(asked_of_the_landing(&world), [LandingOp::ResultsOf; 2]);
+    }
 }
 
 // Requirement: A lost file refuses the release with its repair

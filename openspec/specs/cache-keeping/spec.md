@@ -183,8 +183,9 @@ Where a branch's newest landing names signed results, the cache entries
 that it names SHALL be those of each named check's build and of each file
 that the result gives for that check, read from the result in the store by
 its hash, whoever signed it. A result that cannot be read so, and a newest
-landing that says nothing of its results where an earlier one does, SHALL
-refuse a prune, with nothing removed.
+landing that says nothing of its results where an earlier one does, or that
+a later landing of its push names them, SHALL refuse a prune, with nothing
+removed.
 
 #### Scenario: An entry that only a named result names
 

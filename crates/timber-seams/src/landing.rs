@@ -9,6 +9,8 @@
 //! signed result that the landing records of it, and by nothing else
 //! (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -124,6 +126,12 @@ pub enum LandedResults {
     /// It says nothing of results, and `earlier`, the newest landing before
     /// it that does, says something.
     Silent { earlier: Revision },
+    /// It names results, and none of a check that was asked about.
+    OfOthers,
+    /// It landed in one push with entries after it, and only the last of
+    /// them says what the results are: `later`, where the repository holds
+    /// it.
+    LaterEntry { later: Option<Revision> },
 }
 
 /// A check that ran in a signed run: its build identity, its outcome, and
@@ -251,8 +259,14 @@ pub trait Landing {
     /// the branch's commits alone, so it says no way it was read; absent
     /// where the repository holds no such revision, and unreadable where its
     /// commit names a result in no form of the landing's, never no result
-    /// (absent-refused-and-unreadable-are-three-answers).
-    fn results_of(&self, revision: &Revision) -> SeamResult<LandedResults>;
+    /// (absent-refused-and-unreadable-are-three-answers). Where `of` is
+    /// given, only what it says of those checks is read, so a result of
+    /// another check is neither answered nor a reason not to answer.
+    fn results_of(
+        &self,
+        revision: &Revision,
+        of: Option<&BTreeSet<Check>>,
+    ) -> SeamResult<LandedResults>;
 
     /// The signed result that `bytes` hold, with no signature verified and
     /// no signer named; unreadable, with why, where they are in no form of

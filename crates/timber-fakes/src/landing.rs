@@ -6,7 +6,7 @@
 //! landing names, which it reads in a form of its own; and what it answers
 //! to an ask for a check, which it runs none of.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::json;
 use timber_seams::{
@@ -289,12 +289,26 @@ impl Landing for FakeLanding {
         })
     }
 
-    fn results_of(&self, revision: &Revision) -> SeamResult<LandedResults> {
+    fn results_of(
+        &self,
+        revision: &Revision,
+        of: Option<&BTreeSet<Check>>,
+    ) -> SeamResult<LandedResults> {
         let given = json!({ "revision": revision });
         let what = format!("the results of {revision}");
         self.ask(LandingOp::ResultsOf, given, what, |s, _| {
             let said = s.results.get(revision).cloned();
-            Ok(said.unwrap_or(LandedResults::Before))
+            Ok(match (said.unwrap_or(LandedResults::Before), of) {
+                (LandedResults::Named(all), Some(of)) if !all.is_empty() => {
+                    let named: Vec<_> = all.into_iter().filter(|n| of.contains(&n.check)).collect();
+                    if named.is_empty() {
+                        LandedResults::OfOthers
+                    } else {
+                        LandedResults::Named(named)
+                    }
+                }
+                (said, _) => said,
+            })
         })
     }
 
@@ -482,7 +496,7 @@ mod tests {
             digest: Digest::of(&bytes),
         }]);
         landing.results(&at, named.clone());
-        assert_eq!(landing.results_of(&at), Ok(named));
+        assert_eq!(landing.results_of(&at, None), Ok(named));
 
         let mut unnamed = result;
         unnamed.envelope.signatures[0].signer = SignerId::new("");
@@ -511,7 +525,7 @@ mod tests {
     fn a_landing_that_a_test_sets_no_result_for_is_from_before_any() {
         let landing = landed();
         assert_eq!(
-            landing.results_of(&Revision::new("7b0e3d9")),
+            landing.results_of(&Revision::new("7b0e3d9"), None),
             Ok(LandedResults::Before)
         );
     }

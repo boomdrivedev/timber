@@ -428,7 +428,8 @@ pub(crate) fn not_taken_json(not_taken: &[(Check, SeamError)]) -> Value {
 /// is rendered all the same. Where the landing names signed results, its
 /// verdicts are what a publish takes from them, and one that is not taken is
 /// answered beside the entries and stops no other; one that says nothing of
-/// them after a landing that does is refused. Sync asks the store only to resolve, and the
+/// them after a landing that does, or that a later landing of its push names
+/// them, is refused. Sync asks the store only to resolve, and the
 /// policy only for its signers at the judging revision, where a pass names
 /// a file (only-a-publish-makes-an-artifact-of-a-cache-entry,
 /// a-pass-names-the-digest-of-each-file-its-check-made).
@@ -439,7 +440,7 @@ pub fn sync(seams: &Seams, history: &History, ask: &SyncAsk) -> SeamResult<Synce
     let listed = Listed::at(asked.policy(), judging.revision());
     let mut builds: Vec<BuildId> = Vec::new();
     let mut not_taken = Vec::new();
-    let verdicts = match seams.landing.results_of(landed.revision())? {
+    let verdicts = match seams.landing.results_of(landed.revision(), None)? {
         LandedResults::Named(named) => results::each(seams, &listed, &landed, &named)
             .into_iter()
             .filter_map(|(check, answer)| answer.map_err(|not| not_taken.push((check, not))).ok())
@@ -448,6 +449,10 @@ pub fn sync(seams: &Seams, history: &History, ask: &SyncAsk) -> SeamResult<Synce
         LandedResults::Silent { earlier } => {
             return Err(results::silent(landed.revision(), earlier))
         }
+        LandedResults::LaterEntry { later } => {
+            return Err(results::before_the_last(landed.revision(), later))
+        }
+        LandedResults::OfOthers => Vec::new(),
     };
     for verdict in &verdicts {
         if verdict.outcome == Outcome::Pass && !builds.contains(&verdict.build) {

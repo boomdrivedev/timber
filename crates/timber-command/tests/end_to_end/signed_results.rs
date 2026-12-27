@@ -156,6 +156,19 @@ fn a_pushed_folder_is_published_by_the_result_its_landing_names() {
     let held = Layout::open(&layout).unwrap().read(&bytes);
     assert_eq!(held, Ok(Held::Bytes(WROTE.to_vec())));
 
+    // An entry before the last of its push is refused naming the last, and
+    // the last is not held to a line of a check that it does not take.
+    let entry = recorder.land_with(&["later-entry"]);
+    let last = recorder.land_with(&[&line, "web:docs@linux-x64 sha256:c0ffee"]);
+    clone.git(&["pull", "-q"]);
+    let refused = timber(&host, &path, &clone, &["publish", &entry]);
+    let told = printed(&refused);
+    assert_eq!(refused.status.code(), Some(1), "{told}");
+    let holds = format!("a later landing of the same push holds the work of {entry}");
+    assert!(told.contains(&format!("{holds}: release {last}")), "{told}");
+    let published = timber(&host, &path, &clone, &["publish", &last]);
+    assert_eq!(published.status.code(), Some(0), "{}", printed(&published));
+
     // The result gone, another landing by it is refused.
     unname(&layout, result_name(&Digest::of(&run)).as_str());
     let another = recorder.land_with(&[&line]);

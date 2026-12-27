@@ -813,7 +813,8 @@ A publish SHALL sign, for each version it publishes, a link about the
 version's index in the identity of the party running it, made for the
 landed revision and naming the digest of each verdict the landing
 recorded for that revision, every one and not only those naming the
-version's builds, or none where it recorded none (11, 78, 144,
+version's builds, or of each result that the release read where the landing
+commit names its results, or none where there is none (11, 78, 144,
 `every-publish-signs-a-link-to-its-landing`).
 
 #### Scenario: A landing that recorded two verdicts
@@ -1273,11 +1274,53 @@ requires the same claims SHALL be signed no second time (10, 113).
 - **WHEN** an index carries two layout policies that require the same claims, one of them with a member that timber does not know
 - **THEN** a consumer's layout reads them as one policy
 
+### Requirement: A release reads the results of its own checks alone
+
+The checks of a component's release SHALL be the task of each of its
+outputs, and each check whose verdict the policy at the judging revision
+requires of a version, of one that a channel of the component takes, or of
+a layout. Where the landing commit names signed results, a publish SHALL
+read those of these checks and no other, so a result of another check stops
+nothing, whatever its line says and whether the store holds it.
+
+#### Scenario: Another component's result is gone
+
+- **WHEN** a landing names a result for each output of `lib` and of `web`, and the store lacks the one of `lib`'s
+- **THEN** `lib` is refused, and `web`'s version is published
+
+#### Scenario: A required check's result is gone
+
+- **WHEN** a channel of the component requires a verdict of `web:docs`, which makes none of its outputs, and the store lacks the result that the landing names for it
+- **THEN** the component is refused naming `web:docs` and the result
+
+#### Scenario: No line of an output's check
+
+- **WHEN** a landing names a result of `web:docs` alone, and `lib`'s output is of `lib-pack:make`
+- **THEN** `lib` is refused naming the output and `lib-pack:make`, and the build is asked nothing
+
+### Requirement: An entry before the last of its push is not released
+
+Where the landing commit says that a later landing of its push names the
+results, a publish SHALL refuse each version of the landing before it takes
+or builds any output and before a name is claimed. The refusal SHALL say
+that a later landing of the same push holds the work, and SHALL name that
+commit where the clone has it.
+
+#### Scenario: The last landing of the push is held
+
+- **WHEN** a landing says `later-entry`, and the clone holds the push's last landing
+- **THEN** the publish is refused naming both, the store and the build are asked for nothing of an output, and no tag is claimed
+
+#### Scenario: The last landing of the push is not held
+
+- **WHEN** the clone does not hold it
+- **THEN** the publish is refused in the same way, saying that this clone does not have it
+
 ### Requirement: A release takes each result that its landing names by its hash
 
 Where the landing commit names signed results, a publish SHALL ask the
-store for each by its hash, once, and its verdicts SHALL be the named
-check's in each, and no other. A check that it does not name has no
+store for each that it reads by its hash, once, and its verdicts SHALL be the
+named check's in each, and no other. A check that it does not name has no
 verdict. It SHALL ask the landing for no verdict, compare no revision with a result's, since the
 landing commit says that the result counts, and ask the build for no
 ensure and no report.
@@ -1304,7 +1347,7 @@ where they say that the named check ran and passed on the named system and
 made at least one file, and where a signer that the policy names for the
 check, at the judging revision, made it
 (`a-claim-counts-only-through-a-signer-the-policy-names`). Any other SHALL
-refuse each version of the landing, naming the check, the hash and why,
+refuse each version whose release reads it, naming the check, the hash and why,
 before a name is claimed.
 
 #### Scenario: A result that says something else
@@ -1320,8 +1363,7 @@ before a name is claimed.
 ### Requirement: A lost result refuses the release with its repair
 
 Where the store lacks a named result, a publish SHALL refuse each version
-of the landing, a component's with no output among them, naming the check,
-the hash and the whole command that makes the result again, before a name
+whose release reads it, naming the check, the hash and the whole command that makes the result again, before a name
 is claimed and with nothing packed or offered.
 
 #### Scenario: A result the store lacks
@@ -1332,7 +1374,7 @@ is claimed and with nothing packed or offered.
 #### Scenario: Another component's result
 
 - **WHEN** the result that is gone is of a check that no output of the component names
-- **THEN** the component's version is refused all the same, since its link names each verdict of the landing
+- **THEN** the component's version is published where the policy requires no verdict of that check, and its link names the results that its release read
 
 ### Requirement: A lost file refuses the release with its repair
 

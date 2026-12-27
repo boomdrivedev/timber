@@ -101,7 +101,7 @@ mod followed;
 mod published;
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::path::PathBuf;
 
@@ -110,7 +110,7 @@ use timber_seams::{
     Revision, Seam, SeamError, SeamResult, SignedResult, Source, UnreadRecord, Verdict, Verdicts,
 };
 
-use super::copy::{Refs, HEADS};
+use super::copy::{self, Refs, HEADS};
 use super::remote::Remote;
 use crate::profiles::run::{Ran, Tool, GIT_REPOSITORY_ENV};
 use commit::{Commit, Named};
@@ -205,6 +205,30 @@ impl Sluice {
         all.extend(args.iter().map(AsRef::as_ref));
         self.git
             .output(None, &all, GIT_REPOSITORY_ENV, &[], allowed)
+    }
+
+    /// The last landing of the push that landed the commit `id`, on the line
+    /// of any branch that the repository holds: its copy of the landing's
+    /// remote, git's own of a remote, or a branch of its own.
+    fn last_of_its_push(&self, id: &str) -> SeamResult<Option<Revision>> {
+        let contains = format!("--contains={id}");
+        let mut args = vec!["for-each-ref", "--format=%(objectname)", &contains];
+        let copied = copy::of(HEADS);
+        args.extend([copied.as_str(), "refs/remotes/", HEADS]);
+        let ran = self.git(&args, &[0])?;
+        let heads = String::from_utf8_lossy(&ran.stdout);
+        let heads: BTreeSet<&str> = heads.lines().filter(|head| *head != id).collect();
+        let format = commit::line_format();
+        for head in heads {
+            let above = format!("{id}..{head}");
+            let args = ["log", "--first-parent", "--reverse", "--no-show-signature"];
+            let ran = self.git(&[&args[..], &[&format, &above]].concat(), &[0])?;
+            let above = Commit::line(&String::from_utf8_lossy(&ran.stdout));
+            if let Some(last) = commit::last_of_its_push(id, &above) {
+                return Ok(Some(last));
+            }
+        }
+        Ok(None)
     }
 
     /// The host's copy of what is fetched from the remote.
@@ -399,13 +423,23 @@ impl Landing for Sluice {
 
     /// The results that the `Sluice-Signed-Result` lines of the revision's
     /// landing commit name. Only where it has none are the landings before
-    /// it on its first-parent line read, for the newest that has one.
-    fn results_of(&self, revision: &Revision) -> SeamResult<LandedResults> {
+    /// it on its first-parent line read, for the newest that has one; and
+    /// only where it says that a later landing of its push names them are
+    /// those above it, for that landing.
+    fn results_of(
+        &self,
+        revision: &Revision,
+        of: Option<&BTreeSet<Check>>,
+    ) -> SeamResult<LandedResults> {
         let id = self.held_commit(revision)?;
         let format = commit::format();
         let ran = self.git(&["log", "-1", "--no-show-signature", &format, &id], &[0])?;
-        match Commit::of(&id, &String::from_utf8_lossy(&ran.stdout)).results() {
-            Some(Ok(named)) => return Ok(LandedResults::Named(named)),
+        match Commit::of(&id, &String::from_utf8_lossy(&ran.stdout)).results(of) {
+            Some(Ok(LandedResults::LaterEntry { .. })) => {
+                let later = self.last_of_its_push(&id)?;
+                return Ok(LandedResults::LaterEntry { later });
+            }
+            Some(Ok(said)) => return Ok(said),
             Some(Err(why)) => {
                 return Err(SeamError::unreadable(
                     self.source(),

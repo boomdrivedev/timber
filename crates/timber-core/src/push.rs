@@ -295,7 +295,7 @@ pub fn push(seams: &Seams, ask: &PushAsk) -> SeamResult<Push> {
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &ask.revision)?;
     let mut builds: Vec<(BuildId, Check)> = Vec::new();
     let at = (landed.branch(), landed.revision());
-    let passed: Vec<(BuildId, Check)> = match seams.landing.results_of(at.1)? {
+    let passed: Vec<(BuildId, Check)> = match seams.landing.results_of(at.1, None)? {
         LandedResults::Named(named) => {
             let said = results::all(seams.landing.as_ref(), seams.store.as_ref(), at, &named)?;
             let checks = named.into_iter().map(|one| one.check);
@@ -312,6 +312,8 @@ pub fn push(seams: &Seams, ask: &PushAsk) -> SeamResult<Push> {
                 .collect()
         }
         LandedResults::Silent { earlier } => return Err(results::silent(at.1, earlier)),
+        LandedResults::LaterEntry { later } => return Err(results::before_the_last(at.1, later)),
+        LandedResults::OfOthers => Vec::new(),
     };
     for (build, check) in passed {
         if !builds.iter().any(|(b, _)| *b == build) {

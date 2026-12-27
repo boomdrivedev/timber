@@ -451,7 +451,8 @@ fn components(
         judging,
         declared,
         policy,
-        verdicts: None,
+        recorded: None,
+        named: BTreeMap::new(),
         listed: Listed::at(policy, judging.revision()),
         filled: BTreeMap::new(),
         layout: None,
@@ -592,9 +593,9 @@ fn policy(seams: &Seams, asked: &dyn Policy, landed: &Landed) -> SeamResult<Decl
 }
 
 /// One publish's state across its components: the policy at the judging
-/// revision, as the publish reads it; the landing's verdicts, read once for the
-/// revision, from the signed results that its commit names where it names
-/// them; the signers whose passes' digests of files count, read at the
+/// revision, as the publish reads it; the verdicts that the landing recorded,
+/// read once for the revision, or those of the signed results that its commit
+/// names, read once for each set of checks that a component takes; the signers whose passes' digests of files count, read at the
 /// judging revision
 /// (a-pass-names-the-digest-of-each-file-its-check-made); whether the cache
 /// entry of each build identity an output came from was rendered from the
@@ -615,7 +616,8 @@ struct Run<'a> {
     judging: &'a Judging,
     declared: &'a Declarations,
     policy: &'a dyn Policy,
-    verdicts: Option<SeamResult<Read>>,
+    recorded: Option<SeamResult<Read>>,
+    named: BTreeMap<BTreeSet<Check>, SeamResult<Read>>,
     listed: Listed<'a>,
     filled: BTreeMap<BuildId, (Check, SeamResult<Option<Digest>>)>,
     layout: Option<SeamResult<Required>>,
@@ -629,11 +631,32 @@ struct Run<'a> {
 /// read, which is none of the verdicts and stops nothing where a pass counts:
 /// the landing says that its gate passed, and timber does not judge the gate
 /// a second time.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 struct Read {
     verdicts: Vec<Verdict>,
     named: Vec<LandedResult>,
     unread: Vec<UnreadRecord>,
+    /// Whether the landing commit names results, and none of a check that was
+    /// asked about, which is not that it has none.
+    of_others: bool,
+}
+
+impl Read {
+    /// Each record of the landing's own that could not be read, as a refusal
+    /// where no pass counts names it; none where each was read.
+    fn unread(&self) -> Option<String> {
+        let words: Vec<String> = self
+            .unread
+            .iter()
+            .map(|record| printable(&record.why.to_string()))
+            .collect();
+        (!words.is_empty()).then(|| {
+            format!(
+                "a record that could not be read counts for nothing: {}",
+                words.join("; ")
+            )
+        })
+    }
 }
 
 /// The build that an output came from, the task that made it, whose passes
@@ -660,40 +683,92 @@ struct PackedArtifact {
 }
 
 impl<'a> Run<'a> {
-    /// The landing's verdicts, read once for the revision. Where its commit
-    /// names signed results they are what those say, each asked of the store
-    /// by its hash, and the landing is asked for no verdict; where no landing
-    /// up to it says anything of results, they are those that it recorded.
-    /// A landing that says nothing of them after one that does is refused
-    /// naming both, whatever it recorded.
-    fn verdicts(&mut self) -> SeamResult<Read> {
-        let (seams, history, landed) = (self.seams, self.history, self.landed);
-        let listed = &self.listed;
-        self.verdicts
-            .get_or_insert_with(|| {
-                let revision = landed.revision();
-                match seams.landing.results_of(revision)? {
-                    LandedResults::Named(named) => {
-                        let roots = || history.roots(landed);
-                        let verdicts = results::verdicts(seams, listed, landed, &named, roots)?;
-                        Ok(Read {
-                            verdicts,
-                            named,
-                            unread: Vec::new(),
-                        })
-                    }
-                    LandedResults::Before => {
-                        let recorded = seams.landing.verdicts_of(revision)?;
-                        Ok(Read {
-                            verdicts: recorded.verdicts,
-                            named: Vec::new(),
-                            unread: recorded.unread,
-                        })
-                    }
-                    LandedResults::Silent { earlier } => Err(results::silent(revision, earlier)),
-                }
+    /// The checks whose results the release of `component` takes: the task of
+    /// each of its outputs, and each check whose verdict the policy at the
+    /// judging revision requires of a version, of one that a channel of the
+    /// component takes, or of a layout. A policy that names no such claims
+    /// requires none, and one that cannot be read is the answer.
+    fn checks_of(&self, component: &Component) -> SeamResult<BTreeSet<Check>> {
+        let outputs = component.outputs.iter();
+        let mut checks: BTreeSet<Check> = outputs
+            .filter_map(|output| self.declared.task_of(output).task)
+            .map(|task| Check::new(task.as_str()))
+            .collect();
+        let channels = self.policy.channels(self.judging.revision())?.in_force;
+        let channels = channels.into_iter().map(|declared| declared.channel);
+        let of_it = channels.filter(|channel| match &channel.component {
+            Some(name) => *name == component.name,
+            None => true,
+        });
+        let audiences = [Audience::Acceptance, Audience::Layout];
+        for audience in audiences.into_iter().chain(of_it.map(Audience::Channel)) {
+            let required = match policy_at(self.policy, self.judging, &audience) {
+                Ok(required) => required,
+                Err(SeamError::Absent(_)) => continue,
+                Err(not) => return Err(not),
+            };
+            let verdicts = required.claims().iter();
+            let verdicts = verdicts.filter(|claim| claim.kind == ClaimKind::Verdict);
+            checks.extend(verdicts.filter_map(|claim| claim.check.clone()));
+        }
+        Ok(checks)
+    }
+
+    /// The landing's verdicts that the release of `component` takes. Where
+    /// its commit names signed results they are what those of the
+    /// component's checks say ([`Run::checks_of`]), each asked of the store
+    /// by its hash, and the landing is asked for no verdict, so a result of
+    /// another check stops nothing; where no landing up to it says anything
+    /// of results, they are those that it recorded. A landing that says
+    /// nothing of them after one that does is refused naming both, whatever
+    /// it recorded, and so is an entry before the last of its push, since the
+    /// last holds the work of the whole push.
+    fn verdicts(&mut self, component: &Component) -> SeamResult<Read> {
+        let checks = self.checks_of(component)?;
+        if let Some(read) = self.named.get(&checks) {
+            return read.clone();
+        }
+        let revision = self.landed.revision();
+        let read = match self.seams.landing.results_of(revision, Some(&checks)) {
+            Ok(LandedResults::Before) => return self.recorded(),
+            Ok(LandedResults::Named(named)) => self.taken(named),
+            Ok(LandedResults::OfOthers) => Ok(Read {
+                of_others: true,
+                ..Read::default()
+            }),
+            Ok(LandedResults::Silent { earlier }) => Err(results::silent(revision, earlier)),
+            Ok(LandedResults::LaterEntry { later }) => {
+                Err(results::before_the_last(revision, later))
+            }
+            Err(not) => Err(not),
+        };
+        self.named.insert(checks, read.clone());
+        read
+    }
+
+    /// The verdicts that the landing recorded, read once for the revision.
+    fn recorded(&mut self) -> SeamResult<Read> {
+        let (landing, revision) = (&self.seams.landing, self.landed.revision());
+        let read = self.recorded.get_or_insert_with(|| {
+            let recorded = landing.verdicts_of(revision)?;
+            Ok(Read {
+                verdicts: recorded.verdicts,
+                unread: recorded.unread,
+                ..Read::default()
             })
-            .clone()
+        });
+        read.clone()
+    }
+
+    /// The verdict of each result of `named`, read from the store.
+    fn taken(&self, named: Vec<LandedResult>) -> SeamResult<Read> {
+        let roots = || self.history.roots(self.landed);
+        let verdicts = results::verdicts(self.seams, &self.listed, self.landed, &named, roots)?;
+        Ok(Read {
+            verdicts,
+            named,
+            ..Read::default()
+        })
     }
 
     /// The refusal of `output`, whose build has no entry rendered: where a
@@ -725,25 +800,6 @@ impl<'a> Run<'a> {
             },
             check::words_of(&self.listed.uncounted(self.seams, (build, check), naming)),
         )
-    }
-
-    /// Each record of the landing's own that could not be read, as a refusal
-    /// where no pass counts names it; none where each was read.
-    fn unread(&self) -> Option<String> {
-        let unread = match &self.verdicts {
-            Some(Ok(read)) => read.unread.as_slice(),
-            _ => &[],
-        };
-        let words: Vec<String> = unread
-            .iter()
-            .map(|record| printable(&record.why.to_string()))
-            .collect();
-        (!words.is_empty()).then(|| {
-            format!(
-                "a record that could not be read counts for nothing: {}",
-                words.join("; ")
-            )
-        })
     }
 
     /// Which of `builds`, each with the task that made it and the verdicts
@@ -839,7 +895,7 @@ impl<'a> Run<'a> {
     ) -> SeamResult<Vec<Judged<'a>>> {
         let mut builds = Vec::new();
         for (handed, _, _) in &outputs {
-            builds.push(self.by_task(handed, &read.verdicts)?);
+            builds.push(self.by_task(handed, read)?);
         }
         let filled = self.filled(&builds)?;
         if let Some(((handed, _, _), built)) = outputs
@@ -865,7 +921,7 @@ impl<'a> Run<'a> {
         Ok(judged)
     }
 
-    /// Where the landing carries `verdicts`, `output` passes only by a passing
+    /// Where the landing carries the verdicts of `read`, `output` passes only by a passing
     /// verdict of its task, the check the declarations name for it, that counts
     /// by the policy at the judging revision ([`Listed::first_counted`]): the
     /// build identity the first of them names, in the landing's order, and every
@@ -881,7 +937,8 @@ impl<'a> Run<'a> {
     /// does not count chooses no build
     /// (a-claim-counts-only-through-a-signer-the-policy-names). Each refusal
     /// names the records of the landing's own that could not be read.
-    fn by_task(&self, output: &OutputTask, verdicts: &[Verdict]) -> SeamResult<Built> {
+    fn by_task(&self, output: &OutputTask, read: &Read) -> SeamResult<Built> {
+        let verdicts = &read.verdicts;
         let of_task: Vec<&Verdict> = match &output.task {
             Some(task) => verdicts
                 .iter()
@@ -889,14 +946,14 @@ impl<'a> Run<'a> {
                 .collect(),
             None => Vec::new(),
         };
-        if verdicts.is_empty() {
+        if verdicts.is_empty() && !read.of_others {
             return Err(SeamError::refused(
                 &bound(Seam::Landing),
                 Why::Said,
                 Some(format!(
                     "no pass that makes {} was read; {}",
                     output.output,
-                    self.unread().unwrap_or_default()
+                    read.unread().unwrap_or_default()
                 )),
             ));
         }
@@ -914,7 +971,7 @@ impl<'a> Run<'a> {
                     task: output.task.clone(),
                     checks,
                 },
-                self.unread(),
+                read.unread(),
             ));
         };
         let passes: Vec<&Verdict> = of_task
@@ -930,11 +987,11 @@ impl<'a> Run<'a> {
                     build: first.build.clone(),
                     outcome: Outcome::Fail,
                 },
-                self.unread(),
+                read.unread(),
             ));
         }
         let Some(passing) = self.listed.first_counted(self.seams, &passes)? else {
-            return Err(self.none_counts(output, &first.check, &passes));
+            return Err(self.none_counts(output, &first.check, &passes, read));
         };
         let naming = verdicts
             .iter()
@@ -947,7 +1004,13 @@ impl<'a> Run<'a> {
     /// The refusal of a version whose `output` is made by the task `check`,
     /// none of whose `passes` counts: why each does not, with the lines that
     /// would name its signer in what the policy requires of a version too.
-    fn none_counts(&self, output: &OutputTask, check: &Check, passes: &[&Verdict]) -> SeamError {
+    fn none_counts(
+        &self,
+        output: &OutputTask,
+        check: &Check,
+        passes: &[&Verdict],
+        read: &Read,
+    ) -> SeamError {
         let required = policy_at(self.policy, self.judging, &Audience::Acceptance);
         let claims = required.map_or_else(|_| Vec::new(), |required| required.claims().to_vec());
         let asked = claims
@@ -959,7 +1022,7 @@ impl<'a> Run<'a> {
         });
         let of_it = passes.iter().copied();
         let why = check::words_of(&self.listed.why_not(self.seams, of_it, requirement));
-        let why: Vec<String> = why.into_iter().chain(self.unread()).collect();
+        let why: Vec<String> = why.into_iter().chain(read.unread()).collect();
         let none = format!(
             "{} is made by {check}, and no pass of it counts by the policy at {}",
             output.output,
@@ -1058,7 +1121,7 @@ impl<'a> Run<'a> {
 
     /// The publish's link to its landing, about `index`, made for
     /// `revision`, the revision the version was claimed at, and naming the
-    /// digest of each verdict the landing recorded for the landed
+    /// digest of each verdict of `read`, those that it takes for the landed
     /// revision, every one in its order, none where it recorded none; and
     /// its answer (every-publish-signs-a-link-to-its-landing,
     /// every-claim-names-its-revision-and-its-build). A link the index
@@ -1069,16 +1132,16 @@ impl<'a> Run<'a> {
     /// (timber-signs-only-what-its-own-party-observed,
     /// an-attestation-is-kept-only-beside-its-digest). A link that cannot
     /// be signed or attached stops the version before any name is made.
-    fn link(&mut self, index: &Digest, revision: &Revision) -> SeamResult<(Envelope, Attached)> {
-        let verdicts = self.verdicts()?;
+    fn link(
+        &self,
+        index: &Digest,
+        revision: &Revision,
+        read: &Read,
+    ) -> SeamResult<(Envelope, Attached)> {
         let link = Link {
             index: index.clone(),
             revision: revision.clone(),
-            verdicts: verdicts
-                .verdicts
-                .iter()
-                .map(|v| v.envelope.digest())
-                .collect(),
+            verdicts: read.verdicts.iter().map(|v| v.envelope.digest()).collect(),
         };
         let seams = self.seams;
         let attached = |envelope: Digest| Attached {
@@ -1151,12 +1214,13 @@ impl<'a> Run<'a> {
             })
             .collect();
         //
-        // The verdicts are read for every component, since the link names
-        // each, so nothing is claimed for one where one cannot be had.
-        let read = self.verdicts()?;
+        // The verdicts are read for a component with no output too, since the
+        // link names each, so nothing is claimed where one cannot be had.
+        let read = self.verdicts(component)?;
         let outputs = if handed.is_empty() {
             Vec::new()
         } else if read.verdicts.is_empty()
+            && !read.of_others
             && (read.unread.is_empty() || !self.listed.asks_results()?)
         {
             // A landing whose records could not be read is none that recorded
@@ -1252,7 +1316,7 @@ impl<'a> Run<'a> {
                 let (artifacts, notes) =
                     self.again(versioned, &outputs, &packed, &rendered, &artifacts)?;
                 self.layout_policy(&index)?;
-                let link = self.link(&index, &claimed.revision)?;
+                let link = self.link(&index, &claimed.revision, &read)?;
                 self.name_artifacts(&index, &packed)?;
                 if unnamed {
                     self.seams.store.name(&name, &index, None)?;
@@ -1303,7 +1367,7 @@ impl<'a> Run<'a> {
             .put_artifact(&Manifest::Index(meta))?
             .digest;
         self.layout_policy(&index)?;
-        let link = self.link(&index, &claimed.revision)?;
+        let link = self.link(&index, &claimed.revision, &read)?;
         self.name_artifacts(&index, &packed)?;
         self.seams.store.name(&name, &index, None)?;
         let artifacts = artifacts.into_iter().map(|(_, a)| a).collect();

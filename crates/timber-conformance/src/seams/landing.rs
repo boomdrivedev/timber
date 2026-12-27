@@ -739,7 +739,7 @@ fn the_signed_results_a_landing_names(rig: &dyn LandingRig) {
     let none = given(rig.landed_by(&[]));
     for (revision, named) in [(&landed, results.to_vec()), (&none, vec![])] {
         assert_eq!(
-            ok(rig.landing().results_of(revision), "results-of"),
+            ok(rig.landing().results_of(revision, None), "results-of"),
             LandedResults::Named(named),
             "{revision} was answered other results than its landing names"
         );
@@ -752,7 +752,7 @@ fn a_landing_that_says_nothing_after_one_that_names_its_results(rig: &dyn Landin
     let before = rig.landed_silent();
     let earlier = given(rig.landed_by(&two_results()));
     let silent = [rig.landed_silent(), rig.landed_silent()];
-    let of = |revision| ok(rig.landing().results_of(revision), "results-of");
+    let of = |revision| ok(rig.landing().results_of(revision, None), "results-of");
     assert_eq!(of(&before), LandedResults::Before);
     for revision in &silent {
         assert_eq!(

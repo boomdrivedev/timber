@@ -607,6 +607,8 @@ pub(crate) fn why() -> impl Strategy<Value = Why> {
             }
         }),
         (revision(), revision()).prop_map(|(landing, earlier)| Why::NoResults { landing, earlier }),
+        (revision(), of(revision()))
+            .prop_map(|(landing, later)| Why::LaterEntry { landing, later }),
         (repository(), repository()).prop_map(|(from, to)| Why::RootMoved { from, to }),
         Just(Why::Said),
     ]

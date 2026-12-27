@@ -573,6 +573,14 @@ pub enum Why {
         landing: Revision,
         earlier: Revision,
     },
+    /// `landing` landed in one push with entries after it, whose last, `later`
+    /// where the repository holds it, names the results of the whole push
+    /// (absent-refused-and-unreadable-are-three-answers).
+    LaterEntry {
+        landing: Revision,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        later: Option<Revision>,
+    },
     /// A target answered `desired` as what `channel` names, with its
     /// component (a-channel-is-its-component-and-its-name), and the
     /// channel's chain has its head at `head`, so the installation is
@@ -964,22 +972,21 @@ impl fmt::Display for Why {
             ),
             Why::Unchecked {
                 output,
-                task: Some(task),
+                task,
                 checks,
-            } => write!(
-                f,
-                "{output}'s task {task} is the check of no verdict; the verdicts are of {}",
-                list(checks)
-            ),
-            Why::Unchecked {
-                output,
-                task: None,
-                checks,
-            } => write!(
-                f,
-                "the policy names no task for {output}, so no verdict is of it; the verdicts are of {}",
-                list(checks)
-            ),
+            } => {
+                match task {
+                    Some(task) => write!(f, "{output}'s task {task} is the check of no verdict")?,
+                    None => write!(
+                        f,
+                        "the policy names no task for {output}, so no verdict is of it"
+                    )?,
+                }
+                if checks.is_empty() {
+                    return Ok(());
+                }
+                write!(f, "; the verdicts are of {}", list(checks))
+            }
             Why::NoProjection { component, output } => {
                 write!(f, "{component} names no projection for {output}")
             }
@@ -1213,6 +1220,16 @@ impl fmt::Display for Why {
                 "the landing {landing} says nothing of signed results, and the earlier landing \
                  {earlier} does: an older sluice made {landing}"
             ),
+            Why::LaterEntry { landing, later } => {
+                write!(
+                    f,
+                    "a later landing of the same push holds the work of {landing}"
+                )?;
+                match later {
+                    Some(later) => write!(f, ": release {later}"),
+                    None => write!(f, ", and this clone does not have it"),
+                }
+            }
             Why::Desired {
                 channel,
                 head,
@@ -1457,6 +1474,39 @@ mod tests {
         assert_eq!(
             not.to_string(),
             format!("the store (fake) refused: the name is at {at}; it said: {WORDS}")
+        );
+    }
+
+    #[test]
+    fn an_entry_before_the_last_names_the_last_or_says_that_it_is_not_here() {
+        let words = |later: Option<&str>| {
+            let landing = Revision::new("4f2a9c1");
+            let later = later.map(Revision::new);
+            Why::LaterEntry { landing, later }.to_string()
+        };
+        let holds = "a later landing of the same push holds the work of 4f2a9c1";
+        assert_eq!(words(Some("c0ffee1")), format!("{holds}: release c0ffee1"));
+        assert_eq!(
+            words(None),
+            format!("{holds}, and this clone does not have it")
+        );
+    }
+
+    #[test]
+    fn an_output_of_a_check_with_no_verdict_names_the_others_where_there_are_any() {
+        let words = |checks: &[&str]| {
+            Why::Unchecked {
+                output: OutputName::new("site"),
+                task: Some(BuildTask::new("site:make")),
+                checks: checks.iter().map(|check| Check::new(*check)).collect(),
+            }
+            .to_string()
+        };
+        let none = "site's task site:make is the check of no verdict";
+        assert_eq!(words(&[]), none);
+        assert_eq!(
+            words(&["web:docs"]),
+            format!("{none}; the verdicts are of web:docs")
         );
     }
 

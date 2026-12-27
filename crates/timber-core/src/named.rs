@@ -101,7 +101,8 @@ pub fn named(landing: &dyn Landing) -> SeamResult<Named> {
 /// them, for a prune, the signed results that a landing names read from `store`, whoever
 /// signed them. A result that `store` lacks or that does not say what its
 /// line does, and a newest landing that says nothing of its results where an
-/// earlier one does, is the whole answer.
+/// earlier one does, or that a later landing of its push names them, is the
+/// whole answer.
 pub fn named_in(landing: &dyn Landing, store: &dyn Store) -> SeamResult<Named> {
     named_by(landing, |newest, said| match said {
         LandedResults::Named(results) => {
@@ -109,7 +110,10 @@ pub fn named_in(landing: &dyn Landing, store: &dyn Store) -> SeamResult<Named> {
             results::all(landing, store, at, &results)
         }
         // Its verdicts are what it recorded, which `named_by` reads.
-        LandedResults::Before => Ok(Vec::new()),
+        LandedResults::Before | LandedResults::OfOthers => Ok(Vec::new()),
+        LandedResults::LaterEntry { later } => {
+            Err(results::before_the_last(&newest.revision, later))
+        }
         LandedResults::Silent { earlier } => Err(results::silent(&newest.revision, earlier)),
     })
 }
@@ -132,7 +136,7 @@ fn named_by(
     for newest in newest.landings {
         if !passed.contains_key(&newest.revision) {
             let revision = &newest.revision;
-            let made: Vec<(BuildId, Vec<Digest>)> = match landing.results_of(revision)? {
+            let made: Vec<(BuildId, Vec<Digest>)> = match landing.results_of(revision, None)? {
                 LandedResults::Before => {
                     let recorded = landing.verdicts_of(revision)?;
                     from_the_source(&recorded.read, || format!("the verdicts of {revision}"))?;

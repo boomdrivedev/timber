@@ -611,6 +611,23 @@ fn a_newest_landing_that_says_nothing_of_its_results_refuses_the_prune() {
     assert_eq!(world.fakes.store.contents(), before);
 }
 
+/// What the push's last landing names is not read yet, so nothing goes.
+#[test]
+fn a_newest_landing_before_the_last_of_its_push_refuses_the_prune() {
+    let (world, _, _) = naming_a_result();
+    let said = LandedResults::LaterEntry { later: None };
+    world.fakes.landing.results(&world.head, said);
+    let before = world.fakes.store.contents();
+    let answer = pruned(&world);
+    let landing = world.head.clone();
+    assert!(
+        matches!(&answer, Err(SeamError::Refused(r))
+            if r.why == Why::LaterEntry { landing, later: None }),
+        "{answer:?}"
+    );
+    assert_eq!(world.fakes.store.contents(), before);
+}
+
 /// A prune at the head, whose policy holds a key that timber does not
 /// know, is unreadable and removes nothing; below the head it removes each
 /// entry past its time and names the key.
