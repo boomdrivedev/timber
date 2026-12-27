@@ -182,6 +182,25 @@ cannot show that none was left out
 - **WHEN** `stable` moves by itself once `production` ran the version for a day, and the timber workflow signed the move
 - **THEN** the move is refused naming `production` and the signed head that it lacks
 
+### Requirement: A required check is refused for want of a signed head
+
+Where the channel's policy requires a check of the version, the move
+SHALL be refused naming the check and the signed head that it lacks. A
+failure at the version's revision leaves the check unmet, and the
+publisher's heads do not cover check results, so the results given cannot
+show that none was left out
+(`a-follower-counts-only-what-a-signature-or-an-anchored-head-proves`).
+
+#### Scenario: A channel that requires a check
+
+- **WHEN** `stable` requires the check `cli:test-tools`, and the timber workflow signed a move of it
+- **THEN** the move is refused naming `cli:test-tools` and saying that the publisher's heads do not cover its results
+
+#### Scenario: A channel that requires none
+
+- **WHEN** `stable` requires no check, and every other check counts its move
+- **THEN** the move counts
+
 ### Requirement: Moves are ordered by the predecessor each one names
 
 The check SHALL order the moves by the predecessor that each one's signed

@@ -2405,6 +2405,49 @@ fake policy and over the policy file; its scenario SHALL cite 136.
 - **WHEN** the rig declares `cache`, following `beta`, applied by the CI service `github-actions` with the setup `proto`; `stage`, following `beta`, applied by the CI service `github-actions` with the setup `mise` and then `proto`; and `prod`, manual and following `stable`, applied by the CI service `github-actions` and naming no setup, at a landed revision
 - **THEN** installations answers `cache` with the setup `proto`, `stage` with the setup `mise` and then `proto`, and `prod` naming no setup
 
+### Requirement: The landing's group holds the results at a revision
+
+The landing's group SHALL hold every landing to answering checks-at with
+an empty set at a revision where nothing is recorded, to unreadable where
+it was never read and cannot be reached, and to its copy as last fetched
+where it reads a remote. It SHALL hold a landing that records verdicts to
+answering each result recorded at a revision by its own signer, and none
+of the verdicts of the merge that landed it (58, 59, 78, 104).
+
+#### Scenario: A landing that records verdicts
+
+- **WHEN** the group runs over the fake landing and over sluice's landing
+- **THEN** each result recorded at a landed revision is answered once, with its check, build identity, outcome and signer, and the merge's verdicts are not among them
+
+#### Scenario: A landing that records none
+
+- **WHEN** the group runs over the plain branch's landing
+- **THEN** checks-at answers an empty set, and the recording scenario does not apply
+
+### Requirement: The checks over the fakes judge a required check
+
+The core's check group SHALL hold, over the fakes, that a required check
+is met by a pass recorded after the publish, unmet by a pass beside a
+failure, and kept by a move that counted it although a failure follows
+(9, 43, 91).
+
+#### Scenario: The group over the fakes
+
+- **WHEN** the core's check group runs over the fakes
+- **THEN** a channel moves on the later pass, is refused where a failure stands beside it, and an apply after a later failure still counts the version
+
+### Requirement: The policy's moves over the fakes wait on a required check
+
+The core's follow group SHALL hold, over the fakes, that an auto channel
+bound to another and requiring a check waits on a publish, naming the
+check with no refusal recorded, and moves to the newest version that
+meets every check once its result is recorded.
+
+#### Scenario: The group over the fakes
+
+- **WHEN** the core's follow group runs over the fakes
+- **THEN** `stable` waits as `beta` moves, then moves with no person's act once the pass is recorded and `timber follow` runs with no version
+
 ### Requirement: The landing group holds a landing to its judging revision
 
 The landing's group SHALL hold a landing that names judging revisions to
@@ -2564,3 +2607,76 @@ and over the policy file.
 
 - **WHEN** a rig holds one revision that names two signers and a later one that names the second alone
 - **THEN** each revision answers its own signers, and a signer that a claim names is the entry that the claim carries
+
+### Requirement: The landing's group holds an ask for checks
+
+The landing's group SHALL hold every landing to answering an ask for
+checks either with each check once, in the order asked, or refused naming
+each. It SHALL hold one that runs checks when asked to unreadable where it
+cannot be reached, and an ask to change no answer of checks-at (58, 59).
+
+#### Scenario: A landing that runs checks
+
+- **WHEN** the group runs over the fake landing, and over sluice's with a stand-in for its command
+- **THEN** two checks asked for are answered in order, checks-at answers as before, and an ask that cannot be made is unreadable
+
+#### Scenario: A landing that runs none
+
+- **WHEN** the group runs over the plain branch's landing
+- **THEN** the ask is refused naming each check
+
+### Requirement: The policy's group holds the tools told of each deploy
+
+The policy's group SHALL hold a policy to answering, at a revision and for
+the checkout, each tool that is told of deploys with its adapter, its
+credential's name and the installations it is told of, and none where the
+policy names none, over the fake policy and over the policy file.
+
+#### Scenario: One tool told of one installation
+
+- **WHEN** the rig declares `site/production`, `site/staging` and a tool told of `site/production` alone, with a credential
+- **THEN** the policy answers that tool with its credential's name and `site/production` alone, and at a revision that declares no tool it answers none
+
+### Requirement: Telling of a deploy over the fakes
+
+The core's group for apply SHALL hold an apply to telling `started` before
+the target is asked and `succeeded` after the report is recorded, to
+`failed` where the target fails, and to one answer whether or not a tool
+takes anything.
+
+#### Scenario: A deploy told in order
+
+- **WHEN** an apply deploys to an installation that one tool is told of
+- **THEN** the fakes record `started`, the target's apply, the report's record and `succeeded`, in that order
+
+#### Scenario: A tool that takes nothing
+
+- **WHEN** the same apply runs with that tool made to fail
+- **THEN** the apply's answer and its report are the same, but for the moment of each
+
+### Requirement: An apply hands over the issues, over the fakes
+
+The core's group for apply SHALL hold an apply to handing its target and its
+tools the issues that the version's commits name, and to the same answer with
+the unread answer in their place.
+
+#### Scenario: One issue
+
+- **WHEN** a commit of the version names `SHOP-142`, and an apply deploys it to an installation that one tool is told of
+- **THEN** the fakes record the target's apply and both states with `SHOP-142`
+
+#### Scenario: A commit that the history lacks
+
+- **WHEN** the version's record names a commit that the history lacks
+- **THEN** the version is applied, and the fakes record the unread answer in place of the issues
+
+### Requirement: The version before told as inactive, over the fakes
+
+The core's group for apply SHALL hold an apply to telling a tool `inactive` of
+the version that the installation ran before, after `succeeded`, and to telling
+none at a first deploy.
+
+#### Scenario: A move back
+
+- **WHEN** an apply deploys `0.2.0`, the channel moves to `0.1.0`, and an apply deploys that to an installation that one tool is told of
+- **THEN** the fakes record `started` and `succeeded` for the first, and `started`, `succeeded` and `inactive` of `0.2.0` for the second

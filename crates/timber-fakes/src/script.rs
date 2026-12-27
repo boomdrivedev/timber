@@ -3,7 +3,7 @@
 //! and the record of every operation asked, in order, with what it was
 //! given and what it answered.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use serde::Serialize;
@@ -40,11 +40,18 @@ pub struct Call<Op> {
     pub answer: SeamResult<Value>,
 }
 
-/// A fake's faults and its record.
+thread_local! {
+    /// How many operations the fakes of this thread were asked.
+    static ASKED: Cell<u64> = const { Cell::new(0) };
+}
+
+/// A fake's faults and its record, `order` the place of each call among
+/// those of every fake of its thread.
 pub struct Script<Op> {
     source: Source,
     faults: Vec<(Op, Fault, Times)>,
     calls: Vec<Call<Op>>,
+    order: Vec<u64>,
 }
 
 impl<Op: Copy + PartialEq> Script<Op> {
@@ -59,6 +66,7 @@ impl<Op: Copy + PartialEq> Script<Op> {
             source: Source::new(seam, profile),
             faults: Vec::new(),
             calls: Vec::new(),
+            order: Vec::new(),
         }
     }
 
@@ -104,6 +112,7 @@ impl<Op: Copy + PartialEq> Script<Op> {
             }
             None => act(state, &self.source),
         };
+        self.order.push(ASKED.replace(ASKED.get() + 1));
         self.calls.push(Call {
             op,
             given,
@@ -163,6 +172,14 @@ impl<S, Op: Copy + PartialEq> Fake<S, Op> {
     /// Every operation asked of this fake through any handle, in order.
     pub fn calls(&self) -> Vec<Call<Op>> {
         self.0.borrow().1.calls().to_vec()
+    }
+
+    /// Every operation asked of this fake, each with its place among those
+    /// asked of every fake of this thread, by which the calls of two fakes
+    /// sort into one order.
+    pub fn in_order(&self) -> Vec<(u64, Call<Op>)> {
+        let script = &self.0.borrow().1;
+        script.order.iter().copied().zip(self.calls()).collect()
     }
 
     pub(crate) fn ask<T: Serialize>(

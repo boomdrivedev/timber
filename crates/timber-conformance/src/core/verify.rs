@@ -400,6 +400,10 @@ impl Policy for Watched<'_> {
         self.inner.secrets(revision)
     }
 
+    fn tools_told(&self, revision: &Revision) -> SeamResult<Vec<timber_seams::ToolTold>> {
+        self.inner.tools_told(revision)
+    }
+
     fn older(&self) -> Box<dyn Policy + '_> {
         Box::new(Watched {
             inner: self.inner.older(),

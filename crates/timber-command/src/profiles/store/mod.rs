@@ -11,6 +11,7 @@ use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
 use timber_seams::{
     BuildId, Digest, Ecosystem, EcosystemName, Envelope, Held, Manifest, Name, Pushed, Put,
@@ -20,6 +21,33 @@ use timber_seams::{
 use crate::bindings::{self, Table};
 use layout::Layout;
 use registry::Registry;
+
+/// When a store's reads end, where they have an end: each request to a
+/// registry, each run of a credential helper and each file of a layout is
+/// ended by it, and none begins after it, so a read that is given up leaves
+/// nothing running.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct End(Option<Instant>);
+
+impl End {
+    /// The end that comes `limit` from now.
+    pub fn after(limit: Duration) -> End {
+        End(Some(Instant::now() + limit))
+    }
+
+    /// The time left until it, none where the reads have no end; an error
+    /// of the kind `TimedOut` once it is over.
+    fn left(self) -> std::io::Result<Option<Duration>> {
+        let left = |until: Instant| until.saturating_duration_since(Instant::now());
+        match self.0.map(left) {
+            Some(Duration::ZERO) => Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "its time was over",
+            )),
+            left => Ok(left),
+        }
+    }
+}
 
 /// The keys of `[store]`, one per profile.
 const KEYS: [&str; 2] = ["layout", "registry"];
@@ -114,6 +142,22 @@ pub fn bind_for(
                 None => registry,
             }))
         }
+        _ => Err(table.unknown(&KEYS)),
+    }
+}
+
+/// The store `[store]` names as [`bind`] opens it, never made, each read of
+/// it over by `end`.
+fn opened(
+    table: &Table,
+    repository: SeamResult<RepositoryName>,
+    end: End,
+) -> SeamResult<Box<dyn Store>> {
+    match table.key() {
+        "layout" => Ok(Box::new(Layout::open(table.path()?)?.ending(end))),
+        "registry" => Ok(Box::new(
+            registry(table)?.for_repository(repository).ending(end),
+        )),
         _ => Err(table.unknown(&KEYS)),
     }
 }

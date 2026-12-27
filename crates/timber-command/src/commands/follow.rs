@@ -10,8 +10,9 @@
 //! bound channel held whose requirements hold
 //! (stable-moves-once-every-requirement-of-its-policy-holds). A channel
 //! wanting a requirement that may yet hold waits, its line naming the
-//! version and the requirement, a soak with the time it ran, and it exits
-//! 0 for it as for one moved, there already or held.
+//! version and the requirement, a soak with the time it ran, or each check
+//! not met as missing or failed, and it exits 0 for it as for one moved,
+//! there already or held.
 //! Each move is signed by the host's signer, which the channel's policy
 //! must name among its promoters. It takes no channel and computes no
 //! channel, signer or version of its own, and reads the moment of the
@@ -144,7 +145,8 @@ fn one_line(not: &SeamError) -> io::Result<String> {
 /// each channel in the core's order, moved or there as a promotion prints
 /// it, held naming each installation and what it last reported, waiting
 /// as `<channel> waits for <version> (<index>): <requirement>`, a soak
-/// ending `, which ran <time>` or `, which no report started`, or its own
+/// ending `, which ran <time>` or `, which no report started`, each check
+/// not met named with its standing in place of one requirement, or its own
 /// answer with the source's words unchanged; an answer made before any
 /// channel printed whole (absent-refused-and-unreadable-are-three-answers).
 pub(super) fn text(out: &mut dyn Write, answer: &SeamResult<Followed>) -> io::Result<()> {

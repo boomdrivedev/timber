@@ -30,6 +30,13 @@
 //! (stable-moves-once-every-requirement-of-its-policy-holds,
 //! a-soak-counts-the-versions-after-it).
 //!
+//! The checks that a channel requires of the version itself are judged
+//! once by [`checks`], after the question of whether the version was made
+//! under another policy and before any claim on an artifact. Each one not
+//! met is named at once, and what met them is counted before the claims
+//! found on the artifacts
+//! (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
+//!
 //! A check writes nothing. timber signs no acceptance, and an acceptance a
 //! store still holds counts for no claim and no check
 //! (timber-signs-under-the-public-catalogue-of-claim-kinds).
@@ -39,13 +46,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::Serialize;
 use timber_seams::catalogue;
 use timber_seams::{
-    Approvers, Asker, Audience, Branch, Cause, ChannelId, Claim, ClaimKind, ComponentName,
-    DeclaredChannel, Digest, Envelope, Moved, NamedSigner, Outcome, OutputName, Policy, Promotion,
-    Required, RequiredClaim, Revision, Satisfied, Seam, SeamError, SeamResult, Signer, SignerId,
-    Source, TestResult, Unbuilt, UnknownKey, Version, Why, BOUND, REPOSITORY_COMPONENT,
+    Approvers, Asker, Audience, Branch, Cause, ChannelId, CheckStanding, CheckWanting, Claim,
+    ClaimKind, ComponentName, DeclaredChannel, Digest, Envelope, Moved, NamedSigner, Outcome,
+    OutputName, Policy, Promotion, Required, RequiredClaim, Revision, Satisfied, Seam, SeamError,
+    SeamResult, Signer, SignerId, Source, Standing, TestResult, Unbuilt, UnknownKey, Version, Why,
+    BOUND, REPOSITORY_COMPONENT,
 };
 
 use crate::checking::{Chains, Checking};
+use crate::checks::{self, Requiring};
 use crate::entries::{Names, SignerEntries};
 use crate::landed::{also, as_of, policy_at, At, Landed};
 use crate::provenance::{self, Provenance};
@@ -146,20 +155,102 @@ pub enum Count {
         wanting: RequiredClaim,
         why: WhyWanting,
     },
+    /// `version`, whose tag names `revision`, does not meet every check
+    /// the channel requires: how each stands, in the policy's order, and
+    /// `wanting`, the first of them not met. No claim on an artifact was
+    /// judged
+    /// (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
+    ChecksWanting {
+        version: Version,
+        revision: Revision,
+        standings: Vec<CheckStanding>,
+        wanting: RequiredClaim,
+    },
+}
+
+/// What a version judged and not counted lacks: a claim on an artifact, or
+/// each check of it that is not met.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Lacks {
+    Claim {
+        artifact: Digest,
+        wanting: RequiredClaim,
+        why: WhyWanting,
+    },
+    Checks {
+        version: Version,
+        revision: Revision,
+        checks: Vec<CheckWanting>,
+        wanting: RequiredClaim,
+    },
+}
+
+impl Lacks {
+    /// The refusal of a move of `channel` to the version that lacks this:
+    /// the claim on its artifact ([`refused`]), or every check not met
+    /// ([`Why::ChecksWanting`]), so a person learns of all of them at one
+    /// ask.
+    pub fn refused(&self, channel: &ChannelId) -> SeamError {
+        match self {
+            Lacks::Claim {
+                artifact,
+                wanting,
+                why,
+            } => refused(artifact, wanting, why),
+            Lacks::Checks {
+                version,
+                revision,
+                checks,
+                ..
+            } => SeamError::refused(
+                &Source::new(Seam::Policy, BOUND),
+                Why::ChecksWanting {
+                    channel: channel.clone(),
+                    version: version.clone(),
+                    revision: revision.clone(),
+                    checks: checks.clone(),
+                },
+                None,
+            ),
+        }
+    }
 }
 
 impl Count {
-    /// The claims that satisfied the policy, or the refusal the first
-    /// claim wanting makes ([`refused`]).
-    pub fn counted(self) -> SeamResult<Vec<Digest>> {
+    /// The claims that satisfied the policy, or what the version lacks.
+    pub fn claims(self) -> Result<Vec<Digest>, Lacks> {
         match self {
             Count::Counted { claims } => Ok(claims),
             Count::Wanting {
                 artifact,
                 wanting,
                 why,
-            } => Err(refused(&artifact, &wanting, &why)),
+            } => Err(Lacks::Claim {
+                artifact,
+                wanting,
+                why,
+            }),
+            Count::ChecksWanting {
+                version,
+                revision,
+                standings,
+                wanting,
+            } => Err(Lacks::Checks {
+                version,
+                revision,
+                checks: standings
+                    .iter()
+                    .filter_map(CheckStanding::wanting)
+                    .collect(),
+                wanting,
+            }),
         }
+    }
+
+    /// The claims that satisfied the policy, or the refusal of a move of
+    /// `channel` that what the version lacks makes ([`Lacks::refused`]).
+    pub fn counted(self, channel: &ChannelId) -> SeamResult<Vec<Digest>> {
+        self.claims().map_err(|lacks| lacks.refused(channel))
     }
 }
 
@@ -778,11 +869,43 @@ pub struct Counted {
     pub claims: Vec<Digest>,
 }
 
+/// The place of a move in its channel's chain, as [`placed`] checks it: the
+/// channel as the policy lists it, the move's promotion and the revision
+/// that its claim names, and the promotion before it in the chain, none
+/// where it is the first.
+#[derive(Clone, Copy)]
+pub struct Placing<'a> {
+    pub listed: &'a DeclaredChannel,
+    pub promotion: &'a Promotion,
+    pub revision: &'a Revision,
+    pub before: Option<&'a Promotion>,
+}
+
+/// `moved` is where a move of its channel can be, checked in this order:
+/// from where the claim before it moved the channel to ([`moves_from`]),
+/// for a bound channel to a version its bound channel held ([`held_by`]),
+/// and to a version whose revision its claim names ([`names_revision`]),
+/// as `found`, asked once the two before hold, finds the version, which is
+/// the answer. [`head`] asks it of each move that is checked, and status of
+/// the move whose results it counts, so the two tell one place alike
+/// (a-channel-moves-only-from-the-version-it-is-at,
+/// a-channel-is-its-component-and-its-name,
+/// every-claim-names-its-revision-and-its-build).
+pub fn placed(
+    chains: &dyn Chains,
+    moved: &Placing<'_>,
+    found: &dyn Fn() -> SeamResult<Found>,
+) -> SeamResult<Found> {
+    moves_from(&moved.listed.channel, moved.before, moved.promotion)?;
+    held_by(chains, moved.listed, &moved.promotion.to.index)?;
+    let found = found()?;
+    names_revision(moved.revision, &found.revision)?;
+    Ok(found)
+}
+
 /// `head`, a move whose signer is told, checked as every check of a move
-/// checks it, in this order: made in the run its kind asks ([`ran`]), from
-/// where the claim before it moved the channel to ([`moves_from`]), for a
-/// bound channel to a version its bound channel held ([`held_by`]), to a
-/// version whose revision its claim names ([`names_revision`]) and whose
+/// checks it, in this order: made in the run its kind asks ([`ran`]), at a
+/// place in its chain that a move can be at ([`placed`]), to a version whose
 /// build record it asks ([`Judging::built_for`]), and the version judged
 /// against the claims each version requires and the channel's own, as of
 /// the moment the move names, a claim the move counted counting though its
@@ -799,10 +922,13 @@ pub struct Counted {
 pub fn head(checking: &Checking<'_>, head: &Head<'_>) -> SeamResult<Counted> {
     let (branch, promotion) = (head.at_head.branch(), head.promotion);
     ran(branch, head.asker, head.made)?;
-    moves_from(&head.listed.channel, head.before, promotion)?;
-    held_by(checking.chains, head.listed, &promotion.to.index)?;
-    let found = (head.found)()?;
-    names_revision(head.revision, &found.revision)?;
+    let moved = Placing {
+        listed: head.listed,
+        promotion,
+        revision: head.revision,
+        before: head.before,
+    };
+    let found = placed(checking.chains, &moved, head.found)?;
     let judging = Judging::read(
         checking,
         Reading {
@@ -828,7 +954,9 @@ pub fn head(checking: &Checking<'_>, head: &Head<'_>) -> SeamResult<Counted> {
         promotion.cause.as_ref(),
         back(promotion.from.as_ref(), &promotion.to),
     );
-    let claims = judging.judge(checking, &under)?.counted()?;
+    let claims = judging
+        .judge(checking, &under)?
+        .counted(&head.listed.channel)?;
     Ok(Counted { judging, claims })
 }
 
@@ -986,7 +1114,11 @@ impl Judging {
         }
     }
 
-    /// Each artifact, in the index's order, against the claims each
+    /// The version held to the policy its provenance names
+    /// ([`Judging::other_policy`]); then the checks `channel` requires of
+    /// it, judged once by [`checks::judged`] whatever artifacts it has, each
+    /// one not met answered at once ([`Count::ChecksWanting`]); then each
+    /// artifact, in the index's order, against the claims each
     /// version requires and then `channel`'s own, each in the policy's
     /// order and asked of artifacts made its way, a verdict of an
     /// output's task as [`Judging::asks`] says, and found for an artifact
@@ -1004,8 +1136,8 @@ impl Judging {
 
     /// [`Judging::judge`], and beside it the claims that met each of
     /// `channel`'s own requirements, in the policy's order, each once: a
-    /// soak by the report that started it. The policy's move on
-    /// requirements names them as its cause
+    /// check by the signed result that passed it, and a soak by the report
+    /// that started it. The policy's move on requirements names them as its cause
     /// (stable-moves-once-every-requirement-of-its-policy-holds).
     pub fn judge_own(
         &self,
@@ -1042,6 +1174,21 @@ impl Judging {
             },
         ];
         let mut claims: Vec<Digest> = Vec::new();
+        // The checks of the version before any claim on an artifact, and once
+        // (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
+        match self.checked(checking, channel)? {
+            Ok(met) => {
+                for (place, envelope) in met {
+                    if let Some(met) = met_by_place.get_mut(place) {
+                        *met = Some(envelope.clone());
+                    }
+                    if !claims.contains(&envelope) {
+                        claims.push(envelope);
+                    }
+                }
+            }
+            Err(wanting) => return Ok((wanting, Vec::new())),
+        }
         let mut soaks: Vec<(usize, Result<Digest, WhyWanting>)> = Vec::new();
         let (at_judging, at_head) = self.declared_for(checking.policy, &wanted, each_version)?;
         let declared_by = |place: usize| match &at_head {
@@ -1109,6 +1256,52 @@ impl Judging {
             }
         }
         Ok((Count::Counted { claims }, met))
+    }
+
+    /// The checks among `channel`'s own requirements judged at the
+    /// version's revision, with the claims its move counted: each one's
+    /// place there and the signed result that passed it, or
+    /// [`Count::ChecksWanting`] where one is not met. Unreadable naming the
+    /// landing where it answers the results as last fetched and the move
+    /// counted no pass of one ([`checks::Checks::acted_on`]).
+    fn checked(
+        &self,
+        checking: &Checking<'_>,
+        channel: &Required,
+    ) -> SeamResult<Result<Vec<(usize, Digest)>, Count>> {
+        let requiring = Requiring {
+            signers: checking.signers,
+            entries: &self.entries,
+            required: channel.claims(),
+            read_at: &self.policy_at,
+            revision: &self.revision,
+            counted: &self.counted,
+        };
+        let Some(judged) = checks::judged(&requiring, |checks| {
+            checking.versions.checks_at(&self.revision, checks)
+        })?
+        else {
+            return Ok(Ok(Vec::new()));
+        };
+        let standings = judged.acted_on(&self.revision, &self.counted)?;
+        let required = channel
+            .claims()
+            .iter()
+            .enumerate()
+            .filter(|(_, claim)| claim.kind == ClaimKind::Check);
+        let mut met = Vec::new();
+        for ((place, wanting), stands) in required.zip(&standings) {
+            let Standing::Passed { envelope, .. } = &stands.standing else {
+                return Ok(Err(Count::ChecksWanting {
+                    version: self.version.clone(),
+                    revision: self.revision.clone(),
+                    standings: standings.clone(),
+                    wanting: wanting.clone(),
+                }));
+            };
+            met.push((place, envelope.clone()));
+        }
+        Ok(Ok(met))
     }
 
     /// The refusal of a version whose provenance names another policy than

@@ -12,6 +12,7 @@
 use crate::scratch;
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 
 use scratch::gate::{Gate, SIGNER};
 use scratch::recorder::{remote_file, Ran, Recorder};
@@ -19,9 +20,15 @@ use scratch::{git_fails, moon_hash, moon_workspace, Scratch, Task, MAIN};
 use timber_command::profiles::landing::sluice::{as_written, Sluice};
 use timber_conformance::seams::landing::{self, LandingRig, Recorded};
 use timber_conformance::{run, Rig};
-use timber_seams::{Branch, IsLanded, Landing, Outcome, Read, Revision, SeamError, Verdict};
+use timber_seams::{
+    AskedCheck, Branch, IsLanded, Landing, Outcome, Read, Revision, SeamError, Verdict,
+};
 
 const SYSTEM: &str = "linux-x64";
+
+/// The stand-in for `sluice` that the rig's landing asks for checks, since
+/// the machine's own may be older than `sluice check` and would run them.
+const ASKED: &str = "sluice-asked";
 
 /// A scratch repository whose `main` sluice lands on the remote, the
 /// recorder of its landings, and the sluice landing over it.
@@ -35,11 +42,27 @@ impl SluiceRig {
     fn new() -> SluiceRig {
         let scratch = Scratch::new();
         let recorder = Recorder::new(&scratch.repo, true, &scratch.path().join("keys"));
-        let landing = Sluice::new(&scratch.repo.path, Some("origin".into()));
+        let landing = Sluice::new(&scratch.repo.path, Some("origin".into()))
+            .sluice_program(scratch.path().join(ASKED));
         SluiceRig {
             scratch,
             recorder,
             landing,
+        }
+    }
+
+    /// Each signer's `results` recorded in one run record of `combination`.
+    fn record(&self, combination: &str, results: &[Recorded]) {
+        let mut signers: Vec<&str> = results.iter().map(|v| v.signer.as_str()).collect();
+        signers.sort_unstable();
+        signers.dedup();
+        for signer in signers {
+            let ran: Vec<Ran> = results
+                .iter()
+                .filter(|v| v.signer.as_str() == signer)
+                .map(|v| Ran::new(v.check.as_str(), v.build.as_str(), outcome(v.outcome)))
+                .collect();
+            self.recorder.record(signer, combination, SYSTEM, &ran);
         }
     }
 }
@@ -79,18 +102,7 @@ impl LandingRig for SluiceRig {
     /// run record of the combination that landed it.
     fn landed(&self, verdicts: &[Recorded]) -> Revision {
         let landed = self.recorder.land(1, true);
-        let mut signers: Vec<&str> = verdicts.iter().map(|v| v.signer.as_str()).collect();
-        signers.sort_unstable();
-        signers.dedup();
-        for signer in signers {
-            let results: Vec<Ran> = verdicts
-                .iter()
-                .filter(|v| v.signer.as_str() == signer)
-                .map(|v| Ran::new(v.check.as_str(), v.build.as_str(), outcome(v.outcome)))
-                .collect();
-            self.recorder
-                .record(signer, &landed.combination, SYSTEM, &results);
-        }
+        self.record(&landed.combination, verdicts);
         Revision::new(&landed.commits[0])
     }
 
@@ -99,6 +111,38 @@ impl LandingRig for SluiceRig {
         let judging = self.scratch.repo.head();
         let landed = self.recorder.land(1, true);
         Ok((Revision::new(&landed.commits[0]), Revision::new(judging)))
+    }
+
+    /// Each signer's results in one run record of the revision itself.
+    fn checked(&self, revision: &Revision, results: &[Recorded]) {
+        self.record(revision.as_str(), results);
+    }
+
+    fn runs_checks(&self) -> bool {
+        true
+    }
+
+    /// The stand-in written to print sluice's document of `answer`.
+    fn answers(&self, revision: &Revision, answer: &[AskedCheck]) {
+        let document = serde_json::json!({
+            "branch": MAIN,
+            "revision": revision,
+            "checks": answer,
+        });
+        let program = self.scratch.path().join(ASKED);
+        fs::write(
+            &program,
+            format!("#!/bin/sh\ncat <<'END'\n{document}\nEND\n"),
+        )
+        .unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// The stand-in removed, and the operating system's words for a program
+    /// that is not there.
+    fn cannot_be_asked(&self) -> String {
+        fs::remove_file(self.scratch.path().join(ASKED)).unwrap();
+        std::io::Error::from_raw_os_error(2).to_string()
     }
 
     /// A commit no landing made.
@@ -508,4 +552,109 @@ fn records_replaced_while_timber_reads_are_read_as_listed() {
 #[test]
 fn records_deleted_while_timber_reads_are_read_as_listed() {
     verdicts_as_listed(|_| "git update-ref -d refs/sluice/runs/box".into());
+}
+
+/// The results at a landed revision are those of the signed records under
+/// it: a check recorded after the landing and no verdict of the merge; no
+/// record there whose statement names another combination; those of a
+/// combination that landed as the revision itself; a replay as the pass
+/// that ran; as last fetched once the remote is gone; and none where no
+/// remote is bound (58, 59, 78).
+#[test]
+fn the_results_at_a_landed_revision() {
+    let scratch = Scratch::new();
+    let recorder = Recorder::new(&scratch.repo, true, &scratch.path().join("keys"));
+    let (built, tools, e2e) = ("a".repeat(64), "b".repeat(64), "c".repeat(64));
+    let named = |verdicts: &[Verdict]| -> Vec<(String, String, Outcome)> {
+        verdicts
+            .iter()
+            .map(|v| (v.check.to_string(), v.signer.to_string(), v.outcome))
+            .collect()
+    };
+    let passed = |check: &str, signer: &str| (check.to_string(), signer.to_string(), Outcome::Pass);
+    let landing = Sluice::new(&scratch.repo.path, Some("origin".into()));
+
+    let landed = recorder.land(1, true);
+    let revision = Revision::new(&landed.commits[0]);
+    let merge = [Ran::new("cli:test", &built, "pass")];
+    recorder.record("box", &landed.combination, SYSTEM, &merge);
+    assert_eq!(landing.checks_at(&revision).unwrap().verdicts, []);
+
+    // A check that ran once the revision had landed.
+    let ran = [Ran::new("cli:test-tools", &tools, "pass")];
+    let (path, bytes) = recorder.record("forge", revision.as_str(), SYSTEM, &ran);
+    let results = landing.checks_at(&revision).unwrap();
+    assert_eq!(results.read, Read::Source);
+    assert_eq!(
+        named(&results.verdicts),
+        [passed("cli:test-tools", "forge")],
+        "the merge's verdict is none of them"
+    );
+    assert_eq!(as_written(&results.verdicts[0].envelope), bytes);
+    assert_eq!(path_of(&results.verdicts[0]), path);
+    assert_eq!(
+        named(&landing.verdicts_of(&revision).unwrap().verdicts),
+        [passed("cli:test", "box")]
+    );
+
+    // A record at the revision's path whose statement names another.
+    let other = "0123456789".repeat(4);
+    let (_, bytes) = recorder.record("forge", &other, SYSTEM, &merge);
+    let moved = format!("{revision}/{SYSTEM}/0123456789abcdef.json");
+    recorder.add("forge", &moved, &bytes);
+    assert_eq!(landing.checks_at(&revision).unwrap(), results);
+
+    // A replay is the pass that ran, of another combination, with its own
+    // signer's envelope; one with no such pass answers nothing.
+    let first = [Ran::new("cli:test-e2e", &e2e, "pass")];
+    let (_, by_box) = recorder.record("box", &other, SYSTEM, &first);
+    let replays = [
+        Ran::replayed("cli:test-e2e", &e2e),
+        Ran::replayed("cli:test-perf", &"d".repeat(64)),
+    ];
+    recorder.record("forge", revision.as_str(), SYSTEM, &replays);
+    let replayed = landing.checks_at(&revision).unwrap().verdicts;
+    assert_eq!(
+        named(&replayed),
+        [
+            passed("cli:test-tools", "forge"),
+            passed("cli:test-e2e", "box")
+        ]
+    );
+    assert_eq!(as_written(&replayed[1].envelope), by_box);
+
+    // A combination that landed as the revision itself.
+    scratch.repo.write("itself.txt", "itself");
+    scratch.repo.commit("feat: tested and landed as itself");
+    scratch.repo.push();
+    let itself = Revision::new(scratch.repo.head());
+    recorder.record("box", itself.as_str(), SYSTEM, &merge);
+    assert_eq!(
+        named(&landing.checks_at(&itself).unwrap().verdicts),
+        [passed("cli:test", "box")]
+    );
+
+    let unbound = Sluice::new(&scratch.repo.path, None);
+    assert_eq!(unbound.checks_at(&revision).unwrap().verdicts, []);
+
+    // The remote gone: the copy as last fetched, with git's words; and
+    // unreadable with them where there is no copy.
+    fs::remove_dir_all(&scratch.remote).unwrap();
+    let words = git_fails(
+        &scratch.repo.path,
+        &["ls-remote", "origin", "refs/sluice/*"],
+    );
+    let kept = landing.checks_at(&revision).unwrap();
+    assert_eq!(kept.verdicts, replayed);
+    assert!(
+        matches!(&kept.read, Read::Kept { said, .. } if *said == words),
+        "{:?}",
+        kept.read
+    );
+    let never = Scratch::new();
+    let landed = Recorder::new(&never.repo, true, &never.path().join("keys")).land(1, true);
+    fs::remove_dir_all(&never.remote).unwrap();
+    let landing = Sluice::new(&never.repo.path, Some("origin".into()));
+    let not = landing.checks_at(&Revision::new(&landed.commits[0]));
+    assert!(matches!(not, Err(SeamError::Unreadable(_))), "{not:?}");
 }

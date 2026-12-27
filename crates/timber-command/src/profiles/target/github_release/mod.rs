@@ -17,7 +17,7 @@
 //! ```toml
 //! [installations.flume.github]
 //! channel = "stable"
-//! target.github_release = { credential = "FLUME_RELEASES", assets = ["flume-x86_64-linux.tar.gz"] }
+//! target.github_release = { credential = "FLUME_RELEASES", files = ["flume-x86_64-linux.tar.gz"] }
 //! ```
 //!
 //! The token is the installation's, which the core reads through SecretSpec
@@ -27,7 +27,7 @@
 //! it nowhere (timber-keeps-no-credential). Before the code is
 //! handed an apply, the adapter reads the verified version's index, writes
 //! its files and its notes, refused where they are not UTF-8, and finds
-//! each output `assets` names among its files
+//! each output `files` names among its files
 //! (a-reconciler-verifies-before-every-apply,
 //! a-versions-notes-are-rendered-by-the-version-rules-tool).
 //!
@@ -39,8 +39,11 @@
 //!    the verified index refused where it names another publishing
 //!    repository than the checkout's, or none, or no revision
 //!    (an-artifacts-name-points-at-its-versions-index).
-//! 2. The file of each output `assets` names, read from the version's
-//!    files, and the digest of its bytes. Nothing has reached GitHub yet.
+//! 2. The file of each output `files` names, read from the version's
+//!    files, and the digest of its bytes; and beside each its checksum
+//!    file, `<file>.sha256`, the line that `shasum -a 256` prints of those
+//!    bytes, written into a folder of the apply's own. Nothing has reached
+//!    GitHub yet.
 //! 3. The tag the version was claimed under, read on GitHub and peeled
 //!    to its commit; the version refused where GitHub holds no such tag,
 //!    or holds it at another revision than the index's
@@ -49,9 +52,9 @@
 //! 4. The tag's release, a draft or published.
 //! 5. Where there is none, a draft made of the tag, titled by it, its
 //!    text the notes.
-//! 6. Each named asset the release holds in no uploaded asset of its
-//!    name with its bytes' digest uploaded, in one run; none where every
-//!    one is held, and none removed.
+//! 6. Each named asset and each one's checksum file that the release holds
+//!    in no uploaded asset of its name with its bytes' digest uploaded, in
+//!    one run; none where every one is held, and none removed.
 //! 7. For a table without `draft`, the release published last, not a
 //!    prerelease, marked latest, titled by its tag and its text the notes.
 //!    For a table that sets `draft = true`, the release titled by its tag
@@ -105,8 +108,9 @@ mod scripted;
 mod tests;
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
+use tempfile::TempDir;
 use timber_core::stored;
 use timber_seams::{
     Digest, Held, IndexMeta, Manifest, OutputName, RepositoryName, Revision, Running, SeamError,
@@ -116,7 +120,7 @@ use timber_seams::{
 use super::adapter::code::{Applied, Code, Declared, Handed, Role};
 use super::adapter::definition::{Kind, Typed};
 use super::adapter::table::Named;
-use gh::{At, Backend, Gh, Latest, HOST};
+use gh::{Asset, At, Backend, Gh, Latest, HOST};
 
 /// The name of the code, and of timber's own definition that names it,
 /// which an installation's `target` table names.
@@ -148,7 +152,7 @@ pub const DECLARED: Declared = Declared {
             true,
         ),
     ],
-    settings: &[("assets", Kind::Outputs), ("draft", Kind::Boolean)],
+    settings: &[("files", Kind::Outputs), ("draft", Kind::Boolean)],
     make: code,
 };
 
@@ -176,6 +180,14 @@ fn code() -> Box<dyn Code> {
 /// The state GitHub answers an asset in once its bytes are all there.
 const UPLOADED: &str = "uploaded";
 
+/// What a checksum file's name has after the name of the file that it is of.
+const CHECKSUM: &str = ".sha256";
+
+/// The name of the checksum file of the file `name`.
+fn checksum_name(name: &str) -> String {
+    format!("{name}{CHECKSUM}")
+}
+
 /// The `github_release` code: the reconcile of a version's release, over
 /// GitHub as its [`Backend`] asks it.
 pub struct GithubRelease {
@@ -188,18 +200,73 @@ impl Default for GithubRelease {
     }
 }
 
-/// One named output's file among the version's files, as an asset of the
-/// release, and the digest of its bytes.
-struct Read {
-    output: OutputName,
-    file: std::path::PathBuf,
+/// One thing that the release carries: its name on the release, which is
+/// its file's too, since `gh` uploads a file under its own name; the path of
+/// its bytes; and their digest.
+struct Attachment {
+    name: String,
+    file: PathBuf,
     digest: Digest,
+}
+
+impl Attachment {
+    /// The file `name` in `folder`, its bytes read for their digest;
+    /// unreadable naming both where it cannot be read.
+    fn read(source: &Source, folder: &Path, name: &str) -> SeamResult<Attachment> {
+        let file = folder.join(name);
+        let bytes = fs::read(&file).map_err(|e| {
+            SeamError::unreadable(
+                source,
+                format!("the file {name} of the release at {}", file.display()),
+                Some(e.to_string()),
+            )
+        })?;
+        Ok(Attachment {
+            name: name.to_string(),
+            digest: Digest::of(&bytes),
+            file,
+        })
+    }
+
+    /// This one's checksum file, written into `folder` under this one's
+    /// name with [`CHECKSUM`] after it: the line that `shasum -a 256` prints
+    /// of the bytes; unreadable naming the file where it cannot be written.
+    fn checksum(&self, source: &Source, folder: &Path) -> SeamResult<Attachment> {
+        let name = checksum_name(&self.name);
+        let file = folder.join(&name);
+        let line = format!("{}  {}\n", self.digest.hex(), self.name);
+        fs::write(&file, &line).map_err(|e| {
+            SeamError::unreadable(
+                source,
+                format!(
+                    "the checksum file {name} of the release at {}",
+                    file.display()
+                ),
+                Some(e.to_string()),
+            )
+        })?;
+        Ok(Attachment {
+            name,
+            digest: Digest::of(line.as_bytes()),
+            file,
+        })
+    }
+
+    /// Whether the release holds this among `assets`, uploaded under its
+    /// name with its bytes' digest.
+    fn held(&self, assets: &[Asset]) -> bool {
+        assets.iter().any(|asset| {
+            asset.name == self.name
+                && asset.state == UPLOADED
+                && asset.digest.as_ref() == Some(&self.digest)
+        })
+    }
 }
 
 /// What an installation's table gives the code: the outputs its release
 /// carries as its assets, and whether it is a GitHub Action's release.
 struct Settings {
-    assets: Vec<OutputName>,
+    files: Vec<OutputName>,
     draft: bool,
 }
 
@@ -218,25 +285,50 @@ impl GithubRelease {
         GithubRelease { backend }
     }
 
-    /// `assets` and `draft` as the adapter read the table, of the kinds
+    /// `files` and `draft` as the adapter read the table, of the kinds
     /// the code declares, which the one reader checked its definition
-    /// against.
+    /// against; unreadable where `files` names both an output and the name
+    /// of its checksum file, since the release would hold two assets of one
+    /// name.
     fn settings(handed: &Handed<'_>) -> SeamResult<Settings> {
         let settings = &handed.table.settings;
-        match (settings.get("assets"), settings.get("draft")) {
-            (Some(Typed::Outputs(assets)), Some(Typed::Boolean(draft))) => Ok(Settings {
-                assets: assets.clone(),
-                draft: *draft,
-            }),
+        match (settings.get("files"), settings.get("draft")) {
+            (Some(Typed::Outputs(files)), Some(Typed::Boolean(draft))) => {
+                GithubRelease::unclashing(handed, files)?;
+                Ok(Settings {
+                    files: files.clone(),
+                    draft: *draft,
+                })
+            }
             _ => Err(SeamError::unreadable(
                 handed.source,
                 format!("the {PROFILE} table of {}", Named(handed.installation)),
                 Some(format!(
-                    "the {PROFILE} code reads assets, a list of outputs, and draft, a boolean, \
+                    "the {PROFILE} code reads files, a list of outputs, and draft, a boolean, \
                      and the table gives no such two"
                 )),
             )),
         }
+    }
+
+    /// Unreadable naming `files` and both names where `files` names an
+    /// output and that output's name with [`CHECKSUM`] after it.
+    fn unclashing(handed: &Handed<'_>, files: &[OutputName]) -> SeamResult<()> {
+        for file in files {
+            let checksum = checksum_name(file.as_str());
+            if files.iter().any(|other| other.as_str() == checksum) {
+                return Err(SeamError::unreadable(
+                    handed.source,
+                    format!("setting files of {}", Named(handed.installation)),
+                    Some(format!(
+                        "files names both {file} and {checksum}, and timber attaches the \
+                         checksum file of {file} as {checksum}, so the release would hold two \
+                         assets of that name; take {checksum} out of files"
+                    )),
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// Refused, by the adapter, for `said`.
@@ -485,31 +577,41 @@ impl GithubRelease {
         })
     }
 
-    /// The file of each output in `assets`, read from the version's files,
-    /// where the adapter wrote each under its output's name, and the
-    /// digest of its bytes.
-    fn assets(
-        handed: &Handed<'_>,
-        applied: &Applied<'_>,
-        assets: &[OutputName],
-    ) -> SeamResult<Vec<Read>> {
-        let mut read = Vec::new();
-        for output in assets {
-            let file = applied.files.join(output.as_str());
-            let bytes = fs::read(&file).map_err(|e| {
+    /// The folder that an apply of `version` writes its checksum files into,
+    /// removed when it is dropped; unreadable naming them where it cannot be
+    /// made.
+    fn checksums_folder(handed: &Handed<'_>, version: &Verified) -> SeamResult<TempDir> {
+        tempfile::Builder::new()
+            .prefix("timber-checksums-")
+            .tempdir()
+            .map_err(|e| {
                 SeamError::unreadable(
                     handed.source,
-                    format!("the file of the output {output} at {}", file.display()),
+                    format!("the checksum files of version {}", version.version()),
                     Some(e.to_string()),
                 )
-            })?;
-            read.push(Read {
-                output: output.clone(),
-                digest: Digest::of(&bytes),
-                file,
-            });
+            })
+    }
+
+    /// Each of `attachments` that `held`, the assets of `tag`'s release,
+    /// lacks, uploaded in one run; nothing run where it holds every one, and
+    /// no asset removed.
+    fn attach(
+        &self,
+        at: &At<'_>,
+        tag: &str,
+        held: &[Asset],
+        attachments: &[Attachment],
+    ) -> SeamResult<()> {
+        let lacking: Vec<&Path> = attachments
+            .iter()
+            .filter(|attachment| !attachment.held(held))
+            .map(|attachment| attachment.file.as_path())
+            .collect();
+        if lacking.is_empty() {
+            return Ok(());
         }
-        Ok(read)
+        self.backend.upload(at, tag, &lacking)
     }
 
     /// `v<major>`, the major version tag of `version`: `v` and its major
@@ -597,6 +699,7 @@ impl Code for GithubRelease {
             return Ok(Running {
                 digest,
                 converged_at,
+                note: None,
             });
         }
         let (digest, latest) = self.running(handed)?;
@@ -614,6 +717,7 @@ impl Code for GithubRelease {
         Ok(Running {
             digest,
             converged_at,
+            note: None,
         })
     }
 
@@ -629,7 +733,16 @@ impl Code for GithubRelease {
             .then(|| GithubRelease::major(handed, version))
             .transpose()?;
         let revision = GithubRelease::revision(handed, applied.index, version)?;
-        let assets = GithubRelease::assets(handed, applied, &settings.assets)?;
+        // Not the folder of the version's files, where an output that the
+        // table does not name may have a checksum file's name.
+        let checksums = GithubRelease::checksums_folder(handed, version)?;
+        let mut attachments = Vec::new();
+        for output in &settings.files {
+            // The adapter wrote each output's file under the output's name.
+            let file = Attachment::read(handed.source, applied.files, output.as_str())?;
+            let checksum = file.checksum(handed.source, checksums.path())?;
+            attachments.extend([file, checksum]);
+        }
         let at = GithubRelease::at(handed);
         self.tagged(handed, version, &revision)?;
         let tag = version.tag();
@@ -640,20 +753,7 @@ impl Code for GithubRelease {
                 Vec::new()
             }
         };
-        let lacking: Vec<&Path> = assets
-            .iter()
-            .filter(|asset| {
-                !held.iter().any(|h| {
-                    h.name == asset.output.as_str()
-                        && h.state == UPLOADED
-                        && h.digest.as_ref() == Some(&asset.digest)
-                })
-            })
-            .map(|asset| asset.file.as_path())
-            .collect();
-        if !lacking.is_empty() {
-            self.backend.upload(&at, tag, &lacking)?;
-        }
+        self.attach(&at, tag, &held, &attachments)?;
         let Some(major) = major else {
             return self.backend.publish(&at, tag);
         };

@@ -1,0 +1,6 @@
+---
+source: crates/timber-command/src/profiles/target/jira_version/table.rs
+expression: "timber_fakes::wrong::answers([(\"read\".to_string(), read)])"
+input_file: crates/timber-command/src/profiles/target/jira_version/wrong/no-site.toml
+---
+read: the target (jira_version) could not read setting site of cli/jira; it said: the table names no site, which is required: site is https:// and a host alone, such as https://acme.atlassian.net; the jira_version target reads site, project and credential

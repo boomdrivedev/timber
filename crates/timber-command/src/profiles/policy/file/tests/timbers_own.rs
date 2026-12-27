@@ -11,7 +11,7 @@
 
 use timber_conformance::world::{build_of, FakeWorld, WHEN};
 use timber_core::{follow_publish, publish, After, FollowPublish, Promoted, Published};
-use timber_seams::{Outcome, Seams, SignerId, Verdict};
+use timber_seams::{Outcome, Seams, SignerId, ToolTold, Verdict};
 
 use super::*;
 
@@ -99,6 +99,10 @@ impl Policy for TimbersOwn {
 
     fn secrets(&self, _: &Revision) -> SeamResult<Option<Secrets>> {
         self.0.secrets()
+    }
+
+    fn tools_told(&self, _: &Revision) -> SeamResult<Vec<ToolTold>> {
+        self.0.tools_told()
     }
 }
 

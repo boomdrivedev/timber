@@ -5,12 +5,12 @@
 use serde_json::{json, Value};
 use timber_core::{reading, AskedFor, FoundTarget, Stated, Targets};
 use timber_fakes::{
-    AdaptersOp, FakeAdapters, FakePolicy, FakeTarget, Fault, PolicyOp, TargetOp, Times,
+    AdaptersOp, FakeAdapters, FakePolicy, FakeTarget, Fault, PolicyOp, TargetOp, Times, CI_WORDS,
 };
 use timber_seams::{
     AgentRules, AppliedBy, Approvers, Audience, ChannelId, ChannelName, ComponentName,
     DeclaredInstallation, InstallationName, Required, Revision, Seam, SeamError, Secrets, Target,
-    TargetProfile, TargetTable,
+    TargetProfile, TargetTable, Why,
 };
 
 const WORDS: &str = "the words of the one that could not read it";
@@ -99,7 +99,7 @@ impl Judging {
             component: Some(&web),
             installation,
         });
-        reading(Stated::at(&self.policy, &head()), targets, asked).map(|read| {
+        reading(Stated::at(&self.policy, &head()), targets, asked, &CI_WORDS).map(|read| {
             read.installations
                 .into_iter()
                 .map(|i| (i.declared.name.to_string(), i.target.is_some()))
@@ -148,7 +148,36 @@ fn a_policy_that_reads_answers_its_installations_and_their_targets() {
     ]);
     assert_eq!(judging.read(None), read(&[("docs", true), ("live", true)]));
     let asked: Vec<TargetOp> = judging.target.calls().iter().map(|c| c.op).collect();
-    assert_eq!(asked, [TargetOp::Credentials, TargetOp::Credentials]);
+    let each = [TargetOp::SettingsHanded, TargetOp::Credentials];
+    assert_eq!(asked, [each, each].concat());
+}
+
+// Requirement: The core hands a target the settings that the target gives
+
+#[test]
+fn a_reading_asks_the_settings_before_anything_else_and_tells_their_refusal() {
+    let judging = Judging::of([in_ci(installation(
+        "live",
+        "stable",
+        fake(json!({ "at": "live" })),
+    ))]);
+    let target = &judging.target;
+    target.credentials(&InstallationName::new("live"), ["KEY"]);
+    target.credentials_given_by(AppliedBy::Ci("github-actions".into()));
+    let ops = || -> Vec<TargetOp> { target.calls().iter().map(|c| c.op).collect() };
+    assert_eq!(judging.read(None), read(&[("live", true)]));
+    let whole = [
+        TargetOp::SettingsHanded,
+        TargetOp::Credentials,
+        TargetOp::RunGivesCredentials,
+    ];
+    assert_eq!(ops(), whole);
+
+    let fault = Fault::Refused(WORDS.into());
+    target.fault(TargetOp::SettingsHanded, fault, Times::Once);
+    let told = SeamError::refused(&target.source(), Why::Said, Some(WORDS.into()));
+    assert_eq!(judging.refused(None), [told]);
+    assert_eq!(ops()[whole.len()..], [TargetOp::SettingsHanded]);
 }
 
 #[test]
@@ -174,6 +203,7 @@ fn each_part_is_asked_once_and_each_channel_followed_once() {
         PolicyOp::Installations,
         PolicyOp::WorkflowAction,
         PolicyOp::Secrets,
+        PolicyOp::ToolsTold,
     ] {
         assert_eq!(calls.iter().filter(|c| c.op == op).count(), 1, "{op:?}");
     }
@@ -257,7 +287,10 @@ fn a_refusal_given_twice_is_answered_once() {
         bound: &bound,
         adapters: &judging.adapters,
     };
-    assert_eq!(reading(stated, targets, None).err(), Some(vec![same]));
+    assert_eq!(
+        reading(stated, targets, None, &CI_WORDS).err(),
+        Some(vec![same])
+    );
 }
 
 #[test]
@@ -331,7 +364,9 @@ fn the_repositorys_definition_is_made_over_the_target_bound_by_its_name() {
         judging.adapters.handed(),
         [(TargetProfile::new("fake"), definition)]
     );
-    assert_eq!(made.calls()[0].given["installation"]["name"], "live");
+    let calls = made.calls();
+    assert_eq!(calls[0].given["written"], json!({ "app": "live" }));
+    assert_eq!(calls[1].given["installation"]["name"], "live");
     assert!(judging.target.calls().is_empty(), "the bound was asked");
 }
 
@@ -382,7 +417,12 @@ fn a_reading_carries_the_declarations_and_the_target_it_asked() {
         bound: &bound,
         adapters: &judging.adapters,
     };
-    let Ok(read) = reading(Stated::at(&judging.policy, &head()), targets, None) else {
+    let Ok(read) = reading(
+        Stated::at(&judging.policy, &head()),
+        targets,
+        None,
+        &CI_WORDS,
+    ) else {
         panic!("refused a policy that reads")
     };
     assert_eq!(
@@ -399,7 +439,9 @@ fn a_reading_carries_the_declarations_and_the_target_it_asked() {
 // the policy holds no `[secrets]`
 
 /// `github`, a GitHub release that `by` runs, and `live` of the target
-/// `fake`, which nothing runs, each naming one credential.
+/// `fake`, which nothing runs, each naming one credential, which
+/// `github-actions` gives where it runs the installation. The target reads
+/// `credential` too, which a release in a job is given.
 fn a_release_and_a_site(by: AppliedBy) -> Judging {
     let release = DeclaredInstallation {
         applied_by: Some(by),
@@ -409,11 +451,15 @@ fn a_release_and_a_site(by: AppliedBy) -> Judging {
         release,
         installation("live", "stable", fake(json!({ "at": "live" }))),
     ]);
+    judging.target.reads(["at", "credential"]);
     for name in ["github", "live"] {
         judging
             .target
             .credentials(&InstallationName::new(name), ["A_KEY"]);
     }
+    judging
+        .target
+        .credentials_given_by(AppliedBy::Ci("github-actions".into()));
     judging
 }
 

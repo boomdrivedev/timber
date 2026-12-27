@@ -37,7 +37,7 @@ use timber_core::{
 };
 use timber_seams::{
     AppliedBy, Branch, ChannelName, CloudSync, ComponentName, Digest, InstallationName, Promotion,
-    Read, SeamError, SeamResult, StoreSync,
+    Read, SeamError, SeamResult, Standing, StoreSync,
 };
 
 use crate::commands::now;
@@ -354,8 +354,9 @@ fn channels(out: &mut dyn Write, channels: &Channels) -> io::Result<()> {
 /// One channel's line, its version or empty and then its policy, its
 /// binding, its prereleases and the installations its followers see, as
 /// `stable  empty, manual, bound to beta, followers see production`
-/// (a-follow-carries-where-the-publisher-runs-each-version); then its
-/// chain newest first, each promotion with
+/// (a-follow-carries-where-the-publisher-runs-each-version); then the
+/// checks its policy requires of a version, where it requires any
+/// ([`checks`]); then its chain newest first, each promotion with
 /// the notes of the version it moved to beneath it, or its own answer
 /// with the source's words on a line of their own
 /// (absent-refused-and-unreadable-are-three-answers,
@@ -381,6 +382,7 @@ fn channel(out: &mut dyn Write, channel: &ChannelStatus, width: usize) -> io::Re
             .collect();
         bound.push_str(&format!(", followers see {}", seen.join(" and ")));
     }
+    let indent = " ".repeat(width + 6);
     match &channel.at {
         Ok(Channel::Empty { read }) => {
             write!(out, "empty{bound}")?;
@@ -391,7 +393,7 @@ fn channel(out: &mut dyn Write, channel: &ChannelStatus, width: usize) -> io::Re
             if let Read::Kept { said, .. } = read {
                 words(out, said)?;
             }
-            Ok(())
+            checks(out, &indent, channel)
         }
         Ok(Channel::At { head, chain, read }) => {
             write!(out, "{} ({}){bound}", head.to.version, head.to.index)?;
@@ -402,15 +404,56 @@ fn channel(out: &mut dyn Write, channel: &ChannelStatus, width: usize) -> io::Re
             if let Read::Kept { said, .. } = read {
                 words(out, said)?;
             }
-            let indent = " ".repeat(width + 6);
+            checks(out, &indent, channel)?;
             for (claim, promotion) in chain.iter().rev() {
                 promoted(out, &indent, claim, promotion)?;
                 logged(out, &format!("{indent}  "), &channel.notes, promotion)?;
             }
             Ok(())
         }
-        Err(not) => render::not(out, "", not),
+        Err(not) => {
+            render::not(out, "", not)?;
+            checks(out, &indent, channel)
+        }
     }
+}
+
+/// How each check a channel requires stands, under its line: the newest
+/// version it can take and the revision, with when the landing's results
+/// were fetched and its words beneath where it answered as last fetched;
+/// then a line for each check, passed, failed or missing, with its signer,
+/// a missing one's ending in the command that asks for it; or the checks'
+/// own answer. Nothing where the channel requires none
+/// (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
+fn checks(out: &mut dyn Write, indent: &str, channel: &ChannelStatus) -> io::Result<()> {
+    let checks = match &channel.checks {
+        None => return Ok(()),
+        Some(Ok(checks)) => checks,
+        Some(Err(not)) => {
+            writeln!(out, "{indent}checks required of a version:")?;
+            return render::not(out, &format!("{indent}  "), not);
+        }
+    };
+    write!(
+        out,
+        "{indent}checks required of {} at {}",
+        checks.version, checks.revision
+    )?;
+    match &checks.landing {
+        Read::Source => writeln!(out, ":")?,
+        Read::Kept { at, said } => {
+            writeln!(out, ", as last fetched {}:", render::utc(*at))?;
+            words(out, said)?;
+        }
+    }
+    for check in &checks.checks {
+        write!(out, "{indent}  {check}")?;
+        if let (Standing::Missing { .. }, Some(ask)) = (&check.standing, &checks.ask) {
+            write!(out, ": {ask}")?;
+        }
+        writeln!(out)?;
+    }
+    Ok(())
 }
 
 /// One promotion of a chain: where it moved the channel from, who

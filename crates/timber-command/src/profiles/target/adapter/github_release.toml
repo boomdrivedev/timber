@@ -14,7 +14,7 @@ drop = ["GH_*", "GITHUB_*"]
 env = { GH_CONFIG_DIR = "{{scratch}}", GH_PROMPT_DISABLED = "1", GH_NO_UPDATE_NOTIFIER = "1" }
 
 [adapters.github_release.settings]
-assets = { type = "outputs" }
+files = { type = "outputs", default = [] }
 draft = { type = "boolean", default = false }
 
 [adapters.github_release.runs]

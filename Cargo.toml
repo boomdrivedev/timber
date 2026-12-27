@@ -215,6 +215,11 @@ weir-instance = { git = "https://github.com/boomdrivedev/weir", rev = "f107dcc80
 # asked with, at the revision of weir's other crates
 # (a-hosts-attachment-lies-in-flumes-configuration-folder).
 weir-attach = { git = "https://github.com/boomdrivedev/weir", rev = "f107dcc803e152a323a99ec2b5c2397ef47299c4" }
+# The family's one reader of five-field cron, by which the policy file's
+# `check_schedule` is read (a-rule-two-tools-apply-has-one-owner). It is at
+# the revision of weir's other crates, which sluice's crates name too, so a
+# build holds one copy, and it needs no runtime and no client.
+weir-cadence = { git = "https://github.com/boomdrivedev/weir", rev = "f107dcc803e152a323a99ec2b5c2397ef47299c4" }
 # The halt that ends a store's ask of a sync token, which weir-resident
 # gives a tool's own source of tokens, at the revision of weir's other
 # crates (a-store-syncs-with-the-sync-its-tool-gives).

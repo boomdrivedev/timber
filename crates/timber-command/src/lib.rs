@@ -81,6 +81,12 @@ pub enum Command {
     /// the drive store, beside the versions this host published, from its own
     /// record.
     Status(commands::status::StatusArgs),
+    /// Compare a version with the checks that a channel requires, and ask
+    /// the merge queue to run each one that is missing. It asks for no check
+    /// that failed, since a later pass at the same commit does not count, and
+    /// waits for none: run it again to see how they stand. timber never runs
+    /// it by itself, and in a CI job it asks for nothing.
+    Qualify(commands::qualify::QualifyArgs),
     /// Render the cache entries a landed revision's passing verdicts name
     /// into this checkout, where its tools read them, and each layout of
     /// the versions its lockfiles pin that the policy admits.
@@ -153,6 +159,7 @@ impl Command {
             Command::Apply(args) => args.drive.as_deref(),
             Command::Rebuild(args) => args.drive.as_deref(),
             Command::Status(args) => args.drive.as_deref(),
+            Command::Qualify(args) => args.drive.as_deref(),
             Command::Policy(args) => args.drive.as_deref(),
             Command::Init(args) => args.drive(),
             _ => None,
@@ -196,6 +203,7 @@ impl Command {
             Command::Follow(_) => For::Follow,
             Command::Apply(_) => For::Apply,
             Command::Status(_) => For::Status,
+            Command::Qualify(_) => For::Qualify,
             Command::Policy(_) => For::Policy,
             Command::Prune(_) => For::Prune,
             Command::Init(_) => For::Init,
@@ -265,9 +273,9 @@ pub(crate) fn history_of(binding: &SeamResult<Binding>, at: &Path) -> SeamResult
 /// `build` names, over the host's bindings file
 /// (the-host-binds-its-seams-in-one-file), and ends the process with its
 /// exit code: publish, verify, sync, push, rebuild, promote, apply, status,
-/// policy and prune are bound by it, only publish and push making the
-/// layout it names, `push --left` needing no `[landing]`, status and policy bound on a host with none to what they
-/// ask (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
+/// qualify, policy and prune are bound by it, only publish and push making
+/// the layout it names, `push --left` needing no `[landing]`, status,
+/// qualify and policy bound on a host with none to what they ask (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
 /// a-host-pushes-only-the-cache-entries-of-its-own-tasks), prune to the
 /// landing, the policy and the store's cache alone
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed), and
@@ -309,6 +317,7 @@ pub fn run(cli: &Cli, binding: &SeamResult<Binding>, at: &Path, out: &mut dyn Wr
         Command::Publish(args) => commands::publish::run(args, binding, at, out),
         Command::Verify(args) => commands::verify::run(args, binding, at, out),
         Command::Status(args) => commands::status::run(args, binding, at, out),
+        Command::Qualify(args) => commands::qualify::run(args, binding, at, out),
         Command::Sync(args) => commands::sync::run(args, binding, at, out),
         Command::Push(args) => commands::push::run(args, binding, at, out),
         Command::Rebuild(args) => commands::rebuild::run(args, binding, at, out),

@@ -1,0 +1,4 @@
+# Settings, which only a tell of timber's own takes.
+[adapters.tracker.tells.deployment]
+program = ["tracker"]
+settings = ["site"]

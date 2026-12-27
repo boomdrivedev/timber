@@ -1,0 +1,6 @@
+---
+source: crates/timber-command/src/profiles/target/jira_version/table.rs
+expression: "timber_fakes::wrong::answers([(\"read\".to_string(), read)])"
+input_file: crates/timber-command/src/profiles/target/jira_version/wrong/a-key-it-does-not-read.toml
+---
+read: the target (jira_version) could not read setting token of cli/jira; it said: the table names token, which the jira_version target does not read: the key is in the installation's place, under the SecretSpec name that credential gives; the jira_version target reads site, project and credential
