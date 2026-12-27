@@ -2109,21 +2109,33 @@ no `agents` as `manual`, naming no approver and no access, and an
 ### Requirement: The build restores an output from its rendered entry
 
 The build SHALL answer restore, given an output, its build task and a
-build identity whose cache entry a projection rendered on the host, with
-that build identity, a pass, and where the output's files are, read from
-that entry alone, or absent naming the output where no entry of that
-build identity holds its files. Restore SHALL run no build tool and make
+cache entry that a projection rendered on the host, with the entry's build
+identity, a pass, and where the output's files are, written from that entry
+alone, or absent naming the output where no entry of that build identity
+holds its files. Restore SHALL run no build tool and make
 nothing (`a-publish-with-verdicts-asks-the-build-seam-for-nothing@46d5e8f58815`).
 
 #### Scenario: An output restored
 
-- **WHEN** restore is asked for `site` with the build identity whose entry a projection rendered on the host
+- **WHEN** restore is asked for `site` with the entry that a projection rendered on the host
 - **THEN** the answer is that build identity, a pass and where `site`'s files are, and no build tool ran
 
 #### Scenario: No entry of the build identity
 
-- **WHEN** restore is asked for `site` with a build identity no entry on the host holds
+- **WHEN** restore is asked for `site` with an entry of a build identity that no entry on the host holds
 - **THEN** the answer is absent naming `site`
+
+### Requirement: The build restores the bytes of the entry it is given
+
+Where the host holds the build identity's entry at other bytes than the
+entry that restore is given, the build SHALL refuse the restore, naming both
+digests, and SHALL write nothing
+(`each-file-is-built-once-and-taken-everywhere-by-its-digest`).
+
+#### Scenario: An entry held at other bytes
+
+- **WHEN** restore is asked with an entry, and the host holds other bytes for its build identity
+- **THEN** it is refused naming the entry's digest and that of the bytes held, and no file is written
 
 ### Requirement: The channels answer carries the channel patterns apart
 
@@ -2779,10 +2791,11 @@ has it, put-copy SHALL refuse naming both digests, with nothing written.
 
 ### Requirement: The landing answers the results that a landing names
 
-The landing SHALL answer, for a landed revision, one of three: the signed
-results that its landing commit names, each a check, a system and the
-SHA-256 of the result's bytes, an empty set where the commit says that
-there is none; that no landing of the branch up to it says anything of
+The landing SHALL answer, for a landed revision, the signed results that its
+landing commit names, each a check, a system and the SHA-256 of the result's
+bytes, an empty set where the commit says that there is none; or that a
+later landing of its push names them, with that one where the repository
+holds it; or that no landing of the branch up to it says anything of
 results; or that it says nothing of them and an earlier one does, naming
 that one.
 
@@ -2795,6 +2808,35 @@ that one.
 
 - **WHEN** neither a landing nor any before it says anything of results
 - **THEN** the answer is that none does, neither absent nor unreadable
+
+### Requirement: Results in no form of the landing's are an answer
+
+Where what a landing commit says of its results is in no form of the
+landing's, the landing SHALL answer that, with why, never that the commit
+names none. That answer SHALL be apart from an unreadable one, which says
+that the landing itself could not be read.
+
+#### Scenario: A line that names no hash
+
+- **WHEN** a landing commit's one line names `app:build` and no hash
+- **THEN** the answer is that its results are unreadable, naming the commit and the line
+
+### Requirement: The landing is asked about some checks or every one
+
+An asker MAY name the checks that it asks a landing's results of. The
+landing SHALL then answer the results of those checks alone, and, where its
+commit names results and none of theirs, SHALL say so, apart from a commit
+that says that there is none.
+
+#### Scenario: One check of two
+
+- **WHEN** a landing names a result of `app:build` and one of `site:release`, and is asked of `app:build`
+- **THEN** the answer holds the result of `app:build` alone
+
+#### Scenario: No check of those named
+
+- **WHEN** the same landing is asked of `docs:build`
+- **THEN** the answer is that it names results and none of `docs:build`
 
 ### Requirement: The landing reads a signed result
 
@@ -2886,6 +2928,22 @@ round-trip through the machine-readable form (57, 58).
 
 - **WHEN** the refusal naming a landing and the earlier one is written as JSON and read back
 - **THEN** it reads as the same refusal
+
+### Requirement: An entry before the last of its push is a refusal of its own
+
+The refusal for a landing whose results a later landing of the same push
+names SHALL name the landing, and the later one where it is known, and SHALL
+round-trip through the machine-readable form (57, 58).
+
+#### Scenario: The refusal round-trips
+
+- **WHEN** the refusal is written as JSON and read back, with the later landing and without it
+- **THEN** each reads as the same refusal
+
+#### Scenario: The words
+
+- **WHEN** the refusal is said as text
+- **THEN** it says that a later landing of the same push holds the work, and names that landing or says that this clone does not have it
 
 ### Requirement: The landing asks for checks at a landed revision
 
@@ -3132,3 +3190,66 @@ comment cites is the rule's and not the core's, and SHALL not count.
 
 - **WHEN** the core's sources `place.rs`, `setup.rs`, `apply.rs`, `lib.rs` and `output_settings.rs` are searched for `github`, in any case, the whole names of the two rules they cite left out
 - **THEN** it appears nowhere
+
+### Requirement: verify is asked of a claim of timber's or of a merge queue's result
+
+The core SHALL say with each verify whether the envelope is told as a
+claim of timber's or as a merge queue's result, by where it holds the
+envelope and never by what the envelope says of itself. A verdict told for
+its check, from a landing or carried in a provenance, SHALL be told as a
+result, and every other envelope as a claim.
+
+#### Scenario: A landing's result
+
+- **WHEN** a result that the landing answered is told for its check
+- **THEN** the signer seam is asked of a merge queue's result
+
+#### Scenario: A provenance and what it carries
+
+- **WHEN** a version's provenance and the verdict it carries are told
+- **THEN** the signer seam is asked of a claim for the provenance and of a result for the verdict
+
+#### Scenario: A move carried as a verdict
+
+- **WHEN** a provenance carries, as a verdict of `test`, a promotion that a key listed for verdicts of `test` signed in timber's name
+- **THEN** it is asked as a result, and does not count
+
+### Requirement: A signer may give the listing that would name a maker
+
+The signer SHALL answer, for an envelope and what it is told as, the text
+by which a policy would list the maker of a good signature on it, or none
+where the profile gives no such text. The answer SHALL count for nothing: it
+is given to a person in a refusal alone.
+
+#### Scenario: A pool's workflow
+
+- **WHEN** the listing is asked of the workflow identity's profile for a record that a workflow on a branch signed
+- **THEN** it is the workflow's identity, as a policy's `workflow` line lists it
+
+#### Scenario: A signature that is not good
+
+- **WHEN** the record's payload was changed after it was signed
+- **THEN** the answer is none
+
+### Requirement: A signer may give the fingerprint of a listing
+
+The signer SHALL answer, for the text of a listing, the fingerprint by which
+a person compares its key on the computer that holds it, or none where the
+profile gives none. The answer SHALL count for nothing.
+
+#### Scenario: A profile that gives no fingerprint
+
+- **WHEN** the fingerprint is asked of the workflow identity's profile
+- **THEN** the answer is none
+
+### Requirement: A verdict carries the replays that answer with it
+
+A verdict that the landing answers for a pass of another commit SHALL carry
+each replay by which it is the revision's: the signer it was recorded under,
+its envelope as made and where it was found. A verdict of the revision's own
+SHALL carry none. The landing SHALL not judge who signed a replay.
+
+#### Scenario: A pass of the revision's own
+
+- **WHEN** a verdict is of a check that ran for the revision
+- **THEN** it carries no replay, and is written in the form it had before

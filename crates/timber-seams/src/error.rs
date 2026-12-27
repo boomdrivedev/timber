@@ -573,6 +573,14 @@ pub enum Why {
         landing: Revision,
         earlier: Revision,
     },
+    /// `landing` landed in one push with entries after it, whose last, `later`
+    /// where the repository holds it, names the results of the whole push
+    /// (absent-refused-and-unreadable-are-three-answers).
+    LaterEntry {
+        landing: Revision,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        later: Option<Revision>,
+    },
     /// A target answered `desired` as what `channel` names, with its
     /// component (a-channel-is-its-component-and-its-name), and the
     /// channel's chain has its head at `head`, so the installation is
@@ -729,6 +737,19 @@ pub enum Why {
     /// `revision`, the one its tag names
     /// (every-claim-names-its-revision-and-its-build).
     MoveRevision { named: Revision, revision: Revision },
+    /// A move's claim names the policy at `named`, which is neither
+    /// `landing`, its version's own, nor a later commit on the branch's
+    /// first-parent line (the-policy-is-read-from-a-landed-revision).
+    MovePolicy { named: Revision, landing: Revision },
+    /// A move's claim names the policy at `named`, which this clone does not
+    /// hold or its `branch` has not reached, so the clone cannot say where it
+    /// stands on the branch. `remote` is the one that the branch follows, none
+    /// where it follows none (the-policy-is-read-from-a-landed-revision).
+    CloneBehind {
+        named: Revision,
+        branch: Branch,
+        remote: Option<String>,
+    },
     /// A refusal that names nothing beyond the source's own words.
     Said,
 }
@@ -951,22 +972,21 @@ impl fmt::Display for Why {
             ),
             Why::Unchecked {
                 output,
-                task: Some(task),
+                task,
                 checks,
-            } => write!(
-                f,
-                "{output}'s task {task} is the check of no verdict; the verdicts are of {}",
-                list(checks)
-            ),
-            Why::Unchecked {
-                output,
-                task: None,
-                checks,
-            } => write!(
-                f,
-                "the policy names no task for {output}, so no verdict is of it; the verdicts are of {}",
-                list(checks)
-            ),
+            } => {
+                match task {
+                    Some(task) => write!(f, "{output}'s task {task} is the check of no verdict")?,
+                    None => write!(
+                        f,
+                        "the policy names no task for {output}, so no verdict is of it"
+                    )?,
+                }
+                if checks.is_empty() {
+                    return Ok(());
+                }
+                write!(f, "; the verdicts are of {}", list(checks))
+            }
             Why::NoProjection { component, output } => {
                 write!(f, "{component} names no projection for {output}")
             }
@@ -1200,6 +1220,16 @@ impl fmt::Display for Why {
                 "the landing {landing} says nothing of signed results, and the earlier landing \
                  {earlier} does: an older sluice made {landing}"
             ),
+            Why::LaterEntry { landing, later } => {
+                write!(
+                    f,
+                    "a later landing of the same push holds the work of {landing}"
+                )?;
+                match later {
+                    Some(later) => write!(f, ": release {later}"),
+                    None => write!(f, ", and this clone does not have it"),
+                }
+            }
             Why::Desired {
                 channel,
                 head,
@@ -1371,6 +1401,29 @@ impl fmt::Display for Why {
                 f,
                 "the move names the revision {named}, and its version's is {revision}"
             ),
+            Why::MovePolicy { named, landing } => write!(
+                f,
+                "the move names the policy at {named}, which is neither its version's landing \
+                 {landing} nor a later commit of the branch"
+            ),
+            Why::CloneBehind {
+                named,
+                branch,
+                remote,
+            } => {
+                write!(
+                    f,
+                    "the move names the policy at {named}, and this clone is behind it: its \
+                     {branch} does not reach that commit. Bring it up to date"
+                )?;
+                if let Some(remote) = remote {
+                    write!(
+                        f,
+                        " with `git switch {branch} && git pull --ff-only {remote} {branch}`"
+                    )?;
+                }
+                write!(f, ", and ask again")
+            }
             Why::Said => write!(f, "it refused"),
         }
     }
@@ -1421,6 +1474,39 @@ mod tests {
         assert_eq!(
             not.to_string(),
             format!("the store (fake) refused: the name is at {at}; it said: {WORDS}")
+        );
+    }
+
+    #[test]
+    fn an_entry_before_the_last_names_the_last_or_says_that_it_is_not_here() {
+        let words = |later: Option<&str>| {
+            let landing = Revision::new("4f2a9c1");
+            let later = later.map(Revision::new);
+            Why::LaterEntry { landing, later }.to_string()
+        };
+        let holds = "a later landing of the same push holds the work of 4f2a9c1";
+        assert_eq!(words(Some("c0ffee1")), format!("{holds}: release c0ffee1"));
+        assert_eq!(
+            words(None),
+            format!("{holds}, and this clone does not have it")
+        );
+    }
+
+    #[test]
+    fn an_output_of_a_check_with_no_verdict_names_the_others_where_there_are_any() {
+        let words = |checks: &[&str]| {
+            Why::Unchecked {
+                output: OutputName::new("site"),
+                task: Some(BuildTask::new("site:make")),
+                checks: checks.iter().map(|check| Check::new(*check)).collect(),
+            }
+            .to_string()
+        };
+        let none = "site's task site:make is the check of no verdict";
+        assert_eq!(words(&[]), none);
+        assert_eq!(
+            words(&["web:docs"]),
+            format!("{none}; the verdicts are of web:docs")
         );
     }
 
@@ -1712,6 +1798,36 @@ mod tests {
                     revision: Revision::new("4f2a9c1"),
                 },
                 "the move names the revision 7b0e3d9, and its version's is 4f2a9c1".into(),
+            ),
+            (
+                Why::MovePolicy {
+                    named: Revision::new("7b0e3d9"),
+                    landing: Revision::new("4f2a9c1"),
+                },
+                "the move names the policy at 7b0e3d9, which is neither its version's landing \
+                 4f2a9c1 nor a later commit of the branch"
+                    .into(),
+            ),
+            (
+                Why::CloneBehind {
+                    named: Revision::new("7b0e3d9"),
+                    branch: Branch::new("main"),
+                    remote: Some("origin".into()),
+                },
+                "the move names the policy at 7b0e3d9, and this clone is behind it: its main \
+                 does not reach that commit. Bring it up to date with `git switch main && git \
+                 pull --ff-only origin main`, and ask again"
+                    .into(),
+            ),
+            (
+                Why::CloneBehind {
+                    named: Revision::new("7b0e3d9"),
+                    branch: Branch::new("main"),
+                    remote: None,
+                },
+                "the move names the policy at 7b0e3d9, and this clone is behind it: its main \
+                 does not reach that commit. Bring it up to date, and ask again"
+                    .into(),
             ),
         ] {
             assert_eq!(why.to_string(), words);

@@ -18,69 +18,17 @@
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 
-use serde::Deserialize;
 use timber_seams::{
-    BuildId, Check, Digest, Envelope, Outcome, RanCheck, SeamError, SeamResult, SignedResult,
-    SignerId, Source, Verdict, IN_TOTO,
+    printable, BuildId, Check, Digest, Envelope, Outcome, RanCheck, Replay, SeamError, SeamResult,
+    SignedResult, SignerId, Source, UnreadRecord, Verdict,
 };
+use timber_verify::run::{files, Run, RunResult};
 
-use super::files::{self, Files, Pushed};
 use super::{dsse, Sluice};
 use crate::profiles::run::GIT_REPOSITORY_ENV;
 
-/// The type every in-toto statement names itself by.
-const STATEMENT: &str = "https://in-toto.io/Statement/v1";
-
-/// The predicate type of a sluice run.
-const RUN: &str = "https://agentplot.github.io/sluice/run/v1";
-
 /// Where each signer's records are, on the remote.
 pub(super) const RUNS: &str = "refs/sluice/runs/";
-
-#[derive(Deserialize)]
-struct Statement {
-    #[serde(rename = "_type")]
-    statement: String,
-    subject: Vec<Subject>,
-    #[serde(rename = "predicateType")]
-    predicate_type: String,
-    predicate: Run,
-}
-
-/// A subject of a run's statement: a result's check, or a file it names.
-#[derive(Debug, Deserialize, PartialEq, Eq)]
-pub(super) struct Subject {
-    pub name: String,
-    pub digest: BTreeMap<String, String>,
-}
-
-/// What this profile reads of a run: its results, the system it ran on,
-/// its combination, and whether it pushed the files that its results
-/// name; every other field is sluice's own.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub(super) struct Run {
-    pub results: Vec<RunResult>,
-    pub claims: Claims,
-    pub combination: String,
-    #[serde(default)]
-    pub pushed: Pushed,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub(super) struct RunResult {
-    pub check: String,
-    pub key: String,
-    pub outcome: Outcome,
-    #[serde(default)]
-    pub replayed: bool,
-    #[serde(default)]
-    pub files: Files,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub(super) struct Claims {
-    pub system: String,
-}
 
 /// A run record as read: its envelope whole, every signature found under
 /// the signer whose ref holds it, and the run its statement holds.
@@ -99,9 +47,20 @@ pub(super) struct Held {
     pub record: Record,
 }
 
-/// Where a record was found, in the landing's words.
+/// Where a record was found, in the landing's words. Who writes a signer's ref
+/// chooses the ref's name and the path, so they are told as [`printable`].
 pub(super) fn found(remote: &str, signer: &str, path: &str) -> String {
-    format!("{remote} {RUNS}{signer}:{path}")
+    format!("{remote} {}", printable(&format!("{RUNS}{signer}:{path}")))
+}
+
+/// The answer over `signer`'s ref on `remote`, which points at no commit and so
+/// holds no record that can be read.
+fn no_commit(source: &Source, remote: &str, signer: &str) -> SeamError {
+    SeamError::unreadable(
+        source,
+        format!("{remote} {}", printable(&format!("{RUNS}{signer}"))),
+        Some("it points at no commit".into()),
+    )
 }
 
 /// The record that `bytes` hold, each signature found under `signer`; or
@@ -110,30 +69,7 @@ pub(super) fn found(remote: &str, signer: &str, path: &str) -> String {
 /// the run breaks sluice's form of the files that it names ([`files`]).
 fn read(bytes: &[u8], signer: &SignerId) -> Result<Record, String> {
     let envelope = dsse::read(bytes, signer)?;
-    if envelope.payload_type != IN_TOTO {
-        return Err(format!(
-            "the envelope holds {}, not an in-toto statement",
-            envelope.payload_type
-        ));
-    }
-    let statement: Statement = serde_json::from_slice(&envelope.payload)
-        .map_err(|e| format!("the envelope holds no run's statement: {e}"))?;
-    if statement.statement != STATEMENT {
-        return Err(format!(
-            "the statement is {}, not {STATEMENT}",
-            statement.statement
-        ));
-    }
-    if statement.predicate_type != RUN {
-        return Err(format!(
-            "the statement's predicate is {}, not a run",
-            statement.predicate_type
-        ));
-    }
-    let run = statement.predicate;
-    if files::subjects(&run)? != statement.subject {
-        return Err("the statement's subjects are not its results and their files".into());
-    }
+    let run = Run::read(&envelope)?;
     Ok(Record { envelope, run })
 }
 
@@ -167,9 +103,10 @@ pub(super) fn result(source: &Source, bytes: &[u8]) -> SeamResult<SignedResult> 
 /// `remote`; unreadable naming the ref and the path, with the parser's
 /// words, when they are neither a bare DSSE envelope nor a bundle of
 /// [`dsse::BUNDLE`] holding one, the envelope holds no run's statement, or
-/// the run breaks sluice's form of the files that it names ([`files`]).
-/// sluice writes no such file, so one is a record changed by hand, which
-/// is never answered as no verdict
+/// the run breaks sluice's form of the files that it names ([`files`]) or
+/// names one and does not say whether it pushed them.
+/// sluice writes no such file, so one is a record that something else wrote:
+/// it counts for nothing, and [`Sluice::held`] answers it beside the records
 /// (absent-refused-and-unreadable-are-three-answers).
 pub(super) fn record(
     source: &Source,
@@ -178,8 +115,14 @@ pub(super) fn record(
     path: &str,
     bytes: &[u8],
 ) -> SeamResult<Record> {
-    read(bytes, &SignerId::new(signer))
-        .map_err(|why| SeamError::unreadable(source, found(remote, signer, path), Some(why)))
+    let read = read(bytes, &SignerId::new(signer)).and_then(|record| {
+        files::says_of_its_push(&record.run)?;
+        Ok(record)
+    });
+    read.map_err(|why| {
+        // The parser's words hold what the file itself says.
+        SeamError::unreadable(source, found(remote, signer, path), Some(printable(&why)))
+    })
 }
 
 /// The verdict `result` of the record `held` is.
@@ -192,16 +135,19 @@ fn verdict(remote: &str, held: &Held, result: &RunResult) -> Verdict {
         envelope: held.record.envelope.clone(),
         found: found(remote, &held.signer, &held.path),
         files: files::pushed(&held.record.run, result),
+        replays: Vec::new(),
     }
 }
 
 /// The verdicts of `combination`'s records among `under`, the records
 /// under its path in every signer's ref: one per result of each whose
 /// statement names it, a record whose statement names another left out.
-/// A replayed result is carried as every pass recorded on its key and its
-/// system by a result that was not replayed, among every record `all`
-/// reads, which it reads only when a result was replayed; a replay with
-/// no such pass gives no verdict, and its own envelope is never carried.
+/// A passing result that was replayed is carried as every pass of its check
+/// recorded on its key and its system by a result that was not replayed,
+/// among every record `all` reads, which it reads only when a result was
+/// replayed. Such a pass of another commit carries each replay that answers
+/// it, so whoever counts it asks who signed them too; a replay with no such
+/// pass gives no verdict.
 pub(super) fn verdicts(
     remote: &str,
     combination: &str,
@@ -209,17 +155,16 @@ pub(super) fn verdicts(
     all: impl FnOnce() -> SeamResult<Vec<Held>>,
 ) -> SeamResult<Vec<Verdict>> {
     let mut verdicts = Vec::new();
-    let mut replayed = Vec::new();
+    let mut replayed: Vec<(&RunResult, &Held)> = Vec::new();
     for held in under {
-        let run = &held.record.run;
-        if run.combination != combination {
+        if held.record.run.combination != combination {
             continue;
         }
-        for result in &run.results {
-            if result.replayed {
-                replayed.push((result.key.as_str(), run.claims.system.as_str()));
-            } else {
+        for result in &held.record.run.results {
+            if !result.replayed {
                 verdicts.push(verdict(remote, held, result));
+            } else if result.outcome == Outcome::Pass {
+                replayed.push((result, held));
             }
         }
     }
@@ -227,36 +172,76 @@ pub(super) fn verdicts(
         return Ok(verdicts);
     }
     let all = all()?;
-    for (key, system) in replayed {
+    let mut answered: Vec<Verdict> = Vec::new();
+    for (replay, by) in replayed {
+        let system = &by.record.run.claims.system;
         for held in &all {
-            if held.record.run.claims.system != system {
+            if held.record.run.claims.system != *system {
                 continue;
             }
             for result in &held.record.run.results {
-                let ran_and_passed =
-                    !result.replayed && result.key == key && result.outcome == Outcome::Pass;
-                let carried = verdict(remote, held, result);
-                if ran_and_passed && !verdicts.contains(&carried) {
-                    verdicts.push(carried);
+                if result.replayed
+                    || result.outcome != Outcome::Pass
+                    || (&result.check, &result.key) != (&replay.check, &replay.key)
+                {
+                    continue;
+                }
+                let pass = verdict(remote, held, result);
+                // One of the revision's own stands for it already.
+                if verdicts.contains(&pass) {
+                    continue;
+                }
+                let same = |held: &Verdict| {
+                    let bare = Verdict {
+                        replays: Vec::new(),
+                        ..held.clone()
+                    };
+                    bare == pass
+                };
+                let at = answered.iter().position(same).unwrap_or_else(|| {
+                    answered.push(pass);
+                    answered.len() - 1
+                });
+                let replay = Replay {
+                    signer: SignerId::new(by.signer.clone()),
+                    envelope: by.record.envelope.clone(),
+                    found: found(remote, &by.signer, &by.path),
+                };
+                if !answered[at].replays.contains(&replay) {
+                    answered[at].replays.push(replay);
                 }
             }
         }
     }
+    verdicts.extend(answered);
     Ok(verdicts)
 }
 
 impl Sluice {
     /// Every record in the tree of each signer's ref `runs` names, by the
     /// commit the remote's listing gave it, under `prefix` where one is
-    /// given: each read once, by its blob, for the life of the handle.
+    /// given: each read once, by its blob, for the life of the handle. A
+    /// record that cannot be read, and a ref that points at no commit, is
+    /// answered beside them as the signer's, stops no other record, and is kept to be
+    /// named ([`Landing::passed_over`](timber_seams::Landing::passed_over)).
     pub(super) fn held(
         &self,
         remote: &str,
         runs: &[(String, String)],
         prefix: Option<&str>,
-    ) -> SeamResult<Vec<Held>> {
+    ) -> SeamResult<(Vec<Held>, Vec<UnreadRecord>)> {
         let mut listed = Vec::new();
-        for (signer, commit) in runs {
+        let (mut held, mut unread) = (Vec::new(), Vec::new());
+        for (signer, object) in runs {
+            let Some(commit) = self.commit(object)? else {
+                let not = no_commit(self.source(), remote, signer);
+                self.pass_over((signer, ""), &not);
+                unread.push(UnreadRecord {
+                    signer: SignerId::new(signer.clone()),
+                    why: not,
+                });
+                continue;
+            };
             let mut args = vec!["ls-tree", "-r", "-z", commit.as_str()];
             if let Some(prefix) = prefix {
                 args.extend(["--", prefix]);
@@ -274,7 +259,7 @@ impl Sluice {
                 }
             }
         }
-        let unread: Vec<&str> = {
+        let unasked: Vec<&str> = {
             let read = self.records.borrow();
             listed
                 .iter()
@@ -282,8 +267,7 @@ impl Sluice {
                 .map(|(_, _, blob)| blob.as_str())
                 .collect()
         };
-        let bytes = self.blobs(&unread)?;
-        let mut held = Vec::new();
+        let bytes = self.blobs(&unasked)?;
         for (signer, path, blob) in listed {
             let key = (signer.clone(), blob.clone());
             let cached = self.records.borrow().get(&key).cloned();
@@ -291,9 +275,20 @@ impl Sluice {
                 Some(record) => record,
                 None => {
                     let file = bytes.get(&blob).map(Vec::as_slice).unwrap_or_default();
-                    let record = record(self.source(), remote, &signer, &path, file)?;
-                    self.records.borrow_mut().insert(key, record.clone());
-                    record
+                    match record(self.source(), remote, &signer, &path, file) {
+                        Ok(record) => {
+                            self.records.borrow_mut().insert(key, record.clone());
+                            record
+                        }
+                        Err(not) => {
+                            self.pass_over((&signer, &path), &not);
+                            unread.push(UnreadRecord {
+                                signer: SignerId::new(signer),
+                                why: not,
+                            });
+                            continue;
+                        }
+                    }
                 }
             };
             held.push(Held {
@@ -302,7 +297,14 @@ impl Sluice {
                 record,
             });
         }
-        Ok(held)
+        Ok((held, unread))
+    }
+
+    /// `not`, the answer over what `signer`'s ref holds at `path`, or over the
+    /// ref itself where the path is empty, kept to be named once.
+    fn pass_over(&self, (signer, path): (&str, &str), not: &SeamError) {
+        let at = (signer.to_string(), path.to_string());
+        self.passed_over.borrow_mut().insert(at, not.clone());
     }
 
     /// The bytes of each of `blobs`, read in one `git cat-file --batch`.
@@ -329,6 +331,10 @@ impl Sluice {
             let header = String::from_utf8_lossy(&rest[..end]).to_string();
             rest = &rest[end + 1..];
             let words: Vec<&str> = header.split_whitespace().collect();
+            // One that the repository does not hold is read as no bytes.
+            if let [_, "missing"] = words.as_slice() {
+                continue;
+            }
             let [oid, _, size] = words.as_slice() else {
                 return Err(self
                     .git
@@ -355,7 +361,9 @@ pub(super) mod tests {
     use base64::engine::general_purpose::STANDARD;
     use base64::Engine;
     use serde_json::{json, Value};
-    use timber_seams::Seam;
+    pub use timber_fakes::form::run as statement;
+    use timber_seams::{Seam, IN_TOTO};
+    use timber_verify::run::files::Files;
 
     use super::super::fixtures::{NAMED, NAMED_STATEMENT, POOL};
     use super::*;
@@ -373,36 +381,6 @@ pub(super) mod tests {
             r["replayed"] = json!(true);
         }
         r
-    }
-
-    /// sluice's statement of a run of `results` on `system` for
-    /// `combination`: the subject of each result's check, then one for each
-    /// file that it names, in the byte order of their names.
-    pub fn statement(combination: &str, system: &str, results: &[Value]) -> Value {
-        let mut subject = Vec::new();
-        for result in results {
-            subject.push(json!({
-                "name": format!("{}@{system}", result["check"].as_str().unwrap()),
-                "digest": { "sha256": result["key"] },
-            }));
-            let files: BTreeMap<&String, &Value> =
-                result["files"].as_object().into_iter().flatten().collect();
-            for (file, digest) in files {
-                subject.push(json!({ "name": file, "digest": { "sha256": digest } }));
-            }
-        }
-        json!({
-            "_type": STATEMENT,
-            "subject": subject,
-            "predicateType": RUN,
-            "predicate": {
-                "results": results,
-                "claims": { "executor": "process", "confined": false, "system": system },
-                "branch": "main",
-                "combination": combination,
-                "at": "2026-10-19T12:00:00Z",
-            },
-        })
     }
 
     /// `statement` in a host's envelope, signed with a key named `keyid`.
@@ -547,7 +525,23 @@ pub(super) mod tests {
                 "SHA256:f0rge",
             ),
         );
-        let every = vec![replay.clone(), ran.clone(), elsewhere, failed];
+        let of_another_check = held(
+            "forge",
+            "beef00/linux-x64/5555555555555555.json",
+            &run(
+                "beef00",
+                "linux-x64",
+                &[result("app:lint", "4863a9af", "pass", false)],
+                "SHA256:f0rge",
+            ),
+        );
+        let every = vec![
+            replay.clone(),
+            ran.clone(),
+            elsewhere,
+            failed,
+            of_another_check,
+        ];
         let read = verdicts(REMOTE, "c0ffee", std::slice::from_ref(&replay), || {
             Ok(every)
         })
@@ -716,6 +710,21 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn a_record_under_a_ref_that_names_files_and_no_word_of_a_push_is_unreadable() {
+        let path = "c0ffee/linux-x64/0123456789abcdef.json";
+        let bare = signed_before_its_push();
+        for bytes in [bare.clone().into_bytes(), in_a_pools_bundle(&bare)] {
+            match record(&source(), REMOTE, "box", path, &bytes) {
+                Err(SeamError::Unreadable(u)) => assert_eq!(
+                    u.said.as_deref(),
+                    Some("the run names files and does not say whether it pushed them")
+                ),
+                answer => panic!("answered {answer:?}"),
+            }
+        }
+    }
+
+    #[test]
     fn a_stored_result_of_another_statement_is_unreadable_naming_its_type() {
         let mut other: Value = serde_json::from_str(NAMED_STATEMENT).unwrap();
         other["predicateType"] = json!("https://slsa.dev/provenance/v1");
@@ -790,6 +799,22 @@ pub(super) mod tests {
         let mut bundle: Value = serde_json::from_str(POOL).unwrap();
         change(&mut bundle);
         serde_json::to_vec(&bundle).unwrap()
+    }
+
+    /// The name of a record's file, and the words that its bytes put into why
+    /// it cannot be read, are told on one line with nothing in them that a CI
+    /// job reads as a command.
+    #[test]
+    fn a_records_path_and_its_words_are_told_with_no_control_character() {
+        let path = "c0ffee/x\n::warning::y\u{1b}[2J.json";
+        let bytes = br#"{"payload":"e30=","payloadType":"a\n::error::b","signatures":[]}"#;
+        let not = record(&source(), REMOTE, "box", path, bytes).unwrap_err();
+        assert_eq!(
+            not.to_string(),
+            "the landing (sluice) could not read origin refs/sluice/runs/box:c0ffee/x\\n\
+             :\\u{3a}warning:\\u{3a}y\\u{1b}[2J.json; it said: the envelope holds a\\n\
+             :\\u{3a}error:\\u{3a}b, not an in-toto statement"
+        );
     }
 
     #[test]

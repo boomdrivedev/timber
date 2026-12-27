@@ -52,7 +52,8 @@ the version, naming the output and its task hash, when the store holds
 no entry for one. A publish never offers what its own host built in
 place of what the landing checked, so the push comes first. A branch no
 landing gate runs carries no verdicts, and its publish builds on the
-host it runs on.
+host it runs on, where the policy lists no signer of results. Where it
+lists one, the publish builds nothing and refuses each such output.
 
 What takes a version is a component: the outputs the repository's
 authors declare to version together, the paths whose changes version

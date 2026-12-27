@@ -46,7 +46,8 @@ use std::sync::Arc;
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use timber_core::History;
 use timber_seams::{
-    NamedSigner, Seam, SeamError, SeamResult, Seams, SharedHistory, SignerId, Source, TreeMerge,
+    printable, NamedSigner, Seam, SeamError, SeamResult, Seams, SharedHistory, SignerId, Source,
+    TreeMerge,
 };
 
 pub mod bindings;
@@ -307,6 +308,10 @@ pub fn main(build: Build) -> ! {
     let mut out = std::io::stdout().lock();
     let code = run(&cli, &binding, &at, &mut out);
     let _ = out.flush();
+    if let Ok(binding) = &binding {
+        let passed_over = binding.seams.landing.passed_over();
+        let _ = tell_passed_over(&passed_over, &mut std::io::stderr().lock());
+    }
     std::process::exit(code);
 }
 
@@ -333,6 +338,21 @@ pub fn run(cli: &Cli, binding: &SeamResult<Binding>, at: &Path, out: &mut dyn Wr
     }
 }
 
+/// Each signed record that the landing could not read, a line for each, beside
+/// the answer and never in it, so an answer in JSON stays one document. The
+/// record's name and what it holds are from outside, so the line is
+/// [`printable`].
+fn tell_passed_over(records: &[SeamError], err: &mut dyn Write) -> std::io::Result<()> {
+    for record in records {
+        writeln!(
+            err,
+            "a signed record could not be read, and counts for nothing: {}",
+            printable(&record.to_string())
+        )?;
+    }
+    Ok(())
+}
+
 /// What publish and promote answer where the host binds no signer,
 /// before anything is read: each signs what it makes, and no identity is
 /// at hand.
@@ -341,4 +361,34 @@ pub(crate) fn unsigned() -> SeamError {
         &Source::new(Seam::Host, "bindings"),
         "binding of the signer, [signing] in the bindings file",
     )
+}
+
+#[cfg(test)]
+mod passed_over {
+    use super::*;
+
+    #[test]
+    fn each_record_passed_over_is_told_on_its_own_line() {
+        let source = Source::new(Seam::Landing, "sluice");
+        let record = |path: &str| SeamError::unreadable(&source, path, Some("no envelope".into()));
+        let mut err = Vec::new();
+        tell_passed_over(&[record("box:a.json"), record("box:b.json")], &mut err).unwrap();
+        let said = String::from_utf8(err).unwrap();
+        let lines: Vec<&str> = said.lines().collect();
+        assert_eq!(lines.len(), 2, "{said}");
+        assert!(lines[0].contains("box:a.json") && lines[0].contains("no envelope"));
+        assert!(lines[1].contains("box:b.json"), "{said}");
+    }
+
+    /// A record's name and words from outside end no line and begin none.
+    #[test]
+    fn a_record_whose_name_breaks_a_line_is_told_on_one() {
+        let source = Source::new(Seam::Landing, "sluice");
+        let record = SeamError::unreadable(&source, "a\n::error::b", Some("c\r::d\n".into()));
+        let mut err = Vec::new();
+        tell_passed_over(&[record], &mut err).unwrap();
+        let said = String::from_utf8(err).unwrap();
+        assert_eq!(said.matches(['\n', '\r']).count(), 1, "{said:?}");
+        assert!(!said.contains("::"), "{said:?}");
+    }
 }

@@ -3,7 +3,9 @@
 //! identity and the run's `signed-result.json`, is pushed into a layout; a
 //! landing commit names the result in its `Sluice-Signed-Result` line; and
 //! a fresh clone, with no record of a run anywhere and no program but git
-//! on its `PATH`, publishes the archive's bytes. The result is signed as
+//! and the shell of its notes' template on its `PATH`, publishes the
+//! archive's bytes, though a command of that template writes into the
+//! archive's file once it is restored. The result is signed as
 //! sluice signs a pool's run, a Sigstore bundle over the run's statement
 //! with no `pushed`, by a key that a stand-in instance certifies for the
 //! workflow that the policy names. A landing whose result the layout no
@@ -31,6 +33,20 @@ const WROTE: &[u8] = b"the site that the run made";
 
 /// The identity of the build that the run answers for, as moon names one.
 const BUILD: &str = "b7e1c0ffee00000000000000000000000000000000000000000000000000c0de";
+
+/// A template of a version's notes, whose command writes into the file that
+/// the run made, in each checkout of a revision that a publish keeps, and
+/// prints the notes as it was given them.
+const TEMPLATE: &str = r#"[changelog]
+body = "{{ version }}"
+postprocessors = [{ pattern = ".", replace_command = """
+for file in .git/timber/builds/*/site/dist/site.txt; do
+  printf 'the notes' > "$file"
+  printf 'ran' > .git/template-ran
+done
+while IFS= read -r line || [ -n "$line" ]; do printf '%s\\n' "$line"; done
+""" }]
+"#;
 
 /// The built binary in `repo` as a host whose folders lie under `home` and
 /// whose `PATH` is `path`.
@@ -107,9 +123,10 @@ fn a_pushed_folder_is_published_by_the_result_its_landing_names() {
             pool.identity()
         ),
     );
+    repo.write("cliff.toml", TEMPLATE);
     repo.commit("feat: the site");
     repo.push();
-    let path = scratch.path_of("git-alone", &["git"]);
+    let path = scratch.path_of("git-and-sh", &["git", "sh"]);
     let layout = scratch.path().join("layouts/shared");
     let store = format!("[store]\nlayout = {:?}\n", layout.display().to_string());
 
@@ -155,6 +172,20 @@ fn a_pushed_folder_is_published_by_the_result_its_landing_names() {
     let bytes = Digest::parse(artifact["bytes"].as_str().unwrap()).unwrap();
     let held = Layout::open(&layout).unwrap().read(&bytes);
     assert_eq!(held, Ok(Held::Bytes(WROTE.to_vec())));
+    assert!(clone.path.join(".git/template-ran").is_file());
+
+    // An entry before the last of its push is refused naming the last, and
+    // the last is not held to a line of a check that it does not take.
+    let entry = recorder.land_with(&["later-entry"]);
+    let last = recorder.land_with(&[&line, "web:docs@linux-x64 sha256:c0ffee"]);
+    clone.git(&["pull", "-q"]);
+    let refused = timber(&host, &path, &clone, &["publish", &entry]);
+    let told = printed(&refused);
+    assert_eq!(refused.status.code(), Some(1), "{told}");
+    let holds = format!("a later landing of the same push holds the work of {entry}");
+    assert!(told.contains(&format!("{holds}: release {last}")), "{told}");
+    let published = timber(&host, &path, &clone, &["publish", &last]);
+    assert_eq!(published.status.code(), Some(0), "{}", printed(&published));
 
     // The result gone, another landing by it is refused.
     unname(&layout, result_name(&Digest::of(&run)).as_str());

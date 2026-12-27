@@ -13,8 +13,9 @@
 //! `pushed` whether it pushed its files, and one signed before its push
 //! says nothing of it, since the push then ends with the signed result
 //! itself (a-run-ends-with-the-push-of-its-cache-entries). A record under a
-//! signer's ref may be of a run that never pushed, so its files count only
-//! where it says that it did ([`pushed`]). A result that the store holds
+//! signer's ref may be of a run that never pushed, so one that names files
+//! must say ([`says_of_its_push`]), and they count only where it says that it
+//! did ([`pushed`]). A result that the store holds
 //! stands only after its files, so there they count whatever it says
 //! ([`named`]). A run that names no file has none to push and says nothing.
 //!
@@ -26,40 +27,50 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::Deserialize;
 use timber_seams::{Digest, Outcome};
 
-use super::records::{Run, RunResult, Subject};
+use super::{Run, RunResult, Subject};
 
 /// The files that a result names, each by its name with its digest, in
 /// the byte order of their names.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(transparent)]
-pub(super) struct Files(BTreeMap<String, String>);
+pub struct Files(BTreeMap<String, String>);
 
 /// Whether the run pushed the files that it names, where it says.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(transparent)]
-pub(super) struct Pushed(Option<bool>);
+pub struct Pushed(Option<bool>);
 
-#[cfg(test)]
 impl Pushed {
     /// A run's word that it pushed its files, or that it did not.
-    pub(super) fn of(pushed: bool) -> Pushed {
+    pub fn of(pushed: bool) -> Pushed {
         Pushed(Some(pushed))
     }
 }
 
 /// The digest of each file that `result` names, where `run` pushed them:
 /// what its cache entries are found by. The run was held to the form.
-pub(super) fn pushed(run: &Run, result: &RunResult) -> Vec<Digest> {
+pub fn pushed(run: &Run, result: &RunResult) -> Vec<Digest> {
     match run.pushed.0 {
         Some(true) => named(result),
         _ => Vec::new(),
     }
 }
 
+/// Whether `run`, a record under a signer's ref, says of its push what one
+/// there must: a run that names a file says whether it pushed them; or why
+/// not.
+pub fn says_of_its_push(run: &Run) -> Result<(), String> {
+    let names = run.results.iter().any(|r| !r.files.0.is_empty());
+    if names && run.pushed.0.is_none() {
+        return Err("the run names files and does not say whether it pushed them".into());
+    }
+    Ok(())
+}
+
 /// The digest of each file that `result` names, whatever its run says of a
 /// push: what a signed result read from the store is found by. The run was
 /// held to the form.
-pub(super) fn named(result: &RunResult) -> Vec<Digest> {
+pub fn named(result: &RunResult) -> Vec<Digest> {
     let files = result.files.0.values();
     files
         .filter_map(|hex| Digest::parse(&format!("sha256:{hex}")).ok())
@@ -136,7 +147,7 @@ fn names_a_file_of(file: &str, key: &str) -> bool {
 }
 
 /// Whether `digest` is 64 lowercase hex digits.
-pub(super) fn is_sha256(digest: &str) -> bool {
+pub fn is_sha256(digest: &str) -> bool {
     digest.len() == 64
         && digest
             .bytes()
@@ -155,7 +166,9 @@ fn subject(name: String, digest: &str) -> Subject {
 mod tests {
     use serde_json::{json, Value};
 
-    use super::super::records::tests::{read, statement};
+    use timber_fakes::form::run as statement;
+
+    use super::super::tests::read;
     use super::*;
 
     const KEY: &str = "4863a9af";
@@ -296,6 +309,7 @@ mod tests {
             assert_eq!(super::named(result), std::slice::from_ref(&digest));
             let under_a_ref = if counts { vec![digest.clone()] } else { vec![] };
             assert_eq!(super::pushed(&run, result), under_a_ref, "{says:?}");
+            assert_eq!(says_of_its_push(&run).is_ok(), says.is_some());
         }
         for pushed in [true, false] {
             assert_eq!(

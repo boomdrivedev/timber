@@ -66,7 +66,9 @@ use timber_seams::{
 };
 
 use crate::fixture::{DATE, POLICY_FILE};
-use crate::world::{build_of, two_components_declared, FakeWorld, Write, FILE, IMAGE, LANDING};
+use crate::world::{
+    build_of, two_components_declared, FakeWorld, Write, FILE, IMAGE, LANDING, MAKER,
+};
 use crate::{ok, Scenario};
 
 pub const GROUP: &str = "publish";
@@ -309,7 +311,7 @@ pub(crate) fn tasks_passed(world: &FakeWorld, revision: &Revision) -> Vec<Verdic
                 &format!("{o}:make"),
                 &build_of(o, revision),
                 Outcome::Pass,
-                LANDING,
+                MAKER,
             )
         })
         .collect()
@@ -904,14 +906,14 @@ fn an_output_that_did_not_pass(world: &FakeWorld) {
             "site:make",
             &build_of("site", &judged.head),
             Outcome::Pass,
-            LANDING,
+            MAKER,
         ),
         judged.verdict(
             &judged.head,
             "server:make",
             &built(&judged),
             Outcome::Fail,
-            LANDING,
+            MAKER,
         ),
     ];
     judged.land(&judged.head, &verdicts);
@@ -944,7 +946,7 @@ fn a_build_no_verdict_names(world: &FakeWorld) {
                 "site:make",
                 &build_of("site", &world.head),
                 Outcome::Pass,
-                LANDING,
+                MAKER,
             ),
             world.verdict(
                 &world.head,
@@ -1367,24 +1369,31 @@ fn s1_with_the_outputs_read_from_the_cache(world: &FakeWorld) {
     );
 
     // Every passing verdict's entry rendered by every projection, each
-    // before the build was asked anything.
+    // before a restore of any: before the version's name is claimed, and
+    // again before the pack.
+    let seen = seen.borrow();
+    let mut asked: Vec<usize> = seen.iter().map(|(_, asked)| *asked).collect();
+    asked.dedup();
+    assert_eq!(
+        asked,
+        [0, OUTPUTS.len()],
+        "the entries were not all rendered before each restore of the outputs"
+    );
     let mut rendered: Vec<BuildId> = Vec::new();
-    for (builds, asked) in seen.borrow().iter() {
-        assert_eq!(
-            *asked, 0,
-            "{builds:?} was rendered after the build was asked"
-        );
+    for (builds, _) in seen.iter() {
         rendered.extend(builds.iter().cloned());
     }
     rendered.sort();
     let mut expected: Vec<BuildId> = Vec::new();
     for _ in world.fakes.projections.keys() {
-        expected.extend(OUTPUTS.iter().map(|o| build_of(o, &world.head)));
+        for _ in 0..2 {
+            expected.extend(OUTPUTS.iter().map(|o| build_of(o, &world.head)));
+        }
     }
     expected.sort();
     assert_eq!(
         rendered, expected,
-        "the entries rendered are not the landing's passing builds, once per projection"
+        "the entries rendered are not the landing's passing builds, twice per projection"
     );
 
     // The version offered, and the answer naming every digest

@@ -195,3 +195,20 @@ refuse a prune, with nothing removed.
 
 - **WHEN** the store lacks a result that a newest landing names
 - **THEN** prune is refused naming the check and the hash, and removes nothing
+
+### Requirement: Another branch's words stop no prune
+
+A newest landing of the branch pruned that says that a later landing of its
+push names its results, or whose lines of them are in no form of the
+landing's, SHALL refuse the prune, with nothing removed. Such a landing of
+another branch SHALL name no entry, and SHALL stop no prune.
+
+#### Scenario: The branch pruned
+
+- **WHEN** `main` is pruned, and its newest landing says `later-entry` or has a line in another form
+- **THEN** the prune is refused or unreadable, and removes nothing
+
+#### Scenario: Another branch
+
+- **WHEN** `main` is pruned, and `bolt/x`'s newest landing says either
+- **THEN** the prune goes on, and keeps each entry that `main`'s newest landing names

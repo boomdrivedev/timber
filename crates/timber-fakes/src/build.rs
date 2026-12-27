@@ -5,15 +5,15 @@
 //! (`the-policy-seam-answers-the-repositorys-declarations`). Restore
 //! answers the build identity it is given, a pass and the files the test
 //! scripted the output as leaving at the revision, absent where it
-//! scripted none, and records the revision, the output with its task and
-//! the build identity
+//! scripted none, and records the revision, the output with its task, and
+//! the build identity and the digest of the entry
 //! (a-publish-with-verdicts-asks-the-build-seam-for-nothing).
 
 use std::collections::BTreeMap;
 
 use serde_json::json;
 use timber_seams::{
-    Build, BuildId, Left, Outcome, OutputName, OutputTask, Report, Revision, Seam, SeamError,
+    Build, CacheEntry, Left, Outcome, OutputName, OutputTask, Report, Revision, Seam, SeamError,
     SeamResult, Why,
 };
 
@@ -118,9 +118,15 @@ impl Build for FakeBuild {
         &self,
         revision: &Revision,
         output: &OutputTask,
-        build: &BuildId,
+        entry: &CacheEntry,
     ) -> SeamResult<Report> {
-        let given = json!({ "revision": revision, "output": output, "build": build });
+        let CacheEntry { build, digest } = entry;
+        let given = json!({
+            "revision": revision,
+            "output": output,
+            "build": build,
+            "digest": digest,
+        });
         let what = format!("output {} at {revision}", output.output);
         self.ask(BuildOp::Restore, given, what.clone(), |s, source| {
             s.made
@@ -137,7 +143,7 @@ impl Build for FakeBuild {
 
 #[cfg(test)]
 mod tests {
-    use timber_seams::BuildTask;
+    use timber_seams::{BuildId, BuildTask, Digest};
 
     use super::*;
 
@@ -145,6 +151,13 @@ mod tests {
         OutputTask {
             output: OutputName::new("site"),
             task: Some(BuildTask::new("site:make")),
+        }
+    }
+
+    fn b7e1() -> CacheEntry {
+        CacheEntry {
+            build: BuildId::new("b7e1"),
+            digest: Digest::of(b"its archive"),
         }
     }
 
@@ -164,7 +177,7 @@ mod tests {
             },
         );
         assert_eq!(
-            build.restore(&landed, &site(), &BuildId::new("b7e1")),
+            build.restore(&landed, &site(), &b7e1()),
             Ok(Report {
                 build: BuildId::new("b7e1"),
                 outcome: Outcome::Pass,
@@ -180,6 +193,7 @@ mod tests {
                 "revision": "a1",
                 "output": { "output": "site", "task": "site:make" },
                 "build": "b7e1",
+                "digest": Digest::of(b"its archive"),
             })
         );
     }
@@ -198,7 +212,7 @@ mod tests {
                 files: vec!["dist/site".into()],
             },
         );
-        match build.restore(&landed, &site(), &BuildId::new("b7e1")) {
+        match build.restore(&landed, &site(), &b7e1()) {
             Err(SeamError::Absent(a)) => assert_eq!(a.what, "output site at a1"),
             other => panic!("answered {other:?}"),
         }

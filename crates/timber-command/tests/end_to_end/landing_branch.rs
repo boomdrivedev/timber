@@ -451,7 +451,7 @@ fn a_commit_that_carries_sluices_line_names_no_result() {
     let landed =
         Revision::new(repo.commit(&format!("feat: landed\n\nSluice-Submission: 12\n{line}")));
     let landing = PlainBranch::new(&repo.path, None);
-    assert_eq!(landing.results_of(&landed), Ok(LandedResults::Before));
+    assert_eq!(landing.results_of(&landed, None), Ok(LandedResults::Before));
     assert!(matches!(
         landing.read_result(b"any"),
         Err(SeamError::Absent(_))

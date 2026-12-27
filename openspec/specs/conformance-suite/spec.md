@@ -176,7 +176,7 @@ an entry another host made while the build's tool is out of reach.
 
 #### Scenario: An output restored with no tool
 
-- **WHEN** a revision's output is made on the second host the rig gives, its entry is rendered on the rig's host, the build's tool is put out of reach, and restore is asked of the output with the build identity the second host reported
+- **WHEN** a revision's output is made on the second host the rig gives, its entry is rendered on the rig's host, the build's tool is put out of reach, and restore is asked of the output with that entry
 - **THEN** the answer names that build identity, a pass and where the output's files are
 
 #### Scenario: A tool that cannot be reached

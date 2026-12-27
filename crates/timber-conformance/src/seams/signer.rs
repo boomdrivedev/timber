@@ -6,7 +6,7 @@
 use serde_json::json;
 use timber_seams::{
     Claim, ClaimKind, Digest, Envelope, Made, MemberId, NamedSigner, Ran, Revision, Seam,
-    SeamError, Signer, SignerId, Why,
+    SeamError, SignedAs, Signer, SignerId, Why,
 };
 
 use crate::seams::{absent, unreadable};
@@ -187,7 +187,8 @@ fn signed_and_verified(rig: &dyn SignerRig) {
     );
     assert_eq!(held, claim("published"), "the envelope holds another claim");
     let made = ok(
-        rig.signer().verify(&envelope, &[rig.named(&identity)]),
+        rig.signer()
+            .verify(&envelope, &[rig.named(&identity)], SignedAs::Claim),
         "verify",
     );
     assert_eq!(
@@ -222,13 +223,13 @@ fn an_envelope_changed_after_signing(rig: &dyn SignerRig) {
     };
     let named = [rig.named(&identity)];
     no_named_signer(
-        rig.signer().verify(&changed, &named),
+        rig.signer().verify(&changed, &named, SignedAs::Claim),
         std::slice::from_ref(&identity),
         "verify of a changed envelope",
     );
     assert_eq!(
         ok(
-            rig.signer().verify(&envelope, &named),
+            rig.signer().verify(&envelope, &named, SignedAs::Claim),
             "verify of the first"
         )
         .signer,
@@ -247,7 +248,7 @@ fn a_signer_the_policy_does_not_name(rig: &dyn SignerRig) {
     );
     no_named_signer(
         rig.signer()
-            .verify(&envelope, std::slice::from_ref(&stranger)),
+            .verify(&envelope, std::slice::from_ref(&stranger), SignedAs::Claim),
         std::slice::from_ref(&stranger.id),
         "verify against a signer that did not sign",
     );
@@ -258,7 +259,8 @@ fn an_expired_identity(rig: &dyn SignerRig) {
     let envelope = signed(rig);
     rig.expire(&identity);
     let made = ok(
-        rig.signer().verify(&envelope, &[rig.named(&identity)]),
+        rig.signer()
+            .verify(&envelope, &[rig.named(&identity)], SignedAs::Claim),
         "verify after the identity expired",
     );
     assert_eq!(
@@ -279,7 +281,7 @@ fn a_signer_that_cannot_be_reached(rig: &dyn SignerRig) {
     let words = rig.unreachable();
     let signer = rig.signer();
     unreadable(
-        signer.verify(&envelope, &[rig.named(&identity)]),
+        signer.verify(&envelope, &[rig.named(&identity)], SignedAs::Claim),
         Seam::Signer,
         &words,
         "verify",
@@ -331,7 +333,8 @@ fn verified_with_no_service_reached(rig: &dyn SignerRig) {
     let envelope = signed(rig);
     rig.offline();
     let made = ok(
-        rig.signer().verify(&envelope, &[rig.named(&identity)]),
+        rig.signer()
+            .verify(&envelope, &[rig.named(&identity)], SignedAs::Claim),
         "verify with every service the signer reaches taken away",
     );
     assert_eq!(
@@ -351,7 +354,8 @@ fn a_root_that_rotated(rig: &dyn SignerRig) {
     let envelope = signed(rig);
     rig.rotate();
     let made = ok(
-        rig.signer().verify(&envelope, &[rig.named(&identity)]),
+        rig.signer()
+            .verify(&envelope, &[rig.named(&identity)], SignedAs::Claim),
         "verify once the root ended the authority that issued the signature's certificate",
     );
     assert_eq!(

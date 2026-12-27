@@ -28,8 +28,8 @@ use p256::ecdsa::VerifyingKey;
 use p256::pkcs8::DecodePublicKey;
 use sha2::{Digest as _, Sha256};
 use timber_seams::{
-    Claim, Envelope, Made, NamedSigner, SeamError, SeamResult, Signature, Signer, SignerId, Source,
-    Why, IN_TOTO,
+    Claim, Envelope, Made, NamedSigner, SeamError, SeamResult, Signature, SignedAs, Signer,
+    SignerId, Source, Why, IN_TOTO,
 };
 use timber_verify::profiles::signer::kms::{self as half, Listed};
 
@@ -247,9 +247,14 @@ impl Signer for Kms {
     /// reaches no key service
     /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
     /// a-listed-signer-that-cannot-be-read-is-unreadable).
-    fn verify(&self, attestation: &Envelope, signers: &[NamedSigner]) -> SeamResult<Made> {
+    fn verify(
+        &self,
+        attestation: &Envelope,
+        signers: &[NamedSigner],
+        signed_as: SignedAs,
+    ) -> SeamResult<Made> {
         if matches!(self.reach, Reach::None) {
-            return half::Kms.verify(attestation, signers);
+            return half::Kms.verify(attestation, signers, signed_as);
         }
         let Listed { keys, sigs } = half::listed(attestation, signers)?;
         let (first, key) = &keys[0];

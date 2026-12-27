@@ -41,22 +41,27 @@ set, neither absent nor unreadable (78; sluice ADR 0032).
 
 ### Requirement: A replayed result is carried as the pass that ran
 
-For a result its record marks replayed, verdicts-of SHALL answer not
-the replay but every signed pass recorded for the same key and the same
-system by a run that was not a replay, from the combination that ran
-it, under whichever signer's ref it was found, each as made and naming
-where it was found (C.5; sluice 108). Which of those counts is the
-policy's, never the landing's (9, 104, core.7). A replay with no such
-pass SHALL give no verdict.
+For a passing result its record marks replayed, verdicts-of SHALL answer
+every signed pass of the same check, key and system by a run that was not a
+replay, from the combination that ran it, under whichever signer's ref it was
+found, each as made and naming where it was found (C.5; sluice 108). Each
+SHALL carry the signed replays that it answers. Which of those count is the
+policy's, never the landing's (9, 104, core.7). A replay with no such pass
+SHALL give no verdict.
 
 #### Scenario: A replay of an earlier landing's pass
 
 - **WHEN** a revision's combination replays `app:test` under key K on `linux-x64`, and an earlier combination's record by `box` ran `app:test` under K on `linux-x64` and passed
-- **THEN** verdicts-of answers a verdict of `app:test` on K by `box`, carrying the earlier record's envelope and naming where it was found, and no verdict carries the replay's envelope
+- **THEN** verdicts-of answers a verdict of `app:test` on K by `box`, whose envelope is the earlier record's, naming where it was found, and which carries the replay's envelope as the replay that it answers
 
 #### Scenario: A pass on another system does not stand in
 
 - **WHEN** the only earlier pass under the replayed key was run on another system
+- **THEN** verdicts-of answers no verdict for the replayed result
+
+#### Scenario: A pass of another check does not stand in
+
+- **WHEN** the only earlier pass under the replayed key and on its system is of another check
 - **THEN** verdicts-of answers no verdict for the replayed result
 
 ### Requirement: Every envelope is carried whole
@@ -222,14 +227,14 @@ statement names another combination SHALL be left out.
 
 ### Requirement: A replayed result at a revision is the pass that ran
 
-Checks-at SHALL carry a replayed result as the signed pass that ran on
-the same key and system, and SHALL answer nothing for a replay with no
-such pass, as verdicts-of does.
+Checks-at SHALL carry a replayed result as the signed pass of the same check
+that ran on the same key and system, with the replays that it answers, and
+SHALL answer nothing for a replay with no such pass, as verdicts-of does.
 
 #### Scenario: A replayed check
 
 - **WHEN** `forge`'s record of a revision holds `cli:test-tools` replayed, and `box` recorded the pass that ran on that key and system for another combination
-- **THEN** checks-at answers `box`'s pass with `box`'s envelope, and not the replay
+- **THEN** checks-at answers `box`'s pass with `box`'s envelope, carrying `forge`'s replay
 
 ### Requirement: The results at a revision are read as every record is
 
@@ -488,17 +493,17 @@ the file or the check.
 
 ### Requirement: A run says whether it pushed its files
 
-A run in which a result names a file MAY say in `pushed` whether it pushed
-them, and one signed before its push says nothing. A run whose results
-name none SHALL have no `pushed`, and a record with one SHALL be
-unreadable, naming the record and saying so. In a record under
-`refs/sluice/runs`, a file's digest SHALL count only where `pushed` is
-true.
+A record under `refs/sluice/runs` whose run names a file SHALL say in
+`pushed` whether the run pushed them, and a file's digest SHALL count there
+only where it is true. A run whose results name none SHALL have no
+`pushed`. A record that breaks either SHALL be unreadable, naming the
+record and saying so. A stored result, which its push writes after its
+files, need not say.
 
 #### Scenario: Files with no word of the push
 
 - **WHEN** a run under a signer's ref names a file and has no `pushed`
-- **THEN** the record reads, and its verdicts carry no file's digest
+- **THEN** the record is unreadable, saying that the run names files and does not say whether it pushed them
 
 #### Scenario: A push of no file
 
@@ -570,12 +575,51 @@ read no ref, no remote and no record of sluice's for them.
 - **WHEN** the remote does not answer, and the repository holds a landing commit with one line
 - **THEN** the landing answers that result
 
+### Requirement: Only the lines of the checks asked about are read
+
+Asked about some checks, the landing SHALL read the
+`Sluice-Signed-Result` lines of those checks alone. A line of another
+check, in any form, SHALL be no part of the answer and SHALL stop nothing.
+Where the commit has lines, and none of a check asked about, the landing
+SHALL answer that, never that the commit names no result. A line is of the
+check that its first word names, with or without a system.
+
+#### Scenario: Another check's line in another form
+
+- **WHEN** a landing commit has a line of `cli:build@linux-x64` with its hash and the line `site:build@linux-x64 sha256:c0ffee`, and is asked about `cli:build`
+- **THEN** the landing answers the one result of `cli:build`
+
+#### Scenario: No line of the check
+
+- **WHEN** the same commit is asked about `web:docs`
+- **THEN** the landing answers that it names results and none of `web:docs`
+
+### Requirement: An entry before the last of its push says so
+
+Where a landing commit's one line is `Sluice-Signed-Result: later-entry`,
+the landing SHALL answer, whichever checks it is asked about, that a later
+landing of the same push names the results. It SHALL name that landing
+where the repository holds it: on the first-parent line of a branch, above
+an unbroken row of landing commits that each say `later-entry`, the first
+that says another value.
+
+#### Scenario: Two entries before the last
+
+- **WHEN** two landing commits in a row say `later-entry`, and the next names a result of `cli:build` or says `none`
+- **THEN** the landing answers for each of the two that a later landing names the results, and names the third
+
+#### Scenario: The last is not held
+
+- **WHEN** the repository holds no landing commit above one that says `later-entry`, or holds one above it only by another parent than the first
+- **THEN** the landing answers that a later landing names the results, and names none
+
 ### Requirement: A line in another form is unreadable
 
-A landing commit with a `Sluice-Signed-Result` line in another form, with
-two lines of one check on one system, or with `none` beside another line,
-SHALL be unreadable, naming the
-commit and the line, never a landing that names no result
+A landing commit with a `Sluice-Signed-Result` line in another form or two
+lines of one check on one system, of a check asked about, or with `none` or
+`later-entry` beside another line, SHALL be answered as one whose results
+are unreadable, naming the commit and the line, never as one that names no
+result, and apart from a repository that cannot be read
 (`absent-refused-and-unreadable-are-three-answers`).
 
 #### Scenario: A line that names no hash
@@ -590,8 +634,8 @@ commit and the line, never a landing that names no result
 
 #### Scenario: None beside a result
 
-- **WHEN** a landing commit has the line `none` and a line of `cli:build@linux-x64`
-- **THEN** the answer is unreadable, naming the commit
+- **WHEN** a landing commit has the line `none` or `later-entry`, and a line of `cli:build@linux-x64`
+- **THEN** the answer is unreadable, naming the commit, whichever checks it is asked about
 
 ### Requirement: A landing with no line after one with a line is told apart
 
@@ -727,3 +771,35 @@ and SHALL not run sluice.
 
 - **WHEN** the landing is bound to sluice with no remote, and `shop:accessibility` is asked for
 - **THEN** it is refused naming `shop:accessibility`, and sluice is not run
+
+### Requirement: A record that cannot be read is named and is no verdict
+
+A file under a signer's ref that is no record of sluice's form SHALL be none
+of the verdicts. Verdicts-of and checks-at SHALL answer each one of the
+revision's own beside the records that they can read, with the name of the
+ref's signer and why, naming the remote, the ref and the path. One of another
+commit SHALL be passed over, since only a pass is sought there. A command
+SHALL print each, once, beside its answer and never within an answer in JSON.
+
+#### Scenario: One under the tested commit
+
+- **WHEN** a file that is no record is under the tested commit, in `forge`'s ref, beside a signed record
+- **THEN** verdicts-of answers the signed record's verdicts, and beside them the file as `forge`'s and unreadable
+
+#### Scenario: One under another commit
+
+- **WHEN** a result was replayed, and a file that is no record is under another commit
+- **THEN** verdicts-of answers the pass that ran and nothing unread, and the command names the file
+
+### Requirement: A signer's ref that points at no commit is a record that cannot be read
+
+A signer's ref that points at a file, a folder or a tag of one holds no commit
+of records. Verdicts-of and checks-at SHALL answer it as a record of that
+signer's that cannot be read, naming the remote and the ref, and SHALL answer
+every other signer's records. A ref that points at a tag of a commit SHALL be
+read as that commit's.
+
+#### Scenario: A ref that names a file
+
+- **WHEN** the ref of `forge` points at a file, or at a tag of one, and `box`'s holds a signed record of the tested commit
+- **THEN** verdicts-of answers `box`'s verdicts, and beside them `forge`'s ref as unreadable

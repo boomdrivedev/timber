@@ -18,8 +18,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 use timber_seams::{
-    cache_name_at, utc, Branch, BuildId, Digest, LandedResults, Landing, NewestLanding, Outcome,
-    Read, Revision, Seam, SeamError, SeamResult, Source, Store, BOUND, CACHE,
+    cache_name_at, utc, Branch, BuildId, Digest, LandedResults, Landing, Newest, NewestLanding,
+    Outcome, Read, Revision, Seam, SeamError, SeamResult, Source, Store, BOUND, CACHE,
 };
 
 use crate::results::{self, Said};
@@ -88,51 +88,69 @@ pub(crate) fn entry_at(build: &BuildId, digest: &Digest) -> BuildId {
     BuildId::new(name.as_str().strip_prefix(CACHE).unwrap_or(name.as_str()))
 }
 
-/// Each branch's newest landing and what its verdicts name, as [`named_by`]
+/// Each branch's newest landing and what its verdicts name, as [`named_of`]
 /// reads them, for the carry after a move of the store. It passes over a
 /// landing that names signed results, or that comes after one that does:
 /// such a landing names nothing here, since its own publish copies what it
-/// names.
+/// names, and lines of it that cannot be read stop that publish alone.
 pub fn named(landing: &dyn Landing) -> SeamResult<Named> {
-    named_by(landing, |_, _| Ok(Vec::new()))
+    named_of(landing, &landing.newest()?, |_, _| Ok(Vec::new()))
 }
 
-/// Each branch's newest landing and what it names, as [`named_by`] reads
-/// them, for a prune, the signed results that a landing names read from `store`, whoever
-/// signed them. A result that `store` lacks or that does not say what its
-/// line does, and a newest landing that says nothing of its results where an
-/// earlier one does, is the whole answer.
-pub fn named_in(landing: &dyn Landing, store: &dyn Store) -> SeamResult<Named> {
-    named_by(landing, |newest, said| match said {
+/// Each branch's newest landing and what it names, as [`named_of`] reads
+/// them, for a prune at a landing of `pruned`, the signed results that a
+/// landing names read from `store`, whoever signed them. A result that
+/// `store` lacks or that does not say what its line does, and a newest
+/// landing that says nothing of its results where an earlier one does, is the
+/// whole answer; and so is one that says that a later landing of its push
+/// names them, or whose lines cannot be read, where it is `pruned`'s own.
+/// Another branch's names nothing, since what is written there stops no
+/// prune.
+pub fn named_in(landing: &dyn Landing, store: &dyn Store, pruned: &Branch) -> SeamResult<Named> {
+    let every = landing.newest()?;
+    let is_own = |at: &Revision| {
+        let mut own = every.landings.iter().filter(|l| l.branch == *pruned);
+        own.any(|landing| landing.revision == *at)
+    };
+    named_of(landing, &every, |newest, said| match said {
         LandedResults::Named(results) => {
             let at = (&newest.branch, &newest.revision);
             results::all(landing, store, at, &results)
         }
-        // Its verdicts are what it recorded, which `named_by` reads.
-        LandedResults::Before => Ok(Vec::new()),
+        // Its verdicts are what it recorded, which `named_of` reads.
+        LandedResults::Before | LandedResults::OfOthers => Ok(Vec::new()),
+        LandedResults::LaterEntry { .. } | LandedResults::Unread { .. }
+            if !is_own(&newest.revision) =>
+        {
+            Ok(Vec::new())
+        }
+        LandedResults::LaterEntry { later } => {
+            Err(results::before_the_last(&newest.revision, later))
+        }
         LandedResults::Silent { earlier } => Err(results::silent(&newest.revision, earlier)),
+        LandedResults::Unread { why } => Err(why),
     })
 }
 
-/// Each branch's newest landing, asked of `landing`, and what it names: the
-/// builds and files that `of` gives for what its commit says of signed
+/// Each branch's newest landing, as `landing` answered it in `newest`, and
+/// what it names: the builds and files that `of` gives for what its commit says of signed
 /// results, or, where no landing up to it says anything of them, the verdicts
 /// of each, asked in branch order and once for each revision, since branches
 /// cut from one landing share it, keeping the build identity of each that
 /// passed; the first answer of either that is not one, or that was read as
 /// last fetched ([`from_the_source`]), is the whole answer.
-fn named_by(
+fn named_of(
     landing: &dyn Landing,
+    newest: &Newest,
     mut of: impl FnMut(&NewestLanding, LandedResults) -> SeamResult<Vec<Said>>,
 ) -> SeamResult<Named> {
-    let newest = landing.newest()?;
     from_the_source(&newest.read, || "each branch's newest landing".into())?;
     let mut landings = Vec::new();
     let mut passed: BTreeMap<Revision, BTreeMap<BuildId, BTreeSet<Digest>>> = BTreeMap::new();
-    for newest in newest.landings {
+    for newest in &newest.landings {
         if !passed.contains_key(&newest.revision) {
             let revision = &newest.revision;
-            let made: Vec<(BuildId, Vec<Digest>)> = match landing.results_of(revision)? {
+            let made: Vec<(BuildId, Vec<Digest>)> = match landing.results_of(revision, None)? {
                 LandedResults::Before => {
                     let recorded = landing.verdicts_of(revision)?;
                     from_the_source(&recorded.read, || format!("the verdicts of {revision}"))?;
@@ -143,7 +161,7 @@ fn named_by(
                         .collect()
                 }
                 said => {
-                    let results = of(&newest, said)?.into_iter();
+                    let results = of(newest, said)?.into_iter();
                     results.map(|said| (said.build, said.files)).collect()
                 }
             };
@@ -153,12 +171,10 @@ fn named_by(
             }
             passed.insert(revision.clone(), builds);
         }
-        let NewestLanding { branch, revision } = newest;
-        let builds = passed[&revision].clone();
         landings.push(NamedLanding {
-            branch,
-            revision,
-            builds,
+            branch: newest.branch.clone(),
+            revision: newest.revision.clone(),
+            builds: passed[&newest.revision].clone(),
         });
     }
     Ok(Named { landings })

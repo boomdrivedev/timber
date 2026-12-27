@@ -159,7 +159,8 @@ serving process where it answers then, else the store alone
 
 A command that opens a store alone SHALL wait up to 30 seconds for the
 store that another command holds, and then answer unreadable naming the
-store. Only a write to a drive that a `host.toml` names, with the store
+store. The record of a publish SHALL wait up to two minutes, since its
+version is out already. Only a write to a drive that a `host.toml` names, with the store
 `timber` among the drive's stores, SHALL start the serving process,
 which then leads the store; a read SHALL start none, but one that had an
 older process end, as `serving-process` says.
@@ -168,6 +169,11 @@ older process end, as `serving-process` says.
 
 - **WHEN** one command holds `timber_local` alone for longer than 30 seconds and a second command asks it
 - **THEN** the second answers unreadable naming `timber_local`
+
+#### Scenario: A publish's record waits longer
+
+- **WHEN** another command holds `timber_local` past an ordinary act's wait as a publish records its version, and then lets it go
+- **THEN** the publish's record is kept, where another act would have been answered unreadable
 
 #### Scenario: A write to a synced drive
 

@@ -607,6 +607,8 @@ pub(crate) fn why() -> impl Strategy<Value = Why> {
             }
         }),
         (revision(), revision()).prop_map(|(landing, earlier)| Why::NoResults { landing, earlier }),
+        (revision(), of(revision()))
+            .prop_map(|(landing, later)| Why::LaterEntry { landing, later }),
         (repository(), repository()).prop_map(|(from, to)| Why::RootMoved { from, to }),
         Just(Why::Said),
     ]
@@ -781,6 +783,14 @@ pub(crate) fn why() -> impl Strategy<Value = Why> {
         }),
         (revision(), revision())
             .prop_map(|(named, revision)| Why::MoveRevision { named, revision }),
+        (revision(), revision()).prop_map(|(named, landing)| Why::MovePolicy { named, landing }),
+        (revision(), branch(), proptest::option::of("[a-z]{1,8}")).prop_map(
+            |(named, branch, remote)| Why::CloneBehind {
+                named,
+                branch,
+                remote,
+            }
+        ),
     ]
     .boxed();
     prop_oneof![

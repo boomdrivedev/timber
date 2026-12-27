@@ -24,7 +24,7 @@
 //! repository that cannot be read answers every read unreadable
 //! with git's words.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::path::PathBuf;
 
@@ -211,6 +211,7 @@ impl PlainBranch {
         match self.commit(revision.as_str())? {
             Some(_) => Ok(Verdicts {
                 verdicts: vec![],
+                unread: vec![],
                 read,
             }),
             None => Err(SeamError::absent(
@@ -323,7 +324,11 @@ impl Landing for PlainBranch {
     /// That no landing of the branch says anything of signed results,
     /// whatever the commit's message carries; absent for a revision the
     /// repository does not hold.
-    fn results_of(&self, revision: &Revision) -> SeamResult<LandedResults> {
+    fn results_of(
+        &self,
+        revision: &Revision,
+        _: Option<&BTreeSet<Check>>,
+    ) -> SeamResult<LandedResults> {
         match self.commit(revision.as_str())? {
             Some(_) => Ok(LandedResults::Before),
             None => Err(SeamError::absent(

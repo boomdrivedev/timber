@@ -166,7 +166,8 @@ identities and the files of the results that a publish would take, each
 by the same check. A result that it does not take SHALL be answered on its
 own, naming its check and why, and SHALL stop no other. One that the store
 lacks SHALL refuse nothing, as an entry that is gone does. A landing that a
-publish refuses for saying nothing of its results SHALL be refused.
+publish refuses for saying nothing of its results, or as an entry before the
+last of its push, SHALL be refused.
 
 #### Scenario: One result of two gone
 

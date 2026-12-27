@@ -36,8 +36,8 @@ use timber_core::{
     MovesOn, Overview, OverviewAsk, State, Status,
 };
 use timber_seams::{
-    AppliedBy, Branch, ChannelName, CloudSync, ComponentName, Digest, InstallationName, Promotion,
-    Read, SeamError, SeamResult, Standing, StoreSync,
+    printable, AppliedBy, Branch, ChannelName, CloudSync, ComponentName, Digest, InstallationName,
+    Promotion, Read, SeamError, SeamResult, Standing, StoreSync,
 };
 
 use crate::commands::now;
@@ -480,7 +480,7 @@ fn promoted(
         out,
         "{indent}{}{from}, asked by {}, under the policy at {} satisfied by {}, {}, claim \
          {claim}{after}",
-        promotion.to.version,
+        printable(promotion.to.version.as_str()),
         promotion
             .asked_by
             .as_ref()
@@ -754,8 +754,8 @@ fn published(out: &mut dyn Write, answer: &SeamResult<Status>) -> io::Result<()>
                 out,
                 "  {} {} ({}) from {} on {}: index {} in {}",
                 component.component,
-                entry.version,
-                entry.tag,
+                printable(entry.version.as_str()),
+                printable(&entry.tag),
                 entry.revision,
                 entry.branch,
                 entry.index,

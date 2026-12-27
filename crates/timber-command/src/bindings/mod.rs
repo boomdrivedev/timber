@@ -230,7 +230,7 @@
 //! (timber-signs-only-what-its-own-party-observed,
 //! a-reconciler-verifies-before-every-apply).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io;
@@ -940,8 +940,12 @@ impl Landing for InJob {
         self.0.newest()
     }
 
-    fn results_of(&self, revision: &Revision) -> SeamResult<LandedResults> {
-        self.0.results_of(revision)
+    fn results_of(
+        &self,
+        revision: &Revision,
+        of: Option<&BTreeSet<Check>>,
+    ) -> SeamResult<LandedResults> {
+        self.0.results_of(revision, of)
     }
 
     fn read_result(&self, bytes: &[u8]) -> SeamResult<SignedResult> {
@@ -954,6 +958,10 @@ impl Landing for InJob {
 
     fn checks_at(&self, revision: &Revision) -> SeamResult<Verdicts> {
         self.0.checks_at(revision)
+    }
+
+    fn passed_over(&self) -> Vec<SeamError> {
+        self.0.passed_over()
     }
 
     fn ask_checks(
@@ -993,7 +1001,7 @@ impl Landing for NoLanding {
         Err(NoLanding::absent())
     }
 
-    fn results_of(&self, _: &Revision) -> SeamResult<LandedResults> {
+    fn results_of(&self, _: &Revision, _: Option<&BTreeSet<Check>>) -> SeamResult<LandedResults> {
         Err(NoLanding::absent())
     }
 

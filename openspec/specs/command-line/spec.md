@@ -45,6 +45,21 @@ words verbatim beside timber's (58, 59, core.19).
 - **WHEN** a publish is asked of a revision not landed, a verify of a version never published, and a verify while the fake store's claims-of is unreadable with the words `connection refused`
 - **THEN** they exit 1, 4 and 3 in turn, and the third prints `connection refused` verbatim
 
+### Requirement: A name from outside is printed on one line
+
+A command SHALL print each name that it reads from a ref, a tag or a record,
+such as a record's path, a check or a build, with each control character
+escaped, a line's end among them, and with no `::` and no `##`, so no part of
+a name begins a line or is a command of a CI job that reads the output. So
+SHALL each line that names a record that could not be read be printed, the
+parser's words among it. A document that `--json` prints SHALL hold each name
+as JSON writes it.
+
+#### Scenario: A record's path that holds a line's end
+
+- **WHEN** a file that is no record is at a path that holds a line's end and then `::warning::`
+- **THEN** the command names it on one line, with the line's end as `\n` and no `::`
+
 ### Requirement: Publish and verify take what the statement gives them
 
 `timber publish <revision>` SHALL take the revision, `--branch` (by

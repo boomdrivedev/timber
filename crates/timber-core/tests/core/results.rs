@@ -123,7 +123,8 @@ fn a_result_of_a_signer_the_policy_does_not_name_is_refused() {
         ),
         (
             world::verdicts_by(LANDING, checks(&["lib-docs:make"])),
-            "claim no verdict of lib-pack:make",
+            "claim no verdict of lib-pack:make. To name it, write under [signers.landing]: \
+             checks = [\"lib-docs:make\", \"lib-pack:make\"]",
         ),
     ] {
         world.fakes.policy.signers(&[listing]);

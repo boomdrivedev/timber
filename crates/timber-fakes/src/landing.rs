@@ -6,13 +6,13 @@
 //! landing names, which it reads in a form of its own; and what it answers
 //! to an ask for a check, which it runs none of.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::json;
 use timber_seams::{
     canonical, AskState, AskedCheck, AsksAnswered, Branch, Check, Digest, IsLanded, LandedResults,
     Landing, Newest, NewestLanding, NoAsk, Read, Revision, Seam, SeamError, SeamResult,
-    SignedResult, SignerId, Source, Verdict, Verdicts, Why,
+    SignedResult, SignerId, Source, UnreadRecord, Verdict, Verdicts, Why,
 };
 
 use crate::{Fake, NOW};
@@ -38,6 +38,7 @@ struct Held {
     landed: BTreeMap<Branch, Vec<(Revision, Option<Revision>)>>,
     verdicts: BTreeMap<Revision, Vec<Verdict>>,
     checks: BTreeMap<Revision, Vec<Verdict>>,
+    unread: BTreeMap<Revision, Vec<UnreadRecord>>,
 }
 
 impl Held {
@@ -202,6 +203,14 @@ impl FakeLanding {
             .push(result);
     }
 
+    /// `record`, one that cannot be read, among those of `revision`, whichever
+    /// of its verdicts and its results are asked.
+    pub fn unread(&self, revision: &Revision, record: UnreadRecord) {
+        let mut state = self.state();
+        let unread = state.held.unread.entry(revision.clone()).or_default();
+        unread.push(record);
+    }
+
     /// An ask for `check` is answered with `state`; for a check with none
     /// scripted, waiting with no words. It records no result, which a test
     /// scripts apart, with [`FakeLanding::check`].
@@ -260,10 +269,15 @@ impl Landing for FakeLanding {
         let given = json!({ "revision": revision });
         let what = format!("the verdicts of {revision}");
         self.ask(LandingOp::VerdictsOf, given, what.clone(), |s, source| {
-            let (verdicts, read) = s.read(LandingOp::VerdictsOf, source, what, |h| {
-                h.verdicts(revision)
+            let ((verdicts, unread), read) = s.read(LandingOp::VerdictsOf, source, what, |h| {
+                let unread = h.unread.get(revision).cloned().unwrap_or_default();
+                (h.verdicts(revision), unread)
             })?;
-            Ok(Verdicts { verdicts, read })
+            Ok(Verdicts {
+                verdicts,
+                unread,
+                read,
+            })
         })
     }
 
@@ -275,12 +289,26 @@ impl Landing for FakeLanding {
         })
     }
 
-    fn results_of(&self, revision: &Revision) -> SeamResult<LandedResults> {
+    fn results_of(
+        &self,
+        revision: &Revision,
+        of: Option<&BTreeSet<Check>>,
+    ) -> SeamResult<LandedResults> {
         let given = json!({ "revision": revision });
         let what = format!("the results of {revision}");
         self.ask(LandingOp::ResultsOf, given, what, |s, _| {
             let said = s.results.get(revision).cloned();
-            Ok(said.unwrap_or(LandedResults::Before))
+            Ok(match (said.unwrap_or(LandedResults::Before), of) {
+                (LandedResults::Named(all), Some(of)) if !all.is_empty() => {
+                    let named: Vec<_> = all.into_iter().filter(|n| of.contains(&n.check)).collect();
+                    if named.is_empty() {
+                        LandedResults::OfOthers
+                    } else {
+                        LandedResults::Named(named)
+                    }
+                }
+                (said, _) => said,
+            })
         })
     }
 
@@ -316,9 +344,15 @@ impl Landing for FakeLanding {
         let given = json!({ "revision": revision });
         let what = format!("the results at {revision}");
         self.ask(LandingOp::ChecksAt, given, what.clone(), |s, source| {
-            let (verdicts, read) =
-                s.read(LandingOp::ChecksAt, source, what, |h| h.checks(revision))?;
-            Ok(Verdicts { verdicts, read })
+            let ((verdicts, unread), read) = s.read(LandingOp::ChecksAt, source, what, |h| {
+                let unread = h.unread.get(revision).cloned().unwrap_or_default();
+                (h.checks(revision), unread)
+            })?;
+            Ok(Verdicts {
+                verdicts,
+                unread,
+                read,
+            })
         })
     }
 
@@ -462,7 +496,7 @@ mod tests {
             digest: Digest::of(&bytes),
         }]);
         landing.results(&at, named.clone());
-        assert_eq!(landing.results_of(&at), Ok(named));
+        assert_eq!(landing.results_of(&at, None), Ok(named));
 
         let mut unnamed = result;
         unnamed.envelope.signatures[0].signer = SignerId::new("");
@@ -491,7 +525,7 @@ mod tests {
     fn a_landing_that_a_test_sets_no_result_for_is_from_before_any() {
         let landing = landed();
         assert_eq!(
-            landing.results_of(&Revision::new("7b0e3d9")),
+            landing.results_of(&Revision::new("7b0e3d9"), None),
             Ok(LandedResults::Before)
         );
     }
@@ -515,6 +549,7 @@ mod tests {
             ),
             found: "a test".into(),
             files: Vec::new(),
+            replays: Vec::new(),
         }
     }
 

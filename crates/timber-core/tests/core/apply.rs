@@ -1554,8 +1554,9 @@ fn an_apply_holds_a_soak_its_move_counted() {
 }
 
 /// The head's promotion names as its policy's a revision that `main` has
-/// not landed: the apply is refused naming both, and the target is asked
-/// nothing.
+/// not landed and the clone does not hold: the apply is refused naming both,
+/// as the clone's being behind with the landing's no beside it, and the target
+/// is asked nothing.
 #[test]
 fn a_move_naming_a_revision_not_landed_refuses_the_apply() {
     let at = applying();
@@ -1574,11 +1575,21 @@ fn a_move_naming_a_revision_not_landed_refuses_the_apply() {
         ("0.2.0", &at.second),
         ("0.1.0", &at.first),
     );
+    let Err(SeamError::Refused(refusal)) = applied(&at.world) else {
+        panic!("the apply was not refused")
+    };
+    let not_landed = Why::NotLanded {
+        branch: at.world.main.clone(),
+        revision: elsewhere.clone(),
+    };
+    let said = refusal.said.unwrap();
+    assert!(said.contains(&not_landed.to_string()), "{said}");
     assert_eq!(
-        refused(applied(&at.world)),
-        Why::NotLanded {
+        refusal.why,
+        Why::CloneBehind {
+            named: elsewhere,
             branch: at.world.main.clone(),
-            revision: elsewhere,
+            remote: Some("origin".into()),
         }
     );
     assert_eq!(ops(&at.target), [], "the target was asked");

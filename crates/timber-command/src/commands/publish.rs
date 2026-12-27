@@ -46,7 +46,7 @@ use timber_core::{
     answer_json, publish, Ask, DeclaredAt, Declares, Moved, MovedEntry, Publish, Published, Said,
     Unsaid, LOCAL,
 };
-use timber_seams::{Branch, ComponentName, Mark, Seam, SeamError, SeamResult, Source};
+use timber_seams::{printable, Branch, ComponentName, Mark, Seam, SeamError, SeamResult, Source};
 
 use crate::commands::now;
 use crate::{render, unsigned, visibility, Binding};
@@ -121,6 +121,7 @@ fn ask(args: &PublishArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResu
     let branch = Branch::new(&args.branch);
     let ask = Ask {
         visibility: visibility::read(&history, &branch),
+        drive: args.drive.clone(),
         fresh_mark: fresh_mark()?,
         branch,
         revision: history.resolve(&args.revision)?,
@@ -348,7 +349,7 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Publish>) -> io::Result<()> {
                         artifact.digest,
                         artifact.store_name,
                         artifact.output,
-                        artifact.build
+                        printable(artifact.build.as_str())
                     )?;
                     for claim in &artifact.claims {
                         writeln!(

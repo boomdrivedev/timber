@@ -11,7 +11,7 @@ use std::path::Path;
 
 use clap::Args;
 use timber_core::{rebuild, RebuildAsk, Rebuilt, RecordedAs};
-use timber_seams::{Branch, SeamError, SeamResult};
+use timber_seams::{printable, Branch, SeamError, SeamResult};
 
 use crate::{render, Binding};
 
@@ -82,10 +82,10 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Rebuilt>) -> io::Result<()> {
         writeln!(out, "the store and git hold no version to record")?;
     }
     for (entry, written) in &rebuilt.entries {
-        let line = format!(
+        let line = printable(&format!(
             "{} {} ({}) from {}",
             entry.component, entry.version, entry.tag, entry.revision
-        );
+        ));
         match written {
             Ok(RecordedAs::Recorded) => writeln!(out, "{line}: recorded")?,
             Ok(RecordedAs::Held) => writeln!(out, "{line}: held")?,
@@ -96,10 +96,10 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Rebuilt>) -> io::Result<()> {
         }
     }
     for (report, written) in &rebuilt.reports {
-        let line = format!(
+        let line = printable(&format!(
             "report of {} of {} on {}",
             report.installation, report.component, report.index
-        );
+        ));
         match written {
             Ok(RecordedAs::Recorded) => writeln!(out, "{line}: recorded")?,
             Ok(RecordedAs::Held) => writeln!(out, "{line}: held")?,

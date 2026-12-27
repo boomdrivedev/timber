@@ -35,7 +35,7 @@ use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
     answer_json, Claim, ClaimKind, Digest, Envelope, Made, NamedSigner, Seam, SeamError,
-    SeamResult, Signer, SignerId, Source, BOUND,
+    SeamResult, SignedAs, Signer, SignerId, Source, BOUND,
 };
 
 use crate::events::{v1, v2, v3};
@@ -405,7 +405,7 @@ fn made(
     given: &[NamedSigner],
 ) -> Result<Option<Made>, SeamError> {
     for signer in signers {
-        match signer.verify(envelope, given) {
+        match signer.verify(envelope, given, SignedAs::Claim) {
             Ok(made) => return Ok(Some(made)),
             Err(SeamError::Refused(_)) => continue,
             Err(not) => return Err(not),

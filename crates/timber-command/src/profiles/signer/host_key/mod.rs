@@ -2,14 +2,14 @@
 //! signers hold theirs: an Ed25519 key in OpenSSH's format, with no
 //! passphrase, that only its owner may read. A claim is signed as the
 //! host's own identity with an SSH signature over the envelope's DSSE
-//! pre-authentication encoding, in timber's own namespace, and told
-//! apart by the public key the policy lists for each signer.
+//! pre-authentication encoding, in timber's own signing name alone, and
+//! told apart by the public key the policy lists for each signer.
 //!
 //! The profile is a signer's name and a path, and whether the key is the
 //! host's given one, and nothing else of the key: the key is read at the
 //! moment it signs and dropped before sign answers, so no credential is
-//! kept (timber-keeps-no-credential). Its `verify` and `reads` are
-//! timber-verify's half, which the page runs too; a listing's
+//! kept (timber-keeps-no-credential). Its `verify`, `listing_of` and
+//! `reads` are timber-verify's half, which the page runs too; a listing's
 //! `valid-before` is told against the system's clock, or a moment a test
 //! sets. The given key, which a host whose
 //! bindings file names no `[signing]` signs with, is made the first time
@@ -27,8 +27,8 @@ use std::time::UNIX_EPOCH;
 use ssh_key::rand_core::{OsRng, RngCore};
 use ssh_key::{Algorithm, HashAlg, LineEnding, PrivateKey};
 use timber_seams::{
-    Claim, Envelope, Made, NamedSigner, SeamError, SeamResult, Signature, Signer, SignerId, Source,
-    Why, IN_TOTO,
+    Claim, Envelope, Made, NamedSigner, SeamError, SeamResult, Signature, SignedAs, Signer,
+    SignerId, Source, Why, IN_TOTO,
 };
 use timber_verify::profiles::signer::host_key as half;
 
@@ -354,12 +354,30 @@ impl Signer for HostKey {
     }
 
     /// The first of `signers`, in order, whose listed key made a valid
-    /// signature in timber's namespace over exactly this envelope, told
+    /// signature over exactly this envelope, in the signing name of what it
+    /// is told as and no other, told
     /// by timber-verify's half at this profile's moment
     /// (a-lapsed-signers-signature-is-made-and-expired). No key file is
     /// read and nothing is reached.
-    fn verify(&self, attestation: &Envelope, signers: &[NamedSigner]) -> SeamResult<Made> {
-        self.half().verify(attestation, signers)
+    fn verify(
+        &self,
+        attestation: &Envelope,
+        signers: &[NamedSigner],
+        signed_as: SignedAs,
+    ) -> SeamResult<Made> {
+        self.half().verify(attestation, signers, signed_as)
+    }
+
+    /// The `ssh` line that would list the maker of the envelope's first good
+    /// signature in the signing name of what it is told as, as
+    /// timber-verify's half answers it, reading no key file.
+    fn listing_of(&self, attestation: &Envelope, signed_as: SignedAs) -> Option<String> {
+        self.half().listing_of(attestation, signed_as)
+    }
+
+    /// The key's fingerprint, by timber-verify's half.
+    fn fingerprint_of(&self, listing: &str) -> Option<String> {
+        self.half().fingerprint_of(listing)
     }
 
     /// Whether `listing` is a host key's, as timber-verify's half reads

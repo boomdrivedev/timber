@@ -22,7 +22,7 @@ use scratch::{moon_workspace, Repo, Scratch, Task};
 use timber_command::profiles::build::moon::Moon;
 use timber_conformance::seams::build::{self, BuildRig, Made};
 use timber_conformance::{run, Rig};
-use timber_seams::{Build, BuildId, BuildTask, OutputName, OutputTask, Revision};
+use timber_seams::{Build, BuildTask, CacheEntry, Digest, OutputName, OutputTask, Revision};
 
 /// A scratch repository, a second clone of it, and moon over each, run
 /// through a link the rig can take away, and the task each output is
@@ -152,8 +152,8 @@ impl BuildRig for MoonRig {
     /// `output` ensured at `revision` by the second clone's build, and
     /// the archive of the hash it reported copied from the second clone's
     /// outputs directory into the bound repository's, where a projection
-    /// renders an entry; the hash.
-    fn rendered(&self, revision: &Revision, output: &OutputName) -> BuildId {
+    /// renders an entry; the entry.
+    fn rendered(&self, revision: &Revision, output: &OutputName) -> CacheEntry {
         let asked = self.handed(output.as_str());
         self.second_host
             .ensure(revision, std::slice::from_ref(&asked))
@@ -167,7 +167,8 @@ impl BuildRig for MoonRig {
             outputs.join(&archive),
         )
         .unwrap();
-        build
+        let digest = Digest::of(&fs::read(outputs.join(&archive)).unwrap());
+        CacheEntry { build, digest }
     }
 
     fn task(&self, output: &OutputName) -> Option<BuildTask> {
