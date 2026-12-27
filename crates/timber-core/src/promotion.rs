@@ -572,7 +572,7 @@ fn recording(
         Asker::Person,
     )?;
     judging
-        .judge(&gathered.checking(), &found.required)?
+        .judge(&gathered.checking(), (channel, &found.required))?
         .counted(channel)?;
     let mut unknown_keys = counted.unknown_keys;
     also(&mut unknown_keys, judging.unknown_keys);
@@ -911,7 +911,10 @@ fn prepare(
         }
         Asking::Person { .. } => m.required.clone(),
     };
-    let claims = match judging.judge(&gathered.checking(), &under)?.claims() {
+    let claims = match judging
+        .judge(&gathered.checking(), (channel, &under))?
+        .claims()
+    {
         Ok(claims) => claims,
         Err(lacks) => {
             return Ok(Ready::Wanting(Wants {

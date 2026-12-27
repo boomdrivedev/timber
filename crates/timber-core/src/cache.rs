@@ -26,7 +26,9 @@ use timber_seams::{
 /// (a-channels-store-name-is-made-by-the-seams-one-function).
 pub use timber_seams::{cache_name, cache_name_at, CACHE};
 
-use crate::{answer_json, tell, AskedPolicy, At, History, Landed, BOUND};
+use crate::{
+    answer_json, tell, uncounted, AskedPolicy, At, History, Landed, Recorded, Uncounted, BOUND,
+};
 
 /// What a write answers: the entry packed, the projection that packed
 /// it, and whether the store held it already.
@@ -143,6 +145,41 @@ impl<'a> Listed<'a> {
         )?;
         Ok(told.counts)
     }
+
+    /// Why each pass of `build` among `verdicts` that names files does not
+    /// count, for a refusal over an entry that is not found; none where the
+    /// policy does not answer, which is an answer of its own.
+    pub(crate) fn uncounted(
+        &self,
+        seams: &Seams,
+        build: &BuildId,
+        verdicts: &[Verdict],
+    ) -> Vec<Uncounted> {
+        let read = || self.policy.signers(self.judging);
+        let Ok(signers) = self.read.get_or_init(read) else {
+            return Vec::new();
+        };
+        let mut answers: Vec<Uncounted> = Vec::new();
+        for verdict in verdicts
+            .iter()
+            .filter(|verdict| names_files(verdict, build))
+        {
+            let result = Recorded {
+                signer: &verdict.signer,
+                check: &verdict.check,
+                envelope: &verdict.envelope,
+            };
+            let why = uncounted(&seams.signers, (self.judging, signers), None, result);
+            answers.extend(why.filter(|why| !answers.contains(why)));
+        }
+        answers
+    }
+}
+
+/// Whether `verdict` is a pass of `build` that names the files its run
+/// pushed.
+fn names_files(verdict: &Verdict, build: &BuildId) -> bool {
+    verdict.outcome == Outcome::Pass && verdict.build == *build && !verdict.files.is_empty()
 }
 
 /// The digest that the cache entry of `build` is at, for a reader of a
@@ -161,10 +198,7 @@ pub(crate) fn find(
     let store = &seams.store;
     let mut named: Vec<&Digest> = Vec::new();
     for verdict in verdicts {
-        let names = verdict.outcome == Outcome::Pass
-            && verdict.build == *build
-            && !verdict.files.is_empty();
-        if names && listed.counts(seams, verdict)? {
+        if names_files(verdict, build) && listed.counts(seams, verdict)? {
             named.extend(&verdict.files);
         }
     }

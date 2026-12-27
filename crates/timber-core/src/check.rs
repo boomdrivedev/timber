@@ -216,7 +216,8 @@ impl Versions for Gathered<'_> {
     }
 }
 
-/// What `asked` names judged under the policy for `channel`, in this
+/// What `asked` names judged for a move of a channel, under the policy for
+/// it, in this
 /// order: the version's name resolved where it is named, its tag's
 /// revision landed, the claims each version requires read at its judging
 /// revision (each-check-of-a-move-works-out-the-acceptance), the index and every claim of it read, and only then counted, so
@@ -226,7 +227,7 @@ pub fn judge(
     seams: &Seams,
     history: &History,
     asked: &Asked<'_>,
-    channel: &Required,
+    channel: (&ChannelId, &Required),
 ) -> SeamResult<(Judging, Count)> {
     let gathered = Gathered::of(seams, history, asked);
     let judging = gathered.read()?;

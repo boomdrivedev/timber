@@ -423,7 +423,7 @@ fn checked_as_of(
             at,
             acted: false,
         },
-        required,
+        (&beta(), required),
     )
 }
 

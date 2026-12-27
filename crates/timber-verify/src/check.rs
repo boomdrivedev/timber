@@ -59,7 +59,10 @@ use crate::entries::{Names, SignerEntries};
 use crate::landed::{also, as_of, policy_at, At, Landed};
 use crate::provenance::{self, Provenance};
 use crate::soak::{self, Soak, Soaking};
-use crate::told::{merged, tell, tell_result, tell_run};
+use crate::told::{
+    channel_table, merged, tell, tell_result, tell_run, uncounted, Recorded, Requirement,
+    Uncounted, ACCEPTANCE_TABLE,
+};
 
 /// Semantic version precedence, a version the rules do not read after
 /// every one they do, by its text.
@@ -118,6 +121,11 @@ pub enum WhyWanting {
     /// since its start, none where no counted report started it
     /// (a-soak-counts-the-versions-after-it).
     Soaking { ran: Option<u64> },
+    /// A passing verdict of the check and the build is carried and does not
+    /// count: whose it was, what the policy lacks and the lines that would
+    /// name its signer
+    /// (a-claim-counts-only-through-a-signer-the-policy-names).
+    Uncounted(Uncounted),
     /// No claim came nearer, and the policy at `revision`, the landed head,
     /// lists no entry of `signer`, whom the requirement names, so no claim
     /// it made counts for a new move
@@ -156,15 +164,17 @@ pub enum Count {
         why: WhyWanting,
     },
     /// `version`, whose tag names `revision`, does not meet every check
-    /// the channel requires: how each stands, in the policy's order, and
-    /// `wanting`, the first of them not met. No claim on an artifact was
-    /// judged
+    /// the channel requires: how each stands, in the policy's order,
+    /// `wanting`, the first of them not met, and why each pass of a missing
+    /// one does not count. No claim on an artifact was judged
     /// (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
     ChecksWanting {
         version: Version,
         revision: Revision,
         standings: Vec<CheckStanding>,
         wanting: RequiredClaim,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        uncounted: Vec<Uncounted>,
     },
 }
 
@@ -182,6 +192,7 @@ pub enum Lacks {
         revision: Revision,
         checks: Vec<CheckWanting>,
         wanting: RequiredClaim,
+        uncounted: Vec<Uncounted>,
     },
 }
 
@@ -189,7 +200,8 @@ impl Lacks {
     /// The refusal of a move of `channel` to the version that lacks this:
     /// the claim on its artifact ([`refused`]), or every check not met
     /// ([`Why::ChecksWanting`]), so a person learns of all of them at one
-    /// ask.
+    /// ask, its words saying why each pass of a missing one does not count,
+    /// and none where there is no such pass.
     pub fn refused(&self, channel: &ChannelId) -> SeamError {
         match self {
             Lacks::Claim {
@@ -201,6 +213,7 @@ impl Lacks {
                 version,
                 revision,
                 checks,
+                uncounted,
                 ..
             } => SeamError::refused(
                 &Source::new(Seam::Policy, BOUND),
@@ -210,7 +223,7 @@ impl Lacks {
                     revision: revision.clone(),
                     checks: checks.clone(),
                 },
-                None,
+                words_of(uncounted),
             ),
         }
     }
@@ -235,6 +248,7 @@ impl Count {
                 revision,
                 standings,
                 wanting,
+                uncounted,
             } => Err(Lacks::Checks {
                 version,
                 revision,
@@ -243,6 +257,7 @@ impl Count {
                     .filter_map(CheckStanding::wanting)
                     .collect(),
                 wanting,
+                uncounted,
             }),
         }
     }
@@ -252,6 +267,13 @@ impl Count {
     pub fn counted(self, channel: &ChannelId) -> SeamResult<Vec<Digest>> {
         self.claims().map_err(|lacks| lacks.refused(channel))
     }
+}
+
+/// Why each of `uncounted` does not count, in a refusal's words; none where
+/// there is none.
+pub fn words_of(uncounted: &[Uncounted]) -> Option<String> {
+    let words: Vec<String> = uncounted.iter().map(Uncounted::to_string).collect();
+    (!words.is_empty()).then(|| words.join("; "))
 }
 
 /// A required claim found wanting and why, in words, as the command line
@@ -271,6 +293,7 @@ pub fn wanting_words(wanting: &RequiredClaim, why: &WhyWanting) -> String {
             format!("it ran {}", timber_seams::time_run(*ran))
         }
         WhyWanting::Soaking { ran: None } => "no report started it".to_string(),
+        WhyWanting::Uncounted(uncounted) => uncounted.to_string(),
         WhyWanting::Unlisted { signer, revision } => {
             format!("the policy at {revision} lists no signer {signer}")
         }
@@ -955,7 +978,7 @@ pub fn head(checking: &Checking<'_>, head: &Head<'_>) -> SeamResult<Counted> {
         back(promotion.from.as_ref(), &promotion.to),
     );
     let claims = judging
-        .judge(checking, &under)?
+        .judge(checking, (&head.listed.channel, &under))?
         .counted(&head.listed.channel)?;
     Ok(Counted { judging, claims })
 }
@@ -975,6 +998,23 @@ pub fn names_revision(named: &Revision, revision: &Revision) -> SeamResult<()> {
         },
         None,
     ))
+}
+
+/// One claim asked of a version: the claim, the revision its policy was read
+/// at, and the channel that requires it, none where each version does.
+struct Asking<'a> {
+    wanted: &'a RequiredClaim,
+    read_at: &'a Revision,
+    channel: Option<&'a ChannelId>,
+}
+
+impl<'a> Asking<'a> {
+    fn names(&self) -> Names<'a> {
+        Names {
+            signers: &self.wanted.signers,
+            read_at: self.read_at,
+        }
+    }
 }
 
 impl Judging {
@@ -1114,7 +1154,8 @@ impl Judging {
         }
     }
 
-    /// The version held to the policy its provenance names
+    /// The version, asked to move to the channel `id`, whose policy is
+    /// `channel`, held to the policy its provenance names
     /// ([`Judging::other_policy`]); then the checks `channel` requires of
     /// it, judged once by [`checks::judged`] whatever artifacts it has, each
     /// one not met answered at once ([`Count::ChecksWanting`]); then each
@@ -1130,7 +1171,11 @@ impl Judging {
     /// (timber-signs-under-the-public-catalogue-of-claim-kinds). A soak is
     /// judged once for the version's index, as of the moment judged, and
     /// its answer stands for every artifact ([`Judging::soaked`]).
-    pub fn judge(&self, checking: &Checking<'_>, channel: &Required) -> SeamResult<Count> {
+    pub fn judge(
+        &self,
+        checking: &Checking<'_>,
+        channel: (&ChannelId, &Required),
+    ) -> SeamResult<Count> {
         Ok(self.judge_own(checking, channel)?.0)
     }
 
@@ -1142,7 +1187,7 @@ impl Judging {
     pub fn judge_own(
         &self,
         checking: &Checking<'_>,
-        channel: &Required,
+        (id, channel): (&ChannelId, &Required),
     ) -> SeamResult<(Count, Vec<Digest>)> {
         let wanted: Vec<&RequiredClaim> =
             self.each_version.iter().chain(channel.claims()).collect();
@@ -1176,7 +1221,7 @@ impl Judging {
         let mut claims: Vec<Digest> = Vec::new();
         // The checks of the version before any claim on an artifact, and once
         // (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
-        match self.checked(checking, channel)? {
+        match self.checked(checking, (id, channel))? {
             Ok(met) => {
                 for (place, envelope) in met {
                     if let Some(met) = met_by_place.get_mut(place) {
@@ -1217,8 +1262,12 @@ impl Judging {
                     }
                 } else {
                     self.found(
-                        checking.signers,
-                        (wanted, read_at(place)),
+                        checking,
+                        &Asking {
+                            wanted,
+                            read_at: read_at(place),
+                            channel: (place >= each_version).then_some(id),
+                        },
                         (artifact, own),
                         from,
                         &named,
@@ -1261,13 +1310,14 @@ impl Judging {
     /// The checks among `channel`'s own requirements judged at the
     /// version's revision, with the claims its move counted: each one's
     /// place there and the signed result that passed it, or
-    /// [`Count::ChecksWanting`] where one is not met. Unreadable naming the
+    /// [`Count::ChecksWanting`] where one is not met, with why each pass of a
+    /// missing one does not count ([`Judging::lacking`]). Unreadable naming the
     /// landing where it answers the results as last fetched and the move
     /// counted no pass of one ([`checks::Checks::acted_on`]).
     fn checked(
         &self,
         checking: &Checking<'_>,
-        channel: &Required,
+        (id, channel): (&ChannelId, &Required),
     ) -> SeamResult<Result<Vec<(usize, Digest)>, Count>> {
         let requiring = Requiring {
             signers: checking.signers,
@@ -1277,12 +1327,13 @@ impl Judging {
             revision: &self.revision,
             counted: &self.counted,
         };
-        let Some(judged) = checks::judged(&requiring, |checks| {
+        let Some(mut judged) = checks::judged(&requiring, |checks| {
             checking.versions.checks_at(&self.revision, checks)
         })?
         else {
             return Ok(Ok(Vec::new()));
         };
+        let passes = std::mem::take(&mut judged.uncounted);
         let standings = judged.acted_on(&self.revision, &self.counted)?;
         let required = channel
             .claims()
@@ -1290,13 +1341,38 @@ impl Judging {
             .enumerate()
             .filter(|(_, claim)| claim.kind == ClaimKind::Check);
         let mut met = Vec::new();
-        for ((place, wanting), stands) in required.zip(&standings) {
+        for ((place, wanting), stands) in required.clone().zip(&standings) {
             let Standing::Passed { envelope, .. } = &stands.standing else {
+                let mut uncounted = Vec::new();
+                for ((_, wanted), stands) in required.zip(&standings) {
+                    let asking = Asking {
+                        wanted,
+                        read_at: &self.policy_at,
+                        channel: Some(id),
+                    };
+                    for pass in passes.iter().filter(|pass| pass.check == stands.check) {
+                        if !matches!(stands.standing, Standing::Missing { .. }) {
+                            continue;
+                        }
+                        let result = Recorded {
+                            signer: &pass.signer,
+                            check: &pass.check,
+                            envelope: &pass.envelope,
+                        };
+                        match self.lacking(checking, &asking, result)? {
+                            Some(WhyWanting::Uncounted(why)) if !uncounted.contains(&why) => {
+                                uncounted.push(why);
+                            }
+                            _ => {}
+                        }
+                    }
+                }
                 return Ok(Err(Count::ChecksWanting {
                     version: self.version.clone(),
                     revision: self.revision.clone(),
                     standings: standings.clone(),
                     wanting: wanting.clone(),
+                    uncounted,
                 }));
             };
             met.push((place, envelope.clone()));
@@ -1580,20 +1656,19 @@ impl Judging {
     /// where its body says it passed, of the suite and on the installation
     /// `wanted` names, where it names them, a body of another form counting
     /// for none (stable-moves-once-every-requirement-of-its-policy-holds).
-    /// Where no claim came nearer and the head no longer lists a signer
-    /// `wanted` names, that is why ([`WhyWanting::Unlisted`]).
+    /// Where no claim came nearer, a pass that is carried and does not count
+    /// is why ([`Judging::lacking`]), and then that the head no longer lists
+    /// a signer `wanted` names ([`WhyWanting::Unlisted`]).
     fn found(
         &self,
-        bound: &[Box<dyn Signer>],
-        (wanted, read_at): (&RequiredClaim, &Revision),
+        checking: &Checking<'_>,
+        asking: &Asking<'_>,
         (artifact, own): (&Digest, &[Envelope]),
         from: Option<&[Digest]>,
         named: &[Names<'_>],
     ) -> SeamResult<Result<Digest, WhyWanting>> {
-        let names = Names {
-            signers: &wanted.signers,
-            read_at,
-        };
+        let (bound, wanted) = (checking.signers, asking.wanted);
+        let names = asking.names();
         if wanted.kind == ClaimKind::Acceptance {
             return Ok(Err(WhyWanting::Missing));
         }
@@ -1602,6 +1677,7 @@ impl Judging {
             .map(|e| (artifact, e))
             .chain(self.on_index.iter().map(|e| (&self.index, e)));
         let mut near = None;
+        let mut passes: Vec<provenance::Carried> = Vec::new();
         for (on, envelope) in attached {
             let Some(claim) = Claim::from_envelope(envelope) else {
                 continue;
@@ -1626,14 +1702,18 @@ impl Judging {
                         {
                             continue;
                         }
-                        told.push(tell_result(
+                        let result = tell_result(
                             bound,
                             (&self.entries, names),
                             on,
                             &carried.envelope,
                             &carried.check,
                             &envelope.digest(),
-                        )?);
+                        )?;
+                        if !result.counts {
+                            passes.push(carried.clone());
+                        }
+                        told.push(result);
                     }
                     told
                 }
@@ -1698,12 +1778,90 @@ impl Judging {
                 return Ok(Ok(told.envelope));
             }
         }
-        Ok(Err(near.unwrap_or_else(|| {
-            match self.entries.unlisted(names) {
-                Some((signer, revision)) => WhyWanting::Unlisted { signer, revision },
-                None => WhyWanting::Missing,
+        if let Some(near) = near {
+            return Ok(Err(near));
+        }
+        for pass in &passes {
+            let result = Recorded {
+                signer: &pass.signer,
+                check: &pass.check,
+                envelope: &pass.envelope,
+            };
+            if let Some(why) = self.lacking(checking, asking, result)? {
+                return Ok(Err(why));
             }
-        })))
+        }
+        Ok(Err(match self.entries.unlisted(names) {
+            Some((signer, revision)) => WhyWanting::Unlisted { signer, revision },
+            None => WhyWanting::Missing,
+        }))
+    }
+
+    /// Why `result`, a pass that does not count for `asking`, does not: by
+    /// the policy that the requirement was read at first
+    /// ([`WhyWanting::Uncounted`]); and where that one counts it, by the
+    /// landed head's, which may list no entry of the signer that made it
+    /// ([`WhyWanting::Unlisted`]) or lack something of it. None where either
+    /// policy is absent, or no entry could be asked. It is asked on a
+    /// refusal's path alone, so an answer that counts asks nothing more.
+    fn lacking(
+        &self,
+        checking: &Checking<'_>,
+        asking: &Asking<'_>,
+        result: Recorded<'_>,
+    ) -> SeamResult<Option<WhyWanting>> {
+        let table = asking.channel.map_or_else(
+            || ACCEPTANCE_TABLE.to_string(),
+            |channel| channel_table(checking.policy, &self.policy_at, channel),
+        );
+        let requirement = Requirement {
+            claim: asking.wanted,
+            table: &table,
+        };
+        let why = |revision: &Revision, signers: &[NamedSigner]| {
+            uncounted(
+                checking.signers,
+                (revision, signers),
+                Some(requirement),
+                result,
+            )
+        };
+        let signers_at = |revision: &Revision| match self
+            .policy_as_of(checking.policy, revision)
+            .signers(revision)
+        {
+            Ok(signers) => Ok(Some(signers)),
+            Err(SeamError::Absent(_)) => Ok(None),
+            Err(not) => Err(not),
+        };
+        let Some(signers) = signers_at(asking.read_at)? else {
+            return Ok(None);
+        };
+        if let Some(why) = why(asking.read_at, &signers) {
+            return Ok(Some(WhyWanting::Uncounted(why)));
+        }
+        if *asking.read_at == self.policy_at {
+            return Ok(None);
+        }
+        let told = tell(
+            checking.signers,
+            &asking.wanted.signers,
+            &result.envelope.digest(),
+            result.envelope,
+            Some(ClaimKind::Verdict),
+            Some(result.check.clone()),
+            None,
+        )?;
+        let (Some(maker), Some(signers)) = (told.made_by, signers_at(&self.policy_at)?) else {
+            return Ok(None);
+        };
+        if !signers.iter().any(|entry| entry.id == maker) {
+            return Ok(Some(WhyWanting::Unlisted {
+                signer: maker,
+                revision: self.policy_at.clone(),
+            }));
+        }
+        Ok(why(&self.policy_at, &signers).map(WhyWanting::Uncounted))
     }
 
     /// Which of `named` made each provenance of the version's revision

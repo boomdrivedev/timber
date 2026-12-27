@@ -4,14 +4,18 @@
 //! (a-claim-counts-only-through-a-signer-the-policy-names,
 //! a-lapsed-signers-signature-is-made-and-expired).
 
+use std::fmt;
+
 use serde::Serialize;
 use timber_seams::{
-    Check, Claim, ClaimKind, Digest, Envelope, InstallationName, Made, NamedSigner, Required, Seam,
-    SeamError, SeamResult, SignedAs, Signer, SignerId, Source, BOUND,
+    ChannelId, Check, Claim, ClaimKind, Digest, Envelope, InstallationName, Made, NamedSigner,
+    Policy, Required, RequiredClaim, Revision, Seam, SeamError, SeamResult, SignedAs, Signer,
+    SignerId, Source, BOUND,
 };
 
 use crate::entries::{Names, SignerEntries};
 use crate::reports::Reported;
+use crate::written::{key, list, text};
 
 /// One attestation told: the digest it is attached to, its envelope's
 /// digest, its kind and check where timber reads them, and for a report
@@ -236,3 +240,265 @@ pub fn tell_run(
         made,
     ))
 }
+
+/// A merge queue's passing result as a landing recorded it, or as a
+/// provenance carries it: the signer under whose name it was recorded,
+/// which decides nothing, its check and its envelope.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Recorded<'a> {
+    pub signer: &'a SignerId,
+    pub check: &'a Check,
+    pub envelope: &'a Envelope,
+}
+
+/// Why a passing result does not count under the policy at a revision, and
+/// the lines of that policy that would let it count for a later landing. It
+/// is worked out for the words of a refusal, and counts for nothing.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Uncounted {
+    /// The signer under whose name the result was recorded.
+    pub signer: SignerId,
+    pub check: Check,
+    /// The revision of the policy that lacks it.
+    pub revision: Revision,
+    pub because: Because,
+    /// Each line to write, in order; none where no line would let it count,
+    /// or where no profile gives the listing of what made it.
+    pub lines: Vec<PolicyLine>,
+}
+
+/// What a result that does not count lacks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Because {
+    /// It was signed in timber's own signing name, and a result counts in
+    /// the merge queue's alone.
+    SigningName,
+    /// No entry of the policy lists what made it.
+    Key,
+    /// The entry that lists its maker may claim no verdict.
+    Kind,
+    /// The entry that lists its maker may claim no verdict of the check.
+    Check,
+    /// The requirement names no signer that counts it.
+    Requirement,
+}
+
+/// One line of the policy file: the table's header it is under, and the
+/// line, an entry of `require` as an inline table.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct PolicyLine {
+    pub table: String,
+    pub line: String,
+}
+
+impl fmt::Display for Uncounted {
+    /// Why the result does not count, and then the lines to write, those of
+    /// one table together, with when they count.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (signer, check, revision) = (&self.signer, &self.check, &self.revision);
+        write!(f, "the result by {signer} does not count: ")?;
+        match self.because {
+            Because::SigningName => write!(
+                f,
+                "it was signed in timber's own signing name, and a result counts only in the \
+                 merge queue's signing name"
+            )?,
+            Because::Key if self.lines.is_empty() => {
+                write!(f, "the policy at {revision} lists no signer that made it")?;
+            }
+            Because::Key => write!(f, "the policy at {revision} lists no key that made it")?,
+            Because::Kind => write!(
+                f,
+                "the policy at {revision} lets the signer that made it claim no verdict"
+            )?,
+            Because::Check => write!(
+                f,
+                "the policy at {revision} lets the signer that made it claim no verdict of {check}"
+            )?,
+            Because::Requirement => write!(
+                f,
+                "the requirement in the policy at {revision} does not name the signer that made it"
+            )?,
+        }
+        let mut under: Option<&str> = None;
+        for PolicyLine { table, line } in &self.lines {
+            match under {
+                None => write!(f, ". To name it, write under {table}: {line}")?,
+                Some(before) if before == table => write!(f, ", {line}")?,
+                Some(_) => write!(f, "; and under {table}: {line}")?,
+            }
+            under = Some(table);
+        }
+        if under.is_some() {
+            write!(
+                f,
+                ". It counts for the landings after the one that writes it"
+            )?;
+        }
+        Ok(())
+    }
+}
+
+/// A requirement that a result was asked for, and the header of the table
+/// that the policy writes it in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Requirement<'a> {
+    pub claim: &'a RequiredClaim,
+    pub table: &'a str,
+}
+
+/// The table that holds the requirements of each version.
+pub const ACCEPTANCE_TABLE: &str = "[acceptance]";
+
+/// The header of the table that `policy` at `revision` writes `channel`'s
+/// requirements in: its installation's, where an installation's words make
+/// the channel, and its own otherwise.
+pub fn channel_table(policy: &dyn Policy, revision: &Revision, channel: &ChannelId) -> String {
+    let made = policy.installations(revision).is_ok_and(|declared| {
+        declared
+            .iter()
+            .any(|d| d.channel == *channel && d.name.as_str() == channel.name.as_str())
+    });
+    let tables = if made { "installations" } else { "channels" };
+    let name = key(channel.name.as_str());
+    match &channel.component {
+        Some(component) => format!("[{tables}.{}.{name}]", key(component.as_str())),
+        None => format!("[{tables}.{name}]"),
+    }
+}
+
+/// Why `result` does not count by `signers`, every signer that the policy
+/// at `revision` lists, and for `requirement` where there is one; none where
+/// it counts there, and where an entry could not be asked, since what made
+/// it is then unknown. An entry that could not be asked says nothing against
+/// one that made the result, so each is asked on its own.
+pub fn uncounted(
+    bound: &[Box<dyn Signer>],
+    (revision, signers): (&Revision, &[NamedSigner]),
+    requirement: Option<Requirement<'_>>,
+    result: Recorded<'_>,
+) -> Option<Uncounted> {
+    let Recorded {
+        signer,
+        check,
+        envelope,
+    } = result;
+    let mut unasked = false;
+    let mut makers: Vec<(&NamedSigner, bool)> = Vec::new();
+    for entry in signers {
+        let told = tell(
+            bound,
+            std::slice::from_ref(entry),
+            &envelope.digest(),
+            envelope,
+            Some(ClaimKind::Verdict),
+            Some(check.clone()),
+            None,
+        );
+        match told {
+            Ok(told) if told.made_by.is_some() => makers.push((entry, told.counts)),
+            Ok(_) => {}
+            Err(_) => unasked = true,
+        }
+    }
+    let named = |id: &SignerId| {
+        requirement.is_none_or(|asked| asked.claim.signers.iter().any(|named| named.id == *id))
+    };
+    // One key may be listed under two names: the entry nearest to counting
+    // it is the one whose lack is told.
+    let maker = makers
+        .iter()
+        .max_by_key(|(entry, counts)| (*counts, named(&entry.id)));
+    if maker.is_none() && unasked {
+        return None;
+    }
+    let under = |id: &SignerId, line: String| PolicyLine {
+        table: format!("[signers.{}]", key(id.as_str())),
+        line,
+    };
+    let (because, id, mut lines) = match maker {
+        Some((entry, true)) if named(&entry.id) => return None,
+        Some((entry, true)) => (Because::Requirement, &entry.id, Vec::new()),
+        Some((entry, false)) => {
+            let lines = reach(entry, check);
+            let because = if entry.kinds.contains(&ClaimKind::Verdict) {
+                Because::Check
+            } else {
+                Because::Kind
+            };
+            let lines = lines.into_iter().map(|line| under(&entry.id, line));
+            (because, &entry.id, lines.collect())
+        }
+        None => {
+            let listing = |signed_as| bound.iter().find_map(|s| s.listing_of(envelope, signed_as));
+            let Some(listing) = listing(SignedAs::Result) else {
+                let because = match listing(SignedAs::Claim) {
+                    Some(_) => Because::SigningName,
+                    None => Because::Key,
+                };
+                return Some(Uncounted {
+                    signer: signer.clone(),
+                    check: check.clone(),
+                    revision: revision.clone(),
+                    because,
+                    lines: Vec::new(),
+                });
+            };
+            let ssh = format!("ssh = {}", text(&listing));
+            let rest = match signers.iter().find(|entry| entry.id == *signer) {
+                Some(entry) => reach(entry, check),
+                None => vec![
+                    format!("kinds = {}", list([ClaimKind::Verdict.name()])),
+                    format!("checks = {}", list([check.as_str()])),
+                ],
+            };
+            let lines = std::iter::once(ssh).chain(rest);
+            (
+                Because::Key,
+                signer,
+                lines.map(|line| under(signer, line)).collect(),
+            )
+        }
+    };
+    if let Some(Requirement { claim, table }) = requirement.filter(|_| !named(id)) {
+        let ids = claim.signers.iter().map(|named| named.id.as_str());
+        lines.push(PolicyLine {
+            table: table.to_string(),
+            line: format!(
+                "{{ kind = {}, check = {}, signers = {} }}",
+                text(claim.kind.name()),
+                text(check.as_str()),
+                list(ids.chain([id.as_str()]))
+            ),
+        });
+    }
+    Some(Uncounted {
+        signer: signer.clone(),
+        check: check.clone(),
+        revision: revision.clone(),
+        because,
+        lines,
+    })
+}
+
+/// The lines of `entry` that would let it claim a verdict of `check`: its
+/// `kinds` and its `checks`, each only where it lacks one.
+fn reach(entry: &NamedSigner, check: &Check) -> Vec<String> {
+    let mut lines = Vec::new();
+    if !entry.kinds.contains(&ClaimKind::Verdict) {
+        let kinds = entry.kinds.iter().map(|kind| kind.name());
+        lines.push(format!(
+            "kinds = {}",
+            list(kinds.chain([ClaimKind::Verdict.name()]))
+        ));
+    }
+    if !entry.checks.contains(check) {
+        let checks = entry.checks.iter().map(Check::as_str);
+        lines.push(format!("checks = {}", list(checks.chain([check.as_str()]))));
+    }
+    lines
+}
+
+#[cfg(test)]
+mod tests;

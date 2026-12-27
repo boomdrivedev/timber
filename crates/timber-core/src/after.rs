@@ -650,7 +650,7 @@ fn on_requirements(
             },
         );
         let judging = gathered.read()?;
-        let (count, met) = judging.judge_own(&gathered.checking(), &required)?;
+        let (count, met) = judging.judge_own(&gathered.checking(), (channel, &required))?;
         match count.claims() {
             Ok(_) => {
                 let cause = Cause::Requirements(std::iter::once(promotion).chain(met).collect());

@@ -35,10 +35,12 @@ use crate::entries::{Names, SignerEntries};
 use crate::told::tell;
 
 /// How each check required stands at a revision, in the policy's order,
-/// and how the landing read the results.
+/// each pass of a missing one that did not count, in the landing's order,
+/// for a refusal to say why, and how the landing read the results.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Checks {
     pub standings: Vec<CheckStanding>,
+    pub uncounted: Vec<Verdict>,
     pub read: Read,
 }
 
@@ -77,6 +79,7 @@ pub fn judged(
     }
     let checks: Vec<Check> = claims.iter().map(|(_, check)| check.clone()).collect();
     let results = results(&checks)?;
+    let mut uncounted: Vec<Verdict> = Vec::new();
     let standings = claims
         .into_iter()
         .map(|(claim, check)| {
@@ -85,15 +88,22 @@ pub fn judged(
                 .iter()
                 .filter(|result| result.check == check)
                 .collect();
+            let (standing, passes) = standing(requiring, claim, &of_it)?;
+            for pass in passes {
+                if !uncounted.contains(pass) {
+                    uncounted.push(pass.clone());
+                }
+            }
             Ok(CheckStanding {
                 check,
                 signers: claim.signers.iter().map(|s| s.id.clone()).collect(),
-                standing: standing(requiring, claim, &of_it)?,
+                standing,
             })
         })
         .collect::<SeamResult<Vec<_>>>()?;
     Ok(Some(Checks {
         standings,
+        uncounted,
         read: results.read,
     }))
 }
@@ -119,17 +129,19 @@ struct Counts {
 /// What `results`, those of `wanted`'s check in the landing's order, come
 /// to: passed by one that a move counted, whatever else is recorded;
 /// failed by the first failure that counts; passed by the first pass that
-/// counts and whose signer has not expired; and missing otherwise.
-fn standing(
+/// counts and whose signer has not expired; and missing otherwise, with each
+/// pass that did not count.
+fn standing<'v>(
     requiring: &Requiring<'_>,
     wanted: &RequiredClaim,
-    results: &[&Verdict],
-) -> SeamResult<Standing> {
+    results: &[&'v Verdict],
+) -> SeamResult<(Standing, Vec<&'v Verdict>)> {
     let names = Names {
         signers: &wanted.signers,
         read_at: requiring.read_at,
     };
     let mut counts: Vec<Counts> = Vec::new();
+    let mut uncounted: Vec<&Verdict> = Vec::new();
     for result in results {
         let envelope = result.envelope.digest();
         let told = tell(
@@ -148,6 +160,8 @@ fn standing(
                 passed: result.outcome == Outcome::Pass,
                 expired: told.expired,
             });
+        } else if result.outcome == Outcome::Pass {
+            uncounted.push(result);
         }
     }
     // One record may hold a pass and a failure of the check, which a move
@@ -166,7 +180,7 @@ fn standing(
     let passed = counts
         .iter()
         .find(|result| result.passed && !result.expired);
-    Ok(match (kept, failed, passed) {
+    let standing = match (kept, failed, passed) {
         (Some(pass), _, _) | (None, None, Some(pass)) => Standing::Passed {
             by: pass.by.clone(),
             envelope: pass.envelope.clone(),
@@ -177,7 +191,11 @@ fn standing(
         (None, None, None) => Standing::Missing {
             expired: counts.first().map(|result| result.by.clone()),
         },
-    })
+    };
+    if !matches!(standing, Standing::Missing { .. }) {
+        uncounted.clear();
+    }
+    Ok((standing, uncounted))
 }
 
 impl Checks {

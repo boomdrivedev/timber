@@ -11,6 +11,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
+use crate::computer::{self, Computer};
 use crate::world;
 use crate::world::{build_of, required_check, version_of, World, E2E, FORGE, TOOLS};
 use proptest::prelude::*;
@@ -29,6 +30,7 @@ use timber_seams::{
     Report, Required, RequiredClaim, Revision, Satisfied, Seam, SeamError, SeamResult, Signature,
     Signer, SignerId, Store, UnknownKey, Version, Why,
 };
+use timber_verify::profiles::signer::host_key::RESULT_NAMESPACE;
 
 /// The identity the host signs promotions as, which the policy names
 /// for acceptance and promotion.
@@ -1348,7 +1350,7 @@ fn judged_at(
             at: timber_fakes::NOW,
             acted: false,
         },
-        required,
+        (&stable(), required),
     )?
     .1
     .counted(&stable())
@@ -2604,6 +2606,55 @@ fn a_move_wanting_checks_that_all_passed_names_each_result_in_the_policys_order(
         other => panic!("{other:?}"),
     }
     assert_eq!(appended(&world), 1);
+}
+
+// Requirement: A refusal names each pass of a missing check that did not
+// count
+
+/// The refusal of `stable`'s move to 0.2.0, the real host key half bound:
+/// the checks it names, and the words beside them.
+fn refused_wanting_tools(world: &World) -> (Vec<String>, Option<String>) {
+    stable_requires_checks(world, &[TOOLS]);
+    let seams = computer::seams(&world.fakes);
+    match promote(&seams, &world.history(), &ask(to("0.2.0"))) {
+        Err(SeamError::Refused(r)) => match r.why {
+            Why::ChecksWanting { checks, .. } => {
+                (checks.iter().map(ToString::to_string).collect(), r.said)
+            }
+            other => panic!("{other:?}"),
+        },
+        other => panic!("{other:?}"),
+    }
+}
+
+const TOOLS_MISSING: &str = "check cli:test-tools missing (counted from forge)";
+
+#[test]
+fn uncounted_pass_by_a_key_not_listed_is_named_with_its_lines() {
+    let Two { world, .. } = two();
+    let studio = Computer::new();
+    let pass = studio.pass(RESULT_NAMESPACE, &world.head, TOOLS, "aarch64-darwin");
+    world.fakes.landing.check(&world.head, pass);
+    let (checks, said) = refused_wanting_tools(&world);
+    assert_eq!(checks, [TOOLS_MISSING]);
+    let expected = format!(
+        "the result by studio does not count: the policy at {} lists no key that made it. \
+         To name it, write under [signers.studio]: ssh = \"{}\", kinds = [\"verdict\"], \
+         checks = [\"{TOOLS}\"]; and under [channels.lib.stable]: \
+         {{ kind = \"check\", check = \"{TOOLS}\", signers = [\"{FORGE}\", \"studio\"] }}. \
+         It counts for the landings after the one that writes it",
+        world.head,
+        studio.ssh()
+    );
+    assert_eq!(said, Some(expected));
+}
+
+#[test]
+fn uncounted_pass_of_none_leaves_the_words_as_they_were() {
+    let Two { world, .. } = two();
+    let (checks, said) = refused_wanting_tools(&world);
+    assert_eq!(checks, [TOOLS_MISSING]);
+    assert_eq!(said, None);
 }
 
 // Requirement: A claim counts alike in either form

@@ -320,6 +320,12 @@ impl Signer for Keyed {
     fn reads(&self, listing: &NamedSigner) -> bool {
         self.inner.reads(listing)
     }
+
+    /// The key that `under` gives the envelope, for a result alone.
+    fn listing_of(&self, attestation: &Envelope, signed_as: SignedAs) -> Option<String> {
+        let key = self.under.get(&attestation.digest()).cloned();
+        key.filter(|_| signed_as == SignedAs::Result)
+    }
 }
 
 /// `world`'s seams, its signer's signature of each envelope of `under`

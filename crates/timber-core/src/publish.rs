@@ -76,6 +76,7 @@ use timber_seams::{
 use crate::cache::{fill, find, Listed};
 use crate::carry::{self, Rooted};
 use crate::cause::{combine, last_version, Takers, Unsaid, Visibility};
+use crate::check;
 use crate::notes::{self, Rendered};
 use crate::stored;
 use crate::{
@@ -695,7 +696,8 @@ impl<'a> Run<'a> {
     /// judged in declared order by the verdicts of its task, the first that
     /// fails refusing the version; then the cache entries of the outputs'
     /// build identities alone are rendered, the first output whose entry
-    /// was not refusing the version
+    /// was not refusing the version, its words saying why each pass that
+    /// names files of that build does not count
     /// (publish-offers-only-what-the-verdicts-name-and-moves-nothing,
     /// absent-refused-and-unreadable-are-three-answers); then the build
     /// restores each output from its entry, any other answer of a restore
@@ -710,7 +712,7 @@ impl<'a> Run<'a> {
             builds.push(by_task(handed, verdicts)?);
         }
         let filled = self.filled(&builds)?;
-        if let Some(((handed, _, _), (build, _))) = outputs
+        if let Some(((handed, _, _), (build, naming))) = outputs
             .iter()
             .zip(&builds)
             .find(|(_, (build, _))| !filled.contains(build))
@@ -721,7 +723,7 @@ impl<'a> Run<'a> {
                     output: handed.output.clone(),
                     build: build.clone(),
                 },
-                None,
+                check::words_of(&self.listed.uncounted(self.seams, build, naming)),
             ));
         }
         let revision = self.landed.revision();

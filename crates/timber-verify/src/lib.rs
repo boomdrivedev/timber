@@ -53,3 +53,4 @@ pub mod told;
 pub mod trust;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
+pub mod written;
