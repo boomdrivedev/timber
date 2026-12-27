@@ -7,7 +7,7 @@
 
 use serde_json::{json, Value};
 use timber_core::{installations_in_ci, InstallationRun, Targets};
-use timber_fakes::{FakeTarget, CI_WORDS};
+use timber_fakes::{FakeTarget, Fault, TargetOp, Times, CI_WORDS};
 use timber_seams::{
     AgentRules, AppliedBy, ChannelId, ChannelName, ComponentName, CredentialName,
     DeclaredInstallation, InstallationId, InstallationName, IntegrationName, Seam, SeamError,
@@ -330,11 +330,40 @@ fn actions_what_a_run_gives_the_target_and_the_tools_is_apart() {
     assert_eq!(run.credentials, names("TRACKER"));
     assert_eq!(run.job_token, names("RUN_TOKEN"));
     assert_eq!(run.tools_token, names("RUN_TOKEN"));
-    assert_eq!(target.asked_settings(), [(json!({}), in_ci())]);
+    let calls = target.calls();
+    let settings: Vec<&Value> = calls
+        .iter()
+        .filter(|c| c.op == TargetOp::SettingsHanded)
+        .map(|c| &c.given)
+        .collect();
+    assert_eq!(settings, [&json!({ "written": {}, "runs": in_ci() })]);
 
     tools.knows_no("shown", "nothing defines shown");
     let not = given(&seams, vec![declared], &told).unwrap_err();
     assert!(not.to_string().contains("nothing defines shown"), "{not}");
+}
+
+// Requirement: The core hands a target the settings that the target gives
+
+#[test]
+fn actions_ask_the_settings_before_anything_else_and_tell_their_refusal() {
+    let world = cache_darwin();
+    let target = &world.fakes.targets[&TargetProfile::new(NIX_CACHE)];
+    let ops = || -> Vec<TargetOp> { target.calls().iter().map(|c| c.op).collect() };
+    asked(&world).unwrap();
+    let whole = [
+        TargetOp::SettingsHanded,
+        TargetOp::Credentials,
+        TargetOp::RunGivesCredentials,
+    ];
+    assert_eq!(ops(), whole);
+
+    let words = "the target gives no settings";
+    let fault = Fault::Refused(words.into());
+    target.fault(TargetOp::SettingsHanded, fault, Times::Once);
+    let told = SeamError::refused(&target.source(), Why::Said, Some(words.into()));
+    assert_eq!(asked(&world), Err(told));
+    assert_eq!(ops()[whole.len()..], [TargetOp::SettingsHanded]);
 }
 
 // Requirement: Two installations applied in CI of one name are refused

@@ -76,6 +76,8 @@ tokio-util.workspace = true
 # The check of each event against its version, which the generated events
 # call.
 weir-instance.workspace = true
+# The stand-ins of a refusal's words in the drive store.
+weir-words.workspace = true
 zeroize.workspace = true
 livestore.workspace = true
 livestore-schema.workspace = true

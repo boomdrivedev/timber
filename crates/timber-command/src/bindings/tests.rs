@@ -1137,8 +1137,8 @@ fn an_apply_and_an_init_are_given_githubs_words() {
     }
 }
 
-// Requirement: Init actions is bound to the landing, the policy and the
-// targets alone
+// Requirement: Init actions is bound to the landing, the policy, the
+// targets and the tools alone
 
 /// Init binds every target profile, each answering the credentials an
 /// installation names from its table alone, over no store, with no drive
@@ -1466,8 +1466,16 @@ fn a_file_with_no_drive_store_keeps_the_chain_in_the_drives_store_and_reaches_no
         .unwrap()
         .remote("origin", "https://unreachable.invalid/acme/app.git")
         .unwrap();
-    reads_the_drives_store(&host, &repo, &promote(&host, &repo));
-    reads_the_drives_store(&host, &repo, &host.bind(&repo, For::Status).unwrap());
+    // Each holds the store for its act alone, so a second command reads the
+    // chain while the first still stands.
+    let first = promote(&host, &repo);
+    reads_the_drives_store(&host, &repo, &first);
+    for command in [For::Publish, For::Follow, For::Promote, For::Qualify] {
+        let standing = host.bind(&repo, command).unwrap();
+        reads_the_drives_store(&host, &repo, &standing);
+        let second = host.bind(&repo, For::Status).unwrap();
+        reads_the_drives_store(&host, &repo, &second);
+    }
 }
 
 // Requirement: A host with no bindings file is bound to the given

@@ -26,6 +26,7 @@ pub enum TargetOp {
     Apply,
     Report,
     Credentials,
+    SettingsHanded,
     RunGivesCredentials,
     Outputs,
 }
@@ -49,7 +50,6 @@ pub struct TargetState {
     credentials: BTreeMap<InstallationName, BTreeSet<CredentialName>>,
     credential_in: Option<String>,
     fills: Vec<(AppliedBy, String, Value)>,
-    asked_settings: Vec<(Value, Option<AppliedBy>)>,
     notes: BTreeMap<InstallationName, String>,
     given_by: Vec<AppliedBy>,
     now: String,
@@ -80,7 +80,6 @@ impl FakeTarget {
                 credentials: BTreeMap::new(),
                 credential_in: None,
                 fills: Vec::new(),
-                asked_settings: Vec::new(),
                 notes: BTreeMap::new(),
                 given_by: Vec::new(),
                 now: "2026-01-01T00:00:00Z".into(),
@@ -135,13 +134,6 @@ impl FakeTarget {
     /// gives back as written.
     pub fn fills(&self, runs: AppliedBy, key: impl Into<String>, value: impl Into<Value>) {
         self.state().fills.push((runs, key.into(), value.into()));
-    }
-
-    /// Each table that the target was asked to give its settings of, as
-    /// written, with what runs its installation, in order. It is no call of
-    /// [`Fake::calls`], since the answer is the target's code's alone.
-    pub fn asked_settings(&self) -> Vec<(Value, Option<AppliedBy>)> {
-        self.state().asked_settings.clone()
     }
 
     /// Each report of `installation` holds the note `note` from now.
@@ -377,16 +369,18 @@ impl Target for FakeTarget {
     /// `written`, with each key that a test said the target fills in where
     /// `runs` runs the installation and the table names none.
     fn settings_handed(&self, written: &Value, runs: Option<&AppliedBy>) -> SeamResult<Value> {
-        let mut state = self.state();
-        state.asked_settings.push((written.clone(), runs.cloned()));
-        let mut settings = written.clone();
-        if let Some(table) = settings.as_object_mut() {
-            let filled = state.fills.iter().filter(|(by, ..)| Some(by) == runs);
-            for (_, key, value) in filled {
-                table.entry(key.clone()).or_insert_with(|| value.clone());
+        let given = json!({ "written": written, "runs": runs });
+        let what = "the settings that the target is handed";
+        self.ask(TargetOp::SettingsHanded, given, what, |s, _| {
+            let mut settings = written.clone();
+            if let Some(table) = settings.as_object_mut() {
+                let filled = s.fills.iter().filter(|(by, ..)| Some(by) == runs);
+                for (_, key, value) in filled {
+                    table.entry(key.clone()).or_insert_with(|| value.clone());
+                }
             }
-        }
-        Ok(settings)
+            Ok(settings)
+        })
     }
 
     /// Whether a test named `runs` among what gives the credentials.
@@ -607,10 +601,11 @@ mod tests {
         assert_eq!(handed(&json!({ "at": "a" }), Some(&builds)), filled);
         assert_eq!(handed(&named, Some(&builds)), named);
         assert_eq!(handed(&json!({}), None), json!({}));
-        let asked = target.asked_settings();
-        assert_eq!(asked.len(), 3);
-        assert_eq!(asked[1], (named, Some(builds)));
-        assert!(target.calls().is_empty());
+        let calls = target.calls();
+        assert_eq!(calls.len(), 3);
+        assert!(calls.iter().all(|c| c.op == TargetOp::SettingsHanded));
+        assert_eq!(calls[1].given, json!({ "written": named, "runs": builds }));
+        assert_eq!(calls[1].answer, Ok(named));
     }
 
     #[test]

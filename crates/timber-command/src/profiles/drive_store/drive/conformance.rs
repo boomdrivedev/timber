@@ -7,7 +7,9 @@
 //! clock (logic-is-tested-as-units-and-few-tests-run-the-binary).
 
 use std::cell::RefCell;
+use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -23,6 +25,7 @@ use timber_seams::{
     Version, Why,
 };
 use weir_attach::{CallLabels, HostKey, KeyError, KeyName, KeyStore};
+use weir_bounded::Halt;
 use weir_resident::health::{CloudSync, Heads, SyncFailure, SyncHealth};
 use weir_resident::store::DriveId;
 use weir_resident::sync::{Attached, AttachedTokens};
@@ -100,8 +103,12 @@ impl KeyStore for NoKeys {
         Err(KeyError::NoStore(NO_KEYS.into()))
     }
 
-    fn read(&self, _: &KeyName) -> Result<Option<HostKey>, KeyError> {
-        Err(KeyError::NoStore(NO_KEYS.into()))
+    fn read<'a>(
+        &'a self,
+        _: &'a KeyName,
+        _: &'a Halt,
+    ) -> Pin<Box<dyn Future<Output = Result<Option<HostKey>, KeyError>> + Send + 'a>> {
+        Box::pin(std::future::ready(Err(KeyError::NoStore(NO_KEYS.into()))))
     }
 }
 
@@ -273,7 +280,7 @@ impl DriveStoreRig for DriveRig {
                 break failure.words;
             }
             assert!(Instant::now() < until, "the store's sync never failed");
-            alone.block_on(tokio::time::sleep(Duration::from_millis(10)));
+            alone.block_on(async { tokio::time::sleep(Duration::from_millis(10)).await });
         };
         *self.alone.borrow_mut() = Some(alone);
         words
@@ -340,9 +347,9 @@ fn drive_store(state: &Path, repository: &RepositoryName, roots: &[RepositoryNam
 fn promoted_repositories(alone: &Alone) -> Vec<String> {
     alone
         .store()
-        .leader()
+        .tables()
         .unwrap()
-        .query("select repository from promotions order by seq")
+        .rows("select repository from promotions order by seq", &[])
         .unwrap()
         .into_iter()
         .map(|row| row["repository"].as_str().unwrap().to_string())
@@ -473,6 +480,9 @@ fn behind(connected: bool, waiting: usize, heads: Heads, last_error: Option<&str
         token_refusal: None,
         push_refusal: None,
         last_answer: None,
+        facts_refusal: None,
+        head_refusal: None,
+        proof: None,
     })
 }
 

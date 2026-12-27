@@ -1042,6 +1042,9 @@ mod tests {
             token_refusal: None,
             push_refusal: None,
             last_answer: None,
+            facts_refusal: None,
+            head_refusal: None,
+            proof: None,
         }
     }
 
