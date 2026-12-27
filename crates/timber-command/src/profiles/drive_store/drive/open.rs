@@ -158,14 +158,11 @@ const REPOSITORY_NAMES: &[(&str, &str)] = &[
     ("v3.Refused", "/words"),
 ];
 
-/// The fields that may hold a path of the computer in a store with no sync:
-/// a publish's store, which names a layout by its folder, and a refusal's
-/// source and words, which can name a checkout's.
-const PATHS: &[(&str, &str)] = &[
-    ("v1.Published", "/store"),
-    ("v3.Refused", "/source/profile"),
-    ("v3.Refused", "/words"),
-];
+/// The field that may hold a path of the computer in a store with no sync:
+/// a publish's store, which names a layout by its folder and is never
+/// cleaned, since every reader of the version opens the store it names. A
+/// refusal's source and words are recorded with no path.
+const PATHS: &[(&str, &str)] = &[("v1.Published", "/store")];
 
 /// What timber says of its events' fields at an opening that `syncs` or
 /// has no sync: [`REPOSITORY_NAMES`], and [`PATHS`] only with no sync, since

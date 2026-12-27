@@ -144,8 +144,9 @@ does not name. `open` gives `Opening.fields`:
     source's profile and the words too.
 - `paths`, only for a store opened with neither a `host.toml` nor a
   job's sync, since weir refuses an opening that names one and can sync:
-  `v1.Published /store`, which names a layout's folder, and `v3.Refused
-  /source/profile` and `/words`.
+  `v1.Published /store` alone, which names a layout's folder. It is never
+  cleaned: apply, promote, follow, verify, status and the versions page
+  read it back to open the store that holds the version.
 
 A synced drive's `Published` never names a layout. A job writes the
 registry that its trade names, and an attached host refuses a publish for
@@ -156,15 +157,14 @@ registry.
 
 A refusal's profile and words can name a checkout's folder.
 `LiveDriveStore::record` gives them to `weir_words::clean`, weir's own
-stand-ins, which always pass its check, where the store has a backend,
-where a command holds a synced drive's store alone, whose events go once a
-serving process runs, or where they hold a secret's form. The command prints the refusal as the
-core answered it.
+stand-ins, which always pass its check, in every store: a drive that is
+local today and joins a cloud later sends its whole history, so a path
+kept in for now goes out then. No reader opens anything by them. The
+command prints the refusal as the core answered it.
 
 - Not taken: leaving them as they are. weir would refuse the event, and
   the refusal would go unrecorded.
-- Not taken: stand-ins in every store. A store that never syncs keeps the
-  words verbatim, as it does.
+- Not taken: stand-ins only where the store syncs, for the reason above.
 
 ### 6. A read passes over what its version lacks
 
@@ -175,7 +175,12 @@ version that grew (`a-released-schema-version-only-grows`). The test
 `gate_outside_version_3_is_refused` holds version 1's refusal by
 `Event::write`.
 
-### 7. No test is new
+### 7. One test is new
+
+`a_version_in_a_layout_named_with_a_tilde_is_found_from_another_folder`
+publishes into a layout that the bindings file names with a `~`, and
+holds status and an apply, run in another clone, to finding the version.
+The existing tests hold the rest.
 
 `a_file_with_no_drive_store_keeps_the_chain_in_the_drives_store_and_reaches_no_remote`
 binds a command and reads the store. For each of the three commands, it
@@ -200,9 +205,10 @@ first look, and `the_revision_named_is_the_one_the_build_takes` lists
   process today.
 - [weir's newest main is one landing on] → A later move of the pin takes
   it with the sluice that names it.
-- [A store with no backend that an account later attaches holds paths] →
-  Its events were written before it could sync, as today. weir checks an
-  event at its commit alone.
+- [A store with no backend that an account later attaches holds the
+  folders of its layouts, and the paths of refusals recorded before this
+  change] → weir checks an event at its commit alone, so they go out with
+  its history. A reader needs a layout's folder to find its versions.
 - [`timber check` reads `.config/sluice.toml` by a newer sluice] → Its
   tests pass unchanged, and a refusal names the revision.
 

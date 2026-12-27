@@ -187,10 +187,10 @@ Two hosts that sync one drive can each append after one head between a
 pull and a push; every reader then refuses the chain as a fork, naming
 both, and never chooses between them.
 
-A refusal's words in a synced store hold `<path>` for a path of the
-computer, and `<secret>` for a secret. The command prints them whole, and
-a store that never syncs holds them as they were said, but where they hold
-a secret.
+A recorded refusal's source and words hold `<path>` for a path of the
+computer, and `<secret>` for a secret, in every store: a drive that is
+local today sends its whole history once it joins a cloud. The command
+prints them whole.
 
 ## The events
 

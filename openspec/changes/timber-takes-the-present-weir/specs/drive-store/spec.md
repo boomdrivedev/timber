@@ -25,24 +25,34 @@ So they SHALL hold no store while they build, sign or call the registry
 - **WHEN** `timber publish` runs in a job
 - **THEN** it holds its store alone from its first act to its end
 
-### Requirement: A refusal in a synced store holds no path of the computer
+### Requirement: A recorded refusal holds no path of the computer
 
-A `Refused` event of a store that never syncs SHALL hold the source and
-its words verbatim. In a store whose drive syncs, though a command holds
-it alone, each path of the computer and each secret in them SHALL be
-recorded as a stand-in, such as `<path>`, and so SHALL each in words that
-hold a secret in any store. The command SHALL print the words as they
-were said.
+In every store, a `Refused` event SHALL hold a stand-in, such as
+`<path>`, for each path of the computer and each secret in the refusing
+source and in the words that the core hands the drive store verbatim,
+since a drive that is local today sends its whole history once it joins a
+cloud. The command SHALL print the words as they were said.
 
 #### Scenario: A path in a synced store
 
 - **WHEN** an act on the synced drive `d1` is refused with words that name `/Users/chuck/app`
 - **THEN** the event of `timber_d1` holds the words with `<path>` in its place, and the command prints them whole
 
-#### Scenario: A path in a store that never syncs
+#### Scenario: A path in a store with no sync
 
 - **WHEN** the same act is refused on the drive `local`
-- **THEN** the event of `timber_local` holds the words verbatim
+- **THEN** the event of `timber_local` holds the words with `<path>` in its place, and the command prints them whole
+
+### Requirement: A publish's record names its layout's folder
+
+In a store with no sync, a `Published` event SHALL name a layout by its
+folder as it is, with no stand-in, since each reader of the version opens
+the store that the event names.
+
+#### Scenario: A layout named with a tilde
+
+- **WHEN** a version is published on the drive `local` with `layout = "~/.local/share/timber/layout"`, and `timber status` and `timber apply` then run in another clone of the repository
+- **THEN** status names the version in that layout, and the apply reads the version from it
 
 ### Requirement: A read of an event leaves out what its version lacks
 
@@ -96,7 +106,7 @@ SHALL write it. An answer absent or unreadable SHALL record none.
 #### Scenario: A publish refused
 
 - **WHEN** a publish is refused because an output no verdict names, with the landing's words
-- **THEN** the store holds one `v3.Refused` event of the act `publish` naming the revision, the source and its words verbatim
+- **THEN** the store holds one `v3.Refused` event of the act `publish` naming the revision, the source and its words
 
 #### Scenario: The policy's move refused
 

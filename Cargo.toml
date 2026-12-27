@@ -230,8 +230,8 @@ weir-git-tree = { git = "https://github.com/boomdrivedev/weir", rev = "f107dcc80
 # revision of weir's other crates.
 weir-tree = { git = "https://github.com/boomdrivedev/weir", rev = "f107dcc803e152a323a99ec2b5c2397ef47299c4" }
 # weir's stand-ins for a secret and for a path of the computer in a text,
-# which a refusal's words take before a store that syncs records them, at
-# the revision of weir's other crates.
+# which a refusal's words take before the drive store records them, at the
+# revision of weir's other crates.
 weir-words = { git = "https://github.com/boomdrivedev/weir", rev = "f107dcc803e152a323a99ec2b5c2397ef47299c4" }
 # The family's retry crate: exponential backoff with jitter, slept on
 # tokio, as weir-attach's calls to the cloud and every call that sluice

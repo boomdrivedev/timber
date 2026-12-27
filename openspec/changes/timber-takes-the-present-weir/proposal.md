@@ -34,17 +34,19 @@ LiveStore at the revision that weir names
 - **timber names its events' fields to weir.** weir now refuses an event
   that holds a secret or a path of the computer in a field that its tool
   does not name. timber names the fields that hold names and envelopes,
-  and, for a store that never syncs, those that may hold a path.
-- **A refusal recorded in a synced store has a stand-in for each path of
-  the computer in its words**, since weir takes no such path into a
-  store that syncs. The person still reads the whole words on the
-  terminal.
+  and, for a store with no sync, the one that may hold a path: a
+  publish's store, which names a layout's folder.
+- **A recorded refusal has a stand-in for each path of the computer in
+  its source and its words**, in every store, since a drive that is local
+  today sends its whole history once it joins a cloud. The person still
+  reads the whole words on the terminal.
 - **The serving process reads the host's key as a child of its own**,
   with a limit, as weir's key store now asks.
 
-What a person sees of each command stays as it is, and no test is new:
-the existing tests hold the behaviour, and those that weir's API or its
-checks reach change with them.
+What a person sees of each command stays as it is. One test is new: a
+version published into a layout named with a `~` is found from another
+folder. The existing tests hold the rest, and those that weir's API or
+its checks reach change with them.
 
 ## Capabilities
 
@@ -53,8 +55,8 @@ checks reach change with them.
 ### Modified Capabilities
 
 - `drive-store`: a publish, a follow and a promote hold the store for
-  each act alone; a refusal's words in a synced store hold no path of
-  the computer; and a read of an event leaves out what its version
+  each act alone; a recorded refusal's words hold no path of the
+  computer; and a read of an event leaves out what its version
   lacks.
 
 ## Impact

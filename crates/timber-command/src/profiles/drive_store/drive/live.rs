@@ -51,8 +51,7 @@ use timber_seams::{
 };
 use weir_resident::health::SyncHealth;
 use weir_resident::store::{DriveId, OpenStore};
-use weir_resident::sync::Backend;
-use weir_words::{Held, Known};
+use weir_words::Known;
 
 use super::events::{v1, v3, Event};
 use super::open::store_id;
@@ -290,13 +289,6 @@ impl<'a> LiveDriveStore<'a> {
     /// The drive store's source: the drive store's seam, timber's store for the drive.
     pub fn source(&self) -> Source {
         Source::new(Seam::DriveStore, format!("drive, {}", self.store.id()))
-    }
-
-    /// Whether the store's events go to its object: it has a backend, or a
-    /// command holds a synced drive's store alone, whose events go once a
-    /// serving process runs.
-    fn syncs(&self) -> bool {
-        self.reading.alone || !matches!(self.store.backend(), Backend::None)
     }
 
     fn unreadable(&self, what: impl Into<String>, said: impl Into<String>) -> SeamError {
@@ -625,9 +617,9 @@ impl<'a> LiveDriveStore<'a> {
                 index: refused.index.as_ref().map(ToString::to_string),
                 source: v3::Source {
                     seam: source_seam(refused.source.seam),
-                    profile: recorded_words(&refused.source.profile, self.syncs()),
+                    profile: recorded_words(&refused.source.profile),
                 },
-                words: recorded_words(&refused.words, self.syncs()),
+                words: recorded_words(&refused.words),
                 at: utc(refused.at),
             }),
         };
@@ -855,17 +847,12 @@ impl<'a> LiveDriveStore<'a> {
     }
 }
 
-/// A refusal's text as its event holds it: verbatim in a store that never
-/// `syncs`, and with weir's stand-in for each path of the computer and each
-/// secret in one that does, or where the text holds a secret by its form,
-/// since weir takes neither there
+/// A refusal's text as its event holds it in every store: with weir's
+/// stand-in for each path of the computer and each secret, since a drive
+/// that is local today sends its whole history once it joins a cloud
 /// (no-tool-repeats-a-secret-or-a-private-name).
-fn recorded_words(text: &str, syncs: bool) -> String {
-    if syncs || weir_words::holds(text, Held::Secret) {
-        weir_words::clean(text, &Known::default()).words
-    } else {
-        text.to_string()
-    }
+fn recorded_words(text: &str) -> String {
+    weir_words::clean(text, &Known::default()).words
 }
 
 /// Writes `at` as the moment of the last read from the source to `path`,
@@ -1442,8 +1429,8 @@ mod tests {
     }
 
     /// A refusal of the act `policy` is written as the event's act and
-    /// read back as it was recorded, a path in its words among it, which a
-    /// store that syncs holds as a stand-in.
+    /// read back as it was recorded, but for a path in its source and its
+    /// words, which a store with no sync too holds as a stand-in.
     #[test]
     fn a_refusal_of_the_act_policy_reads_back() {
         kit::run(Setup::default(), |kit| async move {
@@ -1460,7 +1447,7 @@ mod tests {
                 channel: None,
                 installation: None,
                 index: None,
-                source: Source::new(Seam::Policy, "bound"),
+                source: Source::new(Seam::Policy, "file /Users/alice/app/timber.toml"),
                 words: "alice's signed policy in /Users/alice/app counts for no channel".into(),
                 at: 1_793_000_000,
             };
@@ -1468,14 +1455,12 @@ mod tests {
                 .record(&Record::Refusal(refused.clone()))
                 .await
                 .unwrap();
-            assert_eq!(drive_store.refusals(), Ok(vec![refused.clone()]));
-            assert!(!drive_store.syncs());
-            let alone = Reading::new(kit.state(), &local(), true);
-            assert!(LiveDriveStore::new(&store, &keeping, &alone).syncs());
-            assert_eq!(
-                recorded_words(&refused.words, true),
-                "alice's signed policy in <path> counts for no channel"
-            );
+            let held = ActRefused {
+                source: Source::new(Seam::Policy, "file <path>"),
+                words: "alice's signed policy in <path> counts for no channel".into(),
+                ..refused
+            };
+            assert_eq!(drive_store.refusals(), Ok(vec![held]));
         });
     }
 
