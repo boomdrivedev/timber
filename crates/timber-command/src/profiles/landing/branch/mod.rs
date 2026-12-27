@@ -18,7 +18,9 @@
 //! (absent-refused-and-unreadable-are-three-answers). Newest answers
 //! each branch at its head, since its history holds every revision it
 //! landed; where the remote does not answer, each branch the copy holds,
-//! as last fetched. With no remote
+//! as last fetched. No landing here is a recent one that names a result, and
+//! a clone that is not whole is refused that question as sluice's landing
+//! refuses it ([`whole`]). With no remote
 //! bound, the repository's own branches are the landing, and a
 //! repository that cannot be read answers every operation unreadable
 //! with git's words.
@@ -28,12 +30,13 @@ use std::ffi::OsStr;
 use std::path::PathBuf;
 
 use timber_seams::{
-    Branch, Check, IsLanded, LandedResults, Landing, Newest, NewestLanding, Read, Revision, Seam,
-    SeamError, SeamResult, SignedResult, Source, Verdicts,
+    Branch, Check, IsLanded, LandedResults, Landing, Newest, NewestLanding, Read, RecentLanding,
+    Revision, Seam, SeamError, SeamResult, SignedResult, Source, Verdicts,
 };
 
 use super::copy::{Refs, HEADS};
 use super::remote::Remote;
+use super::whole;
 use crate::profiles::run::{Ran, Tool, GIT_REPOSITORY_ENV};
 
 /// Every branch of the remote, as its listing is asked for.
@@ -317,6 +320,13 @@ impl Landing for PlainBranch {
             landings: heads(listed),
             read: Read::Source,
         })
+    }
+
+    /// None, whatever lines a message carries, from a clone that holds every
+    /// branch and tag of its remote whole.
+    fn naming_since(&self, _: u64) -> SeamResult<Vec<RecentLanding>> {
+        whole::every_ref(&self.git, &self.repository, self.remote.as_deref())?;
+        Ok(Vec::new())
     }
 
     /// That no landing of the branch says anything of signed results,

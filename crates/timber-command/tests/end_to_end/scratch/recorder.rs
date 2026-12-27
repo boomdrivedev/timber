@@ -138,6 +138,7 @@ pub struct Recorder {
     remote: bool,
     keys: PathBuf,
     next: Cell<u64>,
+    dated: Cell<Option<u64>>,
 }
 
 impl Recorder {
@@ -151,7 +152,14 @@ impl Recorder {
             remote,
             keys: keys.to_path_buf(),
             next: Cell::new(1),
+            dated: Cell::new(None),
         }
+    }
+
+    /// Each landing commit from here on dated `at`, in seconds since the Unix
+    /// epoch, where a landing else has the date of every scratch commit.
+    pub fn date(&self, at: u64) {
+        self.dated.set(Some(at));
     }
 
     fn number(&self) -> u64 {
@@ -200,8 +208,14 @@ impl Recorder {
     /// [`Recorder::land`] on `branch`, cut from `main`'s head where the
     /// repository does not hold it yet, and `main` checked out after.
     pub fn land_on(&self, branch: &str, entries: usize, done: bool) -> Landed {
+        self.on(branch, || self.land(entries, done))
+    }
+
+    /// What `land` lands with `branch` checked out, cut from `main`'s head
+    /// where the repository does not hold it yet, and `main` checked out after.
+    pub fn on<T>(&self, branch: &str, land: impl FnOnce() -> T) -> T {
         if branch == MAIN {
-            return self.land(entries, done);
+            return land();
         }
         let held = self
             .repo
@@ -211,7 +225,7 @@ impl Recorder {
         } else {
             self.repo.git(&["checkout", "-q", branch]);
         }
-        let landed = self.land(entries, done);
+        let landed = land();
         self.repo.git(&["checkout", "-q", MAIN]);
         landed
     }
@@ -266,8 +280,7 @@ impl Recorder {
             let tree = self
                 .repo
                 .git(&["merge-tree", "--write-tree", &before, entry]);
-            before = self.repo.git(&[
-                "commit-tree",
+            before = self.commit_tree(&[
                 &tree,
                 "-p",
                 &before,
@@ -291,6 +304,18 @@ impl Recorder {
             commits,
             combination,
         }
+    }
+
+    /// `git commit-tree` of `args` at the landings' date.
+    fn commit_tree(&self, args: &[&str]) -> String {
+        let mut git = git_command();
+        if let Some(at) = self.dated.get() {
+            git.env("GIT_COMMITTER_DATE", format!("@{at} +0000"));
+        }
+        let git = git.arg("-C").arg(&self.repo.path).arg("commit-tree");
+        let out = git.args(args).output().unwrap();
+        assert!(out.status.success(), "git commit-tree {args:?}: {out:?}");
+        String::from_utf8(out.stdout).unwrap().trim().to_string()
     }
 
     /// A commit of one parent and no trailer that an owner pushes onto the

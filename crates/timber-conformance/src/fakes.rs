@@ -383,6 +383,27 @@ impl LandingRig for FakeLandingRig {
         Ok(at)
     }
 
+    fn landed_at(
+        &self,
+        branch: &Branch,
+        at: u64,
+        results: &[LandedResult],
+    ) -> Result<Revision, &'static str> {
+        if !self.records {
+            return Err("the landing names no signed result");
+        }
+        let landed = self.landed_on(branch, &[]);
+        let named = LandedResults::Named(results.to_vec());
+        self.fakes.landing.results(&landed, named);
+        self.fakes.landing.dated(&landed, at);
+        Ok(landed)
+    }
+
+    /// The fake keeps no history, so it is told that `landed` is reached.
+    fn lands(&self, _: &Branch, landed: &Revision) {
+        self.fakes.landing.reached(landed);
+    }
+
     /// A revision landed, scripted as saying nothing after the last one that
     /// the rig landed by named results, where there is one.
     fn landed_silent(&self) -> Revision {

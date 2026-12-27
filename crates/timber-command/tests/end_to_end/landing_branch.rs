@@ -134,6 +134,19 @@ impl LandingRig for BranchRig {
         Err(NAMES_NO_RESULT)
     }
 
+    fn landed_at(&self, _: &Branch, _: u64, _: &[LandedResult]) -> Result<Revision, &'static str> {
+        Err(NAMES_NO_RESULT)
+    }
+
+    /// `branch` merged into `main`.
+    fn lands(&self, branch: &Branch, _: &Revision) {
+        let repo = &self.scratch.repo;
+        repo.git(&["merge", "-q", "--no-ff", "--no-edit", branch.as_str()]);
+        if self.remote {
+            repo.push();
+        }
+    }
+
     fn signed_result(&self, _: &str, _: &[RanCheck]) -> Result<Vec<u8>, &'static str> {
         Err(NAMES_NO_RESULT)
     }
@@ -194,6 +207,7 @@ fn the_landing_group_over_a_branch() {
             ),
             ("the judging revision as the landing named it", NAMES_NONE),
             ("the signed results a landing names", NAMES_NO_RESULT),
+            ("the recent landings that name results", NAMES_NO_RESULT),
             (
                 "a landing that says nothing after one that names its results",
                 NAMES_NO_RESULT
@@ -230,6 +244,7 @@ fn the_landing_group_over_a_branch_on_a_remote() {
             ),
             ("the judging revision as the landing named it", NAMES_NONE),
             ("the signed results a landing names", NAMES_NO_RESULT),
+            ("the recent landings that name results", NAMES_NO_RESULT),
             (
                 "a landing that says nothing after one that names its results",
                 NAMES_NO_RESULT
@@ -431,6 +446,44 @@ fn a_commit_that_carries_sluices_line_names_no_result() {
         landing.again(&main_branch(), &landed, &Check::new("app:build")),
         Err(SeamError::Absent(_))
     ));
+}
+
+/// A merge that carries sluice's lines is no recent landing on a plain
+/// branch, and a clone with a depth of one is refused, a remote bound or not.
+#[test]
+fn a_plain_branch_has_no_recent_landing_and_refuses_a_shallow_clone() {
+    let scratch = Scratch::new();
+    let repo = &scratch.repo;
+    let before = repo.head();
+    let entry = repo.commit("feat: an entry");
+    let tree = repo.git(&["rev-parse", "HEAD^{tree}"]);
+    let line = format!(
+        "Sluice-Signed-Result: app:build@linux-x64 sha256:{}",
+        "a1".repeat(32)
+    );
+    let message = format!("feat: landed\n\nSluice-Submission: 12\n{line}");
+    let args = ["commit-tree", &tree, "-p", &before, "-p", &entry];
+    let merge = repo.git(&[&args[..], &["-m", &message]].concat());
+    repo.git(&["reset", "-q", "--hard", &merge]);
+    repo.push();
+    let shallow = scratch.clone_with("shallow", &["--depth=1"]);
+    for remote in [None, Some("origin".to_string())] {
+        let whole = PlainBranch::new(&repo.path, remote.clone());
+        assert_eq!(whole.naming_since(0), Ok(vec![]));
+        match PlainBranch::new(&shallow.path, remote).naming_since(0) {
+            Err(SeamError::Refused(r)) => {
+                let said = r.said.unwrap();
+                assert!(said.contains("the clone is shallow"), "{said}");
+            }
+            answer => panic!("a shallow clone answered {answer:?}"),
+        }
+    }
+    fs::remove_dir_all(&scratch.remote).unwrap();
+    let silent = PlainBranch::new(&repo.path, Some("origin".into())).naming_since(0);
+    assert!(
+        matches!(silent, Err(SeamError::Unreadable(_))),
+        "{silent:?}"
+    );
 }
 
 /// On a plain branch a commit's author writes its message, so sluice's

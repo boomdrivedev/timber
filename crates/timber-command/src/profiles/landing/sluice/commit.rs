@@ -7,7 +7,9 @@
 //! trailers and git reads them, by its own trailer rules; nothing here
 //! runs git.
 
-use timber_seams::{Check, Digest, LandedResult, Revision};
+use std::cmp::Reverse;
+
+use timber_seams::{Check, Digest, LandedResult, RecentLanding, Revision};
 
 use super::files::is_sha256;
 
@@ -50,16 +52,18 @@ pub(super) const MAY_BE_LANDINGS: [&str; 5] = [
 ];
 
 /// [`format`] for each commit of a line, each started by a record
-/// separator and its id.
+/// separator, its id and its committer date.
 pub(super) fn line_format() -> String {
-    format().replacen("--format=", "--format=%x1e%H%x00", 1)
+    format().replacen("--format=", "--format=%x1e%H%x00%ct%x00", 1)
 }
 
-/// A commit of a branch's first-parent line, by its parents and the
-/// values its message gives each of the three trailers.
+/// A commit by its parents and the values its message gives each of the
+/// three trailers, and its committer date in seconds since the Unix epoch,
+/// none where it was read alone or git gives no such date.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Commit {
     pub id: String,
+    pub at: Option<u64>,
     pub parents: Vec<String>,
     pub submissions: Vec<String>,
     pub judged_at: Vec<String>,
@@ -106,6 +110,7 @@ impl Commit {
         let mut values = || -> Vec<String> { next().lines().map(|v| v.trim().into()).collect() };
         Commit {
             id: id.into(),
+            at: None,
             parents,
             submissions: values(),
             judged_at: values(),
@@ -118,8 +123,14 @@ impl Commit {
     pub fn line(printed: &str) -> Vec<Commit> {
         printed
             .split('\x1e')
-            .filter_map(|commit| commit.split_once('\0'))
-            .map(|(id, rest)| Commit::of(id, rest))
+            .filter_map(|commit| {
+                let (id, rest) = commit.split_once('\0')?;
+                let (at, rest) = rest.split_once('\0')?;
+                Some(Commit {
+                    at: at.parse().ok(),
+                    ..Commit::of(id, rest)
+                })
+            })
             .collect()
     }
 
@@ -236,6 +247,39 @@ pub(super) fn newest_with_results(line: &[Commit]) -> Option<Revision> {
         .map(|commit| Revision::new(&commit.id))
 }
 
+/// The landings among `commits`, in whatever order, that are dated after
+/// `since` and name signed results, the newest first; one that says `none`
+/// or nothing is left out. Or the commit whose lines, or whose date, cannot
+/// be read, with why: a landing dated at or before `since` is not asked for
+/// its lines.
+pub(super) fn recent(
+    commits: &[Commit],
+    since: u64,
+) -> Result<Vec<RecentLanding>, (String, String)> {
+    let mut recent = Vec::new();
+    for commit in commits {
+        if commit.at.is_some_and(|at| at <= since) {
+            continue;
+        }
+        let Some(results) = commit.results() else {
+            continue;
+        };
+        let results = results.map_err(|why| (commit.id.clone(), why))?;
+        let Some(at) = commit.at else {
+            return Err((commit.id.clone(), "git gives it no commit date".into()));
+        };
+        if !results.is_empty() {
+            recent.push(RecentLanding {
+                revision: Revision::new(&commit.id),
+                at,
+                results,
+            });
+        }
+    }
+    recent.sort_by_key(|landing| Reverse(landing.at));
+    Ok(recent)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -246,6 +290,7 @@ mod tests {
     fn landing() -> Commit {
         Commit {
             id: "1a2d".into(),
+            at: None,
             parents: vec![BASE.into(), "e47a".into()],
             submissions: vec!["12".into()],
             judged_at: vec![],
@@ -347,6 +392,81 @@ mod tests {
         assert_eq!(newest_with_results(&[with("c3", &[]), owners]), None);
     }
 
+    /// The landing commit `id` of the moment `at` with `lines`.
+    fn dated(id: &str, at: u64, lines: &[&str]) -> Commit {
+        Commit {
+            at: Some(at),
+            ..with(id, lines)
+        }
+    }
+
+    /// A line that names one result.
+    fn a_line() -> String {
+        format!("cli:build@linux-x64 sha256:{}", "a1".repeat(32))
+    }
+
+    /// The revision and the date of each landing that `recent` picks.
+    fn picked(commits: &[Commit], since: u64) -> Vec<(String, u64)> {
+        let recent = recent(commits, since).unwrap().into_iter();
+        recent.map(|r| (r.revision.to_string(), r.at)).collect()
+    }
+
+    #[test]
+    fn a_landing_after_the_moment_is_recent_and_one_at_it_is_not() {
+        let line = a_line();
+        let commits = [dated("a1", 100, &[&line]), dated("b2", 101, &[&line])];
+        assert_eq!(
+            recent(&commits, 100),
+            Ok(vec![RecentLanding {
+                revision: Revision::new("b2"),
+                at: 101,
+                results: vec![named("cli:build", "linux-x64", &"a1".repeat(32))],
+            }])
+        );
+    }
+
+    #[test]
+    fn a_landing_that_names_no_result_is_not_recent() {
+        let line = a_line();
+        let owners = Commit {
+            parents: vec![BASE.into()],
+            ..dated("0b1", 103, &[&line])
+        };
+        let commits = [dated("c3", 101, &["none"]), dated("d4", 102, &[]), owners];
+        assert_eq!(picked(&commits, 100), []);
+    }
+
+    #[test]
+    fn a_newer_landing_below_an_older_commit_is_recent_and_newest_first() {
+        let line = a_line();
+        let commits = [
+            dated("c3", 101, &[&line]),
+            dated("b2", 50, &[&line]),
+            dated("a1", 102, &[&line]),
+        ];
+        assert_eq!(
+            picked(&commits, 100),
+            [("a1".to_string(), 102), ("c3".to_string(), 101)]
+        );
+    }
+
+    #[test]
+    fn a_line_in_another_form_is_unreadable_after_the_moment_alone() {
+        let line = a_line();
+        let commits = [dated("b2", 101, &[&line]), dated("a1", 100, &["another"])];
+        assert_eq!(picked(&commits, 100), [("b2".to_string(), 101)]);
+        let (id, why) = recent(&commits, 99).unwrap_err();
+        assert_eq!(id, "a1");
+        assert!(why.contains("\"another\""), "{why}");
+    }
+
+    #[test]
+    fn a_landing_with_no_date_is_unreadable_naming_it() {
+        let (id, why) = recent(&[with("a1", &[&a_line()])], 0).unwrap_err();
+        assert_eq!(id, "a1");
+        assert!(why.contains("no commit date"), "{why}");
+    }
+
     /// The words `named` makes unreadable, each naming the commit, the
     /// trailer and `says`.
     fn unreadable(named: &[Named], says: &[&str]) {
@@ -423,9 +543,12 @@ mod tests {
 
     #[test]
     fn a_lines_commits_are_read_newest_first() {
-        let line = Commit::line("\x1ec2\x00b1 e2\x00\n\x00\n\n\x1eb1\x00a0 e1\x0012\n\x00ba5e\n\n");
-        let commit = |id: &str, parents: [&str; 2], submission: &str, judged_at: &str| Commit {
+        let line = Commit::line(
+            "\x1ec2\x00102\x00b1 e2\x00\n\x00\n\n\x1eb1\x00101\x00a0 e1\x0012\n\x00ba5e\n\n",
+        );
+        let commit = |id: &str, at, parents: [&str; 2], submission: &str, judged_at: &str| Commit {
             id: id.into(),
+            at: Some(at),
             parents: parents.map(str::to_string).to_vec(),
             submissions: vec![submission.into()],
             judged_at: vec![judged_at.into()],
@@ -434,8 +557,8 @@ mod tests {
         assert_eq!(
             line,
             [
-                commit("c2", ["b1", "e2"], "", ""),
-                commit("b1", ["a0", "e1"], "12", "ba5e"),
+                commit("c2", 102, ["b1", "e2"], "", ""),
+                commit("b1", 101, ["a0", "e1"], "12", "ba5e"),
             ]
         );
         // The merge that names no submission is passed over.

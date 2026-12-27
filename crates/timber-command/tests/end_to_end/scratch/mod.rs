@@ -332,6 +332,20 @@ impl Scratch {
         }
     }
 
+    /// A clone of the remote at `name`, made with `args`, as a job makes one:
+    /// by a URL, since git takes every object of a remote named by its path.
+    pub fn clone_with(&self, name: &str, args: &[&str]) -> Repo {
+        git(&self.remote, &["config", "uploadpack.allowFilter", "true"]);
+        let address = format!("file://{}", self.remote.display());
+        let mut all = vec!["clone", "-q"];
+        all.extend(args);
+        all.extend([address.as_str(), name]);
+        git(&self.path(), &all);
+        Repo {
+            path: self.path().join(name),
+        }
+    }
+
     /// A directory `name` in the scratch directory holding a link to each
     /// of `programs` as the shell finds it on `PATH`, to stand as the
     /// `PATH` of a run of the binary that finds no other program, moon

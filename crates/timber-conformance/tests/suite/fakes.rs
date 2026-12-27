@@ -88,6 +88,11 @@ fn a_fake_landing_recording_no_verdicts_keeps_the_landings_contract() {
                 "the landing names no signed result"
             ),
             (
+                "the recent landings that name results",
+                [59, 77].as_slice(),
+                "the landing names no signed result"
+            ),
+            (
                 "a landing that says nothing after one that names its results",
                 [77, 78].as_slice(),
                 "the landing names no signed result"

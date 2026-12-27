@@ -83,6 +83,16 @@ pub struct LandedResult {
     pub digest: Digest,
 }
 
+/// A landing commit that names signed results: its revision, the commit's
+/// date in seconds since the Unix epoch, and the results in its order, one at
+/// least.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecentLanding {
+    pub revision: Revision,
+    pub at: u64,
+    pub results: Vec<LandedResult>,
+}
+
 /// What a landing says of the signed results that let it land.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -147,6 +157,20 @@ pub trait Landing {
     /// the repository no longer holds, is not answered (77, 61,
     /// prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     fn newest(&self) -> SeamResult<Newest>;
+
+    /// Each landing commit dated after `since`, in seconds since the Unix
+    /// epoch, that a branch or a tag of the repository's remote reaches, or of
+    /// the repository itself where no remote is bound, and that names signed
+    /// results: once each and the newest first, empty where there is none
+    /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
+    ///
+    /// What a clone does not hold, a landing can still name. So this question
+    /// alone is refused, saying what the clone lacks, in a shallow clone, in a
+    /// partial one, and in one that lacks a branch of its remote. It answers
+    /// nothing as last fetched: where the remote does not answer, it is
+    /// unreadable in the remote's words
+    /// (absent-refused-and-unreadable-are-three-answers).
+    fn naming_since(&self, since: u64) -> SeamResult<Vec<RecentLanding>>;
 
     /// What the landing of `revision` says of its signed results, read from
     /// the branch's commits alone, so it says no way it was read; absent

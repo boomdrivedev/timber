@@ -220,9 +220,9 @@ use timber_core::{History, RepositoryName};
 use timber_seams::{
     Adapters, Branch, BuildId, Chain, ChannelId, Check, CredentialName, Digest, DriveStore,
     Ecosystem, EcosystemName, Envelope, Given, Held, Installation, IsLanded, LandedResults,
-    Landing, Manifest, Name, NamedSigner, Newest, Pushed, Put, Revision, RootLeft, Roots, Seam,
-    SeamError, SeamResult, Seams, SignedResult, SignerId, Source, Store, Stores, Target,
-    TargetProfile, Upstream, Verdicts, Version, Why,
+    Landing, Manifest, Name, NamedSigner, Newest, Pushed, Put, RecentLanding, Revision, RootLeft,
+    Roots, Seam, SeamError, SeamResult, Seams, SignedResult, SignerId, Source, Store, Stores,
+    Target, TargetProfile, Upstream, Verdicts, Version, Why,
 };
 
 use crate::credentials::job;
@@ -889,6 +889,10 @@ impl Landing for NoLanding {
         Err(NoLanding::absent())
     }
     fn newest(&self) -> SeamResult<Newest> {
+        Err(NoLanding::absent())
+    }
+
+    fn naming_since(&self, _: u64) -> SeamResult<Vec<RecentLanding>> {
         Err(NoLanding::absent())
     }
 

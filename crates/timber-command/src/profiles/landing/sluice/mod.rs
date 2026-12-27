@@ -28,7 +28,10 @@
 //! The signed results that a landing names are in its landing commit, so
 //! they are read from the repository's commits alone: no remote and no ref
 //! of sluice's is asked for them, and the result's bytes are the store's to
-//! give ([`records::result`] reads them).
+//! give ([`records::result`] reads them). The recent landings that name
+//! results are read from every branch and tag, by every parent, since a landed
+//! bolt's own landings are on the second; so they are answered from a whole
+//! clone alone, as [`whole`] says.
 
 mod commit;
 mod dsse;
@@ -94,12 +97,13 @@ use std::ffi::OsStr;
 use std::path::PathBuf;
 
 use timber_seams::{
-    Branch, Check, Envelope, IsLanded, LandedResults, Landing, Newest, Read, Revision, Seam,
-    SeamError, SeamResult, SignedResult, Source, Verdict, Verdicts,
+    Branch, Check, Envelope, IsLanded, LandedResults, Landing, Newest, Read, RecentLanding,
+    Revision, Seam, SeamError, SeamResult, SignedResult, Source, Verdict, Verdicts,
 };
 
 use super::copy::{Refs, HEADS};
 use super::remote::Remote;
+use super::whole;
 use crate::profiles::run::{Ran, Tool, GIT_REPOSITORY_ENV};
 use commit::{Commit, Named};
 
@@ -373,6 +377,39 @@ impl Landing for Sluice {
     /// remote does not answer, each as last answered from it.
     fn newest(&self) -> SeamResult<Newest> {
         self.each_newest()
+    }
+
+    /// The landing commits dated after `since` that name results, among the
+    /// commits that any branch or tag of the remote reaches, or of the
+    /// repository where none is bound, by every parent. git's own `--since` is
+    /// not asked for: it stops at the first older commit. git passes over a
+    /// tag that names no commit.
+    fn naming_since(&self, since: u64) -> SeamResult<Vec<RecentLanding>> {
+        let refs = whole::every_ref(&self.git, &self.repository, self.remote.as_deref())?;
+        // git reads the history of `HEAD` where it is given nothing.
+        if refs.is_empty() {
+            return Ok(Vec::new());
+        }
+        let format = commit::line_format();
+        let mut args = vec![OsStr::new("-C"), self.repository.as_os_str()];
+        args.extend(["log", "--no-show-signature"].map(OsStr::new));
+        args.extend(commit::MAY_BE_LANDINGS.map(OsStr::new));
+        args.extend([format.as_str(), "--stdin"].map(OsStr::new));
+        let objects: String = refs.values().map(|object| format!("{object}\n")).collect();
+        let ran = self
+            .git
+            .fed(None, &args, GIT_REPOSITORY_ENV, &[], objects.as_bytes())?;
+        if ran.code != Some(0) {
+            return Err(self.git.failed(&args, &ran));
+        }
+        let commits = Commit::line(&String::from_utf8_lossy(&ran.stdout));
+        commit::recent(&commits, since).map_err(|(id, why)| {
+            SeamError::unreadable(
+                self.source(),
+                format!("{} of {id}", commit::SIGNED_RESULT),
+                Some(why),
+            )
+        })
     }
 
     /// The results that the `Sluice-Signed-Result` lines of the revision's
