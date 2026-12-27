@@ -134,9 +134,8 @@ does not name. `open` gives `Opening.fields`:
   and only a path under a home, a temporary folder or a volume is one.
   - the envelopes, `v1.Published /link/envelope`, `v1.Promoted
     /envelope`, `v1.Reported /envelope` and `v3.PolicySigned /envelope`.
-    An envelope is JSON on one line. Named as an identifier, one
-    signature in 64, whose base64 begins with `/` behind a quote, would
-    be refused as a path.
+    An envelope is the base64 of its JSON, a mixed run that a field
+    not named would be refused for.
   - each field that holds a repository's own name: branch, tag,
     component, channel, installation, version, the last tag of the
     notes, the store, and in `v3.Declared` `after`, `boundTo`, `address`,
@@ -157,8 +156,9 @@ registry.
 
 A refusal's profile and words can name a checkout's folder.
 `LiveDriveStore::record` gives them to `weir_words::clean`, weir's own
-stand-ins, which always pass its check, where the store has a backend or
-where they hold a secret's form. The command prints the refusal as the
+stand-ins, which always pass its check, where the store has a backend,
+where a command holds a synced drive's store alone, whose events go once a
+serving process runs, or where they hold a secret's form. The command prints the refusal as the
 core answered it.
 
 - Not taken: leaving them as they are. weir would refuse the event, and

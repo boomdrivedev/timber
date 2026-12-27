@@ -51,6 +51,8 @@ use timber_seams::{
 };
 use weir_resident::health::SyncHealth;
 use weir_resident::store::{DriveId, OpenStore};
+use weir_resident::sync::Backend;
+use weir_words::{Held, Known};
 
 use super::events::{v1, v3, Event};
 use super::open::store_id;
@@ -290,18 +292,25 @@ impl<'a> LiveDriveStore<'a> {
         Source::new(Seam::DriveStore, format!("drive, {}", self.store.id()))
     }
 
+    /// Whether the store's events go to its object: it has a backend, or a
+    /// command holds a synced drive's store alone, whose events go once a
+    /// serving process runs.
+    fn syncs(&self) -> bool {
+        self.reading.alone || !matches!(self.store.backend(), Backend::None)
+    }
+
     fn unreadable(&self, what: impl Into<String>, said: impl Into<String>) -> SeamError {
         SeamError::unreadable(&self.source(), what, Some(said.into()))
     }
 
     /// The rows the store's tables answer `sql` with, in order.
     fn rows(&self, sql: &str, what: &str) -> SeamResult<Vec<Map<String, Value>>> {
-        let leader = self.store.leader().ok_or_else(|| {
+        let tables = self.store.tables().ok_or_else(|| {
             self.unreadable(what, format!("the store {} is shut", self.store.id()))
         })?;
-        leader
-            .query(sql)
-            .map_err(|error| self.unreadable(what, error.to_string()))
+        tables
+            .rows(sql, &[])
+            .map_err(|error| self.unreadable(what, error))
     }
 
     /// The rows of `table` that `filter` keeps, of each root oldest first,
@@ -616,9 +625,9 @@ impl<'a> LiveDriveStore<'a> {
                 index: refused.index.as_ref().map(ToString::to_string),
                 source: v3::Source {
                     seam: source_seam(refused.source.seam),
-                    profile: refused.source.profile.clone(),
+                    profile: recorded_words(&refused.source.profile, self.syncs()),
                 },
-                words: refused.words.clone(),
+                words: recorded_words(&refused.words, self.syncs()),
                 at: utc(refused.at),
             }),
         };
@@ -843,6 +852,19 @@ impl<'a> LiveDriveStore<'a> {
     /// The store's sync, read with no call to a remote.
     pub fn sync(&self) -> SeamResult<StoreSync> {
         Ok(sync_of(&self.store.health()))
+    }
+}
+
+/// A refusal's text as its event holds it: verbatim in a store that never
+/// `syncs`, and with weir's stand-in for each path of the computer and each
+/// secret in one that does, or where the text holds a secret by its form,
+/// since weir takes neither there
+/// (no-tool-repeats-a-secret-or-a-private-name).
+fn recorded_words(text: &str, syncs: bool) -> String {
+    if syncs || weir_words::holds(text, Held::Secret) {
+        weir_words::clean(text, &Known::default()).words
+    } else {
+        text.to_string()
     }
 }
 
@@ -1354,9 +1376,9 @@ mod tests {
 
     fn rows(store: &OpenStore) -> Vec<Map<String, Value>> {
         store
-            .leader()
+            .tables()
             .expect("the store is open")
-            .query("select * from policies order by seq")
+            .rows("select * from policies order by seq", &[])
             .unwrap()
     }
 
@@ -1405,9 +1427,9 @@ mod tests {
             assert_eq!(held.read, Read::Source);
             assert!(matches!(site.signed_policies(), Err(SeamError::Absent(_))));
             let written = store
-                .leader()
+                .tables()
                 .expect("the store is open")
-                .query("select * from signed_policies order by seq")
+                .rows("select * from signed_policies order by seq", &[])
                 .unwrap();
             assert_eq!(written.len(), 2, "{written:?}");
             assert_eq!(written[0]["repository"], "acme/app");
@@ -1420,7 +1442,8 @@ mod tests {
     }
 
     /// A refusal of the act `policy` is written as the event's act and
-    /// read back as it was recorded.
+    /// read back as it was recorded, a path in its words among it, which a
+    /// store that syncs holds as a stand-in.
     #[test]
     fn a_refusal_of_the_act_policy_reads_back() {
         kit::run(Setup::default(), |kit| async move {
@@ -1438,14 +1461,21 @@ mod tests {
                 installation: None,
                 index: None,
                 source: Source::new(Seam::Policy, "bound"),
-                words: "alice's signed policy counts for no channel".into(),
+                words: "alice's signed policy in /Users/alice/app counts for no channel".into(),
                 at: 1_793_000_000,
             };
             drive_store
                 .record(&Record::Refusal(refused.clone()))
                 .await
                 .unwrap();
-            assert_eq!(drive_store.refusals(), Ok(vec![refused]));
+            assert_eq!(drive_store.refusals(), Ok(vec![refused.clone()]));
+            assert!(!drive_store.syncs());
+            let alone = Reading::new(kit.state(), &local(), true);
+            assert!(LiveDriveStore::new(&store, &keeping, &alone).syncs());
+            assert_eq!(
+                recorded_words(&refused.words, true),
+                "alice's signed policy in <path> counts for no channel"
+            );
         });
     }
 
@@ -1606,9 +1636,9 @@ mod tests {
             assert_eq!(drive_store.channels(), Ok(vec![beta]));
 
             let written = store
-                .leader()
+                .tables()
                 .expect("the store is open")
-                .query("select * from promotions order by seq")
+                .rows("select * from promotions order by seq", &[])
                 .unwrap();
             assert_eq!(written.len(), made.len(), "{written:?}");
             for (n, (row, envelope)) in written.iter().zip(&made).enumerate() {
@@ -1678,9 +1708,9 @@ mod tests {
                 .await
                 .unwrap();
             let written = store
-                .leader()
+                .tables()
                 .expect("the store is open")
-                .query("select * from refusals order by seq")
+                .rows("select * from refusals order by seq", &[])
                 .unwrap();
             assert_eq!(written.len(), 1, "{written:?}");
             let source: Value = match &written[0]["source"] {
@@ -1974,7 +2004,7 @@ mod tests {
             })
             .collect();
             let event = declared(v3::Repository("acme/app".into()), &made).unwrap();
-            Event::read("v3.Declared", serde_json::to_value(&event).unwrap())
+            Event::write("v3.Declared", serde_json::to_value(&event).unwrap())
                 .expect("version 3 refused a claim kind");
             recorded(&kit, &store, std::slice::from_ref(&made)).await;
             assert_eq!(held(&kit, &store), Ok(vec![made]));

@@ -27,18 +27,19 @@ So they SHALL hold no store while they build, sign or call the registry
 
 ### Requirement: A refusal in a synced store holds no path of the computer
 
-A `Refused` event of a store with no backend SHALL hold the source and
-its words verbatim. In a store that syncs, each path of the computer and
-each secret in them SHALL be recorded as a stand-in, such as `<path>`,
-and so SHALL each in words that hold a secret in any store. The
-command SHALL print the words as they were said.
+A `Refused` event of a store that never syncs SHALL hold the source and
+its words verbatim. In a store whose drive syncs, though a command holds
+it alone, each path of the computer and each secret in them SHALL be
+recorded as a stand-in, such as `<path>`, and so SHALL each in words that
+hold a secret in any store. The command SHALL print the words as they
+were said.
 
 #### Scenario: A path in a synced store
 
 - **WHEN** an act on the synced drive `d1` is refused with words that name `/Users/chuck/app`
 - **THEN** the event of `timber_d1` holds the words with `<path>` in its place, and the command prints them whole
 
-#### Scenario: A path in a store with no backend
+#### Scenario: A path in a store that never syncs
 
 - **WHEN** the same act is refused on the drive `local`
 - **THEN** the event of `timber_local` holds the words verbatim

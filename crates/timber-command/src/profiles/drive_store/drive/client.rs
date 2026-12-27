@@ -175,7 +175,7 @@ impl Client {
         start: Starter,
     ) -> Client {
         let synced = job.is_none()
-            && accounts.is_some_and(|folder| Accounts::at(folder).naming(drive).is_some());
+            && accounts.is_some_and(|folder| Accounts::at(folder, state).naming(drive).is_some());
         Client {
             state: state.to_path_buf(),
             drive: drive.clone(),
@@ -582,7 +582,9 @@ impl DriveStore for Client {
 
 #[cfg(test)]
 mod tests {
+    use std::future::Future;
     use std::os::unix::net::UnixListener;
+    use std::pin::Pin;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Mutex;
 
@@ -591,6 +593,7 @@ mod tests {
         AppliedBy, Branch, ChannelName, PolicyChannel, PolicyInstallation, Revision, Version,
     };
     use weir_attach::{HostKey, KeyError, KeyName, KeyStore};
+    use weir_bounded::Halt;
 
     use serde_json::json;
 
@@ -622,7 +625,7 @@ mod tests {
             revision: Revision::new("4f2a9c1"),
             branch: Branch::new("main"),
             index: Digest::of(version.as_bytes()),
-            store: Source::new(Seam::Store, "layout, /srv/timber"),
+            store: Source::new(Seam::Store, "registry ghcr.io/acme/app"),
             notes: None,
             link: None,
         }
@@ -707,8 +710,12 @@ mod tests {
             Err(KeyError::NoStore("no key".into()))
         }
 
-        fn read(&self, _: &KeyName) -> Result<Option<HostKey>, KeyError> {
-            Err(KeyError::NoStore("no key".into()))
+        fn read<'a>(
+            &'a self,
+            _: &'a KeyName,
+            _: &'a Halt,
+        ) -> Pin<Box<dyn Future<Output = Result<Option<HostKey>, KeyError>> + Send + 'a>> {
+            Box::pin(std::future::ready(Err(KeyError::NoStore("no key".into()))))
         }
     }
 

@@ -1218,7 +1218,7 @@ pub fn bind_in(
     // bind the file's `[store]`, or the given layout.
     let in_job = place.job.is_some() && !crate::profiles::drive_store::drive::open::is_local(drive);
     let attached_by = match (&place.job, &place.accounts) {
-        (None, Some(folder)) => Accounts::at(folder).naming(drive),
+        (None, Some(folder)) => Accounts::at(folder, &place.state).naming(drive),
         _ => None,
     };
     let of_account = in_job || attached_by.is_some();

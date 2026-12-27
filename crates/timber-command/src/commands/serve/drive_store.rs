@@ -653,15 +653,15 @@ fn has_member(asked: &str, name: &str) -> bool {
 
 /// The number of the last event of `store` that has its number for good: the
 /// last of its object's events that the copy holds, or, with no backend, the
-/// last event that the store's leader holds.
+/// last event that the store's log holds.
 pub(crate) fn head(store: &OpenStore) -> u64 {
     let local = store
-        .leader()
-        .map_or(0, |leader| leader.sync_state().borrow().local_head.global);
+        .log()
+        .map_or(0, |log| log.sync_state().borrow().local_head.global);
     head_of(&store.health(), local)
 }
 
-/// [`head`] of a store whose sync's health is `health` and whose leader's
+/// [`head`] of a store whose sync's health is `health` and whose log's
 /// last event is `local`. An event of this host that waits to go has a
 /// number too, and takes another where the object takes other events first,
 /// so it never stands for the object's event of that number.
@@ -831,13 +831,16 @@ impl Drop for Leading {
 
 #[cfg(test)]
 pub(super) mod tests {
+    use std::future::Future;
     use std::io::Read as _;
+    use std::pin::Pin;
     use std::sync::Arc;
 
     use serde_json::{json, Value};
     use tempfile::TempDir;
     use timber_seams::{Branch, ChannelName, Revision, Version};
     use weir_attach::{HostKey, KeyError, KeyName, KeyStore};
+    use weir_bounded::Halt;
     use weir_resident::health::{CloudSync, Heads, SyncFailure};
 
     use super::*;
@@ -860,7 +863,7 @@ pub(super) mod tests {
             revision: Revision::new("4f2a9c1"),
             branch: Branch::new("main"),
             index: Digest::of(version.as_bytes()),
-            store: Source::new(Seam::Store, "layout, /srv/timber"),
+            store: Source::new(Seam::Store, "registry ghcr.io/acme/app"),
             notes: None,
             link: None,
         }
@@ -999,8 +1002,12 @@ pub(super) mod tests {
             Err(KeyError::NoStore("no key".into()))
         }
 
-        fn read(&self, _: &KeyName) -> Result<Option<HostKey>, KeyError> {
-            Err(KeyError::NoStore("no key".into()))
+        fn read<'a>(
+            &'a self,
+            _: &'a KeyName,
+            _: &'a Halt,
+        ) -> Pin<Box<dyn Future<Output = Result<Option<HostKey>, KeyError>> + Send + 'a>> {
+            Box::pin(std::future::ready(Err(KeyError::NoStore("no key".into()))))
         }
     }
 
@@ -1229,6 +1236,9 @@ pub(super) mod tests {
             token_refusal: None,
             push_refusal: None,
             last_answer: None,
+            facts_refusal: None,
+            head_refusal: None,
+            proof: None,
         })
     }
 

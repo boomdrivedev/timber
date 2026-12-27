@@ -49,7 +49,6 @@ impl ::std::convert::From<::std::string::String> for Component {
     Debug
 )]
 #[event(name = "v3.Declared")]
-#[serde(deny_unknown_fields)]
 pub struct Declared {
     ///When the policy was recorded.
     pub at: ::std::string::String,
@@ -65,7 +64,6 @@ pub struct Declared {
 }
 ///`DeclaredChannelsItem`
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-#[serde(deny_unknown_fields)]
 pub struct DeclaredChannelsItem {
     ///The installations of the channel's component it comes after, in the order the policy writes them; empty where it comes after none.
     pub after: ::std::vec::Vec<Installation>,
@@ -94,7 +92,6 @@ pub enum DeclaredChannelsItemPolicy {
 }
 ///`DeclaredChannelsItemRequireItem`
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-#[serde(deny_unknown_fields)]
 pub struct DeclaredChannelsItemRequireItem {
     ///The check a verdict is for, by the name the landing gives it; left out where the claim names none.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
@@ -137,7 +134,6 @@ pub enum DeclaredChannelsItemRequireItemKind {
 }
 ///`DeclaredInstallationsItem`
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-#[serde(deny_unknown_fields)]
 pub struct DeclaredInstallationsItem {
     ///The one https URL where the installation answers, as the policy writes `address`; left out where the policy gives none.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
@@ -153,7 +149,6 @@ pub struct DeclaredInstallationsItem {
 }
 ///What runs the installation's apply, as the policy writes `runs`, or null where it writes none.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-#[serde(deny_unknown_fields)]
 pub struct DeclaredInstallationsItemAppliedBy {
     ///The binding: the repository's CI service, a kind that a host of the drive takes, or a scheduler on its own clock.
     pub by: DeclaredInstallationsItemAppliedByBy,
@@ -239,7 +234,6 @@ impl ::std::convert::From<::std::string::String> for Installation {
     Debug
 )]
 #[event(name = "v3.PolicySigned")]
-#[serde(deny_unknown_fields)]
 pub struct PolicySigned {
     ///The branch whose landed revision the policy was read at.
     pub branch: ::std::string::String,
@@ -261,7 +255,6 @@ pub struct PolicySigned {
     Debug
 )]
 #[event(name = "v3.Refused")]
-#[serde(deny_unknown_fields)]
 pub struct Refused {
     ///The act refused: a publish, the gate's judgment of a version, a promotion, an apply or the record of a signed policy.
     pub act: RefusedAct,
@@ -350,7 +343,6 @@ impl ::std::convert::From<::std::string::String> for Revision {
 }
 ///The seam and the profile bound to it that answered, or the history or the host where no seam did.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-#[serde(deny_unknown_fields)]
 pub struct Source {
     ///The profile bound to the seam, in the words its source names it by.
     pub profile: ::std::string::String,
