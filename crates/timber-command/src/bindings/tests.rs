@@ -2996,9 +2996,9 @@ fn a_runs_login(host: &str) -> TempDir {
 }
 
 /// What a run gives its push: `address`, and `folder` as `DOCKER_CONFIG`.
-fn given_by(address: &str, folder: Option<&Path>) -> Option<RunRegistry> {
+fn given_by(address: impl AsRef<OsStr>, folder: Option<&Path>) -> Option<RunRegistry> {
     Some(RunRegistry {
-        address: address.into(),
+        address: address.as_ref().to_os_string(),
         docker_config: folder.map(|folder| folder.as_os_str().to_os_string()),
     })
 }
@@ -3052,12 +3052,155 @@ fn a_pools_push_of_a_folder_binds_the_registry_its_run_gives_and_makes_no_trade(
     );
     assert!(!open::folder(&host.state(), &d1()).exists());
 
-    // A run that gives an empty address gives none.
-    let binding = in_a_run(&host, &repo, For::Folder, "", None).unwrap();
+    // A job whose run gives no address signs in by itself.
+    let job = JobSync::answered(acme_shop(), &[]);
+    let binding = host.bind_job(&repo, For::Folder, job).unwrap();
     assert_eq!(
         binding.store,
         Source::new(Seam::Store, "registry localhost:5000/acme/shop")
     );
+}
+
+#[test]
+fn a_run_registry_that_is_empty_in_a_job_is_refused_by_name_and_asks_no_token() {
+    let host = Host::new();
+    let repo = a_jobs_checkout_naming_another_registry(&host);
+    let login = a_runs_login("localhost:5000");
+    // The job has an identity token at hand, and a cloud that would trade it.
+    let (endpoint, cloud) = (
+        stand_ins::token_endpoint(),
+        stand_ins::cloud(200, serde_json::json!({})),
+    );
+    for drive in [d1(), open::local()] {
+        for folder in [None, Some(login.path())] {
+            let job = stand_ins::standing_in(&endpoint, &cloud);
+            let run = given_by("", folder);
+            let said = refused_run(host.bind_run_of(&repo, For::Folder, job, &drive, run));
+            assert!(said.contains("SLUICE_REGISTRY is set and empty"), "{said}");
+        }
+    }
+    assert!(endpoint.asked().is_empty(), "an identity token was asked");
+    assert!(cloud.asked().is_empty(), "a trade was made");
+
+    // Outside a job the push has no job to sign in as, and takes the file's
+    // store, as with no address.
+    let push = host
+        .bind_place(&repo, For::Folder, &open::local(), None, given_by("", None))
+        .unwrap_or_else(|not| panic!("the push bound nothing: {not}"));
+    let files = Source::new(Seam::Store, "registry localhost:5000/other");
+    assert_eq!(push.store, files);
+}
+
+/// The words with which a run's push is refused in binding.
+fn refused_run(bound: SeamResult<Binding>) -> String {
+    match bound {
+        Err(SeamError::Refused(refused)) => refused.said.unwrap(),
+        Err(other) => panic!("the push answered {other:?}"),
+        Ok(_) => panic!("the push bound"),
+    }
+}
+
+#[test]
+fn a_run_registry_that_is_no_text_is_given_and_unreadable_naming_the_variable() {
+    use std::os::unix::ffi::OsStrExt as _;
+
+    let address = OsStr::from_bytes(b"registry.timber.dev/acme\xff");
+    let host = Host::new();
+    let repo = a_jobs_checkout_naming_another_registry(&host);
+    let login = a_runs_login("registry.timber.dev");
+    let run = RunRegistry::given(|setting| match setting {
+        "SLUICE_REGISTRY" => Some(address.to_os_string()),
+        "DOCKER_CONFIG" => Some(login.path().as_os_str().to_os_string()),
+        _ => None,
+    });
+    assert_eq!(run, given_by(address, Some(login.path())));
+    let job = JobSync::answered(acme_shop(), &[]);
+    match host.bind_run_of(&repo, For::Folder, job, &d1(), run) {
+        Err(SeamError::Unreadable(not)) => {
+            assert!(not.what.contains("SLUICE_REGISTRY"), "{not:?}");
+            assert!(not.what.contains("registry.timber.dev/acme"), "{not:?}");
+            assert!(not.said.as_ref().unwrap().contains("UTF-8"), "{not:?}");
+        }
+        Err(other) => panic!("the push answered {other:?}"),
+        Ok(_) => panic!("the push bound"),
+    }
+    assert_eq!(RunRegistry::given(|_| None), None);
+}
+
+#[test]
+fn a_runs_docker_folder_that_is_relative_or_in_the_checkout_is_refused_by_name() {
+    use std::os::unix::fs::symlink;
+
+    const GIVEN: &str = "registry.timber.dev/acme/shop";
+    let host = Host::new();
+    let repo = a_jobs_checkout_naming_another_registry(&host);
+    let login = a_runs_login("registry.timber.dev");
+    let within = repo.join("docker");
+    fs::create_dir(&within).unwrap();
+    let config = fs::read(login.path().join("config.json")).unwrap();
+    fs::write(within.join("config.json"), config).unwrap();
+    let links = TempDir::new().unwrap();
+    let into = links.path().join("into");
+    symlink(&within, &into).unwrap();
+    let out_of = repo.join("out-of");
+    symlink(login.path(), &out_of).unwrap();
+    let around = Path::new("/any/..").join(within.strip_prefix("/").unwrap());
+
+    let push = |at: &Path, folder: &Path| in_a_run(&host, at, For::Folder, GIVEN, Some(folder));
+    let relative = Path::new("docker");
+    let said = refused_run(push(&repo, relative));
+    assert!(said.contains("DOCKER_CONFIG names docker"), "{said}");
+    assert!(said.contains("no absolute path"), "{said}");
+    for folder in [&within, &into, &out_of, &around, &repo, &repo.join("none")] {
+        let said = refused_run(push(&repo, folder));
+        assert!(said.contains("DOCKER_CONFIG"), "{said}");
+        assert!(said.contains(&folder.display().to_string()), "{said}");
+        assert!(said.contains("in the checkout"), "{said}");
+    }
+    // The checkout is the whole working tree, wherever in it the push runs.
+    let deeper = repo.join("deeper");
+    fs::create_dir(&deeper).unwrap();
+    assert!(refused_run(push(&deeper, &within)).contains("in the checkout"));
+
+    // A folder beside the checkout is outside it, by a symlink of no
+    // checkout's too, and by a path that leaves the checkout.
+    let beside = links.path().join("beside");
+    symlink(login.path(), &beside).unwrap();
+    let next_to = repo.parent().unwrap().join("docker-of-the-run");
+    fs::create_dir(&next_to).unwrap();
+    fs::copy(
+        login.path().join("config.json"),
+        next_to.join("config.json"),
+    )
+    .unwrap();
+    let leaving = repo.join("../docker-of-the-run");
+    for folder in [login.path(), &beside, &leaving] {
+        push(&repo, folder).unwrap_or_else(|not| panic!("{folder:?} bound nothing: {not}"));
+    }
+}
+
+#[test]
+fn a_runs_docker_configuration_that_is_no_plain_file_is_refused_by_name() {
+    let host = Host::new();
+    let repo = a_jobs_checkout_naming_another_registry(&host);
+    let login = a_runs_login("registry.timber.dev");
+    let (linked, folder) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+    let config = |of: &TempDir| of.path().join("config.json");
+    std::os::unix::fs::symlink(config(&login), config(&linked)).unwrap();
+    fs::create_dir(config(&folder)).unwrap();
+    let socket = TempDir::new().unwrap();
+    let _listener = std::os::unix::net::UnixListener::bind(config(&socket)).unwrap();
+    for given in [&linked, &folder, &socket] {
+        let address = "registry.timber.dev/acme/shop";
+        let push = in_a_run(&host, &repo, For::Folder, address, Some(given.path()));
+        let said = refused_run(push);
+        assert!(said.contains("DOCKER_CONFIG"), "{said}");
+        assert!(
+            said.contains(&config(given).display().to_string()),
+            "{said}"
+        );
+        assert!(said.contains("no plain file"), "{said}");
+    }
 }
 
 #[test]
@@ -3115,7 +3258,7 @@ fn a_run_registry_changes_no_other_command_and_no_attached_host() {
 }
 
 #[test]
-fn a_run_registry_in_a_job_on_an_attached_computer_is_refused_and_asks_no_token() {
+fn a_push_of_a_folder_in_a_job_on_an_attached_computer_is_refused_and_asks_no_token() {
     let host = Host::new();
     let repo = a_jobs_checkout_naming_another_registry(&host);
     let login = a_runs_login("localhost:5000");
@@ -3128,17 +3271,15 @@ fn a_run_registry_in_a_job_on_an_attached_computer_is_refused_and_asks_no_token(
         stand_ins::token_endpoint(),
         stand_ins::cloud(200, serde_json::json!({})),
     );
-    let run = given_by("localhost:5000/elsewhere", Some(login.path()));
-    for drive in [d1(), open::local()] {
-        let job = stand_ins::standing_in(&endpoint, &cloud);
-        match host.bind_run_of(&repo, For::Folder, job, &drive, run.clone()) {
-            Err(SeamError::Refused(refused)) => {
-                let said = refused.said.unwrap();
-                assert!(said.contains("SLUICE_REGISTRY"), "{said}");
-                assert!(said.contains("attached to an account"), "{said}");
-            }
-            Err(other) => panic!("{drive:?} answered {other:?}"),
-            Ok(_) => panic!("{drive:?} bound"),
+    // The same with no address, and with an empty one.
+    let given = given_by("localhost:5000/elsewhere", Some(login.path()));
+    for run in [given, given_by("", None), None] {
+        for drive in [d1(), open::local()] {
+            let job = stand_ins::standing_in(&endpoint, &cloud);
+            let push = host.bind_run_of(&repo, For::Folder, job, &drive, run.clone());
+            let said = refused_run(push);
+            assert!(said.contains("SLUICE_REGISTRY"), "{said}");
+            assert!(said.contains("attached to an account"), "{said}");
         }
     }
     assert!(endpoint.asked().is_empty(), "an identity token was asked");

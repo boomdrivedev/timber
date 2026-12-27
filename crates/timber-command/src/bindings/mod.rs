@@ -153,9 +153,13 @@
 //! naming it. `push <folder>` alone reads [`SLUICE_REGISTRY`], where a pool's
 //! run gives it the registry, together with [`DOCKER_CONFIG`], whose folder
 //! holds the run's one login: it binds that registry with no trade, whatever
-//! the drive, and is refused where the folder holds no login for it. A
-//! computer that is attached to an account reads neither: outside a job the
-//! push signs in as the computer does, and in a job it is refused
+//! the drive, and is refused where the folder holds no login for it, is no
+//! absolute path or lies in the checkout, or where its `config.json` is no
+//! plain file. In a job, an address that is set and empty is refused, and
+//! never leaves the push to the job's own sign-in. A computer that is
+//! attached to an account reads neither: outside a job the push signs in as
+//! the computer does, and in a job it is refused, whether or not a run gives
+//! it a registry
 //! (a-run-ends-with-the-push-of-its-cache-entries).
 //! For an account's drive, promote, follow, apply, verify and
 //! status bind no store, an empty one named `unbound` that takes no
@@ -230,7 +234,7 @@ use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use serde::de::DeserializeOwned;
 use timber_core::{History, RepositoryName};
@@ -1285,12 +1289,24 @@ pub struct DriveStorePlace {
 
 /// What a pool's run gives its push of a folder
 /// (a-run-ends-with-the-push-of-its-cache-entries): the registry's address,
-/// [`SLUICE_REGISTRY`]'s value, and the folder of the Docker configuration
-/// that holds the run's one login, `DOCKER_CONFIG`'s, where it is set.
+/// [`SLUICE_REGISTRY`]'s value as the process holds it, empty or no text
+/// among them, and the folder of the Docker configuration that holds the
+/// run's one login, `DOCKER_CONFIG`'s, where it is set.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunRegistry {
-    pub address: String,
+    pub address: OsString,
     pub docker_config: Option<OsString>,
+}
+
+impl RunRegistry {
+    /// What a run gives by the process's settings, each as `setting` gives
+    /// it; none where [`SLUICE_REGISTRY`] is not set.
+    fn given(setting: impl Fn(&str) -> Option<OsString>) -> Option<RunRegistry> {
+        Some(RunRegistry {
+            address: setting(SLUICE_REGISTRY)?,
+            docker_config: setting(DOCKER_CONFIG),
+        })
+    }
 }
 
 impl DriveStorePlace {
@@ -1321,12 +1337,7 @@ impl DriveStorePlace {
             job,
             state,
             cloud: std::env::var(cloud::TIMBER_CLOUD).ok(),
-            run_registry: std::env::var(SLUICE_REGISTRY)
-                .ok()
-                .map(|address| RunRegistry {
-                    address,
-                    docker_config: std::env::var_os(DOCKER_CONFIG),
-                }),
+            run_registry: RunRegistry::given(|setting| std::env::var_os(setting)),
         })
     }
 }
@@ -1423,21 +1434,22 @@ pub fn bind_in(
     let of_account = in_job || attached;
     // A pool's run gives its push of a folder the registry, beside the
     // credential in the run's Docker configuration, so the push makes no
-    // trade. A computer that is attached to an account reads no such
-    // setting, whatever the drive: outside a job the push signs in as the
-    // computer does, and in a job it is refused, since a run's push never
-    // takes the job's identity.
+    // trade; in a job, an address that is empty is refused, since going on
+    // would sign the push in as the job. A computer that is attached to an
+    // account reads no such setting, whatever the drive: outside a job the
+    // push signs in as the computer does, and in a job it is refused, with
+    // the setting or without it, since a run's push never takes the job's
+    // identity there.
     let computer = place.accounts.clone().or_else(|| accounts_beside(file));
-    let on_attached = || {
-        computer
-            .is_some_and(|accounts| Accounts::at(&accounts, &place.state).attach_this_computer())
-    };
-    let given_by_run = match (command, &place.run_registry) {
-        (For::Folder, Some(run)) if !run.address.is_empty() => match (on_attached(), &place.job) {
-            (false, _) => Some(run_registry(file, run)?),
-            (true, None) => None,
-            (true, Some(_)) => return Err(run_on_attached()),
-        },
+    let on_attached = command == For::Folder
+        && computer
+            .is_some_and(|accounts| Accounts::at(&accounts, &place.state).attach_this_computer());
+    let given_by_run = match (command, &place.run_registry, place.job.is_some()) {
+        (For::Folder, _, true) if on_attached => return Err(run_on_attached()),
+        (For::Folder, Some(run), true) if run.address.is_empty() => return Err(run_of_no_address()),
+        (For::Folder, Some(run), _) if !on_attached && !run.address.is_empty() => {
+            Some(run_registry(file, repository, run)?)
+        }
         _ => None,
     };
     let signed_in = of_account && given_by_run.is_none() && command.writes_registry();
@@ -1919,17 +1931,28 @@ fn sign_in_at(
     Ok(SignIn::hosted(Hosted::new(host, origin, asks)))
 }
 
-/// The refusal of a run's push in a job on a computer that is attached to an
-/// account, before a token is asked or anything is sent.
+/// A refusal of a run's push with `said`, before a token is asked or
+/// anything is sent.
+fn run_refused(said: String) -> SeamError {
+    SeamError::refused(&Source::new(Seam::Host, "run"), Why::Said, Some(said))
+}
+
+/// The refusal of a push of a folder in a job on a computer that is attached
+/// to an account.
 fn run_on_attached() -> SeamError {
-    SeamError::refused(
-        &Source::new(Seam::Host, "run"),
-        Why::Said,
-        Some(format!(
-            "this computer is attached to an account, so a run's registry, {SLUICE_REGISTRY}, is \
-             not read here, and a run's push never signs in as the job, so nothing was sent"
-        )),
-    )
+    run_refused(format!(
+        "this computer is attached to an account, so in a job a run's registry, \
+         {SLUICE_REGISTRY}, is not read here, and a push of a folder never signs in as the job, \
+         so nothing was sent"
+    ))
+}
+
+/// The refusal of a run's push in a job whose run gives an empty address.
+fn run_of_no_address() -> SeamError {
+    run_refused(format!(
+        "{SLUICE_REGISTRY} is set and empty, so the run names no registry, and its push never \
+         goes on to sign in as the job, so nothing was sent"
+    ))
 }
 
 /// The registry that a pool's run gives its push of a folder, at the value
@@ -1939,24 +1962,76 @@ fn run_on_attached() -> SeamError {
 /// [`DOCKER_CONFIG`] and the registry's host, with nothing sent, where that
 /// setting names no folder whose configuration itself holds a login for the
 /// host: a run's push takes no other login of the computer it runs on.
-fn run_registry(file: &Path, run: &RunRegistry) -> SeamResult<(Table, SignIn)> {
-    let address = run.address.as_str();
-    let registry = Registry::new(address).map_err(|not| {
+/// Refused naming the setting and its folder too, before the folder is read,
+/// where that is no absolute path or lies in the checkout of `repository`,
+/// which the run's checks write.
+fn run_registry(file: &Path, repository: &Path, run: &RunRegistry) -> SeamResult<(Table, SignIn)> {
+    let unread = |said: String| {
         SeamError::unreadable(
             &Source::new(Seam::Host, "run"),
-            format!("{SLUICE_REGISTRY}, the registry that the run gives its push, {address}"),
-            Some(match not {
-                SeamError::Refused(refused) => {
-                    refused.said.unwrap_or_else(|| refused.why.to_string())
-                }
-                not => not.to_string(),
-            }),
+            format!(
+                "{SLUICE_REGISTRY}, the registry that the run gives its push, {}",
+                run.address.display()
+            ),
+            Some(said),
         )
+    };
+    let address = run
+        .address
+        .to_str()
+        .ok_or_else(|| unread("it is not UTF-8 text".into()))?;
+    let registry = Registry::new(address).map_err(|not| {
+        unread(match not {
+            SeamError::Refused(refused) => refused.said.unwrap_or_else(|| refused.why.to_string()),
+            not => not.to_string(),
+        })
     })?;
     let folder = PathBuf::from(run.docker_config.clone().unwrap_or_default());
+    if !folder.as_os_str().is_empty() {
+        let refused = |why: &str| {
+            run_refused(format!(
+                "{DOCKER_CONFIG} names {}, {why}, so nothing was read there and nothing was sent",
+                folder.display()
+            ))
+        };
+        if !folder.is_absolute() {
+            return Err(refused("which is no absolute path"));
+        }
+        if lies_in_checkout(&folder, repository) {
+            return Err(refused(
+                "which lies in the checkout, where a run's checks write",
+            ));
+        }
+    }
     registry.held_by_a_run(&folder)?;
     let table = Table::given(file, "store", "registry", address.into());
     Ok((table, SignIn::of_a_run(folder)))
+}
+
+/// Whether the absolute path `folder` lies in the working tree that holds
+/// `repository`: by its names, `.` and `..` taken out, or once each symlink
+/// of it is followed, so neither a symlink into the tree nor one that the
+/// tree holds lies outside it.
+fn lies_in_checkout(folder: &Path, repository: &Path) -> bool {
+    let real = |path: &Path| path.canonicalize().ok();
+    let tree = History::working_tree_of(repository)
+        .ok()
+        .or_else(|| real(repository))
+        .unwrap_or_else(|| repository.to_path_buf());
+    let mut named = PathBuf::new();
+    for part in folder.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                named.pop();
+            }
+            part => named.push(part),
+        }
+    }
+    real(folder).is_some_and(|folder| folder.starts_with(&tree))
+        || named
+            .ancestors()
+            .any(|at| at == tree || real(at).is_some_and(|at| at.starts_with(&tree)))
 }
 
 /// The remote of the landing the host binds in the repository at

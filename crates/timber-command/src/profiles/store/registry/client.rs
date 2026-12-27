@@ -29,6 +29,7 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::ffi::OsString;
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -745,9 +746,10 @@ impl Client {
 
     /// The login that the Docker configuration in `folder` itself holds for
     /// the registry; a helper that it names is not run. Refused naming
-    /// `DOCKER_CONFIG` and the registry's host where it holds none, and
-    /// unreadable naming both where it cannot be read, so a run's push never
-    /// takes another login of the computer it runs on.
+    /// `DOCKER_CONFIG` and the registry's host where it holds none, or where
+    /// its `config.json` is a symlink or no plain file, which is not read,
+    /// and unreadable naming both where it cannot be read, so a run's push
+    /// never takes another login of the computer it runs on.
     pub(super) fn login_of_a_run(&self, folder: &Path) -> SeamResult<DockerCredential> {
         let file = folder.join("config.json");
         let of = |file: &Path| {
@@ -762,8 +764,16 @@ impl Client {
         if folder.as_os_str().is_empty() {
             return Err(none());
         }
-        let text = match std::fs::read(&file) {
-            Ok(text) => text,
+        let text = match plain(&file) {
+            Ok(Some(text)) => text,
+            Ok(None) => {
+                let said = format!(
+                    "{} is a symlink or no plain file, and a run's push reads its login in a \
+                     plain file alone, so nothing was sent",
+                    of(&file)
+                );
+                return Err(SeamError::refused(&self.source, Why::Said, Some(said)));
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(none()),
             Err(e) => return Err(unread(e.to_string())),
         };
@@ -869,6 +879,28 @@ impl Client {
             Err(_) => Err(CredentialRetrievalError::MalformedHelperResponse),
         })
     }
+}
+
+/// What the plain file `file` holds; none, with nothing read, where it is a
+/// symlink or no plain file. What is opened is held to it too, so a file
+/// that is changed for another between the two is not read, and a pipe holds
+/// nothing up.
+fn plain(file: &Path) -> std::io::Result<Option<Vec<u8>>> {
+    use std::os::unix::fs::OpenOptionsExt as _;
+
+    if !file.symlink_metadata()?.is_file() {
+        return Ok(None);
+    }
+    let mut opened = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(file)?;
+    if !opened.metadata()?.is_file() {
+        return Ok(None);
+    }
+    let mut held = Vec::new();
+    opened.read_to_end(&mut held)?;
+    Ok(Some(held))
 }
 
 /// The refusal of a run's push that has no login of the run's for the
