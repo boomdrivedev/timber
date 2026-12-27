@@ -3772,6 +3772,61 @@ fn claim_form_judges_another_builders_artifact_as_built() {
     assert_eq!(why, WhyWanting::Missing);
 }
 
+/// Notes whose one provenance that counts is another builder's are a built
+/// artifact, whatever the provenance beside it says that does not count: they
+/// alone lack the test that is asked of built ones.
+#[test]
+fn claim_form_judges_an_artifact_by_another_builders_provenance_alone() {
+    let (world, published) = published(vec![tested()]);
+    let (notes, _) = notes(&published);
+    let qa = named("qa", &[ClaimKind::Test], &[]);
+    let test = wanted(ClaimKind::Test, qa.clone(), AskedOf::Built);
+    let theirs = FakeSigner::new();
+    theirs.hold(&qa.id);
+    for artifact in every_artifact(&published) {
+        let predicate = another_builders(&world, None);
+        attach_slsa(&world, &artifact, "builder", &predicate);
+        if artifact == notes {
+            continue;
+        }
+        let claim = Claim {
+            subject: artifact.clone(),
+            kind: ClaimKind::Test,
+            revision: world.head.clone(),
+            build: None,
+            body: test_body(TestOutcome::Passed, "smoke", "srv"),
+        };
+        let envelope = theirs.sign(&claim, &qa.id).unwrap();
+        world.fakes.store.attach(&artifact, &envelope).unwrap();
+    }
+    let builder = named("builder", &[ClaimKind::Provenance], &[]);
+    let host = named(HOST, &[ClaimKind::Provenance], &[]);
+    world
+        .fakes
+        .policy
+        .signers(&[host.clone(), builder.clone(), qa]);
+    for (by, built) in [(builder, true), (host, false)] {
+        let by = RequiredClaim {
+            signers: vec![by],
+            ..provenance()
+        };
+        world.fakes.policy.require(
+            Audience::Acceptance,
+            Required::Acceptance {
+                claims: vec![by, test.clone()],
+            },
+        );
+        let count = count(&world, &channel(vec![]));
+        if built {
+            let (artifact, claim, why) = wanting(count);
+            assert_eq!((artifact, claim), (notes.clone(), test.clone()));
+            assert_eq!(why, WhyWanting::Missing);
+        } else {
+            assert!(matches!(count, Count::Counted { .. }), "{count:?}");
+        }
+    }
+}
+
 /// The policy lists the host and another builder for a provenance, and the
 /// landing for a verdict of `test`.
 fn lists_the_builder(world: &World) {
