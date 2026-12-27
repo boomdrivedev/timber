@@ -94,7 +94,8 @@ pub enum PolicyOp {
 /// workflow at every revision, where the repository's keys are, at every
 /// revision and at one, the tools told of each deploy at each revision, the
 /// keys that timber does not know at each
-/// revision, and what the checkout, no revision,
+/// revision, the audiences whose policy cannot be read, each with its words,
+/// and what the checkout, no revision,
 /// declares for timber's workflow.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PolicyState {
@@ -126,6 +127,7 @@ pub struct PolicyState {
     secrets_at: BTreeMap<Revision, Secrets>,
     tools: BTreeMap<Revision, Vec<ToolTold>>,
     unknown: BTreeMap<Revision, Vec<UnknownKey>>,
+    unread: BTreeMap<Audience, String>,
     workflow: WorkflowPolicy,
 }
 
@@ -194,6 +196,13 @@ impl FakePolicy {
         self.state()
             .signers_at
             .insert(revision.clone(), signers.to_vec());
+    }
+
+    /// The policy for `audience` is unreadable with `words` each time it is
+    /// asked, at every revision, whatever it requires; every other audience's
+    /// is answered as scripted.
+    pub fn cannot_read(&self, audience: Audience, words: impl Into<String>) {
+        self.state().unread.insert(audience, words.into());
     }
 
     /// `channel`, where a policy is held for it, is auto at every
@@ -635,6 +644,10 @@ impl Policy for Asked<'_> {
             given,
             format!("{} at {revision}", of(audience)),
             |s, source| {
+                if let Some(words) = s.unread.get(audience) {
+                    let what = of(audience);
+                    return Err(SeamError::unreadable(source, what, Some(words.clone())));
+                }
                 let scripted =
                     s.at.get(&(revision.clone(), audience.clone()))
                         .or_else(|| s.every.get(audience))
@@ -986,6 +999,32 @@ mod tests {
         let calls = policy.calls();
         assert_eq!(calls[0].op, PolicyOp::SignedOver);
         assert_eq!(calls[0].given, json!({ "revision": "b" }));
+    }
+
+    /// An audience that a test says cannot be read is unreadable in its words
+    /// each time it is asked, and another audience is answered as scripted.
+    #[test]
+    fn an_audience_that_cannot_be_read_is_unreadable_each_time() {
+        let policy = FakePolicy::new();
+        let channel = |name: &str| Audience::Channel(ChannelId::new(None, ChannelName::new(name)));
+        let of_channel = Required::Channel {
+            claims: vec![],
+            bound_to: None,
+            promoted_by: vec![],
+            approvers: Approvers::NoneNamed(vec![]),
+        };
+        for name in ["beta", "stable"] {
+            policy.require(channel(name), of_channel.clone());
+        }
+        policy.cannot_read(channel("stable"), "bad table");
+        let at = Revision::new("a");
+        for _ in 0..2 {
+            let Err(SeamError::Unreadable(not)) = policy.policy_for(&at, &channel("stable")) else {
+                panic!("stable was read")
+            };
+            assert_eq!(not.said.as_deref(), Some("bad table"));
+        }
+        assert_eq!(policy.policy_for(&at, &channel("beta")), Ok(of_channel));
     }
 
     /// The tools set at a revision are answered there as set, the call

@@ -10,6 +10,9 @@
 //! directory in the scratch directory. A revision whose policy file holds a key that timber
 //! does not know publishes once a later one has mended the file, naming the
 //! key (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+//! One whose channel's table cannot be read publishes with the policy
+//! reported beside its version
+//! (a-publish-records-its-landings-policy-after-its-root-and-before-its-components).
 //! Needs ssh-keygen, so it is in the
 //! tools layer.
 
@@ -191,4 +194,32 @@ fn unknown_key_in_an_older_policy_is_named_by_its_publish() {
     let (code, published) = host.timber(&["publish", &mended]);
     assert_eq!(code, Some(0), "{published}");
     assert_eq!(published["value"].get("unknown_keys"), None, "{published}");
+}
+
+/// A channel bound to one that the policy lacks, which leaves every channel
+/// and installation of the file unreadable: the version is published, and the
+/// policy is reported beside it.
+#[test]
+fn a_channels_table_that_cannot_be_read_stops_no_version() {
+    let host = Host::new();
+    let repo = &host.scratch.repo;
+    repo.write(
+        scratch::POLICY_FILE,
+        "[channels.stable]\nbound_to = \"nowhere\"\n",
+    );
+    let landed = repo.commit("feat: a channel");
+    repo.push();
+    let (code, published) = host.timber(&["publish", &landed]);
+    assert_eq!(code, Some(3), "{published}");
+    let value = &published["value"];
+    assert_eq!(value["policy"]["answer"], "unreadable", "{published}");
+    assert!(
+        value["policy"].to_string().contains("nowhere"),
+        "{published}"
+    );
+    assert_eq!(value["components"][0]["answer"], "ok", "{published}");
+    assert!(
+        value["components"][0]["value"]["version"].is_string(),
+        "{published}"
+    );
 }
