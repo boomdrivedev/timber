@@ -27,8 +27,8 @@ They are not this change's work.
 
 **Goals:**
 
-- No publish, follow or promote outside a job holds the store through a
-  call that can wait.
+- No publish, follow, promote or qualify outside a job holds the store
+  through a call that can wait.
 - One build holds one revision of each weir and LiveStore crate.
 
 **Non-Goals:**
@@ -38,19 +38,25 @@ They are not this change's work.
 
 ## Decisions
 
-### 1. The client lets go after each act, for three commands
+### 1. The client lets go after each act, for four commands
 
 `Client` gets a switch, off by default, that `clone` and `for_root`
 carry. With it on, `ask` calls `let_go` once the act is answered or has
-failed. `bind_in` turns it on for `For::Publish`, `For::Follow` and
-`For::Promote`. `let_go` already does nothing in a job.
+failed. `bind_in` turns it on for `For::Publish`, `For::Follow`,
+`For::Promote` and `For::Qualify`, which reads the store and then runs
+`sluice check`. `let_go` already does nothing in a job.
+
+An apply tells each tool of its deploy, such as Jira or GitHub, over the
+network. The core lets the store go before each tell and each tool's
+opening, and no tool's code opens the drive's store.
 
 - Not taken: calls of `let_go` in the core before each build, signature
   and registry call. There are many such points, several in functions
   that apply shares, whose test fixes the order of its let-gos, and one
   point missed holds the store again.
-- Not taken: the switch for every command. The brief names three, and
-  apply keeps its own one point.
+- Not taken: the switch for every command. The brief names a publish, a
+  follow and a promote, a qualify asks another program for work, and apply
+  keeps its own points.
 
 ### 2. weir at `f107dcc8`, LiveStore at `edeedc8a`, sluice at `76b5facd`
 
@@ -59,6 +65,10 @@ failed. `bind_in` turns it on for `For::Publish`, `For::Follow` and
 | every `weir-*` | `f107dcc803e152a323a99ec2b5c2397ef47299c4` |
 | `livestore`, `livestore-schema`, `livestore-sync` | `edeedc8a6522c08229500c429f71e0ccf4d11b4f` |
 | `sluice-core`, `sluice-seams` | `76b5facd39538a5cb0f873d172210d3ea64b36f6` |
+
+`timber-verify` names `weir-cadence` to read a channel's `check_schedule`,
+at the same revision. It parses the schedule alone, so what weir changed
+in when one is due, where a zone's clock changes, reaches nothing here.
 
 `weir-resident` now takes `weir-decide`, and through it `weir-delivery`,
 `weir-capture`, `weir-policy` and `weir-cadence`, which `sluice-core`
@@ -183,7 +193,7 @@ holds status and an apply, run in another clone, to finding the version.
 The existing tests hold the rest.
 
 `a_file_with_no_drive_store_keeps_the_chain_in_the_drives_store_and_reaches_no_remote`
-binds a command and reads the store. For each of the three commands, it
+binds a command and reads the store. For each of the four commands, it
 gets a second binding that reads while the first stands. Tried, that
 passes with the switch on, and with it off fails after the 30 seconds'
 wait. The client's test of `let_go`, the one of a

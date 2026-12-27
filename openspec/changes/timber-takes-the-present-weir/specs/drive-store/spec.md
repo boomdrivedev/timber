@@ -2,18 +2,24 @@
 
 ## ADDED Requirements
 
-### Requirement: A publish, a follow and a promote hold the store for each act alone
+### Requirement: Four commands hold the store for each act alone
 
-Outside a job, `timber publish`, `timber follow` and `timber promote`
-SHALL let go of the store, or of their socket to the serving process, at
-the end of each act on it, and SHALL take a way to it again at the next.
-So they SHALL hold no store while they build, sign or call the registry
+Outside a job, `timber publish`, `timber follow`, `timber promote` and
+`timber qualify` SHALL let go of the store, or of their socket to the
+serving process, at the end of each act on it, and SHALL take a way to it
+again at the next. So they SHALL hold no store while they build, sign,
+call the registry or ask the landing for a check
 (`a-call-that-can-wait-never-holds-a-queue`).
 
 #### Scenario: A second command while a publish builds
 
 - **WHEN** no serving process answers, `timber publish` has read `timber_local` and builds, signs or calls the registry, and a second command reads `timber_local`
 - **THEN** the second command is answered at once, and the publish then records its version
+
+#### Scenario: A second command while a qualify asks for a check
+
+- **WHEN** no serving process answers, `timber qualify` has read `timber_local` and asks the landing to run a check, and a second command reads `timber_local`
+- **THEN** the second command is answered at once
 
 #### Scenario: Another promotion recorded meanwhile
 

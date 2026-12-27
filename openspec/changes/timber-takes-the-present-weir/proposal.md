@@ -18,13 +18,14 @@ LiveStore at the revision that weir names
 
 ## What Changes
 
-- **A publish, a follow and a promote hold the store for one act at a
-  time.** Outside a job, each read or write of the drive's store takes a
-  way to it and lets it go before the command does anything else. So the
-  store is free while the command builds, signs or calls the registry,
-  and a second command is answered at once.
-- **weir's pin moves** to `f107dcc8` for every weir crate, `weir-tree`
-  and `weir-git-tree` among them, and **LiveStore's pin moves** to
+- **A publish, a follow, a promote and a qualify hold the store for one
+  act at a time.** Outside a job, each read or write of the drive's store
+  takes a way to it and lets it go before the command does anything else.
+  So the store is free while the command builds, signs, calls the registry
+  or asks the landing for a check, and a second command is answered at
+  once.
+- **weir's pin moves** to `f107dcc8` for every weir crate, `weir-tree`,
+  `weir-git-tree` and `weir-cadence` among them, and **LiveStore's pin moves** to
   `edeedc8a`, which weir names there. `f107dcc8` is one landing behind
   weir's newest main, `6d8c5e7f`. That landing changes `weir-tree`
   alone, by a function that timber does not call. The design says why
@@ -54,8 +55,8 @@ its checks reach change with them.
 
 ### Modified Capabilities
 
-- `drive-store`: a publish, a follow and a promote hold the store for
-  each act alone; a recorded refusal's words hold no path of the
+- `drive-store`: a publish, a follow, a promote and a qualify hold the
+  store for each act alone; a recorded refusal's words hold no path of the
   computer; and a read of an event leaves out what its version
   lacks.
 

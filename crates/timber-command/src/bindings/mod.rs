@@ -108,9 +108,10 @@
 //! `~/.local/state/timber`, synced where an account's `host.toml` in
 //! flume's accounts folder beside the bindings file names the drive, and
 //! asked of the serving process or opened alone at its first operation,
-//! never in binding it. A publish, a follow and a promote let it go at the
-//! end of each act on it and take it again at the next, so none holds it
-//! while it builds, signs or calls the registry
+//! never in binding it. A publish, a follow, a promote and a qualify let it
+//! go at the end of each act on it and take it again at the next, so none
+//! holds it while it builds, signs, calls the registry or asks the landing
+//! to run a check
 //! (a-call-that-can-wait-never-holds-a-queue); every other command holds it
 //! for its own length, but that an apply lets it go while its target
 //! applies. It keeps the records of the repository the
@@ -1382,7 +1383,10 @@ pub fn bind_in(
         place.job.clone(),
         place.start.clone(),
     )
-    .holding_for_each_act(matches!(command, For::Publish | For::Follow | For::Promote));
+    .holding_for_each_act(matches!(
+        command,
+        For::Publish | For::Follow | For::Promote | For::Qualify
+    ));
     // A job's writing command holds its store and reads it from its
     // source before it acts on anything, so a store it cannot reach ends
     // the command before it pushes, tags or moves anything; its runner

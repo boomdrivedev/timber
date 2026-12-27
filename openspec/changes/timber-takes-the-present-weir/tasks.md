@@ -29,3 +29,11 @@ checked by what needs no build, and group 2's last task compiles them.
 ## 4. The specs
 
 - [x] 4.1 Read the delta spec against what was built, and mend either where they differ. Check: `sluice exec main -- moon run root:changes`.
+
+## 5. The code that main brought
+
+- [x] 5.1 Merge `bolt/timber-next` at `c481108a9`, with `weir-cadence` at weir's one revision. Check: `git merge-base --is-ancestor c481108a9 HEAD` passes, and `git grep -nE '9485643a|d9d6029e' -- Cargo.toml Cargo.lock nix` finds nothing.
+- [x] 5.2 In `bindings/mod.rs`, turn the switch of design 1 on for `For::Qualify`, and hold it in `a_file_with_no_drive_store_keeps_the_chain_in_the_drives_store_and_reaches_no_remote`. Check: `sluice exec main -- moon run command:test-files -- --lib a_file_with_no_drive_store_keeps_the_chain_in_the_drives_store_and_reaches_no_remote`.
+- [x] 5.3 In `ledgers.mdx`, "The leader", say that a qualify holds the store for each act alone, and that an apply lets it go while it tells a tool. Check: `sluice exec main -- moon run site:build`.
+- [x] 5.4 Check the merged tree's format, types and specs: `sluice exec main -- moon run ':#check-static'`.
+- [ ] 5.5 Run every test of the core, the conformance suite and the command, one at a time: `sluice exec main -- moon run core:test`, `sluice exec main -- moon run conformance:test`, `sluice exec main -- moon run command:test` and `sluice exec main -- moon run command:tools`. A test of the last that fails on `c481108a9` too is not this change's work.
