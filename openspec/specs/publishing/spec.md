@@ -127,7 +127,8 @@ naming it, before the build is asked anything.
 
 ### Requirement: Every output is ensured in one asking and its outcome read
 
-Where the landing carries no verdicts for the revision, a publish SHALL
+Where the landing carries no verdicts for the revision, and the policy at
+the judging revision lists no signer of results, a publish SHALL
 ask the build seam to ensure every output the component declares in one
 asking, then read each output's build identity, outcome and files,
 before anything is packed. An output the build could not make SHALL
@@ -152,7 +153,8 @@ report.
 
 ### Requirement: An output is a pass only by the build and the landing together
 
-Where the landing carries no verdicts for the revision, an output SHALL
+Where the landing carries no verdicts for the revision, and the policy at
+the judging revision lists no signer of results, an output SHALL
 be a pass only where the build reports a pass. Where it carries verdicts,
 an output SHALL be a pass only where a verdict of its task, the check the
 policy names for it, passes, and its build identity SHALL be that
@@ -1296,61 +1298,60 @@ nothing, whatever its line says and whether the store holds it.
 
 #### Scenario: No line of an output's check
 
-- **WHEN** a landing names a result of `web:docs` alone, `lib`'s output is of `lib-pack:make`, and the policy lists a signer of results and no setup of `lib`
+- **WHEN** a landing names a result of `web:docs` alone, `lib`'s output is of `lib-pack:make`, and the policy lists a signer of results
 - **THEN** `lib` is refused naming the output and `lib-pack:make`, and the build is asked nothing
 
-### Requirement: An output that no line of the landing names has no result
+### Requirement: An output with no result is refused where results are signed
 
-Where the landing commit says what its signed results are, `none` among
-it, an output whose task none of them is of has no result. Where the policy
-at the judging revision lists a signer of results, a publish SHALL refuse
-the version, naming that output unchecked, before a name is claimed. It
-SHALL ask the build to make the output only where that policy names a setup
-for the output's component, or lists no signer of results
-(`timber-carries-sluices-signed-results-into-its-store`).
+Where the policy at the judging revision lists a signer of results, a
+publish SHALL build nothing. It SHALL refuse a version with an output that
+has no result, naming that output unchecked, before a name is claimed
+(`timber-carries-sluices-signed-results-into-its-store`). An output has none
+where no line of the landing commit is of its task, `none` among it, and
+where no landing says anything of results and no verdict was recorded.
 
 #### Scenario: No result, and a signer of results
 
-- **WHEN** the landing says that it has no result, and the policy lists a signer of results and no setup of the component
+- **WHEN** the landing says that it has no result, and the policy lists a signer of results
 - **THEN** the publish is refused naming the output unchecked, the build is asked nothing, and no tag is claimed
 
-#### Scenario: No result, and a setup
+#### Scenario: Nothing said and nothing recorded
 
-- **WHEN** the same policy names `setup = "proto"` for the component
-- **THEN** the build makes each of its outputs, and the version is published
-
-#### Scenario: One output of two named
-
-- **WHEN** the landing names a result of one output's task, and the component names a setup
-- **THEN** the build makes the other alone, and that output is then restored from the store
+- **WHEN** no landing says anything of results, this one recorded no verdict, and the policy lists a signer of results
+- **THEN** the publish is refused in the same way
 
 #### Scenario: A landing that takes the signers out of the policy
 
 - **WHEN** the landing says that it has no result, its own policy lists no signer of results, and the one at its judging revision lists one
 - **THEN** the publish is refused, as the policy at the judging revision says
 
+### Requirement: A policy with no signer of results has the build make what has no result
+
+Where the policy at the judging revision lists no signer of results, a
+publish SHALL ask the build to make each output of a component of which the
+landing gives no result.
+
+#### Scenario: No signer of results
+
+- **WHEN** the landing says that it has no result, and the policy lists no signer of results
+- **THEN** the build makes each output, and the version is published
+
 ### Requirement: A checked output ships the bytes that its checks passed
 
-A publish SHALL judge every output of a component before the build makes
-one, and SHALL make every output that it makes before it restores one. It
-SHALL restore each checked output from its entry after the name is claimed
+A publish SHALL judge every checked output of a component before it
+restores one. It SHALL restore each from its entry after the name is claimed
 and the notes are rendered, and SHALL run no command of the repository
 between that restore and the output's pack
 (`each-file-is-built-once-and-taken-everywhere-by-its-digest`).
-
-#### Scenario: A build that writes into a checked output's file
-
-- **WHEN** the landing names a result of one of a component's two outputs, the component names a setup, and the build of the other writes into the first one's file
-- **THEN** the first one's artifact holds the bytes that its checks passed, and the other's holds what the build made
 
 #### Scenario: A template of the notes that writes into a checked output's file
 
 - **WHEN** a command that the notes' template names writes into the file of a restored output
 - **THEN** the output's artifact holds the bytes that its checks passed
 
-#### Scenario: A refused output beside one to build
+#### Scenario: A refused output beside one that the store holds
 
-- **WHEN** the store lacks the file of the output that the landing names, and the component's other output is one to build
+- **WHEN** the landing names a result for each of a component's two outputs, and the store lacks the file of one
 - **THEN** the publish is refused naming the result, the build is asked nothing, and no tag is claimed
 
 ### Requirement: An entry before the last of its push is not released

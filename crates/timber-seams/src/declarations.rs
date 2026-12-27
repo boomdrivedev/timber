@@ -12,8 +12,7 @@ use semver::Version;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Component, ComponentName, Ecosystem, OutputName, SetupName, ARTIFACT, CACHE, CHANNEL,
-    REPOSITORY_COMPONENT,
+    Component, ComponentName, Ecosystem, OutputName, ARTIFACT, CACHE, CHANNEL, REPOSITORY_COMPONENT,
 };
 
 /// The spaces of the store's names no component's tag may enter: an
@@ -74,21 +73,14 @@ pub struct OutputTask {
 
 /// What the repository declares at a landed revision: the version rule,
 /// its components, the build task of each output that names one, and per
-/// component the ecosystem each of its outputs is packed in and the setup
-/// that it names, where it names one
-/// (a-version-belongs-to-a-declared-component,
-/// a-component-that-a-ci-publish-builds-names-its-setup).
+/// component the ecosystem each of its outputs is packed in
+/// (a-version-belongs-to-a-declared-component).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Declarations {
     pub rule: VersionRule,
     pub components: Vec<Component>,
     pub tasks: BTreeMap<OutputName, BuildTask>,
     pub projections: BTreeMap<ComponentName, BTreeMap<OutputName, Ecosystem>>,
-    /// The setup of each component that names one, the names in the order of
-    /// their install; a component that names none has no entry, and a JSON
-    /// with no entry has no `setups`.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub setups: BTreeMap<ComponentName, Vec<SetupName>>,
     /// The policy file a revision that holds none lacks, as the policy
     /// profile names it, beside the one component such a revision
     /// declares; none for a revision that holds one, and then left out of
@@ -115,7 +107,6 @@ impl Declarations {
             }],
             tasks: BTreeMap::new(),
             projections: BTreeMap::from([(name, BTreeMap::new())]),
-            setups: BTreeMap::new(),
             rule,
             lacks: None,
         }

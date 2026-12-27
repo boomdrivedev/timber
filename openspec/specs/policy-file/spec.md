@@ -693,25 +693,6 @@ keys, and it SHALL refuse what the core refused of them
 - **WHEN** the file at the revision declares two components that carry the same tag prefix
 - **THEN** declarations are refused naming both components and the prefix
 
-### Requirement: A component names the setup that builds its outputs
-
-A `[[component]]` MAY name in `setup` what builds its outputs where no check
-made them, in the form of an installation's `setup`: one name, or a list of
-names in the order of their install, each named once
-(`a-component-that-a-ci-publish-builds-names-its-setup`). The declarations
-SHALL answer it as written, and none for no `setup` or `[]`. One in another
-form SHALL make them unreadable, naming the component and `setup`.
-
-#### Scenario: One setup and two
-
-- **WHEN** `[[component]]` `site` names `setup = "proto"`, or `setup = ["mise", "proto"]`
-- **THEN** the declarations give `site` that setup, in that order
-
-#### Scenario: Another form
-
-- **WHEN** it names `setup = 1`, an empty name, a list holding a number, or one name twice
-- **THEN** the declarations are unreadable naming `[[component]] site` and `setup`
-
 ### Requirement: Acceptance is no kind a signer claims or a require names
 
 `acceptance` in a `[signers.<name>]` table's `kinds`, or as the `kind`

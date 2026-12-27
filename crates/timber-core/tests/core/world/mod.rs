@@ -741,6 +741,24 @@ impl World {
             .collect()
     }
 
+    /// Each of `outputs`' tasks passed at `revision` as
+    /// [`tasks_passed`](World::tasks_passed) has it, and the store holds its
+    /// cache entry, so a publish there takes each under a policy that lists a
+    /// signer of results.
+    pub fn made_at(&self, revision: &Revision, outputs: &[&str]) {
+        for o in outputs {
+            let build = build_of(o, revision);
+            let task = format!("{o}:make");
+            for verdict in verdict_at(revision, &[(&task, Outcome::Pass)], &build, MAKER) {
+                self.fakes.landing.verdict(revision, verdict);
+            }
+            let bytes = format!("the archive of {build}");
+            let digest = self.fakes.store.put_bytes(bytes.as_bytes()).unwrap().digest;
+            let name = cache_name(&build);
+            self.fakes.store.name(&name, &digest, None).unwrap();
+        }
+    }
+
     /// The cache entry of each of `outputs`' build identities at the head
     /// held in the store under `cache/<build identity>`, as a check job's
     /// push before the landing leaves it

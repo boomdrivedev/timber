@@ -918,6 +918,7 @@ fn a_version_whose_index_names_no_notes_shows_none_and_tells_every_claim() {
         .fakes
         .policy
         .require(Audience::Acceptance, acceptance());
+    world.made_at(&world.head, &["lib-pack", "lib-docs"]);
     world::published_before_notes(&world);
     let verified = verified(&world, &ask("0.2.0")).unwrap();
     assert_eq!(verified.notes, None);

@@ -58,19 +58,18 @@
 //! (a-publish-runs-no-build-tool,
 //! a-publish-with-verdicts-asks-the-build-seam-for-nothing,
 //! a-host-pushes-only-the-cache-entries-of-its-own-tasks). A landing
-//! with no verdicts builds on the publishing host: the build ensures every
-//! output and reports each. Where the landing commit says what its results
-//! are, an output that none of them is of is built so only where the policy
-//! at the judging revision names a setup for its component or lists no
-//! signer of results, and refuses the version otherwise
-//! (timber-carries-sluices-signed-results-into-its-store). Every output is
-//! judged before one is built, and every one is built before one is restored.
+//! with no verdicts builds on the publishing host only where the policy at
+//! the judging revision lists no signer of results: the build ensures every
+//! output and reports each. Where that policy lists one, an output with no
+//! result refuses the version, and nothing is built
+//! (timber-carries-sluices-signed-results-into-its-store).
 //! An output is restored once before the name is claimed, so one that cannot be
 //! claims none, and again after the notes, from its entry's own bytes, so no
 //! command of the repository runs between that restore and its pack
 //! (each-file-is-built-once-and-taken-everywhere-by-its-digest). A component
-//! that declares no outputs asks the build nothing. The index names what caused the version and the way it
-//! came (each-version-carries-the-path-of-what-caused-it), read once the
+//! that declares no outputs asks the build nothing. The index names what
+//! caused the version and the way it came
+//! (each-version-carries-the-path-of-what-caused-it), read once the
 //! outputs are offered. A publish offers and does nothing more: it never
 //! accepts, promotes, moves a channel or reaches a target.
 
@@ -645,10 +644,6 @@ struct Read {
     verdicts: Vec<Verdict>,
     named: Vec<LandedResult>,
     unread: Vec<UnreadRecord>,
-    /// Whether the landing commit says what its results are, that it has none
-    /// among it: an output that it names no result of then has none, and is
-    /// not one of a landing that recorded nothing.
-    said: bool,
 }
 
 impl Read {
@@ -755,10 +750,7 @@ impl<'a> Run<'a> {
         let read = match self.seams.landing.results_of(revision, Some(&checks)) {
             Ok(LandedResults::Before) => return self.recorded(),
             Ok(LandedResults::Named(named)) => self.taken(named),
-            Ok(LandedResults::OfOthers) => Ok(Read {
-                said: true,
-                ..Read::default()
-            }),
+            Ok(LandedResults::OfOthers) => Ok(Read::default()),
             Ok(LandedResults::Silent { earlier }) => Err(results::silent(revision, earlier)),
             Ok(LandedResults::LaterEntry { later }) => {
                 Err(results::before_the_last(revision, later))
@@ -790,7 +782,6 @@ impl<'a> Run<'a> {
         Ok(Read {
             verdicts,
             named,
-            said: true,
             ..Read::default()
         })
     }
@@ -855,31 +846,15 @@ impl<'a> Run<'a> {
         }))
     }
 
-    /// Whether the build makes `output`, one of the component named
-    /// `component`, here, and no entry of the store is taken for it. Where the
-    /// landing commit says what its results are, it makes only an output that
-    /// none of them is of, and only where the policy at the judging revision
-    /// names a setup for the component, or lists no signer of results. Where
-    /// no landing says anything of results, it makes every output of one that
-    /// recorded no verdict; but one whose records could not be read is none
-    /// that recorded nothing, where that policy lists a signer of results
+    /// Whether the build makes the outputs of a component whose verdicts are
+    /// `read` here, and no entry of the store is taken for them: where there is
+    /// no verdict, and the policy at the judging revision lists no signer of
+    /// results. Where it lists one, nothing is built here, whatever the landing
+    /// says or recorded, so an output with no result is refused
     /// (timber-carries-sluices-signed-results-into-its-store,
     /// a-publish-with-verdicts-asks-the-build-seam-for-nothing).
-    fn made_here(
-        &self,
-        component: &ComponentName,
-        output: &OutputTask,
-        read: &Read,
-    ) -> SeamResult<bool> {
-        if !read.said {
-            return Ok(read.verdicts.is_empty()
-                && (read.unread.is_empty() || !self.listed.asks_results()?));
-        }
-        let task = output.task.as_ref().map(|task| task.as_str());
-        if read.verdicts.iter().any(|v| Some(v.check.as_str()) == task) {
-            return Ok(false);
-        }
-        Ok(self.declared.setups.contains_key(component) || !self.listed.asks_results()?)
+    fn made_here(&self, read: &Read) -> SeamResult<bool> {
+        Ok(read.verdicts.is_empty() && !self.listed.asks_results()?)
     }
 
     /// Each of `outputs`, handed with its task, built where
@@ -910,9 +885,9 @@ impl<'a> Run<'a> {
         Ok(judged)
     }
 
-    /// Each of `outputs`, handed with its task, judged where the landing
-    /// carries the verdicts of `read`, with nothing built, rendered or
-    /// restored: by the verdicts of its task, in declared order, the first
+    /// Each of `outputs`, handed with its task, judged by the verdicts of
+    /// `read` where [`Run::made_here`] says that none is built, with nothing
+    /// built, rendered or restored: by the verdicts of its task, in declared order, the first
     /// that fails refusing the version; then by the cache entry of its build
     /// identity alone, the first output whose entry the store lacks refusing
     /// the version, its words saying why each pass that names files of that
@@ -1013,17 +988,6 @@ impl<'a> Run<'a> {
                 .collect(),
             None => Vec::new(),
         };
-        if verdicts.is_empty() && !read.said {
-            return Err(SeamError::refused(
-                &bound(Seam::Landing),
-                Why::Said,
-                Some(format!(
-                    "no pass that makes {} was read; {}",
-                    output.output,
-                    read.unread().unwrap_or_default()
-                )),
-            ));
-        }
         let Some(first) = of_task.first() else {
             let mut checks = Vec::new();
             for verdict in verdicts {
@@ -1267,11 +1231,9 @@ impl<'a> Run<'a> {
 
         // Each output handed with the build task the declarations name for
         // it (`the-policy-seam-answers-the-repositorys-declarations`), then
-        // taken from the store or built here, as `made_here` says of each.
-        // Every one taken is judged first, so a refused one has nothing built;
-        // then the build runs; and only then is any restored, over what the
-        // build left in its place. A
-        // component that declares no outputs asks the build nothing and
+        // every one taken from the store or every one built here, as
+        // `made_here` says. Each one taken is judged before any is restored.
+        // A component that declares no outputs asks the build nothing and
         // renders no entry
         // (a-publish-runs-no-build-tool,
         // a-host-pushes-only-the-cache-entries-of-its-own-tasks).
@@ -1287,19 +1249,10 @@ impl<'a> Run<'a> {
         // The verdicts are read for a component with no output too, since the
         // link names each, so nothing is claimed where one cannot be had.
         let read = self.verdicts(component)?;
-        let (mut here, mut stored) = (Vec::new(), Vec::new());
-        for output in handed {
-            if self.made_here(&component.name, &output.0, &read)? {
-                here.push(output);
-            } else {
-                stored.push(output);
-            }
-        }
-        let checked = self.checked(stored, &read)?;
-        let mut outputs = if here.is_empty() {
-            Vec::new()
+        let (mut outputs, checked) = if !handed.is_empty() && self.made_here(&read)? {
+            (self.ensured(handed)?, Vec::new())
         } else {
-            self.ensured(here)?
+            (Vec::new(), self.checked(handed, &read)?)
         };
         // Restored here for its answer alone, so one that cannot be restored
         // claims no name.
@@ -1350,7 +1303,6 @@ impl<'a> Run<'a> {
         // the bytes that the checks passed
         // (each-file-is-built-once-and-taken-everywhere-by-its-digest).
         outputs.extend(self.restored(&checked, &read)?);
-        outputs.sort_by_key(|judged| component.outputs.iter().position(|o| *o == judged.name));
 
         // Each output packed at its build identity with the version, its
         // component, the component's outputs as the build left them and

@@ -417,12 +417,17 @@ fn a_publish_carries_each_verdict_whole_and_its_link_names_each() {
 fn a_version_whose_archives_carry_no_verdict_is_refused_naming_the_archive_and_the_check() {
     let world = sluices_landing(&[], vec![mains_provenance()]);
     let seams = seams(&world);
+    // Published where the policy listed no signer of results, since one that
+    // lists one refuses it.
+    let signers = timber_seams::Policy::signers(&world.fakes.policy, &world.head).unwrap();
+    world.fakes.policy.signers_at(&world.head, &[]);
     let Published::Version {
         version, artifacts, ..
     } = published(&world, &seams)
     else {
         panic!("the head is a new version")
     };
+    world.fakes.policy.signers_at(&world.head, &signers);
     assert!(provenance_on(&world, &artifacts[0]).carried.is_empty());
     let refusal = match followed(&world, &seams, version.as_str(), None) {
         Err(SeamError::Refused(refusal)) => refusal,

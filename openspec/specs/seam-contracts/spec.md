@@ -2410,19 +2410,6 @@ that names none.
 - **WHEN** an answer of landed whose JSON holds no `judging` key is read
 - **THEN** it reads as one that names no judging revision
 
-### Requirement: The declarations name each component's setup
-
-The policy seam's declarations SHALL give, for each component that names a
-setup, the names in the order of their install, and nothing for one that
-names none (`a-component-that-a-ci-publish-builds-names-its-setup`). An
-answer in which no component names one SHALL be written as it was before a
-component could.
-
-#### Scenario: One component of two
-
-- **WHEN** a revision declares `lib` with no setup and `site` with the setup `proto`
-- **THEN** the declarations give `site` the setup `proto`, and `lib` none
-
 ### Requirement: The declarations name the policy file a revision lacks
 
 The policy seam's declarations SHALL say, for a revision that holds no

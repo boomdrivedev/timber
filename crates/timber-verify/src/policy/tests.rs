@@ -2883,60 +2883,6 @@ task = "web:build"
     );
 }
 
-// Requirement: A component names the setup that builds its outputs
-
-/// `lib` and then `site`, whose table also holds `setup`.
-fn with_setup(setup: &str) -> String {
-    let component = |name: &str| {
-        format!(
-            "[[component]]\nname = \"{name}\"\noutputs = []\npaths = [\"{name}/**\"]\n\
-             prefix = \"{name}-v\"\n"
-        )
-    };
-    format!("{}{}{setup}\n", component("lib"), component("site"))
-}
-
-#[test]
-fn a_components_setup_is_read_in_the_order_of_its_install() {
-    let repo = Repo::new();
-    for (setup, names) in [
-        ("setup = \"proto\"", vec!["proto"]),
-        ("setup = [\"mise\", \"proto\"]", vec!["mise", "proto"]),
-        ("setup = []", vec![]),
-        ("", vec![]),
-    ] {
-        let at = repo.at(&with_setup(setup));
-        let names: Vec<SetupName> = names.into_iter().map(SetupName::new).collect();
-        let mut setups = BTreeMap::new();
-        if !names.is_empty() {
-            setups.insert(ComponentName::new("site"), names);
-        }
-        let declared = repo.policy().declarations(&at).unwrap();
-        assert_eq!(declared.setups, setups, "{setup}");
-    }
-}
-
-#[test]
-fn a_components_setup_in_another_form_is_unreadable_naming_it() {
-    let repo = Repo::new();
-    for setup in [
-        "setup = 1",
-        "setup = \"\"",
-        "setup = [1]",
-        "setup = [\"proto\", \"proto\"]",
-    ] {
-        let at = repo.at(&with_setup(setup));
-        match repo.policy().declarations(&at) {
-            Err(SeamError::Unreadable(u)) => {
-                let said = u.said.unwrap();
-                assert!(said.contains("[[component]] site names setup"), "{said}");
-                assert!(said.contains("a setup is one name or a list"), "{said}");
-            }
-            answer => panic!("{setup} answered {answer:?}"),
-        }
-    }
-}
-
 // Requirement: A file that breaks the policy's form is unreadable,
 // naming the table; one that breaks a rule is refused in words
 

@@ -29,16 +29,18 @@ digest, and runs no build tool.
 
 A publish reads every declared output's outcome before any artifact is
 offered, and offers an output only when its build identity is one the
-landing's verdicts name. Where the landing carries no verdicts, it asks
-ensure of every output and report of each. Where the landing carries
+landing's verdicts name. Where the landing carries no verdicts and the
+policy lists no signer of results, it asks ensure of every output and
+report of each. Where the policy lists one, it refuses an output with no
+result and builds nothing. Where the landing carries
 verdicts, it asks no ensure: it takes each output's task from the
 policy file's `[build.outputs]` table, takes the build identity of that
 task's passing verdict, renders that cache entry from the store, and
 restores the output from it, so it runs on a host with no build tool.
 A component that declares no outputs asks the build nothing.
 
-Where a component has outputs of both kinds, a publish judges every output
-first, then builds those it may, and only then restores the checked ones.
+A publish judges every checked output before it restores one, and restores
+each again once the version's notes are rendered.
 No command of the repository runs between that restore and the pack, so a
 checked output ships the bytes that its checks passed.
 

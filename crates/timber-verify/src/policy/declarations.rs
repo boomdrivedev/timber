@@ -19,11 +19,8 @@
 //!   declared; none when absent.
 //! - `[[component]]`, each with `name`, `outputs`, `paths` (glob
 //!   patterns, at least one) and `prefix`, every key required, and
-//!   `projections` as the top-level table is for the one component. Its
-//!   `setup`, which it may leave out, is what builds its outputs where no
-//!   check made them, in the form of an installation's `setup`
-//!   (a-component-that-a-ci-publish-builds-names-its-setup). No two share a
-//!   name or a prefix.
+//!   `projections` as the top-level table is for the one component. No
+//!   two share a name or a prefix.
 //! - `[build.outputs.<output>]`, whose `task` names the build task that
 //!   makes the output, such as `web:build`, which the core hands the
 //!   build with the output.
@@ -57,7 +54,7 @@ use timber_seams::{
     SeamResult, VersionRule, Why, NOTES, REPOSITORY_COMPONENT as REPOSITORY, RESERVED,
 };
 
-use super::{setup_names, File, Parsed, POLICY_FILE};
+use super::{File, Parsed, POLICY_FILE};
 
 /// An output's projection: its ecosystem, or a table naming it.
 #[derive(Deserialize)]
@@ -114,8 +111,7 @@ impl RawRule {
     }
 }
 
-/// A `[[component]]` table: every key required but its projections and its
-/// setup, as written until [`setup_names`] reads it.
+/// A `[[component]]` table: every key required but its projections.
 #[derive(Deserialize)]
 pub(super) struct RawComponent {
     pub(super) name: ComponentName,
@@ -124,7 +120,6 @@ pub(super) struct RawComponent {
     pub(super) prefix: String,
     #[serde(default)]
     projections: BTreeMap<OutputName, RawProjection>,
-    setup: Option<toml::Value>,
 }
 
 /// `[build]`: each output's table under `[build.outputs]`.
@@ -282,7 +277,6 @@ impl Parsed {
                     prefix: rule.prefix.clone(),
                 }],
                 projections: BTreeMap::from([(name, packed_by)]),
-                setups: BTreeMap::new(),
                 tasks,
                 rule,
                 lacks: None,
@@ -291,7 +285,6 @@ impl Parsed {
 
         let mut components: Vec<Component> = Vec::new();
         let mut projections = BTreeMap::new();
-        let mut setups = BTreeMap::new();
         for raw in &file.component {
             in_space(&raw.name, &raw.prefix)?;
             own_repository(&raw.name)?;
@@ -331,11 +324,6 @@ impl Parsed {
                     None,
                 ));
             }
-            let setup = setup_names(&format!("[[component]] {}", raw.name), &raw.setup)
-                .map_err(unreadable)?;
-            if !setup.is_empty() {
-                setups.insert(raw.name.clone(), setup);
-            }
             projections.insert(raw.name.clone(), packed_by);
             components.push(Component {
                 name: raw.name.clone(),
@@ -349,7 +337,6 @@ impl Parsed {
             components,
             tasks,
             projections,
-            setups,
             lacks: None,
         })
     }

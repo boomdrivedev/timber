@@ -383,6 +383,7 @@ fn a_landing_that_adds_to_acceptance_binds_the_next_version() {
     assert!(matches!(count, Count::Counted { .. }), "{count:?}");
     assert_eq!(judging.acceptance_at, world.start);
 
+    world.made_at(&next, &["lib-pack", "lib-docs"]);
     let version = published_next(&world, &next);
     let (judging, count) = judged(&world, &Subject::Named(version), &channel(vec![])).unwrap();
     assert_eq!(wanting(count).1, linted());
@@ -1592,7 +1593,7 @@ fn a_verdict_attached_on_its_own_does_not_count() {
             claims: vec![provenance(), tested()],
         },
     );
-    world.pushed(&["lib-pack", "lib-docs"]);
+    world.made_at(&world.head, &["lib-pack", "lib-docs"]);
     let published = world.publish_one(&world.ask_for("lib")).unwrap();
     for artifact in artifacts(&published) {
         attach(
