@@ -329,6 +329,25 @@ nothing else, and answer the same index (5, 18, 113, 138, 144, S2).
 - **WHEN** a revision is published twice and the fake projection packs different bytes the second time
 - **THEN** the second publish is refused naming the artifact, the digest the index names and the digest packed now, the store records no put and no name, and the version's name still names the first index
 
+### Requirement: A publish whose record is not kept says that its version is out
+
+A publish names its version before it hands the drive store the version's
+record. Where the drive store cannot be read for that record, the
+component's answer SHALL be unreadable with the drive store's own words,
+and SHALL say that the version is published, that its record is not kept,
+and the one command that records it: `timber publish` of the same revision,
+with the branch, the component and the drive that the asker named.
+
+#### Scenario: The drive store is held as a publish records
+
+- **WHEN** `lib` is published and another command holds the drive's store past the record's wait
+- **THEN** the version's name is at its index, and the answer is unreadable, saying that `lib` 0.2.0 is published, that its record is not kept, and the `timber publish` command that records it
+
+#### Scenario: The command the answer names
+
+- **WHEN** that command runs once the store is free
+- **THEN** the drive store holds one record of the version, at the same index
+
 ### Requirement: A publish answers what a program reads
 
 A publish SHALL end with an answer readable by a program that names, for

@@ -23,15 +23,15 @@ use timber_fakes::{
 };
 use timber_seams::DriveStore as _;
 use timber_seams::{
+    version_name, AgentRules, Approvers, ChannelId, ChannelName, Check, DeclaredInstallation,
+    InstallationName, PolicyChannel, PolicyClaim, PolicyInstallation, PromotionPolicy, Team,
+};
+use timber_seams::{
     Act, AppliedBy, Artifact, AskedOf, Audience, BuildId, Claim, ClaimKind, ComponentName,
     Contents, Digest, Envelope, Fetched, Held, IndexMeta, Layout, Link, Manifest, Miss, Name,
     NamedSigner, Output, PackAt, Packed, Pin, Pinned, Projection, Range, Record, Rendered, Request,
     Required, RequiredClaim, Requirement, Response, Revision, Seam, SeamError, SeamResult,
     SignedAs, SignerId, Source, Store, Upstream, Version, Why,
-};
-use timber_seams::{
-    AgentRules, Approvers, ChannelId, ChannelName, Check, DeclaredInstallation, InstallationName,
-    PolicyChannel, PolicyClaim, PolicyInstallation, PromotionPolicy, Team,
 };
 use timber_verify::profiles::signer::host_key::RESULT_NAMESPACE;
 
@@ -683,6 +683,54 @@ fn a_components_refused_publish_is_recorded_naming_its_version_and_no_publish_is
         world.fakes.drive_store.published(None),
         Err(SeamError::Absent(_))
     ));
+}
+
+// Requirement: A publish whose record is not kept says that its version is out
+
+/// The version is named before its record is written, so where the drive
+/// store cannot be had for the record, the answer says that the version is
+/// out, that its record is not, and the command that records it; and that
+/// command does.
+#[test]
+fn a_record_that_cannot_be_kept_says_the_version_is_out_and_the_command_that_records_it() {
+    let world = World::new();
+    let held = "another process holds the store";
+    world.fakes.drive_store.fault_recording(
+        Recording::Publish,
+        Fault::Unreadable(held.into()),
+        Times::UntilHealed,
+    );
+    for (drive, named) in [(None, ""), (Some("d1"), " --drive d1")] {
+        let ask = Ask {
+            drive: drive.map(String::from),
+            ..world.ask_for("lib")
+        };
+        let Err(SeamError::Unreadable(u)) = world.publish_one(&ask) else {
+            panic!("a publish with no record answered as recorded")
+        };
+        assert_eq!(u.source.seam, Seam::DriveStore);
+        assert_eq!(u.said.as_deref(), Some(held));
+        let command = format!(
+            "`timber publish {} --branch main --component lib{named}`",
+            world.head
+        );
+        for words in ["lib 0.2.0 is published", "its record is not kept", &command] {
+            assert!(u.what.contains(words), "{words} is not in {}", u.what);
+        }
+    }
+    let name = version_name(&ComponentName::new("lib"), "lib-v0.2.0");
+    let index = world
+        .fakes
+        .store
+        .resolve(&name)
+        .expect("the version is out");
+    assert_eq!(world.fakes.drive_store.publishes_recorded(), []);
+
+    world.fakes.drive_store.heal_recording(Recording::Publish);
+    world.publish_one(&world.ask_for("lib")).unwrap();
+    let recorded = world.fakes.drive_store.publishes_recorded();
+    assert_eq!(recorded.len(), 1, "{recorded:?}");
+    assert_eq!(recorded[0].index, index);
 }
 
 // Requirement: A pack answers its artifact's metadata

@@ -110,6 +110,9 @@ pub struct Ask {
     pub store: Source,
     pub tree: String,
     pub at: u64,
+    /// The drive the asker named for the command, none where it named none,
+    /// which the command that an answer gives names again.
+    pub drive: Option<String>,
     pub fresh_mark: Mark,
     pub visibility: SeamResult<Visibility>,
 }
@@ -1445,7 +1448,9 @@ impl<'a> Run<'a> {
     /// (a-versions-notes-are-rendered-by-the-version-rules-tool,
     /// timber-signs-only-what-its-own-party-observed,
     /// timbers-records-are-events-of-its-store-for-each-drive,
-    /// every-publish-signs-a-link-to-its-landing).
+    /// every-publish-signs-a-link-to-its-landing). Where the drive store
+    /// cannot be read, the answer says that the version is out, and the
+    /// command that records it ([`Run::unrecorded`]).
     #[allow(clippy::too_many_arguments)]
     fn record(
         &self,
@@ -1471,7 +1476,8 @@ impl<'a> Run<'a> {
                 store: store.clone(),
                 notes: notes.as_ref().map(|_| noted_of(versioned)),
                 link: Some(envelope),
-            }))?;
+            }))
+            .map_err(|not| self.unrecorded(versioned, revision, not))?;
         Ok(Published::Version {
             component: component.name.clone(),
             version: versioned.version.clone(),
@@ -1485,6 +1491,29 @@ impl<'a> Run<'a> {
             store,
             caused,
         })
+    }
+
+    /// `not`, the drive store's answer to the record of `versioned`, whose
+    /// name is made by then: one that could not be read says beside its
+    /// source's words that the version is published, that its record is not
+    /// kept, and the one command that records it, a publish of the same
+    /// `revision` again, which ends at the same index.
+    fn unrecorded(&self, versioned: &Versioned, revision: &Revision, not: SeamError) -> SeamError {
+        let SeamError::Unreadable(mut unread) = not else {
+            return not;
+        };
+        let (component, version) = (&versioned.component, &versioned.version);
+        let drive = self
+            .ask
+            .drive
+            .as_ref()
+            .map_or_else(String::new, |drive| format!(" --drive {drive}"));
+        unread.what = format!(
+            "{}: {component} {version} is published, its record is not kept, and \
+             `timber publish {revision} --branch {} --component {component}{drive}` records it",
+            unread.what, self.ask.branch
+        );
+        SeamError::Unreadable(unread)
     }
 }
 

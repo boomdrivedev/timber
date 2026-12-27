@@ -1,7 +1,8 @@
 //! A command's drive store: timber's store for its drive asked of the host's
 //! serving process over `drive-store.sock`, or, where none answers, opened alone
 //! with no backend for the command's own length, waiting up to 30 seconds
-//! while another command holds it; a write to a drive that an account's
+//! while another command holds it, and the record of a publish up to two
+//! minutes, since its version is out already; a write to a drive that an account's
 //! `host.toml` names starts the serving process as the first asker does,
 //! and a read starts none
 //! (timbers-serving-process-leads-its-stores-and-a-command-opens-one-alone-where-none-answers,
@@ -48,6 +49,13 @@ use super::reach::{Asking, Put, Reaching, Say};
 
 /// How long a command waits for a store another command holds alone.
 pub const WAIT: Duration = Duration::from_secs(30);
+
+/// How long the record of a publish waits for a store another command
+/// holds alone, longer than any other act: its version is out by then.
+pub const PUBLISHED_WAIT: Duration = Duration::from_secs(120);
+
+/// What a command does between two looks at a held store.
+type Pause = Arc<dyn Fn() + Send + Sync>;
 
 /// How long a command waits between two looks at a held store.
 pub(super) const LOOK_EVERY: Duration = Duration::from_millis(25);
@@ -100,6 +108,11 @@ pub struct Client {
     reaching: Reaching,
     said: Arc<AtomicBool>,
     wait: Duration,
+    /// How long the record of a publish waits for a held store.
+    published: Duration,
+    /// Between two looks at a held store: a sleep of [`LOOK_EVERY`], or a
+    /// test's own hand.
+    pause: Pause,
     /// How long each ask waits for its answer, none for no limit.
     answered: Option<Duration>,
     syncing: Duration,
@@ -122,6 +135,8 @@ impl Clone for Client {
             said: self.said.clone(),
             answered: None,
             wait: self.wait,
+            published: self.published,
+            pause: self.pause.clone(),
             syncing: self.syncing,
             way: self.way.clone(),
             reached: self.reached.clone(),
@@ -189,6 +204,8 @@ impl Client {
             reaching: Reaching::new(state, start),
             said: Arc::new(AtomicBool::new(false)),
             wait: WAIT,
+            published: PUBLISHED_WAIT,
+            pause: Arc::new(|| std::thread::sleep(LOOK_EVERY)),
             answered: None,
             syncing: job::WAIT,
             way: Arc::new(Mutex::new(None)),
@@ -214,9 +231,11 @@ impl Client {
     }
 
     /// The client waiting `wait` for a held store and for the serving
-    /// process that follows one that ended, in place of [`WAIT`].
+    /// process that follows one that ended, in place of [`WAIT`] and
+    /// [`PUBLISHED_WAIT`].
     pub fn waiting(mut self, wait: Duration) -> Client {
         self.wait = wait;
+        self.published = wait;
         self.reaching = self.reaching.waiting(wait);
         self
     }
@@ -309,7 +328,7 @@ impl Client {
                             return Ok(Way::Asking(asking));
                         }
                     }
-                    std::thread::sleep(LOOK_EVERY);
+                    (self.pause)();
                 }
                 Err(OpenError::Held(folder)) => {
                     return Err(SeamError::unreadable(
@@ -490,6 +509,13 @@ impl Client {
         }
     }
 
+    /// The client that calls `pause` between two looks at a held store.
+    #[cfg(test)]
+    fn pausing(mut self, pause: Pause) -> Client {
+        self.pause = pause;
+        self
+    }
+
     /// Whether the command holds no way to the store, for a test.
     #[cfg(test)]
     fn holds_nothing(&self) -> bool {
@@ -535,8 +561,15 @@ impl DriveStore for Client {
         )
     }
 
+    /// The record of a publish waits [`PUBLISHED_WAIT`] for a held store,
+    /// since its version is out already.
     fn record(&self, record: &Record) -> SeamResult<()> {
-        self.ask(
+        let published = matches!(record, Record::Publish(_)).then(|| Client {
+            wait: self.published,
+            answered: self.answered,
+            ..self.clone()
+        });
+        published.as_ref().unwrap_or(self).ask(
             true,
             Ask::Record {
                 record: record.clone(),
@@ -958,6 +991,44 @@ mod tests {
         }
         drop(holder);
         assert!(matches!(client.chain(&beta()), Err(SeamError::Absent(_))));
+    }
+
+    /// The record of a publish waits on past an ordinary act's wait, which
+    /// is none here, until the test's own hand lets the held store go; and
+    /// where nobody lets it go within its own wait, it is unreadable.
+    #[test]
+    fn the_record_of_a_publish_waits_for_a_held_store_longer_than_any_other_act() {
+        let state = TempDir::new().unwrap();
+        let hold = || {
+            Alone::open(
+                state.path(),
+                &local(),
+                None,
+                Keeping::new(&app(), &[]),
+                Reading::new(state.path(), &local(), false),
+            )
+            .unwrap()
+        };
+        let holder = Arc::new(Mutex::new(Some(hold())));
+        let lets_go = Arc::clone(&holder);
+        let (start, _) = counting();
+        let mut client = Client::new(state.path(), &local(), &app(), &[], None, None, start)
+            .holding_for_each_act(true)
+            .pausing(Arc::new(move || drop(lets_go.lock().unwrap().take())));
+        client.wait = Duration::ZERO;
+        let held = |answer: SeamResult<()>| match answer {
+            Err(SeamError::Unreadable(u)) => assert!(u.what.contains("timber_local"), "{u:?}"),
+            other => panic!("a held store answered {other:?}"),
+        };
+        held(client.record(&Record::Policy(policy())));
+        assert!(holder.lock().unwrap().is_some(), "another act waited");
+        client.record(&Record::Publish(publish("0.1.0"))).unwrap();
+        assert!(holder.lock().unwrap().is_none(), "nothing held the store");
+        assert_eq!(client.published(None).unwrap(), [publish("0.1.0")]);
+
+        *holder.lock().unwrap() = Some(hold());
+        client.published = Duration::ZERO;
+        held(client.record(&Record::Publish(publish("0.2.0"))));
     }
 
     #[test]
