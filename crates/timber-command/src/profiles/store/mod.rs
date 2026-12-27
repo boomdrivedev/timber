@@ -274,8 +274,8 @@ impl Store for Unmade {
         self.layout()?.cache_entries()
     }
 
-    fn remove_cache_entry(&self, build: &BuildId, at: &Digest) -> SeamResult<()> {
-        self.layout()?.remove_cache_entry(build, at)
+    fn remove_cache_entry(&self, build: &BuildId, listed: &Pushed) -> SeamResult<()> {
+        self.layout()?.remove_cache_entry(build, listed)
     }
 }
 

@@ -148,8 +148,8 @@ impl Store for AsARegistry {
     fn cache_entries(&self) -> SeamResult<Vec<(BuildId, SeamResult<Pushed>)>> {
         self.held.cache_entries()
     }
-    fn remove_cache_entry(&self, build: &BuildId, at: &Digest) -> SeamResult<()> {
-        self.held.remove_cache_entry(build, at)
+    fn remove_cache_entry(&self, build: &BuildId, listed: &Pushed) -> SeamResult<()> {
+        self.held.remove_cache_entry(build, listed)
     }
 }
 

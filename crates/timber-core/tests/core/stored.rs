@@ -172,7 +172,7 @@ impl Store for Unbound {
     fn cache_entries(&self) -> SeamResult<Vec<(BuildId, SeamResult<Pushed>)>> {
         Unbound::absent()
     }
-    fn remove_cache_entry(&self, _: &BuildId, _: &Digest) -> SeamResult<()> {
+    fn remove_cache_entry(&self, _: &BuildId, _: &Pushed) -> SeamResult<()> {
         Unbound::absent()
     }
 }

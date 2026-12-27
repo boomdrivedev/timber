@@ -168,8 +168,8 @@ impl Store for Listing {
         }
         Ok(listed)
     }
-    fn remove_cache_entry(&self, build: &BuildId, at: &Digest) -> SeamResult<()> {
-        self.inner.remove_cache_entry(build, at)
+    fn remove_cache_entry(&self, build: &BuildId, listed: &Pushed) -> SeamResult<()> {
+        self.inner.remove_cache_entry(build, listed)
     }
     fn put_bytes(&self, _: &[u8]) -> SeamResult<Put> {
         unreachable!("prune put bytes")

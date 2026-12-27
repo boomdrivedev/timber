@@ -258,6 +258,11 @@ pub enum Why {
     /// The name is not at the digest it was expected to be at; `at` is
     /// where it is, `None` when it names nothing.
     NameAt { at: Option<Digest> },
+    /// The cache entry is at the digest given and has another push moment
+    /// than the one given: it was pushed again. `at` is the moment that it
+    /// has, `None` where it has none
+    /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
+    PushedAgain { at: Option<u64> },
     /// The predecessor given is not the head of the channel's chain;
     /// `head` is the claim at the head, `None` when the chain is empty,
     /// and `promotion` the digest of the envelope the append was given
@@ -793,6 +798,13 @@ impl fmt::Display for Why {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Why::NameAt { at } => write!(f, "the name is at {}", or_nothing(at)),
+            Why::PushedAgain { at: Some(at) } => {
+                write!(f, "the entry was pushed again at {}", utc(*at))
+            }
+            Why::PushedAgain { at: None } => write!(
+                f,
+                "the entry was pushed again and now has no push moment"
+            ),
             Why::NotHead {
                 head: None,
                 promotion,
@@ -1312,6 +1324,19 @@ mod tests {
         assert_eq!(
             not.to_string(),
             format!("the store (fake) refused: the name is at {at}; it said: {WORDS}")
+        );
+    }
+
+    #[test]
+    fn an_entry_pushed_again_names_its_moment() {
+        let words = |at| Why::PushedAgain { at }.to_string();
+        assert_eq!(
+            words(Some(1_800_000_000)),
+            "the entry was pushed again at 2027-01-15T08:00:00Z"
+        );
+        assert_eq!(
+            words(None),
+            "the entry was pushed again and now has no push moment"
         );
     }
 

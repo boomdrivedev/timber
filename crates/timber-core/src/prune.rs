@@ -161,7 +161,7 @@ pub fn prune(seams: &Seams, history: &History, ask: &PruneAsk) -> SeamResult<Pru
                         return Ok(Fate::Kept { pushed: at, until });
                     }
                 }
-                match store.remove_cache_entry(&build, &pushed.digest) {
+                match store.remove_cache_entry(&build, &pushed) {
                     Ok(()) => Ok(Fate::Removed { pushed: pushed.at }),
                     Err(SeamError::Absent(_)) => Ok(Fate::GoneAlready { pushed: pushed.at }),
                     Err(not) => Err(not),

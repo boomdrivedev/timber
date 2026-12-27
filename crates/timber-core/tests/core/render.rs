@@ -34,7 +34,7 @@ use timber_fakes::{
 use timber_seams::{
     Artifact, ArtifactMeta, AskedOf, Asker, Audience, Branch, BuildId, Cause, Check, Claim,
     ClaimKind, ComponentName, Digest, Ecosystem, EcosystemName, Envelope, IndexMeta, Manifest,
-    Moved, NamedSigner, Outcome, OutputName, Pin, Pinned, Promotion, Ran, Range, Required,
+    Moved, NamedSigner, Outcome, OutputName, Pin, Pinned, Promotion, Pushed, Ran, Range, Required,
     RequiredClaim, Requirement, Revision, Satisfied, Seam, SeamError, Signer, SignerId, Store,
     Verdict, Version, Why,
 };
@@ -2513,8 +2513,8 @@ mod pull_through {
         fn cache_entries(&self) -> SeamResult<Vec<(BuildId, SeamResult<timber_seams::Pushed>)>> {
             self.inner.cache_entries()
         }
-        fn remove_cache_entry(&self, build: &BuildId, at: &Digest) -> SeamResult<()> {
-            self.inner.remove_cache_entry(build, at)
+        fn remove_cache_entry(&self, build: &BuildId, listed: &Pushed) -> SeamResult<()> {
+            self.inner.remove_cache_entry(build, listed)
         }
     }
 

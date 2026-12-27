@@ -1830,7 +1830,7 @@ fn a_root_left_reads_its_signed_results() {
 // Requirement: Prune binds the landing, the policy and the store's cache alone
 
 #[test]
-fn prunes_registry_store_reaches_the_cache_repository_alone() {
+fn prunes_registry_store_reaches_the_cache_repository_and_cache_runs_alone() {
     use crate::profiles::store::registry::stub::{Behaviour, Stub};
     let stub = Stub::start(Behaviour::default(), &[]);
     let host = Host::new();
@@ -1845,26 +1845,23 @@ fn prunes_registry_store_reaches_the_cache_repository_alone() {
         .store
         .name(&Name::new("cache/b7e1"), &bytes, None)
         .unwrap();
+    let result = push.seams.store.put_bytes(b"a signed result").unwrap();
+    let name = timber_seams::result_name(&result.digest);
+    push.seams.store.name(&name, &result.digest, None).unwrap();
 
     let prune = host.bind(host.dir.path(), For::Prune).unwrap();
     let before = stub.asked().len();
     let listed = prune.seams.store.cache_entries().unwrap();
-    assert_eq!(listed.len(), 1, "{listed:?}");
-    assert_eq!(
-        prune
-            .seams
-            .store
-            .remove_cache_entry(&BuildId::new("b7e1"), &bytes),
-        Ok(())
-    );
-    let asked = asked_of(&stub, before);
-    assert!(
-        !asked.is_empty()
-            && asked
-                .iter()
-                .all(|r| r.as_deref() == Some("acme/store/acme/site/cache/moon")),
-        "{asked:?}"
-    );
+    let builds: Vec<&str> = listed.iter().map(|(build, _)| build.as_str()).collect();
+    let as_listed = format!("runs/sha256-{}", result.digest.hex());
+    assert_eq!(builds, ["b7e1", &as_listed]);
+    for (build, pushed) in &listed {
+        let pushed = pushed.as_ref().unwrap();
+        assert_eq!(prune.seams.store.remove_cache_entry(build, pushed), Ok(()));
+    }
+    let asked: std::collections::BTreeSet<_> = asked_of(&stub, before).into_iter().collect();
+    let cache = ["moon", "runs"].map(|of| Some(format!("acme/store/acme/site/cache/{of}")));
+    assert_eq!(asked, cache.into());
 }
 
 #[test]

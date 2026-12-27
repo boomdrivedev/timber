@@ -692,8 +692,8 @@ fn trusted(file: &Path, id: &str, value: &toml::Value) -> SeamResult<NamedSigner
 /// signing its report as follow signs its moves
 /// (timber-signs-only-what-its-own-party-observed); or prune, which asks
 /// the landing, the policy and the store's cache alone: the store bound
-/// for the build profile's cache repository as a push's is, a layout
-/// opened and never made, and no drive store, projection, target or signer
+/// for the build profile's cache repository and the signed results'
+/// `cache/runs` as a push's is, a layout opened and never made, and no drive store, projection, target or signer
 /// reached
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed,
 /// a-host-pushes-only-the-cache-entries-of-its-own-tasks); or init, which
@@ -860,7 +860,7 @@ impl Store for Unopened {
         Err(self.not.clone())
     }
 
-    fn remove_cache_entry(&self, _: &BuildId, _: &Digest) -> SeamResult<()> {
+    fn remove_cache_entry(&self, _: &BuildId, _: &Pushed) -> SeamResult<()> {
         Err(self.not.clone())
     }
 }
@@ -1072,7 +1072,7 @@ impl DriveStore for NoDriveStore {
 /// every operation with the opening's words
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target); prune binds
 /// its signers as status does, the store as a push's is, bound for the build
-/// profile's cache repository, opened and never made, one that cannot be opened
+/// profile's cache repository and `cache/runs`, opened and never made, one that cannot be opened
 /// answering every operation with the opening's words, and no drive store,
 /// projection or target, the drive store absent naming the binding
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed); init
@@ -1358,9 +1358,9 @@ pub fn bind_in(
         let bound = open(false, None, false).unwrap_or_else(Unopened::answering);
         (bound, drive_store()?, BTreeMap::new(), BTreeMap::new())
     } else if command == For::Prune {
-        // Prune lists and removes cache entries alone: its store reaches
-        // the build profile's cache repository as a push's does, and a
-        // layout is opened, never made
+        // Prune lists and removes cache entries and signed results alone:
+        // its store reaches the build profile's cache repository and
+        // `cache/runs` as a push's does, and a layout is opened, never made
         // (prune-removes-each-cache-entry-once-its-keeping-time-has-passed,
         // a-host-pushes-only-the-cache-entries-of-its-own-tasks).
         let build = Some(profiles::build::name());
