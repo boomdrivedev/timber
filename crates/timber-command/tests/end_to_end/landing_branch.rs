@@ -12,8 +12,8 @@ use timber_command::profiles::landing::branch::PlainBranch;
 use timber_conformance::seams::landing::{self, LandingRig, Recorded};
 use timber_conformance::{run, Rig};
 use timber_seams::{
-    Branch, Check, IsLanded, LandedResult, LandedResults, Landing, RanCheck, Read, Revision,
-    SeamError,
+    AskedCheck, Branch, Check, IsLanded, LandedResult, LandedResults, Landing, RanCheck, Read,
+    Revision, SeamError,
 };
 
 /// Why the branch landing runs no scenario of a judging revision.
@@ -124,6 +124,23 @@ impl LandingRig for BranchRig {
         repo.git(&["branch", "-q", "-D", branch.as_str()]);
     }
 
+    fn checked(&self, _: &Revision, results: &[Recorded]) {
+        assert!(results.is_empty(), "a plain branch records no results");
+    }
+
+    /// Nothing runs a check on a plain branch, so every ask is refused.
+    fn runs_checks(&self) -> bool {
+        false
+    }
+
+    fn answers(&self, _: &Revision, answer: &[AskedCheck]) {
+        panic!("a plain branch runs no check, and was given {answer:?} to answer");
+    }
+
+    fn cannot_be_asked(&self) -> String {
+        panic!("a plain branch refuses every ask, whatever can be reached");
+    }
+
     /// A plain branch's commit names no judging revision, since its
     /// author writes its message.
     fn judged(&self) -> Result<(Revision, Revision), &'static str> {
@@ -205,6 +222,14 @@ fn the_landing_group_over_a_branch() {
                 "a landing read as last fetched",
                 "the landing reads no remote: the repository is the landing itself"
             ),
+            (
+                "results recorded at a revision",
+                "the landing records no verdicts"
+            ),
+            (
+                "results at a revision as last fetched",
+                "the landing reads no remote: the repository is the landing itself"
+            ),
             ("the judging revision as the landing named it", NAMES_NONE),
             ("the signed results a landing names", NAMES_NO_RESULT),
             ("the recent landings that name results", NAMES_NO_RESULT),
@@ -240,6 +265,10 @@ fn the_landing_group_over_a_branch_on_a_remote() {
             ),
             (
                 "two signers, each by its own name",
+                "the landing records no verdicts"
+            ),
+            (
+                "results recorded at a revision",
                 "the landing records no verdicts"
             ),
             ("the judging revision as the landing named it", NAMES_NONE),
@@ -437,7 +466,7 @@ fn a_commit_that_carries_sluices_line_names_no_result() {
     let landed =
         Revision::new(repo.commit(&format!("feat: landed\n\nSluice-Submission: 12\n{line}")));
     let landing = PlainBranch::new(&repo.path, None);
-    assert_eq!(landing.results_of(&landed), Ok(LandedResults::Before));
+    assert_eq!(landing.results_of(&landed, None), Ok(LandedResults::Before));
     assert!(matches!(
         landing.read_result(b"any"),
         Err(SeamError::Absent(_))

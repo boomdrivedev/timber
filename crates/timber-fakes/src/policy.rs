@@ -30,7 +30,9 @@
 //! (timber-reads-public-packages-through-a-pull-through-cache). Where the
 //! repository's keys are is what a test sets, for every revision or for
 //! one, and none where it sets none
-//! (a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42). What the
+//! (a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42). The
+//! tools told of each deploy are what a test sets for one revision, and none
+//! where it sets none. What the
 //! checkout declares for timber's workflow is what a test sets for the
 //! checkout alone, and nothing where it sets none
 //! (the-policy-is-read-from-a-landed-revision). The signers are what a
@@ -50,7 +52,7 @@ use timber_seams::{
     ComponentName, Declarations, DeclaredChannel, DeclaredInstallation, HeldChannel,
     InstallationName, Keeping, NamedSigner, Policy, PolicyChannels, PromotionPolicy, Required,
     RequiredClaim, Revision, Seam, SeamError, SeamResult, Secrets, SignedOver, SoakTime, Source,
-    UnknownKey, WorkflowPolicy,
+    ToolTold, UnknownKey, WorkflowPolicy,
 };
 
 /// The givens' keeping time, which the fake answers where a test sets
@@ -73,6 +75,7 @@ pub enum PolicyOp {
     FirstCounted,
     WorkflowAction,
     Secrets,
+    ToolsTold,
     UnknownKeys,
     Workflow,
 }
@@ -89,7 +92,8 @@ pub enum PolicyOp {
 /// at each revision is about, the first policy, from every revision
 /// and from one, the commit of timber's action the policy names for its
 /// workflow at every revision, where the repository's keys are, at every
-/// revision and at one, the keys that timber does not know at each
+/// revision and at one, the tools told of each deploy at each revision, the
+/// keys that timber does not know at each
 /// revision, and what the checkout, no revision,
 /// declares for timber's workflow.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -113,10 +117,14 @@ pub struct PolicyState {
     first: Option<Revision>,
     first_from: BTreeMap<Revision, Option<Revision>>,
     signers: Vec<NamedSigner>,
+    /// Whoever signs the results of the tasks that make outputs, listed beside
+    /// every signer of another result.
+    makers: Vec<NamedSigner>,
     signers_at: BTreeMap<Revision, Vec<NamedSigner>>,
     action: Option<ActionCommit>,
     secrets: Option<Secrets>,
     secrets_at: BTreeMap<Revision, Secrets>,
+    tools: BTreeMap<Revision, Vec<ToolTold>>,
     unknown: BTreeMap<Revision, Vec<UnknownKey>>,
     workflow: WorkflowPolicy,
 }
@@ -170,6 +178,14 @@ impl FakePolicy {
     /// signers answer gives them in place of those the policies held name.
     pub fn signers(&self, signers: &[NamedSigner]) {
         self.state().signers = signers.to_vec();
+    }
+
+    /// At each revision where the policy lists a signer of a merge queue's
+    /// results, it lists each of `makers` too, who sign those of the tasks
+    /// that make outputs: a publish takes the build of a result that counts
+    /// alone.
+    pub fn makers(&self, makers: &[NamedSigner]) {
+        self.state().makers = makers.to_vec();
     }
 
     /// The policy names `signers` at `revision`, over those it names at
@@ -400,6 +416,12 @@ impl FakePolicy {
         self.state().secrets_at.insert(revision.clone(), secrets);
     }
 
+    /// The policy at `revision` tells `tools` of each deploy, answered as
+    /// set.
+    pub fn tells_at(&self, revision: &Revision, tools: Vec<ToolTold>) {
+        self.state().tools.insert(revision.clone(), tools);
+    }
+
     /// The policy at `revision` holds `keys`, each its table, none at the
     /// file's top level, the key, and the closest known key where one is
     /// close, none of which timber knows
@@ -582,6 +604,10 @@ impl Policy for FakePolicy {
 
     fn secrets(&self, revision: &Revision) -> SeamResult<Option<Secrets>> {
         self.plain().secrets(revision)
+    }
+
+    fn tools_told(&self, revision: &Revision) -> SeamResult<Vec<ToolTold>> {
+        self.plain().tools_told(revision)
     }
 
     fn older(&self) -> Box<dyn Policy + '_> {
@@ -776,11 +802,25 @@ impl Policy for Asked<'_> {
             given,
             format!("the signers at {revision}"),
             |s, _| {
-                Ok(match s.signers_at.get(revision) {
+                let mut signers = match s.signers_at.get(revision) {
                     Some(signers) => signers.clone(),
                     None if !s.signers.is_empty() => s.signers.clone(),
                     None => named_at(s, revision),
-                })
+                };
+                let results = |entry: &NamedSigner| entry.kinds.contains(&ClaimKind::Verdict);
+                if signers.iter().any(results) {
+                    for maker in &s.makers {
+                        match signers.iter_mut().find(|entry| entry.id == maker.id) {
+                            None => signers.push(maker.clone()),
+                            Some(entry) => {
+                                let held = std::mem::take(&mut entry.checks);
+                                let more = maker.checks.iter().filter(|c| !held.contains(c));
+                                entry.checks = held.iter().chain(more).cloned().collect();
+                            }
+                        }
+                    }
+                }
+                Ok(signers)
             },
         )
     }
@@ -845,6 +885,18 @@ impl Policy for Asked<'_> {
         )
     }
 
+    /// What the test set at `revision`; an empty list where it set none.
+    fn tools_told(&self, revision: &Revision) -> SeamResult<Vec<ToolTold>> {
+        let given = self.given(json!({ "revision": revision }));
+        self.of(
+            revision,
+            PolicyOp::ToolsTold,
+            given,
+            format!("the tools told at {revision}"),
+            |s, _| Ok(s.tools.get(revision).cloned().unwrap_or_default()),
+        )
+    }
+
     fn older(&self) -> Box<dyn Policy + '_> {
         self.fake.older()
     }
@@ -862,7 +914,7 @@ impl Policy for Asked<'_> {
     }
 
     /// What the test set for the checkout, and none of what it set at a
-    /// revision; no pattern, no installation, no commit and no store of
+    /// revision; no pattern, no installation, no tool, no commit and no store of
     /// keys where it set none.
     fn workflow(&self) -> SeamResult<WorkflowPolicy> {
         self.fake.ask(
@@ -878,7 +930,10 @@ impl Policy for Asked<'_> {
 mod tests {
     use super::*;
     use crate::{Fault, Times};
-    use timber_seams::{AgentRules, Approvers, ChannelName, Digest, RootFile, SignerId};
+    use timber_seams::{
+        AgentRules, Approvers, ChannelName, CredentialName, Digest, InstallationId,
+        InstallationName, IntegrationName, RootFile, SignerId, TargetProfile,
+    };
 
     fn chuck() -> NamedSigner {
         NamedSigner {
@@ -888,6 +943,21 @@ mod tests {
             checks: vec![],
             root: None,
             installations: None,
+        }
+    }
+
+    /// A tool told of the deploys of `live` with the key `TRACKER`.
+    fn tracker() -> ToolTold {
+        ToolTold {
+            integration: IntegrationName::new("tracker"),
+            adapter: TargetProfile::new("tracker"),
+            credential: Some(CredentialName::of("TRACKER").unwrap()),
+            definition: Some(json!({ "program": ["tracker"] })),
+            settings: Default::default(),
+            installations: vec![InstallationId {
+                component: None,
+                name: InstallationName::new("live"),
+            }],
         }
     }
 
@@ -916,6 +986,43 @@ mod tests {
         let calls = policy.calls();
         assert_eq!(calls[0].op, PolicyOp::SignedOver);
         assert_eq!(calls[0].given, json!({ "revision": "b" }));
+    }
+
+    /// The tools set at a revision are answered there as set, the call
+    /// naming the revision; another revision tells none; and a test scripts
+    /// the answer unreadable.
+    #[test]
+    fn the_tools_told_are_those_set_at_a_revision() {
+        let policy = FakePolicy::new();
+        let (a, b) = (Revision::new("a"), Revision::new("b"));
+        policy.tells_at(&b, vec![tracker()]);
+        assert_eq!(policy.tools_told(&b).unwrap(), [tracker()]);
+        assert_eq!(policy.tools_told(&a).unwrap(), []);
+        let calls = policy.calls();
+        assert_eq!(calls[0].op, PolicyOp::ToolsTold);
+        assert_eq!(calls[0].given, json!({ "revision": "b" }));
+        assert_eq!(calls[1].given, json!({ "revision": "a" }));
+        policy.fault(
+            PolicyOp::ToolsTold,
+            Fault::Unreadable("not read".into()),
+            Times::Once,
+        );
+        assert!(matches!(
+            policy.tools_told(&b),
+            Err(SeamError::Unreadable { .. })
+        ));
+        assert_eq!(policy.tools_told(&b).unwrap(), [tracker()]);
+    }
+
+    /// The tools set for the checkout are the workflow's, and no
+    /// revision's.
+    #[test]
+    fn the_tools_told_by_the_checkout_are_no_revisions() {
+        let policy = FakePolicy::new();
+        assert_eq!(policy.workflow().unwrap().tools, []);
+        policy.in_checkout(|checkout| checkout.tools = vec![tracker()]);
+        assert_eq!(policy.workflow().unwrap().tools, [tracker()]);
+        assert_eq!(policy.tools_told(&Revision::new("b")).unwrap(), []);
     }
 
     /// The first policy a test sets is answered, from one revision over
@@ -1057,6 +1164,7 @@ mod tests {
                 policy.first_counted(at).map(drop),
                 policy.workflow_action(at).map(drop),
                 policy.secrets(at).map(drop),
+                policy.tools_told(at).map(drop),
             ]
         };
         for answer in answers(&policy, &first) {

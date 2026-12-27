@@ -210,9 +210,15 @@ impl World {
             .collect()
     }
 
+    /// Each thing that a person is asked for as `installations` are set up.
+    pub fn asks_of(&self, installations: Vec<SetupInstallation>) -> Vec<String> {
+        self.sets_up(installations, "local", true);
+        self.asks()
+    }
+
     /// `installations` set up over the world with the drive `drive`, a
     /// person there to answer where `attended`.
-    pub fn sets_up(
+    pub(super) fn sets_up(
         &self,
         mut installations: Vec<SetupInstallation>,
         drive: &str,

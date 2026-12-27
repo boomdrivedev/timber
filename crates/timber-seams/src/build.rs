@@ -7,7 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{BuildId, Outcome, OutputTask, Revision, SeamResult};
+use crate::{BuildId, CacheEntry, Outcome, OutputTask, Revision, SeamResult};
 
 /// Where an output came from: the build identity, the build's outcome,
 /// and where the output's files are.
@@ -57,16 +57,18 @@ pub trait Build {
     /// (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
     fn left(&self, at: &str) -> SeamResult<Vec<Left>>;
 
-    /// `build`, a pass, and where `output`'s files are at `revision`,
-    /// read from the cache entry of `build` that a projection rendered on
-    /// the host, `output` handed with the build task that makes it; absent
-    /// naming the output where no entry of `build` on the host holds its
-    /// files. It runs no build tool and makes nothing
+    /// The build identity of `entry`, a pass, and where `output`'s files are
+    /// at `revision`, each written again from the bytes of `entry` that a
+    /// projection rendered on the host, `output` handed with the build task
+    /// that makes it; absent naming the output where no entry of the build on
+    /// the host holds its files, and refused naming both digests, with
+    /// nothing written, where the host holds the build's entry at other bytes
+    /// than `entry`'s. It runs no build tool and makes nothing
     /// (a-publish-with-verdicts-asks-the-build-seam-for-nothing).
     fn restore(
         &self,
         revision: &Revision,
         output: &OutputTask,
-        build: &BuildId,
+        entry: &CacheEntry,
     ) -> SeamResult<Report>;
 }

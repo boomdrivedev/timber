@@ -16,9 +16,9 @@
 use std::cell::OnceCell;
 
 use timber_seams::{
-    ActRefused, Branch, Chain, ChannelId, Component, ComponentName, Digest, DriveStore, Envelope,
-    Held, HeldReports, IndexMeta, InstallationName, Manifest, Moved, Read, Required, Revision,
-    Satisfied, Seam, SeamError, SeamResult, Seams, Source, Version, Why,
+    ActRefused, Branch, Chain, ChannelId, Check, Component, ComponentName, Digest, DriveStore,
+    Envelope, Held, HeldReports, IndexMeta, InstallationName, Manifest, Moved, Read, Required,
+    Revision, Satisfied, Seam, SeamError, SeamResult, Seams, Source, Verdicts, Version, Why,
 };
 use timber_verify::checking::{Chains, Checking, Versions};
 
@@ -205,11 +205,79 @@ impl Versions for Gathered<'_> {
     }
 
     fn landed(&self, revision: &Revision) -> SeamResult<Option<Landed>> {
-        Landed::check(self.seams.landing.as_ref(), self.asked.branch, revision).map(Some)
+        let landing = self.located()?.landed.revision();
+        policy_of_move(
+            self.seams,
+            self.history,
+            self.asked.at_head,
+            revision,
+            landing,
+        )
+        .map(Some)
+    }
+
+    /// The landing's own answer, with how it read the results, so an act
+    /// refuses what a copy as last fetched does not prove
+    /// ([`timber_verify::checks::Checks::acted_on`]).
+    fn checks_at(&self, revision: &Revision, _checks: &[Check]) -> SeamResult<Verdicts> {
+        self.seams.landing.checks_at(revision)
     }
 }
 
-/// What `asked` names judged under the policy for `channel`, in this
+/// `named`, the revision whose policy a move names, as landed: `landing`, the
+/// one its version is of, or a later commit on the first-parent line of
+/// `at_head`, the branch's head as this clone holds it; refused
+/// [`Why::MovePolicy`] naming both otherwise. Where the clone does not hold
+/// `named`, or its branch has not reached it, what the clone holds cannot place
+/// it, and the refusal is [`Why::CloneBehind`] with what brings the clone up to
+/// date. A move is made at the head of its day, which is never older than
+/// the landing of the version that it moves to, so the policy that it is told
+/// by is never one from before the version
+/// (the-policy-is-read-from-a-landed-revision).
+pub(crate) fn policy_of_move(
+    seams: &Seams,
+    history: &History,
+    at_head: &Landed,
+    named: &Revision,
+    landing: &Revision,
+) -> SeamResult<Landed> {
+    let (head, branch) = (at_head.revision(), at_head.branch());
+    let landed = match Landed::check(seams.landing.as_ref(), branch, named) {
+        Ok(landed) if named == landing || named == head => return Ok(landed),
+        Err(not) if !matches!(not, SeamError::Refused(_)) => return Err(not),
+        landed => landed,
+    };
+    let ahead = match history.reaches(named, head) {
+        // A commit past the head that never landed is refused as such.
+        Ok(ahead) => ahead && landed.is_ok(),
+        Err(SeamError::Absent(_)) => true,
+        Err(not) => return Err(not),
+    };
+    let source = Source::new(Seam::Policy, BOUND);
+    if ahead {
+        let why = Why::CloneBehind {
+            named: named.clone(),
+            branch: branch.clone(),
+            remote: history.remote(branch)?,
+        };
+        // The landing's own no, where it gave one, since a commit that no
+        // clone holds may be one that never landed.
+        let said = landed.err().map(|not| not.to_string());
+        return Err(SeamError::refused(&source, why, said));
+    }
+    let landed = landed?;
+    if history.line_after(head, landing)?.contains(named) {
+        return Ok(landed);
+    }
+    let why = Why::MovePolicy {
+        named: named.clone(),
+        landing: landing.clone(),
+    };
+    Err(SeamError::refused(&source, why, None))
+}
+
+/// What `asked` names judged for a move of a channel, under the policy for
+/// it, in this
 /// order: the version's name resolved where it is named, its tag's
 /// revision landed, the claims each version requires read at its judging
 /// revision (each-check-of-a-move-works-out-the-acceptance), the index and every claim of it read, and only then counted, so
@@ -219,7 +287,7 @@ pub fn judge(
     seams: &Seams,
     history: &History,
     asked: &Asked<'_>,
-    channel: &Required,
+    channel: (&ChannelId, &Required),
 ) -> SeamResult<(Judging, Count)> {
     let gathered = Gathered::of(seams, history, asked);
     let judging = gathered.read()?;

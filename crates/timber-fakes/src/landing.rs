@@ -1,19 +1,20 @@
 //! The fake landing: the revisions each branch landed, in the order a
-//! test lands them, the judging revision each landing names, and the
-//! verdicts recorded for each, as a test scripts them, and what it held
-//! when it last answered, which it answers as last fetched once made
-//! unreachable; and the signed results that a test says a landing names,
-//! which it reads in a form of its own, with the date that a test gives the
-//! landing.
+//! test lands them, the judging revision each landing names, the verdicts
+//! recorded for each and the results recorded at each, as a test scripts
+//! them, and what it held when it last answered, which it answers as last
+//! fetched once made unreachable; the signed results that a test says a
+//! landing names, which it reads in a form of its own, with the date that a
+//! test gives the landing; and what it answers to an ask for a check, which it
+//! runs none of.
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::json;
 use timber_seams::{
-    canonical, Branch, Check, Digest, IsLanded, LandedResults, Landing, Newest, NewestLanding,
-    Read, RecentLanding, Revision, Seam, SeamError, SeamResult, SignedResult, SignerId, Source,
-    Verdict, Verdicts, Why,
+    canonical, AskState, AskedCheck, AsksAnswered, Branch, Check, Digest, IsLanded, LandedResults,
+    Landing, Newest, NewestLanding, NoAsk, Read, RecentLanding, Revision, Seam, SeamError,
+    SeamResult, SignedResult, SignerId, Source, UnreadRecord, Verdict, Verdicts, Why,
 };
 
 use crate::{Fake, NOW};
@@ -28,15 +29,19 @@ pub enum LandingOp {
     ResultsOf,
     ReadResult,
     Again,
+    ChecksAt,
+    AskChecks,
 }
 
 /// What each branch landed, in the order landed, each revision with the
-/// judging revision its landing names, and the verdicts recorded for each
-/// revision.
+/// judging revision its landing names, the verdicts recorded for each
+/// revision, and apart from them the results recorded at each.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Held {
     landed: BTreeMap<Branch, Vec<(Revision, Option<Revision>)>>,
     verdicts: BTreeMap<Revision, Vec<Verdict>>,
+    checks: BTreeMap<Revision, Vec<Verdict>>,
+    unread: BTreeMap<Revision, Vec<UnreadRecord>>,
 }
 
 impl Held {
@@ -67,17 +72,22 @@ impl Held {
             })
             .collect()
     }
+
+    fn checks(&self, revision: &Revision) -> Vec<Verdict> {
+        self.checks.get(revision).cloned().unwrap_or_default()
+    }
 }
 
 /// What the landing holds; its copy, what it held when it last answered
 /// and when, by the fakes' clock, [`NOW`]; the words it answers with
-/// once unreachable; and the operation whose next answer from the remote
-/// is the last, with the words it is unreachable with from then on; and
-/// what each landing says of its signed results, which is in the commit
-/// and so answered whether the remote answers or not; and the date of each
-/// landing that a test dates, those that a branch or a tag reaches though
-/// their own branch is deleted, and what the clone lacks where it is not
-/// whole.
+/// once unreachable; the operation whose next answer from the remote
+/// is the last, with the words it is unreachable with from then on; what
+/// each landing says of its signed results, which is in the commit and so
+/// answered whether the remote answers or not; the date of each landing that
+/// a test dates, those that a branch or a tag reaches though their own branch
+/// is deleted, and what the clone lacks where it is not whole; where it says
+/// each check asked for stands; and why it refuses every ask, with its words,
+/// where it does.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LandingState {
     held: Held,
@@ -88,6 +98,8 @@ pub struct LandingState {
     dates: BTreeMap<Revision, u64>,
     reached: BTreeSet<Revision>,
     lacks: Option<String>,
+    asks: BTreeMap<Check, AskState>,
+    refuses: Option<(NoAsk, Option<String>)>,
 }
 
 impl LandingState {
@@ -232,10 +244,43 @@ impl FakeLanding {
         canonical(result)
     }
 
+    /// `result` recorded at `revision` itself, after those recorded before,
+    /// and apart from the verdicts recorded for it.
+    pub fn check(&self, revision: &Revision, result: Verdict) {
+        self.state()
+            .held
+            .checks
+            .entry(revision.clone())
+            .or_default()
+            .push(result);
+    }
+
+    /// `record`, one that cannot be read, among those of `revision`, whichever
+    /// of its verdicts and its results are asked.
+    pub fn unread(&self, revision: &Revision, record: UnreadRecord) {
+        let mut state = self.state();
+        let unread = state.held.unread.entry(revision.clone()).or_default();
+        unread.push(record);
+    }
+
+    /// An ask for `check` is answered with `state`; for a check with none
+    /// scripted, waiting with no words. It records no result, which a test
+    /// scripts apart, with [`FakeLanding::check`].
+    pub fn asked(&self, check: &Check, state: AskState) {
+        self.state().asks.insert(check.clone(), state);
+    }
+
+    /// Every ask is refused for `because`, with `said`, the landing's own
+    /// words where it has any.
+    pub fn refuse_asks(&self, because: NoAsk, said: Option<&str>) {
+        self.state().refuses = Some((because, said.map(Into::into)));
+    }
+
     /// The landing's remote no longer answers, for `words`, its own:
-    /// every question is answered from what the landing held when it
+    /// every read is answered from what the landing held when it
     /// last answered, [`Read::Kept`] with the time of that answer and the
-    /// words; where it never answered, unreadable with them.
+    /// words; where it never answered, and for every ask, unreadable with
+    /// them.
     pub fn unreachable(&self, words: impl Into<String>) {
         self.state().unreachable = Some(words.into());
     }
@@ -276,10 +321,15 @@ impl Landing for FakeLanding {
         let given = json!({ "revision": revision });
         let what = format!("the verdicts of {revision}");
         self.ask(LandingOp::VerdictsOf, given, what.clone(), |s, source| {
-            let (verdicts, read) = s.read(LandingOp::VerdictsOf, source, what, |h| {
-                h.verdicts(revision)
+            let ((verdicts, unread), read) = s.read(LandingOp::VerdictsOf, source, what, |h| {
+                let unread = h.unread.get(revision).cloned().unwrap_or_default();
+                (h.verdicts(revision), unread)
             })?;
-            Ok(Verdicts { verdicts, read })
+            Ok(Verdicts {
+                verdicts,
+                unread,
+                read,
+            })
         })
     }
 
@@ -308,12 +358,26 @@ impl Landing for FakeLanding {
         })
     }
 
-    fn results_of(&self, revision: &Revision) -> SeamResult<LandedResults> {
+    fn results_of(
+        &self,
+        revision: &Revision,
+        of: Option<&BTreeSet<Check>>,
+    ) -> SeamResult<LandedResults> {
         let given = json!({ "revision": revision });
         let what = format!("the results of {revision}");
         self.ask(LandingOp::ResultsOf, given, what, |s, _| {
             let said = s.results.get(revision).cloned();
-            Ok(said.unwrap_or(LandedResults::Before))
+            Ok(match (said.unwrap_or(LandedResults::Before), of) {
+                (LandedResults::Named(all), Some(of)) if !all.is_empty() => {
+                    let named: Vec<_> = all.into_iter().filter(|n| of.contains(&n.check)).collect();
+                    if named.is_empty() {
+                        LandedResults::OfOthers
+                    } else {
+                        LandedResults::Named(named)
+                    }
+                }
+                (said, _) => said,
+            })
         })
     }
 
@@ -344,13 +408,63 @@ impl Landing for FakeLanding {
             Ok(format!("fake again {branch} {revision} {check}"))
         })
     }
+
+    fn checks_at(&self, revision: &Revision) -> SeamResult<Verdicts> {
+        let given = json!({ "revision": revision });
+        let what = format!("the results at {revision}");
+        self.ask(LandingOp::ChecksAt, given, what.clone(), |s, source| {
+            let ((verdicts, unread), read) = s.read(LandingOp::ChecksAt, source, what, |h| {
+                let unread = h.unread.get(revision).cloned().unwrap_or_default();
+                (h.checks(revision), unread)
+            })?;
+            Ok(Verdicts {
+                verdicts,
+                unread,
+                read,
+            })
+        })
+    }
+
+    fn ask_checks(
+        &self,
+        branch: &Branch,
+        revision: &Revision,
+        checks: &[Check],
+    ) -> SeamResult<AsksAnswered> {
+        let given = json!({ "branch": branch, "revision": revision, "checks": checks });
+        let what = format!("an ask for checks at {revision}");
+        self.ask(LandingOp::AskChecks, given, what.clone(), |s, source| {
+            if let Some(words) = &s.unreachable {
+                return Err(SeamError::unreadable(source, what, Some(words.clone())));
+            }
+            if let Some((because, said)) = &s.refuses {
+                let why = Why::NotAsked {
+                    revision: revision.clone(),
+                    checks: checks.to_vec(),
+                    because: *because,
+                };
+                return Err(SeamError::refused(source, why, said.clone()));
+            }
+            let state = |check: &Check| AskedCheck {
+                check: check.clone(),
+                state: s
+                    .asks
+                    .get(check)
+                    .cloned()
+                    .unwrap_or(AskState::Waiting { why: None }),
+            };
+            Ok(AsksAnswered {
+                by: source.clone(),
+                checks: checks.iter().map(state).collect(),
+            })
+        })
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use timber_seams::{Envelope, LandedResult, Signature, IN_TOTO};
-
     use super::*;
+    use timber_seams::{BuildId, Envelope, LandedResult, Outcome, Signature, IN_TOTO};
 
     /// A test lands `r1` and then `r2` on `main` and `r3` on `bolt/x`,
     /// then deletes `bolt/x`: newest answers `main` at `r2` alone, read
@@ -451,7 +565,7 @@ mod tests {
             digest: Digest::of(&bytes),
         }]);
         landing.results(&at, named.clone());
-        assert_eq!(landing.results_of(&at), Ok(named));
+        assert_eq!(landing.results_of(&at, None), Ok(named));
 
         let mut unnamed = result;
         unnamed.envelope.signatures[0].signer = SignerId::new("");
@@ -564,9 +678,125 @@ mod tests {
     fn a_landing_that_a_test_sets_no_result_for_is_from_before_any() {
         let landing = landed();
         assert_eq!(
-            landing.results_of(&Revision::new("7b0e3d9")),
+            landing.results_of(&Revision::new("7b0e3d9"), None),
             Ok(LandedResults::Before)
         );
+    }
+
+    fn passed(check: &str) -> Verdict {
+        let signer = SignerId::new("forge");
+        Verdict {
+            check: Check::new(check),
+            build: BuildId::new("b7e1"),
+            outcome: Outcome::Pass,
+            signer: signer.clone(),
+            envelope: Envelope::signed(
+                IN_TOTO,
+                check.as_bytes().to_vec(),
+                Signature {
+                    signer,
+                    keyid: String::new(),
+                    sig: vec![1],
+                    material: None,
+                },
+            ),
+            found: "a test".into(),
+            files: Vec::new(),
+            replays: Vec::new(),
+        }
+    }
+
+    /// The results recorded at a revision and the verdicts recorded for it
+    /// are each answered by their own operation, each ask a call of its
+    /// own; and once unreachable, the results are answered as last fetched,
+    /// with the landing's words.
+    #[test]
+    fn results_at_a_revision_stand_apart_from_its_verdicts() {
+        let landing = FakeLanding::new();
+        let revision = Revision::new("4f2a9c1");
+        landing.verdict(&revision, passed("lint"));
+        landing.check(&revision, passed("cli:test-tools"));
+
+        let verdicts = landing.verdicts_of(&revision).unwrap();
+        assert_eq!(verdicts.verdicts, [passed("lint")]);
+        let results = landing.checks_at(&revision).unwrap();
+        assert_eq!(results.verdicts, [passed("cli:test-tools")]);
+        assert_eq!(results.read, Read::Source);
+        let ops: Vec<LandingOp> = landing.calls().into_iter().map(|c| c.op).collect();
+        assert_eq!(ops, [LandingOp::VerdictsOf, LandingOp::ChecksAt]);
+
+        landing.unreachable("no route");
+        let kept = landing.checks_at(&revision).unwrap();
+        assert_eq!(kept.verdicts, [passed("cli:test-tools")]);
+        assert_eq!(
+            kept.read,
+            Read::Kept {
+                at: NOW,
+                said: "no route".into()
+            }
+        );
+    }
+
+    /// An ask answers each check as scripted, in the order asked, and
+    /// waiting where none is, in one call, and leaves the results at the
+    /// revision as they were; it is refused as scripted, naming each check;
+    /// and once the landing is unreachable it is unreadable, never answered
+    /// from the copy.
+    #[test]
+    fn asks_are_answered_as_scripted() {
+        let landing = FakeLanding::new();
+        let (main, revision) = (Branch::new("main"), Revision::new("4f1c9ae"));
+        let checks = [
+            Check::new("shop:load-test"),
+            Check::new("shop:accessibility"),
+        ];
+        landing.asked(&checks[0], AskState::Running);
+
+        let answered = landing.ask_checks(&main, &revision, &checks).unwrap();
+        assert_eq!(answered.by, Source::new(Seam::Landing, "fake"));
+        let states: Vec<(&Check, &AskState)> = answered
+            .checks
+            .iter()
+            .map(|asked| (&asked.check, &asked.state))
+            .collect();
+        assert_eq!(
+            states,
+            [
+                (&checks[0], &AskState::Running),
+                (&checks[1], &AskState::Waiting { why: None }),
+            ]
+        );
+        let calls = landing.calls();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].op, LandingOp::AskChecks);
+        assert_eq!(
+            calls[0].given,
+            json!({ "branch": "main", "revision": "4f1c9ae",
+                "checks": ["shop:load-test", "shop:accessibility"] })
+        );
+        assert_eq!(landing.checks_at(&revision).unwrap().verdicts, []);
+
+        landing.refuse_asks(NoAsk::Refused, Some("no task has shop:load-test"));
+        let refused = landing.ask_checks(&main, &revision, &checks).unwrap_err();
+        let why = Why::NotAsked {
+            revision: revision.clone(),
+            checks: checks.to_vec(),
+            because: NoAsk::Refused,
+        };
+        assert_eq!(
+            refused,
+            SeamError::refused(
+                &answered.by,
+                why,
+                Some("no task has shop:load-test".to_string())
+            )
+        );
+
+        landing.unreachable("no route");
+        match landing.ask_checks(&main, &revision, &checks) {
+            Err(SeamError::Unreadable(u)) => assert_eq!(u.said.as_deref(), Some("no route")),
+            other => panic!("answered {other:?}, not unreadable"),
+        }
     }
 
     fn answer(landing: &FakeLanding, revision: &str) -> IsLanded {

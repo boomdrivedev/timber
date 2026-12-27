@@ -1,15 +1,21 @@
 //! The landing: the repository's own landing gate, read for what it
-//! landed and the verdicts it recorded, each answer saying how it was
-//! read: from the landing's remote, or the repository itself where no
-//! remote is bound, or from the host's copy as last fetched where the
-//! remote does not answer
+//! landed and the results it recorded, and asked to run a check at a
+//! revision. Each read says how it was read: from the landing's remote,
+//! or the repository itself where no remote is bound, or from the host's
+//! copy as last fetched where the remote does not answer
 //! (absent-refused-and-unreadable-are-three-answers,
-//! a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
+//! a-read-of-what-timber-holds-reaches-no-signer-and-no-target). An ask
+//! says where each check stands and is no result: a check counts by the
+//! signed result that the landing records of it, and by nothing else
+//! (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
+
+use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Branch, BuildId, Check, Digest, Envelope, Outcome, Read, Revision, SeamResult, SignerId,
+    Branch, BuildId, Check, Digest, Envelope, Outcome, Read, Revision, SeamError, SeamResult,
+    SignerId, Source,
 };
 
 /// A verdict as the landing recorded it: its check, the build identity
@@ -31,6 +37,23 @@ pub struct Verdict {
     /// (a-pass-names-the-digest-of-each-file-its-check-made).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<Digest>,
+    /// Each result of the revision's own that answers this pass of another
+    /// commit for it, on the pass's check, key and system. Empty for a
+    /// result of the revision's own. A pass of another commit counts only
+    /// where one of these counts too
+    /// (a-replay-counts-only-through-a-trusted-pass-for-its-key).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub replays: Vec<Replay>,
+}
+
+/// A signed result that answers a check from an earlier pass, as the
+/// landing recorded it: the signer under whose name it was found, its
+/// envelope as it was made, and where it was found.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Replay {
+    pub signer: SignerId,
+    pub envelope: Envelope,
+    pub found: String,
 }
 
 /// Whether a branch has landed a revision, and how that was read. A yes
@@ -47,11 +70,18 @@ pub struct IsLanded {
     pub read: Read,
 }
 
-/// Every verdict the landing recorded for a revision, and how they were
-/// read.
+/// Every verdict the landing recorded for a revision, or every result
+/// recorded at it, and how they were read.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Verdicts {
     pub verdicts: Vec<Verdict>,
+    /// Each record of that revision that could not be read, which is none of
+    /// the verdicts. A publish and a sync go on without it where a pass
+    /// counts, and a publish names it where none does; a check that a channel
+    /// requires is unreadable where it names the record's signer
+    /// (absent-refused-and-unreadable-are-three-answers).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unread: Vec<UnreadRecord>,
     pub read: Read,
 }
 
@@ -106,6 +136,17 @@ pub enum LandedResults {
     /// It says nothing of results, and `earlier`, the newest landing before
     /// it that does, says something.
     Silent { earlier: Revision },
+    /// It names results, and none of a check that was asked about.
+    OfOthers,
+    /// It landed in one push with entries after it, and only the last of
+    /// them says what the results are: `later`, where the repository holds
+    /// it.
+    LaterEntry { later: Option<Revision> },
+    /// What it says is in no form of the landing's, `why` naming it as an
+    /// unreadable answer: never that it says nothing, and an answer apart
+    /// from the landing's own failure to be read, so a reader of every
+    /// branch can tell the two.
+    Unread { why: SeamError },
 }
 
 /// A check that ran in a signed run: its build identity, its outcome, and
@@ -130,7 +171,75 @@ pub struct SignedResult {
     pub checks: Vec<RanCheck>,
 }
 
-/// Each answer says how it was read: [`Read::Source`] from the landing's
+/// A signed record that could not be read, under the name of `signer`, whose
+/// it is by where it was found alone, and why.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnreadRecord {
+    pub signer: SignerId,
+    pub why: SeamError,
+}
+
+/// Which landing took an ask for checks, and where it says each stands,
+/// each check once and in the order asked.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AsksAnswered {
+    pub by: Source,
+    pub checks: Vec<AskedCheck>,
+}
+
+/// One check asked for, and where the landing says it stands. The JSON
+/// gives `check`, `state` and, where the landing gave one, `why`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AskedCheck {
+    pub check: Check,
+    #[serde(flatten)]
+    pub state: AskState,
+}
+
+/// Where a landing says a check that it was asked for stands, with its own
+/// words of why where it gave them. It is no verdict: one that the landing
+/// says passed counts only by its signed result
+/// (a-claim-counts-only-through-a-signer-the-policy-names).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum AskState {
+    /// The check runs now.
+    Running,
+    /// The check waits to run.
+    Waiting {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        why: Option<String>,
+    },
+    /// The check ran and passed.
+    Passed,
+    /// The check ran and failed.
+    Failed {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        why: Option<String>,
+    },
+}
+
+impl AskState {
+    /// The state's name, as the JSON gives it.
+    pub fn name(&self) -> &'static str {
+        match self {
+            AskState::Running => "running",
+            AskState::Waiting { .. } => "waiting",
+            AskState::Passed => "passed",
+            AskState::Failed { .. } => "failed",
+        }
+    }
+
+    /// The landing's own words of why, where it gave them.
+    pub fn why(&self) -> Option<&str> {
+        match self {
+            AskState::Running | AskState::Passed => None,
+            AskState::Waiting { why } | AskState::Failed { why } => why.as_deref(),
+        }
+    }
+}
+
+/// Each read says how it was read: [`Read::Source`] from the landing's
 /// remote, or from the repository itself where no remote is bound; and
 /// where the remote does not answer, [`Read::Kept`] from the host's copy
 /// as last fetched, with when that copy was fetched and the remote's own
@@ -139,6 +248,9 @@ pub struct SignedResult {
 /// a-read-of-what-timber-holds-reaches-no-signer-and-no-target). Where
 /// the copy holds nothing to answer from, the answer is unreadable with
 /// the remote's words, never not landed and never an empty set.
+///
+/// [`Landing::ask_checks`] alone asks the landing to do something. It is
+/// answered by the landing itself and never from a copy.
 pub trait Landing {
     /// Whether `branch` has landed `revision`; with a yes, the revision
     /// whose gate judged the landing, on the landed commit's first-parent
@@ -174,10 +286,17 @@ pub trait Landing {
 
     /// What the landing of `revision` says of its signed results, read from
     /// the branch's commits alone, so it says no way it was read; absent
-    /// where the repository holds no such revision, and unreadable where its
-    /// commit names a result in no form of the landing's, never no result
-    /// (absent-refused-and-unreadable-are-three-answers).
-    fn results_of(&self, revision: &Revision) -> SeamResult<LandedResults>;
+    /// where the repository holds no such revision. A commit that names a
+    /// result in no form of the landing's is answered as that
+    /// ([`LandedResults::Unread`]), never as one that names no result
+    /// (absent-refused-and-unreadable-are-three-answers). Where `of` is
+    /// given, only what it says of those checks is read, so a result of
+    /// another check is neither answered nor a reason not to answer.
+    fn results_of(
+        &self,
+        revision: &Revision,
+        of: Option<&BTreeSet<Check>>,
+    ) -> SeamResult<LandedResults>;
 
     /// The signed result that `bytes` hold, with no signature verified and
     /// no signer named; unreadable, with why, where they are in no form of
@@ -188,6 +307,45 @@ pub trait Landing {
     /// `check` again, for `revision` as `branch` landed it: a refusal gives
     /// it as it is run, and the core names no landing's program.
     fn again(&self, branch: &Branch, revision: &Revision, check: &Check) -> SeamResult<String>;
+
+    /// Every signed result recorded at `revision` itself, before or after
+    /// it landed, such as a check's that was asked for once it had, each as
+    /// it was recorded and by its own signer; empty when none is, which is
+    /// neither absent nor unreadable. A verdict that the merge that landed
+    /// the revision reached on another combination is none of them, and
+    /// [`Landing::verdicts_of`] answers as it does without them, so a
+    /// result recorded here never enters what a publish signs
+    /// (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
+    fn checks_at(&self, revision: &Revision) -> SeamResult<Verdicts>;
+
+    /// Each signed record that this landing could not read, once, since it
+    /// was bound: unreadable naming the record and why. Such a record counts
+    /// for nothing and stops neither of the two reads above, which answer
+    /// every record that they could read and give those of the revision itself
+    /// beside them ([`Verdicts::unread`]). A command says each to a person.
+    fn passed_over(&self) -> Vec<SeamError> {
+        Vec::new()
+    }
+
+    /// `checks` asked for at `revision`, a revision of `branch`, in one ask:
+    /// where each stands, once each and in the order asked, answered
+    /// without waiting for any of them. A check that runs or waits already
+    /// is answered as it stands. The answer is no result and changes none
+    /// of [`Landing::checks_at`], where a result shows once its signer
+    /// recorded it.
+    ///
+    /// An ask that the landing does not take is refused
+    /// [`Why::NotAsked`](crate::Why::NotAsked), naming the revision, each
+    /// check and why, and no check was then asked for; one that could not be
+    /// made, or whose answer could not be read, is unreadable and never
+    /// refused (absent-refused-and-unreadable-are-three-answers,
+    /// timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
+    fn ask_checks(
+        &self,
+        branch: &Branch,
+        revision: &Revision,
+        checks: &[Check],
+    ) -> SeamResult<AsksAnswered>;
 }
 
 #[cfg(test)]
@@ -204,6 +362,22 @@ mod tests {
         #[test]
         fn every_newest_answer_reads_back_from_its_json(newest in arbitrary::newest()) {
             round_trip(newest);
+        }
+
+        /// Every answer to an ask reads back from its JSON as made, each
+        /// check beside its state's name, and `why` only where the landing
+        /// gave one.
+        #[test]
+        fn every_answer_to_an_ask_reads_back_from_its_json(
+            answered in arbitrary::asks_answered(),
+        ) {
+            let json = serde_json::to_value(&answered).unwrap();
+            for (written, asked) in json["checks"].as_array().unwrap().iter().zip(&answered.checks) {
+                prop_assert_eq!(&written["check"], asked.check.as_str());
+                prop_assert_eq!(&written["state"], asked.state.name());
+                prop_assert_eq!(written.get("why").and_then(|w| w.as_str()), asked.state.why());
+            }
+            prop_assert_eq!(serde_json::from_value::<AsksAnswered>(json).unwrap(), answered);
         }
     }
 

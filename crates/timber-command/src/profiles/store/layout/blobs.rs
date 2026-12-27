@@ -15,6 +15,11 @@ use super::Layout;
 /// writers name one alike.
 static TEMPORARIES: AtomicU64 = AtomicU64::new(0);
 
+/// Whether `name` is a temporary file's of a layout's writer.
+pub(super) fn is_temporary(name: &str) -> bool {
+    name.starts_with(".timber-") && name.ends_with(".tmp")
+}
+
 impl Layout {
     /// Where the bytes of `digest` are held: `blobs/sha256/<hex>`.
     pub(super) fn blob_path(&self, digest: &Digest) -> PathBuf {
@@ -47,11 +52,11 @@ impl Layout {
     }
 
     /// `bytes` linked to `path` through a temporary file: true when this
-    /// write made the blob, false when the path was taken first.
-    fn link(&self, bytes: &[u8], path: &Path) -> SeamResult<bool> {
+    /// write made the file there, false when the path was taken first.
+    pub(super) fn link(&self, bytes: &[u8], path: &Path) -> SeamResult<bool> {
         let temporary = self.write_temporary(bytes)?;
         let linked = fs::hard_link(&temporary, path);
-        // The blob is whole at its path or absent whatever this removal
+        // The file is whole at its path or absent whatever this removal
         // answers, and a temporary file left behind is one the layout
         // specification allows and no reader reads.
         let _ = fs::remove_file(&temporary);
@@ -90,7 +95,7 @@ impl Layout {
     /// (bytes-are-written-only-under-their-own-digest).
     pub(super) fn read_blob(&self, digest: &Digest) -> SeamResult<Vec<u8>> {
         let path = self.blob_path(digest);
-        let bytes = fs::read(&path).map_err(|e| match e.kind() {
+        let bytes = self.whole(&path).map_err(|e| match e.kind() {
             io::ErrorKind::NotFound => SeamError::absent(&self.source, digest.to_string()),
             _ => self.unreadable(&path, &e),
         })?;

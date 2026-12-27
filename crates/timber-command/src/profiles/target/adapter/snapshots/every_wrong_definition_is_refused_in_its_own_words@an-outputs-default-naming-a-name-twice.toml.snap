@@ -3,4 +3,4 @@ source: crates/timber/src/profiles/target/adapter/definition.rs
 expression: "timber_fakes::wrong::answers([(\"read\".to_string(), read)])"
 input_file: crates/timber/src/profiles/target/adapter/wrong/definitions/an-outputs-default-naming-a-name-twice.toml
 ---
-read: [adapters.fly] in the repository's .config/timber.toml names settings.assets.default, which is no list of outputs, the type of settings.assets: its items 1 and 2 name one output, "web.tar.gz"
+read: [adapters.fly] in the repository's .config/timber.toml names settings.files.default, which is no list of outputs, the type of settings.files: its items 1 and 2 name one output, "web.tar.gz"

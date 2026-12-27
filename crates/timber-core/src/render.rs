@@ -114,9 +114,9 @@ use serde_json::{json, Value};
 use timber_seams::{
     no_serving, upstream_name, Artifact, ArtifactMeta, AskedOf, Asker, Audience, Branch, BuildId,
     Check, Claim, ClaimKind, Contents, Digest, Ecosystem, EcosystemName, Envelope, FetchBody, Held,
-    Layout, Manifest, Name, NamedSigner, Pin, Pinned, Policy, Projection, Promotion, Request,
-    Required, RequiredClaim, Requirement, Revision, Seam, SeamError, SeamResult, Seams, SignerId,
-    Source, Store, UnknownKey, Upstream, Version, Why,
+    Layout, Manifest, Name, NamedSigner, Outcome, Pin, Pinned, Policy, Projection, Promotion,
+    Request, Required, RequiredClaim, Requirement, Revision, Seam, SeamError, SeamResult, Seams,
+    SignerId, Source, Store, UnknownKey, Upstream, Version, Why,
 };
 
 use crate::cache::not_taken_json;
@@ -125,7 +125,7 @@ use crate::{
     also, answer_json, layout_address, origin, policy_at, sync, AskedPolicy, Filled, History,
     Landed, Provenance, RepositoryName, SyncAsk, BOUND,
 };
-use crate::{tell, tell_run, Told};
+use crate::{result_by, tell, tell_run, Carried, Carrier, Recorded, Told};
 
 /// The artifact space, spelled once in the seams and read back there
 /// (an-artifacts-name-points-at-its-versions-index).
@@ -794,8 +794,6 @@ pub fn policy_for(
             index,
             envelope,
             Some(claim.kind),
-            None,
-            None,
         )?;
         if !told.counts {
             continue;
@@ -857,7 +855,10 @@ fn satisfies(told: &Told, wanted: &RequiredClaim) -> bool {
 /// a-claim-counts-only-through-a-signer-the-policy-names). Each required
 /// claim, in the policy's order, is satisfied by an attestation, or a
 /// verdict carried in a provenance among them, that verify's telling
-/// says a signer the claim names made and may make.
+/// says a signer the claim names made and may make. A verdict is one that
+/// passed, by its own signed statement, in a provenance of the artifact's
+/// that one of `publishers`, the signers a provenance is read through, made
+/// ([`Carrier`]).
 ///
 /// A claim of the promotion's kind counts only as each apply counts its
 /// move (a-given-layout-admits-what-a-counted-move-reached): its body is a
@@ -888,7 +889,7 @@ fn satisfies(told: &Told, wanted: &RequiredClaim) -> bool {
 pub fn judge(
     seams: &Seams,
     branch: &Branch,
-    required: &[RequiredClaim],
+    (required, publishers): (&[RequiredClaim], &[NamedSigner]),
     located: &Located,
     on_index: &[Envelope],
     on_artifact: &[Envelope],
@@ -901,6 +902,7 @@ pub fn judge(
     let mut built: Option<Vec<(Digest, Vec<Envelope>)>> = None;
     for wanted in required {
         let mut counted: Option<Told> = None;
+        let mut vouched: Vec<SignerId> = Vec::new();
         let mut uncounted: Vec<String> = Vec::new();
         'attached: for (on, envelopes) in attached {
             for envelope in envelopes {
@@ -921,15 +923,8 @@ pub fn judge(
                             continue;
                         }
                     };
-                    let (told, made) = tell_run(
-                        &seams.signers,
-                        &wanted.signers,
-                        on,
-                        envelope,
-                        kind,
-                        None,
-                        None,
-                    )?;
+                    let (told, made) =
+                        tell_run(&seams.signers, &wanted.signers, on, envelope, kind)?;
                     let (true, Some(made)) = (satisfies(&told, wanted), made) else {
                         continue;
                     };
@@ -978,15 +973,7 @@ pub fn judge(
                 // A verdict counts only carried with its check, as verify
                 // tells it.
                 if kind == Some(wanted.kind) && wanted.kind != ClaimKind::Verdict {
-                    let told = tell(
-                        &seams.signers,
-                        &wanted.signers,
-                        on,
-                        envelope,
-                        kind,
-                        None,
-                        None,
-                    )?;
+                    let told = tell(&seams.signers, &wanted.signers, on, envelope, kind)?;
                     if satisfies(&told, wanted) {
                         counted = Some(told);
                         break 'attached;
@@ -998,20 +985,33 @@ pub fn judge(
                 let Some(provenance) = claim.as_ref().and_then(Provenance::of) else {
                     continue;
                 };
-                for carried in &provenance.carried {
-                    if wanted.check.as_ref() != Some(&carried.check) {
+                let of_it: Vec<&Carried> = provenance
+                    .carried
+                    .iter()
+                    .filter(|carried| wanted.check.as_ref() == Some(&carried.check))
+                    .filter(|carried| carried.outcome == Outcome::Pass)
+                    .collect();
+                let Some(claim) = claim.as_ref().filter(|_| !of_it.is_empty()) else {
+                    continue;
+                };
+                let carrier = Carrier::told(
+                    &seams.signers,
+                    Some(publishers).filter(|listed| !listed.is_empty()),
+                    (on, located.revision.as_ref()),
+                    (envelope, claim),
+                )?;
+                for carried in of_it {
+                    if !carrier.vouches(carried) {
                         continue;
                     }
-                    let told = tell(
-                        &seams.signers,
-                        &wanted.signers,
-                        on,
-                        &carried.envelope,
-                        Some(ClaimKind::Verdict),
-                        Some(carried.check.clone()),
-                        Some(envelope.digest()),
-                    )?;
+                    let told = Told {
+                        on: on.clone(),
+                        carried_in: Some(envelope.digest()),
+                        ..result_by(&seams.signers, &wanted.signers, Recorded::from(carried))?
+                    };
                     if satisfies(&told, wanted) {
+                        let lapsed = carrier.expired.iter();
+                        vouched = lapsed.cloned().collect();
                         counted = Some(told);
                         break 'attached;
                     }
@@ -1020,7 +1020,12 @@ pub fn judge(
         }
         match counted {
             Some(told) => {
-                if let Some(signer) = told.made_by.filter(|_| told.expired) {
+                for signer in told
+                    .made_by
+                    .filter(|_| told.expired)
+                    .into_iter()
+                    .chain(vouched)
+                {
                     if !expired.contains(&signer) {
                         expired.push(signer);
                     }
@@ -1476,10 +1481,11 @@ fn judged(
         Ok(found) => found,
         Err(not) => return answered(None, not),
     };
+    let publishers = readers(own, &ask.trusted, ClaimKind::Provenance, None);
     match judge(
         seams,
         &ask.branch,
-        &required,
+        (&required, &publishers),
         &located,
         &on_index,
         &on_artifact,
@@ -1565,13 +1571,21 @@ fn judged_public(
         ),
     };
     let required = read_through(own.as_ref(), &ask.trusted, claims);
+    let publishers = readers(own.as_ref(), &ask.trusted, ClaimKind::Provenance, None);
     let located = Located {
         index: artifact.digest.clone(),
         artifact: artifact.clone(),
         artifacts: vec![artifact.clone()],
         revision: None,
     };
-    match judge(seams, &ask.branch, &required, &located, &[], &on_artifact)? {
+    match judge(
+        seams,
+        &ask.branch,
+        (&required, &publishers),
+        &located,
+        &[],
+        &on_artifact,
+    )? {
         Ok(expired) => {
             let held = HeldPin {
                 index: None,

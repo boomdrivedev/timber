@@ -12,8 +12,8 @@ use sluice_core::policy::{Policy, Pool, Rules};
 use sluice_seams::Setting;
 use timber_seams::{Seam, SeamError, SeamResult, Source};
 
-use super::release::key;
 use crate::profiles::policy::file::in_working_tree;
+use timber_verify::written::key;
 
 /// Where sluice's policy lies in a repository.
 pub const SLUICE_FILE: &str = sluice_core::policy::POLICY_PATH;
@@ -21,7 +21,7 @@ pub const SLUICE_FILE: &str = sluice_core::policy::POLICY_PATH;
 /// The revision of sluice whose reader this is, as Cargo.lock names it. A
 /// refusal names it, since a newer sluice may know a key that this one
 /// refuses.
-pub const SLUICE_REVISION: &str = "9804b334d12d52f03af71b92ecd9860b799c2f42";
+pub const SLUICE_REVISION: &str = "76b5facd39538a5cb0f873d172210d3ea64b36f6";
 
 /// The branch whose gate each output's task stands in.
 const MAIN: &str = "main";
@@ -43,13 +43,15 @@ const MAIN_REF: &str = "refs/heads/main";
 /// What the rules of a release read of sluice's policy: the gate sluice
 /// gives main, none where no table gives it one, each table whose pattern
 /// begins `bolt/`, in the file's order, each pool that signs as a
-/// workflow, and the command that is the repository's one check, none where
-/// its runner is another.
+/// workflow, the runner whose tasks its checks are, none where the file names
+/// none, and the command that is the repository's one check, none where its
+/// runner is another.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Gates {
     pub main: Option<Gate>,
     pub bolts: Vec<Gate>,
     pub pools: Vec<PoolWorkflow>,
+    pub runner: Option<String>,
     pub command: Option<String>,
 }
 
@@ -125,6 +127,7 @@ pub fn read(text: &str) -> SeamResult<Gates> {
         main,
         bolts,
         pools,
+        runner: text_of(&policy, "runner").cloned(),
         command: command_of(&policy),
     })
 }
@@ -132,12 +135,16 @@ pub fn read(text: &str) -> SeamResult<Gates> {
 /// The command that is the repository's one check, where its runner is
 /// [`COMMAND`].
 fn command_of(policy: &Policy) -> Option<String> {
-    let text = |key: &str| match policy.tests.get(key) {
+    text_of(policy, "runner").filter(|runner| *runner == COMMAND)?;
+    text_of(policy, COMMAND).cloned()
+}
+
+/// The text that `[tests]` gives `key`.
+fn text_of<'a>(policy: &'a Policy, key: &str) -> Option<&'a String> {
+    match policy.tests.get(key) {
         Some(Setting::Text(text)) => Some(text),
         _ => None,
-    };
-    text("runner").filter(|runner| *runner == COMMAND)?;
-    text(COMMAND).cloned()
+    }
 }
 
 /// The workflow `pool`'s jobs sign as, where its signer is one.
@@ -157,7 +164,7 @@ fn workflow_of(policy: &Policy, pool: &Pool) -> Option<PoolWorkflow> {
     })
 }
 
-fn source() -> Source {
+pub(super) fn source() -> Source {
     Source::new(Seam::Host, "checkout")
 }
 
@@ -223,9 +230,21 @@ required = ["#check-static", "web:dist"]
                     workflow: ".github/workflows/sluice.yml".into(),
                     at: "refs/heads/main".into(),
                 }],
+                runner: Some("moon".into()),
                 command: None,
             }
         );
+        // The names of before, `required` and `[place]`, read as the names now.
+        for (table, key) in [
+            ("place", "required"),
+            ("place", "require"),
+            ("runs_on", "required"),
+            ("runs_on", "require"),
+        ] {
+            let text = POOLED.replace("required =", &format!("{key} ="));
+            let text = format!("{text}\n[{table}]\n\"web:dist\" = [\"forge\"]\n");
+            assert_eq!(read(&text).as_ref(), Ok(&gates), "{text}");
+        }
         assert_eq!(gates.main.unwrap().table(), "[branches.main]");
         assert_eq!(gates.bolts[0].table(), "[branches.\"bolt/*\"]");
     }
@@ -306,6 +325,14 @@ required = ["#check-static", "web:dist"]
                 held.push(name);
             }
         }
-        assert_eq!(held, ["sluice-core", "sluice-seams", "sluice-setup"]);
+        assert_eq!(
+            held,
+            [
+                "sluice-core",
+                "sluice-events",
+                "sluice-seams",
+                "sluice-setup"
+            ]
+        );
     }
 }

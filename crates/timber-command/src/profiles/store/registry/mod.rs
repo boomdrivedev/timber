@@ -86,6 +86,8 @@
 //!
 //! The store never makes a repository. A loopback host is spoken to over
 //! plain HTTP, as Docker speaks to one, and every other over HTTPS. A
+//! login goes to the registry's own host and to a realm that this host
+//! names, and an upload to another host is sent the bytes alone. A
 //! digest or name the registry does not hold is absent; a registry that
 //! refuses is refused in its own words; one that cannot be reached, or
 //! answers what cannot be read, or fails with a 5xx, is unreadable in the
@@ -95,6 +97,7 @@
 mod client;
 pub mod helper;
 mod hosted;
+mod login;
 mod tag;
 
 #[cfg(test)]
@@ -108,6 +111,7 @@ pub(crate) mod served;
 pub(crate) mod stub;
 
 use std::cell::{OnceCell, RefCell};
+use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
@@ -122,9 +126,9 @@ use ureq::http::{Method, StatusCode};
 use super::oci::{
     self, Descriptor, Names, Naming, Referrers, EMPTY_JSON, IMAGE_INDEX, IMAGE_MANIFEST, OCTETS,
 };
-use super::SignIn;
-use client::{encoded, Answered, Client};
-pub use hosted::Hosted;
+use super::{End, SignIn};
+use client::{encoded, Address, Answered, Client};
+pub use hosted::{Asks, Hosted};
 
 /// What a cache entry's name begins with, and the space of repositories
 /// under the repository's own its entries are held in, one per build
@@ -276,6 +280,24 @@ struct Typed {
     media_type: Option<String>,
     #[serde(default)]
     artifact_type: Option<String>,
+    /// What is said in place of the media type, where a header gave it whose
+    /// text holds the registry's credential.
+    #[serde(skip)]
+    withheld: Option<String>,
+}
+
+impl Typed {
+    /// What `bytes`, the manifest's, say, as [`oci::read`] reads them; a type
+    /// that it does not know is in its words but where it is withheld
+    /// (no-tool-repeats-a-secret-or-a-private-name).
+    fn read(self, bytes: &[u8]) -> Result<oci::Read, String> {
+        let media_type = self.media_type.unwrap_or_default();
+        let known = [IMAGE_MANIFEST, IMAGE_INDEX].contains(&media_type.as_str());
+        oci::read(&media_type, bytes).map_err(|words| match self.withheld {
+            Some(withheld) if !known => format!("its media type is not shown: {withheld}"),
+            _ => words,
+        })
+    }
 }
 
 /// Whether `host`, with its port, is the loopback interface's.
@@ -320,8 +342,8 @@ impl Registry {
         if root.split('/').any(str::is_empty) {
             return Err(refused("its root holds an empty part"));
         }
-        let scheme = if loopback(host) { "http" } else { "https" };
-        let origin = format!("{scheme}://{host}");
+        let client = Client::new(host, &source);
+        let origin = client.origin().to_string();
         Ok(Registry {
             repository: repository.to_string(),
             host: host.to_string(),
@@ -332,7 +354,7 @@ impl Registry {
             )),
             base: format!("{origin}/v2/{root}/"),
             origin,
-            client: Client::new(host, &source),
+            client,
             source,
             hook: None,
             bound: BOUND,
@@ -392,12 +414,29 @@ impl Registry {
     }
 
     /// The store signing in as `sign_in` says: as the job, with its
-    /// identity token for the cloud's origin, where `sign_in` marks this
-    /// registry's host the cloud's own registry's, and through the host's
+    /// identity token for the cloud's origin, or as the attached host, with
+    /// its registry statement, where `sign_in` marks this registry's host
+    /// the cloud's own registry's, and through the host's
     /// Docker configuration otherwise, for every other host
     /// (docker-credential-timber-signs-in-to-the-clouds-registry).
     pub fn signing_in(mut self, sign_in: &SignIn) -> Registry {
         self.client.signing_in(sign_in.at(&self.host).cloned());
+        self.client
+            .taking_a_runs_login(sign_in.run().map(Path::to_path_buf));
+        self
+    }
+
+    /// That the Docker configuration in `folder`, `DOCKER_CONFIG`'s, itself
+    /// holds a login for this registry's host; refused or unreadable naming
+    /// both where it does not, with nothing sent.
+    pub fn held_by_a_run(&self, folder: &Path) -> SeamResult<()> {
+        self.client.login_of_a_run(folder).map(drop)
+    }
+
+    /// The registry with each request to it, and each run of a credential
+    /// helper for it, over by `end`.
+    pub fn ending(mut self, end: End) -> Registry {
+        self.client.end = end;
         self
     }
 
@@ -537,19 +576,15 @@ impl Registry {
     }
 
     /// Where `path` of `repository`'s API is: `<scheme>://<host>/v2/<repository>/<path>`.
-    fn url_in(&self, repository: &str, path: &str) -> String {
-        format!("{}/v2/{repository}/{path}", self.origin)
+    fn url_in(&self, repository: &str, path: &str) -> Address {
+        Address::under(&self.origin, &format!("/v2/{repository}/{path}"))
     }
 
-    /// `location`, as a registry answers it, as a URL.
-    fn absolute(&self, location: &str) -> String {
-        if location.starts_with("http://") || location.starts_with("https://") {
-            location.to_string()
-        } else if location.starts_with('/') {
-            format!("{}{location}", self.origin)
-        } else {
-            format!("{}/{location}", self.origin)
-        }
+    /// `url` unreadable in `words`, named as every answer names an address:
+    /// an [`Address`] is no text, so none is named in another way
+    /// (no-tool-repeats-a-secret-or-a-private-name).
+    fn unread(&self, url: &Address, words: String) -> SeamError {
+        SeamError::unreadable(&self.source, self.client.named(url), Some(words))
     }
 
     /// `method` of `url`, a request for `repository`, as the client
@@ -558,7 +593,7 @@ impl Registry {
         &self,
         repository: &str,
         method: Method,
-        url: &str,
+        url: &Address,
         headers: &[(&str, &str)],
         body: Option<&[u8]>,
     ) -> SeamResult<Answered> {
@@ -571,7 +606,7 @@ impl Registry {
     fn other_head(
         &self,
         repository: &str,
-        url: &str,
+        url: &Address,
         accept: &[(&str, &str)],
         head: &Answered,
     ) -> SeamError {
@@ -584,9 +619,9 @@ impl Registry {
 
     /// What an answer the operation does not take is: refused in the
     /// registry's words, or unreadable naming `url` for a 5xx.
-    fn other(&self, url: &str, answered: &Answered) -> SeamError {
+    fn other(&self, url: &Address, answered: &Answered) -> SeamError {
         if answered.status.is_server_error() {
-            SeamError::unreadable(&self.source, url, Some(answered.words()))
+            self.unread(url, answered.words())
         } else {
             SeamError::refused(&self.source, Why::Said, Some(answered.words()))
         }
@@ -599,7 +634,7 @@ impl Registry {
     /// naming the repository the write was for beside the registry's own
     /// words, so an operator reads which one to make; nothing is asked
     /// again (absent-refused-and-unreadable-are-three-answers).
-    fn other_put(&self, repository: &str, url: &str, answered: &Answered) -> SeamError {
+    fn other_put(&self, repository: &str, url: &Address, answered: &Answered) -> SeamError {
         if answered.status != StatusCode::NOT_FOUND {
             return self.other(url, answered);
         }
@@ -614,30 +649,26 @@ impl Registry {
         )
     }
 
-    /// That `bytes`, answered for `digest`, are its bytes; refused naming
-    /// both otherwise (bytes-are-written-only-under-their-own-digest).
-    fn same(&self, digest: &Digest, bytes: &[u8]) -> SeamResult<()> {
-        let answered = Digest::of(bytes);
-        if &answered != digest {
-            return Err(SeamError::refused(
+    /// The bytes `answered` for `digest`, once they are found to be its;
+    /// refused naming both otherwise
+    /// (bytes-are-written-only-under-their-own-digest).
+    fn same(&self, digest: &Digest, answered: Answered) -> SeamResult<Vec<u8>> {
+        answered.bytes_of(digest).map_err(|answered| {
+            SeamError::refused(
                 &self.source,
                 Why::OtherBytes {
                     expected: digest.clone(),
                     answered,
                 },
                 None,
-            ));
-        }
-        Ok(())
+            )
+        })
     }
 
     /// That the digest a put's answer names, where it names one, is the
     /// digest of what was put; refused naming both otherwise.
     fn named(&self, digest: &Digest, answered: &Answered) -> SeamResult<()> {
-        match answered
-            .header("docker-content-digest")
-            .and_then(|d| Digest::parse(d).ok())
-        {
+        match answered.content_digest() {
             Some(named) if &named != digest => Err(SeamError::refused(
                 &self.source,
                 Why::OtherBytes {
@@ -675,12 +706,9 @@ impl Registry {
             StatusCode::OK => {
                 let size = self.length(&url, &answered)?;
                 let media_type = answered
-                    .header("content-type")
-                    .map(|t| t.split(';').next().unwrap_or(t).trim().to_string())
+                    .content_type()
                     .unwrap_or_else(|| IMAGE_MANIFEST.into());
-                let digest = answered
-                    .header("docker-content-digest")
-                    .and_then(|d| Digest::parse(d).ok());
+                let digest = answered.content_digest();
                 Ok(Some((media_type, size, digest)))
             }
             StatusCode::NOT_FOUND => Ok(None),
@@ -688,17 +716,10 @@ impl Registry {
         }
     }
 
-    fn length(&self, url: &str, answered: &Answered) -> SeamResult<u64> {
+    fn length(&self, url: &Address, answered: &Answered) -> SeamResult<u64> {
         answered
-            .header("content-length")
-            .and_then(|l| l.parse().ok())
-            .ok_or_else(|| {
-                SeamError::unreadable(
-                    &self.source,
-                    url,
-                    Some("the registry answered no Content-Length".into()),
-                )
-            })
+            .content_length()
+            .ok_or_else(|| self.unread(url, "the registry answered no Content-Length".into()))
     }
 
     /// `bytes` uploaded as the blob `digest` after the upload is opened,
@@ -709,14 +730,13 @@ impl Registry {
         if opened.status != StatusCode::ACCEPTED {
             return Err(self.other_put(repository, &url, &opened));
         }
-        let location = opened.header("location").ok_or_else(|| {
-            SeamError::unreadable(
-                &self.source,
+        let location = self.client.location(&opened)?.ok_or_else(|| {
+            self.unread(
                 &url,
-                Some("the registry opened an upload and answered no Location".into()),
+                "the registry opened an upload and answered no Location".into(),
             )
         })?;
-        self.upload_to(repository, location, digest, bytes)
+        self.upload_to(repository, &location, digest, bytes)
     }
 
     /// `bytes` put as the blob `digest` of `repository` through the
@@ -727,27 +747,29 @@ impl Registry {
     /// location naming the digest with no body. A part answered other
     /// than 202 ends the upload, refused in the registry's words naming
     /// the upload, or unreadable for a 5xx or a 202 with no `Location`,
-    /// and nothing more is sent; no part is sent again
+    /// and one whose `Location` another host than the registry's own gave is
+    /// refused ([`Client::location`]), and nothing more is sent; no part is sent again
     /// (timber-sends-a-file-over-64-mib-to-a-registry-in-parts).
     fn upload_to(
         &self,
         repository: &str,
-        location: &str,
+        location: &Address,
         digest: &Digest,
         bytes: &[u8],
     ) -> SeamResult<()> {
-        let mut location = self.absolute(location);
+        let mut next = None;
         let mut body = bytes;
         if bytes.len() > self.part {
             for (at, part) in bytes.chunks(self.part).enumerate() {
                 let start = at * self.part;
                 let range = format!("{start}-{}", start + part.len() - 1);
-                location = self.part_to(repository, &location, &range, part)?;
+                let to = next.as_ref().unwrap_or(location);
+                next = Some(self.part_to(repository, to, &range, part)?);
             }
             body = &[];
         }
-        let sep = if location.contains('?') { '&' } else { '?' };
-        let url = format!("{location}{sep}digest={}", encoded(digest.as_str()));
+        let location = next.as_ref().unwrap_or(location);
+        let url = location.asking(&format!("digest={}", encoded(digest.as_str())));
         let put = self.send(
             repository,
             Method::PUT,
@@ -767,10 +789,10 @@ impl Registry {
     fn part_to(
         &self,
         repository: &str,
-        location: &str,
+        location: &Address,
         range: &str,
         part: &[u8],
-    ) -> SeamResult<String> {
+    ) -> SeamResult<Address> {
         let patched = self.send(
             repository,
             Method::PATCH,
@@ -780,31 +802,26 @@ impl Registry {
         )?;
         if patched.status != StatusCode::ACCEPTED {
             if patched.status.is_server_error() {
-                return Err(SeamError::unreadable(
-                    &self.source,
-                    location,
-                    Some(patched.words()),
-                ));
+                return Err(self.unread(location, patched.words()));
             }
             return Err(SeamError::refused(
                 &self.source,
                 Why::Said,
                 Some(format!(
-                    "the registry refused the bytes {range} of the upload {location}: {}",
+                    "the registry refused the bytes {range} of the upload {}: {}",
+                    self.client.named(location),
                     patched.words()
                 )),
             ));
         }
-        match patched.header("location") {
-            Some(next) => Ok(self.absolute(next)),
-            None => Err(SeamError::unreadable(
-                &self.source,
+        self.client.location(&patched)?.ok_or_else(|| {
+            self.unread(
                 location,
-                Some(format!(
+                format!(
                     "the registry took the bytes {range} of the upload and answered no Location"
-                )),
-            )),
-        }
+                ),
+            )
+        })
     }
 
     /// `bytes` of `media_type` put as the manifest `reference`, a digest
@@ -844,20 +861,16 @@ impl Registry {
         let url = self.url_in(repository, &format!("blobs/{digest}"));
         let answered = self.send(repository, Method::GET, &url, &[], None)?;
         match answered.status {
-            StatusCode::OK => {
-                self.same(digest, &answered.body)?;
-                Ok(Some(answered.body))
-            }
+            StatusCode::OK => self.same(digest, answered).map(Some),
             StatusCode::NOT_FOUND => match self.blob_size(repository, digest)? {
                 None => Ok(None),
-                Some(_) => Err(SeamError::unreadable(
-                    &self.source,
+                Some(_) => Err(self.unread(
                     &url,
-                    Some(format!(
+                    format!(
                         "the registry answers a HEAD of the blob that it holds it, and its GET \
                          404: {}",
                         answered.words()
-                    )),
+                    ),
                 )),
             },
             _ => Err(self.other(&url, &answered)),
@@ -879,18 +892,17 @@ impl Registry {
         )?;
         match answered.status {
             StatusCode::OK => {
-                self.same(digest, &answered.body)?;
-                let mut typed: Typed = serde_json::from_slice(&answered.body)
-                    .map_err(|e| SeamError::unreadable(&self.source, &url, Some(e.to_string())))?;
+                let (content_type, withheld) = (answered.content_type(), answered.type_withheld());
+                let bytes = self.same(digest, answered)?;
+                let mut typed: Typed =
+                    serde_json::from_slice(&bytes).map_err(|e| self.unread(&url, e.to_string()))?;
                 if typed.media_type.is_none() {
-                    typed.media_type = answered
-                        .header("content-type")
-                        .map(|t| t.split(';').next().unwrap_or(t).trim().to_string());
+                    (typed.media_type, typed.withheld) = (content_type, withheld);
                 }
-                for (_, named) in oci::named(&answered.body).unwrap_or_default() {
+                for (_, named) in oci::named(&bytes).unwrap_or_default() {
                     self.keep(&named, repository);
                 }
-                Ok(Some((answered.body, typed)))
+                Ok(Some((bytes, typed)))
             }
             StatusCode::NOT_FOUND => Ok(None),
             _ => Err(self.other(&url, &answered)),
@@ -921,13 +933,13 @@ impl Registry {
             StatusCode::NOT_FOUND => return Ok(None),
             _ => return Err(self.other(&url, &answered)),
         }
-        let cached = oci::cached(&answered.body)
-            .map_err(|words| SeamError::unreadable(&self.source, &url, Some(words)))?;
+        let cached = answered
+            .cached()
+            .map_err(|words| self.unread(&url, words))?;
         Ok(Some(cached.unwrap_or_else(|| {
             answered
-                .header("docker-content-digest")
-                .and_then(|d| Digest::parse(d).ok())
-                .unwrap_or_else(|| Digest::of(&answered.body))
+                .content_digest()
+                .unwrap_or_else(|| answered.digest())
         })))
     }
 
@@ -1261,8 +1273,9 @@ impl Registry {
     /// Every tag of `repository`, one of the two that hold cache entries,
     /// page by page as the registry's `Link` header leads; none where the
     /// registry holds no such repository, and unreadable naming a page after
-    /// the first that is not found.
-    fn cache_tags(&self, repository: &str) -> SeamResult<Vec<String>> {
+    /// the first that is not found. Beside a tag that holds the registry's
+    /// credential, as written or as read, the words that stand for it.
+    fn cache_tags(&self, repository: &str) -> SeamResult<Vec<(String, Option<String>)>> {
         #[derive(Deserialize)]
         struct Tags {
             #[serde(default)]
@@ -1277,34 +1290,36 @@ impl Registry {
                 StatusCode::OK => {}
                 StatusCode::NOT_FOUND if first => return Ok(tags),
                 StatusCode::NOT_FOUND => {
-                    return Err(SeamError::unreadable(
-                        &self.source,
+                    return Err(self.unread(
                         &url,
-                        Some(format!(
+                        format!(
                             "{}/{repository} answered a page of its tag list and then not the \
                              next, so its cache entries were not all read: {}",
                             self.host,
                             answered.words()
-                        )),
+                        ),
                     ))
                 }
                 _ => return Err(self.other(&url, &answered)),
             }
-            let page: Tags = serde_json::from_slice(&answered.body)
-                .map_err(|e| SeamError::unreadable(&self.source, &url, Some(e.to_string())))?;
-            tags.extend(page.tags.unwrap_or_default());
-            match answered.header("link").and_then(next) {
-                Some(link) => url = self.absolute(&link),
+            let page: Tags = answered.json().map_err(|words| self.unread(&url, words))?;
+            for written in page.tags.unwrap_or_default() {
+                let withheld = answered
+                    .withheld_in(&written)
+                    .or_else(|| answered.withheld_in(&tag::read(&written)?));
+                tags.push((written, withheld));
+            }
+            match self.client.next_page(&answered)? {
+                Some(next) => url = next,
                 None => return Ok(tags),
             }
             first = false;
         }
     }
 
-    /// The manifest `tag` of `repository` names, by the digest of the
-    /// bytes the registry answered, and those bytes; none where the
-    /// repository holds no such tag.
-    fn tagged(&self, repository: &str, tag: &str) -> SeamResult<Option<(Digest, Vec<u8>)>> {
+    /// The answer that holds the manifest `tag` of `repository` names; none
+    /// where the repository holds no such tag.
+    fn tagged(&self, repository: &str, tag: &str) -> SeamResult<Option<Answered>> {
         let url = self.url_in(repository, &format!("manifests/{tag}"));
         let answered = self.send(
             repository,
@@ -1314,7 +1329,7 @@ impl Registry {
             None,
         )?;
         match answered.status {
-            StatusCode::OK => Ok(Some((Digest::of(&answered.body), answered.body))),
+            StatusCode::OK => Ok(Some(answered)),
             StatusCode::NOT_FOUND => Ok(None),
             _ => Err(self.other(&url, &answered)),
         }
@@ -1335,20 +1350,53 @@ impl Registry {
             SeamError::Refused(r) => unreadable(r.said.unwrap_or_else(|| r.why.to_string())),
             SeamError::Unreadable(u) => unreadable(u.said.unwrap_or(u.what)),
         })?;
-        let Some((manifest, bytes)) = found else {
+        let Some(answered) = found else {
             return Err(SeamError::absent(&self.source, what));
         };
-        let digest = match oci::cached(&bytes) {
+        let digest = match answered.cached() {
             Ok(Some(layer)) => layer,
             Ok(None) => {
                 return Err(unreadable(format!(
-                    "the tag {tag} names {manifest}, which is no cache manifest"
+                    "the tag {tag} names {}, which is no cache manifest",
+                    answered.digest()
                 )))
             }
             Err(words) => return Err(unreadable(words)),
         };
-        let at = oci::cache_pushed(&bytes).map_err(unreadable)?;
+        let at = answered.cache_pushed().map_err(unreadable)?;
         Ok(Pushed { digest, at })
+    }
+
+    /// `entry` of `repository` as a listing answers it: where it is no entry
+    /// and `withheld` stands for its tag, in those words, since its own name
+    /// the tag.
+    fn as_listed(
+        &self,
+        repository: &str,
+        entry: SeamResult<Pushed>,
+        withheld: Option<String>,
+    ) -> SeamResult<Pushed> {
+        entry.map_err(|not| match withheld {
+            Some(words) => self.unnamed_entry(repository, not, words),
+            None => not,
+        })
+    }
+
+    /// `not`, the answer of an entry of `repository` whose tag holds the
+    /// registry's credential, of the same kind and with `words` in place of
+    /// its own, which name the tag
+    /// (no-tool-repeats-a-secret-or-a-private-name,
+    /// absent-refused-and-unreadable-are-three-answers).
+    fn unnamed_entry(&self, repository: &str, not: SeamError, words: String) -> SeamError {
+        let what = format!("a cache entry of {}/{repository}", self.host);
+        match not {
+            SeamError::Absent(_) => SeamError::absent(
+                &self.source,
+                format!("{what}, whose tag is not shown: {words}"),
+            ),
+            SeamError::Refused(_) => SeamError::refused(&self.source, Why::Said, Some(words)),
+            SeamError::Unreadable(_) => SeamError::unreadable(&self.source, what, Some(words)),
+        }
     }
 
     /// The cache manifest `manifest` of `repository`, which the entry of
@@ -1378,7 +1426,12 @@ impl Registry {
 
     /// A request to GitHub's API: `method` of `url` with the headers
     /// every request names and `bearer`, where the host holds a token.
-    fn github_send(&self, method: Method, url: &str, bearer: Option<&str>) -> SeamResult<Answered> {
+    fn github_send(
+        &self,
+        method: Method,
+        url: &Address,
+        bearer: Option<&str>,
+    ) -> SeamResult<Answered> {
         self.client.plain(
             method,
             url,
@@ -1402,21 +1455,19 @@ impl Registry {
             #[serde(rename = "type")]
             kind: String,
         }
-        let url = format!("{api}/users/{namespace}");
+        let url = Address::under(api, &format!("/users/{namespace}"));
         let answered = self.github_send(Method::GET, &url, bearer)?;
         if !answered.status.is_success() {
             return Err(self.other(&url, &answered));
         }
-        let account: Account = serde_json::from_slice(&answered.body)
-            .map_err(|e| SeamError::unreadable(&self.source, &url, Some(e.to_string())))?;
+        let account: Account = answered.json().map_err(|words| self.unread(&url, words))?;
         let kind = match account.kind.as_str() {
             "Organization" => Namespace::Organization,
             "User" => Namespace::User,
             other => {
-                return Err(SeamError::unreadable(
-                    &self.source,
+                return Err(self.unread(
                     &url,
-                    Some(format!(
+                    answered.told(format!(
                         "GitHub's API answers {namespace} of the type {other}, which is neither \
                          an organization nor a user"
                     )),
@@ -1456,21 +1507,20 @@ impl Registry {
         let bearer = self.client.token()?.map(|token| format!("Bearer {token}"));
         let bearer = bearer.as_deref();
         let owner = match self.namespace(api, namespace, bearer)? {
-            Namespace::Organization => format!("{api}/orgs/{namespace}"),
-            Namespace::User => format!("{api}/users/{namespace}"),
+            Namespace::Organization => format!("/orgs/{namespace}"),
+            Namespace::User => format!("/users/{namespace}"),
         };
         let versions = format!("{owner}/packages/container/{package}/versions");
         let mut page = 1;
         let id = loop {
-            let url = format!("{versions}?per_page=100&page={page}");
+            let url = Address::under(api, &format!("{versions}?per_page=100&page={page}"));
             let answered = self.github_send(Method::GET, &url, bearer)?;
             match answered.status {
                 StatusCode::OK => {}
                 StatusCode::NOT_FOUND => return Err(absent()),
                 _ => return Err(self.other(&url, &answered)),
             }
-            let listed: Vec<Version> = serde_json::from_slice(&answered.body)
-                .map_err(|e| SeamError::unreadable(&self.source, &url, Some(e.to_string())))?;
+            let listed: Vec<Version> = answered.json().map_err(|words| self.unread(&url, words))?;
             if let Some(version) = listed.iter().find(|v| v.name == manifest.as_str()) {
                 break version.id;
             }
@@ -1479,7 +1529,7 @@ impl Registry {
             }
             page += 1;
         };
-        let url = format!("{versions}/{id}");
+        let url = Address::under(api, &format!("{versions}/{id}"));
         let answered = self.github_send(Method::DELETE, &url, bearer)?;
         match answered.status {
             status if status.is_success() => Ok(()),
@@ -1506,13 +1556,8 @@ impl Registry {
         let Some((from, (bytes, typed))) = self.find(digest, |r| self.manifest(r, digest))? else {
             return Err(SeamError::absent(&self.source, digest.to_string()));
         };
-        let unreadable = |words: String| {
-            SeamError::unreadable(
-                &self.source,
-                self.url_in(&from, &format!("manifests/{digest}")),
-                Some(words),
-            )
-        };
+        let unreadable =
+            |words: String| self.unread(&self.url_in(&from, &format!("manifests/{digest}")), words);
         for (naming, named) in oci::named(&bytes).map_err(unreadable)? {
             match naming {
                 Naming::Manifest => self.hold(repository, &named)?,
@@ -1537,27 +1582,22 @@ impl Registry {
             let at = referrer.digest.as_str();
             if self.manifest_head(repository, at)?.is_none() {
                 let Some((bytes, _)) = self.manifest(from, &referrer.digest)? else {
-                    return Err(SeamError::unreadable(
-                        &self.source,
-                        self.url_in(from, &format!("manifests/{at}")),
-                        Some(format!(
+                    return Err(self.unread(
+                        &self.url_in(from, &format!("manifests/{at}")),
+                        format!(
                             "the referrers of {subject} name {at}, which the registry does not \
                              hold"
-                        )),
+                        ),
                     ));
                 };
                 let named = oci::named(&bytes).map_err(|words| {
-                    SeamError::unreadable(
-                        &self.source,
-                        self.url_in(from, &format!("manifests/{at}")),
-                        Some(words),
-                    )
+                    self.unread(&self.url_in(from, &format!("manifests/{at}")), words)
                 })?;
                 for (_, blob) in named {
                     self.mount(repository, &blob, from)?;
                 }
                 let put = self.put_manifest(repository, at, IMAGE_MANIFEST, &bytes)?;
-                if put.header("oci-subject").is_some() {
+                if put.lists_subject() {
                     continue;
                 }
             } else if self.referrers_api(repository, subject)?.is_some() {
@@ -1599,14 +1639,13 @@ impl Registry {
                 let Some(bytes) = self.blob(from, digest)? else {
                     return Err(SeamError::absent(&self.source, digest.to_string()));
                 };
-                let location = answered.header("location").ok_or_else(|| {
-                    SeamError::unreadable(
-                        &self.source,
+                let location = self.client.location(&answered)?.ok_or_else(|| {
+                    self.unread(
                         &url,
-                        Some("the registry declined the mount and answered no Location".into()),
+                        "the registry declined the mount and answered no Location".into(),
                     )
                 })?;
-                self.upload_to(repository, location, digest, &bytes)
+                self.upload_to(repository, &location, digest, &bytes)
             }
             _ => Err(self.other_put(repository, &url, &answered)),
         }
@@ -1684,12 +1723,10 @@ impl Registry {
         if !typed.artifact_type.as_deref().is_some_and(oci::is_timbers) {
             return Ok(Vec::new());
         }
-        let media_type = typed.media_type.unwrap_or_default();
-        let oci::Read::Index(meta) = oci::read(&media_type, &bytes).map_err(|words| {
-            SeamError::unreadable(
-                &self.source,
-                self.url_in(repository, &format!("manifests/{index}")),
-                Some(words),
+        let oci::Read::Index(meta) = typed.read(&bytes).map_err(|words| {
+            self.unread(
+                &self.url_in(repository, &format!("manifests/{index}")),
+                words,
             )
         })?
         else {
@@ -1746,7 +1783,7 @@ impl Registry {
             IMAGE_MANIFEST,
             &referrer.bytes,
         )?;
-        if put.header("oci-subject").is_none() {
+        if !put.lists_subject() {
             self.tag_referrer(repository, subject, &descriptor)?;
         }
         Ok(false)
@@ -1762,14 +1799,12 @@ impl Registry {
             return Ok(Some(Held::Bytes(bytes)));
         }
         let none = |digest: &Digest, words: String| {
-            SeamError::unreadable(
-                &self.source,
-                self.url_in(repository, &format!("manifests/{digest}")),
-                Some(words),
+            self.unread(
+                &self.url_in(repository, &format!("manifests/{digest}")),
+                words,
             )
         };
-        let media_type = typed.media_type.unwrap_or_default();
-        let manifest = match oci::read(&media_type, &bytes).map_err(|w| none(digest, w))? {
+        let manifest = match typed.read(&bytes).map_err(|w| none(digest, w))? {
             oci::Read::Index(index) => Manifest::Index(index),
             oci::Read::Artifact { config, layers } => {
                 let Some(meta) = self.blob(repository, &config)? else {
@@ -1913,7 +1948,7 @@ impl Registry {
             None,
         )?;
         match answered.status {
-            StatusCode::OK => Referrers::parse(&answered.body).map(Some).map_err(|words| {
+            StatusCode::OK => answered.referrers().map(Some).map_err(|words| {
                 SeamError::refused(
                     &self.source,
                     Why::Said,
@@ -1953,15 +1988,16 @@ impl Registry {
                 StatusCode::NOT_FOUND if first => return Ok(None),
                 _ => return Err(self.other(&url, &answered)),
             }
-            let page = Referrers::parse(&answered.body)
-                .map_err(|words| SeamError::unreadable(&self.source, &url, Some(words)))?;
+            let page = answered
+                .referrers()
+                .map_err(|words| self.unread(&url, words))?;
             for descriptor in page.envelopes() {
                 if !listed.iter().any(|d| d.digest == descriptor.digest) {
                     listed.push(descriptor);
                 }
             }
-            match answered.header("link").and_then(next) {
-                Some(link) => url = self.absolute(&link),
+            match self.client.next_page(&answered)? {
+                Some(next) => url = next,
                 None => return Ok(Some(listed)),
             }
             first = false;
@@ -2026,10 +2062,9 @@ impl Registry {
     /// for byte.
     fn envelope(&self, repository: &str, referrer: &Descriptor) -> SeamResult<Envelope> {
         let at = |digest: &Digest, words: String| {
-            SeamError::unreadable(
-                &self.source,
-                self.url_in(repository, &format!("manifests/{digest}")),
-                Some(words),
+            self.unread(
+                &self.url_in(repository, &format!("manifests/{digest}")),
+                words,
             )
         };
         let Some((bytes, _)) = self.manifest(repository, &referrer.digest)? else {
@@ -2043,40 +2078,21 @@ impl Registry {
         };
         let layer = oci::referred(&bytes).map_err(|words| at(&referrer.digest, words))?;
         let Some(bytes) = self.blob(repository, &layer.digest)? else {
-            return Err(SeamError::unreadable(
-                &self.source,
-                self.url_in(repository, &format!("blobs/{}", layer.digest)),
-                Some(format!(
+            return Err(self.unread(
+                &self.url_in(repository, &format!("blobs/{}", layer.digest)),
+                format!(
                     "the referrer {} names {}, which the registry does not hold",
                     referrer.digest, layer.digest
-                )),
+                ),
             ));
         };
         serde_json::from_slice(&bytes).map_err(|e| {
-            SeamError::unreadable(
-                &self.source,
-                self.url_in(repository, &format!("blobs/{}", layer.digest)),
-                Some(e.to_string()),
+            self.unread(
+                &self.url_in(repository, &format!("blobs/{}", layer.digest)),
+                e.to_string(),
             )
         })
     }
-}
-
-/// The URL a `Link` header names as the next page.
-fn next(link: &str) -> Option<String> {
-    link.split(',').find_map(|part| {
-        let (target, params) = part.split_once(';')?;
-        params
-            .split(';')
-            .any(|p| p.trim().replace(' ', "") == "rel=\"next\"")
-            .then(|| {
-                target
-                    .trim()
-                    .trim_start_matches('<')
-                    .trim_end_matches('>')
-                    .to_string()
-            })
-    })
 }
 
 /// Every operation below that reaches the repository's own, its
@@ -2318,26 +2334,27 @@ impl Store for Registry {
                 StatusCode::OK => {}
                 StatusCode::NOT_FOUND if first => return Ok(versions),
                 StatusCode::NOT_FOUND => {
-                    return Err(SeamError::unreadable(
-                        &self.source,
+                    return Err(self.unread(
                         &url,
-                        Some(format!(
+                        format!(
                             "{}/{repository} answered a page of its tag list and then not the \
                              next, so its versions were not all read: {}",
                             self.host,
                             answered.words()
-                        )),
+                        ),
                     ))
                 }
                 _ => return Err(self.other(&url, &answered)),
             }
-            let page: Tags = serde_json::from_slice(&answered.body)
-                .map_err(|e| SeamError::unreadable(&self.source, &url, Some(e.to_string())))?;
+            let page: Tags = answered.json().map_err(|words| self.unread(&url, words))?;
             for written in page.tags.unwrap_or_default() {
                 if tag::is_referrers(&written) {
                     continue;
                 }
                 let Some(version) = tag::read(&written) else {
+                    if let Some(words) = answered.withheld() {
+                        return Err(self.unread(&url, words));
+                    }
                     return Err(SeamError::unreadable(
                         &self.source,
                         format!("the tag {written} of {}/{repository}", self.host),
@@ -2350,8 +2367,8 @@ impl Store for Registry {
                 };
                 versions.push(Version::new(version));
             }
-            match answered.header("link").and_then(next) {
-                Some(link) => url = self.absolute(&link),
+            match self.client.next_page(&answered)? {
+                Some(next) => url = next,
                 None => return Ok(versions),
             }
             first = false;
@@ -2364,19 +2381,22 @@ impl Store for Registry {
     /// and moment, or its own answer where the tag names another manifest or
     /// one that cannot be read, or is in `cache/runs` and no result's
     /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
+    /// A page that was read is listed whatever text it holds, and an entry's
+    /// own answer names no tag that holds the registry's credential.
     /// A repository the registry does not hold lists none.
     fn cache_entries(&self) -> SeamResult<Vec<(BuildId, SeamResult<Pushed>)>> {
         let repository = self.cache_space()?;
         let mut entries = Vec::new();
-        for written in self.cache_tags(&repository)? {
+        for (written, withheld) in self.cache_tags(&repository)? {
             if tag::is_referrers(&written) {
                 continue;
             }
             let build = BuildId::new(tag::read(&written).unwrap_or_else(|| written.clone()));
-            entries.push((build, self.cache_entry(&repository, &written)));
+            let entry = self.cache_entry(&repository, &written);
+            entries.push((build, self.as_listed(&repository, entry, withheld)));
         }
         let results = self.unread_space(RUNS_SPACE, RESULTS)?;
-        for written in self.cache_tags(&results)? {
+        for (written, withheld) in self.cache_tags(&results)? {
             let result = if tag::is_referrers(&written) {
                 self.cache_entry(&results, &written)
             } else {
@@ -2386,6 +2406,7 @@ impl Store for Registry {
                     Some("a signed result's tag is sha256- and 64 lowercase hex digits".into()),
                 ))
             };
+            let result = self.as_listed(&results, result, withheld);
             entries.push((BuildId::new(format!("{RUNS_SPACE}/{written}")), result));
         }
         Ok(entries)
@@ -2410,15 +2431,16 @@ impl Store for Registry {
             None => (self.cache_space()?, self.tag(&Name::new(build.as_str()))?),
         };
         let absent = || SeamError::absent(&self.source, format!("cache entry {build}"));
-        let Some((manifest, bytes)) = self.tagged(&repository, &tag)? else {
+        let Some(answered) = self.tagged(&repository, &tag)? else {
             return Err(absent());
         };
+        let manifest = answered.digest();
         let refused = |why, said| Err(SeamError::refused(&self.source, why, said));
         let unreadable = |words| {
             let url = self.url_in(&repository, &format!("manifests/{tag}"));
-            SeamError::unreadable(&self.source, url, Some(words))
+            self.unread(&url, words)
         };
-        let Some(layer) = oci::cached(&bytes).map_err(unreadable)? else {
+        let Some(layer) = answered.cached().map_err(unreadable)? else {
             return refused(
                 Why::Said,
                 Some(format!(
@@ -2431,7 +2453,7 @@ impl Store for Registry {
         if layer != listed.digest {
             return refused(Why::NameAt { at: Some(layer) }, None);
         }
-        let at = oci::cache_pushed(&bytes).map_err(unreadable)?;
+        let at = answered.cache_pushed().map_err(unreadable)?;
         if at != listed.at {
             return refused(Why::PushedAgain { at }, None);
         }
@@ -3306,13 +3328,15 @@ mod tests {
     /// A Docker configuration holding `token` as the password of the
     /// stub's host, as `docker login` writes one.
     fn docker_login(stub: &Stub, token: &str) -> tempfile::TempDir {
+        login_to(&format!("127.0.0.1:{}", stub.port), token)
+    }
+
+    /// A Docker configuration holding `token` for `host`.
+    fn login_to(host: &str, token: &str) -> tempfile::TempDir {
         use base64::Engine as _;
         let dir = tempfile::TempDir::new().unwrap();
         let basic = base64::engine::general_purpose::STANDARD.encode(format!("someone:{token}"));
-        let config = format!(
-            r#"{{"auths":{{"127.0.0.1:{}":{{"auth":"{basic}"}}}}}}"#,
-            stub.port
-        );
+        let config = format!(r#"{{"auths":{{"{host}":{{"auth":"{basic}"}}}}}}"#);
         std::fs::write(dir.path().join("config.json"), config).unwrap();
         dir
     }
@@ -3331,6 +3355,449 @@ mod tests {
             .bound_for("moon", true)
             .with_github_api(&stub.origin());
         (prune, bytes)
+    }
+
+    /// Each read of an answer, handed one that repeats the credential it was
+    /// sent, under a 200 and under a refusal: its words are the status and
+    /// that the credential is repeated, however the answer writes it
+    /// (no-tool-repeats-a-secret-or-a-private-name).
+    #[test]
+    fn each_read_of_an_answer_that_repeats_the_credential_is_told_by_its_status() {
+        type Read = fn(&Registry, &str) -> Option<SeamError>;
+        const IN: &str = "acme/store/acme/site";
+        let layer = format!(
+            r#"{{"mediaType":"{OCTETS}","digest":"{}","size":1}}"#,
+            Digest::of(b"built")
+        );
+        let created = format!(
+            r#"{{"artifactType":"{}","layers":[{layer}],"annotations":{{"{}":"SAID"}}}}"#,
+            Names::BEFORE.cache,
+            oci::CREATED
+        );
+        let index = r#"{"schemaVersion":2,"mediaType":"SAID","manifests":[]}"#;
+        let text = r#""SAID""#;
+        let twice = r#"{"type":"SAID","type":"User"}"#;
+        let tag: Read = |store, _| store.tag_at(IN, "v1").err();
+        let entry: Read = |store, _| store.cache_entry(IN, "b7e1").err();
+        let referrers: Read = |store, _| store.referrers_tag(IN, "sha256-0").err();
+        let api: Read = |store, _| store.referrers_api(IN, &Digest::of(b"site")).err();
+        let versions: Read = |store, _| {
+            let name = EcosystemName::new("site");
+            store.versions(&Ecosystem::new("npm"), &name).err()
+        };
+        let entries: Read = |store, _| match store.cache_entries() {
+            Ok(listed) => listed.into_iter().find_map(|(_, entry)| entry.err()),
+            Err(not) => Some(not),
+        };
+        let account: Read = |store, api| {
+            let bearer = store.client.token().unwrap().map(|t| format!("Bearer {t}"));
+            store.namespace(api, "acme", bearer.as_deref()).err()
+        };
+        let package: Read = |store, api| {
+            *store.namespace.borrow_mut() = Some(Namespace::User);
+            store.delete_version(api, IN, &Digest::of(b"site")).err()
+        };
+        let removed: Read = |store, _| {
+            let listed = Pushed {
+                digest: Digest::of(b"built"),
+                at: None,
+            };
+            store
+                .remove_cache_entry(&BuildId::new("b7e1"), &listed)
+                .err()
+        };
+        let blob: Read = |store, _| store.blob(IN, &Digest::of(b"site")).err();
+        let manifest: Read = |store, _| store.manifest(IN, &Digest::of(b"site")).err();
+        for (what, scheme, body, read) in [
+            ("a tag's manifest", "Basic", Some(text), tag),
+            ("a cache entry", "Basic", Some(text), entry),
+            ("a cache entry's moment", "Basic", Some(&created), entry),
+            ("a cache entry to remove", "Basic", Some(text), removed),
+            ("the referrers tag", "Basic", Some(text), referrers),
+            ("the referrers tag's type", "Basic", Some(index), referrers),
+            ("the referrers", "Basic", Some(text), api),
+            ("the referrers' type", "Basic", Some(index), api),
+            ("a page of versions", "Basic", Some(text), versions),
+            (
+                "a version's tag",
+                "Basic",
+                Some(r#"{"tags":["SAID!"]}"#),
+                versions,
+            ),
+            ("a page of entries", "Basic", Some(text), entries),
+            (
+                "an entry's tag",
+                "Basic",
+                Some(r#"{"tags":["SAID!"]}"#),
+                entries,
+            ),
+            ("GitHub's account", "Basic", Some(text), account),
+            (
+                "GitHub's account's type",
+                "Basic",
+                Some(r#"{"type":"SAID"}"#),
+                account,
+            ),
+            ("a type given twice", "Basic", Some(twice), account),
+            ("GitHub's versions", "Basic", Some(text), package),
+            ("a blob", "Basic", None, blob),
+            ("a manifest", "Basic", None, manifest),
+        ] {
+            for (password, written) in [
+                ("held-secret", "held-secret"),
+                (r#"p"q&secret"#, r#"p\"q&secret"#),
+                ("p<q-secret", r"p\u003cq-secret"),
+            ] {
+                let denied = r#"{"errors":[{"message":"denied for SAID"}]}"#;
+                for (status, body) in [
+                    ("200 OK", body),
+                    ("403 Forbidden", Some(denied)),
+                    ("500 Internal Server Error", Some(denied)),
+                ] {
+                    let Some(body) = body.map(|body| body.replace("SAID", written)) else {
+                        continue;
+                    };
+                    let port = served::serve(move |request| {
+                        let headers = request.headers();
+                        let header = |name| headers.iter().find(|(n, _)| n == name);
+                        let realm = &header("host").unwrap().1;
+                        let asks = header("authorization").is_none();
+                        Some(
+                            match asks {
+                                true => format!(
+                                    "HTTP/1.1 401 Unauthorized\r\nwww-authenticate: {scheme} \
+                                     realm=\"http://{realm}/token\"\r\ncontent-length: 0\r\n\
+                                     connection: close\r\n\r\n"
+                                ),
+                                false => format!(
+                                    "HTTP/1.1 {status}\r\ncontent-length: {}\r\n\
+                                     connection: close\r\n\r\n{body}",
+                                    body.len()
+                                ),
+                            }
+                            .into_bytes(),
+                        )
+                    });
+                    let host = format!("127.0.0.1:{port}");
+                    let login = login_to(&host, password);
+                    let origin = format!("http://{host}");
+                    let store = Registry::new(&format!("{host}/acme/store"))
+                        .unwrap()
+                        .for_repository(Ok(RepositoryName {
+                            owner: "acme".into(),
+                            name: "site".into(),
+                        }))
+                        .bound_for("moon", false);
+                    let not = logged_in(&login, || read(&store, &origin));
+                    let words = match not {
+                        Some(not) => not.to_string(),
+                        None => panic!("{what}, {status}: it was read"),
+                    };
+                    assert!(!words.contains("secret"), "{what}, {status}: {words}");
+                    for told in [status, "repeats the credential"] {
+                        assert!(words.contains(told), "{what}, {status}: {words}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// The entries that a registry lists to a store whose password is
+    /// `password`, by build identity: `b7e1`, which is held, `v1_FOREIGN` and
+    /// `x_held-secret`, tags of another tool at a manifest that is no cache
+    /// manifest, and `gone` and `held-secret`, whose manifests answer 404; and
+    /// `x_held-secret` in `cache/runs`, no signed result's tag.
+    fn listed_under(
+        password: &str,
+    ) -> (
+        String,
+        std::collections::BTreeMap<String, SeamResult<Pushed>>,
+    ) {
+        let held = format!(
+            r#"{{"artifactType":"{}","layers":[{{"mediaType":"{OCTETS}","digest":"{}","size":1}}]}}"#,
+            Names::BEFORE.cache,
+            Digest::of(b"built")
+        );
+        let port = served::serve(move |request| {
+            let headers = request.headers();
+            let path = request.path();
+            let (status, body) = match path.rsplit('/').next().unwrap() {
+                _ if !headers.iter().any(|(name, _)| name == "authorization") => (
+                    "401 Unauthorized\r\nwww-authenticate: Basic realm=\"r\"",
+                    "",
+                ),
+                "list" if path.contains("/cache/runs/") => (
+                    "200 OK",
+                    r#"{"name":"acme/store/acme/site/cache/runs","tags":["x_held-secret"]}"#,
+                ),
+                "list" => (
+                    "200 OK",
+                    r#"{"name":"acme/store/acme/site/cache/moon","tags":["b7e1","v1_FOREIGN","x_held-secret","gone","held-secret"]}"#,
+                ),
+                "b7e1" => ("200 OK", held.as_str()),
+                "v1_FOREIGN" | "x_held-secret" => ("200 OK", r#"{"schemaVersion":2}"#),
+                _ => ("404 Not Found", ""),
+            };
+            Some(
+                format!(
+                    "HTTP/1.1 {status}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .into_bytes(),
+            )
+        });
+        let host = format!("127.0.0.1:{port}");
+        let login = login_to(&host, password);
+        let store = Registry::new(&format!("{host}/acme/store"))
+            .unwrap()
+            .for_repository(Ok(RepositoryName {
+                owner: "acme".into(),
+                name: "site".into(),
+            }))
+            .bound_for("moon", false);
+        (host, logged_in(&login, || listed(&store)))
+    }
+
+    /// A password that the page holds by chance, in the repository's name or
+    /// in a tag, refuses no listing and changes no entry whose tag does not
+    /// hold it (absent-refused-and-unreadable-are-three-answers).
+    #[test]
+    fn a_cache_listing_is_read_whatever_its_page_holds_of_the_password() {
+        for password in ["another", "site", "held-secret"] {
+            let (host, entries) = listed_under(password);
+            assert_eq!(entries.len(), 6, "{password}: {entries:?}");
+            assert_eq!(
+                entries["b7e1"],
+                Ok(Pushed {
+                    digest: Digest::of(b"built"),
+                    at: None
+                }),
+                "{password}"
+            );
+            let of = |tag: &str| format!("the cache entry {tag} of {host}/{CACHE_OF_SITE}");
+            match &entries["gone"] {
+                Err(SeamError::Absent(a)) => assert_eq!(a.what, of("gone"), "{password}"),
+                other => panic!("{password}: {other:?}"),
+            }
+            match &entries["v1_FOREIGN"] {
+                Err(SeamError::Unreadable(u)) => {
+                    assert_eq!(u.what, of("v1_FOREIGN"), "{password}");
+                    let said = u.said.as_deref().unwrap();
+                    assert!(said.contains("no cache manifest"), "{password}: {said}");
+                }
+                other => panic!("{password}: {other:?}"),
+            }
+        }
+    }
+
+    /// An entry whose tag holds the credential keeps its kind of answer, and
+    /// its words name no tag (no-tool-repeats-a-secret-or-a-private-name).
+    #[test]
+    fn a_cache_entry_whose_tag_holds_the_credential_is_told_without_the_tag() {
+        let (_, entries) = listed_under("held-secret");
+        let (gone, foreign) = (&entries["held-secret"], &entries["x_held-secret"]);
+        assert!(matches!(gone, Err(SeamError::Absent(_))), "{gone:?}");
+        assert!(
+            matches!(foreign, Err(SeamError::Unreadable(_))),
+            "{foreign:?}"
+        );
+        let result = &entries["runs/x_held-secret"];
+        assert!(
+            matches!(result, Err(SeamError::Unreadable(_))),
+            "{result:?}"
+        );
+        for entry in [gone, foreign, result] {
+            let words = entry.as_ref().unwrap_err().to_string();
+            assert!(!words.contains("held-secret"), "{words}");
+            for told in ["200 OK", "repeats the credential"] {
+                assert!(words.contains(told), "{words}");
+            }
+        }
+    }
+
+    /// The words of an answer that names an address which a registry gave in
+    /// `header`: the next page's `link`, the `location` of an upload or of a
+    /// declined mount, or a challenge's `realm`; or of a manifest that names
+    /// no media type, whose `type`, or whose `index`'s, the `Content-Type`
+    /// gives. The registry is sent the
+    /// password `p/q held-secret`, `ORIGIN` in `given` is its own origin, and
+    /// it answers the address 500, or a realm's with no token, or `closes` the
+    /// connection. Beside them, that origin and the paths it was asked.
+    fn told_of(header: &str, given: &str, closes: bool) -> (String, String, Vec<String>) {
+        const IN: &str = "acme/store/acme/site";
+        let typeless = format!(r#"{{"artifactType":"{}"}}"#, Names::BEFORE.index);
+        let manifest = Digest::of(typeless.as_bytes());
+        let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let (paths, kind, given) = (asked.clone(), header.to_string(), given.to_string());
+        let port = served::serve(move |request| {
+            let headers = request.headers();
+            let header = |name| headers.iter().find(|(n, _)| n == name);
+            let origin = format!("http://{}", header("host").unwrap().1);
+            let given = given.replace("ORIGIN", &origin);
+            let path = request.path();
+            let ours = path.starts_with("/v2/acme/");
+            let signed = header("authorization").is_some();
+            if !ours {
+                paths.lock().unwrap().push(path.to_string());
+            }
+            let site = "site".to_string();
+            let (status, more, body) = match (kind.as_str(), request.method()) {
+                ("realm", _) if ours => {
+                    let more = format!("www-authenticate: Bearer realm=\"{given}\"\r\n");
+                    ("401 Unauthorized", more, String::new())
+                }
+                _ if !ours && closes => return None,
+                ("realm", _) => ("200 OK", String::new(), "{}".into()),
+                _ if !signed => {
+                    let more = "www-authenticate: Basic realm=\"r\"\r\n".to_string();
+                    ("401 Unauthorized", more, String::new())
+                }
+                _ if !ours => ("500 Internal Server Error", String::new(), "down".into()),
+                ("link", _) => {
+                    let more = format!("link: <{given}>; rel=\"next\"\r\n");
+                    ("200 OK", more, r#"{"tags":[]}"#.into())
+                }
+                ("type" | "index", _) => {
+                    let more = format!("content-type: {given}\r\n");
+                    ("200 OK", more, typeless.clone())
+                }
+                (_, "HEAD") => ("404 Not Found", String::new(), String::new()),
+                (_, "GET") => ("200 OK", String::new(), site),
+                _ => (
+                    "202 Accepted",
+                    format!("location: {given}\r\n"),
+                    String::new(),
+                ),
+            };
+            Some(
+                format!(
+                    "HTTP/1.1 {status}\r\n{more}content-length: {}\r\n\
+                     connection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .into_bytes(),
+            )
+        });
+        let host = format!("127.0.0.1:{port}");
+        let login = login_to(&host, "p/q held-secret");
+        let store = Registry::new(&format!("{host}/acme/store"))
+            .unwrap()
+            .for_repository(Ok(RepositoryName {
+                owner: "acme".into(),
+                name: "site".into(),
+            }));
+        let digest = Digest::of(b"site");
+        let not = logged_in(&login, || match header {
+            "link" => store
+                .versions(&Ecosystem::new("npm"), &EcosystemName::new("site"))
+                .err(),
+            "upload" => store.upload(IN, &digest, b"site").err(),
+            "mount" => store.mount(IN, &digest, "acme/store/acme/web").err(),
+            "type" => store.read_in(IN, &manifest).err(),
+            "index" => store.holders_of_index(IN, &manifest).err(),
+            _ => store.tag_at(IN, "v1").err(),
+        });
+        let not = not.unwrap_or_else(|| panic!("{header}: it was taken"));
+        let asked = asked.lock().unwrap().clone();
+        (not.to_string(), format!("http://{host}"), asked)
+    }
+
+    /// An address that a registry gives in a header is asked as it was given,
+    /// and named by its scheme, host, port and path, or without the path where
+    /// that holds the credential
+    /// (no-tool-repeats-a-secret-or-a-private-name).
+    #[test]
+    fn an_address_that_a_header_gives_is_named_without_what_it_can_hide() {
+        for header in ["link", "upload", "mount", "realm"] {
+            for (given, asked, path) in [
+                (
+                    "ORIGIN/next?last=held-secret",
+                    "/next?last=held-secret",
+                    "/next",
+                ),
+                (
+                    "ORIGIN/next?key=signed-key&n=1",
+                    "/next?key=signed-key&n=1",
+                    "/next",
+                ),
+                (
+                    "ORIGIN/held/p/q%20held-secret/x",
+                    "/held/p/q%20held-secret/x",
+                    "",
+                ),
+                (
+                    "ORIGIN/held/p%2fq%20held-secret",
+                    "/held/p%2fq%20held-secret",
+                    "",
+                ),
+                (
+                    "ORIGIN/held/p%2Fq+held%2Dsecret",
+                    "/held/p%2Fq+held%2Dsecret",
+                    "",
+                ),
+            ] {
+                for closes in [false, true] {
+                    let (words, origin, paths) = told_of(header, given, closes);
+                    let of = format!("{header}, {given}, {closes}: {words}");
+                    assert!(
+                        paths.iter().any(|p| p.starts_with(asked)),
+                        "{of}: {paths:?}"
+                    );
+                    assert!(!words.contains("secret"), "{of}");
+                    assert!(!words.contains("signed-key"), "{of}");
+                    assert!(words.contains(&format!("{origin}{path};")), "{of}");
+                }
+            }
+        }
+    }
+
+    /// A media type that no manifest has is quoted where the `Content-Type`
+    /// gives it, and is not shown where that header's text holds the credential
+    /// (no-tool-repeats-a-secret-or-a-private-name).
+    #[test]
+    fn a_media_type_that_a_header_gives_is_shown_without_the_credential() {
+        const SECRET: &str = "p/q held-secret";
+        let known = format!("{IMAGE_INDEX}; of={SECRET}");
+        for read in ["type", "index"] {
+            for (given, quoted) in [
+                (format!("text/{SECRET}"), None),
+                (format!("text/plain; of={SECRET}"), None),
+                ("text/plain; charset=utf-8".into(), Some("text/plain")),
+                ("held/another".into(), Some("held/another")),
+            ] {
+                let (words, ..) = told_of(read, &given, false);
+                let of = format!("{read}, {given}: {words}");
+                assert!(!words.contains("secret"), "{of}");
+                let says = match quoted {
+                    Some(quoted) => format!("{quoted} is no manifest's media type"),
+                    None => "its media type is not shown: 200 OK, and the answer repeats the \
+                             credential"
+                        .into(),
+                };
+                assert!(words.contains(&says), "{of}");
+            }
+            // A type that is known is in no words, and changes none.
+            let (words, ..) = told_of(read, &known, false);
+            assert!(!words.contains("not shown"), "{read}: {words}");
+            assert!(!words.contains("secret"), "{read}: {words}");
+        }
+    }
+
+    /// An address that cannot be asked is named no more fully, by the words of
+    /// the client that refuses it among them
+    /// (no-tool-repeats-a-secret-or-a-private-name).
+    #[test]
+    fn an_address_that_cannot_be_asked_is_not_repeated() {
+        for given in [
+            "held-secret",
+            "/held-secret",
+            "ftp://someone:held-secret@far/x",
+            "http://someone:held-secret@[far/x",
+            "http://far:held-secret/x",
+        ] {
+            let (words, ..) = told_of("realm", given, false);
+            assert!(!words.contains("secret"), "{given}: {words}");
+        }
     }
 
     /// The package of `acme/site`'s cache under the root `acme/store`.
@@ -4822,7 +5289,7 @@ mod tests {
         }
         match store.versions(&Ecosystem::new("eco"), &EcosystemName::new("site")) {
             Err(SeamError::Unreadable(u)) => {
-                assert!(u.what.contains("/tags/list?"), "{}", u.what);
+                assert!(u.what.ends_with("/tags/list"), "{}", u.what);
                 let said = u.said.unwrap();
                 assert!(said.contains(super::stub::NAME_UNKNOWN), "{said}");
                 assert!(
@@ -5614,7 +6081,7 @@ mod tests {
                 &referrer.bytes,
             )
             .unwrap();
-        if put.header("oci-subject").is_none() {
+        if !put.lists_subject() {
             store.tag_referrer(at, subject, &descriptor).unwrap();
         }
         descriptor.digest

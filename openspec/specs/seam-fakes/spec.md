@@ -654,16 +654,16 @@ set that may claim one, where the test set none (C.10).
 ### Requirement: The fake build restores what a test scripts
 
 The fake build SHALL answer restore of an output at a revision, given a
-build identity, with that build identity, a pass and the files the test
+cache entry, with its build identity, a pass and the files the test
 scripted the output as leaving at the revision, and absent naming the
 output where the test scripted none; it SHALL record each asking with
-the revision, the output, its task and the build identity, and build
-nothing.
+the revision, the output, its task and the entry's build identity and
+digest, and build nothing.
 
 #### Scenario: An output scripted
 
-- **WHEN** a test scripts `site` as leaving `dist/site` at a revision, and the core asks the fake build to restore `site` there with the build identity `b7e1`
-- **THEN** the answer is `b7e1`, a pass and `dist/site`, and the fake's record holds one restore naming the revision, `site`, its task and `b7e1`
+- **WHEN** a test scripts `site` as leaving `dist/site` at a revision, and the core asks the fake build to restore `site` there with an entry of the build identity `b7e1`
+- **THEN** the answer is `b7e1`, a pass and `dist/site`, and the fake's record holds one restore naming the revision, `site`, its task, `b7e1` and the entry's digest
 
 #### Scenario: An output not scripted
 
@@ -692,6 +692,23 @@ answer newest from its copy as it answers landed (77, C.5).
 
 - **WHEN** a test lands `r1` and then `r2` on `main` and `r3` on `bolt/x`, then deletes `bolt/x`, and newest is asked
 - **THEN** the fake answers `main` at `r2` alone, read from the landing itself
+
+### Requirement: The fake landing answers scripted results at a revision
+
+The fake landing SHALL answer checks-at with the results a test recorded
+at a revision, apart from the verdicts recorded for it, SHALL record each
+ask of it as a call of its own, and SHALL answer it as last fetched once
+made unreachable, as it answers its other operations.
+
+#### Scenario: Results beside verdicts
+
+- **WHEN** a test records a verdict of `lint` for a revision and a result of `cli:test-tools` at it
+- **THEN** verdicts-of answers `lint` alone, checks-at `cli:test-tools` alone, and the calls name each operation once
+
+#### Scenario: Made unreachable
+
+- **WHEN** checks-at answered once and the fake landing is then made unreachable with the words `no route`
+- **THEN** checks-at answers the same results as last fetched, with `no route`
 
 ### Requirement: The fakes answer the store and the kept address a test sets
 
@@ -828,3 +845,121 @@ entries, and SHALL let a test read the moment that each name under
 
 - **WHEN** a signed result and a build's entry are named in the fake store
 - **THEN** the listing has the build's entry alone, and the result's moment is the fake's clock
+
+### Requirement: The fake landing answers scripted asks
+
+The fake landing SHALL answer an ask for checks with the state a test
+scripted for each check, and waiting for one it scripted none for. It
+SHALL record each ask as a call of its own, with its branch, its revision
+and its checks, SHALL refuse one as a test scripts it, and SHALL answer
+unreadable with its words once made unreachable, never from its copy.
+
+#### Scenario: One check scripted
+
+- **WHEN** a test scripts `shop:load-test` running, and it is asked for with `shop:accessibility`
+- **THEN** the answer gives the first running and the second waiting, and one call names both
+
+#### Scenario: Made unreachable
+
+- **WHEN** the fake landing is made unreachable with the words `no route`, and a check is asked for
+- **THEN** the ask is unreadable with `no route`
+
+### Requirement: The fake policy answers the tools a test sets
+
+The fake policy SHALL answer, at a revision and for the checkout, the tools
+told of each deploy that a test set, and none where it set none. The call
+SHALL be recorded and faultable as installations is.
+
+#### Scenario: A tool set at one revision
+
+- **WHEN** a test sets `tracker`, told of `site/production`, at one revision, and asks that revision and another
+- **THEN** the first answer is `tracker` as set, and the second is none
+
+### Requirement: The fake tools record what they are told
+
+The fake tools SHALL record each state that a tool is told, in order among
+the calls of the other seams, with the deploy and the names of the keys it
+was handed, and each untold line. A test SHALL be able to make a tool take
+nothing, with words of its own.
+
+#### Scenario: A tool made to fail
+
+- **WHEN** a test makes `tracker` take nothing, answering `503`, and an apply deploys
+- **THEN** the fake records `started` and `succeeded` as tried, and two untold lines that hold `503`
+
+### Requirement: The fake target reports a note that a test sets
+
+The fake target SHALL answer, in each report of an installation, the note that
+a test set for it, and none where it set none.
+
+#### Scenario: A note set for one installation
+
+- **WHEN** a test sets a note for `cli/jira`, and applies `cli/jira` and `site/production`
+- **THEN** the report of `cli/jira` holds the note, and that of `site/production` holds none
+
+### Requirement: The fake target says what a test sets of who gives its credentials
+
+The fake target SHALL answer that what runs an installation gives its
+credentials for each thing that a test names, a CI service, a kind or a
+schedule by its name, and for no other. It SHALL answer no where a test
+names none. It SHALL record the asking as it records each other.
+
+#### Scenario: One CI service set
+
+- **WHEN** a test says that the CI service `builds` gives the target's credentials, and the target is asked of `builds`, of the CI service `other` and of the kind `builds`
+- **THEN** it answers yes, no and no, and its record holds the three asks
+
+#### Scenario: Nothing set
+
+- **WHEN** a test names nothing, and the target is asked of the CI service `builds`
+- **THEN** it answers no
+
+### Requirement: The fake target fills in what a test sets
+
+The fake target SHALL give a table's settings as written, but for each key
+that a test says it fills in where one thing runs the installation. It SHALL
+record the asking as it records each other.
+
+#### Scenario: One key set
+
+- **WHEN** a test says that the target fills in `credential` where the CI service `builds` runs the installation, and it is asked of a table with none and of one that names `OWN`
+- **THEN** the first is given with the test's `credential`, and the second as written, and its record holds both asks
+
+### Requirement: The fake tools give the credential that a test sets
+
+The fake tools SHALL answer the credential that a test says one thing that
+runs a deploy gives a tool, and none for any other. They SHALL answer
+unreadable for a tool that a test says nothing defines.
+
+#### Scenario: One credential set
+
+- **WHEN** a test says that the CI service `builds` gives `tracker` the credential `BUILDS_TOKEN`, and it is asked of `builds` and of the kind `builds`
+- **THEN** the first answer is `BUILDS_TOKEN`, and the second is none
+
+### Requirement: The fakes give the words of a CI service that does not exist
+
+The fakes' binding SHALL give the words of the CI service `builds`, which
+no profile knows, so a test of the core tells the words that the core was
+given from words of its own.
+
+#### Scenario: The fakes bound
+
+- **WHEN** a test binds the fakes and sets no words
+- **THEN** the words are for the service `builds`, each names `Builds`, and none names `GitHub`
+
+### Requirement: The fake signer records what each envelope was told as
+
+The fake signer SHALL record with each verify whether it was asked of a
+claim of timber's or of a merge queue's result, and SHALL answer both by the
+same signatures. It SHALL answer the listing that a test scripts for an
+identity's signatures, and none otherwise.
+
+#### Scenario: Both recorded
+
+- **WHEN** one envelope is verified as a claim and then as a result
+- **THEN** both answer the same, and the calls name the one and then the other
+
+#### Scenario: A scripted listing
+
+- **WHEN** a test scripts a listing for `studio`, and the listing is asked of an envelope by `studio` and of one by `box`
+- **THEN** the first answers that listing and the second none

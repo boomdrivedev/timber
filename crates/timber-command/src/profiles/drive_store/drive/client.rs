@@ -1,7 +1,8 @@
 //! A command's drive store: timber's store for its drive asked of the host's
 //! serving process over `drive-store.sock`, or, where none answers, opened alone
 //! with no backend for the command's own length, waiting up to 30 seconds
-//! while another command holds it; a write to a drive that an account's
+//! while another command holds it, and the record of a publish up to two
+//! minutes, since its version is out already; a write to a drive that an account's
 //! `host.toml` names starts the serving process as the first asker does,
 //! and a read starts none
 //! (timbers-serving-process-leads-its-stores-and-a-command-opens-one-alone-where-none-answers,
@@ -24,6 +25,7 @@
 //! (a-ci-job-reaches-its-drives-timber-store-by-its-forge-identity).
 
 use std::cell::RefCell;
+use std::fmt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -43,11 +45,18 @@ use super::alone::Alone;
 use super::job::{self, JobSync, Wait};
 use super::live::{Keeping, Reading};
 use super::open::{self, Accounts, SyncBy};
-use super::protocol::{Ask, Asked};
+use super::protocol::{statement_for, Ask, Asked};
 use super::reach::{Asking, Put, Reaching, Say};
 
 /// How long a command waits for a store another command holds alone.
 pub const WAIT: Duration = Duration::from_secs(30);
+
+/// How long the record of a publish waits for a store another command
+/// holds alone, longer than any other act: its version is out by then.
+pub const PUBLISHED_WAIT: Duration = Duration::from_secs(120);
+
+/// What a command does between two looks at a held store.
+type Pause = Arc<dyn Fn() + Send + Sync>;
 
 /// How long a command waits between two looks at a held store.
 pub(super) const LOOK_EVERY: Duration = Duration::from_millis(25);
@@ -59,7 +68,10 @@ pub type Starter = Arc<dyn Fn() -> SeamResult<()> + Send + Sync>;
 /// `timber serve` started from this binary, detached from the asker's
 /// terminal and its signals, its working directory timber's state folder
 /// `state`, never a checkout, and not waited for
-/// (the-first-asker-starts-the-hosts-serving-process).
+/// (the-first-asker-starts-the-hosts-serving-process). It serves every later
+/// command of the host, so it takes no cloud from the one that starts it:
+/// `TIMBER_CLOUD` is not handed on, and only a `timber serve` that a person
+/// starts with it serves another cloud.
 pub fn detached(state: PathBuf) -> Starter {
     Arc::new(move || {
         let unstarted = |said: String| {
@@ -70,20 +82,26 @@ pub fn detached(state: PathBuf) -> Starter {
             )
         };
         let binary = std::env::current_exe().map_err(|e| unstarted(e.to_string()))?;
-        let mut command = Command::new(binary);
-        command
-            .arg("serve")
-            .current_dir(&state)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        std::os::unix::process::CommandExt::process_group(&mut command, 0);
         // The process runs on alone; the asker ends without waiting.
-        command
+        serving(&binary, &state)
             .spawn()
             .map(drop)
             .map_err(|e| unstarted(e.to_string()))
     })
+}
+
+/// What [`detached`] runs: `binary`'s `serve` in the state folder `state`.
+fn serving(binary: &Path, state: &Path) -> Command {
+    let mut command = Command::new(binary);
+    command
+        .arg("serve")
+        .env_remove(job::TIMBER_CLOUD)
+        .current_dir(state)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    command
 }
 
 /// A command's drive store of one repository's records in one drive's store.
@@ -100,11 +118,18 @@ pub struct Client {
     reaching: Reaching,
     said: Arc<AtomicBool>,
     wait: Duration,
+    /// How long the record of a publish waits for a held store.
+    published: Duration,
+    /// Between two looks at a held store: a sleep of [`LOOK_EVERY`], or a
+    /// test's own hand.
+    pause: Pause,
     /// How long each ask waits for its answer, none for no limit.
     answered: Option<Duration>,
     syncing: Duration,
     way: Arc<Mutex<Option<Way>>>,
     reached: Arc<AtomicBool>,
+    /// Whether each act lets the way go at its end.
+    each_act: bool,
 }
 
 impl Clone for Client {
@@ -120,10 +145,32 @@ impl Clone for Client {
             said: self.said.clone(),
             answered: None,
             wait: self.wait,
+            published: self.published,
+            pause: self.pause.clone(),
             syncing: self.syncing,
             way: self.way.clone(),
             reached: self.reached.clone(),
+            each_act: self.each_act,
         }
+    }
+}
+
+/// A host's registry statement, which signs the host in to the cloud's
+/// registry for 300 seconds: a credential, so its debug text holds none of
+/// it (no-tool-repeats-a-secret-or-a-private-name).
+#[derive(Clone, PartialEq, Eq)]
+pub struct HostStatement(String);
+
+impl HostStatement {
+    /// The statement's text, the credential itself.
+    pub fn into_text(self) -> String {
+        self.0
+    }
+}
+
+impl fmt::Debug for HostStatement {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("HostStatement(not shown)")
     }
 }
 
@@ -175,7 +222,7 @@ impl Client {
         start: Starter,
     ) -> Client {
         let synced = job.is_none()
-            && accounts.is_some_and(|folder| Accounts::at(folder).naming(drive).is_some());
+            && accounts.is_some_and(|folder| Accounts::at(folder, state).naming(drive).is_some());
         Client {
             state: state.to_path_buf(),
             drive: drive.clone(),
@@ -186,10 +233,13 @@ impl Client {
             reaching: Reaching::new(state, start),
             said: Arc::new(AtomicBool::new(false)),
             wait: WAIT,
+            published: PUBLISHED_WAIT,
+            pause: Arc::new(|| std::thread::sleep(LOOK_EVERY)),
             answered: None,
             syncing: job::WAIT,
             way: Arc::new(Mutex::new(None)),
             reached: Arc::new(AtomicBool::new(false)),
+            each_act: false,
         }
     }
 
@@ -210,9 +260,11 @@ impl Client {
     }
 
     /// The client waiting `wait` for a held store and for the serving
-    /// process that follows one that ended, in place of [`WAIT`].
+    /// process that follows one that ended, in place of [`WAIT`] and
+    /// [`PUBLISHED_WAIT`].
     pub fn waiting(mut self, wait: Duration) -> Client {
         self.wait = wait;
+        self.published = wait;
         self.reaching = self.reaching.waiting(wait);
         self
     }
@@ -245,6 +297,16 @@ impl Client {
         self
     }
 
+    /// The client holding its way to the store for each act alone where
+    /// `each_act` says so, and it and its siblings let the way go as the act
+    /// is answered or fails, in place of keeping it for the command's
+    /// length. In a job it keeps its store all the same
+    /// (a-call-that-can-wait-never-holds-a-queue).
+    pub fn holding_for_each_act(mut self, each_act: bool) -> Client {
+        self.each_act = each_act;
+        self
+    }
+
     /// The registry the job's trade answered for the drive, once the store
     /// is reached in a job, its trade made; none outside a job, and before
     /// the store is reached
@@ -254,6 +316,49 @@ impl Client {
             .as_ref()
             .filter(|_| self.reached.load(Ordering::SeqCst))
             .map(JobSync::registry)
+    }
+
+    /// The registry that the cloud names for the drive to this attached
+    /// host, asked of the serving process, which holds the store's sync and
+    /// is started where none answers
+    /// (timber-binds-the-registry-of-the-checkouts-drive).
+    pub fn attached_registry(&self) -> SeamResult<job::JobRegistry> {
+        let answered: serde_json::Value = self.ask(true, Ask::Registry)?;
+        Ok(job::JobRegistry::of(Some(&answered)))
+    }
+
+    /// The statement that signs this attached host in to the cloud's
+    /// registry at `origin`, asked of the serving process, which reads the
+    /// host's key and signs through weir, and is started where none answers;
+    /// each ask is over by `within`, where it is given. The statement is
+    /// kept nowhere
+    /// (a-host-signs-in-to-the-registry-with-its-key-and-a-job-with-githubs-token,
+    /// a-hosts-statement-for-each-call-and-the-sockets-upgrade-comes-from-weir-attach).
+    pub fn registry_statement(
+        &self,
+        origin: &str,
+        within: Option<Duration>,
+    ) -> SeamResult<HostStatement> {
+        let mut asking = self.clone();
+        asking.answered = within.or(self.answered);
+        if let Some(within) = within {
+            asking = asking.waiting(self.wait.min(within));
+        }
+        let origin = origin.to_string();
+        let answered: serde_json::Value = asking.ask(
+            true,
+            Ask::RegistryStatement {
+                origin: origin.clone(),
+            },
+        )?;
+        match answered {
+            serde_json::Value::String(text) if !text.is_empty() => Ok(HostStatement(text)),
+            _ => Err(SeamError::unreadable(
+                &self.source(),
+                statement_for(&origin),
+                Some("the serving process answered none".into()),
+            )),
+        }
     }
 
     /// The store reached: its way taken, and in a job the store held alone
@@ -295,7 +400,7 @@ impl Client {
                             return Ok(Way::Asking(asking));
                         }
                     }
-                    std::thread::sleep(LOOK_EVERY);
+                    (self.pause)();
                 }
                 Err(OpenError::Held(folder)) => {
                     return Err(SeamError::unreadable(
@@ -401,13 +506,23 @@ impl Client {
         Ok(way)
     }
 
+    /// `ask` answered ([`Client::answer`]), and the way to the store let go
+    /// then where the client holds it for each act alone.
+    fn ask<T: DeserializeOwned>(&self, writes: bool, ask: Ask) -> SeamResult<T> {
+        let answer = self.answer(writes, ask);
+        if self.each_act {
+            self.let_go();
+        }
+        answer
+    }
+
     /// `ask` answered through the way an operation that `writes` or reads
     /// takes, as `T`. Where the serving process ends and did not take the
     /// ask, the command takes a way again, as its first act did, or waits
     /// for the service manager's next process where a service manager
     /// started that one, and sends the ask again, all within the client's
     /// wait. An ask that the process may have taken is never sent again.
-    fn ask<T: DeserializeOwned>(&self, writes: bool, ask: Ask) -> SeamResult<T> {
+    fn answer<T: DeserializeOwned>(&self, writes: bool, ask: Ask) -> SeamResult<T> {
         let keeping = self.keeping()?;
         let until = Instant::now() + self.wait;
         let mut way = self.way(writes)?;
@@ -446,6 +561,15 @@ impl Client {
                     *way = None;
                     return Err(self.reaching.unread(said));
                 }
+                Put::Unread { why, line } => {
+                    *way = None;
+                    return Err(self.reaching.unread(if ask.answers_a_credential() {
+                        "its line is no answer, and is not shown, since it may hold a credential"
+                            .into()
+                    } else {
+                        format!("{why}: {line}")
+                    }));
+                }
                 Put::NotTaken => {}
             }
             let ended = asking.hello().clone();
@@ -464,6 +588,13 @@ impl Client {
                 way = self.way(writes)?;
             }
         }
+    }
+
+    /// The client that calls `pause` between two looks at a held store.
+    #[cfg(test)]
+    fn pausing(mut self, pause: Pause) -> Client {
+        self.pause = pause;
+        self
     }
 
     /// Whether the command holds no way to the store, for a test.
@@ -511,8 +642,15 @@ impl DriveStore for Client {
         )
     }
 
+    /// The record of a publish waits [`PUBLISHED_WAIT`] for a held store,
+    /// since its version is out already.
     fn record(&self, record: &Record) -> SeamResult<()> {
-        self.ask(
+        let published = matches!(record, Record::Publish(_)).then(|| Client {
+            wait: self.published,
+            answered: self.answered,
+            ..self.clone()
+        });
+        published.as_ref().unwrap_or(self).ask(
             true,
             Ask::Record {
                 record: record.clone(),
@@ -582,7 +720,9 @@ impl DriveStore for Client {
 
 #[cfg(test)]
 mod tests {
+    use std::future::Future;
     use std::os::unix::net::UnixListener;
+    use std::pin::Pin;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Mutex;
 
@@ -591,6 +731,7 @@ mod tests {
         AppliedBy, Branch, ChannelName, PolicyChannel, PolicyInstallation, Revision, Version,
     };
     use weir_attach::{HostKey, KeyError, KeyName, KeyStore};
+    use weir_bounded::Halt;
 
     use serde_json::json;
 
@@ -622,7 +763,7 @@ mod tests {
             revision: Revision::new("4f2a9c1"),
             branch: Branch::new("main"),
             index: Digest::of(version.as_bytes()),
-            store: Source::new(Seam::Store, "layout, /srv/timber"),
+            store: Source::new(Seam::Store, "registry ghcr.io/acme/app"),
             notes: None,
             link: None,
         }
@@ -707,8 +848,12 @@ mod tests {
             Err(KeyError::NoStore("no key".into()))
         }
 
-        fn read(&self, _: &KeyName) -> Result<Option<HostKey>, KeyError> {
-            Err(KeyError::NoStore("no key".into()))
+        fn read<'a>(
+            &'a self,
+            _: &'a KeyName,
+            _: &'a Halt,
+        ) -> Pin<Box<dyn Future<Output = Result<Option<HostKey>, KeyError>> + Send + 'a>> {
+            Box::pin(std::future::ready(Err(KeyError::NoStore("no key".into()))))
         }
     }
 
@@ -766,6 +911,64 @@ mod tests {
             Ok(())
         });
         (start, starts)
+    }
+
+    // Requirement: A process that a command starts takes no cloud
+
+    #[test]
+    fn a_serving_process_that_a_command_starts_is_handed_no_timber_cloud() {
+        let state = TempDir::new().unwrap();
+        let command = super::serving(Path::new("timber"), state.path());
+        let settings: Vec<_> = command.get_envs().collect();
+        assert_eq!(settings, [(std::ffi::OsStr::new(job::TIMBER_CLOUD), None)]);
+        let args: Vec<_> = command.get_args().collect();
+        assert_eq!(args, ["serve"]);
+    }
+
+    // Requirement: The host's statement goes only to the cloud's realm
+
+    #[test]
+    fn a_registry_statement_is_never_printed() {
+        const STATEMENT: &str = "host.a-key.1796000000.a-signature";
+        const CLOUD: &str = "https://app.timber.dev";
+        let within = Some(Duration::from_secs(20));
+        let state = TempDir::new().unwrap();
+        let first = process(state.path(), false, |_| ok(json!(STATEMENT)));
+        let (client, _) = asking(state.path());
+        let statement = client.registry_statement(CLOUD, within).unwrap();
+        assert_eq!(format!("{statement:?}"), "HostStatement(not shown)");
+        assert_eq!(statement.into_text(), STATEMENT);
+        let heard = first.heard();
+        let ask: serde_json::Value = serde_json::from_str(&heard[0]).unwrap();
+        assert_eq!(
+            ask["ask"],
+            json!({ "op": "registry_statement", "origin": CLOUD })
+        );
+        first.end();
+
+        // A line cut off within the statement, and an answer of another form.
+        let cut = format!(r#"{{"answer":{{"Ok":"{STATEMENT}"#);
+        let other = json!({ "answer": { "Ok": { "statement": STATEMENT } } }).to_string();
+        for line in [cut, other] {
+            let state = TempDir::new().unwrap();
+            let _process = process(state.path(), false, move |_| Does::Says(line.clone()));
+            let (client, _) = asking(state.path());
+            let not = client.registry_statement(CLOUD, within).unwrap_err();
+            for told in [format!("{not}"), format!("{not:?}")] {
+                assert!(!told.contains("a-signature"), "{told}");
+                assert!(!told.contains("a-key"), "{told}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_store_held_alone_gives_no_registry_statement() {
+        let state = TempDir::new().unwrap();
+        let (client, _) = asking(state.path());
+        let not = client.registry_statement("https://app.timber.dev", None);
+        let (what, said) = unreadable(not.map(drop));
+        assert!(what.contains("https://app.timber.dev"), "{what}");
+        assert!(said.contains("the serving process alone"), "{said}");
     }
 
     #[test]
@@ -929,6 +1132,44 @@ mod tests {
         assert!(matches!(client.chain(&beta()), Err(SeamError::Absent(_))));
     }
 
+    /// The record of a publish waits on past an ordinary act's wait, which
+    /// is none here, until the test's own hand lets the held store go; and
+    /// where nobody lets it go within its own wait, it is unreadable.
+    #[test]
+    fn the_record_of_a_publish_waits_for_a_held_store_longer_than_any_other_act() {
+        let state = TempDir::new().unwrap();
+        let hold = || {
+            Alone::open(
+                state.path(),
+                &local(),
+                None,
+                Keeping::new(&app(), &[]),
+                Reading::new(state.path(), &local(), false),
+            )
+            .unwrap()
+        };
+        let holder = Arc::new(Mutex::new(Some(hold())));
+        let lets_go = Arc::clone(&holder);
+        let (start, _) = counting();
+        let mut client = Client::new(state.path(), &local(), &app(), &[], None, None, start)
+            .holding_for_each_act(true)
+            .pausing(Arc::new(move || drop(lets_go.lock().unwrap().take())));
+        client.wait = Duration::ZERO;
+        let held = |answer: SeamResult<()>| match answer {
+            Err(SeamError::Unreadable(u)) => assert!(u.what.contains("timber_local"), "{u:?}"),
+            other => panic!("a held store answered {other:?}"),
+        };
+        held(client.record(&Record::Policy(policy())));
+        assert!(holder.lock().unwrap().is_some(), "another act waited");
+        client.record(&Record::Publish(publish("0.1.0"))).unwrap();
+        assert!(holder.lock().unwrap().is_none(), "nothing held the store");
+        assert_eq!(client.published(None).unwrap(), [publish("0.1.0")]);
+
+        *holder.lock().unwrap() = Some(hold());
+        client.published = Duration::ZERO;
+        held(client.record(&Record::Publish(publish("0.2.0"))));
+    }
+
     #[test]
     fn a_command_lets_its_store_go_and_takes_a_way_again_at_its_next_act() {
         let state = TempDir::new().unwrap();
@@ -962,6 +1203,20 @@ mod tests {
             client.published(None).unwrap(),
             [publish("0.1.0"), publish("0.2.0")]
         );
+
+        // One that holds the store for each act alone lets it go itself, and
+        // so does a root left's.
+        drop(leading);
+        let state = TempDir::new().unwrap();
+        let (start, _) = counting();
+        let client = Client::new(state.path(), &local(), &app(), &[], None, None, start)
+            .holding_for_each_act(true);
+        for client in [client.for_root(&app()), client] {
+            assert!(matches!(client.chain(&beta()), Err(SeamError::Absent(_))));
+            assert!(client.holds_nothing(), "a read kept the store");
+            client.record(&Record::Publish(publish("0.1.0"))).unwrap();
+            assert!(client.holds_nothing(), "a write kept the store");
+        }
     }
 
     #[test]
@@ -970,8 +1225,10 @@ mod tests {
         let (start, _) = counting();
         let (endpoint, cloud) = (token_endpoint(), refusing());
         let job = standing_in(&endpoint, &cloud);
-        let client = Client::new(state.path(), &local(), &app(), &[], None, Some(job), start);
+        let client = Client::new(state.path(), &local(), &app(), &[], None, Some(job), start)
+            .holding_for_each_act(true);
         client.append(&beta(), &nth(&beta(), 1), None).unwrap();
+        assert!(client.holds_alone(), "the job's act let its store go");
         client.let_go();
         assert!(client.holds_alone(), "the job's command let its store go");
     }

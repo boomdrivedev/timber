@@ -8,10 +8,10 @@
 //! runs git.
 
 use std::cmp::Reverse;
+use std::collections::BTreeSet;
 
-use timber_seams::{Check, Digest, LandedResult, RecentLanding, Revision};
-
-use super::files::is_sha256;
+use timber_seams::{Check, Digest, LandedResult, LandedResults, RecentLanding, Revision};
+use timber_verify::run::files::is_sha256;
 
 /// The trailer that names the submission a landing commit landed.
 pub(super) const SUBMISSION: &str = "Sluice-Submission";
@@ -22,12 +22,16 @@ pub(super) const JUDGED_AT: &str = "Sluice-Judged-At";
 
 /// The trailer that names, once for each, a signed result of a required
 /// check that makes files, as `<check>@<system> sha256:<hex>`; or, alone,
-/// [`NO_RESULT`].
+/// [`NO_RESULT`] or [`LATER_ENTRY`].
 pub(super) const SIGNED_RESULT: &str = "Sluice-Signed-Result";
 
 /// The one value of [`SIGNED_RESULT`] that says that no required check
 /// makes files.
 const NO_RESULT: &str = "none";
+
+/// The one value of [`SIGNED_RESULT`] that says that the landing is an entry
+/// before the last of its push, and that the last names the results.
+const LATER_ENTRY: &str = "later-entry";
 
 /// The fields of a commit's parts, each ended by a NUL but the last, as
 /// `git log --format` takes them: its parents, and the values of each
@@ -148,25 +152,40 @@ impl Commit {
         self.is_a_landing() && !self.signed_results.is_empty()
     }
 
-    /// The signed results that a landing commit names, in its order, empty
-    /// where it says that there is none; `None` where it has no line of
-    /// them, or is no landing. Or why its lines are in no form of sluice's,
-    /// naming the line: never read as a landing that names no result
-    /// (absent-refused-and-unreadable-are-three-answers).
-    pub fn results(&self) -> Option<Result<Vec<LandedResult>, String>> {
-        self.says_its_results().then(|| self.named_results())
+    /// What a landing commit says of its signed results: those that it names,
+    /// in its order, none where it says that there is none, or that a later
+    /// landing of its push names them, which it does not say by its id;
+    /// `None` where it has no line of them, or is no landing. Or why its
+    /// lines are in no form of sluice's, naming the line: never read as a
+    /// landing that names no result
+    /// (absent-refused-and-unreadable-are-three-answers). Where `of` is
+    /// given, a line of any other check is not read, whatever its form.
+    pub fn results(&self, of: Option<&BTreeSet<Check>>) -> Option<Result<LandedResults, String>> {
+        self.says_its_results().then(|| self.named_results(of))
     }
 
-    fn named_results(&self) -> Result<Vec<LandedResult>, String> {
-        if self.signed_results == [NO_RESULT] {
-            return Ok(Vec::new());
+    fn named_results(&self, of: Option<&BTreeSet<Check>>) -> Result<LandedResults, String> {
+        let lines = &self.signed_results;
+        if lines == &[NO_RESULT] {
+            return Ok(LandedResults::Named(Vec::new()));
+        }
+        if self.is_before_the_last() {
+            return Ok(LandedResults::LaterEntry { later: None });
+        }
+        // Each is said of the whole landing, so it is held to stand alone
+        // whichever checks are asked about.
+        if let Some(alone) = [NO_RESULT, LATER_ENTRY]
+            .into_iter()
+            .find(|word| lines.iter().any(|line| line == word))
+        {
+            return Err(format!(
+                "it says \"{alone}\" beside another {SIGNED_RESULT}"
+            ));
         }
         let mut named: Vec<LandedResult> = Vec::new();
-        for line in &self.signed_results {
-            if line == NO_RESULT {
-                return Err(format!(
-                    "it says \"{NO_RESULT}\" beside another {SIGNED_RESULT}"
-                ));
+        for line in lines {
+            if of.is_some_and(|of| !is_of(line, of)) {
+                continue;
             }
             let result = result_of(line).ok_or_else(|| {
                 format!(
@@ -184,7 +203,17 @@ impl Commit {
             }
             named.push(result);
         }
-        Ok(named)
+        Ok(if named.is_empty() {
+            LandedResults::OfOthers
+        } else {
+            LandedResults::Named(named)
+        })
+    }
+
+    /// Whether the commit says that it is an entry before the last of its
+    /// push.
+    fn is_before_the_last(&self) -> bool {
+        self.signed_results == [LATER_ENTRY]
     }
 
     /// The commit read as a landing, `named` being its `Sluice-Judged-At`
@@ -222,6 +251,16 @@ impl Commit {
     }
 }
 
+/// Whether `line`, a value of [`SIGNED_RESULT`] in any form, is of one of
+/// `checks`: its first word is the check, with or without a system.
+fn is_of(line: &str, checks: &BTreeSet<Check>) -> bool {
+    let name = line.split_whitespace().next().unwrap_or_default();
+    let check = name.rsplit_once('@').map_or(name, |(check, _)| check);
+    [name, check]
+        .iter()
+        .any(|check| checks.contains(&Check::new(*check)))
+}
+
 /// The result that `line`, a value of [`SIGNED_RESULT`], names; none where
 /// it is in another form.
 fn result_of(line: &str) -> Option<LandedResult> {
@@ -248,10 +287,11 @@ pub(super) fn newest_with_results(line: &[Commit]) -> Option<Revision> {
 }
 
 /// The landings among `commits`, in whatever order, that are dated after
-/// `since` and name signed results, the newest first; one that says `none`
-/// or nothing is left out. Or the commit whose lines, or whose date, cannot
-/// be read, with why: a landing dated at or before `since` is not asked for
-/// its lines.
+/// `since` and name signed results, the newest first; one that says `none`,
+/// that a later landing names them, or nothing is left out. A line in no form
+/// of sluice's names no result, and each other line of its commit does: anyone
+/// can write a commit on some branch, and that stops no prune. Or the landing
+/// whose date cannot be read, with why.
 pub(super) fn recent(
     commits: &[Commit],
     since: u64,
@@ -261,23 +301,45 @@ pub(super) fn recent(
         if commit.at.is_some_and(|at| at <= since) {
             continue;
         }
-        let Some(results) = commit.results() else {
+        if !commit.is_a_landing() {
             continue;
-        };
-        let results = results.map_err(|why| (commit.id.clone(), why))?;
+        }
+        let lines = commit.signed_results.iter();
+        let results: Vec<LandedResult> = lines.filter_map(|line| result_of(line)).collect();
+        if results.is_empty() {
+            continue;
+        }
         let Some(at) = commit.at else {
             return Err((commit.id.clone(), "git gives it no commit date".into()));
         };
-        if !results.is_empty() {
-            recent.push(RecentLanding {
-                revision: Revision::new(&commit.id),
-                at,
-                results,
-            });
-        }
+        recent.push(RecentLanding {
+            revision: Revision::new(&commit.id),
+            at,
+            results,
+        });
     }
     recent.sort_by_key(|landing| Reverse(landing.at));
     Ok(recent)
+}
+
+/// The last landing of the push that landed `entry`, where `above`, the
+/// commits of a branch's first-parent line above it, the oldest first, holds
+/// it: the first that names the push's results or says that there are none.
+/// None where the line does not stand on `entry`, or where another commit
+/// comes before such a landing, since one push lands its entries in a row.
+pub(super) fn last_of_its_push(entry: &str, above: &[Commit]) -> Option<Revision> {
+    let mut below = entry;
+    for commit in above {
+        let on_it = commit.parents.first().is_some_and(|first| first == below);
+        if !on_it || !commit.says_its_results() {
+            return None;
+        }
+        if !commit.is_before_the_last() {
+            return Some(Revision::new(&commit.id));
+        }
+        below = &commit.id;
+    }
+    None
 }
 
 #[cfg(test)]
@@ -325,19 +387,23 @@ mod tests {
         ];
         let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
         assert_eq!(
-            with("1a2d", &lines).results(),
-            Some(Ok(vec![
+            with("1a2d", &lines).results(None),
+            Some(Ok(LandedResults::Named(vec![
                 named("@acme/cli:build", "linux-x64", &b),
                 named("cli:build", "darwin-arm64", &a),
                 named("cli:build", "linux-x64", &a),
-            ]))
+            ])))
         );
     }
 
     #[test]
     fn none_alone_names_no_result_and_no_line_says_nothing() {
-        assert_eq!(with("1a2d", &["none"]).results(), Some(Ok(vec![])));
-        assert_eq!(with("1a2d", &[]).results(), None);
+        let none = Some(Ok(LandedResults::Named(vec![])));
+        assert_eq!(with("1a2d", &["none"]).results(None), none);
+        // It is what the landing says of every check.
+        let of = checks(&["cli:build"]);
+        assert_eq!(with("1a2d", &["none"]).results(Some(&of)), none);
+        assert_eq!(with("1a2d", &[]).results(None), None);
     }
 
     #[test]
@@ -356,7 +422,7 @@ mod tests {
             format!("cli:build@linux-x64  sha256:{hex}"),
             format!("cli:build@linux-x64 sha256:{hex} again"),
         ] {
-            let why = with("1a2d", &[&line]).results().unwrap().unwrap_err();
+            let why = with("1a2d", &[&line]).results(None).unwrap().unwrap_err();
             assert!(why.contains(&format!("\"{line}\"")), "{line:?}: {why}");
         }
     }
@@ -364,18 +430,124 @@ mod tests {
     #[test]
     fn one_check_twice_and_none_beside_a_result_are_unreadable() {
         let line = |digit: &str| format!("cli:build@linux-x64 sha256:{}", digit.repeat(64));
-        let twice = with("1a2d", &[&line("a"), &line("b")]).results();
+        let twice = with("1a2d", &[&line("a"), &line("b")]).results(None);
         assert!(twice.unwrap().unwrap_err().contains("cli:build@linux-x64"));
         for lines in [["none", &line("a")], [&line("a"), "none"], ["none", "none"]] {
-            let why = with("1a2d", &lines).results().unwrap().unwrap_err();
+            let why = with("1a2d", &lines).results(None).unwrap().unwrap_err();
             assert!(why.contains("\"none\" beside another"), "{why}");
+        }
+    }
+
+    fn checks(named: &[&str]) -> BTreeSet<Check> {
+        named.iter().map(|check| Check::new(*check)).collect()
+    }
+
+    #[test]
+    fn a_line_of_a_check_not_asked_about_is_not_read() {
+        let hex = "a1".repeat(32);
+        let ours = format!("cli:build@linux-x64 sha256:{hex}");
+        let site = format!("site:build@linux-x64 sha256:{hex}");
+        let of = checks(&["cli:build"]);
+        for others in [
+            vec![site.as_str()],
+            vec![site.as_str(), site.as_str()],
+            vec!["site:build@linux-x64 sha256:c0ffee"],
+            vec!["site:build"],
+            vec![""],
+        ] {
+            let mut lines = vec![ours.as_str()];
+            lines.extend(&others);
+            let read = with("1a2d", &lines).results(Some(&of));
+            let named = LandedResults::Named(vec![named("cli:build", "linux-x64", &hex)]);
+            assert_eq!(read, Some(Ok(named)), "{others:?}");
+            let read = with("1a2d", &others).results(Some(&of));
+            assert_eq!(read, Some(Ok(LandedResults::OfOthers)), "{others:?}");
+        }
+    }
+
+    #[test]
+    fn a_line_of_a_check_asked_about_is_held_to_its_form() {
+        let hex = "a1".repeat(32);
+        let ours = format!("@acme/cli:build@linux-x64 sha256:{hex}");
+        let of = checks(&["@acme/cli:build"]);
+        for lines in [
+            vec!["@acme/cli:build@linux-x64 sha256:c0ffee"],
+            vec!["@acme/cli:build"],
+            vec![ours.as_str(), ours.as_str()],
+            vec![ours.as_str(), "none"],
+            vec!["site:build", "none"],
+        ] {
+            let read = with("1a2d", &lines).results(Some(&of));
+            assert!(matches!(read, Some(Err(_))), "{lines:?}: {read:?}");
+        }
+    }
+
+    #[test]
+    fn later_entry_alone_says_that_a_later_landing_holds_the_results() {
+        let later = Some(Ok(LandedResults::LaterEntry { later: None }));
+        let of = checks(&["cli:build"]);
+        for of in [None, Some(&of)] {
+            assert_eq!(with("1a2d", &[LATER_ENTRY]).results(of), later);
+        }
+        let line = format!("cli:build@linux-x64 sha256:{}", "a1".repeat(32));
+        for lines in [
+            [LATER_ENTRY, line.as_str()],
+            [line.as_str(), LATER_ENTRY],
+            [LATER_ENTRY, LATER_ENTRY],
+            [LATER_ENTRY, "none"],
+        ] {
+            let why = with("1a2d", &lines)
+                .results(Some(&of))
+                .unwrap()
+                .unwrap_err();
+            assert!(why.contains("beside another"), "{why}");
+        }
+    }
+
+    /// `landing` as the commit whose first parent is `below`.
+    fn over(below: &str, landing: Commit) -> Commit {
+        Commit {
+            parents: vec![below.into(), "e47a".into()],
+            ..landing
+        }
+    }
+
+    #[test]
+    fn the_last_of_a_push_is_the_first_above_that_says_what_the_results_are() {
+        let result = format!("cli:build@linux-x64 sha256:{}", "a1".repeat(32));
+        for says in ["none", result.as_str()] {
+            let above = [
+                over("a1", with("b2", &[LATER_ENTRY])),
+                over("b2", with("c3", &[says])),
+                over("c3", with("d4", &[&result])),
+            ];
+            assert_eq!(last_of_its_push("a1", &above), Some(Revision::new("c3")));
+        }
+    }
+
+    #[test]
+    fn a_push_whose_last_landing_is_not_there_names_none() {
+        let result = format!("cli:build@linux-x64 sha256:{}", "a1".repeat(32));
+        let owners = Commit {
+            parents: vec!["a1".into()],
+            ..with("b2", &[&result])
+        };
+        for above in [
+            vec![],
+            vec![over("a1", with("b2", &[LATER_ENTRY]))],
+            vec![over("a1", with("b2", &[]))],
+            vec![owners],
+            // Commits that do not stand on it by their first parents.
+            vec![over("f00d", with("b2", &[&result]))],
+        ] {
+            assert_eq!(last_of_its_push("a1", &above), None, "{above:?}");
         }
     }
 
     #[test]
     fn the_newest_landing_before_that_has_a_line_is_found_whatever_it_says() {
         let result = format!("cli:build@linux-x64 sha256:{}", "a1".repeat(32));
-        for says in ["none", result.as_str()] {
+        for says in ["none", LATER_ENTRY, result.as_str()] {
             let line = [with("c3", &[]), with("b2", &[says]), with("a1", &[&result])];
             assert_eq!(newest_with_results(&line), Some(Revision::new("b2")));
         }
@@ -388,7 +560,7 @@ mod tests {
             parents: vec![BASE.into()],
             ..with("0b1", &["none"])
         };
-        assert_eq!(owners.results(), None);
+        assert_eq!(owners.results(None), None);
         assert_eq!(newest_with_results(&[with("c3", &[]), owners]), None);
     }
 
@@ -451,13 +623,17 @@ mod tests {
     }
 
     #[test]
-    fn a_line_in_another_form_is_unreadable_after_the_moment_alone() {
+    fn a_line_in_another_form_names_nothing_and_leaves_the_others() {
         let line = a_line();
-        let commits = [dated("b2", 101, &[&line]), dated("a1", 100, &["another"])];
-        assert_eq!(picked(&commits, 100), [("b2".to_string(), 101)]);
-        let (id, why) = recent(&commits, 99).unwrap_err();
-        assert_eq!(id, "a1");
-        assert!(why.contains("\"another\""), "{why}");
+        let commits = [
+            dated("c3", 102, &["another", &line]),
+            dated("b2", 101, &["another"]),
+            dated("a1", 100, &[LATER_ENTRY]),
+        ];
+        let recent = recent(&commits, 0).unwrap();
+        assert_eq!(recent.len(), 1, "{recent:?}");
+        assert_eq!(recent[0].revision, Revision::new("c3"));
+        assert_eq!(recent[0].results, [result_of(&line).unwrap()]);
     }
 
     #[test]

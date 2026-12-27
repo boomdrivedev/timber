@@ -6,14 +6,16 @@
 
 use std::fmt;
 use std::path::Path;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::{
-    ArtifactMeta, Asker, Branch, BuildId, BuildTask, Cause, ChannelId, Check, ClaimKind,
-    ComponentName, Digest, InstallationName, Moved, Outcome, OutputName, PolicyDigests,
-    PromotionPolicy, Ran, RepositoryName, RequiredClaim, Revision, SignerId, SoakTime, Suite, Team,
+    standing, ArtifactMeta, Asker, Branch, BuildId, BuildTask, Cause, ChannelId, Check,
+    CheckWanting, ClaimKind, ComponentName, Digest, InstallationName, Moved, Outcome, OutputName,
+    PolicyDigests, PromotionPolicy, Ran, RepositoryName, RequiredClaim, Revision, SignerId,
+    SoakTime, Suite, Team,
 };
 
 /// What every seam operation answers: what was asked, or [`SeamError`].
@@ -76,7 +78,17 @@ impl SeamError {
             source: source.clone(),
             what: what.into(),
             said,
+            ended: None,
         })
+    }
+
+    /// This answer, whose program ended as `ended` says, where it could not
+    /// be read for that.
+    pub fn ended(mut self, ended: Option<Ended>) -> Self {
+        if let SeamError::Unreadable(u) = &mut self {
+            u.ended = ended;
+        }
+        self
     }
 
     /// The seam and profile that answered.
@@ -118,6 +130,18 @@ pub struct Unreadable {
     pub source: Source,
     pub what: String,
     pub said: Option<String>,
+    /// How the program ended whose failure this is, for who may be told
+    /// that and none of its words. No written form holds it.
+    #[serde(skip)]
+    pub ended: Option<Ended>,
+}
+
+/// How a program that failed ended: with an exit code, or by timber at the
+/// limit of the time it had.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ended {
+    Code(i32),
+    Limit(Duration),
 }
 
 /// How an answer was read: from its source, or as this host last read
@@ -250,6 +274,36 @@ pub enum Seam {
     Host,
 }
 
+/// Why an ask for checks was not taken.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NoAsk {
+    /// The landing runs no check when asked.
+    NoAct,
+    /// The landing signs no result with no remote bound, so none could
+    /// count.
+    Unsigned,
+    /// timber runs in a CI job.
+    CiJob,
+    /// The landing refused the ask, its words in the refusal's `said`.
+    Refused,
+}
+
+impl fmt::Display for NoAsk {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            NoAsk::NoAct => "it runs no check when asked",
+            NoAsk::Unsigned => {
+                "it signs no result with no remote bound, and only a signed result counts"
+            }
+            NoAsk::CiJob => {
+                "this is a CI job, and a check is asked for from a host: run timber qualify there"
+            }
+            NoAsk::Refused => "it did not take the ask",
+        })
+    }
+}
+
 /// The refusals the seams answer, each naming what its seam's contract
 /// says it names.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -367,6 +421,21 @@ pub enum Why {
     },
     /// The record already holds an entry at `path` with other content.
     KeptOther { path: String },
+    /// `channel` of `component` requires `check` of a version, and timber's
+    /// store cannot keep a required check, so it takes none of the policy.
+    CheckNotKept {
+        component: ComponentName,
+        channel: crate::ChannelName,
+        check: Check,
+    },
+    /// `checks` were asked for at `revision`, and none of them was taken,
+    /// for `because`
+    /// (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
+    NotAsked {
+        revision: Revision,
+        checks: Vec<Check>,
+        because: NoAsk,
+    },
     /// The repository declares several components, `declared`, and the
     /// question named none of them
     /// (a-version-belongs-to-a-declared-component).
@@ -392,6 +461,16 @@ pub enum Why {
         soak_time: Option<SoakTime>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         ran: Option<u64>,
+    },
+    /// `version`, whose tag names `revision`, does not meet every check
+    /// that `channel`, with its component, requires: each of `checks`, in
+    /// the policy's order, missing or failed
+    /// (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
+    ChecksWanting {
+        channel: ChannelId,
+        version: crate::Version,
+        revision: Revision,
+        checks: Vec<CheckWanting>,
     },
     /// `channel`, with its component
     /// (a-channel-is-its-component-and-its-name), is at `at`, its
@@ -498,6 +577,14 @@ pub enum Why {
     NoResults {
         landing: Revision,
         earlier: Revision,
+    },
+    /// `landing` landed in one push with entries after it, whose last, `later`
+    /// where the repository holds it, names the results of the whole push
+    /// (absent-refused-and-unreadable-are-three-answers).
+    LaterEntry {
+        landing: Revision,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        later: Option<Revision>,
     },
     /// A target answered `desired` as what `channel` names, with its
     /// component (a-channel-is-its-component-and-its-name), and the
@@ -655,6 +742,19 @@ pub enum Why {
     /// `revision`, the one its tag names
     /// (every-claim-names-its-revision-and-its-build).
     MoveRevision { named: Revision, revision: Revision },
+    /// A move's claim names the policy at `named`, which is neither
+    /// `landing`, its version's own, nor a later commit on the branch's
+    /// first-parent line (the-policy-is-read-from-a-landed-revision).
+    MovePolicy { named: Revision, landing: Revision },
+    /// A move's claim names the policy at `named`, which this clone does not
+    /// hold or its `branch` has not reached, so the clone cannot say where it
+    /// stands on the branch. `remote` is the one that the branch follows, none
+    /// where it follows none (the-policy-is-read-from-a-landed-revision).
+    CloneBehind {
+        named: Revision,
+        branch: Branch,
+        remote: Option<String>,
+    },
     /// A refusal that names nothing beyond the source's own words.
     Said,
 }
@@ -729,8 +829,10 @@ impl fmt::Display for Source {
 /// and the index it resolved to, the first claim in the policy's order it
 /// wants, and, for a soak, the seconds its installation has run the
 /// version or a later one since the soak's start, none where no report
-/// started it. Nothing is signed, appended or recorded for it, and its
-/// words say what it waits for (57,
+/// started it. Where it wants required checks, `checks` holds each one not
+/// met, in the policy's order, and `wanting` is the first of them; it is
+/// left out of the JSON where empty. Nothing is signed, appended or
+/// recorded for it, and its words say what it waits for (57,
 /// stable-moves-once-every-requirement-of-its-policy-holds).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Waits {
@@ -739,17 +841,17 @@ pub struct Waits {
     pub wanting: RequiredClaim,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ran: Option<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<CheckWanting>,
 }
 
 impl fmt::Display for Waits {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "waits for {} ({}): {}",
-            self.version,
-            self.index,
-            self.wanting.words()
-        )?;
+        write!(f, "waits for {} ({}): ", self.version, self.index)?;
+        if !self.checks.is_empty() {
+            return f.write_str(&standing::checks_words(&self.checks));
+        }
+        f.write_str(&self.wanting.words())?;
         if self.wanting.soak_time.is_some() {
             match self.ran {
                 Some(ran) => write!(f, ", which ran {}", time_run(ran))?,
@@ -882,22 +984,21 @@ impl fmt::Display for Why {
             ),
             Why::Unchecked {
                 output,
-                task: Some(task),
+                task,
                 checks,
-            } => write!(
-                f,
-                "{output}'s task {task} is the check of no verdict; the verdicts are of {}",
-                list(checks)
-            ),
-            Why::Unchecked {
-                output,
-                task: None,
-                checks,
-            } => write!(
-                f,
-                "the policy names no task for {output}, so no verdict is of it; the verdicts are of {}",
-                list(checks)
-            ),
+            } => {
+                match task {
+                    Some(task) => write!(f, "{output}'s task {task} is the check of no verdict")?,
+                    None => write!(
+                        f,
+                        "the policy names no task for {output}, so no verdict is of it"
+                    )?,
+                }
+                if checks.is_empty() {
+                    return Ok(());
+                }
+                write!(f, "; the verdicts are of {}", list(checks))
+            }
             Why::NoProjection { component, output } => {
                 write!(f, "{component} names no projection for {output}")
             }
@@ -918,6 +1019,23 @@ impl fmt::Display for Why {
                 or_nothing(first)
             ),
             Why::KeptOther { path } => write!(f, "{path} already holds another entry"),
+            Why::CheckNotKept {
+                component,
+                channel,
+                check,
+            } => write!(
+                f,
+                "{channel} of {component} requires the check {check}, and timber's store cannot keep a required check yet; take the entry out of the policy until a timber that can"
+            ),
+            Why::NotAsked {
+                revision,
+                checks,
+                because,
+            } => write!(
+                f,
+                "no check was asked for at {revision} of {}: {because}",
+                list(checks)
+            ),
             Why::WhichComponent { declared } => write!(
                 f,
                 "several components are declared, {}, and none was named",
@@ -965,6 +1083,17 @@ impl fmt::Display for Why {
                     list(signers)
                 )
             }
+            Why::ChecksWanting {
+                channel,
+                version,
+                revision,
+                checks,
+            } => write!(
+                f,
+                "{version} at {revision} does not meet each check that {channel} requires: {}; {}",
+                standing::checks_words(checks),
+                standing::asks_for(channel, version, checks)
+            ),
             Why::ChannelAt { channel, at: None } => write!(f, "{channel} is empty"),
             Why::ChannelAt {
                 channel,
@@ -1103,6 +1232,16 @@ impl fmt::Display for Why {
                 "the landing {landing} says nothing of signed results, and the earlier landing \
                  {earlier} does: an older sluice made {landing}"
             ),
+            Why::LaterEntry { landing, later } => {
+                write!(
+                    f,
+                    "a later landing of the same push holds the work of {landing}"
+                )?;
+                match later {
+                    Some(later) => write!(f, ": release {later}"),
+                    None => write!(f, ", and this clone does not have it"),
+                }
+            }
             Why::Desired {
                 channel,
                 head,
@@ -1274,6 +1413,29 @@ impl fmt::Display for Why {
                 f,
                 "the move names the revision {named}, and its version's is {revision}"
             ),
+            Why::MovePolicy { named, landing } => write!(
+                f,
+                "the move names the policy at {named}, which is neither its version's landing \
+                 {landing} nor a later commit of the branch"
+            ),
+            Why::CloneBehind {
+                named,
+                branch,
+                remote,
+            } => {
+                write!(
+                    f,
+                    "the move names the policy at {named}, and this clone is behind it: its \
+                     {branch} does not reach that commit. Bring it up to date"
+                )?;
+                if let Some(remote) = remote {
+                    write!(
+                        f,
+                        " with `git switch {branch} && git pull --ff-only {remote} {branch}`"
+                    )?;
+                }
+                write!(f, ", and ask again")
+            }
             Why::Said => write!(f, "it refused"),
         }
     }
@@ -1337,6 +1499,39 @@ mod tests {
         assert_eq!(
             words(None),
             "the entry was pushed again and now has no push moment"
+        );
+    }
+
+    #[test]
+    fn an_entry_before_the_last_names_the_last_or_says_that_it_is_not_here() {
+        let words = |later: Option<&str>| {
+            let landing = Revision::new("4f2a9c1");
+            let later = later.map(Revision::new);
+            Why::LaterEntry { landing, later }.to_string()
+        };
+        let holds = "a later landing of the same push holds the work of 4f2a9c1";
+        assert_eq!(words(Some("c0ffee1")), format!("{holds}: release c0ffee1"));
+        assert_eq!(
+            words(None),
+            format!("{holds}, and this clone does not have it")
+        );
+    }
+
+    #[test]
+    fn an_output_of_a_check_with_no_verdict_names_the_others_where_there_are_any() {
+        let words = |checks: &[&str]| {
+            Why::Unchecked {
+                output: OutputName::new("site"),
+                task: Some(BuildTask::new("site:make")),
+                checks: checks.iter().map(|check| Check::new(*check)).collect(),
+            }
+            .to_string()
+        };
+        let none = "site's task site:make is the check of no verdict";
+        assert_eq!(words(&[]), none);
+        assert_eq!(
+            words(&["web:docs"]),
+            format!("{none}; the verdicts are of web:docs")
         );
     }
 
@@ -1410,6 +1605,28 @@ mod tests {
             }
         }
 
+        /// An ask that was not taken reads back from its JSON as made, for
+        /// each of the four reasons, and its words name the revision, each
+        /// check and the reason.
+        #[test]
+        fn every_ask_not_taken_reads_back_from_its_json(
+            why in arbitrary::not_asked(),
+            said in proptest::option::of(arbitrary::words()),
+        ) {
+            let not = SeamError::refused(&Source::new(Seam::Landing, "fake"), why.clone(), said);
+            let json = serde_json::to_value(&not).unwrap();
+            prop_assert_eq!(serde_json::from_value::<SeamError>(json).unwrap(), not.clone());
+            let Why::NotAsked { revision, checks, because } = &why else {
+                panic!("{why:?}");
+            };
+            let text = not.to_string();
+            prop_assert!(text.contains(revision.as_str()), "{}", text);
+            prop_assert!(text.contains(&because.to_string()), "{}", text);
+            for check in checks {
+                prop_assert!(text.contains(check.as_str()), "{}", text);
+            }
+        }
+
         /// Every answer that a channel waits reads back from its JSON as
         /// made, writing `ran` only where it names one, and its words name
         /// the version, the index and the requirement, and for a soak the
@@ -1418,10 +1635,15 @@ mod tests {
         fn every_wait_reads_back_from_its_json(waits in arbitrary::waits()) {
             let json = serde_json::to_value(&waits).unwrap();
             prop_assert_eq!(json.get("ran").is_none(), waits.ran.is_none());
+            prop_assert_eq!(json.get("checks").is_none(), waits.checks.is_empty());
             let text = waits.to_string();
             let named = format!("waits for {} ({}): {}", waits.version, waits.index, waits.wanting.words());
             prop_assert!(text.starts_with(&named), "{}", text);
-            if waits.wanting.soak_time.is_some() {
+            if !waits.checks.is_empty() {
+                for check in &waits.checks {
+                    prop_assert!(text.contains(&check.to_string()), "{}", text);
+                }
+            } else if waits.wanting.soak_time.is_some() {
                 prop_assert!(text.contains(", which "), "{}", text);
             } else {
                 prop_assert_eq!(&text, &named);
@@ -1602,6 +1824,36 @@ mod tests {
                 },
                 "the move names the revision 7b0e3d9, and its version's is 4f2a9c1".into(),
             ),
+            (
+                Why::MovePolicy {
+                    named: Revision::new("7b0e3d9"),
+                    landing: Revision::new("4f2a9c1"),
+                },
+                "the move names the policy at 7b0e3d9, which is neither its version's landing \
+                 4f2a9c1 nor a later commit of the branch"
+                    .into(),
+            ),
+            (
+                Why::CloneBehind {
+                    named: Revision::new("7b0e3d9"),
+                    branch: Branch::new("main"),
+                    remote: Some("origin".into()),
+                },
+                "the move names the policy at 7b0e3d9, and this clone is behind it: its main \
+                 does not reach that commit. Bring it up to date with `git switch main && git \
+                 pull --ff-only origin main`, and ask again"
+                    .into(),
+            ),
+            (
+                Why::CloneBehind {
+                    named: Revision::new("7b0e3d9"),
+                    branch: Branch::new("main"),
+                    remote: None,
+                },
+                "the move names the policy at 7b0e3d9, and this clone is behind it: its main \
+                 does not reach that commit. Bring it up to date, and ask again"
+                    .into(),
+            ),
         ] {
             assert_eq!(why.to_string(), words);
             crate::round_trip(why);
@@ -1688,8 +1940,10 @@ mod tests {
             index: index.clone(),
             wanting: soak_of_staging(),
             ran: Some(20 * 3600),
+            checks: vec![],
         };
         let json = serde_json::to_value(&waits).unwrap();
+        assert!(json.get("checks").is_none(), "{json}");
         assert_eq!(json["version"], "1.4.3", "{json}");
         assert_eq!(json["wanting"]["installation"], "staging", "{json}");
         assert_eq!(json["wanting"]["soak_time"], "48h", "{json}");
@@ -1726,6 +1980,138 @@ mod tests {
             tested.to_string(),
             format!("waits for 1.4.3 ({index}): test of smoke on us")
         );
+    }
+
+    fn wanting(check: &str, unmet: crate::Unmet) -> CheckWanting {
+        CheckWanting {
+            check: Check::new(check),
+            signers: vec![SignerId::new("forge")],
+            unmet,
+        }
+    }
+
+    fn missing(check: &str) -> CheckWanting {
+        wanting(check, crate::Unmet::Missing { expired: None })
+    }
+
+    fn failed(check: &str) -> CheckWanting {
+        let by = SignerId::new("forge");
+        wanting(check, crate::Unmet::Failed { by })
+    }
+
+    /// A refusal for checks names the version, its revision, the channel
+    /// and each check not met, and reads back the same. Where one is
+    /// missing it gives the command that asks for it, of the version alone
+    /// where the repository declares no component; where each failed it
+    /// gives none and says that the version cannot meet them
+    /// (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
+    #[test]
+    fn a_refusal_for_checks_names_each_and_the_command() {
+        let refusal = |component: Option<&str>, checks: Vec<CheckWanting>| Why::ChecksWanting {
+            channel: ChannelId::new(
+                component.map(ComponentName::new),
+                crate::ChannelName::new("stable"),
+            ),
+            version: crate::Version::new("0.42.0"),
+            revision: Revision::new("4f2a9c1"),
+            checks,
+        };
+        let declared = refusal(
+            Some("cli"),
+            vec![missing("cli:test-e2e"), failed("cli:test-perf")],
+        );
+        let words = declared.to_string();
+        for named in [
+            "0.42.0 at 4f2a9c1",
+            &stable_of("cli").to_string(),
+            "check cli:test-e2e missing (counted from forge), check cli:test-perf failed by forge",
+            "`timber qualify 0.42.0 --for stable --component cli`",
+        ] {
+            assert!(words.contains(named), "{named}: {words}");
+        }
+        let json = serde_json::to_value(&declared).unwrap();
+        assert_eq!(
+            json["checks_wanting"]["checks"],
+            json!([
+                { "check": "cli:test-e2e", "signers": ["forge"], "standing": "missing" },
+                { "check": "cli:test-perf", "signers": ["forge"], "standing": "failed", "by": "forge" },
+            ])
+        );
+        crate::round_trip(declared);
+
+        let undeclared = refusal(None, vec![missing("cli:test-tools")]);
+        let words = undeclared.to_string();
+        assert!(
+            words.contains("`timber qualify 0.42.0 --for stable`"),
+            "{words}"
+        );
+        crate::round_trip(undeclared);
+
+        let failed_alone = refusal(Some("cli"), vec![failed("cli:test-tools")]);
+        let words = failed_alone.to_string();
+        assert!(words.contains("cli:test-tools failed by forge"), "{words}");
+        assert!(!words.contains("timber qualify"), "{words}");
+        assert!(
+            words.ends_with("a later version starts with no check passed"),
+            "{words}"
+        );
+        crate::round_trip(failed_alone);
+
+        let expired = refusal(
+            None,
+            vec![wanting(
+                "cli:test-tools",
+                crate::Unmet::Missing {
+                    expired: Some(SignerId::new("forge")),
+                },
+            )],
+        );
+        let words = expired.to_string();
+        assert!(
+            words.contains("forge passed it, and its identity has expired"),
+            "{words}"
+        );
+        crate::round_trip(expired);
+    }
+
+    fn stable_of(component: &str) -> ChannelId {
+        ChannelId::new(
+            Some(ComponentName::new(component)),
+            crate::ChannelName::new("stable"),
+        )
+    }
+
+    /// `stable` waiting for `1.4.3` on two checks names both, in its words
+    /// and in its JSON, and reads back the same (57).
+    #[test]
+    fn a_wait_for_checks_names_each() {
+        let index = Digest::of(b"1.4.3's index");
+        let waits = Waits {
+            version: crate::Version::new("1.4.3"),
+            index: index.clone(),
+            wanting: RequiredClaim {
+                kind: ClaimKind::Check,
+                check: Some(Check::new("cli:test-tools")),
+                installation: None,
+                soak_time: None,
+                asked_of: crate::AskedOf::Version,
+                ..soak_of_staging()
+            },
+            ran: None,
+            checks: vec![missing("cli:test-tools"), missing("cli:test-e2e")],
+        };
+        assert_eq!(
+            waits.to_string(),
+            format!(
+                "waits for 1.4.3 ({index}): check cli:test-tools missing (counted from forge), \
+                 check cli:test-e2e missing (counted from forge)"
+            )
+        );
+        let json = serde_json::to_value(&waits).unwrap();
+        assert_eq!(json["checks"][0]["check"], "cli:test-tools", "{json}");
+        assert_eq!(json["checks"][1]["check"], "cli:test-e2e", "{json}");
+        assert_eq!(json["checks"][1]["standing"], "missing", "{json}");
+        crate::round_trip(waits);
     }
 
     #[test]

@@ -137,7 +137,7 @@ fn listed_as(name: &Name) -> BuildId {
 /// reads them, for the carry after a move of the store. It passes over a
 /// landing that names signed results, or that comes after one that does:
 /// such a landing names nothing here, since its own publish copies what it
-/// names.
+/// names, and lines of it that cannot be read stop that publish alone.
 pub fn named(landing: &dyn Landing) -> SeamResult<Named> {
     named_by(landing, each_newest(landing)?, |_, _| Ok(Names::default()))
 }
@@ -150,8 +150,22 @@ pub fn named(landing: &dyn Landing) -> SeamResult<Named> {
 /// with other bytes or that the landing cannot read, and a newest landing that
 /// says nothing of its results where an earlier one does, is the whole
 /// answer; a result that `store` lacks is lost, and stops nothing.
-pub fn named_in(landing: &dyn Landing, store: &dyn Store, since: u64) -> SeamResult<NamedToKeep> {
+///
+/// So is a newest landing of `pruned` that says that a later landing of its
+/// push names its results, or whose lines of them cannot be read. Another
+/// branch's names nothing, since what is written there stops no prune.
+pub fn named_in(
+    landing: &dyn Landing,
+    store: &dyn Store,
+    pruned: &Branch,
+    since: u64,
+) -> SeamResult<NamedToKeep> {
     let newest = each_newest(landing)?;
+    let own: BTreeSet<Revision> = newest
+        .iter()
+        .filter(|landing| landing.branch == *pruned)
+        .map(|landing| landing.revision.clone())
+        .collect();
     let landings = landing.naming_since(since)?;
     let mut read = Reading {
         given: Given::new(landing, store),
@@ -170,7 +184,16 @@ pub fn named_in(landing: &dyn Landing, store: &dyn Store, since: u64) -> SeamRes
     let newest = named_by(landing, newest, |newest, said| match said {
         LandedResults::Named(results) => read.names(&newest.revision, &results),
         // Its verdicts are what it recorded, which `named_by` reads.
-        LandedResults::Before => Ok(Names::default()),
+        LandedResults::Before | LandedResults::OfOthers => Ok(Names::default()),
+        LandedResults::LaterEntry { .. } | LandedResults::Unread { .. }
+            if !own.contains(&newest.revision) =>
+        {
+            Ok(Names::default())
+        }
+        LandedResults::LaterEntry { later } => {
+            Err(results::before_the_last(&newest.revision, later))
+        }
+        LandedResults::Unread { why } => Err(why),
         LandedResults::Silent { earlier } => Err(results::silent(&newest.revision, earlier)),
     })?;
     Ok(NamedToKeep {
@@ -256,7 +279,7 @@ fn named_by(
     for newest in newest {
         if !read.contains_key(&newest.revision) {
             let revision = &newest.revision;
-            let names = match landing.results_of(revision)? {
+            let names = match landing.results_of(revision, None)? {
                 LandedResults::Before => {
                     let recorded = landing.verdicts_of(revision)?;
                     from_the_source(&recorded.read, || format!("the verdicts of {revision}"))?;

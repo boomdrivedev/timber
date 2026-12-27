@@ -55,6 +55,8 @@ fn binding_of(
             accounts: None,
             job: None,
             start: std::sync::Arc::new(|| panic!("a signer's test started a serving process")),
+            cloud: None,
+            run_registry: None,
         },
     )
 }
@@ -467,7 +469,7 @@ mod own {
     use ssh_key::rand_core::OsRng;
     use ssh_key::{Algorithm, LineEnding, PrivateKey};
     use tempfile::TempDir;
-    use timber_seams::{Claim, ClaimKind, Digest, Revision, SeamError, Signer, SignerId};
+    use timber_seams::{Claim, ClaimKind, Digest, Revision, SeamError, SignedAs, Signer, SignerId};
 
     use super::super::*;
 
@@ -577,7 +579,7 @@ mod own {
         let mut trusted = own(Some(&signing(&key))).unwrap().unwrap();
         trusted.kinds = vec![ClaimKind::Acceptance];
         let made = HostKey::verifying()
-            .verify(&envelope, std::slice::from_ref(&trusted))
+            .verify(&envelope, std::slice::from_ref(&trusted), SignedAs::Claim)
             .unwrap();
         assert_eq!(made.signer, SignerId::new("laptop"));
     }

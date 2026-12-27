@@ -197,12 +197,12 @@ core.19).
 
 ### Requirement: The credential is the host's, reached at use
 
-The registry profile SHALL reach a registry's credential at the moment
-of use through the host's Docker configuration and the credential helper
-it names, but for the registry that a job's sign-in marks hosted, whose
-credential is the job's own (see "A job signs in to the hosted registry
-with its identity token"). It SHALL keep no credential, write none into
-any file, and name none in the bindings file (64, core.21).
+The registry profile SHALL reach a registry's credential at the moment of
+use through the Docker configuration and the credential helper it names,
+but for the registry that a sign-in marks hosted, whose credential is the
+job's identity token or the host's statement, and for a run's push, whose
+credential is the run's own login. It SHALL keep no credential,
+write none into any file, and name none in the bindings file (64, core.21).
 
 #### Scenario: A registry behind a credential helper
 
@@ -213,6 +213,83 @@ any file, and name none in the bindings file (64, core.21).
 
 - **WHEN** the registry answers that a credential is required and the host has none for it
 - **THEN** the operation is refused carrying the registry's words, and names the registry
+
+### Requirement: A login goes to the registry's own host alone
+
+The registry store SHALL send the registry's login to the registry's own
+scheme, host and port alone, and over `https`. An address at another host
+that the registry names, as an upload's, SHALL be asked with no login. One
+that is not `https`, or is this computer's own, SHALL be refused, naming the
+registry, the address with no query, and what to do. A registry on this
+computer's loopback address MAY be reached, and MAY name an address there,
+over `http` (`timber-keeps-no-credential`).
+
+#### Scenario: An upload at another host
+
+- **WHEN** the registry opens an upload at an `https` address of another host
+- **THEN** that host is sent the bytes and no login, and is sent none where it answers 401
+
+#### Scenario: An upload over http
+
+- **WHEN** a registry on another computer opens an upload at an `http` address, its own host's among them, or at `https://127.0.0.1`
+- **THEN** nothing is sent there, and the upload is refused naming the registry and the address, and saying to name its public `https` address
+
+#### Scenario: A registry on the loopback address
+
+- **WHEN** the registry `127.0.0.1:5000` opens an upload at its own `http` address, and then one at an `http` address of another computer
+- **THEN** the first is sent the bytes and the login, and the second is refused
+
+### Requirement: A realm is one that the registry's own host names
+
+The registry store SHALL ask a token only of a realm that the registry's own
+host names, at any host, and that is an address which the registry may name.
+A realm named by an answer that came from or through another host, after a
+redirect, SHALL be refused, naming the registry, that host's address, the
+realm, and what to do (`timber-keeps-no-credential`).
+
+#### Scenario: A realm at another host
+
+- **WHEN** the registry's own host answers 401 naming a realm at an `https` address of another host, as Docker's registry and GitLab's do
+- **THEN** the realm is asked for the token with the login
+
+#### Scenario: A realm over http
+
+- **WHEN** a registry on another computer names a realm at an `http` address, or at this computer's loopback address
+- **THEN** the realm is asked nothing, and the operation is refused naming the registry and the realm
+
+#### Scenario: A realm named after a redirect
+
+- **WHEN** the registry redirects a read to another host, which answers 401 naming an `https` realm
+- **THEN** the realm is asked nothing, and the read is refused naming the registry, the other host's address and the realm
+
+### Requirement: The next address is one that the registry's own host names
+
+The registry store SHALL take the address of an upload, of each next part of
+one, of a declined mount and of a listing's next page only from an answer of
+the registry's own host.
+One that is named by an answer that came from or through another host SHALL be
+refused, a path among them, naming the registry, that host's address, and
+what to do (`timber-keeps-no-credential`).
+
+#### Scenario: An upload opened after a redirect
+
+- **WHEN** the registry redirects the start of an upload to another host, whose answer gives a `Location` at a third host, or a path
+- **THEN** that address is asked nothing, and the upload is refused naming the registry and the other host's address
+
+#### Scenario: A part's next address that another host names
+
+- **WHEN** the registry opens an upload at an `https` address of another host, and that host answers the first part with a `Location`
+- **THEN** no further part is sent, and the upload is refused naming the registry and the other host's address
+
+#### Scenario: A next page named after a redirect
+
+- **WHEN** the registry redirects a listing to another host, whose answer gives a `Link` at a third host, or a path
+- **THEN** that address is asked nothing, and the listing is refused naming the registry and the other host's address
+
+#### Scenario: A next page at another host
+
+- **WHEN** the registry's own host answers a page whose `Link` is an `https` address of another host
+- **THEN** that page is read with no login, and is refused where it names a further page
 
 ### Requirement: The store's conformance scenarios pass against real registries
 
@@ -442,10 +519,10 @@ words verbatim and naming the repository, and nothing SHALL be retried
 ### Requirement: A write asks to pull and push its repository
 
 Where a registry answers a write, a put, an upload or a mount, with a
-`Bearer` challenge, the registry store SHALL ask the challenge's realm
+`Bearer` challenge, the registry profile SHALL ask the challenge's realm
 for a token scoped to pull and push the repository the write is for,
-whatever actions the challenge names. A read SHALL ask the scope the
-challenge names (64, C.1).
+whatever the challenge names. A read SHALL ask to pull the repository it
+is for, whatever the challenge names (64, C.1).
 
 #### Scenario: A write challenged for pull alone
 
@@ -455,7 +532,7 @@ challenge names (64, C.1).
 #### Scenario: A read challenged for pull
 
 - **WHEN** a registry answers a tag read with a `Bearer` challenge whose scope names `pull` on the repository
-- **THEN** the store asks the realm for the scope the challenge names
+- **THEN** the store asks the realm for `repository:<repository>:pull`
 
 ### Requirement: The store's scenarios pass against GitHub's registry
 
@@ -993,3 +1070,206 @@ repository would be the signed results'.
 
 - **WHEN** a registry is bound for a build profile named `runs`
 - **THEN** the binding is refused naming it, and the registry is asked nothing
+
+### Requirement: No answer repeats a registry's credential
+
+No answer of the registry store SHALL repeat what a credential helper printed
+or a credential that the host's Docker configuration holds, whether or not the
+read has an end. A helper that failed SHALL be named with how it ended alone,
+and an answer that repeats the credential SHALL be told by its status alone.
+An unknown media type from a `Content-Type` that holds it SHALL be told as not
+shown (`no-tool-repeats-a-secret-or-a-private-name@05fee066a88b`,
+`timber-keeps-no-credential`).
+
+#### Scenario: A helper that prints a secret and fails
+
+- **WHEN** the host's Docker configuration names a helper that prints a secret on its standard output and its standard error and exits 1
+- **THEN** the answer is unreadable, names the registry and the helper, and holds the secret nowhere
+
+#### Scenario: A helper with no credential
+
+- **WHEN** the helper exits 1 and prints `credentials not found in native keychain`
+- **THEN** the registry is asked with no credential
+
+#### Scenario: A registry that repeats the credential
+
+- **WHEN** the registry, or the realm of its token, refuses a request in words that hold the credential it was sent
+- **THEN** the answer gives the status, says that the credential is repeated, and holds none of the registry's text
+
+#### Scenario: A registry that repeats the credential in JSON's escapes
+
+- **WHEN** the password is `p<q-secret`, and the registry refuses a request with `denied for p\u003cq-secret` in its JSON
+- **THEN** the answer gives the status, says that the credential is repeated, and holds none of the registry's text
+
+#### Scenario: A 200 that cannot be read and repeats the credential
+
+- **WHEN** the registry or GitHub's API answers a read with 200 and a body of another form that holds the credential
+- **THEN** the answer is told as a refusal that repeats it is
+
+### Requirement: A realm with no usable token is told in one way
+
+A realm that answers 200 with no token that timber can use SHALL be told by
+its status and that the answer holds no token, whatever its body is
+(`no-tool-repeats-a-secret-or-a-private-name@05fee066a88b`).
+
+#### Scenario: A realm that answers no token
+
+- **WHEN** the realm answers 200 with a bare text, a number under `token`, a list, a body cut short, an empty body, or neither `token` nor `access_token`
+- **THEN** the answer gives the status, says that the answer holds no token, and gives no value of the body and no word of its parser
+
+### Requirement: An address is named by its scheme, host, port and path
+
+The registry store SHALL name each address in an answer, its own or one that a
+header gave, by its scheme, host, port and path, and by no path where that
+holds the credential that was sent
+(`no-tool-repeats-a-secret-or-a-private-name@05fee066a88b`).
+
+#### Scenario: An address with a query
+
+- **WHEN** a page's `Link`, the `Location` of an upload or of a declined mount, or a realm gives an address whose query holds the password, or a key of a signed address, and the address cannot be read
+- **THEN** the address is asked as it was given, and the answer names it with no query
+
+#### Scenario: An address whose path holds the credential
+
+- **WHEN** the path of such an address holds the password, as it is or percent-encoded
+- **THEN** the answer names its scheme, host and port alone
+
+#### Scenario: An address with a user
+
+- **WHEN** such an address gives a user and a password before its host
+- **THEN** the answer names neither
+
+### Requirement: A listing that was read is never refused for what it holds
+
+The registry store SHALL answer a listing that it read, whatever its page
+holds of the registry's credential
+(`absent-refused-and-unreadable-are-three-answers`).
+
+#### Scenario: A page of cache entries that holds the password by chance
+
+- **WHEN** the password is `site`, and the page of tags of the cache of `acme/site` lists an entry, a tag that the store could not have written, and a tag whose manifest is gone
+- **THEN** the listing is read, and each of the three is answered as it is for a password that the page does not hold
+
+#### Scenario: A cache entry whose tag holds the credential
+
+- **WHEN** a page of tags lists a tag that holds the credential, and the tag's manifest is gone or is no cache manifest
+- **THEN** the listing is read, the entry is absent or unreadable as for any other tag, and its words name no tag and say that the credential is repeated
+
+### Requirement: A read with an end reads the Docker configuration as any other
+
+The registry store SHALL find the same credential in the host's Docker
+configuration whether or not the read has an end. A configuration of a wrong
+form SHALL be unreadable in both, with no helper run.
+
+#### Scenario: Helpers of a wrong form
+
+- **WHEN** the configuration names `credsStore` as `5`, or a helper that is no text in `credHelpers`, and a read has an end
+- **THEN** the answer is unreadable, and the registry is not asked with no credential
+
+#### Scenario: Entries of a wrong form beside a helper
+
+- **WHEN** the configuration names the registry's own helper, and its `auths` is no table
+- **THEN** the answer is unreadable, and the helper is not run
+
+#### Scenario: A member given twice
+
+- **WHEN** the registry's entry in `auths` gives `auth` twice, or `auths` gives the registry twice and one of the two is of a wrong form
+- **THEN** the answer is unreadable, whether or not the read has an end
+
+#### Scenario: An empty DOCKER_CONFIG
+
+- **WHEN** `DOCKER_CONFIG` is set and empty
+- **THEN** the credential is that of `.docker/config.json` under `HOME`, whether or not the read has an end
+
+### Requirement: A host signs in to the hosted registry with its statement
+
+For the registry that an attached host's sign-in marks hosted, the registry
+profile SHALL answer each `Bearer` challenge as a job's, with the host's
+registry statement as the refresh token
+(`a-host-signs-in-to-the-registry-with-its-key-and-a-job-with-githubs-token`).
+It SHALL ask the serving process for a new statement at each challenge, and
+SHALL write it nowhere.
+
+#### Scenario: A host's cache entry
+
+- **WHEN** a host's push puts an entry into `registry.timber.dev/acme/shop`, marked hosted with the cloud `https://app.timber.dev`, and the registry answers with a challenge whose realm is `https://app.timber.dev/registry/token`
+- **THEN** the store posts `grant_type=refresh_token` with the host's statement for `https://app.timber.dev` to that realm, asks for `repository:acme/shop/acme/site/cache/moon:pull,push`, and sends the request once more with the token answered
+
+#### Scenario: A token that ends during a push
+
+- **WHEN** the registry takes the first entry of a push and answers the second with 401, since the token's 5 minutes are over
+- **THEN** the store asks for a second statement, and the entry is written with the new token
+
+#### Scenario: A host with no key
+
+- **WHEN** the serving process answers that the host's key cannot be read
+- **THEN** the push answers unreadable with those words, nothing is sent to the realm, and no Docker configuration is read
+
+### Requirement: The host's statement goes only to the cloud's realm
+
+Where a challenge from an attached host's hosted registry names a realm
+whose origin is not the cloud's, the registry profile SHALL refuse the
+request, naming the realm and the cloud's origin. It SHALL ask no statement
+and send nothing to the realm. No answer and no error SHALL hold a
+statement's text.
+
+#### Scenario: A realm elsewhere on a host
+
+- **WHEN** the hosted registry answers a host's push with a challenge whose realm is `https://tokens.example/token`, and the cloud is `https://app.timber.dev`
+- **THEN** the push is refused naming both, the serving process is asked no statement, and nothing reaches `tokens.example`
+
+#### Scenario: Another port or scheme
+
+- **WHEN** the cloud is `https://app.timber.dev`, and the realm is `https://app.timber.dev:8443/registry/token` or `http://app.timber.dev/registry/token`
+- **THEN** the push is refused, and no statement is asked
+
+#### Scenario: A realm that repeats the statement
+
+- **WHEN** the cloud's realm answers 401 with a body that holds the statement it was sent
+- **THEN** the push's answer names the realm and its status, and holds no text of the statement
+
+### Requirement: A record's store keeps its sign-in and its end together
+
+A store opened from a version's record with both a sign-in and an end SHALL
+sign in to the hosted registry as that sign-in says, and SHALL ask for its
+credential within the end. Once the end is over, it SHALL ask no identity
+token and no statement, and SHALL send nothing. This SHALL hold for the
+binding's own store as for a registry that the record names.
+
+#### Scenario: A read within its end
+
+- **WHEN** a store is opened with a job's sign-in and an end 60 seconds away, once as the binding's own and once from a record that names `registry registry.timber.dev/acme/shop`, and a name is read in each
+- **THEN** each read signs in with the job's identity token, and no Docker configuration is read
+
+#### Scenario: A read past its end
+
+- **WHEN** the same two stores are opened with an end that is over, and a name is read in each
+- **THEN** each read is unreadable, saying that its time was over, no identity token is asked, and nothing reaches the registry or the realm
+
+### Requirement: One login of a registry's host serves each repository of a push
+
+The registry profile SHALL look up a login in the Docker configuration by
+the registry's host alone, and SHALL trade the login's `identitytoken` at
+the challenge's realm for each repository that it writes.
+
+#### Scenario: A run's own login
+
+- **WHEN** `DOCKER_CONFIG` names a folder whose `config.json` holds one `identitytoken` under the registry's host, and a folder with an archive and `signed-result.json` is pushed to that host's `acme/shop`
+- **THEN** the realm is asked with that token for `acme/shop/acme/site/cache/moon` and for `acme/shop/acme/site/cache/runs`, and both are written
+
+### Requirement: A token is asked for the one repository of its request
+
+The registry profile SHALL form the scope of each token from the
+repository of the request and its method, and never from the challenge. It
+SHALL refuse a repository's name that is no path of letters, digits, `.`,
+`_` and `-`, naming it, before a credential is read or a realm is asked.
+
+#### Scenario: A challenge for another repository
+
+- **WHEN** a registry answers a tag read in `acme/shop` with a `Bearer` challenge whose scope names `pull,push` on `acme/other`
+- **THEN** the store asks the realm for `repository:acme/shop:pull` alone
+
+#### Scenario: A name that holds a second scope
+
+- **WHEN** a request is made for a repository named `one:pull,push repository:another`, and the registry answers with a `Bearer` challenge
+- **THEN** the request is refused naming that text, and the realm is not asked

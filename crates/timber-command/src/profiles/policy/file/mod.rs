@@ -28,7 +28,7 @@ use timber_core::reading::{followed, Stated};
 use timber_seams::{
     ActionCommit, Audience, ChannelId, ChannelPattern, Declarations, DeclaredInstallation, Keeping,
     NamedSigner, Policy, PolicyChannels, Required, RequiredClaim, Revision, SeamError, SeamResult,
-    Secrets, SignedOver, Source, UnknownKey, WorkflowPolicy,
+    Secrets, SignedOver, Source, ToolTold, UnknownKey, WorkflowPolicy,
 };
 pub use timber_verify::policy::POLICY_FILE;
 use timber_verify::policy::{in_the_checkout, source, Givens, Parsed, ReadFrom, GIVENS};
@@ -246,6 +246,7 @@ impl PolicyFile {
         });
         Ok(InCheckout {
             channels,
+            layout: required(Audience::Layout),
             kept: read.cache_kept(),
             patterns: read.channels().map(|channels| channels.patterns),
             stated: Stated {
@@ -257,6 +258,7 @@ impl PolicyFile {
                     .collect(),
                 action: read.workflow_action(),
                 secrets: read.secrets(),
+                tools: read.tools_told(),
                 installations,
             },
             signers,
@@ -319,6 +321,8 @@ pub struct InCheckout {
     pub signers: SeamResult<Vec<NamedSigner>>,
     /// Each channel in force, with the claims that it requires.
     pub channels: SeamResult<Vec<(ChannelId, Vec<RequiredClaim>)>>,
+    /// The claims a layout requires, absent where the policy writes none.
+    pub layout: SeamResult<Required>,
     pub kept: SeamResult<Keeping>,
 }
 
@@ -406,6 +410,10 @@ impl Policy for PolicyFile {
 
     fn secrets(&self, revision: &Revision) -> SeamResult<Option<Secrets>> {
         self.at(revision)?.secrets()
+    }
+
+    fn tools_told(&self, revision: &Revision) -> SeamResult<Vec<ToolTold>> {
+        self.at(revision)?.tools_told()
     }
 
     fn older(&self) -> Box<dyn Policy + '_> {

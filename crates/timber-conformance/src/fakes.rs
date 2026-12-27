@@ -9,21 +9,23 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use serde_json::json;
+use timber_fakes::form::{ran, signed_by};
 use timber_fakes::{
     BuildOp, DriveStoreOp, FakeAdapters, FakeDriveStore, FakeLanding, FakePolicy, FakeProjection,
     FakeSigner, FakeStore, FakeTarget, Fakes, Fault, PolicyOp, ProjectionOp, SignerOp, StoreOp,
     Times, PROFILE,
 };
 use timber_seams::{
-    ActionCommit, Adapters, Approvers, Artifact, ArtifactMeta, AskedOf, Audience, Branch, Build,
-    BuildId, BuildTask, ChannelId, ChannelName, ChannelPattern, Checksum, Claim, ClaimKind,
-    ComponentName, CredentialName, Declarations, DeclaredChannel, Digest, DriveStore, Ecosystem,
-    EcosystemName, Envelope, Fingerprint, Given, HeldChannel, Installation, InstallationName,
-    LandedResult, LandedResults, Landing, Left, MemberId, NamedSigner, Outcome, Output, OutputName,
-    OutputSetting, Pinned, Policy, PolicyDigests, Projection, PromotionPolicy, Ran, RanCheck,
-    Range, Report, Required, RequiredClaim, Requirement, Revision, Root, RootFile, Seam, Seams,
-    Secret, Signature, SignedOver, SignedResult, Signer, SignerId, SoakTime, Source, Store, Target,
-    TargetProfile, UnknownKey, Upstream, Verdict, Verified, Version, WorkflowPolicy, IN_TOTO,
+    ActionCommit, Adapters, AppliedBy, Approvers, Artifact, ArtifactMeta, AskedCheck, AskedOf,
+    Audience, Branch, Build, BuildId, BuildTask, CacheEntry, ChannelId, ChannelName,
+    ChannelPattern, Checksum, Claim, ClaimKind, ComponentName, CredentialName, Declarations,
+    DeclaredChannel, Digest, DriveStore, Ecosystem, EcosystemName, Envelope, Fingerprint, Given,
+    HeldChannel, Installation, InstallationName, LandedResult, LandedResults, Landing, Left,
+    MemberId, NamedSigner, Outcome, Output, OutputName, OutputSetting, Pinned, Policy,
+    PolicyDigests, Projection, PromotionPolicy, Ran, RanCheck, Range, Report, Required,
+    RequiredClaim, Requirement, Revision, Root, RootFile, Seam, Seams, Secret, Signature,
+    SignedOver, SignedResult, Signer, SignerId, SoakTime, Source, Store, Target, TargetProfile,
+    ToolTold, UnknownKey, Upstream, Verdict, Verified, Version, WorkflowPolicy, IN_TOTO,
 };
 
 use crate::seams::adapters::AdaptersRig;
@@ -210,7 +212,7 @@ impl BuildRig for FakeBuildRig {
     /// The output scripted made at the revision, a pass, as `revision`
     /// scripts it; the second host is the rig's own fake build, so its
     /// entry is where the rig's host finds it.
-    fn rendered(&self, revision: &Revision, output: &OutputName) -> BuildId {
+    fn rendered(&self, revision: &Revision, output: &OutputName) -> CacheEntry {
         let build = BuildId::new(format!("{output}@{}", &revision.as_str()[32..]));
         self.second.made(
             revision,
@@ -221,7 +223,10 @@ impl BuildRig for FakeBuildRig {
                 files: vec![format!("dist/{output}")],
             },
         );
-        build
+        CacheEntry {
+            digest: Digest::of(format!("the archive of {build}").as_bytes()),
+            build,
+        }
     }
 
     /// The fake runs no task, so it is handed each output's own name.
@@ -282,40 +287,28 @@ impl Rig for FakeLandingRig {
     }
 }
 
-/// `recorded` as the fake landing records it for `revision`: a verdict
-/// claim about the build, its payload, and a signature by the verdict's
-/// signer over the payload's digest, which timber only carries
+/// `recorded` as the fake landing records it for `revision`: a merge
+/// queue's statement of a run of its check on the build, signed by the
+/// verdict's signer, which timber only carries
 /// (timber-signs-only-what-its-own-party-observed).
 fn signed(revision: &Revision, recorded: &Recorded) -> Verdict {
-    let claim = Claim {
-        subject: Digest::of(recorded.build.as_str().as_bytes()),
-        kind: ClaimKind::Verdict,
-        revision: revision.clone(),
-        build: Some(recorded.build.clone()),
-        body: json!({ "check": recorded.check, "outcome": recorded.outcome }),
-    };
-    let payload = claim.payload();
-    let sig = Digest::of(&payload).as_str().as_bytes().to_vec();
+    let run = ran(
+        revision.as_str(),
+        recorded.build.as_str(),
+        &[(recorded.check.as_str(), recorded.outcome)],
+    );
     Verdict {
         check: recorded.check.clone(),
         build: recorded.build.clone(),
         outcome: recorded.outcome,
         signer: recorded.signer.clone(),
-        envelope: Envelope::signed(
-            IN_TOTO,
-            payload,
-            Signature {
-                signer: recorded.signer.clone(),
-                keyid: String::new(),
-                sig,
-                material: None,
-            },
-        ),
+        envelope: signed_by(recorded.signer.as_str(), run),
         found: format!(
             "the fake landing's record of {} by {}",
             recorded.check, recorded.signer
         ),
         files: Vec::new(),
+        replays: Vec::new(),
     }
 }
 
@@ -358,6 +351,27 @@ impl LandingRig for FakeLandingRig {
 
     fn delete(&self, branch: &Branch) {
         self.fakes.landing.delete(branch);
+    }
+
+    fn checked(&self, at: &Revision, results: &[Recorded]) {
+        for result in results {
+            self.fakes.landing.check(at, signed(at, result));
+        }
+    }
+
+    /// The fake landing runs none for real: it answers each ask as staged.
+    fn runs_checks(&self) -> bool {
+        true
+    }
+
+    fn answers(&self, _: &Revision, answer: &[AskedCheck]) {
+        for asked in answer {
+            self.fakes.landing.asked(&asked.check, asked.state.clone());
+        }
+    }
+
+    fn cannot_be_asked(&self) -> String {
+        self.unreachable()
     }
 
     /// A revision landed naming the one landed before it.
@@ -747,6 +761,16 @@ impl PolicyRig for FakePolicyRig {
         at
     }
 
+    /// `tool` set at a new revision and for the checkout, told of the
+    /// installations that it names.
+    fn telling(&self, _: &ComponentName, _: &[InstallationName], tool: &ToolTold) -> Revision {
+        let at = revision(&self.revisions);
+        self.policy.tells_at(&at, vec![tool.clone()]);
+        self.policy
+            .in_checkout(|checkout| checkout.tools = vec![tool.clone()]);
+        at
+    }
+
     /// The three set for the checkout alone.
     fn checkout_declares(
         &self,
@@ -758,6 +782,7 @@ impl PolicyRig for FakePolicyRig {
             *checkout = WorkflowPolicy {
                 patterns: vec![pattern.clone()],
                 installations: vec![installation.answered()],
+                tools: vec![],
                 action: Some(action.clone()),
                 secrets: None,
             }
@@ -1166,12 +1191,16 @@ impl FakeTargetRig {
     pub const READS: [&'static str; 3] = ["at", "archive", "files"];
     pub const FOREIGN: &'static str = "token";
 
+    /// The CI service that gives the fake target's credentials.
+    pub const SERVICE: &'static str = "builds";
+
     /// A fake target that holds a marker of what it applied.
     pub fn new() -> Self {
         let target = FakeTarget::new();
         target.reads(Self::READS);
         target.names_outputs("archive", false);
         target.names_outputs("files", true);
+        target.credentials_given_by(AppliedBy::Ci(Self::SERVICE.into()));
         FakeTargetRig {
             target,
             marker: true,
@@ -1297,6 +1326,10 @@ impl TargetRig for FakeTargetRig {
 
     fn handed(&self) -> Option<BTreeMap<CredentialName, Secret>> {
         Some(self.target.handed())
+    }
+
+    fn credentials_given_by(&self) -> Option<String> {
+        Some(Self::SERVICE.into())
     }
 }
 

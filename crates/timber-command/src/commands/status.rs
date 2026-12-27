@@ -36,8 +36,8 @@ use timber_core::{
     MovesOn, Overview, OverviewAsk, State, Status,
 };
 use timber_seams::{
-    AppliedBy, Branch, ChannelName, CloudSync, ComponentName, Digest, InstallationName, Promotion,
-    Read, SeamError, SeamResult, StoreSync,
+    printable, AppliedBy, Branch, ChannelName, CloudSync, ComponentName, Digest, InstallationName,
+    Promotion, Read, SeamError, SeamResult, Standing, StoreSync,
 };
 
 use crate::commands::now;
@@ -354,8 +354,9 @@ fn channels(out: &mut dyn Write, channels: &Channels) -> io::Result<()> {
 /// One channel's line, its version or empty and then its policy, its
 /// binding, its prereleases and the installations its followers see, as
 /// `stable  empty, manual, bound to beta, followers see production`
-/// (a-follow-carries-where-the-publisher-runs-each-version); then its
-/// chain newest first, each promotion with
+/// (a-follow-carries-where-the-publisher-runs-each-version); then the
+/// checks its policy requires of a version, where it requires any
+/// ([`checks`]); then its chain newest first, each promotion with
 /// the notes of the version it moved to beneath it, or its own answer
 /// with the source's words on a line of their own
 /// (absent-refused-and-unreadable-are-three-answers,
@@ -381,6 +382,7 @@ fn channel(out: &mut dyn Write, channel: &ChannelStatus, width: usize) -> io::Re
             .collect();
         bound.push_str(&format!(", followers see {}", seen.join(" and ")));
     }
+    let indent = " ".repeat(width + 6);
     match &channel.at {
         Ok(Channel::Empty { read }) => {
             write!(out, "empty{bound}")?;
@@ -391,7 +393,7 @@ fn channel(out: &mut dyn Write, channel: &ChannelStatus, width: usize) -> io::Re
             if let Read::Kept { said, .. } = read {
                 words(out, said)?;
             }
-            Ok(())
+            checks(out, &indent, channel)
         }
         Ok(Channel::At { head, chain, read }) => {
             write!(out, "{} ({}){bound}", head.to.version, head.to.index)?;
@@ -402,15 +404,56 @@ fn channel(out: &mut dyn Write, channel: &ChannelStatus, width: usize) -> io::Re
             if let Read::Kept { said, .. } = read {
                 words(out, said)?;
             }
-            let indent = " ".repeat(width + 6);
+            checks(out, &indent, channel)?;
             for (claim, promotion) in chain.iter().rev() {
                 promoted(out, &indent, claim, promotion)?;
                 logged(out, &format!("{indent}  "), &channel.notes, promotion)?;
             }
             Ok(())
         }
-        Err(not) => render::not(out, "", not),
+        Err(not) => {
+            render::not(out, "", not)?;
+            checks(out, &indent, channel)
+        }
     }
+}
+
+/// How each check a channel requires stands, under its line: the newest
+/// version it can take and the revision, with when the landing's results
+/// were fetched and its words beneath where it answered as last fetched;
+/// then a line for each check, passed, failed or missing, with its signer,
+/// a missing one's ending in the command that asks for it; or the checks'
+/// own answer. Nothing where the channel requires none
+/// (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
+fn checks(out: &mut dyn Write, indent: &str, channel: &ChannelStatus) -> io::Result<()> {
+    let checks = match &channel.checks {
+        None => return Ok(()),
+        Some(Ok(checks)) => checks,
+        Some(Err(not)) => {
+            writeln!(out, "{indent}checks required of a version:")?;
+            return render::not(out, &format!("{indent}  "), not);
+        }
+    };
+    write!(
+        out,
+        "{indent}checks required of {} at {}",
+        checks.version, checks.revision
+    )?;
+    match &checks.landing {
+        Read::Source => writeln!(out, ":")?,
+        Read::Kept { at, said } => {
+            writeln!(out, ", as last fetched {}:", render::utc(*at))?;
+            words(out, said)?;
+        }
+    }
+    for check in &checks.checks {
+        write!(out, "{indent}  {check}")?;
+        if let (Standing::Missing { .. }, Some(ask)) = (&check.standing, &checks.ask) {
+            write!(out, ": {ask}")?;
+        }
+        writeln!(out)?;
+    }
+    Ok(())
 }
 
 /// One promotion of a chain: where it moved the channel from, who
@@ -437,7 +480,7 @@ fn promoted(
         out,
         "{indent}{}{from}, asked by {}, under the policy at {} satisfied by {}, {}, claim \
          {claim}{after}",
-        promotion.to.version,
+        printable(promotion.to.version.as_str()),
         promotion
             .asked_by
             .as_ref()
@@ -711,8 +754,8 @@ fn published(out: &mut dyn Write, answer: &SeamResult<Status>) -> io::Result<()>
                 out,
                 "  {} {} ({}) from {} on {}: index {} in {}",
                 component.component,
-                entry.version,
-                entry.tag,
+                printable(entry.version.as_str()),
+                printable(&entry.tag),
                 entry.revision,
                 entry.branch,
                 entry.index,
@@ -755,6 +798,7 @@ mod page_asked {
     use super::*;
     use crate::profiles::drive_store::drive::client::Starter;
     use crate::profiles::drive_store::drive::open::local;
+    use crate::profiles::drive_store::drive::protocol::PROTOCOL;
     use crate::profiles::drive_store::drive::reach::cannot_end;
     use crate::profiles::drive_store::drive::stand_in::{
         hearing, hello, refusal, waiting, StandIn,
@@ -817,7 +861,7 @@ mod page_asked {
             let state = self.host.state.clone();
             let start: Starter = Arc::new(move || {
                 starts.fetch_add(1, Ordering::SeqCst);
-                let next = StandIn::start(&state, hello(9, version, false), None, |_| {
+                let next = StandIn::start(&state, hello(PROTOCOL, version, false), None, |_| {
                     refusal("it is asked nothing")
                 });
                 started.lock().unwrap().push(next);
@@ -845,9 +889,12 @@ mod page_asked {
     #[test]
     fn by_a_newer_timber_is_answered_by_a_process_of_its_own() {
         let mut asked = Asked::new();
-        let old = StandIn::start(&asked.host.state, hello(9, "0.50.0", false), None, |_| {
-            waiting(&[])
-        });
+        let old = StandIn::start(
+            &asked.host.state,
+            hello(PROTOCOL, "0.50.0", false),
+            None,
+            |_| waiting(&[]),
+        );
         let address = asked.address();
         assert_eq!(asked.page("0.51.0", address), asked.answers());
         assert!(old.is_gone());
@@ -857,9 +904,12 @@ mod page_asked {
     #[test]
     fn by_an_older_timber_uses_the_process_as_it_is() {
         let mut asked = Asked::new();
-        let newer = StandIn::start(&asked.host.state, hello(9, "0.51.0", false), None, |_| {
-            refusal("it runs on")
-        });
+        let newer = StandIn::start(
+            &asked.host.state,
+            hello(PROTOCOL, "0.51.0", false),
+            None,
+            |_| refusal("it runs on"),
+        );
         let address = asked.address();
         assert_eq!(asked.page("0.50.0", address), asked.answers());
         assert_eq!(newer.heard(), Vec::<String>::new());

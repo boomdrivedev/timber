@@ -4,5 +4,5 @@ credentials = "value"
 credential = "GH_TOKEN"
 
 [settings]
-assets = { type = "outputs" }
+files = { type = "outputs" }
 draft = { type = "boolean", default = false }

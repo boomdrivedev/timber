@@ -5,6 +5,7 @@
 //! none.
 
 pub mod apply;
+mod asked;
 pub mod bundle;
 pub mod check;
 pub mod follow;
@@ -14,6 +15,7 @@ pub mod promote;
 pub mod prune;
 pub mod publish;
 pub mod push;
+pub mod qualify;
 pub mod rebuild;
 pub mod serve;
 pub mod status;

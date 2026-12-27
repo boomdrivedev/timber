@@ -18,7 +18,10 @@ use timber_core::{
     Ask, CheckoutAsk, History, InForceAsk, Layouts, LeftAsk, PromoteAsk, PushAsk, Reported,
     RepositoryName, To,
 };
-use timber_fakes::{FakeSharedHistory, FakeTarget, Fakes, Fault, PolicyOp, StoreOp, Times};
+use timber_fakes::form::{ran, signed_by};
+use timber_fakes::{
+    FakeSharedHistory, FakeTarget, Fakes, Fault, PolicyOp, StoreOp, TargetOp, Times,
+};
 use timber_seams::{
     AgentRules, AppliedBy, Approvers, Artifact, ArtifactMeta, AskedOf, Audience, Branch, BuildId,
     ChannelId, ChannelName, Check, Claim, ClaimKind, ComponentName, DeclaredChannel,
@@ -266,6 +269,7 @@ fn publish_through_the_command_line_prints_the_cores_answer_value_for_value() {
             store: store(),
             tree: history.workdir().unwrap().display().to_string(),
             at: crate::commands::now(),
+            drive: None,
             fresh_mark: timber_seams::Mark::of([7; 16]),
             visibility: Ok(timber_core::Visibility::Private),
         },
@@ -386,24 +390,16 @@ fn passed(host: &Host, build: &str) {
 /// A passing verdict of `test` on `build` at `head`, signed as the
 /// landing signs.
 fn verdict(head: &Revision, build: &str) -> Verdict {
-    let id = SignerId::new("landing");
-    let theirs = timber_fakes::FakeSigner::new();
-    theirs.hold(&id);
-    let claim = Claim {
-        subject: Digest::of(build.as_bytes()),
-        kind: ClaimKind::Verdict,
-        revision: head.clone(),
-        build: Some(BuildId::new(build)),
-        body: serde_json::json!({ "check": "test", "outcome": Outcome::Pass }),
-    };
+    let run = ran(head.as_str(), build, &[("test", Outcome::Pass)]);
     Verdict {
         check: Check::new("test"),
         build: BuildId::new(build),
         outcome: Outcome::Pass,
-        signer: id.clone(),
-        envelope: theirs.sign(&claim, &id).unwrap(),
+        signer: SignerId::new("landing"),
+        envelope: signed_by("landing", run),
         found: format!("the fake landing's record of test on {build}"),
         files: Vec::new(),
+        replays: Vec::new(),
     }
 }
 
@@ -1756,6 +1752,7 @@ fn follow_prints_stables_wait_naming_its_version_the_soak_and_the_time_it_ran() 
                             index: index.clone(),
                             wanting: soak_of_staging("48h"),
                             ran,
+                            checks: vec![],
                         },
                         unknown_keys: vec![],
                     }),
@@ -1777,6 +1774,58 @@ fn follow_prints_stables_wait_naming_its_version_the_soak_and_the_time_it_ran() 
         "{}",
         printed(None)
     );
+}
+
+/// An auto `stable` bound to `beta` and requiring two checks, one with no
+/// result and one failed at the version's revision, waits as `beta` moves:
+/// its line names the version and each check's standing, its JSON the
+/// same, and the exit is 0, on the publish and on the requirements alike
+/// (stable-moves-once-every-requirement-of-its-policy-holds).
+#[test]
+fn follow_prints_each_check_a_channel_waits_for() {
+    let host = Host::new();
+    let stable = ChannelId::new(None, ChannelName::new("stable"));
+    following(&host, "beta", vec![host_signer()]);
+    in_mains_job(&host);
+    let index = published_head(&host);
+    host.fakes.policy.require(
+        Audience::Channel(stable.clone()),
+        Required::Channel {
+            claims: ["cli:test-tools", "cli:test-e2e"]
+                .map(check_required)
+                .to_vec(),
+            bound_to: Some(ChannelName::new("beta")),
+            approvers: Approvers::NoneNamed(vec![host_signer()]),
+            promoted_by: vec![host_signer()],
+        },
+    );
+    host.fakes.policy.auto(&stable, false);
+    check_recorded(&host, "cli:test-e2e", Outcome::Fail);
+    let line = format!(
+        "  stable waits for 0.1.0 ({index}): check cli:test-tools missing (counted from forge), check cli:test-e2e failed by forge"
+    );
+    for args in [vec!["follow", "0.1.0"], vec!["follow"]] {
+        let (code, printed) = host.run(&args);
+        assert_eq!(code, 0, "{args:?}: {printed}");
+        assert!(printed.lines().any(|l| l == line), "{args:?}: {printed}");
+
+        let (code, printed) = host.run(&[args, vec!["--json"]].concat());
+        assert_eq!(code, 0, "{printed}");
+        let printed: Value = serde_json::from_str(&printed).unwrap();
+        let answered = printed["value"]["channels"].as_array().expect("channels");
+        let waits = &answered.last().expect("stable's answer")["value"];
+        assert_eq!(waits["after"], "waits", "{printed}");
+        assert_eq!(waits["version"], "0.1.0", "{printed}");
+        assert_eq!(
+            waits["checks"],
+            json!([
+                { "check": "cli:test-tools", "signers": ["forge"], "standing": "missing" },
+                { "check": "cli:test-e2e", "signers": ["forge"], "standing": "failed", "by": "forge" },
+            ]),
+            "{printed}"
+        );
+    }
+    assert!(promotions(&host.fakes, &stable).is_empty(), "stable moved");
 }
 
 #[test]
@@ -2790,6 +2839,90 @@ fn status_says_the_landing_was_read_as_last_fetched_and_shows_every_channel() {
     );
 }
 
+/// `stable` requires two checks of the version `beta` holds: its line is
+/// followed by the version and each check's standing, the missing one's
+/// with the command that asks for it, `beta`'s by none,
+/// and the JSON carries the same; read as last fetched, they are printed
+/// with when and the landing's words; and the exit is 0 each time.
+#[test]
+fn status_prints_each_required_check_and_carries_it_in_its_json() {
+    let host = Host::new();
+    following(&host, "beta", vec![host_signer()]);
+    in_mains_job(&host);
+    published_head(&host);
+    let (code, printed) = host.run(&["follow", "0.1.0"]);
+    assert_eq!(code, 0, "{printed}");
+    host.fakes.policy.require(
+        Audience::Channel(ChannelId::new(None, ChannelName::new("stable"))),
+        Required::Channel {
+            claims: ["cli:test-tools", "cli:test-e2e"]
+                .map(check_required)
+                .to_vec(),
+            bound_to: Some(ChannelName::new("beta")),
+            approvers: Approvers::NoneNamed(vec![chuck()]),
+            promoted_by: vec![host_signer()],
+        },
+    );
+    let pass = check_recorded(&host, "cli:test-tools", Outcome::Pass);
+
+    let (code, printed) = host.run(&["status"]);
+    assert_eq!(code, 0, "{printed}");
+    let lines: Vec<&str> = printed.lines().collect();
+    let stable = lines
+        .iter()
+        .position(|l| l.starts_with("  stable  empty"))
+        .unwrap_or_else(|| panic!("no line of stable: {printed}"));
+    assert_eq!(
+        lines[stable + 1..stable + 4],
+        [
+            format!("            checks required of 0.1.0 at {}:", host.head).as_str(),
+            "              check cli:test-tools passed by forge",
+            "              check cli:test-e2e missing (counted from forge): timber qualify 0.1.0 --for stable",
+        ],
+        "{printed}"
+    );
+    assert_eq!(
+        printed.matches("checks required of").count(),
+        1,
+        "{printed}"
+    );
+
+    let (code, json) = host.run(&["status", "--json"]);
+    assert_eq!(code, 0, "{json}");
+    let json: Value = serde_json::from_str(&json).unwrap();
+    let channels = &json["value"]["channels"]["value"]["channels"];
+    assert_eq!(channels[0]["channel"]["name"], "beta", "{json}");
+    assert!(channels[0].get("checks").is_none(), "{json}");
+    assert_eq!(
+        channels[1]["checks"],
+        json!({ "answer": "ok", "value": {
+            "version": "0.1.0",
+            "revision": host.head,
+            "landing": "source",
+            "checks": [
+                { "check": "cli:test-tools", "signers": ["forge"], "standing": "passed", "by": "forge", "envelope": pass },
+                { "check": "cli:test-e2e", "signers": ["forge"], "standing": "missing" },
+            ],
+            "ask": "timber qualify 0.1.0 --for stable",
+        }}),
+        "{json}"
+    );
+
+    host.fakes.landing.unreachable(UNREACHABLE);
+    let (code, printed) = host.run(&["status"]);
+    assert_eq!(code, 0, "{printed}");
+    let fetched = format!(
+        "checks required of 0.1.0 at {}, as last fetched {}:\n{UNREACHABLE}",
+        host.head,
+        crate::render::utc(timber_fakes::NOW)
+    );
+    assert!(printed.contains(&fetched), "{printed}");
+    assert!(
+        printed.contains("check cli:test-tools passed by forge"),
+        "{printed}"
+    );
+}
+
 #[test]
 fn status_prints_an_empty_channel_read_from_the_copy_as_last_read_with_its_words() {
     let host = Host::new();
@@ -3154,6 +3287,7 @@ fn promotable(host: &Host, fakes: &Fakes, second: &Revision) {
                 store: store(),
                 tree: history.workdir().unwrap().display().to_string(),
                 at: crate::commands::now(),
+                drive: None,
                 fresh_mark: timber_seams::Mark::of([7; 16]),
                 visibility: Ok(timber_core::Visibility::Private),
             },
@@ -3287,6 +3421,319 @@ fn promote_asks_in_json_the_cores_answer_value_for_value_with_its_statement() {
     let core = promote(&other.seams(), &host.history(), &stable_to("0.2.0", at));
     assert_eq!(printed, answer_json(&core));
     assert_eq!(printed["value"]["to"]["version"], "0.2.0");
+}
+
+// Requirement: Promote names each check that a version lacks; the refusal
+// gives the command that asks for the missing checks
+
+/// `check` required of a version itself, from `forge`.
+fn check_required(check: &str) -> RequiredClaim {
+    RequiredClaim {
+        kind: ClaimKind::Check,
+        check: Some(Check::new(check)),
+        installation: None,
+        suite: None,
+        soak_time: None,
+        signers: vec![NamedSigner {
+            id: SignerId::new("forge"),
+            verified_by: "forge's key".into(),
+            kinds: vec![ClaimKind::Verdict],
+            checks: vec![Check::new(check)],
+            root: None,
+            installations: None,
+        }],
+        asked_of: AskedOf::Version,
+    }
+}
+
+/// `check`'s result at the host's head itself, recorded there by `forge`;
+/// its envelope's digest.
+fn check_recorded(host: &Host, check: &str, outcome: Outcome) -> Digest {
+    check_recorded_by(host, "forge", check, outcome)
+}
+
+/// [`check_recorded`], recorded by `signer`.
+fn check_recorded_by(host: &Host, signer: &str, check: &str, outcome: Outcome) -> Digest {
+    let build = BuildId::new(format!("{check} on x86_64-linux"));
+    let run = ran(host.head.as_str(), build.as_str(), &[(check, outcome)]);
+    let envelope = signed_by(signer, run);
+    let digest = envelope.digest();
+    host.fakes.landing.check(
+        &host.head,
+        Verdict {
+            check: Check::new(check),
+            build,
+            outcome,
+            signer: SignerId::new(signer),
+            envelope,
+            found: format!("the fake landing's record of {check}"),
+            files: Vec::new(),
+            replays: Vec::new(),
+        },
+    );
+    digest
+}
+
+/// The host's head published as 0.1.0 of `component`, or of the one
+/// component of a repository that declares none, and its manual `stable`
+/// requiring each of `checks` from `forge`.
+fn stable_requiring(component: Option<&str>, checks: &[&str]) -> Host {
+    let host = Host::new();
+    if let Some(name) = component {
+        let mut declared = policy_declared();
+        declared.components[0].name = ComponentName::new(name);
+        let packed = std::mem::take(&mut declared.projections).into_values();
+        declared.projections = packed.map(|p| (ComponentName::new(name), p)).collect();
+        host.fakes.policy.declares(declared);
+    }
+    in_mains_job(&host);
+    published_head(&host);
+    let Required::Channel {
+        promoted_by,
+        approvers,
+        ..
+    } = by_the_host(None)
+    else {
+        unreachable!("a channel's policy")
+    };
+    host.fakes.policy.require(
+        Audience::Channel(ChannelId::new(
+            component.map(ComponentName::new),
+            ChannelName::new("stable"),
+        )),
+        Required::Channel {
+            claims: checks.iter().map(|check| check_required(check)).collect(),
+            bound_to: None,
+            promoted_by,
+            approvers,
+        },
+    );
+    host
+}
+
+/// A move of `stable` to a version that lacks one check and failed another
+/// is refused in text and in JSON naming each, and the command that asks
+/// for the missing one, naming no component where the repository declares
+/// none; one whose checks not met all failed names no command; and
+/// each exits 1.
+#[test]
+fn promote_names_each_check_missing_and_the_command() {
+    let checks = ["cli:test-tools", "cli:test-e2e", "cli:test-perf"];
+    for (component, command) in [
+        (
+            Some("cli"),
+            "`timber qualify 0.1.0 --for stable --component cli`",
+        ),
+        (None, "`timber qualify 0.1.0 --for stable`"),
+    ] {
+        let host = stable_requiring(component, &checks);
+        check_recorded(&host, "cli:test-tools", Outcome::Pass);
+        check_recorded(&host, "cli:test-perf", Outcome::Fail);
+        let (code, printed) = host.run(&["promote", "0.1.0", "--to", "stable"]);
+        assert_eq!(code, 1, "{printed}");
+        for named in [
+            "check cli:test-e2e missing (counted from forge)",
+            "check cli:test-perf failed by forge",
+            command,
+        ] {
+            assert!(printed.contains(named), "{named} is not in {printed}");
+        }
+        assert!(!printed.contains("cli:test-tools"), "{printed}");
+
+        let (code, printed) = host.run(&["promote", "0.1.0", "--to", "stable", "--json"]);
+        assert_eq!(code, 1, "{printed}");
+        let printed: Value = serde_json::from_str(&printed).unwrap();
+        assert_eq!(
+            printed["refused"]["why"]["checks_wanting"]["checks"],
+            json!([
+                { "check": "cli:test-e2e", "signers": ["forge"], "standing": "missing" },
+                { "check": "cli:test-perf", "signers": ["forge"], "standing": "failed", "by": "forge" },
+            ]),
+            "{printed}"
+        );
+        let stable = ChannelId::new(
+            component.map(ComponentName::new),
+            ChannelName::new("stable"),
+        );
+        assert!(
+            promotions(&host.fakes, &stable).is_empty(),
+            "stable moved: {printed}"
+        );
+    }
+
+    let host = stable_requiring(None, &["cli:test-perf"]);
+    check_recorded(&host, "cli:test-perf", Outcome::Fail);
+    let (code, printed) = host.run(&["promote", "0.1.0", "--to", "stable"]);
+    assert_eq!(code, 1, "{printed}");
+    assert!(
+        printed.contains("check cli:test-perf failed by forge"),
+        "{printed}"
+    );
+    assert!(!printed.contains("timber qualify"), "{printed}");
+    assert!(
+        printed.contains("a later version starts with no check passed"),
+        "{printed}"
+    );
+}
+
+// Requirement: The answer gives each check and what the landing said; a CI
+// job asks for no check; a landing that cannot run a check refuses
+
+const LOAD: &str = "shop:load-test";
+const ACCESSIBILITY: &str = "shop:accessibility";
+
+/// 0.1.0 of `shop` published, and its `live` requiring each of `checks`
+/// from `ci`.
+fn live_requiring(checks: &[&str]) -> Host {
+    let host = stable_requiring(Some("shop"), &[]);
+    let from_ci = |check: &&str| {
+        let mut required = check_required(check);
+        required.signers[0].id = SignerId::new("ci");
+        required.signers[0].verified_by = "ci's key".into();
+        required
+    };
+    host.fakes.policy.require(
+        Audience::Channel(ChannelId::new(
+            Some(ComponentName::new("shop")),
+            ChannelName::new("live"),
+        )),
+        Required::Channel {
+            claims: checks.iter().map(from_ci).collect(),
+            bound_to: None,
+            promoted_by: vec![],
+            approvers: Approvers::NoneNamed(vec![chuck()]),
+        },
+    );
+    host
+}
+
+/// `check` answered with `state` where the landing is asked for it.
+fn landing_says(host: &Host, check: &str, state: timber_seams::AskState) {
+    host.fakes.landing.asked(&Check::new(check), state);
+}
+
+#[test]
+fn timber_qualify_prints_each_check_and_what_the_landing_said() {
+    use timber_seams::AskState::{Running, Waiting};
+    let host = live_requiring(&["shop:unit", LOAD, ACCESSIBILITY]);
+    let pass = check_recorded_by(&host, "ci", "shop:unit", Outcome::Pass);
+    landing_says(&host, LOAD, Running);
+    let why = Some("no machine may run it now".to_string());
+    landing_says(&host, ACCESSIBILITY, Waiting { why });
+    let (code, printed) = host.run(&["qualify", "0.1.0", "--for", "live"]);
+    assert_eq!(code, 0, "{printed}");
+    let expected = [
+        format!("shop 0.1.0 at {} needs 3 checks for live", host.head),
+        "  shop:unit           passed by ci".into(),
+        "  shop:load-test      missing; asked of fake, running".into(),
+        "  shop:accessibility  missing; asked of fake, waiting: no machine may run it now".into(),
+        "drive local".into(),
+    ];
+    assert_eq!(printed.lines().collect::<Vec<_>>(), expected);
+
+    let (code, printed) = host.run(&["qualify", "0.1.0", "--for", "live", "--json"]);
+    assert_eq!(code, 0, "{printed}");
+    let printed: Value = serde_json::from_str(&printed).unwrap();
+    let by = json!({ "seam": "landing", "profile": "fake" });
+    assert_eq!(
+        printed,
+        json!({ "answer": "ok", "drive": "local", "value": {
+            "component": "shop",
+            "channel": "live",
+            "version": "0.1.0",
+            "revision": host.head,
+            "checks": [
+                { "check": "shop:unit", "signers": ["ci"], "standing": "passed", "by": "ci", "envelope": pass },
+                { "check": LOAD, "signers": ["ci"], "standing": "missing",
+                  "asked": { "by": by, "state": "running" } },
+                { "check": ACCESSIBILITY, "signers": ["ci"], "standing": "missing",
+                  "asked": { "by": by, "state": "waiting", "why": "no machine may run it now" } },
+            ],
+        }})
+    );
+}
+
+/// A failed check says that the version cannot meet it: with a version
+/// named the missing one is asked for beside it, and with `--due` nothing
+/// is; each exits 0.
+#[test]
+fn timber_qualify_prints_a_failure_as_one_the_version_cannot_meet() {
+    let host = live_requiring(&[LOAD, ACCESSIBILITY]);
+    check_recorded_by(&host, "ci", LOAD, Outcome::Fail);
+    let failed = "  shop:load-test      failed by ci; 0.1.0 cannot meet it";
+    for (which, missing) in [
+        (
+            "0.1.0",
+            "  shop:accessibility  missing; asked of fake, waiting",
+        ),
+        ("--due", "  shop:accessibility  missing"),
+    ] {
+        let (code, printed) = host.run(&["qualify", which, "--for", "live"]);
+        assert_eq!(code, 0, "{printed}");
+        let lines: Vec<&str> = printed.lines().collect();
+        assert_eq!(lines[1..3], [failed, missing], "{which}");
+    }
+}
+
+#[test]
+fn timber_qualify_prints_that_a_channel_requires_no_check() {
+    let host = live_requiring(&[]);
+    let (code, printed) = host.run(&["qualify", "0.1.0", "--for", "live"]);
+    assert_eq!(code, 0, "{printed}");
+    let says = format!(
+        "shop 0.1.0 at {}: live requires no check of a version",
+        host.head
+    );
+    assert_eq!(printed.lines().next(), Some(says.as_str()));
+}
+
+#[test]
+fn timber_qualify_prints_a_refusal_naming_each_check_and_exits_1() {
+    use timber_seams::NoAsk;
+    let host = live_requiring(&[LOAD, ACCESSIBILITY]);
+    let because = [
+        (NoAsk::CiJob, None),
+        (NoAsk::NoAct, None),
+        (NoAsk::Refused, Some("no task of it is shop:load-test")),
+    ];
+    for (because, said) in because {
+        host.fakes.landing.refuse_asks(because, said);
+        let (code, printed) = host.run(&["qualify", "0.1.0", "--for", "live"]);
+        assert_eq!(code, 1, "{printed}");
+        let revision = host.head.as_str();
+        for named in [LOAD, ACCESSIBILITY, revision, said.unwrap_or("fake")] {
+            assert!(printed.contains(named), "{named} is not in {printed}");
+        }
+        assert!(printed.contains(&because.to_string()), "{printed}");
+
+        let (code, printed) = host.run(&["qualify", "0.1.0", "--for", "live", "--json"]);
+        assert_eq!(code, 1, "{printed}");
+        let printed: Value = serde_json::from_str(&printed).unwrap();
+        let not_asked = &printed["refused"]["why"]["not_asked"];
+        assert_eq!(not_asked["because"], json!(because), "{printed}");
+        assert_eq!(not_asked["checks"], json!([LOAD, ACCESSIBILITY]));
+    }
+}
+
+/// Exactly one of a version and `--due`, and the channel, are the command
+/// line, and each wrong one exits 2 as clap ends it, naming what is wrong.
+#[test]
+fn timber_qualify_prints_what_is_wrong_with_its_command_line() {
+    for (args, named) in [
+        (vec!["--for", "live"], "--due"),
+        (
+            vec!["0.1.0", "--due", "--for", "live"],
+            "cannot be used with",
+        ),
+        (vec!["0.1.0"], "--for"),
+        (vec!["--due"], "--for"),
+    ] {
+        let refused = Cli::try_parse_from(["timber", "qualify"].into_iter().chain(args.clone()))
+            .expect_err("a wrong command line parsed");
+        assert_eq!(refused.exit_code(), 2, "{args:?}");
+        let words = refused.to_string();
+        assert!(words.contains(named), "{args:?}: {words}");
+    }
 }
 
 #[test]
@@ -4634,16 +5081,12 @@ fn workflow(host: &Host) -> PathBuf {
     host.repo.join(".github/workflows/timber.yml")
 }
 
-/// The workflow the core makes over `host`'s fakes for pushes of main.
-fn core_workflow(host: &Host) -> String {
-    timber_core::actions(
-        &host.fakes.seams(),
-        &timber_core::ActionsAsk {
-            branch: Branch::new("main"),
-        },
-    )
-    .unwrap()
-    .text
+/// The workflow that GitHub's profile makes over `host`'s fakes for pushes
+/// of main.
+fn made_workflow(host: &Host) -> String {
+    crate::profiles::workflow::github::workflow(&host.fakes.seams(), &Branch::new("main"))
+        .unwrap()
+        .text
 }
 
 /// One step of the repository's own, its action at a full commit.
@@ -4717,7 +5160,7 @@ fn init_actions_no_workflow_yet() {
     let (code, printed) = host.run(&["init", "actions"]);
     assert_eq!(code, 0, "{printed}");
     let written = fs::read_to_string(workflow(&host)).unwrap();
-    assert_eq!(written, core_workflow(&host));
+    assert_eq!(written, made_workflow(&host));
     for line in [
         "      name: ${{ inputs.environment && format('{0}-{1}', inputs.component || 'repository', inputs.environment) || '' }}", // boom: allow environment
         "      SECRETSPEC_PROVIDER: ${{ vars.SECRETSPEC_PROVIDER }}",
@@ -4742,7 +5185,7 @@ fn init_actions_a_head_not_landed() {
     assert_eq!(code, 0, "{printed}");
     assert_eq!(
         fs::read_to_string(workflow(&host)).unwrap(),
-        core_workflow(&host)
+        made_workflow(&host)
     );
     assert_eq!(
         host.fakes.landing.calls().len(),
@@ -4900,7 +5343,7 @@ fn init_actions_a_rewrite_after_the_policy_changes() {
             .any(|l| l == "    branches: [main, 'bolt/**']"),
         "{rewritten}"
     );
-    assert_eq!(rewritten, core_workflow(&host));
+    assert_eq!(rewritten, made_workflow(&host));
 }
 
 #[test]
@@ -4944,13 +5387,13 @@ fn init_actions_a_file_with_a_step_of_its_own() {
 fn init_actions_a_target_that_cannot_read_its_settings() {
     let mut host = Host::new();
     let target = host.fakes.target(&TargetProfile::new("github_release"));
-    target.reads(["credential", "assets"]);
+    target.reads(["credential", "files"]);
     in_checkout(
         &host,
         in_ci(
             "github",
             "github_release",
-            json!({ "credential": "GH_RELEASE", "assets": [], "token": "ghp_abc" }),
+            json!({ "credential": "GH_RELEASE", "files": [], "token": "ghp_abc" }),
         ),
     );
     let (code, printed) = host.run(&["init", "actions"]);
@@ -5153,4 +5596,100 @@ pub(super) fn over_an_unreadable_policy(args: &[&str]) -> (i32, String) {
         Times::UntilHealed,
     );
     host.run(args)
+}
+
+// Requirement: A release's table is an installation of its component
+
+/// The policy file of `cli`, whose release `github` makes from `beta`.
+const RELEASED: &str = "\
+[[component]]
+name = \"cli\"
+outputs = [\"site\"]
+paths = [\"site/**\"]
+prefix = \"cli-v\"
+projections = { site = \"file\" }
+
+[signers.host]
+workflow = \"https://github.com/acme/cli/.github/workflows/timber.yml\"
+kinds = [\"provenance\", \"promotion\", \"report\"]
+
+[acceptance]
+require = []
+
+[integrations.github.releases.cli]
+channel = \"beta\"
+files = [\"site\"]
+";
+
+/// `args` over `host`'s fakes, the policy read from the file at the landed
+/// head: the answer's document, its exit 0.
+fn over_the_file(host: &Host, args: &[&str]) -> Value {
+    let mut binding = host.binding();
+    binding.seams.policy = Box::new(crate::profiles::policy::file::PolicyFile::new(&host.repo));
+    let (code, printed) = run_over(host, binding, args);
+    assert_eq!(code, 0, "{args:?}: {printed}");
+    serde_json::from_str(&printed).unwrap()
+}
+
+/// `cli` 0.1.0 published, and `beta` moved to it, over the policy file
+/// [`RELEASED`]; and the target that makes GitHub's releases, which finds the
+/// job's token.
+fn released(host: &mut Host) -> FakeTarget {
+    fs::write(host.repo.join(".config/timber.toml"), RELEASED).unwrap();
+    host.head = host.commit_all("feat: the site is released");
+    host.fakes = fakes_at(&host.head);
+    host.fakes.projection(&Ecosystem::new("file"));
+    let target = host.fakes.target(&TargetProfile::new("github_release"));
+    target.names_credential_in("credential");
+    let job = timber_seams::AppliedBy::Ci("github-actions".into());
+    target.fills(job.clone(), "credential", "TIMBER_GITHUB_TOKEN");
+    target.credentials_given_by(job);
+    target.names_outputs("files", false);
+    target.at(CONVERGED);
+    host.fakes.credentials.holds(
+        &timber_seams::CredentialName::of("TIMBER_GITHUB_TOKEN").unwrap(),
+        "the-jobs-token",
+        "hmac-sha256:none",
+    );
+    in_mains_job(host);
+    over_the_file(host, &["publish", "HEAD", "--json"]);
+    over_the_file(host, &["follow", "0.1.0", "--component", "cli", "--json"]);
+    target
+}
+
+/// `timber status` lists a release as it lists an installation, with what
+/// runs it.
+#[test]
+fn integration_release_is_listed_by_status_with_what_runs_it() {
+    let mut host = Host::new();
+    released(&mut host);
+    let status = over_the_file(&host, &["status", "--json"]);
+    let listed = &status["value"]["installations"]["value"]["installations"];
+    assert_eq!(listed.as_array().map(Vec::len), Some(1), "{status}");
+    let github = &listed[0];
+    assert_eq!(github["installation"], "github", "{status}");
+    assert_eq!(github["component"], "cli", "{status}");
+    assert_eq!(
+        github["applied_by"],
+        json!({ "ci": "github-actions" }),
+        "{status}"
+    );
+}
+
+/// `timber apply` applies it and signs its report, and a second one asks the
+/// target again what it runs.
+#[test]
+fn integration_release_is_applied_and_asked_again() {
+    let mut host = Host::new();
+    let target = released(&mut host);
+    let asked = |op| target.calls().iter().filter(|c| c.op == op).count();
+    let apply = ["apply", "github", "--component", "cli", "--json"];
+    let first = over_the_file(&host, &apply);
+    assert_eq!(first["value"]["applied"], true, "{first}");
+    assert_eq!(first["value"]["report"]["answer"], "ok", "{first}");
+    let current = asked(TargetOp::Current);
+    let again = over_the_file(&host, &apply);
+    assert_eq!(again["value"]["applied"], false, "{again}");
+    assert!(asked(TargetOp::Current) > current, "it was not asked again");
+    assert_eq!(asked(TargetOp::Apply), 1);
 }

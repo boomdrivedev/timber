@@ -46,7 +46,8 @@ use std::sync::Arc;
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use timber_core::History;
 use timber_seams::{
-    NamedSigner, Seam, SeamError, SeamResult, Seams, SharedHistory, SignerId, Source, TreeMerge,
+    printable, NamedSigner, Seam, SeamError, SeamResult, Seams, SharedHistory, SignerId, Source,
+    TreeMerge,
 };
 
 pub mod bindings;
@@ -81,6 +82,12 @@ pub enum Command {
     /// the drive store, beside the versions this host published, from its own
     /// record.
     Status(commands::status::StatusArgs),
+    /// Compare a version with the checks that a channel requires, and ask
+    /// the merge queue to run each one that is missing. It asks for no check
+    /// that failed, since a later pass at the same commit does not count, and
+    /// waits for none: run it again to see how they stand. timber never runs
+    /// it by itself, and in a CI job it asks for nothing.
+    Qualify(commands::qualify::QualifyArgs),
     /// Render the cache entries a landed revision's passing verdicts name
     /// into this checkout, where its tools read them, and each layout of
     /// the versions its lockfiles pin that the policy admits.
@@ -153,6 +160,7 @@ impl Command {
             Command::Apply(args) => args.drive.as_deref(),
             Command::Rebuild(args) => args.drive.as_deref(),
             Command::Status(args) => args.drive.as_deref(),
+            Command::Qualify(args) => args.drive.as_deref(),
             Command::Policy(args) => args.drive.as_deref(),
             Command::Init(args) => args.drive(),
             _ => None,
@@ -189,13 +197,15 @@ impl Command {
             Command::Publish(_) => For::Publish,
             Command::Verify(_) => For::Verify,
             Command::Sync(_) => For::Sync,
-            Command::Push(args) if args.left || args.folder().is_some() => For::Left,
+            Command::Push(args) if args.folder().is_some() => For::Folder,
+            Command::Push(args) if args.left => For::Left,
             Command::Push(_) => For::Push,
             Command::Rebuild(_) => For::Rebuild,
             Command::Promote(_) => For::Promote,
             Command::Follow(_) => For::Follow,
             Command::Apply(_) => For::Apply,
             Command::Status(_) => For::Status,
+            Command::Qualify(_) => For::Qualify,
             Command::Policy(_) => For::Policy,
             Command::Prune(_) => For::Prune,
             Command::Init(_) => For::Init,
@@ -265,9 +275,9 @@ pub(crate) fn history_of(binding: &SeamResult<Binding>, at: &Path) -> SeamResult
 /// `build` names, over the host's bindings file
 /// (the-host-binds-its-seams-in-one-file), and ends the process with its
 /// exit code: publish, verify, sync, push, rebuild, promote, apply, status,
-/// policy and prune are bound by it, only publish and push making the
-/// layout it names, `push --left` needing no `[landing]`, status and policy bound on a host with none to what they
-/// ask (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
+/// qualify, policy and prune are bound by it, only publish and push making
+/// the layout it names, `push --left` needing no `[landing]`, status,
+/// qualify and policy bound on a host with none to what they ask (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
 /// a-host-pushes-only-the-cache-entries-of-its-own-tasks), prune to the
 /// landing, the policy and the store's cache alone
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed), and
@@ -298,6 +308,10 @@ pub fn main(build: Build) -> ! {
     let mut out = std::io::stdout().lock();
     let code = run(&cli, &binding, &at, &mut out);
     let _ = out.flush();
+    if let Ok(binding) = &binding {
+        let passed_over = binding.seams.landing.passed_over();
+        let _ = tell_passed_over(&passed_over, &mut std::io::stderr().lock());
+    }
     std::process::exit(code);
 }
 
@@ -309,6 +323,7 @@ pub fn run(cli: &Cli, binding: &SeamResult<Binding>, at: &Path, out: &mut dyn Wr
         Command::Publish(args) => commands::publish::run(args, binding, at, out),
         Command::Verify(args) => commands::verify::run(args, binding, at, out),
         Command::Status(args) => commands::status::run(args, binding, at, out),
+        Command::Qualify(args) => commands::qualify::run(args, binding, at, out),
         Command::Sync(args) => commands::sync::run(args, binding, at, out),
         Command::Push(args) => commands::push::run(args, binding, at, out),
         Command::Rebuild(args) => commands::rebuild::run(args, binding, at, out),
@@ -323,6 +338,21 @@ pub fn run(cli: &Cli, binding: &SeamResult<Binding>, at: &Path, out: &mut dyn Wr
     }
 }
 
+/// Each signed record that the landing could not read, a line for each, beside
+/// the answer and never in it, so an answer in JSON stays one document. The
+/// record's name and what it holds are from outside, so the line is
+/// [`printable`].
+fn tell_passed_over(records: &[SeamError], err: &mut dyn Write) -> std::io::Result<()> {
+    for record in records {
+        writeln!(
+            err,
+            "a signed record could not be read, and counts for nothing: {}",
+            printable(&record.to_string())
+        )?;
+    }
+    Ok(())
+}
+
 /// What publish and promote answer where the host binds no signer,
 /// before anything is read: each signs what it makes, and no identity is
 /// at hand.
@@ -331,4 +361,34 @@ pub(crate) fn unsigned() -> SeamError {
         &Source::new(Seam::Host, "bindings"),
         "binding of the signer, [signing] in the bindings file",
     )
+}
+
+#[cfg(test)]
+mod passed_over {
+    use super::*;
+
+    #[test]
+    fn each_record_passed_over_is_told_on_its_own_line() {
+        let source = Source::new(Seam::Landing, "sluice");
+        let record = |path: &str| SeamError::unreadable(&source, path, Some("no envelope".into()));
+        let mut err = Vec::new();
+        tell_passed_over(&[record("box:a.json"), record("box:b.json")], &mut err).unwrap();
+        let said = String::from_utf8(err).unwrap();
+        let lines: Vec<&str> = said.lines().collect();
+        assert_eq!(lines.len(), 2, "{said}");
+        assert!(lines[0].contains("box:a.json") && lines[0].contains("no envelope"));
+        assert!(lines[1].contains("box:b.json"), "{said}");
+    }
+
+    /// A record's name and words from outside end no line and begin none.
+    #[test]
+    fn a_record_whose_name_breaks_a_line_is_told_on_one() {
+        let source = Source::new(Seam::Landing, "sluice");
+        let record = SeamError::unreadable(&source, "a\n::error::b", Some("c\r::d\n".into()));
+        let mut err = Vec::new();
+        tell_passed_over(&[record], &mut err).unwrap();
+        let said = String::from_utf8(err).unwrap();
+        assert_eq!(said.matches(['\n', '\r']).count(), 1, "{said:?}");
+        assert!(!said.contains("::"), "{said:?}");
+    }
 }

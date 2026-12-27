@@ -45,6 +45,21 @@ words verbatim beside timber's (58, 59, core.19).
 - **WHEN** a publish is asked of a revision not landed, a verify of a version never published, and a verify while the fake store's claims-of is unreadable with the words `connection refused`
 - **THEN** they exit 1, 4 and 3 in turn, and the third prints `connection refused` verbatim
 
+### Requirement: A name from outside is printed on one line
+
+A command SHALL print each name that it reads from a ref, a tag or a record,
+such as a record's path, a check or a build, with each control character
+escaped, a line's end among them, and with no `::` and no `##`, so no part of
+a name begins a line or is a command of a CI job that reads the output. So
+SHALL each line that names a record that could not be read be printed, the
+parser's words among it. A document that `--json` prints SHALL hold each name
+as JSON writes it.
+
+#### Scenario: A record's path that holds a line's end
+
+- **WHEN** a file that is no record is at a path that holds a line's end and then `::warning::`
+- **THEN** the command names it on one line, with the line's end as `\n` and no `::`
+
 ### Requirement: Publish and verify take what the statement gives them
 
 `timber publish <revision>` SHALL take the revision, `--branch` (by
@@ -740,10 +755,9 @@ the policy's answer (57, 58,
 `timber apply`'s answer SHALL carry, beside what the core's apply
 answers, the report claim's digest or the answer given in its place, in
 the core's one form in the JSON answer (57). It SHALL carry no `after`
-member and no `after:` line: apply moves no channel and tells nothing
-after its report, and a channel an `after` makes moves only at
-`timber follow`
-(`an-after-channel-moves-only-to-what-every-environment-last-reported`).
+member and no `after:` line: apply moves no channel, and a channel an
+`after` makes moves only at `timber follow`
+(`an-after-channel-moves-only-to-what-every-environment-last-reported`). <!-- boom: allow environment -->
 
 #### Scenario: srv applied with a channel after it
 
@@ -1037,12 +1051,14 @@ timber's file in its place and exit 0.
 - **WHEN** the file is as timber writes it but for one step of the repository's own before timber's action
 - **THEN** `timber init actions` leaves it naming that step's first line and exits 1, and `timber init actions --force` writes timber's file, whose job holds no step but timber's action
 
-### Requirement: Init actions is bound to the landing, the policy and the targets alone
+### Requirement: Init actions is bound to the landing, the policy, the targets and the tools alone
 
 `timber init actions` SHALL be bound to the landing and the policy as
-`timber policy` is, and to every target profile built as apply binds
-them, with no store opened, no signer bound to sign and no credential
-read; and SHALL write nothing but the workflow (`timber-keeps-no-credential`).
+`timber policy` is, to every target profile built as apply binds them, and
+to the binding's tools, which it asks what credential the run of a deploy
+gives each tool told of it, with no store opened, no signer bound to sign
+and no credential read; and SHALL write nothing but the workflow
+(`timber-keeps-no-credential`).
 
 #### Scenario: Nothing but the file
 
@@ -1126,10 +1142,11 @@ command of its own
 - **WHEN** `timber init --drive d1 actions` runs
 - **THEN** it exits 2, and nothing is written
 
-### Requirement: Init is bound to the landing, the policy and the targets
+### Requirement: Init is bound to the landing, the policy, the targets and the tools
 
-`timber init` SHALL be bound as `timber init actions` is, with no store of
-artifacts opened, no signer bound to sign and no drive's store opened.
+`timber init` SHALL be bound as `timber init actions` is, the binding's tools
+asked the same, with no store of artifacts opened, no signer bound to sign
+and no drive's store opened.
 
 #### Scenario: Nothing of a publish's
 
@@ -1324,3 +1341,42 @@ the JSON: the hash that a landing commit names it by.
 
 - **WHEN** the folder holds archives and no `signed-result.json`
 - **THEN** each is written, the JSON has no `result`, and the exit is 0
+
+### Requirement: Apply names on standard error what a tool never took
+
+`timber apply` SHALL print one line on standard error for each state that a
+tool never took, naming the integration, the installation, the version, the
+state and the tool's last words, and one line for each tool that it did not
+tell, naming why. Standard output, `--json`'s one document among it, and the
+exit SHALL be as they are with no integration (`deploy-telling`).
+
+#### Scenario: A tool that is down
+
+- **WHEN** `timber apply production --component site --json` deploys `1.2.0`, and `tracker` answers each try with `503`
+- **THEN** standard error names `tracker`, `site/production`, `1.2.0`, `succeeded` and `503`, standard output is one JSON document that names no `tracker`, and the exit is 0
+
+#### Scenario: A deploy that fails, with a tool that is down
+
+- **WHEN** the target fails, and `tracker` takes nothing
+- **THEN** standard error names what `tracker` never took, and the exit is the target's answer's
+
+#### Scenario: An installation that GitHub does not show
+
+- **WHEN** `[integrations.github]` names `deployments = true`, and `timber apply` deploys to an installation with no address
+- **THEN** standard error says once that GitHub shows no deploy of it since it names no `address`
+
+### Requirement: Apply prints the note of its target
+
+`timber apply` SHALL print the note of the target's report under the line of
+what runs, and SHALL hold it in the JSON answer's report of what runs. The
+exit SHALL be as it is with no note.
+
+#### Scenario: A version that was not sent
+
+- **WHEN** `timber apply jira --component cli` applies `1.2.1`, whose commits name no issue of `SHOP`
+- **THEN** it prints that `cli-v1.2.1` was not sent to Jira since its commits name no issue of `SHOP`, and exits 0
+
+#### Scenario: The same as JSON, on a second run
+
+- **WHEN** the same command runs again with `--json`
+- **THEN** the one document holds that note, and names nothing as applied

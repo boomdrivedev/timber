@@ -3,8 +3,9 @@
 //! (logic-is-tested-as-units-and-few-tests-run-the-binary), so in them
 //! the client's every connection is made here. A host a test serves is
 //! `127.0.0.1` at a port no socket holds, and is handed each request
-//! whole as it came off the wire, its answer read back as a server's
-//! off the wire; a connection it closes without an answer reads as one
+//! whole as it came off the wire, or a name of the test's own at such a
+//! port, over `http` or over `https` with no TLS made, its answer read
+//! back as a server's off the wire; a connection it closes without an answer reads as one
 //! the far side closed. A host no test serves refuses the connection,
 //! in the operating system's words, as a port nothing listens on does,
 //! and no name is ever looked up.
@@ -68,12 +69,23 @@ type Answer = Arc<dyn Fn(&Request) -> Option<Vec<u8>> + Send + Sync>;
 /// A served host: its answer, and how many connections it was asked.
 #[derive(Clone)]
 struct Host {
+    /// Its scheme and its name, `<scheme>://<name>`.
+    origin: &'static str,
     answer: Answer,
     connections: Arc<AtomicUsize>,
+    /// For a host that answers nothing, how long each read of it was to
+    /// wait, which ends at once as if that time were over.
+    hangs: Option<Waits>,
 }
+
+/// How long each read of a host that hangs was to wait.
+type Waits = Arc<Mutex<Vec<std::time::Duration>>>;
 
 /// Every host served in this process, by its port.
 static HOSTS: Mutex<BTreeMap<u16, Host>> = Mutex::new(BTreeMap::new());
+
+/// Where a host is served that is given no name.
+const LOOPBACK: &str = "http://127.0.0.1";
 
 /// The port the next host is given: none of them is a socket's, and no
 /// two hosts share one.
@@ -89,14 +101,40 @@ fn port() -> u16 {
 /// A host served at `127.0.0.1` until the process ends, answering each
 /// request with what `answer` makes of it; answers its port.
 pub(crate) fn serve(answer: impl Fn(&Request) -> Option<Vec<u8>> + Send + Sync + 'static) -> u16 {
+    serve_at(LOOPBACK, answer)
+}
+
+/// A host served as [`serve`] serves one, at `origin`, `<scheme>://<name>`;
+/// answers its port.
+pub(crate) fn serve_at(
+    origin: &'static str,
+    answer: impl Fn(&Request) -> Option<Vec<u8>> + Send + Sync + 'static,
+) -> u16 {
+    serve_as(Host {
+        origin,
+        answer: Arc::new(answer),
+        connections: Arc::new(AtomicUsize::new(0)),
+        hangs: None,
+    })
+}
+
+/// A host served as [`serve`] serves one, which takes each request and never
+/// answers it; answers its port and how long each read was to wait.
+pub(crate) fn hanging() -> (u16, Waits) {
+    let waits = Waits::default();
+    let port = serve_as(Host {
+        origin: LOOPBACK,
+        answer: Arc::new(|_| None),
+        connections: Arc::new(AtomicUsize::new(0)),
+        hangs: Some(waits.clone()),
+    });
+    (port, waits)
+}
+
+fn serve_as(host: Host) -> u16 {
     let port = port();
-    HOSTS.lock().unwrap_or_else(|e| e.into_inner()).insert(
-        port,
-        Host {
-            answer: Arc::new(answer),
-            connections: Arc::new(AtomicUsize::new(0)),
-        },
-    );
+    let mut hosts = HOSTS.lock().unwrap_or_else(|e| e.into_inner());
+    hosts.insert(port, host);
     port
 }
 
@@ -109,11 +147,12 @@ pub(crate) fn unanswered() -> u16 {
 /// The host `uri` names, where it is one served here.
 fn served(uri: &Uri) -> Option<Host> {
     let authority = uri.authority()?;
-    if authority.host() != "127.0.0.1" {
-        return None;
-    }
+    let origin = format!("{}://{}", uri.scheme_str()?, authority.host());
     let hosts = HOSTS.lock().unwrap_or_else(|e| e.into_inner());
-    hosts.get(&authority.port_u16()?).cloned()
+    let host = hosts.get(&authority.port_u16()?)?;
+    host.origin
+        .eq_ignore_ascii_case(&origin)
+        .then(|| host.clone())
 }
 
 /// The connector of a unit test's client: a connection to a host served
@@ -230,7 +269,15 @@ impl Transport for Wire {
         Ok(())
     }
 
-    fn await_input(&mut self, _: NextTimeout) -> Result<bool, ureq::Error> {
+    fn await_input(&mut self, timeout: NextTimeout) -> Result<bool, ureq::Error> {
+        if let Some(waits) = &self.host.hangs {
+            assert!(
+                !timeout.after.is_not_happening(),
+                "a read with no limit waits on a host that hangs"
+            );
+            waits.lock().unwrap().push(*timeout.after);
+            return Err(ureq::Error::Timeout(timeout.reason));
+        }
         if self.answer.is_empty() && !self.closed {
             if let Some((head, body)) = self.request() {
                 let request = Request {
@@ -256,5 +303,9 @@ impl Transport for Wire {
 
     fn is_open(&mut self) -> bool {
         !self.closed
+    }
+
+    fn is_tls(&self) -> bool {
+        self.host.origin.starts_with("https://")
     }
 }

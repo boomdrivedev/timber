@@ -400,6 +400,10 @@ impl Policy for Watched<'_> {
         self.inner.secrets(revision)
     }
 
+    fn tools_told(&self, revision: &Revision) -> SeamResult<Vec<timber_seams::ToolTold>> {
+        self.inner.tools_told(revision)
+    }
+
     fn older(&self) -> Box<dyn Policy + '_> {
         Box::new(Watched {
             inner: self.inner.older(),
@@ -627,6 +631,13 @@ fn a_signer_beyond_its_reach(world: &FakeWorld) {
             .collect()
     };
 
+    // The landing made the results of `test`, and a signer that no claim
+    // names those of the tasks.
+    let landings = |told: &Told| {
+        let test = told.check.as_ref().is_some_and(|c| c.as_str() == "test");
+        test.then(|| SignerId::new(LANDING))
+    };
+
     // The landing named for provenance alone.
     policy.require(
         Audience::Acceptance,
@@ -645,7 +656,7 @@ fn a_signer_beyond_its_reach(world: &FakeWorld) {
         "test's and the task's of each output: {verdicts:?}"
     );
     for told in &verdicts {
-        assert_eq!(told.made_by, Some(SignerId::new(LANDING)), "{told:?}");
+        assert_eq!(told.made_by, landings(told), "{told:?}");
         assert!(
             !told.counts,
             "a verdict counted from a signer named for provenance"
@@ -668,7 +679,7 @@ fn a_signer_beyond_its_reach(world: &FakeWorld) {
             matches!(check, Some("test" | "site:make" | "server:make")),
             "{told:?}"
         );
-        assert_eq!(told.made_by, Some(SignerId::new(LANDING)), "{told:?}");
+        assert_eq!(told.made_by, landings(told), "{told:?}");
         assert!(
             !told.counts,
             "a verdict counted for a check its signer may not claim"

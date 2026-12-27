@@ -100,13 +100,12 @@ by its verdicts and the store (61).
 
 ### Requirement: A landing on one host replays on another
 
-A landing whose checks moon ran on one host, pushed there from the
-checkout that ran them, SHALL replay on a second host that shares the
-store and syncs the landed revision: moon on the second host SHALL
-answer every task the landing ran from the cache (52, C.3). On a sluice
-host that checkout is the candidate's place, and the push runs there
-from sluice's release command once the landing is made
-(`a-host-pushes-only-the-cache-entries-of-its-own-tasks`).
+A landing whose checks moon ran on one host, and whose cache entries were
+pushed there, SHALL replay on a second host that shares the store and syncs
+the landed revision: moon on the second host SHALL answer every task the
+landing ran from the cache (52, C.3). On a sluice host the push is the
+command that `.config/sluice.toml` names in `[cache]`, which ends the run
+(`a-run-ends-with-the-push-of-its-cache-entries`).
 
 #### Scenario: Every task the landing ran replays
 

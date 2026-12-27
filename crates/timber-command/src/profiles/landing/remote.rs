@@ -34,7 +34,9 @@ impl Remote<'_> {
 
     /// The remote's listing of the refs that `patterns` match, each by the
     /// object it names. git matches a pattern against the end of a ref's
-    /// name, so a caller compares each name listed whole.
+    /// name, so a caller compares each name listed whole. A ref that names a tag
+    /// is listed once, by the tag: git gives what the tag is of on a line of its
+    /// own, whose name ends in `^{}` and is no ref's.
     pub fn listed(&self, patterns: &[&str]) -> SeamResult<BTreeMap<String, String>> {
         let mut args = vec!["ls-remote", self.address];
         args.extend(patterns);
@@ -42,6 +44,7 @@ impl Remote<'_> {
         Ok(String::from_utf8_lossy(&ran.stdout)
             .lines()
             .filter_map(|line| line.split_once('\t'))
+            .filter(|(_, name)| !name.ends_with("^{}"))
             .map(|(object, name)| (name.to_string(), object.to_string()))
             .collect())
     }

@@ -180,7 +180,7 @@ pub fn prune(seams: &Seams, history: &History, ask: &PruneAsk) -> SeamResult<Pru
     let unknown_keys = asked.unknown_keys()?;
     let kept_for = u64::from(keeping.days) * DAY;
     let since = ask.now.saturating_sub(kept_for);
-    let named = named_in(landing, seams.store.as_ref(), since)?;
+    let named = named_in(landing, seams.store.as_ref(), &ask.branch, since)?;
     let store = seams.store.as_ref();
     let entries = store
         .cache_entries()?

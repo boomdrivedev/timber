@@ -15,6 +15,7 @@ use timber_core::{
     artifact_name, cache_name, publish, sync_checkout, verify, Ask, CheckoutAsk, CheckoutSynced,
     History, Layouts, Publish, RepositoryName, Verified, VerifyAsk,
 };
+use timber_fakes::form::{ran, signed_by};
 use timber_fakes::{
     BuildOp, Call, DriveStoreOp, FakeDriveStore, FakeProjection, FakeSharedHistory, FakeSigner,
     FakeStore, FakeTreeMerge, Fakes, StoreOp, TargetOp,
@@ -37,6 +38,23 @@ pub const HOST: &str = "host";
 
 /// The identity the landing signs its verdicts as.
 pub const LANDING: &str = "landing";
+
+/// The signer of the results of the tasks that make outputs, whom each
+/// policy that lists a signer of a result lists too.
+pub const MAKER: &str = "maker";
+
+/// [`MAKER`]'s entry, for a verdict of each task that `declared` names.
+fn maker(declared: &Declarations) -> NamedSigner {
+    let tasks = declared.tasks.values();
+    NamedSigner {
+        id: SignerId::new(MAKER),
+        verified_by: format!("{MAKER}'s key"),
+        kinds: vec![ClaimKind::Verdict],
+        checks: tasks.map(|task| Check::new(task.as_str())).collect(),
+        root: None,
+        installations: None,
+    }
+}
 
 /// The two ecosystems the world binds a projection for.
 pub const FILE: &str = "file";
@@ -339,6 +357,7 @@ impl FakeWorld {
         declared: Declarations,
     ) -> FakeWorld {
         let mut fakes = Fakes::new();
+        fakes.policy.makers(&[maker(&declared)]);
         fakes.policy.declares(declared);
         let host = SignerId::new(HOST);
         fakes.signer.hold(&host);
@@ -542,27 +561,16 @@ impl FakeWorld {
         outcome: Outcome,
         signer: &str,
     ) -> Verdict {
-        let id = SignerId::new(signer);
-        let theirs = FakeSigner::new();
-        theirs.hold(&id);
-        let claim = Claim {
-            subject: Digest::of(build.as_str().as_bytes()),
-            kind: ClaimKind::Verdict,
-            revision: revision.clone(),
-            build: Some(build.clone()),
-            body: json!({ "check": check, "outcome": outcome, "their own": [0, 255] }),
-        };
-        let envelope = theirs
-            .sign(&claim, &id)
-            .expect("their signer holds their identity");
+        let run = ran(revision.as_str(), build.as_str(), &[(check, outcome)]);
         Verdict {
             check: Check::new(check),
             build: build.clone(),
             outcome,
-            signer: id,
-            envelope,
+            signer: SignerId::new(signer),
+            envelope: signed_by(signer, run),
             found: format!("the fake landing's record of {check} on {build}"),
             files: Vec::new(),
+            replays: Vec::new(),
         }
     }
 
@@ -578,6 +586,7 @@ impl FakeWorld {
             store: self.store(),
             tree: self.repo().path.display().to_string(),
             at: timber_fakes::NOW,
+            drive: None,
             fresh_mark: timber_seams::Mark::of([7; 16]),
             visibility: Ok(timber_core::Visibility::Public),
         }
@@ -1495,7 +1504,7 @@ impl FakeWorld {
 
     /// What [`FakeWorld::promote_fake`] appends, naming `asker`'s kind,
     /// or none: a person's move chuck signs, and any other the gate. Its
-    /// claim names the revision the version's index names, as each move's
+    /// claim and the policy that it was made by name the revision the version's index names, as each move's
     /// does, or the head for an index that names none
     /// (every-claim-names-its-revision-and-its-build).
     fn promote_fake_naming(
@@ -1538,7 +1547,7 @@ impl FakeWorld {
             asker,
             cause: None,
             policy: timber_seams::Satisfied {
-                revision: self.head.clone(),
+                revision: revision.clone(),
                 claims: vec![],
             },
             at: PROMOTED + made,

@@ -886,6 +886,9 @@ fn pushed_before_the_landing_published_elsewhere(world: &FakeWorld) {
         .iter()
         .map(|e| vec![(e.build.to_string(), e.digest.to_string())])
         .collect();
+    // Each is rendered before each restore of the outputs: once before the
+    // version's name is claimed and once before the pack.
+    let expected = [expected.clone(), expected].concat();
     for ecosystem in second.fakes.projections.keys() {
         assert_eq!(
             renders(&second, ecosystem.as_str()),

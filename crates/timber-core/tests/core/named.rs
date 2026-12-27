@@ -38,6 +38,7 @@ fn verdict(revision: &Revision, build: &str, outcome: Outcome) -> Verdict {
         envelope: theirs.sign(&claim, &id).unwrap(),
         found: format!("the fake landing's record of test on {build}"),
         files: Vec::new(),
+        replays: vec![],
     }
 }
 
@@ -64,7 +65,9 @@ fn named_takes_each_passing_verdict_of_each_branchs_newest_landing() {
     landing.verdict(&b1, verdict(&b1, "bbbb", Outcome::Pass));
     landing.verdict(&b1, verdict(&b1, "shared", Outcome::Pass));
 
-    let named = named_in(&landing, &FakeStore::new(), 0).unwrap().newest;
+    let named = named_in(&landing, &FakeStore::new(), &Branch::new("main"), 0)
+        .unwrap()
+        .newest;
 
     assert_eq!(
         named.landings,
@@ -119,7 +122,9 @@ fn named_takes_each_file_that_a_passing_verdict_names() {
         },
     );
 
-    let named = named_in(&landing, &FakeStore::new(), 0).unwrap().newest;
+    let named = named_in(&landing, &FakeStore::new(), &Branch::new("main"), 0)
+        .unwrap()
+        .newest;
 
     let at = |digest: &Digest| BuildId::new(format!("aaaa-{}", &digest.hex()[..32]));
     assert_eq!(named.builds(&at(&file)), std::slice::from_ref(&main));
@@ -147,7 +152,9 @@ fn a_named_result_names_itself_and_the_files_of_each_of_its_checks() {
     landing.results(&b1, LandedResults::Named(vec![]));
     landing.verdict(&b1, verdict(&b1, "recorded", Outcome::Pass));
 
-    let named = named_in(&landing, &store, 0).unwrap().newest;
+    let named = named_in(&landing, &store, &Branch::new("main"), 0)
+        .unwrap()
+        .newest;
 
     let result = Digest::of(&run);
     let of_dist = (BuildId::new("dist"), BTreeSet::from(files.clone()));
@@ -197,7 +204,7 @@ fn the_newest_recent_landing_that_names_an_entry_is_answered() {
     let m2 = dated(&landing, "m2", 102, std::slice::from_ref(&shared));
     dated(&landing, "m3", 99, &[]);
 
-    let kept = named_in(&landing, &store, 100).unwrap();
+    let kept = named_in(&landing, &store, &Branch::new("main"), 100).unwrap();
 
     let entries = |build: &str, line: &LandedResult, by: &Revision| {
         let file = Digest::of(build.as_bytes());
@@ -231,7 +238,7 @@ fn a_lost_result_is_answered_once_with_its_newest_landing() {
     let lines = vec![gone.clone(), old.clone()];
     landing.results(&bolt, LandedResults::Named(lines));
 
-    let kept = named_in(&landing, &store, 100).unwrap();
+    let kept = named_in(&landing, &store, &Branch::new("main"), 100).unwrap();
 
     let lost = |line: &LandedResult, landing: &Revision| LostResult {
         check: line.check.clone(),
@@ -257,7 +264,9 @@ fn named_takes_no_failing_verdict_and_no_older_landing() {
     landing.verdict(&newest, verdict(&newest, "failed", Outcome::Fail));
     landing.verdict(&newest, verdict(&newest, "passed", Outcome::Pass));
 
-    let named = named_in(&landing, &FakeStore::new(), 0).unwrap().newest;
+    let named = named_in(&landing, &FakeStore::new(), &Branch::new("main"), 0)
+        .unwrap()
+        .newest;
 
     assert_eq!(
         named.landings,
@@ -285,7 +294,7 @@ fn named_answers_the_first_verdicts_that_cannot_be_read() {
         Times::Once,
     );
 
-    let answer = named_in(&landing, &FakeStore::new(), 0);
+    let answer = named_in(&landing, &FakeStore::new(), &Branch::new("main"), 0);
 
     assert!(
         matches!(&answer, Err(SeamError::Unreadable(u))
@@ -310,7 +319,7 @@ fn named_answers_the_first_verdicts_that_cannot_be_read() {
         Times::Once,
     );
     assert!(matches!(
-        named_in(&unread, &FakeStore::new(), 0),
+        named_in(&unread, &FakeStore::new(), &Branch::new("main"), 0),
         Err(SeamError::Unreadable(_))
     ));
     assert_eq!(
@@ -328,11 +337,11 @@ fn named_answers_nothing_read_as_last_fetched() {
     let landing = FakeLanding::new();
     landing.land(&Branch::new("main"), &Revision::new("m1"));
     landing.land(&Branch::new("bolt/x"), &Revision::new("b1"));
-    named_in(&landing, &FakeStore::new(), 0).unwrap();
+    named_in(&landing, &FakeStore::new(), &Branch::new("main"), 0).unwrap();
     let refused = |what: &str, asked: &[LandingOp]| {
         let since = landing.calls().len();
         assert_eq!(
-            named_in(&landing, &FakeStore::new(), 0),
+            named_in(&landing, &FakeStore::new(), &Branch::new("main"), 0),
             Err(SeamError::unreadable(
                 &Source::new(Seam::Landing, "bound"),
                 format!(

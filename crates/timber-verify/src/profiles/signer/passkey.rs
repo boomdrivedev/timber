@@ -52,7 +52,7 @@ use sigstore_types::{Artifact, Bundle};
 use sigstore_verify::{VerificationPolicy, Verifier};
 use timber_seams::{
     Claim, Envelope, Made, MemberId, NamedSigner, Root, Seam, SeamError, SeamResult, Signature,
-    Signer, SignerId, Source, Why,
+    SignedAs, Signer, SignerId, Source, Why,
 };
 use x509_cert::der::asn1::OctetString;
 use x509_cert::der::{Decode, Encode};
@@ -312,7 +312,12 @@ impl Signer for Passkeys {
     /// envelope gives its signer decides nothing (core.7). Refused naming
     /// the signers checked, with why, and the member the certificate names
     /// where it names one, otherwise (80).
-    fn verify(&self, attestation: &Envelope, signers: &[NamedSigner]) -> SeamResult<Made> {
+    fn verify(
+        &self,
+        attestation: &Envelope,
+        signers: &[NamedSigner],
+        _signed_as: SignedAs,
+    ) -> SeamResult<Made> {
         let source = Passkeys::source();
         let refused = |said: String| {
             SeamError::refused(

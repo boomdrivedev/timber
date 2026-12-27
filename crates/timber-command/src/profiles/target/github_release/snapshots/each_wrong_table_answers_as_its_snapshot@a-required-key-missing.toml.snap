@@ -3,4 +3,4 @@ source: crates/timber/src/profiles/target/github_release/tests.rs
 expression: "timber_fakes::wrong::answers([(\"read\".to_string(), read)])"
 input_file: crates/timber/src/profiles/target/github_release/wrong/a-required-key-missing.toml
 ---
-read: the target (github_release) could not read credential of installation github of flume; it said: the table names no credential, which the github_release adapter requires: the SecretSpec name of a credential in the installation's store; the github_release adapter reads assets, draft and credential
+read: the target (github_release) could not read credential of installation github of flume; it said: the table names no credential, which the github_release adapter requires: the SecretSpec name of a credential in the installation's store; the github_release adapter reads draft, files and credential

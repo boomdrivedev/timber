@@ -11,8 +11,8 @@
 //! for what it reads before it reaches and where it reaches no service.
 
 use timber_seams::{
-    Claim, Envelope, Made, NamedSigner, Seam, SeamError, SeamResult, Signature, Signer, SignerId,
-    Source, Why,
+    Claim, Envelope, Made, NamedSigner, Seam, SeamError, SeamResult, Signature, SignedAs, Signer,
+    SignerId, Source, Why,
 };
 
 mod arn;
@@ -116,7 +116,12 @@ impl Signer for Kms {
     /// What [`listed`] reads, and then the first key listed unreadable,
     /// saying that this profile reaches no key service, where its public
     /// half would be read (a-listed-signer-that-cannot-be-read-is-unreadable).
-    fn verify(&self, attestation: &Envelope, signers: &[NamedSigner]) -> SeamResult<Made> {
+    fn verify(
+        &self,
+        attestation: &Envelope,
+        signers: &[NamedSigner],
+        _signed_as: SignedAs,
+    ) -> SeamResult<Made> {
         let Listed { keys, .. } = listed(attestation, signers)?;
         let (first, key) = &keys[0];
         Err(unreadable(first, key, NO_SERVICE.into()))

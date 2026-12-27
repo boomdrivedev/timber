@@ -8,9 +8,9 @@ pub mod recorded;
 pub mod registry;
 
 use std::ffi::OsStr;
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
 use timber_seams::{
     BuildId, Digest, Ecosystem, EcosystemName, Envelope, Held, Manifest, Name, Pushed, Put,
@@ -23,29 +23,74 @@ use registry::{Hosted, Registry};
 
 /// How each registry a binding builds signs in: through the host's Docker
 /// configuration, as the default signs in, or, at the host of the
-/// registry a job's trade answer marks hosted, as the job, with its
-/// identity token for the cloud's origin
-/// (docker-credential-timber-signs-in-to-the-clouds-registry).
+/// registry the cloud marks hosted, as the job, with its identity token for
+/// the cloud's origin, or as the attached host, with its registry statement
+/// (docker-credential-timber-signs-in-to-the-clouds-registry,
+/// a-host-signs-in-to-the-registry-with-its-key-and-a-job-with-githubs-token).
 #[derive(Clone, Debug, Default)]
 pub struct SignIn {
     hosted: Option<Hosted>,
+    run: Option<PathBuf>,
 }
 
 impl SignIn {
-    /// The sign-in as the job at `hosted`'s host, and through the host's
+    /// The sign-in as the job or the host at `hosted`'s host, and through the host's
     /// Docker configuration at every other.
     pub fn hosted(hosted: Hosted) -> SignIn {
         SignIn {
             hosted: Some(hosted),
+            run: None,
         }
     }
 
-    /// The job's sign-in at `host`, where it is the hosted registry's
+    /// The sign-in of a run's push, at every registry with the login that
+    /// the Docker configuration in `folder` itself holds for its host, and
+    /// with no other (a-run-ends-with-the-push-of-its-cache-entries).
+    pub fn of_a_run(folder: PathBuf) -> SignIn {
+        SignIn {
+            hosted: None,
+            run: Some(folder),
+        }
+    }
+
+    /// The folder of the Docker configuration that a run gives its push.
+    pub fn run(&self) -> Option<&Path> {
+        self.run.as_deref()
+    }
+
+    /// The job's or the host's sign-in at `host`, where it is the hosted registry's
     /// host; none at any other.
     pub fn at(&self, host: &str) -> Option<&Hosted> {
         self.hosted
             .as_ref()
             .filter(|hosted| hosted.host().eq_ignore_ascii_case(host))
+    }
+}
+
+/// When a store's reads end, where they have an end: each request to a
+/// registry, each run of a credential helper and each file of a layout is
+/// ended by it, and none begins after it, so a read that is given up leaves
+/// nothing running.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct End(Option<Instant>);
+
+impl End {
+    /// The end that comes `limit` from now.
+    pub fn after(limit: Duration) -> End {
+        End(Some(Instant::now() + limit))
+    }
+
+    /// The time left until it, none where the reads have no end; an error
+    /// of the kind `TimedOut` once it is over.
+    fn left(self) -> std::io::Result<Option<Duration>> {
+        let left = |until: Instant| until.saturating_duration_since(Instant::now());
+        match self.0.map(left) {
+            Some(Duration::ZERO) => Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "its time was over",
+            )),
+            left => Ok(left),
+        }
     }
 }
 
@@ -86,10 +131,11 @@ pub fn given(file: &Path, xdg_data_home: Option<&OsStr>, home: Option<&Path>) ->
 
 /// The store `[store]` names (the-host-binds-its-seams-in-one-file):
 /// `layout`, the OCI layout at its path, made there when `make` and the
-/// path is missing or an empty directory, as a publish's is the first
-/// time, at the first operation asked of it and never at its binding, so
-/// a publish refused before it asks the store anything leaves nothing
-/// behind (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
+/// path is missing, an empty directory or a layout half made, as a
+/// publish's is the first time, at the first operation asked of it and
+/// never at its binding, so a publish refused before it asks the store
+/// anything leaves nothing behind
+/// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
 /// publish-refuses-a-revision-that-has-not-landed); and opened otherwise,
 /// so a layout that is not there is unreadable in the operating system's
 /// words; `registry`, the registry and the root it names,
@@ -119,8 +165,8 @@ pub fn bind(
 /// unreadable, that answer kept for every write and every name of the
 /// repository's own spaces. A layout holds every name as written,
 /// whatever it is bound for. A registry signs in as `sign_in` says: as
-/// the job at the cloud's own registry's host, and through the host's
-/// Docker configuration at every other.
+/// the job or the attached host at the cloud's own registry's host, and
+/// through the host's Docker configuration at every other.
 pub fn bind_for(
     table: &Table,
     make: bool,
@@ -132,7 +178,7 @@ pub fn bind_for(
     match table.key() {
         "layout" => {
             let path = table.path()?;
-            if make && missing_or_empty(&path) {
+            if make && Layout::is_unmade(&path) {
                 return Ok(Box::new(Unmade {
                     path,
                     layout: OnceLock::new(),
@@ -145,6 +191,29 @@ pub fn bind_for(
                 .for_repository(repository)
                 .signing_in(sign_in);
             Ok(Box::new(registry.bound_for_any(build, push)?))
+        }
+        _ => Err(table.unknown(&KEYS)),
+    }
+}
+
+/// The store `[store]` names as [`bind_for`] opens it for the build profile
+/// `build`, never made and put to by no push, a registry signing in as
+/// `sign_in` says, and each read of it over by `end`.
+fn opened(
+    table: &Table,
+    build: Option<&str>,
+    repository: SeamResult<RepositoryName>,
+    sign_in: &SignIn,
+    end: End,
+) -> SeamResult<Box<dyn Store>> {
+    match table.key() {
+        "layout" => Ok(Box::new(Layout::open(table.path()?)?.ending(end))),
+        "registry" => {
+            let registry = registry(table)?
+                .for_repository(repository)
+                .signing_in(sign_in)
+                .ending(end);
+            Ok(Box::new(registry.bound_for_any(build, false)?))
         }
         _ => Err(table.unknown(&KEYS)),
     }
@@ -209,10 +278,10 @@ fn registry(table: &Table) -> SeamResult<Registry> {
     })
 }
 
-/// A layout a publish or a push makes at `path`, missing or an empty
-/// directory when it was bound, at the first operation asked of it: made
-/// there where the path is still missing or empty, and opened where
-/// another binding of it made it first.
+/// A layout a publish or a push makes at `path`, not made when it was
+/// bound, at the first operation asked of it: made there where it is still
+/// not made, and opened where another binding of it, or another process,
+/// made it first.
 struct Unmade {
     path: PathBuf,
     layout: OnceLock<SeamResult<Layout>>,
@@ -221,13 +290,7 @@ struct Unmade {
 impl Unmade {
     fn layout(&self) -> SeamResult<&Layout> {
         self.layout
-            .get_or_init(|| {
-                if missing_or_empty(&self.path) {
-                    Layout::create(&self.path)
-                } else {
-                    Layout::open(&self.path)
-                }
-            })
+            .get_or_init(|| Layout::create(&self.path))
             .as_ref()
             .map_err(Clone::clone)
     }
@@ -276,15 +339,6 @@ impl Store for Unmade {
 
     fn remove_cache_entry(&self, build: &BuildId, listed: &Pushed) -> SeamResult<()> {
         self.layout()?.remove_cache_entry(build, listed)
-    }
-}
-
-/// Whether nothing is at `path`, or an empty directory is; a directory
-/// that cannot be read is neither, and its open says why.
-fn missing_or_empty(path: &Path) -> bool {
-    match fs::read_dir(path) {
-        Ok(mut entries) => entries.next().is_none(),
-        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
     }
 }
 
@@ -341,6 +395,28 @@ mod tests {
         );
         let put = store.put_bytes(b"abc").unwrap();
         assert_eq!(cache.read(&put.digest), Ok(Held::Bytes(b"abc".to_vec())));
+        assert!(bind(&table, false, unnamed(), &SignIn::default()).is_ok());
+    }
+
+    #[test]
+    fn a_publish_that_finds_a_layout_half_made_by_another_finishes_it() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("layout");
+        std::fs::create_dir_all(path.join("blobs/sha256")).unwrap();
+        let table = Table::given(&file(), "store", "layout", path.to_str().unwrap().into());
+        let unnamed = || {
+            Err(SeamError::absent(
+                &Source::new(Seam::Store, "test"),
+                "repository",
+            ))
+        };
+        assert!(
+            bind(&table, false, unnamed(), &SignIn::default()).is_err(),
+            "a read made it"
+        );
+        let store =
+            bind(&table, true, unnamed(), &SignIn::default()).expect("bound while half made");
+        store.put_bytes(b"abc").expect("made whole and written");
         assert!(bind(&table, false, unnamed(), &SignIn::default()).is_ok());
     }
 

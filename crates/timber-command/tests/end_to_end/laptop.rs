@@ -278,6 +278,14 @@ impl Laptop {
         let ci_key = keygen(&scratch.path().join("ci-key/signing"), "ci@box");
         let recorder = Recorder::new(&scratch.repo, true, &scratch.path().join("keys"));
         let checks: Vec<String> = OUTPUTS.iter().map(|(_, t, _)| format!("\"{t}\"")).collect();
+        // Each output's verdict is required of sluice's signer, by whose key a
+        // second machine tells it.
+        let required: String = OUTPUTS
+            .iter()
+            .map(|(_, task, _)| {
+                format!(", {{ kind = \"verdict\", check = \"{task}\", signers = [\"{SIGNER}\"] }}")
+            })
+            .collect();
         let layout = host.home.join(".local/share/timber/layout");
         host.bind(&format!(
             "[store]\nlayout = \"~/.local/share/timber/layout\"\n\n\
@@ -292,7 +300,7 @@ impl Laptop {
                 "[signers.{LAPTOP}]\nssh = \"{laptop_key}\"\nkinds = [\"provenance\"]\n\n\
                  [signers.{SIGNER}]\nssh = \"{}\"\nkinds = [\"verdict\"]\nchecks = [{}]\n\n\
                  [signers.ci]\nssh = \"{ci_key}\"\nkinds = [\"promotion\"]\n\n\
-                 [acceptance]\nrequire = [{{ kind = \"provenance\", signers = [\"{LAPTOP}\"] }}]\n",
+                 [acceptance]\nrequire = [{{ kind = \"provenance\", signers = [\"{LAPTOP}\"] }}{required}]\n",
                 recorder.public_key(SIGNER),
                 checks.join(", ")
             ),
@@ -497,6 +505,9 @@ fn the_laptop_publishes_a_sluice_landing_and_a_second_machine_verifies_a_copy() 
             .find(|p| p["envelope"] == verdict["carried_in"])
             .unwrap_or_else(|| panic!("{verdict} names no provenance it was carried in"));
         assert_eq!(carrier["on"], verdict["on"], "{verdict}");
+        // sluice itself signed it with the key that the policy lists.
+        assert_eq!(verdict["made_by"], SIGNER, "{verdict}");
+        assert_eq!(verdict["counts"], true, "{verdict}");
     }
     assert_eq!(
         listing(&copied),

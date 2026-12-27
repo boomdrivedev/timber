@@ -8,8 +8,13 @@ The landing SHALL answer the recent landings from the commits that any
 branch or tag of the remote reaches, or of the repository's own where no
 remote is bound, by every parent and not the first alone. A landing's date
 SHALL be its commit's committer date. A tag that names no commit SHALL be
-passed over, and a line in no form of sluice's SHALL be unreadable, naming
-the commit.
+passed over. A line in no form of sluice's SHALL name no result, and each
+other line of its commit SHALL count.
+
+#### Scenario: A line in another form
+
+- **WHEN** a landing on `bolt/x` has one line in no form of sluice's and one that names a result
+- **THEN** the landing is answered with the one result
 
 #### Scenario: A landed bolt whose branch is gone
 

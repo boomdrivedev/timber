@@ -56,7 +56,10 @@ lost result.
    own landings are on the second parent. `commit.rs` gets the date into
    `line_format`, and one pure function over the line picks the commits
    after `since`. git's own `--since` is not used, since it stops at the
-   first older commit. A line that is in no form of sluice's is unreadable.
+   first older commit. A line that is in no form of sluice's names nothing,
+   and the commit's other lines count, since what is written on another branch
+   stops no prune. Where it is the pruned branch's own newest landing, the
+   prune is refused by what that landing says of its results.
    A tag that names no commit is passed over.
 3. **The same question refuses a clone that is not whole**, so nobody else
    that reads a landing is refused. One helper in `profiles/landing` serves

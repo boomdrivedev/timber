@@ -3,6 +3,7 @@
 //! test makes the second.
 
 use std::cell::Cell;
+use std::collections::BTreeMap;
 
 use base64::prelude::{Engine, BASE64_STANDARD};
 use serde_json::{json, Map, Value};
@@ -128,6 +129,47 @@ pub fn signed_by(signer: &str, payload: Vec<u8>) -> Envelope {
     )
 }
 
+/// sluice's statement of a run of `results` on `system` for `commit`: the
+/// subject of each result's check, then one for each file that it names, in
+/// the byte order of their names.
+pub fn run(commit: &str, system: &str, results: &[Value]) -> Value {
+    let mut subject = Vec::new();
+    for result in results {
+        let check = result["check"].as_str().expect("a result's check");
+        subject.push(json!({
+            "name": format!("{check}@{system}"),
+            "digest": { "sha256": result["key"] },
+        }));
+        let files: BTreeMap<&String, &Value> =
+            result["files"].as_object().into_iter().flatten().collect();
+        for (file, digest) in files {
+            subject.push(json!({ "name": file, "digest": { "sha256": digest } }));
+        }
+    }
+    json!({
+        "_type": STATEMENT,
+        "subject": subject,
+        "predicateType": "https://agentplot.github.io/sluice/run/v1",
+        "predicate": {
+            "results": results,
+            "claims": { "executor": "process", "confined": false, "system": system },
+            "branch": "main",
+            "combination": commit,
+            "at": "2026-10-19T12:00:00Z",
+        },
+    })
+}
+
+/// The bytes that a signer signs for a run at `commit` whose checks each
+/// ran on the key `build` and came to an outcome.
+pub fn ran(commit: &str, build: &str, checks: &[(&str, Outcome)]) -> Vec<u8> {
+    let results: Vec<Value> = checks
+        .iter()
+        .map(|(check, outcome)| json!({ "check": check, "key": build, "outcome": outcome }))
+        .collect();
+    serde_json::to_vec(&run(commit, "x86_64-linux", &results)).expect("a statement is plain data")
+}
+
 /// The predicate of a kind of timber's own, its moment as text.
 fn own(claim: &Claim) -> Value {
     let mut predicate = Map::new();
@@ -228,7 +270,7 @@ fn byproduct(carried: &Value) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use timber_seams::{BuildId, FetchBody, NamedSigner, Promotion, Revision, Signer};
+    use timber_seams::{BuildId, FetchBody, NamedSigner, Promotion, Revision, SignedAs, Signer};
 
     use super::*;
     use crate::FakeSigner;
@@ -268,9 +310,11 @@ mod tests {
             }),
             ClaimKind::PolicyChange | ClaimKind::PolicyLanding => json!({ "roots": [] }),
             ClaimKind::LayoutPolicy => json!({ "claims": [] }),
-            ClaimKind::Review | ClaimKind::Acceptance | ClaimKind::Carried | ClaimKind::Report => {
-                json!({})
-            }
+            ClaimKind::Review
+            | ClaimKind::Acceptance
+            | ClaimKind::Carried
+            | ClaimKind::Report
+            | ClaimKind::Check => json!({}),
         }
     }
 
@@ -299,7 +343,7 @@ mod tests {
     /// subject, kind, revision and build, under the type of that form.
     #[test]
     fn claim_form_seals_each_kind_in_each_form() {
-        for kind in ClaimKind::ALL {
+        for kind in ClaimKind::CLAIMED {
             let claim = made(kind);
             for form in Form::ALL {
                 let envelope = sealed(&claim, form, "host");
@@ -367,7 +411,7 @@ mod tests {
         for form in Form::ALL {
             let envelope = signed_in(form, || signer.sign(&claim, &host).unwrap());
             assert_eq!(envelope.payload, payload(&claim, form));
-            let told = signer.verify(&envelope, std::slice::from_ref(&listed));
+            let told = signer.verify(&envelope, std::slice::from_ref(&listed), SignedAs::Claim);
             assert_eq!(told.unwrap().signer, host);
         }
         assert_eq!(signer.sign(&claim, &host).unwrap().payload, claim.payload());

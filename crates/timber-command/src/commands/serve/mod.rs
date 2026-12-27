@@ -26,8 +26,10 @@
 //! one-serving-process-answers-a-host). The process holds no layout of its
 //! own. Its working directory is the state directory, never a checkout.
 
+use std::fs::Permissions;
 use std::io::{self, BufRead as _, BufReader, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
+use std::os::unix::fs::PermissionsExt as _;
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -60,6 +62,7 @@ mod serving_process;
 mod tests;
 pub mod versions;
 
+use crate::profiles::drive_store::drive::job::TIMBER_CLOUD;
 use crate::profiles::drive_store::drive::open::Accounts;
 use crate::profiles::drive_store::drive::protocol::SOCKET;
 use crate::profiles::drive_store::drive::reach;
@@ -118,12 +121,7 @@ pub enum Served {
 /// with the answer's code where it cannot serve. It reads its version before
 /// anything else, since an installer may replace the file while it runs.
 pub fn run(args: &ServeArgs, out: &mut dyn Write) -> i32 {
-    let started = Started {
-        version: crate::version::word(),
-        managed: args.managed,
-        signals: true,
-        accounts: None,
-    };
+    let started = Started::by(args, |setting| std::env::var(setting).ok());
     let answer = Host::of_environment().and_then(|host| serve_on(address(), &host, IDLE, &started));
     match answer {
         Ok(Served::Idle | Served::Ended(_)) => render::OK,
@@ -163,6 +161,23 @@ pub struct Started {
     /// The accounts whose drives sync, in place of the host's: a test's own,
     /// which reach no credential store.
     pub accounts: Option<Accounts>,
+    /// `TIMBER_CLOUD`'s value, whose origin is the one the host's registry
+    /// statements are signed for.
+    pub cloud: Option<String>,
+}
+
+impl Started {
+    /// The start of `timber serve` with `args`, its cloud
+    /// [`TIMBER_CLOUD`]'s value as `setting` gives it.
+    fn by(args: &ServeArgs, setting: impl Fn(&str) -> Option<String>) -> Started {
+        Started {
+            version: crate::version::word(),
+            managed: args.managed,
+            signals: true,
+            accounts: None,
+            cloud: setting(TIMBER_CLOUD),
+        }
+    }
 }
 
 /// The serving process at `address` over `host`, each checkout bound as
@@ -273,9 +288,14 @@ fn leading(host: &Host, resident: &Arc<Resident>, started: &Started) -> SeamResu
             Some(e.to_string()),
         )
     };
-    let hosts = || host.accounts().map(|folder| Accounts::at(&folder));
+    let hosts = || {
+        host.accounts()
+            .map(|folder| Accounts::at(&folder, &host.state))
+    };
     let accounts = started.accounts.clone().or_else(hosts);
-    let leading = Leading::by(&host.state, accounts, Arc::clone(resident)).map_err(unled)?;
+    let leading = Leading::by(&host.state, accounts, Arc::clone(resident))
+        .map_err(unled)?
+        .at_cloud(started.cloud.as_deref());
     if started.signals {
         leading.end_on_signals().map_err(unled)?;
     }
@@ -333,15 +353,20 @@ fn accepted<T>(accept: io::Result<T>) -> io::Result<Option<T>> {
 impl Listening {
     /// `address` and `host`'s socket bound, the socket made again over one
     /// that a process before left: the lock is this process's, so no other
-    /// answers on it.
+    /// answers on it. The socket and its folder are this user's alone,
+    /// whatever the process's umask.
     fn on(address: SocketAddr, host: &Host) -> SeamResult<Listening> {
         let listener = TcpListener::bind(address)
             .and_then(|listener| listener.set_nonblocking(true).map(|()| listener))
             .map_err(|e| unbound(address, &e))?;
+        host::private(&host.state)?;
         let socket = host.state.join(SOCKET);
         let _ = std::fs::remove_file(&socket);
         let drive_stores = UnixListener::bind(&socket)
-            .and_then(|listener| listener.set_nonblocking(true).map(|()| listener))
+            .and_then(|listener| {
+                std::fs::set_permissions(&socket, Permissions::from_mode(0o600))?;
+                listener.set_nonblocking(true).map(|()| listener)
+            })
             .map_err(|e| unsocketed(&socket, &e))?;
         Ok(Listening {
             address,
@@ -772,4 +797,31 @@ fn repositories(host: &Host, bind: Bind<'_>) -> SeamResult<Repositories> {
         asked_at,
         repositories,
     })
+}
+
+#[cfg(test)]
+mod listening {
+    use std::fs;
+
+    use tempfile::TempDir;
+
+    use super::*;
+
+    // Requirement: The process answers its own user alone
+
+    #[test]
+    fn the_socket_and_its_folder_are_the_users_own_whatever_the_umask() {
+        let state = TempDir::new().unwrap();
+        fs::set_permissions(state.path(), Permissions::from_mode(0o755)).unwrap();
+        let host = Host::of_state(state.path());
+        // SAFETY: it sets the process's mask and never fails; the mask is
+        // put back at once, and no other test reads a mode it did not set.
+        let before = unsafe { libc::umask(0) };
+        let listening = Listening::on("127.0.0.1:0".parse().unwrap(), &host);
+        unsafe { libc::umask(before) };
+        let listening = listening.unwrap_or_else(|not| panic!("nothing listens: {not}"));
+        let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(state.path()), 0o700);
+        assert_eq!(mode(&listening.socket), 0o600);
+    }
 }

@@ -8,7 +8,9 @@
 use crate::world::{self, eco, World, LANDING};
 use timber_core::{cache_name_at, push, push_folder, PushAsk, PushedFolder, SIGNED_RESULT};
 use timber_fakes::{FakeStore, Fault, ProjectionOp, StoreOp, Times, NOW};
-use timber_seams::{result_name, BuildId, Digest, Left, Outcome, Seam, SeamError, SeamResult, Why};
+use timber_seams::{
+    result_name, BuildId, Digest, LandedResults, Left, Outcome, Seam, SeamError, SeamResult, Why,
+};
 
 /// The checkout a check job's run is pushed from.
 const CHECKOUT: &str = "/runner/work/repo";
@@ -93,6 +95,15 @@ fn a_push_after_a_landing_takes_the_builds_that_its_results_give() {
     match push(&world.fakes.seams(), &ask) {
         Err(SeamError::Refused(r)) => {
             assert!(matches!(r.why, Why::ResultNotStored { .. }), "{r:?}");
+        }
+        other => panic!("answered {other:?}"),
+    }
+
+    let said = LandedResults::LaterEntry { later: None };
+    world.fakes.landing.results(&world.head, said);
+    match push(&world.fakes.seams(), &ask) {
+        Err(SeamError::Refused(r)) => {
+            assert!(matches!(r.why, Why::LaterEntry { .. }), "{r:?}");
         }
         other => panic!("answered {other:?}"),
     }

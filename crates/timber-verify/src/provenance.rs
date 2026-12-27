@@ -607,6 +607,7 @@ mod tests {
                         },
                         found,
                         files: Vec::new(),
+                        replays: Vec::new(),
                     }
                 },
             )

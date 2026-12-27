@@ -3,6 +3,7 @@
 //! to with git (rule logic-is-tested-as-units-and-few-tests-run-the-binary).
 
 mod common;
+mod computer;
 mod world;
 
 mod actions;
@@ -12,6 +13,7 @@ mod cache;
 mod carry;
 mod causes;
 mod check;
+mod checks;
 mod claim;
 mod counted;
 mod declared;
@@ -26,6 +28,7 @@ mod promotion;
 mod prune;
 mod publish;
 mod push;
+mod qualify;
 mod reading;
 mod record;
 mod render;

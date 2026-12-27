@@ -25,13 +25,14 @@ nothing (`timbers-setup-makes-each-installations-github-environment`). <!-- boom
 - **WHEN** the landing answers that `main` has not landed its head
 - **THEN** the setup is refused naming the branch and the revision, and nothing is read from or written to a place, GitHub or the host
 
-### Requirement: An installation's keys are those its target names
+### Requirement: An installation's keys are those its target and its tools name
 
-An installation's keys SHALL be the credentials that its target names,
-less each that is the job's own token: a `github_release` target's where
-`github-actions` runs the installation. For an installation with no key the
-setup SHALL read no place, ask for nothing, keep no address and need no
-`[secrets]`.
+An installation's keys SHALL be the credentials that its target names and
+the `credential` of each integration that is told of its deploys, less each
+that is the job's own token: a `github_release` target's, and that of
+timber's `github`, where `github-actions` runs the installation. For an
+installation with no key the setup SHALL read no place, ask for nothing,
+keep no address and need no `[secrets]`.
 
 #### Scenario: A GitHub release
 
@@ -42,6 +43,16 @@ setup SHALL read no place, ask for nothing, keep no address and need no
 
 - **WHEN** the installation `production` of `control-plane` names a target with the credentials `WORKOS_API_KEY` and `CLOUDFLARE_API`
 - **THEN** its keys are `CLOUDFLARE_API` and `WORKOS_API_KEY`
+
+#### Scenario: A tool's key
+
+- **WHEN** `site/production` names a target with the credential `CF_PRODUCTION`, and `[integrations.tracker]` names `deployments = true` and `credential = "TRACKER"`
+- **THEN** its keys are `CF_PRODUCTION` and `TRACKER`
+
+#### Scenario: GitHub's key on a host
+
+- **WHEN** `[integrations.github]` names `deployments = true` and `credential = "DEPLOYS"`, `site/production` is run by a kind, and `site/staging` by `github-actions`
+- **THEN** `DEPLOYS` is a key of `site/production`, and none of `site/staging`
 
 ### Requirement: An installation with a key needs `[secrets]`
 
@@ -432,3 +443,20 @@ the setting, naming it. No gate task SHALL run it
 
 - **WHEN** it runs naming a repository that no channel depends on
 - **THEN** GitHub holds the installation's GitHub environment with its mark, the default branch alone and the address; a second run changes nothing; a policy without the installation removes it; and an unmarked one the test made is left until the test removes it <!-- boom: allow environment -->
+
+### Requirement: The refusal of one joined name is held word for word
+
+A test SHALL hold the whole sentence that refuses two installations of one
+joined name, as the command line prints it. `timber init`, `timber init
+actions` and `timber check` SHALL each say it alike, and `timber init` SHALL
+say it whatever runs the two.
+
+#### Scenario: Two that a job runs
+
+- **WHEN** `a` declares `b-c` and `a-b` declares `c`, each run by `ci = "github-actions"`, and each of the three commands runs
+- **THEN** each says "the installation b-c of a and installation c of a-b join into one name, a-b-c, whatever its case, and would share one place for their keys and one on GitHub: name them apart"
+
+#### Scenario: Two that a host applies
+
+- **WHEN** the same two are each run by a kind, and `timber init` runs
+- **THEN** it says the same sentence

@@ -21,7 +21,6 @@ use timber_seams::{
     Verdict, Why, REPOSITORY_COMPONENT,
 };
 
-use super::files;
 use super::fixtures::{NAMED, NAMED_STATEMENT};
 use super::records::{self, tests::in_a_pools_bundle, tests::signed, tests::statement};
 
@@ -63,16 +62,22 @@ fn naming_no_file() -> Vec<u8> {
     signed(&statement, "k")
 }
 
-/// The digest of each cache entry that the world's projection rendered.
-fn rendered(world: &FakeWorld) -> Vec<Value> {
+/// The digest of each cache entry that the world's projection rendered, once
+/// each, in the order first rendered: a publish renders each before each of
+/// its two restores.
+pub(super) fn rendered(world: &FakeWorld) -> Vec<Value> {
     let calls = world.fakes.projections[&Ecosystem::new(FILE)].calls();
-    calls
-        .iter()
-        .filter(|c| c.op == ProjectionOp::Render)
+    let mut rendered: Vec<Value> = Vec::new();
+    let renders = calls.iter().filter(|c| c.op == ProjectionOp::Render);
+    for entry in renders
         .filter_map(|c| c.given["contents"]["cache_entries"].as_array())
         .flatten()
-        .map(|entry| entry["digest"].clone())
-        .collect()
+    {
+        if !rendered.contains(&entry["digest"]) {
+            rendered.push(entry["digest"].clone());
+        }
+    }
+    rendered
 }
 
 /// The record that holds `bytes`.
@@ -192,7 +197,7 @@ fn a_landing_whose_runs_name_their_files_publishes_the_same_version() {
         store.corrupt(&named, b"the run's file");
         let name = cache_name_at(&BuildId::new(BUILD), &named);
         store.name(&name, &named, None).expect(form);
-        let pushed = held.record.run.pushed == files::Pushed::of(true);
+        let pushed = held.record.run.pushed == timber_verify::run::files::Pushed::of(true);
 
         let mut answered = publish(&world.seams(), &world.history(), &world.ask(&world.head))
             .expect(form)
@@ -475,11 +480,18 @@ fn a_digest_counts_only_from_a_pass_of_a_signer_that_the_policy_lists() {
         let taken = if listed { named } else { own(&world, BUILD) };
 
         let answer = published(&world);
-        assert!(
-            matches!(answer, Ok(Published::Version { .. })),
-            "{answer:?}"
-        );
-        assert_eq!(rendered(&world), [json!(taken)], "listed: {listed}");
+        if listed {
+            let version = matches!(answer, Ok(Published::Version { .. }));
+            assert!(version, "{answer:?}");
+            assert_eq!(rendered(&world), [json!(taken)]);
+        } else {
+            let Err(SeamError::Refused(refusal)) = answer else {
+                panic!("published on a result that does not count: {answer:?}")
+            };
+            let said = refusal.said.unwrap();
+            assert!(said.contains("no pass of it counts"), "{said}");
+            assert_eq!(rendered(&world), [] as [Value; 0]);
+        }
         assert_eq!(
             synced(&world),
             BTreeMap::from([(BUILD.to_string(), Ok(taken))]),

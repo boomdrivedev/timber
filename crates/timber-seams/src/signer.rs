@@ -45,6 +45,19 @@ impl fmt::Display for Ran {
     }
 }
 
+/// What an envelope is told as, which the core says by where it holds the
+/// envelope and never by what the envelope says of itself
+/// (a-claim-counts-only-through-a-signer-the-policy-names).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SignedAs {
+    /// A claim of timber's.
+    Claim,
+    /// A merge queue's result: a verdict told for its check, as a landing
+    /// answers it or a provenance carries it.
+    Result,
+}
+
 /// A signer's identity is bound to the party that holds it and expires
 /// with that party's standing
 /// (a-lapsed-signers-signature-is-made-and-expired).
@@ -54,7 +67,9 @@ pub trait Signer {
     /// that identity is not at hand.
     fn sign(&self, claim: &Claim, identity: &SignerId) -> SeamResult<Envelope>;
 
-    /// Which of `signers` made `attestation`: a named signer one of
+    /// Which of `signers` made `attestation`, told as `signed_as`, so a
+    /// profile whose signatures carry a signing name tells it in that one's
+    /// alone: a named signer one of
     /// whose signatures the envelope holds and verifies, whichever of an
     /// envelope's signatures that is
     /// (timber-signs-only-what-its-own-party-observed); marked expired
@@ -62,7 +77,27 @@ pub trait Signer {
     /// (a-lapsed-signers-signature-is-made-and-expired); refused
     /// [`Why::NoNamedSigner`](crate::Why::NoNamedSigner) naming the
     /// signers checked when none did.
-    fn verify(&self, attestation: &Envelope, signers: &[NamedSigner]) -> SeamResult<Made>;
+    fn verify(
+        &self,
+        attestation: &Envelope,
+        signers: &[NamedSigner],
+        signed_as: SignedAs,
+    ) -> SeamResult<Made>;
+
+    /// The text by which a policy would list the maker of a good signature
+    /// on `attestation`, told as `signed_as`; none where no signature is
+    /// good, and for a profile that gives no such text. It counts for
+    /// nothing: a refusal gives it to a person.
+    fn listing_of(&self, _attestation: &Envelope, _signed_as: SignedAs) -> Option<String> {
+        None
+    }
+
+    /// The fingerprint of the key that `listing` lists, by which a person
+    /// compares it with the one on a computer; none where it lists no key of
+    /// this profile's.
+    fn fingerprint_of(&self, _listing: &str) -> Option<String> {
+        None
+    }
 
     /// Whether `listing`'s verifier is of this profile's own form, a
     /// listing of that form that does not parse included, so that `verify`

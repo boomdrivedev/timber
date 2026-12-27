@@ -29,7 +29,7 @@ use std::process::Command;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use clap::Parser;
-use scratch::{git_command, moon_workspace, policy_file, Repo, Scratch, Task};
+use scratch::{git_command, moon_workspace, named_origin, policy_file, Repo, Scratch, Task};
 use serde_json::{json, Value};
 use sha2::{Digest as _, Sha256};
 use timber_command::bindings::{self, For};
@@ -140,6 +140,11 @@ impl Host {
     /// The built binary run in the repository with `args` and `--json`:
     /// its exit and the one JSON document it printed.
     fn timber(&self, args: &[&str]) -> (Option<i32>, Value) {
+        self.timber_in(self.repo(), args)
+    }
+
+    /// As [`Host::timber`], run in the checkout `repo`.
+    fn timber_in(&self, repo: &Repo, args: &[&str]) -> (Option<i32>, Value) {
         let mut command = Command::new(crate::program::timber());
         for (name, _) in std::env::vars_os() {
             let name = name.to_string_lossy().to_string();
@@ -161,7 +166,7 @@ impl Host {
         let out = command
             .args(args)
             .arg("--json")
-            .current_dir(&self.repo().path)
+            .current_dir(&repo.path)
             .env("HOME", &self.home)
             .env("XDG_CONFIG_HOME", &self.config)
             .env("XDG_STATE_HOME", &self.state)
@@ -210,6 +215,8 @@ impl Host {
                 accounts: None,
                 job: None,
                 start: std::sync::Arc::new(|| panic!("a test's read started a serving process")),
+                cloud: None,
+                run_registry: None,
             },
         )
         .unwrap_or_else(|not| panic!("the host binds: {not}"))
@@ -222,12 +229,17 @@ impl Host {
     /// binary asks it of the job's settings. Its exit, the JSON document
     /// it printed, and the target.
     fn applied(&self) -> (i32, Value, FakeTarget) {
+        self.applied_in(self.repo())
+    }
+
+    /// As [`Host::applied`], run in the checkout `repo`.
+    fn applied_in(&self, repo: &Repo) -> (i32, Value, FakeTarget) {
         let stand_in = &self.stand_in;
         let mut binding = bindings::bind_in(
             &self.config.join("timber/config.toml"),
             Some(&self.home),
             None,
-            &self.repo().path,
+            &repo.path,
             For::Apply,
             &timber_command::profiles::drive_store::drive::open::local(),
             &bindings::DriveStorePlace {
@@ -235,6 +247,8 @@ impl Host {
                 accounts: None,
                 job: None,
                 start: std::sync::Arc::new(|| panic!("a test's apply started a serving process")),
+                cloud: None,
+                run_registry: None,
             },
         )
         .unwrap_or_else(|not| panic!("the host binds for an apply: {not}"));
@@ -264,7 +278,7 @@ impl Host {
         let cli = timber_command::Cli::try_parse_from(["timber", "apply", "srv", "--json"])
             .expect("the arguments parse");
         let mut out = Vec::new();
-        let code = timber_command::run(&cli, &Ok(binding), &self.repo().path, &mut out);
+        let code = timber_command::run(&cli, &Ok(binding), &repo.path, &mut out);
         let json = serde_json::from_slice(&out).unwrap_or_else(|e| {
             panic!(
                 "timber apply printed no JSON document ({e}): {}",
@@ -406,4 +420,34 @@ fn mains_ci_job_publishes_and_follows_moving_beta_by_its_workflow_identity() {
         "{identity}"
     );
     logged(report);
+}
+
+/// A version published into a layout that the bindings file names with a
+/// `~` is found from another folder, a clone beside the first: status names
+/// it at the home's layout, and an apply reads it there, by the store that
+/// the publish's record names.
+#[test]
+fn a_version_in_a_layout_named_with_a_tilde_is_found_from_another_folder() {
+    let host = Host::new(StandIn::start());
+    let (version, index) = host.published("feat: the site");
+    let (code, json) = host.timber(&["follow", &version]);
+    assert_eq!(code, Some(0), "{json}");
+
+    let other = host.scratch.clone_as("other");
+    named_origin(&other, &host.scratch.remote, "agentplot/follow");
+
+    let (code, json) = host.timber_in(&other, &["status"]);
+    assert_eq!(code, Some(0), "{json}");
+    let held = &json["value"]["published"]["value"]["components"][0]["versions"][0];
+    assert_eq!(held["version"], version, "{json}");
+    assert_eq!(held["index"], json!(index), "{json}");
+    let layout = host.home.join(".local/share/timber/layout");
+    let store = format!("layout {}", layout.display());
+    assert_eq!(held["store"]["profile"], store, "{json}");
+
+    let (code, json, target) = host.applied_in(&other);
+    assert_eq!(code, 0, "{json}");
+    assert_eq!(json["value"]["version"], version, "{json}");
+    assert_eq!(json["value"]["index"], json!(index), "{json}");
+    assert!(target.calls().iter().any(|c| c.op == TargetOp::Apply));
 }

@@ -17,7 +17,7 @@ use timber_conformance::seams::{
 };
 use timber_conformance::world::FakeWorld;
 use timber_conformance::{run, Report, Rig, Scenario};
-use timber_seams::{ChannelId, Digest, DriveStore, Envelope, SeamError};
+use timber_seams::{ChannelId, Digest, DriveStore, Envelope, SeamError, SignedAs};
 
 #[test]
 fn the_fake_shared_history_answers_as_the_git_command() {
@@ -75,6 +75,11 @@ fn a_fake_landing_recording_no_verdicts_keeps_the_landings_contract() {
             (
                 "two signers, each by its own name",
                 [104].as_slice(),
+                "the landing records no verdicts"
+            ),
+            (
+                "results recorded at a revision",
+                [78, 104].as_slice(),
                 "the landing records no verdicts"
             ),
             (
@@ -152,25 +157,32 @@ fn the_fake_signer_keeps_the_signers_contract_telling_each_member() {
     fake.hold(&chuck);
     let by_chuck = fake.sign(&promotion, &chuck).unwrap();
     let made = fake
-        .verify(&by_chuck, &[member(&chuck, &mbr, &acme)])
+        .verify(&by_chuck, &[member(&chuck, &mbr, &acme)], SignedAs::Claim)
         .unwrap();
     assert_eq!(
         (made.signer, made.expired, made.ran, made.member),
         (chuck.clone(), false, None, Some(mbr.clone()))
     );
     assert!(
-        fake.verify(&by_chuck, &[member(&chuck, &mbr, &root("globex"))])
-            .is_err(),
+        fake.verify(
+            &by_chuck,
+            &[member(&chuck, &mbr, &root("globex"))],
+            SignedAs::Claim
+        )
+        .is_err(),
         "a member's signature verified through a listing under another root"
     );
     assert!(
-        fake.verify(&by_chuck, &[named(&chuck)]).is_err(),
+        fake.verify(&by_chuck, &[named(&chuck)], SignedAs::Claim)
+            .is_err(),
         "a member's signature verified through a listing that carries no root"
     );
 
     fake.hold(&desk);
     let by_desk = fake.sign(&promotion, &desk).unwrap();
-    let made = fake.verify(&by_desk, &[named(&desk)]).unwrap();
+    let made = fake
+        .verify(&by_desk, &[named(&desk)], SignedAs::Claim)
+        .unwrap();
     assert_eq!((made.signer, made.member), (desk, None));
 }
 
@@ -528,22 +540,30 @@ fn the_fake_signer_keeps_the_signers_contract_telling_each_run() {
     fake.in_run(&main, Some(&Branch::new("main")));
     fake.hold(&main);
     let by_main = fake.sign(&provenance, &main).unwrap();
-    let made = fake.verify(&by_main, &[named(&main)]).unwrap();
+    let made = fake
+        .verify(&by_main, &[named(&main)], SignedAs::Claim)
+        .unwrap();
     assert_eq!((made.signer, made.ran), (main.clone(), Some(on("main"))));
 
     fake.hold(&desk);
     let by_desk = fake.sign(&provenance, &desk).unwrap();
-    let made = fake.verify(&by_desk, &[named(&desk)]).unwrap();
+    let made = fake
+        .verify(&by_desk, &[named(&desk)], SignedAs::Claim)
+        .unwrap();
     assert_eq!((made.signer, made.ran), (desk, None));
 
     let forged = FakeSigner::forge_run(&by_main, Some(&on("dev")));
-    let made = fake.verify(&forged, &[named(&main)]).unwrap();
+    let made = fake
+        .verify(&forged, &[named(&main)], SignedAs::Claim)
+        .unwrap();
     assert_eq!((made.signer, made.ran), (main.clone(), Some(on("dev"))));
 
     fake.in_run(&main, None);
     fake.hold(&main);
     let on_no_branch = fake.sign(&provenance, &main).unwrap();
-    let made = fake.verify(&on_no_branch, &[named(&main)]).unwrap();
+    let made = fake
+        .verify(&on_no_branch, &[named(&main)], SignedAs::Claim)
+        .unwrap();
     assert_eq!(
         made.ran,
         Some(Ran {
@@ -553,7 +573,12 @@ fn the_fake_signer_keeps_the_signers_contract_telling_each_run() {
     );
     fake.in_no_run(&main);
     let in_no_run = fake.sign(&provenance, &main).unwrap();
-    assert_eq!(fake.verify(&in_no_run, &[named(&main)]).unwrap().ran, None);
+    assert_eq!(
+        fake.verify(&in_no_run, &[named(&main)], SignedAs::Claim)
+            .unwrap()
+            .ran,
+        None
+    );
 }
 
 #[test]

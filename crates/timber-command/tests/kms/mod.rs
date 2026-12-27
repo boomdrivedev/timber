@@ -33,7 +33,9 @@ use p256::ecdsa::{Signature, SigningKey};
 use p256::pkcs8::EncodePublicKey;
 use serde_json::{json, Value};
 use timber_command::profiles::signer::kms::{https, KeyArn, Kms, Reach};
-use timber_seams::{Claim, ClaimKind, Envelope, Made, NamedSigner, SeamResult, Signer, SignerId};
+use timber_seams::{
+    Claim, ClaimKind, Envelope, Made, NamedSigner, SeamResult, SignedAs, Signer, SignerId,
+};
 
 /// Why the signer group's scenario of an attestation verified with no
 /// service reached is not one a key service plays.
@@ -422,8 +424,13 @@ impl Signer for Bound {
         self.0.borrow().sign(claim, identity)
     }
 
-    fn verify(&self, attestation: &Envelope, signers: &[NamedSigner]) -> SeamResult<Made> {
-        self.0.borrow().verify(attestation, signers)
+    fn verify(
+        &self,
+        attestation: &Envelope,
+        signers: &[NamedSigner],
+        signed_as: SignedAs,
+    ) -> SeamResult<Made> {
+        self.0.borrow().verify(attestation, signers, signed_as)
     }
 
     fn reads(&self, listing: &NamedSigner) -> bool {

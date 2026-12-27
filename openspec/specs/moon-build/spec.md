@@ -210,8 +210,8 @@ checkout and restores an output
 
 ### Requirement: Restore takes an output from its rendered archive
 
-Restore SHALL answer, for an output at a revision and a build identity,
-that build identity, a pass, and the files that the archive of that hash
+Restore SHALL answer, for an output at a revision and a cache entry, the
+entry's build identity, a pass, and the files that the archive of that hash
 in moon's outputs directory holds outside `.moon/`, each written from the
 archive into the revision's checkout over what is there, with no run of
 moon. Where the directory holds no archive of the hash, or the archive
@@ -232,6 +232,17 @@ output.
 
 - **WHEN** the archive of the hash holds moon's logs and no other file
 - **THEN** the answer is absent naming the output
+
+### Requirement: Restore writes the files of its entry's bytes alone
+
+Restore SHALL refuse an archive whose bytes are not those of the entry it is
+given, naming both digests, before a file is written, and SHALL write each
+file from the bytes that it compared.
+
+#### Scenario: An archive of other bytes than the entry's
+
+- **WHEN** the archive of the hash is written again with other files after its entry was rendered, and restore is asked with that entry
+- **THEN** restore is refused naming the archive's digest and the entry's, and nothing is written in the checkout
 
 ### Requirement: Restore writes nothing outside the checkout
 

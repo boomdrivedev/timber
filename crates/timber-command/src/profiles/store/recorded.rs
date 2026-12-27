@@ -12,8 +12,8 @@
 //! there (a-published-version-stays-where-it-was-published,
 //! each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store).
 //! Each registry it opens, for its cache or not, the binding's own among
-//! them, signs in as the binding does: as the job at the cloud's own
-//! registry's host, and through the host's Docker configuration at every
+//! them, signs in as the binding does: as the job or the attached host at
+//! the cloud's own registry's host, and through the host's Docker configuration at every
 //! other (docker-credential-timber-signs-in-to-the-clouds-registry).
 
 use std::path::Path;
@@ -22,7 +22,7 @@ use timber_seams::{RepositoryName, Seam, SeamError, SeamResult, Source, Store, S
 
 use super::layout::Layout;
 use super::registry::Registry;
-use super::SignIn;
+use super::{End, SignIn};
 use crate::bindings::Table;
 use crate::profiles;
 
@@ -36,6 +36,7 @@ pub struct Recorded {
     repository: SeamResult<RepositoryName>,
     own: Option<Result<Table, SeamError>>,
     sign_in: SignIn,
+    end: End,
 }
 
 impl Recorded {
@@ -46,6 +47,7 @@ impl Recorded {
             repository,
             own: None,
             sign_in: SignIn::default(),
+            end: End::default(),
         }
     }
 
@@ -53,6 +55,11 @@ impl Recorded {
     /// and each a record names, as `sign_in` says.
     pub fn signing_in(self, sign_in: SignIn) -> Recorded {
         Recorded { sign_in, ..self }
+    }
+
+    /// The opener of stores whose every read is over by `end`.
+    pub fn ending(self, end: End) -> Recorded {
+        Recorded { end, ..self }
     }
 
     /// The opener opening [`BOUND`] as the binding's own store, `own`:
@@ -83,7 +90,7 @@ impl Recorded {
         let text = store.profile.as_str();
         if let (Seam::Store, BOUND, Some(own)) = (store.seam, text, &self.own) {
             let table = own.as_ref().map_err(Clone::clone)?;
-            return super::bind_for(table, false, build, false, repository, &self.sign_in);
+            return super::opened(table, build, repository, &self.sign_in, self.end);
         }
         let other = |said: String| {
             SeamError::unreadable(
@@ -106,10 +113,13 @@ impl Recorded {
                 })?;
                 let registry = registry
                     .for_repository(repository)
-                    .signing_in(&self.sign_in);
+                    .signing_in(&self.sign_in)
+                    .ending(self.end);
                 Ok(Box::new(registry.bound_for_any(build, false)?))
             }
-            Some(("layout", at)) if Path::new(at).is_absolute() => Ok(Box::new(Layout::open(at)?)),
+            Some(("layout", at)) if Path::new(at).is_absolute() => {
+                Ok(Box::new(Layout::open(at)?.ending(self.end)))
+            }
             Some(("layout", at)) => Err(other(format!(
                 "{at} is no absolute path, as a record names a layout"
             ))),
@@ -223,6 +233,42 @@ mod tests {
                 "{asked:?}"
             );
         }
+    }
+
+    /// A store of each kind, the binding's own among them, opened with an
+    /// end that is over reads nothing, and a registry is asked nothing.
+    #[test]
+    fn a_store_whose_end_is_over_reads_nothing() {
+        let stub = Stub::start(Behaviour::default(), &[]);
+        let dir = tempfile::tempdir().unwrap();
+        let at = dir.path().join("layout");
+        let digest = Layout::create(&at)
+            .unwrap()
+            .put_bytes(b"the site")
+            .unwrap()
+            .digest;
+        let own = Table::given(
+            Path::new("bindings.toml"),
+            "store",
+            "layout",
+            at.to_str().unwrap().into(),
+        );
+        let stores = Recorded::new(acme_site()).binding(Ok(own));
+        let over = stores.clone().ending(End::after(Default::default()));
+        let layout = format!("layout {}", at.display());
+        let registry = format!("registry {}", stub.repository("r1"));
+        for name in [layout.as_str(), BOUND, registry.as_str()] {
+            let read = over.open(&named(name)).unwrap().read(&digest);
+            let Err(SeamError::Unreadable(not)) = read else {
+                panic!("{name} answered {read:?}")
+            };
+            let words = not.said.unwrap();
+            assert!(words.contains("its time was over"), "{words}");
+        }
+        assert!(stub.asked().is_empty());
+        let within = stores.ending(End::after(std::time::Duration::from_secs(60)));
+        let held = Ok(Held::Bytes(b"the site".to_vec()));
+        assert_eq!(within.open(&named(&layout)).unwrap().read(&digest), held);
     }
 
     #[test]
@@ -392,6 +438,52 @@ mod tests {
             "cache/b7e1",
             &["r1/acme/site", "r1/acme/site/cache/moon"],
         );
+    }
+
+    // Requirement: A record's store keeps its sign-in and its end together
+
+    #[test]
+    fn a_store_opened_with_a_sign_in_and_an_end_keeps_both() {
+        for over in [false, true] {
+            let (cloud, asked) = realm();
+            let stub = asking(cloud);
+            let endpoint = token_endpoint();
+            let own = Table::given(
+                Path::new("/config/timber/config.toml"),
+                "store",
+                "registry",
+                stub.repository("r1").into(),
+            );
+            let limit = std::time::Duration::from_secs(if over { 0 } else { 60 });
+            let opener = Recorded::new(acme_site())
+                .binding(Ok(own))
+                .signing_in(signed_in(&endpoint, cloud, &stub))
+                .ending(End::after(limit));
+            let recorded = format!("registry {}", stub.repository("r1"));
+            for (n, store) in [BOUND, recorded.as_str()].into_iter().enumerate() {
+                // A read of a Docker configuration fails this test by
+                // itself, since it names none.
+                let read = opener
+                    .open(&named(store))
+                    .unwrap()
+                    .resolve(&Name::new("v0.1.0"));
+                if over {
+                    let Err(SeamError::Unreadable(not)) = read else {
+                        panic!("{store} answered {read:?} past its end")
+                    };
+                    let words = not.said.unwrap();
+                    assert!(words.contains("its time was over"), "{words}");
+                } else {
+                    assert!(matches!(read, Err(SeamError::Absent(_))), "{read:?}");
+                    let token = asked.lock().unwrap()[n].field("refresh_token");
+                    assert_eq!(token, Some(format!("id-{}", n + 1)));
+                }
+            }
+            let count = if over { 0 } else { 2 };
+            assert_eq!(audiences(&endpoint).len(), count);
+            assert_eq!(asked.lock().unwrap().len(), count);
+            assert_eq!(stub.asked().is_empty(), over);
+        }
     }
 
     #[test]

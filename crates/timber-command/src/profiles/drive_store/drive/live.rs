@@ -36,7 +36,7 @@
 //! newer one another host recorded.
 
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, UNIX_EPOCH};
 
 use base64::Engine;
 use livestore_schema::EventInput;
@@ -51,8 +51,10 @@ use timber_seams::{
 };
 use weir_resident::health::SyncHealth;
 use weir_resident::store::{DriveId, OpenStore};
+use weir_words::Known;
 
 use super::events::{v1, v3, Event};
+use super::job::SignedIn;
 use super::open::store_id;
 
 /// The folder of timber's state that holds when each store was last read
@@ -263,6 +265,10 @@ fn literal(text: &str) -> String {
     format!("'{}'", text.replace('\'', "''"))
 }
 
+/// How long an ask for the drive's registry waits for the cloud, while the
+/// serving process answers no other ask of the store.
+const REGISTRY_WITHIN: Duration = Duration::from_secs(20);
+
 /// The drive store over one open store, for one repository.
 pub struct LiveDriveStore<'a> {
     store: &'a OpenStore,
@@ -296,12 +302,12 @@ impl<'a> LiveDriveStore<'a> {
 
     /// The rows the store's tables answer `sql` with, in order.
     fn rows(&self, sql: &str, what: &str) -> SeamResult<Vec<Map<String, Value>>> {
-        let leader = self.store.leader().ok_or_else(|| {
+        let tables = self.store.tables().ok_or_else(|| {
             self.unreadable(what, format!("the store {} is shut", self.store.id()))
         })?;
-        leader
-            .query(sql)
-            .map_err(|error| self.unreadable(what, error.to_string()))
+        tables
+            .rows(sql, &[])
+            .map_err(|error| self.unreadable(what, error))
     }
 
     /// The rows of `table` that `filter` keeps, of each root oldest first,
@@ -484,7 +490,10 @@ impl<'a> LiveDriveStore<'a> {
     /// newest, read from the source, declares other installations or
     /// channels, none counting as a policy that declares neither; where
     /// the store is not read from its source, the policy is written
-    /// whatever it holds.
+    /// whatever it holds. A policy a channel of which requires a check is
+    /// refused before it is compared, and nothing of it is written, since
+    /// the event names no kind for one and would show a gate that asks less
+    /// than it does ([`check_not_kept`]).
     pub async fn record(&self, record: &Record) -> SeamResult<()> {
         let bound = v1::Repository(self.keeping.bound().to_string());
         let event = match record {
@@ -574,6 +583,9 @@ impl<'a> LiveDriveStore<'a> {
                 })
             }
             Record::Policy(policy) => {
+                if let Some(why) = check_not_kept(policy) {
+                    return Err(SeamError::refused(&self.source(), why, None));
+                }
                 let what = format!("the policy of {}", policy.revision);
                 if self.read() == Ok(Read::Source) {
                     let newest = self.rows(
@@ -616,9 +628,9 @@ impl<'a> LiveDriveStore<'a> {
                 index: refused.index.as_ref().map(ToString::to_string),
                 source: v3::Source {
                     seam: source_seam(refused.source.seam),
-                    profile: refused.source.profile.clone(),
+                    profile: recorded_words(&refused.source.profile),
                 },
-                words: refused.words.clone(),
+                words: recorded_words(&refused.words),
                 at: utc(refused.at),
             }),
         };
@@ -840,10 +852,35 @@ impl<'a> LiveDriveStore<'a> {
         Ok(HeldSignedPolicies { signed, read })
     }
 
+    /// The drive's registry, as the cloud names it with the sync token that
+    /// the store's sync holds, none where it names none; unreadable with
+    /// weir's words where the store has no such sync or the cloud gives no
+    /// token (timber-binds-the-registry-of-the-checkouts-drive).
+    pub async fn registry(&self) -> SeamResult<Option<SignedIn>> {
+        let named = self
+            .store
+            .registry(REGISTRY_WITHIN)
+            .await
+            .map_err(|error| self.unreadable("the drive's registry", error.to_string()))?;
+        Ok(named.map(|registry| SignedIn {
+            name: registry.name,
+            path: registry.path,
+            hosted: registry.hosted,
+        }))
+    }
+
     /// The store's sync, read with no call to a remote.
     pub fn sync(&self) -> SeamResult<StoreSync> {
         Ok(sync_of(&self.store.health()))
     }
+}
+
+/// A refusal's text as its event holds it in every store: with weir's
+/// stand-in for each path of the computer and each secret, since a drive
+/// that is local today sends its whole history once it joins a cloud
+/// (no-tool-repeats-a-secret-or-a-private-name).
+fn recorded_words(text: &str) -> String {
+    weir_words::clean(text, &Known::default()).words
 }
 
 /// Writes `at` as the moment of the last read from the source to `path`,
@@ -908,6 +945,19 @@ fn text_of<'r>(row: &'r Map<String, Value>, column: &str) -> Result<&'r str, Str
     row.get(column)
         .and_then(Value::as_str)
         .ok_or_else(|| format!("a row holds no {column}"))
+}
+
+/// Why the store takes nothing of `policy`: the first check a channel of
+/// it requires of a version; `None` where none does.
+fn check_not_kept(policy: &DeclaredPolicy) -> Option<Why> {
+    policy.channels.iter().find_map(|c| {
+        let required = c.require.iter().find(|r| r.kind == ClaimKind::Check)?;
+        Some(Why::CheckNotKept {
+            component: c.component.clone(),
+            channel: c.channel.clone(),
+            check: required.check.clone()?,
+        })
+    })
 }
 
 /// The event of `policy`, recorded under the root `bound` now at version
@@ -986,8 +1036,9 @@ fn promotion_policy_read(written: &v3::DeclaredChannelsItemPolicy) -> PromotionP
 /// the policy reads it under `[upstream]` alone
 /// (timber-reads-public-packages-through-a-pull-through-cache), so a
 /// channel requiring one is refused with words saying so, never written;
-/// and so is one requiring the record of a policy's landing, which the
-/// policy file refuses
+/// and so are a check, which [`check_not_kept`] refuses before, and one
+/// requiring the record of a policy's landing, which the policy file
+/// refuses
 /// (a-policys-landing-is-recorded-by-the-workflow-run-that-landed-it).
 fn claim_written(claim: &PolicyClaim) -> Result<v3::DeclaredChannelsItemRequireItem, String> {
     use v3::DeclaredChannelsItemRequireItemKind as Kind;
@@ -1009,6 +1060,9 @@ fn claim_written(claim: &PolicyClaim) -> Result<v3::DeclaredChannelsItemRequireI
                 "a channel requires a fetch, which is required of public packages under [upstream] alone"
                     .into(),
             )
+        }
+        ClaimKind::Check => {
+            return Err("a channel requires a check, which the event names no kind for".into())
         }
         ClaimKind::PolicyLanding => {
             return Err(
@@ -1354,9 +1408,9 @@ mod tests {
 
     fn rows(store: &OpenStore) -> Vec<Map<String, Value>> {
         store
-            .leader()
+            .tables()
             .expect("the store is open")
-            .query("select * from policies order by seq")
+            .rows("select * from policies order by seq", &[])
             .unwrap()
     }
 
@@ -1405,9 +1459,9 @@ mod tests {
             assert_eq!(held.read, Read::Source);
             assert!(matches!(site.signed_policies(), Err(SeamError::Absent(_))));
             let written = store
-                .leader()
+                .tables()
                 .expect("the store is open")
-                .query("select * from signed_policies order by seq")
+                .rows("select * from signed_policies order by seq", &[])
                 .unwrap();
             assert_eq!(written.len(), 2, "{written:?}");
             assert_eq!(written[0]["repository"], "acme/app");
@@ -1419,8 +1473,58 @@ mod tests {
         });
     }
 
+    /// A publish refused for a signed result that its registry lacks keeps
+    /// the hash and the command that makes the result again, whole: the check
+    /// of an event's fields takes neither for a secret or a path.
+    #[test]
+    fn a_refusal_of_a_result_not_stored_reads_back_whole() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let reading = Reading::new(kit.state(), &local(), false);
+            let keeping = Keeping::new(&repository("App"), &[]);
+            let drive_store = LiveDriveStore::new(&store, &keeping, &reading);
+            let source = Source::new(Seam::Store, "registry registry.timber.dev/acme/shop");
+            let (result, file) = (Digest::of(b"signed"), Digest::of(b"an archive"));
+            let refusal = timber_seams::SeamError::refused(
+                &source,
+                timber_seams::Why::ResultNotStored {
+                    check: Check::new("web:dist"),
+                    result: result.clone(),
+                    file: Some(file.clone()),
+                    again: format!(
+                        "sluice check {} --check web:dist --again",
+                        "4f2a9c1b".repeat(5)
+                    ),
+                },
+                None,
+            );
+            let refused = ActRefused {
+                act: Act::Publish,
+                branch: Some(Branch::new("main")),
+                revision: Some(Revision::new("4f2a9c1b".repeat(5))),
+                component: None,
+                version: None,
+                channel: None,
+                installation: None,
+                index: None,
+                source,
+                words: refusal.to_string(),
+                at: 1_793_000_000,
+            };
+            drive_store
+                .record(&Record::Refusal(refused.clone()))
+                .await
+                .unwrap();
+            for hash in [result, file] {
+                assert!(refused.words.contains(hash.as_str()), "{}", refused.words);
+            }
+            assert_eq!(drive_store.refusals(), Ok(vec![refused]));
+        });
+    }
+
     /// A refusal of the act `policy` is written as the event's act and
-    /// read back as it was recorded.
+    /// read back as it was recorded, but for a path in its source and its
+    /// words, which a store with no sync too holds as a stand-in.
     #[test]
     fn a_refusal_of_the_act_policy_reads_back() {
         kit::run(Setup::default(), |kit| async move {
@@ -1437,15 +1541,20 @@ mod tests {
                 channel: None,
                 installation: None,
                 index: None,
-                source: Source::new(Seam::Policy, "bound"),
-                words: "alice's signed policy counts for no channel".into(),
+                source: Source::new(Seam::Policy, "file /Users/alice/app/timber.toml"),
+                words: "alice's signed policy in /Users/alice/app counts for no channel".into(),
                 at: 1_793_000_000,
             };
             drive_store
                 .record(&Record::Refusal(refused.clone()))
                 .await
                 .unwrap();
-            assert_eq!(drive_store.refusals(), Ok(vec![refused]));
+            let held = ActRefused {
+                source: Source::new(Seam::Policy, "file <path>"),
+                words: "alice's signed policy in <path> counts for no channel".into(),
+                ..refused
+            };
+            assert_eq!(drive_store.refusals(), Ok(vec![held]));
         });
     }
 
@@ -1606,9 +1715,9 @@ mod tests {
             assert_eq!(drive_store.channels(), Ok(vec![beta]));
 
             let written = store
-                .leader()
+                .tables()
                 .expect("the store is open")
-                .query("select * from promotions order by seq")
+                .rows("select * from promotions order by seq", &[])
                 .unwrap();
             assert_eq!(written.len(), made.len(), "{written:?}");
             for (n, (row, envelope)) in written.iter().zip(&made).enumerate() {
@@ -1678,9 +1787,9 @@ mod tests {
                 .await
                 .unwrap();
             let written = store
-                .leader()
+                .tables()
                 .expect("the store is open")
-                .query("select * from refusals order by seq")
+                .rows("select * from refusals order by seq", &[])
                 .unwrap();
             assert_eq!(written.len(), 1, "{written:?}");
             let source: Value = match &written[0]["source"] {
@@ -1974,7 +2083,7 @@ mod tests {
             })
             .collect();
             let event = declared(v3::Repository("acme/app".into()), &made).unwrap();
-            Event::read("v3.Declared", serde_json::to_value(&event).unwrap())
+            Event::write("v3.Declared", serde_json::to_value(&event).unwrap())
                 .expect("version 3 refused a claim kind");
             recorded(&kit, &store, std::slice::from_ref(&made)).await;
             assert_eq!(held(&kit, &store), Ok(vec![made]));
@@ -2006,6 +2115,57 @@ mod tests {
             recorded(&kit, &store, &made).await;
             assert_eq!(held(&kit, &store), Ok(made.to_vec()));
             assert_eq!(rows(&store).len(), 2);
+        });
+    }
+
+    /// A policy whose `stable` requires a check is refused naming `stable`,
+    /// its component and the check, and saying to take the entry out, though
+    /// it differs from the newest held: no event is appended and the one
+    /// before stays the newest. One that requires none is then held.
+    #[test]
+    fn a_policy_that_requires_a_check_is_refused_and_the_one_before_stays() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let first = gated("4f2a9c1", PromotionPolicy::Manual, &["@release"]);
+            recorded(&kit, &store, std::slice::from_ref(&first)).await;
+            let mut checked = gated("7b0e3d9", PromotionPolicy::Auto, &[]);
+            checked.channels[1].require.push(claim(
+                ClaimKind::Check,
+                Some("cli:test-tools"),
+                "forge",
+            ));
+
+            let keeping = Keeping::new(&repository("App"), &[]);
+            let reading = Reading::new(kit.state(), &local(), false);
+            let refused = LiveDriveStore::new(&store, &keeping, &reading)
+                .record(&Record::Policy(checked))
+                .await;
+            let Err(SeamError::Refused(refusal)) = &refused else {
+                panic!("a policy requiring a check answered {refused:?}")
+            };
+            assert_eq!(
+                refusal.why,
+                Why::CheckNotKept {
+                    component: ComponentName::new("lib"),
+                    channel: ChannelName::new("stable"),
+                    check: Check::new("cli:test-tools"),
+                }
+            );
+            let words = refusal.why.to_string();
+            for named in [
+                "stable of lib",
+                "cli:test-tools",
+                "cannot keep a required check yet",
+                "take the entry out of the policy",
+            ] {
+                assert!(words.contains(named), "{named} is not in {words}");
+            }
+            assert_eq!(rows(&store).len(), 1);
+            assert_eq!(held(&kit, &store), Ok(vec![first.clone()]));
+
+            let later = gated("9c1d2e3", PromotionPolicy::Auto, &[]);
+            recorded(&kit, &store, std::slice::from_ref(&later)).await;
+            assert_eq!(held(&kit, &store), Ok(vec![first, later]));
         });
     }
 

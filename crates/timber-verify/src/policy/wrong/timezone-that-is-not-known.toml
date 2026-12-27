@@ -1,0 +1,5 @@
+# The name of a place whose time zone is not known, which is no zone.
+[channels.live]
+bound_to = "beta"
+check_schedule = "0 2 * * *"
+timezone = "Etc/Unknown"

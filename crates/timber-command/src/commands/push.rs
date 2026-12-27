@@ -1,21 +1,18 @@
-//! `timber push [revision]`: the step after a landing, run in the
-//! checkout that ran its checks, that writes to the store the cache entry
-//! of each build identity both the landing's passing verdicts and the
+//! `timber push <folder>`, an absolute path, is the push that ends each run
+//! of the merge queue, the command that `.config/sluice.toml` names as
+//! `[cache] push = "timber push {folder}"`: it writes each file of the
+//! folder, the run's signed result last, stops at the first that is not
+//! held, and exits 0 only once each is held
+//! (a-run-ends-with-the-push-of-its-cache-entries). The other two forms are
+//! run by hand, in the checkout that ran the checks
+//! (a-host-pushes-only-the-cache-entries-of-its-own-tasks): `timber push
+//! [revision]`, by default for the local branch's head, writes the cache
+//! entry of each build identity both the landing's passing verdicts and the
 //! build's account of what this working tree's run left name, and answers
-//! every other passing one absent, naming the working tree; by default
-//! for the local branch's head
-//! (a-host-pushes-only-the-cache-entries-of-its-own-tasks;
-//! `a-host-pushes-only-the-cache-entries-of-its-own-tasks`). On a sluice
-//! host it runs in the candidate's place, as the branch's `[tests]
-//! release` command, naming the landed revision: `git fetch -q origin
-//! main && timber push origin/main`. `timber push --left` is the push
-//! before a landing, run in the checkout a check job's run left: it
-//! writes the cache entry of each build identity that checkout's run left
-//! with a pass, taking no revision and asking no landing. `timber push
-//! <folder>`, an absolute path, is the push that ends a run of the merge
-//! queue: it writes each file of the folder, the run's signed result last,
-//! stops at the first that is not held, and exits 0 only once each is held (a-run-ends-with-the-push-of-its-cache-entries). Each offers,
-//! signs and keeps nothing
+//! every other passing one absent, naming the working tree; and `timber
+//! push --left`, taking no revision and asking no landing, writes the cache
+//! entry of each build identity that the checkout's run left with a pass.
+//! Each offers, signs and keeps nothing
 //! (only-a-publish-makes-an-artifact-of-a-cache-entry).
 
 use std::io::{self, Write};
@@ -26,7 +23,7 @@ use timber_core::cache::Written;
 use timber_core::{
     push, push_folder, push_left, LeftAsk, Push, PushAsk, PushedFolder, PushedLeft, LOCAL,
 };
-use timber_seams::{Branch, BuildId, SeamError, SeamResult, Source};
+use timber_seams::{printable, Branch, BuildId, SeamError, SeamResult, Source};
 
 use crate::{profiles, render, Binding};
 
@@ -198,8 +195,10 @@ fn text_folder(
     if pushed.entries.is_empty() {
         writeln!(out, "{} holds no file", pushed.folder)?;
     }
-    let builds = pushed.entries.iter().map(|(b, entry)| (b.as_str(), entry));
-    let result = pushed.result.iter().map(|r| ("the signed result", r));
+    let builds = pushed.entries.iter();
+    let builds = builds.map(|(build, entry)| (printable(build.as_str()), entry));
+    let result = pushed.result.iter();
+    let result = result.map(|entry| ("the signed result".to_string(), entry));
     for (what, entry) in builds.chain(result) {
         match entry {
             Ok(e) if e.held_already => writeln!(out, "{what} held already at {}", e.digest)?,
@@ -217,12 +216,13 @@ fn text_folder(
 /// absent, or why not.
 fn lines(out: &mut dyn Write, entries: &[(BuildId, SeamResult<Written>)]) -> io::Result<()> {
     for (build, entry) in entries {
+        let build = printable(build.as_str());
         match entry {
             Ok(written) => match &written.held_at {
                 None => writeln!(out, "{build} pushed, {}", written.entry.digest)?,
                 Some(at) => writeln!(out, "{build} held already at {at}")?,
             },
-            Err(SeamError::Absent(a)) => writeln!(out, "{build} absent: {}", a.what)?,
+            Err(SeamError::Absent(a)) => writeln!(out, "{build} absent: {}", printable(&a.what))?,
             Err(not) => render::not(out, &format!("{build}: "), not)?,
         }
     }
@@ -235,6 +235,24 @@ mod tests {
     use timber_seams::{Digest, Seam, Why};
 
     use super::*;
+
+    /// A build's name is what a run's record gives, and its line is one line
+    /// however its answer goes.
+    #[test]
+    fn a_build_whose_name_breaks_a_line_is_told_on_one() {
+        let source = Source::new(Seam::Store, "registry");
+        for not in [
+            SeamError::absent(&source, "a\n::error::b"),
+            SeamError::unreadable(&source, "a\n::error::b", None),
+        ] {
+            let mut out = Vec::new();
+            lines(&mut out, &[(BuildId::new("::warning::c\r"), Err(not))]).unwrap();
+            let said = String::from_utf8(out).unwrap();
+            assert_eq!(said.matches(['\n', '\r']).count(), 1, "{said:?}");
+            assert!(said.starts_with(":\\u{3a}warning:"), "{said}");
+            assert!(!said.contains("::"), "{said}");
+        }
+    }
 
     /// sluice gives a failed push by what it said on standard error alone.
     #[test]

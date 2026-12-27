@@ -21,8 +21,8 @@ use timber_command::profiles::signer::kms::{KeyArn, Kms};
 use timber_conformance::seams::signer::{self, SignerRig};
 use timber_conformance::{run, Rig};
 use timber_seams::{
-    Claim, ClaimKind, Digest, Envelope, Made, NamedSigner, Revision, SeamError, SeamResult, Signer,
-    SignerId, Why,
+    Claim, ClaimKind, Digest, Envelope, Made, NamedSigner, Revision, SeamError, SeamResult,
+    SignedAs, Signer, SignerId, Why,
 };
 
 /// A claim about one digest.
@@ -391,7 +391,7 @@ fn verified_on_a_host_bound_to_no_key() {
     assert_eq!(
         world
             .verifying()
-            .verify(&envelope, &[listed("fleet", &world.key)]),
+            .verify(&envelope, &[listed("fleet", &world.key)], SignedAs::Claim),
         Ok(Made {
             signer: SignerId::new("fleet"),
             expired: false,
@@ -409,7 +409,9 @@ fn the_name_the_envelope_gives_decides_nothing() {
     envelope.signatures[0].keyid = "gate".into();
     let signers = [listed("gate", &world.second), listed("fleet", &world.key)];
     assert_eq!(
-        world.verifying().verify(&envelope, &signers),
+        world
+            .verifying()
+            .verify(&envelope, &signers, SignedAs::Claim),
         Ok(Made {
             signer: SignerId::new("fleet"),
             expired: false,
@@ -435,15 +437,19 @@ fn a_host_keys_envelope_is_refused_reaching_nothing() {
         listed("laptop", &key.public_key().to_openssh().unwrap()),
     ];
     let said = no_named_signer(
-        world.verifying().verify(&envelope, &signers),
+        world
+            .verifying()
+            .verify(&envelope, &signers, SignedAs::Claim),
         &["fleet", "laptop"],
     );
     assert!(said.contains("not a DER-encoded ECDSA signature"), "{said}");
     assert_eq!(world.stand_in.requests(), 0);
     let said = no_named_signer(
-        world
-            .verifying()
-            .verify(&world.signed(&world.key, &provenance()), &signers[1..]),
+        world.verifying().verify(
+            &world.signed(&world.key, &provenance()),
+            &signers[1..],
+            SignedAs::Claim,
+        ),
         &["laptop"],
     );
     assert!(
@@ -464,7 +470,9 @@ fn a_disabled_key_is_told_expired_and_enabled_again_not() {
     let signers = [listed("fleet", &world.key)];
     world.stand_in.set_state(&world.key, "Disabled");
     assert_eq!(
-        world.verifying().verify(&envelope, &signers),
+        world
+            .verifying()
+            .verify(&envelope, &signers, SignedAs::Claim),
         Ok(Made {
             signer: SignerId::new("fleet"),
             expired: true,
@@ -474,7 +482,9 @@ fn a_disabled_key_is_told_expired_and_enabled_again_not() {
     );
     world.stand_in.set_state(&world.key, "Enabled");
     assert_eq!(
-        world.verifying().verify(&envelope, &signers),
+        world
+            .verifying()
+            .verify(&envelope, &signers, SignedAs::Claim),
         Ok(Made {
             signer: SignerId::new("fleet"),
             expired: false,
@@ -493,7 +503,7 @@ fn a_listed_key_whose_material_left_kms_is_unreadable_naming_its_origin() {
         let said = unreadable(
             world
                 .verifying()
-                .verify(&envelope, &[listed("fleet", &world.key)]),
+                .verify(&envelope, &[listed("fleet", &world.key)], SignedAs::Claim),
             &listing(&world.key, "fleet"),
         );
         assert!(said.contains(&format!("origin {origin}")), "{said}");
@@ -508,7 +518,7 @@ fn a_key_pending_deletion_is_unreadable_carrying_kmss_words() {
     let said = unreadable(
         world
             .verifying()
-            .verify(&envelope, &[listed("fleet", &world.key)]),
+            .verify(&envelope, &[listed("fleet", &world.key)], SignedAs::Claim),
         &listing(&world.key, "fleet"),
     );
     assert_eq!(
@@ -532,7 +542,7 @@ fn a_key_the_host_may_not_read_is_unreadable_carrying_kmss_message() {
     let said = unreadable(
         world
             .verifying()
-            .verify(&envelope, &[listed("fleet", &world.key)]),
+            .verify(&envelope, &[listed("fleet", &world.key)], SignedAs::Claim),
         &listing(&world.key, "fleet"),
     );
     assert_eq!(said, format!("AccessDeniedException: {message}"));
@@ -548,7 +558,7 @@ fn a_listed_key_of_another_spec_is_unreadable_naming_it() {
     let said = unreadable(
         world
             .verifying()
-            .verify(&envelope, &[listed("fleet", &rsa)]),
+            .verify(&envelope, &[listed("fleet", &rsa)], SignedAs::Claim),
         &listing(&rsa, "fleet"),
     );
     assert!(said.contains("RSA_2048"), "{said}");
@@ -562,7 +572,7 @@ fn a_listing_naming_an_alias_is_unreadable_naming_the_signer() {
     let said = unreadable(
         world
             .verifying()
-            .verify(&envelope, &[listed("fleet", &alias)]),
+            .verify(&envelope, &[listed("fleet", &alias)], SignedAs::Claim),
         "the key the policy lists for the signer fleet",
     );
     assert!(said.contains("names the alias fleet"), "{said}");

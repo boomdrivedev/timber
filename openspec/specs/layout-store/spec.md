@@ -33,6 +33,30 @@ operation that finds it missing.
 - **WHEN** a layout is opened whose `index.json` holds entries of media types the store does not write, and blobs no entry names
 - **THEN** every operation answers as it would without them, and none of them is changed or removed
 
+### Requirement: A layout is made whole or not at all
+
+A layout SHALL be read as one only once its `oci-layout` is there, which
+is written last, and each file of it SHALL appear whole and only where
+there is none. A process that makes a layout which another is making, or
+left half made, SHALL finish it, and one that finds it made SHALL open it,
+so no name of either is lost. A directory that holds anything else and no
+`oci-layout` SHALL be refused, naming what it holds, and left as it is.
+
+#### Scenario: Two first publishes make one layout at once
+
+- **WHEN** a process has begun a layout and, before any one of its writes, another makes the same layout whole and names a version in it, and the first then goes on and names a version of its own
+- **THEN** the layout holds both names
+
+#### Scenario: A layout left half made
+
+- **WHEN** a process ended before it wrote a layout's `oci-layout`, and a publish asks that layout
+- **THEN** a read of it before the publish is unreadable, and the publish finishes it and writes to it
+
+#### Scenario: A directory of another hand
+
+- **WHEN** a layout is asked for in a directory that holds an `index.json` or blobs that timber did not make, and no `oci-layout`
+- **THEN** it is refused naming them, and they are unchanged
+
 ### Requirement: Bytes are written under their own digest, once
 
 put-bytes SHALL write bytes only to the path their own digest names
