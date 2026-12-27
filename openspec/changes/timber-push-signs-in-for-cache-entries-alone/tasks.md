@@ -1,0 +1,38 @@
+# Tasks
+
+Each check runs from the repository's root, outside the devenv shell.
+
+## 1. An attached host binds its drive's registry
+
+- [ ] 1.1 Take the hunks of `bb9bd00f2` that design.md decision 1 names. In `protocol.rs`, add the asks `registry` and `registry_statement` and make `PROTOCOL` 10, and in `live.rs` add `LiveDriveStore::registry`. Rename the hello's test for protocol 10. Check: `sluice exec main -- cargo test -p timber-command --lib profiles::drive_store::drive::protocol::tests::the_hello_names_protocol_10_its_version_who_started_it_and_its_build`
+- [ ] 1.2 In `commands/serve/drive_store.rs`, answer `registry` through the led store, and unreadable naming the store for a drive that no `host.toml` names. Check, a new test: `sluice exec main -- cargo test -p timber-command --lib commands::serve::drive_store::tests::led_registry_of_a_drive_with_no_sync_is_unreadable`
+- [ ] 1.3 In `bindings/mod.rs`, bind the registry that `Client::attached_registry` answers for publish, rebuild, push, `push --left` and prune on an attached host, with the held fix's test and its doc comments. Check: `sluice exec main -- cargo test -p timber-command --lib bindings::tests::an_attached_hosts_writers_bind_the_registry_that_the_serving_process_names`
+- [ ] 1.4 Refuse each act where the account names no registry, with the held fix's test. Check: `sluice exec main -- cargo test -p timber-command --lib bindings::tests::an_attached_host_whose_account_names_no_registry_binds_a_store_refusing_each_put`
+- [ ] 1.5 Answer unreadable in the sync's words where it gives no token, with the held fix's test. Check: `sluice exec main -- cargo test -p timber-command --lib bindings::tests::an_attached_host_whose_sync_gives_no_token_is_unreadable_in_its_words`
+- [ ] 1.6 Refuse a push on an attached host whose registry is not `hosted`, naming it, and bind a publish there; the test's Docker configuration fails if it is read by the push. Check, a new test: `sluice exec main -- cargo test -p timber-command --lib bindings::tests::an_attached_hosts_push_to_an_outside_registry_is_refused_naming_it`
+
+## 2. The host signs in with its key
+
+- [ ] 2.1 In `commands/serve/drive_store.rs`, answer `registry_statement` with weir's `RegistryStatements` before the store's lock is taken, for the origin that the ask names, and unreadable for a drive that no `host.toml` names. The test holds the store's lock, asks twice with a key of its own, and verifies both. Check, a new test: `sluice exec main -- cargo test -p timber-command --lib commands::serve::drive_store::tests::led_gives_a_registry_statement_for_the_origin_asked_while_the_store_is_held`
+- [ ] 2.2 In `client.rs` of the drive store, ask for the statement into a type whose `Debug` holds no text of it. Check, a new test: `sluice exec main -- cargo test -p timber-command --lib profiles::drive_store::drive::client::tests::a_registry_statement_is_never_printed`
+- [ ] 2.3 In `registry/hosted.rs`, let `Hosted` take its token from a job or from a host, as design.md decision 3 says, its words naming which. The host's test sees the form's `refresh_token`, the scope, no Docker login sent, and a second statement after a 401. Check, a new test: `sluice exec main -- cargo test -p timber-command --lib profiles::store::registry::hosted::tests::a_host_signs_in_with_a_new_statement_at_each_challenge`
+- [ ] 2.4 Hold a host's statement to a realm at the cloud's origin, with none asked for another. Check, a new test: `sluice exec main -- cargo test -p timber-command --lib profiles::store::registry::hosted::tests::a_hosts_statement_is_not_asked_for_a_realm_elsewhere`
+- [ ] 2.5 Answer unreadable in the serving process's words where it gives no statement, with nothing sent to the realm. Check, a new test: `sluice exec main -- cargo test -p timber-command --lib profiles::store::registry::hosted::tests::a_host_with_no_key_is_unreadable_and_sends_nothing`
+- [ ] 2.6 Hold the statement out of each answer where the realm repeats it. Check, a new test: `sluice exec main -- cargo test -p timber-command --lib profiles::store::registry::hosted::tests::no_answer_repeats_a_hosts_statement`
+- [ ] 2.7 In `bindings/mod.rs`, make an attached host's sign-in at its hosted registry, for the bound store and each recorded one, with the origin of `TIMBER_CLOUD` or `https://app.timber.dev`, read by the function that a job's is. The test's `host.toml` names another origin, and the push asks for the cache repository alone. Check, a new test: `sluice exec main -- cargo test -p timber-command --lib bindings::tests::an_attached_hosts_push_signs_in_with_its_statement_for_timbers_cloud`
+
+## 3. A pool's run pushes with its own grant
+
+- [ ] 3.1 Add `For::Folder`, bound as `For::Left` is, and choose it in `lib.rs` for `timber push <folder>`; carry `SLUICE_REGISTRY` in `DriveStorePlace`, and bind it as design.md decision 5 says, with no trade. The test gives an empty value too, which binds the trade's registry. Check, a new test: `sluice exec main -- cargo test -p timber-command --lib bindings::tests::a_pools_push_of_a_folder_binds_the_registry_its_run_gives_and_makes_no_trade`
+- [ ] 3.2 Answer unreadable naming `SLUICE_REGISTRY` and its value where it is no registry's host and root. Check, a new test: `sluice exec main -- cargo test -p timber-command --lib bindings::tests::a_run_registry_of_another_form_is_unreadable_naming_the_variable`
+- [ ] 3.3 Leave the variable unread for every other command, and for a push of a folder on an attached host. Check, a new test: `sluice exec main -- cargo test -p timber-command --lib bindings::tests::a_run_registry_changes_no_other_command_and_no_attached_host`
+- [ ] 3.4 Prove that one `identitytoken` under the registry's host alone is traded for `cache/moon` and for `cache/runs` of one folder. Check, a new test: `sluice exec main -- cargo test -p timber-command --lib bindings::tests::a_pools_push_trades_one_login_for_each_repository_it_writes`
+
+## 4. The docs name the push that ends a run
+
+- [ ] 4.1 In `crates/timber-core/src/push.rs`, say in the module's doc that the push of a folder is the command that `[cache] push` names and ends each run, and that a revision's push and `--left` are run by hand; name no `[tests] release`. Check: `sluice exec main -- moon run core:lint`
+- [ ] 4.2 Say the same in the module docs of `commands/push.rs` and `commands/check.rs`, and tell the attached host's binding and `SLUICE_REGISTRY` in `bindings/mod.rs`'s. Check: `sluice exec main -- moon run command:lint`
+- [ ] 4.3 In the site's `self-hosting.mdx`, write "After a landing", "The run job's push" and "The cache key's scope" as design.md decision 6 says, with `[cache] push = "timber push {folder}"`; and the bindings list and the rules that the check does not hold. In `stores.mdx`, tell an attached host's registry, its sign-in, the refused outside registry and `SLUICE_REGISTRY`; in `surfaces.mdx`, protocol 10. In `how-it-works.mdx`, `builds.mdx` and `roadmap.mdx`, name the push that ends a run. Check: `sluice exec main -- moon run site:build`
+- [ ] 4.4 Hold that no page, README or module doc names a release that fetches main and pushes. Check: `! grep -rnE 'git fetch -q origin|\[tests\] ?release|release command' README.md site/src plugins/claude-code crates/timber-core/src/push.rs crates/timber-command/src/commands/push.rs`
+- [ ] 4.5 In `README.md`'s "push", name the folder's push at the end of each run. Check: `grep -n 'timber push {folder}' README.md`
+- [ ] 4.6 In the `setting-up-timber` skill, name `[cache] push = "timber push {folder}"` where the policy of the merge queue is written, and in the rules that the check does not hold. Check: `sluice exec main -- moon run plugin-claude-code:skills`
