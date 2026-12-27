@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use tempfile::TempDir;
-use timber_seams::{ChannelId, ChannelName, SignerId};
+use timber_seams::{ChannelId, ChannelName, SignedAs, SignerId};
 
 use super::*;
 use crate::profiles::drive_store::drive::job::{self, stand_ins};
@@ -826,12 +826,13 @@ fn a_key_service_host_asking_status_binds_both_verify_only_reaching_no_service()
         root: None,
         installations: None,
     };
-    let host_key = binding.seams.signers[0].verify(&envelope, std::slice::from_ref(&fleet));
+    let host_key =
+        binding.seams.signers[0].verify(&envelope, std::slice::from_ref(&fleet), SignedAs::Claim);
     assert!(
         matches!(host_key, Err(SeamError::Refused(_))),
         "{host_key:?}"
     );
-    match binding.seams.signers[1].verify(&envelope, &[fleet]) {
+    match binding.seams.signers[1].verify(&envelope, &[fleet], SignedAs::Claim) {
         Err(SeamError::Unreadable(u)) => {
             assert_eq!(
                 u.source,

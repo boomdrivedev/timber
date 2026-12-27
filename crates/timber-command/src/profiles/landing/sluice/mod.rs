@@ -33,7 +33,6 @@
 mod asks;
 mod commit;
 mod dsse;
-mod files;
 mod records;
 
 /// sluice's run records as its signers wrote them, each in one of its two
@@ -83,6 +82,11 @@ mod fixtures {
 }
 
 #[cfg(test)]
+mod computer;
+#[cfg(test)]
+mod counted;
+
+#[cfg(test)]
 mod followed;
 
 #[cfg(test)]
@@ -95,7 +99,7 @@ use std::path::PathBuf;
 
 use timber_seams::{
     AsksAnswered, Branch, Check, Envelope, IsLanded, Landing, NoAsk, Read, Revision, Seam,
-    SeamError, SeamResult, Source, Verdict, Verdicts,
+    SeamError, SeamResult, Source, UnreadRecord, Verdict, Verdicts,
 };
 
 use super::copy::{Refs, HEADS};
@@ -134,6 +138,8 @@ pub struct Sluice {
     /// Each run record read, by the signer whose ref holds it and its
     /// blob, kept for the life of the handle.
     records: RefCell<BTreeMap<(String, String), records::Record>>,
+    /// Each record that could not be read, by where it was found.
+    passed_over: RefCell<BTreeMap<String, SeamError>>,
 }
 
 fn source() -> Source {
@@ -160,6 +166,7 @@ impl Sluice {
             git: Tool::new("git", source()),
             sluice: Tool::new("sluice", source()),
             records: RefCell::default(),
+            passed_over: RefCell::default(),
         }
     }
 
@@ -310,6 +317,9 @@ impl Sluice {
     }
 }
 
+/// The verdicts of one combination, and each record of it that cannot be read.
+type Recorded = (Vec<Verdict>, Vec<UnreadRecord>);
+
 impl Landing for Sluice {
     /// Landed only where the revision is one of sluice's landing commits
     /// on the first-parent line of the branch's head, the head among
@@ -337,9 +347,10 @@ impl Landing for Sluice {
     /// an empty set.
     fn verdicts_of(&self, revision: &Revision) -> SeamResult<Verdicts> {
         let opened = self.open(None)?;
-        let verdicts = self.verdicts_over(&opened, revision)?;
+        let (verdicts, unread) = self.verdicts_over(&opened, revision)?;
         Ok(Verdicts {
             verdicts,
+            unread,
             read: opened.read,
         })
     }
@@ -351,11 +362,18 @@ impl Landing for Sluice {
     /// answer is an empty set.
     fn checks_at(&self, revision: &Revision) -> SeamResult<Verdicts> {
         let opened = self.open(None)?;
-        let verdicts = self.checks_over(&opened, revision)?;
+        let (verdicts, unread) = self.checks_over(&opened, revision)?;
         Ok(Verdicts {
             verdicts,
+            unread,
             read: opened.read,
         })
+    }
+
+    /// The run records that are of no form that sluice writes, each naming
+    /// the remote, the signer's ref and its path.
+    fn passed_over(&self) -> Vec<SeamError> {
+        self.passed_over.borrow().values().cloned().collect()
     }
 
     /// Asked of sluice by one run of `sluice check` ([`asks`]) at the
@@ -430,9 +448,9 @@ impl Sluice {
         })
     }
 
-    fn verdicts_over(&self, opened: &Opened, revision: &Revision) -> SeamResult<Vec<Verdict>> {
+    fn verdicts_over(&self, opened: &Opened, revision: &Revision) -> SeamResult<Recorded> {
         let Some(remote) = &self.remote else {
-            return Ok(vec![]);
+            return Ok(Recorded::default());
         };
         let commit = self.held_commit(revision)?;
         let ran = self.git(
@@ -446,14 +464,14 @@ impl Sluice {
         )?;
         let trailer = String::from_utf8_lossy(&ran.stdout);
         let Some(combination) = trailer.lines().map(str::trim).find(|l| !l.is_empty()) else {
-            return Ok(vec![]);
+            return Ok(Recorded::default());
         };
         self.recorded(opened, remote, combination)
     }
 
-    fn checks_over(&self, opened: &Opened, revision: &Revision) -> SeamResult<Vec<Verdict>> {
+    fn checks_over(&self, opened: &Opened, revision: &Revision) -> SeamResult<Recorded> {
         let Some(remote) = &self.remote else {
-            return Ok(vec![]);
+            return Ok(Recorded::default());
         };
         let commit = self.held_commit(revision)?;
         self.recorded(opened, remote, &commit)
@@ -466,13 +484,9 @@ impl Sluice {
             .ok_or_else(|| SeamError::absent(self.source(), format!("revision {revision}")))
     }
 
-    /// The verdicts of every signer's records of `combination`.
-    fn recorded(
-        &self,
-        opened: &Opened,
-        remote: &str,
-        combination: &str,
-    ) -> SeamResult<Vec<Verdict>> {
+    /// The verdicts of every signer's records of `combination`, and each of
+    /// those records that cannot be read.
+    fn recorded(&self, opened: &Opened, remote: &str, combination: &str) -> SeamResult<Recorded> {
         let runs: Vec<(String, String)> = opened
             .listed
             .iter()
@@ -482,11 +496,14 @@ impl Sluice {
             })
             .collect();
         if runs.is_empty() {
-            return Ok(vec![]);
+            return Ok(Recorded::default());
         }
-        let under = self.held(remote, &runs, Some(&format!("{combination}/")))?;
-        records::verdicts(remote, combination, &under, || {
-            self.held(remote, &runs, None)
-        })
+        let (under, unread) = self.held(remote, &runs, Some(&format!("{combination}/")))?;
+        // Beyond the combination only a pass is sought, so a record there that
+        // cannot be read is passed over.
+        let verdicts = records::verdicts(remote, combination, &under, || {
+            Ok(self.held(remote, &runs, None)?.0)
+        })?;
+        Ok((verdicts, unread))
     }
 }

@@ -17,16 +17,19 @@ use std::cell::OnceCell;
 use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
-    no_cache_entries, Branch, BuildId, CacheEntry, ClaimKind, Contents, Digest, Ecosystem,
+    no_cache_entries, Branch, BuildId, CacheEntry, Check, ClaimKind, Contents, Digest, Ecosystem,
     NamedSigner, Outcome, Output, Policy, Refusal, Revision, Seam, SeamError, SeamResult, Seams,
-    Source, UnknownKey, Verdict, Why,
+    Source, UnknownKey, Verdict, Verdicts, Why,
 };
 
 /// The cache name's one spelling, the seams'
 /// (a-channels-store-name-is-made-by-the-seams-one-function).
 pub use timber_seams::{cache_name, cache_name_at, CACHE};
 
-use crate::{answer_json, tell, AskedPolicy, At, History, Landed, BOUND};
+use crate::{
+    answer_json, result_by, uncounted, AskedPolicy, At, History, Landed, Recorded, Requirement,
+    Uncounted, BOUND,
+};
 
 /// What a write answers: the entry packed, the projection that packed
 /// it, and whether the store held it already.
@@ -126,27 +129,178 @@ impl<'a> Listed<'a> {
         }
     }
 
-    /// Whether `verdict` counts: its signature is good, and the policy lists
-    /// its signer for its check, as [`tell`] tells every claim
+    fn signers(&self) -> &SeamResult<Vec<NamedSigner>> {
+        self.read.get_or_init(|| self.policy.signers(self.judging))
+    }
+
+    /// Whether `verdict` counts, as [`result_by`] tells every result
     /// (a-claim-counts-only-through-a-signer-the-policy-names).
     fn counts(&self, seams: &Seams, verdict: &Verdict) -> SeamResult<bool> {
-        let read = || self.policy.signers(self.judging);
-        let signers = self.read.get_or_init(read).as_ref();
-        let told = tell(
-            &seams.signers,
-            signers.map_err(SeamError::clone)?,
-            &verdict.envelope.digest(),
-            &verdict.envelope,
-            Some(ClaimKind::Verdict),
-            Some(verdict.check.clone()),
-            None,
-        )?;
+        let signers = self.signers().as_ref().map_err(SeamError::clone)?;
+        let told = result_by(&seams.signers, signers, Recorded::from(verdict))?;
         Ok(told.counts)
+    }
+
+    /// Whether the policy lists a signer of a merge queue's results. One that
+    /// lists none, or no policy, asks nothing of a result.
+    fn asks_results(&self) -> SeamResult<bool> {
+        match self.signers() {
+            Ok(signers) => Ok(signers
+                .iter()
+                .any(|entry| entry.kinds.contains(&ClaimKind::Verdict))),
+            Err(SeamError::Absent(_)) => Ok(false),
+            Err(not) => Err(not.clone()),
+        }
+    }
+
+    /// The verdicts that the landing `answered`, unreadable where a record of
+    /// the landing's own could not be read under the name of a signer whom the
+    /// policy lists for results: it could be a failure, and is never answered
+    /// as none (absent-refused-and-unreadable-are-three-answers). The policy
+    /// is asked only where there is such a record.
+    pub(crate) fn whole(&self, answered: Verdicts) -> SeamResult<Vec<Verdict>> {
+        if answered.unread.is_empty() || !self.asks_results()? {
+            return Ok(answered.verdicts);
+        }
+        let signers = self.signers().as_ref().map_err(SeamError::clone)?;
+        let of_results = |entry: &&NamedSigner| entry.kinds.contains(&ClaimKind::Verdict);
+        answered.read_whole(signers.iter().filter(of_results).map(|entry| &entry.id))
+    }
+
+    /// Those of `verdicts` that a provenance may carry, in their order: each
+    /// but a pass of another commit that stands by no replay of a signer whom
+    /// the policy lets claim a verdict of its check. A reader of the
+    /// provenance is shown no replay, so what it carries is the landing's own
+    /// or stands for it
+    /// (a-replay-counts-only-through-a-trusted-pass-for-its-key). Where the
+    /// policy lists no signer of results, or there is none, no such replay is
+    /// signed by one, so no pass of another commit is carried.
+    pub(crate) fn carried(
+        &self,
+        seams: &Seams,
+        verdicts: Vec<Verdict>,
+    ) -> SeamResult<Vec<Verdict>> {
+        let signers = match self.signers() {
+            Ok(signers) => signers.as_slice(),
+            Err(SeamError::Absent(_)) => &[],
+            Err(not) => return Err(not.clone()),
+        };
+        let mut carried = Vec::new();
+        for verdict in verdicts {
+            if Recorded::from(&verdict).stands(&seams.signers, signers)? {
+                carried.push(verdict);
+            }
+        }
+        Ok(carried)
+    }
+
+    /// The first of `passes` that counts, whose build a publish takes; none
+    /// where none does. A policy that lists no signer of results asks nothing
+    /// of one, and the first is taken.
+    pub(crate) fn first_counted<'v>(
+        &self,
+        seams: &Seams,
+        passes: &[&'v Verdict],
+    ) -> SeamResult<Option<&'v Verdict>> {
+        let by_results = self.asks_results()?;
+        for pass in passes {
+            if !by_results || self.counts(seams, pass)? {
+                return Ok(Some(pass));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Why each pass of `check` on `build` among `verdicts` that names files
+    /// does not count, for a refusal over an entry that is not found; none where the
+    /// policy does not answer, which is an answer of its own.
+    pub(crate) fn uncounted(
+        &self,
+        seams: &Seams,
+        (build, check): (&BuildId, &Check),
+        verdicts: &[Verdict],
+    ) -> Vec<Uncounted> {
+        let naming = verdicts.iter().filter(|v| names_files(v, build, check));
+        self.why_not(seams, naming, None)
+    }
+
+    /// Why each of `passes` that does not count does not, each answer once,
+    /// with what `requirement` lacks where there is one.
+    pub(crate) fn why_not<'v>(
+        &self,
+        seams: &Seams,
+        passes: impl Iterator<Item = &'v Verdict>,
+        requirement: Option<Requirement<'_>>,
+    ) -> Vec<Uncounted> {
+        let Ok(signers) = self.signers() else {
+            return Vec::new();
+        };
+        let mut answers: Vec<Uncounted> = Vec::new();
+        for pass in passes {
+            let by = (self.judging, signers.as_slice());
+            let why = uncounted(&seams.signers, by, requirement, Recorded::from(pass));
+            answers.extend(why.filter(|why| !answers.contains(why)));
+        }
+        answers
     }
 }
 
-/// The digest that the cache entry of `build` is at, for a reader of a
-/// landing's `verdicts`. Where a pass of the build that counts by `listed`
+/// Whether `verdict` is a pass of `check` on `build` that names the files its
+/// run pushed.
+fn names_files(verdict: &Verdict, build: &BuildId, check: &Check) -> bool {
+    verdict.outcome == Outcome::Pass
+        && (&verdict.build, &verdict.check) == (build, check)
+        && !verdict.files.is_empty()
+}
+
+/// The check whose passes choose the files of `build` for a sync, which is
+/// told of no output: the one check that passes of the build are of. Where
+/// they are of more and one names files, it is the one that a pass which
+/// counts by `listed` is of, and refused where two checks' passes count, since
+/// a build is one task's and nothing says whose. None where no pass is of it.
+fn check_of<'v>(
+    seams: &Seams,
+    listed: &Listed<'_>,
+    build: &BuildId,
+    verdicts: &'v [Verdict],
+) -> SeamResult<Option<&'v Check>> {
+    let passes: Vec<&Verdict> = verdicts
+        .iter()
+        .filter(|v| v.outcome == Outcome::Pass && v.build == *build)
+        .collect();
+    let first = passes.first().map(|v| &v.check);
+    let one = passes.iter().all(|v| Some(&v.check) == first);
+    if one || passes.iter().all(|v| v.files.is_empty()) {
+        return Ok(first);
+    }
+    let mut counted: Option<&Check> = None;
+    for pass in passes {
+        if counted == Some(&pass.check) || !listed.counts(seams, pass)? {
+            continue;
+        }
+        if let Some(other) = counted {
+            return Err(two_tasks(build, other, &pass.check));
+        }
+        counted = Some(&pass.check);
+    }
+    Ok(counted.or(first))
+}
+
+/// The refusal of the files of `build`, which passes of two checks name.
+pub(crate) fn two_tasks(build: &BuildId, one: &Check, other: &Check) -> SeamError {
+    SeamError::refused(
+        &Source::new(Seam::Landing, BOUND),
+        Why::Said,
+        Some(format!(
+            "{one} and {other} both passed on the build {build}, which is one task's, so nothing \
+             says whose files are its own"
+        )),
+    )
+}
+
+/// The digest that the cache entry of `build`, which `check` made, is at, for
+/// a reader of a landing's `verdicts`. A pass of another check says nothing of
+/// it. Where a pass of `check` on the build that counts by `listed`
 /// names the files that its run pushed, it is the first of those digests
 /// that a name of the build's entry is at, and an entry at any other bytes
 /// is none of them (a-pass-names-the-digest-of-each-file-its-check-made);
@@ -155,16 +309,13 @@ impl<'a> Listed<'a> {
 pub(crate) fn find(
     seams: &Seams,
     listed: &Listed<'_>,
-    build: &BuildId,
+    (build, check): (&BuildId, &Check),
     verdicts: &[Verdict],
 ) -> SeamResult<Digest> {
     let store = &seams.store;
     let mut named: Vec<&Digest> = Vec::new();
     for verdict in verdicts {
-        let names = verdict.outcome == Outcome::Pass
-            && verdict.build == *build
-            && !verdict.files.is_empty();
-        if names && listed.counts(seams, verdict)? {
+        if names_files(verdict, build, check) && listed.counts(seams, verdict)? {
             named.extend(&verdict.files);
         }
     }
@@ -258,7 +409,7 @@ pub fn sync(seams: &Seams, history: &History, ask: &SyncAsk) -> SeamResult<Synce
     let asked = AskedPolicy::of(seams, history, &judging);
     let listed = Listed::at(asked.policy(), judging.revision());
     let mut builds: Vec<BuildId> = Vec::new();
-    let verdicts = seams.landing.verdicts_of(landed.revision())?.verdicts;
+    let verdicts = listed.whole(seams.landing.verdicts_of(landed.revision())?)?;
     for verdict in &verdicts {
         if verdict.outcome == Outcome::Pass && !builds.contains(&verdict.build) {
             builds.push(verdict.build.clone());
@@ -267,7 +418,11 @@ pub fn sync(seams: &Seams, history: &History, ask: &SyncAsk) -> SeamResult<Synce
     let entries = builds
         .into_iter()
         .map(|build| {
-            let answer = find(seams, &listed, &build, &verdicts).and_then(|digest| {
+            let found = check_of(seams, &listed, &build, &verdicts).and_then(|check| {
+                let check = check.expect("a pass names the build");
+                find(seams, &listed, (&build, check), &verdicts)
+            });
+            let answer = found.and_then(|digest| {
                 fill(
                     seams,
                     CacheEntry {

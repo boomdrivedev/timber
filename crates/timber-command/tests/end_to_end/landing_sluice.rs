@@ -554,6 +554,54 @@ fn records_deleted_while_timber_reads_are_read_as_listed() {
     verdicts_as_listed(|_| "git update-ref -d refs/sluice/runs/box".into());
 }
 
+/// A file under a signer's ref that is no record sluice writes is none of the
+/// verdicts: one under the tested commit is answered beside them with its
+/// signer, and one under another, where a replay has every record read, is
+/// passed over. The landing names each once.
+#[test]
+fn a_record_that_cannot_be_read_is_passed_over_and_named() {
+    let rig = SluiceRig::new();
+    let landed = rig.recorder.land(1, true);
+    let (key, replayed) = ("a".repeat(64), "b".repeat(64));
+    let other = "0123456789".repeat(4);
+    let earlier = [Ran::new("app:lint", &replayed, "pass")];
+    rig.recorder.record("box", &other, SYSTEM, &earlier);
+    let results = [
+        Ran::new("app:test", &key, "pass"),
+        Ran::replayed("app:lint", &replayed),
+    ];
+    rig.recorder
+        .record("box", &landed.combination, SYSTEM, &results);
+    let revision = Revision::new(&landed.commits[0]);
+    let read = rig.landing.verdicts_of(&revision).unwrap();
+    assert_eq!(read.verdicts.len(), 2);
+    assert_eq!(rig.landing.passed_over(), []);
+
+    let broken: Vec<String> = [&landed.combination, &other]
+        .iter()
+        .map(|at| format!("{at}/{SYSTEM}/ffffffffffffffff.json"))
+        .collect();
+    for path in &broken {
+        rig.recorder.add("forge", path, b"no record");
+    }
+    let landing = Sluice::new(&rig.scratch.repo.path, Some("origin".into()));
+    for _ in 0..2 {
+        let answered = landing.verdicts_of(&revision).unwrap();
+        assert_eq!(answered.verdicts, read.verdicts);
+        let [unread] = answered.unread.as_slice() else {
+            panic!("not the tested commit's alone: {:?}", answered.unread)
+        };
+        assert_eq!(unread.signer.as_str(), "forge");
+        assert!(unread.why.to_string().contains(&broken[0]), "{unread:?}");
+        let named = landing.passed_over();
+        assert_eq!(named.len(), 2, "{named:?}");
+        for path in &broken {
+            let says = |not: &SeamError| not.to_string().contains(path.as_str());
+            assert!(named.iter().any(says), "{path}: {named:?}");
+        }
+    }
+}
+
 /// The results at a landed revision are those of the signed records under
 /// it: a check recorded after the landing and no verdict of the merge; no
 /// record there whose statement names another combination; those of a

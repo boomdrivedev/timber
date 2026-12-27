@@ -15,9 +15,11 @@ expired is reported as such, never as valid and never as absent (81).
 
 The seam is three operations (79, 80). **sign** takes a claim and the
 identity of the party running timber and answers the claim signed, or
-that no identity is at hand. **verify** takes an attestation and the
-signers a policy names and answers which signer made it, or that none
-of them did. **reads** takes a signer as a policy lists it and answers
+that no identity is at hand. **verify** takes an attestation, the
+signers a policy names and what the attestation is asked as, a claim of
+timber's or a result of the merge queue's, and answers which signer made
+it as that, or that none of them did. timber decides which it asks by
+where it found the attestation, and never by what the attestation says. **reads** takes a signer as a policy lists it and answers
 whether its listing is of the profile's own form: a host key's names an
 SSH key type, a KMS key's is a key ARN, a workflow identity's is a
 GitHub workflow's URL on a ref, and a member's is handed with the root
@@ -81,6 +83,79 @@ checks = ["cli:test", "cli:test-tools"]
 [channels.stable]
 require = [{ kind = "check", check = "cli:test-tools", signers = ["forge"] }]
 ```
+
+A computer of your own makes results too. List its public key beside the
+pool's workflow, and name it in the requirement:
+
+```toml
+[signers.forge]                  # sluice's pool
+workflow = "https://github.com/acme/shop/.github/workflows/sluice.yml@refs/heads/main"
+kinds = ["verdict"]
+checks = ["cli:dist-x86_64-linux", "cli:dist-aarch64-darwin"]
+
+[signers.studio]                 # a Mac that runs checks for sluice
+ssh = "ssh-ed25519 AAAA… studio"
+kinds = ["verdict"]
+checks = ["cli:dist-aarch64-darwin"]
+
+[acceptance]
+require = [
+  { kind = "verdict", check = "cli:dist-x86_64-linux", signers = ["forge"] },
+  { kind = "verdict", check = "cli:dist-aarch64-darwin", signers = ["forge", "studio"] },
+]
+```
+
+An SSH signature is made in a signing name. A result counts only in
+sluice's, `sluice-run`, and a claim of timber's only in timber's,
+`timber-claim`. So a result signed in timber's name meets no
+requirement, and a promotion signed in sluice's name moves no channel,
+whatever `kinds` its signer has.
+
+A change's own results never count by a key that the change itself
+names. A result counts for a move only where the policy that judged the
+version's merge counts it, and the merged head's policy too. The merge
+that lists `studio` is therefore released on `forge`'s result, and the
+merges after it on either one. Every move, apply, follow and `timber
+verify` asks this, whatever the move says that it counted.
+
+What a result says is read from sluice's signed statement alone: the
+check, the build and whether it passed. A version's result counts only in
+a provenance by a signer that `[acceptance]` names for `provenance`, read
+where the version's merge was judged. So a merge adds no publisher for its
+own version, and one that renames the publishing workflow of a named signer
+still has a version that counts. Where `[acceptance]` requires no provenance,
+any signer that the policy lists for one will do.
+Every claim counts only for the artifact that its signed statement names. A
+pass that sluice replayed from an earlier commit counts only
+where a signer listed for the check signed the replay too.
+
+Once the policy lists a signer of results, a publish takes each output
+from a pass of that output's own task that counts, and refuses where none
+does. So each output's task needs a listed signer. A repository that lacks
+one needs two merges: the first lists the signer, and the next is released.
+
+A file among sluice's records that timber cannot read is never counted, and
+the command prints its name and why. It stops a publish only where it is
+one of the merge's own records, under the name of a signer that the policy
+lists for results, since it could be a failure.
+
+A refusal over a result by a key that the policy does not list gives the
+lines to write, with the key's fingerprint. The name in it is the one that
+the result was recorded under, and nothing proves it. Compare the
+fingerprint on that computer first, with `ssh-keygen -lf` and its public
+key file. Where the policy lists another key under that name, the refusal
+gives both fingerprints and no line. For a result that a workflow signed,
+the refusal names the workflow and gives its `workflow` line. Read that
+workflow, and who may change it, before you list it.
+
+List a computer's key only where you trust every repository that it signs
+for.
+
+To give a computer a new key, list the new key first as a signer of its
+own, such as `[signers.studio-2]`, and name it in the requirement beside
+the old one. Drop the old signer in a later merge. If one merge puts the
+new key in the old one's place, no channel takes that merge's version on
+that computer's result.
 
 The key `check` is written on those two kinds alone. `check` is no kind a
 signer claims: written in a `kinds`, it is unreadable naming the signer's
@@ -404,7 +479,8 @@ A key others may read, one with a passphrase or one of another
 algorithm is refused, saying which. A claim is signed as an SSH
 signature over the envelope's DSSE pre-authentication encoding, in the
 namespace `timber-claim`, so no signature made for git or for sluice
-verifies as a claim.
+verifies as a claim. A result of sluice's is verified in sluice's
+namespace, `sluice-run`, and in no other.
 
 To verify, the policy lists for the signer its public key, in
 ssh-keygen's allowed-signers form without the principal, since the

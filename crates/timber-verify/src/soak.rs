@@ -176,8 +176,6 @@ pub fn judged(
             &started.index,
             &started.envelope,
             Some(ClaimKind::Report),
-            None,
-            None,
         )
         .map_err(|not| untold(installation, component, started, not))?;
         if !told.counts {

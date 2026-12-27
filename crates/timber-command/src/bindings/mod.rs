@@ -904,6 +904,10 @@ impl Landing for InJob {
         self.0.checks_at(revision)
     }
 
+    fn passed_over(&self) -> Vec<SeamError> {
+        self.0.passed_over()
+    }
+
     fn ask_checks(
         &self,
         _: &Branch,

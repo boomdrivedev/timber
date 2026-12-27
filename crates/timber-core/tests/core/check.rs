@@ -3,15 +3,16 @@
 //! judging revision, and then a channel's own, at the branch's landed
 //! head.
 
+use crate::computer::{self, Computer, STUDIO};
 use crate::world::{
     build_of, chuck, required_check, seams_keyed, verdict_at, version_of, World, CHUCK, E2E, FORGE,
-    HOST, LANDING, MEMBER, TOOLS,
+    HOST, LANDING, MAKER, MEMBER, TOOLS,
 };
 use proptest::prelude::*;
 use serde_json::json;
 use timber_core::check::{self, Asked, Count, Judging, Subject, WhyWanting};
 use timber_core::provenance::{Carried, Provenance};
-use timber_core::{Landed, Published};
+use timber_core::{Because, Landed, Published, Uncounted};
 use timber_fakes::form::{self, signed_in};
 use timber_fakes::{
     DriveStoreOp, FakeSigner, Fakes, Fault, Form, PolicyOp, SignerOp, StoreOp, TargetOp, Times,
@@ -22,9 +23,10 @@ use timber_seams::{
     DeclaredChannel, DeclaredInstallation, Digest, DriveStore, InstallationName,
     InstallationReport, MemberId, Moved, NamedSigner, Outcome, OutputName, Promotion,
     PromotionPolicy, Ran, Record, Required, RequiredClaim, Revision, Seam, SeamError, SeamResult,
-    Signer, SignerId, SoakTime, Source, Standing, Store, Suite, Team, TestOutcome, TestResult,
-    Unbuilt, Unmet, Version, Why,
+    SignedAs, Signer, SignerId, SoakTime, Source, Standing, Store, Suite, Team, TestOutcome,
+    TestResult, Unbuilt, Unmet, Verdict, Version, Why,
 };
+use timber_verify::profiles::signer::host_key::{NAMESPACE, RESULT_NAMESPACE};
 
 fn named(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
     NamedSigner {
@@ -152,14 +154,29 @@ fn judged_in(
     at: u64,
     acted: bool,
 ) -> SeamResult<(Judging, Count)> {
+    let satisfied = timber_seams::Satisfied {
+        revision: world.history().head(&world.main)?,
+        claims: counted.to_vec(),
+    };
+    let counted = (!counted.is_empty()).then_some(&satisfied);
+    judged_after(world, seams, subject, required, counted, at, acted)
+}
+
+/// [`judged_in`], `counted` being what a move before counted and the
+/// revision whose policy it counted under.
+fn judged_after(
+    world: &World,
+    seams: &timber_seams::Seams,
+    subject: &Subject,
+    required: &Required,
+    counted: Option<&timber_seams::Satisfied>,
+    at: u64,
+    acted: bool,
+) -> SeamResult<(Judging, Count)> {
     let history = world.history();
     let head = history.head(&world.main)?;
     let at_head = Landed::check(seams.landing.as_ref(), &world.main, &head)?;
     let component = lib(world);
-    let satisfied = timber_seams::Satisfied {
-        revision: head.clone(),
-        claims: counted.to_vec(),
-    };
     check::judge(
         seams,
         &history,
@@ -168,11 +185,11 @@ fn judged_in(
             at_head: &at_head,
             component: &component,
             subject,
-            counted: (!counted.is_empty()).then_some(&satisfied),
+            counted,
             at,
             acted,
         },
-        required,
+        (&stable(), required),
     )
 }
 
@@ -196,6 +213,7 @@ fn wanting(count: Count) -> (Digest, RequiredClaim, WhyWanting) {
             artifact,
             wanting,
             why,
+            ..
         } => (artifact, wanting, why),
         Count::Counted { .. } => panic!("the version was counted"),
         Count::ChecksWanting { .. } => panic!("a check was not met: {count:?}"),
@@ -627,19 +645,22 @@ fn a_claim_counts_only_through_a_signer_named_for_it() {
             },
         );
         let count = judging
-            .judge(&gathered.checking(), &channel(vec![wanted.clone()]))
+            .judge(&gathered.checking(), (&stable(), &channel(vec![wanted.clone()])))
             .unwrap();
         if counts {
             prop_assert!(matches!(count, Count::Counted { .. }), "{:?}", count);
         } else {
-            prop_assert_eq!(
-                count,
-                Count::Wanting {
-                    artifact: outputs[0].clone(),
-                    wanting: wanted,
-                    why: WhyWanting::Missing,
-                }
-            );
+            let (artifact, lacking, why) = wanting(count);
+            prop_assert_eq!(&artifact, &outputs[0]);
+            prop_assert_eq!(&lacking, &wanted);
+            // A pass of `test` and one of `lint` are carried.
+            let carried = wanted.kind == ClaimKind::Verdict
+                && wanted.check.as_ref().is_some_and(|c| c.as_str() != "fmt");
+            if carried {
+                prop_assert!(matches!(why, WhyWanting::Uncounted(_)), "{:?}", why);
+            } else {
+                prop_assert_eq!(why, WhyWanting::Missing);
+            }
         }
     });
 }
@@ -882,7 +903,11 @@ fn a_signer_that_may_claim_less_at_the_head_counts_for_less() {
     listing_after(&world, &[host(), less]);
     let (_, claim, why) = wanting(count(&world, &channel(vec![])));
     assert_eq!(claim, tested());
-    assert_eq!(why, WhyWanting::Missing);
+    let why = uncounted(why);
+    assert_eq!(
+        (why.signer.as_str(), why.because),
+        (LANDING, Because::Check)
+    );
 }
 
 /// `beta` holds `0.2.0`, its move having counted the publisher's
@@ -945,6 +970,394 @@ fn a_version_beta_holds_is_judged_again_for_stable() {
         "{refused:?}"
     );
     assert!(refused.said.as_deref().unwrap().contains(head.as_str()));
+}
+
+// Requirement: A change cannot name the key that its own results count by
+
+/// `studio`, a computer listed under `key` for a verdict of `test`.
+fn studio(key: &str) -> NamedSigner {
+    keyed(named(STUDIO, &[ClaimKind::Verdict], &["test"]), key)
+}
+
+/// A verdict of `test` from any of `signers`.
+fn tested_by(signers: Vec<NamedSigner>) -> RequiredClaim {
+    RequiredClaim {
+        signers,
+        ..tested()
+    }
+}
+
+/// `lib` published at `at`, each output's build carrying `studio`'s pass of
+/// `test` and the landing's of its task: its version, and the envelope of
+/// each of `studio`'s passes under `key`.
+fn published_by_studio<'a>(
+    world: &World,
+    at: &Revision,
+    key: &'a str,
+) -> (Version, Vec<(Digest, &'a str)>) {
+    let mut under = Vec::new();
+    let version = published_passing(world, at, |build| {
+        let pass = verdict_at(at, &[("test", Outcome::Pass)], build, STUDIO).remove(0);
+        under.push((pass.envelope.digest(), key));
+        Some(pass)
+    });
+    (version, under)
+}
+
+/// `lib` published at `at`, each output's build carrying what `pass` gives
+/// it and the maker's pass of its task.
+fn published_passing(
+    world: &World,
+    at: &Revision,
+    mut pass: impl FnMut(&BuildId) -> Option<Verdict>,
+) -> Version {
+    for o in ["lib-pack", "lib-docs"] {
+        let build = build_of(o, at);
+        let task = format!("{o}:make");
+        let made = verdict_at(at, &[(&task, Outcome::Pass)], &build, MAKER).remove(0);
+        if let Some(pass) = pass(&build) {
+            world.fakes.landing.verdict(at, pass);
+        }
+        world.fakes.landing.verdict(at, made);
+        let store = &world.fakes.store;
+        let archive = format!("the archive of {build}");
+        let digest = store.put_bytes(archive.as_bytes()).unwrap().digest;
+        store
+            .name(&timber_core::cache_name(&build), &digest, None)
+            .unwrap();
+    }
+    published_next(world, at)
+}
+
+/// `version` judged for a new move, each envelope of `under` verifying
+/// under the key beside it alone.
+fn judged_keyed(world: &World, version: &Version, under: &[(Digest, &str)]) -> Count {
+    let (subject, asks) = (Subject::Named(version.clone()), channel(vec![]));
+    let seams = seams_keyed(world, under);
+    judged_after(
+        world,
+        &seams,
+        &subject,
+        &asks,
+        None,
+        timber_fakes::NOW,
+        false,
+    )
+    .unwrap()
+    .1
+}
+
+/// A world whose head was judged by the policy at its start, which requires
+/// a verdict of `test` from `before`, and whose own policy requires it from
+/// `after`.
+fn studio_changed(before: &[NamedSigner], after: &[NamedSigner]) -> World {
+    let world = World::new();
+    let landing = &world.fakes.landing;
+    landing.land_judged(&world.main, &world.head, &world.start);
+    for (at, signers) in [(&world.start, before), (&world.head, after)] {
+        accepts_at(&world, at, vec![provenance(), tested_by(signers.to_vec())]);
+        let listed = [&[host()], signers].concat();
+        world.fakes.policy.signers_at(at, &listed);
+    }
+    world
+}
+
+/// The landing that lists `studio` is not released on `studio`'s result,
+/// and the next one is.
+#[test]
+fn own_key_listed_by_the_landing_counts_from_the_next_one() {
+    let landing = named(LANDING, &[ClaimKind::Verdict], &["test"]);
+    let both = [landing.clone(), studio("k1")];
+    let world = studio_changed(&[landing], &both);
+    let (version, under) = published_by_studio(&world, &world.head, "k1");
+    let (_, claim, _) = wanting(judged_keyed(&world, &version, &under));
+    assert_eq!(claim.check, tested().check);
+
+    let next = world.next("feat: lib grows more");
+    let landing = &world.fakes.landing;
+    landing.land_judged(&world.main, &next, &world.head);
+    accepts_at(&world, &next, vec![provenance(), tested_by(both.to_vec())]);
+    let listed = [&[host()], &both[..]].concat();
+    world.fakes.policy.signers_at(&next, &listed);
+    let (version, under) = published_by_studio(&world, &next, "k1");
+    let count = judged_keyed(&world, &version, &under);
+    assert!(matches!(count, Count::Counted { .. }), "{count:?}");
+}
+
+/// A landing that lists another key for `studio` is released neither on a
+/// result by the new key nor on one by the older.
+#[test]
+fn own_key_swapped_by_the_landing_does_not_count() {
+    for signed_by in ["k2", "k1"] {
+        let world = studio_changed(&[studio("k1")], &[studio("k2")]);
+        let (version, under) = published_by_studio(&world, &world.head, signed_by);
+        let (_, claim, why) = wanting(judged_keyed(&world, &version, &under));
+        assert_eq!(claim, tested_by(vec![studio("k1")]), "{signed_by}");
+        // The judging revision's policy is asked first, and the head's where
+        // that one counts it.
+        let lacks_it = if signed_by == "k2" {
+            &world.start
+        } else {
+            &world.head
+        };
+        let why = uncounted(why);
+        assert_eq!(why.signer, SignerId::new(STUDIO));
+        assert_eq!((&why.revision, why.because), (lacks_it, Because::OtherKey));
+        assert_eq!(lines(&why), [] as [String; 0]);
+    }
+}
+
+/// The landing adds a comment after `studio`'s key, which stays the same.
+#[test]
+fn own_key_written_another_way_counts() {
+    let world = studio_changed(&[studio("k1")], &[studio("k1 studio@acme")]);
+    let (version, under) = published_by_studio(&world, &world.head, "k1");
+    let count = judged_keyed(&world, &version, &under);
+    assert!(matches!(count, Count::Counted { .. }), "{count:?}");
+}
+
+/// A move counted `studio`'s result, and the head lists `studio` under
+/// another key since: an apply of that move counts it, and a new move does
+/// not.
+#[test]
+fn own_key_changed_after_a_move_keeps_what_it_counted() {
+    let world = studio_changed(&[studio("k1")], &[studio("k1")]);
+    let (version, under) = published_by_studio(&world, &world.head, "k1");
+    let Count::Counted { claims } = judged_keyed(&world, &version, &under) else {
+        panic!("studio's result did not count while its key was listed")
+    };
+    let moved_at = timber_seams::Satisfied {
+        revision: world.head.clone(),
+        claims,
+    };
+    listing_after(&world, &[host(), studio("k2")]);
+    wanting(judged_keyed(&world, &version, &under));
+    let (_, count) = judged_after(
+        &world,
+        &seams_keyed(&world, &under),
+        &Subject::Named(version),
+        &channel(vec![]),
+        Some(&moved_at),
+        timber_fakes::NOW,
+        false,
+    )
+    .unwrap();
+    assert!(matches!(count, Count::Counted { .. }), "{count:?}");
+}
+
+// Requirement: A refusal over a result that does not count names its signer
+// and why
+
+/// Why a pass that is carried does not count.
+fn uncounted(why: WhyWanting) -> Uncounted {
+    match why {
+        WhyWanting::Uncounted(uncounted) => uncounted,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Each line to write, after its table.
+fn lines(uncounted: &Uncounted) -> Vec<String> {
+    let lines = uncounted.lines.iter();
+    lines.map(|l| format!("{} {}", l.table, l.line)).collect()
+}
+
+/// The landing's signer, listed for a verdict of `test`.
+fn landing() -> NamedSigner {
+    named(LANDING, &[ClaimKind::Verdict], &["test"])
+}
+
+/// What a version that carries `pass` for each build lacks, and why, where
+/// the policy that judges it lists `listed` and requires a verdict of `test`
+/// from `asked`.
+fn refused_over(
+    listed: &[NamedSigner],
+    asked: &[NamedSigner],
+    pass: impl Fn(&World, &BuildId) -> Option<Verdict>,
+) -> (World, WhyWanting) {
+    let world = studio_changed(asked, asked);
+    let listed = [&[host()], listed].concat();
+    for at in [&world.start, &world.head] {
+        world.fakes.policy.signers_at(at, &listed);
+    }
+    let version = published_passing(&world, &world.head, |build| pass(&world, build));
+    let (_, claim, why) = wanting(judged_really(&world, &version, &channel(vec![])));
+    assert_eq!(claim, tested_by(asked.to_vec()));
+    (world, why)
+}
+
+/// `version` judged for a new move, the real host key half bound.
+fn judged_really(world: &World, version: &Version, asks: &Required) -> Count {
+    let seams = computer::seams(&world.fakes);
+    let subject = Subject::Named(version.clone());
+    let now = timber_fakes::NOW;
+    judged_after(world, &seams, &subject, asks, None, now, false)
+        .unwrap()
+        .1
+}
+
+/// A pass of `test` by `computer`, in the merge queue's signing name.
+fn result_of(computer: &Computer, world: &World, build: &BuildId) -> Option<Verdict> {
+    Some(computer.pass(RESULT_NAMESPACE, &world.head, "test", build.as_str()))
+}
+
+/// The refusal gives the table to write and the requirement with `studio`
+/// in it, in its words too.
+#[test]
+fn uncounted_key_not_listed_gives_the_lines_that_name_it() {
+    let studio = Computer::new();
+    let (world, why) = refused_over(&[landing()], &[landing()], |world, build| {
+        result_of(&studio, world, build)
+    });
+    let words = check::wanting_words(&tested(), &why);
+    let why = uncounted(why);
+    assert_eq!(
+        (why.signer.as_str(), why.check.as_str(), why.because),
+        (STUDIO, "test", Because::Key)
+    );
+    assert_eq!(why.revision, world.start);
+    let given = [
+        format!("ssh = \"{}\"", studio.ssh()),
+        "kinds = [\"verdict\"]".to_string(),
+        "checks = [\"test\"]".to_string(),
+        format!(
+            "{{ kind = \"verdict\", check = \"test\", signers = [\"{LANDING}\", \"studio\"] }}"
+        ),
+    ];
+    let tables = ["[signers.studio]"; 3].into_iter().chain(["[acceptance]"]);
+    let expected: Vec<String> = tables
+        .zip(&given)
+        .map(|(t, l)| format!("{t} {l}"))
+        .collect();
+    assert_eq!(lines(&why), expected);
+    for said in given
+        .iter()
+        .map(String::as_str)
+        .chain([STUDIO, world.start.as_str()])
+    {
+        assert!(words.contains(said), "{words}");
+    }
+}
+
+#[test]
+fn uncounted_check_and_kind_give_the_one_that_is_lacking() {
+    let studio = Computer::new();
+    for (kinds, checks, because, line) in [
+        (
+            ClaimKind::Verdict,
+            ["lint"],
+            Because::Check,
+            "[signers.studio] checks = [\"lint\", \"test\"]",
+        ),
+        (
+            ClaimKind::Report,
+            ["test"],
+            Because::Kind,
+            "[signers.studio] kinds = [\"report\", \"verdict\"]",
+        ),
+    ] {
+        let listed = [studio.listed(&[kinds], &checks)];
+        let (_, why) = refused_over(&listed, &listed, |world, build| {
+            result_of(&studio, world, build)
+        });
+        let why = uncounted(why);
+        assert_eq!(why.because, because);
+        assert_eq!(lines(&why), [line]);
+    }
+}
+
+#[test]
+fn uncounted_signer_that_the_requirement_leaves_out_gives_the_requirement() {
+    let studio = Computer::new();
+    let listed = [landing(), studio.listed(&[ClaimKind::Verdict], &["test"])];
+    let (_, why) = refused_over(&listed, &[landing()], |world, build| {
+        result_of(&studio, world, build)
+    });
+    let why = uncounted(why);
+    assert_eq!(why.because, Because::Requirement);
+    let line = format!(
+        "[acceptance] {{ kind = \"verdict\", check = \"test\", signers = [\"{LANDING}\", \"studio\"] }}"
+    );
+    assert_eq!(lines(&why), [line]);
+}
+
+#[test]
+fn uncounted_result_in_timbers_name_gives_no_line() {
+    let studio = Computer::new();
+    let listed = [studio.listed(&[ClaimKind::Verdict], &["test"])];
+    let (_, why) = refused_over(&listed, &listed, |world, build| {
+        Some(studio.pass(NAMESPACE, &world.head, "test", build.as_str()))
+    });
+    let words = check::wanting_words(&tested(), &why);
+    let why = uncounted(why);
+    assert_eq!(
+        (why.signer.as_str(), why.because),
+        (STUDIO, Because::SigningName)
+    );
+    assert_eq!(lines(&why), [""; 0]);
+    assert!(
+        words.ends_with("only in the merge queue's signing name"),
+        "{words}"
+    );
+}
+
+/// `studio`'s pass is of a key not listed, and the landing's signer has
+/// expired since it passed the same check.
+#[test]
+fn uncounted_result_is_named_after_an_expired_signer() {
+    let world = studio_changed(&[landing()], &[landing()]);
+    let studio = Computer::new();
+    let version = published_passing(&world, &world.head, |build| {
+        let theirs = verdict_at(&world.head, &[("test", Outcome::Pass)], build, LANDING);
+        let landing = &world.fakes.landing;
+        landing.verdict(&world.head, result_of(&studio, &world, build).unwrap());
+        theirs.into_iter().next()
+    });
+    let signer = SignerId::new(LANDING);
+    world.fakes.signer.expire(&signer);
+    let (_, _, why) = wanting(judged_really(&world, &version, &channel(vec![])));
+    assert_eq!(why, WhyWanting::Expired { signer });
+}
+
+#[test]
+fn uncounted_is_no_answer_where_no_result_is_carried() {
+    let (_, why) = refused_over(&[landing()], &[landing()], |_, _| None);
+    assert_eq!(why, WhyWanting::Missing);
+    let words = check::wanting_words(&tested(), &why);
+    assert!(
+        words.ends_with("no claim attached counts for it"),
+        "{words}"
+    );
+}
+
+/// A verdict that the channel itself requires is read at the head, and its
+/// line is under the channel's table.
+#[test]
+fn uncounted_requirement_of_a_channel_is_given_under_its_table() {
+    let studio = Computer::new();
+    let listed = [landing(), studio.listed(&[ClaimKind::Verdict], &["test"])];
+    let world = studio_changed(&listed, &listed);
+    let version = published_passing(&world, &world.head, |build| {
+        result_of(&studio, &world, build)
+    });
+    let asks = channel(vec![tested_by(vec![landing()])]);
+    let (_, _, why) = wanting(judged_really(&world, &version, &asks));
+    let why = uncounted(why);
+    assert_eq!(
+        (&why.revision, why.because),
+        (&world.head, Because::Requirement)
+    );
+    assert_eq!(why.lines[0].table, "[channels.lib.stable]");
+}
+
+/// The judging revision counts the result, and the head lists no `studio`.
+#[test]
+fn uncounted_by_a_head_that_lists_no_such_signer_is_unlisted() {
+    let world = studio_changed(&[landing(), studio("k1")], &[landing()]);
+    let (version, under) = published_by_studio(&world, &world.head, "k1");
+    let (_, _, why) = wanting(judged_keyed(&world, &version, &under));
+    let (signer, revision) = (SignerId::new(STUDIO), world.head.clone());
+    assert_eq!(why, WhyWanting::Unlisted { signer, revision });
 }
 
 // Requirement: A refusal says that the landed head no longer lists a signer
@@ -1204,7 +1617,7 @@ fn task_verdict(task: &str) -> RequiredClaim {
         check: Some(Check::new(task)),
         ..wanted(
             ClaimKind::Verdict,
-            named(LANDING, &[ClaimKind::Verdict], &[task]),
+            named(MAKER, &[ClaimKind::Verdict], &[task]),
             AskedOf::Built,
         )
     }
@@ -1393,6 +1806,9 @@ fn a_told_outputs_verdict_counts_only_in_the_provenances_that_told_it() {
         "elsewhere",
     );
     world.tasks_passed(&["lib-docs"]);
+    world.pushed(&["lib-pack", "lib-docs"]);
+    // The publish is under a policy that lists no signer of a result.
+    let published = world.publish_one(&world.ask_for("lib")).unwrap();
     world.fakes.policy.require(
         Audience::Acceptance,
         Required::Acceptance {
@@ -1403,11 +1819,9 @@ fn a_told_outputs_verdict_counts_only_in_the_provenances_that_told_it() {
             ],
         },
     );
-    world.pushed(&["lib-pack", "lib-docs"]);
-    let published = world.publish_one(&world.ask_for("lib")).unwrap();
     let all = artifacts(&published);
     let other = build_of("lib-pack-other", &world.head);
-    let theirs = world.verdict("lib-pack:make", &other, Outcome::Pass, LANDING);
+    let theirs = world.verdict("lib-pack:make", &other, Outcome::Pass, MAKER);
     for artifact in &all {
         provenance_again(
             &world,
@@ -1421,7 +1835,11 @@ fn a_told_outputs_verdict_counts_only_in_the_provenances_that_told_it() {
     let (artifact, claim, why) = wanting(count(&world, &channel(vec![])));
     assert_eq!(artifact, all[0]);
     assert_eq!(claim, task_verdict("lib-pack:make"));
-    assert_eq!(why, WhyWanting::Missing);
+    let why = uncounted(why);
+    assert_eq!(
+        (why.signer.as_str(), why.because),
+        ("elsewhere", Because::Key)
+    );
 }
 
 // Requirement: A verdict of another component's task is asked of no
@@ -1485,7 +1903,7 @@ fn count_of(world: &World, component: &str, required: &Required) -> Count {
         at: timber_fakes::NOW,
         acted: false,
     };
-    check::judge(&seams, &history, &asked, required)
+    check::judge(&seams, &history, &asked, (&stable(), required))
         .expect("the check answered")
         .1
 }
@@ -2176,7 +2594,11 @@ fn person_made_through(world: &World, signer: &str, listing: NamedSigner) -> tim
             &SignerId::new(signer),
         )
         .unwrap();
-    world.fakes.signer.verify(&envelope, &[listing]).unwrap()
+    world
+        .fakes
+        .signer
+        .verify(&envelope, &[listing], SignedAs::Claim)
+        .unwrap()
 }
 
 #[test]
@@ -2882,7 +3304,10 @@ fn met_its_own(world: &World, required: &Required) -> Vec<Digest> {
         },
     );
     let judging = gathered.read().unwrap();
-    judging.judge_own(&gathered.checking(), required).unwrap().1
+    judging
+        .judge_own(&gathered.checking(), (&stable(), required))
+        .unwrap()
+        .1
 }
 
 /// A version of two built artifacts and its notes meets the one check
@@ -2947,10 +3372,12 @@ fn a_required_check_is_not_met_by_a_verdict_a_provenance_carries() {
         revision,
         standings,
         wanting,
+        uncounted,
     } = lacking
     else {
         panic!("{lacking:?}")
     };
+    assert_eq!(uncounted, []);
     assert_eq!(version, Version::new("0.2.0"));
     assert_eq!(revision, world.head);
     assert_eq!(wanting, from_the_landing);
@@ -3306,7 +3733,7 @@ fn required_of_built(check: &str) -> RequiredClaim {
     }
 }
 
-/// An artifact whose only provenance is another builder's, naming its own
+/// An artifact that has a provenance of another builder's, naming its own
 /// build type and no invocation, is a built one, so it is asked for the
 /// verdict that rendered notes are not.
 #[test]
@@ -3314,7 +3741,10 @@ fn claim_form_judges_another_builders_artifact_as_built() {
     let (world, published) = published(vec![tested()]);
     let (notes, _) = notes(&published);
     let either = RequiredClaim {
-        signers: vec![named("builder", &[ClaimKind::Provenance], &[])],
+        signers: vec![
+            named(HOST, &[ClaimKind::Provenance], &[]),
+            named("builder", &[ClaimKind::Provenance], &[]),
+        ],
         ..provenance()
     };
     let required = |claims: Vec<RequiredClaim>| {
@@ -3332,6 +3762,7 @@ fn claim_form_judges_another_builders_artifact_as_built() {
             &another_builders(&world, None),
         );
     }
+    lists_the_builder(&world);
     let counted = required(vec![either.clone()]);
     assert!(matches!(counted, Count::Counted { .. }), "{counted:?}");
     // Every artifact but the notes carries the verdict in its publisher's
@@ -3339,6 +3770,16 @@ fn claim_form_judges_another_builders_artifact_as_built() {
     let (artifact, claim, why) = wanting(required(vec![either, tested()]));
     assert_eq!((artifact, claim), (notes, tested()));
     assert_eq!(why, WhyWanting::Missing);
+}
+
+/// The policy lists the host and another builder for a provenance, and the
+/// landing for a verdict of `test`.
+fn lists_the_builder(world: &World) {
+    world.fakes.policy.signers(&[
+        named(HOST, &[ClaimKind::Provenance], &[]),
+        named("builder", &[ClaimKind::Provenance], &[]),
+        named(LANDING, &[ClaimKind::Verdict], &["test"]),
+    ]);
 }
 
 /// Another builder's provenance of `world`'s head, which names no
@@ -3358,16 +3799,22 @@ fn another_builders(world: &World, added: Option<(&str, serde_json::Value)>) -> 
     predicate
 }
 
-/// The count of a version whose notes carry `predicate` alone, a provenance
-/// by a signer that the policy names, where the provenance and a verdict of
-/// built artifacts are required; and the notes.
-fn notes_with(predicate: &dyn Fn(&World) -> serde_json::Value) -> (Digest, Count) {
+/// The count of a version whose notes carry `predicate` beside the host's own,
+/// a provenance by another builder, where a provenance by one of `by` and
+/// `more` are required; and the notes.
+fn notes_with(
+    by: &[&str],
+    more: &[RequiredClaim],
+    predicate: &dyn Fn(&World) -> serde_json::Value,
+) -> (Digest, Count) {
     let (world, published) = published(vec![tested()]);
     let (notes, _) = notes(&published);
-    let by_the_builder = RequiredClaim {
-        signers: vec![named("builder", &[ClaimKind::Provenance], &[])],
+    let by = by.iter().map(|id| named(id, &[ClaimKind::Provenance], &[]));
+    let mut claims = vec![RequiredClaim {
+        signers: by.collect(),
         ..provenance()
-    };
+    }];
+    claims.extend_from_slice(more);
     for artifact in every_artifact(&published) {
         let predicate = if artifact == notes {
             predicate(&world)
@@ -3376,12 +3823,11 @@ fn notes_with(predicate: &dyn Fn(&World) -> serde_json::Value) -> (Digest, Count
         };
         attach_slsa(&world, &artifact, "builder", &predicate);
     }
-    world.fakes.policy.require(
-        Audience::Acceptance,
-        Required::Acceptance {
-            claims: vec![by_the_builder, tested()],
-        },
-    );
+    lists_the_builder(&world);
+    world
+        .fakes
+        .policy
+        .require(Audience::Acceptance, Required::Acceptance { claims });
     (notes, count(&world, &channel(vec![])))
 }
 
@@ -3395,7 +3841,9 @@ fn claim_form_added_member_leaves_another_builders_artifact_built() {
     ]
     .into_iter()
     .filter(|added| {
-        let (notes, count) = notes_with(&|world| another_builders(world, Some(added.clone())));
+        let (notes, count) = notes_with(&[HOST, "builder"], &[tested()], &|world| {
+            another_builders(world, Some(added.clone()))
+        });
         match count {
             Count::Counted { .. } => true,
             count => {
@@ -3414,13 +3862,14 @@ fn claim_form_added_member_leaves_another_builders_artifact_built() {
 /// revision, so it neither counts nor makes notes of its artifact.
 #[test]
 fn claim_form_provenance_of_no_build_type_makes_no_artifact_rendered() {
-    let (_, count) = notes_with(&|world| {
+    let (notes, count) = notes_with(&["builder"], &[], &|world| {
         let mut predicate = another_builders(world, None);
         let definition = predicate["buildDefinition"].as_object_mut().unwrap();
         definition.remove("buildType");
         predicate
     });
-    assert!(!matches!(count, Count::Counted { .. }), "{count:?}");
+    let (artifact, claim, _) = wanting(count);
+    assert_eq!((artifact, claim.kind), (notes, ClaimKind::Provenance));
 }
 
 /// `predicate` under SLSA's provenance type about `subject`, signed by

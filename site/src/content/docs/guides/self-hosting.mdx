@@ -749,6 +749,15 @@ require = [{ kind = "fetch", signers = ["box"] }]
 require = [{ kind = "verdict", check = "core:test", signers = ["box"] }]
 ```
 
+A computer that signs results, as `box` does, counts by its table
+alone. Where a version carries a passing result that does not count, the
+refusal of its move names the name that it was recorded under, says what
+the policy lacks, and gives the line to write and its table: the
+computer's `ssh` line, its `kinds` or `checks`, or the requirement with
+the signer in it. Compare a key's fingerprint on that computer first, then
+write the line and merge it. It counts for the merges after that one (see
+[signers](/guides/integrations/signers/#what-a-signer-may-claim)).
+
 A signer's one key besides `kinds` and `checks` is what its signer
 profile verifies it by: for a host key, its public key as ssh-keygen
 lists one; for a key in AWS KMS, `kms = "<key ARN>"`; for main's CI job,
@@ -1462,7 +1471,7 @@ the policy, each read where it binds (107):
 |---|---|
 | `[acceptance]`, the claims each version requires | the version's judging revision, whose gate judged its merge, or the version's own where the merge names none |
 | the channel's own claims, the checks it requires, its promoters and its approvers | the branch's merged head when it moves |
-| each signer's entry in `[signers]` | the merged head for a new move; for an apply, the revision its move names, for each claim or check result that move counted |
+| each signer's entry in `[signers]` | the merged head for a new move, and for a result that a version carries the judging revision too; for an apply, the revision its move names, for each claim or check result that move counted |
 
 So a check added to `[acceptance]` binds the versions after it, and a
 claim added to a channel binds its next move, whatever version it moves

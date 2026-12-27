@@ -423,7 +423,7 @@ fn checked_as_of(
             at,
             acted: false,
         },
-        required,
+        (&beta(), required),
     )
 }
 
@@ -441,6 +441,7 @@ pub(crate) fn wanting(answer: SeamResult<(Judging, Count)>) -> (Digest, Required
                 artifact,
                 wanting,
                 why,
+                ..
             },
         )) => (artifact, wanting, why),
         other => panic!("the version was not refused: {other:?}"),

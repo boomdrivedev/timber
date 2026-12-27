@@ -13,6 +13,7 @@ use std::fmt;
 
 use timber_seams::{ClaimKind, Declarations, NamedSigner, OutputName, RequiredClaim};
 use timber_verify::profiles::signer::workflow::means_workflow;
+use timber_verify::written::key;
 
 use super::gates::{Gate, Gates, SLUICE_FILE};
 use crate::profiles::policy::file::POLICY_FILE;
@@ -83,16 +84,6 @@ pub fn broken(parts: Parts<'_>) -> Vec<Broken> {
         found.extend(signers_of(signers, parts.gates));
     }
     found
-}
-
-/// `name` as a key of a TOML table's header writes it.
-pub fn key(name: &str) -> String {
-    let bare = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-');
-    if !name.is_empty() && name.chars().all(bare) {
-        name.to_string()
-    } else {
-        format!("{name:?}")
-    }
 }
 
 /// `names` as words list them: `a`, `a and b`, `a, b and c`.

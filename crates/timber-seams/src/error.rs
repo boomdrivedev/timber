@@ -710,6 +710,10 @@ pub enum Why {
     /// `revision`, the one its tag names
     /// (every-claim-names-its-revision-and-its-build).
     MoveRevision { named: Revision, revision: Revision },
+    /// A move's claim names the policy at `named`, which is neither
+    /// `landing`, its version's own, nor a later commit on the branch's
+    /// first-parent line (the-policy-is-read-from-a-landed-revision).
+    MovePolicy { named: Revision, landing: Revision },
     /// A refusal that names nothing beyond the source's own words.
     Said,
 }
@@ -1327,6 +1331,11 @@ impl fmt::Display for Why {
                 f,
                 "the move names the revision {named}, and its version's is {revision}"
             ),
+            Why::MovePolicy { named, landing } => write!(
+                f,
+                "the move names the policy at {named}, which is neither its version's landing \
+                 {landing} nor a later commit of the branch"
+            ),
             Why::Said => write!(f, "it refused"),
         }
     }
@@ -1641,6 +1650,15 @@ mod tests {
                     revision: Revision::new("4f2a9c1"),
                 },
                 "the move names the revision 7b0e3d9, and its version's is 4f2a9c1".into(),
+            ),
+            (
+                Why::MovePolicy {
+                    named: Revision::new("7b0e3d9"),
+                    landing: Revision::new("4f2a9c1"),
+                },
+                "the move names the policy at 7b0e3d9, which is neither its version's landing \
+                 4f2a9c1 nor a later commit of the branch"
+                    .into(),
             ),
         ] {
             assert_eq!(why.to_string(), words);

@@ -8,6 +8,7 @@
 //! publish or a store an earlier timber wrote and signs nothing twice,
 //! and the answer and records other programs read.
 
+use crate::computer::{self, Computer};
 use crate::world;
 
 use crate::world::{eco, output, published_before_notes, version_of, World, HOST};
@@ -30,8 +31,9 @@ use timber_seams::{
     Contents, Digest, Envelope, Fetched, Held, IndexMeta, Layout, Link, Manifest, Miss, Name,
     NamedSigner, Output, PackAt, Packed, Pin, Pinned, Projection, Range, Record, Rendered, Request,
     Required, RequiredClaim, Requirement, Response, Revision, Seam, SeamError, SeamResult,
-    SignerId, Source, Store, Upstream, Version, Why,
+    SignedAs, SignerId, Source, Store, Upstream, Version, Why,
 };
+use timber_verify::profiles::signer::host_key::RESULT_NAMESPACE;
 
 fn refused(answer: SeamResult<Published>) -> timber_seams::Refusal {
     match answer {
@@ -467,6 +469,69 @@ fn a_restore_that_answers_absent_is_the_publishs_answer_and_claims_nothing() {
         other => panic!("answered {other:?}"),
     }
     none_offered_since(&world, since);
+}
+
+// Requirement: A publish refused for an entry names the pass that did not
+// count
+
+/// The refusal of a publish of `lib` whose `lib-pack` was made by `studio`:
+/// its pass names a file, of the digest `named`, and the policy lists
+/// `listed`.
+fn refused_for_studios_entry(
+    world: &World,
+    studio: &Computer,
+    named: Digest,
+    listed: &[NamedSigner],
+) -> timber_seams::Refusal {
+    world.tasks_passed(&["lib-docs"]);
+    world.pushed(&["lib-docs"]);
+    let build = world::build_of("lib-pack", &world.head);
+    let mut pass = studio.pass(
+        RESULT_NAMESPACE,
+        &world.head,
+        "lib-pack:make",
+        build.as_str(),
+    );
+    pass.files = vec![named];
+    world.fakes.landing.verdict(&world.head, pass);
+    world.fakes.policy.signers(listed);
+    let seams = computer::seams(&world.fakes);
+    let answer = publish(&seams, &world.history(), &world.ask_for("lib")).unwrap();
+    let refusal = refused(answer.components.into_iter().next().unwrap().1);
+    let output = output("lib-pack");
+    assert_eq!(refusal.why, Why::NotInStore { output, build });
+    refusal
+}
+
+/// The store holds the entry only under the digest that the pass names.
+#[test]
+fn uncounted_files_of_a_key_not_listed_name_it_with_its_lines() {
+    let (world, studio) = (World::new(), Computer::new());
+    let store = &world.fakes.store;
+    let named = store.put_bytes(b"studio's own").unwrap().digest;
+    let build = world::build_of("lib-pack", &world.head);
+    let name = timber_core::cache_name_at(&build, &named);
+    store.name(&name, &named, None).unwrap();
+    let refusal = refused_for_studios_entry(&world, &studio, named, &[]);
+    let expected = format!(
+        "a result recorded under the name studio does not count: the policy at {} lists no key \
+         that made it. It was made with {}: compare it on that computer first. \
+         To name it, write under [signers.studio]: ssh = \"{}\", kinds = [\"verdict\"], \
+         checks = [\"lib-pack:make\"]. It counts for the landings after the one that writes it",
+        world.head,
+        studio.fingerprint(),
+        studio.ssh()
+    );
+    assert_eq!(refusal.said, Some(expected));
+}
+
+#[test]
+fn uncounted_files_are_none_where_every_pass_counts() {
+    let (world, studio) = (World::new(), Computer::new());
+    let listed = studio.listed(&[ClaimKind::Verdict], &["lib-pack:make"]);
+    let named = Digest::of(b"never pushed");
+    let refusal = refused_for_studios_entry(&world, &studio, named, &[listed]);
+    assert_eq!(refusal.said, None);
 }
 
 // Requirement: A component that declares no outputs asks the build nothing
@@ -1236,8 +1301,9 @@ impl timber_seams::Signer for LockedForLinks {
         &self,
         attestation: &Envelope,
         signers: &[NamedSigner],
+        signed_as: SignedAs,
     ) -> SeamResult<timber_seams::Made> {
-        self.0.verify(attestation, signers)
+        self.0.verify(attestation, signers, signed_as)
     }
     fn reads(&self, listing: &NamedSigner) -> bool {
         self.0.reads(listing)

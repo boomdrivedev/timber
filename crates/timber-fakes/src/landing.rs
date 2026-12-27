@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use serde_json::json;
 use timber_seams::{
     AskState, AskedCheck, AsksAnswered, Branch, Check, IsLanded, Landing, NoAsk, Read, Revision,
-    Seam, SeamError, SeamResult, Source, Verdict, Verdicts, Why,
+    Seam, SeamError, SeamResult, Source, UnreadRecord, Verdict, Verdicts, Why,
 };
 
 use crate::{Fake, NOW};
@@ -32,6 +32,7 @@ struct Held {
     landed: BTreeMap<Branch, BTreeMap<Revision, Option<Revision>>>,
     verdicts: BTreeMap<Revision, Vec<Verdict>>,
     checks: BTreeMap<Revision, Vec<Verdict>>,
+    unread: BTreeMap<Revision, Vec<UnreadRecord>>,
 }
 
 impl Held {
@@ -148,6 +149,14 @@ impl FakeLanding {
             .push(result);
     }
 
+    /// `record`, one that cannot be read, among those of `revision`, whichever
+    /// of its verdicts and its results are asked.
+    pub fn unread(&self, revision: &Revision, record: UnreadRecord) {
+        let mut state = self.state();
+        let unread = state.held.unread.entry(revision.clone()).or_default();
+        unread.push(record);
+    }
+
     /// An ask for `check` is answered with `state`; for a check with none
     /// scripted, waiting with no words. It records no result, which a test
     /// scripts apart, with [`FakeLanding::check`].
@@ -189,8 +198,15 @@ impl Landing for FakeLanding {
         let given = json!({ "revision": revision });
         let what = format!("the verdicts of {revision}");
         self.ask(LandingOp::VerdictsOf, given, what.clone(), |s, source| {
-            let (verdicts, read) = s.read(source, what, |h| h.verdicts(revision))?;
-            Ok(Verdicts { verdicts, read })
+            let ((verdicts, unread), read) = s.read(source, what, |h| {
+                let unread = h.unread.get(revision).cloned().unwrap_or_default();
+                (h.verdicts(revision), unread)
+            })?;
+            Ok(Verdicts {
+                verdicts,
+                unread,
+                read,
+            })
         })
     }
 
@@ -198,8 +214,15 @@ impl Landing for FakeLanding {
         let given = json!({ "revision": revision });
         let what = format!("the results at {revision}");
         self.ask(LandingOp::ChecksAt, given, what.clone(), |s, source| {
-            let (verdicts, read) = s.read(source, what, |h| h.checks(revision))?;
-            Ok(Verdicts { verdicts, read })
+            let ((verdicts, unread), read) = s.read(source, what, |h| {
+                let unread = h.unread.get(revision).cloned().unwrap_or_default();
+                (h.checks(revision), unread)
+            })?;
+            Ok(Verdicts {
+                verdicts,
+                unread,
+                read,
+            })
         })
     }
 
@@ -264,6 +287,7 @@ mod tests {
             ),
             found: "a test".into(),
             files: Vec::new(),
+            replays: Vec::new(),
         }
     }
 

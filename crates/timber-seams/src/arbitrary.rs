@@ -753,6 +753,7 @@ pub(crate) fn why() -> impl Strategy<Value = Why> {
         }),
         (revision(), revision())
             .prop_map(|(named, revision)| Why::MoveRevision { named, revision }),
+        (revision(), revision()).prop_map(|(named, landing)| Why::MovePolicy { named, landing }),
     ]
     .boxed();
     prop_oneof![

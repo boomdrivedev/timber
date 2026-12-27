@@ -1,7 +1,7 @@
 {
   "answer": "ok",
   "value": {
-    "record": "sha256:93cadefa1b211f5dd599a5383a53109736ded3aefd128d2c196f085f3a30e23c",
+    "record": "sha256:5e697c0252a1d1f74a03982c76ad032dad4af739348829cc6e669dc1d60a337c",
     "revision": "0000000000000000000000000000000000000001",
     "policy": "sha256:4c8e5e8fede5c58cf4aa4063b882529aedb17621680c5598d951b3f67d9d7550",
     "moves": [
@@ -9,11 +9,11 @@
         "answer": "ok",
         "value": {
           "claims": [
-            "sha256:5960d6b1ab00949a4756e12d99b6abf3cb3aee7610fbc0eee0137174710b11cf",
-            "sha256:7815b9b66073fe4daeb814aeeddc046759183aa03c7caea734c7f0f79b75c685"
+            "sha256:ede80561545b94863bd976f90a6e3996c0ed8b726f56bd060019445dc2b95819",
+            "sha256:0643062ebae6322768f382531dd2c78090f00e1c745ba6f21f8b7d10a94cb17e"
           ]
         },
-        "claim": "sha256:44d0255e511ecf47cbb57c60dc2247c1bcc65edff9e35b55b7fd7616b06d8a28",
+        "claim": "sha256:f1ecd6f2846961abdf2c56be3d62a0c663181563461bafec7a4265da59059501",
         "version": "0.1.0",
         "index": "sha256:40eec86999ea80d21472d12d6c9b995401c48f79631044ab02c4d59286bc1e57"
       }

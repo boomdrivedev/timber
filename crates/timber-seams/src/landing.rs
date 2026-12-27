@@ -12,7 +12,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Branch, BuildId, Check, Digest, Envelope, Outcome, Read, Revision, SeamResult, SignerId, Source,
+    Branch, BuildId, Check, Digest, Envelope, Outcome, Read, Revision, SeamError, SeamResult,
+    SignerId, Source,
 };
 
 /// A verdict as the landing recorded it: its check, the build identity
@@ -34,6 +35,23 @@ pub struct Verdict {
     /// (a-pass-names-the-digest-of-each-file-its-check-made).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<Digest>,
+    /// Each result of the revision's own that answers this pass of another
+    /// commit for it, on the pass's check, key and system. Empty for a
+    /// result of the revision's own. A pass of another commit counts only
+    /// where one of these counts too
+    /// (a-replay-counts-only-through-a-trusted-pass-for-its-key).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub replays: Vec<Replay>,
+}
+
+/// A signed result that answers a check from an earlier pass, as the
+/// landing recorded it: the signer under whose name it was found, its
+/// envelope as it was made, and where it was found.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Replay {
+    pub signer: SignerId,
+    pub envelope: Envelope,
+    pub found: String,
 }
 
 /// Whether a branch has landed a revision, and how that was read. A yes
@@ -55,7 +73,41 @@ pub struct IsLanded {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Verdicts {
     pub verdicts: Vec<Verdict>,
+    /// Each record of that revision that could not be read, which is none of
+    /// the verdicts and may have been a failure: a reader for whom its signer
+    /// counts takes the answer as unreadable, and any other goes on without it
+    /// (absent-refused-and-unreadable-are-three-answers).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unread: Vec<UnreadRecord>,
     pub read: Read,
+}
+
+/// A signed record that could not be read, under the name of `signer`, whose
+/// it is by where it was found alone, and why.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnreadRecord {
+    pub signer: SignerId,
+    pub why: SeamError,
+}
+
+impl Verdicts {
+    /// The verdicts, for a reader that counts results of `signers`:
+    /// unreadable with the first record that could not be read under the name
+    /// of one of them.
+    pub fn read_whole<'a>(
+        self,
+        signers: impl IntoIterator<Item = &'a SignerId>,
+    ) -> SeamResult<Vec<Verdict>> {
+        let signers: Vec<&SignerId> = signers.into_iter().collect();
+        match self
+            .unread
+            .into_iter()
+            .find(|r| signers.contains(&&r.signer))
+        {
+            Some(record) => Err(record.why),
+            None => Ok(self.verdicts),
+        }
+    }
 }
 
 /// Which landing took an ask for checks, and where it says each stands,
@@ -151,6 +203,15 @@ pub trait Landing {
     /// result recorded here never enters what a publish signs
     /// (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
     fn checks_at(&self, revision: &Revision) -> SeamResult<Verdicts>;
+
+    /// Each signed record that this landing could not read, once, since it
+    /// was bound: unreadable naming the record and why. Such a record counts
+    /// for nothing and stops neither of the two reads above, which answer
+    /// every record that they could read and give those of the revision itself
+    /// beside them ([`Verdicts::unread`]). A command says each to a person.
+    fn passed_over(&self) -> Vec<SeamError> {
+        Vec::new()
+    }
 
     /// `checks` asked for at `revision`, a revision of `branch`, in one ask:
     /// where each stands, once each and in the order asked, answered

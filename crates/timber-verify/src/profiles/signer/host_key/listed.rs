@@ -61,6 +61,14 @@ pub(super) fn of_form(named: &NamedSigner) -> bool {
     key_type_at(&words).is_some()
 }
 
+/// The key that `listing` lists, whatever options come before it; none where
+/// it lists none that reads.
+pub(super) fn key_of(listing: &str) -> Option<PublicKey> {
+    let words: Vec<&str> = listing.split_whitespace().collect();
+    let at = key_type_at(&words)?;
+    PublicKey::from_openssh(&format!("{} {}", words[at], words.get(at + 1)?)).ok()
+}
+
 /// Which of `words` names an SSH key type, the first that does.
 fn key_type_at(words: &[&str]) -> Option<usize> {
     words.iter().position(|w| is_key_type(w))
