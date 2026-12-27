@@ -37,8 +37,8 @@ passes then, it passed.
 
 ## 4. The site
 
-- [ ] 4.1 In `site/src/content/docs/guides/integrations/stores.mdx`, "Keeping cache entries", say what a landing's named results keep, the recent landings, that signed results are listed and removed, the second read of the date and a lost result, in place of the passage that prune leaves `cache/runs` as it is. In `landings.mdx`, name the question for the recent landings and the clones that it refuses. Check: `moon run site:build` passes.
-- [ ] 4.2 In `site/src/content/docs/guides/self-hosting.mdx`, "Removing old cache entries", say that the job needs the whole history and every branch, which clones are refused, that GitHub's admin role is needed on `cache/runs` too, and what stays. Check: `moon run site:build` passes.
+- [x] 4.1 In `site/src/content/docs/guides/integrations/stores.mdx`, "Keeping cache entries", say what a landing's named results keep, the recent landings, that signed results are listed and removed, the second read of the date and a lost result, in place of the passage that prune leaves `cache/runs` as it is. In `landings.mdx`, name the question for the recent landings and the clones that it refuses. Check: `moon run site:build` passes.
+- [x] 4.2 In `site/src/content/docs/guides/self-hosting.mdx`, "Removing old cache entries", say that the job needs the whole history and every branch, which clones are refused, that GitHub's admin role is needed on `cache/runs` too, and what stays. Check: `moon run site:build` passes.
 
 ## Workflow follow-up
 

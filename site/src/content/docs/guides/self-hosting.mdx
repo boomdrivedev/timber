@@ -2178,12 +2178,21 @@ keep_days = 14
 
 `timber check` refuses fewer than 14 days, and no prune does.
 
-`timber prune` removes each entry pushed longer ago than that, read
+`timber prune` removes each entry and each signed result pushed longer
+ago than that, read
 from the policy at the branch's landed head, and nothing else: no
 version, claim or channel's name, no tag of the repository and no
-promotion chain (54, 22, 34). timber starts nothing, so a scheduled workflow of
-the repository's own runs it, with a full checkout of the branch and the
-landing's records, as the publish workflow has. On GitHub's registry
+promotion chain (54, 22, 34). What a branch's newest landing names stays,
+and so does what any landing within the keeping time names: the signed
+results and every file in them (see
+[stores](/guides/integrations/stores/#keeping-cache-entries)).
+
+timber starts nothing, so a scheduled workflow of
+the repository's own runs it. The job needs the whole history, which
+`fetch-depth: 0` gives, and every branch: with `[landing]` `remote`, as
+below, timber brings each branch and tag of the remote itself. It refuses a
+shallow clone, a partial clone and, with no `remote` named, a clone that
+lacks a branch of its remote, and then removes nothing. On GitHub's registry
 the job's own token removes the entries:
 
 ```yaml
@@ -2233,7 +2242,8 @@ jobs:
 On GitHub's registry the token may delete a cache package's versions
 only where the repository holds the admin role on that package: an
 administrator of the organization gives the repository the admin role
-on each of its cache packages, `<root>/<owner>/<name>/cache/<build>`,
+on each of its cache packages, `<root>/<owner>/<name>/cache/<build>` and
+`<root>/<owner>/<name>/cache/runs`, which holds the signed results,
 and nothing on its components' or its artifacts' packages, which the
 publishing host makes (record 0040). timber deletes each entry's cache
 manifest through GitHub's API there, as GitHub documents no other way.

@@ -352,49 +352,76 @@ A repository's cache entries are kept for as long as its policy says,
 thirty days from their push unless its `.config/timber.toml` writes
 `[cache] keep_days`, a whole number of days from 0, read at a landed
 revision; `timber policy` shows the time in force (145). `timber prune`
-lists the store's cache entries and removes each one pushed longer ago,
-at the digest it was listed at, and keeps every other; it removes
+lists the store's cache entries, the builds' and the signed results in
+`cache/runs`, and removes each one pushed longer ago that no landing
+below names; it removes
 nothing but cache entries, and no version a move reached (54), the
 record of claimed versions (22) or the promotion chains (34). timber never starts
 it: a scheduled workflow of the repository's own runs it (see
 [self-hosting](/guides/self-hosting/)). A build whose entry is
 gone builds again (54).
 
-Prune keeps each entry that a passing verdict of a branch's newest
-landing names, on main or on a bolt, however old, since each later
-landing with the same inputs takes that pass again and publishes from
-the entry. A bolt held longer than the keeping time keeps its entries
-for as long as it lives; once it is deleted, they go at their time.
-Prune asks the landing for each branch's newest landing and its
-verdicts before it asks the store anything. Where it cannot read them,
-or the landing's remote does not answer and only the copy as last
-fetched is left, it removes nothing, and answers with the remote's words
-and when the copy was fetched. Run it again once the remote answers. Its
-text names each branch's newest landing, and each entry kept so as
-`<build> kept, named by the newest landing of <branches>` (145).
+Prune keeps what two kinds of landing name, however old it is:
+
+- **Each branch's newest landing**, on main or on a bolt. A bolt held
+  longer than the keeping time keeps its entries for as long as it lives.
+- **Each landing within the keeping time**, by the date of its landing
+  commit, that a branch or a tag still reaches. A bolt that landed on main
+  and was deleted is among them.
+
+A landing whose commit names signed results names each of them, and every
+file that one holds, of whatever check. A newest landing from before the
+first such commit names each entry that a passing verdict of it names. A
+signed result that no such landing names goes at its own time, and so does
+each of its files.
+
+Prune asks the landing for all of this, and reads the named results,
+before it lists an entry. Where it cannot read them, or the landing's
+remote does not answer, it removes nothing, and answers with the remote's
+words. Run it again once the remote answers. It also refuses a clone that
+does not hold every branch whole (see
+[landings](/guides/integrations/landings/)).
+
+Right before each removal prune reads the entry again. One that was pushed
+again since the listing stays, with its new date.
+
+A result that a landing names and the store lacks is a lost result. Prune
+says it, since the files that it named are not known, and goes on; a release
+of that landing is refused whatever prune does. The text has a line for each
+of these, and `--json` carries the same (145):
+
+| line | why |
+|---|---|
+| `<build> kept, named by the newest landing of <branches>` | a branch's newest landing names it |
+| `<build> kept, named by the landing <commit>` | only a landing within the keeping time names it |
+| `<build> kept, pushed again <moment>` | it was pushed again since it was listed |
+| `<check>@<system>'s signed result <hash>, named by the landing <commit>, is not in the store` | the result is lost |
+
+None of them changes the exit.
 
 Each member says when an entry was pushed and removes one its own way
 (record 0045, beside records 0040 to 0042):
 
 - **A registry** reads the moment from the entry's cache manifest, and
   removes the entry by deleting that manifest by its digest in the
-  build profile's cache repository, through the distribution protocol's
+  build profile's cache repository, or in `cache/runs` for a signed
+  result, through the distribution protocol's
   delete, as ECR, zot and the reference distribution take it. The
   delete takes every tag at the manifest, and each name has a manifest
-  of its own, so the entry's name alone goes. Nothing outside the cache
-  repository, and no untagged manifest, is deleted (record 0039), and a
+  of its own, so the entry's name alone goes. A tag of `cache/runs` that is
+  no signed result's is answered unreadable, and stays. Nothing outside
+  those two repositories, and no untagged manifest, is deleted (record 0039), and a
   removal reads no mark of a root left.
 - **GitHub's registry** documents no delete through the distribution
   protocol, so there the entry's cache manifest is deleted through
   GitHub's REST API: the package version named by the manifest's digest,
-  in the cache repository's package of the root's namespace, with the
+  in that repository's package of the root's namespace, with the
   token the host's Docker sign-in for `ghcr.io` holds.
 - **The layout** reads the moment its index entry was stamped with when
   the name was made, and removes the entry from `index.json`.
 
 A push of bytes that the store holds already names them again, so their
-keeping time starts again. Prune lists no signed result: those are in
-`cache/runs`, which it leaves as it is.
+keeping time starts again.
 
 An entry pushed before cache manifests named their moment lists with
 none, and is removed at the first prune. A removed entry's bytes are the

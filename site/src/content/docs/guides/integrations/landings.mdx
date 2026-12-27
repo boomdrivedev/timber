@@ -30,6 +30,22 @@ of each signed result. Three more operations are for that: what a
 revision's landing says of its results, what a signed result's bytes
 say, and the command that makes a lost one again.
 
+`timber prune` asks one question more: the **recent landings**, each
+landing commit after a moment that names signed results, with its date and
+those results, from every branch and tag. A landing over a plain branch has
+none. What a clone does not hold, a landing can still name, so this one
+question is refused, saying what the clone lacks, in:
+
+- a shallow clone: fetch the rest with `git fetch --unshallow`
+- a partial clone, one made with `--filter`
+- a clone that lacks a branch of its remote, or whose own branch does not
+  hold the remote's head, where `[landing]` names no `remote`
+
+Where `[landing]` names a `remote`, each branch and tag that it lists is
+brought into the clone first, so a clone of one branch is enough. The
+question has no answer as last fetched: where the remote does not answer,
+prune removes nothing.
+
 ## Members
 
 | member | profile | how | status |
