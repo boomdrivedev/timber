@@ -89,6 +89,7 @@ fn judged_over(
     let requiring = Requiring {
         signers: &seams.signers,
         entries: &SignerEntries::at_head(seams.policy.as_ref(), &head, &head)?,
+        policy: seams.policy.as_ref(),
         required,
         read_at: &head,
         revision: &revision(),

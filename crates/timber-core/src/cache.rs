@@ -141,21 +141,52 @@ impl<'a> Listed<'a> {
         Ok(told.counts)
     }
 
+    /// Whether the policy lists a signer of a merge queue's results. One that
+    /// lists none, or no policy, asks nothing of a result.
+    fn asks_results(&self) -> SeamResult<bool> {
+        match self.signers() {
+            Ok(signers) => Ok(signers
+                .iter()
+                .any(|entry| entry.kinds.contains(&ClaimKind::Verdict))),
+            Err(SeamError::Absent(_)) => Ok(false),
+            Err(not) => Err(not.clone()),
+        }
+    }
+
+    /// Those of `verdicts` that a provenance may carry, in their order: each
+    /// but a pass of another commit that stands by no replay of a signer whom
+    /// the policy lets claim a verdict of its check. A reader of the
+    /// provenance is shown no replay, so what it carries is the landing's own
+    /// or stands for it
+    /// (a-replay-counts-only-through-a-trusted-pass-for-its-key). A policy that
+    /// lists no signer of results has nobody to ask, and each is carried.
+    pub(crate) fn carried(
+        &self,
+        seams: &Seams,
+        verdicts: Vec<Verdict>,
+    ) -> SeamResult<Vec<Verdict>> {
+        if !self.asks_results()? {
+            return Ok(verdicts);
+        }
+        let signers = self.signers().as_ref().map_err(SeamError::clone)?;
+        let mut carried = Vec::new();
+        for verdict in verdicts {
+            if Recorded::from(&verdict).stands(&seams.signers, signers)? {
+                carried.push(verdict);
+            }
+        }
+        Ok(carried)
+    }
+
     /// The first of `passes` that counts, whose build a publish takes; none
-    /// where none does. A policy that lists no signer of a merge queue's
-    /// results, or no policy, asks nothing of one, and the first is taken.
+    /// where none does. A policy that lists no signer of results asks nothing
+    /// of one, and the first is taken.
     pub(crate) fn first_counted<'v>(
         &self,
         seams: &Seams,
         passes: &[&'v Verdict],
     ) -> SeamResult<Option<&'v Verdict>> {
-        let by_results = match self.signers() {
-            Ok(signers) => signers
-                .iter()
-                .any(|entry| entry.kinds.contains(&ClaimKind::Verdict)),
-            Err(SeamError::Absent(_)) => false,
-            Err(not) => return Err(not.clone()),
-        };
+        let by_results = self.asks_results()?;
         for pass in passes {
             if !by_results || self.counts(seams, pass)? {
                 return Ok(Some(pass));

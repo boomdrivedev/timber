@@ -76,7 +76,8 @@ None.
 - `version-checks`: a refusal of a required check names the same.
 - `publishing`: only a result that counts chooses the build that a publish
   takes, and a publish refused for a cache entry names the pass that did not
-  count and its line.
+  count and its line. A provenance carries an earlier pass only by a listed
+  signer's replay.
 - `sluice-landing`: an earlier pass is answered for the same check alone, and
   carries the replays that it answers.
 - `consumer-layouts`: a layout holds a version by a result only as a check of

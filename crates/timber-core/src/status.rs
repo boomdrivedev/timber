@@ -579,6 +579,7 @@ pub(crate) fn standings(
     let requiring = Requiring {
         signers: &seams.signers,
         entries: &entries,
+        policy,
         required: of.required,
         read_at: &heads.head,
         revision,

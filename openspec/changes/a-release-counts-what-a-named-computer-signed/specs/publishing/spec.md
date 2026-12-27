@@ -60,3 +60,43 @@ as it would without this requirement
 
 - **WHEN** the policy lists no signer that may claim a verdict
 - **THEN** the publish takes the first pass of each output's task
+
+### Requirement: A provenance carries an earlier pass only by a listed signer's replay
+
+Where the policy at the judging revision lists a signer of results, a
+provenance SHALL carry a pass of another commit only where a signer that this
+policy lets claim a verdict of its check signed a replay that answers with it
+(`a-replay-counts-only-through-a-trusted-pass-for-its-key`). Every other
+verdict of the build SHALL be carried, counted or not.
+
+#### Scenario: A replay by no listed signer
+
+- **WHEN** `mini` passed `cli:dist` for another commit, and only a key that the policy does not list signed the replay
+- **THEN** the provenance carries no pass of `mini`'s, and carries every verdict of the build that the landing's own runs recorded
+
+#### Scenario: A replay by a listed signer
+
+- **WHEN** `studio`, listed for `cli:dist`, signed the replay
+- **THEN** the provenance carries `mini`'s pass byte for byte
+
+## MODIFIED Requirements
+
+### Requirement: The landing's verdicts are carried as made
+
+A provenance claim SHALL carry each verdict of the landing that names the
+artifact's build identity, but an earlier pass that no listed signer
+replayed. Each envelope SHALL be byte for byte as the landing recorded it,
+with every signature and key id it holds. The claim SHALL say where it was
+found: the landing, the revision it was asked for, and where the landing says
+it found the verdict. timber SHALL never re-sign another party's verdict as
+its own (12, core.8, C.5).
+
+#### Scenario: A verdict carried byte for byte
+
+- **WHEN** a version is published from a revision the landing recorded two verdicts for, both naming the build identity of one output
+- **THEN** that output's provenance claim carries both verdicts' envelopes byte for byte with the landing named as where they were found, and no envelope the store holds is signed by the host over a verdict's payload
+
+#### Scenario: Where the landing found it
+
+- **WHEN** the landing answers a verdict found in an earlier run's record
+- **THEN** the provenance claim that carries it names that record as the landing named it

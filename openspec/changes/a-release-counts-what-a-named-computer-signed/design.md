@@ -17,8 +17,8 @@
 - A check of a new move reads `[acceptance]` at the judging revision, and
   each signer's entry at the landed head
   (`each-check-of-a-move-works-out-the-acceptance`).
-- A publish carries every verdict of an output's build in the provenance,
-  whether or not it counts. The check of the move refuses.
+- A publish carries the verdicts of an output's build in the provenance,
+  whether or not each counts. The check of the move refuses.
 
 ## Goals / Non-Goals
 
@@ -194,13 +194,25 @@ by its nature, and the statement names no repository.
   that a signer whom the policy lets claim a verdict of the check signed one,
   with the same check, key and system
   (`a-replay-counts-only-through-a-trusted-pass-for-its-key`). The system is
-  compared between the two statements, never with the artifact.
+  compared between the two statements, never with the artifact. The replay's
+  signer is asked of every signer that the policy lists, whomever the check
+  names, by the policy that tells the pass itself.
 - Where a provenance carries the result, in a move, an apply, a layout and
   `verify`, `Carrier` asks that the provenance is about the artifact and the
   version's revision, and that a signer listed for a provenance made it. The
-  publish that made it carries no replay: it says of its own passes which
-  count for its version.
+  publish that made it carries no replay: `Listed::carried` leaves out each
+  pass of another commit that stands by no replay of a signer listed at the
+  judging revision, so every pass that it carries is the landing's own or
+  stands for it. Every other verdict is carried, counted or not. Where the
+  policy lists no signer of results, there is nobody to ask, and all are.
 - One key under two names counts by any entry that may claim the check.
+
+Not taken: carrying the replays in the provenance for each reader to ask. A
+reader passes over a member it does not know
+(`a-reader-of-a-signed-claim-passes-over-a-member-it-does-not-know`), so an
+older timber would count the pass, and a member that changes a decision takes a
+new version of the claim's type. The cost is that a move's refusal says that the
+check is lacking, and not that an earlier pass was left out.
 
 Not taken: asking the provenance's signer only for the checks that make an
 output. A test's verdict is carried in the same way and is worth as much.

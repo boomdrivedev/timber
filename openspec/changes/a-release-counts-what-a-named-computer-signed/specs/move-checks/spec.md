@@ -123,7 +123,17 @@ may be by two signers.
 #### Scenario: A replay by no listed signer
 
 - **WHEN** no signer that the policy lists for `cli:test` signed a replay of the pass
-- **THEN** the pass does not count, and the refusal says that no such signer signed a replay
+- **THEN** the pass does not count, and a refusal that read the landing's results says that no such signer signed a replay
+
+#### Scenario: A version published beside such a pass
+
+- **WHEN** `[acceptance]` requires `cli:dist` of `mini`, `studio` passed it for the landing, `mini` passed it on the same key and system for another commit, and a key that the policy does not list signed the replay
+- **THEN** the version's provenance does not carry `mini`'s pass, a move of `beta` is refused as lacking `cli:dist`, and `beta` stays
+
+#### Scenario: The required signer's pass, replayed by another
+
+- **WHEN** the same landing's replay was signed by `studio`, listed for `cli:dist`
+- **THEN** `beta` moves, and its promotion names `mini`'s pass among the claims it counted
 
 ### Requirement: A key listed under two names counts by either
 

@@ -11,8 +11,9 @@
 //! signer's entry at the landed head, or, for a result that a move counted,
 //! at the revision that move names ([`SignerEntries`],
 //! each-check-of-a-move-works-out-the-acceptance). A pass of another commit
-//! meets it only through a replay at that revision that such a signer signed
-//! too ([`result_by`]). A failure
+//! meets it only through a replay at that revision that a signer signed whom
+//! the policy lets claim a verdict of it, whether or not the check names that
+//! signer ([`Recorded::stands`]). A failure
 //! there by such a signer leaves it failed, on any system and beside any
 //! pass, whether or not that signer has since expired; a failure by
 //! another changes nothing. An expired signer's pass meets none
@@ -29,8 +30,8 @@
 //! ([`Checks::acted_on`]).
 
 use timber_seams::{
-    utc, Check, CheckStanding, ClaimKind, Digest, Outcome, Read, RequiredClaim, Revision, Seam,
-    SeamError, SeamResult, Signer, SignerId, Source, Standing, Verdict, Verdicts, BOUND,
+    utc, Check, CheckStanding, ClaimKind, Digest, Outcome, Policy, Read, RequiredClaim, Revision,
+    Seam, SeamError, SeamResult, Signer, SignerId, Source, Standing, Verdict, Verdicts, BOUND,
 };
 
 use crate::entries::{Names, SignerEntries};
@@ -49,11 +50,13 @@ pub struct Checks {
 /// What the checks that a channel requires of a version are judged by: the
 /// channel's own requirements, `required`, read at `read_at`; the version's
 /// own `revision`; the claims that the channel's move `counted` already;
-/// and the bound signers and the entry that each result is told by.
+/// the bound signers and the entry that each result is told by; and the
+/// policy, asked who may have signed a replay only where there is one.
 #[derive(Clone, Copy)]
 pub struct Requiring<'a> {
     pub signers: &'a [Box<dyn Signer>],
     pub entries: &'a SignerEntries,
+    pub policy: &'a dyn Policy,
     pub required: &'a [RequiredClaim],
     pub read_at: &'a Revision,
     pub revision: &'a Revision,
@@ -146,12 +149,18 @@ fn standing<'v>(
     let mut uncounted: Vec<&Verdict> = Vec::new();
     for result in results {
         let envelope = result.envelope.digest();
+        let recorded = Recorded::from(*result);
         let told = result_by(
             requiring.signers,
             &requiring.entries.of(names, &result.envelope),
-            Recorded::from(*result),
+            recorded.by_itself(),
         )?;
-        if let (true, Some(by)) = (told.counts, told.made_by) {
+        let counted = told.counts
+            && (result.replays.is_empty() || {
+                let listed = requiring.entries.all(requiring.policy, &result.envelope)?;
+                recorded.stands(requiring.signers, &listed)?
+            });
+        if let (true, Some(by)) = (counted, told.made_by) {
             counts.push(Counts {
                 by,
                 envelope,

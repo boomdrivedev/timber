@@ -602,7 +602,7 @@ struct Run<'a> {
 
 /// An output with what the build reported or restored of it, the
 /// ecosystem and projection that pack it, and the verdicts naming its
-/// build.
+/// build that its provenance carries ([`Listed::carried`]).
 struct Judged<'a> {
     name: OutputName,
     report: Report,
@@ -738,7 +738,7 @@ impl<'a> Run<'a> {
                 report,
                 ecosystem,
                 projection,
-                verdicts: naming,
+                verdicts: self.listed.carried(self.seams, naming)?,
             });
         }
         Ok(judged)
@@ -748,8 +748,9 @@ impl<'a> Run<'a> {
     /// verdict of its task, the check the declarations name for it, that counts
     /// by the policy at the judging revision ([`Listed::first_counted`]): the
     /// build identity the first of them names, in the landing's order, and every
-    /// verdict naming that build, pass or not, counted or not, to be carried in
-    /// its provenance
+    /// verdict naming that build, pass or not, counted or not, from which its
+    /// provenance carries each that is the landing's own or stands for it
+    /// ([`Listed::carried`])
     /// (publish-offers-only-what-the-verdicts-name-and-moves-nothing,
     /// timber-signs-only-what-its-own-party-observed). Refused unchecked,
     /// naming the checks the verdicts are of, where it has no task or no

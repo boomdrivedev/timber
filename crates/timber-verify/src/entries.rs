@@ -109,13 +109,7 @@ impl SignerEntries {
     /// over a name with no entry there.
     pub fn of(&self, names: Names<'_>, envelope: &Envelope) -> Vec<NamedSigner> {
         let digest = envelope.digest();
-        let counted = self
-            .moves
-            .iter()
-            .rev()
-            .find(|by| by.claims.contains(&digest))
-            .filter(|by| by.revision != self.head);
-        match counted {
+        match self.counted(|by| by.claims.contains(&digest)) {
             Some(by) => entries(names, &by.revision, &by.signers),
             None => self.listed(names),
         }
@@ -138,14 +132,7 @@ impl SignerEntries {
     /// [`SignerEntries::publishers`] is asked with; none where it is absent
     /// there.
     pub fn publishers_at_head(&self, policy: &dyn Policy) -> SeamResult<Vec<NamedSigner>> {
-        if !self.at_head.is_empty() {
-            return Ok(publishers(&self.at_head));
-        }
-        match policy.signers(&self.head) {
-            Ok(signers) => Ok(publishers(&signers)),
-            Err(SeamError::Absent(_)) => Ok(Vec::new()),
-            Err(not) => Err(not),
-        }
+        Ok(publishers(&self.signers_at_head(policy)?))
     }
 
     /// The signers by which the provenance `carrier`, which carries `result`,
@@ -159,16 +146,40 @@ impl SignerEntries {
         carrier: &Digest,
         result: &Digest,
     ) -> Vec<NamedSigner> {
-        let counted = self
-            .moves
-            .iter()
-            .rev()
-            .find(|by| by.claims.contains(carrier) || by.claims.contains(result))
-            .filter(|by| by.revision != self.head);
-        match counted {
+        match self.counted(|by| by.claims.contains(carrier) || by.claims.contains(result)) {
             Some(by) => publishers(&by.signers),
             None => at_head.to_vec(),
         }
+    }
+
+    /// Every signer that may have made a replay which answers with
+    /// `envelope`, whomever a requirement names: those of the policy at the
+    /// revision of the newest move that counted it, else those at the head,
+    /// none where `policy` is absent there.
+    pub fn all(&self, policy: &dyn Policy, envelope: &Envelope) -> SeamResult<Vec<NamedSigner>> {
+        if let Some(by) = self.counted(|by| by.claims.contains(&envelope.digest())) {
+            return Ok(by.signers.clone());
+        }
+        self.signers_at_head(policy)
+    }
+
+    /// Every signer that `policy` lists at the head; none where it is absent
+    /// there.
+    fn signers_at_head(&self, policy: &dyn Policy) -> SeamResult<Vec<NamedSigner>> {
+        if !self.at_head.is_empty() {
+            return Ok(self.at_head.clone());
+        }
+        match policy.signers(&self.head) {
+            Err(SeamError::Absent(_)) => Ok(Vec::new()),
+            answer => answer,
+        }
+    }
+
+    /// The newest move that `counts` holds of, where it was made under
+    /// another policy than the head's.
+    fn counted(&self, counts: impl Fn(&CountedBy) -> bool) -> Option<&CountedBy> {
+        let newest = self.moves.iter().rev().find(|by| counts(by));
+        newest.filter(|by| by.revision != self.head)
     }
 
     /// The entries of `names` at the head, by which a new move counts each
@@ -409,6 +420,22 @@ mod tests {
         assert_eq!(of("a", "b"), named());
         assert_eq!(of("b", "a"), named());
         assert_eq!(of("b", "c"), at_head);
+    }
+
+    /// Every signer of the head's policy, whomever a requirement names, or
+    /// of the policy that the move which counted the envelope names.
+    #[test]
+    fn all_are_the_heads_signers_or_those_of_the_move_that_counted_it() {
+        let policy = policy();
+        for read_at in [HEAD, JUDGING] {
+            let mut entries = SignerEntries::at_head(&policy, &at(HEAD), &at(read_at)).unwrap();
+            entries
+                .counted_by(&policy, &landed(JUDGING), &[envelope("a").digest()])
+                .unwrap();
+            let of = |payload: &str| entries.all(&policy, &envelope(payload)).unwrap();
+            assert_eq!(of("a"), named());
+            assert_eq!(of("b"), [listed("host", "new")]);
+        }
     }
 
     #[test]

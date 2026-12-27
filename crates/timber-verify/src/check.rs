@@ -1351,6 +1351,7 @@ impl Judging {
         let requiring = Requiring {
             signers: checking.signers,
             entries: &self.entries,
+            policy: checking.policy,
             required: channel.claims(),
             read_at: &self.policy_at,
             revision: &self.revision,

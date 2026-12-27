@@ -41,10 +41,16 @@ its form.
 
 A pass of another commit SHALL meet a required check only where it counts
 itself, and a signer that the policy lets claim a verdict of the check signed
-the replay that answers with it at the version's revision
+the replay that answers with it at the version's revision, whether or not the
+check names that signer
 (`a-replay-counts-only-through-a-trusted-pass-for-its-key`).
 
 #### Scenario: A replay by no listed signer
 
 - **WHEN** `forge` passed `shop:load-test` for an earlier commit, and no signer that the policy lists for it signed the replay at the version's revision
 - **THEN** the check is missing, and the refusal says why the pass does not count
+
+#### Scenario: A replay by a signer the check does not name
+
+- **WHEN** `live` requires `shop:load-test` from `forge` alone, `forge` passed it for an earlier commit, and `studio`, which the policy lists for a verdict of it, signed the replay at the version's revision
+- **THEN** the version meets the check by `forge`'s pass

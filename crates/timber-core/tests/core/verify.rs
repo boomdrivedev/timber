@@ -1196,6 +1196,7 @@ fn told_as_a_result_what_the_landing_answers() {
     let requiring = Requiring {
         signers: &seams.signers,
         entries: &SignerEntries::at_head(seams.policy.as_ref(), &world.head, &world.head).unwrap(),
+        policy: seams.policy.as_ref(),
         required: &required,
         read_at: &world.head,
         revision: &world.head,

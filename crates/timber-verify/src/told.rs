@@ -468,8 +468,8 @@ impl<'a> From<&'a Verdict> for Recorded<'a> {
     }
 }
 
-/// A carried result names no replay: the provenance says that its build is
-/// the artifact's.
+/// A carried result names no replay: the publish that made the provenance
+/// carries no pass of another commit that stands by none.
 impl<'a> From<&'a Carried> for Recorded<'a> {
     fn from(carried: &'a Carried) -> Self {
         Recorded {
@@ -484,6 +484,15 @@ impl<'a> From<&'a Carried> for Recorded<'a> {
 }
 
 impl Recorded<'_> {
+    /// The result with nothing asked of who made its replays, for a caller
+    /// that asks it by other signers ([`Recorded::stands`]).
+    pub fn by_itself(self) -> Self {
+        Recorded {
+            replays: &[],
+            ..self
+        }
+    }
+
     /// Whether the signed statement says what the words around it do: that
     /// the check ran on the key and came to the outcome.
     fn is_said(&self) -> bool {
@@ -492,8 +501,11 @@ impl Recorded<'_> {
     }
 
     /// Whether the result is the landing's own, or one of `signers` that may
-    /// claim a verdict of the check made a replay that answers with it.
-    fn stands(&self, bound: &[Box<dyn Signer>], signers: &[NamedSigner]) -> SeamResult<bool> {
+    /// claim a verdict of the check made a replay that answers with it. The
+    /// replay's signer may be another than the pass's, so `signers` are every
+    /// one that the policy lists, and never a requirement's alone
+    /// (a-replay-counts-only-through-a-trusted-pass-for-its-key).
+    pub fn stands(&self, bound: &[Box<dyn Signer>], signers: &[NamedSigner]) -> SeamResult<bool> {
         if self.replays.is_empty() {
             return Ok(true);
         }
