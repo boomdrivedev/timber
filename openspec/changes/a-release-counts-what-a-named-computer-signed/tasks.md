@@ -10,7 +10,7 @@ Neither a test nor a message names a client.
 ## 1. The signer seam says what an envelope is told as
 
 - [x] 1.1 In `crates/timber-seams/src/signer.rs`, add `SignedAs` (`Claim`, `Result`), give `Signer::verify` it as its third argument, and add `Signer::listing_of(&self, envelope, signed_as) -> Option<String>`, which answers none by default (design 1, 4). Bring each implementation and caller in the workspace to compile, found by the compiler's errors: the host key, key service, workflow identity and passkey profiles in `timber-verify` and `timber-command`, the fake signer, and the test signers. `tell_run` and the export's check pass `Claim` for now, and no answer changes. Check: `sluice exec main -- cargo clippy --workspace --all-targets --all-features -- -D warnings`.
-- [ ] 1.2 In `crates/timber-fakes/src/signer.rs`, record `signed_as` with each verify, and add `lists(identity, listing)`, which `listing_of` answers, with tests whose names begin `signed_as_` (seam-fakes: The fake signer records what each envelope was told as). Check: `sluice exec main -- moon run fakes:test-files -- signed_as_`.
+- [x] 1.2 In `crates/timber-fakes/src/signer.rs`, record `signed_as` with each verify, and add `lists(identity, listing)`, which `listing_of` answers, with tests whose names begin `signed_as_` (seam-fakes: The fake signer records what each envelope was told as). Check: `sluice exec main -- moon run fakes:test-files -- signed_as_`.
 
 ## 2. The host key tells each signature in one name
 

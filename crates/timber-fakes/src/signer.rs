@@ -1,7 +1,7 @@
 //! The fake signer: the identity at hand, the identities that have
 //! expired, the listings it does not read, the identities a test
-//! scripts as a CI job's, signing in a run, and those it scripts as a
-//! member under a root. A signature is the digest of
+//! scripts as a CI job's, signing in a run, those it scripts as a
+//! member under a root, and the listing it scripts for an identity. A signature is the digest of
 //! the signer's id, the payload's type and the payload, so a changed
 //! claim fails verify and no key is used. It signs a claim in the form that
 //! timber signs in, or in the other within [`form::signed_in`]. The run a signature was made in
@@ -25,6 +25,7 @@ pub enum SignerOp {
     Sign,
     Verify,
     Reads,
+    ListingOf,
 }
 
 /// The identity at hand, the identities that have expired, the
@@ -40,6 +41,8 @@ pub struct SignerState {
     runs: BTreeMap<SignerId, Option<Branch>>,
     stray: BTreeSet<SignerId>,
     members: BTreeMap<SignerId, (MemberId, Root)>,
+    /// The listing that `listing_of` answers of each identity's signatures.
+    listings: BTreeMap<SignerId, String>,
 }
 
 /// A signer in memory, with no cryptography.
@@ -99,6 +102,14 @@ impl FakeSigner {
         self.state()
             .members
             .insert(identity.clone(), (member.clone(), root.clone()));
+    }
+
+    /// `listing` would list `identity` from now: `listing_of` answers it of
+    /// an envelope that `identity` signed, and none of any other's.
+    pub fn lists(&self, identity: &SignerId, listing: &str) {
+        self.state()
+            .listings
+            .insert(identity.clone(), listing.to_string());
     }
 
     /// `identity` signs in no run from now, as a key does.
@@ -184,9 +195,13 @@ impl Signer for FakeSigner {
         &self,
         attestation: &Envelope,
         signers: &[NamedSigner],
-        _signed_as: SignedAs,
+        signed_as: SignedAs,
     ) -> SeamResult<Made> {
-        let given = json!({ "attestation": attestation, "signers": signers });
+        let given = json!({
+            "attestation": attestation,
+            "signers": signers,
+            "signed_as": signed_as,
+        });
         let what = format!("the signature of {}", attestation.digest());
         self.ask(SignerOp::Verify, given, what, |s, source| {
             let made = signers.iter().find_map(|named| {
@@ -225,6 +240,29 @@ impl Signer for FakeSigner {
         })
     }
 
+    /// The listing scripted for the maker of the first of the envelope's
+    /// signatures that is good and has one, recorded, whatever it is told
+    /// as; a fault set on it answers none.
+    fn listing_of(&self, attestation: &Envelope, signed_as: SignedAs) -> Option<String> {
+        let given = json!({ "attestation": attestation, "signed_as": signed_as });
+        let what = format!("the listing of {}", attestation.digest());
+        self.ask(SignerOp::ListingOf, given, what, |s, _| {
+            Ok(attestation
+                .signatures
+                .iter()
+                .filter(|held| {
+                    held.sig
+                        == signature(
+                            &held.signer,
+                            &attestation.payload_type,
+                            &attestation.payload,
+                        )
+                })
+                .find_map(|held| s.listings.get(&held.signer).cloned()))
+        })
+        .unwrap_or(None)
+    }
+
     /// Every listing but those a test named with [`FakeSigner::not_read`],
     /// recorded; a fault set on it answers not read.
     fn reads(&self, listing: &NamedSigner) -> bool {
@@ -234,5 +272,75 @@ impl Signer for FakeSigner {
             Ok(!s.unread.contains(&listing.verified_by))
         })
         .unwrap_or(false)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+    use timber_seams::{ClaimKind, Revision};
+
+    use super::*;
+
+    fn named(id: &str) -> NamedSigner {
+        NamedSigner {
+            id: SignerId::new(id),
+            verified_by: format!("{id}'s key"),
+            kinds: vec![ClaimKind::Verdict],
+            checks: vec![],
+            root: None,
+            installations: None,
+        }
+    }
+
+    /// A verdict that `id` signed on `signer`.
+    fn signed(signer: &FakeSigner, id: &str) -> Envelope {
+        let id = SignerId::new(id);
+        signer.hold(&id);
+        let claim = Claim {
+            subject: Digest::of(b"an index"),
+            kind: ClaimKind::Verdict,
+            revision: Revision::new("4f2a9c1"),
+            build: None,
+            body: json!({}),
+        };
+        signer.sign(&claim, &id).unwrap()
+    }
+
+    #[test]
+    fn signed_as_is_recorded_and_changes_no_answer() {
+        let signer = FakeSigner::new();
+        let envelope = signed(&signer, "studio");
+        let signers = [named("studio")];
+        let as_claim = signer.verify(&envelope, &signers, SignedAs::Claim);
+        let as_result = signer.verify(&envelope, &signers, SignedAs::Result);
+        assert_eq!(as_claim.as_ref().unwrap().signer, SignerId::new("studio"));
+        assert_eq!(as_claim, as_result);
+        let told: Vec<_> = signer
+            .calls()
+            .into_iter()
+            .filter(|call| call.op == SignerOp::Verify)
+            .map(|call| call.given["signed_as"].clone())
+            .collect();
+        assert_eq!(told, [json!("claim"), json!("result")]);
+    }
+
+    #[test]
+    fn signed_as_a_result_or_a_claim_the_listing_is_the_one_scripted() {
+        let signer = FakeSigner::new();
+        signer.lists(&SignerId::new("studio"), "studio's own key");
+        let (by_studio, by_box) = (signed(&signer, "studio"), signed(&signer, "box"));
+        for signed_as in [SignedAs::Claim, SignedAs::Result] {
+            assert_eq!(
+                signer.listing_of(&by_studio, signed_as).as_deref(),
+                Some("studio's own key")
+            );
+            assert_eq!(signer.listing_of(&by_box, signed_as), None);
+        }
+        let changed = Envelope {
+            payload: b"changed".to_vec(),
+            ..by_studio
+        };
+        assert_eq!(signer.listing_of(&changed, SignedAs::Result), None);
     }
 }
