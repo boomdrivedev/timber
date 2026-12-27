@@ -276,8 +276,11 @@ the command sends it only to the cloud's token service. No Docker
 configuration is read for that host, and the key never leaves the serving
 process. Where the key cannot be read, the command is unreadable in those
 words and sends nothing. The serving process signs for one
-cloud alone, `TIMBER_CLOUD`'s as it starts or `https://app.timber.dev`, so
-start it again after you change that setting. Where a `host.toml` cannot be read, and no other
+cloud alone, `https://app.timber.dev`. A process that a command starts takes
+no `TIMBER_CLOUD` from it. To sign in to another cloud, end the process that
+runs, and start `timber serve` yourself with `TIMBER_CLOUD` set to that
+cloud's address. A command speaks to a serving process of its own user
+alone. Where a `host.toml` cannot be read, and no other
 names the drive, the command is unreadable naming that file, and nothing is
 pushed.
 
@@ -291,14 +294,17 @@ address, `<host>/<root>`, in `SLUICE_REGISTRY`, and its credential in the
 Docker configuration in the folder that `DOCKER_CONFIG` names, by the
 registry's host. It takes the login that the folder's `config.json` holds,
 and runs no credential helper; with none there it is refused, and sends
-nothing. One `identitytoken` there serves each repository that the
+nothing. The folder is an absolute path outside the checkout, and its
+`config.json` a plain file and no symlink; any other is refused by name,
+before it is read. One `identitytoken` there serves each repository that the
 push writes. The push then makes no trade, asks for no identity token and
 reads no `[store]`. An address of another form is unreadable, naming the
-variable and the address. Where the variable is empty or not set, the push
-binds as `push --left` does. A computer that is attached to an account
+variable and the address. In a job, a variable that is set and empty is
+refused, naming it, and nothing is sent. Where it is not set, or is empty
+outside a job, the push binds as `push --left` does. A computer that is attached to an account
 binds no run's registry, whatever the drive: outside a job the variable is
-ignored, and in a job the push is refused by name, with no identity token
-asked and nothing sent.
+ignored, and in a job the push is refused by name, whether or not the
+variable is set, with no identity token asked and nothing sent.
 
 A job's other tools, docker among them, sign in to the cloud's registry
 through `docker-credential-timber`, the credential helper that ships

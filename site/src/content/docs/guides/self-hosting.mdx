@@ -1711,16 +1711,19 @@ two settings:
   serves each repository that the push writes. The push takes that login
   alone and runs no credential helper. Where the setting names no such
   folder, the push is refused, naming `DOCKER_CONFIG` and the host, and
-  sends nothing.
+  sends nothing. The folder is an absolute path outside the checkout, and
+  `config.json` is a plain file, no symlink. Any other is refused, naming
+  `DOCKER_CONFIG` and the path, before it is read.
 
 With them the push asks for no identity token and reads no `[store]`. An
 address of another form is refused before anything is written, naming
-`SLUICE_REGISTRY` and the address. A run that gives no address leaves the
-push to the registry that the job's sign-in names for the drive.
+`SLUICE_REGISTRY` and the address. In a job, a `SLUICE_REGISTRY` that is
+set and empty is refused too, and sends nothing. A job that does not set it
+leaves the push to the registry that the job's sign-in names for the drive.
 
 A computer that is attached to an account reads no run's registry. In a
-job there, a push that is given `SLUICE_REGISTRY` is refused, saying so,
-and sends nothing. Outside a job the setting is ignored, and the push signs
+job there, a push of a folder is refused, saying so, with or without
+`SLUICE_REGISTRY`, and sends nothing. Outside a job the setting is ignored, and the push signs
 in with the computer's key.
 
 ### The cache key's scope
