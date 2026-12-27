@@ -345,6 +345,77 @@ fn an_earlier_pass_moves_a_channel_only_through_a_listed_signers_replay() {
     }
 }
 
+/// The policy of before lists no signer of results, and the landing brings
+/// `studio` and `mini`, of whom `beta` requires `mini`'s pass of the archive's
+/// task. A replay by a signer whom the landing itself lists is signed by none
+/// that the judging policy lists, as one by a key that nobody lists is, so
+/// `mini`'s pass of another commit is not carried and `beta` stays. Its pass
+/// for the landing itself moves `beta`.
+#[test]
+fn a_landing_that_lists_the_first_signers_carries_no_earlier_pass() {
+    let its = key("the landing");
+    for (replayed_by, moves) in [("unlisted", false), (STUDIO, false), ("nobody", true)] {
+        let (studio, mini, unlisted) = (Computer::new(), Computer::new(), Computer::new());
+        let publishers = format!(
+            "[signers.{HOST}]\n\
+             workflow = \"https://github.com/acme/cli/.github/workflows/timber.yml@refs/heads/main\"\n\
+             kinds = [\"provenance\", \"promotion\"]\n\n\
+             [acceptance]\n\
+             require = [{{ kind = \"provenance\", signers = [\"{HOST}\"] }}]\n"
+        );
+        let of = |by: &Computer| studios(&by.ssh(), "[\"verdict\"]", ARCHIVE.1);
+        let brought = format!(
+            "{publishers}\n{}\n{}\n[channels.beta]\n\
+             require = [{{ kind = \"verdict\", check = \"{}\", signers = [\"mini\"] }}]\n",
+            of(&studio),
+            of(&mini).replace("[signers.studio]", "[signers.mini]"),
+            ARCHIVE.1,
+        );
+        let world = under(&publishers);
+        holds(&world, &world.head, &brought);
+        let head = world.head.as_str();
+        let signed = |by: &Computer, name: &str, at: &str, result: Value| {
+            by.record(name, RESULT_NAMESPACE, at, &[result])
+        };
+        let minis = |at: &str| signed(&mini, "mini", at, pass(&its));
+        let mut own = vec![signed(&studio, STUDIO, head, pass(&its))];
+        let mut earlier = vec![];
+        match replayed_by {
+            "unlisted" => own.push(signed(&unlisted, STUDIO, head, replay(&its))),
+            STUDIO => own.push(signed(&studio, STUDIO, head, replay(&its))),
+            _ => own.push(minis(head)),
+        }
+        if !moves {
+            earlier.push(minis(ELSEWHERE));
+        }
+        let verdicts = read(&world, &own, &earlier);
+        assert_eq!(verdicts.len(), 2, "replayed by {replayed_by}");
+        let seams = landed(&world, &verdicts);
+        let version = published(&world, &seams);
+
+        let (_, _, provenance) = provenance(&world, &version);
+        let carried = provenance.carried.iter().map(|c| c.signer.as_str());
+        let expected: &[&str] = if moves { &[STUDIO, "mini"] } else { &[STUDIO] };
+        assert_eq!(
+            carried.collect::<Vec<_>>(),
+            expected,
+            "replayed by {replayed_by}"
+        );
+
+        let answer = followed_by_beta(&world, &seams, &version);
+        if moves {
+            let moved = matches!(answer, Ok(After::Promoted(Promoted::Moved { .. })));
+            assert!(moved, "{answer:?}");
+        } else {
+            let refusal = refusal(answer);
+            let Why::Wanting { check, .. } = &refusal.why else {
+                panic!("refused for another reason: {refusal:?}")
+            };
+            assert_eq!(check, &Some(Check::new(ARCHIVE.1)));
+        }
+    }
+}
+
 // Requirement: A change cannot name the key that its own results count by
 
 /// The one archive of `version`, and its envelopes.

@@ -205,8 +205,10 @@ by its nature, and the statement names no repository.
   publish that made it carries no replay: `Listed::carried` leaves out each
   pass of another commit that stands by no replay of a signer listed at the
   judging revision, so every pass that it carries is the landing's own or
-  stands for it. Every other verdict is carried, counted or not. Where the
-  policy lists no signer of results, there is nobody to ask, and all are.
+  stands for it. Every other verdict is carried, counted or not. A policy that
+  lists no signer of results lists none that signed a replay, so there too no
+  pass of another commit is carried, though a publish may take its build (8). A
+  signer that the landing itself lists signs no replay that brings one.
 - One key under two names counts by any entry that may claim the check.
 
 Not taken: carrying the replays in the provenance for each reader to ask. A

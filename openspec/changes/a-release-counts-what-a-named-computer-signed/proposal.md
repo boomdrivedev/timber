@@ -30,7 +30,8 @@ nothing, although the file reads. Step 8 of the milestone needs it.
   layout holds a version by the same rule.
 - Only a result that counts chooses the build that a publish takes. Where no
   pass of an output's task counts, the publish refuses and says why. A policy
-  that lists no signer of results publishes as before.
+  that lists no signer of results publishes as before, but its provenance
+  carries no earlier pass.
 - A refusal over a result that is there and does not count names the signer
   that is missing and why, and gives the line of the policy that would name
   it: the key, the kind, the check, or the requirement's `signers`. The name

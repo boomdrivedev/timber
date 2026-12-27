@@ -172,17 +172,19 @@ impl<'a> Listed<'a> {
     /// the policy lets claim a verdict of its check. A reader of the
     /// provenance is shown no replay, so what it carries is the landing's own
     /// or stands for it
-    /// (a-replay-counts-only-through-a-trusted-pass-for-its-key). A policy that
-    /// lists no signer of results has nobody to ask, and each is carried.
+    /// (a-replay-counts-only-through-a-trusted-pass-for-its-key). Where the
+    /// policy lists no signer of results, or there is none, no such replay is
+    /// signed by one, so no pass of another commit is carried.
     pub(crate) fn carried(
         &self,
         seams: &Seams,
         verdicts: Vec<Verdict>,
     ) -> SeamResult<Vec<Verdict>> {
-        if !self.asks_results()? {
-            return Ok(verdicts);
-        }
-        let signers = self.signers().as_ref().map_err(SeamError::clone)?;
+        let signers = match self.signers() {
+            Ok(signers) => signers.as_slice(),
+            Err(SeamError::Absent(_)) => &[],
+            Err(not) => return Err(not.clone()),
+        };
         let mut carried = Vec::new();
         for verdict in verdicts {
             if Recorded::from(&verdict).stands(&seams.signers, signers)? {

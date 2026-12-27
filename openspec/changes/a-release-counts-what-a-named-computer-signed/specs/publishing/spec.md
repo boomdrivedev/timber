@@ -63,11 +63,12 @@ as it would without this requirement
 
 ### Requirement: A provenance carries an earlier pass only by a listed signer's replay
 
-Where the policy at the judging revision lists a signer of results, a
-provenance SHALL carry a pass of another commit only where a signer that this
-policy lets claim a verdict of its check signed a replay that answers with it
-(`a-replay-counts-only-through-a-trusted-pass-for-its-key`). Every other
-verdict of the build SHALL be carried, counted or not.
+A provenance SHALL carry a pass of another commit only where a signer that
+the policy at the judging revision lets claim a verdict of its check signed a
+replay that answers with it
+(`a-replay-counts-only-through-a-trusted-pass-for-its-key`). A policy that
+lists no signer of results SHALL let none be carried. Every other verdict of
+the build SHALL be carried, counted or not.
 
 #### Scenario: A replay by no listed signer
 
@@ -78,6 +79,11 @@ verdict of the build SHALL be carried, counted or not.
 
 - **WHEN** `studio`, listed for `cli:dist`, signed the replay
 - **THEN** the provenance carries `mini`'s pass byte for byte
+
+#### Scenario: A landing that lists the first signers of results
+
+- **WHEN** the policy at the judging revision lists no signer of results, the landing lists `studio` and `mini`, and `studio` signed the replay
+- **THEN** the version is published, and its provenance carries no pass of `mini`'s for another commit
 
 ### Requirement: Only a pass of the output's own task chooses its files
 

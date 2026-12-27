@@ -196,6 +196,11 @@ may be by two signers.
 - **WHEN** `[acceptance]` requires `cli:dist` of `mini`, `studio` passed it for the landing, `mini` passed it on the same key and system for another commit, and a key that the policy does not list signed the replay
 - **THEN** the version's provenance does not carry `mini`'s pass, a move of `beta` is refused as lacking `cli:dist`, and `beta` stays
 
+#### Scenario: A landing that lists the first signers of results
+
+- **WHEN** the policy at the judging revision lists no signer of results, the landing lists `studio` and `mini` and has `beta` require `cli:dist` of `mini`, and `mini`'s pass of another commit was replayed by `studio` or by a key that nobody lists
+- **THEN** a move of `beta` is refused as lacking `cli:dist`, and `beta` stays
+
 #### Scenario: The required signer's pass, replayed by another
 
 - **WHEN** the same landing's replay was signed by `studio`, listed for `cli:dist`
