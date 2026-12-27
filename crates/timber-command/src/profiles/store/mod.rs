@@ -85,10 +85,11 @@ pub fn given(file: &Path, xdg_data_home: Option<&OsStr>, home: Option<&Path>) ->
 
 /// The store `[store]` names (the-host-binds-its-seams-in-one-file):
 /// `layout`, the OCI layout at its path, made there when `make` and the
-/// path is missing, an empty directory or a layout half made, as a publish's is the first
-/// time, at the first operation asked of it and never at its binding, so
-/// a publish refused before it asks the store anything leaves nothing
-/// behind (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
+/// path is missing, an empty directory or a layout half made, as a
+/// publish's is the first time, at the first operation asked of it and
+/// never at its binding, so a publish refused before it asks the store
+/// anything leaves nothing behind
+/// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
 /// publish-refuses-a-revision-that-has-not-landed); and opened otherwise,
 /// so a layout that is not there is unreadable in the operating system's
 /// words; `registry`, the registry and the root it names,
