@@ -46,7 +46,8 @@ use std::sync::Arc;
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use timber_core::History;
 use timber_seams::{
-    NamedSigner, Seam, SeamError, SeamResult, Seams, SharedHistory, SignerId, Source, TreeMerge,
+    printable, NamedSigner, Seam, SeamError, SeamResult, Seams, SharedHistory, SignerId, Source,
+    TreeMerge,
 };
 
 pub mod bindings;
@@ -337,12 +338,15 @@ pub fn run(cli: &Cli, binding: &SeamResult<Binding>, at: &Path, out: &mut dyn Wr
 }
 
 /// Each signed record that the landing could not read, a line for each, beside
-/// the answer and never in it, so an answer in JSON stays one document.
+/// the answer and never in it, so an answer in JSON stays one document. The
+/// record's name and what it holds are from outside, so the line is
+/// [`printable`].
 fn tell_passed_over(records: &[SeamError], err: &mut dyn Write) -> std::io::Result<()> {
     for record in records {
         writeln!(
             err,
-            "a signed record could not be read, and counts for nothing: {record}"
+            "a signed record could not be read, and counts for nothing: {}",
+            printable(&record.to_string())
         )?;
     }
     Ok(())
@@ -373,5 +377,17 @@ mod passed_over {
         assert_eq!(lines.len(), 2, "{said}");
         assert!(lines[0].contains("box:a.json") && lines[0].contains("no envelope"));
         assert!(lines[1].contains("box:b.json"), "{said}");
+    }
+
+    /// A record's name and words from outside end no line and begin none.
+    #[test]
+    fn a_record_whose_name_breaks_a_line_is_told_on_one() {
+        let source = Source::new(Seam::Landing, "sluice");
+        let record = SeamError::unreadable(&source, "a\n::error::b", Some("c\r::d\n".into()));
+        let mut err = Vec::new();
+        tell_passed_over(&[record], &mut err).unwrap();
+        let said = String::from_utf8(err).unwrap();
+        assert_eq!(said.matches(['\n', '\r']).count(), 1, "{said:?}");
+        assert!(!said.contains("::"), "{said:?}");
     }
 }

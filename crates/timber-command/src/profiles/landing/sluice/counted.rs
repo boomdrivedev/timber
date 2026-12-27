@@ -205,37 +205,74 @@ fn unread(world: &FakeWorld, name: &str) -> UnreadRecord {
     }
 }
 
-/// A record of the landing's own that cannot be read stops its publish and its
-/// sync only under the name of a signer whom the policy lists for results.
+/// A record of the landing's own that cannot be read, under any signer's name,
+/// stops neither its publish nor its sync, where a pass counts.
 #[test]
-fn a_record_that_cannot_be_read_stops_a_publish_only_under_a_listed_signers_name() {
-    for (name, stops) in [(STUDIO, true), ("forge", true), (HOST, false), ("a", false)] {
+fn a_record_that_cannot_be_read_stops_no_publish_beside_a_pass_that_counts() {
+    for name in [STUDIO, "forge", HOST, "a"] {
         let studio = Computer::new();
         let world = listing(&studio);
         let head = world.head.as_str();
-        let own = [studio.record(STUDIO, RESULT_NAMESPACE, head, &[pass(&key("its"))])];
+        let its = key("its");
+        let own = [studio.record(STUDIO, RESULT_NAMESPACE, head, &[pass(&its)])];
         let seams = landed(&world, &read(&world, &own, &[]));
-        let record = unread(&world, name);
-        world.fakes.landing.unread(&world.head, record.clone());
+        world
+            .fakes
+            .landing
+            .unread(&world.head, unread(&world, name));
         let ask = SyncAsk {
             branch: world.main.clone(),
             revision: world.head.clone(),
             at: "checkout".into(),
         };
-        let synced = sync(&seams, &world.history(), &ask);
+        let synced = sync(&seams, &world.history(), &ask).unwrap();
+        let [(build, Ok(_))] = synced.entries.as_slice() else {
+            panic!("{name}: {:?}", synced.entries)
+        };
+        assert_eq!(build.as_str(), its);
+        assert_eq!(shipped(&world, published(&world, &seams)), its);
+    }
+}
+
+/// Where no pass counts, the publish is refused, and the refusal names each
+/// record of the landing's own that could not be read: beside a failure, a pass
+/// by a signer that the policy does not list, a pass of another task, and
+/// nothing.
+#[test]
+fn a_refusal_with_no_pass_that_counts_names_each_record_that_cannot_be_read() {
+    let (its, failed) = (key("its"), "fail");
+    for beside in ["a failure", "an unlisted pass", "another task", "nothing"] {
+        let (studio, unlisted) = (Computer::new(), Computer::new());
+        let world = listing(&studio);
+        let head = world.head.as_str();
+        let of = |check: &str, outcome: &str| {
+            let result = json!({ "check": check, "key": its, "outcome": outcome });
+            let by = if outcome == failed {
+                &studio
+            } else {
+                &unlisted
+            };
+            vec![by.record("a", RESULT_NAMESPACE, head, &[result])]
+        };
+        let own = match beside {
+            "a failure" => of(ARCHIVE.1, failed),
+            "an unlisted pass" => of(ARCHIVE.1, "pass"),
+            "another task" => of(TEST, "pass"),
+            _ => vec![],
+        };
+        let seams = landed(&world, &read(&world, &own, &[]));
+        for name in [STUDIO, "b"] {
+            world
+                .fakes
+                .landing
+                .unread(&world.head, unread(&world, name));
+        }
         let ask = world.ask(&world.head);
-        let published = publish(&seams, &world.history(), &ask)
-            .map(|mut answered| answered.components.remove(0).1);
-        if stops {
-            assert_eq!(synced.unwrap_err(), record.why);
-            let answer = published.and_then(|answer| answer);
-            assert_eq!(answer.unwrap_err(), record.why, "{name}");
-        } else {
-            assert!(synced.is_ok(), "{synced:?}");
-            assert!(
-                matches!(published, Ok(Ok(Published::Version { .. }))),
-                "{published:?}"
-            );
+        let mut answered = publish(&seams, &world.history(), &ask).unwrap();
+        let said = refusal(answered.components.remove(0).1).said.unwrap();
+        for name in [STUDIO, "b"] {
+            let record = format!("refs/sluice/runs/{name}:{head}/x/broken.json");
+            assert!(said.contains(&record), "{beside}: {said}");
         }
     }
 }
@@ -732,6 +769,45 @@ fn a_move_names_no_policy_older_than_its_versions_landing() {
         let said = refusal(answer).why.to_string();
         for revision in [&world.start, &world.head] {
             assert!(said.contains(revision.as_str()), "{said}");
+        }
+    }
+}
+
+/// A move names the policy at a commit that this clone's branch has not
+/// reached, or that the clone does not hold: the refusal names it, says that
+/// the clone is behind and gives the command that brings it up to date.
+#[test]
+fn a_move_whose_policy_is_ahead_of_the_clone_is_refused_as_the_clones_being_behind() {
+    for (held, landed_there) in [(true, true), (false, true), (false, false)] {
+        let studio = Computer::new();
+        let world = listing(&studio);
+        let head = world.head.as_str();
+        let own = [studio.record(STUDIO, RESULT_NAMESPACE, head, &[pass(&key("its"))])];
+        let verdicts = read(&world, &own, &[]);
+        let seams = landed(&world, &verdicts);
+        let version = published(&world, &seams);
+        let (_, attached) = archive_of(&world, &version);
+        let mut claims: Vec<Digest> = attached.iter().map(Envelope::digest).collect();
+        claims.push(verdicts[0].envelope.digest());
+        let ahead = if held {
+            let text = policy(&studios(&studio.ssh(), "[\"verdict\"]", ARCHIVE.1));
+            lands(&world, &world.head, &text, "site/later.html")
+        } else {
+            Revision::new("d".repeat(40))
+        };
+        if landed_there {
+            world.fakes.landing.land(&world.main, &ahead);
+        }
+        let git = git2::Repository::open(&world.repo().path).unwrap();
+        let back = git2::Oid::from_str(head).unwrap();
+        let main = format!("refs/heads/{}", world.main);
+        git.reference(&main, back, true, "the clone is behind")
+            .unwrap();
+        moved(&world, &seams, &version, &ahead, claims);
+        let said = refusal(applied(&world, &seams)).why.to_string();
+        let command = "`git switch main && git pull --ff-only origin main`";
+        for words in [ahead.as_str(), "this clone is behind", command] {
+            assert!(said.contains(words), "{held} {landed_there}: {said}");
         }
     }
 }

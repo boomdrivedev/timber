@@ -74,8 +74,9 @@ pub struct IsLanded {
 pub struct Verdicts {
     pub verdicts: Vec<Verdict>,
     /// Each record of that revision that could not be read, which is none of
-    /// the verdicts and may have been a failure: a reader for whom its signer
-    /// counts takes the answer as unreadable, and any other goes on without it
+    /// the verdicts. A publish and a sync go on without it where a pass
+    /// counts, and a publish names it where none does; a check that a channel
+    /// requires is unreadable where it names the record's signer
     /// (absent-refused-and-unreadable-are-three-answers).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unread: Vec<UnreadRecord>,
@@ -88,26 +89,6 @@ pub struct Verdicts {
 pub struct UnreadRecord {
     pub signer: SignerId,
     pub why: SeamError,
-}
-
-impl Verdicts {
-    /// The verdicts, for a reader that counts results of `signers`:
-    /// unreadable with the first record that could not be read under the name
-    /// of one of them.
-    pub fn read_whole<'a>(
-        self,
-        signers: impl IntoIterator<Item = &'a SignerId>,
-    ) -> SeamResult<Vec<Verdict>> {
-        let signers: Vec<&SignerId> = signers.into_iter().collect();
-        match self
-            .unread
-            .into_iter()
-            .find(|r| signers.contains(&&r.signer))
-        {
-            Some(record) => Err(record.why),
-            None => Ok(self.verdicts),
-        }
-    }
 }
 
 /// Which landing took an ask for checks, and where it says each stands,

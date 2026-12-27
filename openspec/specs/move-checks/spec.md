@@ -1296,6 +1296,24 @@ no claim as counted by such a move.
 - **WHEN** the move names the policy at the version's landing, or at a commit that landed after it
 - **THEN** the apply runs the version
 
+### Requirement: A policy that the clone has not reached is refused as the clone's being behind
+
+Where this clone does not hold the policy revision that a move names, or its
+branch has not reached that revision, the check SHALL be refused naming the
+revision, saying that the clone is behind, and giving the command that brings
+the branch up to date from the remote that it follows. It SHALL NOT say that
+the move names an older policy.
+
+#### Scenario: A branch behind the move's policy
+
+- **WHEN** a move names the policy at a commit that landed after the one that the clone's `main` is at
+- **THEN** an apply refuses the move naming that commit, and says that the clone is behind and how to bring `main` up to date
+
+#### Scenario: A commit that the clone does not hold
+
+- **WHEN** a move names the policy at a commit that the clone does not hold
+- **THEN** an apply refuses the move in the same words, with the landing's own words beside them where it says that the branch has not landed the commit
+
 ### Requirement: A claim counts only for the artifact its statement names
 
 Every claim of timber's SHALL count only on the digest that its signed

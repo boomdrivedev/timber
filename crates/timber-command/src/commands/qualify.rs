@@ -14,7 +14,9 @@ use std::path::Path;
 
 use clap::{ArgGroup, Args};
 use timber_core::{qualify, LandingSays, Qualified, QualifiedCheck, QualifyAsk, Which};
-use timber_seams::{Branch, ChannelName, ComponentName, SeamError, SeamResult, Standing, Version};
+use timber_seams::{
+    printable, Branch, ChannelName, ComponentName, SeamError, SeamResult, Standing, Version,
+};
 
 use crate::{render, Binding};
 
@@ -104,7 +106,11 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Qualified>) -> io::Result<()> {
     let width = names.map(|name| name.chars().count()).max().unwrap_or(0);
     for check in checks {
         let name = check.standing.check.as_str();
-        writeln!(out, "  {name:<width$}  {}", stands(check, version))?;
+        writeln!(
+            out,
+            "  {name:<width$}  {}",
+            printable(&stands(check, version))
+        )?;
     }
     render::left_out(out, "  ", unknown_keys)
 }

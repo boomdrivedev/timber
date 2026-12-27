@@ -1224,20 +1224,33 @@ name.
 - **WHEN** a sync finds counted passes of `cli:test` and `cli:dist` on one build, and they name files
 - **THEN** that entry is refused naming both checks, and every other entry is rendered
 
-### Requirement: A listed signer's record that cannot be read stops the publish
+### Requirement: A record that cannot be read stops no publish beside a pass that counts
 
-Where a record of the tested commit cannot be read, and is in the ref of a
-signer that the policy lists for results, a publish and a sync SHALL answer
-unreadable naming it, since it could be a failure
-(`absent-refused-and-unreadable-are-three-answers`). In any other ref it SHALL
-stop nothing.
+A record of the tested commit that cannot be read SHALL be none of the
+verdicts of a publish or of a sync, whatever ref it is in, and the command
+SHALL name it. Where a pass of an output's task counts, it SHALL stop
+nothing: the landing says that the gate passed, and timber does not judge the
+gate a second time.
 
-#### Scenario: In a listed signer's ref
+#### Scenario: Beside a pass that counts
 
-- **WHEN** the policy lists `studio` for a verdict, and a file in its ref under the tested commit is no record
-- **THEN** the publish answers unreadable naming the file, and offers nothing
+- **WHEN** `studio`, listed for a verdict, passed the archive's task, and a file under the tested commit in the ref of `studio`, or of any other name, is no record
+- **THEN** the version is published with the archive of that pass, and a sync renders its entry
 
-#### Scenario: In another ref
+### Requirement: A refusal with no pass that counts names each record that cannot be read
 
-- **WHEN** the file is in the ref of a name that the policy does not list for a verdict
-- **THEN** the version is published
+Where the policy lists a signer of results and no pass of an output's task
+counts, a publish SHALL be refused, and the refusal SHALL name each record of
+the tested commit that cannot be read, since one of them could be that pass
+(`absent-refused-and-unreadable-are-three-answers`). A landing with such a
+record and no verdict SHALL be refused so too, and nothing built in its place.
+
+#### Scenario: Beside a failure
+
+- **WHEN** the one verdict of the archive's task failed, and a file under the tested commit is no record
+- **THEN** the publish is refused naming the failed build and the file, and offers nothing
+
+#### Scenario: Beside nothing
+
+- **WHEN** a file that is no record is all that the tested commit has
+- **THEN** the publish is refused naming the file, and the build is asked for nothing
