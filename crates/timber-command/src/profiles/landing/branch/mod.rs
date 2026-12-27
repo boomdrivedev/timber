@@ -180,6 +180,7 @@ impl PlainBranch {
         match self.commit(revision.as_str())? {
             Some(_) => Ok(Verdicts {
                 verdicts: vec![],
+                unread: vec![],
                 read,
             }),
             None => Err(SeamError::absent(

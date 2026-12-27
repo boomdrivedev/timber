@@ -99,6 +99,24 @@ name.
 - **WHEN** a sync finds counted passes of `cli:test` and `cli:dist` on one build, and they name files
 - **THEN** that entry is refused naming both checks, and every other entry is rendered
 
+### Requirement: A listed signer's record that cannot be read stops the publish
+
+Where a record of the tested commit cannot be read, and is in the ref of a
+signer that the policy lists for results, a publish and a sync SHALL answer
+unreadable naming it, since it could be a failure
+(`absent-refused-and-unreadable-are-three-answers`). In any other ref it SHALL
+stop nothing.
+
+#### Scenario: In a listed signer's ref
+
+- **WHEN** the policy lists `studio` for a verdict, and a file in its ref under the tested commit is no record
+- **THEN** the publish answers unreadable naming the file, and offers nothing
+
+#### Scenario: In another ref
+
+- **WHEN** the file is in the ref of a name that the policy does not list for a verdict
+- **THEN** the version is published
+
 ## MODIFIED Requirements
 
 ### Requirement: The landing's verdicts are carried as made

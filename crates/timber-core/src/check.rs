@@ -205,7 +205,15 @@ impl Versions for Gathered<'_> {
     }
 
     fn landed(&self, revision: &Revision) -> SeamResult<Option<Landed>> {
-        Landed::check(self.seams.landing.as_ref(), self.asked.branch, revision).map(Some)
+        let landing = self.located()?.landed.revision();
+        policy_of_move(
+            self.seams,
+            self.history,
+            self.asked.at_head,
+            revision,
+            landing,
+        )
+        .map(Some)
     }
 
     /// The landing's own answer, with how it read the results, so an act
@@ -214,6 +222,39 @@ impl Versions for Gathered<'_> {
     fn checks_at(&self, revision: &Revision, _checks: &[Check]) -> SeamResult<Verdicts> {
         self.seams.landing.checks_at(revision)
     }
+}
+
+/// `named`, the revision whose policy a move names, as landed: `landing`, the
+/// one its version is of, or a later commit on the first-parent line of
+/// `at_head`, the branch's head; refused [`Why::MovePolicy`] naming both
+/// otherwise. A move is made at the head of its day, which is never older than
+/// the landing of the version that it moves to, so the policy that it is told
+/// by is never one from before the version
+/// (the-policy-is-read-from-a-landed-revision).
+pub(crate) fn policy_of_move(
+    seams: &Seams,
+    history: &History,
+    at_head: &Landed,
+    named: &Revision,
+    landing: &Revision,
+) -> SeamResult<Landed> {
+    let landed = Landed::check(seams.landing.as_ref(), at_head.branch(), named)?;
+    if named == landing
+        || named == at_head.revision()
+        || history
+            .line_after(at_head.revision(), landing)?
+            .contains(named)
+    {
+        return Ok(landed);
+    }
+    Err(SeamError::refused(
+        &Source::new(Seam::Policy, BOUND),
+        Why::MovePolicy {
+            named: named.clone(),
+            landing: landing.clone(),
+        },
+        None,
+    ))
 }
 
 /// What `asked` names judged for a move of a channel, under the policy for

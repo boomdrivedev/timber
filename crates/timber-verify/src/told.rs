@@ -13,7 +13,7 @@ use timber_seams::{
     SeamResult, SignedAs, Signer, SignerId, Source, Verdict, BOUND,
 };
 
-use crate::entries::{Names, SignerEntries};
+use crate::entries::{Names, SignerEntries, Vouchers};
 use crate::profiles::signer::workflow::means_workflow;
 use crate::provenance::Carried;
 use crate::reports::Reported;
@@ -199,14 +199,11 @@ pub struct Carrier {
 impl Carrier {
     /// `claim`, the provenance that `envelope` holds, found on `on`: it counts
     /// where it is about `on`, names `revision` where one is given, and one of
-    /// `publishers`, the signers that the policy lists for a provenance, made
-    /// it, and one of `judging` too, those that the policy which judged the
-    /// landing lists, where it is another policy: one signer by both, as a
-    /// result counts ([`tell_carried`]). A policy that lists none has nobody
-    /// to ask, and holds it to the rest alone.
+    /// `vouchers` made it. With none given there is nobody to ask, and it is
+    /// held to the first two alone.
     pub fn told(
         bound: &[Box<dyn Signer>],
-        (publishers, judging): (&[NamedSigner], &[NamedSigner]),
+        vouchers: Option<&[NamedSigner]>,
         (on, revision): (&Digest, Option<&Revision>),
         (envelope, claim): (&Envelope, &Claim),
     ) -> SeamResult<Carrier> {
@@ -217,17 +214,11 @@ impl Carrier {
             counts: of_it,
             expired: None,
         };
-        let by = |signers: &[NamedSigner]| {
-            tell(bound, signers, on, envelope, Some(ClaimKind::Provenance))
-        };
-        let told = match (publishers, judging) {
-            _ if !of_it => return Ok(carrier),
-            ([], []) => return Ok(carrier),
-            (one, []) | ([], one) => Some(by(one)?).filter(|told| told.counts),
-            (at_head, judging) => by_both(at_head, judging, by)?,
-        };
-        carrier.counts = told.is_some();
-        carrier.expired = told.filter(|t| t.expired).and_then(|t| t.made_by);
+        if let Some(vouchers) = vouchers.filter(|_| of_it) {
+            let told = tell(bound, vouchers, on, envelope, Some(ClaimKind::Provenance))?;
+            carrier.counts = told.counts;
+            carrier.expired = told.made_by.filter(|_| told.counts && told.expired);
+        }
         Ok(carrier)
     }
 
@@ -239,16 +230,12 @@ impl Carrier {
 }
 
 /// One provenance's word for the results it carries: it is told by the
-/// signers that [`SignerEntries::publishers`] gives for each result, and once
+/// signers that [`SignerEntries::vouching`] gives for each result, and once
 /// for all the results that the same ones are given for.
 pub struct Vouching<'a> {
     pub bound: &'a [Box<dyn Signer>],
     pub entries: &'a SignerEntries,
-    /// The signers that the policy at the landed head lists for a provenance.
-    pub at_head: &'a [NamedSigner],
-    /// Those that the policy which judged the landing lists for one, where it
-    /// is another policy ([`SignerEntries::publishers_judging`]).
-    pub judging: &'a [NamedSigner],
+    pub vouchers: &'a Vouchers,
     /// What the provenance was found on.
     pub on: &'a Digest,
     pub revision: &'a Revision,
@@ -264,24 +251,20 @@ impl Vouching<'_> {
         carried: impl IntoIterator<Item = &'c Carried>,
     ) -> SeamResult<Vec<(&'c Carried, Carrier)>> {
         let digest = self.envelope.digest();
-        let mut told: Vec<(Vec<NamedSigner>, Carrier)> = Vec::new();
+        let mut told: Vec<(Option<Vec<NamedSigner>>, Carrier)> = Vec::new();
         let mut each = Vec::new();
         for result in carried {
             let result_digest = result.envelope.digest();
             let by = self
                 .entries
-                .publishers(self.at_head, &digest, &result_digest);
+                .vouching(self.vouchers, &digest, &result_digest);
             let held = told.iter().find(|(signers, _)| *signers == by);
             let carrier = match held {
                 Some((_, carrier)) => carrier.clone(),
                 None => {
                     let of = (self.on, Some(self.revision));
-                    let carrier = Carrier::told(
-                        self.bound,
-                        (&by, self.judging),
-                        of,
-                        (self.envelope, self.claim),
-                    )?;
+                    let carrier =
+                        Carrier::told(self.bound, by.as_deref(), of, (self.envelope, self.claim))?;
                     told.push((by, carrier.clone()));
                     carrier
                 }

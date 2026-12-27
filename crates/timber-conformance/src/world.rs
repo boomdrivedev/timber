@@ -1504,7 +1504,7 @@ impl FakeWorld {
 
     /// What [`FakeWorld::promote_fake`] appends, naming `asker`'s kind,
     /// or none: a person's move chuck signs, and any other the gate. Its
-    /// claim names the revision the version's index names, as each move's
+    /// claim and the policy that it was made by name the revision the version's index names, as each move's
     /// does, or the head for an index that names none
     /// (every-claim-names-its-revision-and-its-build).
     fn promote_fake_naming(
@@ -1547,7 +1547,7 @@ impl FakeWorld {
             asker,
             cause: None,
             policy: timber_seams::Satisfied {
-                revision: self.head.clone(),
+                revision: revision.clone(),
                 claims: vec![],
             },
             at: PROMOTED + made,

@@ -291,17 +291,12 @@ fn a_channel_named_alone_is_the_versions_components() {
     .unwrap();
     assert_eq!(verified.audience, Audience::Channel(libs.clone()));
     assert_eq!(verified.policy_at, world.head);
-    // The publish asked the policy for a layout before verify asked.
+    let of_libs = json!(Audience::Channel(libs));
     let asked = world.fakes.policy.calls();
-    let policy_for = asked
+    let channels = asked
         .iter()
-        .rev()
-        .find(|c| c.op == PolicyOp::PolicyFor)
-        .expect("the policy for the channel was asked");
-    assert_eq!(
-        policy_for.given["audience"],
-        serde_json::to_value(Audience::Channel(libs)).unwrap()
-    );
+        .filter(|c| c.op == PolicyOp::PolicyFor && c.given["audience"] == of_libs);
+    assert_eq!(channels.count(), 1, "the policy for the channel was asked");
 }
 
 // Requirement: Verify counts a claim through the entry of the move that

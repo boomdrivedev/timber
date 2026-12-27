@@ -73,7 +73,41 @@ pub struct IsLanded {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Verdicts {
     pub verdicts: Vec<Verdict>,
+    /// Each record of that revision that could not be read, which is none of
+    /// the verdicts and may have been a failure: a reader for whom its signer
+    /// counts takes the answer as unreadable, and any other goes on without it
+    /// (absent-refused-and-unreadable-are-three-answers).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unread: Vec<UnreadRecord>,
     pub read: Read,
+}
+
+/// A signed record that could not be read, under the name of `signer`, whose
+/// it is by where it was found alone, and why.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnreadRecord {
+    pub signer: SignerId,
+    pub why: SeamError,
+}
+
+impl Verdicts {
+    /// The verdicts, for a reader that counts results of `signers`:
+    /// unreadable with the first record that could not be read under the name
+    /// of one of them.
+    pub fn read_whole<'a>(
+        self,
+        signers: impl IntoIterator<Item = &'a SignerId>,
+    ) -> SeamResult<Vec<Verdict>> {
+        let signers: Vec<&SignerId> = signers.into_iter().collect();
+        match self
+            .unread
+            .into_iter()
+            .find(|r| signers.contains(&&r.signer))
+        {
+            Some(record) => Err(record.why),
+            None => Ok(self.verdicts),
+        }
+    }
 }
 
 /// Which landing took an ask for checks, and where it says each stands,
@@ -172,8 +206,9 @@ pub trait Landing {
 
     /// Each signed record that this landing could not read, once, since it
     /// was bound: unreadable naming the record and why. Such a record counts
-    /// for nothing and stops no answer of the two reads above, which answer
-    /// every record that they could read, and a command says each to a person.
+    /// for nothing and stops neither of the two reads above, which answer
+    /// every record that they could read and give those of the revision itself
+    /// beside them ([`Verdicts::unread`]). A command says each to a person.
     fn passed_over(&self) -> Vec<SeamError> {
         Vec::new()
     }

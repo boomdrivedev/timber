@@ -626,9 +626,12 @@ struct PackedArtifact {
 impl<'a> Run<'a> {
     fn verdicts(&mut self) -> SeamResult<Vec<Verdict>> {
         let seams = self.seams;
-        let revision = self.landed.revision();
+        let (revision, listed) = (self.landed.revision(), &self.listed);
         self.verdicts
-            .get_or_insert_with(|| seams.landing.verdicts_of(revision).map(|v| v.verdicts))
+            .get_or_insert_with(|| {
+                let answered = seams.landing.verdicts_of(revision)?;
+                listed.whole(answered)
+            })
             .clone()
     }
 

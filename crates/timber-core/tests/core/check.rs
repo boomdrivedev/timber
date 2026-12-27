@@ -3733,7 +3733,7 @@ fn required_of_built(check: &str) -> RequiredClaim {
     }
 }
 
-/// An artifact whose only provenance is another builder's, naming its own
+/// An artifact that has a provenance of another builder's, naming its own
 /// build type and no invocation, is a built one, so it is asked for the
 /// verdict that rendered notes are not.
 #[test]
@@ -3741,7 +3741,10 @@ fn claim_form_judges_another_builders_artifact_as_built() {
     let (world, published) = published(vec![tested()]);
     let (notes, _) = notes(&published);
     let either = RequiredClaim {
-        signers: vec![named("builder", &[ClaimKind::Provenance], &[])],
+        signers: vec![
+            named(HOST, &[ClaimKind::Provenance], &[]),
+            named("builder", &[ClaimKind::Provenance], &[]),
+        ],
         ..provenance()
     };
     let required = |claims: Vec<RequiredClaim>| {
@@ -3796,16 +3799,22 @@ fn another_builders(world: &World, added: Option<(&str, serde_json::Value)>) -> 
     predicate
 }
 
-/// The count of a version whose notes carry `predicate` alone, a provenance
-/// by a signer that the policy names, where the provenance and a verdict of
-/// built artifacts are required; and the notes.
-fn notes_with(predicate: &dyn Fn(&World) -> serde_json::Value) -> (Digest, Count) {
+/// The count of a version whose notes carry `predicate` beside the host's own,
+/// a provenance by another builder, where a provenance by one of `by` and
+/// `more` are required; and the notes.
+fn notes_with(
+    by: &[&str],
+    more: &[RequiredClaim],
+    predicate: &dyn Fn(&World) -> serde_json::Value,
+) -> (Digest, Count) {
     let (world, published) = published(vec![tested()]);
     let (notes, _) = notes(&published);
-    let by_the_builder = RequiredClaim {
-        signers: vec![named("builder", &[ClaimKind::Provenance], &[])],
+    let by = by.iter().map(|id| named(id, &[ClaimKind::Provenance], &[]));
+    let mut claims = vec![RequiredClaim {
+        signers: by.collect(),
         ..provenance()
-    };
+    }];
+    claims.extend_from_slice(more);
     for artifact in every_artifact(&published) {
         let predicate = if artifact == notes {
             predicate(&world)
@@ -3815,12 +3824,10 @@ fn notes_with(predicate: &dyn Fn(&World) -> serde_json::Value) -> (Digest, Count
         attach_slsa(&world, &artifact, "builder", &predicate);
     }
     lists_the_builder(&world);
-    world.fakes.policy.require(
-        Audience::Acceptance,
-        Required::Acceptance {
-            claims: vec![by_the_builder, tested()],
-        },
-    );
+    world
+        .fakes
+        .policy
+        .require(Audience::Acceptance, Required::Acceptance { claims });
     (notes, count(&world, &channel(vec![])))
 }
 
@@ -3834,7 +3841,9 @@ fn claim_form_added_member_leaves_another_builders_artifact_built() {
     ]
     .into_iter()
     .filter(|added| {
-        let (notes, count) = notes_with(&|world| another_builders(world, Some(added.clone())));
+        let (notes, count) = notes_with(&[HOST, "builder"], &[tested()], &|world| {
+            another_builders(world, Some(added.clone()))
+        });
         match count {
             Count::Counted { .. } => true,
             count => {
@@ -3853,13 +3862,14 @@ fn claim_form_added_member_leaves_another_builders_artifact_built() {
 /// revision, so it neither counts nor makes notes of its artifact.
 #[test]
 fn claim_form_provenance_of_no_build_type_makes_no_artifact_rendered() {
-    let (_, count) = notes_with(&|world| {
+    let (notes, count) = notes_with(&["builder"], &[], &|world| {
         let mut predicate = another_builders(world, None);
         let definition = predicate["buildDefinition"].as_object_mut().unwrap();
         definition.remove("buildType");
         predicate
     });
-    assert!(!matches!(count, Count::Counted { .. }), "{count:?}");
+    let (artifact, claim, _) = wanting(count);
+    assert_eq!((artifact, claim.kind), (notes, ClaimKind::Provenance));
 }
 
 /// `predicate` under SLSA's provenance type about `subject`, signed by

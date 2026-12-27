@@ -19,7 +19,7 @@ use serde_json::{json, Value};
 use timber_seams::{
     no_cache_entries, Branch, BuildId, CacheEntry, Check, ClaimKind, Contents, Digest, Ecosystem,
     NamedSigner, Outcome, Output, Policy, Refusal, Revision, Seam, SeamError, SeamResult, Seams,
-    Source, UnknownKey, Verdict, Why,
+    Source, UnknownKey, Verdict, Verdicts, Why,
 };
 
 /// The cache name's one spelling, the seams'
@@ -151,6 +151,20 @@ impl<'a> Listed<'a> {
             Err(SeamError::Absent(_)) => Ok(false),
             Err(not) => Err(not.clone()),
         }
+    }
+
+    /// The verdicts that the landing `answered`, unreadable where a record of
+    /// the landing's own could not be read under the name of a signer whom the
+    /// policy lists for results: it could be a failure, and is never answered
+    /// as none (absent-refused-and-unreadable-are-three-answers). The policy
+    /// is asked only where there is such a record.
+    pub(crate) fn whole(&self, answered: Verdicts) -> SeamResult<Vec<Verdict>> {
+        if answered.unread.is_empty() || !self.asks_results()? {
+            return Ok(answered.verdicts);
+        }
+        let signers = self.signers().as_ref().map_err(SeamError::clone)?;
+        let of_results = |entry: &&NamedSigner| entry.kinds.contains(&ClaimKind::Verdict);
+        answered.read_whole(signers.iter().filter(of_results).map(|entry| &entry.id))
     }
 
     /// Those of `verdicts` that a provenance may carry, in their order: each
@@ -393,7 +407,7 @@ pub fn sync(seams: &Seams, history: &History, ask: &SyncAsk) -> SeamResult<Synce
     let asked = AskedPolicy::of(seams, history, &judging);
     let listed = Listed::at(asked.policy(), judging.revision());
     let mut builds: Vec<BuildId> = Vec::new();
-    let verdicts = seams.landing.verdicts_of(landed.revision())?.verdicts;
+    let verdicts = listed.whole(seams.landing.verdicts_of(landed.revision())?)?;
     for verdict in &verdicts {
         if verdict.outcome == Outcome::Pass && !builds.contains(&verdict.build) {
             builds.push(verdict.build.clone());

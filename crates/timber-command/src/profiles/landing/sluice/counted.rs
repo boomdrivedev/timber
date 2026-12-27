@@ -8,21 +8,23 @@
 use serde_json::{json, Value};
 use timber_conformance::world::{FakeWorld, HOST, WHEN};
 use timber_core::{
-    apply, cache_name, cache_name_at, judge, sync, After, Applied, ApplyAsk, Carried, Located,
-    Promoted, Provenance, Published, SyncAsk,
+    apply, cache_name, cache_name_at, judge, publish, sync, After, Applied, ApplyAsk, Carried,
+    Located, Promoted, Provenance, Published, SyncAsk,
 };
 use timber_seams::{
     AskedOf, Asker, BuildId, Cause, ChannelName, Check, Claim, ClaimKind, ComponentName, Digest,
     DriveStore, Envelope, Held, InstallationName, Manifest, Moved, NamedSigner, Outcome, Promotion,
-    Read, Refusal, RequiredClaim, Revision, Satisfied, SeamError, SeamResult, Seams, Signature,
-    SignerId, Standing, Store, TestOutcome, TestResult, Verdict, Verdicts, Why, IN_TOTO,
-    REPOSITORY_COMPONENT,
+    Read, Refusal, RequiredClaim, Revision, Satisfied, Seam, SeamError, SeamResult, Seams,
+    Signature, SignerId, Source, Standing, Store, TestOutcome, TestResult, UnreadRecord, Verdict,
+    Verdicts, Why, IN_TOTO, REPOSITORY_COMPONENT,
 };
 use timber_verify::checks::{judged, Requiring};
 use timber_verify::entries::SignerEntries;
 use timber_verify::profiles::signer::host_key::{NAMESPACE, RESULT_NAMESPACE};
 
-use super::computer::{holds, policy, seams, site, studios, under, Computer, ARCHIVE, STUDIO};
+use super::computer::{
+    holds, lands, policy, seams, site, studios, under, Computer, ARCHIVE, STUDIO,
+};
 use super::followed::{beta, followed, published};
 use super::published::rendered;
 use super::records;
@@ -191,6 +193,87 @@ fn a_sync_takes_no_files_of_a_build_that_two_checks_name() {
     }
 }
 
+// Requirement: A record that cannot be read is never answered as none
+
+/// The record under `name`'s ref for the world's head, of which nothing reads.
+fn unread(world: &FakeWorld, name: &str) -> UnreadRecord {
+    let source = Source::new(Seam::Landing, "sluice");
+    let path = format!("{}/x/broken.json", world.head);
+    UnreadRecord {
+        signer: SignerId::new(name),
+        why: records::record(&source, "origin", name, &path, b"no record").unwrap_err(),
+    }
+}
+
+/// A record of the landing's own that cannot be read stops its publish and its
+/// sync only under the name of a signer whom the policy lists for results.
+#[test]
+fn a_record_that_cannot_be_read_stops_a_publish_only_under_a_listed_signers_name() {
+    for (name, stops) in [(STUDIO, true), ("forge", true), (HOST, false), ("a", false)] {
+        let studio = Computer::new();
+        let world = listing(&studio);
+        let head = world.head.as_str();
+        let own = [studio.record(STUDIO, RESULT_NAMESPACE, head, &[pass(&key("its"))])];
+        let seams = landed(&world, &read(&world, &own, &[]));
+        let record = unread(&world, name);
+        world.fakes.landing.unread(&world.head, record.clone());
+        let ask = SyncAsk {
+            branch: world.main.clone(),
+            revision: world.head.clone(),
+            at: "checkout".into(),
+        };
+        let synced = sync(&seams, &world.history(), &ask);
+        let ask = world.ask(&world.head);
+        let published = publish(&seams, &world.history(), &ask)
+            .map(|mut answered| answered.components.remove(0).1);
+        if stops {
+            assert_eq!(synced.unwrap_err(), record.why);
+            let answer = published.and_then(|answer| answer);
+            assert_eq!(answer.unwrap_err(), record.why, "{name}");
+        } else {
+            assert!(synced.is_ok(), "{synced:?}");
+            assert!(
+                matches!(published, Ok(Ok(Published::Version { .. }))),
+                "{published:?}"
+            );
+        }
+    }
+}
+
+/// A record at the version's revision that cannot be read leaves a required
+/// check unreadable where it is under a name that the check gives, unless the
+/// channel's move counted a pass of it.
+#[test]
+fn a_record_that_cannot_be_read_leaves_a_check_that_names_its_signer_unreadable() {
+    let studio = Computer::new();
+    let world = under(&testing(&studio));
+    let result = json!({ "check": TEST, "key": key("its"), "outcome": "pass" });
+    let own = studio.record(STUDIO, RESULT_NAMESPACE, world.head.as_str(), &[result]);
+    let passes = read(&world, &[own], &[]);
+    let counted = [passes[0].envelope.digest()];
+    for (name, counted, stops) in [
+        (STUDIO, &[][..], true),
+        (STUDIO, &counted[..], false),
+        ("a", &[][..], false),
+    ] {
+        let record = unread(&world, name);
+        let answered = Verdicts {
+            verdicts: passes.clone(),
+            unread: vec![record.clone()],
+            read: Read::Source,
+        };
+        let standing = standing(&world, &studio, answered, counted);
+        if stops {
+            assert_eq!(standing, Err(record.why));
+        } else {
+            assert!(
+                matches!(standing, Ok(Standing::Passed { .. })),
+                "{standing:?}"
+            );
+        }
+    }
+}
+
 // Requirement: An earlier pass counts only through a listed signer's replay
 
 /// The policy that lists `studio` and `mini` for the archive's task, and
@@ -275,8 +358,14 @@ fn archive_of(world: &FakeWorld, version: &Published) -> (Digest, Vec<Envelope>)
 }
 
 /// The first move of `beta`, to `version`, as main's CI job signs it, naming
-/// each of `claims` as counted by the policy at the world's head.
-fn moved(world: &FakeWorld, seams: &Seams, version: &Published, claims: Vec<Digest>) {
+/// each of `claims` as counted by the policy at `policy_at`.
+fn moved(
+    world: &FakeWorld,
+    seams: &Seams,
+    version: &Published,
+    policy_at: &Revision,
+    claims: Vec<Digest>,
+) {
     let Published::Version { version, index, .. } = version else {
         panic!("the head is a new version")
     };
@@ -296,7 +385,7 @@ fn moved(world: &FakeWorld, seams: &Seams, version: &Published, claims: Vec<Dige
             index: index.clone(),
         }),
         policy: Satisfied {
-            revision: world.head.clone(),
+            revision: policy_at.clone(),
             claims,
         },
         at: WHEN,
@@ -355,7 +444,7 @@ fn an_apply_holds_a_result_that_its_move_names_to_the_judging_policy() {
     let (_, attached) = archive_of(&world, &version);
     let mut claims: Vec<Digest> = attached.iter().map(Envelope::digest).collect();
     claims.push(verdicts[1].envelope.digest());
-    moved(&world, &seams, &version, claims);
+    moved(&world, &seams, &version, &world.head, claims);
     let refusal = refusal(applied(&world, &seams));
     assert!(matches!(refusal.why, Why::Wanting { .. }), "{refusal:?}");
     let said = refusal.said.unwrap();
@@ -446,42 +535,69 @@ fn a_result_counts_only_in_a_provenance_that_a_listed_signer_made() {
     }
 }
 
-/// `text` with `press`, which signs provenances, listed by the key of `by`.
-fn with_press(text: &str, by: &Computer) -> String {
+/// `text` with `press` listed for a provenance by the key of `by`, and, where
+/// it is `named`, in the provenance that each version requires.
+fn with_press(text: &str, by: &Computer, named: bool) -> String {
     let press = format!(
         "[signers.press]\nssh = \"{}\"\nkinds = [\"provenance\"]\n\n[acceptance]",
         by.ssh()
     );
-    text.replace("[acceptance]", &press)
+    let text = text.replace("[acceptance]", &press);
+    let required = format!("signers = [\"{HOST}\"]");
+    assert_eq!(text.matches(&required).count(), 1);
+    let by_both = format!("signers = [\"{HOST}\", \"press\"]");
+    text.replace(&required, if named { &by_both } else { &required })
 }
 
-/// A provenance vouches for the results that it carries only where the policy
-/// that judged the landing lists its maker too, by the key that made it.
+/// `beta`'s answer to a version whose pass of [`TEST`] is in a provenance that
+/// `by` signed, where the policy `judging` judged its landing, which brought
+/// the policy `landed`; and the world.
+fn vouched_by(
+    studio: &Computer,
+    by: &Computer,
+    judging: &str,
+    brought: &str,
+) -> (FakeWorld, SeamResult<After>) {
+    let world = under(judging);
+    holds(&world, &world.head, brought);
+    let head = world.head.as_str();
+    let its = key("the landing");
+    let own = [studio.record(STUDIO, RESULT_NAMESPACE, head, &[pass(&its)])];
+    let seams = landed(&world, &read(&world, &own, &[]));
+    let version = published(&world, &seams);
+    let (archive, claim, provenance) = provenance(&world, &version);
+    let tested = json!({ "check": TEST, "key": its, "outcome": "pass" });
+    let record = studio.record(STUDIO, RESULT_NAMESPACE, head, &[tested]);
+    let labelled = Carried {
+        check: Check::new(TEST),
+        envelope: record.record.envelope,
+        ..provenance.carried[0].clone()
+    };
+    let envelope = carrying(&claim, &provenance, labelled, by);
+    world.fakes.store.attach(&archive, &envelope).unwrap();
+    let answer = followed_by_beta(&world, &seams, &version);
+    (world, answer)
+}
+
+/// A signer whom the policy lists for a provenance vouches for a result only
+/// where `[acceptance]` names it for one, at the revision whose policy judged
+/// the landing: a landing that lists one, or names one, adds nobody.
 #[test]
-fn a_provenance_vouches_only_by_the_judging_policy_too() {
-    for swapped in [false, true] {
-        let [studio, before, after] = [(); 3].map(|()| Computer::new());
-        let text = testing(&studio);
-        let world = under(&with_press(&text, &before));
-        let by = if swapped { &after } else { &before };
-        holds(&world, &world.head, &with_press(&text, by));
-        let head = world.head.as_str();
-        let its = key("the landing");
-        let own = [studio.record(STUDIO, RESULT_NAMESPACE, head, &[pass(&its)])];
-        let seams = landed(&world, &read(&world, &own, &[]));
-        let version = published(&world, &seams);
-        let (archive, claim, provenance) = provenance(&world, &version);
-        let tested = json!({ "check": TEST, "key": its, "outcome": "pass" });
-        let record = studio.record(STUDIO, RESULT_NAMESPACE, head, &[tested]);
-        let labelled = Carried {
-            check: Check::new(TEST),
-            envelope: record.record.envelope,
-            ..provenance.carried[0].clone()
-        };
-        let envelope = carrying(&claim, &provenance, labelled, by);
-        world.fakes.store.attach(&archive, &envelope).unwrap();
-        let answer = followed_by_beta(&world, &seams, &version);
-        if !swapped {
+fn a_provenance_vouches_only_by_a_signer_that_the_judging_acceptance_names() {
+    let (studio, press) = (Computer::new(), Computer::new());
+    let text = testing(&studio);
+    let listed = with_press(&text, &press, false);
+    let named = with_press(&text, &press, true);
+    for (judging, brought, counts) in [
+        (&text, &listed, false),
+        (&text, &named, false),
+        (&listed, &listed, false),
+        (&listed, &named, false),
+        (&named, &named, true),
+        (&named, &text, false),
+    ] {
+        let (world, answer) = vouched_by(&studio, &press, judging, brought);
+        if counts {
             assert!(matches!(answer, Ok(After::Promoted(_))), "{answer:?}");
             continue;
         }
@@ -492,6 +608,60 @@ fn a_provenance_vouches_only_by_the_judging_policy_too() {
         assert_eq!(check, &Some(Check::new(TEST)));
         let said = refusal.said.unwrap_or_default();
         assert!(said.contains(world.start.as_str()), "{said}");
+    }
+}
+
+/// A landing that gives a named publisher another key, as one that renames
+/// its publishing workflow does, has a version that counts: the publisher is
+/// told by its entry at the head, and no longer by the one it had.
+#[test]
+fn a_landing_that_renames_its_publisher_has_a_version_that_counts() {
+    let [studio, before, after] = [(); 3].map(|()| Computer::new());
+    let text = testing(&studio);
+    let old = with_press(&text, &before, true);
+    let new = with_press(&text, &after, true);
+    let (_, answer) = vouched_by(&studio, &after, &old, &new);
+    assert!(matches!(answer, Ok(After::Promoted(_))), "{answer:?}");
+    let (_, answer) = vouched_by(&studio, &before, &old, &new);
+    assert!(matches!(refusal(answer).why, Why::Wanting { .. }));
+}
+
+// Requirement: A move names no policy older than its version's landing
+
+/// A move that names the policy at its version's own landing, or at a later
+/// one, is applied; one that names an older landing's is refused naming both.
+#[test]
+fn a_move_names_no_policy_older_than_its_versions_landing() {
+    for named in ["the older", "its own", "the later"] {
+        let studio = Computer::new();
+        let world = listing(&studio);
+        world.fakes.landing.land(&world.main, &world.start);
+        let head = world.head.as_str();
+        let own = [studio.record(STUDIO, RESULT_NAMESPACE, head, &[pass(&key("its"))])];
+        let verdicts = read(&world, &own, &[]);
+        let seams = landed(&world, &verdicts);
+        let version = published(&world, &seams);
+        let text = policy(&studios(&studio.ssh(), "[\"verdict\"]", ARCHIVE.1));
+        let later = lands(&world, &world.head, &text, "site/later.html");
+        world.fakes.policy.declares_at(&later, site());
+        let (_, attached) = archive_of(&world, &version);
+        let mut claims: Vec<Digest> = attached.iter().map(Envelope::digest).collect();
+        claims.push(verdicts[0].envelope.digest());
+        let at = match named {
+            "the older" => &world.start,
+            "its own" => &world.head,
+            _ => &later,
+        };
+        moved(&world, &seams, &version, at, claims);
+        let answer = applied(&world, &seams);
+        if named != "the older" {
+            assert!(answer.is_ok(), "{named}: {answer:?}");
+            continue;
+        }
+        let said = refusal(answer).why.to_string();
+        for revision in [&world.start, &world.head] {
+            assert!(said.contains(revision.as_str()), "{said}");
+        }
     }
 }
 
@@ -629,6 +799,22 @@ fn a_layout_holds_a_version_only_on_a_result_that_says_its_check_passed() {
 /// How [`TEST`], which a channel requires of `studio` alone, stands at the
 /// world's head by `results`.
 fn stands(world: &FakeWorld, studio: &Computer, results: Vec<Verdict>) -> Standing {
+    let answered = Verdicts {
+        verdicts: results,
+        unread: vec![],
+        read: Read::Source,
+    };
+    standing(world, studio, answered, &[]).unwrap()
+}
+
+/// How it stands over what the landing `answered`, where the channel's move
+/// `counted` those claims already.
+fn standing(
+    world: &FakeWorld,
+    studio: &Computer,
+    answered: Verdicts,
+    counted: &[Digest],
+) -> SeamResult<Standing> {
     let policy = &world.fakes.policy;
     let (head, bound) = (&world.head, seams(world).signers);
     let required = RequiredClaim {
@@ -654,14 +840,10 @@ fn stands(world: &FakeWorld, studio: &Computer, results: Vec<Verdict>) -> Standi
         required: &[required],
         read_at: head,
         revision: head,
-        counted: &[],
+        counted,
     };
-    let answered = Verdicts {
-        verdicts: results,
-        read: Read::Source,
-    };
-    let checks = judged(&requiring, |_| Ok(answered)).unwrap().unwrap();
-    checks.standings[0].standing.clone()
+    let checks = judged(&requiring, |_| Ok(answered))?.unwrap();
+    Ok(checks.standings[0].standing.clone())
 }
 
 /// A pass of an earlier commit meets a channel's check only where a listed

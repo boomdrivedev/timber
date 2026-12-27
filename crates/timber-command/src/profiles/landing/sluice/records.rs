@@ -19,7 +19,8 @@ use std::collections::BTreeMap;
 use std::ffi::OsStr;
 
 use timber_seams::{
-    BuildId, Check, Envelope, Outcome, Replay, SeamError, SeamResult, SignerId, Source, Verdict,
+    BuildId, Check, Envelope, Outcome, Replay, SeamError, SeamResult, SignerId, Source,
+    UnreadRecord, Verdict,
 };
 use timber_verify::run::{files, Run, RunResult};
 
@@ -57,7 +58,7 @@ pub(super) fn found(remote: &str, signer: &str, path: &str) -> String {
 /// [`dsse::BUNDLE`] holding one, the envelope holds no run's statement, or
 /// the run breaks sluice's form of the files that it names ([`files`]).
 /// sluice writes no such file, so one is a record that something else wrote:
-/// it counts for nothing, and [`Sluice::held`] passes over it and names it
+/// it counts for nothing, and [`Sluice::held`] answers it beside the records
 /// (absent-refused-and-unreadable-are-three-answers).
 pub(super) fn record(
     source: &Source,
@@ -170,15 +171,14 @@ impl Sluice {
     /// Every record in the tree of each signer's ref `runs` names, by the
     /// commit the remote's listing gave it, under `prefix` where one is
     /// given: each read once, by its blob, for the life of the handle. A
-    /// record that cannot be read is left out and kept to be named
-    /// ([`Landing::passed_over`](timber_seams::Landing::passed_over)), so who
-    /// may write a signer's ref can stop no release by it.
+    /// record that cannot be read is answered beside them, and kept to be
+    /// named ([`Landing::passed_over`](timber_seams::Landing::passed_over)).
     pub(super) fn held(
         &self,
         remote: &str,
         runs: &[(String, String)],
         prefix: Option<&str>,
-    ) -> SeamResult<Vec<Held>> {
+    ) -> SeamResult<(Vec<Held>, Vec<UnreadRecord>)> {
         let mut listed = Vec::new();
         for (signer, commit) in runs {
             let mut args = vec!["ls-tree", "-r", "-z", commit.as_str()];
@@ -207,7 +207,7 @@ impl Sluice {
                 .collect()
         };
         let bytes = self.blobs(&unread)?;
-        let mut held = Vec::new();
+        let (mut held, mut unread) = (Vec::new(), Vec::new());
         for (signer, path, blob) in listed {
             let key = (signer.clone(), blob.clone());
             let cached = self.records.borrow().get(&key).cloned();
@@ -222,7 +222,11 @@ impl Sluice {
                         }
                         Err(not) => {
                             let found = found(remote, &signer, &path);
-                            self.passed_over.borrow_mut().insert(found, not);
+                            self.passed_over.borrow_mut().insert(found, not.clone());
+                            unread.push(UnreadRecord {
+                                signer: SignerId::new(signer),
+                                why: not,
+                            });
                             continue;
                         }
                     }
@@ -234,7 +238,7 @@ impl Sluice {
                 record,
             });
         }
-        Ok(held)
+        Ok((held, unread))
     }
 
     /// The bytes of each of `blobs`, read in one `git cat-file --batch`.

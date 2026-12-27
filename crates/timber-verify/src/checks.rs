@@ -24,6 +24,10 @@
 //! requirement is read at the head, so a result counts for it only by a
 //! signer it names there.
 //!
+//! A record at the revision that cannot be read, under the name of a signer
+//! that the check names, could be a failure, so it leaves the check
+//! unreadable, unless a pass that the move counted meets it.
+//!
 //! The results are asked once, and only where a check is required. A copy
 //! of it as last fetched proves no absence: it may lack a pass or a
 //! failure, so an act counts from it only what its move counted already
@@ -31,7 +35,8 @@
 
 use timber_seams::{
     utc, Check, CheckStanding, ClaimKind, Digest, Outcome, Policy, Read, RequiredClaim, Revision,
-    Seam, SeamError, SeamResult, Signer, SignerId, Source, Standing, Verdict, Verdicts, BOUND,
+    Seam, SeamError, SeamResult, Signer, SignerId, Source, Standing, UnreadRecord, Verdict,
+    Verdicts, BOUND,
 };
 
 use crate::entries::{Names, SignerEntries};
@@ -94,6 +99,20 @@ pub fn judged(
                 .filter(|result| result.check == check)
                 .collect();
             let (standing, passes) = standing(requiring, claim, &of_it)?;
+            // One that cannot be read could be a failure by a signer whom the
+            // check names, and only a pass that the move counted stands
+            // beside a failure.
+            let kept = matches!(&standing, Standing::Passed { envelope, .. }
+                if requiring.counted.contains(envelope));
+            let named = |record: &&UnreadRecord| {
+                claim
+                    .signers
+                    .iter()
+                    .any(|signer| signer.id == record.signer)
+            };
+            if let Some(record) = results.unread.iter().find(named).filter(|_| !kept) {
+                return Err(record.why.clone());
+            }
             for pass in passes {
                 if !uncounted.contains(pass) {
                     uncounted.push(pass.clone());

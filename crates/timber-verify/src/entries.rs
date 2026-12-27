@@ -22,6 +22,28 @@ pub struct Names<'a> {
     pub read_at: &'a Revision,
 }
 
+/// Who may vouch for the results that a provenance carries
+/// ([`SignerEntries::vouchers`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Vouchers {
+    named: Vec<NamedSigner>,
+    read_at: Revision,
+    at_head: Vec<NamedSigner>,
+}
+
+impl Vouchers {
+    /// Each signer asked, and the revision at which `[acceptance]` names
+    /// them, none where it requires no provenance.
+    pub fn asked(&self) -> (Vec<SignerId>, Option<Revision>) {
+        let ids = |of: &[NamedSigner]| of.iter().map(|entry| entry.id.clone()).collect();
+        if self.named.is_empty() {
+            (ids(&publishers(&self.at_head)), None)
+        } else {
+            (ids(&self.named), Some(self.read_at.clone()))
+        }
+    }
+}
+
 /// A move that counted claims already: their envelopes' digests, and the
 /// entries of the policy at the revision it names.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -128,47 +150,45 @@ impl SignerEntries {
         (*names.read_at != self.head).then_some(names.signers)
     }
 
-    /// The signers that `policy` lists at the head for a provenance, whom
-    /// [`SignerEntries::publishers`] is asked with; none where it is absent
-    /// there.
-    pub fn publishers_at_head(&self, policy: &dyn Policy) -> SeamResult<Vec<NamedSigner>> {
-        Ok(publishers(&self.signers_at_head(policy)?))
+    /// Who may vouch for a result that a provenance carries: `named`, the
+    /// signers that `[acceptance]` names for a provenance of its own, read at
+    /// the revision whose policy judged the landing, so a landing adds nobody
+    /// (the-policy-is-read-from-a-landed-revision); or, where it requires no
+    /// provenance, every signer that the policy lists for one.
+    pub fn vouchers(&self, policy: &dyn Policy, named: Names<'_>) -> SeamResult<Vouchers> {
+        Ok(Vouchers {
+            named: named.signers.to_vec(),
+            read_at: named.read_at.clone(),
+            at_head: self.signers_at_head(policy)?,
+        })
     }
 
-    /// The signers for a provenance that `policy` lists at `read_at`, the
-    /// revision whose policy judged the landing, by whom a provenance vouches
-    /// too; none where the head is that revision, or the policy is absent
-    /// there (the-policy-is-read-from-a-landed-revision).
-    pub fn publishers_judging(
+    /// The entries by which the provenance `carrier`, which carries `result`,
+    /// is told: those of `vouchers` at the head, or, where a move counted
+    /// either of the two, at the revision that the newest such move names, so
+    /// a landing that renames its publisher has a version that counts, and a
+    /// publisher that a later policy drops stops no apply of a move that
+    /// stands. A named signer with no entry there vouches for nothing. None
+    /// where nobody is named and nobody listed, and who made it is not asked.
+    pub fn vouching(
         &self,
-        policy: &dyn Policy,
-        read_at: &Revision,
-    ) -> SeamResult<Vec<NamedSigner>> {
-        if *read_at == self.head {
-            return Ok(Vec::new());
-        }
-        match policy.older().signers(read_at) {
-            Ok(signers) => Ok(publishers(&signers)),
-            Err(SeamError::Absent(_)) => Ok(Vec::new()),
-            Err(not) => Err(not),
-        }
-    }
-
-    /// The signers by which the provenance `carrier`, which carries `result`,
-    /// is told: `at_head` those of the head, or, where a move counted either
-    /// of the two, those that the policy lists at the revision that the newest
-    /// such move names, so a publisher that a later policy drops stops no
-    /// apply of a move that stands.
-    pub fn publishers(
-        &self,
-        at_head: &[NamedSigner],
+        vouchers: &Vouchers,
         carrier: &Digest,
         result: &Digest,
-    ) -> Vec<NamedSigner> {
-        match self.counted(|by| by.claims.contains(carrier) || by.claims.contains(result)) {
-            Some(by) => publishers(&by.signers),
-            None => at_head.to_vec(),
+    ) -> Option<Vec<NamedSigner>> {
+        let counts = |by: &CountedBy| by.claims.contains(carrier) || by.claims.contains(result);
+        let (revision, listed) = match self.counted(counts) {
+            Some(by) => (&by.revision, &by.signers),
+            None => (&self.head, &vouchers.at_head),
+        };
+        if vouchers.named.is_empty() {
+            return Some(publishers(listed)).filter(|listed| !listed.is_empty());
         }
+        let names = Names {
+            signers: &vouchers.named,
+            read_at: &vouchers.read_at,
+        };
+        Some(entries(names, revision, listed))
     }
 
     /// Every signer that may have made a replay which answers with
@@ -424,21 +444,31 @@ mod tests {
     /// The provenance that carries a result is told by the head's publishers,
     /// or by those of the revision that a move which counted either names.
     #[test]
-    fn publishers_are_the_heads_or_those_of_the_move_that_counted_either() {
-        let policy = policy();
-        let mut entries = SignerEntries::at_head(&policy, &at(HEAD), &at(HEAD)).unwrap();
-        let at_head = entries.publishers_at_head(&policy).unwrap();
-        assert_eq!(at_head, [listed("host", "new")]);
+    fn vouchers_are_told_by_the_head_or_by_the_move_that_counted_either() {
+        let (policy, all, judging) = (policy(), named(), at(JUDGING));
         let digest = |of: &str| envelope(of).digest();
+        let mut entries = SignerEntries::at_head(&policy, &at(HEAD), &judging).unwrap();
         entries
             .counted_by(&policy, &landed(JUDGING), &[digest("a")])
             .unwrap();
-        let of = |carrier: &str, result: &str| {
-            entries.publishers(&at_head, &digest(carrier), &digest(result))
+        let of = |named: &[NamedSigner], carrier: &str, result: &str| {
+            let names = Names {
+                signers: named,
+                read_at: &judging,
+            };
+            let vouchers = entries.vouchers(&policy, names).unwrap();
+            entries.vouching(&vouchers, &digest(carrier), &digest(result))
         };
-        assert_eq!(of("a", "b"), named());
-        assert_eq!(of("b", "a"), named());
-        assert_eq!(of("b", "c"), at_head);
+        // Nobody is named: each that the policy lists.
+        assert_eq!(of(&[], "a", "b"), Some(all.to_vec()));
+        assert_eq!(of(&[], "b", "a"), Some(all.to_vec()));
+        assert_eq!(of(&[], "b", "c"), Some(vec![listed("host", "new")]));
+        // Those named alone, `laptop` having no entry at the head.
+        let [laptop, host] = &all;
+        let only = std::slice::from_ref;
+        assert_eq!(of(only(laptop), "a", "b"), Some(vec![laptop.clone()]));
+        assert_eq!(of(only(laptop), "b", "c"), Some(vec![]));
+        assert_eq!(of(only(host), "b", "c"), Some(vec![listed("host", "new")]));
     }
 
     /// Every signer of the head's policy, whomever a requirement names, or

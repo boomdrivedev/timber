@@ -56,7 +56,7 @@ use timber_seams::{
 
 use crate::checking::{Chains, Checking};
 use crate::checks::{self, Requiring};
-use crate::entries::{Names, SignerEntries};
+use crate::entries::{Names, SignerEntries, Vouchers};
 use crate::landed::{also, as_of, policy_at, At, Landed};
 use crate::provenance::{self, Provenance};
 use crate::soak::{self, Soak, Soaking};
@@ -129,15 +129,14 @@ pub enum WhyWanting {
     Uncounted(Uncounted),
     /// A passing verdict of the check and the build counts, and the
     /// provenance that carries it is none of this artifact by `signers`, whom
-    /// the policy lists for a provenance, so nothing says that the build is
+    /// that may vouch for it, so nothing says that the build is
     /// this artifact's
     /// (a-claim-counts-only-through-a-signer-the-policy-names).
     Unvouched {
         signers: Vec<SignerId>,
-        /// The revision whose policy judged the landing, where it is another
-        /// and lists signers for a provenance, one of whom must have made it
-        /// too.
-        judging: Option<Revision>,
+        /// The revision at which `[acceptance]` names them, none where it
+        /// requires no provenance and they are all that the policy lists.
+        named_at: Option<Revision>,
     },
     /// No claim came nearer, and the policy at `revision`, the landed head,
     /// lists no entry of `signer`, whom the requirement names, so no claim
@@ -313,14 +312,14 @@ pub fn wanting_words(wanting: &RequiredClaim, why: &WhyWanting) -> String {
         }
         WhyWanting::Soaking { ran: None } => "no report started it".to_string(),
         WhyWanting::Uncounted(uncounted) => uncounted.to_string(),
-        WhyWanting::Unvouched { signers, judging } => {
+        WhyWanting::Unvouched { signers, named_at } => {
             let signers: Vec<&str> = signers.iter().map(SignerId::as_str).collect();
-            let too = judging.as_ref().map_or_else(String::new, |judging| {
-                format!(", and that the policy at {judging} lists by the same key or workflow")
-            });
+            let who = named_at.as_ref().map_or_else(
+                || "the policy lists for a provenance".to_string(),
+                |at| format!("the policy at {at} names for a provenance in {ACCEPTANCE_TABLE}"),
+            );
             format!(
-                "the provenance that carries it is not this artifact's by a signer the policy \
-                 lists for a provenance{too}: {}",
+                "the provenance that carries it is not this artifact's by a signer {who}: {}",
                 signers.join(", ")
             )
         }
@@ -865,12 +864,9 @@ pub struct Judging {
     artifacts: Vec<(Digest, Made, Option<OutputTold>, Vec<Envelope>)>,
     counted: Vec<Digest>,
     entries: SignerEntries,
-    /// The signers the policy at the landed head lists for a provenance, once
-    /// a verdict asked for them ([`Judging::publishers`]).
-    at_head_publishers: OnceLock<Vec<NamedSigner>>,
-    /// Those that the policy at the judging revision lists for one
-    /// ([`Judging::publishers_judging`]).
-    judging_publishers: OnceLock<Vec<NamedSigner>>,
+    /// Who may vouch for a result, once a verdict asked for them
+    /// ([`Judging::vouchers`]).
+    vouchers: OnceLock<Vouchers>,
     /// Each key that timber does not know and that the policy was read
     /// without, at the judging revision or at the one a move names, where
     /// it is below the landed head
@@ -1146,8 +1142,7 @@ impl Judging {
             artifacts,
             counted,
             entries,
-            at_head_publishers: OnceLock::new(),
-            judging_publishers: OnceLock::new(),
+            vouchers: OnceLock::new(),
             unknown_keys,
             at,
             acted,
@@ -1687,8 +1682,8 @@ impl Judging {
     /// never from an identity that has expired unless a move counted it
     /// (a-lapsed-signers-signature-is-made-and-expired), and a report only
     /// of the installation `wanted` names. A verdict counts carried in the
-    /// provenance alone, one of this artifact by a signer that the policy
-    /// lists for a provenance ([`Vouching`]), for the check required and the
+    /// provenance alone, one of this artifact by a signer that may
+    /// vouch for it ([`Vouching`]), for the check required and the
     /// provenance's build, passing, and only in a provenance among `from` where it is
     /// given, the provenances that told the artifact's output; a rebuild only from a signer other than the
     /// provenance's maker, saying the digests matched; and a test only
@@ -1741,8 +1736,7 @@ impl Judging {
                     let vouching = Vouching {
                         bound,
                         entries: &self.entries,
-                        at_head: self.publishers(checking.policy)?,
-                        judging: self.publishers_judging(checking.policy, asking.read_at)?,
+                        vouchers: self.vouchers(checking.policy)?,
                         on,
                         revision: &self.revision,
                         envelope,
@@ -1837,11 +1831,8 @@ impl Judging {
             }
         }
         if passes.iter().any(|(_, vouched)| !vouched) {
-            let listed = self.publishers(checking.policy)?.iter();
-            let signers = listed.map(|entry| entry.id.clone()).collect();
-            let judging = self.publishers_judging(checking.policy, asking.read_at)?;
-            let judging = (!judging.is_empty()).then(|| asking.read_at.clone());
-            return Ok(Err(WhyWanting::Unvouched { signers, judging }));
+            let (signers, named_at) = self.vouchers(checking.policy)?.asked();
+            return Ok(Err(WhyWanting::Unvouched { signers, named_at }));
         }
         Ok(Err(match self.entries.unlisted(names) {
             Some((signer, revision)) => WhyWanting::Unlisted { signer, revision },
@@ -1849,33 +1840,20 @@ impl Judging {
         }))
     }
 
-    /// The signers that `policy` lists for a provenance at `read_at`, the
-    /// revision that a requirement was read at, where it is the judging
-    /// revision and not the head, asked once; none otherwise
-    /// ([`SignerEntries::publishers_judging`]).
-    fn publishers_judging(
-        &self,
-        policy: &dyn Policy,
-        read_at: &Revision,
-    ) -> SeamResult<&[NamedSigner]> {
-        if *read_at == self.policy_at {
-            return Ok(&[]);
+    /// Who may vouch for a result of the version
+    /// ([`SignerEntries::vouchers`]), read the first time that a verdict is
+    /// wanted, and once.
+    fn vouchers(&self, policy: &dyn Policy) -> SeamResult<&Vouchers> {
+        if let Some(vouchers) = self.vouchers.get() {
+            return Ok(vouchers);
         }
-        if self.judging_publishers.get().is_none() {
-            let listed = self.entries.publishers_judging(policy, read_at)?;
-            let _ = self.judging_publishers.set(listed);
-        }
-        Ok(self.judging_publishers.get().map_or(&[], Vec::as_slice))
-    }
-
-    /// The signers that `policy` lists at the landed head for a provenance,
-    /// asked the first time that a verdict is wanted, and once.
-    fn publishers(&self, policy: &dyn Policy) -> SeamResult<&[NamedSigner]> {
-        if self.at_head_publishers.get().is_none() {
-            let listed = self.entries.publishers_at_head(policy)?;
-            let _ = self.at_head_publishers.set(listed);
-        }
-        Ok(self.at_head_publishers.get().map_or(&[], Vec::as_slice))
+        let named = publishers(&self.each_version);
+        let names = Names {
+            signers: &named,
+            read_at: &self.acceptance_at,
+        };
+        let vouchers = self.entries.vouchers(policy, names)?;
+        Ok(self.vouchers.get_or_init(|| vouchers))
     }
 
     /// Why `result`, a pass that does not count for `asking`, does not: by
@@ -2056,7 +2034,7 @@ fn unbuilt(
 
 /// The signers `each_version`, the claims each version requires, names for
 /// a provenance, one each.
-fn publishers(each_version: &[RequiredClaim]) -> Vec<NamedSigner> {
+pub fn publishers(each_version: &[RequiredClaim]) -> Vec<NamedSigner> {
     let mut signers: Vec<NamedSigner> = Vec::new();
     for signer in each_version
         .iter()

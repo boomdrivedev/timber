@@ -14,15 +14,15 @@
 use serde::{Serialize, Serializer};
 use timber_seams::{
     Artifact, Audience, Branch, Claim, Component, ComponentName, Declarations, Digest, Held,
-    Manifest, NamedSigner, Promotion, Revision, Seam, SeamError, SeamResult, Seams, Source, Store,
-    UnknownKey, Version,
+    Manifest, Promotion, Revision, Seam, SeamError, SeamResult, Seams, Source, Store, UnknownKey,
+    Version,
 };
 
 use crate::promotion::listed;
 use crate::{
     also, answer_json, as_of, channels_at, check, counted, declared, landed, merged, stored, tell,
-    tell_carried, At, History, Landed, Names, Provenance, SignerEntries, Told, Vouching, BOUND,
-    LOCAL, NOTES,
+    tell_carried, At, History, Landed, Names, Provenance, SignerEntries, Told, Vouchers, Vouching,
+    BOUND, LOCAL, NOTES,
 };
 
 /// What verify is asked: the version, of the one component named or the
@@ -171,7 +171,7 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> SeamResult<V
         history,
         &at_head,
         &component.name,
-        &index,
+        (&index, &revision),
         &policy_at,
     )?;
     also(&mut unknown_keys, left_out);
@@ -185,7 +185,7 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> SeamResult<V
         ));
     };
     let mut claims = Vec::new();
-    let mut publishers: Option<(Vec<NamedSigner>, Vec<NamedSigner>)> = None;
+    let mut vouchers: Option<Vouchers> = None;
     let subjects =
         std::iter::once(index.clone()).chain(meta.artifacts().iter().map(|a| a.digest.clone()));
     for subject in subjects {
@@ -205,17 +205,33 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> SeamResult<V
             let Some(claim) = claim.as_ref().filter(|_| !provenance.carried.is_empty()) else {
                 continue;
             };
-            if publishers.is_none() {
-                let policy = seams.policy.as_ref();
-                let at_head = entries.publishers_at_head(policy)?;
-                publishers = Some((at_head, entries.publishers_judging(policy, &policy_at)?));
-            }
-            let (at_head, judging) = publishers.as_ref().expect("read above");
+            let vouchers = match &mut vouchers {
+                Some(vouchers) => vouchers,
+                // As each check of a move asks them, whatever the audience.
+                none => {
+                    let policy = seams.policy.as_ref();
+                    let read_at = judging.revision();
+                    let own = as_of(policy, &head, read_at);
+                    let acceptance = match &audience {
+                        Audience::Acceptance => Ok(required.clone()),
+                        _ => landed::policy_at(own.as_ref(), &judging, &Audience::Acceptance),
+                    };
+                    let named = match acceptance {
+                        Ok(required) => check::publishers(required.claims()),
+                        Err(SeamError::Absent(_)) => Vec::new(),
+                        Err(not) => return Err(not),
+                    };
+                    let names = Names {
+                        signers: &named,
+                        read_at,
+                    };
+                    none.insert(entries.vouchers(policy, names)?)
+                }
+            };
             let vouching = Vouching {
                 bound: &seams.signers,
                 entries: &entries,
-                at_head,
-                judging,
+                vouchers,
                 on: &subject,
                 revision: &revision,
                 envelope: &envelope,
@@ -256,13 +272,14 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> SeamResult<V
     })
 }
 
-/// The entries that verify tells each claim of the version at `index` by:
+/// The entries that verify tells each claim of the version at `index`, which
+/// is of the landed revision `landing`, by:
 /// the head's, and those at the revision named by each move to it of a
 /// channel the head lists for `component`, for the claims that move
 /// counted, the newest move first and then the head's order of channels.
 /// `read_at` is the revision the audience's policy was read at. A move is
 /// taken only where it counts as an apply tells it ([`counted::move_counts`]) and the
-/// branch landed the revision it names; any other is passed over, since a
+/// policy it names is of `landing` or later ([`check::policy_of_move`]); any other is passed over, since a
 /// chain can hold a forged one (offering-is-never-trusting). A chain that
 /// the drive store answers as last read serves, since verify moves nothing;
 /// one it cannot read ends verify unreadable
@@ -274,7 +291,7 @@ fn counted_entries(
     history: &History,
     at_head: &Landed,
     component: &ComponentName,
-    index: &Digest,
+    (index, landing): (&Digest, &Revision),
     read_at: &Revision,
 ) -> SeamResult<(SignerEntries, Vec<UnknownKey>)> {
     let policy = seams.policy.as_ref();
@@ -304,10 +321,12 @@ fn counted_entries(
             ) {
                 Ok(left_out) => {
                     also(&mut unknown_keys, left_out);
-                    Landed::check(
-                        seams.landing.as_ref(),
-                        at_head.branch(),
+                    check::policy_of_move(
+                        seams,
+                        history,
+                        at_head,
                         &promotion.policy.revision,
+                        landing,
                     )
                 }
                 Err(not) => Err(not),

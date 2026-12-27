@@ -54,3 +54,20 @@ check names that signer
 
 - **WHEN** `live` requires `shop:load-test` from `forge` alone, `forge` passed it for an earlier commit, and `studio`, which the policy lists for a verdict of it, signed the replay at the version's revision
 - **THEN** the version meets the check by `forge`'s pass
+
+### Requirement: A named signer's record that cannot be read leaves its check unreadable
+
+Where a record at the version's revision cannot be read, and is in the ref of a
+signer that a required check names, that check SHALL be unreadable naming the
+record, never missing and never passed, unless the channel's move counted a pass
+of it (`absent-refused-and-unreadable-are-three-answers`).
+
+#### Scenario: A pass beside such a record
+
+- **WHEN** `beta` requires `cli:test` of `studio`, `studio` passed it, and another file in its ref at the revision is no record
+- **THEN** the check is unreadable naming the file
+
+#### Scenario: A pass that the move counted
+
+- **WHEN** `beta`'s move counted that pass
+- **THEN** the check is met

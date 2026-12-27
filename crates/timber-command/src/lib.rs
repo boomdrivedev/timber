@@ -342,7 +342,7 @@ fn tell_passed_over(records: &[SeamError], err: &mut dyn Write) -> std::io::Resu
     for record in records {
         writeln!(
             err,
-            "passed over a signed record, which counts for nothing: {record}"
+            "a signed record could not be read, and counts for nothing: {record}"
         )?;
     }
     Ok(())

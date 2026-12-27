@@ -2,23 +2,24 @@
 
 ## ADDED Requirements
 
-### Requirement: A record that cannot be read is passed over and named
+### Requirement: A record that cannot be read is named and is no verdict
 
-A file under a signer's ref that is no record of sluice's form SHALL count for
-nothing and SHALL stop no answer: verdicts-of and checks-at SHALL answer every
-record that they can read. The landing SHALL keep each one passed over, once,
-naming the remote, the signer's ref, its path and why, and a command SHALL
-print each beside its answer, and never within an answer in JSON.
+A file under a signer's ref that is no record of sluice's form SHALL be none
+of the verdicts. Verdicts-of and checks-at SHALL answer each one of the
+revision's own beside the records that they can read, with the name of the
+ref's signer and why, naming the remote, the ref and the path. One of another
+commit SHALL be passed over, since only a pass is sought there. A command
+SHALL print each, once, beside its answer and never within an answer in JSON.
 
 #### Scenario: One under the tested commit
 
-- **WHEN** a file that is no record is under the tested commit beside a signed record
-- **THEN** verdicts-of answers the signed record's verdicts, and the file is named
+- **WHEN** a file that is no record is under the tested commit, in `forge`'s ref, beside a signed record
+- **THEN** verdicts-of answers the signed record's verdicts, and beside them the file as `forge`'s and unreadable
 
 #### Scenario: One under another commit
 
 - **WHEN** a result was replayed, and a file that is no record is under another commit
-- **THEN** verdicts-of answers the pass that ran, and the file is named
+- **THEN** verdicts-of answers the pass that ran and nothing unread, and the command names the file
 
 ## MODIFIED Requirements
 

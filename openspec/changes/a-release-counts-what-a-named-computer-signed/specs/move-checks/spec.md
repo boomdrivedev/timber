@@ -97,9 +97,10 @@ result whose statement says otherwise SHALL not count
 ### Requirement: A carried result counts only in a provenance that counts
 
 A carried result SHALL count, for every check, only in a provenance that is
-about the artifact and the version's revision, and that a signer made whom
-the policy lists for a provenance. Where the policy lists no signer for a
-provenance, who made it SHALL decide nothing
+about the artifact and the version's revision, and that a signer made who may
+vouch for it. Where `[acceptance]` requires no provenance, each signer that the
+policy lists for one may, and where it lists none, who made it SHALL decide
+nothing
 (`a-claim-counts-only-through-a-signer-the-policy-names`).
 
 #### Scenario: A provenance about another artifact
@@ -109,26 +110,50 @@ provenance, who made it SHALL decide nothing
 
 #### Scenario: A check that is no output's task
 
-- **WHEN** `[acceptance]` requires `cli:test`, which makes no output, and the only provenance that carries its result was made by no signer the policy lists for one
+- **WHEN** `[acceptance]` requires `cli:test`, which makes no output, and the only provenance that carries its result was made by no signer that may vouch for it
 - **THEN** the move is refused, and `beta` stays
 
-### Requirement: A provenance vouches by the judging policy too
+### Requirement: Only a signer that acceptance names vouches for a result
 
-Where the requirement is read at a judging revision below the landed head, a
-provenance SHALL vouch for the results it carries only where one signer that
-both policies list for a provenance made it, by the entry of each
-(`the-policy-is-read-from-a-landed-revision`). A policy that lists none SHALL
-ask nothing. A refusal SHALL name the judging revision.
+Where `[acceptance]` requires a provenance, read at the judging revision, only
+a signer that this requirement names SHALL vouch for a carried result
+(`the-policy-is-read-from-a-landed-revision`). It SHALL be told by its entry at
+the landed head, or, for a claim that a move counted, at the revision that the
+move names, and one with no entry there SHALL vouch for nothing. A refusal
+SHALL name these signers and the judging revision.
 
-#### Scenario: A landing that swaps the publisher's key
+#### Scenario: A signer that the policy lists and acceptance does not name
 
-- **WHEN** a landing lists the signer of its provenance with another key than the judging revision does, and the new key made the provenance
-- **THEN** no result that it carries counts, and the refusal names the judging revision
+- **WHEN** the policy lists `press` for a provenance, `[acceptance]` names `host` alone for one, and `press` made the provenance that carries a result
+- **THEN** the result does not count, and the refusal names `host` and the judging revision
 
-#### Scenario: A key that both policies list
+#### Scenario: A landing that names a signer of its own
 
-- **WHEN** both policies list the key that made the provenance for one signer
-- **THEN** the results that it carries count
+- **WHEN** a landing adds `press` to the signers that `[acceptance]` names for a provenance, and `press` made the provenance of its version
+- **THEN** no result that it carries counts
+
+#### Scenario: A landing that renames its publishing workflow
+
+- **WHEN** a landing lists `press`, which `[acceptance]` named at the judging revision, by another workflow or key, and that one made the provenance
+- **THEN** the results that it carries count, and `beta` moves
+
+### Requirement: A move names no policy older than its version's landing
+
+The policy revision that a move names SHALL be its version's own landing, or a
+later commit on the branch's first-parent line. Each check of the move that
+has the repository SHALL refuse any other, naming it and the version's landing
+(`the-policy-is-read-from-a-landed-revision`), and status and verify SHALL take
+no claim as counted by such a move.
+
+#### Scenario: An older policy
+
+- **WHEN** a move to a version names the policy at a commit that landed before it
+- **THEN** an apply refuses the move, naming both revisions
+
+#### Scenario: The version's own landing, or a later one
+
+- **WHEN** the move names the policy at the version's landing, or at a commit that landed after it
+- **THEN** the apply runs the version
 
 ### Requirement: A claim counts only for the artifact its statement names
 

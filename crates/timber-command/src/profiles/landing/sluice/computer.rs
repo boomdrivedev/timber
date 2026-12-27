@@ -286,7 +286,7 @@ fn with_the_lines(text: &str, said: &str) -> String {
 }
 
 /// One landing more, judged by `judging`'s policy and holding `text`.
-fn lands(world: &FakeWorld, judging: &Revision, text: &str, file: &str) -> Revision {
+pub(super) fn lands(world: &FakeWorld, judging: &Revision, text: &str, file: &str) -> Revision {
     let revision = world
         .repo()
         .commit(&[(file, "more")], "feat: the site grows more");

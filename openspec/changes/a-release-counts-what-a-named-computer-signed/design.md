@@ -201,7 +201,7 @@ by its nature, and the statement names no repository.
   names, by the policy that tells the pass itself.
 - Where a provenance carries the result, in a move, an apply, a layout and
   `verify`, `Carrier` asks that the provenance is about the artifact and the
-  version's revision, and that a signer listed for a provenance made it. The
+  version's revision, and that a signer who may vouch for it made it (9). The
   publish that made it carries no replay: `Listed::carried` leaves out each
   pass of another commit that stands by no replay of a signer listed at the
   judging revision, so every pass that it carries is the landing's own or
@@ -239,22 +239,36 @@ release. It can be added once sluice's records name them.
 
 ### 9. A provenance vouches, and every claim counts, by what is signed
 
-- A provenance vouches for its results by one signer that the head and the
-  judging policy both list for a provenance (`Carrier::told`, `by_both`), as a
-  result counts by both. A provenance that is itself required is told by the
-  head's entry, as `each-check-of-a-move-works-out-the-acceptance` says.
+- Only a signer that `[acceptance]`'s own provenance requirement names, read at
+  the judging revision, vouches for a result (`SignerEntries::vouchers`), so a
+  landing adds nobody. It is told by its entry at the head, or at the revision
+  of the move that counted the claim, since a provenance is made after the
+  landing by the workflow file that the landing brought. Not taken: asking both
+  policies' entries, as for a result. A landing that renames its publishing
+  workflow would have a version that no channel takes. Where `[acceptance]`
+  requires no provenance, each signer that the policy lists for one vouches.
 - `tell_run` counts a claim only on the digest that its statement names, so
   every check of an attached claim asks it.
-- A follower with no copy of the repository has no judging revision to read,
-  and judges by the policy that it is given.
+- The policy that a move names is of its version's landing or later on the
+  first-parent line (`check::policy_of_move`), so an entry that a move is told by
+  is never one from before the version. A move is made at the head of its day,
+  so no rightful move is lost.
+- A follower with no copy of the repository has no judging revision or line to
+  read. `a-follower-judges-a-version-by-the-policy-that-judged-it` is its piece.
 
-### 10. A record that cannot be read stops nothing
+### 10. A record that cannot be read is never answered as none
 
-The landing passes over it and keeps it (`Landing::passed_over`), and `main`
-prints each on standard error after the command's answer. A release is refused
-only where a result that counts is missing. Not taken: carrying them in each
-answer, which would change every answer's form for a line that no reader acts
-on.
+The landing answers each such record of the revision's own beside the verdicts,
+with the name of its ref (`Verdicts.unread`). It could be a failure, so it stops
+a publish and a sync where the policy lists that name for results, and leaves a
+required check unreadable where the check names it. Any other stops nothing. For a
+replay only a pass of another commit is sought, so a record there is passed over.
+The ref proves no maker, and is used here only to refuse.
+
+The landing keeps each one (`Landing::passed_over`), and `main` prints it on
+standard error after the command's answer. Not taken: carrying them in each
+command's answer, which would change every answer's form for a line that no
+reader acts on.
 
 ### 11. No claim is proposed to Boom
 
@@ -272,8 +286,11 @@ the signing names are how one profile keeps it, so they stay in the specs.
   publishes no more] → the refusal names the task and gives the line to write.
   A repository that lacks one needs two landings: the one that lists the
   signer, and the next, which is released.
-- [A landing that gives the publisher another key or workflow has a version that
-  no channel takes] → list the new one as a signer of its own first.
+- [A policy that lists a publisher which `[acceptance]` does not name has its
+  results vouched for by nobody] → the refusal names those that may, and the
+  revision. Name it in the requirement, which counts for later landings.
+- [Whoever may write a listed signer's ref can stop a publish with a broken
+  file] → they can record a failure there as well, and the refusal names it.
 - [A changed seam signature touches every test signer] → the compiler names
   each one, and one task changes them all with no change of behaviour.
 - [Tests that sign a verdict in timber's name now fail] → they are wrong
