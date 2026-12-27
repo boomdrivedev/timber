@@ -11,7 +11,8 @@ checkout breaks.
 ### Requirement: timber check reads the checkout alone
 
 `timber check` SHALL read `.config/timber.toml`, each root's file that it
-names, `.config/sluice.toml` and workflows of `.github/workflows/`, from
+names, `.config/sluice.toml`, moon's own files where a rule rests on them, and
+workflows of `.github/workflows/`, from
 the working tree that holds the folder it runs in. What it reads
 SHALL govern no act (`the-policy-is-read-from-a-landed-revision`). It
 SHALL read no bindings file, open no key, credential or store, reach no
@@ -533,41 +534,77 @@ refusal.
 - **WHEN** every key of the file is one that timber knows
 - **THEN** it answers as it does without this requirement
 
-### Requirement: The acceptance asks no verdict of a check that makes no file
+### Requirement: The policy asks no verdict of a check that makes no file
 
-`[acceptance]` SHALL be refused where it requires the verdict of a check
-that is the task of no output, naming the check: a landing names no result
-of it, so no release can carry one, and the landing itself says that it
-passed. As every
-rule of the gates, it SHALL hold only in a checkout with sluice's policy.
+`timber check` SHALL refuse each `require` that has a `verdict` of a check
+that makes no file, in `[acceptance]`, in `[layout]` and in a channel, naming
+the entry, the line, the check and the way on: take the line out, since the
+merge queue has judged that check before the landing
+(`timber-carries-sluices-signed-results-into-its-store`). An output's task
+SHALL pass. As every rule of the gates, it SHALL hold only in a checkout with
+sluice's policy.
 
-#### Scenario: A check with no output
+#### Scenario: A check that makes no file
 
-- **WHEN** `[acceptance]` requires the verdicts of `web:dist`, which makes `web.tar.gz`, and of `web:check`, which makes no output
-- **THEN** it refuses, naming `[acceptance]` and `web:check`, and nothing of `web:dist`
+- **WHEN** `[acceptance]` requires the verdicts of `web:dist`, which makes `web.tar.gz`, and of `web:lint`, whose task declares no output
+- **THEN** it refuses, naming `[acceptance]`, `{ kind = "verdict", check = "web:lint" }` and that the line is taken out, and nothing of `web:dist`
 
-### Requirement: A channel asks no verdict of a gate's check that makes no file
+#### Scenario: A file that is no output of a component
 
-A channel's `require` SHALL be refused where it requires the verdict of a
-check that main's gate or a bolt's gate requires by its name and that is
-the task of no output, naming the channel and the check. A check that no
-gate requires SHALL not be refused: it runs after the release, and timber
-has its answer in its own store.
-
-#### Scenario: A check of the gate
-
-- **WHEN** main's gate requires `web:check`, which makes no output, and the channel `stable` requires its verdict
-- **THEN** it refuses, naming the channel `stable` and `web:check`
-
-#### Scenario: A suite asked for later
-
-- **WHEN** the channel `stable` requires the verdict of `web:browser-suite`, which no gate requires
+- **WHEN** `[acceptance]` requires the verdict of `web:docs`, whose task declares outputs that no component names
 - **THEN** nothing of it is refused
 
-#### Scenario: An output's own task
+#### Scenario: A channel's line
 
-- **WHEN** the channel `stable` requires the verdict of `web:dist`, which the gate requires and which makes `web.tar.gz`
-- **THEN** nothing of it is refused
+- **WHEN** the channels `stable` and `lts` require the verdict of `web:lint`, whether a gate requires it or not
+- **THEN** it refuses once, naming both channels, `web:lint` and `kind = "check"`, by which a channel requires a check that runs after the release
+
+### Requirement: A check that timber cannot read is said as such
+
+Whether a check makes files SHALL be read from moon's own YAML files in the
+same tree, with no program run: a task makes files where it, or a task that it
+extends, declares outputs. Where they do not settle it, the line SHALL be
+unreadable, naming the check and why, and never said to be of a check that
+makes no file (`a-gate-check-fails-what-it-cannot-read`).
+
+#### Scenario: Another runner
+
+- **WHEN** `.config/sluice.toml` names the runner `nextest`, and `[acceptance]` requires the verdict of `web:lint`, which is no output's task
+- **THEN** it answers unreadable, naming `[acceptance]`, `web:lint` and `nextest`, and exits 3
+
+#### Scenario: A project that only a glob holds
+
+- **WHEN** `.moon/workspace.yml` gives no folder of `api` by its name, and `[acceptance]` requires the verdict of `api:lint`
+- **THEN** it answers unreadable, naming `api:lint` and the project `api`
+
+### Requirement: A publish and a move refuse a verdict that no landing gives
+
+Once a branch's landings name signed results, `timber publish` SHALL refuse
+such a line before it writes anything but the refusal's record, in
+`[acceptance]` and `[layout]` at the judging revision and in the landed
+policy's channels. `timber follow` and `timber promote` SHALL refuse it, at
+the branch's head, in a channel that they are asked to move. A check whose
+result the landing names SHALL pass.
+
+#### Scenario: A publish
+
+- **WHEN** `[acceptance]` requires the verdict of `web:lint`, which makes no file, and a publish of a landing that names results is asked
+- **THEN** it is refused in the check's words with the revision, no policy and no version is recorded, and no tag is claimed
+
+#### Scenario: Another channel's line
+
+- **WHEN** `stable` requires the verdict of `web:lint`, and a move of `beta` is asked by `timber promote`
+- **THEN** the move is judged as though `stable` did not
+
+#### Scenario: A landing before any that names results
+
+- **WHEN** no landing of the branch says anything of signed results
+- **THEN** nothing is refused for the line, since that landing recorded the verdict of each check
+
+#### Scenario: A check of each version that timber cannot read
+
+- **WHEN** `[acceptance]` requires the verdict of `api:lint`, whose task timber cannot read, and the landing names no result of it
+- **THEN** a publish is refused, saying that timber cannot read whether `api:lint` makes files
 
 ### Requirement: Cache entries are kept for at least 14 days
 

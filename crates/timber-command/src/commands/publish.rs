@@ -48,7 +48,7 @@ use timber_core::{
 };
 use timber_seams::{printable, Branch, ComponentName, Mark, Seam, SeamError, SeamResult, Source};
 
-use crate::commands::now;
+use crate::commands::{asked, now};
 use crate::{render, unsigned, visibility, Binding};
 
 #[derive(Debug, Args)]
@@ -119,13 +119,16 @@ fn ask(args: &PublishArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResu
         )
     })?;
     let branch = Branch::new(&args.branch);
+    let revision = history.resolve(&args.revision)?;
+    let component = args.component.as_ref().map(ComponentName::new);
+    asked::publish(binding, &history, &branch, &revision, component.as_ref())?;
     let ask = Ask {
         visibility: visibility::read(&history, &branch),
         drive: args.drive.clone(),
         fresh_mark: fresh_mark()?,
         branch,
-        revision: history.resolve(&args.revision)?,
-        component: args.component.as_ref().map(ComponentName::new),
+        revision,
+        component,
         signer,
         store: binding.store.clone(),
         tree: tree.display().to_string(),

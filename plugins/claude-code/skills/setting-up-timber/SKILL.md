@@ -399,10 +399,13 @@ Each rule of a release that the check refuses, with its claim
   A tag counts for no task, so name the task beside it
   (`a-bolts-merge-builds-the-same-files-as-a-merge-into-main`).
 - `[acceptance]` requires provenance, and the verdict of each output's own
-  task (`the-policy-names-the-artifacts-each-claim-is-asked-of`). It
-  requires no verdict of a check that makes no output, and neither does a
-  channel of such a check that a gate requires. A channel may ask one of a
-  check that no gate requires, a suite that runs after the release.
+  task (`the-policy-names-the-artifacts-each-claim-is-asked-of`).
+- No `require` has a `verdict` of a check that makes no file, one whose task
+  declares no `outputs`: take the line out, since the merge queue judges the
+  check before the landing
+  (`timber-carries-sluices-signed-results-into-its-store`). A publish and a
+  channel's move refuse it too. A channel requires a check that runs after
+  the release by an entry of the kind `check`.
 - `[cache]` keeps entries for at least 14 days, or writes no `keep_days`
   (`prune-removes-each-cache-entry-once-its-keeping-time-has-passed`).
 - A workflow signer of provenance or promotions is `timber.yml`, one of

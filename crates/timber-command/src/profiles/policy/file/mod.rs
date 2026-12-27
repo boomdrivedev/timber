@@ -246,6 +246,7 @@ impl PolicyFile {
         });
         Ok(InCheckout {
             channels,
+            layout: required(Audience::Layout),
             kept: read.cache_kept(),
             patterns: read.channels().map(|channels| channels.patterns),
             stated: Stated {
@@ -320,6 +321,8 @@ pub struct InCheckout {
     pub signers: SeamResult<Vec<NamedSigner>>,
     /// Each channel in force, with the claims that it requires.
     pub channels: SeamResult<Vec<(ChannelId, Vec<RequiredClaim>)>>,
+    /// The claims a layout requires, absent where the policy writes none.
+    pub layout: SeamResult<Required>,
     pub kept: SeamResult<Keeping>,
 }
 

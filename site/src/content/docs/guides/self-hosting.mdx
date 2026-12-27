@@ -722,7 +722,11 @@ kinds = ["provenance"]
 [signers.box]
 ssh = "ssh-ed25519 BBBB…"
 kinds = ["verdict", "fetch"]
-checks = ["cli:test", "core:test"]       # by the landing's names (116)
+checks = ["cli:dist"]            # by the landing's names (116)
+
+[signers.qa]                     # the key that the suites run under
+ssh = "ssh-ed25519 QQQQ…"
+kinds = ["test"]
 
 [signers.main]                   # main's CI job, by its workflow identity
 workflow = "https://github.com/<owner>/<repo>/.github/workflows/timber.yml@refs/heads/main"
@@ -738,7 +742,7 @@ kinds = ["promotion"]
 [acceptance]                     # the claims each version requires
 require = [
   { kind = "provenance", signers = ["main", "laptop"] },
-  { kind = "verdict", check = "cli:test", signers = ["box"] },
+  { kind = "verdict", check = "cli:dist", signers = ["box"] },
 ]
 
 [layout]
@@ -747,11 +751,30 @@ require = [{ kind = "provenance", signers = ["main", "laptop"] }]
 [upstream]                       # public packages, read through the pull-through cache
 require = [{ kind = "fetch", signers = ["box"] }]
 
-# A line under stable, which every component is given: a verdict of
-# core:test after the claims each version requires.
+# A line under stable, which every component is given: a pass of the
+# suite e2e after the claims each version requires.
 [channels.stable]
-require = [{ kind = "verdict", check = "core:test", signers = ["box"] }]
+require = [{ kind = "test", suite = "e2e", signers = ["qa"] }]
 ```
+
+A `verdict` names a check that makes files, such as `cli:dist`, the task
+that packs an output. A landing names the signed result of such a check
+alone, so a `verdict` of a lint or a test asks for something that no release
+can carry. Leave it out: the merge queue has judged that check already,
+before the landing. `timber check` refuses the line in `[acceptance]`,
+`[layout]` and a channel, and `timber publish`, `timber follow` and `timber
+promote` refuse it before they write. A check makes files where its task
+declares `outputs`:
+
+```console
+$ timber check
+.config/timber.toml: [acceptance]: requires { kind = "verdict", check = "cli:lint" }, and cli:lint makes no file, so no landing names a signed result of it and no release carries one: take that line out, since the merge queue has judged cli:lint already, before the landing (timber-carries-sluices-signed-results-into-its-store)
+```
+
+timber reads the task from moon's own YAML files. With another runner, or a
+project that `.moon/workspace.yml` holds only by a glob, it says that it
+cannot read whether the check makes files. The task of an output that
+`[build.outputs]` names needs no such reading.
 
 A computer that signs results, as `box` does, counts by its table
 alone. Where a version carries a passing result that does not count, the
@@ -865,7 +888,7 @@ naming the key. Each key you write replaces the fragment's:
 
 ```toml
 [channels.stable]           # a claim after those each version requires
-require = [{ kind = "verdict", check = "core:test", signers = ["box"] }]
+require = [{ kind = "test", suite = "e2e", signers = ["qa"] }]
 ```
 
 ```toml
@@ -1012,7 +1035,7 @@ has its own `beta` and `stable`, and a channel is
 
 ```toml
 [channels.lib.stable]       # lib's stable alone takes this claim
-require = [{ kind = "verdict", check = "core:test", signers = ["box"] }]
+require = [{ kind = "test", suite = "e2e", signers = ["qa"] }]
 
 [channels.web.nightly]
 policy = "auto"
@@ -1346,7 +1369,7 @@ main at 4f2a9c1…
 
 acceptance
   provenance by laptop
-  verdict of cli:test by box, of built artifacts alone
+  verdict of cli:dist by box, of built artifacts alone
 layout
   the policy (policy file) holds no policy for layout in .config/timber.toml
 
@@ -1356,7 +1379,7 @@ channels
     promoted by main
     signed for a person by any member that may claim a promotion
   stable, manual, bound to beta
-    requires verdict of core:test by box, of built artifacts alone, then test of e2e on staging by qa, of built artifacts alone, then soak of staging for 48h by deployer
+    requires test of e2e on staging by qa, of built artifacts alone, then soak of staging for 48h by deployer
     promoted by main
     signed for a person by a member of @release, and timber reads no team's members, so no one counts
 ```
@@ -1479,17 +1502,18 @@ the policy, each read where it binds (107):
 
 So a check added to `[acceptance]` binds the versions after it, and a
 claim added to a channel binds its next move, whatever version it moves
-to. Say `0.2.0` is merged, and the next merge adds a check of `lint`:
+to. Say `0.2.0` is merged, and the next merge adds the check `cli:docs`,
+which packs the manual:
 
 ```toml
 [acceptance]
 require = [
   { kind = "provenance", signers = ["laptop"] },
-  { kind = "verdict", check = "cli:lint", signers = ["box"] },  # new
+  { kind = "verdict", check = "cli:docs", signers = ["box"] },  # new
 ]
 ```
 
-`0.2.0` was judged with no `lint`, and still moves to `stable`. The
+`0.2.0` was judged with no `cli:docs`, and still moves to `stable`. The
 versions merged after that one must carry the verdict.
 
 A signer you drop from `[signers]`, or list under a new key, counts for no
@@ -1906,13 +1930,12 @@ $ timber check
 - **The acceptance asks each output its own task's verdict.** Where a
   component names an output, `[acceptance]` requires the verdict of the
   task that makes it, and provenance.
-- **The acceptance asks no verdict of a check that makes no output.** A
-  landing names no signed result of a lint or a test, so no release
-  carries one. Take it out: the gate that requires the check lands
-  nothing without it.
-- **A channel asks no verdict of a gate's check that makes no output.** A
-  check that no gate requires is not refused, such as a slow suite that
-  `stable` waits for: it runs after the release.
+- **The policy asks no verdict of a check that makes no file.** A landing
+  names no signed result of a lint or a test, so no release carries one. Take
+  the line out of `[acceptance]`, `[layout]` or the channel: the merge queue
+  judges the check before the landing. A check that runs after the release,
+  such as a slow suite that `stable` waits for, is an entry of the kind
+  [`check`](#checks-a-channel-requires-of-a-version).
 - **Cache entries are kept for at least 14 days.** An earlier pass answers
   a check for 7 days, and its files have to outlive it. Write
   `keep_days = 14` or more in `[cache]`, or leave it out for the given 30.
@@ -1924,8 +1947,9 @@ $ timber check
 
 The rules of the gates, the acceptance, a channel's verdicts and a
 verdict's signer hold only
-where the checkout has a `.config/sluice.toml`. `timber apply` judges no
-rule of a release, so a landed tree that breaks one is still applied.
+where the checkout has a `.config/sluice.toml`. A verdict of a check that
+makes no file is refused by a publish and a channel's move too. `timber
+apply` judges no rule of a release, so a landed tree that breaks one is still applied.
 
 **What publishes, deploys, builds a site or runs a check.** With
 `--strict-workflows`, the check knows these steps, and no others:
