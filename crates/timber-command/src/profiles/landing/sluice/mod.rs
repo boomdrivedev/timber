@@ -441,11 +441,9 @@ impl Landing for Sluice {
             }
             Some(Ok(said)) => return Ok(said),
             Some(Err(why)) => {
-                return Err(SeamError::unreadable(
-                    self.source(),
-                    format!("{} of {id}", commit::SIGNED_RESULT),
-                    Some(why),
-                ))
+                let what = format!("{} of {id}", commit::SIGNED_RESULT);
+                let why = SeamError::unreadable(self.source(), what, Some(why));
+                return Ok(LandedResults::Unread { why });
             }
             None => {}
         }

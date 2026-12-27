@@ -103,7 +103,8 @@ pub(super) fn result(source: &Source, bytes: &[u8]) -> SeamResult<SignedResult> 
 /// `remote`; unreadable naming the ref and the path, with the parser's
 /// words, when they are neither a bare DSSE envelope nor a bundle of
 /// [`dsse::BUNDLE`] holding one, the envelope holds no run's statement, or
-/// the run breaks sluice's form of the files that it names ([`files`]).
+/// the run breaks sluice's form of the files that it names ([`files`]) or
+/// names one and does not say whether it pushed them.
 /// sluice writes no such file, so one is a record that something else wrote:
 /// it counts for nothing, and [`Sluice::held`] answers it beside the records
 /// (absent-refused-and-unreadable-are-three-answers).
@@ -114,7 +115,11 @@ pub(super) fn record(
     path: &str,
     bytes: &[u8],
 ) -> SeamResult<Record> {
-    read(bytes, &SignerId::new(signer)).map_err(|why| {
+    let read = read(bytes, &SignerId::new(signer)).and_then(|record| {
+        files::says_of_its_push(&record.run)?;
+        Ok(record)
+    });
+    read.map_err(|why| {
         // The parser's words hold what the file itself says.
         SeamError::unreadable(source, found(remote, signer, path), Some(printable(&why)))
     })
@@ -702,6 +707,21 @@ pub(super) mod tests {
         // `site:archive` was replayed.
         let checks: Vec<&str> = host.checks.iter().map(|c| c.check.as_str()).collect();
         assert_eq!(checks, ["cli:build", "cli:lint", "cli:test"]);
+    }
+
+    #[test]
+    fn a_record_under_a_ref_that_names_files_and_no_word_of_a_push_is_unreadable() {
+        let path = "c0ffee/linux-x64/0123456789abcdef.json";
+        let bare = signed_before_its_push();
+        for bytes in [bare.clone().into_bytes(), in_a_pools_bundle(&bare)] {
+            match record(&source(), REMOTE, "box", path, &bytes) {
+                Err(SeamError::Unreadable(u)) => assert_eq!(
+                    u.said.as_deref(),
+                    Some("the run names files and does not say whether it pushed them")
+                ),
+                answer => panic!("answered {answer:?}"),
+            }
+        }
     }
 
     #[test]

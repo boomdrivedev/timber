@@ -628,6 +628,46 @@ fn a_newest_landing_before_the_last_of_its_push_refuses_the_prune() {
     assert_eq!(world.fakes.store.contents(), before);
 }
 
+/// What the branch pruned says of its results is unreadable: nothing goes.
+/// Another branch's says so, or that a later landing names them: it names
+/// nothing, and the prune goes on.
+#[test]
+fn only_the_pruned_branchs_own_landing_refuses_the_prune_by_what_it_says() {
+    let why = SeamError::unreadable(
+        &Source::new(Seam::Landing, "test"),
+        "a line",
+        Some("no hash".into()),
+    );
+    let unread = LandedResults::Unread { why: why.clone() };
+    let (world, _, _) = naming_a_result();
+    world.fakes.landing.results(&world.head, unread.clone());
+    let before = world.fakes.store.contents();
+    assert_eq!(pruned(&world), Err(why));
+    assert_eq!(world.fakes.store.contents(), before);
+
+    for said in [unread, LandedResults::LaterEntry { later: None }] {
+        let (world, _, [kept, gone]) = naming_a_result();
+        // By name it is before `main`.
+        let bolt = Revision::new("b0172a0b0172a0");
+        world.fakes.landing.land(&Branch::new("bolt/x"), &bolt);
+        world.fakes.landing.results(&bolt, said.clone());
+        let pruned = pruned(&world).unwrap();
+        assert_eq!(pruned.landings.len(), 2, "{pruned:?}");
+        assert!(world.fakes.store.resolve(&kept).is_ok());
+        assert!(world.fakes.store.resolve(&gone).is_err());
+
+        // The pruned branch's own, though another branch is there too.
+        world
+            .fakes
+            .landing
+            .land(&Branch::new("bolt/x"), &world.head);
+        world.fakes.landing.results(&world.head, said);
+        let before = world.fakes.store.contents();
+        assert!(self::pruned(&world).is_err());
+        assert_eq!(world.fakes.store.contents(), before);
+    }
+}
+
 /// A prune at the head, whose policy holds a key that timber does not
 /// know, is unreadable and removes nothing; below the head it removes each
 /// entry past its time and names the key.

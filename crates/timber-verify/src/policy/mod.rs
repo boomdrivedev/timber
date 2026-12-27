@@ -2432,15 +2432,9 @@ fn applied_by_of(table: &str, runs: &Option<toml::Value>) -> Result<Option<Appli
 const SETUP_FORM: &str =
     "a setup is one name or a list of names in the order of their install, each named once";
 
-/// The setup of the installation whose table `table` names `setup`, the
-/// names in the order of their install, each as written; none where it
-/// names no `setup` or `setup = []`
-/// (an-installation-applied-in-ci-names-its-setup). It judges a name by
-/// its form alone, since timber's action, which installs each setup,
-/// knows which it installs. A `setup` that is no name and no list, an
-/// empty name, a list holding anything but a name, or one naming a setup
-/// twice is the words that make the file unreadable, naming the table
-/// and `setup`, and the name where it is named twice; and names on an
+/// The setup of the installation whose table `table` names `setup`, as
+/// [`setup_names`] reads it
+/// (an-installation-applied-in-ci-names-its-setup); names on an
 /// installation whose `applied_by` is no `ci` binding are refused, as a
 /// kind's host and a scheduler's machine keep their own tools.
 fn setup_of(
@@ -2448,6 +2442,24 @@ fn setup_of(
     setup: &Option<toml::Value>,
     applied_by: &Option<AppliedBy>,
 ) -> Result<Vec<SetupName>, String> {
+    let names = setup_names(table, setup)?;
+    if !names.is_empty() && !matches!(applied_by, Some(AppliedBy::Ci(_))) {
+        return Err(format!(
+            "{table} names setup, and only an installation whose runs names ci names a setup: a kind's host and a scheduler's machine keep their own tools"
+        ));
+    }
+    Ok(names)
+}
+
+/// The setup that `table`, an installation's or a component's, names in
+/// `setup`: the names in the order of their install, each as written; none
+/// where it names no `setup` or `setup = []`. It judges a name by
+/// its form alone, since timber's action, which installs each setup,
+/// knows which it installs. A `setup` that is no name and no list, an
+/// empty name, a list holding anything but a name, or one naming a setup
+/// twice is the words that make the file unreadable, naming the table
+/// and `setup`, and the name where it is named twice.
+fn setup_names(table: &str, setup: &Option<toml::Value>) -> Result<Vec<SetupName>, String> {
     let Some(setup) = setup else {
         return Ok(vec![]);
     };
@@ -2482,11 +2494,6 @@ fn setup_of(
             ));
         }
         names.push(name);
-    }
-    if !names.is_empty() && !matches!(applied_by, Some(AppliedBy::Ci(_))) {
-        return Err(format!(
-            "{table} names setup, and only an installation whose runs names ci names a setup: a kind's host and a scheduler's machine keep their own tools"
-        ));
     }
     Ok(names)
 }

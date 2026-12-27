@@ -2398,6 +2398,19 @@ that names none.
 - **WHEN** an answer of landed whose JSON holds no `judging` key is read
 - **THEN** it reads as one that names no judging revision
 
+### Requirement: The declarations name each component's setup
+
+The policy seam's declarations SHALL give, for each component that names a
+setup, the names in the order of their install, and nothing for one that
+names none (`a-component-that-a-ci-publish-builds-names-its-setup`). An
+answer in which no component names one SHALL be written as it was before a
+component could.
+
+#### Scenario: One component of two
+
+- **WHEN** a revision declares `lib` with no setup and `site` with the setup `proto`
+- **THEN** the declarations give `site` the setup `proto`, and `lib` none
+
 ### Requirement: The declarations name the policy file a revision lacks
 
 The policy seam's declarations SHALL say, for a revision that holds no
@@ -2796,6 +2809,18 @@ that one.
 
 - **WHEN** neither a landing nor any before it says anything of results
 - **THEN** the answer is that none does, neither absent nor unreadable
+
+### Requirement: Results in no form of the landing's are an answer
+
+Where what a landing commit says of its results is in no form of the
+landing's, the landing SHALL answer that, with why, never that the commit
+names none. That answer SHALL be apart from an unreadable one, which says
+that the landing itself could not be read.
+
+#### Scenario: A line that names no hash
+
+- **WHEN** a landing commit's one line names `app:build` and no hash
+- **THEN** the answer is that its results are unreadable, naming the commit and the line
 
 ### Requirement: The landing is asked about some checks or every one
 

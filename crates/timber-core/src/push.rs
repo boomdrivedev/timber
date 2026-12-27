@@ -314,6 +314,7 @@ pub fn push(seams: &Seams, ask: &PushAsk) -> SeamResult<Push> {
         LandedResults::Silent { earlier } => return Err(results::silent(at.1, earlier)),
         LandedResults::LaterEntry { later } => return Err(results::before_the_last(at.1, later)),
         LandedResults::OfOthers => Vec::new(),
+        LandedResults::Unread { why } => return Err(why),
     };
     for (build, check) in passed {
         if !builds.iter().any(|(b, _)| *b == build) {

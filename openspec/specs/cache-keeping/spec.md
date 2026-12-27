@@ -183,9 +183,8 @@ Where a branch's newest landing names signed results, the cache entries
 that it names SHALL be those of each named check's build and of each file
 that the result gives for that check, read from the result in the store by
 its hash, whoever signed it. A result that cannot be read so, and a newest
-landing that says nothing of its results where an earlier one does, or that
-a later landing of its push names them, SHALL refuse a prune, with nothing
-removed.
+landing that says nothing of its results where an earlier one does, SHALL
+refuse a prune, with nothing removed.
 
 #### Scenario: An entry that only a named result names
 
@@ -196,3 +195,20 @@ removed.
 
 - **WHEN** the store lacks a result that a newest landing names
 - **THEN** prune is refused naming the check and the hash, and removes nothing
+
+### Requirement: Another branch's words stop no prune
+
+A newest landing of the branch pruned that says that a later landing of its
+push names its results, or whose lines of them are in no form of the
+landing's, SHALL refuse the prune, with nothing removed. Such a landing of
+another branch SHALL name no entry, and SHALL stop no prune.
+
+#### Scenario: The branch pruned
+
+- **WHEN** `main` is pruned, and its newest landing says `later-entry` or has a line in another form
+- **THEN** the prune is refused or unreadable, and removes nothing
+
+#### Scenario: Another branch
+
+- **WHEN** `main` is pruned, and `bolt/x`'s newest landing says either
+- **THEN** the prune goes on, and keeps each entry that `main`'s newest landing names

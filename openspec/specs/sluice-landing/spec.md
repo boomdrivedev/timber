@@ -493,17 +493,17 @@ the file or the check.
 
 ### Requirement: A run says whether it pushed its files
 
-A run in which a result names a file MAY say in `pushed` whether it pushed
-them, and one signed before its push says nothing. A run whose results
-name none SHALL have no `pushed`, and a record with one SHALL be
-unreadable, naming the record and saying so. In a record under
-`refs/sluice/runs`, a file's digest SHALL count only where `pushed` is
-true.
+A record under `refs/sluice/runs` whose run names a file SHALL say in
+`pushed` whether the run pushed them, and a file's digest SHALL count there
+only where it is true. A run whose results name none SHALL have no
+`pushed`. A record that breaks either SHALL be unreadable, naming the
+record and saying so. A stored result, which its push writes after its
+files, need not say.
 
 #### Scenario: Files with no word of the push
 
 - **WHEN** a run under a signer's ref names a file and has no `pushed`
-- **THEN** the record reads, and its verdicts carry no file's digest
+- **THEN** the record is unreadable, saying that the run names files and does not say whether it pushed them
 
 #### Scenario: A push of no file
 
@@ -617,8 +617,9 @@ that says another value.
 
 A landing commit with a `Sluice-Signed-Result` line in another form or two
 lines of one check on one system, of a check asked about, or with `none` or
-`later-entry` beside another line, SHALL be unreadable, naming the
-commit and the line, never a landing that names no result
+`later-entry` beside another line, SHALL be answered as one whose results
+are unreadable, naming the commit and the line, never as one that names no
+result, and apart from a repository that cannot be read
 (`absent-refused-and-unreadable-are-three-answers`).
 
 #### Scenario: A line that names no hash

@@ -1295,8 +1295,38 @@ nothing, whatever its line says and whether the store holds it.
 
 #### Scenario: No line of an output's check
 
-- **WHEN** a landing names a result of `web:docs` alone, and `lib`'s output is of `lib-pack:make`
+- **WHEN** a landing names a result of `web:docs` alone, `lib`'s output is of `lib-pack:make`, and the policy lists a signer of results and no setup of `lib`
 - **THEN** `lib` is refused naming the output and `lib-pack:make`, and the build is asked nothing
+
+### Requirement: An output that no line of the landing names has no result
+
+Where the landing commit says what its signed results are, `none` among
+it, an output whose task none of them is of has no result. Where the policy
+at the judging revision lists a signer of results, a publish SHALL refuse
+the version, naming that output unchecked, before a name is claimed. It
+SHALL ask the build to make the output only where that policy names a setup
+for the output's component, or lists no signer of results
+(`timber-carries-sluices-signed-results-into-its-store`).
+
+#### Scenario: No result, and a signer of results
+
+- **WHEN** the landing says that it has no result, and the policy lists a signer of results and no setup of the component
+- **THEN** the publish is refused naming the output unchecked, the build is asked nothing, and no tag is claimed
+
+#### Scenario: No result, and a setup
+
+- **WHEN** the same policy names `setup = "proto"` for the component
+- **THEN** the build makes each of its outputs, and the version is published
+
+#### Scenario: One output of two named
+
+- **WHEN** the landing names a result of one output's task, and the component names a setup
+- **THEN** that output is restored from the store, and the build makes the other alone
+
+#### Scenario: A landing that takes the signers out of the policy
+
+- **WHEN** the landing says that it has no result, its own policy lists no signer of results, and the one at its judging revision lists one
+- **THEN** the publish is refused, as the policy at the judging revision says
 
 ### Requirement: An entry before the last of its push is not released
 
@@ -1413,8 +1443,8 @@ naming both revisions and saying that an older sluice made it, whatever
 
 #### Scenario: A landing with no check that makes files
 
-- **WHEN** the landing says that it has no result
-- **THEN** it is published as a landing that carries no verdicts, and `refs/sluice/runs` is not read
+- **WHEN** the landing says that it has no result, and the policy at the judging revision lists no signer of results
+- **THEN** the build makes each output, the version is published with no verdict, and `refs/sluice/runs` is not read
 
 ### Requirement: A result in a root that the repository left is copied
 
@@ -1442,14 +1472,19 @@ cache entry, and change nothing in the root left.
 ### Requirement: A carry passes over a landing that names signed results
 
 After a move of the store, the carry SHALL take no cache entry of a newest
-landing whose commit has a line of signed results, or that comes after one
-that has. It SHALL ask that landing for no verdicts, and SHALL carry each
+landing whose commit has a line of signed results, in any form, or that
+comes after one that has. It SHALL ask that landing for no verdicts, and SHALL carry each
 other newest landing's entries as before.
 
 #### Scenario: A bolt whose landing names a result
 
 - **WHEN** a publish of `main` binds another store than the newest record names, `main`'s landing has no line, and `bolt/x`'s newest landing names a result
 - **THEN** `main`'s entries are carried, the answer names nothing of `bolt/x`'s, and the bound store holds none of its files
+
+#### Scenario: A bolt's line that cannot be read
+
+- **WHEN** the same publish meets a newest landing of `bolt/x` whose line is in another form, or says `later-entry`
+- **THEN** `main`'s entries are carried and its version is published
 
 ### Requirement: A landing from before the first line is read the old way
 

@@ -24,7 +24,8 @@ use timber_fakes::{
 use timber_seams::DriveStore as _;
 use timber_seams::{
     version_name, AgentRules, Approvers, ChannelId, ChannelName, Check, DeclaredInstallation,
-    InstallationName, PolicyChannel, PolicyClaim, PolicyInstallation, PromotionPolicy, Team,
+    InstallationName, PolicyChannel, PolicyClaim, PolicyInstallation, PromotionPolicy, SetupName,
+    Team,
 };
 use timber_seams::{
     Act, AppliedBy, Artifact, AskedOf, Audience, BuildId, Claim, ClaimKind, ComponentName,
@@ -821,17 +822,126 @@ fn a_check_that_the_landing_does_not_name_has_no_verdict_whatever_an_earlier_one
     assert_eq!(r.why, unchecked("lib-docs", &["lib-pack:make"]));
 }
 
-#[test]
-fn a_landing_that_says_it_has_no_result_reads_no_ref() {
-    let world = World::new();
+// Requirement: An output that no line of the landing names
+
+/// The one signer of a merge queue's results that a policy lists.
+fn a_signer_of_results() -> [NamedSigner; 1] {
+    [world::verdicts_by(world::LANDING, Vec::new())]
+}
+
+/// `lib` with its two outputs, its setup `proto` where `setup`, at a landing
+/// that says that it has no result.
+fn at_none(setup: bool) -> World {
+    let world = declaring(|declared| {
+        if setup {
+            let proto = vec![SetupName::new("proto")];
+            declared.setups.insert(ComponentName::new("lib"), proto);
+        }
+    });
     world.tasks_passed(&LIB);
-    world.names(&[]);
+    let none = LandedResults::Named(Vec::new());
+    world.fakes.landing.results(&world.head, none);
+    world
+}
+
+/// The build's operations, in order.
+fn asked_of_the_build(world: &World) -> Vec<BuildOp> {
+    world.fakes.build.calls().iter().map(|c| c.op).collect()
+}
+
+const BUILT: [BuildOp; 3] = [BuildOp::Ensure, BuildOp::Report, BuildOp::Report];
+
+#[test]
+fn an_output_with_no_result_is_unchecked_where_the_policy_lists_a_signer_of_results() {
+    let world = at_none(false);
+    world.fakes.policy.signers(&a_signer_of_results());
+    let (since, tags) = (world.fakes.store.calls().len(), world.repo.tags(None));
+    let r = refused(world.publish_one(&world.ask_for("lib")));
+    assert_eq!(r.why, unchecked("lib-pack", &[]));
+    assert_eq!(asked_of_the_landing(&world), [LandingOp::ResultsOf]);
+    assert_eq!(asked_of_the_build(&world), []);
+    assert_eq!(world.repo.tags(None), tags, "a tag was claimed");
+    none_offered_since(&world, since);
+}
+
+#[test]
+fn an_output_with_no_result_is_built_where_its_component_names_a_setup() {
+    let world = at_none(true);
+    world.fakes.policy.signers(&a_signer_of_results());
+    let published = world.publish_one(&world.ask_for("lib")).unwrap();
+    assert!(matches!(published, Published::Version { .. }));
+    assert_eq!(asked_of_the_build(&world), BUILT);
+
+    // Another component's setup is none of it.
+    let world = at_none(false);
+    let mut declared = world::two_components();
+    let proto = vec![SetupName::new("proto")];
+    declared.setups.insert(ComponentName::new("web"), proto);
+    world.fakes.policy.declares(declared);
+    world.fakes.policy.signers(&a_signer_of_results());
+    let r = refused(world.publish_one(&world.ask_for("lib")));
+    assert_eq!(r.why, unchecked("lib-pack", &[]));
+}
+
+/// The landing's own policy says the other thing each time.
+#[test]
+fn an_output_with_no_result_is_judged_by_the_policy_before_the_landing() {
+    for listed_before in [true, false] {
+        let world = at_none(false);
+        judged_at_the_start(&world);
+        let policy = &world.fakes.policy;
+        let (with, without) = if listed_before {
+            (&world.start, &world.head)
+        } else {
+            (&world.head, &world.start)
+        };
+        policy.signers_at(with, &a_signer_of_results());
+        policy.signers_at(without, &[]);
+        let answer = world.publish_one(&world.ask_for("lib"));
+        if listed_before {
+            assert_eq!(refused(answer).why, unchecked("lib-pack", &[]));
+            assert_eq!(asked_of_the_build(&world), []);
+        } else {
+            answer.unwrap();
+            assert_eq!(asked_of_the_build(&world), BUILT);
+        }
+    }
+}
+
+/// `lib-pack` is taken from the result that a line names and `lib-docs`,
+/// which none does, is built, each in the component's order.
+#[test]
+fn an_output_with_no_line_is_built_with_its_setup_beside_one_that_has_a_line() {
+    let world = at_none(true);
+    let lines = world.results_in(&world.fakes.store, &LIB);
+    world.names(&lines[..1]);
+    let published = world.publish_one(&world.ask_for("lib")).unwrap();
+    assert_eq!(
+        asked_of_the_build(&world),
+        [BuildOp::Restore, BuildOp::Ensure, BuildOp::Report]
+    );
+    let ensured = &world.fakes.build.calls()[1].given["outputs"];
+    assert_eq!(
+        *ensured,
+        serde_json::json!([{ "output": "lib-docs", "task": "lib-docs:make" }])
+    );
+    let Published::Version { artifacts, .. } = &published else {
+        panic!("{published:?}")
+    };
+    for (artifact, o) in artifacts.iter().zip(LIB) {
+        assert_eq!(artifact.build, world::build_of(o, &world.head));
+    }
+}
+
+#[test]
+fn a_landing_that_says_it_has_no_result_reads_no_ref_and_builds_with_no_signer_of_results() {
+    let world = at_none(false);
+    world.fakes.policy.signers(&[]);
     let since = world.fakes.store.calls().len();
     world.publish_one(&world.ask_for("lib")).unwrap();
     assert_eq!(asked_of_the_landing(&world), [LandingOp::ResultsOf]);
     assert_eq!(cache_names_resolved(&world, since), Vec::<String>::new());
-    let ops: Vec<BuildOp> = world.fakes.build.calls().iter().map(|c| c.op).collect();
-    assert_eq!(ops, [BuildOp::Ensure, BuildOp::Report, BuildOp::Report]);
+    assert_eq!(asked_of_the_build(&world), BUILT);
 }
 
 // Requirement: A landing from before the first line is read the old way

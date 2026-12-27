@@ -852,7 +852,9 @@ fn the_results_a_landing_commit_names_are_answered_with_no_remote() {
         ]))
     );
     match rig.landing.results_of(&Revision::new(&other), None) {
-        Err(SeamError::Unreadable(u)) => {
+        Ok(LandedResults::Unread {
+            why: SeamError::Unreadable(u),
+        }) => {
             assert!(u.what.contains(&other), "{u:?}");
             let said = u.said.unwrap();
             assert!(said.contains("cli:build@linux-x64 sha256:c0ffee"), "{said}");
@@ -882,7 +884,12 @@ fn a_line_of_a_check_not_asked_about_is_no_part_of_the_answer() {
     };
     assert_eq!(of("cli:build"), Ok(LandedResults::Named(vec![named])));
     assert_eq!(of("web:docs"), Ok(LandedResults::OfOthers));
-    assert!(matches!(of("site:build"), Err(SeamError::Unreadable(_))));
+    assert!(matches!(
+        of("site:build"),
+        Ok(LandedResults::Unread {
+            why: SeamError::Unreadable(_)
+        })
+    ));
 }
 
 #[test]

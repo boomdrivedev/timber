@@ -210,7 +210,7 @@ const AGENTS: Keys = Keys {
     also: "",
 };
 
-const COMPONENT: Keys = Keys::of(&["name", "outputs", "paths", "prefix", "projections"]);
+const COMPONENT: Keys = Keys::of(&["name", "outputs", "paths", "prefix", "projections", "setup"]);
 
 const PROJECTION: Keys = Keys::of(&["ecosystem"]);
 

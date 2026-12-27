@@ -513,6 +513,36 @@ fn a_carry_passes_over_a_landing_that_names_results() {
     }
 }
 
+/// `bolt/x`'s newest landing says something of its results that cannot be
+/// read, or that a later landing names them: it names nothing to carry, and
+/// `main`'s publish goes on.
+#[test]
+fn a_carry_passes_over_a_landing_whose_results_cannot_be_read() {
+    let why = SeamError::unreadable(&first(), "a line of b0172a0", Some("no hash".into()));
+    for said in [
+        LandedResults::Unread { why },
+        LandedResults::LaterEntry { later: None },
+    ] {
+        let world = World::new();
+        let (left, pack, docs) = moved_world(&world);
+        let bolts = BuildId::new("site@b0172a0");
+        held_in(&left, &bolts);
+        bolt_names(&world, &bolts);
+        let bolt = Revision::new("b0172a0b0172a0");
+        world.fakes.landing.results(&bolt, said);
+
+        let answer = publish_of(&world);
+
+        assert!(
+            matches!(lib(&answer), Ok(Published::Version { .. })),
+            "{answer:?}"
+        );
+        let entries = answer.moved.unwrap().entries.into_iter();
+        let carried: BTreeSet<BuildId> = entries.map(|(build, _)| build).collect();
+        assert_eq!(carried, BTreeSet::from([pack, docs]));
+    }
+}
+
 /// The store the newest record names answers unreadable, and a named
 /// entry is not in the bound store: the publish answers unreadable in
 /// that store's words, no tag is claimed, the drive store records no

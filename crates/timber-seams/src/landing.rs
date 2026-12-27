@@ -132,6 +132,11 @@ pub enum LandedResults {
     /// them says what the results are: `later`, where the repository holds
     /// it.
     LaterEntry { later: Option<Revision> },
+    /// What it says is in no form of the landing's, `why` naming it as an
+    /// unreadable answer: never that it says nothing, and an answer apart
+    /// from the landing's own failure to be read, so a reader of every
+    /// branch can tell the two.
+    Unread { why: SeamError },
 }
 
 /// A check that ran in a signed run: its build identity, its outcome, and
@@ -257,8 +262,9 @@ pub trait Landing {
 
     /// What the landing of `revision` says of its signed results, read from
     /// the branch's commits alone, so it says no way it was read; absent
-    /// where the repository holds no such revision, and unreadable where its
-    /// commit names a result in no form of the landing's, never no result
+    /// where the repository holds no such revision. A commit that names a
+    /// result in no form of the landing's is answered as that
+    /// ([`LandedResults::Unread`]), never as one that names no result
     /// (absent-refused-and-unreadable-are-three-answers). Where `of` is
     /// given, only what it says of those checks is read, so a result of
     /// another check is neither answered nor a reason not to answer.
