@@ -22,6 +22,7 @@ use timber_seams::{RepositoryName, Seam, SeamError, SeamResult, Source};
 use weir_resident::version::{self, Newest, Reach, Refused, Version};
 
 use super::client::{Starter, LOOK_EVERY, WAIT};
+use super::peer::{own_user, Peer};
 use super::protocol::{
     Answer, Ask, Asked, AskedToEnd, Ends, Hello, TakeOver, Waiting, HELLO, PROTOCOL, SOCKET,
     TAKES_OVER,
@@ -91,11 +92,26 @@ impl Asking {
     /// The process that answers on the socket in `state`, its `hello` waited
     /// for up to `wait`: none where nothing answers, or where what answered
     /// closed before its `hello`, as a process that ends does; and what it
-    /// said where that is no `hello` of timber's.
+    /// said where that is no `hello` of timber's. A command speaks to a
+    /// process of its own user alone: it reads from the system whose process
+    /// it reached, and writes nothing to another user's, nor to one whose
+    /// user the system does not give.
     pub fn open(state: &Path, wait: Duration) -> Result<Option<Asking>, String> {
+        Asking::open_as(state, wait, own_user())
+    }
+
+    /// [`Asking::open`] by a command of the user `own`.
+    fn open_as(state: &Path, wait: Duration, own: u32) -> Result<Option<Asking>, String> {
         let Ok(writer) = UnixStream::connect(state.join(SOCKET)) else {
             return Ok(None);
         };
+        let user = Peer::of(&writer).map_err(|e| e.to_string())?.user;
+        if let Some(user) = user.filter(|user| *user != own) {
+            return Err(format!(
+                "it is a process of another user, {user}, and timber speaks to a process of its \
+                 own user, {own}, alone, so nothing was sent to it"
+            ));
+        }
         let Ok(reader) = writer.try_clone() else {
             return Ok(None);
         };
@@ -107,6 +123,13 @@ impl Asking {
             Ok(_) => {}
             Err(e) if e.kind() == io::ErrorKind::ConnectionReset => return Ok(None),
             Err(e) => return Err(e.to_string()),
+        }
+        // One that ended has no user to give, and said so above.
+        if user.is_none() {
+            return Err(
+                "the system does not give the user of its process, so nothing was sent to it"
+                    .into(),
+            );
         }
         match serde_json::from_str::<Hello>(&said) {
             Ok(hello) if hello.hello == HELLO => Ok(Some(Asking {
@@ -795,6 +818,23 @@ mod table {
         let other = serde_json::json!({ "hello": "another", "protocol": 9 });
         let _other = StandIn::start(command.state.path(), other, None, |_| Does::Nothing);
         assert!(command.unreadable().contains("another"));
+    }
+
+    // Requirement: A command speaks to its own user's process alone
+
+    #[test]
+    fn a_process_of_another_user_is_unreadable_naming_both_and_hears_nothing() {
+        let command = Command::of("0.51.0", LONG);
+        let process = process(&command, PROTOCOL, "0.51.0");
+        let own = own_user();
+        let open = |user| Asking::open_as(command.state.path(), LONG, user);
+        assert!(open(own).unwrap().is_some());
+        let said = open(own + 1).unwrap_err();
+        for user in [own, own + 1] {
+            assert!(said.contains(&user.to_string()), "{said}");
+        }
+        assert!(said.contains("another user"), "{said}");
+        assert_asked_nothing(&process, &command);
     }
 
     #[test]

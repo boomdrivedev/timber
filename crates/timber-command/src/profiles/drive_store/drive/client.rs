@@ -60,7 +60,10 @@ pub type Starter = Arc<dyn Fn() -> SeamResult<()> + Send + Sync>;
 /// `timber serve` started from this binary, detached from the asker's
 /// terminal and its signals, its working directory timber's state folder
 /// `state`, never a checkout, and not waited for
-/// (the-first-asker-starts-the-hosts-serving-process).
+/// (the-first-asker-starts-the-hosts-serving-process). It serves every later
+/// command of the host, so it takes no cloud from the one that starts it:
+/// `TIMBER_CLOUD` is not handed on, and only a `timber serve` that a person
+/// starts with it serves another cloud.
 pub fn detached(state: PathBuf) -> Starter {
     Arc::new(move || {
         let unstarted = |said: String| {
@@ -71,20 +74,26 @@ pub fn detached(state: PathBuf) -> Starter {
             )
         };
         let binary = std::env::current_exe().map_err(|e| unstarted(e.to_string()))?;
-        let mut command = Command::new(binary);
-        command
-            .arg("serve")
-            .current_dir(&state)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        std::os::unix::process::CommandExt::process_group(&mut command, 0);
         // The process runs on alone; the asker ends without waiting.
-        command
+        serving(&binary, &state)
             .spawn()
             .map(drop)
             .map_err(|e| unstarted(e.to_string()))
     })
+}
+
+/// What [`detached`] runs: `binary`'s `serve` in the state folder `state`.
+fn serving(binary: &Path, state: &Path) -> Command {
+    let mut command = Command::new(binary);
+    command
+        .arg("serve")
+        .env_remove(job::TIMBER_CLOUD)
+        .current_dir(state)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    command
 }
 
 /// A command's drive store of one repository's records in one drive's store.
@@ -869,6 +878,18 @@ mod tests {
             Ok(())
         });
         (start, starts)
+    }
+
+    // Requirement: A process that a command starts takes no cloud
+
+    #[test]
+    fn a_serving_process_that_a_command_starts_is_handed_no_timber_cloud() {
+        let state = TempDir::new().unwrap();
+        let command = super::serving(Path::new("timber"), state.path());
+        let settings: Vec<_> = command.get_envs().collect();
+        assert_eq!(settings, [(std::ffi::OsStr::new(job::TIMBER_CLOUD), None)]);
+        let args: Vec<_> = command.get_args().collect();
+        assert_eq!(args, ["serve"]);
     }
 
     // Requirement: The host's statement goes only to the cloud's realm

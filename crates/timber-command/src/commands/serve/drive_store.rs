@@ -63,6 +63,7 @@ use super::versions;
 use crate::profiles::drive_store::drive::job::{cloud_of, TIMBER_CLOUD};
 use crate::profiles::drive_store::drive::live::{Keeping, LiveDriveStore, Reading};
 use crate::profiles::drive_store::drive::open::{self, Accounts, SyncBy};
+use crate::profiles::drive_store::drive::peer::{own_user, Peer};
 use crate::profiles::drive_store::drive::protocol::{
     answer, statement_for, Answer, Ask, Asked, AskedToEnd, Ends, Hello, Question, TakeOver, Waiting,
 };
@@ -127,6 +128,8 @@ pub struct Leading {
     /// The one origin that a registry statement is given for, or why
     /// `TIMBER_CLOUD` names none.
     cloud: Result<Origin, String>,
+    /// The one user whose asks are answered, the process's own.
+    user: u32,
 }
 
 fn source() -> Source {
@@ -175,6 +178,7 @@ impl Leading {
             indexes: Mutex::default(),
             index_reads: INDEX_READS,
             cloud: cloud_of(None),
+            user: own_user(),
         })
     }
 
@@ -182,6 +186,13 @@ impl Leading {
     /// `TIMBER_CLOUD`'s value, in place of timber's cloud.
     pub fn at_cloud(mut self, setting: Option<&str>) -> Leading {
         self.cloud = cloud_of(setting);
+        self
+    }
+
+    /// The lead of a process of the user `user`, in place of this one's.
+    #[cfg(test)]
+    fn of_user(mut self, user: u32) -> Leading {
+        self.user = user;
         self
     }
 
@@ -356,7 +367,9 @@ impl Leading {
         if Origin::of_address(origin).ok().as_ref() != Some(cloud) {
             return Err(unread(format!(
                 "this serving process signs the host in to {} alone, the address it took as \
-                 it started; for another {TIMBER_CLOUD}, start it again",
+                 it started; to sign in to another cloud, end this process, and start \
+                 `timber serve` yourself with {TIMBER_CLOUD} set to that cloud's address, which \
+                 no process that a command starts takes",
                 cloud.as_str()
             )));
         }
@@ -547,26 +560,6 @@ impl Leading {
         self.connection(stream)?.serve(host)
     }
 
-    /// The user and the process id of the asker at the other end of
-    /// `stream`, as the system gives them: no user where it gives none, and
-    /// 0 for no process id.
-    fn asker(&self, stream: &UnixStream) -> (Option<u32>, u32) {
-        let _on = self.runtime.enter();
-        let read = || {
-            // Every copy of the socket is non-blocking while tokio holds one,
-            // so nothing reads it meanwhile.
-            stream.set_nonblocking(true)?;
-            tokio::net::UnixStream::from_std(stream.try_clone()?)?.peer_cred()
-        };
-        let asker = read().ok();
-        let _ = stream.set_nonblocking(false);
-        let pid = asker.as_ref().and_then(|asker| asker.pid());
-        (
-            asker.map(|asker| asker.uid()),
-            pid.and_then(|pid| pid.try_into().ok()).unwrap_or(0),
-        )
-    }
-
     /// `asked`, a command's ask or a question, answered as the line to
     /// write: none where the process ends and the ask was not taken.
     fn answer_to(self: &Arc<Self>, asked: ToAnswer<'_>, host: &Host) -> io::Result<Option<String>> {
@@ -643,8 +636,8 @@ impl Connection {
     pub fn serve(self, host: &Host) -> io::Result<()> {
         let leading = &self.leading;
         let resident = &leading.resident;
-        let (user, asker) = leading.asker(&self.stream);
-        if !answers(user, own_user()) {
+        let Peer { user, pid: asker } = Peer::on(leading.runtime.handle(), &self.stream);
+        if !answers(user, leading.user) {
             return Ok(());
         }
         let mut writer = self.stream.try_clone()?;
@@ -704,12 +697,6 @@ impl Connection {
         }
         answered
     }
-}
-
-/// The user that this process runs as.
-fn own_user() -> u32 {
-    // SAFETY: it takes nothing, reads the process's own user and never fails.
-    unsafe { libc::geteuid() }
 }
 
 /// Whether an asker of the user `asker`, none where the system gives none,
@@ -927,10 +914,12 @@ pub(super) mod tests {
     use weir_attach::{HostKey, KeyError, KeyName, KeyStore};
     use weir_resident::health::{CloudSync, Heads, SyncFailure};
 
+    use super::super::{serve_on, ServeArgs, Served, Started};
     use super::*;
     use crate::profiles::drive_store::drive::alone::Alone;
     use crate::profiles::drive_store::drive::conformance::nth;
     use crate::profiles::drive_store::drive::open::{local, HOST_TOML};
+    use crate::profiles::drive_store::drive::reach::{Asking, Handed, Put};
 
     fn app() -> RepositoryName {
         RepositoryName {
@@ -1197,6 +1186,84 @@ pub(super) mod tests {
         (Leading::new(state, Some(accounts)).unwrap(), keys)
     }
 
+    /// That `text` is the statement that the host's key in `keys` signs for
+    /// `origin` at the moment that `text` names.
+    fn assert_signed_for(origin: &str, text: &str, accounts: &Path, keys: &OneKey) {
+        let time: i64 = text.split('.').nth(2).unwrap().parse().unwrap();
+        let formed = Runtime::new()
+            .unwrap()
+            .block_on(weir_attach::registry_statement(
+                &weir_attach::CallLabels::new("boomdrive", "BoomdriveHost").unwrap(),
+                &accounts.join("acc-a").join(HOST_TOML),
+                keys,
+                &Origin::of_address(origin).unwrap(),
+                time::OffsetDateTime::from_unix_timestamp(time).unwrap(),
+                &Halt::default(),
+            ))
+            .unwrap();
+        assert!(
+            text == formed.as_str(),
+            "the host's key did not sign it for {origin}"
+        );
+    }
+
+    #[test]
+    fn a_process_started_with_another_timber_cloud_signs_for_that_origin_alone() {
+        const ANOTHER: &str = "https://timber.example";
+        let state = TempDir::new().unwrap();
+        let key = HostKey::make().unwrap();
+        let accounts = attaching(state.path(), &key.id());
+        let keys = Arc::new(OneKey {
+            key,
+            reads: AtomicUsize::new(0),
+        });
+        let args = ServeArgs { managed: false };
+        let started = Started {
+            version: "0.50.0".into(),
+            signals: false,
+            accounts: Some(Accounts::with_keys(&accounts, keys.clone())),
+            ..Started::by(&args, |setting| {
+                (setting == "TIMBER_CLOUD").then(|| ANOTHER.into())
+            })
+        };
+        let host = Host::of_state(state.path());
+        let process = std::thread::spawn(move || {
+            serve_on("127.0.0.1:0".parse().unwrap(), &host, READ * 3, &started)
+        });
+        let until = Instant::now() + READ;
+        let mut asking = loop {
+            match Asking::open(state.path(), READ).unwrap() {
+                Some(asking) => break asking,
+                None => assert!(Instant::now() < until, "no process answers"),
+            }
+            std::thread::sleep(LOOK_EVERY);
+        };
+        let mut statement = |origin: &str| {
+            let origin = origin.to_string();
+            let line = asked("d1", Ask::RegistryStatement { origin });
+            match asking.put(&serde_json::to_string(&line).unwrap(), Some(READ)) {
+                Put::Answered(answer) => answer.answer,
+                other => panic!("the process answered {other:?}"),
+            }
+        };
+        let given = statement(ANOTHER).unwrap();
+        assert_signed_for(ANOTHER, given.as_str().unwrap(), &accounts, &keys);
+        match statement("https://app.timber.dev") {
+            Err(SeamError::Unreadable(not)) => {
+                let said = not.said.unwrap();
+                assert!(said.contains(&format!("{ANOTHER} alone")), "{said}");
+            }
+            Err(other) => panic!("timber's cloud answered {other:?}"),
+            Ok(_) => panic!("timber's cloud was given a statement"),
+        }
+        assert_eq!(
+            asking.take_over("0.51.0", false, READ),
+            Handed::Ends(vec![])
+        );
+        drop(asking);
+        assert!(matches!(process.join().unwrap(), Ok(Served::Ended(_))));
+    }
+
     #[test]
     fn a_registry_statement_for_another_origin_is_unreadable_and_reads_no_key() {
         let state = TempDir::new().unwrap();
@@ -1216,7 +1283,11 @@ pub(super) mod tests {
                 Err(SeamError::Unreadable(not)) => {
                     assert_eq!(not.what, statement_for(origin));
                     let said = not.said.unwrap();
-                    for named in ["https://app.timber.dev alone", "TIMBER_CLOUD", "again"] {
+                    for named in [
+                        "https://app.timber.dev alone",
+                        "`timber serve` yourself",
+                        "TIMBER_CLOUD",
+                    ] {
                         assert!(said.contains(named), "{said}");
                     }
                 }
@@ -1260,6 +1331,35 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn a_connection_of_another_user_is_closed_with_no_line_and_its_ask_is_not_taken() {
+        let state = TempDir::new().unwrap();
+        let another = own_user() + 1;
+        let leading = Arc::new(Leading::new(state.path(), None).unwrap().of_user(another));
+        let (mut asker, served) = UnixStream::pair().unwrap();
+        asker.set_read_timeout(Some(READ)).unwrap();
+        let record = asked(
+            "local",
+            Ask::Record {
+                record: Record::Publish(publish("0.2.0")),
+            },
+        );
+        // The ask lies in the socket before the connection is served.
+        writeln!(asker, "{}", serde_json::to_string(&record).unwrap()).unwrap();
+        asker.shutdown(Shutdown::Write).unwrap();
+        let host = Host::of_state(state.path());
+        let serving = Arc::clone(&leading);
+        let served = std::thread::spawn(move || serving.serve(served, &host));
+        let mut said = Vec::new();
+        // The system may tell of the ask that nothing read.
+        match asker.read_to_end(&mut said) {
+            Err(e) if e.kind() != io::ErrorKind::ConnectionReset => panic!("not closed: {e}"),
+            _ => assert_eq!(String::from_utf8_lossy(&said), ""),
+        }
+        served.join().unwrap().unwrap();
+        assert_eq!(leading.drives(), Vec::<String>::new(), "the ask was taken");
+    }
+
+    #[test]
     fn led_gives_a_registry_statement_for_the_origin_asked_while_the_store_is_held() {
         const CLOUD: &str = "https://app.timber.dev";
         let state = TempDir::new().unwrap();
@@ -1292,19 +1392,7 @@ pub(super) mod tests {
             let answer = ask(&mut connection, &statement("d1")).answer.unwrap();
             assert!(keys.reads.load(Ordering::SeqCst) > before);
             let text = answer.as_str().unwrap();
-            let time: i64 = text.split('.').nth(2).unwrap().parse().unwrap();
-            let formed = leading
-                .runtime
-                .block_on(weir_attach::registry_statement(
-                    &weir_attach::CallLabels::new("boomdrive", "BoomdriveHost").unwrap(),
-                    &accounts.join("acc-a").join(HOST_TOML),
-                    keys.as_ref(),
-                    &Origin::of_address(CLOUD).unwrap(),
-                    time::OffsetDateTime::from_unix_timestamp(time).unwrap(),
-                    &Halt::default(),
-                ))
-                .unwrap();
-            assert!(text == formed.as_str(), "the host's key did not sign it");
+            assert_signed_for(CLOUD, text, &accounts, &keys);
             for path in files_under(state.path()) {
                 let kept = String::from_utf8_lossy(&std::fs::read(&path).unwrap()).into_owned();
                 assert!(!kept.contains(text), "{} holds it", path.display());

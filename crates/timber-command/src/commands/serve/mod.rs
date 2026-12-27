@@ -121,13 +121,7 @@ pub enum Served {
 /// with the answer's code where it cannot serve. It reads its version before
 /// anything else, since an installer may replace the file while it runs.
 pub fn run(args: &ServeArgs, out: &mut dyn Write) -> i32 {
-    let started = Started {
-        version: crate::version::word(),
-        managed: args.managed,
-        signals: true,
-        accounts: None,
-        cloud: std::env::var(TIMBER_CLOUD).ok(),
-    };
+    let started = Started::by(args, |setting| std::env::var(setting).ok());
     let answer = Host::of_environment().and_then(|host| serve_on(address(), &host, IDLE, &started));
     match answer {
         Ok(Served::Idle | Served::Ended(_)) => render::OK,
@@ -170,6 +164,20 @@ pub struct Started {
     /// `TIMBER_CLOUD`'s value, whose origin is the one the host's registry
     /// statements are signed for.
     pub cloud: Option<String>,
+}
+
+impl Started {
+    /// The start of `timber serve` with `args`, its cloud
+    /// [`TIMBER_CLOUD`]'s value as `setting` gives it.
+    fn by(args: &ServeArgs, setting: impl Fn(&str) -> Option<String>) -> Started {
+        Started {
+            version: crate::version::word(),
+            managed: args.managed,
+            signals: true,
+            accounts: None,
+            cloud: setting(TIMBER_CLOUD),
+        }
+    }
 }
 
 /// The serving process at `address` over `host`, each checkout bound as
