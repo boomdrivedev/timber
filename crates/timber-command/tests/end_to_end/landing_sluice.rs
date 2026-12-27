@@ -554,6 +554,105 @@ fn records_deleted_while_timber_reads_are_read_as_listed() {
     verdicts_as_listed(|_| "git update-ref -d refs/sluice/runs/box".into());
 }
 
+/// A file under a signer's ref that is no record sluice writes is none of the
+/// verdicts: one under the tested commit is answered beside them with its
+/// signer, and one under another, where a replay has every record read, is
+/// passed over. The landing names each once.
+#[test]
+fn a_record_that_cannot_be_read_is_passed_over_and_named() {
+    let rig = SluiceRig::new();
+    let landed = rig.recorder.land(1, true);
+    let (key, replayed) = ("a".repeat(64), "b".repeat(64));
+    let other = "0123456789".repeat(4);
+    let earlier = [Ran::new("app:lint", &replayed, "pass")];
+    rig.recorder.record("box", &other, SYSTEM, &earlier);
+    let results = [
+        Ran::new("app:test", &key, "pass"),
+        Ran::replayed("app:lint", &replayed),
+    ];
+    rig.recorder
+        .record("box", &landed.combination, SYSTEM, &results);
+    let revision = Revision::new(&landed.commits[0]);
+    let read = rig.landing.verdicts_of(&revision).unwrap();
+    assert_eq!(read.verdicts.len(), 2);
+    assert_eq!(rig.landing.passed_over(), []);
+
+    let broken: Vec<String> = [&landed.combination, &other]
+        .iter()
+        .map(|at| format!("{at}/{SYSTEM}/ffffffffffffffff.json"))
+        .collect();
+    for path in &broken {
+        rig.recorder.add("forge", path, b"no record");
+    }
+    let landing = Sluice::new(&rig.scratch.repo.path, Some("origin".into()));
+    for _ in 0..2 {
+        let answered = landing.verdicts_of(&revision).unwrap();
+        assert_eq!(answered.verdicts, read.verdicts);
+        let [unread] = answered.unread.as_slice() else {
+            panic!("not the tested commit's alone: {:?}", answered.unread)
+        };
+        assert_eq!(unread.signer.as_str(), "forge");
+        assert!(unread.why.to_string().contains(&broken[0]), "{unread:?}");
+        let named = landing.passed_over();
+        assert_eq!(named.len(), 2, "{named:?}");
+        for path in &broken {
+            let says = |not: &SeamError| not.to_string().contains(path.as_str());
+            assert!(named.iter().any(says), "{path}: {named:?}");
+        }
+    }
+}
+
+/// A signer's ref that names a file, a tag of one or a folder holds no commit
+/// of records: it is answered as that signer's record that cannot be read, and
+/// every other signer's records are read. One that names a tag of a commit
+/// holds that commit's.
+#[test]
+fn a_ref_that_points_at_no_commit_is_passed_over_and_named() {
+    let rig = SluiceRig::new();
+    let landed = rig.recorder.land(1, true);
+    let results = [Ran::new("app:test", &"a".repeat(64), "pass")];
+    rig.recorder
+        .record("box", &landed.combination, SYSTEM, &results);
+    let remote = |args: &[&str]| scratch::git(&rig.scratch.remote, args);
+    let commit = remote(&["rev-parse", "refs/sluice/runs/box"]);
+    let tree = remote(&["rev-parse", &format!("{commit}^{{tree}}")]);
+    let listed = remote(&["ls-tree", "-r", &commit]);
+    let file = listed.split_whitespace().nth(2).unwrap().to_string();
+    for (name, object) in [("of-a-file", &file), ("of-a-commit", &commit)] {
+        remote(&["tag", "-a", "-m", "a tag", name, object]);
+    }
+    for (signer, object) in [
+        ("file", file.as_str()),
+        ("folder", tree.as_str()),
+        ("tag", "refs/tags/of-a-file"),
+        ("whole", "refs/tags/of-a-commit"),
+    ] {
+        let object = remote(&["rev-parse", object]);
+        remote(&["update-ref", &format!("refs/sluice/runs/{signer}"), &object]);
+    }
+    let answered = rig
+        .landing
+        .verdicts_of(&Revision::new(&landed.commits[0]))
+        .unwrap();
+    assert_eq!(answered.read, Read::Source);
+    let by: Vec<&str> = answered
+        .verdicts
+        .iter()
+        .map(|v| v.signer.as_str())
+        .collect();
+    assert_eq!(by, ["box", "whole"]);
+    let unread: Vec<&str> = answered.unread.iter().map(|r| r.signer.as_str()).collect();
+    assert_eq!(unread, ["file", "folder", "tag"]);
+    let named = rig.landing.passed_over();
+    assert_eq!(named.len(), 3, "{named:?}");
+    for (not, signer) in named.iter().zip(unread) {
+        let said = not.to_string();
+        let whose = format!("could not read origin refs/sluice/runs/{signer}; ");
+        assert!(said.contains(&whose), "{said}");
+        assert!(said.ends_with("points at no commit"), "{said}");
+    }
+}
+
 /// The results at a landed revision are those of the signed records under
 /// it: a check recorded after the landing and no verdict of the merge; no
 /// record there whose statement names another combination; those of a

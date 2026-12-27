@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use serde_json::json;
+use timber_fakes::form::{ran, signed_by};
 use timber_fakes::{
     BuildOp, DriveStoreOp, FakeAdapters, FakeDriveStore, FakePolicy, FakeProjection, FakeSigner,
     FakeStore, FakeTarget, Fakes, Fault, PolicyOp, ProjectionOp, SignerOp, StoreOp, Times, PROFILE,
@@ -20,9 +21,9 @@ use timber_seams::{
     DriveStore, Ecosystem, EcosystemName, Envelope, Fingerprint, Given, HeldChannel, Installation,
     InstallationName, Landing, Left, MemberId, NamedSigner, Outcome, Output, OutputName,
     OutputSetting, Pinned, Policy, PolicyDigests, Projection, PromotionPolicy, Ran, Range, Report,
-    Required, RequiredClaim, Requirement, Revision, Root, RootFile, Seam, Seams, Secret, Signature,
+    Required, RequiredClaim, Requirement, Revision, Root, RootFile, Seam, Seams, Secret,
     SignedOver, Signer, SignerId, SoakTime, Source, Store, Target, TargetProfile, ToolTold,
-    UnknownKey, Upstream, Verdict, Verified, Version, WorkflowPolicy, IN_TOTO,
+    UnknownKey, Upstream, Verdict, Verified, Version, WorkflowPolicy,
 };
 
 use crate::seams::adapters::AdaptersRig;
@@ -275,40 +276,28 @@ impl Rig for FakeLandingRig {
     }
 }
 
-/// `recorded` as the fake landing records it for `revision`: a verdict
-/// claim about the build, its payload, and a signature by the verdict's
-/// signer over the payload's digest, which timber only carries
+/// `recorded` as the fake landing records it for `revision`: a merge
+/// queue's statement of a run of its check on the build, signed by the
+/// verdict's signer, which timber only carries
 /// (timber-signs-only-what-its-own-party-observed).
 fn signed(revision: &Revision, recorded: &Recorded) -> Verdict {
-    let claim = Claim {
-        subject: Digest::of(recorded.build.as_str().as_bytes()),
-        kind: ClaimKind::Verdict,
-        revision: revision.clone(),
-        build: Some(recorded.build.clone()),
-        body: json!({ "check": recorded.check, "outcome": recorded.outcome }),
-    };
-    let payload = claim.payload();
-    let sig = Digest::of(&payload).as_str().as_bytes().to_vec();
+    let run = ran(
+        revision.as_str(),
+        recorded.build.as_str(),
+        &[(recorded.check.as_str(), recorded.outcome)],
+    );
     Verdict {
         check: recorded.check.clone(),
         build: recorded.build.clone(),
         outcome: recorded.outcome,
         signer: recorded.signer.clone(),
-        envelope: Envelope::signed(
-            IN_TOTO,
-            payload,
-            Signature {
-                signer: recorded.signer.clone(),
-                keyid: String::new(),
-                sig,
-                material: None,
-            },
-        ),
+        envelope: signed_by(recorded.signer.as_str(), run),
         found: format!(
             "the fake landing's record of {} by {}",
             recorded.check, recorded.signer
         ),
         files: Vec::new(),
+        replays: Vec::new(),
     }
 }
 

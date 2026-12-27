@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::json;
 use timber_seams::{
-    Branch, Claim, ClaimKind, Digest, NamedSigner, Revision, SeamResult, Seams, SignerId,
+    Branch, Claim, ClaimKind, Digest, NamedSigner, Revision, SeamResult, Seams, SignedAs, SignerId,
 };
 
 use crate::{ok, Rig, Scenario};
@@ -130,7 +130,7 @@ fn the_hosts_bindings_beside_the_landings(rig: &dyn HostRig) {
     };
     let envelope = ok(host.sign(&claim, &signer), "a sign by the bound signer");
     let made = ok(
-        host.verify(&envelope, &[rig.listed(&signer)]),
+        host.verify(&envelope, &[rig.listed(&signer)], SignedAs::Claim),
         "a verify by the key the file names",
     );
     assert_eq!(

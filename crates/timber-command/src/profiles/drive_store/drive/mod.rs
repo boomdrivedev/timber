@@ -23,27 +23,27 @@ pub mod reach;
 #[cfg(test)]
 pub(crate) mod stand_in;
 
-/// The versions of timber's store that timber writes and the cloud speaks:
-/// each version of the published schema set the shell pins, a set the
-/// cloud publishes only once production runs it, so timber keeps no list
-/// of its own and commits no event the cloud would refuse
+/// The events of timber's store that timber writes and the cloud speaks,
+/// each `v<N>.<Name>`: every event of the published schema set the shell
+/// pins, a set the cloud publishes only once production runs it, so timber
+/// keeps no list of its own and commits no event the cloud would refuse
 /// (each-tool-offers-only-schema-versions-the-cloud-speaks,
 /// flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds).
-pub const SPOKEN: &[u32] = events::VERSIONS;
+pub const SPOKEN: &[&str] = events::NAMES;
 
 /// Each event that names its maker, `v<N>.<Name>`, with the field that
 /// names it: none, since a host makes every event of timber's and no event
 /// names a member (an-event-that-names-its-maker-is-pushed-by-its-maker).
 pub const MAKERS: &[(&str, &str)] = &[];
 
-/// The spoken versions are the generated ones, beside the events.
+/// The spoken events are the generated ones, beside the events.
 #[cfg(test)]
 mod events_spoken {
     use super::*;
 
     #[test]
-    fn each_version_the_pinned_set_holds_is_spoken_and_no_event_names_its_maker() {
-        assert_eq!(SPOKEN, events::VERSIONS);
+    fn each_event_the_pinned_set_holds_is_spoken_and_no_event_names_its_maker() {
+        assert_eq!(SPOKEN, events::NAMES);
         assert!(MAKERS.is_empty());
     }
 }

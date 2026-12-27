@@ -7,7 +7,7 @@
 use p256::ecdsa::signature::Signer as _;
 use p256::ecdsa::SigningKey;
 use serde_json::json;
-use timber_seams::{BuildId, ClaimKind, Digest, Revision};
+use timber_seams::{BuildId, ClaimKind, Digest, Revision, SignedAs};
 
 use super::*;
 
@@ -117,10 +117,11 @@ fn a_broken_key_arn_is_read_and_verify_names_it() {
     for profile in every_kind(|| reach.clone()) {
         assert!(profile.reads(&broken));
     }
-    match Kms::verifying()
-        .reaching(reach.clone())
-        .verify(&p256_signed(&report()), &[broken])
-    {
+    match Kms::verifying().reaching(reach.clone()).verify(
+        &p256_signed(&report()),
+        &[broken],
+        SignedAs::Claim,
+    ) {
         Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source, Kms::source());
             assert_eq!(u.what, "the key the policy lists for the signer fleet");

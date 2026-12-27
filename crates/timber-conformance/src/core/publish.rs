@@ -66,7 +66,9 @@ use timber_seams::{
 };
 
 use crate::fixture::{DATE, POLICY_FILE};
-use crate::world::{build_of, two_components_declared, FakeWorld, Write, FILE, IMAGE, LANDING};
+use crate::world::{
+    build_of, two_components_declared, FakeWorld, Write, FILE, IMAGE, LANDING, MAKER,
+};
 use crate::{ok, Scenario};
 
 pub const GROUP: &str = "publish";
@@ -309,7 +311,7 @@ pub(crate) fn tasks_passed(world: &FakeWorld, revision: &Revision) -> Vec<Verdic
                 &format!("{o}:make"),
                 &build_of(o, revision),
                 Outcome::Pass,
-                LANDING,
+                MAKER,
             )
         })
         .collect()
@@ -904,14 +906,14 @@ fn an_output_that_did_not_pass(world: &FakeWorld) {
             "site:make",
             &build_of("site", &judged.head),
             Outcome::Pass,
-            LANDING,
+            MAKER,
         ),
         judged.verdict(
             &judged.head,
             "server:make",
             &built(&judged),
             Outcome::Fail,
-            LANDING,
+            MAKER,
         ),
     ];
     judged.land(&judged.head, &verdicts);
@@ -944,7 +946,7 @@ fn a_build_no_verdict_names(world: &FakeWorld) {
                 "site:make",
                 &build_of("site", &world.head),
                 Outcome::Pass,
-                LANDING,
+                MAKER,
             ),
             world.verdict(
                 &world.head,

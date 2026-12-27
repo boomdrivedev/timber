@@ -11,8 +11,8 @@ use ssh_key::rand_core::OsRng;
 use ssh_key::{Algorithm, LineEnding, PrivateKey, SshSig};
 use tempfile::TempDir;
 use timber_seams::{
-    Claim, ClaimKind, Digest, Envelope, Made, NamedSigner, Revision, SeamError, SeamResult, Signer,
-    SignerId, Why, IN_TOTO,
+    Check, Claim, ClaimKind, Digest, Envelope, Made, NamedSigner, Revision, SeamError, SeamResult,
+    SignedAs, Signer, SignerId, Why, IN_TOTO,
 };
 
 use super::*;
@@ -366,7 +366,7 @@ fn the_first_sign_makes_the_key_and_its_public_half_which_a_policy_lists_as_it_s
     let read = ssh_key::PublicKey::from_openssh(&listing.verified_by).unwrap();
     assert_eq!(read.key_data(), made.public_key().key_data());
     assert_eq!(
-        HostKey::verifying().verify(&envelope, &[listing]),
+        HostKey::verifying().verify(&envelope, &[listing], SignedAs::Claim),
         made_by("laptop")
     );
     let names: BTreeSet<_> = fs::read_dir(dir.path().join("timber"))
@@ -394,7 +394,7 @@ fn the_second_sign_signs_with_the_key_the_first_made_and_writes_neither_file() {
     let listing = listed_as("laptop", &public);
     for envelope in [&first, &second] {
         assert_eq!(
-            HostKey::verifying().verify(envelope, std::slice::from_ref(&listing)),
+            HostKey::verifying().verify(envelope, std::slice::from_ref(&listing), SignedAs::Claim),
             made_by("laptop")
         );
     }
@@ -453,7 +453,7 @@ fn two_first_signs_at_once_make_one_key_and_both_sign_with_it() {
     );
     for envelope in [&first, &second] {
         assert_eq!(
-            HostKey::verifying().verify(envelope, std::slice::from_ref(&listing)),
+            HostKey::verifying().verify(envelope, std::slice::from_ref(&listing), SignedAs::Claim),
             made_by("laptop")
         );
     }
@@ -466,11 +466,11 @@ fn verifying_makes_no_key() {
     let envelope = signed_by(&key);
     let listing = [listing("laptop", &key, None)];
     assert_eq!(
-        HostKey::verifying().verify(&envelope, &listing),
+        HostKey::verifying().verify(&envelope, &listing, SignedAs::Claim),
         made_by("laptop")
     );
     assert_eq!(
-        given(dir.path()).verify(&envelope, &listing),
+        given(dir.path()).verify(&envelope, &listing, SignedAs::Claim),
         made_by("laptop")
     );
     assert_eq!(
@@ -554,7 +554,7 @@ fn a_host_with_no_key_tells_the_laptops_envelope_by_the_listed_key() {
         listing("laptop", &key, None),
     ];
     assert_eq!(
-        HostKey::verifying().verify(&envelope, &signers),
+        HostKey::verifying().verify(&envelope, &signers, SignedAs::Claim),
         made("laptop", false)
     );
 }
@@ -612,11 +612,45 @@ fn a_listed_key_with_a_broken_body_is_read_and_verify_names_it() {
     }
     let key = written(dir.path(), "signing", &new_key());
     let envelope = sign(&host(&key)).unwrap();
-    match HostKey::verifying().verify(&envelope, &[broken]) {
+    match HostKey::verifying().verify(&envelope, &[broken], SignedAs::Claim) {
         Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source, HostKey::source());
             assert_eq!(u.what, "the key the policy lists for the signer x");
         }
         other => panic!("verify answered {other:?}, not unreadable"),
     }
+}
+
+/// A key that signs for timber signs no result of the merge queue's: a
+/// verdict it signs is a claim of timber's and never told as a result.
+#[test]
+fn a_verdict_that_timber_signs_is_no_result() {
+    let dir = TempDir::new().unwrap();
+    let key = new_key();
+    let host = host(&written(dir.path(), "host", &key));
+    let verdict = Claim {
+        kind: ClaimKind::Verdict,
+        body: json!({ "check": "cli:dist", "outcome": "pass" }),
+        ..claim()
+    };
+    let envelope = host.sign(&verdict, &SignerId::new("host")).unwrap();
+    let listing = host.listing_of(&envelope, SignedAs::Claim).unwrap();
+    let own = [NamedSigner {
+        id: SignerId::new("host"),
+        verified_by: listing,
+        kinds: vec![ClaimKind::Verdict],
+        checks: vec![Check::new("cli:dist")],
+        root: None,
+        installations: None,
+    }];
+    let made = host.verify(&envelope, &own, SignedAs::Claim).unwrap();
+    assert_eq!(made.signer, SignerId::new("host"));
+    match host.verify(&envelope, &own, SignedAs::Result) {
+        Err(SeamError::Refused(r)) => assert_eq!(
+            r.said.as_deref(),
+            Some("the signature was made in the signing name timber-claim, not sluice-run")
+        ),
+        other => panic!("answered {other:?}, not refused"),
+    }
+    assert_eq!(host.listing_of(&envelope, SignedAs::Result), None);
 }

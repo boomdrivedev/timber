@@ -47,6 +47,10 @@ use super::End;
 /// The layout version this store reads and writes.
 const LAYOUT_VERSION: &str = "1.0.0";
 
+/// `index.json` as a layout is made with it, naming no manifest.
+const EMPTY_INDEX: &str =
+    r#"{"schemaVersion":2,"mediaType":"application/vnd.oci.image.index.v1+json","manifests":[]}"#;
+
 /// A store held in an OCI image layout at a path. Every answer names the
 /// store seam and the layout by its path.
 #[derive(Clone, Debug)]
@@ -77,6 +81,14 @@ impl Clock {
                 .map_or(0, |since| since.as_secs())
         }))
     }
+}
+
+/// What a create is about to write.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Step {
+    Blobs,
+    Index,
+    Marker,
 }
 
 #[derive(Deserialize)]
@@ -124,43 +136,114 @@ impl Layout {
         self
     }
 
-    /// A layout made at `path`, which is missing or an empty directory:
+    /// The layout at `path`, made there where it is not made yet:
     /// `blobs/sha256/`, `index.json` naming no manifest, and `oci-layout`
-    /// last, so a layout half made is never read as one. A directory that
-    /// already holds anything is refused, naming it.
+    /// last, so a layout half made is never read as one. Each file appears
+    /// whole and only where there is none, so of two processes that make
+    /// one layout at once neither writes over the other's, the second finds
+    /// it made, and a layout that a process left half made is finished. A
+    /// directory that holds anything else, and no layout, is refused,
+    /// naming it, and left as it is.
     pub fn create(path: impl AsRef<Path>) -> SeamResult<Layout> {
-        let layout = Layout::at(path.as_ref());
+        Layout::create_between(path.as_ref(), &mut |_| {})
+    }
+
+    /// [`Layout::create`], `between` called before each of its writes, where
+    /// another process may act.
+    fn create_between(path: &Path, between: &mut dyn FnMut(Step)) -> SeamResult<Layout> {
+        let layout = Layout::at(path);
         let root = &layout.root;
         fs::create_dir_all(root).map_err(|e| layout.unreadable(root, &e))?;
-        let first = fs::read_dir(root)
-            .and_then(|mut entries| entries.next().transpose())
-            .map_err(|e| layout.unreadable(root, &e))?;
-        if let Some(entry) = first {
+        let foreign = layout.foreign().map_err(|e| layout.unreadable(root, &e))?;
+        // Looked at after what the directory holds, since another process
+        // may have made the layout and written to it meanwhile.
+        if layout.is_made() {
+            return Layout::open(path);
+        }
+        if let Some(foreign) = foreign {
             return Err(SeamError::refused(
                 &layout.source,
                 Why::Said,
                 Some(format!(
                     "{} already holds {}, and a layout is made only in an empty directory",
                     root.display(),
-                    entry.file_name().to_string_lossy()
+                    foreign.display()
                 )),
             ));
         }
-        let blobs = root.join("blobs").join(timber_seams::ALGORITHM);
+        between(Step::Blobs);
+        let blobs = layout.blobs_path();
         fs::create_dir_all(&blobs).map_err(|e| layout.unreadable(&blobs, &e))?;
-        let index = layout.index_path();
-        fs::write(
-            &index,
-            r#"{"schemaVersion":2,"mediaType":"application/vnd.oci.image.index.v1+json","manifests":[]}"#,
-        )
-        .map_err(|e| layout.unreadable(&index, &e))?;
-        let marker = layout.marker_path();
-        fs::write(
-            &marker,
-            format!(r#"{{"imageLayoutVersion":"{LAYOUT_VERSION}"}}"#),
-        )
-        .map_err(|e| layout.unreadable(&marker, &e))?;
-        Ok(layout)
+        between(Step::Index);
+        layout.link(EMPTY_INDEX.as_bytes(), &layout.index_path())?;
+        between(Step::Marker);
+        let marker = format!(r#"{{"imageLayoutVersion":"{LAYOUT_VERSION}"}}"#);
+        layout.link(marker.as_bytes(), &layout.marker_path())?;
+        Layout::open(path)
+    }
+
+    /// Whether [`Layout::create`] would make a layout at `path`: nothing is
+    /// there, or an empty directory, or a layout half made. A directory that
+    /// cannot be read is none of them, and its open says why.
+    pub fn is_unmade(path: &Path) -> bool {
+        let layout = Layout::at(path);
+        match layout.foreign() {
+            Ok(foreign) => foreign.is_none() && !layout.is_made(),
+            Err(e) => e.kind() == io::ErrorKind::NotFound && !path.exists(),
+        }
+    }
+
+    /// Whether the layout is made, which its `oci-layout`, written last,
+    /// says.
+    fn is_made(&self) -> bool {
+        self.marker_path().exists()
+    }
+
+    /// The first thing in the directory, by its path under it, that a layout
+    /// half made does not hold: anything but `oci-layout`, an `index.json`
+    /// that names no manifest, an empty `blobs/sha256/` and the temporary
+    /// files of a writer.
+    fn foreign(&self) -> io::Result<Option<PathBuf>> {
+        for entry in fs::read_dir(&self.root)? {
+            let name = PathBuf::from(entry?.file_name());
+            let half_made = match name.to_str() {
+                Some("oci-layout") => true,
+                Some("index.json") => fs::read(self.index_path())? == EMPTY_INDEX.as_bytes(),
+                Some("blobs") => match self.foreign_blob()? {
+                    Some(foreign) => return Ok(Some(foreign)),
+                    None => true,
+                },
+                Some(name) => blobs::is_temporary(name),
+                None => false,
+            };
+            if !half_made {
+                return Ok(Some(name));
+            }
+        }
+        Ok(None)
+    }
+
+    /// The first thing under `blobs/`, by its path in the directory, but an
+    /// empty `sha256/`.
+    fn foreign_blob(&self) -> io::Result<Option<PathBuf>> {
+        let blobs = Path::new("blobs");
+        let held = blobs.join(timber_seams::ALGORITHM);
+        for (of, but) in [(blobs, Some(&held)), (held.as_path(), None)] {
+            let at = self.root.join(of);
+            if !at.exists() {
+                continue;
+            }
+            if !at.is_dir() {
+                return Ok(Some(of.to_path_buf()));
+            }
+            for entry in fs::read_dir(at)? {
+                let found = of.join(entry?.file_name());
+                if Some(&found) != but {
+                    return Ok(Some(found));
+                }
+            }
+        }
+        Ok(None)
     }
 
     /// The layout at `path`, once its `oci-layout` names the version this
@@ -208,6 +291,10 @@ impl Layout {
 
     fn marker_path(&self) -> PathBuf {
         self.root.join("oci-layout")
+    }
+
+    fn blobs_path(&self) -> PathBuf {
+        self.root.join("blobs").join(timber_seams::ALGORITHM)
     }
 
     fn index_path(&self) -> PathBuf {
@@ -527,6 +614,99 @@ pub(super) mod tests {
             other => panic!("a directory holding a file answered {other:?}"),
         }
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    /// What a first publish does with the layout it made: `bytes` put and
+    /// named `name`.
+    fn publishes(layout: &Layout, name: &str, bytes: &[u8]) {
+        let digest = layout.put_bytes(bytes).expect("bytes put").digest;
+        layout
+            .name(&Name::new(name), &digest, None)
+            .expect("a name made");
+    }
+
+    /// `name` is at `bytes` in the layout at `root`.
+    fn holds(root: &Path, name: &str, bytes: &[u8]) {
+        let layout = Layout::open(root).expect("the layout is made");
+        assert_eq!(
+            layout.resolve(&Name::new(name)),
+            Ok(Digest::of(bytes)),
+            "{name} is lost"
+        );
+    }
+
+    #[test]
+    fn two_creates_of_one_layout_lose_no_name_wherever_the_one_overtakes_the_other() {
+        for step in [Step::Blobs, Step::Index, Step::Marker] {
+            let dir = TempDir::new().unwrap();
+            let root = dir.path().join("layout");
+            // The second create, and its publish, whole within the first's.
+            let first = Layout::create_between(&root, &mut |at| {
+                if at == step {
+                    let second = Layout::create(&root)
+                        .unwrap_or_else(|not| panic!("the second before {step:?}: {not}"));
+                    publishes(&second, "second", b"second");
+                }
+            })
+            .unwrap_or_else(|not| panic!("the first, overtaken before {step:?}: {not}"));
+            publishes(&first, "first", b"first");
+            holds(&root, "second", b"second");
+            holds(&root, "first", b"first");
+        }
+    }
+
+    #[test]
+    fn a_layout_is_no_layout_until_it_is_whole_and_a_create_finishes_one_left_half_made() {
+        for step in [Step::Blobs, Step::Index, Step::Marker] {
+            let dir = TempDir::new().unwrap();
+            let root = dir.path().join("layout");
+            let stopped = std::panic::catch_unwind(|| {
+                Layout::create_between(&root, &mut |at| {
+                    assert!(!root.join("oci-layout").exists(), "a layout half made");
+                    if at == step {
+                        std::panic::resume_unwind(Box::new("stopped"));
+                    }
+                })
+            });
+            assert!(stopped.is_err());
+            assert!(Layout::open(&root).is_err(), "open before {step:?}");
+            let next =
+                Layout::create(&root).unwrap_or_else(|not| panic!("left before {step:?}: {not}"));
+            publishes(&next, "next", b"next");
+            holds(&root, "next", b"next");
+        }
+    }
+
+    #[test]
+    fn a_create_of_a_layout_made_already_opens_it_as_it_is() {
+        let (_dir, layout) = fresh();
+        publishes(&layout, "held", b"held");
+        let index = fs::read(layout.index_path()).unwrap();
+        Layout::create(layout.root()).expect("the layout found made");
+        assert_eq!(fs::read(layout.index_path()).unwrap(), index);
+    }
+
+    #[test]
+    fn an_index_or_blobs_of_another_hand_with_no_oci_layout_are_refused_and_left() {
+        for (at, bytes) in [
+            ("index.json", &b"{\"mine\":1}"[..]),
+            ("blobs/notes.txt", b"mine"),
+            ("blobs/sha256/notes.txt", b"mine"),
+        ] {
+            let dir = TempDir::new().unwrap();
+            let path = dir.path().join(at);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, bytes).unwrap();
+            match Layout::create(dir.path()) {
+                Err(SeamError::Refused(r)) => {
+                    let said = r.said.unwrap();
+                    assert!(said.contains(at), "{said}");
+                }
+                other => panic!("{at} answered {other:?}"),
+            }
+            assert_eq!(fs::read(&path).unwrap(), bytes);
+            assert!(!dir.path().join("oci-layout").exists());
+        }
     }
 
     #[test]

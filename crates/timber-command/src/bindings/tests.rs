@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use tempfile::TempDir;
-use timber_seams::{ChannelId, ChannelName, SignerId};
+use timber_seams::{ChannelId, ChannelName, SignedAs, SignerId};
 
 use super::*;
 use crate::profiles::drive_store::drive::job::{self, stand_ins};
@@ -826,12 +826,13 @@ fn a_key_service_host_asking_status_binds_both_verify_only_reaching_no_service()
         root: None,
         installations: None,
     };
-    let host_key = binding.seams.signers[0].verify(&envelope, std::slice::from_ref(&fleet));
+    let host_key =
+        binding.seams.signers[0].verify(&envelope, std::slice::from_ref(&fleet), SignedAs::Claim);
     assert!(
         matches!(host_key, Err(SeamError::Refused(_))),
         "{host_key:?}"
     );
-    match binding.seams.signers[1].verify(&envelope, &[fleet]) {
+    match binding.seams.signers[1].verify(&envelope, &[fleet], SignedAs::Claim) {
         Err(SeamError::Unreadable(u)) => {
             assert_eq!(
                 u.source,
@@ -1132,8 +1133,8 @@ fn an_apply_and_an_init_are_given_githubs_words() {
     }
 }
 
-// Requirement: Init actions is bound to the landing, the policy and the
-// targets alone
+// Requirement: Init actions is bound to the landing, the policy, the
+// targets and the tools alone
 
 /// Init binds every target profile, each answering the credentials an
 /// installation names from its table alone, over no store, with no drive
@@ -1461,8 +1462,16 @@ fn a_file_with_no_drive_store_keeps_the_chain_in_the_drives_store_and_reaches_no
         .unwrap()
         .remote("origin", "https://unreachable.invalid/acme/app.git")
         .unwrap();
-    reads_the_drives_store(&host, &repo, &promote(&host, &repo));
-    reads_the_drives_store(&host, &repo, &host.bind(&repo, For::Status).unwrap());
+    // Each holds the store for its act alone, so a second command reads the
+    // chain while the first still stands.
+    let first = promote(&host, &repo);
+    reads_the_drives_store(&host, &repo, &first);
+    for command in [For::Publish, For::Follow, For::Promote, For::Qualify] {
+        let standing = host.bind(&repo, command).unwrap();
+        reads_the_drives_store(&host, &repo, &standing);
+        let second = host.bind(&repo, For::Status).unwrap();
+        reads_the_drives_store(&host, &repo, &second);
+    }
 }
 
 // Requirement: A host with no bindings file is bound to the given

@@ -29,7 +29,9 @@ use timber_seams::{
 };
 use yaml_rust2::{Yaml, YamlLoader};
 
-use super::release::{key, listed, signs_as_timber_yml, workflow_path, Broken};
+use timber_verify::written::key;
+
+use super::release::{listed, signs_as_timber_yml, workflow_path, Broken};
 use super::scripts::{commands, runs_by, Start};
 use crate::profiles::policy::file::in_working_tree;
 use crate::profiles::workflow::github::{ACTION_REPOSITORY, GITHUB_ACTIONS, WORKFLOW};

@@ -190,6 +190,18 @@ the repository's own refs. An empty file is no file.
   is the host's Docker configuration and the credential helper it names
   for the registry, ECR's `ecr-login` among them, reached when the
   registry asks for one and kept nowhere (64).
+  timber sends it to the registry's own host alone, over `https`, and to
+  the realm that this host names for its token, such as
+  `https://auth.docker.io/token`. An upload that the registry opens at
+  another host is sent the bytes and no login. timber refuses a realm or
+  an upload address that is not `https`, or that is this computer's own,
+  and names it: set the registry, or the proxy in front of it, to name
+  its public `https` address. The address of an upload, and of a listing's
+  next page, is taken only from an answer of the registry's own host: a
+  registry that redirects such a request to another host, which then names
+  the address, is refused. A registry on this computer, such as
+  `localhost:5000`, is reached over `http`, and names an `http` address
+  on this computer alone.
 - `[store]`, and the given layout in its place, bind a drive of no
   account: the drive `local`, and, outside a GitHub Actions job, a
   drive that no account's `host.toml` names. In a GitHub Actions job,
@@ -736,6 +748,15 @@ require = [{ kind = "fetch", signers = ["box"] }]
 [channels.stable]
 require = [{ kind = "verdict", check = "core:test", signers = ["box"] }]
 ```
+
+A computer that signs results, as `box` does, counts by its table
+alone. Where a version carries a passing result that does not count, the
+refusal of its move names the name that it was recorded under, says what
+the policy lacks, and gives the line to write and its table: the
+computer's `ssh` line, its `kinds` or `checks`, or the requirement with
+the signer in it. Compare a key's fingerprint on that computer first, then
+write the line and merge it. It counts for the merges after that one (see
+[signers](/guides/integrations/signers/#what-a-signer-may-claim)).
 
 A signer's one key besides `kinds` and `checks` is what its signer
 profile verifies it by: for a host key, its public key as ssh-keygen
@@ -1450,7 +1471,7 @@ the policy, each read where it binds (107):
 |---|---|
 | `[acceptance]`, the claims each version requires | the version's judging revision, whose gate judged its merge, or the version's own where the merge names none |
 | the channel's own claims, the checks it requires, its promoters and its approvers | the branch's merged head when it moves |
-| each signer's entry in `[signers]` | the merged head for a new move; for an apply, the revision its move names, for each claim or check result that move counted |
+| each signer's entry in `[signers]` | the merged head for a new move, and for a result that a version carries the judging revision too; for an apply, the revision its move names, for each claim or check result that move counted |
 
 So a check added to `[acceptance]` binds the versions after it, and a
 claim added to a channel binds its next move, whatever version it moves

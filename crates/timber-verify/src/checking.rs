@@ -31,7 +31,8 @@ pub trait Versions {
     }
     /// `revision`, which a move names as its policy's, as landed on the
     /// branch, so the policy may be read there; refused naming both where
-    /// the branch has not landed it, and none where there is no landing to
+    /// the branch has not landed it, and where it is older than the version's
+    /// own landing ([`Why::MovePolicy`](timber_seams::Why::MovePolicy)), and none where there is no landing to
     /// ask, as a follower has none, and a claim that move counted is then
     /// told by its signer's entry at the head
     /// (each-check-of-a-move-works-out-the-acceptance,

@@ -8,6 +8,7 @@
 //! publish or a store an earlier timber wrote and signs nothing twice,
 //! and the answer and records other programs read.
 
+use crate::computer::{self, Computer};
 use crate::world;
 
 use crate::world::{eco, output, published_before_notes, version_of, World, HOST};
@@ -22,16 +23,17 @@ use timber_fakes::{
 };
 use timber_seams::DriveStore as _;
 use timber_seams::{
+    version_name, AgentRules, Approvers, ChannelId, ChannelName, Check, DeclaredInstallation,
+    InstallationName, PolicyChannel, PolicyClaim, PolicyInstallation, PromotionPolicy, Team,
+};
+use timber_seams::{
     Act, AppliedBy, Artifact, AskedOf, Audience, BuildId, Claim, ClaimKind, ComponentName,
     Contents, Digest, Envelope, Fetched, Held, IndexMeta, Layout, Link, Manifest, Miss, Name,
     NamedSigner, Output, PackAt, Packed, Pin, Pinned, Projection, Range, Record, Rendered, Request,
     Required, RequiredClaim, Requirement, Response, Revision, Seam, SeamError, SeamResult,
-    SignerId, Source, Store, Upstream, Version, Why,
+    SignedAs, SignerId, Source, Store, Upstream, Version, Why,
 };
-use timber_seams::{
-    AgentRules, Approvers, ChannelId, ChannelName, Check, DeclaredInstallation, InstallationName,
-    PolicyChannel, PolicyClaim, PolicyInstallation, PromotionPolicy, Team,
-};
+use timber_verify::profiles::signer::host_key::RESULT_NAMESPACE;
 
 fn refused(answer: SeamResult<Published>) -> timber_seams::Refusal {
     match answer {
@@ -469,6 +471,69 @@ fn a_restore_that_answers_absent_is_the_publishs_answer_and_claims_nothing() {
     none_offered_since(&world, since);
 }
 
+// Requirement: A publish refused for an entry names the pass that did not
+// count
+
+/// The refusal of a publish of `lib` whose `lib-pack` was made by `studio`:
+/// its pass names a file, of the digest `named`, and the policy lists
+/// `listed`.
+fn refused_for_studios_entry(
+    world: &World,
+    studio: &Computer,
+    named: Digest,
+    listed: &[NamedSigner],
+) -> timber_seams::Refusal {
+    world.tasks_passed(&["lib-docs"]);
+    world.pushed(&["lib-docs"]);
+    let build = world::build_of("lib-pack", &world.head);
+    let mut pass = studio.pass(
+        RESULT_NAMESPACE,
+        &world.head,
+        "lib-pack:make",
+        build.as_str(),
+    );
+    pass.files = vec![named];
+    world.fakes.landing.verdict(&world.head, pass);
+    world.fakes.policy.signers(listed);
+    let seams = computer::seams(&world.fakes);
+    let answer = publish(&seams, &world.history(), &world.ask_for("lib")).unwrap();
+    let refusal = refused(answer.components.into_iter().next().unwrap().1);
+    let output = output("lib-pack");
+    assert_eq!(refusal.why, Why::NotInStore { output, build });
+    refusal
+}
+
+/// The store holds the entry only under the digest that the pass names.
+#[test]
+fn uncounted_files_of_a_key_not_listed_name_it_with_its_lines() {
+    let (world, studio) = (World::new(), Computer::new());
+    let store = &world.fakes.store;
+    let named = store.put_bytes(b"studio's own").unwrap().digest;
+    let build = world::build_of("lib-pack", &world.head);
+    let name = timber_core::cache_name_at(&build, &named);
+    store.name(&name, &named, None).unwrap();
+    let refusal = refused_for_studios_entry(&world, &studio, named, &[]);
+    let expected = format!(
+        "a result recorded under the name studio does not count: the policy at {} lists no key \
+         that made it. It was made with {}: compare it on that computer first. \
+         To name it, write under [signers.studio]: ssh = \"{}\", kinds = [\"verdict\"], \
+         checks = [\"lib-pack:make\"]. It counts for the landings after the one that writes it",
+        world.head,
+        studio.fingerprint(),
+        studio.ssh()
+    );
+    assert_eq!(refusal.said, Some(expected));
+}
+
+#[test]
+fn uncounted_files_are_none_where_every_pass_counts() {
+    let (world, studio) = (World::new(), Computer::new());
+    let listed = studio.listed(&[ClaimKind::Verdict], &["lib-pack:make"]);
+    let named = Digest::of(b"never pushed");
+    let refusal = refused_for_studios_entry(&world, &studio, named, &[listed]);
+    assert_eq!(refusal.said, None);
+}
+
 // Requirement: A component that declares no outputs asks the build nothing
 
 /// The world whose `lib` declares no outputs.
@@ -620,6 +685,54 @@ fn a_components_refused_publish_is_recorded_naming_its_version_and_no_publish_is
         world.fakes.drive_store.published(None),
         Err(SeamError::Absent(_))
     ));
+}
+
+// Requirement: A publish whose record is not kept says that its version is out
+
+/// The version is named before its record is written, so where the drive
+/// store cannot be had for the record, the answer says that the version is
+/// out, that its record is not, and the command that records it; and that
+/// command does.
+#[test]
+fn a_record_that_cannot_be_kept_says_the_version_is_out_and_the_command_that_records_it() {
+    let world = World::new();
+    let held = "another process holds the store";
+    world.fakes.drive_store.fault_recording(
+        Recording::Publish,
+        Fault::Unreadable(held.into()),
+        Times::UntilHealed,
+    );
+    for (drive, named) in [(None, ""), (Some("d1"), " --drive d1")] {
+        let ask = Ask {
+            drive: drive.map(String::from),
+            ..world.ask_for("lib")
+        };
+        let Err(SeamError::Unreadable(u)) = world.publish_one(&ask) else {
+            panic!("a publish with no record answered as recorded")
+        };
+        assert_eq!(u.source.seam, Seam::DriveStore);
+        assert_eq!(u.said.as_deref(), Some(held));
+        let command = format!(
+            "`timber publish {} --branch main --component lib{named}`",
+            world.head
+        );
+        for words in ["lib 0.2.0 is published", "its record is not kept", &command] {
+            assert!(u.what.contains(words), "{words} is not in {}", u.what);
+        }
+    }
+    let name = version_name(&ComponentName::new("lib"), "lib-v0.2.0");
+    let index = world
+        .fakes
+        .store
+        .resolve(&name)
+        .expect("the version is out");
+    assert_eq!(world.fakes.drive_store.publishes_recorded(), []);
+
+    world.fakes.drive_store.heal_recording(Recording::Publish);
+    world.publish_one(&world.ask_for("lib")).unwrap();
+    let recorded = world.fakes.drive_store.publishes_recorded();
+    assert_eq!(recorded.len(), 1, "{recorded:?}");
+    assert_eq!(recorded[0].index, index);
 }
 
 // Requirement: A pack answers its artifact's metadata
@@ -1188,8 +1301,9 @@ impl timber_seams::Signer for LockedForLinks {
         &self,
         attestation: &Envelope,
         signers: &[NamedSigner],
+        signed_as: SignedAs,
     ) -> SeamResult<timber_seams::Made> {
-        self.0.verify(attestation, signers)
+        self.0.verify(attestation, signers, signed_as)
     }
     fn reads(&self, listing: &NamedSigner) -> bool {
         self.0.reads(listing)

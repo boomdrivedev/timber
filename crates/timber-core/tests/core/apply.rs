@@ -359,15 +359,19 @@ fn signed(world: &World) -> Vec<Value> {
 }
 
 /// What the fake target was asked of what it runs, or to apply, in order:
-/// every operation but the credentials its settings name, by which the
-/// reading of the policy judges those settings, whether what runs an
-/// installation gives them, and which settings name outputs.
+/// every operation but the settings it is to be handed and the credentials
+/// they name, by which the reading of the policy judges those settings,
+/// whether what runs an installation gives them, and which settings name
+/// outputs.
 fn asked(target: &FakeTarget) -> Vec<Call<TargetOp>> {
     let mut calls = target.calls();
     calls.retain(|c| {
         !matches!(
             c.op,
-            TargetOp::Credentials | TargetOp::RunGivesCredentials | TargetOp::Outputs
+            TargetOp::SettingsHanded
+                | TargetOp::Credentials
+                | TargetOp::RunGivesCredentials
+                | TargetOp::Outputs
         )
     });
     calls
@@ -1550,8 +1554,9 @@ fn an_apply_holds_a_soak_its_move_counted() {
 }
 
 /// The head's promotion names as its policy's a revision that `main` has
-/// not landed: the apply is refused naming both, and the target is asked
-/// nothing.
+/// not landed and the clone does not hold: the apply is refused naming both,
+/// as the clone's being behind with the landing's no beside it, and the target
+/// is asked nothing.
 #[test]
 fn a_move_naming_a_revision_not_landed_refuses_the_apply() {
     let at = applying();
@@ -1570,11 +1575,21 @@ fn a_move_naming_a_revision_not_landed_refuses_the_apply() {
         ("0.2.0", &at.second),
         ("0.1.0", &at.first),
     );
+    let Err(SeamError::Refused(refusal)) = applied(&at.world) else {
+        panic!("the apply was not refused")
+    };
+    let not_landed = Why::NotLanded {
+        branch: at.world.main.clone(),
+        revision: elsewhere.clone(),
+    };
+    let said = refusal.said.unwrap();
+    assert!(said.contains(&not_landed.to_string()), "{said}");
     assert_eq!(
-        refused(applied(&at.world)),
-        Why::NotLanded {
+        refusal.why,
+        Why::CloneBehind {
+            named: elsewhere,
             branch: at.world.main.clone(),
-            revision: elsewhere,
+            remote: Some("origin".into()),
         }
     );
     assert_eq!(ops(&at.target), [], "the target was asked");
@@ -2963,10 +2978,14 @@ fn release_token_is_the_jobs_where_the_table_names_none() {
     assert!(answer.applied);
     assert!(!format!("{answer:?}").contains(TOKEN), "{answer:?}");
     let written = json!({ "files": ["lib-pack"] });
-    assert_eq!(
-        it.target.asked_settings(),
-        [(written, Some(github_actions()))]
-    );
+    let calls = it.target.calls();
+    let settings: Vec<&Value> = calls
+        .iter()
+        .filter(|c| c.op == TargetOp::SettingsHanded)
+        .map(|c| &c.given)
+        .collect();
+    let given = json!({ "written": written, "runs": github_actions() });
+    assert_eq!(settings, [&given]);
     let handed: Vec<String> = it.target.handed().keys().map(ToString::to_string).collect();
     assert_eq!(handed, [TOKEN]);
     let reads = it.world.fakes.credentials.reads();
@@ -3504,6 +3523,22 @@ fn tells_nothing_where_the_version_is_not_judged() {
     policy.require(Audience::Channel(stable()), another);
     refused(applied(&it.world));
     assert_eq!(it.world.fakes.tools.calls(), []);
+}
+
+/// A required check that is missing refuses the move, and no tool hears of
+/// it; with that check no longer required, the same move is told.
+#[test]
+fn tells_nothing_where_a_required_check_is_missing() {
+    let it = moved_on_a_check();
+    telling(&it, vec![tool("tracker")]);
+    stable_requires(&it.world, &[TOOLS, "cli:test-e2e"]);
+    let why = refused(applied(&it.world));
+    assert!(matches!(why, Why::ChecksWanting { .. }), "{why:?}");
+    assert_eq!(it.world.fakes.tools.calls(), []);
+
+    stable_requires(&it.world, &[TOOLS]);
+    applied(&it.world).unwrap();
+    assert_eq!(told(&it.world), ["started", "succeeded"]);
 }
 
 // Requirement: A deploy succeeded once its report is recorded

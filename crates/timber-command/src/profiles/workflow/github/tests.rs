@@ -4,7 +4,7 @@
 //! (every-merge-and-each-deploy-runs-one-timber-workflow).
 
 use serde_json::{json, Value};
-use timber_fakes::{FakeTarget, Fakes, Fault, PolicyOp, Times};
+use timber_fakes::{FakeTarget, Fakes, Fault, PolicyOp, TargetOp, Times};
 use timber_seams::{
     AgentRules, ChannelId, ChannelName, ChannelPattern, ComponentName, DeclaredInstallation,
     InstallationId, InstallationName, IntegrationName, Revision, Seam, SeamError, TargetProfile,
@@ -664,7 +664,8 @@ fn release_token_leaves_the_repositorys_own_definition() {
     fakes.adapters.makes(&name, &target);
     let workflow = asked(&fakes).unwrap();
     assert_eq!(variables(&workflow.text), ADDRESS);
-    let handed = target.calls();
+    let mut handed = target.calls();
+    handed.retain(|c| c.op == TargetOp::Credentials);
     assert_eq!(handed.len(), 1, "{handed:?}");
     assert_eq!(handed[0].given["installation"]["settings"], json!({}));
 }

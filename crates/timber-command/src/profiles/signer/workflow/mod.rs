@@ -34,8 +34,8 @@ use sigstore_sign::{SigningContext, SigningServices};
 use sigstore_trust_root::{SigningConfig, SigstoreInstance, TrustedRoot};
 use sigstore_types::SignatureContent;
 use timber_seams::{
-    Claim, Envelope, Made, NamedSigner, SeamError, SeamResult, Signature, Signer, SignerId, Source,
-    IN_TOTO,
+    Claim, Envelope, Made, NamedSigner, SeamError, SeamResult, Signature, SignedAs, Signer,
+    SignerId, Source, IN_TOTO,
 };
 use timber_verify::profiles::signer::workflow::{self as half, words, Root};
 
@@ -412,22 +412,9 @@ impl Workflow {
     }
 }
 
-impl Signer for Workflow {
-    /// `claim` signed as the bound name in the job's run: the job's ID
-    /// token asked now, a key made for this signature alone, a
-    /// certificate for the token's identity from the bound instance's
-    /// certificate authority, the envelope's pre-authentication encoding
-    /// signed and the signature logged in the instance's log, the
-    /// certificate and the log's entry carried in the signature's material
-    /// (79, 11, C.9). Absent for any other identity and for every identity
-    /// where none is bound, and absent naming the identity where the job
-    /// gives no ID token, each reaching nothing; unreadable naming the
-    /// service, with its words, where the token endpoint, the certificate
-    /// authority or the log cannot be reached or fails (58, 59). A
-    /// signature that [`tried_again`] takes is made again, with the one ID
-    /// token, under the profile's [`Retry`], and the last try's failure is
-    /// the answer.
-    fn sign(&self, claim: &Claim, identity: &SignerId) -> SeamResult<Envelope> {
+impl Workflow {
+    /// Absent where `identity` is not the one that this host signs as.
+    fn at_hand(&self, identity: &SignerId) -> SeamResult<()> {
         let source = Workflow::source();
         let Some(bound) = &self.signing else {
             return Err(SeamError::absent(
@@ -441,7 +428,16 @@ impl Signer for Workflow {
         if identity != bound {
             return Err(SeamError::absent(&source, format!("identity {identity}")));
         }
-        claim.signable(&source)?;
+        Ok(())
+    }
+
+    /// `payload`, an in-toto statement of any party's, signed as `identity` by
+    /// the job this runs in. Timber signs its own claims alone, by
+    /// [`Signer::sign`]; a test that stands in for a merge queue signs its
+    /// statement by this.
+    pub fn sign_statement(&self, payload: Vec<u8>, identity: &SignerId) -> SeamResult<Envelope> {
+        self.at_hand(identity)?;
+        let source = Workflow::source();
         let services = self.instance.services().map_err(|words| {
             SeamError::unreadable(
                 &source,
@@ -465,7 +461,6 @@ impl Signer for Workflow {
             .build()
             .map_err(|e| unreadable("a client to reach the instance".into(), e.to_string()))?;
         let context = SigningContext::new(services.clone()).with_http_client(http);
-        let payload = claim.payload();
         let signed = || async {
             context
                 .signer(token.clone())
@@ -514,13 +509,46 @@ impl Signer for Workflow {
             },
         ))
     }
+}
+
+impl Signer for Workflow {
+    /// `claim` signed as the bound name in the job's run: the job's ID
+    /// token asked now, a key made for this signature alone, a
+    /// certificate for the token's identity from the bound instance's
+    /// certificate authority, the envelope's pre-authentication encoding
+    /// signed and the signature logged in the instance's log, the
+    /// certificate and the log's entry carried in the signature's material
+    /// (79, 11, C.9). Absent for any other identity and for every identity
+    /// where none is bound, and absent naming the identity where the job
+    /// gives no ID token, each reaching nothing; unreadable naming the
+    /// service, with its words, where the token endpoint, the certificate
+    /// authority or the log cannot be reached or fails (58, 59). A
+    /// signature that [`tried_again`] takes is made again, with the one ID
+    /// token, under the profile's [`Retry`], and the last try's failure is
+    /// the answer.
+    fn sign(&self, claim: &Claim, identity: &SignerId) -> SeamResult<Envelope> {
+        self.at_hand(identity)?;
+        claim.signable(&Workflow::source())?;
+        self.sign_statement(claim.payload(), identity)
+    }
 
     /// The first of `signers`, in order, listed by a workflow identity
     /// whose signature the envelope holds, told by timber-verify's half
     /// under the bound instance's trusted root, reaching nothing
     /// (a-bundle-is-verified-under-a-given-root-with-no-service).
-    fn verify(&self, attestation: &Envelope, signers: &[NamedSigner]) -> SeamResult<Made> {
-        half::Workflow::under(self.instance.root.clone()).verify(attestation, signers)
+    fn verify(
+        &self,
+        attestation: &Envelope,
+        signers: &[NamedSigner],
+        signed_as: SignedAs,
+    ) -> SeamResult<Made> {
+        half::Workflow::under(self.instance.root.clone()).verify(attestation, signers, signed_as)
+    }
+
+    /// The workflow whose good signature the envelope holds, by
+    /// timber-verify's half, reaching no service.
+    fn listing_of(&self, attestation: &Envelope, signed_as: SignedAs) -> Option<String> {
+        half::Workflow::under(self.instance.root.clone()).listing_of(attestation, signed_as)
     }
 
     /// Whether `listing` is a workflow identity's, as timber-verify's half

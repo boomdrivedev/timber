@@ -6,7 +6,9 @@
 //! a-store-of-a-drive-is-named-by-its-store-and-its-drive,
 //! a-store-syncs-with-its-object-while-host-toml-names-its-drive).
 
+use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::sync::{Arc, LazyLock};
 
 use livestore_schema::query_builder::{OnConflict, QueryBuilderError, SqlQuery};
@@ -15,12 +17,16 @@ use livestore_schema::{
 };
 use serde_json::{json, Value};
 use timber_seams::{Seam, SeamError, SeamResult, Source, Why};
+use tokio::sync::OnceCell;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use weir_attach::{CallLabels, HostKey, KeyError, KeyName, KeyStore};
-use weir_resident::check::Spoken;
+use weir_bounded::Halt;
+use weir_resident::check::{Fields, Spoken};
+use weir_resident::children::Children;
 use weir_resident::store::{Build, DriveId, Folders, OpenError, OpenStore, Opening, STORES};
 use weir_resident::sync::{Attached, AttachedTokens};
+use weir_resident::tasks::Tasks;
 
 use super::events::{self, v1, v2, v3};
 use super::job::JobSync;
@@ -98,28 +104,128 @@ pub fn store_id(drive: &DriveId) -> String {
 
 /// timber's store as the cloud speaks it, given beside its schema at each
 /// opening, so weir checks each event of a commit as the cloud would check
-/// its push: the versions [`SPOKEN`] lists, the generated check, and
+/// its push: the events [`SPOKEN`] names, the generated check, and
 /// [`MAKERS`] (weir-residents-commit-checks-each-event-as-the-cloud-speaks-its-store).
 pub fn spoken() -> Spoken {
     Spoken {
-        versions: SPOKEN,
+        names: SPOKEN,
         check: events::check,
         makers: MAKERS,
     }
 }
 
+/// The fields that hold a name out of a repository, or words with one, in
+/// each event that timber writes: a long name with a digit there is no
+/// secret, and only a path under a home, a temporary folder or a volume is
+/// one. Each envelope is among them, since its base64 is a long run too.
+const REPOSITORY_NAMES: &[(&str, &str)] = &[
+    ("v1.Published", "/component"),
+    ("v1.Published", "/version"),
+    ("v1.Published", "/tag"),
+    ("v1.Published", "/branch"),
+    ("v1.Published", "/store"),
+    ("v1.Published", "/notes/last"),
+    ("v1.Published", "/link/envelope"),
+    ("v1.Promoted", "/component"),
+    ("v1.Promoted", "/channel"),
+    ("v1.Promoted", "/envelope"),
+    ("v1.Reported", "/component"),
+    ("v1.Reported", "/installation"),
+    ("v1.Reported", "/channel"),
+    ("v1.Reported", "/envelope"),
+    ("v3.Declared", "/branch"),
+    ("v3.Declared", "/installations/*/component"),
+    ("v3.Declared", "/installations/*/installation"),
+    ("v3.Declared", "/installations/*/channel"),
+    ("v3.Declared", "/installations/*/applied_by/name"),
+    ("v3.Declared", "/installations/*/address"),
+    ("v3.Declared", "/channels/*/component"),
+    ("v3.Declared", "/channels/*/channel"),
+    ("v3.Declared", "/channels/*/bound_to"),
+    ("v3.Declared", "/channels/*/after/*"),
+    ("v3.Declared", "/channels/*/approvers/*"),
+    ("v3.Declared", "/channels/*/require/*/check"),
+    ("v3.Declared", "/channels/*/require/*/installation"),
+    ("v3.Declared", "/channels/*/require/*/signers/*"),
+    ("v3.PolicySigned", "/branch"),
+    ("v3.PolicySigned", "/envelope"),
+    ("v3.Refused", "/branch"),
+    ("v3.Refused", "/component"),
+    ("v3.Refused", "/version"),
+    ("v3.Refused", "/channel"),
+    ("v3.Refused", "/installation"),
+    ("v3.Refused", "/source/profile"),
+    ("v3.Refused", "/words"),
+];
+
+/// The field that may hold a path of the computer in a store with no sync:
+/// a publish's store, which names a layout by its folder and is never
+/// cleaned, since every reader of the version opens the store it names. A
+/// refusal's source and words are recorded with no path.
+const PATHS: &[(&str, &str)] = &[("v1.Published", "/store")];
+
+/// What timber says of its events' fields at an opening that `syncs` or
+/// has no sync: [`REPOSITORY_NAMES`], and [`PATHS`] only with no sync, since
+/// weir refuses an opening that names a path's field and can sync.
+fn fields(syncs: bool) -> Fields {
+    Fields {
+        paths: if syncs { &[] } else { PATHS },
+        repository_names: REPOSITORY_NAMES,
+        ..Fields::default()
+    }
+}
+
 /// The host's credential store, reached at each ask for a sync token and
 /// at no other time, so no opening, and no store with no backend, reads
-/// it.
-struct HostCredentials;
+/// it. Each read is a child of this process, which weir ends at its limit.
+struct HostCredentials {
+    /// timber's state folder, which holds the children's records.
+    state: PathBuf,
+    /// The process's children, owned at the first read on the runtime that
+    /// asks, and one time: a second owner in the process would take the
+    /// first's running children for its own.
+    children: OnceCell<Children>,
+}
 
-impl KeyStore for HostCredentials {
-    fn keep(&self, name: &KeyName, key: &HostKey) -> Result<(), KeyError> {
-        weir_attach::credential_store()?.keep(name, key)
+impl HostCredentials {
+    fn new(state: &Path) -> HostCredentials {
+        HostCredentials {
+            state: state.to_path_buf(),
+            children: OnceCell::new(),
+        }
     }
 
-    fn read(&self, name: &KeyName) -> Result<Option<HostKey>, KeyError> {
-        weir_attach::credential_store()?.read(name)
+    async fn children(&self) -> Result<Children, KeyError> {
+        self.children
+            .get_or_try_init(|| async { Children::own(&self.state, &Tasks::new(), 1).await })
+            .await
+            .cloned()
+            .map_err(|error| KeyError::Store {
+                run: "the read of the host's key".into(),
+                why: format!("could start no child: {error}"),
+            })
+    }
+}
+
+impl KeyStore for HostCredentials {
+    /// An error: flume keeps the host's key, and timber keeps none.
+    fn keep(&self, _: &KeyName, _: &HostKey) -> Result<(), KeyError> {
+        Err(KeyError::Store {
+            run: "the keep of a host's key".into(),
+            why: "is flume's to do, and timber keeps none".into(),
+        })
+    }
+
+    fn read<'a>(
+        &'a self,
+        name: &'a KeyName,
+        halt: &'a Halt,
+    ) -> Pin<Box<dyn Future<Output = Result<Option<HostKey>, KeyError>> + Send + 'a>> {
+        Box::pin(async move {
+            let children = self.children().await?;
+            let store = weir_attach::credential_store(Arc::new(children), halt).await?;
+            store.read(name, halt).await
+        })
     }
 }
 
@@ -135,11 +241,12 @@ pub struct Accounts {
 
 impl Accounts {
     /// The accounts of the folder `folder`, with the host's credential
-    /// store.
-    pub fn at(folder: &Path) -> Accounts {
+    /// store, read by a child whose record lies in timber's state folder
+    /// `state`.
+    pub fn at(folder: &Path, state: &Path) -> Accounts {
         Accounts {
             folder: folder.to_path_buf(),
-            keys: Arc::new(HostCredentials),
+            keys: Arc::new(HostCredentials::new(state)),
         }
     }
 
@@ -538,8 +645,8 @@ pub fn build() -> Build {
 }
 
 /// Opens the drive's store, `stores/timber_<drive>/` of `state`, through
-/// weir-resident on the current runtime, with [`spoken`], [`schema`] and
-/// [`build`],
+/// weir-resident on the current runtime, with [`spoken`], [`schema`],
+/// [`build`] and what timber says of its events' fields,
 /// synced as `sync` says: attached through the `host.toml` that names the
 /// drive, or with the job's sync, its origin, its principal and its
 /// source of tokens, for a drive other than `local`, whose source is
@@ -573,6 +680,7 @@ pub async fn open(
         }
         None => {}
     }
+    opening.fields = fields(opening.attached.is_some() || opening.given.is_some());
     weir_resident::store::open(opening, tasks, stop).await
 }
 
@@ -628,9 +736,9 @@ mod tests {
 
     fn rows(store: &OpenStore, table: &str) -> Vec<Value> {
         store
-            .leader()
+            .tables()
             .expect("the store is open")
-            .query(&format!("select * from \"{table}\""))
+            .rows(&format!("select * from \"{table}\""), &[])
             .unwrap()
             .into_iter()
             .map(Value::Object)
@@ -683,7 +791,7 @@ mod tests {
     #[test]
     fn the_drive_local_has_no_backend_whatever_an_account_names() {
         kit::run(Setup::default(), |kit| async move {
-            let accounts = Accounts::at(&kit.state().join("accounts"));
+            let accounts = Accounts::at(&kit.state().join("accounts"), kit.state());
             attach(accounts.folder(), "acc-a", &[LOCAL, "d1"]);
             assert_eq!(accounts.naming(&local()), None);
             let store = opened(&kit, &local(), accounts.attached(&local())).await;
@@ -695,7 +803,7 @@ mod tests {
     #[test]
     fn a_drive_syncs_through_the_first_account_that_names_it() {
         kit::run(Setup::default(), |kit| async move {
-            let accounts = Accounts::at(&kit.state().join("accounts"));
+            let accounts = Accounts::at(&kit.state().join("accounts"), kit.state());
             let (d1, d2) = (DriveId::new("d1").unwrap(), DriveId::new("d2").unwrap());
             assert_eq!(accounts.naming(&d1), None, "no account is attached yet");
             attach(accounts.folder(), "acc-c", &["d1", "d2"]);
@@ -737,7 +845,7 @@ mod tests {
     #[test]
     fn a_drive_whose_host_toml_lists_no_store_timber_has_no_backend() {
         kit::run(Setup::default(), |kit| async move {
-            let accounts = Accounts::at(&kit.state().join("accounts"));
+            let accounts = Accounts::at(&kit.state().join("accounts"), kit.state());
             let d1 = DriveId::new("d1").unwrap();
             attach_listing(accounts.folder(), "acc-a", &["d1"], &["boom"]);
             assert_eq!(accounts.naming(&d1), None);
@@ -747,7 +855,7 @@ mod tests {
             let attached = Attached {
                 tokens: Arc::new(AttachedTokens::new(
                     &host_toml,
-                    Arc::new(HostCredentials),
+                    Arc::new(HostCredentials::new(kit.state())),
                     labels,
                 )),
                 host_toml,
@@ -932,7 +1040,7 @@ mod tests {
     #[test]
     fn a_store_written_before_the_policies_table_opens_with_it() {
         kit::run(Setup::default(), |kit| async move {
-            let opening = Opening::new(
+            let mut opening = Opening::new(
                 &folders(kit.state()),
                 STORE,
                 LOCAL,
@@ -940,6 +1048,7 @@ mod tests {
                 spoken(),
                 build(),
             );
+            opening.fields = fields(false);
             let before = weir_resident::store::open(
                 opening,
                 kit.tasks().tracker(),
@@ -973,7 +1082,7 @@ mod tests {
     #[test]
     fn a_store_written_before_the_signed_policies_table_opens_with_it() {
         kit::run(Setup::default(), |kit| async move {
-            let opening = Opening::new(
+            let mut opening = Opening::new(
                 &folders(kit.state()),
                 STORE,
                 LOCAL,
@@ -981,6 +1090,7 @@ mod tests {
                 spoken(),
                 build(),
             );
+            opening.fields = fields(false);
             let before = weir_resident::store::open(
                 opening,
                 kit.tasks().tracker(),
@@ -1044,7 +1154,7 @@ mod tests {
     #[test]
     fn a_store_written_before_the_publishes_link_opens_with_it() {
         kit::run(Setup::default(), |kit| async move {
-            let opening = Opening::new(
+            let mut opening = Opening::new(
                 &folders(kit.state()),
                 STORE,
                 LOCAL,
@@ -1052,6 +1162,7 @@ mod tests {
                 spoken(),
                 build(),
             );
+            opening.fields = fields(false);
             let before = weir_resident::store::open(
                 opening,
                 kit.tasks().tracker(),
@@ -1191,7 +1302,7 @@ mod tests {
 
     /// Version 3 refuses a gate outside its limits, and an approver that
     /// is no team; version 1 holds no gate at all, so a channel's gate
-    /// written at version 1 is refused
+    /// written at version 1 is refused, and a read leaves it out
     /// (a-stores-gate-records-use-the-gates-words,
     /// a-released-schema-version-never-changes).
     #[test]
@@ -1220,11 +1331,14 @@ mod tests {
                 other => panic!("version 3 answered {other:?} for {outside}"),
             }
         }
-        let gated_at_1 = stable(example_of(1, "Declared", 0), "policy", json!("manual"));
-        assert!(
-            Event::read("v1.Declared", gated_at_1).is_err(),
-            "version 1 read a channel's gate"
-        );
+        let ungated = example_of(1, "Declared", 0);
+        let gated_at_1 = stable(ungated.clone(), "policy", json!("manual"));
+        let refused = Event::write("v1.Declared", gated_at_1.clone())
+            .expect_err("version 1 wrote a channel's gate")
+            .to_string();
+        assert!(refused.contains("/channels/1/policy"), "{refused}");
+        let read = Event::read("v1.Declared", gated_at_1).unwrap();
+        assert_eq!(read.args(), ungated);
 
         let no_team = stable(declared, "approvers", json!(["mbr_7Q2"]));
         kit::run(Setup::default(), |kit| async move {

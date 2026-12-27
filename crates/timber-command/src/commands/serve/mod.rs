@@ -273,7 +273,10 @@ fn leading(host: &Host, resident: &Arc<Resident>, started: &Started) -> SeamResu
             Some(e.to_string()),
         )
     };
-    let hosts = || host.accounts().map(|folder| Accounts::at(&folder));
+    let hosts = || {
+        host.accounts()
+            .map(|folder| Accounts::at(&folder, &host.state))
+    };
     let accounts = started.accounts.clone().or_else(hosts);
     let leading = Leading::by(&host.state, accounts, Arc::clone(resident)).map_err(unled)?;
     if started.signals {

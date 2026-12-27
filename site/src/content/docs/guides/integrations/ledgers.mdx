@@ -152,8 +152,16 @@ own words, and unreadable where it was never read so (60, 61).
 The host's one serving process leads timber's store of each drive a
 command asks of it, on `drive-store.sock` in the state folder, and syncs it.
 A command asks the serving process where one answers. Where none does,
-it opens the store alone, with no backend, for its own length, and waits
-up to 30 seconds while another command holds it. A command that writes
+it opens the store alone, with no backend, and waits up to 30 seconds
+while another command holds it. The record of a publish waits up to two
+minutes, since its version is out by then; past that, the publish exits 3,
+says that the version is published and not recorded, and names the
+`timber publish` command that records it. Outside a job, a publish, a follow, a
+promote and a qualify hold the store for each act on it alone, so it is
+free while they build, sign, call the registry or ask for a check, and a
+second command is answered at once. Every other command holds it for its
+own length, but that an apply lets it go while its target applies and
+while it tells a tool of the deploy. A command that writes
 to a drive an account names starts the serving process, as the first
 asker does; a read starts none. The socket also answers
 [another tool's question about a drive's versions](/guides/integrations/surfaces/#for-another-tool-on-the-host).
@@ -182,6 +190,11 @@ commits one `Promoted` event.
 Two hosts that sync one drive can each append after one head between a
 pull and a push; every reader then refuses the chain as a fork, naming
 both, and never chooses between them.
+
+A recorded refusal's source and words hold `<path>` for a path of the
+computer, and `<secret>` for a secret, in every store: a drive that is
+local today sends its whole history once it joins a cloud. The command
+prints them whole.
 
 ## The events
 
