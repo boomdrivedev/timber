@@ -6,7 +6,6 @@
 //! The address is no secret: it is kept there so that what an apply trusts
 //! is no file that a checkout's script can write.
 
-use std::fs;
 use std::path::PathBuf;
 
 use timber_seams::{RepositoryName, Seam, SeamError, SeamResult, Source};
@@ -79,13 +78,7 @@ impl ThisHost {
     fn keep(&self, name: &str, what: &str, value: &[u8]) -> SeamResult<()> {
         let name = SecretName::of(&self.state, TOOL, name).map_err(unkept(what))?;
         let secret = Secret::new(value.to_vec()).map_err(unkept(what))?;
-        fs::create_dir_all(&self.state).map_err(|e| {
-            SeamError::unreadable(
-                &Source::host(&self.state),
-                "timber's state folder",
-                Some(e.to_string()),
-            )
-        })?;
+        crate::commands::serve::host::private(&self.state)?;
         keep_secret_and_read_back(&name, &secret, self.store.as_ref()).map_err(unkept(what))
     }
 }

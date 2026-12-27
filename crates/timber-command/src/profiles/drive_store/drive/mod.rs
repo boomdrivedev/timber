@@ -18,6 +18,7 @@ pub(crate) mod conformance;
 pub mod job;
 pub mod live;
 pub mod open;
+pub mod peer;
 pub mod protocol;
 pub mod reach;
 #[cfg(test)]

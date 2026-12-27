@@ -241,8 +241,8 @@ repository.
 
 An account names one registry for all its drives, and each drive
 publishes under its own path in it. In a GitHub Actions job, every
-drive but `local` is an account's: publish, rebuild, push,
-`push --left` and prune reach the drive's store before anything else,
+drive but `local` is an account's: publish, rebuild, each form of push
+and prune reach the drive's store before anything else,
 trading the job's identity for the drive's sync token, and bind the
 registry the cloud's answer to that trade names. The answer names the
 account's registry, `name`, such as `ghcr.io/acme-inc`, the drive's
@@ -264,10 +264,47 @@ host. Where the account names no registry, each of them is
 refused naming the drive and the account's setting, a refused publish
 recorded, and nothing is built or written. Where the cloud's answer
 names none, or names a registry in another form, each is unreadable
-naming the cloud, and the value where it named one. An attached host's
-sign-in names no registry yet, so outside a job these commands are
-unreadable for an account's drive, naming it and the host's sign-in,
-and nothing is opened.
+naming the cloud, and the value where it named one.
+
+On an attached host, outside a job, these commands bind the registry that
+the cloud names with the sync token of the drive's store. They ask the
+host's serving process, which holds that store, and start it where it does
+not run. At the cloud's own registry the host signs in with its key: at
+each challenge the serving process gives a new registry statement, signed
+with the host's key for the cloud's origin and good for 300 seconds, and
+the command sends it only to the cloud's token service. No Docker
+configuration is read for that host, and the key never leaves the serving
+process. Where the key cannot be read, the command is unreadable in those
+words and sends nothing. The serving process signs for one
+cloud alone, `https://app.timber.dev`. A process that a command starts takes
+no `TIMBER_CLOUD` from it. To sign in to another cloud, end the process that
+runs, and start `timber serve` yourself with `TIMBER_CLOUD` set to that
+cloud's address. A command speaks to a serving process of its own user
+alone. Where a `host.toml` cannot be read, and no other
+names the drive, the command is unreadable naming that file, and nothing is
+pushed.
+
+A host's push writes to the cloud's own registry alone. Where the account
+names another one, each form of push is refused naming it, before it is
+reached and with no Docker configuration read. publish, rebuild and prune
+bind it, with the host's own login of that registry.
+
+A pool's run gives its push the registry. `timber push <folder>` reads its
+address, `<host>/<root>`, in `SLUICE_REGISTRY`, and its credential in the
+Docker configuration in the folder that `DOCKER_CONFIG` names, by the
+registry's host. It takes the login that the folder's `config.json` holds,
+and runs no credential helper; with none there it is refused, and sends
+nothing. The folder is an absolute path outside the checkout, and its
+`config.json` a plain file and no symlink; any other is refused by name,
+before it is read. One `identitytoken` there serves each repository that the
+push writes. The push then makes no trade, asks for no identity token and
+reads no `[store]`. An address of another form is unreadable, naming the
+variable and the address. In a job, a variable that is set and empty is
+refused, naming it, and nothing is sent. Where it is not set, or is empty
+outside a job, the push binds as `push --left` does. A computer that is attached to an account
+binds no run's registry, whatever the drive: outside a job the variable is
+ignored, and in a job the push is refused by name, whether or not the
+variable is set, with no identity token asked and nothing sent.
 
 A job's other tools, docker among them, sign in to the cloud's registry
 through `docker-credential-timber`, the credential helper that ships
@@ -292,9 +329,9 @@ no credential. It keeps none: `store` and `erase` write nothing and exit
 1, `list` answers `{}`, and `version` names the version, the tree and
 the build that `timber --version` names.
 
-timber reads no registry variable: no setting of the process names a
-store, `TIMBER_REGISTRY` among them. A job's registry is its trade's
-answer alone. sync and the serving process read names other
+No other command reads a registry variable, and `TIMBER_REGISTRY` names
+nothing. But for a pool's push of a folder, a job's registry is its
+trade's answer alone. sync and the serving process read names other
 repositories' versions carry, which no record of the drive names, so
 they bind the file's `[store]`, or the given layout, whatever the
 drive.

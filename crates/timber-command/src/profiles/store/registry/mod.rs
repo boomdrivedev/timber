@@ -107,6 +107,7 @@ pub(crate) mod served;
 pub(crate) mod stub;
 
 use std::cell::{OnceCell, RefCell};
+use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
@@ -123,7 +124,7 @@ use super::oci::{
 };
 use super::{End, SignIn};
 use client::{encoded, Address, Answered, Client};
-pub use hosted::Hosted;
+pub use hosted::{Asks, Hosted};
 
 /// What a cache entry's name begins with, and the space of repositories
 /// under the repository's own its entries are held in, one per build
@@ -406,13 +407,23 @@ impl Registry {
     }
 
     /// The store signing in as `sign_in` says: as the job, with its
-    /// identity token for the cloud's origin, where `sign_in` marks this
-    /// registry's host the cloud's own registry's, and through the host's
+    /// identity token for the cloud's origin, or as the attached host, with
+    /// its registry statement, where `sign_in` marks this registry's host
+    /// the cloud's own registry's, and through the host's
     /// Docker configuration otherwise, for every other host
     /// (docker-credential-timber-signs-in-to-the-clouds-registry).
     pub fn signing_in(mut self, sign_in: &SignIn) -> Registry {
         self.client.signing_in(sign_in.at(&self.host).cloned());
+        self.client
+            .taking_a_runs_login(sign_in.run().map(Path::to_path_buf));
         self
+    }
+
+    /// That the Docker configuration in `folder`, `DOCKER_CONFIG`'s, itself
+    /// holds a login for this registry's host; refused or unreadable naming
+    /// both where it does not, with nothing sent.
+    pub fn held_by_a_run(&self, folder: &Path) -> SeamResult<()> {
+        self.client.login_of_a_run(folder).map(drop)
     }
 
     /// The registry with each request to it, and each run of a credential

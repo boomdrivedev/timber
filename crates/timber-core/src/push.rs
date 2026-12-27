@@ -1,36 +1,32 @@
-//! `timber push`: the step after a landing, run in the checkout that ran
-//! its checks, that writes to the store the cache entry of each build
-//! identity that both the landing's passing verdicts and the build's
-//! `left` of that checkout name, packed with the files `left` names, so any
-//! host whose build identity matches replays it
-//! (a-host-pushes-only-the-cache-entries-of-its-own-tasks;
-//! `a-host-pushes-only-the-cache-entries-of-its-own-tasks`). On a sluice host
-//! that checkout is the candidate's place, and the branch's `[tests] release`
-//! command runs the push there once the landing is made. The landing is asked
-//! first, and a revision its branch has not landed is refused before anything
-//! else is read. Each build identity is answered on its own: one the
-//! checkout's run did not leave with a pass is absent naming the checkout, an
-//! entry whose name the store holds already is answered held at the digest it
-//! names, unmoved and with nothing retried
+//! `timber push`, which writes builds' archives to the store as cache
+//! entries. It has three forms.
+//!
+//! `timber push <folder>` is the push that ends each run of the merge queue,
+//! the command that `[cache] push` names in `.config/sluice.toml`, as
+//! `timber push {folder}`: it writes each file of the folder, the copy of
+//! one build's archive, to an entry named by the build's identity and the
+//! file's digest (a-run-ends-with-the-push-of-its-cache-entries), and last
+//! of all the run's signed result, the file [`SIGNED_RESULT`], under the
+//! digest of its bytes. It stops at the first file that is not held, so a
+//! result in the store never stands without the files that it names. It asks
+//! the store alone: no landing, no build and no projection.
+//!
+//! The other two are run by hand, in the checkout that ran the checks
+//! (a-host-pushes-only-the-cache-entries-of-its-own-tasks). `timber push
+//! <revision>`, after the landing, writes the cache entry of each build
+//! identity that both the landing's passing verdicts and the build's `left`
+//! of that checkout name, packed with the files `left` names, so any host
+//! whose build identity matches replays it. The landing is asked first, and
+//! a revision its branch has not landed is refused before anything else is
+//! read. Each build identity is answered on its own: one the checkout's run
+//! did not leave with a pass is absent naming the checkout, an entry whose
+//! name the store holds already is answered held at the digest it names,
+//! unmoved and with nothing retried
 //! (a-name-moves-only-from-the-digest-it-is-expected-at), and one whose
 //! archive is not on this host is absent; an absent one refuses nothing.
-//!
-//! `timber push --left` is the push before a landing, run in the
-//! checkout a check job's run left, as a pool's run job does on a runner
-//! that keeps nothing: it asks the build what that checkout's run left
-//! and writes the cache entry of each build identity that passed, asking
-//! nothing of the landing, which has decided nothing yet
-//! (a-host-pushes-only-the-cache-entries-of-its-own-tasks). Each build
-//! identity is answered on its own, as after a landing.
-//!
-//! `timber push <folder>` is the push that ends a run of the merge queue:
-//! it writes each file of the folder, the copy of one build's archive, to
-//! an entry named by the build's identity and the file's digest
-//! (a-run-ends-with-the-push-of-its-cache-entries), and last of all the
-//! run's signed result, the file [`SIGNED_RESULT`], under the digest of its
-//! bytes. It stops at the first file that is not held, so a result in the
-//! store never stands without the files that it names. It asks the store
-//! alone: no landing, no build and no projection.
+//! `timber push --left` needs no landing: it asks the build what that
+//! checkout's run left and writes the cache entry of each build identity
+//! that passed, each answered on its own, as after a landing.
 //!
 //! No push offers anything: it puts no manifest, attaches no claim,
 //! signs nothing, asks no policy and moves no name but each entry's own
