@@ -26,7 +26,7 @@ use timber_core::cache::Written;
 use timber_core::{
     push, push_folder, push_left, LeftAsk, Push, PushAsk, PushedFolder, PushedLeft, LOCAL,
 };
-use timber_seams::{Branch, BuildId, SeamError, SeamResult, Source};
+use timber_seams::{printable, Branch, BuildId, SeamError, SeamResult, Source};
 
 use crate::{profiles, render, Binding};
 
@@ -193,6 +193,7 @@ fn text_folder(
         writeln!(out, "{} holds no file", pushed.folder)?;
     }
     for (build, entry) in &pushed.entries {
+        let build = printable(build.as_str());
         match entry {
             Ok(e) if e.held_already => writeln!(out, "{build} held already at {}", e.digest)?,
             Ok(e) => writeln!(out, "{build} pushed, {}", e.digest)?,
@@ -206,12 +207,13 @@ fn text_folder(
 /// absent, or why not.
 fn lines(out: &mut dyn Write, entries: &[(BuildId, SeamResult<Written>)]) -> io::Result<()> {
     for (build, entry) in entries {
+        let build = printable(build.as_str());
         match entry {
             Ok(written) => match &written.held_at {
                 None => writeln!(out, "{build} pushed, {}", written.entry.digest)?,
                 Some(at) => writeln!(out, "{build} held already at {at}")?,
             },
-            Err(SeamError::Absent(a)) => writeln!(out, "{build} absent: {}", a.what)?,
+            Err(SeamError::Absent(a)) => writeln!(out, "{build} absent: {}", printable(&a.what))?,
             Err(not) => render::not(out, &format!("{build}: "), not)?,
         }
     }
@@ -224,6 +226,24 @@ mod tests {
     use timber_seams::{Digest, Seam, Why};
 
     use super::*;
+
+    /// A build's name is what a run's record gives, and its line is one line
+    /// however its answer goes.
+    #[test]
+    fn a_build_whose_name_breaks_a_line_is_told_on_one() {
+        let source = Source::new(Seam::Store, "registry");
+        for not in [
+            SeamError::absent(&source, "a\n::error::b"),
+            SeamError::unreadable(&source, "a\n::error::b", None),
+        ] {
+            let mut out = Vec::new();
+            lines(&mut out, &[(BuildId::new("::warning::c\r"), Err(not))]).unwrap();
+            let said = String::from_utf8(out).unwrap();
+            assert_eq!(said.matches(['\n', '\r']).count(), 1, "{said:?}");
+            assert!(said.starts_with(":\\u{3a}warning:"), "{said}");
+            assert!(!said.contains("::"), "{said}");
+        }
+    }
 
     /// sluice gives a failed push by what it said on standard error alone.
     #[test]

@@ -8,8 +8,8 @@ use std::fmt;
 
 use serde::Serialize;
 use timber_seams::{
-    BuildId, ChannelId, Check, Claim, ClaimKind, Digest, Envelope, InstallationName, Made,
-    NamedSigner, Outcome, Policy, Replay, Required, RequiredClaim, Revision, Seam, SeamError,
+    printable, BuildId, ChannelId, Check, Claim, ClaimKind, Digest, Envelope, InstallationName,
+    Made, NamedSigner, Outcome, Policy, Replay, Required, RequiredClaim, Revision, Seam, SeamError,
     SeamResult, SignedAs, Signer, SignerId, Source, Verdict, BOUND,
 };
 
@@ -600,9 +600,19 @@ pub struct PolicyLine {
 }
 
 impl fmt::Display for Uncounted {
+    /// Its words on one line, [`printable`], since whoever made the result
+    /// chose the names in it.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut words = String::new();
+        self.words(&mut words)?;
+        f.write_str(&printable(&words))
+    }
+}
+
+impl Uncounted {
     /// Why the result does not count, and then the lines to write, those of
     /// one table together, with when they count.
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    fn words(&self, f: &mut dyn fmt::Write) -> fmt::Result {
         let (signer, check, revision) = (&self.signer, &self.check, &self.revision);
         let workflow = self.made_with.as_deref().filter(|by| means_workflow(by));
         let what = workflow.map_or("key", |_| "workflow");

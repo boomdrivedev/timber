@@ -135,9 +135,11 @@ does. So each output's task needs a listed signer. A repository that lacks
 one needs two merges: the first lists the signer, and the next is released.
 
 A file among sluice's records that timber cannot read is never counted, and
-the command prints its name and why. It stops a publish only where it is
-one of the merge's own records, under the name of a signer that the policy
-lists for results, since it could be a failure.
+the command prints its name and why. Beside a pass that counts it stops no
+publish and no sync. Where no pass counts, the refusal names each of the
+merge's own records that timber could not read. A check that a channel
+requires is stricter: such a record under the name of a signer that the check
+names leaves the check unreadable, and the move waits.
 
 A refusal over a result by a key that the policy does not list gives the
 lines to write, with the key's fingerprint. The name in it is the one that

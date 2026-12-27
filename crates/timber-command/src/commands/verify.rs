@@ -26,8 +26,8 @@ use timber_core::{
     VerifyAsk,
 };
 use timber_seams::{
-    Audience, Branch, ChannelId, ChannelName, ComponentName, NamedSigner, SeamError, SeamResult,
-    Signer, Source, Version,
+    printable, Audience, Branch, ChannelId, ChannelName, ComponentName, NamedSigner, SeamError,
+    SeamResult, Signer, Source, Version,
 };
 
 use crate::bindings::unreadable;
@@ -267,10 +267,11 @@ fn export_text(out: &mut dyn Write, answer: &SeamResult<ExportVerified>) -> io::
 fn store_text(out: &mut dyn Write, store: &StoreVerified) -> io::Result<()> {
     writeln!(
         out,
-        "{} ({}, {}): {}",
-        store.store,
-        store.class,
-        store.file,
+        "{}: {}",
+        printable(&format!(
+            "{} ({}, {})",
+            store.store, store.class, store.file
+        )),
         if store.holds {
             "holds"
         } else {
@@ -308,7 +309,7 @@ fn store_text(out: &mut dyn Write, store: &StoreVerified) -> io::Result<()> {
                 writeln!(
                     out,
                     "  step {} at event {}: {}",
-                    step.name,
+                    printable(&step.name.to_string()),
                     step.event,
                     told(&step.answer)
                 )?;
@@ -323,8 +324,8 @@ fn store_text(out: &mut dyn Write, store: &StoreVerified) -> io::Result<()> {
 fn told(answer: &Answer) -> String {
     match answer {
         Answer::Holds => "holds".into(),
-        Answer::Unproved(why) => format!("unproved: {why}"),
-        Answer::Fails(why) => format!("fails: {why}"),
+        Answer::Unproved(why) => format!("unproved: {}", printable(&why.to_string())),
+        Answer::Fails(why) => format!("fails: {}", printable(&why.to_string())),
     }
 }
 

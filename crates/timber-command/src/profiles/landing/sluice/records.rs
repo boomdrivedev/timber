@@ -19,7 +19,7 @@ use std::collections::BTreeMap;
 use std::ffi::OsStr;
 
 use timber_seams::{
-    BuildId, Check, Envelope, Outcome, Replay, SeamError, SeamResult, SignerId, Source,
+    printable, BuildId, Check, Envelope, Outcome, Replay, SeamError, SeamResult, SignerId, Source,
     UnreadRecord, Verdict,
 };
 use timber_verify::run::{files, Run, RunResult};
@@ -47,9 +47,20 @@ pub(super) struct Held {
     pub record: Record,
 }
 
-/// Where a record was found, in the landing's words.
+/// Where a record was found, in the landing's words. Who writes a signer's ref
+/// chooses the ref's name and the path, so they are told as [`printable`].
 pub(super) fn found(remote: &str, signer: &str, path: &str) -> String {
-    format!("{remote} {RUNS}{signer}:{path}")
+    format!("{remote} {}", printable(&format!("{RUNS}{signer}:{path}")))
+}
+
+/// The answer over `signer`'s ref on `remote`, which points at no commit and so
+/// holds no record that can be read.
+fn no_commit(source: &Source, remote: &str, signer: &str) -> SeamError {
+    SeamError::unreadable(
+        source,
+        format!("{remote} {}", printable(&format!("{RUNS}{signer}"))),
+        Some("it points at no commit".into()),
+    )
 }
 
 /// The record `bytes` hold, found under `signer`'s ref at `path` on
@@ -72,7 +83,10 @@ pub(super) fn record(
         let run = Run::read(&envelope)?;
         Ok(Record { envelope, run })
     };
-    read().map_err(|why| SeamError::unreadable(source, found(remote, signer, path), Some(why)))
+    read().map_err(|why| {
+        // The parser's words hold what the file itself says.
+        SeamError::unreadable(source, found(remote, signer, path), Some(printable(&why)))
+    })
 }
 
 /// The verdict `result` of the record `held` is.
@@ -171,7 +185,8 @@ impl Sluice {
     /// Every record in the tree of each signer's ref `runs` names, by the
     /// commit the remote's listing gave it, under `prefix` where one is
     /// given: each read once, by its blob, for the life of the handle. A
-    /// record that cannot be read is answered beside them, and kept to be
+    /// record that cannot be read, and a ref that points at no commit, is
+    /// answered beside them as the signer's, stops no other record, and is kept to be
     /// named ([`Landing::passed_over`](timber_seams::Landing::passed_over)).
     pub(super) fn held(
         &self,
@@ -180,7 +195,17 @@ impl Sluice {
         prefix: Option<&str>,
     ) -> SeamResult<(Vec<Held>, Vec<UnreadRecord>)> {
         let mut listed = Vec::new();
-        for (signer, commit) in runs {
+        let (mut held, mut unread) = (Vec::new(), Vec::new());
+        for (signer, object) in runs {
+            let Some(commit) = self.commit(object)? else {
+                let not = no_commit(self.source(), remote, signer);
+                self.pass_over((signer, ""), &not);
+                unread.push(UnreadRecord {
+                    signer: SignerId::new(signer.clone()),
+                    why: not,
+                });
+                continue;
+            };
             let mut args = vec!["ls-tree", "-r", "-z", commit.as_str()];
             if let Some(prefix) = prefix {
                 args.extend(["--", prefix]);
@@ -198,7 +223,7 @@ impl Sluice {
                 }
             }
         }
-        let unread: Vec<&str> = {
+        let unasked: Vec<&str> = {
             let read = self.records.borrow();
             listed
                 .iter()
@@ -206,8 +231,7 @@ impl Sluice {
                 .map(|(_, _, blob)| blob.as_str())
                 .collect()
         };
-        let bytes = self.blobs(&unread)?;
-        let (mut held, mut unread) = (Vec::new(), Vec::new());
+        let bytes = self.blobs(&unasked)?;
         for (signer, path, blob) in listed {
             let key = (signer.clone(), blob.clone());
             let cached = self.records.borrow().get(&key).cloned();
@@ -221,8 +245,7 @@ impl Sluice {
                             record
                         }
                         Err(not) => {
-                            let found = found(remote, &signer, &path);
-                            self.passed_over.borrow_mut().insert(found, not.clone());
+                            self.pass_over((&signer, &path), &not);
                             unread.push(UnreadRecord {
                                 signer: SignerId::new(signer),
                                 why: not,
@@ -239,6 +262,13 @@ impl Sluice {
             });
         }
         Ok((held, unread))
+    }
+
+    /// `not`, the answer over what `signer`'s ref holds at `path`, or over the
+    /// ref itself where the path is empty, kept to be named once.
+    fn pass_over(&self, (signer, path): (&str, &str), not: &SeamError) {
+        let at = (signer.to_string(), path.to_string());
+        self.passed_over.borrow_mut().insert(at, not.clone());
     }
 
     /// The bytes of each of `blobs`, read in one `git cat-file --batch`.
@@ -663,6 +693,22 @@ pub(super) mod tests {
         let mut bundle: Value = serde_json::from_str(POOL).unwrap();
         change(&mut bundle);
         serde_json::to_vec(&bundle).unwrap()
+    }
+
+    /// The name of a record's file, and the words that its bytes put into why
+    /// it cannot be read, are told on one line with nothing in them that a CI
+    /// job reads as a command.
+    #[test]
+    fn a_records_path_and_its_words_are_told_with_no_control_character() {
+        let path = "c0ffee/x\n::warning::y\u{1b}[2J.json";
+        let bytes = br#"{"payload":"e30=","payloadType":"a\n::error::b","signatures":[]}"#;
+        let not = record(&source(), REMOTE, "box", path, bytes).unwrap_err();
+        assert_eq!(
+            not.to_string(),
+            "the landing (sluice) could not read origin refs/sluice/runs/box:c0ffee/x\\n\
+             :\\u{3a}warning:\\u{3a}y\\u{1b}[2J.json; it said: the envelope holds a\\n\
+             :\\u{3a}error:\\u{3a}b, not an in-toto statement"
+        );
     }
 
     #[test]
