@@ -1451,6 +1451,55 @@ mod tests {
         });
     }
 
+    /// A publish refused for a signed result that its registry lacks keeps
+    /// the hash and the command that makes the result again, whole: the check
+    /// of an event's fields takes neither for a secret or a path.
+    #[test]
+    fn a_refusal_of_a_result_not_stored_reads_back_whole() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let reading = Reading::new(kit.state(), &local(), false);
+            let keeping = Keeping::new(&repository("App"), &[]);
+            let drive_store = LiveDriveStore::new(&store, &keeping, &reading);
+            let source = Source::new(Seam::Store, "registry registry.timber.dev/acme/shop");
+            let (result, file) = (Digest::of(b"signed"), Digest::of(b"an archive"));
+            let refusal = timber_seams::SeamError::refused(
+                &source,
+                timber_seams::Why::ResultNotStored {
+                    check: Check::new("web:dist"),
+                    result: result.clone(),
+                    file: Some(file.clone()),
+                    again: format!(
+                        "sluice check {} --check web:dist --again",
+                        "4f2a9c1b".repeat(5)
+                    ),
+                },
+                None,
+            );
+            let refused = ActRefused {
+                act: Act::Publish,
+                branch: Some(Branch::new("main")),
+                revision: Some(Revision::new("4f2a9c1b".repeat(5))),
+                component: None,
+                version: None,
+                channel: None,
+                installation: None,
+                index: None,
+                source,
+                words: refusal.to_string(),
+                at: 1_793_000_000,
+            };
+            drive_store
+                .record(&Record::Refusal(refused.clone()))
+                .await
+                .unwrap();
+            for hash in [result, file] {
+                assert!(refused.words.contains(hash.as_str()), "{}", refused.words);
+            }
+            assert_eq!(drive_store.refusals(), Ok(vec![refused]));
+        });
+    }
+
     /// A refusal of the act `policy` is written as the event's act and
     /// read back as it was recorded, but for a path in its source and its
     /// words, which a store with no sync too holds as a stand-in.
