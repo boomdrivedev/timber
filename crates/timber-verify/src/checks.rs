@@ -32,7 +32,7 @@ use timber_seams::{
 };
 
 use crate::entries::{Names, SignerEntries};
-use crate::told::tell;
+use crate::told::result_by;
 
 /// How each check required stands at a revision, in the policy's order,
 /// each pass of a missing one that did not count, in the landing's order,
@@ -144,14 +144,11 @@ fn standing<'v>(
     let mut uncounted: Vec<&Verdict> = Vec::new();
     for result in results {
         let envelope = result.envelope.digest();
-        let told = tell(
+        let told = result_by(
             requiring.signers,
             &requiring.entries.of(names, &result.envelope),
-            &envelope,
+            &result.check,
             &result.envelope,
-            Some(ClaimKind::Verdict),
-            Some(result.check.clone()),
-            None,
         )?;
         if let (true, Some(by)) = (told.counts, told.made_by) {
             counts.push(Counts {

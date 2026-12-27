@@ -252,6 +252,31 @@ fn signed(key: &PrivateKey, namespace: &str) -> Envelope {
     )
 }
 
+/// The one rule, over entries that the caller hands in: the signing name,
+/// the check and the entry's key decide, and never the name, here none, that
+/// the envelope gives its signer.
+#[test]
+fn result_by_counts_a_listed_key_in_the_merge_queues_name_alone() {
+    let key = PrivateKey::random(&mut OsRng, Algorithm::Ed25519).unwrap();
+    let entry = |checks: &[&str]| NamedSigner {
+        verified_by: key.public_key().to_openssh().unwrap(),
+        ..studio(&[ClaimKind::Verdict], checks)
+    };
+    let bound: Vec<Box<dyn Signer>> = vec![Box::new(HostKey::at(0))];
+    for (namespace, checks, made, counts) in [
+        (RESULT_NAMESPACE, DIST, true, true),
+        (RESULT_NAMESPACE, "site:release", true, false),
+        (NAMESPACE, DIST, false, false),
+    ] {
+        let mut envelope = signed(&key, namespace);
+        envelope.signatures[0].signer = SignerId::new("");
+        let signers = [entry(&[checks])];
+        let told = result_by(&bound, &signers, &Check::new(DIST), &envelope).unwrap();
+        let maker = made.then(|| SignerId::new("studio"));
+        assert_eq!((told.made_by, told.counts), (maker, counts), "{namespace}");
+    }
+}
+
 #[test]
 fn uncounted_signing_name_and_a_signature_not_good_give_no_line() {
     let key = PrivateKey::random(&mut OsRng, Algorithm::Ed25519).unwrap();

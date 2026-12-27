@@ -77,6 +77,13 @@ the head's entry, as today, and where `judging` gives entries, by those too.
 It counts only where both count it through a signer of one id. The check of
 a move and `timber verify` both call it, so they agree.
 
+Under it, one function, `result_by`, answers who may sign a result and in
+which signing name, from the listed signers, the check and the envelope.
+Every reader of a result asks it: a move, a required check, a publish, a
+layout and `verify`. The caller hands in the signers of the revision it
+judges by, and the function reads no policy, so a release that takes the
+results that its landing names can ask it too.
+
 - Dropping or narrowing a signer at the head still stops each new move at
   once, as the accepted claim says.
 - A landing that gives a listed signer a new key, or a listed key a new

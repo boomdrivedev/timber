@@ -60,8 +60,8 @@ use crate::landed::{also, as_of, policy_at, At, Landed};
 use crate::provenance::{self, Provenance};
 use crate::soak::{self, Soak, Soaking};
 use crate::told::{
-    channel_table, merged, tell, tell_result, tell_run, uncounted, Recorded, Requirement,
-    Uncounted, ACCEPTANCE_TABLE,
+    channel_table, merged, result_by, tell, tell_result, tell_run, uncounted, Recorded,
+    Requirement, Uncounted, ACCEPTANCE_TABLE,
 };
 
 /// Semantic version precedence, a version the rules do not read after
@@ -1843,14 +1843,11 @@ impl Judging {
         if *asking.read_at == self.policy_at {
             return Ok(None);
         }
-        let told = tell(
+        let told = result_by(
             checking.signers,
             &asking.wanted.signers,
-            &result.envelope.digest(),
+            result.check,
             result.envelope,
-            Some(ClaimKind::Verdict),
-            Some(result.check.clone()),
-            None,
         )?;
         let (Some(maker), Some(signers)) = (told.made_by, signers_at(&self.policy_at)?) else {
             return Ok(None);

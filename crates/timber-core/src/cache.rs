@@ -17,9 +17,9 @@ use std::cell::OnceCell;
 use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
-    no_cache_entries, Branch, BuildId, CacheEntry, ClaimKind, Contents, Digest, Ecosystem,
-    NamedSigner, Outcome, Output, Policy, Refusal, Revision, Seam, SeamError, SeamResult, Seams,
-    Source, UnknownKey, Verdict, Why,
+    no_cache_entries, Branch, BuildId, CacheEntry, Contents, Digest, Ecosystem, NamedSigner,
+    Outcome, Output, Policy, Refusal, Revision, Seam, SeamError, SeamResult, Seams, Source,
+    UnknownKey, Verdict, Why,
 };
 
 /// The cache name's one spelling, the seams'
@@ -27,7 +27,7 @@ use timber_seams::{
 pub use timber_seams::{cache_name, cache_name_at, CACHE};
 
 use crate::{
-    answer_json, tell, uncounted, AskedPolicy, At, History, Landed, Recorded, Uncounted, BOUND,
+    answer_json, result_by, uncounted, AskedPolicy, At, History, Landed, Recorded, Uncounted, BOUND,
 };
 
 /// What a write answers: the entry packed, the projection that packed
@@ -129,19 +129,16 @@ impl<'a> Listed<'a> {
     }
 
     /// Whether `verdict` counts: its signature is good, and the policy lists
-    /// its signer for its check, as [`tell`] tells every claim
+    /// its signer for its check, as [`result_by`] tells every result
     /// (a-claim-counts-only-through-a-signer-the-policy-names).
     fn counts(&self, seams: &Seams, verdict: &Verdict) -> SeamResult<bool> {
         let read = || self.policy.signers(self.judging);
         let signers = self.read.get_or_init(read).as_ref();
-        let told = tell(
+        let told = result_by(
             &seams.signers,
             signers.map_err(SeamError::clone)?,
-            &verdict.envelope.digest(),
+            &verdict.check,
             &verdict.envelope,
-            Some(ClaimKind::Verdict),
-            Some(verdict.check.clone()),
-            None,
         )?;
         Ok(told.counts)
     }

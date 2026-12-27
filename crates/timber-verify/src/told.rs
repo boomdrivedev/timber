@@ -74,8 +74,8 @@ pub fn merged(required: &Required) -> Vec<NamedSigner> {
 /// listing that none reads ends it unreadable, naming the listing and its
 /// signer, and nothing is told
 /// (`a-listed-signer-that-cannot-be-read-is-unreadable`). A verdict told
-/// for its check, a landing's or one that a provenance carries, is asked as
-/// the merge queue's result, and every other envelope as a claim of
+/// for its check, a landing's or one that a provenance carries, is told by
+/// [`result_by`]'s one rule, and every other envelope as a claim of
 /// timber's ([`SignedAs`]). For a report, the
 /// installation it reports of `on`. It counts only when its maker may claim
 /// its kind, and for a verdict its check
@@ -100,6 +100,54 @@ pub fn tell(
     Ok(tell_run(bound, signers, on, envelope, kind, check, carried_in)?.0)
 }
 
+/// Which of `signers` made `envelope`, a merge queue's result of `check`,
+/// and whether it counts: the one rule of who may sign a result, and in
+/// which signing name, for every reader of one, wherever it found it. A
+/// result counts where a listed signer made it in the merge queue's signing
+/// name and may claim a verdict of the check
+/// (a-claim-counts-only-through-a-signer-the-policy-names). `signers` are
+/// those that the policy lists at the revision that the caller judges by, a
+/// landing's judging revision for a release: this reads no policy, and the
+/// name that the envelope gives its signer decides nothing. It is told on
+/// the envelope itself, for a caller that holds it attached to nothing.
+pub fn result_by(
+    bound: &[Box<dyn Signer>],
+    signers: &[NamedSigner],
+    check: &Check,
+    envelope: &Envelope,
+) -> SeamResult<Told> {
+    Ok(result_run(bound, signers, check, envelope)?.0)
+}
+
+/// [`result_by`], with what the signer seam told of the signature.
+fn result_run(
+    bound: &[Box<dyn Signer>],
+    signers: &[NamedSigner],
+    check: &Check,
+    envelope: &Envelope,
+) -> SeamResult<(Told, Option<Made>)> {
+    let made = made_by(bound, signers, envelope, SignedAs::Result)?;
+    let counts = made.as_ref().is_some_and(|m| {
+        signers.iter().any(|s| {
+            s.id == m.signer && s.kinds.contains(&ClaimKind::Verdict) && s.checks.contains(check)
+        })
+    });
+    let digest = envelope.digest();
+    let told = Told {
+        on: digest.clone(),
+        envelope: digest,
+        kind: Some(ClaimKind::Verdict),
+        check: Some(check.clone()),
+        installation: None,
+        expired: made.as_ref().is_some_and(|m| m.expired),
+        made_by: made.as_ref().map(|m| m.signer.clone()),
+        counts,
+        checked: signers.iter().map(|s| s.id.clone()).collect(),
+        carried_in: None,
+    };
+    Ok((told, made))
+}
+
 /// `envelope`, a merge queue's result of `check` carried in the provenance
 /// `carried_in` of `on`, told by the entries of `names` that count it
 /// ([`SignerEntries::of`]), and, where the requirement was read below the
@@ -117,16 +165,13 @@ pub fn tell_result(
     check: &Check,
     carried_in: &Digest,
 ) -> SeamResult<Told> {
-    let by = |signers: &[NamedSigner]| {
-        tell(
-            bound,
-            signers,
-            on,
-            envelope,
-            Some(ClaimKind::Verdict),
-            Some(check.clone()),
-            Some(carried_in.clone()),
-        )
+    let by = |signers: &[NamedSigner]| -> SeamResult<Told> {
+        let told = result_by(bound, signers, check, envelope)?;
+        Ok(Told {
+            on: on.clone(),
+            carried_in: Some(carried_in.clone()),
+            ..told
+        })
     };
     let listed = entries.of(names, envelope);
     let mut told = by(&listed)?;
@@ -169,36 +214,21 @@ pub fn tell_run(
     check: Option<Check>,
     carried_in: Option<Digest>,
 ) -> SeamResult<(Told, Option<Made>)> {
-    if let Some(unread) = signers
-        .iter()
-        .find(|listing| !bound.iter().any(|s| s.reads(listing)))
-    {
-        return Err(SeamError::unreadable(
-            &Source::new(Seam::Signer, BOUND),
-            format!(
-                "the listing {} of the signer {}",
-                unread.verified_by, unread.id
-            ),
-            Some("no signer profile this host binds reads it".into()),
-        ));
-    }
     // Said by where the caller holds the envelope, never by what the envelope
     // says of itself.
-    let signed_as = match (kind, &check) {
-        (Some(ClaimKind::Verdict), Some(_)) => SignedAs::Result,
-        _ => SignedAs::Claim,
-    };
-    let mut made = None;
-    for signer in bound {
-        match signer.verify(envelope, signers, signed_as) {
-            Ok(m) => {
-                made = Some(m);
-                break;
-            }
-            Err(SeamError::Refused(_)) => continue,
-            Err(not) => return Err(not),
-        }
+    if let (Some(ClaimKind::Verdict), Some(check)) = (kind, &check) {
+        let (told, made) = result_run(bound, signers, check, envelope)?;
+        let on = on.clone();
+        return Ok((
+            Told {
+                on,
+                carried_in,
+                ..told
+            },
+            made,
+        ));
     }
+    let made = made_by(bound, signers, envelope, SignedAs::Claim)?;
     // What a report reports of `on`, none where its body is no report's of
     // it; a maker that names installations counts for no such body.
     let reported = match kind {
@@ -213,8 +243,9 @@ pub fn tell_run(
             signers.iter().any(|s| {
                 s.id == m.signer
                     && kind.is_some_and(|k| s.kinds.contains(&k))
-                    && (kind != Some(ClaimKind::Verdict)
-                        || check.as_ref().is_some_and(|c| s.checks.contains(c)))
+                    // A verdict told for no check is none that a signer's
+                    // `checks` name.
+                    && kind != Some(ClaimKind::Verdict)
                     && (kind != Some(ClaimKind::Report)
                         || s.installations.is_none()
                         || reported
@@ -239,6 +270,38 @@ pub fn tell_run(
         },
         made,
     ))
+}
+
+/// Which of `signers` made `envelope` as `signed_as`, asked of each of
+/// `bound` in turn, none where none did; unreadable where a listing is read
+/// by none of them, or where one that is asked cannot answer ([`tell`]).
+fn made_by(
+    bound: &[Box<dyn Signer>],
+    signers: &[NamedSigner],
+    envelope: &Envelope,
+    signed_as: SignedAs,
+) -> SeamResult<Option<Made>> {
+    if let Some(unread) = signers
+        .iter()
+        .find(|listing| !bound.iter().any(|s| s.reads(listing)))
+    {
+        return Err(SeamError::unreadable(
+            &Source::new(Seam::Signer, BOUND),
+            format!(
+                "the listing {} of the signer {}",
+                unread.verified_by, unread.id
+            ),
+            Some("no signer profile this host binds reads it".into()),
+        ));
+    }
+    for signer in bound {
+        match signer.verify(envelope, signers, signed_as) {
+            Ok(made) => return Ok(Some(made)),
+            Err(SeamError::Refused(_)) => continue,
+            Err(not) => return Err(not),
+        }
+    }
+    Ok(None)
 }
 
 /// A merge queue's passing result as a landing recorded it, or as a
@@ -387,15 +450,7 @@ pub fn uncounted(
     let mut unasked = false;
     let mut makers: Vec<(&NamedSigner, bool)> = Vec::new();
     for entry in signers {
-        let told = tell(
-            bound,
-            std::slice::from_ref(entry),
-            &envelope.digest(),
-            envelope,
-            Some(ClaimKind::Verdict),
-            Some(check.clone()),
-            None,
-        );
+        let told = result_by(bound, std::slice::from_ref(entry), check, envelope);
         match told {
             Ok(told) if told.made_by.is_some() => makers.push((entry, told.counts)),
             Ok(_) => {}

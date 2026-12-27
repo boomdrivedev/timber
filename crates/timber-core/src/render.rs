@@ -124,7 +124,7 @@ use crate::{
     also, answer_json, layout_address, origin, policy_at, sync, AskedPolicy, Filled, History,
     Landed, Provenance, RepositoryName, SyncAsk, BOUND,
 };
-use crate::{tell, tell_run, Told};
+use crate::{result_by, tell, tell_run, Told};
 
 /// The artifact space, spelled once in the seams and read back there
 /// (an-artifacts-name-points-at-its-versions-index).
@@ -1001,15 +1001,16 @@ pub fn judge(
                     if wanted.check.as_ref() != Some(&carried.check) {
                         continue;
                     }
-                    let told = tell(
-                        &seams.signers,
-                        &wanted.signers,
-                        on,
-                        &carried.envelope,
-                        Some(ClaimKind::Verdict),
-                        Some(carried.check.clone()),
-                        Some(envelope.digest()),
-                    )?;
+                    let told = Told {
+                        on: on.clone(),
+                        carried_in: Some(envelope.digest()),
+                        ..result_by(
+                            &seams.signers,
+                            &wanted.signers,
+                            &carried.check,
+                            &carried.envelope,
+                        )?
+                    };
                     if satisfies(&told, wanted) {
                         counted = Some(told);
                         break 'attached;
