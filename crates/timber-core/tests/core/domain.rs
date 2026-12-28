@@ -1669,7 +1669,10 @@ fn init_on_a_host_with_no_domain_writes_the_first_entry() {
     assert_eq!(made.refused, None);
     assert_eq!(
         keys.told(),
-        ["your key is asked to sign the domain's first entry; this key signs with no touch: each act it signs says so\n"]
+        [format!(
+            "your key a ({}) signs to make it your key on this computer and begin the computer's ledger; it signs with no touch, and each act it signs says so\n",
+            domain::fingerprint(&person(1).line())
+        )]
     );
 }
 
@@ -1844,14 +1847,17 @@ fn init_registers_the_computers_key_right_after_the_owners() {
     assert_eq!(held[2].event.key(), Some(&spare(2).line()));
     assert!(made.domain.machine_standing(&own.line()).is_some());
     let told = keys.told();
-    assert!(
-        told[0].contains("sign the domain's first entry"),
-        "{told:?}"
-    );
-    assert!(
-        told[1].contains("register this computer's key, the machine delta's"),
-        "{told:?}"
-    );
+    let print = |key: &SoftKey| domain::fingerprint(&key.line());
+    let (a, b, delta) = (print(&person(1)), print(&spare(2)), print(&own));
+    for (told, words) in told.iter().zip([
+        format!("your key a ({a}) signs to make it your key on this computer, delta, and begin"),
+        format!("your key a ({a}) signs to add this computer's own key, delta's, {delta}, to"),
+        format!("your key a ({a}) signs to add your second key, {b}, to this computer's"),
+        format!("your second key b ({b}) signs to show that it is yours; it signs with no touch"),
+    ]) {
+        assert!(told.starts_with(&words), "{words}: {told}");
+    }
+    assert_eq!(told.len(), 4);
     let asked = keys.asked().len();
     for key in [Some("a"), None] {
         let again = run_on(&ledger, &keys, ("delta", &own), key, None).unwrap();
@@ -2131,7 +2137,10 @@ fn a_first_key_that_gives_no_signature_writes_nothing() {
     assert_eq!(ledger.held(), []);
     assert_eq!(
         keys.told(),
-        ["touch your security key to sign the domain's first entry\n"]
+        [format!(
+            "touch your security key a ({}) to make it your key on this computer and begin the computer's ledger\n",
+            domain::fingerprint(&untouched(1).line())
+        )]
     );
 }
 

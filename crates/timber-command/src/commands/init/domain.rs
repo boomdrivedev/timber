@@ -30,8 +30,8 @@
 //! ```console
 //! $ timber init --key ~/.ssh/id_ed25519_sk
 //! the file of your second key, or nothing to add it later:
-//! touch your security key to sign the domain's first entry
-//! touch your security key to register this computer's key, the machine delta's
+//! touch your security key /home/owner/.ssh/id_ed25519_sk (SHA256:Ab1…) to make it your key on this computer, delta, and begin the computer's ledger
+//! touch your security key /home/owner/.ssh/id_ed25519_sk (SHA256:Ab1…) to add this computer's own key, delta's, SHA256:Ef3…, to its ledger
 //! domain local sha256:9be0c1…
 //! owner sha256:9be0c1…
 //!   sk-ssh-ed25519@openssh.com  SHA256:Ab1…  entry 1
@@ -43,8 +43,8 @@
 //! warning: one key signs as an owner; a lost key leaves no owner who can sign
 //!   add a second key: timber init --second-key <file> --key <file>
 //! $ timber init --key ~/.ssh/id_ed25519
-//! your key is asked to sign the domain's first entry; this key signs with no touch: each act it signs says so
-//! your key is asked to register this computer's key, the machine delta's; this key signs with no touch: each act it signs says so
+//! your key /home/owner/.ssh/id_ed25519 (SHA256:Jk7…) signs to make it your key on this computer, delta, and begin the computer's ledger; it signs with no touch, and each act it signs says so
+//! your key /home/owner/.ssh/id_ed25519 (SHA256:Jk7…) signs to add this computer's own key, delta's, SHA256:Ef3…, to its ledger; it signs with no touch, and each act it signs says so
 //! ```
 
 use std::ffi::OsString;

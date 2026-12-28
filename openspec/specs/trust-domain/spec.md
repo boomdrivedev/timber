@@ -110,20 +110,33 @@ any key is asked to sign, and SHALL exit 1
 
 ### Requirement: A key says what it signs, and whether with a touch
 
-Before a person's key signs an entry, timber SHALL say what the key
-signs on standard error: a security key asks for its touch, and a plain
-SSH key says that it signs with no touch and that each act it signs says
-so (`timbers-key-store-decides-which-key-signs`).
+Before a person's key signs an entry, timber SHALL say on standard error, in
+plain words, which key it asks, by its file and its fingerprint, what the
+signature does, and on which computer: a security key asks for its touch, and
+a plain SSH key says that it signs with no touch and that each act it signs
+says so (`timbers-key-store-decides-which-key-signs`).
 
 #### Scenario: A plain key asked to sign
 
 - **WHEN** `timber init --key <file>` makes a domain, the file's public half an `ssh-ed25519` key
-- **THEN** it says that the key is asked to sign the domain's first entry and that it signs with no touch, and asks for no touch
+- **THEN** it names the key's file, its fingerprint and the computer, says that the key becomes the person's on it and that it signs with no touch, and asks for no touch
 
 #### Scenario: A security key asked to sign
 
 - **WHEN** `timber init --key <file>` runs on a host with no domain, the file's public half an `sk-ssh-ed25519@openssh.com` key
-- **THEN** it asks for the key's touch to sign the domain's first entry
+- **THEN** it asks for the touch of that key, by its file and its fingerprint, to make it the person's key on this computer and begin the computer's ledger
+
+### Requirement: The words before a touch name the computer
+
+The words before the first signature SHALL name the computer by the name that
+its own key signs as, where the computer has one. The words before the
+signature that registers that key SHALL name it by that name and its
+fingerprint.
+
+#### Scenario: A new domain on a named computer
+
+- **WHEN** `timber init --key <a>` makes a domain on a computer whose key signs as `delta`
+- **THEN** the words before the first signature name `delta`, and the words before the second name `delta`'s key and its fingerprint
 
 ### Requirement: timber init registers this computer's own key
 
