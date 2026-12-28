@@ -12,7 +12,7 @@
 //! (every-member-sees-every-public-key-and-each-change,
 //! who-signed-is-read-from-the-key).
 //!
-//! `timber keys add --security-key <file> --key <file>` registers the
+//! `timber keys add --me --ssh-key <file> --key <file>` registers the
 //! owner's next key, a security key or a plain SSH key, `timber keys add
 //! --machine <name> --ssh-key <file> --key <file>` or `--kms <key ARN>` a
 //! machine's key, and `timber keys revoke <fingerprint> --key <file>` revokes a key,
@@ -21,7 +21,11 @@
 //! (no-one-adds-a-key-for-another-person,
 //! only-an-owner-adds-or-revokes-a-machines-key,
 //! a-person-revokes-their-own-key-and-an-owner-revokes-any-members,
-//! a-person-signs-each-act-with-the-key-itself). A machine's SSH key is
+//! a-person-signs-each-act-with-the-key-itself). An add that names neither
+//! `--me` nor `--machine`, or both, is refused naming both, so no key is
+//! taken as a person's unsaid. `--me` names no person: the ledger gives
+//! them from `--key`'s key (who-signed-is-read-from-the-key,
+//! a-local-trust-domain-holds-one-person-its-owner). A machine's SSH key is
 //! read from its public key file, and a KMS key's public half from KMS
 //! with the host's credentials, through the key service signer's client.
 //!
@@ -92,25 +96,27 @@ pub enum KeysChange {
 }
 
 #[derive(Debug, Args)]
-#[command(group(ArgGroup::new("whose").required(true).args(["security_key", "machine"])))]
+#[command(group(ArgGroup::new("whose").required(true).args(["me", "machine"])))]
 #[command(group(ArgGroup::new("machine_key").args(["ssh_key", "kms"])))]
 pub struct AddArgs {
-    /// The file of the owner's new key, a security key or a plain SSH key,
-    /// as `ssh-keygen -Y sign -f` takes it, its public half `<file>.pub`
-    /// beside it.
-    #[arg(long = "security-key", value_name = "FILE")]
-    pub security_key: Option<PathBuf>,
+    /// The key registered is your own: the next key of the owner whose
+    /// standing key --key names.
+    #[arg(long, requires = "ssh_key")]
+    pub me: bool,
     /// The machine whose key is registered, by its name: a lowercase
     /// letter, then up to 62 lowercase letters, digits and hyphens.
     #[arg(long, value_name = "NAME", requires = "machine_key")]
     pub machine: Option<String>,
-    /// The machine's `ssh-ed25519` public key file.
-    #[arg(long = "ssh-key", value_name = "FILE", requires = "machine")]
+    /// The file of the key registered. With --me, your new key, a security
+    /// key or a plain SSH key, as `ssh-keygen -Y sign -f` takes it, its
+    /// public half `<file>.pub` beside it. With --machine, the machine's
+    /// `ssh-ed25519` public key file.
+    #[arg(long = "ssh-key", value_name = "FILE")]
     pub ssh_key: Option<PathBuf>,
     /// The machine's key in AWS KMS, by its key ARN: an ECC_NIST_P256 key
     /// for SIGN_VERIFY, whose public half is read with the host's
     /// credentials.
-    #[arg(long, value_name = "ARN", requires = "machine")]
+    #[arg(long, value_name = "ARN", requires = "machine", conflicts_with = "me")]
     pub kms: Option<String>,
     /// The file of the owner's standing key that signs the entry, as
     /// `ssh-keygen -Y sign -f` takes it, its public half beside it.
@@ -174,11 +180,11 @@ pub fn answer(
             let _ = render_listed(args.json, &answer, out);
             return render::exit(&answer);
         }
-        Some(KeysChange::Add(add)) => match (&add.security_key, &add.machine) {
-            (Some(new), _) => {
+        Some(KeysChange::Add(add)) => match (&add.machine, &add.ssh_key) {
+            (None, Some(new)) => {
                 add_person_key(ledger, keys_of, &Key::at(&add.key), &Key::at(new), &at)
             }
-            (None, Some(machine)) => {
+            (Some(machine), _) => {
                 let mut given = || machine_key(add, kms);
                 add_machine_key(
                     ledger,
@@ -189,7 +195,7 @@ pub fn answer(
                     &at,
                 )
             }
-            (None, None) => unreachable!("clap asks one of --security-key and --machine"),
+            (None, None) => unreachable!("clap asks --me, with --ssh-key, or --machine"),
         },
         Some(KeysChange::Revoke(asked)) => revoke(
             ledger,
@@ -745,7 +751,7 @@ mod tests {
         );
     }
 
-    /// `timber keys add --security-key spare --key owner` names `owner` as
+    /// `timber keys add --me --ssh-key spare --key owner` names `owner` as
     /// the signer of `spare`'s registration, and not `spare`, whose own
     /// signature shows only that the owner holds it (principal-keys: A
     /// person's later key).
@@ -760,7 +766,8 @@ mod tests {
                 "timber",
                 "keys",
                 "add",
-                "--security-key",
+                "--me",
+                "--ssh-key",
                 "spare",
                 "--key",
                 "owner",
@@ -1050,7 +1057,7 @@ mod tests {
         assert!(
             one.ends_with(
                 "warning: one key signs as an owner; a lost key leaves no owner who can sign\n  \
-                 add a second key: timber keys add --security-key <file> --key <file>\n"
+                 add a second key: timber keys add --me --ssh-key <file> --key <file>\n"
             ),
             "{one}"
         );
@@ -1122,7 +1129,8 @@ mod tests {
                 "timber",
                 "keys",
                 "add",
-                "--security-key",
+                "--me",
+                "--ssh-key",
                 "spare",
                 "--key",
                 "owner",
@@ -1173,7 +1181,8 @@ mod tests {
                 "timber",
                 "keys",
                 "add",
-                "--security-key",
+                "--me",
+                "--ssh-key",
                 "third",
                 "--key",
                 "owner",
@@ -1203,7 +1212,8 @@ mod tests {
                 "timber",
                 "keys",
                 "add",
-                "--security-key",
+                "--me",
+                "--ssh-key",
                 "spare",
                 "--key",
                 "delta",
@@ -1228,7 +1238,8 @@ mod tests {
                 "timber",
                 "keys",
                 "add",
-                "--security-key",
+                "--me",
+                "--ssh-key",
                 "spare",
                 "--key",
                 "owner",
@@ -1262,7 +1273,8 @@ mod tests {
                 "timber",
                 "keys",
                 "add",
-                "--security-key",
+                "--me",
+                "--ssh-key",
                 "spare",
                 "--key",
                 "owner",
@@ -1645,7 +1657,8 @@ mod tests {
                 "timber",
                 "keys",
                 "add",
-                "--security-key",
+                "--me",
+                "--ssh-key",
                 "untouched",
                 "--key",
                 "owner",
@@ -1701,7 +1714,8 @@ mod tests {
                 "timber",
                 "keys",
                 "add",
-                "--security-key",
+                "--me",
+                "--ssh-key",
                 "spare",
                 "--key",
                 "owner",
@@ -1771,7 +1785,8 @@ mod tests {
                     "timber",
                     "keys",
                     "add",
-                    "--security-key",
+                    "--me",
+                    "--ssh-key",
                     spare_path.to_str().unwrap(),
                     "--key",
                     owner_path,
@@ -1844,23 +1859,45 @@ mod tests {
         });
     }
 
+    /// The words clap refuses `line` with.
+    fn refused_flags(line: &[&str]) -> String {
+        match Cli::try_parse_from(line) {
+            Err(error) => error.to_string(),
+            Ok(cli) => panic!("{line:?} parsed as {:?}", cli.command),
+        }
+    }
+
+    /// Whether a key is the person's own or a machine's is asked for and
+    /// never guessed (principal-keys: timber keys add takes a person's own
+    /// key or a machine's, as its flag says).
+    #[test]
+    fn keys_add_with_neither_me_nor_a_machine_or_with_both_is_refused_naming_both() {
+        let key = ["--ssh-key", "a", "--key", "owner"];
+        for whose in [vec![], vec!["--me", "--machine", "m"]] {
+            let line = [vec!["timber", "keys", "add"], whose, key.to_vec()].concat();
+            let said = refused_flags(&line);
+            assert!(said.contains("--me"), "{said}");
+            assert!(said.contains("--machine <NAME>"), "{said}");
+        }
+    }
+
+    #[test]
+    fn keys_add_takes_your_own_key_by_its_file_alone() {
+        let add = ["timber", "keys", "add", "--key", "owner"];
+        for own in [
+            vec!["--me"],
+            vec!["--me", "--kms", ARN],
+            vec!["--me", "--ssh-key", "a", "--kms", ARN],
+            vec!["--security-key", "a"],
+        ] {
+            refused_flags(&[add.to_vec(), own].concat());
+        }
+    }
+
     #[test]
     fn keys_add_and_revoke_take_their_flags() {
         for line in [
             vec!["timber", "keys", "add", "--key", "owner"],
-            vec![
-                "timber",
-                "keys",
-                "add",
-                "--security-key",
-                "a",
-                "--machine",
-                "m",
-                "--ssh-key",
-                "f",
-                "--key",
-                "owner",
-            ],
             vec!["timber", "keys", "add", "--machine", "m", "--key", "owner"],
             vec![
                 "timber",
@@ -1875,7 +1912,7 @@ mod tests {
                 "--key",
                 "owner",
             ],
-            vec!["timber", "keys", "add", "--security-key", "a"],
+            vec!["timber", "keys", "add", "--me", "--ssh-key", "a"],
             vec!["timber", "keys", "revoke", "SHA256:x"],
         ] {
             assert!(Cli::try_parse_from(&line).is_err(), "{line:?} parsed");
