@@ -21,6 +21,7 @@ use timber_seams::{
 use timber_verify::checking::Bound;
 use timber_verify::landed::as_of;
 use timber_verify::profiles::signer::workflow::means_workflow;
+use timber_verify::trust::KEY;
 use timber_verify::written::{key, list, text};
 
 use crate::check::{self, Signed};
@@ -305,21 +306,30 @@ pub(crate) fn dropped(
              back to {version}, name {signer} again in the `require` of {channel}"
         ));
     }
+    Some(format!(
+        "the policy at {head} does not list {signer} as the one at {} does. To go back to \
+         {version}, where you still trust {signer}, list it again under {}",
+        there.revision(),
+        line(&was),
+    ))
+}
+
+/// The table and the lines of a policy file that list `was`: a person by
+/// `key`, under the root that pins their domain, and any other signer by the
+/// key of its form.
+fn line(was: &NamedSigner) -> String {
     let form = match &was.root {
-        Some(_) => "passkey",
+        Some(_) => KEY,
         None if means_workflow(&was.verified_by) => "workflow",
         None if was.verified_by.starts_with("arn:") => "kms",
         None => "ssh",
     };
-    Some(format!(
-        "the policy at {head} does not list {signer} as the one at {} does. To go back to \
-         {version}, where you still trust {signer}, list it again under [signers.{}]: {form} = \
-         {}, kinds = {}",
-        there.revision(),
-        key(signer.as_str()),
+    format!(
+        "[signers.{}]: {form} = {}, kinds = {}",
+        key(was.id.as_str()),
         text(&was.verified_by),
         list(was.kinds.iter().map(|kind| kind.name())),
-    ))
+    )
 }
 
 impl Bound for Counting<'_> {
@@ -398,5 +408,52 @@ impl Bound for Counting<'_> {
                 SeamError::refused(&Source::new(Seam::DriveStore, BOUND), Why::Said, Some(said))
             },
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use timber_seams::Root;
+
+    use super::*;
+
+    fn signer(id: &str, verified_by: &str, root: Option<Root>) -> NamedSigner {
+        NamedSigner {
+            id: SignerId::new(id),
+            verified_by: verified_by.into(),
+            kinds: vec![ClaimKind::Promotion],
+            checks: vec![],
+            root,
+            installations: None,
+            machines: None,
+        }
+    }
+
+    /// Each signer that a refusal says to list again is written as the
+    /// policy reads it: a person by `key`, and never by `passkey`, which no
+    /// signer's table takes.
+    #[test]
+    fn a_signer_to_list_again_is_written_in_the_form_the_policy_reads() {
+        let acme = Root {
+            name: "acme".into(),
+            domain: Digest::of(b"acme's first entry"),
+        };
+        let person = format!("{}@acme", Digest::of(b"alice's first key"));
+        let workflow = "https://github.com/acme/app/.github/workflows/timber.yml@refs/heads/main";
+        let kms = "arn:aws:kms:us-east-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab";
+        for (was, form) in [
+            (signer("alice", &person, Some(acme)), "key"),
+            (signer("main", workflow, None), "workflow"),
+            (signer("vault", kms, None), "kms"),
+            (signer("studio", "ssh-ed25519 AAAA", None), "ssh"),
+        ] {
+            assert_eq!(
+                line(&was),
+                format!(
+                    "[signers.{}]: {form} = \"{}\", kinds = [\"promotion\"]",
+                    was.id, was.verified_by
+                )
+            );
+        }
     }
 }

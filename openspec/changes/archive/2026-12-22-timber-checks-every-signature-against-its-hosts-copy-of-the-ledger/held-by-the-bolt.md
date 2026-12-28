@@ -107,10 +107,12 @@ listing under a certificate's root, stand in no spec: two of
 ## Lacking
 
 - policy-file, `passkey` is no key of a signer's table: the policy
-  refuses the key, and one refusal still tells a person to write it. Where
-  a move back stops since the landed head dropped the person who made the
-  earlier move, its words give the line that lists them again as
-  `passkey = "<principal id>@<root>"`. The line is `key = …`.
+  refuses the key, and at `d35b28d24` one refusal still told a person to
+  write it: that of a move back whose earlier move was made by a person whom
+  the landed head has dropped. This branch mends it. The refusal gives
+  `key = "<principal id>@<root>"`, by
+  `a_signer_to_list_again_is_written_in_the_form_the_policy_reads`
+  (`crates/timber-core/src/moves.rs`) and a scenario of `move-checks`.
 
 ## The tests of this change that do not stand
 

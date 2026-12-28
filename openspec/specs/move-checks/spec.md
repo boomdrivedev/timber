@@ -677,6 +677,11 @@ read it at the landed head
 - **WHEN** `stable` is bound to `beta`, `studio` moved `beta` to `0.1.0`, the landed head lists no `studio`, and `chuck` moves `stable` back to `0.1.0`
 - **THEN** the move is refused naming `studio` and the lines that list it again under `[signers.studio]`, and nothing is appended
 
+#### Scenario: A move back to what a dropped person moved
+
+- **WHEN** `stable` is bound to `beta`, `alice`, a person listed under `acme`, moved `beta` to `0.1.0`, `alice` is no counted approver at the landed head, which does not list `alice`, and `chuck` moves `stable` back to `0.1.0`
+- **THEN** the move is refused naming `alice` and `key = "<principal id>@acme"`, the line that lists `alice` again, and nothing is appended
+
 #### Scenario: A move back to what a dropped promoter built
 
 - **WHEN** `beta` is bound to no other, `runner` built `0.1.0`, `beta` held it, the landed head lists no `runner`, and `chuck` moves `beta` back to `0.1.0`
