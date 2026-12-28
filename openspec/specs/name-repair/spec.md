@@ -40,14 +40,22 @@ SHALL not be written, and the answer SHALL say why.
 ### Requirement: A lost race is reported and repaired from the promotion chain
 
 When the store refuses the move naming a digest the chain's head is
-not about, the answer SHALL report a lost race naming that digest, and
-the name SHALL be moved once from that digest to the head's; the
-caller's move SHALL never be retried (109, core.6).
+not about, the answer SHALL report a lost race naming that digest. The
+chain's head SHALL then be read and checked anew, and the name SHALL be
+moved once from that digest to the head's, or left where it is when it is
+at the head's already. The caller's move SHALL never be retried (109,
+core.6). Where the head read anew is about an index in another store, the
+store's refusal SHALL be the answer.
 
 #### Scenario: Another writer moved the name
 
 - **WHEN** another writer moves the channel's name to another index between the caller's read and its move
 - **THEN** the answer reports a lost race naming that index, the name is moved from it to the head's index, and the store is asked to move the name twice in all
+
+#### Scenario: A later move of the channel took the name first
+
+- **WHEN** the store refuses the move naming the index of a later promotion, which is the chain's head by then
+- **THEN** the answer reports a lost race naming that index, and the name stays there
 
 #### Scenario: The name already where the ledger says
 
@@ -58,6 +66,18 @@ caller's move SHALL never be retried (109, core.6).
 
 - **WHEN** the repair's move is refused in turn, the name having moved again
 - **THEN** the answer is that refusal, naming where the name is now, and nothing is retried
+
+### Requirement: A move recorded while the name moved is followed
+
+Once a channel's name is moved, the chain's head SHALL be read again. Where
+it is a later promotion, the head SHALL be checked and the name SHALL be
+moved on to its index in the same store, so an earlier move's name never
+stands over a later move on a store whose names take no condition (109).
+
+#### Scenario: Two moves of one channel at once
+
+- **WHEN** a second promotion is appended after the first, while the first's name is being moved
+- **THEN** the name ends at the second promotion's index, whichever of the two wrote the name last
 
 ### Requirement: A race lost on a registry is repaired
 
