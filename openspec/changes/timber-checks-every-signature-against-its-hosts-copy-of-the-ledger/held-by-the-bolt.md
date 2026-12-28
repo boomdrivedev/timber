@@ -4,14 +4,14 @@ Each requirement of this change's specs, read against the bolt at
 `d35b28d24`: its spec, the code and the tests. The change has 91
 requirements: 76 that stand and 15 that it removes.
 
-- **Held as written**: 65 stand word for word in `openspec/specs/`, and
-  the 15 removed are gone.
-- **Held by another rule, signed since**: 11.
+- **Held as written**: 76 stand word for word in `openspec/specs/`, and
+  the 15 removed are gone, so the archive changes no spec.
+- **Resting on another rule, signed since**: 11 of the 76.
 - **Lacking**: one part of one requirement, the last group.
 
 One rule says which heads count, the bolt's (`store-heads`,
 `timber_core::domain`, and `profiles/keys/account.rs` for an account's
-copy). This change's own rule, which took each head as written, is gone.
+copy).
 
 ## Held as written
 
@@ -88,14 +88,14 @@ listing under a certificate's root, stand in no spec: two of
 `command-line`, one of `conformance-suite`, one of `host-bindings`, nine of
 `passkey-signer` and two of `policy-file`.
 
-## Held by another rule, signed since
+## Resting on another rule, signed since
 
-| spec | requirement | what the bolt holds in its place |
+| spec | requirement | what it says, and by which rule |
 |---|---|---|
 | account-ledger-copy | The serving process keeps a copy of each attached account's ledger | The copy lies in `ledger/<account>/`, not `stores/` (`a-history-that-only-its-host-holds-lives-in-the-data-folder`). `a_first_ask_of_a_ledger_opens_its_copy_and_writes_nothing_into_it` |
 | act-standing | An act counts for good once its head is in the ledger before a revocation | Only a head of the store's own tree holds an act (`an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation`). `an_act_counts_for_good_where_a_head_that_holds_it_comes_before_its_keys_revocation` |
-| clause-coverage | Clause 143 is cited by the member's scenarios | The same, its scenario naming the check and not a command |
-| conformance-suite | The register after the workflow identity | The same, its scenario naming the check and not a command |
+| clause-coverage | Clause 143 is cited by the member's scenarios | Its scenario names the check and not a command |
+| conformance-suite | The register after the workflow identity | Its scenario names the check and not a command |
 | domain-ledger | The local ledger's heads of a store are read | Only a head that a machine's standing key signed holds an act (`each-store-writes-its-signed-head-into-the-ledger`). `an_owners_moves_wait_until_a_head_that_a_machines_key_signed_holds_them` |
 | move-checks | A gate counts a person's move only once it counts for good | The signed policy that brought the signer counts for good too, in `status` and `verify` as well (`a-release-moves-only-on-a-yes-that-counts-for-good`). `a_persons_move_of_the_bound_channel_opens_a_version_only_once_for_good` |
 | passkey-signer | The signer group passes over software keys | A plain key in software signs, since no test makes a touch (`no-gate-task-signs-with-a-persons-key`). `a_persons_own_key_keeps_the_signers_contract` |

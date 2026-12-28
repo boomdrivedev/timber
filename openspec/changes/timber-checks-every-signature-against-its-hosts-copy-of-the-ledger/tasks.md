@@ -62,6 +62,7 @@ reads an event of an account's ledger but through `weir_ledger`.
 - [x] 6.6 In `crates/timber-core/src/render.rs`, count a layout's `person` promotion by its place where the drive's store holds it and else by its key at the last head, with a test of each scenario (consumer-layouts: A layout counts a person's promotion by the host's copy of the ledger; A layout that needs a ledger the host lacks is unreadable). Check: `devenv shell -- cargo test -p timber-core --test core render::`.
 - [x] 6.7 Show a person's move in status by the fingerprint of the key that its signature carries, asking no seam but the drive store (channel-status). Check: `devenv shell -- cargo test -p timber-core --test core status::`.
 - [x] 6.8 Add to the conformance suite's core group a move that waits and then counts for good, a move signed again after a revocation, and a signed policy passed over, and correct the scenarios whose member was a certificate's (conformance-suite: The core group plays a person's move that waits). Check: `devenv shell -- cargo test -p timber-conformance --test suite`.
+- [x] 6.9 In `crates/timber-core/src/moves.rs`, where a move back stops since the landed head dropped the person who made the earlier move, list them again by `key = "<principal id>@<root>"`, the form the policy reads, with a test of the line (policy-file: `passkey` is no key of a signer's table). Check: `sluice exec main -- moon run core:lint`.
 
 ## 7. The commands
 
@@ -78,6 +79,7 @@ reads an event of an account's ledger but through `weir_ledger`.
 - [x] 8.2 Do the same in `guides/self-hosting.mdx`: the signer's table, roots, the person's move, the change of approvers, and that a CI job cannot apply a person's move while the cloud gives it no ledger. Check: `devenv shell -- moon run site:build`.
 - [x] 8.3 Correct each statement of a member's passkey certificate or bundle in `overview.mdx`, `how-it-works.mdx`, `roadmap.mdx`, the other guides, `site/src/components/landing/` and `README.md`. Check: `devenv shell -- moon run site:build`.
 - [x] 8.4 Format the pages and the sources that this change touches. Check: `devenv shell -- treefmt --fail-on-change README.md site/src crates nix/git-crates.nix`.
+- [x] 8.5 Give each requirement of the change's delta specs the text that its spec in `openspec/specs/` holds, so that the archive passes and changes no spec, and bring `design.md` and `held-by-the-bolt.md` to it. Check: `sluice exec main -- moon run root:changes`.
 
 ## Workflow follow-up
 
