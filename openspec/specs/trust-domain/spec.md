@@ -208,6 +208,18 @@ SHALL exit with the refusal's code.
 - **WHEN** the computer's key signs as `my_mac`, and `timber init --key <a>` makes a domain
 - **THEN** the domain stands, and the answer names `timber keys add --machine` and exits 1
 
+### Requirement: A ledger without the computer's key says what to do
+
+Where the computer's key cannot be made or read, one line of `timber init`'s
+answer, among the `warnings` of its JSON too, SHALL say that no store's head
+is signed until the ledger holds the key, and SHALL name the command that adds
+it. A second key's refusal SHALL hide none of it.
+
+#### Scenario: A key store that is locked
+
+- **WHEN** `timber init --key <a>` makes a domain, and the store cannot be read
+- **THEN** the domain stands with no entry for the computer's key, and the answer says why, that a yes counts but not for good, and to run `timber init --key` again
+
 ### Requirement: Some computers register no key at setup
 
 `timber init` SHALL register no computer's key on a host attached to an

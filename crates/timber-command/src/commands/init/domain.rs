@@ -199,9 +199,11 @@ pub fn answer(
         second_key: args.second_key.as_deref().map(Key::at),
         at: utc(now()),
     };
+    let mut no_key = None;
+    let mut own = || (computer.key)().inspect_err(|not| no_key = Some(not.clone()));
     let answer = match args.name.as_deref().map(signing::check_name) {
         Some(Err(not)) => Err(not),
-        _ => init(ledger, keys, ask, computer.key, &request),
+        _ => init(ledger, keys, ask, &mut own, &request),
     };
     let said = Said {
         name: args.name.as_deref(),
@@ -212,7 +214,10 @@ pub fn answer(
         _ => None,
     };
     let warnings = match &answer {
-        Ok(_) => computer.not_for_good.into_iter().collect(),
+        Ok(initialized) => {
+            let left_out = no_key.map(|not| left_out(&not, initialized));
+            computer.not_for_good.into_iter().chain(left_out).collect()
+        }
         Err(_) => Vec::new(),
     };
     let _ = render_answer(args, &answer, not_kept.as_ref(), warnings, out);
@@ -220,6 +225,19 @@ pub fn answer(
         (render::OK, Some(not)) => render::code(not),
         (code, _) => code,
     }
+}
+
+/// That the run did not add this computer's own key, for `not`, what that
+/// leaves undone and what the person does; `not` in its own words only where
+/// `initialized` was refused for another cause, which it then says.
+fn left_out(not: &SeamError, initialized: &Initialized) -> String {
+    let why = match &initialized.refused {
+        Some(said) if said == not => String::new(),
+        _ => format!(" ({not})"),
+    };
+    format!(
+        "this run did not add this computer's own key to its ledger{why}: until the ledger holds it, no store's head is signed here, and a yes given here counts, but not for good; once that is mended, run timber init --key <file> again, which adds it"
+    )
 }
 
 /// What keeps the file of the key that signs on this computer, with what the
@@ -569,6 +587,53 @@ mod tests {
         }
         crate::profiles::domain::tests::attach(&host.accounts().unwrap());
         assert_eq!(not_for_good(&host), None);
+    }
+
+    // Requirement: A ledger without the computer's key says what to do
+
+    /// A ledger that begins without the computer's key says why, what that
+    /// leaves undone and the command that adds it, and a second key that is
+    /// refused too hides none of it.
+    #[test]
+    fn a_ledger_that_begins_without_the_computers_key_says_what_to_do() {
+        let locked = || SeamError::unreadable(&LocalLedger::source(), "the key store", None);
+        for second in [None, Some("silent")] {
+            for json in [false, true] {
+                let (ledger, keys) = (FakeDomainLedger::new(), soft_keys());
+                keys.add(
+                    "silent",
+                    SoftKey::new(SoftType::EcdsaSk, 3).silent("no touch came"),
+                );
+                let computer = Computer {
+                    key: &mut || Err(locked()),
+                    not_for_good: None,
+                };
+                let mut out = Vec::new();
+                let code = answer(
+                    &args(Some("a"), second, json),
+                    &ledger,
+                    &keys,
+                    &mut || None,
+                    computer,
+                    &|_, _| Ok(()),
+                    &mut out,
+                );
+                let printed = String::from_utf8(out).unwrap();
+                assert_ne!(code, 0, "{printed}");
+                assert_eq!(ledger.held().len(), 1);
+                for words in [
+                    "did not add this computer's own key",
+                    "not for good",
+                    "run timber init --key <file> again",
+                ] {
+                    assert!(printed.contains(words), "{words}: {printed}");
+                }
+                if !json {
+                    let said = printed.matches(&locked().to_string()).count();
+                    assert_eq!(said, 1, "{printed}");
+                }
+            }
+        }
     }
 
     #[test]
