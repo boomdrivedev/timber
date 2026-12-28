@@ -2443,6 +2443,13 @@ pub(crate) mod on_requirements {
         declared_on(world, "staging", "beta");
     }
 
+    /// `stable` auto behind `beta` on an hour's soak of `staging`, which has
+    /// run `version` since [`AT`].
+    pub(crate) fn soaked(world: &World, version: &Held) {
+        stable_on(world, vec![soak_of("staging", "1h")], true);
+        a_day_apart(world, std::slice::from_ref(version));
+    }
+
     /// `beta` moved to each of `versions` a day apart from [`AT`], and
     /// `staging` reporting each converged as `beta` moved to it: the
     /// promotions' envelopes and the reports.
@@ -2880,4 +2887,56 @@ pub(crate) mod on_requirements {
             ]))
         );
     }
+}
+
+// Requirement: The policy's move states its executor
+
+/// Each move that the policy makes, on a publish, on reports and on
+/// requirements, states in its signed body the signer that made it as its
+/// executor, and that it was open
+/// (a-channels-policy-says-which-executors-it-trusts).
+#[test]
+fn each_policys_move_states_an_open_executor() {
+    let open = Some(timber_seams::Executor::open(&SignerId::new(GATE)));
+    let stated = |world: &World, channel: &str| {
+        let made = chain_of(world, &of(channel)).pop();
+        made.unwrap_or_else(|| panic!("{channel} did not move"))
+            .executor
+    };
+
+    let Two { world, first, .. } = two();
+    world.fakes.policy.require(
+        Audience::Channel(of("beta")),
+        Required::Channel {
+            claims: vec![],
+            bound_to: None,
+            promoted_by: vec![gate()],
+            approvers: Approvers::NoneNamed(vec![gate()]),
+        },
+    );
+    world.fakes.policy.auto(&of("beta"), false);
+    let on_publish = timber_core::follow_publish(
+        &world.fakes.seams(),
+        &world.history(),
+        &timber_core::FollowPublish {
+            branch: Branch::new("main"),
+            component: Some(lib()),
+            version: Version::new("0.2.0"),
+            signer: SignerId::new(GATE),
+            at: AT,
+        },
+    );
+    assert!(on_publish.is_ok(), "{on_publish:?}");
+    assert_eq!(stated(&world, "beta"), open, "on a publish");
+
+    after(&world, "eu", &["srv"], bound(vec![], &[gate()], &[]));
+    move_to(&world, to("0.1.0"), AT);
+    report(&world, DEPLOYER, "srv", ("0.1.0", &first), AT + HOUR);
+    followed(&world, AT + HOUR).unwrap();
+    assert_eq!(stated(&world, "eu"), open, "on reports");
+
+    let (world, held) = on_requirements::grown(0);
+    on_requirements::soaked(&world, &held[0]);
+    followed(&world, AT + 2 * HOUR).unwrap();
+    assert_eq!(stated(&world, "stable"), open, "on requirements");
 }

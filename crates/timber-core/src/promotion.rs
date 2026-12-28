@@ -27,7 +27,7 @@
 //! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
 
 use serde::{Serialize, Serializer};
-use timber_seams::{
+use timber_seams::{Executor, 
     channel_name, Act, Asker, Audience, Branch, Cause, Chain, ChannelId, ChannelName, Claim,
     ClaimKind, Component, ComponentName, DeclaredChannel, Digest, DriveStore, Envelope, Moved,
     Read, Required, Revision, Satisfied, Seam, SeamError, SeamResult, Seams, SignerId, Source,
@@ -1016,7 +1016,9 @@ pub(crate) fn moved(
         asked_by: Some((*asked_by).clone()),
         asker: Some(Asker::Ci),
         cause: Some((*cause).clone()),
-        executor: None,
+        // Stated, and read by no check: the signature says who made it
+        // (a-channels-policy-says-which-executors-it-trusts).
+        executor: Some(Executor::open(asked_by)),
         policy: Satisfied {
             revision: head.clone(),
             claims: prepared.claims,

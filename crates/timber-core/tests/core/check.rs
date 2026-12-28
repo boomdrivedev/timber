@@ -17,7 +17,7 @@ use timber_fakes::form::{self, signed_in};
 use timber_fakes::{
     DriveStoreOp, FakeSigner, Fakes, Fault, Form, PolicyOp, SignerOp, StoreOp, TargetOp, Times,
 };
-use timber_seams::{
+use timber_seams::{Executor, 
     catalogue, Act, ActRefused, Approvers, AskedOf, Asker, Audience, Branch, BuildId, BuildTask,
     Cause, ChannelId, ChannelName, Check, CheckWanting, Claim, ClaimKind, Component, ComponentName,
     DeclaredChannel, DeclaredInstallation, Digest, DriveStore, InstallationName,
@@ -3993,6 +3993,16 @@ fn beta_moved_naming(
     published: &Published,
     named_revision: &Revision,
 ) -> timber_fakes::FakeTarget {
+    beta_moved_stating(world, published, named_revision, None)
+}
+
+/// [`beta_moved_naming`], the move stating `executor`.
+fn beta_moved_stating(
+    world: &mut World,
+    published: &Published,
+    named_revision: &Revision,
+    executor: Option<Executor>,
+) -> timber_fakes::FakeTarget {
     let (version, index) = version_of(published);
     let beta = ChannelId::new(Some(ComponentName::new("lib")), ChannelName::new("beta"));
     let review = wanted(
@@ -4043,7 +4053,7 @@ fn beta_moved_naming(
             revision: world.head.clone(),
             index: index.clone(),
         }),
-        executor: None,
+        executor,
         policy: timber_seams::Satisfied {
             revision: world.head.clone(),
             claims: vec![],
@@ -4502,4 +4512,75 @@ fn claim_form_counts_no_summary_of_another_policy() {
     assert_eq!(claim, rebuild());
     let signer = SignerId::new("verifier");
     assert_eq!(why, WhyWanting::Unmatched { signer });
+}
+
+// Requirement: What a claim states of its executor counts for nothing by
+// itself
+
+/// Another's name, a confined executor, an open one and none, each stated of
+/// a move and of a provenance, leave every answer as it is: a claim counts by
+/// its signature and the policy
+/// (a-claim-counts-only-through-a-signer-the-policy-names).
+#[test]
+fn a_stated_executor_changes_no_answer() {
+    let stated = |name: &str, confined: bool| {
+        Some(Executor {
+            name: SignerId::new(name),
+            confined,
+        })
+    };
+
+    let moved = |executor: Option<Executor>| {
+        let (mut world, published) = published(vec![]);
+        let revision = world.head.clone();
+        let target = beta_moved_stating(&mut world, &published, &revision, executor);
+        let answer = why(edge_applied(&world).map(|_| ()));
+        assert!(!asked(&target), "the target was asked");
+        answer
+    };
+    let unsaid = moved(None);
+    assert!(
+        matches!(
+            unsaid,
+            Err(Why::Wanting {
+                kind: ClaimKind::Review,
+                ..
+            })
+        ),
+        "{unsaid:?}"
+    );
+    for executor in [
+        stated("elsewhere", false),
+        stated(HOST, true),
+        stated(HOST, false),
+    ] {
+        assert_eq!(moved(executor.clone()), unsaid, "{executor:?}");
+    }
+
+    let (executors, site) = (Executors::new(), Digest::of(b"the site"));
+    let made = |signer: &str, executor: Option<Executor>| {
+        let own = executors.of_the_site(signer, &site, None, &[]);
+        let claim = Claim::from_envelope(&own).unwrap();
+        let provenance = Provenance {
+            executor,
+            ..Provenance::of(&claim).unwrap()
+        };
+        let build = claim.build.clone().unwrap();
+        let claim = provenance.claim(site.clone(), claim.revision.clone(), build);
+        let own = [executors.signed(signer, &claim)];
+        executors.record(&["studio"], None, (&site, &own))
+    };
+    for executor in [
+        None,
+        stated("laptop", false),
+        stated("studio", true),
+        stated("studio", false),
+    ] {
+        assert_eq!(made("studio", executor.clone()), Ok(()), "{executor:?}");
+        assert_eq!(
+            made("laptop", executor.clone()),
+            Err(wanting_record(&site, Unbuilt::NoPromotersProvenance).0),
+            "{executor:?}"
+        );
+    }
 }
