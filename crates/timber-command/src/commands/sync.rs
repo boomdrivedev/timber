@@ -548,6 +548,7 @@ mod tests {
                     revision: Revision::new("p1b11s4"),
                     index: index.clone(),
                 }),
+                executor: None,
                 policy: timber_seams::Satisfied {
                     revision: Revision::new("p1b11s4"),
                     claims: vec![],

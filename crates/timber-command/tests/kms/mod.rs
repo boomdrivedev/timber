@@ -436,6 +436,10 @@ impl Signer for Bound {
     fn reads(&self, listing: &NamedSigner) -> bool {
         self.0.borrow().reads(listing)
     }
+
+    fn lists_a_key(&self, listing: &NamedSigner) -> bool {
+        self.0.borrow().lists_a_key(listing)
+    }
 }
 
 /// `id` as a policy lists it, verified by the key `verified_by` names,

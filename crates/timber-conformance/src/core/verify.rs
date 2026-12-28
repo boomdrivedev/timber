@@ -87,6 +87,18 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             cites: &[9, 65],
             run: a_dropped_signers_claim_no_move_counted,
         },
+        Scenario {
+            name: "a claim that a computer's move counted",
+            plays: None,
+            cites: &[9, 65],
+            run: verify_counts_a_claim_by_a_computers_move,
+        },
+        Scenario {
+            name: "a move by a key that is no promoter",
+            plays: None,
+            cites: &[9, 65],
+            run: verify_passes_over_a_move_by_a_key_that_is_no_promoter,
+        },
     ]
 }
 
@@ -533,10 +545,11 @@ fn a_landing_that_names_its_judging_revision(world: &FakeWorld) {
     assert_eq!(asked, [(json!("acceptance"), json!(world.start))]);
 }
 
-/// The head published, `beta` promoted by the host moved to it by `signer`,
-/// main's CI job, counting its provenances, and the landed head then listing
+/// The head published, `beta`, whose one promoter is `promoter`, moved to it
+/// by `signer`, by its key where the world lists it by one and as main's CI
+/// job otherwise, counting its provenances, and the landed head then listing
 /// their signer no more; how verify tells each provenance.
-fn dropped_after_a_move_by(world: &FakeWorld, signer: &str) -> Vec<Told> {
+fn dropped_after_a_move_by(world: &FakeWorld, signer: &str, promoter: &str) -> Vec<Told> {
     let published = published(world);
     let (version, index) = version_of(&published);
     let counted = provenances(&verified(world))
@@ -549,7 +562,7 @@ fn dropped_after_a_move_by(world: &FakeWorld, signer: &str) -> Vec<Told> {
         Required::Channel {
             claims: vec![],
             bound_to: None,
-            promoted_by: vec![named(HOST, &[ClaimKind::Promotion], &[])],
+            promoted_by: vec![named(promoter, &[ClaimKind::Promotion], &[])],
             approvers: Approvers::NoneNamed(vec![]),
         },
     );
@@ -569,6 +582,7 @@ fn dropped_after_a_move_by(world: &FakeWorld, signer: &str) -> Vec<Told> {
             revision: world.head.clone(),
             index: index.clone(),
         }),
+        executor: None,
         policy: Satisfied {
             revision: world.head.clone(),
             claims: counted,
@@ -578,7 +592,11 @@ fn dropped_after_a_move_by(world: &FakeWorld, signer: &str) -> Vec<Told> {
     let signer = SignerId::new(signer);
     let theirs = FakeSigner::new();
     theirs.hold(&signer);
-    theirs.in_run(&signer, Some(&world.main));
+    if world.is_by_key(signer.as_str()) {
+        theirs.by_key(&signer);
+    } else {
+        theirs.in_run(&signer, Some(&world.main));
+    }
     let claim = promotion.claim(world.head.clone());
     let envelope = ok(theirs.sign(&claim, &signer), "the move's sign");
     let drive_store = &world.fakes.drive_store;
@@ -588,7 +606,15 @@ fn dropped_after_a_move_by(world: &FakeWorld, signer: &str) -> Vec<Told> {
     );
     let later = world.land_policy(&format!("{POLICY}\n# A signer dropped.\n"));
     let landing = named(LANDING, &[ClaimKind::Verdict], &["test"]);
-    world.fakes.policy.signers_at(&later, &[landing]);
+    let mut listed = vec![landing];
+    if world.is_by_key(signer.as_str()) {
+        let kind = match signer.as_str() == promoter {
+            true => ClaimKind::Promotion,
+            false => ClaimKind::Provenance,
+        };
+        listed.push(named(signer.as_str(), &[kind], &[]));
+    }
+    world.fakes.policy.signers_at(&later, &listed);
     let verified = verified(world);
     provenances(&verified).into_iter().cloned().collect()
 }
@@ -596,7 +622,7 @@ fn dropped_after_a_move_by(world: &FakeWorld, signer: &str) -> Vec<Told> {
 /// `beta`'s move counted the provenances, so they count still
 /// (each-check-of-a-move-works-out-the-acceptance).
 fn a_dropped_signers_claim_a_move_counted(world: &FakeWorld) {
-    let told = dropped_after_a_move_by(world, HOST);
+    let told = dropped_after_a_move_by(world, HOST, HOST);
     assert!(!told.is_empty());
     for told in told {
         assert!(told.counts, "a provenance a move counted: {told:?}");
@@ -607,7 +633,36 @@ fn a_dropped_signers_claim_a_move_counted(world: &FakeWorld) {
 /// The one move of `beta` is by none of its promoters, so it counted
 /// nothing (offering-is-never-trusting).
 fn a_dropped_signers_claim_no_move_counted(world: &FakeWorld) {
-    let told = dropped_after_a_move_by(world, "stranger");
+    let told = dropped_after_a_move_by(world, "stranger", HOST);
+    assert!(!told.is_empty());
+    for told in told {
+        assert!(!told.counts, "a dropped signer's provenance: {told:?}");
+        assert_eq!(told.made_by, None);
+    }
+}
+
+/// `studio`, a computer that the policy lists by its key among `beta`'s
+/// promoters, moved `beta` counting the provenances, so they count still, as
+/// an apply counts the move
+/// (a-channels-policy-says-which-executors-it-trusts).
+fn verify_counts_a_claim_by_a_computers_move(world: &FakeWorld) {
+    world.by_key("studio");
+    let told = dropped_after_a_move_by(world, "studio", "studio");
+    assert!(!told.is_empty());
+    for told in told {
+        assert!(
+            told.counts,
+            "a provenance a computer's move counted: {told:?}"
+        );
+        assert_eq!(told.made_by, Some(SignerId::new(HOST)));
+    }
+}
+
+/// The same move by a key that the head lists for provenance alone is
+/// passed over, and changes nothing of what verify tells.
+fn verify_passes_over_a_move_by_a_key_that_is_no_promoter(world: &FakeWorld) {
+    world.by_key("studio");
+    let told = dropped_after_a_move_by(world, "studio", HOST);
     assert!(!told.is_empty());
     for told in told {
         assert!(!told.counts, "a dropped signer's provenance: {told:?}");

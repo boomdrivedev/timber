@@ -831,6 +831,7 @@ mod versions_printed {
             asked_by: None,
             asker: None,
             cause: None,
+            executor: None,
             policy: Satisfied {
                 revision: Revision::new("c0ffee"),
                 claims: vec![],

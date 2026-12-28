@@ -570,9 +570,9 @@ pub enum Why {
         from: RepositoryName,
         to: RepositoryName,
     },
-    /// `signer` signed the policy's move, and the signer seam tells its
-    /// signature as made in `ran`, none where it was made in no run, as a
-    /// key's is, and not in a run on `branch`, the branch whose landed
+    /// `signer`, which the policy lists by no key, signed the policy's
+    /// move, and the signer seam tells its signature as made in `ran`,
+    /// none where it was made in no run, and not in a run on `branch`, the branch whose landed
     /// head holds the policy
     /// (a-channel-move-is-signed-by-whoever-makes-it,
     /// offering-is-never-trusting).
@@ -581,10 +581,20 @@ pub enum Why {
         branch: Branch,
         ran: Option<Ran>,
     },
+    /// `signer`, which the policy lists by a key, signed the policy's move.
+    /// A key proves no branch, and the check reads no landing on `branch`
+    /// that the move could be held to, as in another repository and on a
+    /// drive that follows
+    /// (a-layout-counts-a-move-on-the-branch-its-sync-runs-for,
+    /// a-machine-that-the-policy-names-vouches-for-the-publishers-ledger).
+    LandingUnread { signer: SignerId, branch: Branch },
     /// `artifact`, the first of a version's index found wanting, carries
-    /// no provenance of the version's `revision` made by one of the
-    /// channel's promoters in a run on `branch` at that revision, for
-    /// `why` (a-channel-move-is-signed-by-whoever-makes-it,
+    /// no provenance of the version's `revision`, which landed on
+    /// `branch`, that counts as its build record: made by one of the
+    /// channel's promoters, a workflow's in a run on `branch` at that
+    /// revision, and of the file that the landing's signed result names,
+    /// for `why` (a-channel-move-is-signed-by-whoever-makes-it,
+    /// a-channels-policy-says-which-executors-it-trusts,
     /// offering-is-never-trusting).
     BuildRecord {
         artifact: Digest,
@@ -738,14 +748,17 @@ pub struct Waiting {
 
 /// Why an artifact's build record is wanting
 /// ([`Why::BuildRecord`]): the first provenance that came nearest, by
-/// the promoter that made it.
+/// the promoter that made it. The first four are a workflow's, and their
+/// words name a run; the rest name none, so a policy that lists a key is
+/// told nothing untrue of it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Unbuilt {
     /// No provenance of the version's revision attached to it counts
-    /// through a promoter.
+    /// through a promoter, and no promoter is listed by a key.
     NoProvenance,
-    /// `signer`'s provenance was made in no run, as a key's is.
+    /// `signer`'s provenance was made in no run, and the policy lists it
+    /// by no key.
     NoRun { signer: SignerId },
     /// `signer`'s provenance was made in `ran`, a run on another branch
     /// or on none.
@@ -753,6 +766,49 @@ pub enum Unbuilt {
     /// `signer`'s provenance was made in `ran`, a run on the branch at
     /// another revision.
     OtherRevision { signer: SignerId, ran: Ran },
+    /// No provenance of the version's revision attached to it counts
+    /// through a promoter, and a promoter is listed by a key.
+    NoPromotersProvenance,
+    /// `signer`'s provenance was made by a key, which proves no branch, and
+    /// the check reads no landing of the version's revision.
+    LandingUnread { signer: SignerId },
+    /// The landing commit names a signed result, and `signer`'s provenance
+    /// names no check that made the file, so it names no result either.
+    NoResult { signer: SignerId },
+    /// `signer`'s provenance names `result` as the signed result of `check`
+    /// that its file came from, none where it names none. It is none of
+    /// `named`, those that the landing commit names for that check, or,
+    /// where it is one of them, the provenance does not carry it. A check
+    /// with no landing to read holds a provenance to its own result, the
+    /// one of `named` then.
+    OtherResult {
+        signer: SignerId,
+        check: Check,
+        named: Vec<Digest>,
+        result: Option<Digest>,
+    },
+    /// `signer`'s provenance names `file` as the file that it came from,
+    /// and the signed result of `check` that it carries pushed no such file
+    /// for its build.
+    OtherFile {
+        signer: SignerId,
+        check: Check,
+        file: Digest,
+    },
+}
+
+impl Unbuilt {
+    /// Whether its refusal names a run on the branch, as each did before a
+    /// key could make a build record.
+    fn names_a_run(&self) -> bool {
+        matches!(
+            self,
+            Unbuilt::NoProvenance
+                | Unbuilt::NoRun { .. }
+                | Unbuilt::OtherBranch { .. }
+                | Unbuilt::OtherRevision { .. }
+        )
+    }
 }
 
 impl fmt::Display for Unbuilt {
@@ -765,6 +821,51 @@ impl fmt::Display for Unbuilt {
             Unbuilt::OtherBranch { signer, ran } | Unbuilt::OtherRevision { signer, ran } => {
                 write!(f, "{signer}'s provenance was made in {ran}")
             }
+            Unbuilt::NoPromotersProvenance => {
+                write!(f, "no promoter's provenance of it is found")
+            }
+            Unbuilt::LandingUnread { signer } => {
+                write!(
+                    f,
+                    "{signer} made its provenance by a key, which proves no branch"
+                )
+            }
+            Unbuilt::NoResult { signer } => {
+                write!(f, "{signer}'s provenance names no signed result")
+            }
+            Unbuilt::OtherResult {
+                signer,
+                check,
+                named,
+                result,
+            } => {
+                let carried = result.as_ref().filter(|result| named.contains(result));
+                if let Some(result) = carried {
+                    return write!(
+                        f,
+                        "{signer}'s provenance names the signed result {result} of {check} and \
+                         does not carry it"
+                    );
+                }
+                match result {
+                    Some(result) => write!(
+                        f,
+                        "{signer}'s provenance names the signed result {result} of {check}"
+                    )?,
+                    None => write!(f, "{signer}'s provenance names no signed result of {check}")?,
+                }
+                let named: Vec<&str> = named.iter().map(Digest::as_str).collect();
+                write!(f, ", and the landing commit names {}", named.join(" and "))
+            }
+            Unbuilt::OtherFile {
+                signer,
+                check,
+                file,
+            } => write!(
+                f,
+                "{signer}'s provenance names the file {file}, which the signed result of {check} \
+                 that it carries does not hold"
+            ),
         }
     }
 }
@@ -1197,9 +1298,33 @@ impl fmt::Display for Why {
                 branch,
                 revision,
                 why,
-            } => write!(
+            } if why.names_a_run() => write!(
                 f,
                 "the artifact {artifact} has no build record made in a run on {branch} at {revision}: {why}"
+            ),
+            Why::LandingUnread { signer, branch } => write!(
+                f,
+                "{signer}'s move was made by a key, which proves no branch, and the landing on \
+                 {branch} cannot be read here"
+            ),
+            Why::BuildRecord {
+                artifact,
+                branch,
+                revision,
+                why: why @ Unbuilt::LandingUnread { .. },
+            } => write!(
+                f,
+                "the artifact {artifact} has no build record of {revision} that counts here: \
+                 {why}, and the landing on {branch} cannot be read here"
+            ),
+            Why::BuildRecord {
+                artifact,
+                branch,
+                revision,
+                why,
+            } => write!(
+                f,
+                "the artifact {artifact} has no build record of {revision}, which landed on {branch}: {why}"
             ),
             Why::PersonInRun { signer, ran } => write!(
                 f,
@@ -2002,5 +2127,132 @@ mod tests {
                 claims[0], claims[1]
             )
         );
+    }
+
+    /// The words of a build record that is wanting: those of before for a
+    /// workflow's, exactly, and no run in any of the rest, each naming what
+    /// it names (a-channels-policy-says-which-executors-it-trusts).
+    #[test]
+    fn a_build_records_words_name_a_run_only_for_a_workflow() {
+        let artifact = Digest::of(b"the site");
+        let [one, two, file] = [
+            Digest::of(b"one result"),
+            Digest::of(b"another result"),
+            Digest::of(b"a file"),
+        ];
+        let words = |why: Unbuilt| {
+            crate::round_trip(why.clone());
+            Why::BuildRecord {
+                artifact: artifact.clone(),
+                branch: Branch::new("main"),
+                revision: Revision::new("7b0e3d9"),
+                why,
+            }
+            .to_string()
+        };
+        let on = |branch: &str, revision: &str| Ran {
+            branch: Some(Branch::new(branch)),
+            revision: Revision::new(revision),
+        };
+        let main = || SignerId::new("main");
+        for (why, said) in [
+            (
+                Unbuilt::NoProvenance,
+                "no promoter's provenance made in a run is found",
+            ),
+            (
+                Unbuilt::NoRun { signer: main() },
+                "main's provenance was made in no run",
+            ),
+            (
+                Unbuilt::OtherBranch {
+                    signer: main(),
+                    ran: on("dev", "7b0e3d9"),
+                },
+                "main's provenance was made in a run on dev at 7b0e3d9",
+            ),
+            (
+                Unbuilt::OtherRevision {
+                    signer: main(),
+                    ran: on("main", "4f2a9c1"),
+                },
+                "main's provenance was made in a run on main at 4f2a9c1",
+            ),
+        ] {
+            assert_eq!(
+                words(why),
+                format!(
+                    "the artifact {artifact} has no build record made in a run on main at \
+                     7b0e3d9: {said}"
+                )
+            );
+        }
+
+        let studio = || SignerId::new("studio");
+        assert_eq!(
+            words(Unbuilt::LandingUnread { signer: studio() }),
+            format!(
+                "the artifact {artifact} has no build record of 7b0e3d9 that counts here: studio \
+                 made its provenance by a key, which proves no branch, and the landing on main \
+                 cannot be read here"
+            )
+        );
+        let release = || Check::new("site:release");
+        let of = |named: &[&Digest], result: Option<&Digest>| Unbuilt::OtherResult {
+            signer: studio(),
+            check: release(),
+            named: named.iter().map(|digest| (*digest).clone()).collect(),
+            result: result.cloned(),
+        };
+        for (why, said) in [
+            (
+                Unbuilt::NoPromotersProvenance,
+                "no promoter's provenance of it is found".to_string(),
+            ),
+            (
+                Unbuilt::NoResult { signer: studio() },
+                "studio's provenance names no signed result".to_string(),
+            ),
+            (
+                of(&[&one, &two], None),
+                format!(
+                    "studio's provenance names no signed result of site:release, and the \
+                     landing commit names {one} and {two}"
+                ),
+            ),
+            (
+                of(&[&one], Some(&two)),
+                format!(
+                    "studio's provenance names the signed result {two} of site:release, and \
+                     the landing commit names {one}"
+                ),
+            ),
+            (
+                of(&[&one], Some(&one)),
+                format!(
+                    "studio's provenance names the signed result {one} of site:release and \
+                     does not carry it"
+                ),
+            ),
+            (
+                Unbuilt::OtherFile {
+                    signer: studio(),
+                    check: release(),
+                    file: file.clone(),
+                },
+                format!(
+                    "studio's provenance names the file {file}, which the signed result of \
+                     site:release that it carries does not hold"
+                ),
+            ),
+        ] {
+            assert_eq!(
+                words(why),
+                format!(
+                    "the artifact {artifact} has no build record of 7b0e3d9, which landed on \
+                     main: {said}"
+                )
+            );
+        }
     }
 }

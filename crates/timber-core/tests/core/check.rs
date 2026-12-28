@@ -11,8 +11,8 @@ use crate::world::{
 use proptest::prelude::*;
 use serde_json::json;
 use timber_core::check::{self, Asked, Count, Judging, Subject, WhyWanting};
-use timber_core::provenance::{Carried, Provenance};
-use timber_core::{Because, Landed, Published, Uncounted};
+use timber_core::provenance::{Carried, FromResult, MadeBy, Provenance};
+use timber_core::{run, Because, Landed, Published, Uncounted};
 use timber_fakes::form::{self, signed_in};
 use timber_fakes::{
     DriveStoreOp, FakeSigner, Fakes, Fault, Form, PolicyOp, SignerOp, StoreOp, TargetOp, Times,
@@ -20,8 +20,8 @@ use timber_fakes::{
 use timber_seams::{
     catalogue, Act, ActRefused, Approvers, AskedOf, Asker, Audience, Branch, BuildId, BuildTask,
     Cause, ChannelId, ChannelName, Check, CheckWanting, Claim, ClaimKind, Component, ComponentName,
-    DeclaredChannel, DeclaredInstallation, Digest, DriveStore, InstallationName,
-    InstallationReport, MemberId, Moved, NamedSigner, Outcome, OutputName, Promotion,
+    DeclaredChannel, DeclaredInstallation, Digest, DriveStore, Executor, InstallationName,
+    InstallationReport, MemberId, Moved, NamedResult, NamedSigner, Outcome, OutputName, Promotion,
     PromotionPolicy, Ran, Record, Required, RequiredClaim, Revision, Seam, SeamError, SeamResult,
     SignedAs, Signer, SignerId, SoakTime, Source, Standing, Store, Suite, Team, TestOutcome,
     TestResult, Unbuilt, Unmet, Verdict, Version, Why,
@@ -2191,11 +2191,13 @@ proptest! {
         }
     }
 
-    /// The policy's move counts only made in a CI job's run on the
-    /// governed branch, and a person's only made in no CI job's run, so a
-    /// key on a build host moves no channel and main's CI job never signs
-    /// a move that waits on a person
-    /// (only-the-gate-accepts-or-promotes,
+    /// The policy's move counts by an executor that the policy lists: by a
+    /// key made in no run, and by a workflow made in a run on the governed
+    /// branch alone, so a workflow whose signature names no run counts for
+    /// nothing, and nor does a member that signs the policy's move. A
+    /// person's counts only made in no run
+    /// (a-channels-policy-says-which-executors-it-trusts,
+    /// a-policys-move-counts-only-for-a-version-that-landed-on-its-branch,
     /// a-channel-move-is-signed-by-whoever-makes-it).
     #[test]
     fn a_move_counts_only_made_where_its_kind_is_made(
@@ -2204,9 +2206,24 @@ proptest! {
             prop::sample::select(vec!["main", "dev", "main2"]),
         )),
         signer in prop::sample::select(MOVERS.to_vec()),
+        listed in prop::sample::select(vec!["key", "workflow", "member", "not listed"]),
+        reads in prop::sample::select(vec![check::Reads::Landings, check::Reads::SignaturesAlone]),
         expired in any::<bool>(),
     ) {
         let main = Branch::new("main");
+        let profile = FakeSigner::new();
+        if matches!(listed, "key" | "member") {
+            profile.by_key(&SignerId::new(signer));
+        }
+        let listings: Vec<NamedSigner> = match listed {
+            "not listed" => vec![],
+            "member" => vec![NamedSigner {
+                root: chuck().root,
+                ..named(signer, &[ClaimKind::Promotion], &[])
+            }],
+            _ => vec![named(signer, &[ClaimKind::Promotion], &[])],
+        };
+        let bound: Vec<Box<dyn Signer>> = vec![Box::new(profile)];
         let ran = ran.map(|branch| Ran {
             branch: branch.map(Branch::new),
             revision: Revision::new("4f2a9c1"),
@@ -2215,10 +2232,17 @@ proptest! {
             signer: SignerId::new(signer),
             expired,
             ran: ran.clone(),
-            member: None,
+            member: (listed == "member").then(|| MemberId::new(MEMBER)),
         };
         let expected = match (asker, ran) {
             (Asker::Person, None) => Ok(()),
+            (Asker::Ci, None) if listed == "key" => match reads {
+                check::Reads::Landings => Ok(()),
+                check::Reads::SignaturesAlone => Err(Why::LandingUnread {
+                    signer: made.signer.clone(),
+                    branch: main.clone(),
+                }),
+            },
             (Asker::Ci, Some(ran)) if ran.branch.as_ref() == Some(&main) => Ok(()),
             (Asker::Ci, ran) => Err(Why::MoveRun {
                 signer: made.signer.clone(),
@@ -2230,7 +2254,10 @@ proptest! {
                 ran,
             }),
         };
-        prop_assert_eq!(why(check::ran(&main, asker, &made)), expected);
+        prop_assert_eq!(
+            why(check::ran(&bound, &listings, (&main, reads), asker, &made)),
+            expected
+        );
     }
 }
 
@@ -2324,6 +2351,7 @@ fn a_move(from: Option<&str>, to: &str) -> Promotion {
         asked_by: Some(SignerId::new("desk")),
         asker: Some(Asker::Person),
         cause: None,
+        executor: None,
         policy: timber_seams::Satisfied {
             revision: Revision::new("4f2a9c1"),
             claims: vec![],
@@ -2683,10 +2711,14 @@ fn the_build_record_over_two_artifacts_refuses_the_second_made_in_a_run_on_anoth
         (&first, on_first.as_slice()),
         (&second, on_second.as_slice()),
     ];
+    let landed = check::Landing {
+        branch: &world.main,
+        revision: &revision,
+        results: None,
+    };
     let Err(SeamError::Refused(not)) = check::build_record(
         &world.fakes.seams().signers,
-        &world.main,
-        &revision,
+        &landed,
         &promoters,
         &artifacts,
     ) else {
@@ -2715,14 +2747,529 @@ fn the_build_record_over_two_artifacts_refuses_the_second_made_in_a_run_on_anoth
     assert_eq!(
         check::build_record(
             &world.fakes.seams().signers,
-            &world.main,
-            &revision,
+            &landed,
             &promoters,
             &artifacts[..1],
         ),
         Ok(()),
         "the first artifact, built in a run on main, has no build record"
     );
+}
+
+/// The executors that a build record is told through, each signing as the
+/// fake signer signs: `studio` and `laptop`, computers with a key each, and
+/// `main`, a workflow in a run on `main`.
+struct Executors(FakeSigner);
+
+/// The revision that each build record below is of.
+const BUILT: &str = "4f2a9c1";
+
+impl Executors {
+    fn new() -> Executors {
+        let profile = FakeSigner::new();
+        for key in ["studio", "laptop"] {
+            profile.by_key(&SignerId::new(key));
+        }
+        profile.in_run(&SignerId::new("main"), Some(&Branch::new("main")));
+        Executors(profile)
+    }
+
+    fn signed(&self, signer: &str, claim: &Claim) -> timber_seams::Envelope {
+        let signer = SignerId::new(signer);
+        self.0.hold(&signer);
+        self.0.sign(claim, &signer).unwrap()
+    }
+
+    /// `signer`'s provenance of `artifact` at `revision`, which says nothing
+    /// of what made it.
+    fn bare(&self, signer: &str, artifact: &Digest, revision: &str) -> timber_seams::Envelope {
+        self.signed(
+            signer,
+            &Claim {
+                subject: artifact.clone(),
+                kind: ClaimKind::Provenance,
+                revision: Revision::new(revision),
+                build: Some(BuildId::new("b7e1")),
+                body: json!({}),
+            },
+        )
+    }
+
+    /// The build record of [`BUILT`], landed on `main` with `results` named,
+    /// asked of `artifact` carrying `own` through `promoters`.
+    fn record(
+        &self,
+        promoters: &[&str],
+        results: Option<&[NamedResult]>,
+        (artifact, own): (&Digest, &[timber_seams::Envelope]),
+    ) -> Result<(), Why> {
+        let bound: Vec<Box<dyn Signer>> = vec![Box::new(self.0.clone())];
+        let promoters: Vec<NamedSigner> = promoters
+            .iter()
+            .map(|id| named(id, &[ClaimKind::Promotion], &[]))
+            .collect();
+        let landed = check::Landing {
+            branch: &Branch::new("main"),
+            revision: &Revision::new(BUILT),
+            results,
+        };
+        why(check::build_record(
+            &bound,
+            &landed,
+            &promoters,
+            &[(artifact, own)],
+        ))
+    }
+}
+
+/// Why `artifact` has no build record of [`BUILT`], and that in words.
+fn wanting_record(artifact: &Digest, why: Unbuilt) -> (Why, String) {
+    let why = Why::BuildRecord {
+        artifact: artifact.clone(),
+        branch: Branch::new("main"),
+        revision: Revision::new(BUILT),
+        why,
+    };
+    let words = why.to_string();
+    (why, words)
+}
+
+#[test]
+fn a_trusted_keys_provenance_is_a_build_record() {
+    let (executors, site) = (Executors::new(), Digest::of(b"the site"));
+    let own = [executors.bare("studio", &site, BUILT)];
+    assert_eq!(
+        executors.record(&["studio"], Some(&[]), (&site, &own)),
+        Ok(())
+    );
+    // The same provenance by a computer that is no promoter is none.
+    let own = [executors.bare("laptop", &site, BUILT)];
+    let (refused, words) = wanting_record(&site, Unbuilt::NoPromotersProvenance);
+    assert_eq!(
+        executors.record(&["studio"], Some(&[]), (&site, &own)),
+        Err(refused)
+    );
+    assert_eq!(
+        words,
+        format!(
+            "the artifact {site} has no build record of 4f2a9c1, which landed on main: no \
+             promoter's provenance of it is found"
+        )
+    );
+}
+
+/// A key proves no branch, so a check that read no landing counts nothing that
+/// one signed, and says so before what else it found wanting.
+#[test]
+fn a_keys_provenance_is_none_where_the_landing_is_not_read() {
+    let (executors, site) = (Executors::new(), Digest::of(b"the site"));
+    executors.0.in_no_run(&SignerId::new("main"));
+    let own = [
+        executors.bare("main", &site, BUILT),
+        executors.bare("studio", &site, BUILT),
+    ];
+    let unread = Unbuilt::LandingUnread {
+        signer: SignerId::new("studio"),
+    };
+    let (refused, words) = wanting_record(&site, unread);
+    assert_eq!(
+        executors.record(&["main", "studio"], None, (&site, &own)),
+        Err(refused)
+    );
+    assert!(words.contains("cannot be read here"), "{words}");
+    assert_eq!(
+        executors.record(&["main", "studio"], Some(&[]), (&site, &own)),
+        Ok(())
+    );
+}
+
+#[test]
+fn a_keys_provenance_of_another_revision_is_none() {
+    let (executors, site) = (Executors::new(), Digest::of(b"the site"));
+    let own = [executors.bare("studio", &site, "7b0e3d9")];
+    assert_eq!(
+        executors.record(&["studio"], Some(&[]), (&site, &own)),
+        Err(wanting_record(&site, Unbuilt::NoPromotersProvenance).0)
+    );
+}
+
+/// Of a key and a workflow that a channel's policy both names, each makes a
+/// build record, and the workflow's still counts only from its run on the
+/// branch.
+#[test]
+fn a_key_and_a_workflow_among_the_promoters_each_count() {
+    let (executors, site) = (Executors::new(), Digest::of(b"the site"));
+    let both = ["main", "studio"];
+    for signer in both {
+        let own = [executors.bare(signer, &site, BUILT)];
+        assert_eq!(
+            executors.record(&both, Some(&[]), (&site, &own)),
+            Ok(()),
+            "{signer}"
+        );
+    }
+    executors.0.in_no_run(&SignerId::new("main"));
+    let in_no_run = executors.bare("main", &site, BUILT);
+    let no_run = Unbuilt::NoRun {
+        signer: SignerId::new("main"),
+    };
+    assert_eq!(
+        executors.record(&both, Some(&[]), (&site, std::slice::from_ref(&in_no_run))),
+        Err(wanting_record(&site, no_run).0)
+    );
+    // The key's counts beside one that does not.
+    let own = [in_no_run, executors.bare("studio", &site, BUILT)];
+    assert_eq!(executors.record(&both, Some(&[]), (&site, &own)), Ok(()));
+}
+
+#[test]
+fn a_policy_of_workflows_alone_is_refused_in_the_words_of_before() {
+    let (executors, site) = (Executors::new(), Digest::of(b"the site"));
+    let before =
+        format!("the artifact {site} has no build record made in a run on main at 4f2a9c1");
+    let own = [executors.bare("laptop", &site, BUILT)];
+    let (refused, words) = wanting_record(&site, Unbuilt::NoProvenance);
+    assert_eq!(
+        executors.record(&["main"], None, (&site, &own)),
+        Err(refused)
+    );
+    assert_eq!(
+        words,
+        format!("{before}: no promoter's provenance made in a run is found")
+    );
+    executors.0.in_no_run(&SignerId::new("main"));
+    let own = [executors.bare("main", &site, BUILT)];
+    let no_run = Unbuilt::NoRun {
+        signer: SignerId::new("main"),
+    };
+    let (refused, words) = wanting_record(&site, no_run);
+    assert_eq!(
+        executors.record(&["main"], None, (&site, &own)),
+        Err(refused)
+    );
+    assert_eq!(
+        words,
+        format!("{before}: main's provenance was made in no run")
+    );
+}
+
+// Requirement: A file is the one that its landing's signed result names
+
+const RELEASE: &str = "site:release";
+
+/// `box`'s signed result of `check` on the build `b7e1`, which made and
+/// pushed `file`.
+fn made(check: &str, file: &Digest) -> timber_seams::Envelope {
+    form::signed_by("box", form::made_file(BUILT, "b7e1", check, file))
+}
+
+/// The landing commit's name for the signed result `result` of `check`.
+fn names(check: &str, result: &timber_seams::Envelope) -> NamedResult {
+    NamedResult {
+        check: Check::new(check),
+        system: "darwin-arm64".into(),
+        digest: run::digest(result),
+    }
+}
+
+/// What a provenance says that its file came from: [`RELEASE`], and the
+/// file `file` of `result`.
+fn made_by(result: &timber_seams::Envelope, file: &Digest) -> MadeBy {
+    MadeBy {
+        check: Check::new(RELEASE),
+        from: Some(FromResult {
+            result: run::digest(result),
+            file: file.clone(),
+        }),
+    }
+}
+
+impl Executors {
+    /// `signer`'s provenance of the site's `artifact` from the build `b7e1`,
+    /// saying `made_by` and carrying `carried`.
+    fn of_the_site(
+        &self,
+        signer: &str,
+        artifact: &Digest,
+        made_by: Option<MadeBy>,
+        carried: &[&timber_seams::Envelope],
+    ) -> timber_seams::Envelope {
+        let revision = Revision::new(BUILT);
+        let carried = carried.iter().map(|envelope| {
+            let verdict = Verdict {
+                check: Check::new(RELEASE),
+                build: BuildId::new("b7e1"),
+                outcome: Outcome::Pass,
+                signer: SignerId::new("box"),
+                envelope: (*envelope).clone(),
+                found: "a test's landing".into(),
+                files: vec![],
+                replays: vec![],
+            };
+            Carried::from_landing(&verdict, &revision)
+        });
+        let provenance = Provenance {
+            output: OutputName::new("site"),
+            ecosystem: timber_seams::Ecosystem::new("file"),
+            name: timber_seams::EcosystemName::new("site"),
+            version: Version::new("0.2.0"),
+            outcome: Outcome::Pass,
+            made_by,
+            executor: None,
+            carried: carried.collect(),
+        };
+        let claim = provenance.claim(artifact.clone(), revision.clone(), BuildId::new("b7e1"));
+        self.signed(signer, &claim)
+    }
+}
+
+/// A landing that is not known, or that names no result, asks none of a
+/// provenance that names none.
+#[test]
+fn named_result_of_no_landing_and_no_provenance_is_asked_for_none() {
+    let (executors, site) = (Executors::new(), Digest::of(b"the site"));
+    let read = Some(&[][..]);
+    for (signer, results) in [("studio", read), ("main", read), ("main", None)] {
+        let own = [executors.of_the_site(signer, &site, None, &[])];
+        assert_eq!(
+            executors.record(&[signer], results, (&site, &own)),
+            Ok(()),
+            "{signer} {results:?}"
+        );
+    }
+}
+
+/// A landing known to name none asks nothing of a provenance that names one.
+#[test]
+fn named_result_of_a_landing_that_names_none_is_not_asked() {
+    let (executors, site) = (Executors::new(), Digest::of(b"the site"));
+    let file = Digest::of(b"the archive");
+    let result = made(RELEASE, &file);
+    let own = [executors.of_the_site("studio", &site, Some(made_by(&result, &file)), &[])];
+    assert_eq!(
+        executors.record(&["studio"], Some(&[]), (&site, &own)),
+        Ok(())
+    );
+}
+
+/// The notes are made by no check, so a landing that names results asks none
+/// of them.
+#[test]
+fn named_result_is_asked_of_no_notes() {
+    let (executors, notes) = (Executors::new(), Digest::of(b"the notes"));
+    let results = [names(RELEASE, &made(RELEASE, &Digest::of(b"the archive")))];
+    let claim = Claim {
+        subject: notes.clone(),
+        kind: ClaimKind::Provenance,
+        revision: Revision::new(BUILT),
+        build: None,
+        body: json!({ "notes": { "component": "site", "version": "0.2.0" } }),
+    };
+    for form in Form::ALL {
+        let own = [signed_in(form, || executors.signed("studio", &claim))];
+        assert_eq!(
+            executors.record(&["studio"], Some(&results), (&notes, &own)),
+            Ok(()),
+            "{form:?}"
+        );
+    }
+}
+
+/// Where the landing names any result, a provenance that names no check is
+/// refused, saying that it names no signed result.
+#[test]
+fn named_result_and_a_provenance_that_names_no_check_is_refused() {
+    let (executors, site) = (Executors::new(), Digest::of(b"the site"));
+    let results = [names(RELEASE, &made(RELEASE, &Digest::of(b"the archive")))];
+    let own = [executors.of_the_site("studio", &site, None, &[])];
+    let no_result = Unbuilt::NoResult {
+        signer: SignerId::new("studio"),
+    };
+    let (refused, words) = wanting_record(&site, no_result);
+    assert_eq!(
+        executors.record(&["studio"], Some(&results), (&site, &own)),
+        Err(refused)
+    );
+    assert!(words.contains("names no signed result"), "{words}");
+}
+
+/// A check for which the landing names no result asks its name alone.
+#[test]
+fn named_result_of_another_check_asks_the_checks_name_alone() {
+    let (executors, site) = (Executors::new(), Digest::of(b"the site"));
+    let cli = Digest::of(b"the program");
+    let results = [names("cli:dist", &made("cli:dist", &cli))];
+    let by_release = MadeBy {
+        check: Check::new(RELEASE),
+        from: None,
+    };
+    let own = [executors.of_the_site("studio", &site, Some(by_release), &[])];
+    assert_eq!(
+        executors.record(&["studio"], Some(&results), (&site, &own)),
+        Ok(())
+    );
+}
+
+/// A provenance that names one of the results that the landing names for its
+/// check, carries it, and names a file that it pushed counts, by a key and by
+/// a workflow, in each form that a claim is signed in.
+#[test]
+fn named_result_carried_with_its_file_counts() {
+    let (executors, site) = (Executors::new(), Digest::of(b"the site"));
+    let (file, other) = (Digest::of(b"the archive"), Digest::of(b"another system's"));
+    let (result, elsewhere) = (made(RELEASE, &file), made(RELEASE, &other));
+    let results = [names(RELEASE, &elsewhere), names(RELEASE, &result)];
+    for signer in ["studio", "main"] {
+        for form in Form::ALL {
+            let said = Some(made_by(&result, &file));
+            let own = [signed_in(form, || {
+                executors.of_the_site(signer, &site, said, &[&result])
+            })];
+            assert_eq!(
+                executors.record(&[signer], Some(&results), (&site, &own)),
+                Ok(()),
+                "{signer} {form:?}"
+            );
+        }
+    }
+}
+
+/// Anything else of a check that the landing names a result for is refused
+/// naming the check, the digests that the landing names and what the
+/// provenance names, a workflow's as a computer's.
+#[test]
+fn named_result_that_the_provenance_does_not_meet_is_refused() {
+    let (executors, site) = (Executors::new(), Digest::of(b"the site"));
+    let (file, other) = (Digest::of(b"the archive"), Digest::of(b"another archive"));
+    let (result, unnamed) = (made(RELEASE, &file), made(RELEASE, &other));
+    let results = [names(RELEASE, &result)];
+    for signer in ["studio", "main"] {
+        let id = SignerId::new(signer);
+        let of_result = |result: Option<&timber_seams::Envelope>| Unbuilt::OtherResult {
+            signer: id.clone(),
+            check: Check::new(RELEASE),
+            named: vec![results[0].digest.clone()],
+            result: result.map(run::digest),
+        };
+        let of_none = MadeBy {
+            check: Check::new(RELEASE),
+            from: None,
+        };
+        let cases = [
+            (of_none, vec![&result], of_result(None)),
+            (
+                made_by(&unnamed, &other),
+                vec![&unnamed],
+                of_result(Some(&unnamed)),
+            ),
+            (made_by(&result, &file), vec![], of_result(Some(&result))),
+            (
+                made_by(&result, &other),
+                vec![&result],
+                Unbuilt::OtherFile {
+                    signer: id.clone(),
+                    check: Check::new(RELEASE),
+                    file: other.clone(),
+                },
+            ),
+        ];
+        for (said, carried, why) in cases {
+            let own = [executors.of_the_site(signer, &site, Some(said), &carried)];
+            let (refused, words) = wanting_record(&site, why);
+            assert_eq!(
+                executors.record(&[signer], Some(&results), (&site, &own)),
+                Err(refused)
+            );
+            assert!(words.contains(RELEASE), "{words}");
+        }
+    }
+}
+
+/// A file that the result pushed for another build is none of this one's.
+#[test]
+fn named_result_that_made_the_file_on_another_build_is_refused() {
+    let (executors, site) = (Executors::new(), Digest::of(b"the site"));
+    let file = Digest::of(b"the archive");
+    let elsewhere = form::signed_by("box", form::made_file(BUILT, "c3d4", RELEASE, &file));
+    let results = [names(RELEASE, &elsewhere)];
+    let said = Some(made_by(&elsewhere, &file));
+    let own = [executors.of_the_site("studio", &site, said, &[&elsewhere])];
+    let other = Unbuilt::OtherFile {
+        signer: SignerId::new("studio"),
+        check: Check::new(RELEASE),
+        file,
+    };
+    assert_eq!(
+        executors.record(&["studio"], Some(&results), (&site, &own)),
+        Err(wanting_record(&site, other).0)
+    );
+}
+
+// Requirement: A check with no landing to read holds a file to its
+// provenance's own result
+
+#[test]
+fn named_result_with_no_landing_to_read_is_held_to_its_own() {
+    let (executors, site) = (Executors::new(), Digest::of(b"the site"));
+    let (file, other) = (Digest::of(b"the archive"), Digest::of(b"another archive"));
+    let result = made(RELEASE, &file);
+    let asked = |file: &Digest, carried: &[&timber_seams::Envelope]| {
+        let said = Some(made_by(&result, file));
+        let own = [executors.of_the_site("main", &site, said, carried)];
+        executors.record(&["main"], None, (&site, &own))
+    };
+    assert_eq!(asked(&file, &[&result]), Ok(()));
+    let (check, digest) = (Check::new(RELEASE), run::digest(&result));
+    let not_carried = Unbuilt::OtherResult {
+        signer: SignerId::new("main"),
+        check: check.clone(),
+        named: vec![digest.clone()],
+        result: Some(digest),
+    };
+    let (refused, words) = wanting_record(&site, not_carried);
+    assert_eq!(asked(&file, &[]), Err(refused));
+    for part in [site.as_str(), RELEASE, "does not carry it"] {
+        assert!(words.contains(part), "{words}");
+    }
+    let other_file = Unbuilt::OtherFile {
+        signer: SignerId::new("main"),
+        check,
+        file: other.clone(),
+    };
+    assert_eq!(
+        asked(&other, &[&result]),
+        Err(wanting_record(&site, other_file).0)
+    );
+}
+
+/// The check of a move reads the results from the landing itself: a version
+/// whose provenance names none counts where its landing names none, and is
+/// refused once its landing names one.
+#[test]
+fn named_result_is_read_from_the_versions_landing() {
+    let (world, _) = published(vec![provenance()]);
+    let host = named(HOST, &[ClaimKind::Provenance, ClaimKind::Promotion], &[]);
+    let by_host = Required::Channel {
+        claims: vec![],
+        bound_to: None,
+        promoted_by: vec![host.clone()],
+        approvers: Approvers::NoneNamed(vec![host]),
+    };
+    let beta = declared("beta", PromotionPolicy::Auto, None);
+    let asked = || {
+        let (judging, _) = judged(&world, &named_version("0.2.0"), &by_host).unwrap();
+        let signers = world.fakes.seams().signers;
+        why(judging.built_for(&signers, &world.main, &beta, &by_host, Asker::Ci))
+    };
+    assert_eq!(asked(), Ok(()));
+    let result = names(RELEASE, &made(RELEASE, &Digest::of(b"the archive")));
+    let landing = &world.fakes.landing;
+    landing.names_result(&world.main, &world.head, result);
+    let Err(Why::BuildRecord { why, .. }) = asked() else {
+        panic!("a version was not held to the result that its landing names")
+    };
+    let signer = SignerId::new(HOST);
+    assert_eq!(why, Unbuilt::NoResult { signer });
 }
 
 // Requirement: A check finds the version's index by its record first
@@ -3498,6 +4045,16 @@ fn beta_moved_naming(
     published: &Published,
     named_revision: &Revision,
 ) -> timber_fakes::FakeTarget {
+    beta_moved_stating(world, published, named_revision, None)
+}
+
+/// [`beta_moved_naming`], the move stating `executor`.
+fn beta_moved_stating(
+    world: &mut World,
+    published: &Published,
+    named_revision: &Revision,
+    executor: Option<Executor>,
+) -> timber_fakes::FakeTarget {
     let (version, index) = version_of(published);
     let beta = ChannelId::new(Some(ComponentName::new("lib")), ChannelName::new("beta"));
     let review = wanted(
@@ -3548,6 +4105,7 @@ fn beta_moved_naming(
             revision: world.head.clone(),
             index: index.clone(),
         }),
+        executor,
         policy: timber_seams::Satisfied {
             revision: world.head.clone(),
             claims: vec![],
@@ -3663,6 +4221,7 @@ fn a_signed_move_whose_claim_names_another_revision_is_not_recorded() {
         asked_by: None,
         asker: Some(Asker::Person),
         cause: None,
+        executor: None,
         policy: timber_seams::Satisfied {
             revision: world.head.clone(),
             claims: vec![],
@@ -4005,4 +4564,75 @@ fn claim_form_counts_no_summary_of_another_policy() {
     assert_eq!(claim, rebuild());
     let signer = SignerId::new("verifier");
     assert_eq!(why, WhyWanting::Unmatched { signer });
+}
+
+// Requirement: What a claim states of its executor counts for nothing by
+// itself
+
+/// Another's name, a confined executor, an open one and none, each stated of
+/// a move and of a provenance, leave every answer as it is: a claim counts by
+/// its signature and the policy
+/// (a-claim-counts-only-through-a-signer-the-policy-names).
+#[test]
+fn a_stated_executor_changes_no_answer() {
+    let stated = |name: &str, confined: bool| {
+        Some(Executor {
+            name: SignerId::new(name),
+            confined,
+        })
+    };
+
+    let moved = |executor: Option<Executor>| {
+        let (mut world, published) = published(vec![]);
+        let revision = world.head.clone();
+        let target = beta_moved_stating(&mut world, &published, &revision, executor);
+        let answer = why(edge_applied(&world).map(|_| ()));
+        assert!(!asked(&target), "the target was asked");
+        answer
+    };
+    let unsaid = moved(None);
+    assert!(
+        matches!(
+            unsaid,
+            Err(Why::Wanting {
+                kind: ClaimKind::Review,
+                ..
+            })
+        ),
+        "{unsaid:?}"
+    );
+    for executor in [
+        stated("elsewhere", false),
+        stated(HOST, true),
+        stated(HOST, false),
+    ] {
+        assert_eq!(moved(executor.clone()), unsaid, "{executor:?}");
+    }
+
+    let (executors, site) = (Executors::new(), Digest::of(b"the site"));
+    let made = |signer: &str, executor: Option<Executor>| {
+        let own = executors.of_the_site(signer, &site, None, &[]);
+        let claim = Claim::from_envelope(&own).unwrap();
+        let provenance = Provenance {
+            executor,
+            ..Provenance::of(&claim).unwrap()
+        };
+        let build = claim.build.clone().unwrap();
+        let claim = provenance.claim(site.clone(), claim.revision.clone(), build);
+        let own = [executors.signed(signer, &claim)];
+        executors.record(&["studio"], Some(&[]), (&site, &own))
+    };
+    for executor in [
+        None,
+        stated("laptop", false),
+        stated("studio", true),
+        stated("studio", false),
+    ] {
+        assert_eq!(made("studio", executor.clone()), Ok(()), "{executor:?}");
+        assert_eq!(
+            made("laptop", executor.clone()),
+            Err(wanting_record(&site, Unbuilt::NoPromotersProvenance).0),
+            "{executor:?}"
+        );
+    }
 }

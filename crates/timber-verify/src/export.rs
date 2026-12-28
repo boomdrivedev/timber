@@ -2035,6 +2035,7 @@ mod tests {
                 asked_by: None,
                 asker: Some(Asker::Ci),
                 cause: None,
+                executor: None,
                 policy: Satisfied {
                     revision: revision.clone(),
                     claims: vec![],

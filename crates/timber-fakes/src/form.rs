@@ -170,6 +170,22 @@ pub fn ran(commit: &str, build: &str, checks: &[(&str, Outcome)]) -> Vec<u8> {
     serde_json::to_vec(&run(commit, "x86_64-linux", &results)).expect("a statement is plain data")
 }
 
+/// The bytes that a signer signs for a run at `commit` whose `check` passed
+/// on the key `build` and made one file, of the digest `file`, which the run
+/// pushed. The key is one that sluice names a file by: letters, digits, `.`,
+/// `_` and `-`.
+pub fn made_file(commit: &str, build: &str, check: &str, file: &Digest) -> Vec<u8> {
+    let result = json!({
+        "check": check,
+        "key": build,
+        "outcome": Outcome::Pass,
+        "files": { build: file.hex() },
+    });
+    let mut run = run(commit, "x86_64-linux", &[result]);
+    run["predicate"]["pushed"] = json!(true);
+    serde_json::to_vec(&run).expect("a statement is plain data")
+}
+
 /// The predicate of a kind of timber's own, its moment as text.
 fn own(claim: &Claim) -> Value {
     let mut predicate = Map::new();
@@ -209,7 +225,7 @@ fn provenance(claim: &Claim) -> Value {
         Some(_) => (
             catalogue::OUTPUT_BUILD,
             picked(body, &["output"]),
-            picked(body, &["ecosystem", "name", "version"]),
+            picked(body, &["ecosystem", "name", "version", "made_by"]),
         ),
         None => (
             catalogue::NOTES_BUILD,
@@ -224,6 +240,9 @@ fn provenance(claim: &Claim) -> Value {
         .map(byproduct)
         .collect();
     let mut details = json!({ "builder": { "id": catalogue::PUBLISHER } });
+    if let Some(executor) = body.get("executor") {
+        details["builder"]["timber_executor"] = executor.clone();
+    }
     if let Some(build) = &claim.build {
         details["metadata"] = json!({ "invocationId": build });
     }

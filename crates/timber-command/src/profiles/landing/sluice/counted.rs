@@ -547,6 +547,7 @@ fn moved(
             revision: world.head.clone(),
             index: index.clone(),
         }),
+        executor: None,
         policy: Satisfied {
             revision: policy_at.clone(),
             claims,
