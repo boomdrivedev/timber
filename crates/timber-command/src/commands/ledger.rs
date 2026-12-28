@@ -129,7 +129,7 @@ mod tests {
     const HOST: &str = "hst-21fe31dfa154a261626bf854046fd227";
 
     fn owner() -> SoftKey {
-        SoftKey::new(SoftType::Ed25519Sk, 1)
+        SoftKey::new(SoftType::Plain, 1)
     }
 
     /// The machine `delta`'s plain key.

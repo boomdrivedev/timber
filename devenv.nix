@@ -351,6 +351,7 @@ in
   # variable: moon counts a task whose input is a set variable as affected by
   # every change.
   env.TIMBER_PUBLISHED_SCHEMAS = "${inputs.schemas}";
+  env.TIMBER_LEDGER_SCHEMAS = "${inputs.ledger-schemas}";
 
   # Fetched by the shell, outside the gate's sandbox, which has no network.
   env.TIMBER_FLAKE_NIX = "${flakeNix}/bin/nix";

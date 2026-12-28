@@ -13,11 +13,11 @@
 //! who-signed-is-read-from-the-key).
 //!
 //! `timber keys add --security-key <file> --key <file>` registers the
-//! owner's next security key, `timber keys add --machine <name>
-//! --ssh-key <file> --key <file>` or `--kms <key ARN>` a machine's key,
-//! and `timber keys revoke <fingerprint> --key <file>` revokes a key,
-//! each by an entry that `--key`'s security key signs in `timber-key`
-//! with a touch, a person's new key signing too
+//! owner's next key, a security key or a plain SSH key, `timber keys add
+//! --machine <name> --ssh-key <file> --key <file>` or `--kms <key ARN>` a
+//! machine's key, and `timber keys revoke <fingerprint> --key <file>` revokes a key,
+//! each by an entry that `--key`'s key signs in `timber-key`, a security
+//! key with a touch, a person's new key signing too
 //! (no-one-adds-a-key-for-another-person,
 //! only-an-owner-adds-or-revokes-a-machines-key,
 //! a-person-revokes-their-own-key-and-an-owner-revokes-any-members,
@@ -81,8 +81,8 @@ pub struct KeysArgs {
 /// A change of a key of the domain, each by an entry that --key signs.
 #[derive(Debug, Subcommand)]
 pub enum KeysChange {
-    /// Register the owner's next security key, signed by --key and by the
-    /// new key, or a machine's SSH key or key in AWS KMS, signed by --key,
+    /// Register the owner's next key, a security key or a plain SSH key,
+    /// signed by --key and by the new key, or a machine's SSH key or key in AWS KMS, signed by --key,
     /// a standing owner key.
     Add(AddArgs),
     /// Revoke the key a fingerprint names, the owner's by any standing key
@@ -95,8 +95,9 @@ pub enum KeysChange {
 #[command(group(ArgGroup::new("whose").required(true).args(["security_key", "machine"])))]
 #[command(group(ArgGroup::new("machine_key").args(["ssh_key", "kms"])))]
 pub struct AddArgs {
-    /// The file of the owner's new security key, as `ssh-keygen -Y sign
-    /// -f` takes it, its public half `<file>.pub` beside it.
+    /// The file of the owner's new key, a security key or a plain SSH key,
+    /// as `ssh-keygen -Y sign -f` takes it, its public half `<file>.pub`
+    /// beside it.
     #[arg(long = "security-key", value_name = "FILE")]
     pub security_key: Option<PathBuf>,
     /// The machine whose key is registered, by its name: a lowercase
@@ -111,7 +112,7 @@ pub struct AddArgs {
     /// credentials.
     #[arg(long, value_name = "ARN", requires = "machine")]
     pub kms: Option<String>,
-    /// The file of the standing security key that signs the entry, as
+    /// The file of the owner's standing key that signs the entry, as
     /// `ssh-keygen -Y sign -f` takes it, its public half beside it.
     #[arg(long, value_name = "FILE")]
     pub key: PathBuf,
@@ -122,7 +123,7 @@ pub struct RevokeArgs {
     /// The fingerprint of the key revoked, `SHA256:<base64>`, as `timber
     /// keys` prints it and `ssh-keygen -l` gives it.
     pub fingerprint: String,
-    /// The file of the standing security key that signs the revocation,
+    /// The file of the owner's standing key that signs the revocation,
     /// as `ssh-keygen -Y sign -f` takes it, its public half beside it.
     #[arg(long, value_name = "FILE")]
     pub key: PathBuf,
@@ -403,11 +404,11 @@ mod tests {
     const KMS_KEY: &str = "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBDL5xYb2d6zw0ghoTkKIDNTAkGEjZUWzeVDD5WtIRSDInRrck13jDr1H6a1sroRRX6FaoUn4lfRv9NcvLcS8a1Q=";
 
     fn owner() -> SoftKey {
-        SoftKey::new(SoftType::Ed25519Sk, 1)
+        SoftKey::new(SoftType::Plain, 1)
     }
 
     fn spare() -> SoftKey {
-        SoftKey::new(SoftType::EcdsaSk, 2)
+        SoftKey::new(SoftType::Plain, 2)
     }
 
     fn delta() -> SoftKey {
@@ -482,16 +483,15 @@ mod tests {
         ran_with(ledger, &soft_keys(), &no_kms, &["timber", "keys"], json)
     }
 
-    /// The software keys by their files: `owner`, `spare` and `third`,
-    /// security keys of both types, `delta`, the machine's plain key, and
-    /// `host`, another plain key.
+    /// The software keys by their files, each a plain one, whose signature
+    /// marks no touch: `owner`, `spare` and `third`, a person's, and
+    /// `delta`, the machine's.
     fn soft_keys() -> SoftKeys {
         let keys = SoftKeys::new();
         keys.add("owner", owner());
         keys.add("spare", spare());
-        keys.add("third", SoftKey::new(SoftType::Ed25519Sk, 3));
+        keys.add("third", SoftKey::new(SoftType::Plain, 3));
         keys.add("delta", delta());
-        keys.add("host", SoftKey::new(SoftType::Plain, 6));
         keys
     }
 
@@ -592,9 +592,9 @@ mod tests {
             [
                 format!("domain local {digest}\n"),
                 format!("owner {digest}\n"),
-                listed("sk-ssh-ed25519@openssh.com", &fingerprint(&owner())),
+                listed("ssh-ed25519", &fingerprint(&owner())),
                 change("registered", 1, AT, &owner()),
-                listed("sk-ecdsa-sha2-nistp256@openssh.com", &fingerprint(&spare())),
+                listed("ssh-ed25519", &fingerprint(&spare())),
                 change("registered", 2, AT_2, &owner()),
                 format!("machine delta {}\n", three.leaf),
                 listed("ssh-ed25519", &fingerprint(&delta())),
@@ -647,7 +647,7 @@ mod tests {
         assert!(
             printed.contains(
                 &[
-                    listed("sk-ecdsa-sha2-nistp256@openssh.com", &fingerprint(&spare())),
+                    listed("ssh-ed25519", &fingerprint(&spare())),
                     change("registered", 2, AT_2, &owner()),
                     "machine delta ".to_string(),
                 ]
@@ -769,7 +769,7 @@ mod tests {
         );
         assert_eq!(code, 0, "{printed}");
         let (_, printed) = ran(&ledger, false);
-        let spares = listed("sk-ecdsa-sha2-nistp256@openssh.com", &fingerprint(&spare()));
+        let spares = listed("ssh-ed25519", &fingerprint(&spare()));
         let line = printed
             .split_once(&spares)
             .and_then(|(_, beneath)| beneath.lines().next())
@@ -1050,7 +1050,7 @@ mod tests {
         assert!(
             one.ends_with(
                 "warning: one key signs as an owner; a lost key leaves no owner who can sign\n  \
-                 add a second security key: timber keys add --security-key <file> --key <file>\n"
+                 add a second key: timber keys add --security-key <file> --key <file>\n"
             ),
             "{one}"
         );
@@ -1109,7 +1109,7 @@ mod tests {
         assert_eq!(keys.asked(), [], "a key was asked to sign");
     }
 
-    // Requirement: timber keys add registers a person's later security key
+    // Requirement: timber keys add registers a person's later key
 
     #[test]
     fn keys_add_registers_the_owners_second_key_signed_by_both_keys() {
@@ -1134,7 +1134,7 @@ mod tests {
         assert_eq!(
             printed,
             format!(
-                "registered sk-ecdsa-sha2-nistp256@openssh.com {} for owner {digest} at entry 2\n",
+                "registered ssh-ed25519 {} for owner {digest} at entry 2\n",
                 fingerprint(&spare())
             )
         );
@@ -1213,13 +1213,14 @@ mod tests {
         refused_writing_nothing(&ledger, &keys, &before, ran, "stands for no person");
     }
 
-    // Requirement: A person's key is a security key
+    // Requirement: A person's key is a security key or a plain SSH key
 
+    /// A plain key signs as the owner's with no touch, and the person is
+    /// told so of each key that signs.
     #[test]
-    fn a_key_with_no_touch_is_refused_for_a_person_naming_its_type() {
+    fn a_plain_key_is_registered_for_a_person_and_says_that_it_signs_with_no_touch() {
         let (ledger, keys) = (made(), soft_keys());
-        let before = ledger.held();
-        let ran = ran_with(
+        let (code, printed) = ran_with(
             &ledger,
             &keys,
             &no_kms,
@@ -1228,18 +1229,21 @@ mod tests {
                 "keys",
                 "add",
                 "--security-key",
-                "host",
+                "spare",
                 "--key",
                 "owner",
             ],
             false,
         );
-        assert!(
-            ran.1.contains("a person's key is a security key"),
-            "{}",
-            ran.1
+        assert_eq!(code, 0, "{printed}");
+        assert_eq!(domain_of(&ledger).keys.len(), 2);
+        assert_eq!(
+            keys.told(),
+            [
+                "your key is asked to register the owner's new key; this key signs with no touch: each act it signs says so\n",
+                "your new key is asked to sign that the owner holds it; this key signs with no touch: each act it signs says so\n",
+            ]
         );
-        refused_writing_nothing(&ledger, &keys, &before, ran, "ssh-ed25519");
     }
 
     // Requirement: A key the ledger has held is never registered again
@@ -1420,7 +1424,8 @@ mod tests {
         let files = tempfile::TempDir::new().unwrap();
         let (ledger, keys) = (made(), soft_keys());
         let before = ledger.held();
-        let file = public_file(&files, "spare.pub", &spare());
+        let touched = SoftKey::new(SoftType::Ed25519Sk, 4);
+        let file = public_file(&files, "touched.pub", &touched);
         let ran = ran_with(
             &ledger,
             &keys,
@@ -1519,7 +1524,7 @@ mod tests {
         let digest = ledger.held()[0].leaf.clone();
         assert!(
             printed.starts_with(&format!(
-                "revoked sk-ecdsa-sha2-nistp256@openssh.com {lost} of owner {digest} at entry 4\n"
+                "revoked ssh-ed25519 {lost} of owner {digest} at entry 4\n"
             )),
             "{printed}"
         );
@@ -1623,13 +1628,15 @@ mod tests {
         assert_eq!(keys.asked(), [], "a key was asked to sign");
     }
 
-    // Requirement: Each entry is signed in timber-key with the signer present
+    // Requirement: Each entry is signed in timber-key, a security key's with
+    // its person present
 
     #[test]
     fn a_signature_with_no_one_present_is_refused_and_one_in_boom_counts_for_nothing() {
         let ledger = made();
         let (before, keys) = (ledger.held(), soft_keys());
-        keys.add("absent", owner().absent());
+        let untouched = SoftKey::new(SoftType::EcdsaSk, 4);
+        keys.add("untouched", untouched);
         let (code, printed) = ran_with(
             &ledger,
             &keys,
@@ -1639,9 +1646,9 @@ mod tests {
                 "keys",
                 "add",
                 "--security-key",
-                "spare",
+                "untouched",
                 "--key",
-                "absent",
+                "owner",
             ],
             false,
         );
@@ -1720,7 +1727,7 @@ mod tests {
     }
 
     #[test]
-    fn a_security_key_and_a_machines_key_write_no_byte_of_a_keys_file_but_its_public_half() {
+    fn a_persons_key_and_a_machines_key_write_no_byte_of_a_keys_file_but_its_public_half() {
         in_kit(|state| {
             let files = tempfile::TempDir::new().unwrap();
             let keys = SoftKeys::new();

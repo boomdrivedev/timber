@@ -1,10 +1,10 @@
 //! `timber keys` as the built binary, in a scratch home whose state folder
 //! is the test's own, in a folder that is no repository, with a `PATH`
 //! that holds no program, so no `ssh-keygen` can sign: a host with no
-//! domain is absent naming `timber init`, and a person's new key of no
-//! security key's type is refused naming its type before any key signs
-//! (timber-manages-every-key-of-every-principal,
-//! every-tool-takes-a-passkey-and-both-security-key-types). Every change
+//! domain is absent naming `timber init`, and a person's new key of a type
+//! that signs no person's act is refused naming its type before any key
+//! signs (timber-manages-every-key-of-every-principal,
+//! timbers-key-store-decides-which-key-signs). Every change
 //! that a key signs is the core's and the command's unit tests', over
 //! keys made in software.
 
@@ -17,6 +17,10 @@ use timber_command::profiles::domain::LocalLedger;
 use timber_core::domain::{domain_made, NAMESPACE};
 use timber_fakes::{SoftKey, SoftType};
 use timber_seams::domain::{KeyEvent, Ledger, Sshsig};
+
+/// A P-256 public key that is no security key's, a type that signs no
+/// person's act.
+const P256: &str = "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBDL5xYb2d6zw0ghoTkKIDNTAkGEjZUWzeVDD5WtIRSDInRrck13jDr1H6a1sroRRX6FaoUn4lfRv9NcvLcS8a1Q=";
 
 /// The built binary run with `args` in `dir`, its home, configuration,
 /// state, cache and data under `home`, and a `PATH` that holds no
@@ -69,17 +73,17 @@ fn keys_on_a_host_with_no_domain_exits_4_naming_timber_init() {
     assert!(!dir.join(".git").exists() && !dir.join(".config").exists());
 }
 
-// Requirement: A person's key is a security key
+// Requirement: A person's key is a security key or a plain SSH key
 
 #[test]
-fn keys_add_of_a_plain_security_key_exits_1_naming_its_type_before_any_key_signs() {
+fn keys_add_of_a_key_of_another_type_exits_1_naming_its_type_before_any_key_signs() {
     let scratch = TempDir::new().unwrap();
     let (home, dir) = (
         scratch.path().join("home"),
         scratch.path().join("elsewhere"),
     );
     fs::create_dir_all(&dir).unwrap();
-    let owner = SoftKey::new(SoftType::Ed25519Sk, 1);
+    let owner = SoftKey::new(SoftType::Plain, 1);
     let at = "2026-12-13T09:00:00Z";
     {
         let ledger = ledger(&home);
@@ -94,20 +98,16 @@ fn keys_add_of_a_plain_security_key_exits_1_naming_its_type_before_any_key_signs
         };
         ledger.append(None, &first).unwrap();
     }
-    let key = scratch.path().join("id_ed25519_sk");
+    let key = scratch.path().join("id_ed25519");
     fs::write(&key, "the private half, which ssh-keygen alone reads\n").unwrap();
     fs::write(
         weir_sign::public_key_path(&key),
         format!("{}\n", owner.line()),
     )
     .unwrap();
-    let host = scratch.path().join("id_ed25519");
-    fs::write(&host, "the private half, which ssh-keygen alone reads\n").unwrap();
-    fs::write(
-        weir_sign::public_key_path(&host),
-        format!("{}\n", SoftKey::new(SoftType::Plain, 6).line()),
-    )
-    .unwrap();
+    let other = scratch.path().join("id_ecdsa");
+    fs::write(&other, "the private half, which ssh-keygen alone reads\n").unwrap();
+    fs::write(weir_sign::public_key_path(&other), format!("{P256}\n")).unwrap();
     let out = timber(
         &home,
         &dir,
@@ -115,7 +115,7 @@ fn keys_add_of_a_plain_security_key_exits_1_naming_its_type_before_any_key_signs
             "keys",
             "add",
             "--security-key",
-            host.to_str().unwrap(),
+            other.to_str().unwrap(),
             "--key",
             key.to_str().unwrap(),
             "--json",
@@ -125,11 +125,15 @@ fn keys_add_of_a_plain_security_key_exits_1_naming_its_type_before_any_key_signs
     let document: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(document["answer"], "refused", "{document}");
     let words = document["refused"]["said"].as_str().unwrap_or_default();
-    assert!(words.contains("ssh-ed25519"), "{words}");
+    assert!(
+        words.contains("a key of type ecdsa-sha2-nistp256"),
+        "{words}"
+    );
     assert!(
         words.contains("a person's key is a security key"),
         "{words}"
     );
+    assert!(words.contains("or a plain SSH key, ssh-ed25519"), "{words}");
     assert_eq!(
         ledger(&home).entries().unwrap().len(),
         1,

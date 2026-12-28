@@ -16,7 +16,7 @@ use tokio_util::task::TaskTracker;
 use weir_resident::check::Spoken;
 use weir_resident::store::{Folders, OpenError, OpenStore, Opening, STORES};
 
-use super::events::{self, v1, v2};
+use super::events::{self, v1, v2, v3, v4};
 use super::moved::moved;
 use super::MAKERS;
 use crate::profiles::drive_store::drive::open::{build, folders, LOCAL};
@@ -147,6 +147,25 @@ pub fn schema() -> SchemaBuilder {
         v2::LocalOwnerKeyRevoked,
         v2::MachineKeyRegistered,
         v2::MachineKeyRevoked,
+        v3::DriveAccessGranted,
+        v3::DriveAccessRemoved,
+        v3::DriveRetired,
+        v3::DriveRetirementAsked,
+        v3::HostKeyRegistered,
+        v3::LocalDomainJoined,
+        v3::TeamMade,
+        v3::TeamMemberAdded,
+        v3::TeamMemberRemoved,
+        v3::TeamRemoved,
+        v3::TeamRenamed,
+        v4::FirstKeySigned,
+        v4::LocalDomainMade,
+        v4::LocalOwnerKeyRegistered,
+        v4::LocalOwnerKeyRevoked,
+        v4::MemberKeyRegistered,
+        v4::MemberKeyRevoked,
+        v4::PlainKeyPolicyChanged,
+        v4::RoleGranted,
     )
 }
 

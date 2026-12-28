@@ -1,10 +1,12 @@
 //! The map between each event of the pinned set that a local domain's
 //! ledger holds and the seam's [`KeyEvent`], each field as the published
-//! event names it: `v2.LocalDomainMade`, the domain's first entry;
-//! `v2.LocalOwnerKeyRegistered` and `v2.LocalOwnerKeyRevoked`, its
+//! event names it: `v4.LocalDomainMade`, the domain's first entry;
+//! `v4.LocalOwnerKeyRegistered` and `v4.LocalOwnerKeyRevoked`, its
 //! owner's later key and a revocation of an owner's key, whose principal
 //! is the owner, by the domain's digest, the leaf of the ledger's first
-//! entry; and `v2.MachineKeyRegistered` and `v2.MachineKeyRevoked`, a
+//! entry, each of which holds a security key or a plain SSH key. The three
+//! events of the same names in version 2, which hold a security key alone,
+//! read as the same key events, and the profile writes version 4's; and `v2.MachineKeyRegistered` and `v2.MachineKeyRevoked`, a
 //! machine's key registered or revoked, by the machine's name, signed by
 //! the owner whose id `by` is
 //! (a-local-domain-and-each-machines-keys-are-version-2-of-the-ledger).
@@ -25,16 +27,16 @@
 use timber_seams::domain::{Head, KeyEvent, KeyLine, Principal, Root, Sshsig, StoreHead};
 use timber_seams::Digest;
 
-use super::events::{v1, v2, Event};
+use super::events::{v1, v2, v4, Event};
 
 /// The full name of the domain's first entry's event.
-pub const FIRST: &str = "v2.LocalDomainMade";
+pub const FIRST: &str = "v4.LocalDomainMade";
 
 /// The full name of the owner's later key's event.
-pub const LATER: &str = "v2.LocalOwnerKeyRegistered";
+pub const LATER: &str = "v4.LocalOwnerKeyRegistered";
 
 /// The full name of the event that revokes an owner's key.
-pub const REVOKED: &str = "v2.LocalOwnerKeyRevoked";
+pub const REVOKED: &str = "v4.LocalOwnerKeyRevoked";
 
 /// The full name of a machine's key's registration.
 pub const MACHINE_REGISTERED: &str = "v2.MachineKeyRegistered";
@@ -45,8 +47,20 @@ pub const MACHINE_REVOKED: &str = "v2.MachineKeyRevoked";
 /// The full name of a store's head.
 pub const HEAD: &str = "v1.HeadWritten";
 
+/// The full names in version 2 of the domain's first entry's event, the
+/// owner's later key's and the one that revokes an owner's key, which the
+/// profile reads and writes none of.
+pub const OF_VERSION_2: [&str; 3] = [
+    "v2.LocalDomainMade",
+    "v2.LocalOwnerKeyRegistered",
+    "v2.LocalOwnerKeyRevoked",
+];
+
 /// Each event the profile maps to a key event or a store's head.
-const MAPPED: [&str; 6] = [
+const MAPPED: [&str; 9] = [
+    OF_VERSION_2[0],
+    OF_VERSION_2[1],
+    OF_VERSION_2[2],
     FIRST,
     LATER,
     REVOKED,
@@ -57,20 +71,28 @@ const MAPPED: [&str; 6] = [
 
 /// The head an event's `size` and `head` name; the words why it reads as
 /// none.
-fn head_read(name: &str, size: &v2::Size, head: &v2::Digest) -> Result<Head, String> {
+fn head_read(name: &str, size: i64, head: &str) -> Result<Head, String> {
     Ok(Head {
-        number: u64::try_from(size.0)
-            .map_err(|_| format!("{name}'s size {} is below 0", size.0))?,
-        leaf: Digest::parse(&head.0).map_err(|bad| format!("{name}'s head is no digest: {bad}"))?,
+        number: u64::try_from(size).map_err(|_| format!("{name}'s size {size} is below 0"))?,
+        leaf: Digest::parse(head).map_err(|bad| format!("{name}'s head is no digest: {bad}"))?,
     })
 }
 
 /// `size` and `head` of the head read `head`; the words why it is past a
 /// size.
-fn size_of(head: &Head) -> Result<(v2::Size, v2::Digest), String> {
+fn size_of(head: &Head) -> Result<(i64, String), String> {
     let size = i64::try_from(head.number)
         .map_err(|_| format!("the head read, entry {}, is past a size", head.number))?;
-    Ok((v2::Size(size), v2::Digest(head.leaf.to_string())))
+    Ok((size, head.leaf.to_string()))
+}
+
+/// The domain's first entry's key event, of either version's fields.
+fn first(key: String, signature: String, at: String) -> KeyEvent {
+    KeyEvent::First {
+        key: KeyLine::new(key),
+        signature: Sshsig::new(signature),
+        at,
+    }
 }
 
 /// The key event the entry `name` with `args` holds, its principal the
@@ -85,14 +107,20 @@ pub fn key_event(
         Digest::parse(text).map_err(|bad| format!("{name}'s {field} is no digest: {bad}"))
     };
     match Event::read(name, args.clone()) {
-        Ok(Event::LocalDomainMade(event)) => Ok(KeyEvent::First {
-            key: KeyLine::new(event.key.0),
-            signature: Sshsig::new(event.signature.0),
-            at: event.at,
-        }),
+        Ok(Event::LocalDomainMade(event)) => Ok(first(event.key.0, event.signature.0, event.at)),
+        Ok(Event::V4LocalDomainMade(event)) => Ok(first(event.key.0, event.signature.0, event.at)),
         Ok(Event::LocalOwnerKeyRegistered(event)) => Ok(KeyEvent::Later {
             principal: Principal::Owner(domain.clone()),
-            head: head_read(name, &event.size, &event.head)?,
+            head: head_read(name, event.size.0, &event.head.0)?,
+            key: KeyLine::new(event.key.0),
+            previous: digest("previous", &event.previous.0)?,
+            signature: Sshsig::new(event.signature.0),
+            possession: Sshsig::new(event.possession.0),
+            at: event.at,
+        }),
+        Ok(Event::V4LocalOwnerKeyRegistered(event)) => Ok(KeyEvent::Later {
+            principal: Principal::Owner(domain.clone()),
+            head: head_read(name, event.size.0, &event.head.0)?,
             key: KeyLine::new(event.key.0),
             previous: digest("previous", &event.previous.0)?,
             signature: Sshsig::new(event.signature.0),
@@ -101,7 +129,15 @@ pub fn key_event(
         }),
         Ok(Event::LocalOwnerKeyRevoked(event)) => Ok(KeyEvent::Revoked {
             principal: Principal::Owner(domain.clone()),
-            head: head_read(name, &event.size, &event.head)?,
+            head: head_read(name, event.size.0, &event.head.0)?,
+            key: KeyLine::new(event.key.0),
+            previous: digest("previous", &event.previous.0)?,
+            signature: Sshsig::new(event.signature.0),
+            at: event.at,
+        }),
+        Ok(Event::V4LocalOwnerKeyRevoked(event)) => Ok(KeyEvent::Revoked {
+            principal: Principal::Owner(domain.clone()),
+            head: head_read(name, event.size.0, &event.head.0)?,
             key: KeyLine::new(event.key.0),
             previous: digest("previous", &event.previous.0)?,
             signature: Sshsig::new(event.signature.0),
@@ -112,7 +148,7 @@ pub fn key_event(
                 return Ok(unmapped(name));
             };
             Ok(KeyEvent::MachineRegistered {
-                head: head_read(name, &event.size, &event.head)?,
+                head: head_read(name, event.size.0, &event.head.0)?,
                 machine: event.machine.0,
                 key: KeyLine::new(event.key.0),
                 kms: event.kms.map(|kms| kms.0),
@@ -140,7 +176,7 @@ pub fn key_event(
                 return Ok(unmapped(name));
             };
             Ok(KeyEvent::MachineRevoked {
-                head: head_read(name, &event.size, &event.head)?,
+                head: head_read(name, event.size.0, &event.head.0)?,
                 machine: event.machine.0,
                 key: KeyLine::new(event.key.0),
                 previous: digest("previous", &event.previous.0)?,
@@ -181,11 +217,13 @@ fn owners(principal: &Principal, domain: Option<&Digest>, what: &str) -> Result<
 /// owner.
 pub fn published(event: &KeyEvent, domain: Option<&Digest>) -> Result<Event, String> {
     match event {
-        KeyEvent::First { key, signature, at } => Ok(Event::LocalDomainMade(v2::LocalDomainMade {
-            at: at.clone(),
-            key: v2::PersonKey(key.as_str().to_string()),
-            signature: v2::Sshsig(signature.as_str().to_string()),
-        })),
+        KeyEvent::First { key, signature, at } => {
+            Ok(Event::V4LocalDomainMade(v4::LocalDomainMade {
+                at: at.clone(),
+                key: v4::PersonKey(key.as_str().to_string()),
+                signature: v4::Sshsig(signature.as_str().to_string()),
+            }))
+        }
         KeyEvent::Later {
             principal,
             key,
@@ -197,15 +235,15 @@ pub fn published(event: &KeyEvent, domain: Option<&Digest>) -> Result<Event, Str
         } => {
             owners(principal, domain, "the later key")?;
             let (size, head) = size_of(head)?;
-            Ok(Event::LocalOwnerKeyRegistered(
-                v2::LocalOwnerKeyRegistered {
+            Ok(Event::V4LocalOwnerKeyRegistered(
+                v4::LocalOwnerKeyRegistered {
                     at: at.clone(),
-                    head,
-                    key: v2::PersonKey(key.as_str().to_string()),
-                    possession: v2::Sshsig(possession.as_str().to_string()),
-                    previous: v2::Digest(previous.to_string()),
-                    signature: v2::Sshsig(signature.as_str().to_string()),
-                    size,
+                    head: v4::Digest(head),
+                    key: v4::PersonKey(key.as_str().to_string()),
+                    possession: v4::Sshsig(possession.as_str().to_string()),
+                    previous: v4::Digest(previous.to_string()),
+                    signature: v4::Sshsig(signature.as_str().to_string()),
+                    size: v4::Size(size),
                 },
             ))
         }
@@ -219,13 +257,13 @@ pub fn published(event: &KeyEvent, domain: Option<&Digest>) -> Result<Event, Str
         } => {
             owners(principal, domain, "the revocation")?;
             let (size, head) = size_of(head)?;
-            Ok(Event::LocalOwnerKeyRevoked(v2::LocalOwnerKeyRevoked {
+            Ok(Event::V4LocalOwnerKeyRevoked(v4::LocalOwnerKeyRevoked {
                 at: at.clone(),
-                head,
-                key: v2::PersonKey(key.as_str().to_string()),
-                previous: v2::Digest(previous.to_string()),
-                signature: v2::Sshsig(signature.as_str().to_string()),
-                size,
+                head: v4::Digest(head),
+                key: v4::PersonKey(key.as_str().to_string()),
+                previous: v4::Digest(previous.to_string()),
+                signature: v4::Sshsig(signature.as_str().to_string()),
+                size: v4::Size(size),
             }))
         }
         KeyEvent::MachineRegistered {
@@ -242,13 +280,13 @@ pub fn published(event: &KeyEvent, domain: Option<&Digest>) -> Result<Event, Str
             Ok(Event::MachineKeyRegistered(v2::MachineKeyRegistered {
                 at: at.clone(),
                 by: v2::Signer(by.to_string()),
-                head,
+                head: v2::Digest(head),
                 key: v2::MachineKey(key.as_str().to_string()),
                 kms: kms.clone().map(v2::KmsKey),
                 machine: v2::Machine(machine.clone()),
                 previous: previous.as_ref().map(|p| v2::Digest(p.to_string())),
                 signature: v2::Sshsig(signature.as_str().to_string()),
-                size,
+                size: v2::Size(size),
             }))
         }
         KeyEvent::MachineRevoked {
@@ -264,12 +302,12 @@ pub fn published(event: &KeyEvent, domain: Option<&Digest>) -> Result<Event, Str
             Ok(Event::MachineKeyRevoked(v2::MachineKeyRevoked {
                 at: at.clone(),
                 by: v2::Signer(by.to_string()),
-                head,
+                head: v2::Digest(head),
                 key: v2::MachineKey(key.as_str().to_string()),
                 machine: v2::Machine(machine.clone()),
                 previous: v2::Digest(previous.to_string()),
                 signature: v2::Sshsig(signature.as_str().to_string()),
-                size,
+                size: v2::Size(size),
             }))
         }
         KeyEvent::Head(head) => Ok(Event::HeadWritten(v1::HeadWritten {

@@ -5,7 +5,8 @@
 //! It binds the store `ledger_local` of timber's data folder and
 //! weir-sign's `SshKeygen` with no passphrase program, so `ssh-keygen`
 //! asks on the person's terminal where a key has a passphrase and each
-//! key says what its touch signs, and asks the core's `init`. It asks for
+//! key says what it signs, a security key asking for its touch and a plain
+//! SSH key saying that it signs with none, and asks the core's `init`. It asks for
 //! the owner's second key on standard error, only where standard input is
 //! a terminal and `--key` names the key that signs it. It reads no
 //! repository, takes no drive, and writes no file of any repository: it
@@ -15,7 +16,7 @@
 //!
 //! ```console
 //! $ timber init --key ~/.ssh/id_ed25519_sk
-//! the file of your second security key, or nothing to add it later:
+//! the file of your second key, or nothing to add it later:
 //! touch your security key to sign the domain's first entry
 //! domain local sha256:9be0c1…
 //! owner sha256:9be0c1…
@@ -24,7 +25,9 @@
 //!   [roots.local]
 //!   domain = "sha256:9be0c1…"
 //! warning: one key signs as an owner; a lost key leaves no owner who can sign
-//!   add a second security key: timber init --second-key <file> --key <file>
+//!   add a second key: timber init --second-key <file> --key <file>
+//! $ timber init --key ~/.ssh/id_ed25519
+//! your key is asked to sign the domain's first entry; this key signs with no touch: each act it signs says so
 //! ```
 
 use std::io::{self, BufRead, IsTerminal as _, Write};
@@ -45,12 +48,13 @@ pub const ROOT: &str = "local";
 
 #[derive(Clone, Debug, Args)]
 pub struct DomainArgs {
-    /// The file of the owner's security key, as `ssh-keygen -Y sign -f`
-    /// takes it, its public half `<file>.pub` beside it. It makes the
-    /// host's local trust domain, and sets up no installation.
+    /// The file of the owner's key, a security key or a plain SSH key, as
+    /// `ssh-keygen -Y sign -f` takes it, its public half `<file>.pub`
+    /// beside it. It makes the host's local trust domain, and sets up no
+    /// installation.
     #[arg(long, conflicts_with_all = ["branch", "drive"])]
     pub key: Option<PathBuf>,
-    /// The file of the owner's second security key, registered signed by
+    /// The file of the owner's second key, registered signed by
     /// the key of --key and by itself.
     #[arg(long = "second-key", conflicts_with_all = ["branch", "drive"])]
     pub second_key: Option<PathBuf>,
@@ -172,7 +176,7 @@ fn text(out: &mut dyn Write, initialized: &Initialized) -> io::Result<()> {
     Ok(())
 }
 
-/// The file of the owner's second security key, asked on standard error
+/// The file of the owner's second key, asked on standard error
 /// where standard input is a terminal; none where it is not, or where the
 /// answer is empty. A leading `~/` is read under `home`.
 fn on_terminal(home: Option<&Path>) -> Option<Key> {
@@ -181,7 +185,7 @@ fn on_terminal(home: Option<&Path>) -> Option<Key> {
     asked(terminal, &mut input.lock(), &mut io::stderr(), home)
 }
 
-/// The file of the owner's second security key, asked on `error` and
+/// The file of the owner's second key, asked on `error` and
 /// read from `input` where `terminal`; none, asking nothing and reading
 /// nothing, where it is not, and none where the answer is empty. A
 /// leading `~/` is read under `home`.
@@ -196,7 +200,7 @@ fn asked(
     }
     let _ = write!(
         error,
-        "the file of your second security key, or nothing to add it later: "
+        "the file of your second key, or nothing to add it later: "
     );
     let _ = error.flush();
     let mut line = String::new();
@@ -231,8 +235,8 @@ mod tests {
 
     fn soft_keys() -> SoftKeys {
         let keys = SoftKeys::new();
-        keys.add("a", SoftKey::new(SoftType::Ed25519Sk, 1));
-        keys.add("b", SoftKey::new(SoftType::EcdsaSk, 2));
+        keys.add("a", SoftKey::new(SoftType::Plain, 1));
+        keys.add("b", SoftKey::new(SoftType::Plain, 2));
         keys
     }
 
@@ -266,19 +270,18 @@ mod tests {
         let (code, printed) = ran(&ledger, &keys, &args(Some("a"), None, false), None);
         assert_eq!(code, 0, "{printed}");
         let digest = ledger.held()[0].leaf.to_string();
-        let fingerprint =
-            weir_sign::fingerprint(&SoftKey::new(SoftType::Ed25519Sk, 1).public_key());
+        let fingerprint = weir_sign::fingerprint(&SoftKey::new(SoftType::Plain, 1).public_key());
         assert_eq!(
             printed,
             format!(
                 "domain local {digest}\n\
                  owner {digest}\n  \
-                 sk-ssh-ed25519@openssh.com  {fingerprint}  entry 1\n\
+                 ssh-ed25519  {fingerprint}  entry 1\n\
                  pin it in .config/timber.toml:\n  \
                  [roots.local]\n  \
                  domain = \"{digest}\"\n\
                  warning: one key signs as an owner; a lost key leaves no owner who can sign\n  \
-                 add a second security key: timber init --second-key <file> --key <file>\n"
+                 add a second key: timber init --second-key <file> --key <file>\n"
             )
         );
     }
@@ -341,7 +344,7 @@ mod tests {
         assert_eq!(code, 0, "{printed}");
         assert_eq!(
             String::from_utf8(error).unwrap(),
-            "the file of your second security key, or nothing to add it later: "
+            "the file of your second key, or nothing to add it later: "
         );
         assert_eq!(ledger.held().len(), 2);
         assert!(!printed.contains("warning"), "{printed}");
@@ -364,8 +367,8 @@ mod tests {
         let keys_listed = value["domain"]["keys"].as_array().unwrap();
         assert_eq!(keys_listed.len(), 2);
         for (listed, (soft, entry)) in keys_listed.iter().zip([
-            (SoftKey::new(SoftType::Ed25519Sk, 1), 1),
-            (SoftKey::new(SoftType::EcdsaSk, 2), 2),
+            (SoftKey::new(SoftType::Plain, 1), 1),
+            (SoftKey::new(SoftType::Plain, 2), 2),
         ]) {
             assert_eq!(listed["key"], soft.line().as_str());
             assert_eq!(
@@ -452,8 +455,8 @@ mod tests {
     fn a_first_entry_signed_over_other_fields_is_unreadable_naming_entry_1_and_its_signature() {
         let ledger = FakeDomainLedger::new();
         let (key, other) = (
-            SoftKey::new(SoftType::Ed25519Sk, 1),
-            SoftKey::new(SoftType::Ed25519Sk, 2),
+            SoftKey::new(SoftType::Plain, 1),
+            SoftKey::new(SoftType::Plain, 2),
         );
         let at = utc(now());
         let over_other = timber_core::domain::domain_made(&other.line(), &at);
@@ -509,8 +512,8 @@ mod tests {
             let keys = SoftKeys::new();
             let mut halves = Vec::new();
             for (name, soft) in [
-                ("a", SoftKey::new(SoftType::Ed25519Sk, 1)),
-                ("b", SoftKey::new(SoftType::EcdsaSk, 2)),
+                ("a", SoftKey::new(SoftType::Plain, 1)),
+                ("b", SoftKey::new(SoftType::Plain, 2)),
             ] {
                 let file = files.path().join(name);
                 let secret = format!("the private half of {name}, which ssh-keygen alone reads");

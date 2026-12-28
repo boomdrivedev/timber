@@ -11,7 +11,7 @@ use std::time::Duration;
 use livestore_schema::EventInput;
 use serde_json::{json, Value};
 use timber_fakes::{SoftKey, SoftType};
-use timber_seams::domain::{Entry, Head, KeyEvent, Ledger, Principal, Sshsig};
+use timber_seams::domain::{Entry, Head, KeyEvent, KeyLine, Ledger, Principal, Sshsig};
 use timber_seams::{Digest, SeamError, Why};
 use weir_resident::check::Unfit;
 use weir_resident::kit::{self, Setup};
@@ -19,7 +19,7 @@ use weir_resident::store::{CommitError, SESSION};
 
 use super::events;
 use super::local::LocalLedger;
-use super::map::{FIRST, LATER, MACHINE_REGISTERED, MACHINE_REVOKED, REVOKED};
+use super::map::{FIRST, LATER, MACHINE_REGISTERED, MACHINE_REVOKED, OF_VERSION_2, REVOKED};
 use super::open::{self, leaf, STORE_ID};
 use super::MAKERS;
 use crate::profiles::drive_store::drive::open::folders;
@@ -42,7 +42,7 @@ fn in_kit<T: Send + 'static>(test: impl FnOnce(PathBuf) -> T + Send + 'static) -
 const AT: &str = "2026-12-13T09:00:00Z";
 
 fn key(seed: u8) -> SoftKey {
-    SoftKey::new(SoftType::Ed25519Sk, seed)
+    SoftKey::new(SoftType::Plain, seed)
 }
 
 fn signed(key: &SoftKey, words: &str) -> Sshsig {
@@ -63,11 +63,11 @@ fn first(seed: u8) -> KeyEvent {
 fn later(first: &Entry, head: &Head, seed: u8) -> KeyEvent {
     KeyEvent::Later {
         principal: Principal::Owner(first.leaf.clone()),
-        key: SoftKey::new(SoftType::EcdsaSk, seed).line(),
+        key: SoftKey::new(SoftType::Plain, seed).line(),
         previous: first.leaf.clone(),
         head: head.clone(),
         signature: signed(&key(1), "owner-registered"),
-        possession: signed(&SoftKey::new(SoftType::EcdsaSk, seed), "holds"),
+        possession: signed(&SoftKey::new(SoftType::Plain, seed), "holds"),
         at: "2026-12-13T09:01:00Z".into(),
     }
 }
@@ -88,6 +88,9 @@ fn example(name: &str, n: usize) -> Value {
 fn input(name: &str, args: Value) -> EventInput {
     match name {
         FIRST => {
+            EventInput::from(serde_json::from_value::<events::v4::LocalDomainMade>(args).unwrap())
+        }
+        "v2.LocalDomainMade" => {
             EventInput::from(serde_json::from_value::<events::v2::LocalDomainMade>(args).unwrap())
         }
         "v2.MachineKeyRegistered" => EventInput::from(
@@ -267,12 +270,14 @@ fn an_append_of_an_event_its_check_refuses_is_refused_and_writes_nothing() {
         let KeyEvent::First { signature, at, .. } = first(1) else {
             unreachable!()
         };
-        let plain = KeyEvent::First {
-            key: SoftKey::new(SoftType::Plain, 1).line(),
+        // A P-256 key that is no security key's is of no form that the
+        // schema gives a person's key.
+        let other = KeyEvent::First {
+            key: KeyLine::new("ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBDL5xYb2d6zw0ghoTkKIDNTAkGEjZUWzeVDD5WtIRSDInRrck13jDr1H6a1sroRRX6FaoUn4lfRv9NcvLcS8a1Q="),
             signature,
             at,
         };
-        let refused = ledger.append(None, &plain).unwrap_err();
+        let refused = ledger.append(None, &other).unwrap_err();
         let SeamError::Refused(refusal) = &refused else {
             panic!("an event of no key's form answered {refused:?}");
         };
@@ -284,19 +289,19 @@ fn an_append_of_an_event_its_check_refuses_is_refused_and_writes_nothing() {
 }
 
 #[test]
-fn the_events_spoken_are_the_generated_ones_of_the_versions_marked_stable() {
+fn the_events_spoken_are_the_generated_ones_of_the_versions_marked_stable_or_beta() {
     let marks: Value = serde_json::from_slice(
         &std::fs::read(check::schema().unwrap().join("marks.json")).unwrap(),
     )
     .unwrap();
-    let stable: Vec<u32> = marks
+    let offered: Vec<u32> = marks
         .as_array()
         .unwrap()
         .iter()
-        .filter(|mark| mark["mark"] == "stable")
+        .filter(|mark| mark["mark"] == "stable" || mark["mark"] == "beta")
         .map(|mark| u32::try_from(mark["version"].as_u64().unwrap()).unwrap())
         .collect();
-    assert_eq!(events::VERSIONS, stable.as_slice());
+    assert_eq!(events::VERSIONS, offered.as_slice());
     assert_eq!(super::open::spoken().names, events::NAMES);
     assert!(MAKERS.is_empty());
 }
@@ -360,11 +365,11 @@ fn the_check_names_the_generated_file_that_a_moved_pin_differs_from() {
 }
 
 #[test]
-fn the_check_with_no_pinned_set_names_timber_published_schemas() {
+fn the_check_with_no_pinned_set_names_timber_ledger_schemas() {
     for set in [None, Some(std::ffi::OsString::new())] {
         let why = check::schema_in(set).unwrap_err();
         assert!(why.contains(check::PUBLISHED), "{why}");
-        assert_eq!(check::PUBLISHED, "TIMBER_PUBLISHED_SCHEMAS");
+        assert_eq!(check::PUBLISHED, "TIMBER_LEDGER_SCHEMAS");
     }
 }
 
@@ -456,6 +461,61 @@ fn the_first_entry_and_a_later_key_read_back_as_written() {
         assert_eq!(principal, &Principal::Owner(one.leaf.clone()));
         let two = ledger.append(Some(&one.head()), &event).unwrap();
         assert_eq!(two.event, event);
+    });
+}
+
+/// A domain whose entries are version 2's reads as the same key events,
+/// each published example of either version by its own name, and the
+/// profile writes version 4's.
+#[test]
+fn an_owners_entries_of_version_2_and_of_version_4_read_as_the_same_key_events() {
+    let domain = Digest::of(b"a domain's first entry");
+    let read = |name: &str| super::map::key_event(name, &example(name, 0), &domain).unwrap();
+    for (old, new) in OF_VERSION_2.into_iter().zip([FIRST, LATER, REVOKED]) {
+        let (before, now) = (read(old), read(new));
+        assert_eq!(
+            std::mem::discriminant(&before),
+            std::mem::discriminant(&now),
+            "{old} read as {before:?}"
+        );
+        for event in [before, now] {
+            let written = super::map::published(&event, Some(&domain)).unwrap();
+            assert_eq!(written.name(), new, "{event:?}");
+        }
+    }
+}
+
+#[test]
+fn a_ledger_whose_first_entry_is_version_2s_keeps_its_domain() {
+    kit::run(Setup::default(), |kit| async move {
+        let tasks = kit.tasks();
+        let store = open::open(
+            &folders(kit.state()),
+            tasks.tracker(),
+            tasks.token().child_token(),
+        )
+        .await
+        .unwrap();
+        let old = "v2.LocalDomainMade";
+        store
+            .commit(vec![input(old, example(old, 0))])
+            .await
+            .unwrap();
+        store.shut().await.unwrap();
+        drop(store);
+        let state = kit.state().to_path_buf();
+        let entries = tokio::task::spawn_blocking(move || {
+            LocalLedger::at(&folders(&state)).entries().unwrap()
+        })
+        .await
+        .unwrap();
+        let [one] = entries.as_slice() else {
+            panic!("the ledger holds {entries:?}");
+        };
+        let KeyEvent::First { key, .. } = &one.event else {
+            panic!("the first entry is {:?}", one.event);
+        };
+        assert_eq!(key.as_str(), example(old, 0)["key"]);
     });
 }
 
@@ -590,20 +650,18 @@ const ARN: &str = "arn:aws:kms:eu-west-1:111122223333:key/1234abcd-12ab-34cd-56e
 fn the_published_revocations_and_machine_keys_read_and_write_back_as_published() {
     let local = example(MACHINE_REGISTERED, 1);
     let domain = Digest::parse(local["by"].as_str().unwrap()).unwrap();
-    for n in 0..2 {
-        let revoked = example(REVOKED, n);
-        let read = super::map::key_event(REVOKED, &revoked, &domain).unwrap();
-        let KeyEvent::Revoked {
-            principal, head, ..
-        } = &read
-        else {
-            panic!("the revocation read as {read:?}");
-        };
-        assert_eq!(principal, &Principal::Owner(domain.clone()));
-        assert_eq!(head.number, revoked["size"].as_u64().unwrap());
-        let written = super::map::published(&read, Some(&domain)).unwrap();
-        assert_eq!(written.args(), revoked);
-    }
+    let revoked = example(REVOKED, 0);
+    let read = super::map::key_event(REVOKED, &revoked, &domain).unwrap();
+    let KeyEvent::Revoked {
+        principal, head, ..
+    } = &read
+    else {
+        panic!("the revocation read as {read:?}");
+    };
+    assert_eq!(principal, &Principal::Owner(domain.clone()));
+    assert_eq!(head.number, revoked["size"].as_u64().unwrap());
+    let written = super::map::published(&read, Some(&domain)).unwrap();
+    assert_eq!(written.args(), revoked);
     let read = super::map::key_event(MACHINE_REGISTERED, &local, &domain).unwrap();
     let KeyEvent::MachineRegistered {
         machine,

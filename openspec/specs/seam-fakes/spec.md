@@ -944,19 +944,20 @@ channels are (`a-policy-pins-its-trust-domain-by-its-first-entry`).
 - **WHEN** a test sets the domain `sha256:9be0…` under `local` at one revision, and the core asks domains at that revision and at another
 - **THEN** the first answer is `local` with `sha256:9be0…`, and the second an empty list, each call recorded
 
-### Requirement: The fakes make a security key in software
+### Requirement: The fakes make a person's key in software
 
-The fakes SHALL make, from a seed, a key of each of the two security key
-types that signs a message in the namespace it is given as a security
-key signs, with or without the user-presence flag as a test chooses,
-and a key that gives no signature, each through weir-sign's signer of a
-person's act, reaching no device and no tool
-(`every-tool-takes-a-passkey-and-both-security-key-types`).
+The fakes SHALL make, from a seed, a plain `ssh-ed25519` key that signs
+a message in the namespace it is given, a key of each of the two
+security key types whose signature always leaves the user-presence flag
+unset, since no person touched it, and a key that gives no signature,
+each through weir-sign's signer of a person's act, reaching no device
+and no tool (`no-gate-task-signs-with-a-persons-key`,
+`every-tool-takes-a-passkey-and-both-security-key-types`).
 
-#### Scenario: A key made present and one made absent
+#### Scenario: A plain key and a security key that no one touched
 
-- **WHEN** a test signs one message in `timber-key` with a software `sk-ssh-ed25519` key made present, and again with the same key made absent
-- **THEN** weir-sign's check takes the first signature and refuses the second for its user-presence flag
+- **WHEN** a test signs one message in `timber-key` with a software `ssh-ed25519` key, and again with a software `sk-ssh-ed25519` key
+- **THEN** weir-sign's check takes the first signature as one with no touch, and refuses the second for its user-presence flag
 
 #### Scenario: A key that gives no signature
 
