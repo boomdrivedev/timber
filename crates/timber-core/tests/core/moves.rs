@@ -75,6 +75,7 @@ fn keyed() -> Two {
 /// `stable`'s answer to the policy's move on the publish of `version`, which
 /// `signer` makes.
 fn follow(seams: &Seams, world: &World, signer: &str, version: &str) -> SeamResult<Promoted> {
+    world.fakes.signer.hold(&SignerId::new(signer));
     let ask = FollowPublish {
         branch: world.main.clone(),
         component: Some(ComponentName::new("lib")),
@@ -414,6 +415,7 @@ fn a_move_on_requirements_is_made_anew_over_a_head_that_does_not_count() {
         .require(Audience::Channel(stable()), bound);
     appended(&world, &beta(), STUDIO, ("0.2.0", &second));
     appended(&world, &stable(), "stranger", ("0.2.0", &second));
+    world.fakes.signer.hold(&SignerId::new(STUDIO));
     let ask = timber_core::FollowAsk {
         branch: world.main.clone(),
         component: Some(ComponentName::new("lib")),
@@ -460,6 +462,7 @@ fn a_head_that_does_not_count_at_a_higher_version_holds_back_no_move_on_requirem
     appended(&world, &beta(), STUDIO, ("0.1.0", &first));
     appended(&world, &beta(), STUDIO, ("0.2.0", &second));
     appended(&world, &stable(), "stranger", ("9.9.9", &first));
+    world.fakes.signer.hold(&SignerId::new(STUDIO));
     let ask = timber_core::FollowAsk {
         branch: world.main.clone(),
         component: Some(ComponentName::new("lib")),

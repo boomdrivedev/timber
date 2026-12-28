@@ -1707,6 +1707,16 @@ mod on_publish {
         let (_, index) = version_of(&published);
         let (stable, lts) = (of("lib", "stable"), of("lib", "lts"));
         bound_to(&world, &stable, "beta", false, vec![]);
+        // `chuck`, who signs `stable`'s move below, is its approver.
+        world.fakes.policy.require(
+            Audience::Channel(stable.clone()),
+            Required::Channel {
+                claims: vec![],
+                bound_to: Some(ChannelName::new("beta")),
+                approvers: Approvers::NoneNamed(vec![crate::world::chuck()]),
+                promoted_by: vec![host()],
+            },
+        );
         bound_to(&world, &lts, "stable", true, vec![]);
 
         let answer = channels(followed(&world, "0.2.0"));
@@ -2427,8 +2437,20 @@ pub(crate) mod on_requirements {
     }
 
     /// `stable` auto, bound to `beta`, requiring `claims` and promoted by
-    /// the gate; `staging` declared following `beta`.
+    /// the gate; `beta` following each publish, the gate its promoter, so
+    /// each move that [`moved_on`] makes of it counts; `staging` declared
+    /// following `beta`.
     pub(crate) fn stable_on(world: &World, claims: Vec<RequiredClaim>, auto: bool) {
+        world.fakes.policy.require(
+            Audience::Channel(of("beta")),
+            Required::Channel {
+                claims: vec![],
+                bound_to: None,
+                promoted_by: vec![gate()],
+                approvers: Approvers::NoneNamed(vec![gate()]),
+            },
+        );
+        world.fakes.policy.auto(&of("beta"), false);
         world.fakes.policy.require(
             Audience::Channel(of("stable")),
             Required::Channel {
@@ -2466,14 +2488,16 @@ pub(crate) mod on_requirements {
     }
 
     /// `eu` made by an `after` of `installations`, naming `soak_time`,
-    /// requiring `claims` of its own, bound to `stable`; each installation
-    /// declared following `stable`.
+    /// requiring `claims` of its own, bound to `stable`, which follows each
+    /// publish, so each move that [`moved_on`] makes of it counts; each
+    /// installation declared following `stable`.
     fn eu_after(
         world: &World,
         installations: &[&str],
         soak_time: &str,
         claims: Vec<RequiredClaim>,
     ) {
+        world.fakes.policy.auto(&of("stable"), false);
         for installation in installations {
             declared_on(world, installation, "stable");
         }
@@ -2809,6 +2833,7 @@ pub(crate) mod on_requirements {
     #[test]
     fn a_canary_on_reports_waits_on_a_soak_of_its_own_and_follows_back_at_once() {
         let (world, held) = grown(0);
+        world.fakes.policy.auto(&of("stable"), false);
         declared_on(&world, "us", "stable");
         world.fakes.policy.after(
             &of("eu"),

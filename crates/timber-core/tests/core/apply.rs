@@ -538,8 +538,10 @@ fn an_apply_of_a_bound_channel_goes_on_once_the_other_channels_promoter_is_renam
                 approvers,
             },
         );
+        policy.auto(&of("lib", "beta"), false);
         world.fakes.signer.by_key(&SignerId::new(STUDIO));
         appended(world, &of("lib", "beta"), STUDIO, ("0.2.0", second));
+        world.fakes.signer.hold(&SignerId::new(GATE));
     });
     let world = &applying.world;
     let next = world.next("chore: another computer");
