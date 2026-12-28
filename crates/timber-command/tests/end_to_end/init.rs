@@ -1,40 +1,36 @@
 //! `timber init` as the built binary, in a scratch home whose state
-//! folder is the test's own. A host with no domain and no `--key`, and an
-//! owner's key that is no security key, are each refused before any key
-//! signs, in a folder that is no repository, and the ledger holds no
-//! entry
+//! folder is the test's own, on throwaway plain SSH keys that each test
+//! makes with `ssh-keygen` and that sign with no touch
+//! (no-gate-task-signs-with-a-persons-key). A domain is made in a checkout,
+//! which the run leaves as it was; with two keys; and again with
+//! `TIMBER_DRIVE` naming a drive, which the ledger `ledger_local` does not
+//! follow. A host with no domain and no `--key`, and a key of a type that
+//! signs no person's act, are each refused before any key signs, in a
+//! folder that is no repository, and the ledger holds no entry
 //! (a-local-trust-domain-is-made-by-timber-init-and-joins-by-a-mapping-both-sign,
-//! every-tool-takes-a-passkey-and-both-security-key-types). A domain is
-//! made with no touch through a stand-in for `ssh-keygen`, first on the
-//! binary's `PATH`, which writes the signatures that the test made with a
-//! key in software: in a checkout, which the run leaves as it was, and
-//! again with `TIMBER_DRIVE` naming a drive, which the ledger
-//! `ledger_local` does not follow. A ledger that the test holds past the
-//! wait leaves the run unreadable. The rest is the core's and the
-//! command's unit tests', over keys made in software.
+//! timbers-key-store-decides-which-key-signs). A ledger that the test holds
+//! past the wait leaves the run unreadable. The rest is the core's and the
+//! command's unit tests', over keys made in software. Needs ssh-keygen, so
+//! it is in the tools layer.
 
 use std::ffi::OsString;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use tempfile::TempDir;
 use timber_command::profiles::domain::{LocalLedger, WAIT};
-use timber_core::domain::{domain_made, NAMESPACE};
-use timber_fakes::{SoftKey, SoftType};
 use timber_seams::domain::{KeyEvent, Ledger};
-use timber_seams::utc;
 
-/// A plain `ssh-ed25519` public key, as `ssh-keygen -t ed25519` writes
-/// one.
-const PLAIN: &str =
-    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl owner@laptop\n";
+/// A P-256 public key that is no security key's, a type that signs no
+/// person's act.
+const P256: &str = "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBDL5xYb2d6zw0ghoTkKIDNTAkGEjZUWzeVDD5WtIRSDInRrck13jDr1H6a1sroRRX6FaoUn4lfRv9NcvLcS8a1Q= owner@laptop\n";
 
 /// The built binary run with `args` in `dir`, a folder that is no
 /// repository, its home, configuration, state, cache and data under
-/// `home`, and `TIMBER_DRIVE` naming a drive.
+/// `home`, `TIMBER_DRIVE` naming a drive, and the pinned `ssh-keygen` first
+/// on its `PATH`.
 fn timber(home: &Path, dir: &Path, args: &[&str]) -> Output {
     command(home, dir, args).output().expect("the binary runs")
 }
@@ -48,7 +44,8 @@ fn command(home: &Path, dir: &Path, args: &[&str]) -> Command {
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CEILING_DIRECTORIES", dir)
-        .env("TIMBER_DRIVE", "d1");
+        .env("TIMBER_DRIVE", "d1")
+        .env("PATH", path());
     for (name, folder) in crate::scratch::HOME_ENV {
         let folder = home.join(folder);
         fs::create_dir_all(&folder).unwrap();
@@ -76,71 +73,31 @@ fn entries(home: &Path) -> usize {
     ledger(home).entries().unwrap().len()
 }
 
-/// The software security key the owner's key files stand for.
-fn owner() -> SoftKey {
-    SoftKey::new(SoftType::Ed25519Sk, 1)
+/// `PATH` with the pinned `ssh-keygen`'s folder first.
+fn path() -> OsString {
+    let program = crate::scratch::ssh_keygen();
+    let mut folders: Vec<PathBuf> = program
+        .parent()
+        .map(Path::to_path_buf)
+        .into_iter()
+        .collect();
+    folders.extend(std::env::split_paths(
+        &std::env::var_os("PATH").unwrap_or_default(),
+    ));
+    std::env::join_paths(folders).unwrap()
 }
 
-/// The owner's key files in `folder`: `id_ed25519_sk`, a private half
-/// that nothing may read, and `id_ed25519_sk.pub`, the public half of
-/// [`owner`]; answers the private half's path.
-fn owner_key_files(folder: &Path) -> PathBuf {
-    let file = folder.join("id_ed25519_sk");
-    fs::write(&file, "the private half, which ssh-keygen alone reads\n").unwrap();
-    fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).unwrap();
-    fs::write(
-        weir_sign::public_key_path(&file),
-        format!("{}\n", owner().line()),
-    )
-    .unwrap();
+/// A throwaway plain SSH key that `ssh-keygen` makes at `name` in `folder`,
+/// with no passphrase: the private half's path, its public half beside it.
+fn made_key(folder: &Path, name: &str) -> PathBuf {
+    let file = folder.join(name);
+    let made = Command::new(crate::scratch::ssh_keygen())
+        .args(["-q", "-t", "ed25519", "-N", "", "-C", "a test's own", "-f"])
+        .arg(&file)
+        .output()
+        .expect("ssh-keygen runs");
+    assert!(made.status.success(), "{}", said(&made));
     file
-}
-
-/// A stand-in for `ssh-keygen` in a folder of its own. It reads the act
-/// on standard input and writes the signature that the test made with
-/// [`owner`] in software of the domain's first entry at the moment the
-/// act's last line names, for each second from shortly before the test to
-/// five minutes after, so `ssh-keygen -Y sign` signs as a security key
-/// signs with no touch. It reads no key file.
-struct StandIn {
-    folder: TempDir,
-}
-
-impl StandIn {
-    fn new() -> StandIn {
-        let folder = TempDir::new().unwrap();
-        let signatures = folder.path().join("signatures");
-        fs::create_dir(&signatures).unwrap();
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_secs();
-        for second in now - 5..now + 300 {
-            let at = utc(second);
-            let act = domain_made(&owner().line(), &at);
-            fs::write(signatures.join(&at), owner().sign(NAMESPACE, &act).unwrap()).unwrap();
-        }
-        let program = folder.path().join("ssh-keygen");
-        fs::write(
-            &program,
-            "#!/bin/sh\n\
-             dir=\"$(dirname \"$0\")\"\n\
-             at=\"$(tail -n 1)\"\n\
-             exec cat \"$dir/signatures/$at\"\n",
-        )
-        .unwrap();
-        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
-        StandIn { folder }
-    }
-
-    /// `PATH` with the stand-in's folder first.
-    fn path(&self) -> OsString {
-        let mut folders = vec![self.folder.path().to_path_buf()];
-        folders.extend(std::env::split_paths(
-            &std::env::var_os("PATH").unwrap_or_default(),
-        ));
-        std::env::join_paths(folders).unwrap()
-    }
 }
 
 /// Every file under `folder`, by its path below it, with its bytes.
@@ -190,17 +147,18 @@ fn init_makes_a_domain_in_a_checkout_prints_its_pin_and_leaves_the_checkout_as_i
     crate::scratch::git(&checkout, &["add", "-A"]);
     crate::scratch::git(&checkout, &["commit", "-q", "-m", "chore: the policy"]);
     let before = snapshot(&checkout);
-    let key = owner_key_files(scratch.path());
-    let stand_in = StandIn::new();
+    let key = made_key(scratch.path(), "id_ed25519");
 
-    let out = command(&home, &checkout, &["init", "--key", key.to_str().unwrap()])
-        .env("PATH", stand_in.path())
-        .output()
-        .expect("the binary runs");
+    let out = timber(&home, &checkout, &["init", "--key", key.to_str().unwrap()]);
     assert_eq!(out.status.code(), Some(0), "{}", said(&out));
     let held = ledger(&home).entries().unwrap();
     assert_eq!(held.len(), 1);
-    assert!(matches!(held[0].event, KeyEvent::First { .. }));
+    let KeyEvent::First { key: held_key, .. } = &held[0].event else {
+        panic!("the first entry is {:?}", held[0].event);
+    };
+    let public = fs::read_to_string(weir_sign::public_key_path(&key)).unwrap();
+    assert!(public.starts_with(held_key.as_str()), "{held_key}");
+    assert!(said(&out).contains("signs with no touch"), "{}", said(&out));
     let printed = String::from_utf8_lossy(&out.stdout);
     assert!(
         printed.contains(&format!(
@@ -216,6 +174,43 @@ fn init_makes_a_domain_in_a_checkout_prints_its_pin_and_leaves_the_checkout_as_i
     );
 }
 
+// Requirement: timber init registers the owner's second key
+
+/// Two plain keys own the domain, and `timber keys` lists both as the
+/// owner's, each by the entry that registered it.
+#[test]
+fn init_with_two_plain_keys_makes_a_domain_whose_owner_holds_both() {
+    let scratch = TempDir::new().unwrap();
+    let (home, dir) = (
+        scratch.path().join("home"),
+        scratch.path().join("elsewhere"),
+    );
+    fs::create_dir_all(&dir).unwrap();
+    let (one, two) = (
+        made_key(scratch.path(), "one"),
+        made_key(scratch.path(), "two"),
+    );
+    let (one, two) = (one.to_str().unwrap(), two.to_str().unwrap());
+    let out = timber(&home, &dir, &["init", "--key", one, "--second-key", two]);
+    assert_eq!(out.status.code(), Some(0), "{}", said(&out));
+    assert!(!said(&out).contains("warning"), "{}", said(&out));
+
+    let out = timber(&home, &dir, &["keys", "--json"]);
+    assert_eq!(out.status.code(), Some(0), "{}", said(&out));
+    let listed: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let domain = &listed["value"]["domain"];
+    assert_eq!(domain["uncounted"], serde_json::json!([]), "{listed}");
+    let owner = &domain["principals"][0];
+    assert_eq!(owner["kind"], "owner", "{listed}");
+    let registered: Vec<_> = owner["keys"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|key| key["registered"].as_u64())
+        .collect();
+    assert_eq!(registered, [Some(1), Some(2)], "{listed}");
+}
+
 // Requirement: The local domain's ledger is the store ledger_local
 
 #[test]
@@ -226,17 +221,13 @@ fn init_run_again_reads_the_first_entry_of_ledger_local_and_makes_no_store_of_ti
         scratch.path().join("elsewhere"),
     );
     fs::create_dir_all(&dir).unwrap();
-    let key = owner_key_files(scratch.path());
-    let stand_in = StandIn::new();
+    let key = made_key(scratch.path(), "id_ed25519");
 
-    let out = command(
+    let out = timber(
         &home,
         &dir,
         &["init", "--key", key.to_str().unwrap(), "--json"],
-    )
-    .env("PATH", stand_in.path())
-    .output()
-    .expect("the binary runs");
+    );
     assert_eq!(out.status.code(), Some(0), "{}", said(&out));
     let made: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     let digest = made["value"]["domain"]["digest"].clone();
@@ -270,16 +261,12 @@ fn init_against_a_ledger_held_past_the_wait_is_unreadable_naming_ledger_local() 
         scratch.path().join("elsewhere"),
     );
     fs::create_dir_all(&dir).unwrap();
-    let key = owner_key_files(scratch.path());
-    let stand_in = StandIn::new();
+    let key = made_key(scratch.path(), "id_ed25519");
     let holder = ledger(&home);
     assert_eq!(holder.entries().unwrap(), []);
 
     let started = Instant::now();
-    let out = command(&home, &dir, &["init", "--key", key.to_str().unwrap()])
-        .env("PATH", stand_in.path())
-        .output()
-        .expect("the binary runs");
+    let out = timber(&home, &dir, &["init", "--key", key.to_str().unwrap()]);
     let waited = started.elapsed();
     assert_eq!(out.status.code(), Some(3), "{}", said(&out));
     assert!(said(&out).contains("ledger_local"), "{}", said(&out));
@@ -298,7 +285,7 @@ fn init_with_the_second_key_alone_outside_any_repository_is_refused_naming_key()
         scratch.path().join("elsewhere"),
     );
     fs::create_dir_all(&dir).unwrap();
-    let key = owner_key_files(scratch.path());
+    let key = made_key(scratch.path(), "id_ed25519");
     let out = timber(
         &home,
         &dir,
@@ -318,18 +305,18 @@ fn init_with_the_second_key_alone_outside_any_repository_is_refused_naming_key()
     assert!(!dir.join(".git").exists() && !dir.join(".config").exists());
 }
 
-// Requirement: An owner's key is a security key
+// Requirement: An owner's key is a security key or a plain SSH key
 
 #[test]
-fn init_with_a_plain_key_is_refused_naming_its_type_and_writes_no_entry() {
+fn init_with_a_key_of_another_type_is_refused_naming_its_type_and_writes_no_entry() {
     let scratch = TempDir::new().unwrap();
     let (home, dir) = (
         scratch.path().join("home"),
         scratch.path().join("elsewhere"),
     );
     fs::create_dir_all(&dir).unwrap();
-    let key = scratch.path().join("id_ed25519");
-    fs::write(key.with_extension("pub"), PLAIN).unwrap();
+    let key = scratch.path().join("id_ecdsa");
+    fs::write(weir_sign::public_key_path(&key), P256).unwrap();
     let out = timber(
         &home,
         &dir,
@@ -339,7 +326,10 @@ fn init_with_a_plain_key_is_refused_naming_its_type_and_writes_no_entry() {
     let document: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(document["answer"], "refused", "{document}");
     let words = document["refused"]["said"].as_str().unwrap_or_default();
-    assert!(words.contains("ssh-ed25519"), "{words}");
+    assert!(
+        words.contains("a key of type ecdsa-sha2-nistp256"),
+        "{words}"
+    );
     assert!(words.contains(key.to_str().unwrap()), "{words}");
     assert_eq!(entries(&home), 0);
 }

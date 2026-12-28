@@ -665,12 +665,12 @@ mod domain_ledger {
     }
 }
 
-/// The keys made in software sign as a security key signs, through
-/// weir-sign's signer of a person's act: a key made present gives a
-/// signature weir-sign's check takes, the same key made absent one it
-/// refuses for its user-presence flag, and a key made to give no
-/// signature refuses with the test's words and signs nothing (seam-fakes:
-/// The fakes make a security key in software).
+/// The keys made in software, through weir-sign's signer of a person's
+/// act: a plain key gives a signature weir-sign's check takes and marks no
+/// touch, a security key that no one touches one it refuses for its
+/// user-presence flag, and a key made to give no signature refuses with
+/// the test's words and signs nothing (seam-fakes: The fakes make a
+/// person's key in software).
 mod software_keys {
     use std::path::Path;
 
@@ -681,47 +681,42 @@ mod software_keys {
     const ACT: &[u8] = b"timber-key/1\ndomain-made\n";
 
     #[test]
-    fn a_key_made_present_signs_and_one_made_absent_is_refused_for_its_flag() {
+    fn a_plain_key_signs_with_no_touch_and_an_untouched_security_key_is_refused_for_its_flag() {
+        let keys = SoftKeys::new();
+        let plain = SoftKey::new(SoftType::Plain, 7);
+        keys.add("plain", plain.clone());
+        let signer = keys.signer(&Key::at("plain")).unwrap();
+        assert_eq!(signer.public_key(), &plain.public_key());
+        let signature = signer.sign(NAMESPACE, ACT).unwrap();
+        assert_eq!(
+            verify(NAMESPACE, &plain.public_key(), ACT, &signature),
+            Ok(Touch::No)
+        );
+        assert!(matches!(
+            verify("boom", &plain.public_key(), ACT, &signature),
+            Err(Refusal::Namespace { .. })
+        ));
         for (made, kind) in [
             (SoftType::Ed25519Sk, TYPES[0]),
             (SoftType::EcdsaSk, TYPES[1]),
         ] {
-            let keys = SoftKeys::new();
-            let present = SoftKey::new(made, 7);
-            keys.add("present", present.clone());
-            keys.add("absent", present.clone().absent());
-            assert_eq!(present.line().as_str().split(' ').next(), Some(kind));
-
-            let signer = keys.signer(&Key::at("present")).unwrap();
-            assert_eq!(signer.public_key(), &present.public_key());
+            let untouched = SoftKey::new(made, 7);
+            keys.add(kind, untouched.clone());
+            assert_eq!(untouched.line().as_str().split(' ').next(), Some(kind));
+            let signer = keys.signer(&Key::at(kind)).unwrap();
             let signature = signer.sign(NAMESPACE, ACT).unwrap();
             assert_eq!(
-                verify(NAMESPACE, &present.public_key(), ACT, &signature),
-                Ok(Touch::Yes),
-                "{kind}"
-            );
-            assert!(
-                matches!(
-                    verify("boom", &present.public_key(), ACT, &signature),
-                    Err(Refusal::Namespace { .. })
-                ),
-                "{kind}"
-            );
-
-            let absent = keys.signer(&Key::at("absent")).unwrap();
-            let signature = absent.sign(NAMESPACE, ACT).unwrap();
-            assert_eq!(
-                verify(NAMESPACE, &present.public_key(), ACT, &signature),
+                verify(NAMESPACE, &untouched.public_key(), ACT, &signature),
                 Err(Refusal::NotPresent),
                 "{kind}"
             );
-            let asked: Vec<String> = keys
-                .asked()
-                .iter()
-                .map(|a| a.key.display().to_string())
-                .collect();
-            assert_eq!(asked, ["present", "absent"]);
         }
+        let asked: Vec<String> = keys
+            .asked()
+            .iter()
+            .map(|a| a.key.display().to_string())
+            .collect();
+        assert_eq!(asked, ["plain", TYPES[0], TYPES[1]]);
     }
 
     #[test]
@@ -739,7 +734,7 @@ mod software_keys {
     }
 
     #[test]
-    fn a_plain_key_signs_with_no_touch_and_a_key_with_no_public_half_is_refused() {
+    fn a_plain_keys_type_says_no_touch_and_a_key_with_no_public_half_is_refused() {
         let keys = SoftKeys::new();
         keys.add("plain", SoftKey::new(SoftType::Plain, 3));
         let signer = keys.signer(&Key::at("plain")).unwrap();

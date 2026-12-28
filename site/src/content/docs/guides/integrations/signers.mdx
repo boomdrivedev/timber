@@ -44,16 +44,16 @@ passes over it.
 | a key in AWS KMS | C.7, a key in a key service | a key the host's cloud identity may use and never export, through the host's role; the signer's name is the key's, and verification uses its public half | built |
 | a host key | C.8 | a key file on the host, as sluice's signers hold theirs, read at each signature and kept nowhere; verification uses the public key the policy lists | built |
 | keyless with Sigstore | C.9, a CI job's workflow identity | a short-lived certificate Sigstore's certificate authority issues for a GitHub Actions job's ID token at each signature, logged in Sigstore's transparency log, the public-good instance or another; verification uses a trusted root timber is given and reaches no service | built |
-| a person's own key | a principal of a trust domain the policy pins | the passkey or security key the person holds, signing the act itself with a touch; verification asks the domain's ledger whose key made the signature; timber never signs with it | built |
+| a person's own key | a principal of a trust domain the policy pins | the passkey, security key or plain SSH key the person holds, signing the act itself, a passkey or a security key with a touch; verification asks the domain's ledger whose key made the signature; timber never signs with it | built |
 
 The operator binds the signers for a host (92). A machine an agent runs
-on holds an offering signer, or one that the policy trusts to make
-its moves: a host key, a key in a key service, or a workflow's own
-identity, which no person keeps. A person signs their own move with
-their own key, a touch each time, and no key on a host stands for
-them. Every host binds the profile of a person's key,
-verify-only and last, and no `[signing]` names a person. There is no gate and no
-accepting signer: timber signs no acceptance.
+on holds an offering signer, or one that the policy trusts to make its
+moves: a host key, a key in a key service, or a workflow's own identity,
+which no person keeps. A person signs their own move with their own key,
+a touch each time with a passkey or a security key, and no host's key
+stands for them. Every host binds the profile of a person's key,
+verify-only and last, and no `[signing]` names a person. There is no
+gate and no accepting signer: timber signs no acceptance.
 
 ## What a signer may claim
 
@@ -315,10 +315,11 @@ timber that knows the key first, and land the key in the policy after.
 
 A person signs a move, or a change of who signs one, with the key they
 hold: a passkey, or a security key of either type OpenSSH makes, each
-signature with a touch. timber never signs as a person, and no key on a
-host stands for one. The keys are in a trust domain's ledger: an
-account's, which Boomdrive Cloud keeps and each attached host holds a
-copy of, or the host's own, which `timber init --key` makes (see
+signature with a touch, or a plain SSH key, `ssh-ed25519`, which signs
+with none, and verification says which. timber never signs as a person,
+and no host's key stands for one. The keys are in a trust domain's
+ledger: an account's, which Boomdrive Cloud keeps and each attached host
+holds a copy of, or the host's own, which `timber init --key` makes (see
 [a local trust domain](#a-local-trust-domain)).
 
 The policy pins the domain by the digest of its ledger's first entry,
@@ -365,8 +366,8 @@ refused.
 
 With `--json`, the ask carries the statement and, beside it in `signs`,
 the bytes to sign, in base64. Keep the one answer: an ask names its own
-moment, so a second one is another statement. Sign those bytes with
-your security key:
+moment, so a second one is another statement. Sign those bytes with your
+key, here a security key:
 
 ```sh
 timber promote 0.2.0 --to stable --json > ask.json
@@ -374,8 +375,8 @@ jq -r .value.signs ask.json | base64 -d > move
 ssh-keygen -Y sign -f ~/.ssh/id_ed25519_sk -n timber-claim move
 ```
 
-`ssh-keygen` asks for a touch and writes `move.sig`. Build the envelope
-from the ask and that signature, and record it:
+`ssh-keygen` asks for a security key's touch and writes `move.sig`.
+Build the envelope from the ask and that signature, and record it:
 
 ```sh
 jq --rawfile sig move.sig '{
@@ -394,11 +395,11 @@ is unreadable, naming the file.
 #### When a yes counts
 
 timber tells who signed from the key alone: it asks the ledger of the
-pinned domain which principal holds the key that made the signature,
-and the first listing that names that principal is the answer. A
-signature without the touch, one in another namespace, and one by a key
-the ledger holds for no listed person are refused, naming the signers
-checked. No certificate, no log and no time decides it.
+pinned domain which principal holds the key that made the signature, and
+the first listing that names that principal is the answer. A security
+key's signature without the touch, one in another namespace, and one by
+a key the ledger holds for no listed person are refused, naming the
+signers checked. No certificate, no log and no time decides it.
 
 A person who loses a key revokes it, so whether an act counts rests on
 the ledger's order. The store that holds the act writes its signed head
@@ -741,11 +742,17 @@ every claim it signed is answered unreadable.
 ### A local trust domain
 
 With no cloud, the host's own trust domain holds the owner's keys: a
-ledger in `~/.local/share/timber/ledger/host/`, whose first entry registers
-the owner's security key, signed by that key with a touch. The domain's
-digest is the leaf of that entry, and a policy pins the domain by it.
-Every later entry counts only where each signature its rule asks
-verifies, in the namespace `timber-key`, with the key's touch.
+ledger in `~/.local/share/timber/ledger/host/`, whose first entry
+registers the owner's key, a security key or a plain SSH key, signed by
+that key. The domain's digest is the leaf of that entry, and a policy
+pins the domain by it. Every later entry counts only where each
+signature its rule asks verifies, in the namespace `timber-key`, a
+security key's with its touch.
+
+**A beta, to try alone.** The ledger holds an owner's key by its version
+4, which is a beta. Until version 4 is stable, a ledger that this build
+makes is for trying alone: pin its domain in no policy that others rely
+on.
 
 This computer holds the ledger's only copy, so back that folder up. A
 ledger that an earlier timber made in `~/.local/state/timber/stores/` is
@@ -780,21 +787,33 @@ pin it in .config/timber.toml:
   domain = "sha256:9be0c1…"
 ```
 
+With no security key, name a plain SSH key, `ssh-ed25519`, the same way.
+It signs as the owner with no touch, and timber says so each time:
+
+```console
+$ timber init --key ~/.ssh/id_ed25519
+your key is asked to sign the domain's first entry; this key signs with no touch: each act it signs says so
+```
+
+One key is either a person's or a machine's: a key that the ledger holds
+for the owner is refused for a machine, and a machine's for the owner.
+
 While one key signs as an owner, timber warns, since a lost key leaves
 no owner who can sign:
 
 ```text
 warning: one key signs as an owner; a lost key leaves no owner who can sign
-  add a second security key: timber init --second-key <file> --key <file>
+  add a second key: timber init --second-key <file> --key <file>
 ```
 
-`timber init --key` reads no repository and writes no file of one. Add the
-table it prints to `.config/timber.toml` and land it through the merge
-gate like any change to the policy, so your git remote witnesses the
-pin. Run again, it answers the domain the host has and writes nothing;
-`timber init` with no key sets up the policy's installations instead. A
-key that is no security key, the same key twice, a third owner key, or a
-`--key` that is no standing owner key is refused before any key signs.
+`timber init --key` reads no repository and writes no file of one. Add
+the table it prints to `.config/timber.toml` and land it through the
+merge gate like any change to the policy, so your git remote witnesses
+the pin. Run again, it answers the domain the host has and writes
+nothing; `timber init` with no key sets up the policy's installations
+instead. A key of another type, the same key twice, a third owner key,
+or a `--key` that is no standing owner key is refused before any key
+signs.
 
 #### The domain's keys
 
@@ -847,15 +866,16 @@ $ timber keys revoke SHA256:Cd2… --key ~/.ssh/id_ed25519_sk
 touch your security key to revoke the key SHA256:Cd2…
 revoked sk-ecdsa-sha2-nistp256@openssh.com SHA256:Cd2… of owner sha256:9be0c1… at entry 5
 warning: one key signs as an owner; a lost key leaves no owner who can sign
-  add a second security key: timber keys add --security-key <file> --key <file>
+  add a second key: timber keys add --security-key <file> --key <file>
 ```
 
 `timber keys add --security-key <file> --key <file>` registers the
-owner's next security key, signed by a standing owner key and by the
-new key itself. A key the ledger has held, standing or revoked, is
-never registered again, and while two keys sign as an owner a third is
-refused. Each change is refused before any key signs where its rule
-does not hold, and is appended only after the head its signer read.
+owner's next key, a security key or a plain SSH key, signed by a
+standing owner key and by the new key itself. A key the ledger has held,
+standing or revoked, is never registered again, and while two keys sign
+as an owner a third is refused. Each change is refused before any key
+signs where its rule does not hold, and is appended only after the head
+its signer read.
 
 #### Each store's head
 

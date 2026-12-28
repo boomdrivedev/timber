@@ -131,7 +131,7 @@ mod tests {
     }
 
     fn owner() -> SoftKey {
-        SoftKey::new(SoftType::Ed25519Sk, 1)
+        SoftKey::new(SoftType::Plain, 1)
     }
 
     /// The machine `delta`'s plain key.

@@ -1,9 +1,11 @@
-// Written by `weir schema gen` from versions 1 and 2 of the store's schema. Do not edit it by hand.
+// Written by `weir schema gen` from versions 1, 2, 3 and 4 of the store's schema. Do not edit it by hand.
 #![allow(dead_code, missing_docs, clippy::all, clippy::pedantic, clippy::nursery)]
 pub mod v1;
 pub mod v2;
+pub mod v3;
+pub mod v4;
 /// The number of each version of the schema, in order.
-pub const VERSIONS: &[u32] = &[1, 2];
+pub const VERSIONS: &[u32] = &[1, 2, 3, 4];
 /// The name `v<N>.<Name>` of each event or body, by version and
 /// then by name.
 pub const NAMES: &[&str] = &[
@@ -23,9 +25,33 @@ pub const NAMES: &[&str] = &[
     "v2.LocalOwnerKeyRevoked",
     "v2.MachineKeyRegistered",
     "v2.MachineKeyRevoked",
+    "v3.DriveAccessGranted",
+    "v3.DriveAccessRemoved",
+    "v3.DriveRetired",
+    "v3.DriveRetirementAsked",
+    "v3.HostKeyRegistered",
+    "v3.LocalDomainJoined",
+    "v3.TeamMade",
+    "v3.TeamMemberAdded",
+    "v3.TeamMemberRemoved",
+    "v3.TeamRemoved",
+    "v3.TeamRenamed",
+    "v4.FirstKeySigned",
+    "v4.LocalDomainMade",
+    "v4.LocalOwnerKeyRegistered",
+    "v4.LocalOwnerKeyRevoked",
+    "v4.MemberKeyRegistered",
+    "v4.MemberKeyRevoked",
+    "v4.PlainKeyPolicyChanged",
+    "v4.RoleGranted",
 ];
 /// The text of each version's files.
-const SCHEMA: &[::weir_instance::Version<'static>] = &[v1::SCHEMA, v2::SCHEMA];
+const SCHEMA: &[::weir_instance::Version<'static>] = &[
+    v1::SCHEMA,
+    v2::SCHEMA,
+    v3::SCHEMA,
+    v4::SCHEMA,
+];
 /// Holds `args` to the file of `name`, `v<N>.<Name>`, as weir's one
 /// check does: every limit and format of the file, with the
 /// version's own shared definitions, fetching nothing.
@@ -60,6 +86,25 @@ pub enum Event {
     LocalOwnerKeyRevoked(v2::LocalOwnerKeyRevoked),
     MachineKeyRegistered(v2::MachineKeyRegistered),
     MachineKeyRevoked(v2::MachineKeyRevoked),
+    DriveAccessGranted(v3::DriveAccessGranted),
+    DriveAccessRemoved(v3::DriveAccessRemoved),
+    DriveRetired(v3::DriveRetired),
+    DriveRetirementAsked(v3::DriveRetirementAsked),
+    V3HostKeyRegistered(v3::HostKeyRegistered),
+    LocalDomainJoined(v3::LocalDomainJoined),
+    TeamMade(v3::TeamMade),
+    TeamMemberAdded(v3::TeamMemberAdded),
+    TeamMemberRemoved(v3::TeamMemberRemoved),
+    TeamRemoved(v3::TeamRemoved),
+    TeamRenamed(v3::TeamRenamed),
+    FirstKeySigned(v4::FirstKeySigned),
+    V4LocalDomainMade(v4::LocalDomainMade),
+    V4LocalOwnerKeyRegistered(v4::LocalOwnerKeyRegistered),
+    V4LocalOwnerKeyRevoked(v4::LocalOwnerKeyRevoked),
+    V4MemberKeyRegistered(v4::MemberKeyRegistered),
+    V4MemberKeyRevoked(v4::MemberKeyRevoked),
+    PlainKeyPolicyChanged(v4::PlainKeyPolicyChanged),
+    V4RoleGranted(v4::RoleGranted),
 }
 impl ::std::convert::From<v1::DriveStarted> for Event {
     fn from(event: v1::DriveStarted) -> Self {
@@ -141,6 +186,101 @@ impl ::std::convert::From<v2::MachineKeyRevoked> for Event {
         Event::MachineKeyRevoked(event)
     }
 }
+impl ::std::convert::From<v3::DriveAccessGranted> for Event {
+    fn from(event: v3::DriveAccessGranted) -> Self {
+        Event::DriveAccessGranted(event)
+    }
+}
+impl ::std::convert::From<v3::DriveAccessRemoved> for Event {
+    fn from(event: v3::DriveAccessRemoved) -> Self {
+        Event::DriveAccessRemoved(event)
+    }
+}
+impl ::std::convert::From<v3::DriveRetired> for Event {
+    fn from(event: v3::DriveRetired) -> Self {
+        Event::DriveRetired(event)
+    }
+}
+impl ::std::convert::From<v3::DriveRetirementAsked> for Event {
+    fn from(event: v3::DriveRetirementAsked) -> Self {
+        Event::DriveRetirementAsked(event)
+    }
+}
+impl ::std::convert::From<v3::HostKeyRegistered> for Event {
+    fn from(event: v3::HostKeyRegistered) -> Self {
+        Event::V3HostKeyRegistered(event)
+    }
+}
+impl ::std::convert::From<v3::LocalDomainJoined> for Event {
+    fn from(event: v3::LocalDomainJoined) -> Self {
+        Event::LocalDomainJoined(event)
+    }
+}
+impl ::std::convert::From<v3::TeamMade> for Event {
+    fn from(event: v3::TeamMade) -> Self {
+        Event::TeamMade(event)
+    }
+}
+impl ::std::convert::From<v3::TeamMemberAdded> for Event {
+    fn from(event: v3::TeamMemberAdded) -> Self {
+        Event::TeamMemberAdded(event)
+    }
+}
+impl ::std::convert::From<v3::TeamMemberRemoved> for Event {
+    fn from(event: v3::TeamMemberRemoved) -> Self {
+        Event::TeamMemberRemoved(event)
+    }
+}
+impl ::std::convert::From<v3::TeamRemoved> for Event {
+    fn from(event: v3::TeamRemoved) -> Self {
+        Event::TeamRemoved(event)
+    }
+}
+impl ::std::convert::From<v3::TeamRenamed> for Event {
+    fn from(event: v3::TeamRenamed) -> Self {
+        Event::TeamRenamed(event)
+    }
+}
+impl ::std::convert::From<v4::FirstKeySigned> for Event {
+    fn from(event: v4::FirstKeySigned) -> Self {
+        Event::FirstKeySigned(event)
+    }
+}
+impl ::std::convert::From<v4::LocalDomainMade> for Event {
+    fn from(event: v4::LocalDomainMade) -> Self {
+        Event::V4LocalDomainMade(event)
+    }
+}
+impl ::std::convert::From<v4::LocalOwnerKeyRegistered> for Event {
+    fn from(event: v4::LocalOwnerKeyRegistered) -> Self {
+        Event::V4LocalOwnerKeyRegistered(event)
+    }
+}
+impl ::std::convert::From<v4::LocalOwnerKeyRevoked> for Event {
+    fn from(event: v4::LocalOwnerKeyRevoked) -> Self {
+        Event::V4LocalOwnerKeyRevoked(event)
+    }
+}
+impl ::std::convert::From<v4::MemberKeyRegistered> for Event {
+    fn from(event: v4::MemberKeyRegistered) -> Self {
+        Event::V4MemberKeyRegistered(event)
+    }
+}
+impl ::std::convert::From<v4::MemberKeyRevoked> for Event {
+    fn from(event: v4::MemberKeyRevoked) -> Self {
+        Event::V4MemberKeyRevoked(event)
+    }
+}
+impl ::std::convert::From<v4::PlainKeyPolicyChanged> for Event {
+    fn from(event: v4::PlainKeyPolicyChanged) -> Self {
+        Event::PlainKeyPolicyChanged(event)
+    }
+}
+impl ::std::convert::From<v4::RoleGranted> for Event {
+    fn from(event: v4::RoleGranted) -> Self {
+        Event::V4RoleGranted(event)
+    }
+}
 impl Event {
     /// The name `v<N>.<Name>` of each event, by version and then by
     /// name.
@@ -164,6 +304,25 @@ impl Event {
             Event::LocalOwnerKeyRevoked(_) => "v2.LocalOwnerKeyRevoked",
             Event::MachineKeyRegistered(_) => "v2.MachineKeyRegistered",
             Event::MachineKeyRevoked(_) => "v2.MachineKeyRevoked",
+            Event::DriveAccessGranted(_) => "v3.DriveAccessGranted",
+            Event::DriveAccessRemoved(_) => "v3.DriveAccessRemoved",
+            Event::DriveRetired(_) => "v3.DriveRetired",
+            Event::DriveRetirementAsked(_) => "v3.DriveRetirementAsked",
+            Event::V3HostKeyRegistered(_) => "v3.HostKeyRegistered",
+            Event::LocalDomainJoined(_) => "v3.LocalDomainJoined",
+            Event::TeamMade(_) => "v3.TeamMade",
+            Event::TeamMemberAdded(_) => "v3.TeamMemberAdded",
+            Event::TeamMemberRemoved(_) => "v3.TeamMemberRemoved",
+            Event::TeamRemoved(_) => "v3.TeamRemoved",
+            Event::TeamRenamed(_) => "v3.TeamRenamed",
+            Event::FirstKeySigned(_) => "v4.FirstKeySigned",
+            Event::V4LocalDomainMade(_) => "v4.LocalDomainMade",
+            Event::V4LocalOwnerKeyRegistered(_) => "v4.LocalOwnerKeyRegistered",
+            Event::V4LocalOwnerKeyRevoked(_) => "v4.LocalOwnerKeyRevoked",
+            Event::V4MemberKeyRegistered(_) => "v4.MemberKeyRegistered",
+            Event::V4MemberKeyRevoked(_) => "v4.MemberKeyRevoked",
+            Event::PlainKeyPolicyChanged(_) => "v4.PlainKeyPolicyChanged",
+            Event::V4RoleGranted(_) => "v4.RoleGranted",
         }
     }
     /// The number of the event's version.
@@ -185,6 +344,25 @@ impl Event {
             Event::LocalOwnerKeyRevoked(_) => 2,
             Event::MachineKeyRegistered(_) => 2,
             Event::MachineKeyRevoked(_) => 2,
+            Event::DriveAccessGranted(_) => 3,
+            Event::DriveAccessRemoved(_) => 3,
+            Event::DriveRetired(_) => 3,
+            Event::DriveRetirementAsked(_) => 3,
+            Event::V3HostKeyRegistered(_) => 3,
+            Event::LocalDomainJoined(_) => 3,
+            Event::TeamMade(_) => 3,
+            Event::TeamMemberAdded(_) => 3,
+            Event::TeamMemberRemoved(_) => 3,
+            Event::TeamRemoved(_) => 3,
+            Event::TeamRenamed(_) => 3,
+            Event::FirstKeySigned(_) => 4,
+            Event::V4LocalDomainMade(_) => 4,
+            Event::V4LocalOwnerKeyRegistered(_) => 4,
+            Event::V4LocalOwnerKeyRevoked(_) => 4,
+            Event::V4MemberKeyRegistered(_) => 4,
+            Event::V4MemberKeyRevoked(_) => 4,
+            Event::PlainKeyPolicyChanged(_) => 4,
+            Event::V4RoleGranted(_) => 4,
         }
     }
     /// The event's arguments, the JSON its type writes: null where
@@ -207,6 +385,25 @@ impl Event {
             Event::LocalOwnerKeyRevoked(event) => ::serde_json::to_value(event),
             Event::MachineKeyRegistered(event) => ::serde_json::to_value(event),
             Event::MachineKeyRevoked(event) => ::serde_json::to_value(event),
+            Event::DriveAccessGranted(event) => ::serde_json::to_value(event),
+            Event::DriveAccessRemoved(event) => ::serde_json::to_value(event),
+            Event::DriveRetired(event) => ::serde_json::to_value(event),
+            Event::DriveRetirementAsked(event) => ::serde_json::to_value(event),
+            Event::V3HostKeyRegistered(event) => ::serde_json::to_value(event),
+            Event::LocalDomainJoined(event) => ::serde_json::to_value(event),
+            Event::TeamMade(event) => ::serde_json::to_value(event),
+            Event::TeamMemberAdded(event) => ::serde_json::to_value(event),
+            Event::TeamMemberRemoved(event) => ::serde_json::to_value(event),
+            Event::TeamRemoved(event) => ::serde_json::to_value(event),
+            Event::TeamRenamed(event) => ::serde_json::to_value(event),
+            Event::FirstKeySigned(event) => ::serde_json::to_value(event),
+            Event::V4LocalDomainMade(event) => ::serde_json::to_value(event),
+            Event::V4LocalOwnerKeyRegistered(event) => ::serde_json::to_value(event),
+            Event::V4LocalOwnerKeyRevoked(event) => ::serde_json::to_value(event),
+            Event::V4MemberKeyRegistered(event) => ::serde_json::to_value(event),
+            Event::V4MemberKeyRevoked(event) => ::serde_json::to_value(event),
+            Event::PlainKeyPolicyChanged(event) => ::serde_json::to_value(event),
+            Event::V4RoleGranted(event) => ::serde_json::to_value(event),
         };
         written.unwrap_or(::serde_json::Value::Null)
     }
@@ -330,6 +527,99 @@ impl Event {
                     .map(Event::MachineKeyRevoked)
                     .map_err(|_| unread())
             }
+            "v3.DriveAccessGranted" => {
+                ::serde_json::from_value(args)
+                    .map(Event::DriveAccessGranted)
+                    .map_err(|_| unread())
+            }
+            "v3.DriveAccessRemoved" => {
+                ::serde_json::from_value(args)
+                    .map(Event::DriveAccessRemoved)
+                    .map_err(|_| unread())
+            }
+            "v3.DriveRetired" => {
+                ::serde_json::from_value(args)
+                    .map(Event::DriveRetired)
+                    .map_err(|_| unread())
+            }
+            "v3.DriveRetirementAsked" => {
+                ::serde_json::from_value(args)
+                    .map(Event::DriveRetirementAsked)
+                    .map_err(|_| unread())
+            }
+            "v3.HostKeyRegistered" => {
+                ::serde_json::from_value(args)
+                    .map(Event::V3HostKeyRegistered)
+                    .map_err(|_| unread())
+            }
+            "v3.LocalDomainJoined" => {
+                ::serde_json::from_value(args)
+                    .map(Event::LocalDomainJoined)
+                    .map_err(|_| unread())
+            }
+            "v3.TeamMade" => {
+                ::serde_json::from_value(args).map(Event::TeamMade).map_err(|_| unread())
+            }
+            "v3.TeamMemberAdded" => {
+                ::serde_json::from_value(args)
+                    .map(Event::TeamMemberAdded)
+                    .map_err(|_| unread())
+            }
+            "v3.TeamMemberRemoved" => {
+                ::serde_json::from_value(args)
+                    .map(Event::TeamMemberRemoved)
+                    .map_err(|_| unread())
+            }
+            "v3.TeamRemoved" => {
+                ::serde_json::from_value(args)
+                    .map(Event::TeamRemoved)
+                    .map_err(|_| unread())
+            }
+            "v3.TeamRenamed" => {
+                ::serde_json::from_value(args)
+                    .map(Event::TeamRenamed)
+                    .map_err(|_| unread())
+            }
+            "v4.FirstKeySigned" => {
+                ::serde_json::from_value(args)
+                    .map(Event::FirstKeySigned)
+                    .map_err(|_| unread())
+            }
+            "v4.LocalDomainMade" => {
+                ::serde_json::from_value(args)
+                    .map(Event::V4LocalDomainMade)
+                    .map_err(|_| unread())
+            }
+            "v4.LocalOwnerKeyRegistered" => {
+                ::serde_json::from_value(args)
+                    .map(Event::V4LocalOwnerKeyRegistered)
+                    .map_err(|_| unread())
+            }
+            "v4.LocalOwnerKeyRevoked" => {
+                ::serde_json::from_value(args)
+                    .map(Event::V4LocalOwnerKeyRevoked)
+                    .map_err(|_| unread())
+            }
+            "v4.MemberKeyRegistered" => {
+                ::serde_json::from_value(args)
+                    .map(Event::V4MemberKeyRegistered)
+                    .map_err(|_| unread())
+            }
+            "v4.MemberKeyRevoked" => {
+                ::serde_json::from_value(args)
+                    .map(Event::V4MemberKeyRevoked)
+                    .map_err(|_| unread())
+            }
+            "v4.PlainKeyPolicyChanged" => {
+                ::serde_json::from_value(args)
+                    .map(Event::PlainKeyPolicyChanged)
+                    .map_err(|_| unread())
+            }
+            "v4.RoleGranted" => {
+                ::serde_json::from_value(args)
+                    .map(Event::V4RoleGranted)
+                    .map_err(|_| unread())
+            }
             _ => {
                 Err(::weir_instance::Refused::Unknown {
                     name: name.to_string(),
@@ -393,6 +683,63 @@ impl Event {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
                 Event::MachineKeyRevoked(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::DriveAccessGranted(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::DriveAccessRemoved(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::DriveRetired(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::DriveRetirementAsked(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::V3HostKeyRegistered(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::LocalDomainJoined(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::TeamMade(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::TeamMemberAdded(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::TeamMemberRemoved(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::TeamRemoved(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::TeamRenamed(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::FirstKeySigned(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::V4LocalDomainMade(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::V4LocalOwnerKeyRegistered(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::V4LocalOwnerKeyRevoked(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::V4MemberKeyRegistered(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::V4MemberKeyRevoked(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::PlainKeyPolicyChanged(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::V4RoleGranted(event) => {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
             },

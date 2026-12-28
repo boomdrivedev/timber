@@ -53,15 +53,15 @@ pub(crate) fn dana() -> SoftKey {
     SoftKey::new(SoftType::Plain, 2)
 }
 
-/// The key of the owner of the host's own domain. It signs that domain's
-/// key events alone, which count only with a touch.
+/// The key of the owner of the host's own domain, a plain one, which signs
+/// that domain's key events.
 pub(crate) fn owner() -> SoftKey {
-    SoftKey::new(SoftType::EcdsaSk, 1)
+    SoftKey::new(SoftType::Plain, 101)
 }
 
 /// The second key of the owner of the host's own domain.
 pub(crate) fn owners_second() -> SoftKey {
-    SoftKey::new(SoftType::EcdsaSk, 2)
+    SoftKey::new(SoftType::Plain, 102)
 }
 
 /// The event `number` of timber's store in [`DRIVE`].

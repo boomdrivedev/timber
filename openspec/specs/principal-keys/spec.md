@@ -2,10 +2,10 @@
 
 ## Purpose
 `timber keys`: the list of every key of every principal in the local
-trust domain's ledger, the check of each key event's proof, and the
-adds and revokes of a person's security keys and a machine's SSH and
-cloud keys, under the rules of who may change a key, each change an
-entry signed in `timber-key`.
+trust domain's ledger, the check of each key event's proof, and the adds
+and revokes of a person's keys, security keys and plain SSH keys, and a
+machine's SSH and cloud keys, under the rules of who may change a key,
+each change an entry signed in `timber-key`.
 
 ## Requirements
 
@@ -15,8 +15,7 @@ entry signed in `timber-key`.
 owner first and then each machine in the order of its first key event:
 its kind, a machine's name, its id, and each key it holds or held, with
 its type, its fingerprint, the entry that registered it and any entry
-that revoked it
-(`timber-manages-every-key-of-every-principal`,
+that revoked it (`timber-manages-every-key-of-every-principal`,
 `every-member-sees-every-public-key-and-each-change`).
 
 #### Scenario: The owner and two machines
@@ -116,15 +115,15 @@ owner, saying that a lost key leaves no owner who can sign and naming
 - **WHEN** the ledger holds two standing keys of the owner and `timber keys` runs
 - **THEN** it gives no warning of the owner's keys
 
-### Requirement: timber keys add registers a person's later security key
+### Requirement: timber keys add registers a person's later key
 
 `timber keys add --security-key <file> --key <file>` SHALL register the
-new security key for the person whose standing key `--key` names, by an
-entry that `--key` signs and that the new key signs too, each with a
-touch. No flag SHALL name another person
-(`no-one-adds-a-key-for-another-person`). It SHALL be refused before
-any key signs while two standing keys sign as an owner, as `timber
-init` refuses a third owner key.
+new key, a security key or a plain SSH key, for the person whose
+standing key `--key` names, by an entry that `--key` signs and that the
+new key signs too, a security key with a touch. No flag SHALL name
+another person (`no-one-adds-a-key-for-another-person`). It SHALL be
+refused before any key signs while two standing keys sign as an owner,
+as `timber init` refuses a third owner key.
 
 #### Scenario: The owner's second key
 
@@ -147,18 +146,24 @@ revoked key, or a key the ledger never held.
 - **WHEN** `timber keys add --security-key spare --key delta` runs with `delta` a machine's standing key
 - **THEN** it exits 1 saying that the key that signs stands for no person, and the ledger holds what it held
 
-### Requirement: A person's key is a security key
+### Requirement: A person's key is a security key or a plain SSH key
 
-`timber keys add --security-key` SHALL take only an
-`sk-ssh-ed25519@openssh.com` or an `sk-ecdsa-sha2-nistp256@openssh.com`
-key, and SHALL refuse any other type, naming it and saying that a
-person's key is a security key
-(`timber-manages-every-key-of-every-principal`).
+`timber keys add --security-key` SHALL take an
+`sk-ssh-ed25519@openssh.com`, an `sk-ecdsa-sha2-nistp256@openssh.com` or
+an `ssh-ed25519` key, and SHALL refuse any other type, naming it and
+saying which types a person's key is of
+(`timber-manages-every-key-of-every-principal`,
+`timbers-key-store-decides-which-key-signs`).
 
-#### Scenario: A key with no touch for a person
+#### Scenario: A plain key for a person
 
-- **WHEN** `timber keys add --security-key host --key owner` runs with `host` an `ssh-ed25519` key
-- **THEN** it exits 1 naming `ssh-ed25519`, and no key is asked for a signature
+- **WHEN** `timber keys add --security-key spare --key owner` runs with `spare` and `owner` `ssh-ed25519` keys, and `owner` standing for the owner
+- **THEN** the ledger's next entry registers `spare` for the owner, and each key says that it signs with no touch
+
+#### Scenario: A key of another type for a person
+
+- **WHEN** `timber keys add --security-key other --key owner` runs with `other` an `ecdsa-sha2-nistp256` key
+- **THEN** it exits 1 naming `ecdsa-sha2-nistp256`, and no key is asked for a signature
 
 ### Requirement: A key the ledger has held is never registered again
 
@@ -175,9 +180,9 @@ that registered it.
 
 `timber keys add --machine <name> --ssh-key <file> --key <file>` SHALL
 register the machine's `ssh-ed25519` public key by an entry that
-`--key`, a standing owner key, signs with a touch. A name that the
-ledger holds no machine of SHALL make a new machine principal, and a
-name it holds SHALL add a later key of that machine
+`--key`, a standing owner key, signs. A name that the ledger holds no
+machine of SHALL make a new machine principal, and a name it holds SHALL
+add a later key of that machine
 (`only-an-owner-adds-or-revokes-a-machines-key`).
 
 #### Scenario: A new machine
@@ -237,9 +242,9 @@ key whose `--key` is not a standing key of an owner.
 ### Requirement: timber keys revoke revokes a key by its fingerprint
 
 `timber keys revoke <fingerprint> --key <file>` SHALL revoke the key
-that the fingerprint names by an entry that `--key` signs with a touch:
-a key of the person whose standing key `--key` is, the revoked key
-among them, or a machine's key where `--key` is an owner's
+that the fingerprint names by an entry that `--key` signs: a key of the
+person whose standing key `--key` is, the revoked key among them, or a
+machine's key where `--key` is an owner's
 (`a-person-revokes-their-own-key-and-an-owner-revokes-any-members`).
 
 #### Scenario: The owner revokes a lost key
@@ -300,12 +305,12 @@ nothing, where the key is revoked already.
 - **WHEN** `timber keys revoke SHA256:none --key owner` runs
 - **THEN** it exits 4 naming the fingerprint
 
-### Requirement: Each entry is signed in timber-key with the signer present
+### Requirement: Each entry is signed in timber-key, a security key's with its person present
 
 Each signature of an entry SHALL be an `sshsig` in the namespace
 `timber-key`, over the message that the published schema gives for its
-event, which names the domain's digest, and a person's SHALL carry the
-user-presence flag (`a-person-signs-each-act-with-the-key-itself`).
+event, which names the domain's digest, and a security key's SHALL carry
+the user-presence flag (`a-person-signs-each-act-with-the-key-itself`).
 
 #### Scenario: A signature in another namespace
 

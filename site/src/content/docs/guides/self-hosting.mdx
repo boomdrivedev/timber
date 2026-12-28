@@ -791,10 +791,10 @@ unreadable naming its table.
 
 ### Roots and people
 
-A person signs with a key they hold, a passkey or a security key, a
-touch each time; no key on a host stands for them. The policy pins the
-trust domain whose ledger holds their keys, and lists each person under
-it (143):
+A person signs with a key they hold: a passkey or a security key, a
+touch each time, or a plain SSH key, which signs with none. No host's
+key stands for them. The policy pins the trust domain whose ledger holds
+their keys, and lists each person under it (143):
 
 ```toml
 [roots.acme]
@@ -1715,13 +1715,13 @@ deploy of the version. A check
 that a landed policy comes to require after the move is asked of the
 version at its next deploy.
 
-The statement is signed with a person's own key, a passkey or a
-security key, by a person the policy lets claim a promotion under the
-domain it pins (see Roots and people above); a channel whose approvers
-are teams counts no person's signature, and its ask is refused naming
-its teams. The signed file is a DSSE envelope, and
-[the signers guide](/guides/integrations/signers/#signing-at-the-machine)
-gives the commands that sign it with `ssh-keygen` and build it.
+The statement is signed with a person's own key, a passkey, a security
+key or a plain SSH key, by a person the policy lets claim a promotion
+under the domain it pins (see Roots and people above); a channel whose
+approvers are teams counts no person's signature, and its ask is refused
+naming its teams. The signed file is a DSSE envelope, and [the signers
+guide](/guides/integrations/signers/#signing-at-the-machine) gives the
+commands that sign it with `ssh-keygen` and build it.
 
 `timber promote --signed yes.json` records it. It checks the signed move
 as each apply would, its signature through the channel's counted

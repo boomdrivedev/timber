@@ -96,7 +96,7 @@ pub fn scenarios() -> Vec<Scenario<dyn KeysRig>> {
 
 /// The key that no ledger of a rig registers.
 fn stranger() -> KeyLine {
-    SoftKey::new(SoftType::EcdsaSk, 200).line()
+    SoftKey::new(SoftType::Plain, 200).line()
 }
 
 /// What `asked` answered, which reads back from its JSON as the same value.

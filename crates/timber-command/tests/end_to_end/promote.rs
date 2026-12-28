@@ -100,13 +100,7 @@ fn two() -> Two {
     repo.git(&["push", "-q", "origin", MAIN, "v0.1.0", "v0.2.0"]);
 
     let signing = Some((DESK, &key));
-    let a = Machine::new(
-        repo,
-        scratch.path().join("a"),
-        state.clone(),
-        signing,
-        &chuck,
-    );
+    let a = Machine::new(repo, scratch.path().join("a"), state.clone(), signing);
     let binding = a.bind(For::Publish).expect("machine A binds to sign");
     let mut indexes = Vec::new();
     for (version, revision) in [("0.1.0", &first), ("0.2.0", &second)] {
@@ -137,7 +131,7 @@ fn two() -> Two {
     drop(binding);
     let clone = scratch.clone_as("b");
     scratch::named_origin(&clone, &scratch.remote, "agentplot/promote");
-    let b = Machine::new(clone, scratch.path().join("b"), state, None, &chuck);
+    let b = Machine::new(clone, scratch.path().join("b"), state, None);
     Two {
         a,
         b,

@@ -24,37 +24,30 @@ use weir_resident::kit::cloud::HOST;
 use weir_resident::store::Folders;
 use weir_resident::tasks::Tasks;
 
-use crate::person::{Person, Signs};
+use crate::person::Person;
 use crate::scratch::Repo;
 
 /// A clone, its layout, bindings file and home under a directory of its
-/// own, the state directory that holds its drive's store and its host's
-/// ledger, and the keys that its host's owner signs with.
+/// own, and the state directory that holds its drive's store and its
+/// host's ledger.
 pub struct Machine {
     pub repo: Repo,
     pub dir: PathBuf,
     state: PathBuf,
-    owner: Signs,
 }
 
 impl Machine {
     /// `repo`, bound to a layout made empty in `dir`, a plain branch
     /// landing on `origin`, and, where `signing` gives them, a signer's
     /// name and its host key; its stores in the state directory `state`,
-    /// which is its data directory too, whose ledger `owner` owns.
+    /// which is its data directory too.
     pub fn new(
         repo: Repo,
         dir: PathBuf,
         state: PathBuf,
         signing: Option<(&str, &PrivateKey)>,
-        owner: &Person,
     ) -> Machine {
-        let machine = Machine {
-            repo,
-            dir,
-            state,
-            owner: owner.signs_in(),
-        };
+        let machine = Machine { repo, dir, state };
         Layout::create(machine.layout()).unwrap();
         let signing = signing.map_or_else(String::new, |(signer, key)| {
             let file = machine.home().join(".config/timber/signing");
@@ -117,7 +110,6 @@ impl Machine {
                 start: std::sync::Arc::new(|| panic!("a test started a serving process")),
             },
         )
-        .map(|binding| self.owner.over(binding))
     }
 
     /// `args` asked through `timber_command::run` over a binding made for

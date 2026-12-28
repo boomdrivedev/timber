@@ -273,7 +273,6 @@ impl Two {
             &timber_command::profiles::drive_store::drive::open::local(),
             &self.place(),
         )
-        .map(|binding| self.person.signs_in().over(binding))
     }
 
     /// Machine B's binding: a bindings file's path that is not there,
@@ -289,7 +288,6 @@ impl Two {
             &timber_command::profiles::drive_store::drive::open::local(),
             &self.place(),
         )
-        .map(|binding| self.person.signs_in().over(binding))
     }
 
     /// Machine B as its serving process reads the host, leading the
@@ -336,7 +334,7 @@ fn get(address: SocketAddr, path: &str) -> Value {
 
 /// B's serving process, named `o/r`, answering at a port of its own.
 fn serve_b(two: &Two) -> SocketAddr {
-    let (host, signs) = (two.b_host(), two.person.signs_in());
+    let host = two.b_host();
     let repository = RepositoryName {
         owner: "o".into(),
         name: "r".into(),
@@ -356,9 +354,7 @@ fn serve_b(two: &Two) -> SocketAddr {
             &host,
             Duration::from_secs(30),
             &Started::default(),
-            Arc::new(move |checkout: &Path, command| {
-                bound.bind_for(checkout, command).map(|b| signs.over(b))
-            }),
+            Arc::new(move |checkout: &Path, command| bound.bind_for(checkout, command)),
         )
     });
     find_or_start(address, || Ok(())).expect("B's process answers");

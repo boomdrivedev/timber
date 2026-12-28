@@ -75,20 +75,19 @@ your account.
   and what each installation runs and should run, read on any machine.
 - **policy.** The policy in force at the branch's landed head.
 - **init.** With no cloud, makes the host's local trust domain: its
-  first entry registers the owner's security key, signed by that key
-  with a touch, and it registers the owner's second key, signed by the
-  first and by itself. It prints the `[roots]` table that pins the
-  domain in the policy, which the owner lands through the merge gate,
-  and warns while one key signs as an owner.
-- **keys.** Lists every key of every principal of the host's local
-  trust domain, the owner's and each machine's, and beneath each key
-  its registration and any revocation, each change with its entry, its
-  time and the key that signed it, each entry counted only with the
-  domain's proof. `keys add` registers the owner's next security
-  key, signed by a standing owner key and by itself, or a machine's SSH
-  key or key in AWS KMS, signed by an owner's key; `keys revoke`
-  revokes a key by its fingerprint. It warns while fewer than two keys
-  sign as an owner.
+  first entry registers the owner's key, a security key or a plain SSH
+  key, signed by that key, and it registers the owner's second key,
+  signed by the first and by itself. It prints the `[roots]` table that
+  pins the domain in the policy, which the owner lands through the merge
+  gate, and warns while one key signs as an owner.
+- **keys.** Lists every key of every principal of the host's local trust
+  domain, the owner's and each machine's, and beneath each key its
+  registration and any revocation, each change with its entry, its time
+  and the key that signed it, each entry counted only with the domain's
+  proof. `keys add` registers the owner's next key, signed by a standing
+  owner key and by itself, or a machine's SSH key or key in AWS KMS,
+  signed by an owner's key; `keys revoke` revokes a key by its
+  fingerprint. It warns while fewer than two keys sign as an owner.
 - **ledger stores.** Lists each store whose signed head the host's
   trust domain's ledger holds: after each write to its store for a
   drive, timber writes the store's head there, signed by the host's

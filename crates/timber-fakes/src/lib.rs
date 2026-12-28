@@ -24,8 +24,8 @@
 //! stands in each domain a test sets.
 //!
 //! Beside them, [`SoftKeys`] gives keys made in software from a seed that
-//! sign as a security key signs, through weir-sign's signer of a person's
-//! act (every-tool-takes-a-passkey-and-both-security-key-types).
+//! sign through weir-sign's signer of a person's act and mark no touch
+//! (no-gate-task-signs-with-a-persons-key).
 //!
 //! Beside them, [`FakeCredentials`] is the binding's reader of an
 //! installation's credentials, giving the values a test sets;

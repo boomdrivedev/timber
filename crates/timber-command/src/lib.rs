@@ -141,8 +141,8 @@ pub enum Command {
     /// on GitHub or this machine. It does only what is missing, and makes
     /// no place that holds keys. With `--key`, and no cloud, `init` makes
     /// the host's local trust domain instead, its first entry the owner's
-    /// security key that `--key` names, registers the owner's second key,
-    /// and prints the `[roots]` table that pins the domain. `init actions`
+    /// key that `--key` names, a security key or a plain SSH key, registers
+    /// the owner's second key, and prints the `[roots]` table that pins the domain. `init actions`
     /// writes `.github/workflows/timber.yml` from the policy in this
     /// checkout, one job whose one step is timber's action, run on the
     /// pushes of the branch that `--branch` names.
