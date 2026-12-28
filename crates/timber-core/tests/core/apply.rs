@@ -4602,6 +4602,47 @@ fn changed(shown: &ApplyShown) -> Vec<(bool, &str)> {
     lines.iter().map(|l| (l.added, l.text.as_str())).collect()
 }
 
+/// The policy that is counted names another approver while the person
+/// answers: the head is checked whole again after the yes, and the target is
+/// handed nothing.
+#[test]
+fn a_head_that_counts_no_more_after_the_yes_is_refused() {
+    let Applying { world, target, .. } = applying();
+    let approver_gone = || {
+        let Required::Channel {
+            claims,
+            bound_to,
+            promoted_by,
+            ..
+        } = stable_policy(REBUILD)
+        else {
+            unreachable!("stable's policy is a channel's")
+        };
+        world.fakes.policy.require(
+            Audience::Channel(stable()),
+            Required::Channel {
+                claims,
+                bound_to,
+                promoted_by,
+                approvers: Approvers::NoneNamed(vec![crate::world::alice()]),
+            },
+        );
+    };
+    let (answer, times) = asked_of(&world, |_, _| {
+        approver_gone();
+        Some(YES_AT)
+    });
+    assert_eq!(times, 1);
+    let Err(SeamError::Refused(refused)) = answer else {
+        panic!("the apply answered {answer:?}, not refused")
+    };
+    assert!(
+        matches!(refused.why, Why::NotApprover { .. }),
+        "{refused:?}"
+    );
+    assert!(!ops(&target).contains(&TargetOp::Apply));
+}
+
 /// The target is handed nothing before the yes, the drive store is let go
 /// for the wait, and the report is of the moment of the yes.
 #[test]

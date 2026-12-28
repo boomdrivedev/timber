@@ -17,15 +17,35 @@ use std::cell::OnceCell;
 
 use timber_seams::{
     ActRefused, Branch, Chain, ChannelId, Check, Component, ComponentName, Digest, DriveStore,
-    Envelope, Held, HeldReports, IndexMeta, InstallationName, Manifest, Moved, Read, Required,
-    Revision, Satisfied, Seam, SeamError, SeamResult, Seams, Source, Verdicts, Version, Why,
+    Envelope, Held, HeldReports, IndexMeta, InstallationName, Made, Manifest, Moved, Read,
+    Required, Revision, Satisfied, Seam, SeamError, SeamResult, Seams, Source, Verdicts, Version,
+    Why,
 };
 use timber_verify::checking::{Chains, Checking, Versions};
 
+use crate::moves::Counting;
 use crate::stored::{self, Stored};
 use crate::{landed, History, Landed, BOUND, LOCAL};
 
 pub use timber_verify::check::*;
+
+/// `made`, the signature of a move that is being made, is one of a signer
+/// whose listing has not ended: a lapsed signer's older signatures count,
+/// and it makes no new one (a-lapsed-signers-signature-is-made-and-expired).
+pub fn not_lapsed(made: &Made) -> SeamResult<()> {
+    if !made.expired {
+        return Ok(());
+    }
+    Err(SeamError::refused(
+        &Source::new(Seam::Policy, BOUND),
+        Why::Said,
+        Some(format!(
+            "the listing [signers.{}] has ended, and an ended listing signs no new move; what \
+             it signed before counts still",
+            made.signer
+        )),
+    ))
+}
 
 /// What a check judges: a version by its name, resolved in the store
 /// before anything of it is read
@@ -117,6 +137,7 @@ pub struct Gathered<'a> {
     history: &'a History,
     asked: Asked<'a>,
     chains: Chained<'a>,
+    bound: Counting<'a>,
     located: OnceCell<Located<'a>>,
 }
 
@@ -127,6 +148,7 @@ impl<'a> Gathered<'a> {
             history,
             asked: *asked,
             chains: Chained(seams.drive_store.as_ref()),
+            bound: Counting::of(seams, history, asked.at_head),
             located: OnceCell::new(),
         }
     }
@@ -136,6 +158,7 @@ impl<'a> Gathered<'a> {
         Checking {
             versions: self,
             chains: &self.chains,
+            bound: &self.bound,
             policy: self.seams.policy.as_ref(),
             signers: &self.seams.signers,
         }

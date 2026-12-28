@@ -73,6 +73,7 @@ use timber_seams::{
 use crate::check::{self, by_version, Chained, Found, Placing};
 use crate::checks::{self, Requiring};
 use crate::counted::move_counts;
+use crate::moves::Counting;
 use crate::promotion::{channel_and_head, HeadMove};
 use crate::{
     also, answer_json, channels_at, declared, kept_reports, newest_of, notes, policy_at, reporters,
@@ -639,7 +640,8 @@ fn counted_at_head<'l>(
                 store: publish.store.clone(),
             })
         };
-        check::placed(&Chained(seams.drive_store.as_ref()), &moved, &found)?;
+        let bound = Counting::of(seams, history, &heads.landed).last_read();
+        check::placed(&bound, &moved, &found)?;
         let (named, landing) = (&promotion.policy.revision, &publish.revision);
         check::policy_of_move(seams, history, &heads.landed, named, landing)?;
         Ok(left_out)

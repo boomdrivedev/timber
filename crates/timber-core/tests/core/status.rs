@@ -1966,11 +1966,55 @@ fn stables_checks(overview: &Overview) -> (String, Vec<String>) {
 /// `beta`, which requires no check, at 0.2.0, published at the head, and
 /// `stable`, bound to it and requiring `checks`.
 fn stable_after_beta(world: &World, checks: &[&str]) {
-    declare(world, &beta(), None);
     requires_checks(world, &stable(), Some("beta"), checks);
     recorded(world, "0.1.0", &world.start);
     recorded(world, "0.2.0", &world.head);
-    promoted(world, &beta(), &["0.1.0", "0.2.0"]);
+    beta_follows(world, &["0.1.0", "0.2.0"]);
+}
+
+/// `beta` following each publish, promoted by main's CI job, which moved it
+/// to each of `versions` in turn in its run on `main`.
+fn beta_follows(world: &World, versions: &[&str]) {
+    let host = SignerId::new(world::HOST);
+    world.fakes.policy.require(
+        Audience::Channel(beta()),
+        Required::Channel {
+            claims: vec![],
+            bound_to: None,
+            promoted_by: vec![timber_seams::NamedSigner {
+                id: host.clone(),
+                verified_by: "the host's key".into(),
+                kinds: vec![timber_seams::ClaimKind::Promotion],
+                checks: vec![],
+                root: None,
+                installations: None,
+            }],
+            approvers: Approvers::NoneNamed(vec![]),
+        },
+    );
+    world.fakes.policy.auto(&beta(), false);
+    let run = FakeSigner::new();
+    run.hold(&host);
+    run.in_run(&host, Some(&world.main));
+    let (mut from, mut predecessor): (Option<Moved>, Option<Digest>) = (None, None);
+    for version in versions {
+        let to = moved(version);
+        let (mut promotion, _) =
+            sealed_to(world, &beta(), &to, from.as_ref(), predecessor.as_ref(), AT);
+        promotion.asked_by = Some(host.clone());
+        promotion.asker = Some(timber_seams::Asker::Ci);
+        promotion.cause = Some(timber_seams::Cause::Publish {
+            revision: world.head.clone(),
+            index: to.index.clone(),
+        });
+        let claim = promotion.claim(world.head.clone());
+        let envelope = run.sign(&claim, &host).unwrap();
+        let store = &world.fakes.drive_store;
+        let digest = store
+            .append(&beta(), &envelope, predecessor.as_ref())
+            .unwrap();
+        (from, predecessor) = (Some(to), Some(digest));
+    }
 }
 
 /// How many times the landing was asked for the results at a revision.
@@ -2210,6 +2254,29 @@ fn a_channels_checks_keep_what_its_heads_move_counted() {
     fails_later(&world);
     let (_, checks) = stables_checks(&asked(&world, &ask(&world)));
     assert_eq!(checks, ["check cli:test-tools passed by forge"]);
+}
+
+/// `beta`'s move to 0.2.0 by no promoter of it: `stable`'s head, made to that
+/// version, counts no result, and an apply refuses it.
+#[test]
+fn a_channels_checks_count_no_move_to_what_an_uncounted_move_took_beta_to() {
+    let world = World::new();
+    let pass = stable_with_a_pass(&world);
+    let beta_by_no_one = Required::Channel {
+        claims: vec![],
+        bound_to: None,
+        promoted_by: vec![],
+        approvers: Approvers::NoneNamed(vec![]),
+    };
+    let of = Audience::Channel(beta());
+    world.fakes.policy.require(of, beta_by_no_one);
+    let to = moved("0.2.0");
+    moved_by(&world, &stable(), world::CHUCK, None, &to, &pass);
+    fails_later(&world);
+    let (_, checks) = stables_checks(&asked(&world, &ask(&world)));
+    assert_eq!(checks, ["check cli:test-tools failed by forge"]);
+    let why = an_apply_refuses(world);
+    assert!(matches!(&why, Why::Said), "{why:?}");
 }
 
 /// A head that no one the policy names signed counts no result: a failure

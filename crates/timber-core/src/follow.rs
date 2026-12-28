@@ -35,6 +35,7 @@ use timber_seams::{
 };
 
 use crate::check::{self, Subject};
+use crate::moves::Counting;
 use crate::promotion::{moved, Asking, Move, Moving};
 use crate::{
     answer_json, channels_at, chosen, declared, is_prerelease, policy_at, recorded, After, History,
@@ -238,7 +239,7 @@ fn publish_followed(
         .into_iter()
         .filter_map(|listed| {
             let held = check::held_by(
-                &check::Chained(seams.drive_store.as_ref()),
+                &Counting::of(seams, history, &at_head),
                 &listed,
                 &judging.index,
             );

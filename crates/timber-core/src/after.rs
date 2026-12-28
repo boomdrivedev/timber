@@ -75,7 +75,8 @@ use timber_seams::{
 };
 
 use crate::check::{self, Asked, Chained, Gathered, Subject};
-use crate::promotion::{moved, Asking, Move, Moving, Wants};
+use crate::moves::Counting;
+use crate::promotion::{head_counts, moved, Asking, Move, Moving, Wants};
 use crate::{
     acted_reports, answer_json, channels_at, chosen, declared, policy_at, recorded, tell, History,
     Landed, Promoted, Refusing, ReportClaim, Reported, Reports, BOUND,
@@ -602,14 +603,21 @@ fn on_requirements(
     }
 
     // 2: the versions its bound channel's chain moved to, newer than its
-    // head, each once by its newest promotion to it, newest first.
+    // head, each once by its newest promotion to it, newest first; and its
+    // head's own version where the head does not count, so the channel is
+    // moved to it anew.
     let Some(bound) = listed.bound_channel() else {
         return Ok(None);
+    };
+    let anew = match &head {
+        Some(_) => !head_counts(seams, history, f.at_head, listed, &required)?,
+        None => false,
     };
     let mut candidates: Vec<(Digest, Moved)> = Vec::new();
     for (digest, promotion) in promotions(drive_store, &bound)?.into_iter().rev() {
         let newer = head.as_ref().is_none_or(|at| {
             check::by_version(&promotion.to.version, &at.version) == std::cmp::Ordering::Greater
+                || (anew && promotion.to.index == at.index)
         });
         if newer
             && !candidates
@@ -630,10 +638,20 @@ fn on_requirements(
         };
     }
 
-    // 4: each judged as of the act's moment, the first counted moved to.
-    let mut newest: Option<Wants> = None;
+    // 4: each judged as of the act's moment, the first counted moved to; one
+    // that no move of the bound channel that counts moved to is passed over,
+    // and is the answer where every one is.
+    let bound = Counting::of(seams, history, f.at_head);
+    let (mut newest, mut not_held): (Option<Wants>, Option<SeamError>) = (None, None);
     for (promotion, to) in candidates {
-        check::held_by(&Chained(drive_store), listed, &to.index)?;
+        match check::held_by(&bound, listed, &to.index) {
+            Ok(()) => {}
+            Err(not @ SeamError::Refused(_)) => {
+                not_held.get_or_insert(not);
+                continue;
+            }
+            Err(not) => return Err(not),
+        }
         let subject = Subject::At(to.clone());
         let gathered = Gathered::of(
             seams,
@@ -664,8 +682,11 @@ fn on_requirements(
             }
         }
     }
-    let wants = newest.expect("a version was judged");
-    Ok(Some(wants.answered(channel, true)?))
+    match (newest, not_held) {
+        (Some(wants), _) => Ok(Some(wants.answered(channel, true)?)),
+        (None, Some(not)) => Err(not),
+        (None, None) => unreachable!("a version was judged or passed over"),
+    }
 }
 
 /// What every channel that comes after the installation is followed with.
