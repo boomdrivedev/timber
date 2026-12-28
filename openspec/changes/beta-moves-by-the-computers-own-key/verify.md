@@ -1,7 +1,7 @@
 # Verify: beta-moves-by-the-computers-own-key
 
-Verified on 2026-12-27 at `adbba2a9d`, cut from
-`bolt/timber-releases-from-your-own-computer` at `d0c3a8a`. Each requirement
+Verified on 2026-12-27 at `d2017a182`, cut from
+`bolt/timber-releases-from-your-own-computer` at `af1c2d397`. Each requirement
 was read against the code, its tests and the site's pages, and nothing was
 found that falls short. The verdict is by reading: the gate did not finish
 here.
@@ -9,44 +9,50 @@ here.
 ## The checks
 
 `sluice exec bolt/timber-releases-from-your-own-computer` was started once at
-`adbba2a9d`, and this stage ended its own run before it finished, by the
+`d2017a182`, and this stage ended its own run before it finished, by the
 person's word of the same day that tests of this bolt run on the Mac Studio
 and not on this computer: exit 130, "stopped: the run was ended; nothing
 recorded".
 
-Before it ended, Moon reused from its cache, for these same inputs, passes of
-`command:lint`, `core:lint`, `conformance:lint` and `verify:test`. No failure
-stood in what it had printed. The rest did not finish.
+Before it ended, these had passed, and nothing that it had printed failed:
 
-Owed there, on the bolt's newest head:
+- `verify:test`, 393 and 3 tests, and `fakes:test`, 46 tests.
+- `seams:lint`, and `core:lint` from Moon's cache for these same inputs.
+- `root:specs`, `root:changes`, `root:commits`, `root:format`,
+  `root:lint-biome`, `root:marketplace`, `nix:typecheck`, `nix:test`, and the
+  plugin's `validate` and `skills`.
 
-- The whole gate for what the change touches: format, lint, which is each
-  crate's type check too, and the unit, seam and conformance tests of `seams`,
-  `verify`, `fakes`, `core`, `conformance` and `command`, and the site's build
-  and page checks.
-- The four tests that task 7.2 mends, which failed on the bolt before and have
-  not run since: `a_layout_that_reads_the_landing_holds_a_file_to_its_named_result`,
-  the publish cases over `two_sites`, `a_key_that_signs_a_persons_move_is_refused`
+Owed on the Mac Studio, on the bolt's newest head:
+
+- The whole gate for what the change touches. Not finished here: `seams:test`,
+  `verify:lint`, `verify:module`, `core:test`, and each check of `conformance`,
+  of `command` and of the site.
+- The four tests that task 7.2 mends:
+  `a_layout_that_reads_the_landing_holds_a_file_to_its_named_result`, the
+  publish cases over `two_sites`, `a_key_that_signs_a_persons_move_is_refused`
   and `one_computer_builds_moves_and_applies_a_version`.
+- The case that task 7.3 adds,
+  `a_named_result_beside_a_stray_ref_refuses_the_version`.
 - `check-tools`, which no gate requires. It alone holds the end-to-end tests:
   `own_computer.rs`, `landing_sluice.rs`, `cargo_served.rs` and
   `npm_served.rs`.
 
-`cargo fmt --all -- --check` is clean at `adbba2a9d`.
-
-Read of task 7.2: `adbba2a9d` changes test setup alone, and no code that the
-tests judge. Each mended setup now gives what its case says: a provenance that
-names a build, a policy that lists `maker` alone for the results, the words
-of the refusal itself, and a policy with no signer but the file's own.
+`cargo fmt --all -- --check` is clean at `d2017a182`.
 
 ## OpenSpec
 
-- `openspec instructions apply --change ... --json`: 24 of 24 tasks done.
+- `openspec instructions apply --change ... --json`: 25 of 25 tasks done.
 - `openspec validate ... --strict`: valid.
 
-Each test that a task names stands in the tree. `.config/timber.toml` does not
+Each test that a task adds stands in the tree. `.config/timber.toml` does not
 differ from `origin/main`, and the two searches of tasks 6.1 and 6.2 find no
 sentence that they forbid.
+
+Read of task 7.3: in `publish.rs`, a record found under no revision stops no
+build, and before this host builds anything, each output whose check the
+landing commit names a result for goes through `by_task`, which refuses the
+version where no such result is recorded. The refusal names the stray record
+through `why_none_counts`.
 
 ## Read, with no test of its own
 
@@ -58,7 +64,8 @@ sentence that they forbid.
 
 ## The rules and the tests that hold them
 
-These tests were read, and not run.
+These tests were read. Of them, the run above passed only those of `verify` and
+`fakes`; the rest are owed.
 
 | capability | rule | held by |
 |---|---|---|
@@ -76,6 +83,7 @@ These tests were read, and not run.
 | policy-moves, channel-movement | a promoter's key signs the policy's move, which states an open executor | `one_computer_builds_moves_and_applies_a_version`, `each_policys_move_states_an_open_executor` |
 | attestation-verification | verify counts a computer's move as an apply does | `verify_counts_a_claim_by_a_computers_move`, `verify_passes_over_a_move_by_a_key_that_is_no_promoter` |
 | publishing | a publish takes the named result or refuses the version | `a_publish_takes_the_named_result`, `a_named_result_*`, `a_landing_that_names_none_publishes_as_before` |
+| publishing | beside a stray ref, a named result that is not recorded still refuses the version, naming both | `a_named_result_beside_a_stray_ref_refuses_the_version` |
 | publishing | each provenance states its executor | `each_provenance_states_the_signer_and_an_open_executor` |
 | seam-contracts | a signer says whether a listing names a key | `each_profile_says_whether_a_listing_names_a_key` |
 | seam-contracts | landed names the results, and reads back without them | `a_landed_answer_reads_back_with_its_results`, `an_answer_without_results_reads_back_as_none` |
