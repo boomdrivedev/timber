@@ -609,3 +609,40 @@ fn an_identity_not_scripted_is_no_key() {
         assert!(!fake.lists_a_key(&named(&id)), "{id}");
     }
 }
+
+/// A landing scripted with a signed result names it for the revision it is
+/// of, from the source and as last fetched, and for no other.
+#[test]
+fn a_landing_scripted_with_a_result_names_it() {
+    use timber_fakes::FakeLanding;
+    use timber_seams::{Branch, Check, Landing, NamedResult, Read, Revision};
+
+    let landing = FakeLanding::new();
+    let (main, first, second) = (
+        Branch::new("main"),
+        Revision::new("4f2a9c1"),
+        Revision::new("7b0e3d9"),
+    );
+    let result = NamedResult {
+        check: Check::new("site:release"),
+        system: "darwin-arm64".into(),
+        digest: Digest::of(b"a signed result"),
+    };
+    landing.land(&main, &first);
+    landing.land(&main, &second);
+    landing.names_result(&main, &second, result.clone());
+    let answer = |revision: &Revision| landing.landed(&main, revision).unwrap();
+    assert_eq!(answer(&second).results, [result.clone()]);
+    assert_eq!(answer(&first).results, []);
+
+    landing.unreachable("connection refused");
+    let kept = answer(&second);
+    assert!(matches!(kept.read, Read::Kept { .. }), "{kept:?}");
+    assert_eq!(kept.results, [result.clone()]);
+
+    // A revision that the branch has not landed names none.
+    let unlanded = FakeLanding::new();
+    unlanded.names_result(&main, &second, result);
+    let no = unlanded.landed(&main, &second).unwrap();
+    assert_eq!((no.landed, no.results), (false, vec![]));
+}

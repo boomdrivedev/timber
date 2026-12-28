@@ -337,6 +337,7 @@ impl Landing for Sluice {
         Ok(IsLanded {
             landed,
             judging,
+            results: Vec::new(),
             read: opened.read,
         })
     }

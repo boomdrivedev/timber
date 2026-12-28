@@ -1372,6 +1372,7 @@ fn remote_read(
             landed: true,
             judging: None,
             read: timber_seams::Read::Source,
+            ..
         }) => None,
         Err(SeamError::Unreadable(u)) => Some(remote_named(host, &u.said.unwrap_or_default())),
         other => panic!("the landing answered {other:?}"),

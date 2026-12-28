@@ -252,6 +252,7 @@ fn read(landing: &Sluice, branch: &str, revision: &str) -> (bool, Option<String>
         landed,
         judging,
         read,
+        ..
     } = landing
         .landed(&Branch::new(branch), &Revision::new(revision))
         .unwrap();
