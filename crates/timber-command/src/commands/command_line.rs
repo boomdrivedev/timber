@@ -1711,6 +1711,190 @@ fn follow_moves_stable_on_its_requirements_in_json_and_exits_0() {
     );
 }
 
+/// The computer whose key the policy lists for a promotion.
+const STUDIO: &str = "studio";
+
+/// `studio` as the policy lists it, by a key.
+fn studio() -> NamedSigner {
+    NamedSigner {
+        id: SignerId::new(STUDIO),
+        verified_by: "studio's key".into(),
+        kinds: vec![ClaimKind::Promotion],
+        ..host_signer()
+    }
+}
+
+/// `args` asked over the host's fakes by `studio`, which signs by its key,
+/// the policy pinning `domain`.
+fn run_as_studio(host: &Host, domain: &Digest, args: &[&str]) -> (i32, String) {
+    let studio = studio().id;
+    host.fakes.signer.by_key(&studio);
+    host.fakes.signer.hold(&studio);
+    host.fakes.policy.pins("acme", domain.clone());
+    let binding = Binding {
+        signer: Some(studio),
+        ..host.binding()
+    };
+    run_over(host, binding, args)
+}
+
+/// `stable` as [`stable_soaking_on_beta`] leaves it, its soak met, promoted
+/// by the host and by `studio`; the channel.
+fn stable_of_two_promoters(host: &Host) -> ChannelId {
+    let stable = ChannelId::new(None, ChannelName::new("stable"));
+    stable_soaking_on_beta(host, "1h", 2 * 3_600);
+    host.fakes.policy.require(
+        Audience::Channel(stable.clone()),
+        Required::Channel {
+            claims: vec![soak_of_staging("1h")],
+            bound_to: Some(ChannelName::new("beta")),
+            approvers: Approvers::NoneNamed(vec![chuck()]),
+            promoted_by: vec![host_signer(), studio()],
+        },
+    );
+    stable
+}
+
+/// `timber follow` with no version, over a head of `stable` that `studio`'s
+/// key signed: once the ledger holds the key as revoked with no head before,
+/// `studio` moves the channel no more, and the host moves it anew to the
+/// version that it is at, once.
+#[test]
+fn follow_on_requirements_moves_a_channel_anew_from_a_head_that_does_not_count() {
+    let host = Host::new();
+    let stable = stable_of_two_promoters(&host);
+    let domain = Digest::of(b"the first entry of a ledger here");
+    let held = timber_seams::Member {
+        key: timber_seams::domain::KeyLine::new(format!("the key of {STUDIO}")),
+        ..timber_fakes::person(Digest::of(b"the machine studio").as_str())
+    };
+    let machine = timber_seams::keys::PrincipalKind::Machine;
+    host.fakes.keys.holds_as(&domain, &held, machine, 12);
+    let (code, printed) = run_as_studio(&host, &domain, &["follow"]);
+    assert_eq!(code, 0, "{printed}");
+    assert!(printed.contains("  stable moved to 0.1.0"), "{printed}");
+    let (code, printed) = run_as_studio(&host, &domain, &["follow"]);
+    assert_eq!(code, 0, "{printed}");
+    assert!(printed.contains("stable is at 0.1.0"), "{printed}");
+    assert!(!printed.contains("warning: "), "{printed}");
+
+    host.fakes.keys.revokes(&domain, &held.key, 28);
+    let (code, printed) = run_as_studio(&host, &domain, &["follow"]);
+    assert_eq!(code, 1, "{printed}");
+    for named in [STUDIO, "28"] {
+        assert!(printed.contains(named), "{named} is not in {printed}");
+    }
+    assert_eq!(promotions(&host.fakes, &stable).len(), 1);
+
+    host.fakes.signer.hold(&SignerId::new("host"));
+    let (code, printed) = host.run(&["follow", "--json"]);
+    assert_eq!(code, 0, "{printed}");
+    let printed: Value = serde_json::from_str(&printed).unwrap();
+    let answer = &printed["value"]["channels"][0]["value"];
+    assert_eq!(answer["promoted"], "moved", "{printed}");
+    assert_eq!(answer["to"]["version"], "0.1.0", "{printed}");
+    let chain = promotions(&host.fakes, &stable);
+    assert_eq!(chain.len(), 2);
+    assert_eq!(chain[1].asked_by, Some(SignerId::new("host")));
+
+    let (code, printed) = host.run(&["follow"]);
+    assert_eq!(code, 0, "{printed}");
+    assert!(printed.contains("stable is at 0.1.0"), "{printed}");
+    assert_eq!(promotions(&host.fakes, &stable).len(), 2);
+}
+
+/// The first entry of a domain's ledger that no test host holds.
+fn held_elsewhere() -> Digest {
+    Digest::of(b"the first entry of a ledger held elsewhere")
+}
+
+/// `args` prints, by `studio`, the one warning that a revocation of `named`'s
+/// key can't be seen on this host, naming the domain, as text and in the
+/// member `warnings` of its JSON, and exits `code` each time.
+fn warns_of_a_revocation(host: &Host, named: &str, args: &[&str], code: i32) {
+    let domain = held_elsewhere();
+    let told = |warning: &str| {
+        let key = format!("a revocation of the key that [signers.{named}] lists can't be seen");
+        warning.contains(&key) && warning.contains(domain.as_str())
+    };
+    let (exit, printed) = run_as_studio(host, &domain, args);
+    assert_eq!(exit, code, "{args:?}: {printed}");
+    let lines: Vec<&str> = printed
+        .lines()
+        .filter_map(|line| line.strip_prefix("warning: "))
+        .collect();
+    assert!(lines.len() == 1 && told(lines[0]), "{args:?}: {printed}");
+
+    let (exit, printed) = run_as_studio(host, &domain, &[args, &["--json"]].concat());
+    assert_eq!(exit, code, "{args:?}: {printed}");
+    let json: Value = serde_json::from_str(&printed).expect("one JSON document");
+    assert_eq!(json["warnings"], json!(lines), "{args:?}: {printed}");
+}
+
+/// `timber follow` with no version, on a host with no ledger of the pinned
+/// domain: the policy alone counts the key, and each answer warns.
+#[test]
+fn follow_on_requirements_warns_that_a_revocation_cannot_be_seen() {
+    let host = Host::new();
+    let stable = stable_of_two_promoters(&host);
+    warns_of_a_revocation(&host, STUDIO, &["follow"], 0);
+    assert_eq!(promotions(&host.fakes, &stable).len(), 1);
+}
+
+/// `live`, which requires a check, moved to 0.1.0 by `studio`'s key: `verify`
+/// and `status` tell the move that counted the check as an apply does, and
+/// each warns on a host with no ledger of the pinned domain; with no domain
+/// pinned neither says a word of it.
+#[test]
+fn verify_and_status_warn_that_a_revocation_cannot_be_seen() {
+    for pinned in [true, false] {
+        let host = Host::new();
+        let live = ChannelId::new(None, ChannelName::new("live"));
+        in_mains_job(&host);
+        published_head(&host);
+        host.fakes.policy.require(
+            Audience::Channel(live.clone()),
+            Required::Channel {
+                claims: vec![check_required(LOAD)],
+                bound_to: None,
+                approvers: Approvers::NoneNamed(vec![chuck()]),
+                promoted_by: vec![host_signer(), studio()],
+            },
+        );
+        host.fakes.policy.auto(&live, false);
+        check_recorded(&host, LOAD, Outcome::Pass);
+        if !pinned {
+            let (code, printed) = host.run(&["follow", "0.1.0"]);
+            assert_eq!(code, 0, "{printed}");
+            for args in [vec!["verify", "0.1.0"], vec!["status"]] {
+                let (code, printed) = host.run(&args);
+                assert_eq!(code, 0, "{args:?}: {printed}");
+                assert!(!printed.contains("warning: "), "{args:?}: {printed}");
+                let (_, printed) = host.run(&[args, vec!["--json"]].concat());
+                let json: Value = serde_json::from_str(&printed).unwrap();
+                assert_eq!(json.get("warnings"), None, "{printed}");
+            }
+            continue;
+        }
+        warns_of_a_revocation(&host, STUDIO, &["follow", "0.1.0"], 0);
+        let moved = promotions(&host.fakes, &live);
+        assert_eq!(moved.len(), 1);
+        assert_eq!(moved[0].asked_by, Some(studio().id));
+        warns_of_a_revocation(&host, STUDIO, &["verify", "0.1.0"], 0);
+        warns_of_a_revocation(&host, STUDIO, &["status"], 0);
+    }
+}
+
+/// A layout whose pin a listed key's promotion admits: `sync` warns beside
+/// its answer, whatever that is.
+#[test]
+fn sync_warns_that_a_revocation_cannot_be_seen() {
+    let host = Host::new();
+    pinning_one_of_each(&host);
+    host.fakes.signer.by_key(&SignerId::new("ci"));
+    warns_of_a_revocation(&host, "ci", &["sync"], 1);
+}
+
 /// `stable`, alone answered and waiting on `staging`'s soak, prints its
 /// line naming the version, the soak of `staging`, 48h and the 20h it
 /// ran, its JSON waiting, and the exit is 0.
