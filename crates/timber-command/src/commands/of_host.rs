@@ -259,6 +259,7 @@ mod tests {
     use timber_core::domain::{ask_person_key, ask_revoke, domain_made, Revocation, NAMESPACE};
     use timber_fakes::{SoftKey, SoftType};
     use timber_seams::domain::{KeyEvent, Ledger as _, Sshsig};
+    use timber_verify::export::{chain_of, Document};
 
     use super::*;
     use crate::profiles::domain::signing::keep;
@@ -349,6 +350,37 @@ mod tests {
             assert_eq!(one.name, "v4.LocalDomainMade");
             assert_eq!(one.args["key"], made.line().as_str());
             assert_eq!(one.args["at"], AT);
+        });
+    }
+
+    /// What an asker keeps, the first entry's digest and the size and root of
+    /// the whole, is read from the answer alone, and a later answer's first
+    /// entries, to that size, give the same.
+    #[test]
+    fn a_later_answer_goes_on_from_the_digest_the_size_and_the_root_kept() {
+        let roots = |given: Entries| {
+            let document = Document {
+                store: given.store.into(),
+                class: String::new(),
+                events: given.entries,
+                heads: Vec::new(),
+                before: Vec::new(),
+                consistency: Vec::new(),
+                included: Vec::new(),
+            };
+            chain_of(&document).roots
+        };
+        in_kit(move |at| {
+            let of = ledger(&at);
+            let one = of.append(None, &first(&plain(1))).unwrap();
+            let two = of.append(Some(&one.head()), &first(&plain(2))).unwrap();
+            let before = entries(&of).unwrap();
+            of.append(Some(&two.head()), &first(&plain(3))).unwrap();
+            let after = entries(&of).unwrap();
+            assert_eq!(leaf(&before.entries[0]), one.leaf.to_string());
+            assert_eq!(leaf(&after.entries[0]), one.leaf.to_string());
+            assert_eq!((before.entries.len(), after.entries.len()), (2, 3));
+            assert_eq!(roots(before)[&2], roots(after)[&2]);
         });
     }
 

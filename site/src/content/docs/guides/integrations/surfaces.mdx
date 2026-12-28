@@ -387,6 +387,14 @@ The entries are whole, from the first, as the ledger's log holds them.
 timber judges none of them in this answer: an entry that counts for
 nothing is among them. The leaf of an entry covers all six fields.
 
+Keep the first entry's digest, which is its leaf, and the size and root you
+last took, and refuse a ledger that does not go on from them: one with
+another first entry, or whose first entries, to that size, do not give that
+root. If you kept them, `absent` means that the ledger is lost, never that
+there was none. timber keeps no record of what you took, and its answer
+says nothing of it. weir's reader asks you what you know: `Nothing`,
+`Domain` or `Last`. Say `Nothing` only where you kept nothing.
+
 The key that signs:
 
 ```json
