@@ -244,6 +244,8 @@ fn a_head_that_does_not_go_on_from_the_last_is_refused_naming_it() {
     taken(&fakes, &one);
 }
 
+// Requirement: A store's first head is held to what comes with it
+
 /// The first head of a store is held to the events that come with it, and one
 /// that comes with none is taken as given.
 #[test]
