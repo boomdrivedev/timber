@@ -158,19 +158,26 @@ Its answer SHALL name the machine, the key and the entry.
 
 ### Requirement: Setup makes the given key where there is none
 
-Where the computer signs with the given host key and no file is at its path,
+Where the computer signs with the given host key and there is none,
 `timber init` SHALL make the key as its first sign would
-(`host-key-signer`). It SHALL never replace a key file that is there.
+(`host-key-signer`), in weir's store of keys and in no file. It SHALL make
+and keep it before any key signs, so the words before each signature name it.
+It SHALL never replace a key that is there.
 
-#### Scenario: No key file
+#### Scenario: No key
 
 - **WHEN** `timber init --key <a>` makes a domain on a host with no bindings file and no given key
 - **THEN** the given key is made, and entry 2 registers it
 
-#### Scenario: A key file that does not read
+#### Scenario: A run that stopped before the first signature
 
-- **WHEN** the file at the given key's path holds no key, and `timber init --key <a>` makes a domain
-- **THEN** the domain stands, the file is as it was, and the answer names the file and exits 3
+- **WHEN** `timber init --key <a>` made the given key, `a` gave no signature, and the same command runs again
+- **THEN** the first run leaves no ledger, and entry 2 of the second registers the key that the first made
+
+#### Scenario: A key file of an earlier timber
+
+- **WHEN** a file is at the path where an earlier timber kept the given key, and `timber init --key <a>` makes a domain
+- **THEN** the domain stands without the computer's key, the file is as it was, and the answer names the file, `[signing]` and the move away, and exits 1
 
 ### Requirement: timber init run again adds the computer's key
 
@@ -214,6 +221,19 @@ key service's key with `timber keys add --machine`.
 
 - **WHEN** an account's `host.toml` is on the host, and `timber init --key <a>` runs
 - **THEN** the ledger takes no entry for the computer's key, and no key is made
+
+### Requirement: timber init says where no yes counts for good
+
+Where `[signing]` names a key service's key or a workflow identity, which
+signs no store's head, `timber init --key` SHALL say in one line that a yes
+counts on this computer, but not for good, in its text and among the
+`warnings` of its JSON answer. It SHALL say nothing of it on a host attached
+to an account.
+
+#### Scenario: A key service's key
+
+- **WHEN** `[signing]` names `kms`, and `timber init --key <a>` makes a domain
+- **THEN** the domain stands, the ledger takes no entry for the computer's key, one line says that a yes counts but not for good, and the command exits 0
 
 ### Requirement: timber init registers the owner's second key
 

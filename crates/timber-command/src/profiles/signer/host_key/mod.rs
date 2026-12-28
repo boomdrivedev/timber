@@ -5,30 +5,32 @@
 //! pre-authentication encoding, in timber's own signing name alone, and
 //! told apart by the public key the policy lists for each signer.
 //!
-//! The profile is a signer's name and a path, and whether the key is the
-//! host's given one, and nothing else of the key: the key is read at the
+//! The profile is a signer's name and a path, and for the host's given key
+//! the store that keeps it, and nothing else of the key: the key is read at the
 //! moment it signs and dropped before sign answers, so no credential is
 //! kept (timber-keeps-no-credential). Its `verify`, `listing_of` and
 //! `reads` are timber-verify's half, which the page runs too; a listing's
 //! `valid-before` is told against the system's clock, or a moment a test
 //! sets. The given key, which a host whose
 //! bindings file names no `[signing]` signs with, is made the first time
-//! it signs, or by `timber init` before, with its public half beside it as a policy lists it
-//! (the-host-binds-its-seams-in-one-file). A host that only verifies
+//! it signs, or by `timber init` before, and lies in weir's store of keys and
+//! in no file, its public half in timber's data folder as a policy lists it
+//! ([`own`], the-host-binds-its-seams-in-one-file). A host that only verifies
 //! binds it with neither, and signs nothing.
 //!
 //! The key signs a note too, a store's head, as the bound identity alone:
 //! a C2SP signed note with one Ed25519 signature under the key name of
 //! the note's first line, read at the moment of use and refused as sign
-//! refuses a key, and its note key is the key file's public half. The
+//! refuses a key, and its note key is the key's public half. The
 //! given key is never made for a note
 //! (each-store-writes-its-signed-head-into-the-ledger).
 
 use std::ffi::OsString;
-use std::fs::{self, DirBuilder, OpenOptions};
+use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
 use ssh_key::rand_core::{OsRng, RngCore};
@@ -39,9 +41,14 @@ use timber_seams::{
     SignerId, Source, Why, IN_TOTO,
 };
 use timber_verify::profiles::signer::host_key as half;
+use weir_attach::SecretStore;
+
+use crate::profiles::setup::host::OwnStore;
+use own::{Own, Store};
 
 #[cfg(test)]
 mod conformance;
+pub mod own;
 #[cfg(test)]
 mod tests;
 
@@ -57,13 +64,13 @@ pub struct HostKey {
     now: Option<i64>,
 }
 
-/// The identity a host key signs as, the path of its key file, and
-/// whether it is the host's given key, made where sign finds no file.
+/// The identity a host key signs as, the path of its key file, and, for the
+/// host's given key, the store that keeps it in place of that file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Signing {
     signer: SignerId,
     key: PathBuf,
-    given: bool,
+    given: Option<Store>,
 }
 
 /// The file beside a key file that holds its public half, as ssh-keygen
@@ -83,23 +90,33 @@ impl HostKey {
             signing: Some(Signing {
                 signer,
                 key: key.into(),
-                given: false,
+                given: None,
             }),
             now: None,
         }
     }
 
-    /// The host's given key at `key`, signing as `signer`
-    /// (the-host-binds-its-seams-in-one-file): a named key but for one
-    /// thing, that a sign which finds no file at `key` makes one, and its
-    /// public half beside it, first. Nothing is read or made until a
-    /// claim is signed.
+    /// The host's given key, signing as `signer`
+    /// (the-host-binds-its-seams-in-one-file): it lies in this host's store
+    /// of keys, its public half in the file beside the path `key`, and a sign
+    /// that finds neither makes it first. A file at `key` itself, where an
+    /// earlier timber kept the key, is refused. Nothing is read or made until
+    /// a claim is signed.
     pub fn given(signer: SignerId, key: impl Into<PathBuf>) -> HostKey {
+        HostKey::given_in(Arc::new(OwnStore), signer, key)
+    }
+
+    /// [`HostKey::given`] kept in `store`.
+    pub fn given_in(
+        store: Arc<dyn SecretStore>,
+        signer: SignerId,
+        key: impl Into<PathBuf>,
+    ) -> HostKey {
         HostKey {
             signing: Some(Signing {
                 signer,
                 key: key.into(),
-                given: true,
+                given: Some(Store(store)),
             }),
             now: None,
         }
@@ -130,14 +147,14 @@ impl HostKey {
         self.signing.as_ref().map(|s| &s.signer)
     }
 
-    /// The path of the key file it signs with, `None` where it only
-    /// verifies.
+    /// The path of the key file it signs with, for the given key the path
+    /// beside which its public half lies, `None` where it only verifies.
     pub fn key(&self) -> Option<&Path> {
         self.signing.as_ref().map(|s| s.key.as_path())
     }
 
-    /// The bound key's public half, the given key made first where no file is
-    /// at its path, as its first sign makes it, for the setup that registers
+    /// The bound key's public half, the given key made first where there is
+    /// none, as its first sign makes it, for the setup that registers
     /// it
     /// (a-local-trust-domain-is-made-by-timber-init-and-joins-by-a-mapping-both-sign);
     /// absent where no key is bound, and otherwise refused as sign refuses
@@ -147,10 +164,7 @@ impl HostKey {
         let Some(signing) = &self.signing else {
             return Err(SeamError::absent(&source, "a key: this host binds none"));
         };
-        if signing.given {
-            signing.make(&source)?;
-        }
-        let key = signing.read_key(&source)?;
+        let key = signing.key_or_make(&source)?;
         Ok(KeyLine::new(weir_sign::key_line(key.public_key())))
     }
 
@@ -208,54 +222,30 @@ impl signed_note::Signer for NoteSigner {
 }
 
 impl Signing {
-    /// The given key made where no file is at its path: its directory
-    /// made with its parents, mode 0700 where it is made; an Ed25519 key
-    /// with no passphrase, named for the signer, written to a fresh file
-    /// beside it, mode 0600, and linked into place, so of two first signs
-    /// at once one key is kept and both read it; then its public half the
-    /// same way, by the sign whose key was kept. A file that is there,
-    /// whatever it holds, is never replaced.
-    fn make(&self, source: &Source) -> SeamResult<()> {
-        match fs::metadata(&self.key) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            _ => return Ok(()),
+    /// The given key, in `store`.
+    fn own<'a>(&'a self, store: &'a Store) -> Own<'a> {
+        Own {
+            signer: &self.signer,
+            file: &self.key,
+            store: store.0.as_ref(),
         }
-        let dir = self
-            .key
-            .parent()
-            .filter(|dir| !dir.as_os_str().is_empty())
-            .unwrap_or(Path::new("."));
-        DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(dir)
-            .map_err(|e| self.unreadable(source, e.to_string()))?;
-        let mut key = PrivateKey::random(&mut OsRng, Algorithm::Ed25519)
-            .map_err(|e| self.unreadable(source, e.to_string()))?;
-        key.set_comment(self.signer.as_str());
-        let text = key
-            .to_openssh(LineEnding::LF)
-            .map_err(|e| self.unreadable(source, e.to_string()))?;
-        let kept = place(&self.key, text.as_bytes(), 0o600)
-            .map_err(|e| self.unreadable(source, e.to_string()))?;
-        if !kept {
-            return Ok(());
+    }
+
+    /// The key a claim is signed with, read now, the given one made first
+    /// where there is none.
+    fn key_or_make(&self, source: &Source) -> SeamResult<PrivateKey> {
+        match &self.given {
+            Some(store) => self.own(store).key_or_make(),
+            None => self.read_key(source),
         }
-        let public = public_half(&self.key);
-        key.public_key()
-            .to_openssh()
-            .map_err(|e| e.to_string())
-            .and_then(|line| {
-                place(&public, format!("{line}\n").as_bytes(), 0o644).map_err(|e| e.to_string())
-            })
-            .map_err(|said| {
-                SeamError::unreadable(
-                    source,
-                    format!("the public key file {}", public.display()),
-                    Some(said),
-                )
-            })?;
-        Ok(())
+    }
+
+    /// The key a note is signed with, read now and never made.
+    fn key_there(&self, source: &Source) -> SeamResult<PrivateKey> {
+        match &self.given {
+            Some(store) => self.own(store).key(),
+            None => self.read_key(source),
+        }
     }
 
     /// The key from its file, read now and checked in sluice's order:
@@ -380,8 +370,8 @@ fn wipe(text: &mut [u8]) {
 impl Signer for HostKey {
     /// `claim` signed as the bound signer, with the key read now and
     /// dropped before the envelope is answered
-    /// (timber-keeps-no-credential), the given key made first where no
-    /// file is at its path (the-host-binds-its-seams-in-one-file);
+    /// (timber-keeps-no-credential), the given key made first where there
+    /// is none (the-host-binds-its-seams-in-one-file);
     /// absent for any other identity, and for every identity where no
     /// key is bound, with no file touched
     /// (timber-signs-only-what-its-own-party-observed).
@@ -399,10 +389,7 @@ impl Signer for HostKey {
             return Err(SeamError::absent(&source, format!("identity {identity}")));
         }
         claim.signable(&source)?;
-        if signing.given {
-            signing.make(&source)?;
-        }
-        let key = signing.read_key(&source)?;
+        let key = signing.key_or_make(&source)?;
         let payload = claim.payload();
         let sig = key
             .sign(NAMESPACE, HashAlg::Sha512, &pae(IN_TOTO, &payload))
@@ -467,11 +454,14 @@ impl Signer for HostKey {
     /// The bound key file's public half, read now as sign reads the key
     /// and refused as sign refuses it, with no comment and nothing of the
     /// secret kept; absent for another identity, with no file read, and
-    /// naming the path where no key file is there, the given key never
-    /// made.
+    /// naming the path where no key file is there. The given key's is read
+    /// from its public half's file alone, and the key is never made.
     fn note_key(&self, identity: &SignerId) -> SeamResult<KeyLine> {
         let source = HostKey::source();
         let signing = self.bound_as(identity, &source)?;
+        if let Some(store) = &signing.given {
+            return signing.own(store).line();
+        }
         let key = signing.read_key(&source)?;
         Ok(KeyLine::new(weir_sign::key_line(key.public_key())))
     }
@@ -496,7 +486,7 @@ impl Signer for HostKey {
                 )),
             ));
         }
-        let key = signing.read_key(&source)?;
+        let key = signing.key_there(&source)?;
         let Some(pair) = key.key_data().ed25519() else {
             return Err(SeamError::refused(
                 &source,

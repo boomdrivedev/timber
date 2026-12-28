@@ -54,11 +54,10 @@ in timber's own signature namespace.
 
 sign SHALL read the key file each time it signs and SHALL keep nothing
 of the key afterwards: not in the profile between signatures, not in the
-envelope, and not in any file it writes but the given key's own (64,
-core.21). A key file a bindings file names that is not there SHALL be
+envelope, and not in any file it writes (64, core.21). A key file a bindings file names that is not there SHALL be
 answered absent naming the identity and the path: no identity is at
-hand (79). The given host key's missing file is made instead, as its
-own requirement says.
+hand (79). The given host key is read from weir's store of keys, and made
+where there is none, as its own requirements say.
 
 #### Scenario: The key replaced between two signatures
 
@@ -217,43 +216,105 @@ no file read (79, 80, 64).
 
 ### Requirement: The given host key is made on first use
 
-A host key bound as the given one, at `timber/host/signing.key` in the
-user's data directory (`$XDG_DATA_HOME`, or `~/.local/share` where that
-variable is unset or empty), SHALL, on a sign that finds no key file
-there, make its directory with mode 0700 where it makes it, make an
-Ed25519 key in OpenSSH's format with no passphrase, mode 0600, write its
-public half beside it as `signing.key.pub`, one line naming the signer,
-and sign with it (118, C.8).
+A sign by the host key bound as the given one, where neither half of it is
+there, SHALL make an Ed25519 key with no passphrase and sign with it (118,
+C.8). The private half SHALL lie in weir's store of keys alone, the macOS
+keychain or a Linux user's `systemd-creds`, and in no file that timber writes
+(`a-key-on-the-machine-is-weirs-and-a-key-in-a-vault-comes-through-secretspec`).
+It SHALL be read back once when it is kept, and read at the moment of each
+signature.
 
 #### Scenario: The first sign
 
-- **WHEN** the given host key is asked to sign a claim as the host's name and no file is at its path
-- **THEN** `timber/host` is made under the data directory with mode 0700, the key and `signing.key.pub` are made in it, the key's mode is 0600, the envelope verifies against the public half `signing.key.pub` holds, and that line, read as a policy listing, tells the envelope as made by the host's name
+- **WHEN** the given host key is asked to sign a claim as the host's name and no key is there
+- **THEN** the store keeps the key, `signing.key.pub` is the one file made, the envelope verifies against the public half it holds, and that line, read as a policy listing, tells the envelope as made by the host's name
 
 #### Scenario: The second sign
 
 - **WHEN** the given host key signs a second claim
-- **THEN** it signs with the key the first sign made, and neither file is written again
+- **THEN** it signs with the key the first sign made, and neither the store nor the file is written again
 
-#### Scenario: A key others may read at the given path
+#### Scenario: A store that gives back another
 
-- **WHEN** a key file of mode 0644 is at the given path
-- **THEN** sign is refused naming the file, its mode and `chmod 600`, and the file is not replaced
+- **WHEN** the store takes the key and gives back another secret
+- **THEN** sign answers unreadable in weir's words, which hold nothing of the key, and no public half is written
+
+#### Scenario: Verify makes nothing
+
+- **WHEN** the host key bound verify-only verifies an envelope on a host with no given key
+- **THEN** no key and no file is made
+
+### Requirement: The given host key's public half is a file
+
+The given host key's public half and its name SHALL lie in
+`timber/host/signing.key.pub` in the user's data directory
+(`$XDG_DATA_HOME`, or `~/.local/share` where that variable is unset or
+empty), one line that names the signer, as a policy lists it. Its directory
+SHALL be made with mode 0700 where it is not there. The file SHALL be written
+only once the store has given the key back.
+
+#### Scenario: A run that stopped between the two
+
+- **WHEN** the store keeps the key and no `signing.key.pub` is there
+- **THEN** the next sign, or `timber init`, writes the public half of that key and signs with it, and makes no other
+
+#### Scenario: A directory that cannot be written
+
+- **WHEN** the directory cannot be made
+- **THEN** sign answers unreadable naming it, carrying the operating system's words, and no key is made
+
+### Requirement: The given host key is never replaced
+
+A given host key that stands SHALL never be replaced. Two first signs at once
+SHALL end with one key. A store that cannot be read, one that keeps no key for
+a `signing.key.pub` that is there, and one that keeps another key than that
+file's SHALL each be answered unreadable, saying so, and no second key SHALL
+be made (core.54).
 
 #### Scenario: Two first signs at once
 
 - **WHEN** two processes sign with the given host key at once and no key is there
 - **THEN** one key is made, and both envelopes verify against it
 
-#### Scenario: Verify makes nothing
+#### Scenario: A store that is locked
 
-- **WHEN** the host key bound verify-only verifies an envelope on a host with no key at the given path
-- **THEN** no file is made
+- **WHEN** the store cannot be read, whether or not `signing.key.pub` is there
+- **THEN** sign answers unreadable in weir's words, saying that no other key is made, and nothing is kept or written
 
-#### Scenario: A directory that cannot be written
+#### Scenario: A key that is gone from the store
 
-- **WHEN** the given key's directory cannot be made or written
-- **THEN** sign answers unreadable naming the path, carrying the operating system's words, and no envelope is answered
+- **WHEN** `signing.key.pub` is there and the store keeps no key
+- **THEN** sign answers unreadable naming that file, and no key is made
+
+### Requirement: A computer with no key store makes no given key
+
+Where weir has no store on the computer, sign SHALL be refused, and no key
+and no file SHALL be made. The words SHALL say why there is no store, and
+SHALL name `[signing]` and a key file that the person makes.
+
+#### Scenario: An older systemd
+
+- **WHEN** the given host key signs on a Linux computer whose systemd is older than 256
+- **THEN** sign is refused naming that version, `ssh-keygen` and `[signing]`, and nothing is made
+
+### Requirement: A key file of an earlier timber is refused
+
+Where anything lies at `timber/host/signing.key` in the user's data
+directory, where an earlier timber kept this key, each use of the given host
+key SHALL be refused: a sign, `timber init`, a note's sign and its note key.
+It SHALL neither read the file nor pass over it. The words SHALL give two
+ways: to name the file in `[signing]`, or to move it and its public half away.
+A file that `[signing]` names SHALL be read as any key file, there too.
+
+#### Scenario: A file at the old path
+
+- **WHEN** a key file is at that path and the given host key is asked to sign
+- **THEN** it is refused naming both ways, the file is as it was, and the store is as it was
+
+#### Scenario: The file named
+
+- **WHEN** `[signing]` names that file with its signer, and a claim is signed
+- **THEN** the file's key signs it
 
 ### Requirement: The given host key signs as the host's name
 
@@ -279,18 +340,17 @@ host's name, carrying the operating system's words where it has them.
 - **WHEN** `signing.key.pub` is there and holds no OpenSSH public key line naming a signer
 - **THEN** a publish answers unreadable naming `signing.key.pub`, carrying the parser's words, and nothing is signed
 
-### Requirement: Only a sign or timber init makes the given host key, and none is replaced
+### Requirement: Only a sign or timber init makes the given host key
 
 Only a sign, or `timber init`, which registers the key in the host's trust
 domain
 (`a-local-trust-domain-is-made-by-timber-init-and-joins-by-a-mapping-both-sign`),
-SHALL make the given host key. A key file that is there
-SHALL be read as any bound key is, never replaced (118, C.8, core.54).
+SHALL make the given host key.
 
-#### Scenario: A key already at the given path
+#### Scenario: A binding makes none
 
-- **WHEN** a key file of mode 0600 is at the given path and the given host key is asked to sign
-- **THEN** it signs with that key, and neither the key nor `signing.key.pub` is written
+- **WHEN** a publish is bound on a host with no given key, and signs nothing
+- **THEN** no key and no file is made
 
 ### Requirement: The profile reads a listing that names an SSH key type
 
@@ -411,7 +471,8 @@ naming it.
 note key SHALL answer the public half of the bound key file, read at the
 moment of use as sign reads it, refused as sign refuses a key others may
 read, a key with a passphrase or a key of another algorithm, and SHALL
-keep nothing of the key afterwards (64, core.21).
+keep nothing of the key afterwards (64, core.21). The given host key's SHALL
+be read from `signing.key.pub`, and the store not asked.
 
 #### Scenario: A key others may read
 
@@ -421,10 +482,10 @@ keep nothing of the key afterwards (64, core.21).
 ### Requirement: A note's sign makes no host key
 
 A note key or a note's sign by the given host key SHALL make no key:
-where no key file is at the given path, it SHALL answer absent naming
-the path, and make no directory and no file.
+where no `signing.key.pub` is there, it SHALL answer absent naming
+that path, and make no directory and no file.
 
 #### Scenario: A host whose given key was never made
 
-- **WHEN** the given host key is asked to sign a note, and no key file is at its path
+- **WHEN** the given host key is asked to sign a note, and it has no public half
 - **THEN** it answers absent naming the path, and `timber/host` is not made

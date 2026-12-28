@@ -180,7 +180,7 @@ in
               kms = unset types.str "A key in AWS KMS by its key ARN, alone in the table: the signer's name is the ARN. The credential is the host's AWS chain, found at each signature and kept nowhere (C.7, 64).";
               workflow = unset types.str "`github-actions`, beside `signer`: a GitHub Actions job's workflow identity, signing as `signer` with a certificate for the job's ID token, asked at each signature and kept nowhere, so the table names no key (C.9, 64).";
             })
-            "`[signing]`: the host's signer, `signer` and its `key`, a key in AWS KMS, `kms`, alone, or `signer` and `workflow = \"github-actions\"`, a GitHub Actions job's workflow identity. Where unset, for a publish, a promote, a follow or an apply, the host key at `timber/host/signing.key` under the user's data directory, made by the first claim it signs (118, C.7 to C.9).";
+            "`[signing]`: the host's signer, `signer` and its `key`, a key in AWS KMS, `kms`, alone, or `signer` and `workflow = \"github-actions\"`, a GitHub Actions job's workflow identity. Where unset, for a publish, a promote, a follow or an apply, the host key that timber makes for the first claim it signs and keeps in the system's key store, its public half at `timber/host/signing.key.pub` under the user's data directory (118, C.7 to C.9).";
         sigstore =
           unset
             (table {

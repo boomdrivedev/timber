@@ -170,9 +170,15 @@ impl Host {
 
     /// The name this host signs as and its key's public half, the given key
     /// made where none is there, as `timber init` registers it; none where
-    /// it signs with no key of a file ([`signer::own_key`]).
+    /// it signs with a key service's key or none ([`signer::own_key`]).
     pub fn own_key(&self) -> SeamResult<Option<(SignerId, KeyLine)>> {
         signer::own_key(&self.signing()?.0)
+    }
+
+    /// Why this host signs no store's head ([`signer::signs_no_head`]); none
+    /// where its key signs one.
+    pub fn signs_no_head(&self) -> SeamResult<Option<String>> {
+        Ok(signer::signs_no_head(&self.signing()?.0))
     }
 
     /// What this host signs with, and the Sigstore instance its file names.

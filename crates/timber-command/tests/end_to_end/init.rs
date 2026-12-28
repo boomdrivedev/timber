@@ -100,10 +100,11 @@ fn made_key(folder: &Path, name: &str) -> PathBuf {
     file
 }
 
-/// This computer's own key, made where timber keeps the given one, signing as
-/// `delta`, so a test needs no name of the computer that runs it.
+/// This computer's own key, a file that the home's `[signing]` names, signing
+/// as `delta`. Each test here names one: with none, the binary would keep a key
+/// in the key store of the computer that runs the test.
 fn computers_key(home: &Path) -> PathBuf {
-    let key = home.join("data/timber/host/signing.key");
+    let key = home.join("keys/delta");
     fs::create_dir_all(key.parent().unwrap()).unwrap();
     let made = Command::new(crate::scratch::ssh_keygen())
         .args(["-q", "-t", "ed25519", "-N", "", "-C", "delta", "-f"])
@@ -111,6 +112,13 @@ fn computers_key(home: &Path) -> PathBuf {
         .output()
         .expect("ssh-keygen runs");
     assert!(made.status.success(), "{}", said(&made));
+    let settings = home.join("config/timber/config.toml");
+    fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    fs::write(
+        settings,
+        format!("[signing]\nsigner = \"delta\"\nkey = {key:?}\n"),
+    )
+    .unwrap();
     key
 }
 
@@ -313,6 +321,7 @@ fn init_against_a_ledger_held_past_the_wait_is_unreadable_naming_ledger_local() 
     );
     fs::create_dir_all(&dir).unwrap();
     let key = made_key(scratch.path(), "id_ed25519");
+    computers_key(&home);
     let holder = ledger(&home);
     // A store that is not there is not held by a read of it.
     fs::create_dir_all(holder.folder().unwrap()).unwrap();
@@ -339,6 +348,7 @@ fn init_with_the_second_key_alone_outside_any_repository_is_refused_naming_key()
     );
     fs::create_dir_all(&dir).unwrap();
     let key = made_key(scratch.path(), "id_ed25519");
+    computers_key(&home);
     let out = timber(
         &home,
         &dir,
@@ -370,6 +380,7 @@ fn init_with_a_key_of_another_type_is_refused_naming_its_type_and_writes_no_entr
     fs::create_dir_all(&dir).unwrap();
     let key = scratch.path().join("id_ecdsa");
     fs::write(weir_sign::public_key_path(&key), P256).unwrap();
+    computers_key(&home);
     let out = timber(
         &home,
         &dir,

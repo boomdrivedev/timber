@@ -392,6 +392,9 @@ pub(crate) mod tests {
     use super::*;
     use crate::profiles::domain::signing::{keep, Said};
     use crate::profiles::drive_store::drive::open::folders;
+    use crate::profiles::setup::{host::OwnStore, TOOL};
+    use crate::profiles::signer::host_key::own::NAME;
+    use weir_attach::{Secret, SecretName, SecretStore as _};
 
     const AT: &str = "2026-12-13T09:00:00Z";
 
@@ -461,6 +464,14 @@ pub(crate) mod tests {
         file
     }
 
+    /// `key` kept in the tests' store as the given key whose public half lies
+    /// beside `file`.
+    pub(crate) fn keep_as_the_given_key(file: &Path, key: &SoftKey) {
+        let name = SecretName::of(file.parent().unwrap(), TOOL, NAME).unwrap();
+        let secret = Secret::new(key.openssh_file("delta").into_bytes()).unwrap();
+        OwnStore.keep_secret(&name, &secret).unwrap();
+    }
+
     /// A host whose folders lie under `at`, whose ledger holds the owner's key,
     /// 1, and the machine `delta`'s, 5, which is the host's given key.
     pub(crate) fn host_with_a_machine(at: &Path) -> Host {
@@ -487,8 +498,7 @@ pub(crate) mod tests {
         ledger.append(Some(&head), &event).unwrap();
         let key = at.join("data").join(crate::profiles::signer::HOST_KEY);
         std::fs::create_dir_all(key.parent().unwrap()).unwrap();
-        std::fs::write(&key, delta.openssh_file("delta")).unwrap();
-        std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600)).unwrap();
+        keep_as_the_given_key(&key, &delta);
         std::fs::write(weir_sign::public_key_path(&key), format!("{line} delta\n")).unwrap();
         host
     }
