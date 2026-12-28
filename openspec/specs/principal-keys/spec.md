@@ -102,13 +102,13 @@ SHALL count for nothing and change no key's standing
 
 `timber keys` SHALL warn while fewer than two standing keys sign as an
 owner, saying that a lost key leaves no owner who can sign and naming
-`timber keys add --security-key`
+`timber keys add --me --ssh-key`
 (`a-trust-domain-keeps-two-keys-that-sign-as-an-owner`).
 
 #### Scenario: One owner key
 
 - **WHEN** the ledger holds one standing key of the owner and `timber keys` runs
-- **THEN** it warns that one key signs as an owner and names `timber keys add --security-key`, and exits 0
+- **THEN** it warns that one key signs as an owner and names `timber keys add --me --ssh-key`, and exits 0
 
 #### Scenario: Two owner keys
 
@@ -117,7 +117,7 @@ owner, saying that a lost key leaves no owner who can sign and naming
 
 ### Requirement: timber keys add registers a person's later key
 
-`timber keys add --security-key <file> --key <file>` SHALL register the
+`timber keys add --me --ssh-key <file> --key <file>` SHALL register the
 new key, a security key or a plain SSH key, for the person whose
 standing key `--key` names, by an entry that `--key` signs and that the
 new key signs too, a security key with a touch. No flag SHALL name
@@ -127,28 +127,46 @@ as `timber init` refuses a third owner key.
 
 #### Scenario: The owner's second key
 
-- **WHEN** `timber keys add --security-key spare --key owner` runs with `owner` standing for the owner
+- **WHEN** `timber keys add --me --ssh-key spare --key owner` runs with `owner` standing for the owner
 - **THEN** the ledger's next entry registers `spare` for the owner, signed by `owner` and by `spare`, and `timber keys` lists both under the owner
 
 #### Scenario: A third owner key
 
-- **WHEN** two standing keys sign as the owner, and `timber keys add --security-key third --key owner` runs
+- **WHEN** two standing keys sign as the owner, and `timber keys add --me --ssh-key third --key owner` runs
 - **THEN** it exits 1 saying that two keys sign as an owner, no key is asked for a signature, and the ledger holds what it held
+
+### Requirement: timber keys add says whose key it registers
+
+`timber keys add` SHALL take exactly one of `--me`, for the person's own
+key, and `--machine <name>`, for a machine's. With neither, or with
+both, it SHALL be refused before any key is read, naming both flags, and
+SHALL never take the key as a person's (`no-one-adds-a-key-for-another-person`).
+`--me` SHALL take the new key by `--ssh-key` alone.
+
+#### Scenario: Neither flag
+
+- **WHEN** `timber keys add --ssh-key delta.pub --key owner` runs
+- **THEN** it is refused naming `--me` and `--machine`, no key is asked for a signature, and the ledger holds what it held
+
+#### Scenario: Both flags
+
+- **WHEN** `timber keys add --me --machine delta --ssh-key delta.pub --key owner` runs
+- **THEN** it is refused naming `--me` and `--machine`, no key is asked for a signature, and the ledger holds what it held
 
 ### Requirement: A key that stands for no person adds no person's key
 
-`timber keys add --security-key` SHALL be refused, writing nothing,
+`timber keys add --me --ssh-key` SHALL be refused, writing nothing,
 where `--key` names a key that stands for no person: a machine's key, a
 revoked key, or a key the ledger never held.
 
 #### Scenario: A machine's key signs for a person's key
 
-- **WHEN** `timber keys add --security-key spare --key delta` runs with `delta` a machine's standing key
+- **WHEN** `timber keys add --me --ssh-key spare --key delta` runs with `delta` a machine's standing key
 - **THEN** it exits 1 saying that the key that signs stands for no person, and the ledger holds what it held
 
 ### Requirement: A person's key is a security key or a plain SSH key
 
-`timber keys add --security-key` SHALL take an
+`timber keys add --me --ssh-key` SHALL take an
 `sk-ssh-ed25519@openssh.com`, an `sk-ecdsa-sha2-nistp256@openssh.com` or
 an `ssh-ed25519` key, and SHALL refuse any other type, naming it and
 saying which types a person's key is of
@@ -157,12 +175,12 @@ saying which types a person's key is of
 
 #### Scenario: A plain key for a person
 
-- **WHEN** `timber keys add --security-key spare --key owner` runs with `spare` and `owner` `ssh-ed25519` keys, and `owner` standing for the owner
+- **WHEN** `timber keys add --me --ssh-key spare --key owner` runs with `spare` and `owner` `ssh-ed25519` keys, and `owner` standing for the owner
 - **THEN** the ledger's next entry registers `spare` for the owner, and each key says that it signs with no touch
 
 #### Scenario: A key of another type for a person
 
-- **WHEN** `timber keys add --security-key other --key owner` runs with `other` an `ecdsa-sha2-nistp256` key
+- **WHEN** `timber keys add --me --ssh-key other --key owner` runs with `other` an `ecdsa-sha2-nistp256` key
 - **THEN** it exits 1 naming `ecdsa-sha2-nistp256`, and no key is asked for a signature
 
 ### Requirement: A key the ledger has held is never registered again
@@ -173,7 +191,7 @@ that registered it.
 
 #### Scenario: A revoked key added again
 
-- **WHEN** the owner's key `spare` was revoked and `timber keys add --security-key spare --key owner` runs
+- **WHEN** the owner's key `spare` was revoked and `timber keys add --me --ssh-key spare --key owner` runs
 - **THEN** it exits 1 naming the entry that registered `spare` and its revocation, and the ledger holds what it held
 
 ### Requirement: An owner adds a machine's SSH key
@@ -389,7 +407,7 @@ key among them, and never a person's new key's own signature
 
 #### Scenario: A person's later key
 
-- **WHEN** `timber keys add --security-key spare --key owner` registered `spare` at entry 2, signed by `owner` and by `spare`, and `timber keys` runs
+- **WHEN** `timber keys add --me --ssh-key spare --key owner` registered `spare` at entry 2, signed by `owner` and by `spare`, and `timber keys` runs
 - **THEN** the registration of `spare` names `owner`'s fingerprint as its signer, and not `spare`'s
 
 #### Scenario: A key that signs its own revocation

@@ -918,6 +918,13 @@ fn the_published_example_of_a_machines_key_verifies_over_the_cores_message() {
 /// `first.sig`, its signature in `timber-key` of the message of a domain's
 /// first entry at [`AT`]. No software key stands in for it
 /// (no-gate-task-signs-with-a-persons-key).
+///
+/// Whoever holds such a key makes both files with one command, run in
+/// `crates/timber-core`, with `key` the key's file; it asks for one touch:
+///
+/// ```console
+/// $ key=~/.ssh/id_ed25519_sk; mkdir -p tests/core/touched && cd tests/core/touched && cut -d' ' -f1,2 "$key.pub" > key.pub && printf 'timber-key/1\ndomain-made\n%s\n2026-12-13T09:00:00Z\n' "$(cat key.pub)" | ssh-keygen -Y sign -f "$key" -n timber-key > first.sig
+/// ```
 #[test]
 #[ignore = "waits for a signature that a person makes once with a security key"]
 fn a_first_entry_that_a_security_keys_touch_signed_makes_its_domain() {
@@ -1361,7 +1368,7 @@ fn the_last_owner_key_revoked_by_itself_is_taken_and_warns() {
     ledger.holds(first(&person(1)));
     let domain = domain_of(&ledger);
     assert_eq!(owner_keys_warning(&domain).as_deref(), Some(ONE_KEY_SIGNS));
-    assert!(ONE_KEY_SIGNS.contains("timber keys add --security-key"));
+    assert!(ONE_KEY_SIGNS.contains("timber keys add --me --ssh-key"));
     let own = weir_sign::fingerprint(&person(1).public_key());
     let Revocation::Ask(ask) = ask_revoke(&domain, &person(1).line(), &own, LATER_AT).unwrap()
     else {
