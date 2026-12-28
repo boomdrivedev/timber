@@ -7,15 +7,9 @@ See proposal.md for why. `prune` in `crates/timber-core/src/prune.rs` asks
 store's cache entries, and removes each by its build identity at the digest
 listed. The listing leaves `cache/runs/` out.
 
-Two proposed versions in Boom give the behavior:
-`prune-removes-each-cache-entry-once-its-keeping-time-has-passed@6c4690867d83`
+Two accepted versions in Boom give the behavior:
+`prune-removes-each-cache-entry-once-its-keeping-time-has-passed@ec20c3f3338b`
 and `only-prune-removes-from-the-store-and-only-cache-entries@bc49898390aa`.
-Until they are accepted, this change departs from the accepted ones in two
-points: a removal in `cache/runs`, outside the build profile's repository
-(`@582fd79ac44e`), and what is kept, which is by the results that a landing
-commit names and no longer by its verdicts alone (`@2ed70f865fa7`). The path
-is tried in the playground first, as in
-`a-release-takes-the-signed-result-that-its-landing-names`.
 
 ```mermaid
 flowchart TD
@@ -41,9 +35,13 @@ lost result.
 
 ## Decisions
 
-1. **One new question to the landing: `naming_since(since)`.** It answers
-   each landing commit dated after `since` that names signed results, newest
-   first, as its revision, its date and its results. The moment is the
+1. **One new question to the landing: `naming_since(branch, since)`.** It
+   answers each landing commit dated after `since` that names signed results
+   or has a line of them that cannot be read, newest first, as its revision,
+   its date, whether `branch` landed it, its results and those lines. The
+   core decides what each means for the branch pruned, and asks no more of
+   the landing for it, since one new form can be in hundreds of landings. The
+   moment is the
    landing commit's committer date. `since` is the prune's moment less the
    keeping time, so 30 days follows the policy's own number, and no second
    number exists. The answer is empty where there is none. It has no copy as
@@ -56,10 +54,7 @@ lost result.
    own landings are on the second parent. `commit.rs` gets the date into
    `line_format`, and one pure function over the line picks the commits
    after `since`. git's own `--since` is not used, since it stops at the
-   first older commit. A line that is in no form of sluice's names nothing,
-   and the commit's other lines count, since what is written on another branch
-   stops no prune. Where it is the pruned branch's own newest landing, the
-   prune is refused by what that landing says of its results.
+   first older commit. Each line counts on its own, as decision 11 says.
    A tag that names no commit is passed over.
 3. **The same question refuses a clone that is not whole**, so nobody else
    that reads a landing is refused. One helper in `profiles/landing` serves
@@ -115,14 +110,42 @@ lost result.
 10. **`Fate::Named` gets `landing`,** the newest recent landing that names the
     entry, only where no branch's newest does. One is enough: hundreds of
     landings name one result.
+11. **A line that cannot be read leaves the others, and is said.** The good
+    lines of a landing count, on every branch, in a newest landing and in a
+    recent one. On a recent landing of the pruned branch that is not its
+    newest, the line is said with its commit, in the text and under `unread`
+    in the JSON, and the exit does not change. A plainly broken line names
+    nothing: one that is empty, `none` or `later-entry` beside another line,
+    a `<check>@<system>` with no hash, or a name and a `sha256:` hash of which
+    one is not whole. Any other line has a form that this timber does not
+    know. It may name any result, so no signed result goes: each whose time
+    has passed is kept as `Fate::MayBeNamed`, with that landing. Unsure is
+    taken as unknown, since that keeps more. The files of such a result go by
+    their own dates, as in decision 7, since reading every result costs a
+    request each. The pruned branch's own newest landing refuses the prune for
+    a line that cannot be read, since a release of it is refused too.
+12. **What is written on another branch stops no prune, and what its landing
+    can still name is kept.** Three answers refuse for the pruned branch
+    alone. For another branch:
+    - a newest landing with a line that cannot be read keeps what its good
+      lines name; `LandedResults::Unread` carries them
+    - a newest landing that says nothing where an earlier one does keeps what
+      its verdicts name and what that earlier landing names
+    - a landing whose date cannot be read may be a recent one, so it is taken
+      as one, after every landing that has a date
+
+    A store or a remote that does not answer stops the prune for every branch,
+    since nobody wrote that on a branch.
 
 ## Risks / Trade-offs
 
 - [GitHub's registry may answer a repository `cache/runs` that was never
   pushed with a refusal and not a 404] → Prune then removes nothing and gives
   its words. The live test asks it once by hand.
-- [A bad line in one recent landing stops prune until it is older] → Nothing
-  is removed on a guess, and the answer names the commit.
+- [A line in a form that this timber does not know keeps every signed result
+  until its landing is older than the keeping time] → Nothing is removed on a
+  guess, the builds' entries still go, and the text names the commit and the
+  line. A timber that knows the form removes them.
 - [A commit's date is the leading host's clock] → As with the push moment, a
   skew moves the end by the skew.
 - [More requests: one for each result listed, and one read for each hash

@@ -81,12 +81,12 @@ SHALL round-trip through the machine-readable form (57, 58).
 
 ### Requirement: The landing answers the recent landings that name results
 
-The landing SHALL answer, for a moment, each landing commit dated after it
-that a branch or a tag of the repository's remote reaches and that names
-signed results, once each, the newest first, with its revision, its date and
-its results; an empty set where there is none. It SHALL answer nothing as
-last fetched: where the remote does not answer, the answer is unreadable in
-the remote's words (59, 77).
+The landing SHALL answer, for a branch and a moment, each landing commit
+dated after it that a branch or a tag of the repository's remote reaches and
+that names signed results, once each, the newest first, with its revision, its
+date, its results and whether the branch landed it; an empty set where there
+is none. It SHALL answer nothing as last fetched: where the remote does not
+answer, the answer is unreadable in the remote's words (59, 77).
 
 #### Scenario: Two landings, one after the moment
 
@@ -102,6 +102,25 @@ the remote's words (59, 77).
 
 - **WHEN** the remote stopped answering after the landing last read it
 - **THEN** the answer is unreadable in the remote's words
+
+### Requirement: What cannot be read of a recent landing is answered with it
+
+A recent landing SHALL carry each of its lines that is to name a signed result
+and cannot be read, as written, and whether the line has a form that the
+landing does not know or is plainly broken. One that has such a line and names
+no result SHALL be answered too. One whose date cannot be read SHALL be
+answered with none, after every other. What a revision's landing says, where a
+line of it cannot be read, SHALL carry the results that its other lines name.
+
+#### Scenario: A line beside a result
+
+- **WHEN** a landing after the moment has a line that cannot be read and one that names a result
+- **THEN** it is answered with both
+
+#### Scenario: A landing with no date
+
+- **WHEN** one landing that names a result has a date after the moment, and another has none that can be read
+- **THEN** both are answered, the second last and with no date
 
 ### Requirement: A clone that is not whole answers no recent landings
 

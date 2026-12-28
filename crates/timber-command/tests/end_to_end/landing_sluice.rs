@@ -27,7 +27,7 @@ use timber_fakes::FakeStore;
 use timber_seams::{
     AskedCheck, Branch, BuildId, Check, ComponentName, Digest, DriveStore, IsLanded, LandedResult,
     LandedResults, Landing, NewestLanding, Outcome, RanCheck, Read, Record, Revision, Seam,
-    SeamError, Seams, SignerId, Source, Store, Verdict, Version,
+    SeamError, Seams, SignerId, Source, Store, UnreadLine, Verdict, Version,
 };
 
 const SYSTEM: &str = "linux-x64";
@@ -872,7 +872,9 @@ fn the_results_a_landing_commit_names_are_answered_with_no_remote() {
     match rig.landing.results_of(&Revision::new(&other), None) {
         Ok(LandedResults::Unread {
             why: SeamError::Unreadable(u),
+            named,
         }) => {
+            assert_eq!(named, []);
             assert!(u.what.contains(&other), "{u:?}");
             let said = u.said.unwrap();
             assert!(said.contains("cli:build@linux-x64 sha256:c0ffee"), "{said}");
@@ -891,13 +893,16 @@ const SINCE: u64 = 1_790_000_000;
 
 /// The revisions of the recent landings after [`SINCE`].
 fn recent(landing: &Sluice) -> Vec<String> {
-    let recent = landing.naming_since(SINCE).unwrap().into_iter();
+    let recent = landing
+        .naming_since(&Branch::new("main"), SINCE)
+        .unwrap()
+        .into_iter();
     recent.map(|r| r.revision.to_string()).collect()
 }
 
 /// The words that the recent landings are refused with.
 fn refused(landing: &Sluice) -> String {
-    match landing.naming_since(SINCE) {
+    match landing.naming_since(&Branch::new("main"), SINCE) {
         Err(SeamError::Refused(r)) => r.said.unwrap(),
         answer => panic!("a clone that is not whole answered {answer:?}"),
     }
@@ -909,6 +914,41 @@ fn landed_naming(rig: &SluiceRig, branch: &str, after: u64) -> String {
     let line = line_of("cli:build");
     rig.recorder.date(SINCE + after);
     rig.recorder.on(branch, || rig.recorder.land_with(&[&line]))
+}
+
+/// `main` and `bolt/x` each land by a line in a form that is not known beside
+/// one that names a result: both are answered with the result and the line,
+/// and `main` alone as the branch asked about. The newest landing of `bolt/x`
+/// gives the result beside why it cannot be read.
+#[test]
+fn a_line_in_an_unknown_form_is_answered_with_the_branch_that_landed_it() {
+    let rig = SluiceRig::new();
+    let line = line_of("cli:build");
+    let land = |branch: &str, after| {
+        rig.recorder.date(SINCE + after);
+        let lines = ["another", &line];
+        let landed = rig.recorder.on(branch, || rig.recorder.land_with(&lines));
+        Revision::new(landed)
+    };
+    let on_main = land("main", 1);
+    let on_x = land("bolt/x", 2);
+    let recent = rig.landing.naming_since(&Branch::new("main"), SINCE);
+    let recent = recent.unwrap();
+    let whose: Vec<_> = recent.iter().map(|r| (&r.revision, r.of_branch)).collect();
+    assert_eq!(whose, [(&on_x, false), (&on_main, true)]);
+    for landing in &recent {
+        assert_eq!(landing.results.len(), 1, "{landing:?}");
+        let another = UnreadLine {
+            line: "another".into(),
+            unknown_form: true,
+        };
+        assert_eq!(landing.unread, [another]);
+    }
+    let answer = rig.landing.results_of(&on_x, None);
+    assert!(
+        matches!(&answer, Ok(LandedResults::Unread { named, .. }) if *named == recent[0].results),
+        "{answer:?}"
+    );
 }
 
 /// `bolt/x` lands by a result, lands on `main` and is deleted: `main` reaches
@@ -932,7 +972,10 @@ fn a_deleted_bolts_landing_is_recent_while_main_or_a_tag_reaches_it() {
     assert_eq!(recent(&rig.landing), both);
     let own = Sluice::new(&repo.path, None);
     assert_eq!(recent(&own), both);
-    assert_eq!(own.naming_since(SINCE + 2), Ok(vec![]));
+    assert_eq!(
+        own.naming_since(&Branch::new("main"), SINCE + 2),
+        Ok(vec![])
+    );
 }
 
 #[test]
@@ -954,7 +997,7 @@ fn a_clone_of_one_branch_reads_every_branch_of_its_bound_remote() {
 
     fs::remove_dir_all(&rig.scratch.remote).unwrap();
     let words = git_fails(&clone.path, &["ls-remote", "origin", "refs/heads/*"]);
-    match landing.naming_since(SINCE) {
+    match landing.naming_since(&Branch::new("main"), SINCE) {
         Err(SeamError::Unreadable(u)) => assert_eq!(u.said, Some(words)),
         answer => panic!("a silent remote answered {answer:?}"),
     }
@@ -1043,7 +1086,8 @@ fn a_line_of_a_check_not_asked_about_is_no_part_of_the_answer() {
     assert!(matches!(
         of("site:build"),
         Ok(LandedResults::Unread {
-            why: SeamError::Unreadable(_)
+            why: SeamError::Unreadable(_),
+            ..
         })
     ));
 }

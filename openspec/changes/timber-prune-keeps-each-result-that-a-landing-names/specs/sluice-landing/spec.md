@@ -8,13 +8,8 @@ The landing SHALL answer the recent landings from the commits that any
 branch or tag of the remote reaches, or of the repository's own where no
 remote is bound, by every parent and not the first alone. A landing's date
 SHALL be its commit's committer date. A tag that names no commit SHALL be
-passed over. A line in no form of sluice's SHALL name no result, and each
-other line of its commit SHALL count.
-
-#### Scenario: A line in another form
-
-- **WHEN** a landing on `bolt/x` has one line in no form of sluice's and one that names a result
-- **THEN** the landing is answered with the one result
+passed over. The branch asked about landed those on its head's first-parent
+line.
 
 #### Scenario: A landed bolt whose branch is gone
 
@@ -35,6 +30,35 @@ other line of its commit SHALL count.
 
 - **WHEN** `bolt/y` is deleted, and no branch and no tag reaches its landing
 - **THEN** it is not answered
+
+### Requirement: Each line of a landing is read on its own
+
+A `Sluice-Signed-Result` line that cannot be read SHALL be answered as it is
+written, and each other line of its commit SHALL name its result. The line is
+plainly broken where it is empty, where it is `none` or `later-entry` beside
+another line, where it is a `<check>@<system>` with no hash, and where it is a
+name and a `sha256:` hash of which one is not whole. Any other SHALL be
+answered as in a form that is not known.
+
+#### Scenario: A line in another form
+
+- **WHEN** a landing on `bolt/x` has the line `another` and one that names a result
+- **THEN** the landing is answered with the one result, and with the line `another` in a form that is not known
+
+#### Scenario: A hash that is cut short
+
+- **WHEN** a landing has the line `cli:build@linux-x64 sha256:c0ffee`
+- **THEN** the line is answered as plainly broken
+
+#### Scenario: Another hash
+
+- **WHEN** a landing has a line that names a result by a `sha512:` hash
+- **THEN** the line is answered as in a form that is not known
+
+#### Scenario: What a newest landing says
+
+- **WHEN** the landing is asked what a commit with both lines says of its results
+- **THEN** it answers that a line cannot be read, naming it, with the one result beside it
 
 ### Requirement: A shallow or a partial clone has no answer for the recent landings
 

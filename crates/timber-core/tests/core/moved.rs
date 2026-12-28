@@ -520,7 +520,7 @@ fn a_carry_passes_over_a_landing_that_names_results() {
 fn a_carry_passes_over_a_landing_whose_results_cannot_be_read() {
     let why = SeamError::unreadable(&first(), "a line of b0172a0", Some("no hash".into()));
     for said in [
-        LandedResults::Unread { why },
+        LandedResults::Unread { why, named: vec![] },
         LandedResults::LaterEntry { later: None },
     ] {
         let world = World::new();

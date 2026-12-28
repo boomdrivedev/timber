@@ -10,7 +10,9 @@
 use std::cmp::Reverse;
 use std::collections::BTreeSet;
 
-use timber_seams::{Check, Digest, LandedResult, LandedResults, RecentLanding, Revision};
+use timber_seams::{
+    Check, Digest, LandedResult, LandedResults, RecentLanding, Revision, UnreadLine,
+};
 use timber_verify::run::files::is_sha256;
 
 /// The trailer that names the submission a landing commit landed.
@@ -210,6 +212,27 @@ impl Commit {
         })
     }
 
+    /// What each of the commit's lines says on its own: the results named, in
+    /// its order, and the lines that cannot be read. Neither where its one
+    /// line says that it names none.
+    pub fn each_line(&self) -> (Vec<LandedResult>, Vec<UnreadLine>) {
+        let (mut named, mut unread) = (Vec::new(), Vec::new());
+        let lines = &self.signed_results;
+        if !self.is_a_landing() || lines == &[NO_RESULT] || self.is_before_the_last() {
+            return (named, unread);
+        }
+        for line in lines {
+            match result_of(line) {
+                Some(result) => named.push(result),
+                None => unread.push(UnreadLine {
+                    line: line.clone(),
+                    unknown_form: !is_plainly_broken(line),
+                }),
+            }
+        }
+        (named, unread)
+    }
+
     /// Whether the commit says that it is an entry before the last of its
     /// push.
     fn is_before_the_last(&self) -> bool {
@@ -278,6 +301,22 @@ fn result_of(line: &str) -> Option<LandedResult> {
     })
 }
 
+/// Whether `line`, a value of [`SIGNED_RESULT`] that names no result, is one
+/// of the forms known here with a part missing or wrong: nothing at all, a
+/// word that stands alone beside another line, a `<check>@<system>` with no
+/// hash, or a name and a `sha256:` hash of which one is not whole. Any other
+/// line, as one with another word, another hash or a further part, has a form
+/// that a newer sluice may write.
+fn is_plainly_broken(line: &str) -> bool {
+    let parts: Vec<&str> = line.split_whitespace().collect();
+    match parts[..] {
+        [] | [NO_RESULT] | [LATER_ENTRY] => true,
+        [name] => name.contains('@'),
+        [_, hash] => hash.starts_with("sha256:"),
+        _ => false,
+    }
+}
+
 /// The newest landing of `line`, a first-parent line newest first, that
 /// says anything of signed results; none where none does.
 pub(super) fn newest_with_results(line: &[Commit]) -> Option<Revision> {
@@ -287,39 +326,33 @@ pub(super) fn newest_with_results(line: &[Commit]) -> Option<Revision> {
 }
 
 /// The landings among `commits`, in whatever order, that are dated after
-/// `since` and name signed results, the newest first; one that says `none`,
-/// that a later landing names them, or nothing is left out. A line in no form
-/// of sluice's names no result, and each other line of its commit does: anyone
-/// can write a commit on some branch, and that stops no prune. Or the landing
-/// whose date cannot be read, with why.
-pub(super) fn recent(
-    commits: &[Commit],
-    since: u64,
-) -> Result<Vec<RecentLanding>, (String, String)> {
+/// `since` and name signed results, or have a line of them that cannot be
+/// read, the newest first; one that says `none`, that a later landing names
+/// them, or nothing is left out. Each line counts on its own, so one that
+/// cannot be read leaves the results of the others. One with no date may be
+/// after `since`, so it is answered, after every other. `own` holds the
+/// commits of the first-parent line of the branch asked about.
+pub(super) fn recent(commits: &[Commit], own: &BTreeSet<String>, since: u64) -> Vec<RecentLanding> {
     let mut recent = Vec::new();
     for commit in commits {
         if commit.at.is_some_and(|at| at <= since) {
             continue;
         }
-        if !commit.is_a_landing() {
+        let (results, unread) = commit.each_line();
+        if results.is_empty() && unread.is_empty() {
             continue;
         }
-        let lines = commit.signed_results.iter();
-        let results: Vec<LandedResult> = lines.filter_map(|line| result_of(line)).collect();
-        if results.is_empty() {
-            continue;
-        }
-        let Some(at) = commit.at else {
-            return Err((commit.id.clone(), "git gives it no commit date".into()));
-        };
         recent.push(RecentLanding {
             revision: Revision::new(&commit.id),
-            at,
+            at: commit.at,
+            of_branch: own.contains(&commit.id),
             results,
+            unread,
         });
     }
+    // One with no date is less than any that has one.
     recent.sort_by_key(|landing| Reverse(landing.at));
-    Ok(recent)
+    recent
 }
 
 /// The last landing of the push that landed `entry`, where `above`, the
@@ -579,8 +612,10 @@ mod tests {
 
     /// The revision and the date of each landing that `recent` picks.
     fn picked(commits: &[Commit], since: u64) -> Vec<(String, u64)> {
-        let recent = recent(commits, since).unwrap().into_iter();
-        recent.map(|r| (r.revision.to_string(), r.at)).collect()
+        let recent = recent(commits, &BTreeSet::new(), since).into_iter();
+        recent
+            .map(|r| (r.revision.to_string(), r.at.unwrap()))
+            .collect()
     }
 
     #[test]
@@ -588,12 +623,14 @@ mod tests {
         let line = a_line();
         let commits = [dated("a1", 100, &[&line]), dated("b2", 101, &[&line])];
         assert_eq!(
-            recent(&commits, 100),
-            Ok(vec![RecentLanding {
+            recent(&commits, &BTreeSet::from(["b2".to_string()]), 100),
+            [RecentLanding {
                 revision: Revision::new("b2"),
-                at: 101,
+                at: Some(101),
+                of_branch: true,
                 results: vec![named("cli:build", "linux-x64", &"a1".repeat(32))],
-            }])
+                unread: vec![],
+            }]
         );
     }
 
@@ -623,24 +660,75 @@ mod tests {
     }
 
     #[test]
-    fn a_line_in_another_form_names_nothing_and_leaves_the_others() {
+    fn a_line_that_cannot_be_read_is_answered_beside_the_results_of_the_others() {
         let line = a_line();
         let commits = [
             dated("c3", 102, &["another", &line]),
             dated("b2", 101, &["another"]),
             dated("a1", 100, &[LATER_ENTRY]),
         ];
-        let recent = recent(&commits, 0).unwrap();
-        assert_eq!(recent.len(), 1, "{recent:?}");
-        assert_eq!(recent[0].revision, Revision::new("c3"));
-        assert_eq!(recent[0].results, [result_of(&line).unwrap()]);
+        let recent = recent(&commits, &BTreeSet::from(["b2".to_string()]), 0);
+        let another = UnreadLine {
+            line: "another".into(),
+            unknown_form: true,
+        };
+        let answered = |id: &str, at, of_branch, results| RecentLanding {
+            revision: Revision::new(id),
+            at: Some(at),
+            of_branch,
+            results,
+            unread: vec![another.clone()],
+        };
+        assert_eq!(
+            recent,
+            [
+                answered("c3", 102, false, vec![result_of(&line).unwrap()]),
+                answered("b2", 101, true, vec![]),
+            ]
+        );
     }
 
     #[test]
-    fn a_landing_with_no_date_is_unreadable_naming_it() {
-        let (id, why) = recent(&[with("a1", &[&a_line()])], 0).unwrap_err();
-        assert_eq!(id, "a1");
-        assert!(why.contains("no commit date"), "{why}");
+    fn a_broken_line_is_told_from_one_in_a_form_that_is_not_known() {
+        let hex = "a1".repeat(32);
+        let forms = |line: &str| {
+            let (named, unread) = with("1a2d", &[line, &a_line()]).each_line();
+            assert_eq!(named, [result_of(&a_line()).unwrap()], "{line:?}");
+            let [unread] = &unread[..] else {
+                panic!("{line:?}: {unread:?}")
+            };
+            assert_eq!(unread.line, line);
+            unread.unknown_form
+        };
+        for broken in [
+            "",
+            NO_RESULT,
+            LATER_ENTRY,
+            "cli:build@linux-x64",
+            "cli:build@linux-x64 sha256:c0ffee",
+            &format!("cli:build sha256:{hex}"),
+            &format!("@linux-x64 sha256:{hex}"),
+            &format!("cli:build@linux-x64 sha256:{}", hex.to_uppercase()),
+        ] {
+            assert!(!forms(broken), "{broken:?}");
+        }
+        for unknown in [
+            "another",
+            &format!("cli:build@linux-x64 sha512:{hex}{hex}"),
+            &format!("cli:build@linux-x64 {hex}"),
+            &format!("cli:build@linux-x64 sha256:{hex} again"),
+        ] {
+            assert!(forms(unknown), "{unknown:?}");
+        }
+    }
+
+    #[test]
+    fn a_landing_with_no_date_is_answered_last_with_none() {
+        let line = a_line();
+        let commits = [with("a1", &[&line]), dated("b2", 101, &[&line])];
+        let recent = recent(&commits, &BTreeSet::new(), 100);
+        let dates: Vec<_> = recent.iter().map(|r| (r.revision.as_str(), r.at)).collect();
+        assert_eq!(dates, [("b2", Some(101)), ("a1", None)]);
     }
 
     /// The words `named` makes unreadable, each naming the commit, the

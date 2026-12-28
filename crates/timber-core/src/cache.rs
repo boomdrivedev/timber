@@ -453,7 +453,7 @@ pub fn sync(seams: &Seams, history: &History, ask: &SyncAsk) -> SeamResult<Synce
             return Err(results::before_the_last(landed.revision(), later))
         }
         LandedResults::OfOthers => Vec::new(),
-        LandedResults::Unread { why } => return Err(why),
+        LandedResults::Unread { why, .. } => return Err(why),
     };
     for verdict in &verdicts {
         if verdict.outcome == Outcome::Pass && !builds.contains(&verdict.build) {

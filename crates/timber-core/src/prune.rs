@@ -26,6 +26,9 @@
 //! - One that a landing names is kept however old, naming each branch whose
 //!   newest landing names it, or else the newest landing that does.
 //! - One whose time has not passed is kept, naming when it passes.
+//! - A signed result whose time has passed is kept where a landing of the
+//!   branch pruned, within the keeping time, has a line in a form that is not
+//!   known here, naming that landing: the line may name the result.
 //! - Any other, one with no push moment among them, since it was pushed
 //!   before moments were written, is removed at the digest and the moment
 //!   it was listed at. One gone by then is gone already, which another prune
@@ -33,7 +36,8 @@
 //!
 //! A signed result that a landing names and the store lacks is said, and
 //! stops nothing: what it gave is not known, and a release of that landing is
-//! refused whatever prune does.
+//! refused whatever prune does. Each line that cannot be read of a landing of
+//! the branch pruned, within the keeping time, is said too.
 //!
 //! Prune asks the landing, the policy, the history for its branch's head
 //! and the store alone: no drive store, signer, projection or target, and of
@@ -56,7 +60,7 @@ use timber_seams::{
     Seams, UnknownKey, Why,
 };
 
-use crate::{answer_json, named_in, AskedPolicy, History, Landed, LostResult};
+use crate::{answer_json, named_in, AskedPolicy, History, Landed, LineUnread, LostResult};
 
 /// The seconds of a day of the keeping time.
 const DAY: u64 = 86_400;
@@ -96,6 +100,13 @@ pub enum Fate {
         #[serde(skip_serializing_if = "Option::is_none")]
         landing: Option<Revision>,
     },
+    /// A signed result kept though its time has passed: `landing`, the newest
+    /// of the branch pruned within the keeping time with a line in a form that
+    /// is not known here, may name it.
+    MayBeNamed {
+        pushed: Option<u64>,
+        landing: Revision,
+    },
     /// Kept: its time had passed as it was listed, and it was pushed again
     /// since, at `pushed`, or, where none, with no push moment.
     PushedAgain { pushed: Option<u64> },
@@ -118,6 +129,9 @@ pub struct Pruned {
     pub entries: Vec<(BuildId, SeamResult<Fate>)>,
     /// Each signed result that a landing names and the store lacks, once.
     pub lost: Vec<LostResult>,
+    /// Each line that cannot be read of a landing of the branch, within the
+    /// keeping time.
+    pub unread: Vec<LineUnread>,
 }
 
 /// Each entry's answer as a program reads it, the build identity beside
@@ -142,6 +156,7 @@ impl Serialize for Pruned {
             "landings": self.landings,
             "entries": entries_json(&self.entries),
             "lost": self.lost,
+            "unread": self.unread,
         });
         if !self.unknown_keys.is_empty() {
             value["unknown_keys"] = json!(self.unknown_keys);
@@ -153,8 +168,8 @@ impl Serialize for Pruned {
 /// The refusal of a clone that is not whole, or `not` where `landing` gives
 /// none: git shows the last commit that a shallow clone holds with no parents,
 /// so a landing there reads as no landing.
-fn for_what_the_clone_lacks(landing: &dyn Landing, now: u64, not: SeamError) -> SeamError {
-    match landing.naming_since(now) {
+fn for_what_the_clone_lacks(landing: &dyn Landing, ask: &PruneAsk, not: SeamError) -> SeamError {
+    match landing.naming_since(&ask.branch, ask.now) {
         Err(lacks @ SeamError::Refused(_)) => lacks,
         _ => not,
     }
@@ -174,7 +189,7 @@ fn for_what_the_clone_lacks(landing: &dyn Landing, now: u64, not: SeamError) -> 
 pub fn prune(seams: &Seams, history: &History, ask: &PruneAsk) -> SeamResult<Pruned> {
     let landing = seams.landing.as_ref();
     let landed = Landed::check(landing, &ask.branch, &ask.revision)
-        .map_err(|not| for_what_the_clone_lacks(landing, ask.now, not))?;
+        .map_err(|not| for_what_the_clone_lacks(landing, ask, not))?;
     let asked = AskedPolicy::of(seams, history, &landed);
     let keeping = asked.policy().cache_kept(landed.revision())?;
     let unknown_keys = asked.unknown_keys()?;
@@ -203,6 +218,12 @@ pub fn prune(seams: &Seams, history: &History, ask: &PruneAsk) -> SeamResult<Pru
                         return Ok(Fate::Kept { pushed: at, until });
                     }
                 }
+                if let Some(landing) = named.may_name(&build) {
+                    return Ok(Fate::MayBeNamed {
+                        pushed: pushed.at,
+                        landing: landing.clone(),
+                    });
+                }
                 match store.remove_cache_entry(&build, &pushed) {
                     Ok(()) => Ok(Fate::Removed { pushed: pushed.at }),
                     Err(SeamError::Absent(_)) => Ok(Fate::GoneAlready { pushed: pushed.at }),
@@ -224,5 +245,6 @@ pub fn prune(seams: &Seams, history: &History, ask: &PruneAsk) -> SeamResult<Pru
         unknown_keys,
         entries,
         lost: named.lost,
+        unread: named.unread,
     })
 }

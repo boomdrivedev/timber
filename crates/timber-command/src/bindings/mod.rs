@@ -940,8 +940,8 @@ impl Landing for InJob {
         self.0.newest()
     }
 
-    fn naming_since(&self, since: u64) -> SeamResult<Vec<RecentLanding>> {
-        self.0.naming_since(since)
+    fn naming_since(&self, branch: &Branch, since: u64) -> SeamResult<Vec<RecentLanding>> {
+        self.0.naming_since(branch, since)
     }
 
     fn results_of(
@@ -1005,7 +1005,7 @@ impl Landing for NoLanding {
         Err(NoLanding::absent())
     }
 
-    fn naming_since(&self, _: u64) -> SeamResult<Vec<RecentLanding>> {
+    fn naming_since(&self, _: &Branch, _: u64) -> SeamResult<Vec<RecentLanding>> {
         Err(NoLanding::absent())
     }
 

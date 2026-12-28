@@ -327,7 +327,7 @@ impl Landing for PlainBranch {
 
     /// None, whatever lines a message carries, from a clone that holds every
     /// branch and tag of its remote whole.
-    fn naming_since(&self, _: u64) -> SeamResult<Vec<RecentLanding>> {
+    fn naming_since(&self, _: &Branch, _: u64) -> SeamResult<Vec<RecentLanding>> {
         whole::every_ref(&self.git, &self.repository, self.remote.as_deref())?;
         Ok(Vec::new())
     }

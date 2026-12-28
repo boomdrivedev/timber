@@ -776,8 +776,10 @@ fn the_recent_landings_that_name_results(rig: &dyn LandingRig) {
     let results = two_results();
     let land = |on: &Branch, at: u64, results: &[LandedResult]| RecentLanding {
         revision: given(rig.landed_at(on, at, results)),
-        at,
+        at: Some(at),
+        of_branch: on == &branch,
         results: results.to_vec(),
+        unread: vec![],
     };
     land(&branch, SINCE, &results);
     let on_the_bolt = land(&bolt, SINCE + 1, &results[..1]);
@@ -785,7 +787,7 @@ fn the_recent_landings_that_name_results(rig: &dyn LandingRig) {
     rig.delete(&bolt);
     let last = land(&branch, SINCE + 2, &results);
     land(&branch, SINCE + 3, &[]);
-    let asked = |since| ok(rig.landing().naming_since(since), "naming-since");
+    let asked = |since| ok(rig.landing().naming_since(&branch, since), "naming-since");
     assert_eq!(asked(SINCE), [last, on_the_bolt]);
     assert_eq!(asked(SINCE + 2), [], "a landing at the moment was answered");
 }

@@ -430,8 +430,9 @@ impl Landing for Sluice {
     /// commits that any branch or tag of the remote reaches, or of the
     /// repository where none is bound, by every parent. git's own `--since` is
     /// not asked for: it stops at the first older commit. git passes over a
-    /// tag that names no commit.
-    fn naming_since(&self, since: u64) -> SeamResult<Vec<RecentLanding>> {
+    /// tag that names no commit. `branch` landed those on the first-parent
+    /// line of its head.
+    fn naming_since(&self, branch: &Branch, since: u64) -> SeamResult<Vec<RecentLanding>> {
         let refs = whole::every_ref(&self.git, &self.repository, self.remote.as_deref())?;
         // git reads the history of `HEAD` where it is given nothing.
         if refs.is_empty() {
@@ -450,13 +451,18 @@ impl Landing for Sluice {
             return Err(self.git.failed(&args, &ran));
         }
         let commits = Commit::line(&String::from_utf8_lossy(&ran.stdout));
-        commit::recent(&commits, since).map_err(|(id, why)| {
-            SeamError::unreadable(
-                self.source(),
-                format!("{} of {id}", commit::SIGNED_RESULT),
-                Some(why),
-            )
-        })
+        let own = match refs.get(&format!("{HEADS}{branch}")) {
+            Some(head) => {
+                let mut args = vec!["log", "--first-parent", "--no-show-signature"];
+                args.extend(commit::MAY_BE_LANDINGS);
+                args.extend(["--format=%H", head.as_str()]);
+                let ran = self.git(&args, &[0])?;
+                let ids = String::from_utf8_lossy(&ran.stdout);
+                ids.lines().map(str::to_string).collect()
+            }
+            None => BTreeSet::new(),
+        };
+        Ok(commit::recent(&commits, &own, since))
     }
 
     /// The results that the `Sluice-Signed-Result` lines of the revision's
@@ -472,7 +478,8 @@ impl Landing for Sluice {
         let id = self.held_commit(revision)?;
         let format = commit::format();
         let ran = self.git(&["log", "-1", "--no-show-signature", &format, &id], &[0])?;
-        match Commit::of(&id, &String::from_utf8_lossy(&ran.stdout)).results(of) {
+        let commit = Commit::of(&id, &String::from_utf8_lossy(&ran.stdout));
+        match commit.results(of) {
             Some(Ok(LandedResults::LaterEntry { .. })) => {
                 let later = self.last_of_its_push(&id)?;
                 return Ok(LandedResults::LaterEntry { later });
@@ -481,7 +488,11 @@ impl Landing for Sluice {
             Some(Err(why)) => {
                 let what = format!("{} of {id}", commit::SIGNED_RESULT);
                 let why = SeamError::unreadable(self.source(), what, Some(why));
-                return Ok(LandedResults::Unread { why });
+                let named = commit.each_line().0;
+                let named = named.into_iter();
+                let named = named.filter(|n| of.is_none_or(|of| of.contains(&n.check)));
+                let named = named.collect();
+                return Ok(LandedResults::Unread { why, named });
             }
             None => {}
         }

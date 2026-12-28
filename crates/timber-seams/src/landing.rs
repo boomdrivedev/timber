@@ -113,14 +113,30 @@ pub struct LandedResult {
     pub digest: Digest,
 }
 
-/// A landing commit that names signed results: its revision, the commit's
-/// date in seconds since the Unix epoch, and the results in its order, one at
-/// least.
+/// A landing commit that names signed results, or that has a line of them
+/// that cannot be read: its revision, the commit's date in seconds since the
+/// Unix epoch, or none where the commit gives none that can be read, and the
+/// results in its order.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RecentLanding {
     pub revision: Revision,
-    pub at: u64,
+    pub at: Option<u64>,
+    /// Whether the branch asked about landed it.
+    pub of_branch: bool,
     pub results: Vec<LandedResult>,
+    /// Each of its lines that names no result and cannot be read.
+    pub unread: Vec<UnreadLine>,
+}
+
+/// A line of a landing commit that is to name a signed result and cannot be
+/// read, in the landing's own words.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnreadLine {
+    pub line: String,
+    /// Whether the line has a form that the landing does not know, as one
+    /// from a newer program can: it may name a result. A line that is not so
+    /// is plainly broken, and names nothing.
+    pub unknown_form: bool,
 }
 
 /// What a landing says of the signed results that let it land.
@@ -145,8 +161,12 @@ pub enum LandedResults {
     /// What it says is in no form of the landing's, `why` naming it as an
     /// unreadable answer: never that it says nothing, and an answer apart
     /// from the landing's own failure to be read, so a reader of every
-    /// branch can tell the two.
-    Unread { why: SeamError },
+    /// branch can tell the two. `named` is what its lines that can be read
+    /// name, in its order.
+    Unread {
+        why: SeamError,
+        named: Vec<LandedResult>,
+    },
 }
 
 /// A check that ran in a signed run: its build identity, its outcome, and
@@ -273,8 +293,12 @@ pub trait Landing {
     /// Each landing commit dated after `since`, in seconds since the Unix
     /// epoch, that a branch or a tag of the repository's remote reaches, or of
     /// the repository itself where no remote is bound, and that names signed
-    /// results: once each and the newest first, empty where there is none
-    /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
+    /// results or has a line of them that cannot be read: once each and the
+    /// newest first, empty where there is none
+    /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed). Each
+    /// says whether `branch` landed it. One whose date cannot be read is
+    /// answered too, after every other and with no date, since it may be
+    /// after `since`.
     ///
     /// What a clone does not hold, a landing can still name. So this question
     /// alone is refused, saying what the clone lacks, in a shallow clone, in a
@@ -282,7 +306,7 @@ pub trait Landing {
     /// nothing as last fetched: where the remote does not answer, it is
     /// unreadable in the remote's words
     /// (absent-refused-and-unreadable-are-three-answers).
-    fn naming_since(&self, since: u64) -> SeamResult<Vec<RecentLanding>>;
+    fn naming_since(&self, branch: &Branch, since: u64) -> SeamResult<Vec<RecentLanding>>;
 
     /// What the landing of `revision` says of its signed results, read from
     /// the branch's commits alone, so it says no way it was read; absent

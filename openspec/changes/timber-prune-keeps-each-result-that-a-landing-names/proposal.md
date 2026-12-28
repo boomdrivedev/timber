@@ -3,10 +3,11 @@
 ## Why
 
 A release takes its files from the signed results that its landing commit
-names, by their hash. Today `timber prune` does not see the signed results
-at all, so `cache/runs` grows for ever, and it keeps files only for the
-newest landing of each branch. So the release of a landing made some days
-ago can find that a file is gone.
+names, by their hash. So `timber prune` keeps each signed result that a
+landing can still ask for, with every file that it names, and a release of
+any landing within the keeping time finds its files. Every other signed
+result and file goes once that time has passed, so the store holds what can
+still be used.
 
 ## What Changes
 
@@ -21,6 +22,12 @@ ago can find that a file is gone.
   that it names stays.
 - **Everything else goes** once the policy's keeping time, 30 days unless
   the policy says otherwise, has passed since its last upload.
+- **Each line of a landing counts on its own.** A line that cannot be read
+  leaves what the others name. On a landing of the pruned branch it is said,
+  with its commit; where its form is one that this timber does not know, the
+  prune removes no signed result and says why.
+- **What another branch says stops no prune**, and what its landing can still
+  name is kept.
 - **Prune refuses a clone that is not whole**: a shallow one, a partial one,
   and one that lacks a branch that its remote holds. It removes nothing.
 - **The date is read again right before each removal.** An entry that was
@@ -62,8 +69,8 @@ None.
   the keeping time. Its release refuses and names the file and the command,
   as today.
 - The key `[cache] keep_days` keeps its name in this tree.
-- Any rule in Boom: the versions that say this are proposed there already
-  (design, Context).
+- Any rule in Boom: the versions that say this are accepted there (design,
+  Context).
 
 ## Impact
 

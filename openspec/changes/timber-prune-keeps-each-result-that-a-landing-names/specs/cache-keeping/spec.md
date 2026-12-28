@@ -5,7 +5,7 @@
 ### Requirement: An entry past its keeping time is removed
 
 Prune SHALL remove each cache entry, a build's or a signed result, that no
-branch's newest landing and no recent landing names, whose push moment, plus
+branch's newest landing and no recent landing names or may name, whose push moment, plus
 the keeping time in days, is at or before the moment it runs. It SHALL keep
 every other, naming when its time passes (145).
 
@@ -32,8 +32,8 @@ every other, naming when its time passes (145).
 ### Requirement: An entry with no push moment is removed
 
 Prune SHALL remove a cache entry the store lists with no push moment that no
-branch's newest landing and no recent landing names, since it was pushed
-before push moments were written, and SHALL answer it removed with no moment
+branch's newest landing and no recent landing names or may name, since it was
+pushed before push moments were written, and SHALL answer it removed with no moment
 (145, 54).
 
 #### Scenario: An entry from before
@@ -83,9 +83,9 @@ answer but those SHALL end prune with that answer, and nothing removed.
 Where a branch's newest landing names signed results, the entries that it
 names SHALL be each such result, however old, and each build and file that
 the result gives for any of its checks, whoever signed it. A result whose
-bytes give another hash or cannot be read, and a newest landing that says
-nothing of its results where an earlier one does, SHALL refuse a prune, with
-nothing removed.
+bytes give another hash or cannot be read, and a newest landing of the branch
+pruned that says nothing of its results where an earlier one does, SHALL
+refuse a prune, with nothing removed.
 
 #### Scenario: An entry that only a named result names
 
@@ -112,7 +112,78 @@ nothing removed.
 - **WHEN** the bytes under the name of a result that a newest landing names give another hash
 - **THEN** prune is refused naming both hashes, and removes nothing
 
+### Requirement: Another branch's words stop no prune
+
+A newest landing of the branch pruned that says that a later landing of its
+push names its results, or that has a line of them that cannot be read, SHALL
+refuse the prune, with nothing removed. No such landing of another branch
+SHALL stop a prune, and each of its lines that can be read SHALL name its
+result.
+
+#### Scenario: The branch pruned
+
+- **WHEN** `main` is pruned, and its newest landing says `later-entry` or has a line in another form
+- **THEN** the prune is refused or unreadable, and removes nothing
+
+#### Scenario: Another branch
+
+- **WHEN** `main` is pruned, and `bolt/x`'s newest landing says either
+- **THEN** the prune goes on, and keeps each entry that `main`'s newest landing names
+
+#### Scenario: A good line beside one that cannot be read
+
+- **WHEN** `main` is pruned, and `bolt/x`'s newest landing, eighty days old, has a line that cannot be read and one that names a result pushed ninety days ago
+- **THEN** that result and its files are answered kept, named by `bolt/x`
+
 ## ADDED Requirements
+
+### Requirement: Another branch's silent or undated landing keeps what it can name
+
+Where the newest landing of a branch that is not pruned says nothing of its
+results and an earlier one does, prune SHALL go on, and keep what the
+landing's passing verdicts name and what that earlier one names. A landing
+whose date cannot be read SHALL count as a recent one on such a branch, and
+on the branch pruned SHALL make the prune unreadable, naming it, with nothing
+removed.
+
+#### Scenario: A silent landing of another branch
+
+- **WHEN** `main` is pruned, `bolt/x`'s newest landing says nothing of its results, and the one before it names a result pushed ninety days ago
+- **THEN** the prune goes on, and that result, its files and each entry that a passing verdict of the newest landing names are kept, named by `bolt/x`
+
+#### Scenario: An undated landing of another branch
+
+- **WHEN** `main` is pruned, and a landing on `bolt/x` whose date cannot be read names a result pushed forty days ago
+- **THEN** the result and its files are kept, named by that landing
+
+#### Scenario: An undated landing of the branch pruned
+
+- **WHEN** that landing is on `main`
+- **THEN** the prune is unreadable naming the landing, and removes nothing
+
+### Requirement: A line that cannot be read is said
+
+Prune SHALL answer each line of a recent landing of the branch pruned that is
+to name a signed result and cannot be read, with the landing and the line, and
+go on. Where the line has a form that the landing does not know, prune SHALL
+remove no signed result, and SHALL answer each whose time has passed as kept
+since that landing may name it. A line that is plainly broken SHALL keep
+nothing.
+
+#### Scenario: A form that is not known
+
+- **WHEN** `main` landed twenty days ago with a line in a form that is not known and one that names a result, landed again today, and the store holds another result and its file, both pushed forty days ago
+- **THEN** the line is answered with that landing, the named result is kept, named by it, the other result is kept since that landing may name it, and the other's file is removed
+
+#### Scenario: A broken line
+
+- **WHEN** the line is plainly broken instead
+- **THEN** it is answered with that landing, the named result is kept, and the other result is removed
+
+#### Scenario: Another branch's line
+
+- **WHEN** the line in a form that is not known is on an older landing of `bolt/x`, and `main` is pruned
+- **THEN** the line is not answered, and it keeps no result
 
 ### Requirement: What a recent landing names is kept
 

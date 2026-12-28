@@ -12,13 +12,13 @@ use crate::common::Fixture;
 use crate::world::{file_in, line, misspelled, passed, result_in, signed_run, World};
 use proptest::prelude::*;
 use serde_json::json;
-use timber_core::{cache_name, cache_name_at, prune, Fate, LostResult, PruneAsk};
+use timber_core::{cache_name, cache_name_at, prune, Fate, LineUnread, LostResult, PruneAsk};
 use timber_fakes::{FakeSigner, FakeStore, Fakes, Fault, LandingOp, PolicyOp, StoreOp, Times};
 use timber_seams::{
     result_name, Branch, BuildId, Check, Claim, ClaimKind, Digest, Ecosystem, EcosystemName,
     Envelope, Held, Keeping, LandedResult, LandedResults, Manifest, Name, NewestLanding, Outcome,
     Pushed, Put, Revision, Seam, SeamError, SeamResult, Signer, SignerId, Source, Store,
-    TargetProfile, Verdict, Version, Why,
+    TargetProfile, UnreadLine, Verdict, Version, Why,
 };
 
 /// The moment every prune here runs at.
@@ -888,9 +888,9 @@ fn a_newest_landing_before_the_last_of_its_push_refuses_the_prune() {
     assert_eq!(world.fakes.store.contents(), before);
 }
 
-/// What the branch pruned says of its results is unreadable: nothing goes.
-/// Another branch's says so, or that a later landing names them: it names
-/// nothing, and the prune goes on.
+/// What the branch pruned says of its results is unreadable, or is nothing
+/// where an earlier landing says something: nothing goes. Another branch's
+/// says the same, or that a later landing names them: the prune goes on.
 #[test]
 fn only_the_pruned_branchs_own_landing_refuses_the_prune_by_what_it_says() {
     let why = SeamError::unreadable(
@@ -898,14 +898,20 @@ fn only_the_pruned_branchs_own_landing_refuses_the_prune_by_what_it_says() {
         "a line",
         Some("no hash".into()),
     );
-    let unread = LandedResults::Unread { why: why.clone() };
+    let unread = LandedResults::Unread {
+        why: why.clone(),
+        named: vec![],
+    };
     let (world, _, _) = naming_a_result();
     world.fakes.landing.results(&world.head, unread.clone());
     let before = world.fakes.store.contents();
     assert_eq!(pruned(&world), Err(why));
     assert_eq!(world.fakes.store.contents(), before);
 
-    for said in [unread, LandedResults::LaterEntry { later: None }] {
+    let silent = LandedResults::Silent {
+        earlier: Revision::new("b0"),
+    };
+    for said in [unread, LandedResults::LaterEntry { later: None }, silent] {
         let (world, _, [kept, gone]) = naming_a_result();
         // By name it is before `main`.
         let bolt = Revision::new("b0172a0b0172a0");
@@ -926,6 +932,157 @@ fn only_the_pruned_branchs_own_landing_refuses_the_prune_by_what_it_says() {
         assert!(self::pruned(&world).is_err());
         assert_eq!(world.fakes.store.contents(), before);
     }
+}
+
+/// The answer of a landing one of whose lines cannot be read, beside those
+/// that name `named`.
+fn unread_beside(named: &[&LandedResult]) -> LandedResults {
+    let source = Source::new(Seam::Landing, "test");
+    LandedResults::Unread {
+        why: SeamError::unreadable(&source, "a line", None),
+        named: named.iter().copied().cloned().collect(),
+    }
+}
+
+fn unread_line(line: &str, unknown_form: bool) -> UnreadLine {
+    UnreadLine {
+        line: line.into(),
+        unknown_form,
+    }
+}
+
+/// The newest landing of `bolt/x`, older than the keeping time, has a line
+/// that cannot be read and one that names a result: the result and its file
+/// stay, named by `bolt/x`.
+#[test]
+fn another_branchs_newest_landing_keeps_what_its_good_lines_name() {
+    let world = World::new();
+    let bolt = Branch::new("bolt/x");
+    let (line, names) = result_of(&world, "web:dist", "one", 90);
+    let (_, old) = result_of(&world, "web:dist", "two", 90);
+    lands(&world, &world.main, "m1", 0, &[]);
+    let landed = lands(&world, &bolt, "b1", 80, &[]);
+    let landing = &world.fakes.landing;
+    landing.results(&landed, unread_beside(&[&line]));
+    landing.unread_lines(&landed, vec![unread_line("another", true)]);
+    let pruned = pruned(&world).unwrap();
+    for name in &names {
+        assert_eq!(fate(&pruned, name), named(90, &[&bolt], None));
+    }
+    for name in &old {
+        assert!(world.fakes.store.resolve(name).is_err());
+    }
+    assert_eq!(pruned.unread, []);
+}
+
+/// An older landing of `main` has a line that cannot be read beside one that
+/// names a result. The line is said with its landing, and the named result
+/// stays. Where the line has a form that is not known, every other result
+/// stays too, and a file past its time goes; a broken one keeps nothing.
+#[test]
+fn a_line_that_cannot_be_read_is_said_and_one_of_an_unknown_form_keeps_each_result() {
+    for unknown in [true, false] {
+        let world = World::new();
+        let (line, names) = result_of(&world, "web:dist", "one", 40);
+        let (_, [other, file]) = result_of(&world, "web:dist", "two", 40);
+        let earlier = lands(&world, &world.main, "m1", 20, &[&line]);
+        lands(&world, &world.main, "m2", 0, &[]);
+        let said = unread_line("a line", unknown);
+        world
+            .fakes
+            .landing
+            .unread_lines(&earlier, vec![said.clone()]);
+        let pruned = pruned(&world).unwrap();
+        assert_eq!(
+            pruned.unread,
+            [LineUnread {
+                landing: earlier.clone(),
+                line: said,
+            }]
+        );
+        for name in &names {
+            assert_eq!(fate(&pruned, name), named(40, &[], Some(&earlier)));
+        }
+        let pushed = Some(NOW - 40 * DAY);
+        let expected = if unknown {
+            Fate::MayBeNamed {
+                pushed,
+                landing: earlier,
+            }
+        } else {
+            Fate::Removed { pushed }
+        };
+        assert_eq!(fate(&pruned, &other), expected);
+        assert_eq!(world.fakes.store.resolve(&other).is_ok(), unknown);
+        assert_eq!(fate(&pruned, &file), Fate::Removed { pushed });
+    }
+}
+
+/// A landing of another branch within the keeping time has a line of a form
+/// that is not known: it is not said, and keeps no result but its own.
+#[test]
+fn another_branchs_unread_line_holds_no_result() {
+    let world = World::new();
+    let bolt = Branch::new("bolt/x");
+    let (_, [other, _]) = result_of(&world, "web:dist", "two", 40);
+    lands(&world, &world.main, "m1", 0, &[]);
+    let earlier = lands(&world, &bolt, "b1", 20, &[]);
+    lands(&world, &bolt, "b2", 1, &[]);
+    let lines = vec![unread_line("another", true)];
+    world.fakes.landing.unread_lines(&earlier, lines);
+    let pruned = pruned(&world).unwrap();
+    assert_eq!(pruned.unread, []);
+    assert!(matches!(fate(&pruned, &other), Fate::Removed { .. }));
+}
+
+/// The newest landing of `bolt/x` says nothing of its results, and an earlier
+/// one names one: what its own verdict names and what the earlier one does
+/// both stay, named by `bolt/x`.
+#[test]
+fn another_branchs_silent_landing_keeps_what_it_can_name() {
+    let world = World::new();
+    let bolt = Branch::new("bolt/x");
+    let (line, names) = result_of(&world, "web:dist", "one", 90);
+    let earlier = lands(&world, &bolt, "b1", 80, &[&line]);
+    let silent = lands(&world, &bolt, "b2", 70, &[]);
+    lands(&world, &world.main, "m1", 0, &[]);
+    let landing = &world.fakes.landing;
+    landing.results(&silent, LandedResults::Silent { earlier });
+    let build = BuildId::new("c0de");
+    entry(&world.fakes.store, &build, Some(NOW - 90 * DAY));
+    landing.verdict(&silent, passing(&silent, &build));
+    let pruned = pruned(&world).unwrap();
+    for name in names.iter().chain([&cache_name(&build)]) {
+        assert_eq!(fate(&pruned, name), named(90, &[&bolt], None));
+    }
+}
+
+/// A landing whose date cannot be read may be within the keeping time: on
+/// another branch it keeps what it names, and on the branch pruned nothing
+/// goes.
+#[test]
+fn a_landing_with_no_date_keeps_what_it_names_and_stops_its_own_branch_alone() {
+    let world = World::new();
+    let bolt = Branch::new("bolt/x");
+    let (line, names) = result_of(&world, "web:dist", "one", 40);
+    lands(&world, &world.main, "m1", 0, &[]);
+    let undated = lands(&world, &bolt, "b1", 20, &[&line]);
+    lands(&world, &bolt, "b2", 1, &[]);
+    world.fakes.landing.undated(&undated);
+    let pruned = pruned(&world).unwrap();
+    for name in &names {
+        assert_eq!(fate(&pruned, name), named(40, &[], Some(&undated)));
+    }
+
+    world.fakes.landing.land(&world.main, &undated);
+    lands(&world, &world.main, "m2", 0, &[]);
+    let before = world.fakes.store.contents();
+    let answer = self::pruned(&world);
+    assert!(
+        matches!(&answer, Err(SeamError::Unreadable(u)) if u.what.contains("b1")),
+        "{answer:?}"
+    );
+    assert_eq!(world.fakes.store.contents(), before);
 }
 
 /// A prune at the head, whose policy holds a key that timber does not

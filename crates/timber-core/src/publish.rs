@@ -755,7 +755,7 @@ impl<'a> Run<'a> {
             Ok(LandedResults::LaterEntry { later }) => {
                 Err(results::before_the_last(revision, later))
             }
-            Ok(LandedResults::Unread { why }) | Err(why) => Err(why),
+            Ok(LandedResults::Unread { why, .. }) | Err(why) => Err(why),
         };
         self.named.insert(checks, read.clone());
         read

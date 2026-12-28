@@ -412,6 +412,16 @@ first such commit names each entry that a passing verdict of it names. A
 signed result that no such landing names goes at its own time, and so does
 each of its files.
 
+Each line of a landing counts on its own, so a line that cannot be read
+leaves what the others name. On a landing of the branch that you prune,
+within the keeping time, prune says the line. A plainly broken one names
+nothing. One in a form that this timber does not know, as a newer sluice may
+write, can name any result, so prune then removes no signed result; a newer
+timber that knows the form does. In that branch's newest landing, either one
+stops the prune, as does a newest landing that says nothing of its results
+after one that does. On another branch nothing that a landing says stops the
+prune, and what it can still name stays.
+
 Prune asks the landing for all of this, and reads the named results,
 before it lists an entry. Where it cannot read them, or the landing's
 remote does not answer, it removes nothing, and answers with the remote's
@@ -432,7 +442,10 @@ of these, and `--json` carries the same (145):
 | `<build> kept, named by the newest landing of <branches>` | a branch's newest landing names it |
 | `<build> kept, named by the landing <commit>` | only a landing within the keeping time names it |
 | `<build> kept, pushed again <moment>` | it was pushed again since it was listed |
+| `<build> kept, since a line of the landing <commit> may name it` | it is a signed result past its time, and the landing has a line in a form that this timber does not know |
 | `<check>@<system>'s signed result <hash>, named by the landing <commit>, is not in the store` | the result is lost |
+| `the landing <commit> has the line "<line>", in a form that this timber does not know, so no signed result is removed` | the line may name any result |
+| `the landing <commit> has the line "<line>", which cannot be read and names no signed result` | the line is broken |
 
 None of them changes the exit.
 

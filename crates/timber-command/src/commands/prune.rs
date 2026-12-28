@@ -72,8 +72,9 @@ fn ask(args: &PruneArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResult
 }
 
 /// The worst of the entries' refused and unreadable answers, an entry
-/// gone or pushed again since it was listed, and one a landing names,
-/// counting as an answer; a lost result counts for nothing.
+/// gone or pushed again since it was listed, and one a landing names or
+/// may name, counting as an answer; a lost result and a line that cannot be
+/// read count for nothing.
 fn worst(entries: &[(BuildId, SeamResult<Fate>)]) -> i32 {
     render::worst(entries.iter().map(|(_, entry)| match entry {
         Ok(_) | Err(SeamError::Absent(_)) => render::OK,
@@ -82,11 +83,12 @@ fn worst(entries: &[(BuildId, SeamResult<Fate>)]) -> i32 {
 }
 
 /// The branch, the revision and the keeping time, a line of each branch's
-/// newest landing and of each lost result, then a line per entry:
+/// newest landing, of each lost result and of each line of a landing that
+/// cannot be read, then a line per entry:
 /// removed with its push moment, gone already, kept until its time
 /// passes, kept named by the newest landing of each branch that names
-/// it or by a landing within the keeping time, kept since it was pushed
-/// again, or why not.
+/// it or by a landing within the keeping time, kept since a landing's line
+/// may name it, kept since it was pushed again, or why not.
 fn text(out: &mut dyn Write, answer: &SeamResult<Pruned>) -> io::Result<()> {
     let pruned = match answer {
         Ok(pruned) => pruned,
@@ -121,6 +123,23 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Pruned>) -> io::Result<()> {
             lost.check, lost.system, lost.result, lost.landing
         )?;
     }
+    for unread in &pruned.unread {
+        // Escaped, since anyone's commit can hold it.
+        let (landing, line) = (&unread.landing, &unread.line.line);
+        if unread.line.unknown_form {
+            writeln!(
+                out,
+                "the landing {landing} has the line {line:?}, in a form that this timber does \
+                 not know, so no signed result is removed"
+            )?
+        } else {
+            writeln!(
+                out,
+                "the landing {landing} has the line {line:?}, which cannot be read and names \
+                 no signed result"
+            )?
+        }
+    }
     if pruned.entries.is_empty() {
         writeln!(out, "the store holds no cache entry")?;
     }
@@ -138,6 +157,10 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Pruned>) -> io::Result<()> {
                 "{build} kept until {}, pushed {}",
                 render::utc(*until),
                 render::utc(*pushed)
+            )?,
+            Ok(Fate::MayBeNamed { landing, .. }) => writeln!(
+                out,
+                "{build} kept, since a line of the landing {landing} may name it"
             )?,
             Ok(Fate::PushedAgain { pushed: Some(at) }) => {
                 writeln!(out, "{build} kept, pushed again {}", render::utc(*at))?
@@ -165,8 +188,8 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Pruned>) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use timber_core::LostResult;
-    use timber_seams::{Check, Digest, Keeping, NewestLanding, Revision};
+    use timber_core::{LineUnread, LostResult};
+    use timber_seams::{Check, Digest, Keeping, NewestLanding, Revision, UnreadLine};
 
     use super::*;
 
@@ -204,6 +227,7 @@ mod tests {
             unknown_keys: vec![],
             entries,
             lost: vec![],
+            unread: vec![],
         };
         let mut out = Vec::new();
         text(&mut out, &Ok(pruned.clone())).unwrap();
@@ -249,6 +273,7 @@ mod tests {
                 result: digest.clone(),
                 landing: Revision::new("1a2d"),
             }],
+            unread: vec![],
         };
         let mut out = Vec::new();
         text(&mut out, &Ok(pruned.clone())).unwrap();
@@ -278,5 +303,65 @@ mod tests {
             }])
         );
         assert_eq!(json["entries"][0]["value"]["landing"], "1a2d", "{json}");
+    }
+
+    #[test]
+    fn a_prunes_text_says_each_line_that_cannot_be_read_and_the_exit_is_0() {
+        let unread = |landing: &str, line: &str, unknown_form| LineUnread {
+            landing: Revision::new(landing),
+            line: UnreadLine {
+                line: line.into(),
+                unknown_form,
+            },
+        };
+        let pruned = Pruned {
+            branch: Branch::new("main"),
+            revision: Revision::new("4f2a9c1"),
+            keeping: Keeping {
+                days: 14,
+                given: false,
+            },
+            landings: vec![],
+            unknown_keys: vec![],
+            entries: vec![(
+                BuildId::new("runs/sha256-a1"),
+                Ok(Fate::MayBeNamed {
+                    pushed: Some(1_790_000_000),
+                    landing: Revision::new("1a2d"),
+                }),
+            )],
+            lost: vec![],
+            unread: vec![
+                unread("1a2d", "another \u{1b}[2J", true),
+                unread("0b1c", "site:make@linux-x64", false),
+            ],
+        };
+        let mut out = Vec::new();
+        text(&mut out, &Ok(pruned.clone())).unwrap();
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "main at 4f2a9c1\n\
+             cache entries are kept 14 days from their push (written)\n\
+             no branch has a newest landing\n\
+             the landing 1a2d has the line \"another \\u{1b}[2J\", in a form that this timber \
+             does not know, so no signed result is removed\n\
+             the landing 0b1c has the line \"site:make@linux-x64\", which cannot be read and \
+             names no signed result\n\
+             runs/sha256-a1 kept, since a line of the landing 1a2d may name it\n"
+        );
+        assert_eq!(worst(&pruned.entries), render::OK);
+        let json = serde_json::to_value(&pruned).unwrap();
+        assert_eq!(
+            json["unread"][1],
+            serde_json::json!({
+                "landing": "0b1c",
+                "line": "site:make@linux-x64",
+                "unknown_form": false,
+            })
+        );
+        assert_eq!(
+            json["entries"][0]["value"]["fate"], "may_be_named",
+            "{json}"
+        );
     }
 }

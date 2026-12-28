@@ -498,8 +498,8 @@ fn a_plain_branch_has_no_recent_landing_and_refuses_a_shallow_clone() {
     let shallow = scratch.clone_with("shallow", &["--depth=1"]);
     for remote in [None, Some("origin".to_string())] {
         let whole = PlainBranch::new(&repo.path, remote.clone());
-        assert_eq!(whole.naming_since(0), Ok(vec![]));
-        match PlainBranch::new(&shallow.path, remote).naming_since(0) {
+        assert_eq!(whole.naming_since(&Branch::new("main"), 0), Ok(vec![]));
+        match PlainBranch::new(&shallow.path, remote).naming_since(&Branch::new("main"), 0) {
             Err(SeamError::Refused(r)) => {
                 let said = r.said.unwrap();
                 assert!(said.contains("the clone is shallow"), "{said}");
@@ -508,7 +508,8 @@ fn a_plain_branch_has_no_recent_landing_and_refuses_a_shallow_clone() {
         }
     }
     fs::remove_dir_all(&scratch.remote).unwrap();
-    let silent = PlainBranch::new(&repo.path, Some("origin".into())).naming_since(0);
+    let silent =
+        PlainBranch::new(&repo.path, Some("origin".into())).naming_since(&Branch::new("main"), 0);
     assert!(
         matches!(silent, Err(SeamError::Unreadable(_))),
         "{silent:?}"
