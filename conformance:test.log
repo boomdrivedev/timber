@@ -1,0 +1,121 @@
+--- stdout ---
+
+running 11 tests
+test coverage::tests::a_clause_cited_and_registered_is_named_with_its_scenario ... ok
+test coverage::tests::a_clause_neither_cited_nor_registered_is_named ... ok
+test coverage::tests::a_citation_of_no_clause_and_a_scenario_citing_nothing_are_named ... ok
+test coverage::tests::a_clause_registered_twice_is_named ... ok
+test coverage::tests::a_part_of_a_clause_no_scenario_cites_is_named_waiting_whole ... ok
+test coverage::tests::a_pass_returns_the_pending_entries_and_the_counts ... ok
+test coverage::tests::a_register_entry_of_no_clause_is_named ... ok
+test coverage::tests::an_entry_or_a_part_without_its_unit_or_reason_is_named ... ok
+test scenario::tests::a_scenario_not_applicable_is_named_and_fails_nothing ... ok
+test scenario::tests::two_failures_are_both_reported_and_every_scenario_runs ... ok
+test core::after::tests::a_move_ahead_of_firsts_report_fails_naming_the_step_and_the_two_indexes ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 46 tests
+test coverage::every_clause_is_cited_or_registered ... ok
+test fakes::a_fake_landing_recording_no_verdicts_keeps_the_landings_contract ... ok
+test fakes::a_fake_target_holding_no_marker_keeps_a_targets_contract ... ok
+test fakes::a_landing_scripted_with_a_result_names_it ... ok
+test broken::a_store_holding_other_bytes_under_a_digest_fails_naming_what_it_read ... ok
+test fakes::a_fake_projection_packing_no_cache_entries_keeps_a_projections_contract ... ok
+test broken::a_store_that_never_holds_bytes_already_fails_naming_the_bytes_put_twice ... ok
+test fakes::a_scripted_key_is_told_as_one ... ok
+test fakes::an_identity_not_scripted_is_no_key ... ok
+test fakes::one_scenarios_store_is_not_the_nexts ... ok
+test fakes::a_target_that_reads_a_key_not_its_own_fails_the_target_group ... ok
+test fakes::the_core_copies_over_the_fakes ... ok
+test fakes::the_core_follows_the_policy_over_the_fakes ... ok
+test fakes::the_core_keeps_the_cache_over_the_fakes ... ok
+test fakes::the_core_names_what_a_publish_offers_over_the_fakes ... ok
+test fakes::the_core_applies_over_the_fakes ... ok
+test fakes::the_core_answers_status_over_the_fakes ... ok
+test fakes::the_core_checks_each_move_over_the_fakes ... FAILED
+test fakes::the_core_reads_each_version_where_its_record_names_over_the_fakes ... ok
+test fakes::the_core_rebuilds_the_record_over_the_fakes ... ok
+test fakes::the_core_publishes_over_the_fakes ... FAILED
+test fakes::the_core_renders_layouts_over_the_fakes ... ok
+test fakes::the_core_promotes_over_the_fakes ... ok
+test fakes::the_fake_build_keeps_the_builds_contract ... ok
+test fakes::the_fake_drive_store_keeps_the_drive_stores_contract ... ok
+test fakes::the_fake_landing_keeps_the_landings_contract ... ok
+test fakes::the_fake_maker_keeps_the_adapters_contract ... ok
+test fakes::the_fake_merges_as_the_git_command ... ok
+test fakes::the_fake_policy_keeps_the_policys_contract ... ok
+test fakes::the_fake_projection_keeps_a_projections_contract ... ok
+test fakes::the_fake_shared_history_answers_as_the_git_command ... ok
+test fakes::the_fake_signer_keeps_the_signers_contract ... ok
+test fakes::the_fake_signer_keeps_the_signers_contract_as_a_scripted_member ... ok
+test fakes::the_fake_signer_keeps_the_signers_contract_telling_each_member ... ok
+test fakes::the_fake_signer_keeps_the_signers_contract_telling_each_run ... ok
+test fakes::the_fake_store_keeps_the_stores_contract ... ok
+test fakes::the_fake_target_keeps_a_targets_contract ... ok
+test fakes::the_fakes_bound_keep_the_bindings_contract ... ok
+test lagging::a_name_at_a_digest_it_was_never_at_fails_without_a_wait ... ok
+test fakes::the_core_reports_and_follows_the_reports_over_the_fakes ... ok
+test lagging::a_store_whose_reads_lag_with_no_bound_fails_naming_the_former_place ... ok
+test lagging::a_store_whose_reads_lag_within_its_bound_keeps_the_group ... ok
+test unconditional::declaring_its_names_conditional_it_fails_the_refusal_of_a_move_from_a_place_left ... ok
+test unconditional::declaring_them_not_conditional_the_group_repairs_from_the_promotion_chain_in_its_stead ... ok
+test fakes::the_core_versions_over_the_fakes ... ok
+test fakes::the_core_verifies_over_the_fakes ... ok
+
+failures:
+
+---- fakes::the_core_checks_each_move_over_the_fakes stdout ----
+
+thread 'fakes::the_core_checks_each_move_over_the_fakes' (374441758) panicked at crates/timber-conformance/src/core/check.rs:1772:5:
+
+
+thread 'fakes::the_core_checks_each_move_over_the_fakes' (374441758) panicked at crates/timber-conformance/src/scenario.rs:151:13:
+the check group over the profile `fake`: 1 of 33 scenarios failed
+- `a person's move that a key signs` (clauses 9, 32): 
+
+---- fakes::the_core_publishes_over_the_fakes stdout ----
+
+thread 'fakes::the_core_publishes_over_the_fakes' (374445914) panicked at crates/timber-conformance/src/core/publish.rs:438:18:
+a publish of a named result answered Ok(Version { component: ComponentName("repository"), version: Version("0.2.0"), tag: "v0.2.0", revision: Revision("6e5db1a51cecfeb5b75e3d0c8f0b95b750f813ce"), branch: Branch("main"), index: Digest("sha256:7e18b1605fcbf2d188356b8d774255d9223f2ed3643508be15c1b37fd975c506"), link: Attached { kind: Link, signer: SignerId("host"), envelope: Digest("sha256:f2b89bc26070b4969b77fe6b5b8cf5f3b0c98db8dc49783a6dc7d38d7e450d5c"), on: Digest("sha256:7e18b1605fcbf2d188356b8d774255d9223f2ed3643508be15c1b37fd975c506") }, artifacts: [PublishedArtifact { digest: Digest("sha256:59a715ceaf2f8c49650cc27c6ff72d76befc429649a4c391f2ffa8691a21e931"), bytes: Digest("sha256:55a2728df68cca5664f7f527d4efebacda668dae198c5af0d280e242f0fc3582"), ecosystem: Ecosystem("file"), name: EcosystemName("site"), store_name: Name("artifact/file/site@0.2.0"), output: OutputName("site"), build: BuildId("c3d4"), same_again: true, claims: [Attached { kind: Provenance, signer: SignerId("host"), envelope: Digest("sha256:1dbf7baba438df00fb67868752e2ef16e7df209ae0307eae945ecf636a79331f"), on: Digest("sha256:59a715ceaf2f8c49650cc27c6ff72d76befc429649a4c391f2ffa8691a21e931") }] }, PublishedArtifact { digest: Digest("sha256:3d2b6edb1e4cf8522eb5bf0fee04e7f6fa925ae8c9e106edebcba2841b8f4fc4"), bytes: Digest("sha256:2af3f182b0fb94062b4ebc52e798af55910727834690930b0ad740e650bdb85d"), ecosystem: Ecosystem("image"), name: EcosystemName("server"), store_name: Name("artifact/image/server@0.2.0"), output: OutputName("server"), build: BuildId("server@6e5db1a51cec"), same_again: true, claims: [Attached { kind: Provenance, signer: SignerId("host"), envelope: Digest("sha256:4687301d41cbc101a403af57c5f701465b550207e203e24376dd1fd85e9278a9"), on: Digest("sha256:3d2b6edb1e4cf8522eb5bf0fee04e7f6fa925ae8c9e106edebcba2841b8f4fc4") }] }], notes: Some(PublishedNotes { digest: Digest("sha256:fc39bf498d833eae737e4c58b7d5ca766f496b09bf788421efaeec0c7f70efb4"), bytes: Digest("sha256:78c01773c0888bcc854d7a94a9a0fee860e8941387f18acfc3485b2335b2c71a"), text: "## [0.2.0] - 2026-01-01\n\n### 🚀 Features\n\n- The server answers\n", claims: [Attached { kind: Provenance, signer: SignerId("host"), envelope: Digest("sha256:af1b04752060ff67552b67af9035a9b46c797a68312f9ed6b750427d2d7a9873"), on: Digest("sha256:fc39bf498d833eae737e4c58b7d5ca766f496b09bf788421efaeec0c7f70efb4") }] }), store: Source { seam: Store, profile: "fake" }, caused: Said { causes: [Cause { path: [Mark("5f6b73cdad93c07dfba9ce9c4010f065")], version: Version("0.2.0") }], own: Some(true), takes: [], unmerged: [], unsaid: None } }), not refused
+
+thread 'fakes::the_core_publishes_over_the_fakes' (374445914) panicked at crates/timber-conformance/src/lib.rs:101:21:
+the publish answered Refused(Refusal { source: Source { seam: Store, profile: "bound" }, why: NotInStore { output: OutputName("site"), build: BuildId("b7e1") }, said: Some("a result recorded under the name maker does not count: the policy at 6e5db1a51cecfeb5b75e3d0c8f0b95b750f813ce lists no signer that made it"), unrecorded: None })
+
+thread 'fakes::the_core_publishes_over_the_fakes' (374445914) panicked at crates/timber-conformance/src/scenario.rs:151:13:
+the publish group over the profile `fake`: 2 of 35 scenarios failed
+- `a named result that does not count refuses the version` (clauses 7, 11, 19, 20): a publish of a named result answered Ok(Version { component: ComponentName("repository"), version: Version("0.2.0"), tag: "v0.2.0", revision: Revision("6e5db1a51cecfeb5b75e3d0c8f0b95b750f813ce"), branch: Branch("main"), index: Digest("sha256:7e18b1605fcbf2d188356b8d774255d9223f2ed3643508be15c1b37fd975c506"), link: Attached { kind: Link, signer: SignerId("host"), envelope: Digest("sha256:f2b89bc26070b4969b77fe6b5b8cf5f3b0c98db8dc49783a6dc7d38d7e450d5c"), on: Digest("sha256:7e18b1605fcbf2d188356b8d774255d9223f2ed3643508be15c1b37fd975c506") }, artifacts: [PublishedArtifact { digest: Digest("sha256:59a715ceaf2f8c49650cc27c6ff72d76befc429649a4c391f2ffa8691a21e931"), bytes: Digest("sha256:55a2728df68cca5664f7f527d4efebacda668dae198c5af0d280e242f0fc3582"), ecosystem: Ecosystem("file"), name: EcosystemName("site"), store_name: Name("artifact/file/site@0.2.0"), output: OutputName("site"), build: BuildId("c3d4"), same_again: true, claims: [Attached { kind: Provenance, signer: SignerId("host"), envelope: Digest("sha256:1dbf7baba438df00fb67868752e2ef16e7df209ae0307eae945ecf636a79331f"), on: Digest("sha256:59a715ceaf2f8c49650cc27c6ff72d76befc429649a4c391f2ffa8691a21e931") }] }, PublishedArtifact { digest: Digest("sha256:3d2b6edb1e4cf8522eb5bf0fee04e7f6fa925ae8c9e106edebcba2841b8f4fc4"), bytes: Digest("sha256:2af3f182b0fb94062b4ebc52e798af55910727834690930b0ad740e650bdb85d"), ecosystem: Ecosystem("image"), name: EcosystemName("server"), store_name: Name("artifact/image/server@0.2.0"), output: OutputName("server"), build: BuildId("server@6e5db1a51cec"), same_again: true, claims: [Attached { kind: Provenance, signer: SignerId("host"), envelope: Digest("sha256:4687301d41cbc101a403af57c5f701465b550207e203e24376dd1fd85e9278a9"), on: Digest("sha256:3d2b6edb1e4cf8522eb5bf0fee04e7f6fa925ae8c9e106edebcba2841b8f4fc4") }] }], notes: Some(PublishedNotes { digest: Digest("sha256:fc39bf498d833eae737e4c58b7d5ca766f496b09bf788421efaeec0c7f70efb4"), bytes: Digest("sha256:78c01773c0888bcc854d7a94a9a0fee860e8941387f18acfc3485b2335b2c71a"), text: "## [0.2.0] - 2026-01-01\n\n### 🚀 Features\n\n- The server answers\n", claims: [Attached { kind: Provenance, signer: SignerId("host"), envelope: Digest("sha256:af1b04752060ff67552b67af9035a9b46c797a68312f9ed6b750427d2d7a9873"), on: Digest("sha256:fc39bf498d833eae737e4c58b7d5ca766f496b09bf788421efaeec0c7f70efb4") }] }), store: Source { seam: Store, profile: "fake" }, caused: Said { causes: [Cause { path: [Mark("5f6b73cdad93c07dfba9ce9c4010f065")], version: Version("0.2.0") }], own: Some(true), takes: [], unmerged: [], unsaid: None } }), not refused
+- `a landing that names none publishes as before` (clauses 7, 11, 19, 20): the publish answered Refused(Refusal { source: Source { seam: Store, profile: "bound" }, why: NotInStore { output: OutputName("site"), build: BuildId("b7e1") }, said: Some("a result recorded under the name maker does not count: the policy at 6e5db1a51cecfeb5b75e3d0c8f0b95b750f813ce lists no signer that made it"), unrecorded: None })
+
+
+failures:
+    fakes::the_core_checks_each_move_over_the_fakes
+    fakes::the_core_publishes_over_the_fakes
+
+test result: FAILED. 44 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.04s
+
+--- stderr ---
+    Blocking waiting for file lock on build directory
+   Compiling getrandom v0.4.3
+   Compiling ahash v0.8.16
+   Compiling tempfile v3.27.0
+   Compiling cacache v13.1.0
+   Compiling jsonschema-value v0.60.2
+   Compiling referencing v0.60.2
+   Compiling git-cliff-core v2.14.2
+   Compiling jsonschema v0.60.2
+   Compiling weir-instance v0.0.0 (https://github.com/boomdrivedev/weir?rev=f107dcc803e152a323a99ec2b5c2397ef47299c4#f107dcc8)
+   Compiling timber-verify v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-releases-from-your-own-computer+2F4/crates/timber-verify)
+   Compiling timber-core v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-releases-from-your-own-computer+2F4/crates/timber-core)
+   Compiling timber-conformance v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-releases-from-your-own-computer+2F4/crates/timber-conformance)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 01s
+     Running unittests src/lib.rs (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-releases-from-your-own-computer+2F4/target/debug/deps/timber_conformance-319842150b2589e0)
+     Running unittests src/bin/coverage.rs (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-releases-from-your-own-computer+2F4/target/debug/deps/coverage-f49efad45a2b44cd)
+     Running tests/suite/main.rs (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-releases-from-your-own-computer+2F4/target/debug/deps/suite-b2fbbbdb47573839)
+error: test failed, to rerun pass `--test suite`
