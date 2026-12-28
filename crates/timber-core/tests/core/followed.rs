@@ -186,6 +186,9 @@ struct Publisher {
     world: World,
     store: AsARegistry,
     policy: String,
+    /// Whether the host is a computer that the policy lists by its key, in
+    /// place of a workflow.
+    by_key: bool,
 }
 
 fn beta() -> ChannelId {
@@ -218,14 +221,33 @@ impl Publisher {
         self.world.fakes.signer.sign(claim, &id).unwrap()
     }
 
+    /// The host signs in a run on `branch`, or by its key where the policy
+    /// lists it by one.
     fn host_runs_on(&self, branch: &str) {
+        if self.by_key {
+            self.world.fakes.signer.by_key(&SignerId::new(HOST));
+            return;
+        }
         let (host, branch) = (SignerId::new(HOST), Branch::new(branch));
         self.world.fakes.signer.in_run(&host, Some(&branch));
     }
 
-    /// `beta` moved as [`Fails`] says.
+    /// `beta` moved as [`Fails`] says, by a workflow.
     fn moved(fails: Fails) -> Publisher {
-        let policy = policy();
+        Publisher::moved_by(fails, false)
+    }
+
+    /// [`Publisher::moved`], built and moved by a computer that the policy
+    /// lists by its key where `by_key`, and each signer that it does not
+    /// name a key's too.
+    fn moved_by(fails: Fails, by_key: bool) -> Publisher {
+        let mut policy = policy();
+        if by_key {
+            let workflow =
+                "workflow = \"https://github.com/acme/shop/.github/workflows/timber.yml@refs/heads/main\"";
+            assert_eq!(policy.matches(workflow).count(), 1, "{policy}");
+            policy = policy.replace(workflow, "ssh = \"ssh-ed25519 BBBB\"");
+        }
         let mut world = World::with_declared(&policy, world::declarations_of(world::POLICY));
         world.fakes.target(&TargetProfile::new("fake"));
         let publisher = Publisher {
@@ -235,7 +257,13 @@ impl Publisher {
             },
             world,
             policy,
+            by_key,
         };
+        if by_key {
+            publisher.host_runs_on("main");
+            let unnamed = SignerId::new("mallory");
+            publisher.world.fakes.signer.by_key(&unnamed);
+        }
         let world = &publisher.world;
         world.tasks_passed(&["lib-pack"]);
         match fails {
@@ -420,7 +448,12 @@ impl Publisher {
 /// The move that fails as `fails`, refused by both gatherings with the
 /// same words, and the reason they give.
 fn both_refuse(fails: Fails) -> Why {
-    let publisher = Publisher::moved(fails);
+    refused_by_both(&Publisher::moved(fails), fails)
+}
+
+/// `publisher`'s move, refused by both gatherings with the same words, and
+/// the reason they give.
+fn refused_by_both(publisher: &Publisher, fails: Fails) -> Why {
     let followed = publisher.followed();
     let (applied, asked) = publisher.applied();
     assert_eq!(followed, applied, "{fails:?}");
@@ -438,6 +471,31 @@ fn a_move_with_every_claim_counts_by_both() {
     let (applied, asked) = publisher.applied();
     assert_eq!(applied, Ok(()));
     assert!(asked, "the target was asked nothing");
+}
+
+/// A computer that the policy lists by its key builds the version and moves
+/// `beta` to it: a follower, which holds no history of the branch, counts the
+/// move as the publisher's own apply does.
+#[test]
+fn a_computers_move_counts_for_a_follower_as_for_its_publisher() {
+    let publisher = Publisher::moved_by(Fails::Nothing, true);
+    assert_eq!(publisher.followed(), Ok(()));
+    let (applied, asked) = publisher.applied();
+    assert_eq!(applied, Ok(()));
+    assert!(asked, "the target was asked nothing");
+}
+
+#[test]
+fn a_computer_that_the_policy_record_does_not_name_is_refused() {
+    let publisher = Publisher::moved_by(Fails::Signer, true);
+    assert_eq!(
+        refused_by_both(&publisher, Fails::Signer),
+        Why::NotPromoter {
+            channel: beta(),
+            signer: SignerId::new("mallory"),
+            promoters: vec![SignerId::new(HOST)],
+        }
+    );
 }
 
 #[test]
