@@ -4836,6 +4836,7 @@ fn an_earlier_move_by_a_revoked_key_counts_only_by_a_head_before_the_revocation(
             entry,
             size: tree.size,
             root,
+            unlisted: None,
         });
         world
             .fakes

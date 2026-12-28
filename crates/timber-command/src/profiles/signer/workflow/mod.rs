@@ -80,7 +80,7 @@ const WAITS: usize = 4;
 /// from 2^(n-1) seconds up to twice that, and the waits add up to thirty
 /// seconds at most.
 #[derive(Clone, Copy, Debug)]
-pub struct Retry(ExponentialBuilder);
+pub struct Retry(pub(crate) ExponentialBuilder);
 
 impl Default for Retry {
     /// The family's policy: from one second, twice as long after each

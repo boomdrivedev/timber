@@ -1346,6 +1346,7 @@ impl FakeKeysRig {
             entry: written.head,
             size: 5,
             root: timber_fakes::fake_root(5),
+            unlisted: None,
         };
         keys.holds_heads(&written.domain, vec![head]);
         FakeKeysRig { keys, written }

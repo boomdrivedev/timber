@@ -254,9 +254,24 @@ impl Log {
     /// its entry. The cloud's heads are signed by the key of the
     /// kit's own seed.
     pub(crate) fn hourly_head(&mut self, size: u64, seed: [u8; 32]) -> u64 {
-        let origin = format!("{DOMAIN}/{TIMBER_STORE}/{STORE}_{DRIVE}");
+        self.hourly_head_of(TIMBER_STORE, STORE, size, seed)
+    }
+
+    /// Appends the hourly head of the store `store` in [`DRIVE`], whose
+    /// object's class is `class`, at `size`, signed by the key of `seed`, and
+    /// gives its entry.
+    pub(crate) fn hourly_head_of(
+        &mut self,
+        class: &str,
+        store: &str,
+        size: u64,
+        seed: [u8; 32],
+    ) -> u64 {
+        let origin = format!("{DOMAIN}/{class}/{store}_{DRIVE}");
         let mut args = head_args(HOST, (DRIVE, size), head_note(&origin, size, TREE, seed));
-        args.as_object_mut().unwrap().remove("host");
+        let fields = args.as_object_mut().unwrap();
+        fields.remove("host");
+        fields.insert("store".into(), json!(store));
         self.push("v1.HourlyHeadWritten", args)
     }
 }

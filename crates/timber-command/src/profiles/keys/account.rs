@@ -20,11 +20,15 @@
 //! gives it as the ledger holds it, so timber checks each head's signature
 //! itself before the head holds an act, and one that does not check holds
 //! nothing: a host's by a key that the ledger holds for that host there, and
-//! a store's object's hourly one by the key that signs the cloud's heads,
-//! which a copy reads where the ledger holds such a head
-//! (each-store-writes-its-signed-head-into-the-ledger).
+//! a store's object's hourly one by a key that the cloud lists for its
+//! heads, the current one or an earlier one, which a copy reads where the
+//! ledger holds such a head
+//! (each-store-writes-its-signed-head-into-the-ledger). Once a head by a
+//! later key of the list stands in the ledger, no head after it counts by an
+//! earlier one: the ledger's order says it, and never a time.
 
 use std::path::Path;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use ssh_key::PublicKey;
@@ -35,14 +39,14 @@ use timber_seams::{Digest, Seam, SeamError, SeamResult, Source};
 use timber_verify::export::{head_key, read_head, HeadKey, TIMBER_STORE};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
-use weir_attach::{tree_head_key, HeadWords};
-use weir_bounded::Halt;
+use weir_attach::HeadWords;
 use weir_ledger::{Answer, At, Ledger, Principal, Stop, StoreHead, Words};
 use weir_resident::health::SyncHealth;
 use weir_resident::ledger_head::{HeadError, HeadTake};
 use weir_resident::store::{DriveId, OpenError, OpenStore, LEDGER, STORES};
 use weir_resident::sync::{Attached, Backend};
 
+use super::clouds::CloudKeys;
 use crate::profiles::domain::moved::moved;
 use crate::profiles::domain::open::LEDGERS;
 use crate::profiles::drive_store::drive::open::{build, call_labels, folders, LOCAL};
@@ -53,7 +57,7 @@ pub const WITHIN: Duration = Duration::from_secs(10);
 /// The domain of the origin of each head that the cloud signs.
 const HEADS_DOMAIN: &str = "boomdrive.dev";
 
-/// The word of the address of the key that signs the cloud's heads,
+/// The word of the address of the keys that sign the cloud's heads,
 /// `/.well-known/boomdrive/tree-head-key`.
 const HEADS_WORD: &str = "boomdrive";
 
@@ -89,11 +93,11 @@ pub struct Copy {
     store: OpenStore,
     words: Words,
     within: Duration,
-    /// The key that signs the cloud's heads, as the last read of it gave it,
-    /// none before the first. Held through each take and its read, so two
-    /// commands' takes run one after the other.
-    taking: tokio::sync::Mutex<Option<HeadKey>>,
-    /// Cancelled once the copy is shut, which ends a read of that key.
+    /// The keys that sign the cloud's heads, as the last read of their list
+    /// gave them, none before the first. Held through each take and its
+    /// read, so two commands' takes run one after the other.
+    taking: tokio::sync::Mutex<Option<CloudKeys>>,
+    /// Cancelled once the copy is shut, which ends a read of that list.
     ended: CancellationToken,
 }
 
@@ -156,7 +160,13 @@ impl Copy {
             .store
             .take_ledger_head(self.words.head(), self.within)
             .await;
-        let reached = !matches!(taken, Err(HeadError::Call(_) | HeadError::AtLimit { .. }));
+        // A take whose call the cloud answered, in whatever way, still reads
+        // the list of the keys.
+        let reached = match &taken {
+            Err(HeadError::Call(not)) => !not.is_tried_again(),
+            Err(HeadError::AtLimit { .. }) => false,
+            _ => true,
+        };
         let none = match taken {
             Ok(HeadTake::Taken { .. } | HeadTake::Kept { .. }) => None,
             Ok(HeadTake::NoSnapshot) => Some("the cloud keeps no snapshot of the ledger".into()),
@@ -187,19 +197,20 @@ impl Copy {
         })?;
         let hourly = ledger.heads().iter().any(|head| head.host.is_none());
         let unread = match hourly && reached {
-            true => match self.clouds_key().await {
-                Ok(key) => {
-                    *clouds = Some(key);
+            true => match self.clouds_keys().await {
+                Ok(keys) => {
+                    *clouds = Some(keys);
                     None
                 }
                 Err(why) => Some(why),
             },
-            false => none_of_the_key(reached),
+            false => none_of_the_keys(reached),
         };
         Ok(Read {
             id: id.to_string(),
             origins: self.words.head().clone(),
-            clouds: clouds.ok_or_else(|| unread.unwrap_or_default()),
+            clouds: clouds.clone().ok_or_else(|| unread.unwrap_or_default()),
+            ended: OnceLock::new(),
             host: match self.store.backend() {
                 Backend::Cloud { host, .. } => Some(host.clone()),
                 Backend::Given { .. } | Backend::None => None,
@@ -208,20 +219,18 @@ impl Copy {
         })
     }
 
-    /// The key that signs the cloud's heads, read at the copy's cloud within
-    /// the bound of a take's wait; or why it was not read.
-    async fn clouds_key(&self) -> Result<HeadKey, String> {
+    /// The keys that sign the cloud's heads, read at the copy's cloud within
+    /// the bound of a take's wait; or why they were not read.
+    async fn clouds_keys(&self) -> Result<CloudKeys, String> {
         let (Backend::Cloud { origin, .. } | Backend::Given { origin, .. }) = self.store.backend()
         else {
             return Err("the copy syncs with no cloud".into());
         };
-        let halt = Halt::default();
-        let key = tree_head_key(origin, self.words.head(), &halt);
+        let keys = CloudKeys::read(origin, self.words.head(), self.within);
         tokio::select! {
-            key = tokio::time::timeout(self.within, key) => match key {
-                Ok(key) => key.map_err(|not| not.to_string()),
-                Err(_) => Err(format!("the cloud did not give it in {:?}", self.within)),
-            },
+            keys = tokio::time::timeout(self.within, keys) => keys.unwrap_or_else(|_| {
+                Err(format!("the cloud did not give them in {:?}", self.within))
+            }),
             () = self.ended.cancelled() => Err("the copy was shut".into()),
         }
     }
@@ -234,8 +243,14 @@ impl Copy {
 }
 
 /// Why a read holds no key of the cloud's heads that it did not ask for.
-fn none_of_the_key(reached: bool) -> Option<String> {
+fn none_of_the_keys(reached: bool) -> Option<String> {
     (!reached).then(|| "the cloud was not reached".to_string())
+}
+
+/// Whether `head`'s checkpoint is a note of `origin` at the size and the
+/// root that its entry gives, whoever signed it.
+fn states_its_tree(head: &StoreHead, origin: &str) -> bool {
+    states(&head.checkpoint, origin, head.size, &Root::new(&head.root)).is_ok()
 }
 
 /// One read of an account's ledger, under one head: what a command asks
@@ -246,8 +261,20 @@ pub struct Read {
     ledger: Ledger,
     /// The words of the origin of each head that the cloud signs.
     origins: HeadWords,
-    /// The key that signs the cloud's heads, or why it was not read.
-    clouds: Result<HeadKey, String>,
+    /// The keys that sign the cloud's heads, or why they were not read.
+    clouds: Result<CloudKeys, String>,
+    /// For each of those keys, the entry of the first head by a later one,
+    /// past which it counts for nothing, none where the ledger holds none.
+    ended: OnceLock<Vec<Option<u64>>>,
+}
+
+/// What the check of a head's signature gives.
+enum Checked {
+    Counts,
+    Nothing,
+    /// An hourly head by a key that the cloud's list does not hold, by the
+    /// key's fingerprint.
+    Unlisted(String),
 }
 
 impl Read {
@@ -324,7 +351,9 @@ impl Read {
     /// drive, and of its host for the drive `local`, whose store is this
     /// host's own, so its heads are those that the host wrote as the account
     /// knows it. One whose signature does not check holds nothing and is left
-    /// out; whether one is of the store's own tree the asker answers.
+    /// out, but for one by a key that the cloud does not list, which is
+    /// given with that key's fingerprint and no root, so no store's tree is
+    /// its; whether one is of the store's own tree the asker answers.
     pub fn heads(&self, place: &Place) -> SeamResult<Vec<HeldHead>> {
         let host = match &self.host {
             Some(host) if place.drive == LOCAL => host.clone(),
@@ -339,52 +368,111 @@ impl Read {
         });
         let mut heads = Vec::new();
         for head in reaching {
-            if self.checked(head)? {
-                heads.push(HeldHead {
-                    entry: head.entry,
-                    size: head.size,
-                    root: Root::new(&head.root),
-                });
-            }
+            let (root, unlisted) = match self.checked(head)? {
+                Checked::Counts => (Root::new(&head.root), None),
+                Checked::Unlisted(key) => (Root::new(""), Some(key)),
+                Checked::Nothing => continue,
+            };
+            heads.push(HeldHead {
+                entry: head.entry,
+                size: head.size,
+                root,
+                unlisted,
+            });
         }
         Ok(heads)
     }
 
     /// Whether `head`'s checkpoint is a signed note of its store's origin,
-    /// its size and its root, signed by the key that signs that store's
+    /// its size and its root, signed by a key that signs that store's
     /// heads: for a head that names a host, a key that the ledger holds for
     /// the host at the head's entry, registered before it and not revoked
-    /// before it; and for an hourly one, which the store's object wrote, the
-    /// key of the cloud's heads, unreadable where that key was not read.
-    fn checked(&self, head: &StoreHead) -> SeamResult<bool> {
-        let (origin, keys) = match &head.host {
-            Some(host) => {
-                let of_host = Principal::Host(host.clone());
-                let standing = self
-                    .ledger
-                    .keys(&of_host, At::Entry(head.entry))
-                    .map_err(|behind| self.unreadable(behind.to_string()))?;
-                let keys = standing.value.iter().filter_map(|standing| {
-                    let line = standing.key.to_openssh().ok()?;
-                    head_key(&line).ok()
-                });
-                (origin(&head.store, &head.drive, host), keys.collect())
-            }
-            None => {
-                let key = self.clouds.clone().map_err(|why| {
-                    self.unreadable(format!(
-                        "the key that signs its head at entry {} was not read: {why}",
-                        head.entry
-                    ))
-                })?;
-                let store = format!("{}_{}", head.store, head.drive);
-                (self.origins.origin(TIMBER_STORE, &store), vec![key])
-            }
+    /// before it; and for an hourly one, which the store's object wrote, a
+    /// key that the cloud lists, where no head by a later one stands before
+    /// it. An hourly one is unreadable where the list was not read.
+    fn checked(&self, head: &StoreHead) -> SeamResult<Checked> {
+        let Some(host) = &head.host else {
+            return self.checked_hourly(head);
         };
-        let root = Root::new(&head.root);
-        let keys: Vec<HeadKey> = keys;
-        Ok(states(&head.checkpoint, &origin, head.size, &root).is_ok()
-            && read_head(&head.checkpoint, &origin, &keys).signed.is_ok())
+        let standing = self
+            .ledger
+            .keys(&Principal::Host(host.clone()), At::Entry(head.entry))
+            .map_err(|behind| self.unreadable(behind.to_string()))?;
+        let keys: Vec<HeadKey> = standing
+            .value
+            .iter()
+            .filter_map(|standing| {
+                let line = standing.key.to_openssh().ok()?;
+                head_key(&line).ok()
+            })
+            .collect();
+        let origin = origin(&head.store, &head.drive, host);
+        let signed = read_head(&head.checkpoint, &origin, &keys).signed.is_ok();
+        Ok(match signed && states_its_tree(head, &origin) {
+            true => Checked::Counts,
+            false => Checked::Nothing,
+        })
+    }
+
+    /// [`Read::checked`] of an hourly head of timber's store.
+    fn checked_hourly(&self, head: &StoreHead) -> SeamResult<Checked> {
+        let keys = self.clouds.as_ref().map_err(|why| {
+            self.unreadable(format!(
+                "the keys that sign the cloud's heads, one of which signs its head at entry {}, were not read: {why}",
+                head.entry
+            ))
+        })?;
+        let store = format!("{}_{}", head.store, head.drive);
+        let origin = self.origins.origin(TIMBER_STORE, &store);
+        if !states_its_tree(head, &origin) {
+            return Ok(Checked::Nothing);
+        }
+        let Some(by) = keys.signer(&head.checkpoint, &origin) else {
+            let unlisted = keys.unlisted(&head.checkpoint, &origin);
+            return Ok(unlisted.map_or(Checked::Nothing, Checked::Unlisted));
+        };
+        let ended = self.ended.get_or_init(|| self.ended_by(keys))[by];
+        Ok(match ended.is_none_or(|later| head.entry < later) {
+            true => Checked::Counts,
+            false => Checked::Nothing,
+        })
+    }
+
+    /// For each of `keys`, the entry of the ledger's first hourly head, of
+    /// any store, that a later one of them signed.
+    fn ended_by(&self, keys: &CloudKeys) -> Vec<Option<u64>> {
+        let mut ended = vec![None; keys.len()];
+        // The place of the latest key met, the earliest before any head.
+        let mut latest = keys.len() - 1;
+        for head in self.ledger.heads() {
+            if latest == 0 {
+                break;
+            }
+            if head.host.is_some() {
+                continue;
+            }
+            let Some(origin) = self.hourly_origin(head) else {
+                continue;
+            };
+            let by = keys.signer(&head.checkpoint, origin);
+            if let Some(by) = by.filter(|by| *by < latest && states_its_tree(head, origin)) {
+                ended[by + 1..=latest].fill(Some(head.entry));
+                latest = by;
+            }
+        }
+        ended
+    }
+
+    /// The origin that `head`'s checkpoint names, where it is one of the
+    /// head's own store: `<domain>/<class>/<store id>`, whose class is the
+    /// store's object's, of whichever tool.
+    fn hourly_origin<'a>(&self, head: &'a StoreHead) -> Option<&'a str> {
+        let named = head.checkpoint.lines().next()?;
+        let class = named
+            .strip_prefix(self.origins.domain())?
+            .strip_prefix('/')?
+            .strip_suffix(&format!("/{}_{}", head.store, head.drive))?;
+        (!class.is_empty() && !class.contains('/')).then_some(named)
     }
 
     /// How an act that `line` signed as the principal whose id is
@@ -422,6 +510,7 @@ mod tests {
     use weir_resident::kit::cloud::{HOST, OTHER_SEED, SEED};
 
     use super::*;
+    use crate::profiles::keys::clouds::tests::list;
     use crate::profiles::keys::stand_in::{
         act, dana, key_of, member, runtime, Log, Scene, ACCOUNT, CHUCK, DANA, DRIVE,
     };
@@ -597,8 +686,9 @@ mod tests {
         });
     }
 
-    /// store-heads: The hourly head of a store's object, which no host
-    /// signs, holds an act by the key that signs the cloud's heads alone.
+    /// account-ledger-copy: The hourly head of a store's object, which no
+    /// host signs, holds an act by a key that the cloud lists alone: here by
+    /// the one key of a list of one line.
     #[test]
     fn an_hourly_head_holds_an_act_only_by_the_key_of_the_clouds_heads() {
         runtime().block_on(async {
@@ -615,7 +705,102 @@ mod tests {
         });
     }
 
-    /// store-heads: The key of the cloud's heads, once read, serves while
+    /// `chuck`'s act at `number`, asked of the ledger that `written` writes
+    /// after his key, where the cloud lists the keys of `seeds`, the current
+    /// one first: the heads that reach it, each by its entry and the
+    /// fingerprint of its unlisted key.
+    async fn reaching(
+        seeds: &[[u8; 32]],
+        written: impl FnOnce(&mut Log),
+        number: u64,
+    ) -> Vec<(u64, Option<String>)> {
+        let mut log = Log::new();
+        log.first_key(CHUCK, &member());
+        written(&mut log);
+        let scene = Scene::over(&log).await;
+        let mut read = scene.copy.read().await.unwrap();
+        read.clouds = Ok(list(seeds));
+        let heads = read.heads(&act(number)).unwrap();
+        scene.end().await;
+        heads
+            .into_iter()
+            .map(|head| (head.entry, head.unlisted))
+            .collect()
+    }
+
+    /// account-ledger-copy: Heads by an earlier key and then by the current
+    /// one, and A head by an earlier key after one by a later. `SEED` is the
+    /// earlier key.
+    #[test]
+    fn an_earlier_key_counts_until_a_head_by_a_later_one_stands() {
+        const THIRD: [u8; 32] = [13; 32];
+        runtime().block_on(async {
+            let in_order = |log: &mut Log| {
+                log.hourly_head(5, SEED);
+                log.hourly_head(6, SEED);
+                log.hourly_head(7, OTHER_SEED);
+            };
+            let all = [(2, None), (3, None), (4, None)];
+            assert_eq!(reaching(&[OTHER_SEED, SEED], in_order, 5).await, all);
+            let after = |log: &mut Log| {
+                log.hourly_head(5, SEED);
+                log.hourly_head(6, OTHER_SEED);
+                log.hourly_head(9, SEED);
+                log.hourly_head(8, OTHER_SEED);
+            };
+            assert_eq!(
+                reaching(&[OTHER_SEED, SEED], after, 5).await,
+                [(2, None), (3, None), (5, None)]
+            );
+            assert_eq!(reaching(&[OTHER_SEED, SEED], after, 9).await, []);
+            // A head by the second of three keys ends the third alone.
+            let three = |log: &mut Log| {
+                log.hourly_head(5, SEED);
+                log.hourly_head(6, OTHER_SEED);
+                log.hourly_head(7, SEED);
+                log.hourly_head(8, OTHER_SEED);
+                log.hourly_head(9, THIRD);
+                log.hourly_head(10, OTHER_SEED);
+            };
+            assert_eq!(
+                reaching(&[THIRD, OTHER_SEED, SEED], three, 5).await,
+                [(2, None), (3, None), (5, None), (6, None)]
+            );
+        });
+    }
+
+    /// account-ledger-copy: A later key's head of another store ends an
+    /// earlier key for every store of the ledger.
+    #[test]
+    fn a_later_keys_head_of_any_store_ends_an_earlier_key() {
+        runtime().block_on(async {
+            let written = |log: &mut Log| {
+                log.hourly_head(5, SEED);
+                log.hourly_head_of("FlumeStore", "flume", 3, OTHER_SEED);
+                log.hourly_head(6, SEED);
+            };
+            assert_eq!(reaching(&[OTHER_SEED, SEED], written, 5).await, [(2, None)]);
+        });
+    }
+
+    /// account-ledger-copy: A head by a key that the list does not hold. It
+    /// ends no key, and is named by its key's fingerprint with no root.
+    #[test]
+    fn a_head_by_an_unlisted_key_is_named_by_its_fingerprint() {
+        runtime().block_on(async {
+            let written = |log: &mut Log| {
+                log.hourly_head(5, OTHER_SEED);
+                log.hourly_head(6, SEED);
+            };
+            let heads = reaching(&[SEED], written, 5).await;
+            let [(2, Some(key)), (3, None)] = heads.as_slice() else {
+                panic!("answered {heads:?}");
+            };
+            assert_eq!(key.len(), 8, "{key}");
+        });
+    }
+
+    /// account-ledger-copy: The keys of the cloud's heads, once read, serve while
     /// the cloud is out of reach; a copy that has read none answers an act
     /// that such a head reaches as unreadable, and never as one that waits.
     #[test]

@@ -3227,6 +3227,7 @@ fn a_head_that_counts_for_nothing_is_moved_from_anew_to_the_same_version() {
                 entry: 20,
                 size: tree.size,
                 root: tree.root,
+                unlisted: None,
             };
             world.fakes.keys.holds_heads(&domain, vec![head]);
         }

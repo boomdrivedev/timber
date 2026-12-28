@@ -205,21 +205,60 @@ before the head and not revoked before it. Any other head SHALL hold nothing
 - **WHEN** a head that names `hst-a` is at entry 4, and `hst-a`'s key is registered at entry 9
 - **THEN** the head holds nothing
 
-### Requirement: An hourly head is checked by the key of the cloud's heads
+### Requirement: An hourly head is checked by the keys of the cloud's heads
 
 A head that a store's object wrote, which names no host, SHALL hold an act
-only where the key that signs the cloud's heads signed its checkpoint. The
-key SHALL be read from the account's cloud where the ledger holds such a
-head, and the last one read SHALL serve while the cloud is out of reach.
-Where none was read, an act that such a head reaches SHALL be unreadable
-naming why, and never answered as one that waits.
+only where a key that the cloud lists for its heads signed its checkpoint.
+A head by any other key SHALL hold nothing, and the answer SHALL name that
+key by its fingerprint, the key's id in the signed note.
 
 #### Scenario: An hourly head
 
-- **WHEN** the ledger's hourly head of `timber_d1` at size 41 verifies by the key that the cloud answers
+- **WHEN** the cloud lists one key, and the ledger's hourly head of `timber_d1` at size 41 verifies by it
 - **THEN** it holds each act of the store's own tree up to 41
 
-#### Scenario: A key never read
+#### Scenario: A head by a key that the list does not hold
 
-- **WHEN** the serving process has read no key of the cloud's heads, the cloud is out of reach, and an hourly head reaches the act
+- **WHEN** an hourly head that reaches the act is by a key that the cloud does not list
+- **THEN** the head holds nothing, and the answer names the key by its fingerprint
+
+### Requirement: The cloud lists the keys of its heads
+
+The keys SHALL be read from the account's cloud where the ledger holds an
+hourly head: the current key first and each earlier one after it, a line
+each, one line or several. An answer with a line that does not read SHALL be
+no list. The last list read SHALL serve while no other can be read. Where
+none was read, an act that such a head reaches SHALL be unreadable naming
+why, and never answered as one that waits.
+
+#### Scenario: A list of one line, and of several
+
+- **WHEN** the cloud answers one line, or two
+- **THEN** the first line's key is the current one, and the second's an earlier one
+
+#### Scenario: An answer that is no list
+
+- **WHEN** the cloud answers two lines, and the second is no key
+- **THEN** the last list read serves, and where none was read, an act that an hourly head reaches is unreadable naming the line
+
+#### Scenario: A list never read
+
+- **WHEN** the serving process has read no list, the cloud is out of reach, and an hourly head reaches the act
 - **THEN** the act's standing is unreadable naming the head's entry
+
+### Requirement: A later key's head ends each earlier key
+
+Once a head by a later key of the cloud's list stands in the ledger,
+whichever store's it is, no hourly head after it SHALL count by an earlier
+key, and each head before it SHALL go on counting. The ledger's order alone
+SHALL decide it, never a time.
+
+#### Scenario: Heads by an earlier key and then by the current one
+
+- **WHEN** the cloud lists two keys, the hourly head at entry 9 is by the earlier one, and the one at entry 12 is by the current one
+- **THEN** both count, each by its own key
+
+#### Scenario: A head by an earlier key after one by a later
+
+- **WHEN** the ledger then takes an hourly head at entry 15 by the earlier key
+- **THEN** the head at entry 15 holds nothing, and those at 9 and 12 go on counting
