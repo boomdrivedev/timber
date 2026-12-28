@@ -24,4 +24,4 @@ names a private repository, a person or a computer.
 
 ## 4. The format, the lint and the types
 
-- [ ] 4.1 Once, and one command at a time: format with `devenv shell -- treefmt`, then run `sluice exec main -- moon run seams:lint verify:lint core:lint command:lint`, each crate's Clippy being its type check too, and mend what it names. Commit what changed. Check: that command passes, and `devenv shell -- treefmt --ci` changes nothing.
+- [x] 4.1 Once, and one command at a time: format with `devenv shell -- treefmt`, then run `sluice exec main -- moon run seams:lint verify:lint core:lint command:lint`, each crate's Clippy being its type check too, and mend what it names. Commit what changed. Check: that command passes, and `devenv shell -- treefmt --ci` changes nothing.
