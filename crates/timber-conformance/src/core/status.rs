@@ -853,6 +853,7 @@ fn named(id: &str, kinds: &[ClaimKind]) -> NamedSigner {
         checks: vec![],
         root: None,
         installations: None,
+        machines: None,
     }
 }
 
@@ -995,6 +996,7 @@ fn runs(released: &Released, at: u64, claim: &Digest, read: Read) -> Runs {
         at,
         claim: claim.clone(),
         signer: SignerId::new(HOST),
+        machine: None,
         read,
     }
 }

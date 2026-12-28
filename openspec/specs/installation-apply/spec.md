@@ -445,23 +445,22 @@ or a timer that applies one: what runs an installation's apply runs
 
 ### Requirement: Apply verifies a person's head under the root at the landed head
 
-Where the head of the installation's channel is a person's move, the
-core SHALL tell its signature through the members who may sign a
-person's move of the channel as the policy at the governed branch's
-landed head names them, each under the root that revision holds, before
-the target is asked
-anything, and SHALL refuse the apply where it is no member's, naming
-the signer (143, `a-reconciler-verifies-before-every-apply`).
+Where the head of the installation's channel is a person's move, the core
+SHALL tell its signature through the members who may sign a person's move
+of the channel, each under the domain that their root pins, before the
+target is asked anything, and SHALL refuse the apply where it is no
+member's, naming the signer (143,
+`a-reconciler-verifies-before-every-apply`).
 
 #### Scenario: A member's move applied
 
-- **WHEN** the head of `stable`'s chain is a move `chuck` signed under `acme`, and the landed head's policy lists `chuck` under `acme` as a member that may claim a promotion, `stable` naming no approvers
+- **WHEN** the head of `stable`'s chain is a move `chuck` signed with a key of `acme`'s domain, which counts for good, and the landed head's policy lists `chuck` under `acme` as a member that may claim a promotion, `stable` naming no approvers
 - **THEN** the target is handed the head's version
 
 #### Scenario: A root that no longer names the authority
 
-- **WHEN** the landed head's `acme` root names none of the authorities that issued the certificate of `chuck`'s move at the head of `stable`
-- **THEN** the apply is refused naming `chuck` and who may sign a person's move of `stable`, and the target is asked nothing
+- **WHEN** the ledger of the domain that `acme` pins never held the key of `chuck`'s move at the head of `stable`
+- **THEN** the apply is refused naming the key's fingerprint and who may sign a person's move of `stable`, and the target is asked nothing
 
 #### Scenario: A person's move by a key at the head
 
@@ -477,8 +476,8 @@ signer is, in the one form every surface renders
 
 #### Scenario: A member's move applied names who asked
 
-- **WHEN** the head of `stable`'s chain is a person's move that `chuck`, listed as the member `mbr_7Q2` under `acme`, signed, and the apply hands the target its version
-- **THEN** the answer names `person` as the head's asker's kind, `chuck` as its signer and `mbr_7Q2` as its member, in its text and its JSON
+- **WHEN** the head of `stable`'s chain is a person's move that `chuck`, listed as the member `sha256:7c2f…` under `acme`, signed and which counts for good, and the apply hands the target its version
+- **THEN** the answer names `person` as the head's asker's kind, `chuck` as its signer and `sha256:7c2f…` as its member, in its text and its JSON
 
 #### Scenario: The policy's move applied names its signer
 
@@ -905,3 +904,21 @@ the command line prints it.
 
 - **WHEN** a kind runs `web/live`, the policy gives it `vault://b/web-live`, and none is kept
 - **THEN** the apply says "the policy says that the keys of web/live are at vault://b/web-live, and this machine keeps none for it: check that address, and run timber init on this machine, which keeps it"
+
+### Requirement: Apply runs a person's move only once it counts for good
+
+Where the head of the installation's channel is a person's move, apply
+SHALL hand its target the version only once the move counts for good, and
+SHALL otherwise refuse naming the move and why, before the target is
+asked anything, and record the refusal
+(`a-release-moves-only-on-a-yes-that-counts-for-good`).
+
+#### Scenario: Applied once the head is in the ledger
+
+- **WHEN** `stable`'s head is `chuck`'s move, an apply was refused while it waited, a head that holds it then enters the ledger, and the installation is applied again
+- **THEN** the target is handed the head's version, and the answer names the ledger's entry
+
+#### Scenario: Refused while it waits
+
+- **WHEN** the same apply runs before that head is in the ledger
+- **THEN** it is refused naming the move and the store's head it waits for, the target is asked nothing, and the drive store holds the refusal

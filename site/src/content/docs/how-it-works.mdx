@@ -372,19 +372,21 @@ a workflow's signature must be made in a run on that branch.
 A person's move of `stable` to a version `beta` has held is asked, then
 signed by the person, then recorded. `timber promote <version> --to
 stable` asks it: it checks the move but for its signature and answers
-the move for a member to sign, signing and appending nothing. A member
-of your account signs it with their passkey on their own device, a
-short-lived key certified to their member id. `timber promote --signed
-<bundle>` records the Sigstore bundle they signed, as they made it.
-Each apply verifies that signature under the trusted root the policy
-names for the member, a member the policy lets claim a promotion, and
-reaches no service to do so. A channel's `approvers` names teams of the
+the move for a person to sign, signing and appending nothing. The
+person signs it with their own key, a passkey or a security key, with a
+touch. `timber promote --signed <file>` records the envelope they
+signed, as they made it. Each check asks the ledger of the trust domain
+the policy pins whose key made that signature, and counts it for a
+person the policy lets claim a promotion. The move counts for good once
+a signed head of the store that holds it is in that ledger before any
+revocation of the key; until then it is recorded and waits, the
+channel's name stays where it was, and no apply runs it. A channel's `approvers` names teams of the
 account, each `@<name>`, never a person; timber reads no team's members,
-so a channel that names teams counts no member's signature, and a
+so a channel that names teams counts no person's signature, and a
 person's move of it is refused naming its teams. Who signs is counted:
-the repository's first policy that lists a member counts as it lands,
+the repository's first policy that lists a person counts as it lands,
 and a later commit that changes who signs a person's move of a channel
-counts only once a member the counted policy already lists signs the
+counts only once a person the counted policy already lists signs the
 change, so a commit alone never widens who signs a person's move. Until then
 each check names the change that waits. Every other part of the policy
 counts as it lands. No host key, no key service and no CI job stands for
@@ -395,7 +397,7 @@ kind, the run it was made in, where it moves from, for a bound channel
 that the channel it is bound to held the version, for the policy's move
 the version's build record, and the claims its version carries. Each
 move is told so before it is appended: `timber follow` verifies its own
-signed move, and `timber promote --signed` the member's move it is
+signed move, and `timber promote --signed` the person's move it is
 given, as an apply would, and a move no apply would count is refused,
 with nothing appended. Every promotion is
 a signed record that names the

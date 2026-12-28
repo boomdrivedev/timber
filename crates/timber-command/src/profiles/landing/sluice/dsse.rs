@@ -240,6 +240,7 @@ mod tests {
             checks: vec![],
             root: None,
             installations: None,
+            machines: None,
         }];
         let made = HostKey::verifying()
             .verify(&envelope, &signers, SignedAs::Result)

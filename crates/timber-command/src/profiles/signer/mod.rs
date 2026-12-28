@@ -5,6 +5,7 @@
 
 pub mod host_key;
 pub mod kms;
+pub mod person_key;
 #[cfg(test)]
 mod tests;
 pub mod workflow;
@@ -19,13 +20,8 @@ use timber_seams::{NamedSigner, SeamError, SeamResult, Signer, SignerId};
 use crate::bindings::{path_of, unreadable};
 use host_key::{public_half, HostKey};
 use kms::{KeyArn, Kms};
-use passkey::Passkeys;
 use workflow::{Instance, Workflow};
 
-/// The passkey signer, which signs nothing on a host and reaches no
-/// service, so timber-verify holds it whole for the check of a followed
-/// channel's moves too.
-pub use timber_verify::profiles::signer::passkey;
 /// The Sigstore instance `[sigstore]` names, as timber-verify reads it for
 /// the bindings file and a trusted root alike.
 pub use timber_verify::trust::Sigstore;
@@ -160,21 +156,18 @@ fn host_name() -> SeamResult<String> {
 }
 
 /// One signer profile to bind, and the key or the name it signs with,
-/// `None` or a verify-only host key where it only verifies; the passkey
-/// profile, which only verifies, since a member signs on their own device
-/// (a-member-signs-with-a-short-lived-key-on-their-device).
+/// `None` or a verify-only host key where it only verifies.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Bound {
     HostKey(HostKey),
     Kms(Option<KeyArn>),
     Workflow(Option<SignerId>),
-    Passkey,
 }
 
 /// The one value `[signing] workflow` takes, GitHub Actions' (C.9).
 pub const GITHUB_ACTIONS: &str = "github-actions";
 
-/// The key a policy file lists a member by, which no `[signing]` names.
+/// The key no `[signing]` names: a person signs with their own key.
 const PASSKEY: &str = "passkey";
 
 /// The bindings file's `[signing]` table at `file`, its `~/` paths
@@ -183,18 +176,17 @@ const PASSKEY: &str = "passkey";
 /// "github-actions"`, a GitHub Actions job's workflow identity; unreadable
 /// naming the file and the table or the key otherwise
 /// (absent-refused-and-unreadable-are-three-answers), and naming the file
-/// and `[signing]` where it names `passkey`, since a member signs on their
-/// own device and no host signs as one
-/// (a-member-signs-with-a-short-lived-key-on-their-device).
+/// and `[signing]` where it names `passkey`, since a person signs with
+/// their own key and no host signs as one
+/// (a-person-signs-each-act-with-the-key-itself).
 pub fn read(file: &Path, home: Option<&Path>, table: &toml::Table) -> SeamResult<Signing> {
     if table.contains_key(PASSKEY) {
         return Err(unreadable(
             file,
             Some("[signing]"),
             format!(
-                "[signing] names {PASSKEY}, and a member signs on their own device: no host \
-                 signs as one, and a member's passkey is listed in the policy file, never bound \
-                 by a host"
+                "[signing] names {PASSKEY}, and a person signs with their own key: no host \
+                 signs as one, and a person is listed in the policy file, never bound by a host"
             ),
         ));
     }
@@ -314,9 +306,10 @@ fn workflow_read(file: &Path, table: &toml::Table) -> SeamResult<Signing> {
 /// profile `[signing]` names, or the given host key where a publish, a
 /// follow or an apply has none, signing as its signer, then every other
 /// profile verify-only, the host key, the key service and the workflow
-/// identity in that order and the passkey profile last, so a claim any
-/// kind of signer made, a member's among them, is told on any host (80,
-/// 92); with no signing, every profile verify-only, the host key first.
+/// identity in that order, so a claim any of them made is told on any
+/// host (80, 92), the binding adding the profile of a person's key, which
+/// signs nothing, after them; with no signing, every profile verify-only, the host key
+/// first.
 /// Nothing is read or reached.
 pub fn plan(signing: Option<&Signing>) -> Vec<Bound> {
     match signing {
@@ -324,31 +317,26 @@ pub fn plan(signing: Option<&Signing>) -> Vec<Bound> {
             Bound::HostKey(HostKey::new(signer.clone(), key)),
             Bound::Kms(None),
             Bound::Workflow(None),
-            Bound::Passkey,
         ],
         Some(Signing::Kms(key)) => vec![
             Bound::Kms(Some(key.clone())),
             Bound::HostKey(HostKey::verifying()),
             Bound::Workflow(None),
-            Bound::Passkey,
         ],
         Some(Signing::Workflow { signer }) => vec![
             Bound::Workflow(Some(signer.clone())),
             Bound::HostKey(HostKey::verifying()),
             Bound::Kms(None),
-            Bound::Passkey,
         ],
         Some(Signing::Given { signer, key }) => vec![
             Bound::HostKey(HostKey::given(signer.clone(), key)),
             Bound::Kms(None),
             Bound::Workflow(None),
-            Bound::Passkey,
         ],
         None => vec![
             Bound::HostKey(HostKey::verifying()),
             Bound::Kms(None),
             Bound::Workflow(None),
-            Bound::Passkey,
         ],
     }
 }
@@ -358,17 +346,33 @@ pub fn plan(signing: Option<&Signing>) -> Vec<Bound> {
 pub fn bind(signing: Option<&Signing>, instance: &Instance) -> Vec<Box<dyn Signer>> {
     plan(signing)
         .into_iter()
-        .map(|bound| -> Box<dyn Signer> {
-            match bound {
-                Bound::HostKey(host_key) => Box::new(host_key),
-                Bound::Kms(Some(key)) => Box::new(Kms::new(key)),
-                Bound::Kms(None) => Box::new(Kms::verifying()),
-                Bound::Workflow(Some(signer)) => Box::new(Workflow::new(signer, instance.clone())),
-                Bound::Workflow(None) => Box::new(Workflow::verifying(instance.clone())),
-                Bound::Passkey => Box::new(Passkeys),
-            }
-        })
+        .map(|bound| boxed(bound, instance))
         .collect()
+}
+
+/// The profile `bound` names, the workflow identity's through `instance`.
+fn boxed(bound: Bound, instance: &Instance) -> Box<dyn Signer> {
+    match bound {
+        Bound::HostKey(host_key) => Box::new(host_key),
+        Bound::Kms(Some(key)) => Box::new(Kms::new(key)),
+        Bound::Kms(None) => Box::new(Kms::verifying()),
+        Bound::Workflow(Some(signer)) => Box::new(Workflow::new(signer, instance.clone())),
+        Bound::Workflow(None) => Box::new(Workflow::verifying(instance.clone())),
+    }
+}
+
+/// The host's signer of each store's head, `signing`'s profile, which a
+/// binding's heads hold apart from the signers a claim is signed by and
+/// ask a note's key and a note's sign alone: the host key, the given host
+/// key, never made for a note, and a key in KMS or a workflow identity,
+/// each refusing a note naming its key's kind
+/// (each-store-writes-its-signed-head-into-the-ledger).
+pub fn head_signer(signing: &Signing, instance: &Instance) -> Box<dyn Signer> {
+    let first = plan(Some(signing))
+        .into_iter()
+        .next()
+        .expect("a plan with a signing names its profile first");
+    boxed(first, instance)
 }
 
 /// The signers status binds, whatever `[signing]` names
@@ -380,14 +384,10 @@ pub fn bind(signing: Option<&Signing>, instance: &Instance) -> Vec<Box<dyn Signe
 /// (the-key-service-signer-takes-a-p-256-key-by-its-arn), and the workflow
 /// identity under `instance`'s root, which reaches no service to verify
 /// and asks no ID token (60): timber-verify's halves, which the page binds
-/// too, the host key's at the clock's moment now; and the passkey profile
-/// last, under the root each member's listing carries, which reaches no
-/// service (142) and which the page binds none of yet. Nothing is read or
+/// too, the host key's at the clock's moment now. Nothing is read or
 /// reached.
 pub fn unreaching(instance: &Instance) -> Vec<Box<dyn Signer>> {
-    let mut signers = timber_verify::profiles::signer::unreaching(instance.root(), host_key::now());
-    signers.push(Box::new(Passkeys));
-    signers
+    timber_verify::profiles::signer::unreaching(instance.root(), host_key::now())
 }
 
 /// The instance the workflow identity signs through and verifies under:
@@ -436,6 +436,7 @@ pub fn own(signing: Option<&Signing>) -> SeamResult<Option<NamedSigner>> {
                 checks: Vec::new(),
                 root: None,
                 installations: None,
+                machines: None,
             }))
         }
         // A workflow identity is learned only at a signature, so the host
@@ -467,5 +468,6 @@ pub fn own(signing: Option<&Signing>) -> SeamResult<Option<NamedSigner>> {
         checks: Vec::new(),
         root: None,
         installations: None,
+        machines: None,
     }))
 }

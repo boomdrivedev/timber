@@ -1942,16 +1942,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f8f80099a98041a3d1622845c271458a2d73e688351bf3cb999266764b81d48"
 
 [[package]]
-name = "coset"
-version = "0.4.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1eb98d5e9155e2cf7cd942c8b3033097d4563b6fb0a00b9caecb74669555c058"
-dependencies = [
- "ciborium",
- "ciborium-io",
-]
-
-[[package]]
 name = "cpubits"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2162,12 +2152,9 @@ dependencies = [
  "cfg-if",
  "cpufeatures 0.3.1",
  "curve25519-dalek-derive",
- "digest 0.11.3",
  "fiat-crypto 0.3.0",
- "rand_core 0.10.1",
  "rustc_version",
  "subtle",
- "zeroize",
 ]
 
 [[package]]
@@ -2630,42 +2617,16 @@ dependencies = [
 ]
 
 [[package]]
-name = "ed25519"
-version = "3.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "29fcf32e6c73d1079f83ab4d782de2d81620346a5f38c6237a86a22f8368980a"
-dependencies = [
- "pkcs8 0.11.0",
- "signature 3.0.0",
-]
-
-[[package]]
 name = "ed25519-dalek"
 version = "2.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "70e796c081cee67dc755e1a36a0a172b897fab85fc3f6bc48307991f64e4eca9"
 dependencies = [
  "curve25519-dalek 4.1.3",
- "ed25519 2.2.3",
+ "ed25519",
  "rand_core 0.6.4",
  "serde",
  "sha2 0.10.9",
- "subtle",
- "zeroize",
-]
-
-[[package]]
-name = "ed25519-dalek"
-version = "3.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6ebaa1a2bf1290ab3bfe5a7b771d050ebffab2711c19a81691c683a5144a25de"
-dependencies = [
- "curve25519-dalek 5.1.0",
- "ed25519 3.0.0",
- "rand_core 0.10.1",
- "serde",
- "sha2 0.11.1",
- "signature 3.0.0",
  "subtle",
  "zeroize",
 ]
@@ -3803,7 +3764,6 @@ version = "0.4.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "27f864f10dfb56725ce5ce5472bc52252c8f93a4ab86327122cebf62c5f59a17"
 dependencies = [
- "ctutils",
  "subtle",
  "typenum",
  "zeroize",
@@ -4725,16 +4685,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "keccak"
-version = "0.2.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d8f198d1db720e4940b5a493201d199d9f24f568f8f746bd13706243a2f71598"
-dependencies = [
- "cfg-if",
- "cpufeatures 0.3.1",
-]
-
-[[package]]
 name = "keepass"
 version = "0.15.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5280,22 +5230,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ml-dsa"
-version = "0.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "add6b9d92e496f16f4526d68ff29da1483aba4b119baeab8bed3b9e3544a6f3d"
-dependencies = [
- "const-oid 0.10.2",
- "crypto-common 0.2.2",
- "ctutils",
- "hybrid-array 0.4.15",
- "module-lattice",
- "pkcs8 0.11.0",
- "shake",
- "signature 3.0.0",
-]
-
-[[package]]
 name = "ml-kem"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5305,17 +5239,6 @@ dependencies = [
  "kem",
  "rand_core 0.6.4",
  "sha3",
-]
-
-[[package]]
-name = "module-lattice"
-version = "0.2.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0c61b87c9683ab7cb1c6871d261ad5479b6b10ceb52c4352aaca3b5d35a8febe"
-dependencies = [
- "ctutils",
- "hybrid-array 0.4.15",
- "num-traits",
 ]
 
 [[package]]
@@ -5754,20 +5677,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "p384"
-version = "0.14.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d17b851e6b3e378ab4ecb07fa2ed23f4d15f075735f8fec9fa1e7bdce5f8301f"
-dependencies = [
- "ecdsa 0.17.0",
- "elliptic-curve 0.14.3",
- "fiat-crypto 0.3.0",
- "primefield",
- "primeorder 0.14.0",
- "sha2 0.11.1",
-]
-
-[[package]]
 name = "p521"
 version = "0.13.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5779,20 +5688,6 @@ dependencies = [
  "primeorder 0.13.6",
  "rand_core 0.6.4",
  "sha2 0.10.9",
-]
-
-[[package]]
-name = "p521"
-version = "0.14.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4ad64cc32c2dc466317c12ee5853e61f159f9eab1fe7efade0395dc2e7b43449"
-dependencies = [
- "base16ct 1.0.0",
- "ecdsa 0.17.0",
- "elliptic-curve 0.14.3",
- "primefield",
- "primeorder 0.14.0",
- "sha2 0.11.1",
 ]
 
 [[package]]
@@ -5831,58 +5726,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1f2a05b18d44e2957b88f96ba460715e295bc1d7510468a2f3d3b44535d26c24"
 dependencies = [
  "regex",
-]
-
-[[package]]
-name = "passkey-authenticator"
-version = "0.6.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fda6321ebfbaa26cd61820452e930e8ef0a7223917295310355817c7f716a52f"
-dependencies = [
- "async-trait",
- "ciborium",
- "log",
- "passkey-crypto",
- "passkey-types",
-]
-
-[[package]]
-name = "passkey-crypto"
-version = "0.1.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b29b97a7633c1847d1f8ba5ffd014c39aa9c669335a91588885442ffbd610a0f"
-dependencies = [
- "coset",
- "ed25519-dalek 3.0.0",
- "getrandom 0.4.3",
- "hmac 0.13.0",
- "log",
- "ml-dsa",
- "p256 0.14.0",
- "p384 0.14.0",
- "p521 0.14.0",
- "rand 0.10.4",
- "sha2 0.11.1",
- "signature 3.0.0",
- "zeroize",
-]
-
-[[package]]
-name = "passkey-types"
-version = "0.6.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0c6e88830f569feb0ed525138c6e41275a4bd951faeb29557cf305abf7c612d2"
-dependencies = [
- "bitflags",
- "ciborium",
- "data-encoding",
- "indexmap 2.14.2",
- "passkey-crypto",
- "serde",
- "serde_json",
- "strum 0.27.2",
- "url",
- "zeroize",
 ]
 
 [[package]]
@@ -6043,7 +5886,7 @@ dependencies = [
  "dsa",
  "eax",
  "ecdsa 0.16.9",
- "ed25519-dalek 2.2.0",
+ "ed25519-dalek",
  "elliptic-curve 0.13.8",
  "flate2",
  "generic-array",
@@ -6060,8 +5903,8 @@ dependencies = [
  "num_enum",
  "ocb3",
  "p256 0.13.2",
- "p384 0.13.1",
- "p521 0.13.3",
+ "p384",
+ "p521",
  "rand 0.8.8",
  "replace_with",
  "ripemd",
@@ -7382,7 +7225,7 @@ dependencies = [
  "data-encoding",
  "detect-coding-agent",
  "dotenv-ng",
- "ed25519-dalek 2.2.0",
+ "ed25519-dalek",
  "etcetera",
  "file-lease",
  "futures-util",
@@ -7775,18 +7618,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "77fd7028345d415a4034cf8777cd4f8ab1851274233b45f84e3d955502d93874"
 dependencies = [
  "digest 0.10.7",
- "keccak 0.1.6",
-]
-
-[[package]]
-name = "shake"
-version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "09057cb2149ad4cbd2da1e26b351f9a4c354219421229c69c3063e6f61947c4a"
-dependencies = [
- "digest 0.11.3",
- "keccak 0.2.2",
- "sponge-cursor",
+ "keccak",
 ]
 
 [[package]]
@@ -7878,7 +7710,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "aee127accd55881df0c941dc799efc824cb506c38df4a95fd30c307f3bc96504"
 dependencies = [
  "base64 0.21.7",
- "ed25519-dalek 2.2.0",
+ "ed25519-dalek",
  "rand_core 0.6.4",
  "sha2 0.10.9",
  "signature 2.2.0",
@@ -8267,12 +8099,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "sponge-cursor"
-version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3a0219bd7d979d58245a4f41f695e1ac9f8befdffadd7f61f1bae9e39abc6620"
-
-[[package]]
 name = "ssh-cipher"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8299,11 +8125,11 @@ version = "0.6.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3b86f5297f0f04d08cabaa0f6bff7cb6aec4d9c3b49d87990d63da9d9156a8c3"
 dependencies = [
- "ed25519-dalek 2.2.0",
+ "ed25519-dalek",
  "num-bigint-dig",
  "p256 0.13.2",
- "p384 0.13.1",
- "p521 0.13.3",
+ "p384",
+ "p521",
  "rand_core 0.6.4",
  "rsa",
  "sec1 0.7.3",
@@ -8674,9 +8500,8 @@ dependencies = [
  "backon",
  "base64 0.22.1",
  "clap",
- "coset",
  "docker_credential",
- "ed25519-dalek 2.2.0",
+ "ed25519-dalek",
  "file-lease",
  "flate2",
  "git2",
@@ -8689,12 +8514,10 @@ dependencies = [
  "libc",
  "livestore",
  "livestore-schema",
+ "livestore-sqlite",
  "livestore-sync",
  "nodejs-semver",
  "p256 0.13.2",
- "passkey-authenticator",
- "passkey-crypto",
- "passkey-types",
  "proptest",
  "secretspec",
  "semver",
@@ -8729,8 +8552,10 @@ dependencies = [
  "weir-attach",
  "weir-bounded",
  "weir-instance",
+ "weir-ledger",
  "weir-resident",
  "weir-schema",
+ "weir-sign",
  "weir-words",
  "x509-cert 0.2.5",
  "yaml-rust2",
@@ -8743,11 +8568,14 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "git2",
+ "serde",
  "serde_json",
  "tempfile",
  "timber-core",
  "timber-fakes",
  "timber-seams",
+ "timber-verify",
+ "weir-sign",
 ]
 
 [[package]]
@@ -8755,11 +8583,13 @@ name = "timber-core"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "git-cliff-core",
  "git2",
  "glob",
  "insta",
  "jiff 1.1.0",
+ "p256 0.13.2",
  "proptest",
  "regex",
  "semver",
@@ -8771,6 +8601,7 @@ dependencies = [
  "timber-seams",
  "timber-verify",
  "toml 0.9.12+spec-1.1.0",
+ "weir-sign",
 ]
 
 [[package]]
@@ -8778,12 +8609,17 @@ name = "timber-fakes"
 version = "0.0.0"
 dependencies = [
  "base64 0.22.1",
+ "ed25519-dalek",
  "git2",
+ "p256 0.13.2",
  "semver",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
+ "ssh-key",
  "timber-seams",
  "toml 0.9.12+spec-1.1.0",
+ "weir-sign",
 ]
 
 [[package]]
@@ -8805,8 +8641,7 @@ name = "timber-verify"
 version = "0.0.0"
 dependencies = [
  "base64 0.22.1",
- "coset",
- "ed25519-dalek 2.2.0",
+ "ed25519-dalek",
  "getrandom 0.2.17",
  "getrandom 0.3.4",
  "glob",
@@ -8815,8 +8650,7 @@ dependencies = [
  "js-sys",
  "livestore-schema",
  "p256 0.13.2",
- "p384 0.13.1",
- "passkey-types",
+ "p384",
  "proptest",
  "semver",
  "serde",
@@ -8839,7 +8673,6 @@ dependencies = [
  "weir-cadence",
  "weir-instance",
  "weir-tree",
- "x509-cert 0.2.5",
 ]
 
 [[package]]
@@ -9552,7 +9385,6 @@ dependencies = [
  "idna",
  "percent-encoding",
  "serde",
- "serde_derive",
 ]
 
 [[package]]
@@ -9807,7 +9639,7 @@ source = "git+https://github.com/boomdrivedev/weir?rev=f107dcc803e152a323a99ec2b
 dependencies = [
  "backon",
  "base64 0.22.1",
- "ed25519-dalek 2.2.0",
+ "ed25519-dalek",
  "getrandom 0.3.4",
  "percent-encoding",
  "reqwest 0.13.5",
@@ -9921,6 +9753,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "weir-ledger"
+version = "0.0.0"
+source = "git+https://github.com/boomdrivedev/weir?rev=f107dcc803e152a323a99ec2b5c2397ef47299c4#f107dcc803e152a323a99ec2b5c2397ef47299c4"
+dependencies = [
+ "livestore-schema",
+ "serde",
+ "serde_json",
+ "ssh-key",
+ "time",
+ "weir-attach",
+ "weir-instance",
+ "weir-resident",
+ "weir-sign",
+ "weir-tree",
+]
+
+[[package]]
 name = "weir-policy"
 version = "0.0.0"
 source = "git+https://github.com/boomdrivedev/weir?rev=f107dcc803e152a323a99ec2b5c2397ef47299c4#f107dcc803e152a323a99ec2b5c2397ef47299c4"
@@ -9941,7 +9790,7 @@ version = "0.0.0"
 source = "git+https://github.com/boomdrivedev/weir?rev=f107dcc803e152a323a99ec2b5c2397ef47299c4#f107dcc803e152a323a99ec2b5c2397ef47299c4"
 dependencies = [
  "base64 0.22.1",
- "ed25519-dalek 2.2.0",
+ "ed25519-dalek",
  "futures",
  "getrandom 0.3.4",
  "libc",
@@ -10001,6 +9850,7 @@ version = "0.0.0"
 source = "git+https://github.com/boomdrivedev/weir?rev=f107dcc803e152a323a99ec2b5c2397ef47299c4#f107dcc803e152a323a99ec2b5c2397ef47299c4"
 dependencies = [
  "base64 0.22.1",
+ "ed25519-dalek",
  "p256 0.13.2",
  "sha2 0.11.1",
  "ssh-key",
@@ -10012,7 +9862,7 @@ version = "0.0.0"
 source = "git+https://github.com/boomdrivedev/weir?rev=f107dcc803e152a323a99ec2b5c2397ef47299c4#f107dcc803e152a323a99ec2b5c2397ef47299c4"
 dependencies = [
  "base64 0.22.1",
- "ed25519-dalek 2.2.0",
+ "ed25519-dalek",
  "serde",
  "serde_json",
  "serde_json_canonicalizer",

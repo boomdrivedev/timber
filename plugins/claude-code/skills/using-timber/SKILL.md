@@ -110,7 +110,7 @@ the branch's rules, are a person's acts (part 7).
   person is signed only by that person
   (`only-the-gate-accepts-or-promotes`).
 - **stable, and every channel that waits on a person.** It moves only by
-  that person's signed yes. A person's passkey signs a move that they
+  that person's signed yes. A person's own key signs a move that they
   ask for. The workflow's job signs a move that the policy makes, and
   its signature counts only for its own branch. Each apply checks the
   move (`a-channel-move-is-signed-by-whoever-makes-it`).

@@ -1,7 +1,8 @@
 //! The policy: the authors' rule for an audience, the channels it lists
-//! with how each moves, and the installations it declares with their
-//! targets, read at a landed revision
-//! (a-channel-is-its-component-and-its-name).
+//! with how each moves, the installations it declares with their
+//! targets, and the trust domains it pins, read at a landed revision
+//! (a-channel-is-its-component-and-its-name,
+//! a-policy-pins-its-trust-domain-by-its-first-entry).
 
 use serde::{Deserialize, Serialize};
 
@@ -372,7 +373,7 @@ impl Approvers {
 
     /// Whether two answers name the same approvers: the same teams in any
     /// order, or, where neither names any, the same members in any order,
-    /// each with the same listing and the same root. The kinds and checks
+    /// each with the same listing, root name and pinned domain. The kinds and checks
     /// each member may claim are not compared, since every one may claim a
     /// promotion of the channel. A list of teams and a list of members are
     /// never the same.
@@ -384,7 +385,7 @@ impl Approvers {
                 s.verified_by.clone(),
                 s.root
                     .as_ref()
-                    .map(|root| (root.name.clone(), crate::Digest::of(&root.bytes))),
+                    .map(|root| (root.name.clone(), root.domain.clone())),
             )
         };
         match (self, other) {
@@ -818,6 +819,16 @@ pub struct Keeping {
     pub given: bool,
 }
 
+/// A trust domain a policy pins: the name of the `[roots]` table that
+/// pins it and the domain's digest, `sha256:` and the lowercase hex of
+/// its first entry's leaf
+/// (a-policy-pins-its-trust-domain-by-its-first-entry).
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct PinnedDomain {
+    pub root: String,
+    pub domain: Digest,
+}
+
 /// What a member's signature over the policy at a landed revision is
 /// about: the digest of the policy file's bytes, of no bytes where the
 /// revision holds none; each root the policy names, by its name and path,
@@ -961,6 +972,12 @@ pub trait Policy {
     /// (a-repository-turns-on-named-integrations-each-an-adapter-that-tells-a-tool-of-its-versions-and-deploys).
     fn tools_told(&self, revision: &Revision) -> SeamResult<Vec<ToolTold>>;
 
+    /// Each trust domain the policy at `revision`, a landed revision,
+    /// pins: each root whose table pins one, with the domain's digest, in
+    /// order by the root's name; an empty list, never absent, where it
+    /// pins none (a-policy-pins-its-trust-domain-by-its-first-entry).
+    fn domains(&self, revision: &Revision) -> SeamResult<Vec<PinnedDomain>>;
+
     /// The policy at `revision`, a landed revision, as it is written, for a
     /// person to read what changed of it; none, never absent, where the
     /// revision holds no policy. Nothing is judged by it.
@@ -1046,6 +1063,10 @@ impl<P: Policy + ?Sized> Policy for &P {
         (**self).tools_told(revision)
     }
 
+    fn domains(&self, revision: &Revision) -> SeamResult<Vec<PinnedDomain>> {
+        (**self).domains(revision)
+    }
+
     fn written(&self, revision: &Revision) -> SeamResult<Option<String>> {
         (**self).written(revision)
     }
@@ -1097,6 +1118,7 @@ mod tests {
             channels in arbitrary::policy_channels(),
             keeping in arbitrary::keeping(),
             applied_by in arbitrary::applied_by(),
+            pinned in arbitrary::pinned_domain(),
             over in arbitrary::signed_over(),
             workflow in arbitrary::workflow_policy(),
         ) {
@@ -1124,6 +1146,7 @@ mod tests {
             round_trip(channels);
             round_trip(keeping);
             round_trip(applied_by);
+            round_trip(pinned);
             prop_assert_eq!(over.digests().policy, over.policy.clone());
             round_trip(over);
             round_trip(workflow);
@@ -1240,6 +1263,22 @@ mod tests {
         let json = serde_json::to_value(&verdict).unwrap();
         assert!(json.get("soak_time").is_none(), "{json}");
         assert!(json.get("suite").is_none(), "{json}");
+    }
+
+    /// A pinned domain is written as its root's name and the domain's
+    /// digest, and reads back as the same pin
+    /// (a-policy-pins-its-trust-domain-by-its-first-entry).
+    #[test]
+    fn a_pinned_domain_is_its_root_and_its_digest() {
+        let pinned = PinnedDomain {
+            root: "local".into(),
+            domain: Digest::of(b"first entry"),
+        };
+        assert_eq!(
+            serde_json::to_value(&pinned).unwrap(),
+            json!({ "root": "local", "domain": Digest::of(b"first entry").as_str() })
+        );
+        round_trip(pinned);
     }
 
     /// A gate's promotion policy is spelled `auto` or `manual`, and reads
@@ -1462,6 +1501,7 @@ mod tests {
             checks: vec![],
             root: None,
             installations: None,
+            machines: None,
         };
         let ci = signer("ci", vec![ClaimKind::Fetch]);
         let laptop = signer("laptop", vec![ClaimKind::Provenance]);

@@ -82,7 +82,7 @@ task = "api:dist"
 
 **`[signers.<name>]`.** One signer: exactly one key that it is verified
 by, such as `ssh` for a host's key, `workflow` for a CI job's workflow
-identity or `passkey` for a member under a root; `kinds`, the claims it
+identity or `key` for a person under a root; `kinds`, the claims it
 may make; and `checks`, the checks it may claim a verdict of.
 
 ```toml
@@ -91,16 +91,19 @@ workflow = "https://github.com/acme/shop/.github/workflows/timber.yml@refs/heads
 kinds = ["provenance", "promotion"]
 
 [signers.release-lead]
-passkey = "mbr_7Q2@acme"
+key = "sha256:7c2f…@acme"
 kinds = ["promotion"]
 ```
 
-**`[roots.<name>]`.** A trusted root, by `trusted_root`, the path of a
-file in the repository, which a `passkey` signer names after its `@`.
+**`[roots.<name>]`.** A trust domain, by `domain`, the digest that
+`timber keys` and `timber init --key` print. A `key` signer names the
+person by their principal's id, which `timber keys` prints, and the root
+after the `@`. The domain's ledger tells which keys are the person's
+(`who-signed-is-read-from-the-key`).
 
 ```toml
 [roots.acme]
-trusted_root = ".config/timber/roots/acme.json"
+domain = "sha256:4c1f…"
 ```
 
 **`[acceptance]`, `[layout]` and `[upstream]`.** Each holds `require`,

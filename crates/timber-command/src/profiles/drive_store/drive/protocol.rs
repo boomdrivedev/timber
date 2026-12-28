@@ -1,12 +1,14 @@
 //! What a command and the serving process say over `drive-store.sock`, the
 //! socket the serving process leads timber's stores on: JSON lines, the
 //! serving process's `hello` with the protocol's version first, then each
-//! ask of one drive's store for one repository and its answer, one line
-//! each (residents-speak-json-lines-over-a-unix-socket,
+//! ask, of one drive's store for one repository or of the ledgers that the
+//! process keeps, and its answer, one line each (residents-speak-json-lines-over-a-unix-socket,
 //! timbers-serving-process-leads-its-stores-and-a-command-opens-one-alone-where-none-answers).
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use timber_seams::domain::KeyLine;
+use timber_seams::keys::Place;
 use timber_seams::{
     ChannelId, ComponentName, Digest, Envelope, InstallationName, Record, RepositoryName,
     SeamResult,
@@ -42,7 +44,10 @@ pub const SOCKET: &str = "drive-store.sock";
 /// (an-older-client-never-ends-a-newer-resident,
 /// the-service-manager-starts-each-resident). The forms of the `hello`, of
 /// that ask and of the last line stay in each later version, so a timber of
-/// any version from 9 reads them of another.
+/// any version from 9 reads them of another. Version 10 takes the ask
+/// `place` and `tree` of a drive's store and the asks `holder` and
+/// `standing` of a ledger, which a serving process of version 9 cannot read
+/// (an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation).
 ///
 /// A command speaks its own version alone. A question's form stays in each
 /// later version, so another tool asks it of any serving process whose
@@ -50,7 +55,7 @@ pub const SOCKET: &str = "drive-store.sock";
 /// a version, and loses and changes none, so an asker passes over a field
 /// that it does not know, and one that the process does not give yet says
 /// nothing.
-pub const PROTOCOL: u32 = 9;
+pub const PROTOCOL: u32 = 10;
 
 /// The first version of the protocol that takes [`TakeOver`].
 pub const TAKES_OVER: u32 = 9;
@@ -159,8 +164,12 @@ pub enum Ask {
     Refusals,
     Policies,
     SignedPolicies,
+    Place {
+        envelope: Digest,
+    },
     Sync,
     Read,
+    Tree,
 }
 
 /// One line an asker writes: the drive whose store it asks, the
@@ -200,6 +209,59 @@ pub enum About {
     Versions,
 }
 
+/// One of the keys' operations, over the ledger of the domain it names.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum AskKeys {
+    Holder {
+        domain: Digest,
+        key: KeyLine,
+    },
+    Standing {
+        domain: Digest,
+        key: KeyLine,
+        principal: Digest,
+        place: Option<Place>,
+    },
+}
+
+impl AskKeys {
+    /// The digest of the domain asked.
+    pub fn domain(&self) -> &Digest {
+        match self {
+            AskKeys::Holder { domain, .. } | AskKeys::Standing { domain, .. } => domain,
+        }
+    }
+}
+
+/// One line an asker of the keys writes: the command's drive, whose
+/// account's ledger is looked in first, and the operation.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AskedKeys {
+    pub drive: String,
+    pub keys: AskKeys,
+}
+
+/// One line that the serving process reads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Line {
+    Store(Asked),
+    Keys(AskedKeys),
+}
+
+impl Line {
+    /// The line `line`: an ask of the keys where it holds `keys`, else an
+    /// ask of a drive's store.
+    pub fn read(line: &str) -> Result<Line, serde_json::Error> {
+        let value: Value = serde_json::from_str(line)?;
+        if value.get("keys").is_some() {
+            serde_json::from_value(value).map(Line::Keys)
+        } else {
+            serde_json::from_value(value).map(Line::Store)
+        }
+    }
+}
+
 /// One line the serving process answers: what the operation answered, in
 /// its machine-readable form, or why not.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -232,8 +294,10 @@ pub async fn answer(drive_store: &LiveDriveStore<'_>, ask: Ask) -> SeamResult<Va
         Ask::Refusals => value(drive_store.refusals()?),
         Ask::Policies => value(drive_store.policies()?),
         Ask::SignedPolicies => value(drive_store.signed_policies()?),
+        Ask::Place { envelope } => value(drive_store.place(&envelope)?),
         Ask::Sync => value(drive_store.sync()?),
         Ask::Read => value(drive_store.read_now()?),
+        Ask::Tree => value(drive_store.tree()?),
     })
 }
 
@@ -242,21 +306,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_hello_names_protocol_9_its_version_who_started_it_and_its_build() {
+    fn the_hello_names_protocol_10_its_version_who_started_it_and_its_build() {
         let line = |hello| serde_json::to_string(&hello).unwrap();
         assert_eq!(
             line(Hello::of("0.51.0", true)),
-            r#"{"hello":"timber","protocol":9,"version":"0.51.0","managed":true,"tree":"unknown","built_by":"unknown"}"#
+            r#"{"hello":"timber","protocol":10,"version":"0.51.0","managed":true,"tree":"unknown","built_by":"unknown"}"#
         );
         assert_eq!(
             line(Hello::of("", false)),
-            r#"{"hello":"timber","protocol":9,"version":"","managed":false,"tree":"unknown","built_by":"unknown"}"#
+            r#"{"hello":"timber","protocol":10,"version":"","managed":false,"tree":"unknown","built_by":"unknown"}"#
         );
     }
 
     #[test]
     fn a_hello_that_gives_less_reads_with_the_rest_empty() {
-        for protocol in [7, 8, 9] {
+        for protocol in [7, 8, 9, 10] {
             let line = format!(r#"{{"hello":"timber","protocol":{protocol}}}"#);
             let hello: Hello = serde_json::from_str(&line).unwrap();
             assert_eq!(
@@ -311,7 +375,7 @@ mod tests {
     }
 
     #[test]
-    fn the_asks_of_the_policies_are_named_in_words() {
+    fn the_asks_of_the_policies_and_the_tree_are_named_in_words() {
         assert_eq!(
             serde_json::to_value(Ask::Policies).unwrap(),
             serde_json::json!({ "op": "policies" })
@@ -319,6 +383,10 @@ mod tests {
         assert_eq!(
             serde_json::to_value(Ask::SignedPolicies).unwrap(),
             serde_json::json!({ "op": "signed_policies" })
+        );
+        assert_eq!(
+            serde_json::to_value(Ask::Tree).unwrap(),
+            serde_json::json!({ "op": "tree" })
         );
     }
 

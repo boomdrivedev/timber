@@ -56,6 +56,60 @@ pub fn proved(document: &Document, keys: &[HeadKey]) -> Proved {
     weir_tree::proved(document, HEADS_DOMAIN, keys)
 }
 
+/// The text of a C2SP checkpoint of `origin` at `size` with `root`: its
+/// origin, its size in decimal and its root in base64 with its padding,
+/// each on a line, as [`read_head`] reads one once it is signed.
+pub fn checkpoint_text(origin: &str, size: u64, root: TreeHash) -> String {
+    format!("{origin}\n{size}\n{}\n", STANDARD.encode(root.0))
+}
+
+/// The 32 bytes of the key whose public half `line` writes in OpenSSH's
+/// form, `ssh-ed25519` and the base64 of its wire form, a comment after it
+/// or none, as a machine's key stands in a trust domain's ledger; or the
+/// words why it is none: a key of another type, or no such form.
+pub fn note_key(line: &str) -> Result<[u8; 32], String> {
+    const TYPE: &str = "ssh-ed25519";
+    let mut words = line.split_whitespace();
+    let (Some(kind), Some(blob)) = (words.next(), words.next()) else {
+        return Err(format!("`{line}` is no OpenSSH public key"));
+    };
+    if kind != TYPE {
+        return Err(format!(
+            "its key is of type {kind}, and a C2SP note is signed by an {TYPE} key alone"
+        ));
+    }
+    let wire = STANDARD
+        .decode(blob)
+        .map_err(|e| format!("`{line}`'s key is no base64: {e}"))?;
+    let mut rest = wire.as_slice();
+    let mut field = || -> Result<Vec<u8>, String> {
+        let (length, after) = rest
+            .split_first_chunk::<4>()
+            .ok_or_else(|| format!("`{line}`'s key ends early"))?;
+        let length = u32::from_be_bytes(*length) as usize;
+        let (value, after) = after
+            .split_at_checked(length)
+            .ok_or_else(|| format!("`{line}`'s key ends early"))?;
+        rest = after;
+        Ok(value.to_vec())
+    };
+    if field()? != TYPE.as_bytes() {
+        return Err(format!("`{line}`'s key names another type than {TYPE}"));
+    }
+    let key = field()?;
+    key.as_slice().try_into().map_err(|_| {
+        format!(
+            "`{line}`'s key is {} bytes, and an Ed25519 public key is 32",
+            key.len()
+        )
+    })
+}
+
+/// The head key that `line` writes, as [`note_key`] reads it.
+pub fn head_key(line: &str) -> Result<HeadKey, String> {
+    HeadKey::parse(&STANDARD.encode(note_key(line)?))
+}
+
 /// The class of timber's own store, whose steps the check reads.
 pub const TIMBER_STORE: &str = "TimberStore";
 
@@ -1552,6 +1606,7 @@ mod tests {
             checks: Vec::new(),
             root: None,
             installations: None,
+            machines: None,
         }
     }
 
@@ -2104,6 +2159,7 @@ mod tests {
             checks: vec![],
             root: None,
             installations: None,
+            machines: None,
         };
         match steps_of(document, &[Box::new(signer)], &[gate]) {
             Steps::Checked(steps) => steps,
@@ -2146,5 +2202,55 @@ mod tests {
         };
         assert!(why.contains(index(1).as_str()), "{why}");
         assert!(steps[..5].iter().all(|s| s.answer.holds()));
+    }
+
+    /// `wire`'s fields, each after its length, as OpenSSH writes a key.
+    fn openssh(kind: &str, key: &[u8]) -> String {
+        let mut wire = Vec::new();
+        for field in [kind.as_bytes(), key] {
+            wire.extend_from_slice(&(field.len() as u32).to_be_bytes());
+            wire.extend_from_slice(field);
+        }
+        format!("{kind} {}", STANDARD.encode(&wire))
+    }
+
+    #[test]
+    fn a_head_key_is_read_from_its_openssh_line_with_a_comment_or_none() {
+        let key = signer(STAGE, "boomdrive.dev/timber/d1").0;
+        let line = openssh("ssh-ed25519", &note_bytes());
+        assert_eq!(head_key(&line), Ok(key));
+        assert_eq!(head_key(&format!("{line} delta")), Ok(key));
+        let other = head_key("ecdsa-sha2-nistp256 AAAAE2VjZHNh").unwrap_err();
+        assert!(other.contains("ecdsa-sha2-nistp256"), "{other}");
+        assert!(head_key("ssh-ed25519 AAAA").is_err());
+        assert!(head_key("ssh-ed25519").is_err());
+        let short = openssh("ssh-ed25519", &note_bytes()[..31]);
+        assert!(head_key(&short).unwrap_err().contains("31 bytes"));
+    }
+
+    /// The 32 bytes of the public half of the key made from [`STAGE`].
+    fn note_bytes() -> [u8; 32] {
+        ed25519_dalek::SigningKey::from_bytes(&STAGE)
+            .verifying_key()
+            .to_bytes()
+    }
+
+    /// A checkpoint's text, once signed under its origin, reads back by
+    /// `read_head` to its size and root, signed by its key (store-heads: A
+    /// head's checkpoint is a signed note of its store's origin).
+    #[test]
+    fn a_checkpoints_text_signed_reads_back_to_its_size_and_root() {
+        let origin = "boomdrive.dev/timber/d1";
+        let root = chain_of(&document(run(1, 3), Vec::new())).roots[&3];
+        let text = checkpoint_text(origin, 3, root);
+        assert_eq!(text, format!("{origin}\n3\n{}\n", STANDARD.encode(root.0)));
+        let (key, _) = signer(STAGE, origin);
+        let read = read_head(&signed(&text, STAGE, origin), origin, &[key]);
+        assert_eq!(read.size, Some(3));
+        assert_eq!(read.root, Some(root));
+        assert_eq!(read.signed, Ok(()));
+        let unsigned = read_head(&signed(&text, OTHER, origin), origin, &[key]);
+        assert_eq!(unsigned.size, Some(3));
+        assert!(unsigned.signed.is_err(), "{unsigned:?}");
     }
 }

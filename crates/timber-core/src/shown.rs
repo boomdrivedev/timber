@@ -169,6 +169,7 @@ impl Checked<'_, '_> {
             self.installation,
             &self.component.name,
             &reporters,
+            None,
         ) {
             Ok(counted) => Ok(Some(counted.newest)),
             Err(SeamError::Absent(_)) => Ok(None),

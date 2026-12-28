@@ -1,0 +1,6 @@
+---
+source: crates/timber-verify/src/policy/tests.rs
+expression: "asked(&text, &givens, held.as_deref())"
+input_file: crates/timber-verify/src/policy/wrong/a-person-under-a-root-no-table-names.toml
+---
+acceptance, layout, upstream packages, channels, the channel beta, installations, cache, declarations, domains: the policy (policy file) could not read .config/timber.toml at c0ffee0000000000000000000000000000000000; it said: [signers.chuck] lists sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f under the root other, which no [roots] table holds: a person is listed under a root that pins a trust domain, [roots.other] domain

@@ -114,6 +114,7 @@ fn land(world: &FakeWorld, verdicts: &[Verdict]) {
         checks,
         root: None,
         installations: None,
+        machines: None,
     }]);
     let signed: Vec<Verdict> = verdicts
         .iter()

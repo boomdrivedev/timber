@@ -6,19 +6,40 @@
 //! policy and signed policy it is given, in memory, and the sync a test
 //! sets, no backend where it sets none
 //! (timbers-records-are-events-of-its-store-for-each-drive,
-//! a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+//! a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it);
+//! and its tree, whose size counts the events it holds and whose root is a
+//! function of that size alone, so the core's write of a store's head runs
+//! over it (each-store-writes-its-signed-head-into-the-ledger).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine as _;
 use serde_json::json;
+use sha2::{Digest as _, Sha256};
+use timber_seams::domain::{Root, Tree};
+use timber_seams::keys::Place;
 use timber_seams::{
     ActRefused, Chain, ChannelId, ComponentName, DeclaredPolicy, Digest, DriveStore, Envelope,
     HeldReport, HeldReports, HeldSignedPolicies, InstallationName, InstallationReport, NotesFrom,
-    Publish, Read, Record, RepositoryName, Seam, SeamError, SeamResult, SignedPolicy, StoreSync,
-    Why,
+    Placed, Publish, Read, Record, RepositoryName, Seam, SeamError, SeamResult, SignedPolicy,
+    StoreSync, Why,
 };
 
 use crate::{Fake, Fault, Times, NOW};
+
+/// The store, the drive and the host that the fake places each envelope in.
+const STORE: &str = "timber";
+const DRIVE: &str = "local";
+const HOST: &str = "fake";
+
+/// The root of the fake tree of `size` events: the SHA-256 of the words
+/// `fake tree` and the size, in base64 with its padding, as a checkpoint
+/// writes a root, a function of the size alone.
+pub fn fake_root(size: u64) -> Root {
+    let hash = Sha256::digest(format!("fake tree {size}").as_bytes());
+    Root::new(STANDARD.encode(hash))
+}
 
 /// The fake drive store's operations.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,9 +52,11 @@ pub enum DriveStoreOp {
     Refusals,
     Policies,
     SignedPolicies,
+    Place,
     Sync,
     Read,
     Across,
+    Tree,
 }
 
 /// The act of a record, which a test faults apart from the others: a
@@ -83,10 +106,16 @@ struct Interposed {
 /// installation and component, the reports it last answered and when;
 /// when it last answered the signed policies from the source; when its own
 /// read last answered from the source; the sync it answers; and the words
-/// it answers with once unreachable.
+/// it answers with once unreachable. `events` holds the digest of the
+/// envelope that each event holds, none where it holds none, in the order
+/// recorded, so an event's number is its position from 1; `unplaced` the
+/// envelopes a test scripted as held with no place yet.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DriveStoreState {
     chains: BTreeMap<ChannelId, Vec<Link>>,
+    events: Vec<Option<Digest>>,
+    drive: String,
+    unplaced: BTreeSet<Digest>,
     interposed: Vec<Interposed>,
     answered: BTreeMap<ChannelId, (Vec<Envelope>, u64)>,
     publishes: Vec<Publish>,
@@ -128,6 +157,9 @@ impl Default for DriveStoreState {
     fn default() -> Self {
         DriveStoreState {
             chains: BTreeMap::new(),
+            events: Vec::new(),
+            drive: DRIVE.into(),
+            unplaced: BTreeSet::new(),
             interposed: Vec::new(),
             answered: BTreeMap::new(),
             publishes: Vec::new(),
@@ -180,6 +212,7 @@ impl FakeDriveStore {
     /// (a-promotion-is-appended-only-after-its-predecessor-is-the-head).
     pub fn fork(&self, channel: &ChannelId, a: &Envelope, b: &Envelope) {
         let mut state = self.state();
+        let state = &mut *state;
         let chain = state.chains.entry(channel.clone()).or_default();
         let predecessor = chain.last().map(|l| l.promotion.digest());
         for promotion in [a, b] {
@@ -187,6 +220,7 @@ impl FakeDriveStore {
                 promotion: promotion.clone(),
                 predecessor: predecessor.clone(),
             });
+            state.events.push(Some(promotion.digest()));
         }
     }
 
@@ -212,11 +246,15 @@ impl FakeDriveStore {
     /// its own record and nothing answered yet, as the drive store over a root
     /// a repository moved to reads the chains it moved with.
     pub fn chains_copied(&self) -> FakeDriveStore {
-        let chains = self.state().chains.clone();
+        let (chains, events) = {
+            let state = self.state();
+            (state.chains.clone(), state.events.clone())
+        };
         Fake::with(
             Seam::DriveStore,
             DriveStoreState {
                 chains,
+                events,
                 ..DriveStoreState::default()
             },
         )
@@ -248,6 +286,27 @@ impl FakeDriveStore {
         self.state().recording.retain(|(a, _, _)| *a != act);
     }
 
+    /// The envelope whose digest is `envelope` is held with no place yet,
+    /// as one whose event waits for the store's object, until
+    /// [`FakeDriveStore::placed_now`].
+    pub fn no_place_yet(&self, envelope: &Digest) {
+        self.state().unplaced.insert(envelope.clone());
+    }
+
+    /// The store's object took the event that holds `envelope`, so it has
+    /// its place.
+    pub fn placed_now(&self, envelope: &Digest) {
+        self.state().unplaced.remove(envelope);
+    }
+
+    /// The digest of the envelope that the event numbered `number` holds,
+    /// read with no call: none where it holds none or no event has the
+    /// number.
+    pub fn envelope_at(&self, number: u64) -> Option<Digest> {
+        let index = usize::try_from(number.checked_sub(1)?).ok()?;
+        self.state().events.get(index).cloned().flatten()
+    }
+
     /// The drive store answers `sync` as its store's sync from now.
     pub fn set_sync(&self, sync: StoreSync) {
         self.state().sync = sync;
@@ -257,11 +316,20 @@ impl FakeDriveStore {
     /// refusal and policy gone, as a host's lost copy of the drive `local` leaves
     /// it.
     pub fn deleted(&self) {
-        let sync = self.state().sync.clone();
+        let (sync, drive) = {
+            let state = self.state();
+            (state.sync.clone(), state.drive.clone())
+        };
         *self.state() = DriveStoreState {
             sync,
+            drive,
             ..DriveStoreState::default()
         };
+    }
+
+    /// The store is of `drive` from now, as its tree and each place name it.
+    pub fn set_drive(&self, drive: impl Into<String>) {
+        self.state().drive = drive.into();
     }
 
     /// Every refusal recorded, in the order recorded, read with no call.
@@ -333,6 +401,7 @@ impl DriveStore for FakeDriveStore {
                 let chain = s.chains.entry(channel.clone()).or_default();
                 for envelope in now {
                     let predecessor = chain.last().map(|l| l.promotion.digest());
+                    s.events.push(Some(envelope.digest()));
                     chain.push(Link {
                         promotion: envelope,
                         predecessor,
@@ -354,6 +423,7 @@ impl DriveStore for FakeDriveStore {
                     promotion: promotion.clone(),
                     predecessor: predecessor.cloned(),
                 });
+                s.events.push(Some(promotion.digest()));
                 Ok(promotion.digest())
             },
         )
@@ -431,19 +501,25 @@ impl DriveStore for FakeDriveStore {
                         .iter()
                         .any(|p| p.component == publish.component && p.version == publish.version);
                     if !held {
+                        s.events.push(publish.link.as_ref().map(Envelope::digest));
                         s.publishes.push(publish.clone());
                     }
                 }
                 Record::Report(report) => {
                     let digest = report.envelope.digest();
                     if !s.reports.iter().any(|r| r.envelope.digest() == digest) {
+                        s.events.push(Some(digest));
                         s.reports.push(report.clone());
                     }
                 }
-                Record::Refusal(refused) => s.refusals.push(refused.clone()),
+                Record::Refusal(refused) => {
+                    s.events.push(None);
+                    s.refusals.push(refused.clone());
+                }
                 Record::SignedPolicy(signed) => {
                     let digest = signed.envelope.digest();
                     if !s.signed.iter().any(|h| h.envelope.digest() == digest) {
+                        s.events.push(Some(digest));
                         s.signed.push(signed.clone());
                     }
                 }
@@ -457,6 +533,7 @@ impl DriveStore for FakeDriveStore {
                             None => policy.declares_nothing(),
                         };
                     if !held {
+                        s.events.push(None);
                         s.policies.push(policy.clone());
                     }
                 }
@@ -615,9 +692,61 @@ impl DriveStore for FakeDriveStore {
         )
     }
 
+    /// The number of the first event that holds the envelope, counted from
+    /// 1, in the store `timber` of the drive `local` on the host `fake`;
+    /// held with no place yet where a test scripts it so and once the
+    /// source is unreachable.
+    fn place(&self, envelope: &Digest) -> SeamResult<Placed> {
+        self.ask(
+            DriveStoreOp::Place,
+            json!({ "envelope": envelope }),
+            format!("the place of {envelope}"),
+            |s, source| {
+                let held = s
+                    .events
+                    .iter()
+                    .position(|e| e.as_ref() == Some(envelope))
+                    .ok_or_else(|| {
+                        SeamError::absent(source, format!("an event that holds {envelope}"))
+                    })?;
+                let (store, drive) = (STORE.to_string(), s.drive.clone());
+                if s.unplaced.contains(envelope) || s.unreachable.is_some() {
+                    return Ok(Placed::NoneYet { store, drive });
+                }
+                Ok(Placed::At(Place {
+                    store,
+                    drive,
+                    host: HOST.to_string(),
+                    number: held as u64 + 1,
+                }))
+            },
+        )
+    }
+
     fn sync(&self) -> SeamResult<StoreSync> {
         self.ask(DriveStoreOp::Sync, json!({}), "the sync", |s, _| {
             Ok(s.sync.clone())
+        })
+    }
+
+    /// The store `timber` of the fake's drive, its size the events held and
+    /// its root [`fake_root`] of that size; absent naming the store where it
+    /// holds none.
+    fn tree(&self) -> SeamResult<Tree> {
+        self.ask(DriveStoreOp::Tree, json!({}), "the tree", |s, source| {
+            let size = s.events.len() as u64;
+            if size == 0 {
+                return Err(SeamError::absent(
+                    source,
+                    format!("events of the store {STORE}_{}", s.drive),
+                ));
+            }
+            Ok(Tree {
+                store: STORE.into(),
+                drive: s.drive.clone(),
+                size,
+                root: fake_root(size),
+            })
         })
     }
 
@@ -758,6 +887,71 @@ mod tests {
             other => panic!("the second append answered {other:?}"),
         }
         assert_eq!(drive_store.chain(&stable).unwrap().claims, [first, theirs]);
+    }
+
+    /// seam-fakes: Two records placed, with the refusal between them taking
+    /// a number too; and an envelope held twice at its first
+    /// (seam-contracts: The drive store answers where it holds an act).
+    #[test]
+    fn each_event_takes_the_next_number_and_an_envelope_is_placed_at_its_first() {
+        let drive_store = FakeDriveStore::new();
+        let beta = ChannelId::new(None, ChannelName::new("beta"));
+        let (promotion, policy) = (sealed(b"a move"), sealed(b"a signed policy"));
+        let at = |number| {
+            Ok(Placed::At(Place {
+                store: "timber".into(),
+                drive: "local".into(),
+                host: "fake".into(),
+                number,
+            }))
+        };
+        let signed = SignedPolicy {
+            branch: Branch::new("main"),
+            revision: Revision::new("4f2a9c1"),
+            policy: Digest::of(b"the policy file"),
+            envelope: policy.clone(),
+        };
+        drive_store.append(&beta, &promotion, None).unwrap();
+        drive_store.record(&Record::SignedPolicy(signed)).unwrap();
+        assert_eq!(drive_store.place(&promotion.digest()), at(1));
+        assert_eq!(drive_store.place(&policy.digest()), at(2));
+        drive_store.record(&Record::Refusal(refusal())).unwrap();
+        let next = sealed(b"the next move");
+        drive_store
+            .append(&beta, &next, Some(&promotion.digest()))
+            .unwrap();
+        let stable = ChannelId::new(None, ChannelName::new("stable"));
+        drive_store.append(&stable, &promotion, None).unwrap();
+        assert_eq!(drive_store.place(&next.digest()), at(4));
+        assert_eq!(drive_store.place(&promotion.digest()), at(1));
+        assert_eq!(drive_store.envelope_at(4), Some(next.digest()));
+        assert_eq!(drive_store.envelope_at(3), None, "a refusal holds none");
+        assert!(matches!(
+            drive_store.place(&Digest::of(b"another")),
+            Err(SeamError::Absent(_))
+        ));
+    }
+
+    /// seam-contracts: A move that waits.
+    #[test]
+    fn an_envelope_scripted_to_wait_is_held_with_no_place_until_its_object_took_it() {
+        let drive_store = FakeDriveStore::new();
+        let beta = ChannelId::new(None, ChannelName::new("beta"));
+        let promotion = sealed(b"a move");
+        drive_store.append(&beta, &promotion, None).unwrap();
+        let waits = Ok(Placed::NoneYet {
+            store: "timber".into(),
+            drive: "local".into(),
+        });
+        drive_store.no_place_yet(&promotion.digest());
+        assert_eq!(drive_store.place(&promotion.digest()), waits);
+        drive_store.placed_now(&promotion.digest());
+        assert!(matches!(
+            drive_store.place(&promotion.digest()),
+            Ok(Placed::At(_))
+        ));
+        drive_store.unreachable("no route to the drive");
+        assert_eq!(drive_store.place(&promotion.digest()), waits);
     }
 
     #[test]

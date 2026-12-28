@@ -10,14 +10,16 @@
 //! a-promotion-is-appended-only-after-its-predecessor-is-the-head).
 //!
 //! `timber promote --signed <path>` records the move a member signed: the
-//! file a Sigstore bundle holding the member's signed move as a DSSE
-//! envelope, read into an envelope whose one signature carries the
-//! bundle's verification material and names the member its certificate's
-//! passkey extension names, read with no verifying, since the name decides
-//! nothing at any check; the core checks it as every check does and
-//! appends it as made, and nothing countersigns it
+//! file DSSE's JSON as the cloud's page writes it, holding the one signature
+//! that the member's own key made ([`signed_file`]), read with no verifying;
+//! the core checks it as every check does and appends it as made, and
+//! nothing countersigns it
 //! (a-yes-that-moves-a-channel-is-the-members-signed-ask,
-//! timber-signs-only-what-its-own-party-observed). It reads the asker's
+//! timber-signs-only-what-its-own-party-observed). Each answer about a
+//! person's move says whether it counts for good, with the ledger's entry,
+//! or waits for its store's head, which the channel's name does too; a move
+//! recorded that waits is recorded, and exits 0
+//! (a-release-moves-only-on-a-yes-that-counts-for-good). It reads the asker's
 //! time from the clock and hands it to the core, which reads none.
 
 use std::io::{self, Write};
@@ -25,14 +27,14 @@ use std::path::{Path, PathBuf};
 
 use clap::{ArgGroup, Args};
 use timber_core::{
-    promote, record_signed, Asked, Followed, Mirrored, PromoteAsk, Promoted, RecordAsk, To,
+    promote, record_signed, Asked, Followed, HeldBack, Mirrored, PromoteAsk, Promoted, RecordAsk,
+    Stands, To, Waits,
 };
 use timber_seams::{
-    Branch, ChannelName, ComponentName, Envelope, Moved, SeamError, SeamResult, SignerId, Version,
+    Branch, ChannelName, ComponentName, Envelope, Moved, SeamError, SeamResult, Version,
 };
 
-use crate::commands::bundle::{member_of, read_bundle};
-use crate::commands::now;
+use crate::commands::{now, signed_file};
 use crate::{render, Binding};
 
 #[derive(Debug, Args)]
@@ -55,8 +57,8 @@ pub struct PromoteArgs {
     /// is declared.
     #[arg(long)]
     pub component: Option<String>,
-    /// Record the move a member signed: a Sigstore bundle holding the
-    /// signed move the ask answered as a DSSE envelope.
+    /// Record the move a member signed: a DSSE envelope in JSON holding the
+    /// move the ask answered and the signature of the member's key.
     #[arg(long, conflicts_with_all = ["version", "to", "back", "from", "component"])]
     pub signed: Option<PathBuf>,
     /// The branch whose landed head holds the policy.
@@ -79,21 +81,26 @@ pub fn run(
 ) -> i32 {
     let drive = binding.as_ref().ok().map(|b| &b.drive);
     if let Some(path) = &args.signed {
-        let read = read_bundle(path);
-        let member = read.as_ref().ok().map(member_of);
-        let answer = read.and_then(|envelope| record(args, binding, at, envelope));
+        let answer =
+            signed_file::read(path).and_then(|envelope| record(args, binding, at, envelope));
+        let warnings = render::warnings_of(binding);
         let _ = if args.json {
-            render::json_in(out, &answer, drive)
+            render::json_warned(out, &answer, drive, &warnings)
         } else {
-            text_signed(out, &answer, member.as_ref()).and_then(|()| render::drive_line(out, drive))
+            text(out, &answer)
+                .and_then(|()| render::warning_lines(out, &warnings))
+                .and_then(|()| render::drive_line(out, drive))
         };
         return render::exit(&answer);
     }
     let answer = ask(args, binding, at);
+    let warnings = render::warnings_of(binding);
     let _ = if args.json {
-        render::json_in(out, &answer, drive)
+        render::json_warned(out, &answer, drive, &warnings)
     } else {
-        asked_text(out, &answer).and_then(|()| render::drive_line(out, drive))
+        asked_text(out, &answer)
+            .and_then(|()| render::warning_lines(out, &warnings))
+            .and_then(|()| render::drive_line(out, drive))
     };
     render::exit(&answer)
 }
@@ -166,31 +173,46 @@ fn asked_text(out: &mut dyn Write, answer: &SeamResult<Asked>) -> io::Result<()>
                     policy.revision
                 )?,
             }
-            if let Some(waits) = waits {
-                render::waits(out, "  ", channel, waits)?;
-            }
+            self::waits(out, channel, waits.as_ref())?;
             render::left_out(out, "  ", unknown_keys)?;
             writeln!(
                 out,
-                "a member signs the move with their passkey, and timber promote --signed records it"
+                "a member signs the move with their own key, and timber promote --signed records it"
             )
         }
         Ok(Asked::There {
             channel,
             at,
-            store: mirrored,
+            store,
             waits,
+            stands,
             unknown_keys,
             ..
         }) => {
-            write!(out, "{channel} is at {} already; ", self::moved(at))?;
-            store(out, mirrored)?;
-            if let Some(waits) = waits {
-                render::waits(out, "  ", channel, waits)?;
-            }
+            there(out, channel, at, store, waits.as_ref(), stands.as_ref())?;
             render::left_out(out, "  ", unknown_keys)
         }
     }
+}
+
+/// The channel at a version already, how the store follows it, and how its
+/// head stands where it is a person's move.
+fn there(
+    out: &mut dyn Write,
+    channel: &ChannelName,
+    at: &Moved,
+    mirrored: &SeamResult<Mirrored>,
+    waits: Option<&Waits>,
+    stands: Option<&Stands>,
+) -> io::Result<()> {
+    write!(out, "{channel} is at {} already; ", moved(at))?;
+    store(out, mirrored, stands)?;
+    self::waits(out, channel, waits)
+}
+
+/// The change of who signs `channel` that waits, where one does.
+fn waits(out: &mut dyn Write, channel: &ChannelName, waits: Option<&Waits>) -> io::Result<()> {
+    waits.map_or(Ok(()), |waits| render::waits(out, "  ", channel, waits))
 }
 
 fn moved(moved: &Moved) -> String {
@@ -198,49 +220,64 @@ fn moved(moved: &Moved) -> String {
 }
 
 /// How the store followed the promotion chain, or its own answer where it
-/// did not.
-fn store(out: &mut dyn Write, store: &SeamResult<Mirrored>) -> io::Result<()> {
-    let mirrored = match store {
-        Ok(mirrored) => mirrored,
+/// did not; then how the person's move at the chain's head stands, and each
+/// other move the store holds back, with why
+/// (a-release-moves-only-on-a-yes-that-counts-for-good).
+fn store(
+    out: &mut dyn Write,
+    store: &SeamResult<Mirrored>,
+    stands: Option<&Stands>,
+) -> io::Result<()> {
+    match store {
+        Ok(mirrored) => {
+            let name = match &mirrored.name {
+                Some(Followed::Moved { .. }) => "the store followed".to_string(),
+                Some(Followed::There { .. }) => "the store held it already".to_string(),
+                Some(Followed::LostRace { found, .. }) => format!(
+                    "the store followed, moving the channel's name back from {}, where another writer had moved it",
+                    found
+                        .as_ref()
+                        .map_or_else(|| "nothing".to_string(), ToString::to_string)
+                ),
+                None => "the channel's name in the store moves once the move counts for good"
+                    .to_string(),
+            };
+            write!(out, "{name}")?;
+            if !mirrored.attached.is_empty() {
+                let attached: Vec<String> =
+                    mirrored.attached.iter().map(ToString::to_string).collect();
+                write!(out, ", attaching {}", attached.join(", "))?;
+            }
+            writeln!(out)?;
+        }
         Err(not) => {
             writeln!(
                 out,
                 "the promotion chain holds the move, and the store did not follow:"
             )?;
-            return render::not(out, "  ", not);
+            render::not(out, "  ", not)?;
         }
-    };
-    let name = match &mirrored.name {
-        Followed::Moved { .. } => "the store followed".to_string(),
-        Followed::There { .. } => "the store held it already".to_string(),
-        Followed::LostRace { found, .. } => format!(
-            "the store followed, moving the channel's name back from {}, where another writer had moved it",
-            found
-                .as_ref()
-                .map_or_else(|| "nothing".to_string(), ToString::to_string)
-        ),
-    };
-    write!(out, "{name}")?;
-    if !mirrored.attached.is_empty() {
-        let attached: Vec<String> = mirrored.attached.iter().map(ToString::to_string).collect();
-        write!(out, ", attaching {}", attached.join(", "))?;
     }
-    writeln!(out)
+    if let Some(stands) = stands {
+        writeln!(out, "  {stands}")?;
+    }
+    let held_back = store.iter().flat_map(|mirrored| &mirrored.held_back);
+    for HeldBack { claim, why } in held_back.filter(|held| !said(held, stands)) {
+        writeln!(out, "  the store holds back the move {claim}:")?;
+        render::not(out, "    ", why)?;
+    }
+    Ok(())
+}
+
+/// Whether `stands`, already printed, says why the store holds `held` back:
+/// it is the same act, and does not itself count for good.
+fn said(held: &HeldBack, stands: Option<&Stands>) -> bool {
+    stands.is_some_and(|stands| stands.act == held.claim && stands.for_good().is_err())
 }
 
 /// A promotion's answer as a person reads it, the policy's move that
-/// `timber follow` makes among them.
+/// `timber follow` makes among them; a person's move names who signed it.
 pub(crate) fn text(out: &mut dyn Write, answer: &SeamResult<Promoted>) -> io::Result<()> {
-    text_signed(out, answer, None)
-}
-
-/// [`text`], naming `member` as who signed a move it recorded where given.
-fn text_signed(
-    out: &mut dyn Write,
-    answer: &SeamResult<Promoted>,
-    member: Option<&SignerId>,
-) -> io::Result<()> {
-    let by = member.map_or_else(String::new, |m| format!(", signed by {m}"));
     match answer {
         Err(not) => render::not(out, "", not),
         Ok(Promoted::Moved {
@@ -249,44 +286,403 @@ fn text_signed(
             from,
             claim,
             predecessor,
-            store: mirrored,
+            store,
             waits,
+            stands,
             unknown_keys,
             ..
         }) => {
+            let by = stands
+                .as_ref()
+                .map_or_else(String::new, |s| format!(", signed by {}", s.signer));
+            // A person's move that waits is in the chain, and moves no name.
+            let moved = match stands.as_ref().map(Stands::for_good) {
+                Some(Err(_)) => format!("{channel}'s move is recorded,"),
+                _ => format!("{channel} moved"),
+            };
             match (from, predecessor) {
                 (Some(from), Some(predecessor)) => write!(
                     out,
-                    "{channel} moved from {} to {}: claim {claim} after {predecessor}{by}; ",
+                    "{moved} from {} to {}: claim {claim} after {predecessor}{by}; ",
                     self::moved(from),
                     self::moved(to)
                 )?,
                 _ => write!(
                     out,
-                    "{channel} moved to {}, its first promotion: claim {claim}{by}; ",
+                    "{moved} to {}, its first promotion: claim {claim}{by}; ",
                     self::moved(to)
                 )?,
             }
-            store(out, mirrored)?;
-            if let Some(waits) = waits {
-                render::waits(out, "  ", channel, waits)?;
-            }
+            self::store(out, store, stands.as_ref())?;
+            self::waits(out, channel, waits.as_ref())?;
             render::left_out(out, "  ", unknown_keys)
         }
         Ok(Promoted::There {
             channel,
             at,
-            store: mirrored,
+            store,
             waits,
+            stands,
             unknown_keys,
             ..
         }) => {
-            write!(out, "{channel} is at {} already; ", self::moved(at))?;
-            store(out, mirrored)?;
-            if let Some(waits) = waits {
-                render::waits(out, "  ", channel, waits)?;
-            }
+            there(out, channel, at, store, waits.as_ref(), stands.as_ref())?;
             render::left_out(out, "  ", unknown_keys)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::PathBuf;
+
+    use base64::engine::general_purpose::STANDARD;
+    use base64::Engine;
+    use clap::Parser;
+    use serde_json::{json, Value};
+    use timber_core::answer_json;
+    use timber_fakes::{Fault, StoreOp, Times};
+    use timber_seams::keys::Standing;
+    use timber_seams::Store;
+    use timber_verify::profiles::signer::host_key::pae;
+
+    use super::*;
+    use crate::commands::command_line::{
+        acme, chuck_moves, fakes_at, grown, kept_in, promotable, promotable_while_alice_waits,
+        signed_file, stable, stable_to, Host, MEMBER,
+    };
+    use crate::Cli;
+
+    /// The move `asked` answered, signed by `chuck`'s key as the cloud's page
+    /// writes it; its path.
+    fn chucks(host: &Host, asked: &Asked) -> PathBuf {
+        let Asked::Move { statement, .. } = asked else {
+            panic!("the ask answered no move to sign: {asked:?}")
+        };
+        signed_file(host, &statement.payload, MEMBER)
+    }
+
+    #[test]
+    fn promote_asks_in_text_naming_the_move_and_moves_nothing() {
+        let host = Host::new();
+        let second = grown(&host);
+        promotable(&host, &host.fakes, &second);
+        let first = chuck_moves(&host, &host.fakes, &stable_to("0.1.0", 1_793_000_000));
+        let Ok(timber_core::Promoted::Moved { claim, to: at, .. }) = first else {
+            panic!("stable to 0.1.0 answered {first:?}")
+        };
+        let chain = timber_seams::DriveStore::chain(&host.fakes.drive_store, &stable()).unwrap();
+        let (code, printed) = host.run(&["promote", "0.2.0", "--to", "stable"]);
+        assert_eq!(code, 0, "{printed}");
+        for named in [
+            "stable asked from 0.1.0 (",
+            &at.index.to_string(),
+            "to 0.2.0 (sha256:",
+            &format!("after {claim}"),
+            &format!("under the policy at {second}"),
+        ] {
+            assert!(printed.contains(named), "{named} is not in {printed}");
+        }
+        assert_eq!(
+            timber_seams::DriveStore::chain(&host.fakes.drive_store, &stable()).unwrap(),
+            chain,
+            "the ask appended to stable's chain"
+        );
+    }
+
+    #[test]
+    fn promote_asks_in_json_the_cores_answer_value_for_value_with_its_statement() {
+        let host = Host::new();
+        let second = grown(&host);
+        promotable(&host, &host.fakes, &second);
+        let (code, printed) = host.run(&["promote", "0.2.0", "--to", "stable", "--json"]);
+        assert_eq!(code, 0, "{printed}");
+        let mut printed: Value = serde_json::from_str(&printed).unwrap();
+        assert_eq!(kept_in(&mut printed), [Some(json!("local")), None]);
+        assert_eq!(printed["value"]["asked"], "move", "{printed}");
+        assert_eq!(
+            printed["value"]["statement"]["payload_type"],
+            timber_seams::IN_TOTO
+        );
+        let signs = STANDARD
+            .decode(
+                printed["value"]["signs"]
+                    .as_str()
+                    .expect("the bytes to sign"),
+            )
+            .unwrap();
+        assert_eq!(
+            signs,
+            pae(
+                timber_seams::IN_TOTO,
+                printed["value"]["statement"]["payload"]
+                    .as_str()
+                    .unwrap()
+                    .as_bytes()
+            ),
+            "the bytes are not DSSE's encoding of the statement"
+        );
+        assert!(
+            matches!(
+                timber_seams::DriveStore::chain(&host.fakes.drive_store, &stable()),
+                Err(timber_seams::SeamError::Absent(_))
+            ),
+            "the ask appended to stable's chain"
+        );
+
+        // The same question over an identical binding, at the moment the
+        // command asked it.
+        let at = printed["value"]["promotion"]["at"]
+            .as_u64()
+            .expect("the moment asked");
+        let other = fakes_at(&host.head);
+        promotable(&host, &other, &second);
+        let core = promote(&other.seams(), &host.history(), &stable_to("0.2.0", at));
+        assert_eq!(printed, answer_json(&core));
+        assert_eq!(printed["value"]["to"]["version"], "0.2.0");
+    }
+
+    #[test]
+    fn promote_signed_records_chucks_move_and_prints_the_cores_answer() {
+        let host = Host::new();
+        let second = grown(&host);
+        promotable(&host, &host.fakes, &second);
+        let asked = promote(
+            &host.fakes.seams(),
+            &host.history(),
+            &stable_to("0.2.0", 1_793_000_000),
+        )
+        .unwrap();
+        let path = chucks(&host, &asked);
+        let read = crate::commands::signed_file::read(&path).unwrap();
+        let path = path.to_str().unwrap();
+        let (code, printed) = host.run(&["promote", "--signed", path, "--json"]);
+        assert_eq!(code, 0, "{printed}");
+        let mut printed: Value = serde_json::from_str(&printed).unwrap();
+        assert_eq!(kept_in(&mut printed), [Some(json!("local")), None]);
+        assert_eq!(printed["value"]["promoted"], "moved", "{printed}");
+        assert_eq!(printed["value"]["claim"], read.digest().as_str());
+        let chain = timber_seams::DriveStore::chain(&host.fakes.drive_store, &stable()).unwrap();
+        assert_eq!(
+            chain.claims.last(),
+            Some(&read),
+            "the head is not chuck's move as given"
+        );
+    }
+
+    #[test]
+    fn promote_signed_given_a_file_that_is_no_envelope_exits_3_and_asks_no_core() {
+        let host = Host::new();
+        let bundle = json!({
+            "mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json",
+            "verificationMaterial": {},
+            "dsseEnvelope": {},
+        });
+        for (name, text, said) in [
+            ("notes.txt", "a release's notes".to_string(), "line 1"),
+            (
+                "yes.sigstore.json",
+                bundle.to_string(),
+                "a signed move is a DSSE envelope",
+            ),
+        ] {
+            let path = host.root().join(name);
+            fs::write(&path, text).unwrap();
+            let (code, printed) = host.run(&["promote", "--signed", path.to_str().unwrap()]);
+            assert_eq!(code, 3, "{printed}");
+            assert!(
+                printed.contains(name) && printed.contains(said),
+                "{printed}"
+            );
+        }
+        assert_eq!(
+            host.fakes.drive_store.calls().len(),
+            0,
+            "the core was asked"
+        );
+    }
+
+    #[test]
+    fn promote_signed_prints_the_move_its_member_and_the_stores_answer_where_it_did_not_follow() {
+        let host = Host::new();
+        let second = grown(&host);
+        promotable(&host, &host.fakes, &second);
+        let first = chuck_moves(&host, &host.fakes, &stable_to("0.1.0", 1_793_000_000));
+        let Ok(timber_core::Promoted::Moved { claim: before, .. }) = first else {
+            panic!("stable to 0.1.0 answered {first:?}")
+        };
+        let asked = promote(
+            &host.fakes.seams(),
+            &host.history(),
+            &stable_to("0.2.0", 1_793_000_060),
+        )
+        .unwrap();
+        let path = chucks(&host, &asked);
+        let read = crate::commands::signed_file::read(&path).unwrap();
+        host.fakes.store.fault(
+            StoreOp::Attach,
+            Fault::Unreadable("503 Service Unavailable".into()),
+            Times::Once,
+        );
+        let (code, printed) = host.run(&["promote", "--signed", path.to_str().unwrap()]);
+        assert_eq!(code, 0, "{printed}");
+        for named in [
+            "stable moved from 0.1.0 (",
+            "to 0.2.0 (sha256:",
+            &format!("claim {} after {before}", read.digest()),
+            "signed by chuck",
+            "the store did not follow",
+            "503 Service Unavailable",
+        ] {
+            assert!(printed.contains(named), "{named} is not in {printed}");
+        }
+    }
+
+    /// The ask of `stable` while `alice`'s addition waits prints the change
+    /// beneath its first line, and its JSON carries it.
+    #[test]
+    fn promote_asks_naming_the_change_that_waits_beneath_its_first_line() {
+        let host = Host::new();
+        let second = promotable_while_alice_waits(&host);
+        let (code, printed) = host.run(&["promote", "0.2.0", "--to", "stable"]);
+        assert_eq!(code, 0, "{printed}");
+        let lines: Vec<&str> = printed.lines().collect();
+        assert_eq!(
+        lines[1],
+        format!(
+            "  a change of who signs stable waits at {second}, the policy {}: adds alice; signed by one of chuck",
+            timber_seams::SignedOver::nothing().policy
+        ),
+        "{printed}"
+    );
+        let (code, printed) = host.run(&["promote", "0.2.0", "--to", "stable", "--json"]);
+        assert_eq!(code, 0, "{printed}");
+        let printed: Value = serde_json::from_str(&printed).unwrap();
+        assert_eq!(
+            printed["value"]["waits"]["revision"],
+            second.as_str(),
+            "{printed}"
+        );
+    }
+
+    /// `chuck`'s move recorded while `alice`'s addition waits prints the
+    /// change beneath the move, and its JSON carries it.
+    #[test]
+    fn promote_signed_names_the_change_that_waits_beneath_the_move() {
+        let host = Host::new();
+        let second = promotable_while_alice_waits(&host);
+        let asked = promote(
+            &host.fakes.seams(),
+            &host.history(),
+            &stable_to("0.2.0", 1_793_000_000),
+        )
+        .unwrap();
+        let path = chucks(&host, &asked);
+        let (code, printed) = host.run(&["promote", "--signed", path.to_str().unwrap()]);
+        assert_eq!(code, 0, "{printed}");
+        assert!(
+        printed.lines().any(|l| l
+            == format!(
+                "  a change of who signs stable waits at {second}, the policy {}: adds alice; signed by one of chuck",
+                timber_seams::SignedOver::nothing().policy
+            )),
+        "{printed}"
+    );
+    }
+
+    #[test]
+    fn a_signed_move_and_a_version_are_not_taken_together() {
+        let args = ["timber", "promote", "0.2.0", "--signed", "yes.json"];
+        let not =
+            Cli::try_parse_from(args).expect_err("a version and --signed were taken together");
+        assert_eq!(not.exit_code(), 2);
+        let words = not.to_string();
+        assert!(
+            words.contains("--signed") && words.contains("[VERSION]"),
+            "{words}"
+        );
+    }
+
+    /// `chuck`'s move, which no head in the ledger holds: recorded, printed
+    /// as recorded and waiting for its store's head, exit 0, `stable`'s name
+    /// not moved. Given again once a head holds it, and asked again, it says so
+    /// with the ledger's entry.
+    #[test]
+    fn a_recorded_move_says_it_waits_and_then_the_entry_it_counts_for_good_at() {
+        let host = Host::new();
+        let second = grown(&host);
+        promotable(&host, &host.fakes, &second);
+        let asked = promote(
+            &host.fakes.seams(),
+            &host.history(),
+            &stable_to("0.2.0", 1_793_000_000),
+        )
+        .unwrap();
+        let path = chucks(&host, &asked);
+        let act = crate::commands::signed_file::read(&path).unwrap().digest();
+        let recorded = |flag: &[&str]| {
+            host.run(&[&["promote", "--signed", path.to_str().unwrap()], flag].concat())
+        };
+        host.fakes.keys.stands(&act, Standing::Waits);
+        let (code, printed) = recorded(&[]);
+        assert_eq!(code, 0, "{printed}");
+        for named in [
+            "stable's move is recorded, to 0.2.0 (",
+            "signed by chuck",
+            "it waits for a head of the store ",
+            "the channel's name in the store moves once the move counts for good",
+        ] {
+            assert!(printed.contains(named), "{named} is not in {printed}");
+        }
+        assert!(!printed.contains("holds back"), "{printed}");
+        let name = timber_seams::channel_name(&stable());
+        assert!(host.fakes.store.resolve(&name).is_err(), "stable moved");
+
+        host.fakes
+            .keys
+            .stands(&act, Standing::ForGood { entry: 31 });
+        let (code, printed) = recorded(&["--json"]);
+        assert_eq!(code, 0, "{printed}");
+        let printed: Value = serde_json::from_str(&printed).unwrap();
+        assert_eq!(printed["value"]["promoted"], "there", "{printed}");
+        assert_eq!(
+            printed["value"]["stands"]["standing"],
+            json!(Standing::ForGood { entry: 31 }),
+            "{printed}"
+        );
+        assert!(host.fakes.store.resolve(&name).is_ok(), "stable is unmoved");
+        let (code, printed) = host.run(&["promote", "0.2.0", "--to", "stable"]);
+        assert_eq!(code, 0, "{printed}");
+        assert!(
+            printed.contains("stable is at 0.2.0")
+                && printed.contains("it counts for good, at the ledger's entry 31"),
+            "{printed}"
+        );
+    }
+
+    /// A move whose key was revoked: refused, exit 1, naming the key's
+    /// fingerprint and the entry.
+    #[test]
+    fn a_move_of_a_revoked_key_exits_1_naming_the_entry() {
+        let host = Host::new();
+        let second = grown(&host);
+        promotable(&host, &host.fakes, &second);
+        let asked = promote(
+            &host.fakes.seams(),
+            &host.history(),
+            &stable_to("0.2.0", 1_793_000_000),
+        )
+        .unwrap();
+        let path = chucks(&host, &asked);
+        let key = timber_fakes::person(MEMBER).key;
+        host.fakes.keys.revokes(&acme().domain, &key, 35);
+        let (code, printed) = host.run(&["promote", "--signed", path.to_str().unwrap()]);
+        assert_eq!(code, 1, "{printed}");
+        assert!(
+            printed.contains(&timber_core::domain::fingerprint(&key))
+                && printed.contains("entry 35"),
+            "{printed}"
+        );
     }
 }

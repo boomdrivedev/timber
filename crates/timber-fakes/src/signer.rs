@@ -6,18 +6,23 @@
 //! claim fails verify and no key is used. It signs a claim in the form that
 //! timber signs in, or in the other within [`form::signed_in`]. The run a signature was made in
 //! is carried in its material, which the signature does not cover, so a
-//! test can forge it.
+//! test can forge it. A note is signed by a plain key made in software
+//! that a test sets, as a C2SP signed note that verifies under the key's
+//! public half; where it sets none, a note is refused naming the
+//! identity.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::json;
 use timber_seams::{
-    canonical, Branch, Claim, Digest, Envelope, Made, MemberId, NamedSigner, Ran, Root, Seam,
+    canonical, Branch, Claim, Digest, Envelope, Made, Member, NamedSigner, Ran, Root, Seam,
     SeamError, SeamResult, Signature, SignedAs, Signer, SignerId, Why, IN_TOTO,
 };
 
+use timber_seams::domain::KeyLine;
+
 use crate::form;
-use crate::Fake;
+use crate::{Fake, SoftKey, SoftType};
 
 /// The fake signer's operations.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,13 +31,15 @@ pub enum SignerOp {
     Verify,
     Reads,
     ListingOf,
+    NoteKey,
+    SignNote,
 }
 
 /// The identity at hand, the identities that have expired, the
 /// verifiers of the listings it does not read, the identities that sign
 /// in a CI job's run, by the branch it runs on, none for a run on no
-/// branch, the identities that a key lists, and the identities that are members, by their member id and
-/// the root they are certified under.
+/// branch, the identities that a key lists, and the identities that are
+/// members, by their principal and key and the root they are listed under.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SignerState {
     identity: Option<SignerId>,
@@ -41,9 +48,23 @@ pub struct SignerState {
     runs: BTreeMap<SignerId, Option<Branch>>,
     keys: BTreeSet<SignerId>,
     stray: BTreeSet<SignerId>,
-    members: BTreeMap<SignerId, (MemberId, Root)>,
+    members: BTreeMap<SignerId, (Member, Root)>,
     /// The listing that `listing_of` answers of each identity's signatures.
     listings: BTreeMap<SignerId, String>,
+    note: Option<SoftKey>,
+}
+
+/// The member whose principal's id is `principal`, `sha256:` and 64
+/// hexadecimal digits, holding one plain key made in software from the id's
+/// first byte: a key in software marks no touch, since no person made one.
+pub fn person(principal: &str) -> Member {
+    let principal = Digest::parse(principal).expect("a principal's id is a digest");
+    let seed = u8::from_str_radix(&principal.hex()[..2], 16).expect("a digest is hexadecimal");
+    Member {
+        key: SoftKey::new(SoftType::Plain, seed.clamp(1, 254)).line(),
+        touch: false,
+        principal,
+    }
 }
 
 /// A signer in memory, with no cryptography.
@@ -93,16 +114,22 @@ impl FakeSigner {
         self.state().runs.insert(identity.clone(), branch.cloned());
     }
 
-    /// `identity` is `member` from now, certified under `root`: verify
+    /// `identity` is `member` from now, listed under `root`: verify
     /// tells each signature it made, through a listing that carries
     /// `root` as the policy holds it, as made by `member`, and through a
     /// listing that carries no root or another as no listing's
     /// (a-yes-that-moves-a-channel-is-the-members-signed-ask). Every other
     /// identity's signature is told with no member.
-    pub fn member(&self, identity: &SignerId, member: &MemberId, root: &Root) {
+    pub fn member(&self, identity: &SignerId, member: &Member, root: &Root) {
         self.state()
             .members
             .insert(identity.clone(), (member.clone(), root.clone()));
+    }
+
+    /// The identity at hand signs each note with `key`, a plain key made
+    /// in software, from now.
+    pub fn note_with(&self, key: SoftKey) {
+        self.state().note = Some(key);
     }
 
     /// `listing` would list `identity` from now: `listing_of` answers it of
@@ -293,6 +320,63 @@ impl Signer for FakeSigner {
     fn lists_a_key(&self, listing: &NamedSigner) -> bool {
         listing.root.is_none() && self.state().keys.contains(&listing.id)
     }
+
+    /// The fake signs a note with a plain Ed25519 key, as a host key does.
+    fn key_kind(&self) -> String {
+        "ssh-ed25519".into()
+    }
+
+    /// The plain key's line a test set, as the identity at hand alone:
+    /// absent naming another identity, and refused naming the identity
+    /// where the test set none.
+    fn note_key(&self, identity: &SignerId) -> SeamResult<KeyLine> {
+        let given = json!({ "identity": identity });
+        let what = format!("the note key of {identity}");
+        self.ask(SignerOp::NoteKey, given, what, |s, source| {
+            Ok(note_signer(s, identity, source)?.line())
+        })
+    }
+
+    /// `text` signed as a C2SP note by the plain key a test set, as the
+    /// identity at hand alone, refused as [`FakeSigner::note_key`] is.
+    fn sign_note(&self, identity: &SignerId, text: &str) -> SeamResult<String> {
+        let given = json!({ "identity": identity, "text": text });
+        let what = format!("the note of {identity}");
+        self.ask(SignerOp::SignNote, given, what, |s, source| {
+            let key = note_signer(s, identity, source)?;
+            key.sign_note(text).ok_or_else(|| {
+                SeamError::refused(
+                    source,
+                    Why::Said,
+                    Some(format!(
+                        "the identity {identity}'s key is a security key, which signs no note"
+                    )),
+                )
+            })
+        })
+    }
+}
+
+/// The key that signs a note as `identity`: the one a test set, where
+/// `identity` is at hand; absent naming another identity, refused naming
+/// the identity where the test set none.
+fn note_signer(
+    s: &SignerState,
+    identity: &SignerId,
+    source: &timber_seams::Source,
+) -> SeamResult<SoftKey> {
+    if s.identity.as_ref() != Some(identity) {
+        return Err(SeamError::absent(source, format!("identity {identity}")));
+    }
+    s.note.clone().ok_or_else(|| {
+        SeamError::refused(
+            source,
+            Why::Said,
+            Some(format!(
+                "the identity {identity} holds no key that signs a note"
+            )),
+        )
+    })
 }
 
 #[cfg(test)]
@@ -310,6 +394,7 @@ mod tests {
             checks: vec![],
             root: None,
             installations: None,
+            machines: None,
         }
     }
 
@@ -362,5 +447,78 @@ mod tests {
             ..by_studio
         };
         assert_eq!(signer.listing_of(&changed, SignedAs::Result), None);
+    }
+
+    const CHUCK: &str = "sha256:7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f";
+
+    /// The root `acme`, pinning a domain.
+    fn acme() -> Root {
+        Root {
+            name: "acme".into(),
+            domain: Digest::of(b"acme's first entry"),
+        }
+    }
+
+    /// `id` listed for promotions, under `root` where one is given.
+    fn listed(id: &str, root: Option<Root>) -> NamedSigner {
+        NamedSigner {
+            id: SignerId::new(id),
+            verified_by: format!("{id}'s key"),
+            kinds: vec![ClaimKind::Promotion],
+            checks: vec![],
+            root,
+            installations: None,
+            machines: None,
+        }
+    }
+
+    /// A promotion that `id` signed through `signer`.
+    fn promoted(signer: &FakeSigner, id: &str) -> Envelope {
+        let id = SignerId::new(id);
+        signer.hold(&id);
+        let claim = Claim {
+            subject: Digest::of(b"0.2.0's index"),
+            kind: ClaimKind::Promotion,
+            revision: Revision::new("4f2a9c1"),
+            build: None,
+            body: serde_json::Map::new().into(),
+        };
+        signer.sign(&claim, &id).unwrap()
+    }
+
+    /// seam-fakes: A member scripted.
+    #[test]
+    fn a_scripted_member_is_told_by_their_principal_and_their_key() {
+        let (signer, chuck) = (FakeSigner::new(), person(CHUCK));
+        signer.member(&SignerId::new("chuck"), &chuck, &acme());
+        let envelope = promoted(&signer, "chuck");
+        assert_eq!(
+            signer.verify(&envelope, &[listed("chuck", Some(acme()))], SignedAs::Claim),
+            Ok(Made {
+                signer: SignerId::new("chuck"),
+                expired: false,
+                ran: None,
+                member: Some(chuck.clone()),
+            })
+        );
+        assert_eq!(chuck.principal.as_str(), CHUCK);
+        assert!(
+            signer
+                .verify(&envelope, &[listed("chuck", None)], SignedAs::Claim)
+                .is_err(),
+            "a listing under no root told a member's signature"
+        );
+    }
+
+    /// seam-fakes: A key's identity.
+    #[test]
+    fn a_keys_identity_is_told_with_no_member() {
+        let signer = FakeSigner::new();
+        let envelope = promoted(&signer, "desk");
+        let made = signer
+            .verify(&envelope, &[listed("desk", None)], SignedAs::Claim)
+            .unwrap();
+        assert_eq!(made.signer, SignerId::new("desk"));
+        assert_eq!(made.member, None);
     }
 }

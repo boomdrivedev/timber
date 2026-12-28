@@ -6,4 +6,4 @@ registry = "registry.example.com/timber"
 branch = {}
 
 [signing]
-passkey = "mbr_7Q2@acme"
+passkey = "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f@acme"

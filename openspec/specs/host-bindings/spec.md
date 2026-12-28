@@ -266,7 +266,7 @@ core.19).
 
 The binding SHALL bind every signer profile on every host: the one
 `[signing]` names first, signing as its signer, and the others
-verify-only, the passkey profile last, so a claim made by any kind of
+verify-only, the profile of a person's key last, so a claim made by any kind of
 signer is told on any host whatever it signs with (80, 92). A host whose
 file names no `[signing]` SHALL bind the given host key first, signing
 as the host's name, for publish and follow, and every profile
@@ -275,27 +275,27 @@ verify-only for every other command.
 #### Scenario: A host key host
 
 - **WHEN** a host whose `[signing]` names a host key is bound for verify
-- **THEN** the signers bound are the host key, signing as its signer, then the key service signer, the workflow identity signer and the passkey profile, each verify-only
+- **THEN** the signers bound are the host key, signing as its signer, then the key service signer, the workflow identity signer and the profile of a person's key, each verify-only
 
 #### Scenario: A key service host
 
 - **WHEN** a host whose `[signing]` names a KMS key ARN is bound for publish
-- **THEN** the binding's signer is that ARN, and the signers bound are the key service signer bound to that key, then the host key, the workflow identity signer and the passkey profile, each verify-only
+- **THEN** the binding's signer is that ARN, and the signers bound are the key service signer bound to that key, then the host key, the workflow identity signer and the profile of a person's key, each verify-only
 
 #### Scenario: A CI job's host
 
 - **WHEN** a host whose `[signing]` names the signer `main` and a workflow identity is bound for follow
-- **THEN** the binding's signer is `main`, and the signers bound are the workflow identity signer, signing as `main`, then the host key, the key service signer and the passkey profile, each verify-only
+- **THEN** the binding's signer is `main`, and the signers bound are the workflow identity signer, signing as `main`, then the host key, the key service signer and the profile of a person's key, each verify-only
 
 #### Scenario: A host that names no signer, publishing
 
 - **WHEN** a host whose file names no `[signing]` is bound for publish
-- **THEN** the binding's signer is the host's name, and the signers bound are the given host key, signing as it, then the key service signer, the workflow identity signer and the passkey profile, each verify-only, and no key is read or made in binding them
+- **THEN** the binding's signer is the host's name, and the signers bound are the given host key, signing as it, then the key service signer, the workflow identity signer and the profile of a person's key, each verify-only, and no key is read or made in binding them
 
 #### Scenario: A host that names no signer, following
 
 - **WHEN** a host whose file names no `[signing]` is bound for follow
-- **THEN** the binding's signer is the host's name, and the signers bound are the given host key, signing as it, then the key service signer, the workflow identity signer and the passkey profile, each verify-only
+- **THEN** the binding's signer is the host's name, and the signers bound are the given host key, signing as it, then the key service signer, the workflow identity signer and the profile of a person's key, each verify-only
 
 #### Scenario: A host that signs nothing
 
@@ -895,24 +895,6 @@ nothing in its place (`a-bindings-table-left-out-is-bound-to-its-given`).
 - **WHEN** the file's `[adapters.fly]` names `command = "flyctl deploy"`
 - **THEN** every command bound by the file answers unreadable naming the file, `[adapters.fly]` and `command`, and nothing is read or written
 
-### Requirement: Every host binds the passkey profile for verify
-
-The binding SHALL bind the passkey profile on every host and for every
-command that binds a signer profile, verify-only and after the others,
-so a member's signature is told on any host whatever it signs with (80,
-92). Binding it SHALL read, make and reach nothing: a member's root
-comes with the policy's listing.
-
-#### Scenario: A host key host verifying
-
-- **WHEN** a host whose `[signing]` names a host key is bound for verify
-- **THEN** the signers bound end with the passkey profile, verify-only, and nothing is read for it
-
-#### Scenario: Status
-
-- **WHEN** a host is bound for status
-- **THEN** the passkey profile is bound verify-only beside the others, and the binding names no signer
-
 ### Requirement: No `[signing]` names a member
 
 A `[signing]` table that names `passkey` SHALL be unreadable naming the
@@ -925,18 +907,19 @@ host signs as one, and nothing SHALL be read or written
 - **WHEN** the file's `[signing]` names `passkey = "mbr_7Q2@acme"`
 - **THEN** publish, promote and follow answer unreadable naming the file and `[signing]`, and nothing is read or written
 
-### Requirement: Promote binds no signer to sign
+### Requirement: Promote binds the host's signer to sign its store's head alone
 
-`timber promote`, asked or recording a signed move, SHALL bind no
-signer to sign: every signer profile verify-only, `[signing]` and the
-given host key neither read nor made for it, beside the landing, the
-policy, the store opened and never made, and the drive store of the drive's
-store (`only-the-gate-accepts-or-promotes`).
+`timber promote`, asked or recording a signed move, SHALL bind the
+host's signer, the one `[signing]` names or else the given host key, to
+sign its store's head alone, never a claim, and SHALL make no host key,
+beside the landing, the policy, the store opened and never made, and the
+drive store of the drive's store; every other signer profile verify-only
+(`only-the-gate-accepts-or-promotes`).
 
 #### Scenario: A host with no bindings file records a member's move
 
 - **WHEN** `timber promote --signed` runs on a host with no bindings file, given a move a member signed
-- **THEN** it is appended to the chain in the drive's store, no host key is read or made, and no layout is made
+- **THEN** it is appended to the chain in the drive's store, no claim is signed, no host key is made, and no layout is made
 
 ### Requirement: Apply binds the host's signer to sign an installation's report
 
@@ -1221,3 +1204,49 @@ saying that timber runs in a CI job.
 
 - **WHEN** `GITHUB_ACTIONS` is `true`, the binding is made for `timber qualify`, and a check is asked for
 - **THEN** the ask is refused saying that timber runs in a CI job, no `sluice` is run, and landed answers as on a host
+
+### Requirement: Every host binds the profile of a person's key for verify
+
+The binding SHALL bind the profile of a person's key on every host and
+for every command that binds a signer profile, verify-only and after the
+others, so a person's signature is told on any host whatever it signs
+with (80, 92). Binding it SHALL read, make and reach nothing.
+
+#### Scenario: A host key host verifying
+
+- **WHEN** a host whose `[signing]` names a host key is bound for verify
+- **THEN** the signers bound end with the profile of a person's key, verify-only, and nothing is read for it
+
+#### Scenario: Status
+
+- **WHEN** a host is bound for status
+- **THEN** the profile of a person's key is bound verify-only beside the others, and the binding names no signer
+
+### Requirement: The binding holds the keys of the host's ledgers
+
+The core's one binding SHALL hold the keys' seam, bound to the host's own
+domain's ledger and to the copy of each account's ledger that the serving
+process keeps. Binding it SHALL open no ledger and start no process; in a
+CI job it SHALL hold no account's ledger.
+
+#### Scenario: A binding that opens nothing
+
+- **WHEN** a host attached to an account is bound for apply
+- **THEN** no copy of the ledger is opened, no serving process is started, and `ledger_local` is not read
+
+#### Scenario: A CI job's binding
+
+- **WHEN** a GitHub Actions job is bound for publish
+- **THEN** the keys' seam holds no account's ledger, and nothing is read for it
+
+### Requirement: Each command that writes the drive's store binds the host's signer for its head
+
+publish, apply, follow, promote, rebuild and a signed policy's record SHALL bind the host's
+signer, the one `[signing]` names or else the given host key, to sign
+their store's head, and the given host key SHALL never be made for a
+head (`each-store-writes-its-signed-head-into-the-ledger`).
+
+#### Scenario: A rebuild on a host with no bindings file
+
+- **WHEN** `timber rebuild` re-records a publish on a host with no bindings file whose given host key is there and stands for a machine of the domain
+- **THEN** the store's head is signed by the given host key, and no other key is read

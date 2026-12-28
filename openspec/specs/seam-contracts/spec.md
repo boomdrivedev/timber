@@ -20,7 +20,7 @@ a projection (84 to 86, 137, 140), a target (88 to 91) and the drive store
 
 #### Scenario: Each seam's operations
 - **WHEN** a reader lists the operations of each seam's interface
-- **THEN** the store has put-bytes, put-artifact, put-copy, attach, claims-of, name, resolve, read, versions, cache-entries and remove-cache-entry; the build has ensure, report, left and restore; the landing has landed, verdicts-of, checks-at and ask-checks; the signer has sign, verify and reads; the policy has policy-for, channels, installations, cache-kept and declarations; a projection has pack, render, serve, pinned, requires, satisfying and fetch; a target has desired, current, apply, report, credentials, outputs, settings-handed and run-gives-credentials; the drive store has append and chain; and no interface has any other
+- **THEN** the store has put-bytes, put-artifact, put-copy, attach, claims-of, name, resolve, read, versions, cache-entries and remove-cache-entry; the build has ensure, report, left and restore; the landing has landed, verdicts-of, checks-at and ask-checks; the signer has sign, verify and reads; the policy has policy-for, channels, installations, cache-kept, declarations and domains; a projection has pack, render, serve, pinned, requires, satisfying and fetch; a target has desired, current, apply, report, credentials, outputs, settings-handed and run-gives-credentials; the drive store has append and chain; the trust domain's ledger has entries and append; and no interface has any other
 
 #### Scenario: The seams name no tool
 - **WHEN** the seams' code is searched for the names core.1 rules out
@@ -1427,16 +1427,17 @@ answered (`timbers-records-are-events-of-its-store-for-each-drive`).
 
 ### Requirement: A member's listing carries its root
 
-A signer the policy names SHALL carry, where it lists a member, the name
-of the root the member is certified under and that root's bytes as the
-repository holds them, so that the signer seam verifies under it and no
-profile reads a file. The core SHALL read none of it. A listing with no
-root SHALL be written and read in the form it had before (143).
+A signer the policy names SHALL carry, where it lists a member, the
+member's principal's id, the name of the root they are listed under and
+the digest of the trust domain that the root pins, so that no profile
+reads a file for it. A listing with no root SHALL be written and read in
+the form it had before
+(`a-policy-pins-its-trust-domain-by-its-first-entry`).
 
 #### Scenario: A member's listing read back
 
-- **WHEN** a signer listing a member under `acme`, carrying `acme`'s root, is written in its machine-readable form and read back
-- **THEN** it is the same signer, carrying the same root byte for byte
+- **WHEN** a signer listing a member under `acme`, carrying the domain `acme` pins, is written in its machine-readable form and read back
+- **THEN** it is the same signer, carrying the same principal's id, root and domain
 
 #### Scenario: A host key's listing written as before
 
@@ -1445,15 +1446,16 @@ root SHALL be written and read in the form it had before (143).
 
 ### Requirement: verify names the member a signature was made by
 
-verify SHALL answer, beside the signer and whether it expired, the
-member a signature was made by where its signer profile tells one, the
-member id its certificate names. A signature by a key or a workflow
+verify SHALL answer, beside the signer and whether it expired, the member
+a signature was made by where its signer profile tells one: the id of the
+principal who holds the key, the key, and whether a touch made the
+signature. A signature by a host's key, a key service's or a workflow
 identity SHALL be answered with no member
 (`a-yes-that-moves-a-channel-is-the-members-signed-ask`).
 
 #### Scenario: A member read back
 
-- **WHEN** verify's answer naming `chuck`, not expired, made by the member `mbr_7Q2`, is written in its machine-readable form and read back
+- **WHEN** verify's answer naming `chuck`, not expired, made by the principal `sha256:7c2f…` with a security key's touch, is written in its machine-readable form and read back
 - **THEN** it is the same answer
 
 #### Scenario: A key's signature
@@ -3055,6 +3057,198 @@ SHALL carry none. The landing SHALL not judge who signed a replay.
 - **WHEN** a verdict is of a check that ran for the revision
 - **THEN** it carries no replay, and is written in the form it had before
 
+### Requirement: The trust domain's ledger is a seam of its own
+
+Beside Part B's eight, the trust domain's ledger SHALL be one interface,
+holding `entries` and `append` and no other operation, by which the core
+reaches the ledger of its host's trust domain. A profile SHALL implement
+it and nothing of the core (core.2)
+(`each-account-has-one-ledger-of-its-keys-and-its-stores-heads`,
+`ledger`).
+
+#### Scenario: The ledger's operations
+
+- **WHEN** a reader lists the operations of the trust domain ledger's interface
+- **THEN** it has entries and append, and no other, and its code imports nothing of any profile
+
+### Requirement: The seams define the types of the trust domain's ledger
+
+The seams SHALL define the values that cross the trust domain's ledger:
+an entry, with its number, its leaf and its event; a key event; a
+principal; a domain's digest; a public key in OpenSSH's form; and an
+armored `sshsig`. Each SHALL be readable by a program and read back as
+the same value (57, `principal`, `trust-domain`).
+
+#### Scenario: An entry written and read back
+
+- **WHEN** an entry that registers the owner's second key, with its two signatures and the head its signer read, is written in its machine-readable form and read back
+- **THEN** it is the same entry, its key line and each signature byte for byte
+
+### Requirement: The trust domain ledger's contract
+
+The ledger SHALL answer entries with every entry it holds, in order from
+the first, each with its number and its leaf, and an empty list, never
+absent, where it holds none; and append, given the head that its caller
+read, or none, and an entry, with the entry held at the next number, or
+refused naming the head where the ledger's head is another
+(`each-principals-key-events-form-their-own-chain`).
+
+#### Scenario: An append after a head that moved
+
+- **WHEN** append is given a head that is not the ledger's head
+- **THEN** it is refused naming the ledger's head, and the entries are unchanged
+
+#### Scenario: An empty ledger
+
+- **WHEN** entries is asked of a ledger that holds none
+- **THEN** it answers an empty list, and not absent
+
+### Requirement: The policy answers the trust domains it pins
+
+The policy SHALL answer domains, given a landed revision, with each root
+whose table pins a trust domain, its name and the domain's digest, in
+order by name, and an empty list, never absent, where it pins none
+(`a-policy-pins-its-trust-domain-by-its-first-entry`).
+
+#### Scenario: One domain pinned
+
+- **WHEN** domains is asked at a revision whose policy pins `sha256:9be0…` under the root `local` and names a trusted root's file under `acme`
+- **THEN** it answers `local` with `sha256:9be0…`, and nothing of `acme`
+
+### Requirement: The seams define a signer of every machine
+
+A signer as a policy names it MAY carry the machines it names: the root
+and the pinned domain's digest, and for a listing the core makes of one
+machine's key, the machine's name, its id and the key's public half in
+OpenSSH's form. Each SHALL be readable by a program and read back as the
+same value, and a listing that carries none SHALL write none, keeping
+the bytes it had (57,
+`a-policy-signer-names-every-machine-of-its-domain-for-reports`).
+
+#### Scenario: A signer of every machine read back
+
+- **WHEN** a policy for a layout carrying a signer of every machine of the root `local`, and a listing of the machine `mac-1`'s key, are written in their machine-readable form and read back
+- **THEN** each is the same value, the root, the digest, the machine's name, its id and its key among them
+
+#### Scenario: A key's listing keeps its bytes
+
+- **WHEN** a signer listed by a host key is written in its machine-readable form
+- **THEN** it writes no machines, and its bytes are those it had before
+
+### Requirement: The binding holds the host's trust domain's ledger
+
+The core's one binding SHALL hold the host's copy of its trust domain's
+ledger, reached through the trust domain ledger's interface alone. The
+host SHALL bind the store `ledger_local` of timber's data folder,
+opened at its first read and never at the binding, so a command that
+reads no machine's key opens no ledger (core.2,
+`the-host-binds-its-seams-in-one-file`).
+
+#### Scenario: A binding that opens no ledger
+
+- **WHEN** the host's binding for status is made on a host whose `ledger_local` another process holds
+- **THEN** the binding is made at once, and `ledger_local` is not opened
+
+#### Scenario: A binding of a state folder with no ledger
+
+- **WHEN** the host's binding for apply is made on a host whose data folder holds no `ledger/host/`
+- **THEN** the binding is made, and the data folder still holds no `ledger/host/`
+
+### Requirement: The keys of the host's ledgers are a seam of their own
+
+Beside the trust domain's ledger, the keys SHALL be one interface that
+reads and never writes, by which the core learns who holds a key and how
+an act stands in a pinned domain, whichever ledger of the host holds that
+domain. It SHALL hold `holder` and `standing` and no other operation, and
+SHALL name no event of any ledger (core.2).
+
+#### Scenario: The keys' operations
+
+- **WHEN** a reader lists the operations of the keys' interface
+- **THEN** it has holder and standing, and no other, and its code imports nothing of any profile
+
+### Requirement: holder answers who holds a key
+
+holder SHALL answer, given a domain's digest and a public key, the
+principal's id that the key was registered for, whether that principal is
+an owner, a member, a machine or a host, the entry that registered it and the entry that revoked it, where one did; or that the domain never
+held it. A domain that the host holds no ledger of SHALL be unreadable,
+naming the domain, and never answered as holding no key.
+
+#### Scenario: A key revoked
+
+- **WHEN** holder is asked for a key registered for the member `sha256:7c2f…` at entry 12 and revoked at entry 35
+- **THEN** it answers that principal, that it is a member, 12 and 35
+
+#### Scenario: A machine's key
+
+- **WHEN** holder is asked for a key that an owner registered for the machine `desk`
+- **THEN** it answers that machine's id, and that it is a machine
+
+#### Scenario: A key never held
+
+- **WHEN** holder is asked for a key that no entry registered
+- **THEN** it answers that the domain never held it, and not absent
+
+#### Scenario: A domain with no ledger here
+
+- **WHEN** holder is asked in a domain that no ledger of the host begins with
+- **THEN** it is unreadable naming the domain
+
+### Requirement: standing answers how an act stands
+
+standing SHALL answer, given a domain, a key, a principal and an act's
+place, one of four: for good, with the entry of the head that holds the
+act; waiting; revoked, with the revocation's entry; or never held. Given
+no place, it SHALL answer by the last head alone, waiting where the key
+stands. Each answer SHALL be readable by a program and read back as the
+same value (57).
+
+#### Scenario: An act no head holds
+
+- **WHEN** standing is asked for an act numbered 41 while the newest head of its store in the ledger is at size 40, and its key stands
+- **THEN** it answers waiting
+
+#### Scenario: Each answer read back
+
+- **WHEN** each of the four answers is written in its machine-readable form and read back
+- **THEN** it is the same answer, with its entry where it names one
+
+### Requirement: The drive store answers where it holds an act
+
+The drive store SHALL answer, given the digest of an envelope, the place
+of the event that holds it: its store, its drive, its host and its number
+in the store's log; that it holds the envelope with no place yet, while
+its event waits for the store's object; or absent. Where it holds the
+envelope twice, it SHALL answer the first.
+
+#### Scenario: A move that synced
+
+- **WHEN** the place is asked of a promotion held as event 41 of a store whose object took it
+- **THEN** the answer is the store, its drive, the host and 41
+
+#### Scenario: A move that waits
+
+- **WHEN** the place is asked of a promotion whose event the store's object has not taken
+- **THEN** the answer is that it is held with no place yet
+
+#### Scenario: An envelope it lacks
+
+- **WHEN** the place is asked of a digest no event of the store holds
+- **THEN** the answer is absent
+
+### Requirement: The refusals of an act that does not count for good
+
+A refusal SHALL name, for a person's act that counts for nothing, the
+signer, the key's fingerprint and the revocation's entry, or that the
+ledger never held the key; and for one that waits, the signer, the act's
+digest and the store whose head it waits for (58).
+
+#### Scenario: Each refusal read back
+
+- **WHEN** each of the three refusals is written in its machine-readable form and read back
+- **THEN** it is the same refusal, naming what it names
+
 ### Requirement: A signer says whether a listing names a key
 
 The signer seam SHALL answer, for a signer as a policy lists it, whether the
@@ -3065,7 +3259,7 @@ signature that names no run is never taken for a key's.
 
 #### Scenario: Each form of listing
 
-- **WHEN** each bound profile is asked of a host key's line, a key service's key ARN, a workflow's identity and a member under a root
+- **WHEN** each bound profile is asked of a host key's line, a key service's key ARN, a workflow's identity and a person under a root
 - **THEN** the first two are told as keys and the last two are not
 
 #### Scenario: A profile that does not say
@@ -3132,3 +3326,63 @@ form that it had, so its claim keeps its digest
 
 - **WHEN** a provenance and a `ci` promotion made before the statement was written are read and written again
 - **THEN** each reads as an open executor's, and gives the same form
+
+### Requirement: The drive store answers its tree
+
+The drive store SHALL answer tree with its store's name, its drive, the
+number of events in its log and the root of the tree over their leaves
+in the family's one form, read from the store as its source holds it,
+and absent where its log holds no event
+(`a-stores-tree-leaf-is-the-hash-of-its-events-number-parent-name-writer-and-arguments`).
+
+#### Scenario: A store of two events
+
+- **WHEN** tree is asked of the store of `local` after a publish and a refusal were recorded in it
+- **THEN** it answers the store `timber`, the drive `local`, the size 2 and the root over the two events' leaves
+
+#### Scenario: An empty store
+
+- **WHEN** tree is asked of a store whose log holds no event
+- **THEN** it answers absent, naming the store
+
+### Requirement: The signer answers the key it signs a note with
+
+A signer SHALL answer note key, given an identity, with the public half
+in OpenSSH's form of the key that signs a note as that identity, read
+at the moment of use, reading no secret into its answer and making no
+key, and absent naming the identity where no such key is at hand.
+
+#### Scenario: A host key's note key
+
+- **WHEN** the host key bound as `delta` is asked its note key as `delta`
+- **THEN** it answers the `ssh-ed25519` public half of its key file, and signs nothing
+
+### Requirement: The signer signs a note
+
+A signer SHALL sign a note, given an identity and a note's text, by
+answering the text as a C2SP signed note with one Ed25519 signature
+under the key name that is the text's first line; a signer whose key is
+no Ed25519 key SHALL refuse, naming the key's kind, and sign nothing.
+
+#### Scenario: A note signed
+
+- **WHEN** the host key bound as `delta` signs the text of a checkpoint whose origin is `boomdrive.dev/timber/d1`
+- **THEN** the answer is that text and one signature line under `boomdrive.dev/timber/d1` that verifies under the key's public half
+
+#### Scenario: A key service's key
+
+- **WHEN** the key service signer is asked to sign a note
+- **THEN** it refuses naming the key as `ecdsa-sha2-nistp256`, and reaches no key service
+
+### Requirement: A store's head is an event of the trust domain's ledger
+
+The seams SHALL define a store's head as an event of the trust domain's
+ledger, beside the key events: its store, its drive, its host, its size,
+its root, its checkpoint as written and the moment it was written,
+readable by a program and read back as the same value (57,
+`each-account-has-one-ledger-of-its-keys-and-its-stores-heads`).
+
+#### Scenario: A head read back
+
+- **WHEN** an entry holding the head of `timber_local` at size 12, with its checkpoint, is written in its machine-readable form and read back
+- **THEN** it is the same entry, its checkpoint byte for byte

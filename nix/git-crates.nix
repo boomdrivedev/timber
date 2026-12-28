@@ -96,6 +96,10 @@
     rev = "f107dcc803e152a323a99ec2b5c2397ef47299c4";
     hash = "sha256-47vxv6g2qPwBl8hkJGNoVF0cVV5TcI6xGciI+nQoM+E=";
   };
+  "weir-ledger-0.0.0" = {
+    rev = "f107dcc803e152a323a99ec2b5c2397ef47299c4";
+    hash = "sha256-47vxv6g2qPwBl8hkJGNoVF0cVV5TcI6xGciI+nQoM+E=";
+  };
   "weir-policy-0.0.0" = {
     rev = "f107dcc803e152a323a99ec2b5c2397ef47299c4";
     hash = "sha256-47vxv6g2qPwBl8hkJGNoVF0cVV5TcI6xGciI+nQoM+E=";

@@ -5,12 +5,15 @@
 //! that is absent or unreadable records nothing
 //! (absent-refused-and-unreadable-are-three-answers). A record that fails
 //! leaves the answer and its exit as they are, with the drive store's words
-//! beside the refusal.
+//! beside the refusal. A refusal recorded writes the store's head after it
+//! (each-store-writes-its-signed-head-into-the-ledger).
 
 use timber_seams::{
-    Act, ActRefused, Branch, ChannelName, ComponentName, Digest, DriveStore, InstallationName,
-    Record, Revision, SeamError, SeamResult, Version,
+    Act, ActRefused, Branch, ChannelName, ComponentName, Digest, InstallationName, Record,
+    Revision, SeamError, SeamResult, Seams, Version,
 };
+
+use crate::heads;
 
 /// What a refused act names, as its refusal is recorded: the act, the
 /// branch, revision, component, version, channel, installation and index
@@ -45,14 +48,10 @@ impl Refusing {
     }
 }
 
-/// `answer` as it is, its refusal recorded through `drive_store` as `refusing`
-/// names it; where the drive store cannot record it, the drive store's words beside
-/// the refusal.
-pub fn recorded<T>(
-    drive_store: &dyn DriveStore,
-    answer: SeamResult<T>,
-    refusing: Refusing,
-) -> SeamResult<T> {
+/// `answer` as it is, its refusal recorded through the binding's drive store as
+/// `refusing` names it, and the store's head written after it; where the
+/// drive store cannot record it, the drive store's words beside the refusal.
+pub fn recorded<T>(seams: &Seams, answer: SeamResult<T>, refusing: Refusing) -> SeamResult<T> {
     let Err(SeamError::Refused(mut refusal)) = answer else {
         return answer;
     };
@@ -70,8 +69,11 @@ pub fn recorded<T>(
         words,
         at: refusing.at,
     });
-    if let Err(not) = drive_store.record(&record) {
-        refusal.unrecorded = Some(not.to_string());
+    match seams.drive_store.record(&record) {
+        Ok(()) => {
+            heads::after(seams);
+        }
+        Err(not) => refusal.unrecorded = Some(not.to_string()),
     }
     Err(SeamError::Refused(refusal))
 }

@@ -248,6 +248,7 @@ pub(crate) fn named(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSign
         checks: checks.iter().map(|c| Check::new(*c)).collect(),
         root: None,
         installations: None,
+        machines: None,
     }
 }
 
@@ -957,17 +958,7 @@ fn each_kind_counted_through_its_own_list(world: &FakeWorld) {
     };
     let (head, promotion) = kindless(&beta.channel, "ci", to, &Revision::new("4f2a9c1"));
     assert_eq!(
-        refusal(
-            check::signed(
-                &world.seams().signers,
-                &beta,
-                &policy,
-                &head,
-                &promotion,
-                None
-            )
-            .map(|_| ())
-        ),
+        refusal(check::signed(&world.seams(), &beta, &policy, &head, &promotion, None).map(|_| ())),
         Why::NoAskersKind {
             channel: beta.channel.clone(),
             claim: head.digest(),

@@ -423,6 +423,7 @@ mod tests {
             checks: vec![],
             root: None,
             installations: None,
+            machines: None,
         };
         let signer = FakeSigner::new();
         signer.hold(&host);
