@@ -1083,9 +1083,9 @@ mod tests {
     }
 
     /// A site's deploy, of the version's file that its installation names in
-    /// `archive`, that ends well is read back: the apply exits 0 with
-    /// its report signed, and a second apply of the index it runs deploys
-    /// nothing and answers the same report.
+    /// `archive`, whose lockfile fixes its packages, that ends well is read
+    /// back: the apply exits 0 with its report signed, and a second apply
+    /// of the index it runs deploys nothing and answers the same report.
     #[test]
     fn a_site_deployed_exits_0_with_its_report_signed_and_is_not_deployed_again() {
         let s = Scratch::new();
@@ -1095,6 +1095,7 @@ mod tests {
             "cloudflare_workers",
             json!({ "archive": COMPONENT }),
         );
+        fs::write(s.repo.join("bun.lock"), "{}\n").unwrap();
         let mark = std::rc::Rc::new(std::cell::RefCell::new(None::<String>));
         let kept = mark.clone();
         let bun = StandIn::new("bun", move |call: &Call| {
