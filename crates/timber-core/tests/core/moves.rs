@@ -444,6 +444,39 @@ fn stable_behind_beta(world: &World) {
     world.fakes.policy.require(of, bound);
 }
 
+// Requirement: A move on requirements is held back by no head that does not
+// count
+
+/// `stable`'s head names a version higher than each that `beta` held, and no
+/// promoter signed it: `stable` moves to the newest that `beta` held, once.
+#[test]
+fn a_head_that_does_not_count_at_a_higher_version_holds_back_no_move_on_requirements() {
+    let Two {
+        world,
+        first,
+        second,
+    } = keyed();
+    stable_behind_beta(&world);
+    appended(&world, &beta(), STUDIO, ("0.1.0", &first));
+    appended(&world, &beta(), STUDIO, ("0.2.0", &second));
+    appended(&world, &stable(), "stranger", ("9.9.9", &first));
+    let ask = timber_core::FollowAsk {
+        branch: world.main.clone(),
+        component: Some(ComponentName::new("lib")),
+        signer: SignerId::new(STUDIO),
+        at: AT,
+    };
+    for _ in 0..2 {
+        let seams = world.fakes.seams();
+        let answer = timber_core::after::follow(&seams, &world.history(), &ask).unwrap();
+        let of_stable = answer.channels.into_iter().find(|(c, _)| *c == stable());
+        let answer = of_stable.expect("stable moves on its requirements").1;
+        assert!(matches!(answer, Ok(After::Promoted(_))), "{answer:?}");
+        assert_eq!(chain(&world).len(), 2);
+        assert_eq!(named(&world), Ok(second.clone()));
+    }
+}
+
 // Requirement: A recorded head reads the bound channel's policy at the
 // revision it names
 
