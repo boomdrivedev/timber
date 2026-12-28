@@ -1271,6 +1271,7 @@ fn head_moved_under(
         asked_by: Some(SignerId::new(signer)),
         asker,
         cause,
+        executor: None,
         policy: timber_seams::Satisfied {
             revision: policy.clone(),
             claims: vec![],
@@ -1697,6 +1698,7 @@ fn person_head(world: &World, signer: &str, first: &Digest, second: &Digest) {
         asked_by: None,
         asker: Some(timber_seams::Asker::Person),
         cause: None,
+        executor: None,
         policy: timber_seams::Satisfied {
             revision: world.head.clone(),
             claims: vec![],

@@ -283,6 +283,7 @@ impl World {
                 asked_by: Some(SignerId::new("gate")),
                 asker: None,
                 cause: None,
+                executor: None,
                 policy: Satisfied {
                     revision: self.head.clone(),
                     claims: vec![acceptance(to.version.as_str())],
@@ -1091,6 +1092,7 @@ fn publish(store: &FakeStore, version: &str, promoted: bool) {
                 revision: Revision::new("p1b11s4"),
                 index: index.clone(),
             }),
+            executor: None,
             policy: Satisfied {
                 revision: Revision::new("p1b11s4"),
                 claims: vec![],

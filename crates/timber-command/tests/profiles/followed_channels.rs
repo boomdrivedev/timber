@@ -370,6 +370,7 @@ impl Shop {
             asked_by: None,
             asker: Some(asker),
             cause,
+            executor: None,
             policy: Satisfied {
                 revision: to.revision.clone(),
                 claims: vec![],

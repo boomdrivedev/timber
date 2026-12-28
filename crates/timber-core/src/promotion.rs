@@ -371,6 +371,7 @@ fn asking(
         asked_by: None,
         asker: Some(Asker::Person),
         cause: None,
+        executor: None,
         policy: Satisfied {
             revision: m.at_head.revision().clone(),
             claims: prepared.claims,
@@ -1014,6 +1015,7 @@ pub(crate) fn moved(
         asked_by: Some((*asked_by).clone()),
         asker: Some(Asker::Ci),
         cause: Some((*cause).clone()),
+        executor: None,
         policy: Satisfied {
             revision: head.clone(),
             claims: prepared.claims,

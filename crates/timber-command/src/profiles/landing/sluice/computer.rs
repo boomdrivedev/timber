@@ -428,6 +428,7 @@ fn first_move(world: &FakeWorld, version: Version, index: Digest) -> Vec<u8> {
             revision: world.head.clone(),
             index,
         }),
+        executor: None,
         policy: Satisfied {
             revision: world.head.clone(),
             claims: vec![],

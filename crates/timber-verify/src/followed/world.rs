@@ -251,6 +251,7 @@ impl World {
                 revision: to.revision.clone(),
                 index: to.to.index.clone(),
             }),
+            executor: None,
             policy: Satisfied {
                 revision: to.revision.clone(),
                 claims: vec![],

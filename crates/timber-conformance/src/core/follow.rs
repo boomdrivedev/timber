@@ -1011,6 +1011,7 @@ fn a_version_older_than_stables_head(world: &FakeWorld) {
         asked_by: Some(SignerId::new(HOST)),
         asker: Some(Asker::Ci),
         cause: None,
+        executor: None,
         policy: timber_seams::Satisfied {
             revision: world.head.clone(),
             claims: vec![],

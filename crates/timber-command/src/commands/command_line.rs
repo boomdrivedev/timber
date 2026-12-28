@@ -527,6 +527,7 @@ fn published(host: &Host, name: &str, version: &str, promoted: bool) {
                 revision: Revision::new("p1b11s4"),
                 index: index.clone(),
             }),
+            executor: None,
             policy: timber_seams::Satisfied {
                 revision: Revision::new("p1b11s4"),
                 claims: vec![],
@@ -1936,6 +1937,7 @@ fn chained(host: &Host, channel: &str, versions: &[&str]) -> Vec<Digest> {
             asked_by: Some(SignerId::new("host")),
             asker: None,
             cause: None,
+            executor: None,
             policy: timber_seams::Satisfied {
                 revision: host.head.clone(),
                 claims: vec![acceptance(version)],

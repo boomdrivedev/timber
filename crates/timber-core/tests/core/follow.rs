@@ -275,6 +275,7 @@ fn appended_unchecked(world: &World, (version, index): (&str, &Digest), at: u64)
         asked_by: None,
         asker: Some(timber_seams::Asker::Person),
         cause: None,
+        executor: None,
         policy: timber_seams::Satisfied {
             revision: world.head.clone(),
             claims: vec![],
@@ -1792,6 +1793,7 @@ mod on_publish {
             asked_by: Some(SignerId::new(signer)),
             asker,
             cause,
+            executor: None,
             policy: timber_seams::Satisfied {
                 revision: world.start.clone(),
                 claims: vec![],
@@ -2150,6 +2152,7 @@ mod drive_store_first {
             asked_by: Some(SignerId::new("rival")),
             asker: Some(Asker::Person),
             cause: None,
+            executor: None,
             policy: Satisfied {
                 revision: world.head.clone(),
                 claims: vec![],
@@ -2317,6 +2320,7 @@ pub(crate) mod on_requirements {
                 revision: to.revision.clone(),
                 index: to.index.clone(),
             }),
+            executor: None,
             policy: timber_seams::Satisfied {
                 revision: world.head.clone(),
                 claims: vec![],

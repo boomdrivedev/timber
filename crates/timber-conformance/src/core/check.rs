@@ -1068,6 +1068,7 @@ fn where_a_move_moves_from(_: &FakeWorld) {
         asked_by: Some(SignerId::new("desk")),
         asker: Some(Asker::Person),
         cause: None,
+        executor: None,
         policy: Satisfied {
             revision: Revision::new("4f2a9c1"),
             claims: vec![],
@@ -1183,6 +1184,7 @@ fn one_judgment_for_three_callers(world: &FakeWorld) {
             revision: revision.clone(),
             index: index.clone(),
         }),
+        executor: None,
         policy: Satisfied {
             revision: revision.clone(),
             claims: vec![],
@@ -1375,6 +1377,7 @@ fn head_signed_as(
             revision: revision.clone(),
             index: index.clone(),
         }),
+        executor: None,
         policy: Satisfied {
             revision: revision.clone(),
             claims: vec![],
@@ -1735,6 +1738,7 @@ fn kindless(
         asked_by: Some(SignerId::new(signer)),
         asker: None,
         cause: None,
+        executor: None,
         policy: Satisfied {
             revision: revision.clone(),
             claims: vec![],
@@ -2410,6 +2414,7 @@ fn beta_moved(
         asked_by: Some(SignerId::new(HOST)),
         asker: Some(Asker::Ci),
         cause: None,
+        executor: None,
         policy: Satisfied {
             revision: revision.clone(),
             claims: vec![],

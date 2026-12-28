@@ -227,6 +227,7 @@ fn promoted_as(index: &Digest, asker: Option<Asker>, signer: &str) -> Envelope {
             revision: Revision::new("p1b11s4"),
             index: index.clone(),
         }),
+        executor: None,
         policy: Satisfied {
             revision: Revision::new("p1b11s4"),
             claims: vec![],

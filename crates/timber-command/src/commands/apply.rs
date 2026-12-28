@@ -492,6 +492,7 @@ mod tests {
                 asked_by: None,
                 asker: Some(timber_seams::Asker::Person),
                 cause: None,
+                executor: None,
                 policy: Satisfied {
                     revision: self.head.clone(),
                     claims: vec![],

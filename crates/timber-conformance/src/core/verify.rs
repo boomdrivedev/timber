@@ -556,6 +556,7 @@ fn dropped_after_a_move_by(world: &FakeWorld, signer: &str) -> Vec<Told> {
             revision: world.head.clone(),
             index: index.clone(),
         }),
+        executor: None,
         policy: Satisfied {
             revision: world.head.clone(),
             claims: counted,

@@ -841,6 +841,10 @@ pub(crate) fn not() -> impl Strategy<Value = SeamError> {
 
 /// A promotion of every kind of move: a person's, the policy's on a
 /// publish or on reports, or one that names no asker's kind.
+pub(crate) fn executor() -> impl Strategy<Value = Executor> {
+    (signer(), any::<bool>()).prop_map(|(name, confined)| Executor { name, confined })
+}
+
 pub(crate) fn promotion() -> impl Strategy<Value = Promotion> {
     use proptest::option::of;
     let asker = of(prop_oneof![Just(Asker::Ci), Just(Asker::Person)]);
@@ -854,12 +858,23 @@ pub(crate) fn promotion() -> impl Strategy<Value = Promotion> {
         of(digest()),
         of(signer()),
         asker,
-        of(cause()),
+        (of(cause()), of(executor())),
         satisfied,
         moment(),
     )
         .prop_map(
-            |(channel, component, to, from, predecessor, asked_by, asker, cause, policy, at)| {
+            |(
+                channel,
+                component,
+                to,
+                from,
+                predecessor,
+                asked_by,
+                asker,
+                (cause, executor),
+                policy,
+                at,
+            )| {
                 Promotion {
                     channel,
                     component,
@@ -869,6 +884,7 @@ pub(crate) fn promotion() -> impl Strategy<Value = Promotion> {
                     asked_by,
                     asker,
                     cause,
+                    executor,
                     policy,
                     at,
                 }

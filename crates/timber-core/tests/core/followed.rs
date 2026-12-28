@@ -328,6 +328,7 @@ impl Publisher {
             asked_by: None,
             asker: Some(Asker::Ci),
             cause: Some(cause),
+            executor: None,
             policy: Satisfied {
                 revision: self.world.head.clone(),
                 claims: vec![],

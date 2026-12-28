@@ -276,6 +276,7 @@ impl Publisher {
                 revision: revision.clone(),
                 index: index.clone(),
             }),
+            executor: None,
             policy: Satisfied {
                 revision: revision.clone(),
                 claims: vec![],

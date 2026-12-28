@@ -1053,6 +1053,7 @@ impl FakeWorld {
                 revision: self.start.clone(),
                 index: index.clone(),
             }),
+            executor: None,
             policy: timber_seams::Satisfied {
                 revision: self.start.clone(),
                 claims: vec![],
@@ -1546,6 +1547,7 @@ impl FakeWorld {
             asked_by: (!person).then(|| SignerId::new(GATE)),
             asker,
             cause: None,
+            executor: None,
             policy: timber_seams::Satisfied {
                 revision: revision.clone(),
                 claims: vec![],

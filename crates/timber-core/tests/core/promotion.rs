@@ -516,6 +516,7 @@ fn a_channel_moves_only_from_its_head_and_its_chain_reads_back_each_move_after_t
                                 asked_by: None,
                                 asker: Some(Asker::Person),
                                 cause: None,
+                                executor: None,
                                 policy: Satisfied {
                                     revision: world.head.clone(),
                                     claims: claims_of(&store, index, ClaimKind::Rebuild),
@@ -1455,6 +1456,7 @@ fn attached_promotion(
         asked_by: Some(SignerId::new(as_)),
         asker,
         cause: None,
+        executor: None,
         policy: Satisfied {
             revision: world.head.clone(),
             claims: vec![],

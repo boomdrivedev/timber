@@ -2324,6 +2324,7 @@ fn a_move(from: Option<&str>, to: &str) -> Promotion {
         asked_by: Some(SignerId::new("desk")),
         asker: Some(Asker::Person),
         cause: None,
+        executor: None,
         policy: timber_seams::Satisfied {
             revision: Revision::new("4f2a9c1"),
             claims: vec![],
@@ -3548,6 +3549,7 @@ fn beta_moved_naming(
             revision: world.head.clone(),
             index: index.clone(),
         }),
+        executor: None,
         policy: timber_seams::Satisfied {
             revision: world.head.clone(),
             claims: vec![],
@@ -3663,6 +3665,7 @@ fn a_signed_move_whose_claim_names_another_revision_is_not_recorded() {
         asked_by: None,
         asker: Some(Asker::Person),
         cause: None,
+        executor: None,
         policy: timber_seams::Satisfied {
             revision: world.head.clone(),
             claims: vec![],
