@@ -63,7 +63,7 @@ use crate::commands::of_host;
 use crate::profiles::drive_store::drive::live::{Keeping, LiveDriveStore, Reading};
 use crate::profiles::drive_store::drive::open::{self, Accounts, HostCredentials, SyncBy};
 use crate::profiles::drive_store::drive::protocol::{
-    answer, Answer, Ask, AskKeys, Asked, AskedKeys, AskedToEnd, Ends, Hello, Line, OfHost,
+    answer, Answer, Ask, AskKeys, Asked, AskedKeys, AskedToEnd, Ends, Hello, Line, OfHost, OfStore,
     Question, TakeOver, Waiting,
 };
 use crate::profiles::keys::account::{self, Copy};
@@ -717,6 +717,7 @@ impl Leading {
                 }
                 line(&answer_json(&answer))?
             }
+            ToAnswer::Head(asked) => line(&of_host::took(OfStore::read(asked), host))?,
             ToAnswer::Ask(asked) => {
                 let answer = self.ask(asked);
                 if answer.as_ref().err() == Some(&given_up) {
@@ -753,6 +754,8 @@ impl Leading {
 /// What a line asks that counts as an ask in progress.
 enum ToAnswer<'a> {
     Question(&'a str),
+    /// The head of another tool's store, to be written into the host's ledger.
+    Head(&'a str),
     Ask(Asked),
     /// An ask of a ledger, with what its connection read of each.
     Keys(&'a mut Reads, AskedKeys),
@@ -779,10 +782,11 @@ impl Connection {
     /// member `question` is another tool's [`Question`], or its question of
     /// the host itself ([`OfHost`]), answered in the
     /// form of every `--json` answer, each checkout bound as `host` binds
-    /// it; one with the member `take_over` asks the process to end; any
+    /// it; one with the member `store_head` gives the head of another tool's
+    /// store ([`OfStore`]); one with the member `take_over` asks the process to end; any
     /// other line is a command's ask. A line that does not read is answered
     /// unreadable with the parser's words, and one without its end is taken
-    /// as none. An ask of a store or of a ledger and a question start the
+    /// as none. An ask of a store or of a ledger, a head and a question start the
     /// process's idle time again, and nothing else on the connection does.
     pub fn serve(self, host: &Host) -> io::Result<()> {
         let leading = &self.leading;
@@ -808,6 +812,8 @@ impl Connection {
             }
             let to_answer = if has_member(&asked, "question") {
                 ToAnswer::Question(&asked)
+            } else if has_member(&asked, OfStore::MEMBER) {
+                ToAnswer::Head(&asked)
             } else {
                 match Line::read(&asked) {
                     Ok(Line::Store(asked)) => ToAnswer::Ask(asked),
@@ -1726,6 +1732,36 @@ pub(super) mod tests {
         }
         let answer = put(&mut connection, r#"{"question":"ledger","drive":"d1"}"#);
         assert_eq!(answer["answer"], "unreadable", "{answer}");
+    }
+
+    /// A tool's head given on the socket is written, and the same head given
+    /// to the function of the command, as where no process runs, is answered
+    /// by the entry that holds it.
+    #[test]
+    fn a_tools_head_is_taken_on_the_socket_as_the_command_takes_it() {
+        use crate::commands::of_host::tests::{host_with_a_machine, tools_head};
+
+        let at = TempDir::new().unwrap();
+        let host = host_with_a_machine(at.path());
+        let leading = Arc::new(Leading::new(&host.state, None).unwrap());
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        let (served, of) = (Arc::clone(&leading), host.clone());
+        std::thread::spawn(move || served.serve(theirs, &of));
+        let mut connection = (BufReader::new(ours.try_clone().unwrap()), ours);
+        let mut hello = String::new();
+        connection.0.read_line(&mut hello).unwrap();
+        let given = tools_head("rollway", 2, None);
+        let line = json!({ "store_head": given }).to_string();
+        let answer = put(&mut connection, &line);
+        assert_eq!(answer["answer"], "ok", "{answer}");
+        assert_eq!(answer["value"]["written"], true, "{answer}");
+        let command = of_host::took(serde_json::from_value(given), &host);
+        assert_eq!(put(&mut connection, &line), command);
+        assert_eq!(command["value"]["written"], false, "{command}");
+        assert_eq!(command["value"]["entry"], answer["value"]["entry"]);
+        let answer = put(&mut connection, r#"{"store_head":{},"drive":"d1"}"#);
+        assert_eq!(answer["answer"], "unreadable", "{answer}");
+        assert_eq!(answer["version"], 1, "{answer}");
     }
 
     #[test]

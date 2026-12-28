@@ -778,7 +778,7 @@ fn another_tool_asks_a_drives_versions_on_the_socket() {
         hello,
         json!({
             "hello": "timber",
-            "protocol": 12,
+            "protocol": 13,
             "version": "",
             "managed": false,
             "tree": "unknown",
@@ -940,7 +940,7 @@ fn a_process_ends_idle_and_one_a_service_manager_started_does_not() {
     thread::sleep(MOMENTS * 5);
     assert!(!server.is_finished(), "a managed process ended idle");
     assert_eq!(get(address, "/serving.json").0, 200);
-    let said = json!({ "hello": "timber", "protocol": 12, "version": "0.51.0", "managed": true });
+    let said = json!({ "hello": "timber", "protocol": 13, "version": "0.51.0", "managed": true });
     assert_eq!(hello(&bare.host), Some(said));
     assert_eq!(asked_to_end(&bare.host, "0.52.0"), json!([]));
     assert!(matches!(ended(server), Ok(Served::Ended(Why::TakeOver(_)))));

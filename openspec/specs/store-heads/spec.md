@@ -4,7 +4,8 @@
 timber's store's signed head in the host's trust domain's ledger: when
 timber writes it, its event, checkpoint, origin, signer and host, the
 cases that write none, its count in the ledger, and `timber ledger
-stores`.
+stores`; and the head of another tool's store, which timber checks and
+writes.
 
 ## Requirements
 
@@ -215,6 +216,122 @@ store's own tree (`act-standing`), and any other head SHALL leave each act under
 
 - **WHEN** the owner's signed move waits in the drive `local`, and the ledger then takes a head over it whose checkpoint no key signed
 - **THEN** the move still waits, and the channel's name does not move
+
+### Requirement: timber takes the signed head of another tool's store
+
+timber SHALL take the head of another tool's store on the same computer,
+signed by the computer's machine key, and write it into the host's ledger
+as one `v1.HeadWritten`
+(`a-tool-asks-timber-for-a-hosts-own-ledger-and-checks-each-entry-itself`).
+The tool SHALL give the store, its drive, its size and root and the
+checkpoint, and timber SHALL sign none of it
+(`timber-signs-only-what-its-own-party-observed`).
+
+#### Scenario: A yes, its head and a revocation
+
+- **WHEN** the owner's key signs a yes in Rollway's store, timber takes the store's head over it, and the key is then revoked
+- **THEN** the yes counts for good at the head's entry
+
+#### Scenario: A yes with no head before the revocation
+
+- **WHEN** the owner's key signs a yes in Rollway's store, the key is revoked, and timber then takes the head over the yes
+- **THEN** the yes does not count
+
+### Requirement: A given head is checked before it is written
+
+timber SHALL write a given head only where its checkpoint is a signed note
+of its store's origin at its size and root, signed by the host's own key,
+which stands for a machine of the domain. It SHALL take no head of
+timber's own store. Any other head SHALL be refused with why, and the
+ledger SHALL hold what it held.
+
+#### Scenario: A head of another store
+
+- **WHEN** a tool gives a head of `boom` whose checkpoint is of `rollway`
+- **THEN** it is refused, naming the two origins
+
+#### Scenario: A revoked key
+
+- **WHEN** entry 4 revoked the host's machine key, and a tool gives a head that it signed
+- **THEN** it is refused, naming entry 4 and `timber keys add --machine`
+
+#### Scenario: A person's key
+
+- **WHEN** a tool gives a head that the owner's key signed
+- **THEN** it is refused, naming that key
+
+#### Scenario: Another machine's key
+
+- **WHEN** a tool gives a head that the key of another machine of the domain signed
+- **THEN** it is refused, naming that key
+
+### Requirement: A given head goes on from the last one of its store
+
+Where the ledger holds a head of the store in its drive, a given head
+SHALL be larger, and SHALL carry the subtrees up to a size of the newest
+one or before and each event after it, from which weir's tree gives both
+roots. timber SHALL keep none of the events. A refusal SHALL name the
+newest head's entry, size and root.
+
+#### Scenario: A head with its events
+
+- **WHEN** the ledger holds Rollway's head at size 12, and a tool gives the head at size 15 with the subtrees at 12 and events 13 to 15
+- **THEN** it is written
+
+#### Scenario: A head with no event
+
+- **WHEN** the ledger holds Rollway's head at size 12, and a tool gives the head at size 15 with no event
+- **THEN** it is refused, and `last` names the head at size 12
+
+#### Scenario: A rewritten store
+
+- **WHEN** the ledger holds Rollway's head at size 12, and a tool gives a head at size 15 of a tree whose first 12 events are others
+- **THEN** it is refused, saying that it does not go on from the last head
+
+### Requirement: A given head that the ledger holds is written once
+
+Where the ledger holds a head that counts, of the store and drive at the
+given size and root, timber SHALL answer its entry and write none. Two
+tools that give a head at once SHALL each be answered by its own entry.
+
+#### Scenario: The same head twice
+
+- **WHEN** a tool gives the head at size 12 twice
+- **THEN** both answers name one entry, and the second says that it wrote none
+
+#### Scenario: Two tools at once
+
+- **WHEN** Boom and Rollway each give a head at the same moment
+- **THEN** the ledger holds both, one after the other
+
+### Requirement: A head is given on the socket or by the command
+
+The serving process SHALL take a head as `store_head` on
+`drive-store.sock` from protocol 13 on, and `timber ledger head
+--json` SHALL take it from standard input where none runs, with the same document
+(`every-record-is-readable-with-no-timber-process-running`).
+
+#### Scenario: A process and none
+
+- **WHEN** a tool gives a head on the socket, the process ends, and the tool gives the same head to the command
+- **THEN** both documents name the entry that holds it
+
+### Requirement: A given head that is not taken is a warning to its tool
+
+Where timber did not take a head, its answer SHALL say in `warning` that
+the head is not in the ledger, and why, so the tool's own act stands and
+the next head that timber takes covers it. Where the host has no ledger,
+the answer SHALL be `absent`, naming `timber init`, with no warning.
+
+#### Scenario: An attached host
+
+- **WHEN** an account's `host.toml` is on the host, and a tool gives a head
+- **THEN** the answer is `refused`, and its warning says that the ledger takes no entry after its attach
+
+#### Scenario: No ledger
+
+- **WHEN** a tool gives a head on a host where `timber init` never ran
+- **THEN** the answer is `absent`, the command exits 4, and no `ledger/host/` is made
 
 ### Requirement: timber ledger stores lists each store's newest head
 

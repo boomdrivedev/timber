@@ -456,7 +456,13 @@ impl Domain {
     /// Whether a counted head of the tree's store and drive has the tree's
     /// own size and root.
     pub fn holds_head_of(&self, tree: &Tree) -> bool {
-        self.counted_heads.iter().any(|head| {
+        self.head_of_tree(tree).is_some()
+    }
+
+    /// The first counted head of the tree's store and drive that has the
+    /// tree's own size and root, if one has.
+    pub fn head_of_tree(&self, tree: &Tree) -> Option<&CountedHead> {
+        self.counted_heads.iter().find(|head| {
             head.store == tree.store
                 && head.drive == tree.drive
                 && head.size == tree.size
@@ -658,7 +664,7 @@ pub fn states(checkpoint: &str, origin: &str, size: u64, root: &Root) -> Result<
 /// another size or root, naming it, one signed by a machine's key revoked
 /// before it, naming the revocation's entry, one whose key is another
 /// host's than it names, or one no machine's standing key signed.
-fn head_counts(domain: &Domain, head: &StoreHead) -> Result<String, String> {
+pub(crate) fn head_counts(domain: &Domain, head: &StoreHead) -> Result<String, String> {
     let origin = origin(&head.store, &head.drive, &head.host);
     states(&head.checkpoint, &origin, head.size, &head.root)?;
     let signed_by = |held: &HeldKey| {

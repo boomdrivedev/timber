@@ -488,17 +488,6 @@ with it, its public half and its fingerprint
 public half alone, and name a key only while it is a standing key of the
 ledger's owner.
 
-Where the person set a program that gives the key's passphrase, the
-answer SHALL name it as `askpass`, for `ssh-keygen` to run as
-`SSH_ASKPASS`; timber SHALL not run it, and where it is not there the
-answer SHALL be `unreadable`, naming it
-(`rollway-signs-with-the-key-that-timber-names`).
-
-#### Scenario: A key with a passphrase
-
-- **WHEN** the person set a program for the key's passphrase, and a tool asks which key signs
-- **THEN** the answer gives the program's path as `askpass`, and an answer for a key with none set has no `askpass`
-
 #### Scenario: A security key and a plain one
 
 - **WHEN** the key kept for this computer is a security key, or a plain one, and a tool asks which key signs
@@ -513,6 +502,19 @@ answer SHALL be `unreadable`, naming it
 
 - **WHEN** the host has a ledger and no key was kept for this computer
 - **THEN** the answer is `absent`, naming `timber init --key`
+
+### Requirement: The key is named with the program that gives its passphrase
+
+Where the person set a program that gives the key's passphrase, the
+answer SHALL name it as `askpass`, for `ssh-keygen` to run as
+`SSH_ASKPASS`; timber SHALL not run it, and where it is not there the
+answer SHALL be `unreadable`, naming it
+(`rollway-signs-with-the-key-that-timber-names`).
+
+#### Scenario: A key with a passphrase
+
+- **WHEN** the person set a program for the key's passphrase, and a tool asks which key signs
+- **THEN** the answer gives the program's path as `askpass`, and an answer for a key with none set has no `askpass`
 
 ### Requirement: The key named is the one that the file holds
 
