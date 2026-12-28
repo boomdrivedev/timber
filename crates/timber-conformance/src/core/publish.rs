@@ -42,13 +42,18 @@
 //! publishing no component, and a judging revision whose declarations
 //! cannot be read publishing none, the landing's own policy recorded first
 //! in each
-//! (a-publish-records-its-landings-policy-after-its-root-and-before-its-components).
+//! (a-publish-records-its-landings-policy-after-its-root-and-before-its-components);
+//! and the signed results that a landing commit names: an output taken from
+//! the one named and from no other pass, a version refused where that one is
+//! not recorded, does not count or pushed no file, and a landing that names
+//! none published as before
+//! (a-policys-move-counts-only-for-a-version-that-landed-on-its-branch).
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use timber_core::{
-    answer_json, layout_policy_body, publish, Declares, Provenance, Publish, Published, CACHE,
+    answer_json, layout_policy_body, publish, run, Declares, FromResult, MadeBy, Provenance, Publish, Published, CACHE,
     NOTES,
 };
 use timber_fakes::{FakeBuild, FakeStore, Fault, PolicyOp, Recording, Times, PROFILE};
@@ -60,7 +65,7 @@ use timber_seams::{
 use timber_seams::{
     Approvers, Artifact, AskedOf, Audience, BuildId, ChannelId, ChannelName, Claim, ClaimKind,
     Contents, Digest, Ecosystem, EcosystemName, Envelope, Fetched, Held, Layout, Manifest, Miss,
-    Name, NamedSigner, Outcome, Output, OutputName, PackAt, Packed, Pin, Pinned, Projection, Put,
+    Name, NamedResult, NamedSigner, Outcome, Output, OutputName, PackAt, Packed, Pin, Pinned, Projection, Put,
     Range, Rendered, Request, Required, RequiredClaim, Requirement, Response, Revision, Seam,
     SeamError, SeamResult, Source, Store, Upstream, Verdict, Version, Why,
 };
@@ -250,6 +255,36 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             cites: JUDGED_CITES,
             run: a_judging_revision_whose_declarations_cannot_be_read,
         },
+        Scenario {
+            name: "a publish takes the named result",
+            plays: None,
+            cites: NAMED_CITES,
+            run: a_publish_takes_the_named_result,
+        },
+        Scenario {
+            name: "a named result not recorded refuses the version",
+            plays: None,
+            cites: NAMED_CITES,
+            run: a_named_result_not_recorded_refuses_the_version,
+        },
+        Scenario {
+            name: "a named result that does not count refuses the version",
+            plays: None,
+            cites: NAMED_CITES,
+            run: a_named_result_that_does_not_count_refuses_the_version,
+        },
+        Scenario {
+            name: "a named result that pushed no file refuses the version",
+            plays: None,
+            cites: NAMED_CITES,
+            run: a_named_result_that_pushed_no_file_refuses_the_version,
+        },
+        Scenario {
+            name: "a landing that names none publishes as before",
+            plays: None,
+            cites: NAMED_CITES,
+            run: a_landing_that_names_none_publishes_as_before,
+        },
     ]
 }
 
@@ -260,6 +295,10 @@ const GATE_CITES: &[u16] = &[61, 65, 136];
 /// The clauses each scenario of the declarations at the judging revision
 /// cites.
 const JUDGED_CITES: &[u16] = &[57, 58, 65, 77];
+
+/// The clauses each scenario of the signed results that a landing commit
+/// names cites.
+const NAMED_CITES: &[u16] = &[7, 11, 19, 20];
 
 /// The clauses each scenario of the publish's link cites.
 const LINK_CITES: &[u16] = &[7, 11, 78, 144];
@@ -2349,4 +2388,148 @@ fn a_judging_revision_whose_declarations_cannot_be_read(world: &FakeWorld) {
         world,
         "a judging revision whose declarations cannot be read",
     );
+}
+
+/// What the provenance beside `artifact` says, and its body.
+fn provenance_on(world: &FakeWorld, artifact: &Digest) -> (Provenance, serde_json::Value) {
+    ok(world.fakes.store.claims_of(artifact), "the claims")
+        .iter()
+        .filter_map(Claim::from_envelope)
+        .find_map(|claim| Some((Provenance::of(&claim)?, claim.body)))
+        .expect("the artifact carries a provenance")
+}
+
+/// The world's head landed, with a pass of the site's task on `b7e1` and then
+/// one on `c3d4`, by `first` and `second`, each with the file it made, and the
+/// server's task passed; the site's two.
+fn two_sites(world: &FakeWorld, first: &str, second: &str) -> [Verdict; 2] {
+    let head = &world.head;
+    let server = world.verdict(
+        head,
+        "server:make",
+        &build_of("server", head),
+        Outcome::Pass,
+        MAKER,
+    );
+    world.land(head, std::slice::from_ref(&server));
+    world.pushed(&[server]);
+    world.outputs(head, &[("site", Outcome::Pass), ("server", Outcome::Pass)]);
+    [("b7e1", first), ("c3d4", second)]
+        .map(|(build, by)| world.made_file(head, "site:make", build, &format!("site {build}"), by))
+}
+
+/// Of two passes that count, the one that the landing commit names is taken,
+/// though it was recorded last: its build and its file, which the site's
+/// provenance names with the result, carried byte for byte. The server's
+/// names its check alone, since the commit names no result of it.
+fn a_publish_takes_the_named_result(world: &FakeWorld) {
+    let [_, named] = two_sites(world, MAKER, MAKER);
+    world.names_result(&world.head, &named);
+    let published = ok(one(world.publish(&world.ask(&world.head))), "the publish");
+    let Published::Version { artifacts, .. } = &published else {
+        panic!("{published:?}")
+    };
+    assert_eq!(artifacts[0].build, named.build);
+    let (site, _) = provenance_on(world, &artifacts[0].digest);
+    assert_eq!(
+        site.made_by,
+        Some(MadeBy {
+            check: Check::new("site:make"),
+            from: Some(FromResult {
+                result: run::digest(&named.envelope),
+                file: named.files[0].clone(),
+            }),
+        })
+    );
+    let carried: Vec<&Envelope> = site.carried.iter().map(|c| &c.envelope).collect();
+    assert_eq!(carried, [&named.envelope]);
+
+    let (server, _) = provenance_on(world, &artifacts[1].digest);
+    assert_eq!(
+        server.made_by,
+        Some(MadeBy {
+            check: Check::new("server:make"),
+            from: None,
+        })
+    );
+}
+
+/// The refusal of the site, whose landing commit names the result at `named`:
+/// it names the output, its check and the digest, and says each of `why`, and
+/// nothing is offered or built.
+fn site_refused(world: &FakeWorld, revision: &Revision, named: &Digest, why: &[&str]) {
+    let r = refused(
+        one(world.publish(&world.ask(revision))),
+        "a publish of a named result",
+    );
+    let said = r.said.expect("the refusal says why");
+    for part in ["site is made by site:make", named.as_str()].iter().chain(why) {
+        assert!(said.contains(part), "{said:?} does not say {part:?}");
+    }
+    assert_eq!(world.writes(), [], "the store was offered something");
+    assert_eq!(world.packs(), [], "an output was packed");
+    assert_eq!(world.build_calls(), [], "the build was asked something");
+}
+
+/// A result named and not recorded refuses the version, though passes that
+/// count are; and where nothing at all is recorded, no build of the host's
+/// stands in its place.
+fn a_named_result_not_recorded_refuses_the_version(world: &FakeWorld) {
+    two_sites(world, MAKER, MAKER);
+    let never = NamedResult {
+        check: Check::new("site:make"),
+        system: "x86_64-linux".into(),
+        digest: Digest::of(b"a result never recorded"),
+    };
+    let landing = &world.fakes.landing;
+    landing.names_result(&world.main, &world.head, never.clone());
+    let why = format!("no result at {} is recorded", never.digest);
+    site_refused(world, &world.head, &never.digest, &[&why]);
+
+    let next = world.grow();
+    world.land(&next, &[]);
+    world.outputs(&next, &[("site", Outcome::Pass), ("server", Outcome::Pass)]);
+    landing.names_result(&world.main, &next, never.clone());
+    site_refused(world, &next, &never.digest, &[&why]);
+}
+
+/// A result named whose signer the policy does not list for the check refuses
+/// the version saying so, and the other pass, which counts, is not taken.
+fn a_named_result_that_does_not_count_refuses_the_version(world: &FakeWorld) {
+    let [_, named] = two_sites(world, MAKER, "laptop");
+    world.names_result(&world.head, &named);
+    let digest = run::digest(&named.envelope);
+    site_refused(world, &world.head, &digest, &["laptop"]);
+}
+
+/// A pass named that says nothing of a file it pushed refuses the version.
+fn a_named_result_that_pushed_no_file_refuses_the_version(world: &FakeWorld) {
+    two_sites(world, MAKER, MAKER);
+    let bare = world.verdict(
+        &world.head,
+        "site:make",
+        &BuildId::new("d5f6"),
+        Outcome::Pass,
+        MAKER,
+    );
+    world.fakes.landing.verdict(&world.head, bare.clone());
+    world.names_result(&world.head, &bare);
+    let digest = run::digest(&bare.envelope);
+    site_refused(world, &world.head, &digest, &["names no file"]);
+}
+
+/// A landing that names no result publishes the first pass that counts, and
+/// no provenance says a word of a check or a result.
+fn a_landing_that_names_none_publishes_as_before(world: &FakeWorld) {
+    let [first, _] = two_sites(world, MAKER, MAKER);
+    let published = ok(one(world.publish(&world.ask(&world.head))), "the publish");
+    let Published::Version { artifacts, .. } = &published else {
+        panic!("{published:?}")
+    };
+    assert_eq!(artifacts[0].build, first.build);
+    for artifact in artifacts {
+        let (provenance, body) = provenance_on(world, &artifact.digest);
+        assert_eq!(provenance.made_by, None);
+        assert_eq!(body.get("made_by"), None, "{body}");
+    }
 }

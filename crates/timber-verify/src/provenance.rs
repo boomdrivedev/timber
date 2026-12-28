@@ -38,13 +38,13 @@ pub struct Provenance {
 pub struct MadeBy {
     pub check: Check,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub from: Option<Taken>,
+    pub from: Option<FromResult>,
 }
 
 /// The signed result that a file was taken from, by the digest that a
 /// landing commit names it by ([`crate::run::digest`]), and the file's own.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Taken {
+pub struct FromResult {
     pub result: Digest,
     pub file: Digest,
 }
@@ -621,7 +621,7 @@ mod tests {
         let check = Check::new("site:release");
         for (from, written) in [
             (
-                Some(Taken {
+                Some(FromResult {
                     result: result.clone(),
                     file: file.clone(),
                 }),

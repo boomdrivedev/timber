@@ -12,10 +12,10 @@ use std::time::SystemTime;
 
 use serde_json::{json, Value};
 use timber_core::{
-    artifact_name, cache_name, publish, sync_checkout, verify, Ask, CheckoutAsk, CheckoutSynced,
+    artifact_name, cache_name, cache_name_at, publish, run, sync_checkout, verify, Ask, CheckoutAsk, CheckoutSynced,
     History, Layouts, Publish, RepositoryName, Verified, VerifyAsk,
 };
-use timber_fakes::form::{ran, signed_by};
+use timber_fakes::form::{made_file, ran, signed_by};
 use timber_fakes::{
     BuildOp, Call, DriveStoreOp, FakeDriveStore, FakeProjection, FakeSharedHistory, FakeSigner,
     FakeStore, FakeTreeMerge, Fakes, StoreOp, TargetOp,
@@ -24,7 +24,7 @@ use timber_seams::{
     Approvers, Artifact, ArtifactMeta, Audience, Branch, BuildId, BuildTask, ChannelId,
     ChannelName, Check, Claim, ClaimKind, Component, ComponentName, Contents, Declarations, Digest,
     Ecosystem, EcosystemName, Envelope, Fetched, Held, IndexMeta, Installation, InstallationName,
-    Layout, Manifest, Miss, Name, NamedSigner, Outcome, Output, OutputName, PackAt, Packed, Pin,
+    Layout, Manifest, Miss, Name, NamedResult, NamedSigner, Outcome, Output, OutputName, PackAt, Packed, Pin,
     Pinned, Projection, Range, Rendered, Report, Request, Requirement, Response, Revision, Seam,
     SeamResult, Seams, Signer, SignerId, Source, Store, TargetProfile, Upstream, Verdict, Version,
 };
@@ -513,6 +513,52 @@ impl FakeWorld {
                 self.seeded.borrow_mut().extend(from..store.calls().len());
             }
         }
+    }
+
+    /// A pass of the task `check` on `build` at `revision` that names the one
+    /// file its run pushed, signed by `signer` and recorded, with that file,
+    /// of the bytes `file`, held in the store as the build's entry at its
+    /// digest. The build is a key as sluice names a file by.
+    pub fn made_file(
+        &self,
+        revision: &Revision,
+        check: &str,
+        build: &str,
+        file: &str,
+        signer: &str,
+    ) -> Verdict {
+        let store = &self.fakes.store;
+        let from = store.calls().len();
+        let digest = store
+            .put_bytes(file.as_bytes())
+            .expect("the fake store holds bytes")
+            .digest;
+        let build = BuildId::new(build);
+        store
+            .name(&cache_name_at(&build, &digest), &digest, None)
+            .expect("the entry's name is made from nothing");
+        self.seeded.borrow_mut().extend(from..store.calls().len());
+        let run = made_file(revision.as_str(), build.as_str(), check, &digest);
+        let verdict = Verdict {
+            envelope: signed_by(signer, run),
+            files: vec![digest],
+            ..self.verdict(revision, check, &build, Outcome::Pass, signer)
+        };
+        self.fakes.landing.verdict(revision, verdict.clone());
+        verdict
+    }
+
+    /// `revision`'s landing commit names the signed result that `verdict` was
+    /// read from, for its check.
+    pub fn names_result(&self, revision: &Revision, verdict: &Verdict) {
+        let result = NamedResult {
+            check: verdict.check.clone(),
+            system: "x86_64-linux".into(),
+            digest: run::digest(&verdict.envelope),
+        };
+        self.fakes
+            .landing
+            .names_result(&self.main, revision, result);
     }
 
     /// How many of the store's calls the world asked itself to hold what

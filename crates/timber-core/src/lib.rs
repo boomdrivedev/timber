@@ -150,6 +150,7 @@ pub use timber_verify::landed::{
 };
 pub use timber_verify::provenance::{self, *};
 pub use timber_verify::reports::*;
+pub use timber_verify::run;
 pub use timber_verify::soak::{self, Soak, Soaking};
 pub use timber_verify::told::*;
 
