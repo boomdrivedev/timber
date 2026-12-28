@@ -238,9 +238,6 @@ timber SHALL give a tool on the same computer that asks every entry of
 `ledger_local` from the first, as the store's log holds it: its number,
 parent, name, fields, client and session. timber SHALL judge none of them
 (`a-tool-asks-timber-for-a-hosts-own-ledger-and-checks-each-entry-itself`).
-Where the number or the tree's root of the entries that the log gives is
-not that of the store's head, or the log numbers an entry below 0, the
-answer SHALL be `unreadable` and give no entry.
 
 #### Scenario: A line for each entry
 
@@ -257,6 +254,12 @@ answer SHALL be `unreadable` and give no entry.
 - **WHEN** the ledger holds an entry whose signature marks no touch where its key asks for one, and a tool asks for the entries
 - **THEN** the entry is given as written, with no word on whether it counts
 
+### Requirement: A part of the ledger is never given as the whole
+
+Where the number or the tree's root of the entries that the log gives is
+not that of the store's head, or the log numbers an entry below 0, the
+answer to `ledger` SHALL be `unreadable` and give no entry.
+
 #### Scenario: A log that lacks an entry
 
 - **WHEN** the log gives 4 entries and the store's head is at 2, and a tool asks for the entries
@@ -269,13 +272,22 @@ The serving process SHALL answer the questions `ledger` and
 ledger entries --json` and `timber keys signing --json` SHALL print the
 same documents where none runs
 (`every-record-is-readable-with-no-timber-process-running`). Each
-document SHALL name its `version`. The serving process SHALL write each
-on one line, and timber SHALL give the ledger's whole, however long.
+document SHALL name its `version`.
 
 #### Scenario: A process and none
 
 - **WHEN** a tool asks a question on the socket, the process ends, and the tool runs the question's command
 - **THEN** the two documents are equal
+
+### Requirement: The ledger's answer has no limit of length
+
+The serving process SHALL write the answer to `ledger` on one line, and
+timber SHALL give every entry, however long the line is.
+
+#### Scenario: A ledger that grows
+
+- **WHEN** an entry is written into the ledger and a tool asks for its entries again
+- **THEN** the answer is one line, longer by that entry
 
 ### Requirement: A host with no ledger is told from an error
 

@@ -818,8 +818,9 @@ signs.
 #### The key that signs on this computer
 
 The key you name with `--key` is the one that signs for you on this
-computer. timber keeps its file's path and its name beside the ledger, and
-every other tool asks timber for them. Give the name with `--name`; with
+computer. timber keeps its file's path, its name and its fingerprint beside
+the ledger, and every other tool asks timber for the key. If you put another
+key in that file, timber names none until you run `timber init --key` again. Give the name with `--name`; with
 none, it is the file's. To sign with your other key, or to name the key of
 a ledger that you have already, run `timber init --key` again:
 

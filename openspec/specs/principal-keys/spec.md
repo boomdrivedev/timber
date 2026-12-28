@@ -464,10 +464,7 @@ name, the file that `ssh-keygen -Y sign -f` takes, whether a touch signs
 with it, its public half and its fingerprint
 (`timbers-key-store-decides-which-key-signs`). It SHALL read the key's
 public half alone, and name a key only while it is a standing key of the
-ledger's owner. Where the file's public half is another key than the one
-that the person named, or the file that signs is not there, the answer
-SHALL be `unreadable`. timber SHALL look whether that file is there and
-never open it.
+ledger's owner.
 
 #### Scenario: A security key and a plain one
 
@@ -479,6 +476,18 @@ never open it.
 - **WHEN** the key kept for this computer was revoked, and a tool asks which key signs
 - **THEN** the answer is `absent`, with the key's fingerprint and `timber init --key`
 
+#### Scenario: A ledger with no key named
+
+- **WHEN** the host has a ledger and no key was kept for this computer
+- **THEN** the answer is `absent`, naming `timber init --key`
+
+### Requirement: The key named is the one that the file holds
+
+Where the file's public half is another key than the one that the person
+named, or the file that signs is not there, the answer to `signing_key`
+SHALL be `unreadable`. timber SHALL look whether that file is there and
+never open it.
+
 #### Scenario: Another key in the file
 
 - **WHEN** the file named for one of the owner's keys comes to hold the owner's other key, and a tool asks which key signs
@@ -488,8 +497,3 @@ never open it.
 
 - **WHEN** the key's public half is there and the file beside it that signs is not, and a tool asks which key signs
 - **THEN** the answer is `unreadable`, naming the file
-
-#### Scenario: A ledger with no key named
-
-- **WHEN** the host has a ledger and no key was kept for this computer
-- **THEN** the answer is `absent`, naming `timber init --key`

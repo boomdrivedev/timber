@@ -305,7 +305,7 @@ mod tests {
         let file = at.join(name);
         if !file.exists() {
             std::fs::write(&file, "").unwrap();
-            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0)).unwrap();
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o000)).unwrap();
         }
         std::fs::write(
             weir_sign::public_key_path(&file),
