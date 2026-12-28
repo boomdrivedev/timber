@@ -83,6 +83,24 @@ pub fn signed(
     })
 }
 
+/// `made`, the signature of a move that is being made, is one of a signer
+/// whose listing has not ended: a lapsed signer's older signatures count,
+/// and it makes no new one (a-lapsed-signers-signature-is-made-and-expired).
+pub fn not_lapsed(made: &Made) -> SeamResult<()> {
+    if !made.expired {
+        return Ok(());
+    }
+    Err(SeamError::refused(
+        &Source::new(Seam::Policy, BOUND),
+        Why::Said,
+        Some(format!(
+            "the listing [signers.{}] has ended, and an ended listing signs no new move; what \
+             it signed before counts still",
+            made.signer
+        )),
+    ))
+}
+
 /// When the move that a check judges was made: now, by the act that checks
 /// it, or earlier, as each move that a chain holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -96,9 +114,6 @@ pub enum MadeAt {
 /// says whom a channel trusts, and the ledger whether that key still
 /// stands, for an SSH key and a key in KMS alike:
 ///
-/// - a move made now by a key past its `valid-before`, or disabled in its
-///   key service, is refused naming its signer; an earlier one counts
-///   (a-lapsed-signers-signature-is-made-and-expired);
 /// - a key that a trust domain pinned at `policy_at` holds for an owner or a
 ///   member is refused naming the signer, its key and the person
 ///   (who-signed-is-read-from-the-key);
@@ -124,15 +139,6 @@ pub fn by_a_standing_key(
         return Ok(());
     }
     let refused = |why, said| SeamError::refused(&Source::new(Seam::Policy, BOUND), why, said);
-    if made_at == MadeAt::Now && signed.made.expired {
-        return Err(refused(
-            Why::Said,
-            Some(format!(
-                "the key that [signers.{signer}] lists is past its valid-before, or disabled in \
-                 its key service, so it signs no new move: list a key that stands"
-            )),
-        ));
-    }
     let pinned = match policy_at {
         Some(revision) => seams.policy.domains(revision)?,
         None => Vec::new(),

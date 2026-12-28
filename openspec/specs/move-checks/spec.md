@@ -1633,7 +1633,7 @@ service. An SSH key and a key in a key service SHALL be told alike.
 #### Scenario: A new move by a key past its valid-before
 
 - **WHEN** `studio`'s line names a `valid-before` that has passed, and `studio` signs a move
-- **THEN** the move is refused naming `studio` and the `valid-before`
+- **THEN** the move is refused saying that the listing `[signers.studio]` has ended, and nothing is appended
 
 ### Requirement: An earlier move of the policy counts by a head before its key's revocation
 

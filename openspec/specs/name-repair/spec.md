@@ -25,6 +25,18 @@ the name SHALL not move (105, 121).
 - **WHEN** the channel's chain holds two promotions naming one predecessor
 - **THEN** the answer is refused naming the fork, and the store is not written
 
+### Requirement: A channel's name moves only on a head that counts
+
+A channel's name SHALL move only on a head whose signature, run, key and
+standing in the ledger count as an apply of it counts them, whatever the
+head's body says of its asker (`offering-is-never-trusting`). Where the head
+does not count, the name SHALL stay, and the answer SHALL say why.
+
+#### Scenario: A head that no listed signer signed
+
+- **WHEN** the head of `beta`'s chain says that the policy asked it, and no promoter of `beta` signed it
+- **THEN** `beta`'s name stays where it was, and the answer names the head and why it does not count
+
 ### Requirement: A lost race is reported and repaired from the promotion chain
 
 When the store refuses the move naming a digest the chain's head is

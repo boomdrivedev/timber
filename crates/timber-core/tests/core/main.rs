@@ -24,6 +24,7 @@ mod heads;
 mod history;
 mod in_force;
 mod machines;
+mod moves;
 mod notes;
 mod promotion;
 mod prune;

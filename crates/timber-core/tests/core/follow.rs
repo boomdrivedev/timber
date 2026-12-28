@@ -2342,6 +2342,7 @@ pub(crate) mod on_requirements {
         };
         let gate = FakeSigner::new();
         gate.hold(&SignerId::new(GATE));
+        gate.in_run(&SignerId::new(GATE), Some(&world.main));
         let envelope = gate
             .sign(&promotion.claim(to.revision.clone()), &SignerId::new(GATE))
             .unwrap();

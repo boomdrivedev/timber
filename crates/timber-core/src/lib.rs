@@ -83,6 +83,7 @@ pub mod history;
 pub mod in_force;
 pub mod issues;
 pub mod machines;
+pub mod moves;
 pub mod notes;
 mod output_settings;
 pub mod place;

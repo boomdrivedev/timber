@@ -2230,6 +2230,44 @@ fn a_channels_checks_keep_what_its_heads_move_counted() {
     assert_eq!(checks, ["check cli:test-tools passed by forge"]);
 }
 
+/// A head signed by an approver whom a signed policy brought keeps what it
+/// counted only once that signed policy counts for good, as an apply counts
+/// it (a-release-moves-only-on-a-yes-that-counts-for-good).
+#[test]
+fn a_channels_checks_keep_what_a_new_approvers_move_counted_once_their_policy_is_settled() {
+    for settled in [false, true] {
+        let world = World::new();
+        let pass = stable_with_a_pass(&world);
+        let required = Required::Channel {
+            claims: vec![world::required_check(world::TOOLS)],
+            bound_to: Some(ChannelName::new("beta")),
+            promoted_by: vec![],
+            approvers: Approvers::NoneNamed(vec![world::chuck()]),
+        };
+        world.approvers_change(&stable(), &required);
+        let policy = world.policy_signed(&world.head, world::CHUCK);
+        let act = policy.envelope.digest();
+        let store = &world.fakes.drive_store;
+        store.record(&Record::SignedPolicy(policy)).unwrap();
+        let standing = match settled {
+            true => timber_seams::keys::Standing::ForGood { entry: 30 },
+            false => timber_seams::keys::Standing::Waits,
+        };
+        world.fakes.keys.stands(&act, standing);
+        let to = moved("0.2.0");
+        moved_by(&world, &stable(), world::ALICE, None, &to, &pass);
+        fails_later(&world);
+        let (_, checks) = stables_checks(&asked(&world, &ask(&world)));
+        if settled {
+            assert_eq!(checks, ["check cli:test-tools passed by forge"]);
+            continue;
+        }
+        assert_eq!(checks, ["check cli:test-tools failed by forge"]);
+        let why = an_apply_refuses(world);
+        assert!(matches!(&why, Why::ActWaits { .. }), "{why:?}");
+    }
+}
+
 /// A head that no one the policy names signed counts no result: a failure
 /// recorded since shows, as it stands for a move made now, and an apply
 /// refuses the head

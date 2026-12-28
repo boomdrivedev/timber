@@ -190,8 +190,8 @@ no build as sealed for what its provenance states of its executor.
 ### Requirement: An apply makes exactly what a yes was given to
 
 After a yes the core SHALL read the branch's head, the channel's chain and
-the newest report again, and SHALL check the head's move again: its signer,
-and whether it counts for good. Where one moved, or the move counts no more,
+the newest report again, and SHALL make the whole check of the head's move
+again. Where one moved, or the move counts no more,
 it SHALL make the whole apply again, and SHALL ask again unless the move, the policy, the report and what
 is shown are the same.
 

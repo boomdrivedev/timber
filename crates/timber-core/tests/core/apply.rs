@@ -5130,6 +5130,34 @@ fn a_head_whose_approver_was_taken_off_before_the_yes_is_refused() {
     assert!(!ops(&target).contains(&TargetOp::Apply));
 }
 
+/// The ledger takes the revocation of the key that signed the policy's move
+/// while the person reads: the whole check of the head is made again after
+/// the yes, so nothing goes live and the refusal names how the channel is
+/// moved anew.
+#[test]
+fn a_head_whose_key_was_revoked_before_the_yes_is_refused() {
+    let (it, held) = moved_by_a_computers_key(PrincipalKind::Machine);
+    let keys = &it.world.fakes.keys;
+    let domain = acme().domain;
+    keys.holds_heads(&domain, vec![]);
+    let (answer, times) = asked_of(&it.world, |_, _| {
+        keys.revokes(&domain, &held.key, 28);
+        Some(YES_AT)
+    });
+    assert_eq!(times, 1);
+    let Err(SeamError::Refused(not)) = answer else {
+        panic!("the apply answered {answer:?}")
+    };
+    assert!(
+        matches!(not.why, Why::KeyRevoked { entry: 28, .. }),
+        "{:?}",
+        not.why
+    );
+    let said = not.said.unwrap_or_default();
+    assert!(said.contains(ANEW), "{said}");
+    assert!(!ops(&it.target).contains(&TargetOp::Apply));
+}
+
 /// What an apply refuses it refuses with no question, and one that has
 /// nothing to do asks nothing.
 #[test]

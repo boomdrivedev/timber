@@ -94,9 +94,10 @@ use timber_verify::checking::Versions;
 
 use crate::actions::given_by_its_run;
 use crate::check::{self, Chained, Signed, Subject};
-use crate::counted::{self, Counted, Waits};
+use crate::counted::Waits;
 use crate::heads;
 use crate::issues;
+use crate::moves::Moves;
 use crate::output_settings::{self, Revisions};
 use crate::promotion::{head_move, held, listed, HeadMove};
 use crate::shown::{Agreed, ApplyShown, Checked};
@@ -356,54 +357,29 @@ struct MovedBy<'a> {
 }
 
 impl MovedBy<'_> {
-    /// The move told by its signature through the list that its kind names,
-    /// with the channel's counted policy for a person's; made as its kind
-    /// is, the policy's by a key that still stands
-    /// ([`check::by_a_standing_key`]), and a person's applied only once it
-    /// counts for good, the signed policy that brought its signer too
-    /// (a-release-moves-only-on-a-yes-that-counts-for-good).
-    fn told(&self) -> SeamResult<(Signed, Option<Counted>)> {
-        let MovedBy {
-            seams,
-            history,
-            at_head,
-            listed,
-            required,
-            ..
-        } = *self;
-        let (envelope, promotion) = (&self.head.envelope, &self.head.promotion);
-        let (signed, approved) = if promotion.asker == Some(Asker::Person) {
-            let counted = counted::counted(seams, history, at_head, &listed.channel, required)?;
-            let signed =
-                counted::signed(seams, &counted, listed, required, envelope, promotion, None)?;
-            (signed, Some(counted))
-        } else {
-            let signed = check::signed(seams, listed, required, envelope, promotion, None)
-                .map_err(|not| self.anew(not))?;
-            (signed, None)
-        };
-        let promoters = required.promoted_by();
-        let governed = (at_head.branch(), check::Reads::of(at_head.results()));
-        check::ran(
-            &seams.signers,
-            promoters,
-            governed,
-            signed.asker,
-            &signed.made,
-        )?;
-        check::by_a_standing_key(
-            seams,
-            Some(at_head.revision()),
-            promoters,
-            envelope,
-            &signed,
-            check::MadeAt::Earlier,
+    /// What tells the move, each thing it rests on read anew.
+    fn moves(&self) -> Moves<'_> {
+        Moves::of(
+            self.seams,
+            self.history,
+            self.at_head,
+            self.listed,
+            self.required,
         )
-        .map_err(|not| self.anew(not))?;
-        if let Some(approved) = &approved {
-            approved.for_good(&signed)?;
-        }
-        Ok((signed, approved))
+    }
+
+    /// The move told through `moves` as every gate tells it
+    /// ([`Moves::for_good`]): a person's applied only once it counts for
+    /// good, the signed policy that brought its signer too
+    /// (a-release-moves-only-on-a-yes-that-counts-for-good).
+    fn told(&self, moves: &Moves<'_>) -> SeamResult<Signed> {
+        let promotion = &self.head.promotion;
+        moves
+            .for_good(&self.head.envelope, promotion)
+            .map_err(|not| match promotion.asker {
+                Some(Asker::Person) => not,
+                _ => self.anew(not),
+            })
     }
 
     /// `not`, the refusal of the policy's move for who signed it, with the
@@ -553,46 +529,55 @@ fn applying(
         component: &component.name,
         head: &head_move,
     };
-    let (signed, approved) = moved_by.told()?;
+    let moves = moved_by.moves();
+    let signed = moved_by.told(&moves)?;
+    let (waits, mut unknown_keys) = match signed.asker {
+        Asker::Person => (moves.approvers()?.waits.clone(), moves.unknown_keys()),
+        Asker::Ci => (None, Vec::new()),
+    };
     let Signed {
         asker,
         made,
         stands,
     } = signed;
-    let (waits, mut unknown_keys) = approved.map_or((None, Vec::new()), |approved| {
-        (approved.waits, approved.unknown_keys)
-    });
     let moved = Subject::At(Moved {
         version: version.clone(),
         index: index.clone(),
     });
-    let gathered = check::Gathered::of(
-        seams,
-        history,
-        &check::Asked {
-            branch: &ask.branch,
-            at_head: &at_head,
-            component,
-            subject: &moved,
-            counted: Some(&head_move.promotion.policy),
-            at: head_move.promotion.at,
-            acted: false,
-        },
-    );
-    let counted = check::head(
-        &gathered.checking(),
-        &check::Head {
-            at_head: &at_head,
-            listed: &listed,
-            required: &required,
-            asker,
-            made: &made,
-            promotion: &head_move.promotion,
-            revision: &head_move.revision,
-            before: head_move.before.as_ref(),
-            found: &|| gathered.found(),
-        },
-    )?;
+    let of_the_head = check::Asked {
+        branch: &ask.branch,
+        at_head: &at_head,
+        component,
+        subject: &moved,
+        counted: Some(&head_move.promotion.policy),
+        at: head_move.promotion.at,
+        acted: false,
+    };
+    let gathered = check::Gathered::of(seams, history, &of_the_head);
+    let judged_by = |gathered: &check::Gathered<'_>, asker: Asker, made: &timber_seams::Made| {
+        check::head(
+            &gathered.checking(),
+            &check::Head {
+                at_head: &at_head,
+                listed: &listed,
+                required: &required,
+                asker,
+                made,
+                promotion: &head_move.promotion,
+                revision: &head_move.revision,
+                before: head_move.before.as_ref(),
+                found: &|| gathered.found(),
+            },
+        )
+    };
+    let counted = judged_by(&gathered, asker, &made)?;
+    // The same check of the head, each thing it rests on read again: what a
+    // person's yes waited beside may have changed any of it.
+    let again = || {
+        let signed = moved_by.told(&moved_by.moves())?;
+        let gathered = check::Gathered::of(seams, history, &of_the_head);
+        judged_by(&gathered, signed.asker, &signed.made).map(drop)
+    };
     also(&mut unknown_keys, counted.judging.unknown_keys);
     // The store the head's record names, which the version was judged in,
     // its report is attached in and the target reads it in
@@ -616,7 +601,7 @@ fn applying(
         secrets: read.secrets.as_ref(),
         target,
         gathered: &gathered,
-        moved_by: &moved_by,
+        again: &again,
         verified: Verified::new(index.clone(), version.clone(), tag, judged_in).with_issues(issues),
     };
 
@@ -709,7 +694,8 @@ struct Judged<'a> {
     secrets: Option<&'a Secrets>,
     target: &'a dyn Target,
     gathered: &'a check::Gathered<'a>,
-    moved_by: &'a MovedBy<'a>,
+    /// The whole check of the move at the channel's head, made again.
+    again: &'a dyn Fn() -> SeamResult<()>,
     verified: Verified,
 }
 
@@ -917,7 +903,7 @@ fn agreed(
         version: judged.verified.version(),
         index: judged.verified.index(),
         gathered: judged.gathered,
-        counts: &|| judged.moved_by.told().map(drop),
+        counts: judged.again,
         runs,
     };
     let now = checked.asked().map_err(at(Step::Desired))?;

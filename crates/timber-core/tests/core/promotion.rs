@@ -3006,6 +3006,12 @@ fn a_move_that_waits_below_a_later_head_is_attached_only_once_for_good() {
         Some(("0.2.0", &second)),
         Some(waits.clone()),
     );
+    let mut made = Promotion::of(&Claim::from_envelope(&head).unwrap()).unwrap();
+    made.cause = Some(Cause::Publish {
+        revision: world.start.clone(),
+        index: first.clone(),
+    });
+    let head = run.sign(&made.claim(world.start.clone()), &host).unwrap();
     world
         .fakes
         .drive_store
@@ -3017,7 +3023,7 @@ fn a_move_that_waits_below_a_later_head_is_attached_only_once_for_good() {
         let at_head = history.head(&world.main).unwrap();
         let at_head =
             timber_core::Landed::check(seams.landing.as_ref(), &world.main, &at_head).unwrap();
-        let listed = crate::check::declared("stable", timber_seams::PromotionPolicy::Manual, None);
+        let listed = crate::check::declared("stable", timber_seams::PromotionPolicy::Auto, None);
         timber_core::promotion::mirror(&seams, &history, &at_head, &listed, &stable_policy(None))
             .unwrap()
     };
@@ -3146,7 +3152,7 @@ fn a_key_that_a_pinned_domain_holds_as_revoked_signs_no_new_move() {
 }
 
 #[test]
-fn a_key_past_its_valid_before_signs_no_new_move() {
+fn a_signer_whose_listing_has_ended_signs_no_new_move() {
     for ssh in [true, false] {
         let Two { world, .. } = two();
         gate_by_its_key(&world, ssh);
@@ -3155,7 +3161,7 @@ fn a_key_past_its_valid_before_signs_no_new_move() {
             Err(SeamError::Refused(r)) => {
                 let said = r.said.unwrap_or_default();
                 assert!(
-                    said.contains("[signers.gate]") && said.contains("valid-before"),
+                    said.contains("the listing [signers.gate] has ended"),
                     "{said}"
                 );
             }
