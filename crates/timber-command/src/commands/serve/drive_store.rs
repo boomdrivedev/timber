@@ -63,7 +63,7 @@ use crate::commands::of_host;
 use crate::profiles::drive_store::drive::live::{Keeping, LiveDriveStore, Reading};
 use crate::profiles::drive_store::drive::open::{self, Accounts, HostCredentials, SyncBy};
 use crate::profiles::drive_store::drive::protocol::{
-    answer, Answer, Ask, AskKeys, Asked, AskedKeys, AskedToEnd, Ends, Hello, Line, OfHost,
+    answer, Answer, Ask, AskKeys, Asked, AskedKeys, AskedToEnd, Ends, Hello, Line, OfHost, OfStore,
     Question, TakeOver, Waiting,
 };
 use crate::profiles::keys::account::{self, Copy};
@@ -685,8 +685,10 @@ impl Leading {
     }
 
     /// The process id of the asker at the other end of `stream`, as the
-    /// system gives it, 0 where it gives none.
-    fn asker(&self, stream: &UnixStream) -> u32 {
+    /// system gives it, 0 where it gives none; refused where the asker is of
+    /// another user than this process, or of one that the system does not
+    /// give.
+    fn asker(&self, stream: &UnixStream) -> io::Result<u32> {
         let _on = self.runtime.enter();
         let read = || {
             // Every copy of the socket is non-blocking while tokio holds one,
@@ -694,9 +696,13 @@ impl Leading {
             stream.set_nonblocking(true)?;
             tokio::net::UnixStream::from_std(stream.try_clone()?)?.peer_cred()
         };
-        let asker = read().ok().and_then(|asker| asker.pid());
+        let asker = read();
         let _ = stream.set_nonblocking(false);
-        asker.and_then(|pid| pid.try_into().ok()).unwrap_or(0)
+        let asker = asker?;
+        // SAFETY: geteuid takes nothing, writes nothing and never fails.
+        own_user(asker.uid(), unsafe { libc::geteuid() })?;
+        let pid = asker.pid().and_then(|pid| pid.try_into().ok());
+        Ok(pid.unwrap_or(0))
     }
 
     /// `asked`, a command's ask or a question, answered as the line to
@@ -717,6 +723,7 @@ impl Leading {
                 }
                 line(&answer_json(&answer))?
             }
+            ToAnswer::Head(asked) => line(&of_host::took(OfStore::read(asked), host))?,
             ToAnswer::Ask(asked) => {
                 let answer = self.ask(asked);
                 if answer.as_ref().err() == Some(&given_up) {
@@ -750,9 +757,23 @@ impl Leading {
     }
 }
 
+/// Refused where `asker`, the user at the other end of a connection, is not
+/// `own`, this process's: timber signs and answers for its own user alone.
+fn own_user(asker: u32, own: u32) -> io::Result<()> {
+    if asker == own {
+        return Ok(());
+    }
+    Err(io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        "the process at the other end is another user's",
+    ))
+}
+
 /// What a line asks that counts as an ask in progress.
 enum ToAnswer<'a> {
     Question(&'a str),
+    /// The head of another tool's store, to be written into the host's ledger.
+    Head(&'a str),
     Ask(Asked),
     /// An ask of a ledger, with what its connection read of each.
     Keys(&'a mut Reads, AskedKeys),
@@ -779,15 +800,18 @@ impl Connection {
     /// member `question` is another tool's [`Question`], or its question of
     /// the host itself ([`OfHost`]), answered in the
     /// form of every `--json` answer, each checkout bound as `host` binds
-    /// it; one with the member `take_over` asks the process to end; any
+    /// it; one with the member `store_head` gives the head of another tool's
+    /// store ([`OfStore`]); one with the member `take_over` asks the process to end; any
     /// other line is a command's ask. A line that does not read is answered
     /// unreadable with the parser's words, and one without its end is taken
-    /// as none. An ask of a store or of a ledger and a question start the
+    /// as none. An ask of a store or of a ledger, a head and a question start the
     /// process's idle time again, and nothing else on the connection does.
+    /// A connection of another user's process is closed with nothing read and
+    /// nothing written.
     pub fn serve(self, host: &Host) -> io::Result<()> {
         let leading = &self.leading;
         let resident = &leading.resident;
-        let asker = leading.asker(&self.stream);
+        let asker = leading.asker(&self.stream)?;
         let mut writer = self.stream.try_clone()?;
         let hello = Hello::of(resident.version(), resident.managed());
         put(&mut writer, &line(&hello)?)?;
@@ -808,6 +832,8 @@ impl Connection {
             }
             let to_answer = if has_member(&asked, "question") {
                 ToAnswer::Question(&asked)
+            } else if has_member(&asked, OfStore::MEMBER) {
+                ToAnswer::Head(&asked)
             } else {
                 match Line::read(&asked) {
                     Ok(Line::Store(asked)) => ToAnswer::Ask(asked),
@@ -1147,6 +1173,17 @@ pub(super) mod tests {
         let mut answer = String::new();
         connection.0.read_line(&mut answer).unwrap();
         serde_json::from_str(&answer).unwrap()
+    }
+
+    /// No test can connect as another user, so the decision is held alone;
+    /// each other test here is of an asker of the same user.
+    #[test]
+    fn an_asker_of_another_user_is_refused() {
+        assert!(own_user(501, 501).is_ok());
+        for (asker, own) in [(502, 501), (0, 501), (501, 0)] {
+            let refused = own_user(asker, own).unwrap_err();
+            assert_eq!(refused.kind(), io::ErrorKind::PermissionDenied);
+        }
     }
 
     #[test]
@@ -1677,7 +1714,7 @@ pub(super) mod tests {
     /// the ledger let go again; before, with no ledger, absent.
     #[test]
     fn a_question_of_the_host_is_answered_as_its_command_answers_it() {
-        use crate::profiles::domain::signing::keep;
+        use crate::profiles::domain::signing::{keep, Said};
         use crate::profiles::drive_store::drive::protocol::AboutHost;
         use timber_fakes::{SoftKey, SoftType};
         use timber_seams::domain::{KeyEvent, Ledger as _, Sshsig};
@@ -1717,7 +1754,7 @@ pub(super) mod tests {
         let file = state.path().join("id_ed25519");
         std::fs::write(&file, "no key, which timber never reads").unwrap();
         std::fs::write(weir_sign::public_key_path(&file), key.line().as_str()).unwrap();
-        keep(&ledger, &file, None).unwrap();
+        keep(&ledger, &file, Said::default()).unwrap();
         drop(ledger);
         for (line, about) in questions {
             let answer = put(&mut connection, line);
@@ -1726,6 +1763,36 @@ pub(super) mod tests {
         }
         let answer = put(&mut connection, r#"{"question":"ledger","drive":"d1"}"#);
         assert_eq!(answer["answer"], "unreadable", "{answer}");
+    }
+
+    /// A tool's head given on the socket is written, and the same head given
+    /// to the function of the command, as where no process runs, is answered
+    /// by the entry that holds it.
+    #[test]
+    fn a_tools_head_is_taken_on_the_socket_as_the_command_takes_it() {
+        use crate::commands::of_host::tests::{host_with_a_machine, tools_head};
+
+        let at = TempDir::new().unwrap();
+        let host = host_with_a_machine(at.path());
+        let leading = Arc::new(Leading::new(&host.state, None).unwrap());
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        let (served, of) = (Arc::clone(&leading), host.clone());
+        std::thread::spawn(move || served.serve(theirs, &of));
+        let mut connection = (BufReader::new(ours.try_clone().unwrap()), ours);
+        let mut hello = String::new();
+        connection.0.read_line(&mut hello).unwrap();
+        let given = tools_head("rollway", 2, None);
+        let line = json!({ "store_head": given }).to_string();
+        let answer = put(&mut connection, &line);
+        assert_eq!(answer["answer"], "ok", "{answer}");
+        assert_eq!(answer["value"]["written"], true, "{answer}");
+        let command = of_host::took(serde_json::from_value(given), &host);
+        assert_eq!(put(&mut connection, &line), command);
+        assert_eq!(command["value"]["written"], false, "{command}");
+        assert_eq!(command["value"]["entry"], answer["value"]["entry"]);
+        let answer = put(&mut connection, r#"{"store_head":{},"drive":"d1"}"#);
+        assert_eq!(answer["answer"], "unreadable", "{answer}");
+        assert_eq!(answer["version"], 1, "{answer}");
     }
 
     #[test]

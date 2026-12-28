@@ -15,6 +15,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use ssh_key::PublicKey;
+use timber_seams::domain::KeyLine;
 use timber_seams::{NamedSigner, SeamError, SeamResult, Signer, SignerId};
 
 use crate::bindings::{path_of, unreadable};
@@ -39,13 +40,17 @@ pub enum Signing {
     /// A GitHub Actions job's workflow identity, signing as the name
     /// `signer` with the job's ID token at each signature (C.9).
     Workflow { signer: SignerId },
-    /// No `[signing]`: the host's given key, made on its first sign, and
+    /// No `[signing]`: the host's given key, made by `timber init` or on its
+    /// first sign and kept in weir's store of keys, the path beside which its
+    /// public half lies, and
     /// the name it signs as (the-host-binds-its-seams-in-one-file).
     Given { signer: SignerId, key: PathBuf },
 }
 
-/// Where the given host key is, under the user's data directory, beside
-/// the host's other made state and apart from its configuration.
+/// The path beside which the given host key's public half lies, with `.pub`
+/// added, under the user's data directory, beside the host's other made state
+/// and apart from its configuration. The key itself lies in weir's store of
+/// keys; a file here is an earlier timber's, and is refused.
 pub const HOST_KEY: &str = "timber/host/signing.key";
 
 impl Signing {
@@ -62,14 +67,40 @@ impl Signing {
 
 /// What a publish or a promote signs with where the bindings file names
 /// no `[signing]` (the-host-binds-its-seams-in-one-file): the given host
-/// key at [`HOST_KEY`] under `data`, the user's data directory the given
+/// key, its public half beside [`HOST_KEY`] under `data`, the user's data directory the given
 /// layout is under, signing as [`given_signer`] names it from the key's
 /// public half, `signing.key.pub`. That public half is the one file
-/// read, and nothing is made: the key is made by its first sign.
+/// read, and nothing is made: `timber init` makes the key, or its first sign.
 pub fn given(data: &Path) -> SeamResult<Signing> {
     let key = data.join(HOST_KEY);
     let signer = given_signer(&public_half(&key))?;
     Ok(Signing::Given { signer, key })
+}
+
+/// The name that the host signs as with `signing` and its key's public half,
+/// the given key made where there is none; none for a key service's key,
+/// which signs as its ARN, no machine's name, and signs no store's head, and
+/// for a workflow identity, which has no key.
+pub fn own_key(signing: &Signing) -> SeamResult<Option<(SignerId, KeyLine)>> {
+    let profile = match signing {
+        Signing::HostKey { signer, key } => HostKey::new(signer.clone(), key),
+        Signing::Given { signer, key } => HostKey::given(signer.clone(), key),
+        Signing::Kms(_) | Signing::Workflow { .. } => return Ok(None),
+    };
+    Ok(Some((signing.signer(), profile.made()?)))
+}
+
+/// Why no head is signed with `signing`, for the person who sets this
+/// computer up; none for a key that signs one.
+pub fn signs_no_head(signing: &Signing) -> Option<String> {
+    let with = match signing {
+        Signing::HostKey { .. } | Signing::Given { .. } => return None,
+        Signing::Kms(_) => "a key in a key service",
+        Signing::Workflow { .. } => "a workflow identity",
+    };
+    Some(format!(
+        "this computer signs with {with}, which signs no store's head: a yes given here counts, but not for good, since it stops counting once its key is revoked"
+    ))
 }
 
 /// The given host key's signer, whose public half is at `public`

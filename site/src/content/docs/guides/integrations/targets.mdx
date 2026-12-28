@@ -41,7 +41,8 @@ Put v0.5.0 live? [y/N]
 ```
 
 Every check runs before the question. `--yes` prints the same lines and
-doesn't ask. With `--json`, in a job or with no terminal, it applies at once.
+doesn't ask, so a script that runs in a terminal gives it. With `--json`, in
+a job or with no terminal, it applies at once.
 
 An installation converges when something runs `timber apply` for it. Its
 table names what that is with `runs`, a table of exactly one key, `ci`,
@@ -480,8 +481,9 @@ run in, or in the nearest folder above it in the checkout whose
 `bun.lock` holds that folder as a workspace. Each package is as it is
 locked, and no install script of any package runs.
 
-With no `bun.lock`, or with one that does not fit `package.json`, the
-apply is refused: run `bun install` in the folder that the answer names,
+A program whose packages came from another installer needs a `bun.lock`
+too, and the host needs `bun`. With no `bun.lock`, or with one that does
+not fit `package.json`, the apply is refused: run `bun install` in the folder that the answer names,
 commit the lockfile, and publish a version of that commit. An install
 that fails applies nothing, and the answer is bun's own last lines, with
 each secret that timber knows of hidden. The installer sees none of the

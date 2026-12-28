@@ -15,7 +15,7 @@ use super::order::{Given, Link};
 use super::policy::Newest;
 use super::{bytes_of, Records};
 use crate::check::{self, Found, Head};
-use crate::checking::{Chains, Checking, Versions};
+use crate::checking::{Bound, Chains, Checking, Versions};
 use crate::index;
 use crate::landed::policy_at;
 
@@ -127,6 +127,7 @@ impl<'a> Judge<'a> {
             &Checking {
                 versions: &of,
                 chains: &of,
+                bound: &of,
                 policy: &self.policy.policy,
                 signers: self.signers,
             },
@@ -230,6 +231,13 @@ impl Versions for Of<'_, '_> {
             "the required {checks} {} at {revision}, whose results the publisher's heads do not cover,",
             named.join(", ")
         )))
+    }
+}
+
+impl Bound for Of<'_, '_> {
+    fn held(&self, bound: &ChannelId, index: &Digest) -> SeamResult<bool> {
+        let mut moves = self.judge.moves_to(bound, index);
+        Ok(moves.any(|(listed, link)| self.judge.counted(listed, link).is_ok()))
     }
 }
 

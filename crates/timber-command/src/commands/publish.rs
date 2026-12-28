@@ -479,7 +479,7 @@ mod tests {
             unknown_keys: vec![],
             components: vec![unchanged()],
         };
-        let warning = "the head of timber_local is not in the ledger: the host's key SHA256:abc stands for no machine of the domain; an owner adds it with timber keys add --machine <name> --ssh-key <public half> --key <owner key>";
+        let warning = "the head of timber_local is not in the ledger: the host's key SHA256:abc stands for no machine of the domain; an owner adds it with timber init --key <owner key>";
         let drive = weir_resident::store::DriveId::new("local").unwrap();
         let shown = |json_wanted: bool, warnings: &[String]| {
             let mut out = Vec::new();

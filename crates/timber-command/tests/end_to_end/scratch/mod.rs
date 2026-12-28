@@ -9,9 +9,11 @@ pub mod gate;
 pub mod recorder;
 
 use std::fs;
+use std::net::{SocketAddr, TcpStream};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::LazyLock;
 
 use tempfile::TempDir;
@@ -138,6 +140,24 @@ pub fn on_path(name: &str) -> PathBuf {
         .unwrap_or_else(|| {
             panic!("{name} is not on PATH: the tools layer runs in the devenv shell, which pins it")
         })
+}
+
+/// An address for one test's serving process, given to no other test of
+/// this program: from 20000 to 26999, below the ports that `ports`, the
+/// cache's server and the registries take, and below the range the system
+/// hands to connections. A port that answers is another run's, and is
+/// passed over. Nothing binds a port to see it free: a git that a test
+/// runs at that moment could inherit the socket and hold the port.
+pub fn free() -> SocketAddr {
+    static NEXT: AtomicU16 = AtomicU16::new(0);
+    let first = (std::process::id() % 70) as u16 * 100;
+    loop {
+        let port = 20_000 + (first + NEXT.fetch_add(1, Ordering::Relaxed)) % 7_000;
+        let address = SocketAddr::from(([127, 0, 0, 1], port));
+        if TcpStream::connect(address).is_err() {
+            return address;
+        }
+    }
 }
 
 /// A script at `dir/bin/cargo` running the shell's cargo with `CARGO_HOME`

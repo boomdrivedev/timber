@@ -15,9 +15,11 @@ use weir_attach::{keep_secret_and_read_back, KeyError, Secret, SecretName, Secre
 use super::{weir_address, weir_sign_in, Hidden, Local, TOOL};
 
 /// This host's own store of secrets, opened at each act, so a run that
-/// keeps nothing there reaches none.
+/// keeps nothing there reaches none. A unit test's is in memory, whatever
+/// binds it, so no unit test reaches the store of the computer it runs on.
 pub struct OwnStore;
 
+#[cfg(not(test))]
 impl SecretStore for OwnStore {
     fn keep_secret(&self, name: &SecretName, secret: &Secret) -> Result<(), KeyError> {
         weir_attach::secret_store()?.keep_secret(name, secret)
@@ -25,6 +27,17 @@ impl SecretStore for OwnStore {
 
     fn read_secret(&self, name: &SecretName) -> Result<Option<Secret>, KeyError> {
         weir_attach::secret_store()?.read_secret(name)
+    }
+}
+
+#[cfg(test)]
+impl SecretStore for OwnStore {
+    fn keep_secret(&self, name: &SecretName, secret: &Secret) -> Result<(), KeyError> {
+        in_memory::OWN.keep_secret(name, secret)
+    }
+
+    fn read_secret(&self, name: &SecretName) -> Result<Option<Secret>, KeyError> {
+        in_memory::OWN.read_secret(name)
     }
 }
 
@@ -140,9 +153,13 @@ impl Local for ThisHost {
 #[cfg(test)]
 pub(crate) mod in_memory {
     use std::path::Path;
-    use std::sync::{Arc, Mutex};
+    use std::sync::{Arc, LazyLock, Mutex};
 
     use super::*;
+
+    /// The store that [`OwnStore`] is in a unit test. A secret's name holds
+    /// its tool's folder, so tests in folders of their own share nothing.
+    pub(crate) static OWN: LazyLock<InMemory> = LazyLock::new(InMemory::new);
 
     /// A store that gives back each secret as `gives` makes it.
     #[derive(Clone)]
@@ -189,6 +206,19 @@ pub(crate) mod in_memory {
             let kept = self.kept.lock().unwrap();
             let found = kept.iter().find(|(held, _)| held == name);
             Ok(found.map(|(_, secret)| (self.gives)(secret)))
+        }
+    }
+
+    /// A store on a computer that has none.
+    pub(crate) struct NoStore;
+
+    impl SecretStore for NoStore {
+        fn keep_secret(&self, _: &SecretName, _: &Secret) -> Result<(), KeyError> {
+            unreachable!("a computer with no store is asked to keep nothing")
+        }
+
+        fn read_secret(&self, _: &SecretName) -> Result<Option<Secret>, KeyError> {
+            Err(KeyError::OldSystemd(255))
         }
     }
 

@@ -4,15 +4,18 @@
 //! `ledger/host/signing-key.json` of timber's data folder
 //! (a-person-names-their-key-once-and-timber-asks-for-it). `timber init
 //! --key` writes it, and each run that names another standing key writes it
-//! again. No entry of the ledger and no file of a repository holds the path or
-//! the name. It holds no key, and nothing here opens the file that it names,
-//! only the public half beside it.
+//! again. It names the program that gives the key's passphrase too, where the
+//! person set one, which `ssh-keygen` runs as `SSH_ASKPASS`. No entry of the
+//! ledger and no file of a repository holds any of these. It holds no key and
+//! no passphrase, and nothing here opens the file or runs the program that it
+//! names: only the public half beside the file is read.
 
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use timber_seams::domain::Ledger as _;
 use timber_seams::{moves_text, SeamError, SeamResult, Why};
 
 use super::LocalLedger;
@@ -24,8 +27,9 @@ const VERSION: u32 = 1;
 const LONGEST: usize = 64;
 
 /// The key that signs on this computer: its name, its file, absolute, as
-/// `ssh-keygen -Y sign -f` takes it, and the fingerprint of the key that the
-/// file held when the person named it.
+/// `ssh-keygen -Y sign -f` takes it, the fingerprint of the key that the file
+/// held when the person named it, and the program, absolute, that gives the
+/// key's passphrase, none where the person set none.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Kept {
@@ -33,16 +37,29 @@ pub struct Kept {
     pub name: String,
     pub file: PathBuf,
     pub fingerprint: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub askpass: Option<PathBuf>,
+}
+
+/// What the person says of the key of `--key`, each kept as it was where they
+/// say nothing of it: its name, and the program that gives its passphrase, an
+/// empty path for none.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Said<'a> {
+    pub name: Option<&'a str>,
+    pub askpass: Option<&'a Path>,
 }
 
 impl Kept {
-    /// The key of `fingerprint` in `file`, named `name`.
+    /// The key of `fingerprint` in `file`, named `name`, with no program for
+    /// its passphrase.
     pub fn new(name: &str, file: &Path, fingerprint: &str) -> Kept {
         Kept {
             version: VERSION,
             name: name.to_string(),
             file: file.to_path_buf(),
             fingerprint: fingerprint.to_string(),
+            askpass: None,
         }
     }
 }
@@ -104,32 +121,65 @@ pub fn kept(ledger: &LocalLedger) -> SeamResult<Option<Kept>> {
     Ok(Some(kept))
 }
 
-/// The key in `file`, by its public half, kept beside `ledger` as the one that
-/// signs on this computer, named `name`; with none, by the name that this key
-/// was kept by in this file, or else by its file's. Refused, with nothing
-/// kept, where that is no name of a key.
-pub fn keep(ledger: &LocalLedger, file: &Path, name: Option<&str>) -> SeamResult<()> {
+/// Unreadable where `ledger` holds no entry and a key is kept beside it: only
+/// a run that ended with a domain keeps one, so this computer had a ledger, and
+/// its first entry is not made a second time.
+pub fn not_lost(ledger: &LocalLedger) -> SeamResult<()> {
     let path = ledger.signing_key()?;
-    let file = std::path::absolute(file).map_err(|error| unreadable(&path, error))?;
+    let kept = path
+        .try_exists()
+        .map_err(|error| unreadable(&path, error))?;
+    if !kept || !ledger.entries()?.is_empty() {
+        return Ok(());
+    }
+    let folder = path.parent().unwrap_or(&path);
+    Err(SeamError::unreadable(
+        &LocalLedger::source(),
+        "this computer's ledger of keys",
+        Some(format!(
+            "this computer had a ledger, and none is there now: put {0} back from a backup; to begin a new one, in which nothing you signed before counts, move {0} away first",
+            folder.display()
+        )),
+    ))
+}
+
+/// The key in `file`, by its public half, kept beside `ledger` as the one that
+/// signs on this computer, with what the person `said` of it. What they did not
+/// say stays as this key was kept with in this file; with nothing kept, its
+/// name is its file's, and no program gives its passphrase. Refused, with
+/// nothing kept, where the name is no name of a key.
+pub fn keep(ledger: &LocalLedger, file: &Path, said: Said) -> SeamResult<()> {
+    let path = ledger.signing_key()?;
+    let absolute =
+        |file: &Path| std::path::absolute(file).map_err(|error| unreadable(&path, error));
+    let file = absolute(file)?;
     let public = weir_sign::read_public_key(&weir_sign::public_key_path(&file))
         .map_err(|error| unreadable(&path, error))?;
     let fingerprint = weir_sign::fingerprint(&public);
-    let name = match name {
-        Some(name) => name.to_string(),
-        // One that does not read is written over: the person names the key now.
-        None => match kept(ledger) {
-            Ok(Some(before)) if before.file == file && before.fingerprint == fingerprint => {
-                before.name
-            }
-            _ => file.file_name().map_or_else(
-                || file.display().to_string(),
-                |name| name.to_string_lossy().into_owned(),
-            ),
-        },
+    // One that does not read is written over: the person names the key now.
+    let before = kept(ledger)
+        .ok()
+        .flatten()
+        .filter(|before| before.file == file && before.fingerprint == fingerprint);
+    let name = match (said.name, &before) {
+        (Some(name), _) => name.to_string(),
+        (None, Some(before)) => before.name.clone(),
+        (None, None) => file.file_name().map_or_else(
+            || file.display().to_string(),
+            |name| name.to_string_lossy().into_owned(),
+        ),
     };
     check_name(&name)?;
-    let text = serde_json::to_vec_pretty(&Kept::new(&name, &file, &fingerprint))
-        .map_err(|error| unreadable(&path, error))?;
+    let askpass = match said.askpass {
+        Some(none) if none.as_os_str().is_empty() => None,
+        Some(program) => Some(absolute(program)?),
+        None => before.and_then(|before| before.askpass),
+    };
+    let kept = Kept {
+        askpass,
+        ..Kept::new(&name, &file, &fingerprint)
+    };
+    let text = serde_json::to_vec_pretty(&kept).map_err(|error| unreadable(&path, error))?;
     written(&path, &text).map_err(|error| unreadable(&path, error))
 }
 
@@ -159,6 +209,14 @@ mod tests {
         weir_sign::fingerprint(&key.public_key())
     }
 
+    /// The person's word that the key is called `name`.
+    fn called(name: &str) -> Said<'_> {
+        Said {
+            name: Some(name),
+            ..Said::default()
+        }
+    }
+
     fn ledger(at: &Path) -> LocalLedger {
         LocalLedger::at(&folders(at))
     }
@@ -175,21 +233,71 @@ mod tests {
         assert_eq!(kept(&ledger), Ok(None));
         let blue = &at.path().join("id_ed25519_sk");
         let fingerprint = holds(blue, 1);
-        keep(&ledger, blue, None).unwrap();
+        keep(&ledger, blue, Said::default()).unwrap();
         assert_eq!(kept(&ledger).unwrap().unwrap().fingerprint, fingerprint);
         assert_eq!(named(&ledger), ("id_ed25519_sk".into(), blue.into()));
-        keep(&ledger, blue, Some("the blue key")).unwrap();
+        keep(&ledger, blue, called("the blue key")).unwrap();
         // Named again with no name, it keeps the one that it has.
-        keep(&ledger, blue, None).unwrap();
+        keep(&ledger, blue, Said::default()).unwrap();
         assert_eq!(named(&ledger), ("the blue key".into(), blue.into()));
         // Another key in the same file takes none of the first one's name.
         let other = holds(blue, 2);
-        keep(&ledger, blue, None).unwrap();
+        keep(&ledger, blue, Said::default()).unwrap();
         assert_eq!(named(&ledger), ("id_ed25519_sk".into(), blue.into()));
         assert_eq!(kept(&ledger).unwrap().unwrap().fingerprint, other);
         let beside = at.path().join("ledger/host/signing-key.json");
         assert_eq!(ledger.signing_key(), Ok(beside));
         assert!(!at.path().join("ledger/host/stores").exists());
+    }
+
+    /// The program that gives a key's passphrase is kept with the key, until
+    /// the person names another or none, and another key takes none of it.
+    #[test]
+    fn a_passphrases_program_is_kept_with_its_key_until_an_empty_one_ends_it() {
+        let at = tempfile::TempDir::new().unwrap();
+        let ledger = ledger(at.path());
+        let blue = &at.path().join("id_ed25519");
+        holds(blue, 1);
+        let gives = at.path().join("gives");
+        let by = |askpass| Said {
+            askpass: Some(askpass),
+            ..Said::default()
+        };
+        let kept = || kept(&ledger).unwrap().expect("a key is kept").askpass;
+        keep(&ledger, blue, Said::default()).unwrap();
+        assert_eq!(kept(), None);
+        keep(&ledger, blue, by(&gives)).unwrap();
+        assert_eq!(kept(), Some(gives.clone()));
+        keep(&ledger, blue, called("the blue key")).unwrap();
+        assert_eq!(kept(), Some(gives.clone()));
+        keep(&ledger, blue, by(Path::new(""))).unwrap();
+        assert_eq!(kept(), None);
+        assert_eq!(named(&ledger).0, "the blue key");
+        keep(&ledger, blue, by(&gives)).unwrap();
+        holds(blue, 2);
+        keep(&ledger, blue, Said::default()).unwrap();
+        assert_eq!(kept(), None);
+    }
+
+    /// A key kept with no ledger beside it says that the ledger is lost, and a
+    /// computer that never had one says nothing.
+    #[test]
+    fn a_key_kept_beside_no_entry_says_that_the_ledger_is_lost() {
+        let at = tempfile::TempDir::new().unwrap();
+        let ledger = ledger(at.path());
+        assert_eq!(not_lost(&ledger), Ok(()));
+        let blue = &at.path().join("id_ed25519_sk");
+        holds(blue, 1);
+        keep(&ledger, blue, Said::default()).unwrap();
+        match not_lost(&ledger) {
+            Err(SeamError::Unreadable(not)) => {
+                let said = not.said.unwrap_or_default();
+                assert!(said.contains("a backup"), "{said}");
+                assert!(said.contains("ledger/host away"), "{said}");
+            }
+            other => panic!("a lost ledger answered {other:?}"),
+        }
+        assert!(!ledger.folder().unwrap().exists());
     }
 
     /// A key whose public half cannot be read is not kept, and the one kept
@@ -200,8 +308,8 @@ mod tests {
         let ledger = ledger(at.path());
         let one = at.path().join("one");
         holds(&one, 1);
-        keep(&ledger, &one, None).unwrap();
-        let gone = keep(&ledger, &at.path().join("gone"), None);
+        keep(&ledger, &one, Said::default()).unwrap();
+        let gone = keep(&ledger, &at.path().join("gone"), Said::default());
         assert!(matches!(gone, Err(SeamError::Unreadable(_))), "{gone:?}");
         assert_eq!(named(&ledger), ("one".into(), one));
     }
@@ -215,7 +323,7 @@ mod tests {
         for name in ["two\nlines".to_string(), "x".repeat(65)] {
             let file = at.path().join(name);
             holds(&file, 1);
-            match keep(&ledger, &file, None) {
+            match keep(&ledger, &file, Said::default()) {
                 Err(SeamError::Refused(not)) => {
                     let said = not.said.unwrap_or_default();
                     assert!(said.contains("--name"), "{said}");
@@ -225,7 +333,7 @@ mod tests {
             assert_eq!(kept(&ledger), Ok(None));
         }
         let file = at.path().join("x".repeat(65));
-        keep(&ledger, &file, Some("the blue key")).unwrap();
+        keep(&ledger, &file, called("the blue key")).unwrap();
         assert_eq!(named(&ledger).0, "the blue key");
     }
 
