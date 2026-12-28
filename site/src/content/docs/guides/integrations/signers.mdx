@@ -643,17 +643,19 @@ key file's path, absolute or beginning `~/` (see
 names that is not there is absent, naming the identity and the path.
 
 A host with no file, or a file with no `[signing]`, publishes, follows
-and promotes with the given host key, `~/.local/share/timber/host/signing.key`,
-under `$XDG_DATA_HOME` where it is set (118, C.8). The first claim it
-signs makes it: an Ed25519 key in OpenSSH's form with no passphrase,
-readable by its owner alone, the form sluice signs with, its directory
-readable by its owner alone where it is made, and its public half beside
-it as `signing.key.pub`. It signs as the host's short name, its first
+and promotes with the given host key (118, C.8). The first claim it
+signs, or `timber init --key` before, makes it: an Ed25519 key that lies in
+the system's key store and in no file. The store is the login keychain on
+macOS, where timber reads it through macOS's own `security`, and on Linux the
+user's `systemd-creds`, of systemd 256 or later. Its public half and its name
+lie in `~/.local/share/timber/host/signing.key.pub`, under `$XDG_DATA_HOME`
+where it is set. A backup of that folder holds no key that signs. It signs as the host's short name, its first
 label in lower case, so a host named `Laptop.local` signs as `laptop`;
 that name is fixed in `signing.key.pub` when the key is made, so a host
 renamed later still signs as it. Two first signs at once end with one
-key, and a key file that is there is never replaced: one others may
-read is refused, naming `chmod 600`. Every other command, verify, sync,
+key, and a key that is there is never replaced: where the key store is locked
+or has lost the key, timber says so and makes no second one. macOS may ask for
+your login password where the login keychain is locked. Every other command, verify, sync,
 push, rebuild and status, binds the host key verify-only: it tells every
 claim by the keys the policy lists, and answers every sign absent,
 saying no identity is at hand, reading and making no file.
@@ -673,6 +675,32 @@ kinds = ["provenance"]
 ```
 
 Until the policy lists it, no claim the key makes counts (80).
+
+A computer with no such store, a Linux one with an older systemd among them,
+gets no key made for it. Make a key file there, and name it in
+`~/.config/timber/config.toml`:
+
+```sh
+ssh-keygen -t ed25519 -N '' -C laptop -f ~/.config/timber/signing
+```
+
+```toml
+[signing]
+signer = "laptop"
+key = "~/.config/timber/signing"
+```
+
+An earlier timber kept this key in a file,
+`~/.local/share/timber/host/signing.key`. This one refuses to sign while that
+file is there and `[signing]` does not name it, so your computer never changes
+its key unseen. Choose one:
+
+- **Keep the key.** Name the file in `[signing]` as above, with the name that
+  `signing.key.pub` ends with as `signer`. Your policy and your ledger stay as
+  they are.
+- **Take a new key.** Move `signing.key` and `signing.key.pub` away. The next
+  `timber init --key` makes a new key in the key store and asks your key to
+  register it, and each policy that lists the old line takes the new one.
 
 ### A key in AWS KMS
 
@@ -804,7 +832,8 @@ your key /home/owner/.ssh/id_ed25519 (SHA256:Jk7…) signs to add this computer'
 
 The second signature registers this computer's own key, the one that timber
 signs with here, under the name it signs as. timber makes the key if there is
-none, and never replaces one. timber signs each store's head with it, so an
+none, before your first touch, keeps it in the system's key store and in no
+file, and never replaces one. timber signs each store's head with it, so an
 act counts by its place in the ledger. If a run stops between the two
 signatures, or your domain is older than this, run `timber init --key` again:
 it adds that one entry.
@@ -950,6 +979,14 @@ command again:
 ```console
 $ timber init --key ~/.ssh/id_ed25519_sk
 touch your security key /home/owner/.ssh/id_ed25519_sk (SHA256:Ab1…) to add this computer's own key, delta's, SHA256:Ef3…, to its ledger
+```
+
+A computer whose `[signing]` names a key in a key service or a workflow
+identity signs no head. A yes counts there, but not for good, and
+`timber init --key` says so:
+
+```text
+warning: this computer signs with a key in a key service, which signs no store's head: a yes given here counts, but not for good, since it stops counting once its key is revoked
 ```
 
 A key that signs as no machine's name, such as `my_mac`, is registered under
