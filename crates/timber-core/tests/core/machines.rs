@@ -20,9 +20,10 @@ const LATER_AT: &str = "2026-12-13T09:01:00Z";
 /// The ARN of a machine's key in KMS, of the published form.
 const ARN: &str = "arn:aws:kms:eu-west-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab";
 
-/// The owner's security key, made in software from `seed`.
+/// The owner's plain key, made in software from `seed`, of no seed that a
+/// machine's key is made from.
 fn owner(seed: u8) -> SoftKey {
-    SoftKey::new(SoftType::Ed25519Sk, seed)
+    SoftKey::new(SoftType::Plain, 100 + seed)
 }
 
 /// `key`'s signature over `message`, as a key event's.
@@ -112,6 +113,7 @@ fn every_machine_of(domain: &Digest) -> NamedSigner {
             domain: domain.clone(),
             machine: None,
         }),
+        installations: None,
     }
 }
 
@@ -217,7 +219,7 @@ mod listings {
     }
 
     #[test]
-    fn a_revoked_key_an_uncounted_key_an_owners_key_and_another_machines_give_none() {
+    fn a_revoked_key_an_owners_key_and_another_machines_give_none() {
         let (fakes, one, two) = with_mac_1();
         // mac-1's second key, standing, then its first revoked.
         let three = fakes.domain.holds(registered(
@@ -236,17 +238,6 @@ mod listings {
             &three.leaf,
             &three.head(),
             &owner(1),
-        ));
-        // A third key of mac-1 signed by no owner's key: it counts for
-        // nothing.
-        fakes.domain.holds(registered(
-            &one,
-            "mac-1",
-            &ssh(7),
-            None,
-            Some(&four.leaf),
-            &four.head(),
-            &owner(9),
         ));
         // Another machine's key.
         let mac_2 = fakes.domain.holds(registered(
@@ -515,6 +506,7 @@ mod count {
             runs: index,
             converged_at: "2026-12-13T10:00:00Z".into(),
             at: 1_799_000_000,
+            credentials: Default::default(),
         }
     }
 
@@ -618,7 +610,7 @@ mod count {
     /// The reports of `installation` the drive store holds, counted or not.
     fn attached(fakes: &Fakes, installation: &str) -> usize {
         kept_reports(
-            &fakes.drive_store,
+            &timber_core::check::Chained(&fakes.drive_store),
             &InstallationName::new(installation),
             &lib(),
         )
@@ -703,7 +695,7 @@ mod count {
     }
 
     #[test]
-    fn a_key_whose_entry_counts_for_nothing_counts_the_report_for_nothing() {
+    fn a_ledger_with_a_key_entry_that_fails_a_check_leaves_the_report_unreadable() {
         let (fakes, one, mac_1, mac_2) = domain();
         // mac-1's second key, registered by an entry no owner's key
         // signed.
@@ -718,12 +710,20 @@ mod count {
         ));
         let report = report_of("mac-1");
         kept(&fakes, &report, &ssh_signed(&report, &ssh_key(7)));
-        absent(newest_of(
+        let answer = newest_of(
             &fakes,
             "mac-1",
             &[every_machine_of(&one.leaf)],
             Some(&mac_1.leaf),
-        ));
+        );
+        let Err(not) = &answer else {
+            panic!("a ledger with a bad entry answered {answer:?}");
+        };
+        assert!(matches!(not, SeamError::Unreadable(_)), "{not:?}");
+        assert!(
+            not.to_string().contains("by no standing owner key"),
+            "{not}"
+        );
     }
 
     #[test]
@@ -782,7 +782,7 @@ mod count {
         let one = fakes.domain.holds(first(&owner(1)));
         fakes.domain.holds(registered(
             &one,
-            "deneb",
+            "delta",
             &line_of(&ssh_key(5)),
             None,
             None,
@@ -816,6 +816,7 @@ mod count {
             checks: vec![],
             root: None,
             machines: None,
+            installations: None,
         };
         let report = report_of("srv");
         let envelope = ssh_signed(&report, &deployer);

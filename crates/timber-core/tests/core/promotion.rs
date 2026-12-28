@@ -11,24 +11,28 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
+use crate::computer::{self, Computer};
 use crate::world;
-use crate::world::{build_of, version_of, World};
+use crate::world::{build_of, required_check, version_of, World, E2E, FORGE, TOOLS};
 use proptest::prelude::*;
 use proptest::test_runner::Config;
 use serde_json::json;
 use timber_core::{
-    answer_json, channel, promote, record_signed, Asked, Channel, Followed, Mirrored, PromoteAsk,
-    Promoted, Published, RecordAsk, Reported, To,
+    answer_json, channel, follow_publish, promote, record_signed, After, Asked, Channel,
+    FollowPublish, Followed, Mirrored, PromoteAsk, Promoted, Published, RecordAsk, Reported, To,
 };
-use timber_fakes::{DriveStoreOp, FakeDriveStore, FakeSigner, FakeStore, SignerOp, StoreOp};
-use timber_seams::keys::Standing;
+use timber_fakes::form::signed_in;
+use timber_fakes::{DriveStoreOp, FakeDriveStore, FakeSigner, FakeStore, Form, SignerOp, StoreOp};
+use timber_seams::domain::KeyLine;
+use timber_seams::keys::{HeldHead, PrincipalKind, Standing};
 use timber_seams::{
     channel_name, Act, Approvers, AskedOf, Asker, Audience, Branch, Cause, Chain, ChannelId,
     ChannelName, Claim, ClaimKind, ComponentName, Digest, DriveStore, Envelope, Held,
-    InstallationName, Moved, NamedSigner, Outcome, OutputName, Policy, Promotion, Read, Report,
-    Required, RequiredClaim, Revision, Satisfied, Seam, SeamError, SeamResult, Signature, Signer,
-    SignerId, Store, Version, Why,
+    InstallationName, Member, Moved, NamedSigner, Outcome, OutputName, Policy, Promotion, Read,
+    Report, Required, RequiredClaim, Revision, Satisfied, Seam, SeamError, SeamResult, Signature,
+    Signer, SignerId, Store, UnknownKey, Version, Why,
 };
+use timber_verify::profiles::signer::host_key::RESULT_NAMESPACE;
 
 /// The identity the host signs promotions as, which the policy names
 /// for acceptance and promotion.
@@ -47,6 +51,7 @@ fn named(id: &str, kinds: &[ClaimKind]) -> NamedSigner {
         kinds: kinds.to_vec(),
         checks: vec![],
         root: None,
+        installations: None,
         machines: None,
     }
 }
@@ -97,22 +102,22 @@ fn of(component: &str, name: &str) -> ChannelId {
     ChannelId::new(Some(ComponentName::new(component)), ChannelName::new(name))
 }
 
-fn stable() -> ChannelId {
+pub(crate) fn stable() -> ChannelId {
     of("lib", "stable")
 }
 
 /// Two published versions of `lib` and their indexes.
-struct Two {
-    world: World,
-    first: Digest,
-    second: Digest,
+pub(crate) struct Two {
+    pub(crate) world: World,
+    pub(crate) first: Digest,
+    pub(crate) second: Digest,
 }
 
 /// `lib` published at `start` as 0.1.0 and at the head as 0.2.0, each
 /// index carrying the gate's acceptance and the second signer's rebuild,
 /// the policy for `stable` requiring both, and the host's signer holding
 /// the gate's identity.
-fn two() -> Two {
+pub(crate) fn two() -> Two {
     two_recorded_as(&world::store().profile)
 }
 
@@ -244,7 +249,7 @@ fn copy_of(store: &FakeStore) -> FakeStore {
     copy
 }
 
-fn ask(to: To) -> PromoteAsk {
+pub(crate) fn ask(to: To) -> PromoteAsk {
     PromoteAsk {
         branch: Branch::new("main"),
         component: Some(ComponentName::new("lib")),
@@ -255,7 +260,7 @@ fn ask(to: To) -> PromoteAsk {
     }
 }
 
-fn to(version: &str) -> To {
+pub(crate) fn to(version: &str) -> To {
     To::Version(Version::new(version))
 }
 
@@ -277,7 +282,11 @@ fn writes_since(world: &World, before: (usize, usize, usize)) -> Vec<String> {
         .filter(|c| {
             matches!(
                 c.op,
-                StoreOp::PutBytes | StoreOp::PutArtifact | StoreOp::Attach | StoreOp::Name
+                StoreOp::PutBytes
+                    | StoreOp::PutArtifact
+                    | StoreOp::PutCopy
+                    | StoreOp::Attach
+                    | StoreOp::Name
             )
         })
         .map(|c| format!("store {:?}", c.op))
@@ -441,8 +450,8 @@ fn a_channel_moves_only_from_its_head_and_its_chain_reads_back_each_move_after_t
                         at: AT,
                     },
                 ),
-                Ok(Asked::There { channel, component, at, store, waits, stands }) => {
-                    Ok(Promoted::There { channel, component, at, store, waits, stands })
+                Ok(Asked::There { channel, component, at, store, waits, stands, unknown_keys }) => {
+                    Ok(Promoted::There { channel, component, at, store, waits, stands, unknown_keys })
                 }
                 Err(not) => Err(not),
             };
@@ -510,6 +519,7 @@ fn a_channel_moves_only_from_its_head_and_its_chain_reads_back_each_move_after_t
                                 asked_by: None,
                                 asker: Some(Asker::Person),
                                 cause: None,
+                                executor: None,
                                 policy: Satisfied {
                                     revision: world.head.clone(),
                                     claims: claims_of(&store, index, ClaimKind::Rebuild),
@@ -1085,6 +1095,13 @@ impl DriveStore for Raced {
     fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
         self.inner.sync()
     }
+    fn tree(&self) -> SeamResult<timber_seams::domain::Tree> {
+        self.inner.tree()
+    }
+
+    fn roots(&self, sizes: &[u64]) -> SeamResult<Vec<Option<timber_seams::domain::Root>>> {
+        self.inner.roots(sizes)
+    }
 
     fn place(&self, envelope: &Digest) -> SeamResult<timber_seams::Placed> {
         self.inner.place(envelope)
@@ -1278,6 +1295,7 @@ fn report_on(
         runs: index.clone(),
         converged_at: "2026-11-05T09:00:00Z".into(),
         at: AT,
+        credentials: Default::default(),
     }
     .claim(revision.clone());
     let envelope = theirs.sign(&claim, &id).unwrap();
@@ -1342,14 +1360,14 @@ fn judged_at(
             at_head: &at_head,
             component: &component,
             subject: &subject,
-            counted: &[],
+            counted: None,
             at: timber_fakes::NOW,
             acted: false,
         },
-        required,
+        (&stable(), required),
     )?
     .1
-    .counted()
+    .counted(&stable())
 }
 
 /// Whatever reports are attached, each by the deployer or by `desk`, of
@@ -1451,6 +1469,7 @@ fn attached_promotion(
         asked_by: Some(SignerId::new(as_)),
         asker,
         cause: None,
+        executor: None,
         policy: Satisfied {
             revision: world.head.clone(),
             claims: vec![],
@@ -2177,6 +2196,105 @@ fn an_attached_move_by_an_approver_of_the_head_alone_counts_for_nothing() {
     assert_eq!(appended(&world), 0, "the drive store was appended to");
 }
 
+/// `stable` moved on the publish of `version` by the policy, the drive
+/// store holding none of its chain and the store holding `chuck`'s move of
+/// it to 0.1.0, counted under the first policy, since the head's change of
+/// the approvers waits; the first policy holds `aprovers` where
+/// `misspelled`. The promotion, the answer's JSON and the keys left out.
+fn moved_by_the_policy(
+    version: &str,
+    misspelled: bool,
+) -> (Promoted, serde_json::Value, Vec<UnknownKey>) {
+    let Two { world, first, .. } = two();
+    alice_waits(&world);
+    world.fakes.policy.auto(&stable(), false);
+    let gate = SignerId::new(GATE);
+    world.fakes.signer.in_run(&gate, Some(&world.main));
+    let keys = if misspelled {
+        world::misspelled(&world.fakes.policy, &world.start)
+    } else {
+        vec![]
+    };
+    let attached = attached_at_first(&world, &first);
+    let answer = follow_publish(
+        &world.fakes.seams(),
+        &world.history(),
+        &FollowPublish {
+            branch: world.main.clone(),
+            component: Some(ComponentName::new("lib")),
+            version: Version::new(version),
+            signer: gate,
+            at: AT,
+        },
+    )
+    .unwrap();
+    let json = serde_json::to_value(&answer).unwrap();
+    let [(channel, Ok(After::Promoted(promoted)))] = &answer.channels[..] else {
+        panic!("the policy's move answered {answer:?}")
+    };
+    assert_eq!(*channel, stable());
+    let chain = world.fakes.drive_store.chain(&stable()).unwrap().claims;
+    assert_eq!(chain[0], attached, "the attached move was not brought");
+    (promoted.clone(), json, keys)
+}
+
+/// The policy's move that counts an attached person's move under an earlier
+/// policy with `aprovers` names the key, where it moves the channel and
+/// where the channel is there already.
+#[test]
+fn unknown_key_in_the_counted_policy_is_named_by_the_policys_move() {
+    let (promoted, json, keys) = moved_by_the_policy("0.2.0", true);
+    let Promoted::Moved { unknown_keys, .. } = &promoted else {
+        panic!("stable was not moved: {promoted:?}")
+    };
+    assert_eq!(*unknown_keys, keys);
+    let told = &json["channels"][0]["value"]["unknown_keys"];
+    assert_eq!(*told, json!(keys), "{json}");
+
+    let (promoted, json, keys) = moved_by_the_policy("0.1.0", true);
+    let Promoted::There { unknown_keys, .. } = &promoted else {
+        panic!("stable was not there already: {promoted:?}")
+    };
+    assert_eq!(*unknown_keys, keys);
+    let told = &json["channels"][0]["value"]["unknown_keys"];
+    assert_eq!(*told, json!(keys), "{json}");
+}
+
+/// A person's move asked to a version whose judging revision's policy holds
+/// `aprovers`, and one asked to where the channel is: each answer names the
+/// key once.
+#[test]
+fn unknown_key_at_the_judging_revision_is_named_by_a_persons_move() {
+    let Two { world, .. } = two();
+    let landing = &world.fakes.landing;
+    landing.land_judged(&world.main, &world.head, &world.start);
+    let keys = world::misspelled(&world.fakes.policy, &world.start);
+    match asked(&world, &ask(to("0.2.0"))) {
+        Ok(Asked::Move { unknown_keys, .. }) => assert_eq!(unknown_keys, keys),
+        other => panic!("the ask answered {other:?}"),
+    }
+    match world.chuck_moves(&ask(to("0.2.0"))) {
+        Ok(Promoted::Moved { unknown_keys, .. }) => assert_eq!(unknown_keys, keys),
+        other => panic!("the move answered {other:?}"),
+    }
+    match asked(&world, &ask(to("0.2.0"))) {
+        Ok(Asked::There { unknown_keys, .. }) => assert_eq!(unknown_keys, keys),
+        other => panic!("the ask answered {other:?}"),
+    }
+}
+
+/// The same moves under an earlier policy with no such key: neither answer
+/// holds the field.
+#[test]
+fn unknown_key_in_no_counted_policy_leaves_the_policys_move_without_the_field() {
+    for (version, promoted) in [("0.2.0", "moved"), ("0.1.0", "there")] {
+        let (_, json, _) = moved_by_the_policy(version, false);
+        let value = &json["channels"][0]["value"];
+        assert_eq!(value["promoted"], promoted, "{json}");
+        assert_eq!(value.get("unknown_keys"), None, "{json}");
+    }
+}
+
 // Requirement: A promotion finds its channel and its version's record first
 // Requirement: A recorded store that no longer serves the version refuses it
 
@@ -2400,6 +2518,245 @@ fn an_accounts_drive_with_no_chain_and_an_unbound_store_walks_nothing() {
         unbound.calls()
     );
     assert_eq!(promotions_on(&world.fakes.store, &first), vec![claim]);
+}
+
+// Requirement: Promote names each check that a version lacks; a move
+// names the results it counted
+
+/// `stable` requiring each of `checks` from `forge`, and nothing else.
+fn stable_requires_checks(world: &World, checks: &[&str]) {
+    let Required::Channel {
+        bound_to,
+        promoted_by,
+        approvers,
+        ..
+    } = stable_policy(None)
+    else {
+        unreachable!("stable's policy is a channel's")
+    };
+    world.fakes.policy.require(
+        Audience::Channel(stable()),
+        Required::Channel {
+            claims: checks.iter().map(|c| required_check(c)).collect(),
+            bound_to,
+            promoted_by,
+            approvers,
+        },
+    );
+}
+
+/// That `answer` is refused naming [`TOOLS`] missing and [`E2E`] failed by
+/// `forge` of 0.2.0, with the command that asks for what is missing, and
+/// is the one refused promotion recorded, nothing appended.
+fn refused_for_both(world: &World, answer: SeamResult<impl std::fmt::Debug>) {
+    let words = answer.as_ref().unwrap_err().to_string();
+    let why = refused(answer);
+    let Why::ChecksWanting {
+        channel,
+        version,
+        revision,
+        checks,
+    } = &why
+    else {
+        panic!("{why:?}")
+    };
+    assert_eq!(
+        (channel, version, revision),
+        (&stable(), &Version::new("0.2.0"), &world.head)
+    );
+    let each: Vec<String> = checks.iter().map(ToString::to_string).collect();
+    assert_eq!(
+        each,
+        [
+            "check cli:test-tools missing (counted from forge)",
+            "check cli:test-e2e failed by forge"
+        ]
+    );
+    assert!(
+        words.contains("timber qualify 0.2.0 --for stable --component lib"),
+        "{words}"
+    );
+    let refusals = world.fakes.drive_store.refusals_recorded();
+    assert_eq!(refusals.len(), 1, "{refusals:?}");
+    assert_eq!(refusals[0].act, Act::Promote);
+    assert_eq!(refusals[0].channel, Some(stable().name));
+    assert_eq!(refusals[0].version, Some(Version::new("0.2.0")));
+    assert_eq!(refusals[0].words, words);
+    assert_eq!(appended(world), 0, "stable moved");
+}
+
+#[test]
+fn a_move_wanting_checks_is_refused_at_the_ask_naming_each() {
+    let Two { world, .. } = two();
+    stable_requires_checks(&world, &[TOOLS, E2E]);
+    world.checked(&world.head, E2E, Outcome::Fail, FORGE);
+    let answer = asked(&world, &ask(to("0.2.0")));
+    refused_for_both(&world, answer);
+}
+
+/// A move signed before the policy required the checks is judged again
+/// once it is recorded, and refused naming each.
+#[test]
+fn a_move_wanting_checks_is_refused_as_signed_naming_each() {
+    let Two { world, .. } = two();
+    stable_requires_checks(&world, &[]);
+    let move_asked = asked(&world, &ask(to("0.2.0"))).unwrap();
+    let envelope = world::signed_move(&move_asked, world::CHUCK);
+    stable_requires_checks(&world, &[TOOLS, E2E]);
+    world.checked(&world.head, E2E, Outcome::Fail, FORGE);
+    let answer = record(&world, &envelope);
+    refused_for_both(&world, answer);
+}
+
+/// A version that meets both moves the channel, its promotion naming each
+/// signed result in the policy's order, whichever was recorded first.
+#[test]
+fn a_move_wanting_checks_that_all_passed_names_each_result_in_the_policys_order() {
+    let Two { world, .. } = two();
+    stable_requires_checks(&world, &[TOOLS, E2E]);
+    let e2e = world.checked(&world.head, E2E, Outcome::Pass, FORGE);
+    let tools = world.checked(&world.head, TOOLS, Outcome::Pass, FORGE);
+    match promoted(&world, &ask(to("0.2.0"))) {
+        Ok(Promoted::Moved { policy, .. }) => assert_eq!(policy.claims, [tools, e2e]),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(appended(&world), 1);
+}
+
+// Requirement: A refusal names each pass of a missing check that did not
+// count
+
+/// The refusal of `stable`'s move to 0.2.0, the real host key half bound:
+/// the checks it names, and the words beside them.
+fn refused_wanting_tools(world: &World) -> (Vec<String>, Option<String>) {
+    stable_requires_checks(world, &[TOOLS]);
+    let seams = computer::seams(&world.fakes);
+    match promote(&seams, &world.history(), &ask(to("0.2.0"))) {
+        Err(SeamError::Refused(r)) => match r.why {
+            Why::ChecksWanting { checks, .. } => {
+                (checks.iter().map(ToString::to_string).collect(), r.said)
+            }
+            other => panic!("{other:?}"),
+        },
+        other => panic!("{other:?}"),
+    }
+}
+
+const TOOLS_MISSING: &str = "check cli:test-tools missing (counted from forge)";
+
+#[test]
+fn uncounted_pass_by_a_key_not_listed_is_named_with_its_lines() {
+    let Two { world, .. } = two();
+    let studio = Computer::new();
+    let pass = studio.pass(RESULT_NAMESPACE, &world.head, TOOLS, "aarch64-darwin");
+    world.fakes.landing.check(&world.head, pass);
+    let (checks, said) = refused_wanting_tools(&world);
+    assert_eq!(checks, [TOOLS_MISSING]);
+    let expected = format!(
+        "a result recorded under the name studio does not count: the policy at {} lists no key \
+         that made it. It was made with {}: compare it on that computer first. \
+         To name it, write under [signers.studio]: ssh = \"{}\", kinds = [\"verdict\"], \
+         checks = [\"{TOOLS}\"]; and under [channels.lib.stable]: \
+         {{ kind = \"check\", check = \"{TOOLS}\", signers = [\"{FORGE}\", \"studio\"] }}. \
+         It counts for the landings after the one that writes it",
+        world.head,
+        studio.fingerprint(),
+        studio.ssh()
+    );
+    assert_eq!(said, Some(expected));
+}
+
+#[test]
+fn uncounted_pass_of_none_leaves_the_words_as_they_were() {
+    let Two { world, .. } = two();
+    let (checks, said) = refused_wanting_tools(&world);
+    assert_eq!(checks, [TOOLS_MISSING]);
+    assert_eq!(said, None);
+}
+
+// Requirement: A claim counts alike in either form
+
+/// The predicate type of each promotion of `stable`'s chain, oldest first.
+fn types_of_the_chain(world: &World) -> Vec<String> {
+    let chain = world.fakes.drive_store.chain(&stable()).unwrap();
+    chain
+        .claims
+        .iter()
+        .map(|envelope| {
+            let statement: serde_json::Value = serde_json::from_slice(&envelope.payload).unwrap();
+            statement["predicateType"].as_str().unwrap().to_string()
+        })
+        .collect()
+}
+
+/// `stable`, whose versions' claims were all signed before, moved by a
+/// person, by the policy on a publish, and back, each move in a form of its
+/// own: every move counts, the chain reads whole, each move after the one
+/// before it.
+#[test]
+fn claim_form_moves_follows_and_goes_back_over_a_chain_of_both_forms() {
+    use Form::{Before, Stays};
+    for forms in [
+        [Before, Stays, Stays],
+        [Before, Stays, Before],
+        [Stays, Before, Stays],
+    ] {
+        let Two {
+            world,
+            first,
+            second,
+        } = two();
+        world.fakes.policy.auto(&stable(), false);
+        let gate = SignerId::new(GATE);
+        world.fakes.signer.in_run(&gate, Some(&world.main));
+
+        let [by_chuck, by_policy, back] = forms;
+        claim_of(signed_in(by_chuck, || promoted(&world, &ask(to("0.1.0")))));
+        let followed = signed_in(by_policy, || {
+            follow_publish(
+                &world.fakes.seams(),
+                &world.history(),
+                &FollowPublish {
+                    branch: world.main.clone(),
+                    component: Some(ComponentName::new("lib")),
+                    version: Version::new("0.2.0"),
+                    signer: gate,
+                    at: AT + 1,
+                },
+            )
+        })
+        .unwrap();
+        assert!(
+            matches!(
+                &followed.channels[..],
+                [(_, Ok(After::Promoted(Promoted::Moved { .. })))]
+            ),
+            "{forms:?}: {followed:?}"
+        );
+        let undo = PromoteAsk {
+            at: AT + 2,
+            ..ask(To::Back)
+        };
+        claim_of(signed_in(back, || promoted(&world, &undo)));
+
+        assert_eq!(
+            types_of_the_chain(&world),
+            forms.map(|form| match form {
+                Before => ClaimKind::Promotion.predicate_type(),
+                Stays => "https://timber.dev/claim/promotion/v1".to_string(),
+            })
+        );
+        let Channel::At { head, chain, .. } = channel(&world.fakes.drive_store, &stable()).unwrap()
+        else {
+            panic!("a channel moved is empty")
+        };
+        assert_eq!(head.to.index, first);
+        let moves: Vec<(&Digest, u64)> = chain.iter().map(|(_, p)| (&p.to.index, p.at)).collect();
+        assert_eq!(moves, [(&first, AT), (&second, AT + 1), (&first, AT + 2)]);
+        for pair in chain.windows(2) {
+            assert_eq!(pair[1].1.predecessor.as_ref(), Some(&pair[0].0));
+        }
+    }
 }
 
 // Requirement: A person's move is recorded where its key stands; The store
@@ -2649,6 +3006,12 @@ fn a_move_that_waits_below_a_later_head_is_attached_only_once_for_good() {
         Some(("0.2.0", &second)),
         Some(waits.clone()),
     );
+    let mut made = Promotion::of(&Claim::from_envelope(&head).unwrap()).unwrap();
+    made.cause = Some(Cause::Publish {
+        revision: world.start.clone(),
+        index: first.clone(),
+    });
+    let head = run.sign(&made.claim(world.start.clone()), &host).unwrap();
     world
         .fakes
         .drive_store
@@ -2660,7 +3023,7 @@ fn a_move_that_waits_below_a_later_head_is_attached_only_once_for_good() {
         let at_head = history.head(&world.main).unwrap();
         let at_head =
             timber_core::Landed::check(seams.landing.as_ref(), &world.main, &at_head).unwrap();
-        let listed = crate::check::declared("stable", timber_seams::PromotionPolicy::Manual, None);
+        let listed = crate::check::declared("stable", timber_seams::PromotionPolicy::Auto, None);
         timber_core::promotion::mirror(&seams, &history, &at_head, &listed, &stable_policy(None))
             .unwrap()
     };
@@ -2687,4 +3050,257 @@ fn a_move_that_waits_below_a_later_head_is_attached_only_once_for_good() {
     let store = mirrored(&world);
     assert_eq!((store.attached, store.held_back), (vec![waits], vec![]));
     assert_eq!(stable_at(&world), Ok(first));
+}
+
+/// The statement of a person's move states no executor: the person that
+/// signs it made it, and no executor did.
+#[test]
+fn a_persons_move_states_no_executor() {
+    let Two { world, .. } = two();
+    let answer = asked(&world, &ask(to("0.2.0")));
+    assert_eq!(the_move(&answer).executor, None);
+    let Ok(Asked::Move { statement, .. }) = &answer else {
+        panic!("stable asked answered {answer:?}")
+    };
+    let words = String::from_utf8(statement.payload.as_bytes().to_vec()).unwrap();
+    assert!(!words.contains("executor"), "{words}");
+}
+
+// Requirement: The policy's move is signed by a key that still stands
+// (move-checks); A move the policy has made already appends nothing
+// (policy-moves)
+
+/// `gate` a computer, or a key service's key, that the policy lists by its
+/// key, which `acme`'s domain, pinned, holds for a machine from its entry
+/// 12: an SSH key, which its signature gives, or a key whose public half its
+/// listing gives. `stable` follows each publish.
+fn gate_by_its_key(world: &World, ssh: bool) -> Member {
+    let id = SignerId::new(GATE);
+    let machine = timber_fakes::person(Digest::of(b"the machine gate").as_str());
+    world.fakes.signer.by_key(&id);
+    let held = if ssh {
+        world.fakes.signer.lists(&id, machine.key.as_str());
+        machine
+    } else {
+        Member {
+            key: KeyLine::new(format!("the key of {GATE}")),
+            ..machine
+        }
+    };
+    let domain = world::acme().domain;
+    world.fakes.policy.pins("acme", domain.clone());
+    let kind = PrincipalKind::Machine;
+    world.fakes.keys.holds_as(&domain, &held, kind, 12);
+    world.fakes.policy.auto(&stable(), false);
+    held
+}
+
+/// `stable`'s answer of the policy's move to 0.2.0 that `signer` makes.
+fn follows_the_second(world: &World, signer: &str) -> SeamResult<After> {
+    let signer = SignerId::new(signer);
+    world.fakes.signer.hold(&signer);
+    let answer = follow_publish(
+        &world.fakes.seams(),
+        &world.history(),
+        &FollowPublish {
+            branch: world.main.clone(),
+            component: Some(ComponentName::new("lib")),
+            version: Version::new("0.2.0"),
+            signer,
+            at: AT,
+        },
+    )
+    .unwrap();
+    let [(channel, answer)] = <[_; 1]>::try_from(answer.channels).unwrap();
+    assert_eq!(channel, stable());
+    answer
+}
+
+fn moved_anew(answer: &SeamResult<After>) {
+    assert!(
+        matches!(answer, Ok(After::Promoted(Promoted::Moved { .. }))),
+        "stable was not moved: {answer:?}"
+    );
+}
+
+/// Refused as a move by `gate`'s key, revoked at the entry 28.
+fn revoked_at_28<T: std::fmt::Debug>(answer: SeamResult<T>) {
+    match refused(answer) {
+        Why::KeyRevoked { signer, entry, .. } => {
+            assert_eq!((signer, entry), (SignerId::new(GATE), 28));
+        }
+        other => panic!("refused for {other:?}"),
+    }
+}
+
+#[test]
+fn a_key_that_a_pinned_domain_holds_as_revoked_signs_no_new_move() {
+    for ssh in [true, false] {
+        let Two { world, .. } = two();
+        let held = gate_by_its_key(&world, ssh);
+        world
+            .fakes
+            .keys
+            .revokes(&world::acme().domain, &held.key, 28);
+        revoked_at_28(follows_the_second(&world, GATE));
+        assert_eq!(appended(&world), 0, "the drive store was appended to");
+
+        let Two { world, .. } = two();
+        gate_by_its_key(&world, ssh);
+        moved_anew(&follows_the_second(&world, GATE));
+    }
+}
+
+#[test]
+fn a_signer_whose_listing_has_ended_signs_no_new_move() {
+    for ssh in [true, false] {
+        let Two { world, .. } = two();
+        gate_by_its_key(&world, ssh);
+        world.fakes.signer.expire(&SignerId::new(GATE));
+        match follows_the_second(&world, GATE) {
+            Err(SeamError::Refused(r)) => {
+                let said = r.said.unwrap_or_default();
+                assert!(
+                    said.contains("the listing [signers.gate] has ended"),
+                    "{said}"
+                );
+            }
+            other => panic!("the move answered {other:?}"),
+        }
+        assert_eq!(appended(&world), 0, "the drive store was appended to");
+    }
+}
+
+/// The policy alone says who signs where the pinned domain holds no such
+/// key, and where this host holds no ledger of it: there the answer warns
+/// that a revocation can't be seen.
+#[test]
+fn a_key_that_no_ledger_here_holds_counts_by_the_policy_alone() {
+    for copied in [true, false] {
+        let Two { world, .. } = two();
+        gate_by_its_key(&world, true);
+        let another = Digest::of(b"another domain's first entry");
+        world.fakes.policy.pins("acme", another.clone());
+        if copied {
+            world.fakes.keys.domain(&another);
+        }
+        world.fakes.signer.hold(&SignerId::new(GATE));
+        let seams = world.fakes.seams();
+        let answer = follow_publish(
+            &seams,
+            &world.history(),
+            &FollowPublish {
+                branch: world.main.clone(),
+                component: Some(ComponentName::new("lib")),
+                version: Version::new("0.2.0"),
+                signer: SignerId::new(GATE),
+                at: AT,
+            },
+        )
+        .unwrap();
+        moved_anew(&answer.channels[0].1);
+        let warned = seams.heads.warnings();
+        let unseen = warned.iter().any(|w| {
+            w.contains("a revocation of the key that [signers.gate] lists can't be seen")
+                && w.contains(another.as_str())
+        });
+        assert_eq!(unseen, !copied, "{warned:?}");
+    }
+}
+
+/// A head by a key revoked since, which no head of the ledger holds before
+/// the revocation, is not there already: another promoter moves the channel
+/// anew, to the same version. Where a head of the store's own tree holds it
+/// before, the channel is there.
+#[test]
+fn a_head_that_counts_for_nothing_is_moved_from_anew_to_the_same_version() {
+    for held_before in [false, true] {
+        let Two { world, second, .. } = two();
+        let held = gate_by_its_key(&world, true);
+        moved_anew(&follows_the_second(&world, GATE));
+        let first_move = chain_of(&world);
+        let domain = world::acme().domain;
+        world.fakes.keys.revokes(&domain, &held.key, 28);
+        if held_before {
+            let tree = world.fakes.drive_store.tree().unwrap();
+            let head = HeldHead {
+                entry: 20,
+                size: tree.size,
+                root: tree.root,
+                unlisted: None,
+            };
+            world.fakes.keys.holds_heads(&domain, vec![head]);
+        }
+        let answer = follows_the_second(&world, world::HOST);
+        if held_before {
+            assert!(
+                matches!(answer, Ok(After::Promoted(Promoted::There { .. }))),
+                "{answer:?}"
+            );
+            assert_eq!(chain_of(&world), first_move);
+            continue;
+        }
+        moved_anew(&answer);
+        let chain = world.fakes.drive_store.chain(&stable()).unwrap().claims;
+        assert_eq!(chain.len(), 2, "{chain:?}");
+        let anew = Promotion::of(&Claim::from_envelope(&chain[1]).unwrap()).unwrap();
+        assert_eq!(anew.to.index, second);
+        assert_eq!(anew.asked_by, Some(SignerId::new(world::HOST)));
+        assert_eq!(anew.predecessor.as_ref(), first_move.last());
+    }
+}
+
+/// The store's own chain, which the drive store lacks, moved by `gate`'s
+/// key: once the key is revoked nothing proves that the move came before, so
+/// a move after it is refused and nothing is brought.
+#[test]
+fn an_attached_move_by_a_revoked_key_is_brought_into_no_chain() {
+    for revoked in [true, false] {
+        let Two { world, first, .. } = two();
+        let held = gate_by_its_key(&world, true);
+        let promotion = Promotion {
+            channel: stable().name,
+            component: ComponentName::new("lib"),
+            to: Moved {
+                version: Version::new("0.1.0"),
+                index: first.clone(),
+            },
+            from: None,
+            predecessor: None,
+            asked_by: Some(SignerId::new(GATE)),
+            asker: Some(Asker::Ci),
+            cause: Some(Cause::Publish {
+                revision: world.start.clone(),
+                index: first.clone(),
+            }),
+            executor: None,
+            policy: Satisfied {
+                revision: world.head.clone(),
+                claims: vec![],
+            },
+            at: AT - 100,
+        };
+        let device = FakeSigner::new();
+        device.hold(&SignerId::new(GATE));
+        let attached = device
+            .sign(&promotion.claim(world.start.clone()), &SignerId::new(GATE))
+            .unwrap();
+        world.fakes.store.attach(&first, &attached).unwrap();
+        world
+            .fakes
+            .store
+            .name(&channel_name(&stable()), &first, None)
+            .unwrap();
+        if revoked {
+            world
+                .fakes
+                .keys
+                .revokes(&world::acme().domain, &held.key, 28);
+            revoked_at_28(asked(&world, &ask(to("0.2.0"))));
+        } else {
+            let answer = asked(&world, &ask(to("0.2.0")));
+            assert!(matches!(answer, Ok(Asked::Move { .. })), "{answer:?}");
+        }
+        assert_eq!(appended(&world), 0, "the drive store was appended to");
+    }
 }

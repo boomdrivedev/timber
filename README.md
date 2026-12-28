@@ -50,21 +50,23 @@ your account.
 - **serve.** The host's one serving process, at one fixed address: npm
   and Cargo read the checkout's layouts from it, and every repository
   the host knows is a page with its JSON beside it.
-- **follow.** The policy's move, which main's CI job runs as a step of
-  its own after its publish: each auto channel, such as `beta`, moved to
+- **follow.** The policy's move, which a host that signs as one of the
+  channel's promoters, a computer or a workflow, runs as a step of
+  its own after a publish: each auto channel, such as `beta`, moved to
   the version, one bound to another after it and only where it held the
   version, or, with no version, each channel an `after` makes moved to
-  what its installations last reported, each signed by a key the
-  channel's policy names among its promoters.
+  what its installations last reported, each signed by a
+  promoter that the channel's policy names.
 - **promote.** A person's move: a channel such as `stable` moved to a
   version by a claim the person's key signs, one the channel's
   approvers name, appended to its chain in timber's store for the
   drive; a rollback is a promotion back.
 - **apply.** Converges one installation on its channel's head, checking
-  the move first, its signer, the run it was made in, where it moves
+  the move first, its signer, where it moves
   from and the claims the version carries: a policy's move counts only
-  where main's workflow signed it in a run on the governed branch and
-  built each artifact of the version there, a person's move never comes
+  where one of the channel's promoters signed it, a workflow in a run on
+  the governed branch, and one of them built each artifact of the landed
+  version, a person's move never comes
   from a CI job, and each move was told so before it was appended. It
   converges a Nix binary cache through attic, or one machine of a clan
   fleet, whose report is a claim beside the version. It moves no
@@ -73,19 +75,26 @@ your account.
   and what each installation runs and should run, read on any machine.
 - **policy.** The policy in force at the branch's landed head.
 - **init.** With no cloud, makes the host's local trust domain: its
-  first entry registers the owner's security key, signed by that key
-  with a touch, and it registers the owner's second key, signed by the
-  first and by itself. It prints the `[roots]` table that pins the
-  domain in the policy, which the owner lands through the merge gate,
-  and warns while one key signs as an owner.
-- **keys.** Lists every key of every principal of the host's local
-  trust domain, the owner's and each machine's, with the entry that
-  registered it and any that revoked it, each entry counted only with
-  the domain's proof. `keys add` registers the owner's next security
-  key, signed by a standing owner key and by itself, or a machine's SSH
-  key or key in AWS KMS, signed by an owner's key; `keys revoke`
-  revokes a key by its fingerprint. It warns while fewer than two keys
-  sign as an owner.
+  first entry registers the owner's key, a security key or a plain SSH
+  key, signed by that key, and it registers the owner's second key,
+  signed by the first and by itself. It prints the `[roots]` table that
+  pins the domain in the policy, which the owner lands through the merge
+  gate, and warns while one key signs as an owner.
+- **keys.** Lists every key of every principal of the host's local trust
+  domain, the owner's and each machine's, and beneath each key its
+  registration and any revocation, each change with its entry, its time
+  and the key that signed it, each entry counted only with the domain's
+  proof. `keys add --me` registers the owner's next key, signed by a
+  standing owner key and by itself, and `keys add --machine` a machine's
+  SSH key or key in AWS KMS, signed by an owner's key; one of the two
+  flags is always given. `keys revoke` revokes a key by its
+  fingerprint. It warns while fewer than two keys sign as an owner.
+- **ledger stores.** Lists each store whose signed head the host's
+  trust domain's ledger holds: after each write to its store for a
+  drive, timber writes the store's head there, signed by the host's
+  machine key, and the command shows each store's newest head, its size,
+  root, entry, time and the machine that signed it, and each head that
+  counts for nothing with why. It binds nothing and writes nothing.
 - **rebuild.** Makes the host's record of what it published again from
   the store and git.
 
@@ -118,7 +127,7 @@ neither of them knows timber exists.
 
 | path | what |
 |---|---|
-| `crates/` | timber's six crates: the command line, the core, the seams, the check of a drive's export, the fakes and the conformance suite |
+| `crates/` | timber's seven crates: the program, the command line, the core, the seams, the check of a drive's export, the fakes and the conformance suite |
 | `plugins/` | the Claude Code plugin and the herdr pane |
 | `nix/` | the flake's `services.timber` modules for nix-darwin and NixOS, and their checks, evaluated against no store |
 | `openspec/specs/` | what each built part must do, changed only through an OpenSpec change |
@@ -136,7 +145,8 @@ devenv shell -- site-dev              # http://localhost:4321/
 timber's publish names each version of timber from the Conventional
 Commits that main landed, under `cliff.toml`, and tags the commit main
 landed. timber's tree names no version, and its binary names the
-revision it was built from. Main's gate builds the three archives, the
+files it was built from, by git's id of their tree, and no commit, so two
+commits of the same files give the same binary. Main's gate builds the three archives, the
 Linux ones `timber-x86_64-linux.tar.gz` and `timber-aarch64-linux.tar.gz`
 and the macOS one `timber-aarch64-darwin.tar.gz`, each on its own system
 on timber's pool of GitHub runners, and the site's archive. The one job of `.github/workflows/timber.yml` publishes each

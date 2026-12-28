@@ -36,7 +36,7 @@ tests, `core` is `crates/timber-core/tests/core/domain.rs`, `e2e` is
 
 | Requirement | Scenario | Met by |
 |---|---|---|
-| timber keys lists every key of every principal | The owner and two machines | keys.rs `timber_keys_lists_the_owner_and_each_machine_with_every_key`: the digest, the owner's two keys, `deneb`, `deploy` with its ARN, each with its type, fingerprint and entry, exit 0 |
+| timber keys lists every key of every principal | The owner and two machines | keys.rs `timber_keys_lists_the_owner_and_each_machine_with_every_key`: the digest, the owner's two keys, `delta`, `deploy` with its ARN, each with its type, fingerprint and entry, exit 0 |
 | | A revoked key | keys.rs `a_revoked_key_is_listed_with_the_entry_that_revoked_it`: `entry 3, revoked at entry 5` |
 | timber keys answers every key as JSON on request | The document | keys.rs `timber_keys_answers_one_document_naming_every_principal_and_key`, `the_printed_json_is_the_cores_answer_value_for_value` |
 | timber keys with no domain is absent | A host with no domain | keys.rs `timber_keys_with_no_domain_is_absent_naming_timber_init`; e2e `keys_on_a_host_with_no_domain_exits_4_naming_timber_init` |

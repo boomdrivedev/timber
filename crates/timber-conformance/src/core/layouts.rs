@@ -218,6 +218,7 @@ fn named(id: &str, kinds: &[ClaimKind]) -> NamedSigner {
         kinds: kinds.to_vec(),
         checks: vec![],
         root: None,
+        installations: None,
         machines: None,
     }
 }
@@ -920,7 +921,8 @@ fn a_consumers_file_reads_under_its_own_signers_alone(world: &FakeWorld) {
 
 /// A claim the consumer's file names no signer for is read through the
 /// host's trusted signers, its own among them, so a host consumes what
-/// it published and moved itself; a signer the file lets claim provenance
+/// it published and moved itself, in a run of its workflow or by a key of its
+/// own; a signer the file lets claim provenance
 /// alone reads no promotion (the-host-binds-its-seams-in-one-file).
 fn a_claim_the_file_names_no_signer_for_read_through_the_hosts_trust(world: &FakeWorld) {
     let revision = landed(world, None);
@@ -943,8 +945,17 @@ fn a_claim_the_file_names_no_signer_for_read_through_the_hosts_trust(world: &Fak
     world.attach_promotion(&by_laptop, "1.0.0", Some(Asker::Ci), "laptop");
     let (by_host, _) = site(world, "1.1.0", false);
     world.attach_counted_promotion(&by_host, "1.1.0", HOST);
-    world.lockfile(FILE, &[("site", "1.0.0"), ("site", "1.1.0")]);
-    let synced = synced(world, &revision, 1, &trusts(&[HOST, MAIN]));
+    // The computer's version is of this repository, which landed its revision.
+    world.fakes.landing.land(&world.main, &world.start);
+    world.by_key("studio");
+    let (by_key, artifact) = site(world, "1.2.0", false);
+    world.attach_promotion_made_in(&by_key, "1.2.0", Some(Asker::Ci), "studio", None);
+    world.attach_provenance_made_in(&artifact.digest, "studio", None);
+    world.lockfile(
+        FILE,
+        &[("site", "1.0.0"), ("site", "1.1.0"), ("site", "1.2.0")],
+    );
+    let synced = synced(world, &revision, 1, &trusts(&[HOST, MAIN, "studio"]));
     let layout = refreshed(&synced);
 
     let (claim, checked) = wanting(pin(layout, "1.0.0"));
@@ -952,22 +963,28 @@ fn a_claim_the_file_names_no_signer_for_read_through_the_hosts_trust(world: &Fak
         (claim.kind, checked),
         (
             ClaimKind::Promotion,
-            vec![SignerId::new(HOST), SignerId::new(MAIN)]
+            vec![
+                SignerId::new(HOST),
+                SignerId::new(MAIN),
+                SignerId::new("studio")
+            ]
         ),
         "the promotion was read through the file's one publisher, not the host's trust"
     );
-    let held = pin(layout, "1.1.0");
-    assert!(
-        held.answer.is_ok(),
-        "the version the host moved itself answered {:?}",
-        held.answer
-    );
-    assert_eq!(
-        held.policy,
-        Some(PolicyOf::Given {
-            revision: Some(revision)
-        })
-    );
+    for version in ["1.1.0", "1.2.0"] {
+        let held = pin(layout, version);
+        assert!(
+            held.answer.is_ok(),
+            "{version}, which the host moved itself, answered {:?}",
+            held.answer
+        );
+        assert_eq!(
+            held.policy,
+            Some(PolicyOf::Given {
+                revision: Some(revision.clone())
+            })
+        );
+    }
 }
 
 /// `name` by `range`, as a manifest declares it and a held version's
@@ -1119,7 +1136,7 @@ fn missed(world: &FakeWorld, revision: &Revision, version: &str, when: u64) -> S
         upstreams: Default::default(),
         fetcher: None,
     };
-    miss(&world.seams(), &world.layouts(), &ask)
+    miss(&world.seams(), &world.history(), &world.layouts(), &ask)
 }
 
 /// The versions the world's file layout's record holds, in its order.
@@ -1513,7 +1530,11 @@ fn a_first_fetch_over_the_fakes(world: &FakeWorld) {
         .filter(|c| {
             matches!(
                 c.op,
-                StoreOp::PutBytes | StoreOp::PutArtifact | StoreOp::Attach | StoreOp::Name
+                StoreOp::PutBytes
+                    | StoreOp::PutArtifact
+                    | StoreOp::PutCopy
+                    | StoreOp::Attach
+                    | StoreOp::Name
             )
         })
         .map(|c| (c.op, c.given["name"].clone()))

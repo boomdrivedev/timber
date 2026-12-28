@@ -209,16 +209,17 @@ fn a_rebuild_records_only_publishes_and_reports(world: &FakeWorld) {
         "a signer was asked"
     );
     assert_eq!(world.build_calls().len(), build, "the build was asked");
-    // The declarations and the installations at the landed revision, and
-    // nothing more.
+    // The declarations and the installations at the landed revision, the
+    // keys that a policy was read without, and nothing more.
     let asked: Vec<PolicyOp> = world.fakes.policy.calls()[policy..]
         .iter()
         .map(|c| c.op)
         .collect();
     assert!(
-        asked
-            .iter()
-            .all(|op| matches!(op, PolicyOp::Declarations | PolicyOp::Installations)),
+        asked.iter().all(|op| matches!(
+            op,
+            PolicyOp::Declarations | PolicyOp::Installations | PolicyOp::UnknownKeys
+        )),
         "the policy was asked {asked:?}"
     );
     assert!(

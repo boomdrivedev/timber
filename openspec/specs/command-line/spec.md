@@ -45,6 +45,36 @@ words verbatim beside timber's (58, 59, core.19).
 - **WHEN** a publish is asked of a revision not landed, a verify of a version never published, and a verify while the fake store's claims-of is unreadable with the words `connection refused`
 - **THEN** they exit 1, 4 and 3 in turn, and the third prints `connection refused` verbatim
 
+### Requirement: A name from outside is printed on one line
+
+A command SHALL print each name that it reads from a ref, a tag or a record,
+such as a record's path, a check or a build, with each control character
+escaped, a line's end among them, with no `##`, and with no `::` at its
+beginning, so no part of a name begins a line or is a command of a CI job. So
+SHALL each line that names a record that could not be read be printed, the
+parser's words among it. A document that `--json` prints SHALL hold each name
+as JSON writes it.
+
+#### Scenario: A record's path that holds a line's end
+
+- **WHEN** a file that is no record is at a path that holds a line's end and then `::warning::`
+- **THEN** the command names it on one line, with the line's end as `\n`, and no line that it prints begins with `::`
+
+#### Scenario: A name that begins as a command
+
+- **WHEN** a build whose name is `::warning::c`, or that name after spaces, begins a line of an answer
+- **THEN** the line's first `::` is printed with its second character escaped, and the rest of the name as it is
+
+### Requirement: A name from outside turns no line
+
+A command SHALL print each of the twelve marks that set a text's
+direction, and U+2028 and U+2029, in a name from outside as its escape.
+
+#### Scenario: A name that holds a direction mark
+
+- **WHEN** a name that holds U+202E is printed on a line of an answer
+- **THEN** the line holds `\u{202e}` in its place, and the rest of the name as it is
+
 ### Requirement: Publish and verify take what the statement gives them
 
 `timber publish <revision>` SHALL take the revision, `--branch` (by
@@ -232,25 +262,32 @@ and SHALL exit with its answer's code (57, 114, 132).
 
 ### Requirement: Serve is a command
 
-`timber serve` SHALL take no argument that moves its address, and
-SHALL run as the host's serving process until it is idle, exiting 0
-where the host's process already holds the lock, and 3 naming the
-address and the system's words where the port cannot be bound (114).
+`timber serve` SHALL take no argument that moves its address. It SHALL
+take `--managed`, which says that the host's service manager started it,
+and SHALL run as the host's serving process until it ends as
+`serving-process` says, exiting 0 where the host's process already holds
+the lock, and 3 naming the address and the system's words where the port
+cannot be bound (114).
 
 #### Scenario: An argument that would move it
 
 - **WHEN** `timber serve --port 8080` is run
 - **THEN** it exits 2 naming the argument it cannot read, and binds nothing
 
+#### Scenario: The flag's help
+
+- **WHEN** `timber serve --help` is run
+- **THEN** it says that `--managed` is for a service manager that starts timber again each time it ends, and names no service manager and no other product
+
 ### Requirement: Policy shows the policy in force
 
-`timber policy` SHALL take `--branch` (by default `main`) and
-`--json`, and SHALL print, at the branch's landed head, the policy for
-acceptance, the claims each version requires, and the policy for a
-layout, and every channel the channels answer lists, the givens beside
-the repository's own, each with its component, its policy, its binding,
-whether it takes prereleases, the claims its policy requires, its
-promoters and who may sign a person's move of it (C.10, 131, 82).
+`timber policy` SHALL take `--branch` (by default `main`) and `--json`,
+and SHALL print the policy for acceptance, and at the branch's landed
+head the policy for a layout and every channel the channels answer
+lists, the givens beside the repository's own, each with its component,
+its policy, its binding, whether it takes prereleases, the claims its
+policy requires, its promoters and who may sign a person's move of it
+(C.10, 131, 82).
 
 #### Scenario: The givens beside a line
 
@@ -346,6 +383,26 @@ SHALL exit 2 naming the argument, with the core not asked.
 - **WHEN** `timber push --left HEAD` runs
 - **THEN** it exits 2 naming the revision it cannot take with `--left`, and the core is not asked
 
+### Requirement: Push takes the folder of a run's files
+
+`timber push <folder>` SHALL take an argument that is an absolute path as
+a folder, never a revision, and `--json`; it SHALL ask no landing, and
+SHALL exit 0 only when every file of the folder is held. Any file not
+held, absent among them, SHALL give the exit code of its answer. Without
+`--json`, why a file is not held SHALL be printed on standard error,
+which the merge queue gives as the run's outcome
+(`a-run-ends-with-the-push-of-its-cache-entries@62a8b66bb680`).
+
+#### Scenario: One file of two refused
+
+- **WHEN** `timber push /srv/run/files` runs over two archives and the store refuses one
+- **THEN** the other is written and the exit is 1, and a second run writes the one that was refused and exits 0
+
+#### Scenario: An empty folder
+
+- **WHEN** the folder holds no file
+- **THEN** the command says so, writes nothing and exits 0
+
 ### Requirement: Publish fills the checkout it runs in
 
 `timber publish` SHALL render the cache entries it reads from the
@@ -367,7 +424,7 @@ them (92), and SHALL keep no credential (rule core.21).
 #### Scenario: The cache target bound
 
 - **WHEN** `timber apply` runs in a repository whose installation names `target.nix_cache`
-- **THEN** the Nix cache target is reached, with no credential read or written by timber
+- **THEN** the Nix cache target is reached, with no credential read, since it names none, and none written by timber
 
 ### Requirement: Apply's exit is the worst of its parts
 
@@ -379,18 +436,48 @@ report's (58).
 - **WHEN** the update converges but the target's report is unread
 - **THEN** the answer carries the unread report in place of the claim, no channel is moved, and the exit is the unreadable exit
 
-### Requirement: The binary names its revision and its build
+### Requirement: The binary names its installed version, its tree and its build
 
-`timber --version` SHALL print one line,
-`timber revision <revision>, built by <build>`: the revision it was
-built from, and the compiler and target that made it. It SHALL name no
-version, on main or at a release's tag
-(`timbers-binary-names-its-revision-and-its-build`).
+`timber --version` and `timber -V` SHALL print one line, `timber
+<version>, tree <tree>, built by <build>`: the installed version, the
+tree id of the files that it was built from, by the crate
+`weir-git-tree`, and the compiler and target that made it
+(`a-rule-two-tools-apply-has-one-owner`). With no installed version, the
+line SHALL be `timber tree <tree>, built by <build>`.
 
 #### Scenario: The built binary names itself
 
-- **WHEN** the built binary runs `timber --version`
-- **THEN** it prints `timber revision <the revision it was built from>, built by <compiler> for <target>` on one line, names no version, and exits 0
+- **WHEN** the built binary runs `timber --version` with no `timber.version` beside it
+- **THEN** it prints `timber tree <the tree id of its files>, built by <compiler> for <target>` on one line, names no version, and exits 0
+
+### Requirement: The installed version is read beside the executable
+
+timber's installed version SHALL be the one line of the file
+`timber.version` in the folder of its executable, once every link to it
+is followed. A file that is missing, or that holds anything else, gives
+none (`a-tool-reads-its-version-from-the-package-that-installed-it`).
+
+#### Scenario: An installed timber
+
+- **WHEN** `timber.version` beside the executable holds `0.31.0-bolt.a-name.2`, and the program is run through a link from another folder
+- **THEN** its line begins `timber 0.31.0-bolt.a-name.2, tree `
+
+#### Scenario: A file that gives no version
+
+- **WHEN** `timber.version` holds `v0.31.0`, or nothing
+- **THEN** the line begins `timber tree `
+
+### Requirement: The binary's bytes name no commit and no version
+
+timber's binary SHALL hold no commit's id and no version. Two commits of
+the same files SHALL give one compiler and one target the same binary,
+byte for byte, so the binary that the checks made is used again
+(`a-build-names-its-revision-and-takes-nothing-from-outside-its-tree`).
+
+#### Scenario: A commit that changes no file
+
+- **WHEN** the binary is built, a commit that changes no file follows, and the binary is built again
+- **THEN** the two binaries are the same, byte for byte
 
 ### Requirement: Status answers each part on its own, and exits 0 whenever it answers
 
@@ -433,18 +520,18 @@ with the worst code among them (51, 54, 57, 99).
 - **WHEN** `timber sync` runs over the fakes for a revision whose verdicts name one build identity the store holds no entry for, in a checkout whose lockfile pins one version the store names nothing of
 - **THEN** it answers the entry and the pin absent, and exits 0
 
-### Requirement: Promote is bound by the host's bindings and signs nothing
+### Requirement: Promote is bound by the host's bindings and signs nothing but its store's head
 
 `timber promote` SHALL be bound by the host's bindings file or the
 givens: the landing, the policy, the store opened and never made, the
-drive store of the drive's store, and every signer profile verify-only. It
-SHALL sign nothing, and SHALL read and make no host key (118,
-`only-the-gate-accepts-or-promotes`).
+drive store of the drive's store, the host's signer to sign its store's
+head alone, and every other signer profile verify-only. It SHALL sign no
+claim, and SHALL make no host key (118, `only-the-gate-accepts-or-promotes`).
 
 #### Scenario: A promote with a ledger and a signer written
 
 - **WHEN** `timber promote --signed` runs with a move a member signed on a host whose file names a `[signing]` signer
-- **THEN** the move is appended to the chain in the drive's store, that signer signs nothing, and the store it is bound to is not made
+- **THEN** the move is appended to the chain in the drive's store, that signer signs no claim, and the store it is bound to is not made
 
 ### Requirement: Promote prints the move
 
@@ -546,13 +633,13 @@ and its JSON SHALL carry it as `cache` (145, C.10).
 ### Requirement: Verify names a listing that no bound signer profile reads
 
 `timber verify` SHALL answer unreadable, naming the signer and its
-listing, where the policy at the landed revision lists a signer whose
+listing, where an entry it counts a claim through lists a signer whose
 verifier no signer profile the host binds reads, and SHALL exit 3
 (58, `a-listed-signer-that-cannot-be-read-is-unreadable`).
 
 #### Scenario: A signer listed by a key named hello
 
-- **WHEN** the built binary runs `timber verify 0.1.0 --json` on a host binding the host key and the key service, where the policy file at the version's landed revision lists `[signers.x]` with `key = "hello"` among the signers its acceptance requires
+- **WHEN** the built binary runs `timber verify 0.1.0 --json` on a host binding the host key and the key service, where the policy file at the branch's landed head, which is the version's revision, lists `[signers.x]` with `key = "hello"` among the signers its acceptance requires
 - **THEN** it prints an unreadable answer naming `x` and `hello`, and exits 3
 
 ### Requirement: Each command that records or reads takes its drive
@@ -677,10 +764,9 @@ the policy's answer (57, 58,
 `timber apply`'s answer SHALL carry, beside what the core's apply
 answers, the report claim's digest or the answer given in its place, in
 the core's one form in the JSON answer (57). It SHALL carry no `after`
-member and no `after:` line: apply moves no channel and tells nothing
-after its report, and a channel an `after` makes moves only at
-`timber follow`
-(`an-after-channel-moves-only-to-what-every-environment-last-reported`).
+member and no `after:` line: apply moves no channel, and a channel an
+`after` makes moves only at `timber follow`
+(`an-after-channel-moves-only-to-what-every-environment-last-reported`). <!-- boom: allow environment -->
 
 #### Scenario: srv applied with a channel after it
 
@@ -758,6 +844,54 @@ core.31). Absent, refused and unreadable SHALL be three exits (58).
 
 - **WHEN** `timber apply` runs on a host with no bindings file and no given layout
 - **THEN** the given layout is not made
+
+### Requirement: Apply asks at a terminal before it puts a version live
+
+Where its stdin and its stdout are a terminal, and it runs in no CI job,
+`timber apply` SHALL print what the apply changes, each name and each line of
+the policy on one line, and ask before the version is put live. `y` and `yes`
+SHALL be a yes. Any other answer, or none, SHALL be a no, which exits as a
+refusal.
+
+#### Scenario: The question
+
+- **WHEN** `timber apply live` runs at a terminal, `web.live` runs `0.4.0`, and its channel is at `0.5.0`, built by `studio`
+- **THEN** it prints:
+
+```
+web.live   v0.4.0 -> v0.5.0
+built by   studio, not sealed, 27 December 10:41 PM
+timber.toml, 2 lines changed since v0.4.0
+  + [signers.studio]
+  - policy = "manual"
+Put v0.5.0 live? [y/N]
+```
+
+#### Scenario: An unchanged policy
+
+- **WHEN** the policy did not change since `0.4.0`
+- **THEN** it prints `timber.toml unchanged since v0.4.0`
+
+#### Scenario: A first release
+
+- **WHEN** nothing ran on `web.live` yet
+- **THEN** it prints `first release, v0.5.0`, and the whole tables of `web.live` and of its channel
+
+### Requirement: Apply asks nothing with yes or with no terminal
+
+`timber apply --yes` at a terminal SHALL print the lines of the question and
+ask nothing. With `--json`, in a job or with no terminal, with `--yes` or
+without, `timber apply` SHALL print and ask nothing before its answer.
+
+#### Scenario: No terminal
+
+- **WHEN** `timber apply live` runs with no terminal
+- **THEN** it puts the version live and prints its answer alone
+
+#### Scenario: Yes beside the command
+
+- **WHEN** `timber apply live --yes` runs at a terminal
+- **THEN** it prints the lines, asks nothing and puts the version live
 
 ### Requirement: Follow prints one line for each channel its answer names
 
@@ -892,50 +1026,6 @@ core answers them (57, C.10).
 - **WHEN** `timber policy` runs at a head whose `eu` comes after `us` and names no `soak_time`
 - **THEN** `eu`'s lines show `report of us` by the signers that may claim a report
 
-### Requirement: Init actions writes the workflow from the policy at a landed head
-
-`timber init actions` SHALL take `--branch` (by default `main`),
-`--force` and `--json`, read the policy at the branch's landed head, and
-write `.github/workflows/timber.yml` under the checkout's root, making
-`.github/workflows` where there is none
-(`every-merge-and-each-deploy-runs-one-timber-workflow`,
-`the-policy-is-read-from-a-landed-revision`).
-
-#### Scenario: No workflow yet
-
-- **WHEN** `timber init actions` runs in a checkout with no `.github` folder, at a landed head of `main`
-- **THEN** it writes `.github/workflows/timber.yml`, says it is written, and exits 0
-
-#### Scenario: A head not landed
-
-- **WHEN** the landing answers that `main` has not landed its head
-- **THEN** it exits 1 naming the branch and the revision, the policy is not asked, and nothing is written
-
-#### Scenario: A checkout's policy is not read
-
-- **WHEN** the working tree's policy file declares a channel pattern that the file at the landed head does not
-- **THEN** the workflow's `push` names the landed head's branches alone
-
-### Requirement: Init actions names what each installation's secret holds
-
-Where it writes the file or leaves it as timber writes it, `timber init
-actions` SHALL name each installation applied in CI, by component and
-then name, with each credential that its secret `TIMBER_CREDENTIALS`
-holds a line `<name>=<value>` of, or that it holds none, and each
-credential that is the job's own token, and print no value
-(`every-merge-and-each-deploy-runs-one-timber-workflow`,
-`timber-keeps-no-credential`).
-
-#### Scenario: The cache's credential named
-
-- **WHEN** the policy's installation `cache-darwin`, run by `ci = "github-actions"`, names a Nix cache target with `credentials = { CACHIX_AUTH_TOKEN = "cachix-boomdrive" }`
-- **THEN** it names `cache-darwin` and `cachix-boomdrive` with `TIMBER_CREDENTIALS`, and its words hold no value of the credential
-
-#### Scenario: A GitHub release's credential named
-
-- **WHEN** the policy's installation `github`, run by `ci = "github-actions"`, names a GitHub release target with `credential = "gh-release"`
-- **THEN** it says `github`'s `TIMBER_CREDENTIALS` holds no line and `gh-release` is the job's own token
-
 ### Requirement: Init actions leaves a workflow as timber writes it
 
 Where the file's bytes are those timber writes, `timber init actions`
@@ -944,7 +1034,7 @@ SHALL leave it, say it is as timber writes it, and exit 0, with
 
 #### Scenario: Run again on the same policy
 
-- **WHEN** `timber init actions` runs twice at one landed head
+- **WHEN** `timber init actions` runs twice in a checkout whose policy does not change
 - **THEN** the second run leaves the file's bytes as the first wrote them, says it is as timber writes it, and exits 0
 
 ### Requirement: Init actions leaves a workflow that differs, unless forced
@@ -961,7 +1051,7 @@ timber's file in its place and exit 0.
 
 #### Scenario: A rewrite after the policy changes
 
-- **WHEN** the file names `branches: [main]`, and the policy at the landed head now declares `alpha/*` naming `bolt/*`
+- **WHEN** the file names `branches: [main]`, and the checkout's policy now declares `alpha/*` naming `bolt/*`
 - **THEN** `timber init actions` leaves it naming that line and exits 1, and `timber init actions --force` writes the file naming `branches: [main, 'bolt/**']`, says it is written, and exits 0
 
 #### Scenario: A file with a step of its own
@@ -969,21 +1059,23 @@ timber's file in its place and exit 0.
 - **WHEN** the file is as timber writes it but for one step of the repository's own before timber's action
 - **THEN** `timber init actions` leaves it naming that step's first line and exits 1, and `timber init actions --force` writes timber's file, whose job holds no step but timber's action
 
-### Requirement: Init actions is bound to the landing, the policy and the targets alone
+### Requirement: Init actions is bound to the landing, the policy, the targets and the tools alone
 
 `timber init actions` SHALL be bound to the landing and the policy as
-`timber policy` is, and to every target profile built as apply binds
-them, with no store opened, no signer bound to sign and no credential
-read; and SHALL write nothing but the workflow (`timber-keeps-no-credential`).
+`timber policy` is, to every target profile built as apply binds them, and
+to the binding's tools, which it asks what credential the run of a deploy
+gives each tool told of it, with no store opened, no signer bound to sign
+and no credential read; and SHALL write nothing but the workflow
+(`timber-keeps-no-credential`).
 
 #### Scenario: Nothing but the file
 
-- **WHEN** `timber init actions` runs on a host whose bindings file names a store, a signer and `[credentials]`
-- **THEN** it opens no store, signs nothing, reads no credential's file, and writes only `.github/workflows/timber.yml`
+- **WHEN** `timber init actions` runs on a host whose bindings file names a store and a signer
+- **THEN** it opens no store, signs nothing, reads no credential and asks SecretSpec nothing, and writes only `.github/workflows/timber.yml`
 
 ### Requirement: Init actions writes nothing where an answer it needs is missing
 
-Where the policy at the head, or a target asked the credentials of an
+Where the checkout's policy, or a target asked the credentials of an
 installation applied in CI, answers refused, unreadable or absent,
 `timber init actions` SHALL write nothing, print the answer with the
 source's own words, and exit as that answer does.
@@ -998,24 +1090,288 @@ source's own words, and exit as that answer does.
 - **WHEN** an installation applied in CI names a target profile that no definition and no code profile gives
 - **THEN** it exits 4 naming the profile, and nothing is written
 
+#### Scenario: A policy file that cannot be read
+
+- **WHEN** the checkout's `.config/timber.toml` is not well formed, and the one at the branch's landed head is
+- **THEN** it exits 3 naming `.config/timber.toml` and the checkout, with the parser's words, and nothing is written
+
 ### Requirement: Init actions' answer is readable by a program
 
 With `--json`, `timber init actions` SHALL print one JSON document
 naming which of the four answers it is: for an answer, the file's path,
 whether it was written or left as timber writes it, and each
-installation applied in CI with the credentials its secret holds; for a
+installation applied in CI with the credentials its store holds; for a
 refusal, its words, a file left as it is naming its path and the line it
 is left for.
 
 #### Scenario: A written file as JSON
 
-- **WHEN** `timber init actions --json` writes the file for a policy whose installation `cache-darwin` applied in CI names `cachix-boomdrive`
-- **THEN** it prints one JSON document naming ok, the path `.github/workflows/timber.yml`, that it was written, and `cache-darwin` with `cachix-boomdrive`
+- **WHEN** `timber init actions --json` writes the file for a policy whose installation `cache-darwin` applied in CI names `CACHIX_BOOMDRIVE`
+- **THEN** it prints one JSON document naming ok, the path `.github/workflows/timber.yml`, that it was written, and `cache-darwin` with `CACHIX_BOOMDRIVE`
 
 #### Scenario: A file left as JSON
 
 - **WHEN** `timber init actions --json` leaves a file that differs at its line 3
 - **THEN** it prints one JSON document naming refused, the path, and line 3 with what it holds and what timber writes there, and exits 1
+
+### Requirement: Init sets up each installation
+
+`timber init` with no subcommand and no key of an owner's SHALL set up each
+installation of the policy, and take `--branch` (by default `main`), `--drive` and `--json`.
+Its drive SHALL be `--drive`, else `TIMBER_DRIVE`, else `local`. It SHALL
+write no file of the checkout, and `timber init actions` SHALL stay a
+command of its own
+(`timbers-setup-makes-each-installations-github-environment`). <!-- boom: allow environment -->
+
+#### Scenario: Init alone
+
+- **WHEN** `timber init` runs in a checkout whose landed policy declares an installation
+- **THEN** it sets up that installation, and the working tree is as it was
+
+#### Scenario: Init actions beside it
+
+- **WHEN** `timber init actions` runs
+- **THEN** it writes the workflow, and reaches no place and nothing on GitHub
+
+#### Scenario: A flag of the setup before the subcommand
+
+- **WHEN** `timber init --drive d1 actions` runs
+- **THEN** it exits 2, and nothing is written
+
+### Requirement: Init is bound to the landing, the policy, the targets and the tools
+
+`timber init` SHALL be bound as `timber init actions` is, the binding's tools
+asked the same, with no store of artifacts opened, no signer bound to sign
+and no drive's store opened.
+
+#### Scenario: Nothing of a publish's
+
+- **WHEN** `timber init` runs on a host whose bindings file names a store and a signer
+- **THEN** it opens no store, signs nothing and reads no credential's value
+
+### Requirement: Init prints one line for each installation
+
+`timber init` SHALL print for each installation its name, as
+`<component>/<installation>`, where its deploy runs, how many of its keys
+its place holds, and where its sign-in is. After them it SHALL print each
+key and each sign-in still missing, each address that changed with the one
+kept before, each refusal or unreadable answer in the source's own words,
+and each GitHub environment it removed. <!-- boom: allow environment -->
+
+#### Scenario: Three installations
+
+- **WHEN** `control-plane/staging` has all it needs, `control-plane/production` lacks one of two keys, and `docs/live` runs by a kind
+- **THEN** the lines say in turn `2 of 2` and `control-plane-staging`, `1 of 2` and `control-plane-production`, and `1 of 1` and this host's weir store, and `WORKOS_API_KEY for control-plane/production is missing` follows them
+
+#### Scenario: A changed address
+
+- **WHEN** `site/live` kept `vault://a.acme.dev/kv`, and the setup now keeps `vault://b.acme.dev/kv`
+- **THEN** a line names `site/live` and both addresses
+
+#### Scenario: No installation
+
+- **WHEN** the policy declares no installation
+- **THEN** it says so, and exits 0
+
+### Requirement: Init's exit is the worst of its installations
+
+`timber init` SHALL exit 0 where nothing is missing at its end, 4 where a
+part is absent, 1 where a key or a sign-in is missing or a part is refused,
+and 3 where a part is unreadable. Where they differ it SHALL exit as the
+worst: unreadable over refused over absent.
+
+#### Scenario: A key missing
+
+- **WHEN** every part stands but one key that no one gave
+- **THEN** it exits 1
+
+#### Scenario: A refusal and an unreadable place
+
+- **WHEN** one installation is refused, and the place of another cannot be read
+- **THEN** it exits 3
+
+### Requirement: Init's answer is readable by a program
+
+With `--json`, `timber init` SHALL ask nothing and print one JSON document:
+the branch, the revision, the drive, each installation with where it runs,
+its place's address, its missing keys, where its sign-in goes and which are
+missing, or the answer that was not one, and each GitHub environment <!-- boom: allow environment -->
+removed. It SHALL hold no value of a key or a sign-in.
+
+#### Scenario: A key missing as JSON
+
+- **WHEN** `timber init --json` runs in a terminal, and `control-plane/production` lacks `WORKOS_API_KEY`
+- **THEN** it asks nothing, prints one JSON document whose installation `control-plane/production` names `WORKOS_API_KEY` as missing, and exits 1
+
+### Requirement: Init actions names what each installation's store holds
+
+Where it writes the file or leaves it as timber writes it, `timber init
+actions` SHALL name each installation applied in CI, by component and
+then name, with each key that its place holds, or that it names none, and
+each credential that is the job's own token and needs no place. It SHALL
+print no value and name no provider
+(`every-merge-and-each-deploy-runs-one-timber-workflow`,
+`timber-keeps-no-credential`).
+
+#### Scenario: The cache's credential in its store
+
+- **WHEN** the policy's installation `cache-darwin`, run by `ci = "github-actions"`, names a Nix cache target with `credentials = { CACHIX_AUTH_TOKEN = "CACHIX_BOOMDRIVE" }`
+- **THEN** it names `cache-darwin`, its place and `CACHIX_BOOMDRIVE`, and its words hold no value of the credential
+
+#### Scenario: A GitHub release's token
+
+- **WHEN** the policy's installation `github`, run by `ci = "github-actions"`, names a GitHub release target with `credential = "GH_RELEASE"`
+- **THEN** it says that `GH_RELEASE` is the job's own token, and its words name no `SECRETSPEC_PROVIDER` for `github`
+
+### Requirement: Init actions writes the workflow from the checkout's policy
+
+`timber init actions` SHALL take `--branch` (by default `main`), the
+branch whose pushes the workflow runs on, `--force` and `--json`. It
+SHALL read the policy in the checkout it runs in, committed or not, ask
+the landing nothing, and write `.github/workflows/timber.yml` under the
+checkout's root, making `.github/workflows` where there is none
+(`every-merge-and-each-deploy-runs-one-timber-workflow`,
+`the-policy-is-read-from-a-landed-revision`).
+
+#### Scenario: A new repository
+
+- **WHEN** `timber init actions` runs in a repository with no commit, whose working tree holds a `.config/timber.toml` and no `.github` folder
+- **THEN** it writes `.github/workflows/timber.yml` from that file, says that it is written from the policy in the checkout, and exits 0
+
+#### Scenario: A policy edited and not landed
+
+- **WHEN** the working tree's policy file declares a channel pattern that the file at the landed head does not
+- **THEN** the workflow's `push` names that pattern's branches
+
+#### Scenario: A head not landed
+
+- **WHEN** `main`'s head is a commit that the branch has not landed
+- **THEN** it writes the workflow and exits 0, and the landing is asked nothing
+
+#### Scenario: Another branch
+
+- **WHEN** `timber init actions --branch trunk` runs in a repository that holds no branch `trunk`
+- **THEN** the workflow's `push` names `branches: [trunk]`
+
+#### Scenario: Every other command reads the landed policy
+
+- **WHEN** the working tree's policy file declares a channel that the file at the landed head does not, and `timber policy` runs
+- **THEN** its answer does not name that channel
+
+### Requirement: Publish prints what was new in each version
+
+Beneath each version's line, `timber publish` SHALL print whether the
+version holds a change of its own, and each version it took by its
+repository and name. With `--json` it SHALL give the causes as the index
+names them. Each version taken that was not read, and a remote that
+did not say whether the repository is public, SHALL be printed with why
+and with what follows for the version.
+
+#### Scenario: A version that only took another
+
+- **WHEN** a version whose one change took `lint:lint-v0.2.0` of `acme/tools` is published
+- **THEN** the text says that it took `lint:lint-v0.2.0` of `acme/tools` and names no change of its own, and the JSON's `causes` equals the index's
+
+#### Scenario: A version taken that was not read
+
+- **WHEN** the registry of a version taken does not answer
+- **THEN** the text names that version, the registry's words, and says that the new version counts as new to every repository that uses it, and the exit is the publish's own
+
+### Requirement: Policy shows the acceptance that judges the landed head's version
+
+`timber policy` SHALL show the policy for acceptance as a new move to the
+landed head's version is judged by it: the claims at that landing's
+judging revision, or at the landed head where the landing names none,
+each with its signers' entries at the landed head
+(`each-check-of-a-move-works-out-the-acceptance`). It SHALL name
+the revision the claims were read at, and `--json` SHALL carry it as
+`acceptance_at`.
+
+#### Scenario: A landing that adds a claim
+
+- **WHEN** the branch's landed head `7b0e3d9` adds a review to `[acceptance]` and names `4f2a9c1` as its judging revision
+- **THEN** `timber policy` shows acceptance without the review, saying it was read at `4f2a9c1`, which judged `7b0e3d9`, and with `--json` `acceptance_at` is `4f2a9c1`
+
+#### Scenario: A head that names no judging revision
+
+- **WHEN** the landed head's landing names no judging revision
+- **THEN** the acceptance shown is the landed head's own, and `acceptance_at` is the landed head
+
+#### Scenario: A signer the head no longer lists
+
+- **WHEN** `4f2a9c1` requires provenance by `laptop` and by `main`, and the head lists `main` alone
+- **THEN** acceptance shows the provenance by `main` alone
+
+#### Scenario: No signer left
+
+- **WHEN** `4f2a9c1` requires provenance by `laptop` alone, and the head does not list it
+- **THEN** acceptance shows the provenance as counted by no signer
+
+#### Scenario: A judging revision with no acceptance
+
+- **WHEN** `4f2a9c1` holds no `[acceptance]`
+- **THEN** the acceptance is shown absent naming `4f2a9c1`, the other parts are shown, and the exit is 0
+
+### Requirement: Verify names the revision it read the policy at
+
+`timber verify` SHALL name, in its first line and in its JSON as
+`policy_at`, the revision it read the audience's policy at.
+
+#### Scenario: Acceptance at a judging revision
+
+- **WHEN** `timber verify 0.2.0` runs, and `0.2.0`'s landing names `4f2a9c1` as its judging revision
+- **THEN** the first line says the policy for acceptance was read at `4f2a9c1`, and with `--json` `policy_at` is `4f2a9c1`
+
+### Requirement: Apply names on standard error what a tool never took
+
+`timber apply` SHALL print one line on standard error for each state that a
+tool never took, naming the integration, the installation, the version, the
+state and the tool's last words, and one line for each tool that it did not
+tell, naming why. Standard output, `--json`'s one document among it, and the
+exit SHALL be as they are with no integration (`deploy-telling`).
+
+#### Scenario: A tool that is down
+
+- **WHEN** `timber apply production --component site --json` deploys `1.2.0`, and `tracker` answers each try with `503`
+- **THEN** standard error names `tracker`, `site/production`, `1.2.0`, `succeeded` and `503`, standard output is one JSON document that names no `tracker`, and the exit is 0
+
+#### Scenario: A deploy that fails, with a tool that is down
+
+- **WHEN** the target fails, and `tracker` takes nothing
+- **THEN** standard error names what `tracker` never took, and the exit is the target's answer's
+
+#### Scenario: An installation that GitHub does not show
+
+- **WHEN** `[integrations.github]` names `deployments = true`, and `timber apply` deploys to an installation with no address
+- **THEN** standard error says once that GitHub shows no deploy of it since it names no `address`
+
+### Requirement: Apply prints the note of its target
+
+`timber apply` SHALL print the note of the target's report under the line of
+what runs, and SHALL hold it in the JSON answer's report of what runs. The
+exit SHALL be as it is with no note.
+
+#### Scenario: A version that was not sent
+
+- **WHEN** `timber apply jira --component cli` applies `1.2.1`, whose commits name no issue of `SHOP`
+- **THEN** it prints that `cli-v1.2.1` was not sent to Jira since its commits name no issue of `SHOP`, and exits 0
+
+#### Scenario: The same as JSON, on a second run
+
+- **WHEN** the same command runs again with `--json`
+- **THEN** the one document holds that note, and names nothing as applied
+
+### Requirement: An address in a reason is printed as it is
+
+A command SHALL print each part of a name or a reason that ends no line,
+moves no terminal and is no command of a CI job unchanged. A `::` within the
+text, as an IPv6 address holds it, SHALL be printed as it is, since a CI job
+reads one only at the beginning of a line.
+
+#### Scenario: A reason that names an IPv6 address
+
+- **WHEN** a store at `https://[::1]:5000/v2/` cannot be read, and the reason names that address
+- **THEN** the command prints `https://[::1]:5000/v2/` in the reason, character for character
 
 ### Requirement: Policy shows the trust domains it pins
 
@@ -1035,16 +1391,17 @@ value with the core's answer
 - **WHEN** `timber policy --json` runs at a head whose policy file pins no domain
 - **THEN** the document's `domains` answers `ok` with an empty list as its value, in the form of `cache` and `channels` beside it
 
-### Requirement: Init takes no repository and no drive
+### Requirement: Init with an owner's key takes no repository and no drive
 
-`timber init` SHALL take `--key`, `--second-key` and `--json`, read no
+`timber init` given `--key` or `--second-key` SHALL set up no installation,
+take `--json` beside them and refuse `--branch` and `--drive`, read no
 repository and no landing, and make or answer the host's local trust
 domain whatever folder it runs in and whatever drive `TIMBER_DRIVE`
 names.
 
 #### Scenario: init outside any repository
 
-- **WHEN** the built binary runs `timber init` in a folder that is no git repository, on a host whose ledger holds no entry
+- **WHEN** the built binary runs `timber init --second-key <file>` in a folder that is no git repository, on a host whose ledger holds no entry
 - **THEN** it is refused naming `--key` and exits 1, and reads no repository
 
 ### Requirement: Policy shows each signer of every machine under its root

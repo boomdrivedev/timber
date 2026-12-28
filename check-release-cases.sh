@@ -81,14 +81,6 @@ expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
 expect "$named" "it names not timber.yml: $out" \
   says "$out" "release: .github/workflows/timber.yml: is missing"
 
-named="No build of the flake"
-fresh
-edit .config/sluice.toml '$0 != "  \"nix:build\"," { print }'
-check
-expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
-expect "$named" "it names not main and nix:build: $out" \
-  says "$out" "release: main: requires no nix:build, which builds the flake on deneb"
-
 named="main as the deleted workflow's identity"
 fresh
 edit .config/timber.toml '{ sub(/workflows\/timber\.yml@refs\/heads\/main/, "workflows/ci.yml@refs/heads/main"); print }'
@@ -148,16 +140,16 @@ expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
 expect "$named" "it names not cli:dist-aarch64-darwin and pool-macos-arm64: $out" \
   says "$out" "release: main: runs cli:dist-aarch64-darwin on macos-arm64, where it runs on pool-macos-arm64"
 
-named="A bolt's gate that builds no macOS archive"
+named="Main's gate that builds no macOS archive"
 fresh
 edit .config/sluice.toml '
   /^\[/ { table = $0 }
-  !(table == "[branches.\"bolt/*\"]" && $0 == "  \"cli:dist-aarch64-darwin\",") { print }
+  !(table == "[branches.main]" && $0 == "  \"cli:dist-aarch64-darwin\",") { print }
 '
 check
 expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
-expect "$named" "it names not bolt/* and cli:dist-aarch64-darwin: $out" \
-  says "$out" "release: bolt/*: requires no cli:dist-aarch64-darwin, so a merge into it builds no timber-aarch64-darwin.tar.gz"
+expect "$named" "it names not main and cli:dist-aarch64-darwin: $out" \
+  says "$out" "release: main: requires no cli:dist-aarch64-darwin, so a merge into it builds no timber-aarch64-darwin.tar.gz"
 
 named="A bolt's archive on another system than main's"
 fresh
@@ -173,7 +165,7 @@ expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
 expect "$named" "it names not bolt/*, cli:dist-x86_64-linux and linux-x64: $out" \
   says "$out" "release: bolt/*: runs cli:dist-x86_64-linux on macos-arm64, where it runs on linux-x64"
 
-# The run job's push step, from its uses line to the line after its
+# The checks job's push step, from its uses line to the line after its
 # checkout, as the tree's sluice.yml writes it.
 push_step='/^      - uses: boomdrivedev\/timber-action\/push@/'
 
@@ -191,7 +183,7 @@ edit .github/workflows/sluice.yml '$0 !~ /^          checkout: \$\{\{ steps\.slu
 check
 expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
 expect "$named" "it names not the push and checkout: $out" \
-  says "$out" 'release: sluice.yml: the run job'"'"'s push names no checkout, where it takes the sluice step'"'"'s ${{ steps.sluice.outputs.checkout }}'
+  says "$out" 'release: sluice.yml: the checks job'"'"'s push names no checkout, where it takes the sluice step'"'"'s ${{ steps.sluice.outputs.checkout }}'
 
 named="A checkout that is not the sluice step's"
 fresh
@@ -199,7 +191,7 @@ edit .github/workflows/sluice.yml '{ sub(/^          checkout: \$\{\{ steps\.slu
 check
 expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
 expect "$named" "it names not both checkouts: $out" \
-  says "$out" 'release: sluice.yml: the run job'"'"'s push takes the checkout ${{ github.workspace }}, where it takes the sluice step'"'"'s ${{ steps.sluice.outputs.checkout }}'
+  says "$out" 'release: sluice.yml: the checks job'"'"'s push takes the checkout ${{ github.workspace }}, where it takes the sluice step'"'"'s ${{ steps.sluice.outputs.checkout }}'
 
 named="No push"
 fresh
@@ -211,7 +203,7 @@ edit .github/workflows/sluice.yml "
 check
 expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
 expect "$named" "it names not the push: $out" \
-  says "$out" "release: sluice.yml: the run job's own steps run no boomdrivedev/timber-action/push"
+  says "$out" "release: sluice.yml: the checks job's own steps run no boomdrivedev/timber-action/push"
 
 named="A push that runs timber by hand"
 fresh
@@ -230,7 +222,7 @@ edit .github/workflows/sluice.yml "
 check
 expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
 expect "$named" "it names not the push: $out" \
-  says "$out" "release: sluice.yml: the run job's own steps run no boomdrivedev/timber-action/push"
+  says "$out" "release: sluice.yml: the checks job's own steps run no boomdrivedev/timber-action/push"
 
 named="Another workflow as the verdicts' signer"
 fresh
@@ -337,6 +329,16 @@ check
 expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
 expect "$named" "it names not the drive: $out" \
   says "$out" "release: timber.yml: gives boomdrivedev/timber-action no drive"
+
+named="Another credential's name"
+fresh
+edit .config/timber.toml '{ sub(/"TIMBER_RELEASES"/, "\"RELEASES\""); sub(/"CLOUDFLARE_SITES"/, "\"SITES\""); print }'
+check
+expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
+expect "$named" "it names not TIMBER_RELEASES: $out" \
+  says "$out" "release: installations.timber.github: its GitHub release names no credential TIMBER_RELEASES"
+expect "$named" "it names not CLOUDFLARE_SITES: $out" \
+  says "$out" "release: installations.site.live: its deploy names no credential CLOUDFLARE_SITES"
 
 named="A publish that installs Nix"
 fresh

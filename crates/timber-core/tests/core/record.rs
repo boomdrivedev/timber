@@ -162,6 +162,7 @@ fn kept() -> Kept {
         runs: index.clone(),
         converged_at: "2026-10-31T09:00:00Z".into(),
         at: 1_767_225_600,
+        credentials: Default::default(),
     };
     let deployer = FakeSigner::new();
     let id = SignerId::new("deployer");
@@ -375,4 +376,42 @@ fn a_drive_store_answered_as_last_read_makes_the_rebuild_unreadable_and_records_
     }
     assert_eq!(world.fakes.drive_store.publishes_recorded(), []);
     assert!(world.fakes.drive_store.refusals_recorded().is_empty());
+}
+
+// Requirement: An older policy is read without the keys that timber does
+// not know
+
+/// The head's policy with a key that timber does not know makes a rebuild
+/// unreadable, and nothing is recorded; once a later revision mends it, the
+/// rebuild of the older one records every publish and names the key once,
+/// though a version published there reads the same policy for its notes.
+#[test]
+fn unknown_key_asked_of_a_rebuild_is_refused_at_the_head_and_named_below_it() {
+    let world = World::new();
+    published(&world);
+    let kept = sorted(held(&world));
+    world.fakes.drive_store.deleted();
+    let keys = world::misspelled(&world.fakes.policy, &world.head);
+    let answer = rebuild(
+        &world.fakes.seams(),
+        &world.history(),
+        &ask(&world, &world.head),
+    );
+    assert!(
+        matches!(answer, Err(SeamError::Unreadable(_))),
+        "{answer:?}"
+    );
+    assert_eq!(held(&world), []);
+
+    world.next("fix: the key");
+    let rebuilt = rebuild(
+        &world.fakes.seams(),
+        &world.history(),
+        &ask(&world, &world.head),
+    )
+    .unwrap();
+    assert_eq!(rebuilt.unknown_keys, keys);
+    assert_eq!(sorted(held(&world)), kept);
+    let json = serde_json::to_value(&rebuilt).unwrap();
+    assert_eq!(json["unknown_keys"][0]["key"], "aprovers", "{json}");
 }

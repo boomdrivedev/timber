@@ -11,7 +11,9 @@ keys and the stores' heads that the account's ledger holds.
 ### Requirement: The serving process keeps a copy of each attached account's ledger
 
 timber's serving process SHALL keep the host's copy of an account's
-ledger, the store `ledger_<account>` of timber's state folder, for each
+ledger, the store `ledger_<account>` in `ledger/<account>/` of timber's
+state folder, since the cloud gives it back
+(`a-history-that-only-its-host-holds-lives-in-the-data-folder`), for each
 account whose `host.toml` attaches the host. It SHALL open a copy at the
 first ask that needs it, and sync it for as long as it runs. It SHALL
 write no event into a copy
@@ -20,12 +22,25 @@ write no event into a copy
 #### Scenario: A first ask opens the copy
 
 - **WHEN** a host is attached to the account `acc_1`, and a command asks the serving process whose key signed a move
-- **THEN** the state folder holds `stores/ledger_acc_1/`, synced with the account's ledger, and the ledger takes no event from timber
+- **THEN** the state folder holds the copy in `ledger/acc_1/`, synced with the account's ledger, and the ledger takes no event from timber
 
 #### Scenario: A host attached to no account
 
 - **WHEN** no `host.toml` lies in the accounts folder, and a command asks the serving process for a key of the domain `sha256:4c1f…`
 - **THEN** no copy of a ledger is opened, and the answer names that domain as one that the host holds no copy of
+
+### Requirement: A copy in the state folder's stores is moved once
+
+Where `stores/ledger_<account>/` of timber's state folder holds the copy of
+an account's ledger, its first opening SHALL move it, whole, to
+`ledger/<account>/`, with the last head that it took, and open it there. It
+SHALL be moved as the host's own ledger is: never while a process holds it,
+and over nothing.
+
+#### Scenario: A copy kept before
+
+- **WHEN** `stores/ledger_acc_1/` holds a copy that has taken a head, and a command asks for a key of that account's domain
+- **THEN** the copy lies in `ledger/acc_1/` with the head it took, and `stores/` holds it no more
 
 ### Requirement: The copy's head is taken at a command's first ask
 
@@ -149,3 +164,101 @@ say that no one signed.
 
 - **WHEN** a CI job applies an installation whose channel's head is a person's move
 - **THEN** the apply is unreadable naming the signer, the root and the domain, and the target is asked nothing
+
+### Requirement: The policy's move needs no copy of the pinned domain's ledger
+
+On a host with no copy of a pinned domain's ledger, a check of the policy's
+move by a key SHALL count it by the policy alone, and warn (`move-checks`).
+Where a `host.toml` does not read, the check SHALL be unreadable, since that
+file can attach the domain's account.
+
+#### Scenario: A host that no account attaches
+
+- **WHEN** a host with no `host.toml` applies a move of `beta` that a listed `ssh` key signed, and the policy pins an account's domain
+- **THEN** the move counts by the policy, and the answer warns that a revocation of the key can't be seen
+
+#### Scenario: A host.toml that does not read
+
+- **WHEN** the host's one `host.toml` is no table, and the same move is applied
+- **THEN** the apply is unreadable naming the domain, and the target is asked nothing
+
+### Requirement: Each head of an account's ledger is checked by timber
+
+A head of an account's ledger SHALL hold an act only where its checkpoint is
+a note of its store's origin whose size and root are the entry's, signed by a
+key that the ledger holds for the host that the entry names, registered
+before the head and not revoked before it. Any other head SHALL hold nothing
+(`store-heads`).
+
+#### Scenario: A head by its host's key
+
+- **WHEN** `hst-a`'s key is registered at entry 4, and a head that names `hst-a` at entry 9 is signed by it
+- **THEN** the head holds each act of the store's own tree up to its size
+
+#### Scenario: A head by another host's key
+
+- **WHEN** a head names `hst-a`, and the key of `hst-b` signed it
+- **THEN** the head holds nothing
+
+#### Scenario: A key registered after the head
+
+- **WHEN** a head that names `hst-a` is at entry 4, and `hst-a`'s key is registered at entry 9
+- **THEN** the head holds nothing
+
+### Requirement: An hourly head is checked by the keys of the cloud's heads
+
+A head that a store's object wrote, which names no host, SHALL hold an act
+only where a key that the cloud lists for its heads signed its checkpoint.
+A head by any other key SHALL hold nothing, and the answer SHALL name that
+key by its fingerprint, the key's id in the signed note.
+
+#### Scenario: An hourly head
+
+- **WHEN** the cloud lists one key, and the ledger's hourly head of `timber_d1` at size 41 verifies by it
+- **THEN** it holds each act of the store's own tree up to 41
+
+#### Scenario: A head by a key that the list does not hold
+
+- **WHEN** an hourly head that reaches the act is by a key that the cloud does not list
+- **THEN** the head holds nothing, and the answer names the key by its fingerprint
+
+### Requirement: The cloud lists the keys of its heads
+
+The keys SHALL be read from the account's cloud where the ledger holds an
+hourly head: the current key first and each earlier one after it, a line
+each, one line or several. An answer with a line that does not read SHALL be
+no list. The last list read SHALL serve while no other can be read. Where
+none was read, an act that such a head reaches SHALL be unreadable naming
+why, and never answered as one that waits.
+
+#### Scenario: A list of one line, and of several
+
+- **WHEN** the cloud answers one line, or two
+- **THEN** the first line's key is the current one, and the second's an earlier one
+
+#### Scenario: An answer that is no list
+
+- **WHEN** the cloud answers two lines, and the second is no key
+- **THEN** the last list read serves, and where none was read, an act that an hourly head reaches is unreadable naming the line
+
+#### Scenario: A list never read
+
+- **WHEN** the serving process has read no list, the cloud is out of reach, and an hourly head reaches the act
+- **THEN** the act's standing is unreadable naming the head's entry
+
+### Requirement: A later key's head ends each earlier key
+
+Once a head by a later key of the cloud's list stands in the ledger,
+whichever store's it is, no hourly head after it SHALL count by an earlier
+key, and each head before it SHALL go on counting. The ledger's order alone
+SHALL decide it, never a time.
+
+#### Scenario: Heads by an earlier key and then by the current one
+
+- **WHEN** the cloud lists two keys, the hourly head at entry 9 is by the earlier one, and the one at entry 12 is by the current one
+- **THEN** both count, each by its own key
+
+#### Scenario: A head by an earlier key after one by a later
+
+- **WHEN** the ledger then takes an hourly head at entry 15 by the earlier key
+- **THEN** the head at entry 15 holds nothing, and those at 9 and 12 go on counting

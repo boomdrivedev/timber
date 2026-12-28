@@ -10,7 +10,9 @@
 //! a-versions-notes-are-rendered-by-the-version-rules-tool); and the
 //! record of the roots the repository published under, `refs/timber/root`
 //! beside the tags, read and written as the tags are claimed
-//! (every-record-is-readable-with-no-timber-process-running).
+//! (every-record-is-readable-with-no-timber-process-running); and each
+//! component's mark, a ref of its own beside them
+//! (each-version-carries-the-path-of-what-caused-it).
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -22,7 +24,8 @@ use glob::Pattern;
 use regex::Regex;
 use semver::Version;
 use timber_seams::{
-    Branch, PushedRef, RepositoryName, Revision, SeamError, SeamResult, SharedHistory, Source, Why,
+    Branch, ComponentName, Mark, PushedRef, RepositoryName, Revision, SeamError, SeamResult,
+    SharedHistory, Source, TreeMerge, Why,
 };
 
 use crate::{GitCommand, Landed};
@@ -31,13 +34,14 @@ use crate::{GitCommand, Landed};
 /// repository's own, not a remote's.
 pub const LOCAL: &str = "local";
 
-/// A repository's history, opened at one path, and the shared history
-/// its remotes are reached as.
+/// A repository's history, opened at one path, the shared history its
+/// remotes are reached as, and the way its revisions are merged.
 pub struct History {
     path: PathBuf,
     git: Repository,
     cliff: git_cliff_core::repo::Repository,
     shared: Arc<dyn SharedHistory>,
+    merges: Arc<dyn TreeMerge>,
 }
 
 /// A commit: its revision and its message as written.
@@ -45,6 +49,17 @@ pub struct History {
 pub struct Commit {
     pub revision: Revision,
     pub message: String,
+}
+
+/// A commit that changed a component's files: the commit, the id of its
+/// tree, the files it changed of its own, and git's answer where the
+/// commit merges parents git could not merge.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Change {
+    pub commit: Commit,
+    pub tree: String,
+    pub paths: BTreeSet<String>,
+    pub unmerged: Option<SeamError>,
 }
 
 /// A tag carrying a component's prefix: its name, the semantic version
@@ -93,12 +108,16 @@ impl History {
     /// command; unreadable naming the path with git's words when it is
     /// none.
     pub fn open(path: impl AsRef<Path>) -> SeamResult<History> {
-        History::reaching(path, Arc::new(GitCommand))
+        History::reaching(path, Arc::new(GitCommand), Arc::new(GitCommand))
     }
 
     /// The repository at `path`, as [`History::open`] opens it, its
-    /// remotes reached as `shared`.
-    pub fn reaching(path: impl AsRef<Path>, shared: Arc<dyn SharedHistory>) -> SeamResult<History> {
+    /// remotes reached as `shared` and its revisions merged as `merges`.
+    pub fn reaching(
+        path: impl AsRef<Path>,
+        shared: Arc<dyn SharedHistory>,
+        merges: Arc<dyn TreeMerge>,
+    ) -> SeamResult<History> {
         let path = path.as_ref().to_path_buf();
         let what = format!("the repository at {}", path.display());
         let git = Repository::open(&path)
@@ -110,6 +129,7 @@ impl History {
             git,
             cliff,
             shared,
+            merges,
         })
     }
 
@@ -193,6 +213,108 @@ impl History {
                 revision: Revision::new(c.id().to_string()),
                 message: String::from_utf8_lossy(c.message_bytes()).into_owned(),
             })
+            .collect())
+    }
+
+    /// Each commit the landed revision reaches and `last` does not that
+    /// changed a file `paths` hold, oldest first, with those files
+    /// (each-version-carries-the-path-of-what-caused-it). A commit's own
+    /// changes are the files that differ from its parent's. A merge's are
+    /// those that are as no parent holds them and not as git merges the
+    /// parents either, each path git could not merge among them, so a
+    /// landing that adds nothing of its own is not answered. git is asked
+    /// to merge only where such a file may be, and never more than two
+    /// parents. A merge git cannot make counts each file no parent holds,
+    /// and keeps git's answer.
+    pub fn changes_since(
+        &self,
+        landed: &Landed,
+        last: &Revision,
+        paths: &[String],
+    ) -> SeamResult<Vec<Change>> {
+        let holds = paths_hold(paths)?;
+        let to = self.commit(landed.revision())?.id();
+        let from = self.commit(last)?.id();
+        let what = format!("what each commit from {last} to {to} changed");
+        let unreadable = |e: git2::Error| SeamError::unreadable(&local(), what.clone(), words(&e));
+        let mut walk = self.git.revwalk().map_err(unreadable)?;
+        walk.set_sorting(git2::Sort::TOPOLOGICAL | git2::Sort::REVERSE)
+            .map_err(unreadable)?;
+        walk.push(to).map_err(unreadable)?;
+        walk.hide(from).map_err(unreadable)?;
+
+        let mut changes = Vec::new();
+        for oid in walk {
+            let commit = self
+                .git
+                .find_commit(oid.map_err(unreadable)?)
+                .map_err(unreadable)?;
+            let tree = commit.tree().map_err(unreadable)?;
+            let parents: Vec<git2::Commit<'_>> = (0..commit.parent_count())
+                .map(|n| commit.parent(n))
+                .collect::<Result<_, _>>()
+                .map_err(unreadable)?;
+            let mut own = match parents.first() {
+                Some(first) => {
+                    let first = first.tree().map_err(unreadable)?;
+                    self.differing(Some(&first), &tree)
+                }
+                None => self.differing(None, &tree),
+            }
+            .map_err(unreadable)?;
+            own.retain(|path| holds(path));
+            for parent in parents.iter().skip(1) {
+                if own.is_empty() {
+                    break;
+                }
+                let theirs = parent
+                    .tree()
+                    .and_then(|parent| self.differing(Some(&parent), &tree))
+                    .map_err(unreadable)?;
+                own.retain(|path| theirs.contains(path));
+            }
+            let mut unmerged = None;
+            if let ([first, second], false) = (&parents[..], own.is_empty()) {
+                let id = |commit: &git2::Commit<'_>| Revision::new(commit.id().to_string());
+                match self.merges.merged(&self.path, &id(first), &id(second)) {
+                    Ok(merged) => {
+                        let theirs = Oid::from_str(&merged.tree)
+                            .and_then(|oid| self.git.find_tree(oid))
+                            .and_then(|merged| self.differing(Some(&merged), &tree))
+                            .map_err(unreadable)?;
+                        own.retain(|p| theirs.contains(p) || merged.conflicts.contains(p));
+                    }
+                    Err(not) => unmerged = Some(not),
+                }
+            }
+            if !own.is_empty() {
+                changes.push(Change {
+                    commit: Commit {
+                        revision: Revision::new(commit.id().to_string()),
+                        message: String::from_utf8_lossy(commit.message_bytes()).into_owned(),
+                    },
+                    tree: tree.id().to_string(),
+                    paths: own,
+                    unmerged,
+                });
+            }
+        }
+        Ok(changes)
+    }
+
+    /// Each path whose file or mode differs between two trees, every path
+    /// of `after` where `before` is none.
+    fn differing(
+        &self,
+        before: Option<&git2::Tree<'_>>,
+        after: &git2::Tree<'_>,
+    ) -> Result<BTreeSet<String>, git2::Error> {
+        let diff = self.git.diff_tree_to_tree(before, Some(after), None)?;
+        Ok(diff
+            .deltas()
+            .flat_map(|delta| [delta.old_file().path(), delta.new_file().path()])
+            .flatten()
+            .map(|path| path.to_string_lossy().into_owned())
             .collect())
     }
 
@@ -352,6 +474,27 @@ impl History {
             }
             line.push(Revision::new(commit.id().to_string()));
             at = commit.parents().next();
+        }
+        Ok(line)
+    }
+
+    /// The revisions before the landed one on its branch's own line,
+    /// following each merge's first parent, nearest first, read from the
+    /// local history alone
+    /// (each-version-carries-the-path-of-what-caused-it).
+    pub fn line_before(&self, landed: &Landed) -> SeamResult<Vec<Revision>> {
+        let unreadable = |e: git2::Error| {
+            SeamError::unreadable(
+                &local(),
+                format!("the first-parent line before {}", landed.revision()),
+                words(&e),
+            )
+        };
+        let mut at = self.commit(landed.revision())?;
+        let mut line = Vec::new();
+        while at.parent_count() > 0 {
+            at = at.parent(0).map_err(unreadable)?;
+            line.push(Revision::new(at.id().to_string()));
         }
         Ok(line)
     }
@@ -688,9 +831,7 @@ impl History {
         Ok(roots)
     }
 
-    /// The commit naming `root` on `parent`, its tree the one file
-    /// [`ROOT_FILE`], written by timber at the landed revision's time,
-    /// so no index or working tree is touched and the clock is not read.
+    /// The commit naming `root` on `parent`.
     fn root_commit(
         &self,
         landed: &Landed,
@@ -698,11 +839,25 @@ impl History {
         parent: Option<Oid>,
     ) -> SeamResult<Oid> {
         let what = format!("the record of roots, naming {root}");
-        let unreadable = |e: git2::Error| SeamError::unreadable(&local(), what.clone(), words(&e));
-        let text = format!("{root}\n");
+        self.record_commit(landed, ROOT_FILE, &format!("{root}\n"), parent, &what)
+    }
+
+    /// A record's commit on `parent`, its tree the one file `file` holding
+    /// `text` and its message the same, written by timber at the landed
+    /// revision's time, so no index or working tree is touched and the
+    /// clock is not read; unreadable naming `what` with git's words.
+    fn record_commit(
+        &self,
+        landed: &Landed,
+        file: &str,
+        text: &str,
+        parent: Option<Oid>,
+        what: &str,
+    ) -> SeamResult<Oid> {
+        let unreadable = |e: git2::Error| SeamError::unreadable(&local(), what, words(&e));
         let blob = self.git.blob(text.as_bytes()).map_err(unreadable)?;
         let mut tree = self.git.treebuilder(None).map_err(unreadable)?;
-        tree.insert(ROOT_FILE, blob, 0o100644).map_err(unreadable)?;
+        tree.insert(file, blob, 0o100644).map_err(unreadable)?;
         let tree = self
             .git
             .find_tree(tree.write().map_err(unreadable)?)
@@ -716,16 +871,129 @@ impl History {
             .map_err(unreadable)?;
         let parents: Vec<&git2::Commit<'_>> = parent.iter().collect();
         self.git
-            .commit(None, &timber, &timber, &text, &tree, &parents)
+            .commit(None, &timber, &timber, text, &tree, &parents)
             .map_err(unreadable)
     }
 
     /// The record's next commit pushed to `remote` without force, as the
     /// shared history is reached (timber-keeps-no-credential).
     fn push_root(&self, remote: &str, commit: Oid) -> SeamResult<PushedRef> {
-        let what = format!("{remote}, pushing {ROOT_REF}");
+        self.push_record(remote, commit, ROOT_REF)
+    }
+
+    /// A record's commit pushed to `remote` as `to`, without force.
+    fn push_record(&self, remote: &str, commit: Oid, to: &str) -> SeamResult<PushedRef> {
+        let what = format!("{remote}, pushing {to}");
         self.shared
-            .push(&self.path, remote, &commit.to_string(), ROOT_REF, &what)
+            .push(&self.path, remote, &commit.to_string(), to, &what)
+    }
+}
+
+/// What every ref of the record of marks begins with, one ref for each
+/// component, beside the version tags in the shared history
+/// (each-version-carries-the-path-of-what-caused-it).
+const MARK_REFS: &str = "refs/timber/mark/";
+
+/// The one file of a mark's commit, holding the mark.
+const MARK_FILE: &str = "mark";
+
+/// The ref `component`'s mark is recorded at: each byte of its name but
+/// an ASCII letter, a digit and `-` written `_` and two hex digits, so any
+/// name makes a ref and no two names make one.
+pub fn mark_ref(component: &ComponentName) -> String {
+    let mut name = String::from(MARK_REFS);
+    for byte in component.as_str().bytes() {
+        if byte.is_ascii_alphanumeric() || byte == b'-' {
+            name.push(char::from(byte));
+        } else {
+            name.push_str(&format!("_{byte:02x}"));
+        }
+    }
+    name
+}
+
+impl History {
+    /// `component`'s mark, as the history every publisher shares records
+    /// it, or `fresh` recorded there now where it records none
+    /// (each-version-carries-the-path-of-what-caused-it). It is read from
+    /// the remote the landed branch names, and from the repository's own
+    /// ref where it names none, and is recorded without force. A record
+    /// refused is read once more: the mark another publish recorded first
+    /// is the component's, and where there is still none the answer is
+    /// refused with git's words.
+    pub fn mark(
+        &self,
+        landed: &Landed,
+        component: &ComponentName,
+        fresh: &Mark,
+    ) -> SeamResult<Mark> {
+        let name = mark_ref(component);
+        let remote = self.remote(landed.branch())?;
+        if let Some(mark) = self.recorded_mark(remote.as_deref(), &name, component)? {
+            return Ok(mark);
+        }
+        let what = format!("the mark of {component}");
+        let commit = self.record_commit(landed, MARK_FILE, &format!("{fresh}\n"), None, &what)?;
+        let (at, said) = match &remote {
+            Some(remote) => match self.push_record(remote, commit, &name)? {
+                PushedRef::Held => return Ok(fresh.clone()),
+                PushedRef::Rejected(said) => (Source::history(remote), said),
+            },
+            None => match self.git.reference(&name, commit, false, &what) {
+                Ok(_) => return Ok(fresh.clone()),
+                Err(e) => (local(), e.message().to_string()),
+            },
+        };
+        self.recorded_mark(remote.as_deref(), &name, component)?
+            .ok_or_else(|| SeamError::refused(&at, Why::Said, Some(said)))
+    }
+
+    /// The mark the ref `name` records, of `remote` or, where there is
+    /// none, of the repository itself; none where nothing holds the ref,
+    /// and unreadable where what holds it holds no mark.
+    fn recorded_mark(
+        &self,
+        remote: Option<&str>,
+        name: &str,
+        component: &ComponentName,
+    ) -> SeamResult<Option<Mark>> {
+        let what = format!("the mark of {component}");
+        let at = remote.map_or_else(local, Source::history);
+        let unreadable = |e: git2::Error| SeamError::unreadable(&at, what.clone(), words(&e));
+        let held = match remote {
+            Some(remote) => {
+                let listed = self.shared.list(&self.path, remote, name, &what)?;
+                let Some((_, oid)) = listed.into_iter().find(|(listed, _)| listed == name) else {
+                    return Ok(None);
+                };
+                self.shared.fetch(&self.path, remote, name, &what)?;
+                Oid::from_str(&oid).map_err(unreadable)?
+            }
+            None => match self.git.refname_to_id(name) {
+                Ok(oid) => oid,
+                Err(e) if e.code() == ErrorCode::NotFound => return Ok(None),
+                Err(e) => return Err(unreadable(e)),
+            },
+        };
+        let tree = self
+            .git
+            .find_commit(held)
+            .and_then(|commit| commit.tree())
+            .map_err(unreadable)?;
+        let text = tree
+            .get_name(MARK_FILE)
+            .and_then(|entry| entry.to_object(&self.git).ok())
+            .and_then(|object| object.into_blob().ok())
+            .and_then(|blob| String::from_utf8(blob.content().to_vec()).ok());
+        match text.as_deref().map(|text| Mark::parse(text.trim_end())) {
+            Some(Ok(mark)) => Ok(Some(mark)),
+            Some(Err(bad)) => Err(SeamError::unreadable(&at, what, Some(bad.to_string()))),
+            None => Err(SeamError::unreadable(
+                &at,
+                what,
+                Some(format!("{held} holds no {MARK_FILE}")),
+            )),
+        }
     }
 }
 
@@ -830,6 +1098,21 @@ impl History {
             .peel_to_commit()
             .map(|c| Revision::new(c.id().to_string()))
             .map_err(absent)
+    }
+
+    /// The root of the working tree that holds the folder `at`, absolute,
+    /// found by the git library with no history opened; absent where the
+    /// repository there is bare, and unreadable naming `at` with git's
+    /// words where there is none.
+    pub fn working_tree_of(at: &Path) -> SeamResult<PathBuf> {
+        let git = Repository::discover(at).map_err(|e| {
+            let what = format!("the repository that holds {}", at.display());
+            SeamError::unreadable(&local(), what, words(&e))
+        })?;
+        let dir = git.workdir().ok_or_else(|| {
+            SeamError::absent(&local(), format!("working tree at {}", at.display()))
+        })?;
+        Ok(dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf()))
     }
 
     /// The root of the working tree this history was opened at, absolute;

@@ -6,14 +6,16 @@
 
 use std::fmt;
 use std::path::Path;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::{
-    ArtifactMeta, Asker, Branch, BuildId, BuildTask, Cause, ChannelId, Check, ClaimKind,
-    ComponentName, Digest, InstallationName, Moved, Outcome, OutputName, PolicyDigests,
-    PromotionPolicy, Ran, RepositoryName, RequiredClaim, Revision, SignerId, SoakTime, Suite, Team,
+    standing, ArtifactMeta, Asker, Branch, BuildId, BuildTask, Cause, ChannelId, Check,
+    CheckWanting, ClaimKind, ComponentName, Digest, InstallationName, Moved, Outcome, OutputName,
+    PolicyDigests, PromotionPolicy, Ran, RepositoryName, RequiredClaim, Revision, SignerId,
+    SoakTime, Suite, Team,
 };
 
 /// What every seam operation answers: what was asked, or [`SeamError`].
@@ -76,7 +78,17 @@ impl SeamError {
             source: source.clone(),
             what: what.into(),
             said,
+            ended: None,
         })
+    }
+
+    /// This answer, whose program ended as `ended` says, where it could not
+    /// be read for that.
+    pub fn ended(mut self, ended: Option<Ended>) -> Self {
+        if let SeamError::Unreadable(u) = &mut self {
+            u.ended = ended;
+        }
+        self
     }
 
     /// The seam and profile that answered.
@@ -118,6 +130,18 @@ pub struct Unreadable {
     pub source: Source,
     pub what: String,
     pub said: Option<String>,
+    /// How the program ended whose failure this is, for who may be told
+    /// that and none of its words. No written form holds it.
+    #[serde(skip)]
+    pub ended: Option<Ended>,
+}
+
+/// How a program that failed ended: with an exit code, or by timber at the
+/// limit of the time it had.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ended {
+    Code(i32),
+    Limit(Duration),
 }
 
 /// How an answer was read: from its source, or as this host last read
@@ -254,6 +278,36 @@ pub enum Seam {
     Host,
 }
 
+/// Why an ask for checks was not taken.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NoAsk {
+    /// The landing runs no check when asked.
+    NoAct,
+    /// The landing signs no result with no remote bound, so none could
+    /// count.
+    Unsigned,
+    /// timber runs in a CI job.
+    CiJob,
+    /// The landing refused the ask, its words in the refusal's `said`.
+    Refused,
+}
+
+impl fmt::Display for NoAsk {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            NoAsk::NoAct => "it runs no check when asked",
+            NoAsk::Unsigned => {
+                "it signs no result with no remote bound, and only a signed result counts"
+            }
+            NoAsk::CiJob => {
+                "this is a CI job, and a check is asked for from a host: run timber qualify there"
+            }
+            NoAsk::Refused => "it did not take the ask",
+        })
+    }
+}
+
 /// The refusals the seams answer, each naming what its seam's contract
 /// says it names.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -366,6 +420,21 @@ pub enum Why {
     },
     /// The record already holds an entry at `path` with other content.
     KeptOther { path: String },
+    /// `channel` of `component` requires `check` of a version, and timber's
+    /// store cannot keep a required check, so it takes none of the policy.
+    CheckNotKept {
+        component: ComponentName,
+        channel: crate::ChannelName,
+        check: Check,
+    },
+    /// `checks` were asked for at `revision`, and none of them was taken,
+    /// for `because`
+    /// (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
+    NotAsked {
+        revision: Revision,
+        checks: Vec<Check>,
+        because: NoAsk,
+    },
     /// The repository declares several components, `declared`, and the
     /// question named none of them
     /// (a-version-belongs-to-a-declared-component).
@@ -391,6 +460,16 @@ pub enum Why {
         soak_time: Option<SoakTime>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         ran: Option<u64>,
+    },
+    /// `version`, whose tag names `revision`, does not meet every check
+    /// that `channel`, with its component, requires: each of `checks`, in
+    /// the policy's order, missing or failed
+    /// (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
+    ChecksWanting {
+        channel: ChannelId,
+        version: crate::Version,
+        revision: Revision,
+        checks: Vec<CheckWanting>,
     },
     /// `channel`, with its component
     /// (a-channel-is-its-component-and-its-name), is at `at`, its
@@ -495,9 +574,9 @@ pub enum Why {
         from: RepositoryName,
         to: RepositoryName,
     },
-    /// `signer` signed the policy's move, and the signer seam tells its
-    /// signature as made in `ran`, none where it was made in no run, as a
-    /// key's is, and not in a run on `branch`, the branch whose landed
+    /// `signer`, which the policy lists by no key, signed the policy's
+    /// move, and the signer seam tells its signature as made in `ran`,
+    /// none where it was made in no run, and not in a run on `branch`, the branch whose landed
     /// head holds the policy
     /// (a-channel-move-is-signed-by-whoever-makes-it,
     /// offering-is-never-trusting).
@@ -506,10 +585,20 @@ pub enum Why {
         branch: Branch,
         ran: Option<Ran>,
     },
+    /// `signer`, which the policy lists by a key, signed the policy's move.
+    /// A key proves no branch, and the check reads no landing on `branch`
+    /// that the move could be held to, as in another repository and on a
+    /// drive that follows
+    /// (a-layout-counts-a-move-on-the-branch-its-sync-runs-for,
+    /// a-machine-that-the-policy-names-vouches-for-the-publishers-ledger).
+    LandingUnread { signer: SignerId, branch: Branch },
     /// `artifact`, the first of a version's index found wanting, carries
-    /// no provenance of the version's `revision` made by one of the
-    /// channel's promoters in a run on `branch` at that revision, for
-    /// `why` (a-channel-move-is-signed-by-whoever-makes-it,
+    /// no provenance of the version's `revision`, which landed on
+    /// `branch`, that counts as its build record: made by one of the
+    /// channel's promoters, a workflow's in a run on `branch` at that
+    /// revision, and of the file that the landing's signed result names,
+    /// for `why` (a-channel-move-is-signed-by-whoever-makes-it,
+    /// a-channels-policy-says-which-executors-it-trusts,
     /// offering-is-never-trusting).
     BuildRecord {
         artifact: Digest,
@@ -594,6 +683,60 @@ pub enum Why {
     /// `index`, which the record names
     /// (a-published-version-stays-where-it-was-published).
     Unserved { store: String, index: Digest },
+    /// `what`, a person's move by its digest or a soak by its installation,
+    /// counts only under a head of the publisher's store and ledger, signed
+    /// by a machine that the publisher's policy names, and the records
+    /// given hold no such head
+    /// (a-follower-counts-a-move-only-under-a-head-that-proves-it-holds-every-record,
+    /// a-follower-counts-only-what-a-signature-or-an-anchored-head-proves).
+    NoSignedHead { what: String },
+    /// The policy record `record` was signed by the timber workflow in
+    /// `ran`, none where it was made in no run, and not in a run on
+    /// `branch`, the governed branch
+    /// (a-policys-landing-is-recorded-by-the-workflow-run-that-landed-it).
+    RecordRun {
+        record: Digest,
+        branch: Branch,
+        ran: Option<Ran>,
+    },
+    /// The policy record `record` was not signed by `workflow`, the
+    /// repository's timber workflow, which alone may sign it
+    /// (a-policys-landing-is-recorded-by-the-workflow-run-that-landed-it).
+    RecordSigner { record: Digest, workflow: String },
+    /// The policy record `record` and the policy file it names differ on
+    /// the root `root`: one names it and the other does not, or each names
+    /// it with another path
+    /// (another-systems-root-counts-only-where-the-policy-names-it).
+    RecordRoots { record: Digest, root: String },
+    /// `of`, a move or a policy record, names `missing` as the one before
+    /// it, and `missing` is not among the records given
+    /// (a-promotion-is-appended-only-after-its-predecessor-is-the-head).
+    NoPredecessor { of: Digest, missing: Digest },
+    /// The move `claim`, given among the moves of `asked`, is a move of
+    /// `names`, which `asked` is not bound to
+    /// (a-channel-is-its-component-and-its-name).
+    OtherChannel {
+        claim: Digest,
+        names: ChannelId,
+        asked: ChannelId,
+    },
+    /// A move's claim names the revision `named`, and its version's is
+    /// `revision`, the one its tag names
+    /// (every-claim-names-its-revision-and-its-build).
+    MoveRevision { named: Revision, revision: Revision },
+    /// A move's claim names the policy at `named`, which is neither
+    /// `landing`, its version's own, nor a later commit on the branch's
+    /// first-parent line (the-policy-is-read-from-a-landed-revision).
+    MovePolicy { named: Revision, landing: Revision },
+    /// A move's claim names the policy at `named`, which this clone does not
+    /// hold or its `branch` has not reached, so the clone cannot say where it
+    /// stands on the branch. `remote` is the one that the branch follows, none
+    /// where it follows none (the-policy-is-read-from-a-landed-revision).
+    CloneBehind {
+        named: Revision,
+        branch: Branch,
+        remote: Option<String>,
+    },
     /// The head an append of the trust domain's ledger was given is not
     /// the ledger's head; `head` is its head, `None` where it holds no
     /// entry (each-principals-key-events-form-their-own-chain).
@@ -636,14 +779,17 @@ pub struct Waiting {
 
 /// Why an artifact's build record is wanting
 /// ([`Why::BuildRecord`]): the first provenance that came nearest, by
-/// the promoter that made it.
+/// the promoter that made it. The first four are a workflow's, and their
+/// words name a run; the rest name none, so a policy that lists a key is
+/// told nothing untrue of it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Unbuilt {
     /// No provenance of the version's revision attached to it counts
-    /// through a promoter.
+    /// through a promoter, and no promoter is listed by a key.
     NoProvenance,
-    /// `signer`'s provenance was made in no run, as a key's is.
+    /// `signer`'s provenance was made in no run, and the policy lists it
+    /// by no key.
     NoRun { signer: SignerId },
     /// `signer`'s provenance was made in `ran`, a run on another branch
     /// or on none.
@@ -651,6 +797,49 @@ pub enum Unbuilt {
     /// `signer`'s provenance was made in `ran`, a run on the branch at
     /// another revision.
     OtherRevision { signer: SignerId, ran: Ran },
+    /// No provenance of the version's revision attached to it counts
+    /// through a promoter, and a promoter is listed by a key.
+    NoPromotersProvenance,
+    /// `signer`'s provenance was made by a key, which proves no branch, and
+    /// the check reads no landing of the version's revision.
+    LandingUnread { signer: SignerId },
+    /// The landing commit names a signed result, and `signer`'s provenance
+    /// names no check that made the file, so it names no result either.
+    NoResult { signer: SignerId },
+    /// `signer`'s provenance names `result` as the signed result of `check`
+    /// that its file came from, none where it names none. It is none of
+    /// `named`, those that the landing commit names for that check, or,
+    /// where it is one of them, the provenance does not carry it. A check
+    /// with no landing to read holds a provenance to its own result, the
+    /// one of `named` then.
+    OtherResult {
+        signer: SignerId,
+        check: Check,
+        named: Vec<Digest>,
+        result: Option<Digest>,
+    },
+    /// `signer`'s provenance names `file` as the file that it came from,
+    /// and the signed result of `check` that it carries pushed no such file
+    /// for its build.
+    OtherFile {
+        signer: SignerId,
+        check: Check,
+        file: Digest,
+    },
+}
+
+impl Unbuilt {
+    /// Whether its refusal names a run on the branch, as each did before a
+    /// key could make a build record.
+    fn names_a_run(&self) -> bool {
+        matches!(
+            self,
+            Unbuilt::NoProvenance
+                | Unbuilt::NoRun { .. }
+                | Unbuilt::OtherBranch { .. }
+                | Unbuilt::OtherRevision { .. }
+        )
+    }
 }
 
 impl fmt::Display for Unbuilt {
@@ -663,6 +852,51 @@ impl fmt::Display for Unbuilt {
             Unbuilt::OtherBranch { signer, ran } | Unbuilt::OtherRevision { signer, ran } => {
                 write!(f, "{signer}'s provenance was made in {ran}")
             }
+            Unbuilt::NoPromotersProvenance => {
+                write!(f, "no promoter's provenance of it is found")
+            }
+            Unbuilt::LandingUnread { signer } => {
+                write!(
+                    f,
+                    "{signer} made its provenance by a key, which proves no branch"
+                )
+            }
+            Unbuilt::NoResult { signer } => {
+                write!(f, "{signer}'s provenance names no signed result")
+            }
+            Unbuilt::OtherResult {
+                signer,
+                check,
+                named,
+                result,
+            } => {
+                let carried = result.as_ref().filter(|result| named.contains(result));
+                if let Some(result) = carried {
+                    return write!(
+                        f,
+                        "{signer}'s provenance names the signed result {result} of {check} and \
+                         does not carry it"
+                    );
+                }
+                match result {
+                    Some(result) => write!(
+                        f,
+                        "{signer}'s provenance names the signed result {result} of {check}"
+                    )?,
+                    None => write!(f, "{signer}'s provenance names no signed result of {check}")?,
+                }
+                let named: Vec<&str> = named.iter().map(Digest::as_str).collect();
+                write!(f, ", and the landing commit names {}", named.join(" and "))
+            }
+            Unbuilt::OtherFile {
+                signer,
+                check,
+                file,
+            } => write!(
+                f,
+                "{signer}'s provenance names the file {file}, which the signed result of {check} \
+                 that it carries does not hold"
+            ),
         }
     }
 }
@@ -696,8 +930,10 @@ impl fmt::Display for Source {
 /// and the index it resolved to, the first claim in the policy's order it
 /// wants, and, for a soak, the seconds its installation has run the
 /// version or a later one since the soak's start, none where no report
-/// started it. Nothing is signed, appended or recorded for it, and its
-/// words say what it waits for (57,
+/// started it. Where it wants required checks, `checks` holds each one not
+/// met, in the policy's order, and `wanting` is the first of them; it is
+/// left out of the JSON where empty. Nothing is signed, appended or
+/// recorded for it, and its words say what it waits for (57,
 /// stable-moves-once-every-requirement-of-its-policy-holds).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Waits {
@@ -706,17 +942,17 @@ pub struct Waits {
     pub wanting: RequiredClaim,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ran: Option<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<CheckWanting>,
 }
 
 impl fmt::Display for Waits {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "waits for {} ({}): {}",
-            self.version,
-            self.index,
-            self.wanting.words()
-        )?;
+        write!(f, "waits for {} ({}): ", self.version, self.index)?;
+        if !self.checks.is_empty() {
+            return f.write_str(&standing::checks_words(&self.checks));
+        }
+        f.write_str(&self.wanting.words())?;
         if self.wanting.soak_time.is_some() {
             match self.ran {
                 Some(ran) => write!(f, ", which ran {}", time_run(ran))?,
@@ -878,6 +1114,23 @@ impl fmt::Display for Why {
                 or_nothing(first)
             ),
             Why::KeptOther { path } => write!(f, "{path} already holds another entry"),
+            Why::CheckNotKept {
+                component,
+                channel,
+                check,
+            } => write!(
+                f,
+                "{channel} of {component} requires the check {check}, and timber's store cannot keep a required check yet; take the entry out of the policy until a timber that can"
+            ),
+            Why::NotAsked {
+                revision,
+                checks,
+                because,
+            } => write!(
+                f,
+                "no check was asked for at {revision} of {}: {because}",
+                list(checks)
+            ),
             Why::WhichComponent { declared } => write!(
                 f,
                 "several components are declared, {}, and none was named",
@@ -925,6 +1178,17 @@ impl fmt::Display for Why {
                     list(signers)
                 )
             }
+            Why::ChecksWanting {
+                channel,
+                version,
+                revision,
+                checks,
+            } => write!(
+                f,
+                "{version} at {revision} does not meet each check that {channel} requires: {}; {}",
+                standing::checks_words(checks),
+                standing::asks_for(channel, version, checks)
+            ),
             Why::ChannelAt { channel, at: None } => write!(f, "{channel} is empty"),
             Why::ChannelAt {
                 channel,
@@ -1066,9 +1330,33 @@ impl fmt::Display for Why {
                 branch,
                 revision,
                 why,
-            } => write!(
+            } if why.names_a_run() => write!(
                 f,
                 "the artifact {artifact} has no build record made in a run on {branch} at {revision}: {why}"
+            ),
+            Why::LandingUnread { signer, branch } => write!(
+                f,
+                "{signer}'s move was made by a key, which proves no branch, and the landing on \
+                 {branch} cannot be read here"
+            ),
+            Why::BuildRecord {
+                artifact,
+                branch,
+                revision,
+                why: why @ Unbuilt::LandingUnread { .. },
+            } => write!(
+                f,
+                "the artifact {artifact} has no build record of {revision} that counts here: \
+                 {why}, and the landing on {branch} cannot be read here"
+            ),
+            Why::BuildRecord {
+                artifact,
+                branch,
+                revision,
+                why,
+            } => write!(
+                f,
+                "the artifact {artifact} has no build record of {revision}, which landed on {branch}: {why}"
             ),
             Why::PersonInRun { signer, ran } => write!(
                 f,
@@ -1167,6 +1455,71 @@ impl fmt::Display for Why {
                 f,
                 "the store {store} serves no {index}, which the version's record names"
             ),
+            Why::NoSignedHead { what } => write!(
+                f,
+                "{what} counts only under a head of the publisher's store and ledger, signed by a machine that the publisher's policy names, and no such head is given"
+            ),
+            Why::RecordRun {
+                record,
+                branch,
+                ran,
+            } => {
+                match ran {
+                    Some(ran) => write!(f, "the policy record {record} was made in {ran}")?,
+                    None => write!(f, "the policy record {record} was made in no run")?,
+                }
+                write!(
+                    f,
+                    ", and a policy record counts only made in a run on {branch}"
+                )
+            }
+            Why::RecordSigner { record, workflow } => write!(
+                f,
+                "the policy record {record} was not signed by {workflow}, which alone may sign it"
+            ),
+            Why::RecordRoots { record, root } => write!(
+                f,
+                "the policy record {record} and the policy file it names differ on the root {root}"
+            ),
+            Why::NoPredecessor { of, missing } => write!(
+                f,
+                "{of} names {missing} as the one before it, which is not given"
+            ),
+            Why::OtherChannel {
+                claim,
+                names,
+                asked,
+            } => write!(
+                f,
+                "the move {claim} is of {names}, and the moves asked are those of {asked}"
+            ),
+            Why::MoveRevision { named, revision } => write!(
+                f,
+                "the move names the revision {named}, and its version's is {revision}"
+            ),
+            Why::MovePolicy { named, landing } => write!(
+                f,
+                "the move names the policy at {named}, which is neither its version's landing \
+                 {landing} nor a later commit of the branch"
+            ),
+            Why::CloneBehind {
+                named,
+                branch,
+                remote,
+            } => {
+                write!(
+                    f,
+                    "the move names the policy at {named}, and this clone is behind it: its \
+                     {branch} does not reach that commit. Bring it up to date"
+                )?;
+                if let Some(remote) = remote {
+                    write!(
+                        f,
+                        " with `git switch {branch} && git pull --ff-only {remote} {branch}`"
+                    )?;
+                }
+                write!(f, ", and ask again")
+            }
             Why::NotLedgersHead { head: None } => write!(
                 f,
                 "the head read is not the ledger's: the ledger holds no entry"
@@ -1288,6 +1641,28 @@ mod tests {
             }
         }
 
+        /// An ask that was not taken reads back from its JSON as made, for
+        /// each of the four reasons, and its words name the revision, each
+        /// check and the reason.
+        #[test]
+        fn every_ask_not_taken_reads_back_from_its_json(
+            why in arbitrary::not_asked(),
+            said in proptest::option::of(arbitrary::words()),
+        ) {
+            let not = SeamError::refused(&Source::new(Seam::Landing, "fake"), why.clone(), said);
+            let json = serde_json::to_value(&not).unwrap();
+            prop_assert_eq!(serde_json::from_value::<SeamError>(json).unwrap(), not.clone());
+            let Why::NotAsked { revision, checks, because } = &why else {
+                panic!("{why:?}");
+            };
+            let text = not.to_string();
+            prop_assert!(text.contains(revision.as_str()), "{}", text);
+            prop_assert!(text.contains(&because.to_string()), "{}", text);
+            for check in checks {
+                prop_assert!(text.contains(check.as_str()), "{}", text);
+            }
+        }
+
         /// Every answer that a channel waits reads back from its JSON as
         /// made, writing `ran` only where it names one, and its words name
         /// the version, the index and the requirement, and for a soak the
@@ -1296,10 +1671,15 @@ mod tests {
         fn every_wait_reads_back_from_its_json(waits in arbitrary::waits()) {
             let json = serde_json::to_value(&waits).unwrap();
             prop_assert_eq!(json.get("ran").is_none(), waits.ran.is_none());
+            prop_assert_eq!(json.get("checks").is_none(), waits.checks.is_empty());
             let text = waits.to_string();
             let named = format!("waits for {} ({}): {}", waits.version, waits.index, waits.wanting.words());
             prop_assert!(text.starts_with(&named), "{}", text);
-            if waits.wanting.soak_time.is_some() {
+            if !waits.checks.is_empty() {
+                for check in &waits.checks {
+                    prop_assert!(text.contains(&check.to_string()), "{}", text);
+                }
+            } else if waits.wanting.soak_time.is_some() {
                 prop_assert!(text.contains(", which "), "{}", text);
             } else {
                 prop_assert_eq!(&text, &named);
@@ -1407,6 +1787,111 @@ mod tests {
             "chuck's signed policy counts for no channel: no change waits"
         );
         for why in [kind, other, waiting, none] {
+            crate::round_trip(why);
+        }
+    }
+
+    /// Each refusal of the check of a channel's moves from their records
+    /// reads back from its JSON and names, in words, what it names
+    /// (a-follower-counts-a-followed-move-only-where-the-publishers-check-would).
+    #[test]
+    fn each_refusal_of_a_followed_move_reads_back_naming_what_it_names() {
+        let (record, before) = (Digest::of(b"a record"), Digest::of(b"the one before"));
+        let run = Ran {
+            branch: Some(Branch::new("dev")),
+            revision: Revision::new("4f2a9c1"),
+        };
+        for (why, words) in [
+            (
+                Why::NoSignedHead {
+                    what: format!("the person's move {record}"),
+                },
+                format!("the person's move {record} counts only under a head of the publisher's store and ledger, signed by a machine that the publisher's policy names, and no such head is given"),
+            ),
+            (
+                Why::RecordRun {
+                    record: record.clone(),
+                    branch: Branch::new("main"),
+                    ran: Some(run.clone()),
+                },
+                format!("the policy record {record} was made in {run}, and a policy record counts only made in a run on main"),
+            ),
+            (
+                Why::RecordRun {
+                    record: record.clone(),
+                    branch: Branch::new("main"),
+                    ran: None,
+                },
+                format!("the policy record {record} was made in no run, and a policy record counts only made in a run on main"),
+            ),
+            (
+                Why::RecordSigner {
+                    record: record.clone(),
+                    workflow: "https://github.com/acme/app/.github/workflows/timber.yml@refs/heads/main".into(),
+                },
+                format!("the policy record {record} was not signed by https://github.com/acme/app/.github/workflows/timber.yml@refs/heads/main, which alone may sign it"),
+            ),
+            (
+                Why::RecordRoots {
+                    record: record.clone(),
+                    root: "acme".into(),
+                },
+                format!("the policy record {record} and the policy file it names differ on the root acme"),
+            ),
+            (
+                Why::NoPredecessor {
+                    of: record.clone(),
+                    missing: before.clone(),
+                },
+                format!("{record} names {before} as the one before it, which is not given"),
+            ),
+            (
+                Why::OtherChannel {
+                    claim: record.clone(),
+                    names: ChannelId::new(None, crate::ChannelName::new("edge")),
+                    asked: stable(),
+                },
+                format!("the move {record} is of edge, and the moves asked are those of stable"),
+            ),
+            (
+                Why::MoveRevision {
+                    named: Revision::new("7b0e3d9"),
+                    revision: Revision::new("4f2a9c1"),
+                },
+                "the move names the revision 7b0e3d9, and its version's is 4f2a9c1".into(),
+            ),
+            (
+                Why::MovePolicy {
+                    named: Revision::new("7b0e3d9"),
+                    landing: Revision::new("4f2a9c1"),
+                },
+                "the move names the policy at 7b0e3d9, which is neither its version's landing \
+                 4f2a9c1 nor a later commit of the branch"
+                    .into(),
+            ),
+            (
+                Why::CloneBehind {
+                    named: Revision::new("7b0e3d9"),
+                    branch: Branch::new("main"),
+                    remote: Some("origin".into()),
+                },
+                "the move names the policy at 7b0e3d9, and this clone is behind it: its main \
+                 does not reach that commit. Bring it up to date with `git switch main && git \
+                 pull --ff-only origin main`, and ask again"
+                    .into(),
+            ),
+            (
+                Why::CloneBehind {
+                    named: Revision::new("7b0e3d9"),
+                    branch: Branch::new("main"),
+                    remote: None,
+                },
+                "the move names the policy at 7b0e3d9, and this clone is behind it: its main \
+                 does not reach that commit. Bring it up to date, and ask again"
+                    .into(),
+            ),
+        ] {
+            assert_eq!(why.to_string(), words);
             crate::round_trip(why);
         }
     }
@@ -1530,8 +2015,10 @@ mod tests {
             index: index.clone(),
             wanting: soak_of_staging(),
             ran: Some(20 * 3600),
+            checks: vec![],
         };
         let json = serde_json::to_value(&waits).unwrap();
+        assert!(json.get("checks").is_none(), "{json}");
         assert_eq!(json["version"], "1.4.3", "{json}");
         assert_eq!(json["wanting"]["installation"], "staging", "{json}");
         assert_eq!(json["wanting"]["soak_time"], "48h", "{json}");
@@ -1570,6 +2057,138 @@ mod tests {
         );
     }
 
+    fn wanting(check: &str, unmet: crate::Unmet) -> CheckWanting {
+        CheckWanting {
+            check: Check::new(check),
+            signers: vec![SignerId::new("forge")],
+            unmet,
+        }
+    }
+
+    fn missing(check: &str) -> CheckWanting {
+        wanting(check, crate::Unmet::Missing { expired: None })
+    }
+
+    fn failed(check: &str) -> CheckWanting {
+        let by = SignerId::new("forge");
+        wanting(check, crate::Unmet::Failed { by })
+    }
+
+    /// A refusal for checks names the version, its revision, the channel
+    /// and each check not met, and reads back the same. Where one is
+    /// missing it gives the command that asks for it, of the version alone
+    /// where the repository declares no component; where each failed it
+    /// gives none and says that the version cannot meet them
+    /// (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
+    #[test]
+    fn a_refusal_for_checks_names_each_and_the_command() {
+        let refusal = |component: Option<&str>, checks: Vec<CheckWanting>| Why::ChecksWanting {
+            channel: ChannelId::new(
+                component.map(ComponentName::new),
+                crate::ChannelName::new("stable"),
+            ),
+            version: crate::Version::new("0.42.0"),
+            revision: Revision::new("4f2a9c1"),
+            checks,
+        };
+        let declared = refusal(
+            Some("cli"),
+            vec![missing("cli:test-e2e"), failed("cli:test-perf")],
+        );
+        let words = declared.to_string();
+        for named in [
+            "0.42.0 at 4f2a9c1",
+            &stable_of("cli").to_string(),
+            "check cli:test-e2e missing (counted from forge), check cli:test-perf failed by forge",
+            "`timber qualify 0.42.0 --for stable --component cli`",
+        ] {
+            assert!(words.contains(named), "{named}: {words}");
+        }
+        let json = serde_json::to_value(&declared).unwrap();
+        assert_eq!(
+            json["checks_wanting"]["checks"],
+            json!([
+                { "check": "cli:test-e2e", "signers": ["forge"], "standing": "missing" },
+                { "check": "cli:test-perf", "signers": ["forge"], "standing": "failed", "by": "forge" },
+            ])
+        );
+        crate::round_trip(declared);
+
+        let undeclared = refusal(None, vec![missing("cli:test-tools")]);
+        let words = undeclared.to_string();
+        assert!(
+            words.contains("`timber qualify 0.42.0 --for stable`"),
+            "{words}"
+        );
+        crate::round_trip(undeclared);
+
+        let failed_alone = refusal(Some("cli"), vec![failed("cli:test-tools")]);
+        let words = failed_alone.to_string();
+        assert!(words.contains("cli:test-tools failed by forge"), "{words}");
+        assert!(!words.contains("timber qualify"), "{words}");
+        assert!(
+            words.ends_with("a later version starts with no check passed"),
+            "{words}"
+        );
+        crate::round_trip(failed_alone);
+
+        let expired = refusal(
+            None,
+            vec![wanting(
+                "cli:test-tools",
+                crate::Unmet::Missing {
+                    expired: Some(SignerId::new("forge")),
+                },
+            )],
+        );
+        let words = expired.to_string();
+        assert!(
+            words.contains("forge passed it, and its identity has expired"),
+            "{words}"
+        );
+        crate::round_trip(expired);
+    }
+
+    fn stable_of(component: &str) -> ChannelId {
+        ChannelId::new(
+            Some(ComponentName::new(component)),
+            crate::ChannelName::new("stable"),
+        )
+    }
+
+    /// `stable` waiting for `1.4.3` on two checks names both, in its words
+    /// and in its JSON, and reads back the same (57).
+    #[test]
+    fn a_wait_for_checks_names_each() {
+        let index = Digest::of(b"1.4.3's index");
+        let waits = Waits {
+            version: crate::Version::new("1.4.3"),
+            index: index.clone(),
+            wanting: RequiredClaim {
+                kind: ClaimKind::Check,
+                check: Some(Check::new("cli:test-tools")),
+                installation: None,
+                soak_time: None,
+                asked_of: crate::AskedOf::Version,
+                ..soak_of_staging()
+            },
+            ran: None,
+            checks: vec![missing("cli:test-tools"), missing("cli:test-e2e")],
+        };
+        assert_eq!(
+            waits.to_string(),
+            format!(
+                "waits for 1.4.3 ({index}): check cli:test-tools missing (counted from forge), \
+                 check cli:test-e2e missing (counted from forge)"
+            )
+        );
+        let json = serde_json::to_value(&waits).unwrap();
+        assert_eq!(json["checks"][0]["check"], "cli:test-tools", "{json}");
+        assert_eq!(json["checks"][1]["check"], "cli:test-e2e", "{json}");
+        assert_eq!(json["checks"][1]["standing"], "missing", "{json}");
+        crate::round_trip(waits);
+    }
+
     #[test]
     fn a_time_run_is_written_in_hours_and_minutes() {
         for (seconds, words) in [
@@ -1604,5 +2223,132 @@ mod tests {
                 claims[0], claims[1]
             )
         );
+    }
+
+    /// The words of a build record that is wanting: those of before for a
+    /// workflow's, exactly, and no run in any of the rest, each naming what
+    /// it names (a-channels-policy-says-which-executors-it-trusts).
+    #[test]
+    fn a_build_records_words_name_a_run_only_for_a_workflow() {
+        let artifact = Digest::of(b"the site");
+        let [one, two, file] = [
+            Digest::of(b"one result"),
+            Digest::of(b"another result"),
+            Digest::of(b"a file"),
+        ];
+        let words = |why: Unbuilt| {
+            crate::round_trip(why.clone());
+            Why::BuildRecord {
+                artifact: artifact.clone(),
+                branch: Branch::new("main"),
+                revision: Revision::new("7b0e3d9"),
+                why,
+            }
+            .to_string()
+        };
+        let on = |branch: &str, revision: &str| Ran {
+            branch: Some(Branch::new(branch)),
+            revision: Revision::new(revision),
+        };
+        let main = || SignerId::new("main");
+        for (why, said) in [
+            (
+                Unbuilt::NoProvenance,
+                "no promoter's provenance made in a run is found",
+            ),
+            (
+                Unbuilt::NoRun { signer: main() },
+                "main's provenance was made in no run",
+            ),
+            (
+                Unbuilt::OtherBranch {
+                    signer: main(),
+                    ran: on("dev", "7b0e3d9"),
+                },
+                "main's provenance was made in a run on dev at 7b0e3d9",
+            ),
+            (
+                Unbuilt::OtherRevision {
+                    signer: main(),
+                    ran: on("main", "4f2a9c1"),
+                },
+                "main's provenance was made in a run on main at 4f2a9c1",
+            ),
+        ] {
+            assert_eq!(
+                words(why),
+                format!(
+                    "the artifact {artifact} has no build record made in a run on main at \
+                     7b0e3d9: {said}"
+                )
+            );
+        }
+
+        let studio = || SignerId::new("studio");
+        assert_eq!(
+            words(Unbuilt::LandingUnread { signer: studio() }),
+            format!(
+                "the artifact {artifact} has no build record of 7b0e3d9 that counts here: studio \
+                 made its provenance by a key, which proves no branch, and the landing on main \
+                 cannot be read here"
+            )
+        );
+        let release = || Check::new("site:release");
+        let of = |named: &[&Digest], result: Option<&Digest>| Unbuilt::OtherResult {
+            signer: studio(),
+            check: release(),
+            named: named.iter().map(|digest| (*digest).clone()).collect(),
+            result: result.cloned(),
+        };
+        for (why, said) in [
+            (
+                Unbuilt::NoPromotersProvenance,
+                "no promoter's provenance of it is found".to_string(),
+            ),
+            (
+                Unbuilt::NoResult { signer: studio() },
+                "studio's provenance names no signed result".to_string(),
+            ),
+            (
+                of(&[&one, &two], None),
+                format!(
+                    "studio's provenance names no signed result of site:release, and the \
+                     landing commit names {one} and {two}"
+                ),
+            ),
+            (
+                of(&[&one], Some(&two)),
+                format!(
+                    "studio's provenance names the signed result {two} of site:release, and \
+                     the landing commit names {one}"
+                ),
+            ),
+            (
+                of(&[&one], Some(&one)),
+                format!(
+                    "studio's provenance names the signed result {one} of site:release and \
+                     does not carry it"
+                ),
+            ),
+            (
+                Unbuilt::OtherFile {
+                    signer: studio(),
+                    check: release(),
+                    file: file.clone(),
+                },
+                format!(
+                    "studio's provenance names the file {file}, which the signed result of \
+                     site:release that it carries does not hold"
+                ),
+            ),
+        ] {
+            assert_eq!(
+                words(why),
+                format!(
+                    "the artifact {artifact} has no build record of 7b0e3d9, which landed on \
+                     main: {said}"
+                )
+            );
+        }
     }
 }

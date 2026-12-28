@@ -1,6 +1,6 @@
 {
   "name": "timber",
-  "description": "Keep a session publishing a timber repository only through timber publish: an ecosystem's own publish command is refused, naming timber publish instead.",
+  "description": "Keep a session publishing a timber repository only through timber publish, whose hook refuses an ecosystem's own publish command, and teach an agent timber's rules, its setup and the places of a repository's keys with the skills using-timber, setting-up-timber and setting-up-places.",
   "author": { "name": "agentplot" },
   "homepage": "https://timber.dev/guides/claude-code/",
   "repository": "https://github.com/boomdrivedev/timber",

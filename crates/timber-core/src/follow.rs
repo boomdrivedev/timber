@@ -1,5 +1,6 @@
-//! The policy's move on a publish, `timber follow <version>`, which main's
-//! CI job runs as a step of its own after its publish: each auto channel
+//! The policy's move on a publish, `timber follow <version>`, which a
+//! host that signs as one of a channel's promoters, a computer or a
+//! workflow, runs as a step of its own after a publish: each auto channel
 //! of the version's component that comes after no installation moved to
 //! the version's index, each judged as every move is
 //! ([`check`](crate::check)) and signed by the host's signer as one of the
@@ -13,10 +14,10 @@
 //! channel it is bound to, to the version where that channel's chain
 //! holds it, and is left unanswered where that chain never held it
 //! (a-channel-is-its-component-and-its-name). A manual channel moves by a
-//! person's move alone. A version wanting a test naming an installation,
-//! or a soak, waits, recording nothing, since the installation may yet
-//! run it; one wanting any other claim is refused and recorded. A publish
-//! moves nothing, and nothing here starts on its own
+//! person's move alone. A version wanting a check its channel requires of
+//! it, a test naming an installation, or a soak, waits, recording nothing,
+//! since the check or the installation may yet run it; one wanting any
+//! other claim is refused and recorded. A publish moves nothing, and nothing here starts on its own
 //! (the-core-starts-nothing-after-an-offer-or-a-landing).
 //!
 //! The auto channels are learned through the policy seam alone, its
@@ -43,7 +44,7 @@ use crate::{
 /// What the policy's move on a publish is asked: the version, of the one
 /// component named or the only one declared, on the branch whose landed
 /// head holds the policy; the identity of the host running it, which
-/// signs each move as main's CI job and is recorded as who asked; and the
+/// signs each move as one of its channel's promoters and is recorded as who asked; and the
 /// moment of the act, in seconds since the Unix epoch, so the core reads
 /// no clock.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -165,7 +166,7 @@ pub fn follow_publish(
         ..Refusing::of(Act::Promote, ask.at)
     };
     let answer = publish_followed(seams, history, ask, &mut refusing);
-    recorded(seams.drive_store.as_ref(), answer, refusing)
+    recorded(seams, answer, refusing)
 }
 
 /// The version the policy's move moves each channel to: its index, its
@@ -190,7 +191,7 @@ fn publish_followed(
     // declares (a-version-belongs-to-a-declared-component).
     let head = history.head(&ask.branch)?;
     let at_head = Landed::check(seams.landing.as_ref(), &ask.branch, &head)?;
-    let declared = declared(seams, &at_head)?;
+    let declared = declared(seams.policy.as_ref(), &at_head)?;
     let component = chosen(&declared, ask.component.as_ref(), &head)?;
     refusing.component = Some(component.name.clone());
 
@@ -207,7 +208,7 @@ fn publish_followed(
             at_head: &at_head,
             component,
             subject: &Subject::Named(ask.version.clone()),
-            counted: &[],
+            counted: None,
             at: ask.at,
             acted: true,
         },
@@ -215,7 +216,7 @@ fn publish_followed(
     let judging = Found {
         index: judging.stored.index.clone(),
         version: judging.version,
-        revision: judging.revision,
+        revision: judging.landed.revision().clone(),
     };
     refusing.index = Some(judging.index.clone());
     let to = Moved {
@@ -236,7 +237,11 @@ fn publish_followed(
     let channels = following(seams, &at_head, &component.name, &ask.version)?
         .into_iter()
         .filter_map(|listed| {
-            let held = check::held_by(seams.drive_store.as_ref(), &listed, &judging.index);
+            let held = check::held_by(
+                &check::Chained(seams.drive_store.as_ref()),
+                &listed,
+                &judging.index,
+            );
             if let Err(SeamError::Refused(r)) = &held {
                 if matches!(r.why, Why::NeverHeld { .. }) {
                     return None;
@@ -287,9 +292,9 @@ fn publish_followed(
                 })
                 .and_then(|moving| match moving {
                     Moving::Promoted(promoted) => Ok(After::Promoted(promoted)),
-                    Moving::Wants(wants) => wants.answered(false),
+                    Moving::Wants(wants) => wants.answered(&listed.channel, false),
                 });
-            let answer = recorded(seams.drive_store.as_ref(), answer, refusing);
+            let answer = recorded(seams, answer, refusing);
             Some((listed.channel, answer))
         })
         .collect();

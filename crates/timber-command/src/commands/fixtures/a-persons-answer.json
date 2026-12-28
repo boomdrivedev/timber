@@ -1,0 +1,16 @@
+{
+  "statement": "{\"_type\":\"https://in-toto.io/Statement/v1\",\"predicate\":{\"body\":{\"by\":\"mbr-00000000-0000-4000-8000-000000000001\",\"drive\":\"00000000-0000-8000-8000-000000000002\",\"id\":\"019b2178-3a40-7c11-8d22-4e33f5a6b7c8\",\"lease\":{\"launch\":\"l-7\",\"number\":3},\"made_at\":\"2026-12-15T10:30:00.000Z\",\"move\":\"answer\",\"place\":\"00000000000000000000000000000003\",\"question\":\"019b2171-0e80-7a3c-9e21-4f0d6b7c8a91\",\"words\":\"Four, as the brief says.\"}},\"predicateType\":\"https://boomdrive.dev/claim/answer/v1\",\"subject\":[{\"digest\":{\"sha256\":\"753a9a8fbcc1f6331956d0158730eec65c744a6cd98fbcacaf5daa37639dcbd8\"},\"name\":\"019b2171-0e80-7a3c-9e21-4f0d6b7c8a91\"}]}",
+  "keyLine": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBLqob0UOFNW39RYoVfhxV7cH2KVWjQqr/mmhiqTvuEo",
+  "keyid": "SHA256:MY4zhkljUNGtUvBlA2UdyN1NmZTi++8TzK0UmHHKmds",
+  "armored": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgEuqhvRQ4U1bf1FihV+HFXtwfYp\nVaNCqv+aaGKpO+4SgAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQKC/L+gr7/5GBXuTRPzuw/bbq9jPNEsi6a4PKtdHrphw7XtxE2rprd\niNRJk1HgSPjhVNHUZlAzZioLjxmT2UjQk=\n-----END SSH SIGNATURE-----\n",
+  "envelope": {
+    "payloadType": "application/vnd.in-toto+json",
+    "payload": "eyJfdHlwZSI6Imh0dHBzOi8vaW4tdG90by5pby9TdGF0ZW1lbnQvdjEiLCJwcmVkaWNhdGUiOnsiYm9keSI6eyJieSI6Im1ici0wMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDEiLCJkcml2ZSI6IjAwMDAwMDAwLTAwMDAtODAwMC04MDAwLTAwMDAwMDAwMDAwMiIsImlkIjoiMDE5YjIxNzgtM2E0MC03YzExLThkMjItNGUzM2Y1YTZiN2M4IiwibGVhc2UiOnsibGF1bmNoIjoibC03IiwibnVtYmVyIjozfSwibWFkZV9hdCI6IjIwMjYtMTItMTVUMTA6MzA6MDAuMDAwWiIsIm1vdmUiOiJhbnN3ZXIiLCJwbGFjZSI6IjAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAzIiwicXVlc3Rpb24iOiIwMTliMjE3MS0wZTgwLTdhM2MtOWUyMS00ZjBkNmI3YzhhOTEiLCJ3b3JkcyI6IkZvdXIsIGFzIHRoZSBicmllZiBzYXlzLiJ9fSwicHJlZGljYXRlVHlwZSI6Imh0dHBzOi8vYm9vbWRyaXZlLmRldi9jbGFpbS9hbnN3ZXIvdjEiLCJzdWJqZWN0IjpbeyJkaWdlc3QiOnsic2hhMjU2IjoiNzUzYTlhOGZiY2MxZjYzMzE5NTZkMDE1ODczMGVlYzY1Yzc0NGE2Y2Q5OGZiY2FjYWY1ZGFhMzc2MzlkY2JkOCJ9LCJuYW1lIjoiMDE5YjIxNzEtMGU4MC03YTNjLTllMjEtNGYwZDZiN2M4YTkxIn1dfQ==",
+    "signatures": [
+      {
+        "keyid": "SHA256:MY4zhkljUNGtUvBlA2UdyN1NmZTi++8TzK0UmHHKmds",
+        "sig": "U1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgEuqhvRQ4U1bf1FihV+HFXtwfYpVaNCqv+aaGKpO+4SgAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3NzaC1lZDI1NTE5AAAAQKC/L+gr7/5GBXuTRPzuw/bbq9jPNEsi6a4PKtdHrphw7XtxE2rprdiNRJk1HgSPjhVNHUZlAzZioLjxmT2UjQk="
+      }
+    ]
+  }
+}

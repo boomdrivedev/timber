@@ -4,8 +4,8 @@
 //! (an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation).
 
 use timber_core::standing::{stands, Stands};
-use timber_fakes::{person, Fakes, KeysOp};
-use timber_seams::keys::Standing;
+use timber_fakes::{fake_root, person, Fakes, KeysOp};
+use timber_seams::keys::{HeldHead, Standing};
 use timber_seams::{
     ChannelId, ChannelName, Claim, ClaimKind, Digest, DriveStore as _, Envelope, Made, Member,
     NamedSigner, Revision, SeamError, Signer as _, SignerId, Why,
@@ -232,4 +232,114 @@ fn a_ledger_the_host_lacks_is_unreadable_and_a_hosts_key_is_no_persons() {
         Why::Said
     );
     assert_eq!(acts.fakes.keys.calls().len(), asked);
+}
+
+/// act-standing: A head of another tree holds no act. The store was deleted
+/// and begun anew after the ledger took a head of it, and the key was
+/// revoked after that head: a move recorded now counts for nothing, the
+/// refusal says which head holds nothing, and a head of the store's own
+/// tree, after the revocation, changes nothing of it.
+#[test]
+fn a_move_in_a_store_begun_anew_is_held_by_no_head_of_the_store_before() {
+    let acts = Acts::new();
+    let before = HeldHead {
+        entry: 7,
+        size: 500,
+        root: fake_root(500),
+        unlisted: None,
+    };
+    let heads = |heads: &[&HeldHead]| {
+        let heads = heads.iter().map(|head| (*head).clone()).collect();
+        acts.fakes.keys.holds_heads(&acme().domain, heads);
+    };
+    heads(&[&before]);
+    acts.fakes
+        .keys
+        .revokes(&acme().domain, &acts.member.key, 20);
+    acts.fakes.drive_store.rebuilt();
+    let act = acts.recorded();
+    let stood = acts.stands(&act);
+    assert_eq!(stood.standing, Standing::Revoked { entry: 20 });
+    assert_eq!(stood.other_tree.as_ref(), Some(&before));
+    for said in [stood.to_string(), stood.for_good().unwrap_err().to_string()] {
+        assert!(
+            said.contains("the ledger's head at the entry 7, over 500 events")
+                && said.contains("holds nothing"),
+            "{said}"
+        );
+    }
+    let own = HeldHead {
+        entry: 21,
+        size: 1,
+        root: acts.fakes.drive_store.tree().unwrap().root,
+        unlisted: None,
+    };
+    heads(&[&before, &own]);
+    assert_eq!(acts.stands(&act).standing, Standing::Revoked { entry: 20 });
+}
+
+/// act-standing: A head by a key that the cloud does not list. It holds no
+/// act, and the answer names the key by its fingerprint.
+#[test]
+fn a_head_by_an_unlisted_key_holds_no_act_and_its_key_is_named() {
+    let acts = Acts::new();
+    let act = acts.recorded();
+    let head = HeldHead {
+        entry: 7,
+        size: 500,
+        root: timber_seams::domain::Root::new(""),
+        unlisted: Some("1a2b3c4d".into()),
+    };
+    acts.fakes
+        .keys
+        .holds_heads(&acme().domain, vec![head.clone()]);
+    let stood = acts.stands(&act);
+    assert_eq!(stood.standing, Standing::Waits);
+    assert_eq!(stood.other_tree.as_ref(), Some(&head));
+    let said = stood.to_string();
+    assert!(
+        said.contains("the ledger's head at the entry 7")
+            && said.contains("the key 1a2b3c4d")
+            && said.contains("holds nothing"),
+        "{said}"
+    );
+}
+
+/// act-standing: A key registered after a head of another tree. Its act
+/// waits, saying which head holds nothing, and counts for good at the head
+/// of the store's own tree.
+#[test]
+fn an_act_of_a_later_key_counts_by_the_head_of_the_stores_own_tree() {
+    let acts = Acts::new();
+    acts.fakes.keys.holds(&acme().domain, &acts.member, 10);
+    let before = HeldHead {
+        entry: 7,
+        size: 500,
+        root: fake_root(500),
+        unlisted: None,
+    };
+    acts.fakes
+        .keys
+        .holds_heads(&acme().domain, vec![before.clone()]);
+    acts.fakes.drive_store.rebuilt();
+    let act = acts.recorded();
+    let stood = acts.stands(&act);
+    assert_eq!(stood.standing, Standing::Waits);
+    match stood.for_good() {
+        Err(SeamError::Refused(r)) => {
+            assert!(matches!(r.why, Why::ActWaits { .. }), "{:?}", r.why);
+            assert!(r.said.unwrap_or_default().contains("another tree"));
+        }
+        other => panic!("answered {other:?}"),
+    }
+    let own = HeldHead {
+        entry: 11,
+        size: 1,
+        root: acts.fakes.drive_store.tree().unwrap().root,
+        unlisted: None,
+    };
+    acts.fakes
+        .keys
+        .holds_heads(&acme().domain, vec![before, own]);
+    assert_eq!(acts.stands(&act).standing, Standing::ForGood { entry: 11 });
 }

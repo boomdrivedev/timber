@@ -50,6 +50,20 @@ pub struct Versioned {
     pub claimed: bool,
 }
 
+impl Versioned {
+    /// Whether one of the commits the version is derived from holds a
+    /// breaking change, by the reading that chose the number and whatever
+    /// part of it changed: below 1.0 the number alone cannot tell a break
+    /// from a feature. A prerelease holds none
+    /// (a-version-that-timber-calls-breaking-is-offered-as-a-major-one,
+    /// a-breaking-change-bumps-the-minor-version-while-the-major-is-0).
+    pub fn breaking(&self) -> bool {
+        self.since
+            .iter()
+            .any(|commit| change(commit) == Some(Change::Breaking))
+    }
+}
+
 /// What the rule derives for a component at a landed revision.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Derived {

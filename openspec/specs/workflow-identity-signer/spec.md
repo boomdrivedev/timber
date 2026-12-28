@@ -294,7 +294,7 @@ hand in a GitHub Actions job against Sigstore's public-good instance
 
 #### Scenario: The signer group in a job
 
-- **WHEN** `moon run cli:keyless` runs in a GitHub Actions job with the `id-token: write` permission
+- **WHEN** `moon run command:keyless` runs in a GitHub Actions job with the `id-token: write` permission
 - **THEN** the signer group passes against Sigstore's public-good instance, signing as the job's own workflow identity
 
 ### Requirement: verify tells a bundle a signature carries whole

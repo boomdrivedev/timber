@@ -4,14 +4,21 @@
 //! timber-keeps-no-credential): the one way the core asks a remote for
 //! its refs, pushes a version's tag or the record of roots to it, and
 //! fetches the record from it, so a remote asks the host's own credential
-//! helper and never a terminal.
+//! helper and never a terminal. It is also how the core has git merge two
+//! revisions of the repository itself
+//! (each-version-carries-the-path-of-what-caused-it).
 
 use std::path::Path;
 use std::process::{Command, Output};
 
-use timber_seams::{PushedRef, SeamError, SeamResult, SharedHistory, Source};
+use timber_seams::{
+    MergedTree, PushedRef, Revision, SeamError, SeamResult, SharedHistory, Source, TreeMerge,
+};
 
-/// The shared history as the git command at the repository reaches it.
+use crate::LOCAL;
+
+/// The git command at the repository, reaching the shared history and
+/// merging.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct GitCommand;
 
@@ -135,5 +142,41 @@ impl SharedHistory for GitCommand {
             ));
         }
         Ok(())
+    }
+}
+
+impl TreeMerge for GitCommand {
+    /// `git merge-tree --write-tree`, which exits 1 where it left a
+    /// conflict and names each path in one after the tree.
+    fn merged(
+        &self,
+        repository: &Path,
+        first: &Revision,
+        second: &Revision,
+    ) -> SeamResult<MergedTree> {
+        let what = format!("the merge of {first} and {second}");
+        let args = [
+            "merge-tree",
+            "--write-tree",
+            "-z",
+            "--name-only",
+            "--no-messages",
+            first.as_str(),
+            second.as_str(),
+        ];
+        let out = self.run(repository, LOCAL, &what, &args)?;
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let mut parts = stdout.split('\0').filter(|part| !part.is_empty());
+        match (out.status.code(), parts.next()) {
+            (Some(0 | 1), Some(tree)) => Ok(MergedTree {
+                tree: tree.trim_end().to_string(),
+                conflicts: parts.map(str::to_string).collect(),
+            }),
+            _ => Err(SeamError::unreadable(
+                &Source::history(LOCAL),
+                what,
+                said(&out),
+            )),
+        }
     }
 }

@@ -9,21 +9,11 @@
 // its folder in TIMBER_VERIFY_WASM.
 
 import { describe, expect, test } from "bun:test";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { bytes, casesOf, firstDifference, module } from "./examples.mjs";
 
-const folder = process.env.TIMBER_VERIFY_WASM;
-if (!folder) {
-  throw new Error("TIMBER_VERIFY_WASM names no module: run crates/timber-verify/test-wasm.sh");
-}
-const module = await import(join(folder, "timber_verify.js"));
-const bytes = readFileSync(join(folder, "timber_verify_bg.wasm"));
-module.initSync({ module: bytes });
-
-const casesFolder = join(import.meta.dir, "../tests/exports");
-const cases = readdirSync(casesFolder)
-  .filter((name) => statSync(join(casesFolder, name)).isDirectory())
-  .sort();
+const cases = casesOf("exports");
 
 /** A case's export as the module takes it: each document's file name and its text. */
 function exportOf(caseFolder) {
@@ -33,21 +23,6 @@ function exportOf(caseFolder) {
     documents[file] = readFileSync(join(exportFolder, file), "utf8");
   }
   return JSON.stringify(documents);
-}
-
-/** The first line at which `text` and `written` differ, or none where they are the same. */
-function firstDifference(text, written) {
-  if (text === written) {
-    return null;
-  }
-  const ours = text.split("\n");
-  const theirs = written.split("\n");
-  for (let n = 0; n < Math.max(ours.length, theirs.length); n++) {
-    if (ours[n] !== theirs[n]) {
-      return `line ${n + 1}: answered ${JSON.stringify(ours[n] ?? "(no line)")}, written ${JSON.stringify(theirs[n] ?? "(no line)")}`;
-    }
-  }
-  return "the texts differ";
 }
 
 /**
@@ -102,9 +77,8 @@ describe("timber-verify as WebAssembly", () => {
     expect(cases.length).toBeGreaterThan(1);
   });
 
-  for (const name of cases) {
+  for (const { name, caseFolder } of cases) {
     test(`answers the example export ${name} as written`, () => {
-      const caseFolder = join(casesFolder, name);
       const trust = readFileSync(join(caseFolder, "trust.toml"), "utf8");
       const at = readFileSync(join(caseFolder, "at"), "utf8").trimEnd();
       const written = readFileSync(join(caseFolder, "answer.json"), "utf8");

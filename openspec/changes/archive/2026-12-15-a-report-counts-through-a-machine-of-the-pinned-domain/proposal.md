@@ -72,7 +72,7 @@ Out of scope:
   It waits on `timber-writes-its-stores-signed-head-into-the-ledger`.
   Until then, a report by a revoked key counts for nothing.
 - A host's synced copy of an account's ledger. It is a later change of
-  timber, after boomdrive-cloud's route for it. This change reads the
+  timber, after Boomdrive Cloud's route for it. This change reads the
   host's local domain alone.
 - The check of a machine's report in a drive's export, in the page.
 

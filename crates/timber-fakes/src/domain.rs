@@ -1,11 +1,12 @@
-//! The fake of the trust domain's ledger, and security keys made in
+//! The fake of the trust domain's ledger, and a person's keys made in
 //! software.
 //!
 //! The fake ledger holds its entries in memory, in order, each numbered
 //! from 1 with a leaf of its own form, the SHA-256 of the canonical JSON
 //! of its number and its event, the same on every read and different
 //! between entries; it takes an append only after its head, refusing one
-//! after another head naming its head, and records every call. A test
+//! after another head naming its head, a store's head as a key event,
+//! and records every call. A test
 //! makes `entries` unreadable with its words through [`Fake::fault`],
 //! holds an entry no call wrote with [`FakeDomainLedger::holds`], as a
 //! ledger's store holds what another writer wrote, and cuts an entry in
@@ -13,15 +14,15 @@
 //! another writer's append between a caller's read and its own.
 //!
 //! [`SoftKeys`] gives, through weir-sign's [`Keys`] and [`Signer`], keys
-//! made in software from a seed, of the two security key types, that sign
-//! an act in the namespace they are given as a security key signs: an
-//! armored `sshsig` over the authenticator's data, the application's
-//! hash, the flags, the counter and the hash of the signed data, with the
-//! user-presence flag or without as a test chooses; a key that gives no
-//! signature, refusing with the test's words; and a plain `ssh-ed25519`
-//! key, which weir-sign's signer refuses for its type as `ssh-keygen`'s
-//! does. They reach no device, no file and no program
-//! (every-tool-takes-a-passkey-and-both-security-key-types).
+//! made in software from a seed. A plain `ssh-ed25519` key signs an act in
+//! the namespace it is given as `ssh-keygen` signs with one, and its
+//! signature marks no touch. A key of either security key type signs with
+//! its user-presence flag unset, always, since no person touched it: an
+//! armored `sshsig` over the authenticator's data, the application's hash,
+//! the flags, the counter and the hash of the signed data. A key may give
+//! no signature, refusing with the test's words. They reach no device, no
+//! file and no program (every-tool-takes-a-passkey-and-both-security-key-types,
+//! no-gate-task-signs-with-a-persons-key).
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -146,11 +147,12 @@ impl Ledger for FakeDomainLedger {
 /// The type of a key made in software.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SoftType {
-    /// A security key, `sk-ssh-ed25519@openssh.com`.
+    /// A security key, `sk-ssh-ed25519@openssh.com`, which no one touches.
     Ed25519Sk,
-    /// A security key, `sk-ecdsa-sha2-nistp256@openssh.com`.
+    /// A security key, `sk-ecdsa-sha2-nistp256@openssh.com`, which no one
+    /// touches.
     EcdsaSk,
-    /// A plain key, `ssh-ed25519`, which signs with no one present.
+    /// A plain key, `ssh-ed25519`, which signs with no touch.
     Plain,
 }
 
@@ -158,42 +160,32 @@ pub enum SoftType {
 /// `-t ecdsa-sk` names.
 const APPLICATION: &str = "ssh:";
 
-/// The user-presence bit of a security key's flags.
-const PRESENT: u8 = 0x01;
+/// The flags of every signature that a security key made in software
+/// makes: none, the user-presence bit among those unset, since no person
+/// touched it (no-gate-task-signs-with-a-persons-key).
+const FLAGS: u8 = 0;
 
 /// The signature counter of every signature the software keys make.
 const COUNTER: u32 = 1;
 
-/// A key made in software from a seed: its type, its seed, whether it
-/// signs with its person present, and the words it refuses with where it
-/// gives no signature.
+/// A key made in software from a seed: its type, its seed, and the words
+/// it refuses with where it gives no signature.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SoftKey {
     made: SoftType,
     seed: u8,
-    present: bool,
     silent: Option<String>,
 }
 
 impl SoftKey {
-    /// A key of type `made` from `seed`, from 1 to 254, signing with its
-    /// person present.
+    /// A key of type `made` from `seed`, from 1 to 254, whose signatures
+    /// mark no touch.
     pub fn new(made: SoftType, seed: u8) -> SoftKey {
         assert!((1..=254).contains(&seed), "a seed from 1 to 254");
         SoftKey {
             made,
             seed,
-            present: true,
             silent: None,
-        }
-    }
-
-    /// The same key, signing with no one present: its user-presence flag
-    /// unset.
-    pub fn absent(self) -> SoftKey {
-        SoftKey {
-            present: false,
-            ..self
         }
     }
 
@@ -236,6 +228,28 @@ impl SoftKey {
     /// The key's public half as one OpenSSH line, as the ledger holds it.
     pub fn line(&self) -> KeyLine {
         KeyLine::new(weir_sign::key_line(&self.public_key()))
+    }
+
+    /// `text` as a C2SP signed note by a plain key: the text, a blank
+    /// line, and one signature line under the key name that is the text's
+    /// first line, its key hash the first four bytes of the SHA-256 of
+    /// that name, a newline, the byte 1 and the key's 32 bytes, and its
+    /// signature Ed25519 over the text; none for a security key, whose
+    /// signature covers an authenticator's data and no note.
+    pub fn sign_note(&self, text: &str) -> Option<String> {
+        if self.made != SoftType::Plain {
+            return None;
+        }
+        let name = text.lines().next().unwrap_or_default();
+        let key = self.ed25519();
+        let mut hashed = Sha256::new();
+        hashed.update(name.as_bytes());
+        hashed.update(b"\n\x01");
+        hashed.update(key.verifying_key().as_bytes());
+        let mut signature = hashed.finalize()[..4].to_vec();
+        signature.extend_from_slice(&key.sign(text.as_bytes()).to_bytes());
+        let encoded = base64::engine::general_purpose::STANDARD.encode(signature);
+        Some(format!("{text}\n\u{2014} {name} {encoded}\n"))
     }
 
     /// The armored SSH signature of `act` in `namespace`, hashed with
@@ -290,7 +304,7 @@ impl SoftKey {
     }
 
     fn put_flags_and_counter(&self, out: &mut Vec<u8>) {
-        out.push(if self.present { PRESENT } else { 0 });
+        out.push(FLAGS);
         out.extend_from_slice(&COUNTER.to_be_bytes());
     }
 }
@@ -387,7 +401,7 @@ impl Keys for SoftKeys {
     /// The signer of the software key `key.path` names, refused as
     /// `ssh-keygen`'s is: naming `<path>.pub` where no key is named by
     /// the path, as a key whose public half is not there, and naming the
-    /// type of a key that signs with no one present.
+    /// type of a key that signs no person's act.
     fn signer(&self, key: &Key) -> Result<Box<dyn Signer + '_>, SignError> {
         let soft = self.0.borrow().keys.get(&key.path).cloned();
         let Some(soft) = soft else {

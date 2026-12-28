@@ -350,7 +350,11 @@ impl DriveStore for Watching {
             .filter(|c| {
                 matches!(
                     c.op,
-                    StoreOp::PutBytes | StoreOp::PutArtifact | StoreOp::Attach | StoreOp::Name
+                    StoreOp::PutBytes
+                        | StoreOp::PutArtifact
+                        | StoreOp::PutCopy
+                        | StoreOp::Attach
+                        | StoreOp::Name
                 )
             })
             .count();
@@ -388,6 +392,13 @@ impl DriveStore for Watching {
     fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
         self.inner.sync()
     }
+    fn tree(&self) -> SeamResult<timber_seams::domain::Tree> {
+        self.inner.tree()
+    }
+
+    fn roots(&self, sizes: &[u64]) -> SeamResult<Vec<Option<timber_seams::domain::Root>>> {
+        self.inner.roots(sizes)
+    }
 
     fn place(&self, envelope: &Digest) -> SeamResult<timber_seams::Placed> {
         self.inner.place(envelope)
@@ -405,6 +416,7 @@ fn s6_a_version_promoted_to_stable(world: &FakeWorld) {
         kinds: vec![ClaimKind::Promotion],
         checks: vec![],
         root: None,
+        installations: None,
         machines: None,
     };
     world.fakes.policy.require(
@@ -643,6 +655,7 @@ fn a_promotion_found_wanting(world: &FakeWorld) {
         kinds: kinds.to_vec(),
         checks: vec![],
         root: None,
+        installations: None,
         machines: None,
     };
     let required = |kind, signers| timber_seams::RequiredClaim {
@@ -951,6 +964,7 @@ fn given_stable(world: &FakeWorld) {
         kinds: vec![ClaimKind::Promotion],
         checks: vec![],
         root: None,
+        installations: None,
         machines: None,
     };
     world.fakes.policy.require(
@@ -1043,6 +1057,7 @@ fn stable_asked_by(world: &FakeWorld, members: &[&str]) {
         kinds,
         checks: vec![],
         root: None,
+        installations: None,
         machines: None,
     };
     let member = |id: &str| match id {
@@ -1132,6 +1147,7 @@ fn a_persons_move_of_a_channel_that_names_a_team(world: &FakeWorld) {
                 kinds: vec![ClaimKind::Promotion],
                 checks: vec![],
                 root: None,
+                installations: None,
                 machines: None,
             }],
             approvers: timber_seams::Approvers::Named(vec![release.clone()]),
@@ -1230,6 +1246,7 @@ pub(crate) fn desk_approves_stable(world: &FakeWorld) {
         kinds: vec![ClaimKind::Promotion],
         checks: vec![],
         root: None,
+        installations: None,
         machines: None,
     };
     let rebuild = timber_seams::RequiredClaim {

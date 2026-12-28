@@ -235,7 +235,7 @@ the profile runs as clan, Nix and the machine would, in `check-fast`
 
 #### Scenario: The target group over a scripted fleet
 
-- **WHEN** `moon run cli:test` runs the target group over the clan push profile with the scripted fleet
+- **WHEN** `moon run command:test` runs the target group over the clan push profile with the scripted fleet
 - **THEN** every scenario of the group that applies to a target holding a marker passes
 
 ### Requirement: Against one machine, by hand
@@ -249,7 +249,7 @@ file (rule core.38).
 
 #### Scenario: Run without the setting
 
-- **WHEN** `moon run cli:fleet` runs with `TIMBER_TOOLS_FLEET` unset
+- **WHEN** `moon run command:fleet` runs with `TIMBER_TOOLS_FLEET` unset
 - **THEN** it fails naming `TIMBER_TOOLS_FLEET`, and nothing is run against any machine
 
 #### Scenario: Two versions and back

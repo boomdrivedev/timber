@@ -6,24 +6,19 @@ inputs:
     inputs:
       nixpkgs:
         follows: nixpkgs
-  git-hooks:
-    url: github:cachix/git-hooks.nix
-    inputs:
-      nixpkgs:
-        follows: nixpkgs
-  # Dash0's CLI, which the Dash0 target's proof by hand runs (devenv.nix),
-  # with its own inputs as its lock pins them.
   dash0-cli:
     url: github:dash0hq/dash0-cli/v1.20.0
-  # The schema sets that boomdrive-cloud publishes, at one commit: timber's
-  # store's events are built from stores/timber of it, the trust domain's
-  # ledger's from its stores/ledger, whose marks.json marks versions 1 and
-  # 2 stable, and timber keeps no schema of its own (each-schema-the-cloud-reads-is-defined-in-the-cloud-and-published,
-  # each-tool-offers-only-schema-versions-the-cloud-speaks). The URL names
-  # the commit, so no update moves the pin unasked; a move is a change of
-  # timber: the commit here, then `devenv update schemas`. Its files are
-  # read in the Nix store by the hash devenv.lock holds, as weir pins them
-  # (weir-pins-the-published-schemas-as-an-input-of-its-shell).
+  # The published schemas that timber's store's events are built from,
+  # stores/timber. To move the pin: the commit here, then `devenv update
+  # schemas`.
   schemas:
     url: github:boomdrivedev/schemas/24b8acb5260d2cf1b58c520474f6976efd4f6529
+    flake: false
+  # The published schemas that the trust domain's ledger's events are built
+  # from, stores/ledger: a beta set, whose version 4 holds a person's plain
+  # SSH key. Main takes a stable set alone, so once version 4 is stable
+  # `schemas` moves to that set and this input goes
+  # (each-tool-offers-only-schema-versions-the-cloud-speaks).
+  ledger-schemas:
+    url: github:boomdrivedev/schemas/798835a0f216e0868badea45c47f75fe9b0fc399
     flake: false

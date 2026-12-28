@@ -4,17 +4,31 @@
 //! second signer's rebuild, `stable` promoted to the second, and the
 //! report the deployer signs once it converged.
 
-use crate::world::{acme, build_of, chuck, version_of, World, CHUCK, MEMBER};
+use std::cell::Cell;
+
+use crate::world::{
+    acme, build_of, chuck, required_check, seams_keyed, version_of, World, CHUCK, FORGE, MEMBER,
+    TOOLS,
+};
 use serde_json::{json, Value};
-use timber_core::{answer_json, apply, Applied, ApplyAsk, PromoteAsk, Published, Reported, To};
-use timber_fakes::{DriveStoreOp, FakeTarget, Fault, SignerOp, StoreOp, TargetOp, Times};
-use timber_seams::keys::Standing;
+use timber_core::{
+    answer_json, apply, apply_asking, Answered, Applied, ApplyAsk, ApplyShown, PolicyShown,
+    PromoteAsk, Published, Reported, RunsBefore, To,
+};
+use timber_fakes::form::signed_in;
+use timber_fakes::{
+    Call, DriveStoreOp, FakeTarget, Fault, Form, LandingOp, PolicyOp, Recording, SignerOp, StoreOp,
+    TargetOp, Times, ToolsOp,
+};
+use timber_seams::keys::{PrincipalKind, Standing};
 use timber_seams::{
-    channel_name, AgentRules, Approvers, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim,
-    ClaimKind, ComponentName, CredentialName, DeclaredInstallation, Digest, DriveStore, Envelope,
-    Head, Installation, InstallationName, NamedSigner, Outcome, OutputName, Report, Required,
-    RequiredClaim, Root, Running, Seam, SeamError, SeamResult, Seams, Signer, SignerId, Store,
-    Target, TargetProfile, TargetTable, Verified, Version, Why,
+    channel_name, AgentRules, AppliedBy, Approvers, AskedOf, Audience, Branch, ChannelId,
+    ChannelName, Claim, ClaimKind, ComponentName, CredentialName, DeclaredInstallation, Digest,
+    DriveStore, Envelope, Given, Head, Installation, InstallationAddress, InstallationId,
+    InstallationName, IntegrationName, NamedSigner, Outcome, OutputName, OutputSetting, Report,
+    RepositoryName, Required, RequiredClaim, Revision, Root, Running, Seam, SeamError, SeamResult,
+    Seams, Secrets, Signer, SignerId, Source, Step, Store, Stores, Target, TargetProfile,
+    TargetTable, ToolTold, Untold, Verified, Version, Why,
 };
 
 /// The identity the host signs promotions and its reports as, which the
@@ -44,6 +58,7 @@ fn named(id: &str, kinds: &[ClaimKind]) -> NamedSigner {
         kinds: kinds.to_vec(),
         checks: vec![],
         root: None,
+        installations: None,
         machines: None,
     }
 }
@@ -167,7 +182,22 @@ fn applying() -> Applying {
 /// [`applying`], each publish recorded as made into the store `name`,
 /// which the fakes open as their bound store, where the bytes went.
 fn applying_recorded_as(name: &str) -> Applying {
-    let mut world = World::new();
+    applying_in(World::new(), name)
+}
+
+/// [`applying_recorded_as`] over `world`, with nothing asked of it yet.
+fn applying_in(world: World, name: &str) -> Applying {
+    applying_over(world, name, |_, _| {})
+}
+
+/// [`applying`], `stable` moved to 0.2.0 at its index once `before`
+/// changed the world.
+fn applying_after(before: impl FnOnce(&World, &Digest)) -> Applying {
+    applying_over(World::new(), &crate::world::store().profile, before)
+}
+
+/// [`applying_in`], `before` changing the world ahead of `stable`'s move.
+fn applying_over(mut world: World, name: &str, before: impl FnOnce(&World, &Digest)) -> Applying {
     world.fakes.stores.bind(name, world.fakes.store.clone());
     let recorded = timber_seams::Source::new(Seam::Store, name);
     world.fakes.landing.land(&world.main, &world.start);
@@ -231,6 +261,7 @@ fn applying_recorded_as(name: &str) -> Applying {
             ],
         },
     );
+    before(&world, &second);
     promoted_by_chuck(
         &world,
         "lib",
@@ -249,6 +280,7 @@ fn applying_recorded_as(name: &str) -> Applying {
         Running {
             digest: first.clone(),
             converged_at: "2026-01-01T00:00:00Z".into(),
+            note: None,
         },
     );
     target.at(CONVERGED);
@@ -332,9 +364,28 @@ fn signed(world: &World) -> Vec<Value> {
         .collect()
 }
 
-/// The operations the fake target was asked, in order.
+/// What the fake target was asked of what it runs, or to apply, in order:
+/// every operation but the settings it is to be handed and the credentials
+/// they name, by which the reading of the policy judges those settings,
+/// whether what runs an installation gives them, and which settings name
+/// outputs.
+fn asked(target: &FakeTarget) -> Vec<Call<TargetOp>> {
+    let mut calls = target.calls();
+    calls.retain(|c| {
+        !matches!(
+            c.op,
+            TargetOp::SettingsHanded
+                | TargetOp::Credentials
+                | TargetOp::RunGivesCredentials
+                | TargetOp::Outputs
+        )
+    });
+    calls
+}
+
+/// The operations of [`asked`], in order.
 fn ops(target: &FakeTarget) -> Vec<TargetOp> {
-    target.calls().into_iter().map(|c| c.op).collect()
+    asked(target).into_iter().map(|c| c.op).collect()
 }
 
 fn absent(answer: SeamResult<Applied>) -> timber_seams::Absent {
@@ -363,20 +414,41 @@ impl Target for ReadsItself {
         Ok(self.reads.clone())
     }
 
-    fn current(&self, installation: &Installation) -> SeamResult<Digest> {
-        self.inner.current(installation)
+    fn current(&self, installation: &Installation, given: &Given) -> SeamResult<Digest> {
+        self.inner.current(installation, given)
     }
 
-    fn apply(&self, installation: &Installation, version: &Verified) -> SeamResult<()> {
-        self.inner.apply(installation, version)
+    fn apply(
+        &self,
+        installation: &Installation,
+        version: &Verified,
+        given: &Given,
+    ) -> SeamResult<()> {
+        self.inner.apply(installation, version, given)
     }
 
-    fn report(&self, installation: &Installation) -> SeamResult<Running> {
-        self.inner.report(installation)
+    fn report(&self, installation: &Installation, given: &Given) -> SeamResult<Running> {
+        self.inner.report(installation, given)
     }
 
     fn credentials(&self, _installation: &Installation) -> SeamResult<Vec<CredentialName>> {
         Ok(vec![])
+    }
+
+    fn settings_handed(
+        &self,
+        written: &serde_json::Value,
+        runs: Option<&AppliedBy>,
+    ) -> SeamResult<serde_json::Value> {
+        self.inner.settings_handed(written, runs)
+    }
+
+    fn run_gives_credentials(&self, runs: &AppliedBy) -> SeamResult<bool> {
+        self.inner.run_gives_credentials(runs)
+    }
+
+    fn outputs(&self, installation: &Installation) -> SeamResult<Vec<OutputSetting>> {
+        Target::outputs(&self.inner, installation)
     }
 }
 
@@ -392,22 +464,43 @@ impl Target for ReportsOther {
         self.inner.desired(installation, head)
     }
 
-    fn current(&self, installation: &Installation) -> SeamResult<Digest> {
-        self.inner.current(installation)
+    fn current(&self, installation: &Installation, given: &Given) -> SeamResult<Digest> {
+        self.inner.current(installation, given)
     }
 
-    fn apply(&self, installation: &Installation, version: &Verified) -> SeamResult<()> {
-        self.inner.apply(installation, version)
+    fn apply(
+        &self,
+        installation: &Installation,
+        version: &Verified,
+        given: &Given,
+    ) -> SeamResult<()> {
+        self.inner.apply(installation, version, given)
     }
 
-    fn report(&self, installation: &Installation) -> SeamResult<Running> {
-        let mut running = self.inner.report(installation)?;
+    fn report(&self, installation: &Installation, given: &Given) -> SeamResult<Running> {
+        let mut running = self.inner.report(installation, given)?;
         running.digest = self.reports.clone();
         Ok(running)
     }
 
     fn credentials(&self, _installation: &Installation) -> SeamResult<Vec<CredentialName>> {
         Ok(vec![])
+    }
+
+    fn settings_handed(
+        &self,
+        written: &serde_json::Value,
+        runs: Option<&AppliedBy>,
+    ) -> SeamResult<serde_json::Value> {
+        self.inner.settings_handed(written, runs)
+    }
+
+    fn run_gives_credentials(&self, runs: &AppliedBy) -> SeamResult<bool> {
+        self.inner.run_gives_credentials(runs)
+    }
+
+    fn outputs(&self, installation: &Installation) -> SeamResult<Vec<OutputSetting>> {
+        Target::outputs(&self.inner, installation)
     }
 }
 
@@ -423,7 +516,7 @@ fn an_installation_the_policy_does_not_declare_in_the_component_is_absent_naming
     let a = absent(applied_over(&world, &world.fakes.seams(), &web));
     assert_eq!(a.source.seam, Seam::Policy);
     assert!(a.what.contains("installation cache of web"), "{}", a.what);
-    assert!(target.calls().is_empty(), "the target was asked");
+    assert_eq!(ops(&target), [], "the target was asked");
 }
 
 #[test]
@@ -433,10 +526,84 @@ fn the_installations_are_asked_of_the_policy_at_the_branchs_landed_head() {
     assert!(applied(&world).is_ok());
     let asked: Vec<Value> = world.fakes.policy.calls()[before..]
         .iter()
-        .filter(|c| c.op == timber_fakes::PolicyOp::Installations)
+        .filter(|c| c.op == PolicyOp::Installations)
         .map(|c| c.given["revision"].clone())
         .collect();
     assert_eq!(asked, [json!(world.head)]);
+}
+
+// Requirement: Apply reads the whole policy first, as timber check does
+// Requirement: Apply passes over another installation's adapter that its
+// host lacks
+
+/// `lib`'s installation `name`, on beta and on the target `profile`, its
+/// settings `settings`.
+fn beside(name: &str, profile: &str, settings: Value) -> DeclaredInstallation {
+    DeclaredInstallation {
+        name: InstallationName::new(name),
+        target: Some(TargetTable {
+            profile: TargetProfile::new(profile),
+            settings,
+            definition: None,
+        }),
+        ..cache_on(of("lib", "beta"), None)
+    }
+}
+
+/// What the drive store, the store and the signer have been asked.
+fn asked_elsewhere(world: &World) -> [usize; 3] {
+    [
+        world.fakes.drive_store.calls().len(),
+        world.fakes.store.calls().len(),
+        world.fakes.signer.calls().len(),
+    ]
+}
+
+#[test]
+fn another_installations_settings_the_target_cannot_read_stop_the_apply() {
+    let Applying { world, target, .. } = applying();
+    target.reads(["at", "outputs"]);
+    world
+        .fakes
+        .policy
+        .declares_at(&world.head, beside("docs", "fake", json!({ "floder": 1 })));
+    let before = asked_elsewhere(&world);
+    let answer = applied(&world);
+    let Err(SeamError::Unreadable(u)) = answer else {
+        panic!("answered {answer:?}, not unreadable")
+    };
+    assert_eq!(u.what, "setting floder of docs");
+    assert_eq!(ops(&target), [], "the target was asked");
+    assert_eq!(asked_elsewhere(&world), before);
+}
+
+#[test]
+fn a_workflow_table_that_cannot_be_read_stops_the_apply_before_any_chain_is_read() {
+    let Applying { world, target, .. } = applying();
+    world.fakes.policy.fault(
+        PolicyOp::WorkflowAction,
+        Fault::Unreadable(WORDS.into()),
+        Times::Once,
+    );
+    let before = asked_elsewhere(&world);
+    let answer = applied(&world);
+    let Err(SeamError::Unreadable(u)) = answer else {
+        panic!("answered {answer:?}, not unreadable")
+    };
+    assert_eq!(u.source.seam, Seam::Policy);
+    assert_eq!(u.said.unwrap().as_bytes(), WORDS.as_bytes());
+    assert_eq!(ops(&target), [], "the target was asked");
+    assert_eq!(asked_elsewhere(&world), before);
+}
+
+#[test]
+fn another_installation_on_an_adapter_this_host_lacks_is_passed_over() {
+    let Applying { world, .. } = applying();
+    world
+        .fakes
+        .policy
+        .declares_at(&world.head, beside("lab", "fly", json!({ "app": "lab" })));
+    assert!(applied(&world).unwrap().applied);
 }
 
 // Requirement: Apply reaches the target the installation names
@@ -455,7 +622,7 @@ fn an_installation_with_no_target_is_absent_naming_its_target_and_no_target_is_a
         "{}",
         a.what
     );
-    assert!(target.calls().is_empty(), "the target was asked");
+    assert_eq!(ops(&target), [], "the target was asked");
 }
 
 // Requirement: Apply reads what the installation should run from its
@@ -478,7 +645,7 @@ fn desired_is_handed_the_chains_head_never_the_channels_name_in_the_store() {
     let before = world.fakes.store.calls().len();
     let answer = applied(&world).unwrap();
     assert_eq!(answer.index, second, "applied the name's digest");
-    let desired = &target.calls()[0];
+    let desired = &asked(&target)[0];
     assert_eq!(desired.op, TargetOp::Desired);
     assert_eq!(desired.answer, Ok(json!(second)));
     assert!(
@@ -500,7 +667,7 @@ fn a_chain_the_drive_store_answers_as_last_read_is_unreadable_and_the_target_is_
     assert_eq!(u.source.seam, Seam::DriveStore);
     assert!(u.what.contains("lib/stable"), "{}", u.what);
     assert_eq!(u.said.unwrap().as_bytes(), WORDS.as_bytes());
-    assert!(target.calls().is_empty(), "the target was asked");
+    assert_eq!(ops(&target), [], "the target was asked");
 }
 
 // Requirement: A target's desired must be the chain's head
@@ -676,6 +843,161 @@ fn the_answer_serializes_in_the_one_form_every_surface_renders() {
     );
 }
 
+// Requirement: Apply's answer says where its report does not count
+
+/// The policy lets the host's signer, the gate, claim `kinds`, a report
+/// among them of `installations` alone, or of each where none.
+fn gate_may(world: &World, kinds: &[ClaimKind], installations: Option<&[&str]>) {
+    world.fakes.policy.require(
+        Audience::Layout,
+        Required::Layout {
+            claims: vec![],
+            given: false,
+            signers: vec![NamedSigner {
+                installations: installations.map(|i| i.iter().map(ToString::to_string).collect()),
+                ..named(GATE, kinds)
+            }],
+        },
+    );
+}
+
+#[test]
+fn apply_says_where_its_report_does_not_count() {
+    // Another installation named, and no report among its kinds: the
+    // report is signed, recorded and attached, and does not count.
+    for (kinds, installations) in [
+        (ClaimKind::Report, Some(&["lib.staging"][..])),
+        (ClaimKind::Promotion, None),
+    ] {
+        let Applying { world, second, .. } = applying();
+        gate_may(&world, &[kinds], installations);
+        let answer = applied(&world).unwrap();
+        let [report] = <[Envelope; 1]>::try_from(reports_on(&world, &second)).unwrap();
+        assert_eq!(answer.report, Ok(report.digest()));
+        assert_eq!(answer.uncounted, Some(Ok(SignerId::new(GATE))));
+        assert_eq!(world.fakes.drive_store.reports_recorded().len(), 1);
+        assert_eq!(
+            answer_json(&Ok(answer))["value"]["uncounted"],
+            json!({ "answer": "ok", "value": GATE })
+        );
+
+        // No counted report names the head, so the next apply signs again.
+        let again = applied_over(
+            &world,
+            &world.fakes.seams(),
+            &ApplyAsk {
+                at: APPLIED_AT + 1,
+                ..ask()
+            },
+        )
+        .unwrap();
+        assert!(!again.applied, "{again:?}");
+        assert_eq!(again.uncounted, Some(Ok(SignerId::new(GATE))));
+        assert_eq!(signed(&world).len(), 2);
+        assert_eq!(reports_on(&world, &second).len(), 2);
+    }
+}
+
+#[test]
+fn apply_says_where_its_report_does_not_count_and_nothing_where_it_does() {
+    let Applying { world, .. } = applying();
+    gate_may(&world, &[ClaimKind::Report], Some(&["lib.cache"]));
+    let answer = applied(&world).unwrap();
+    assert!(answer.report.is_ok(), "{answer:?}");
+    assert_eq!(answer.uncounted, None);
+    assert!(answer_json(&Ok(answer))["value"].get("uncounted").is_none());
+
+    // Applied again, the counted report is found and none is signed.
+    let again = applied(&world).unwrap();
+    assert!(!again.applied, "{again:?}");
+    assert_eq!(again.uncounted, None);
+    assert_eq!(signed(&world).len(), 1);
+}
+
+#[test]
+fn apply_says_where_its_report_does_not_count_in_the_policys_words_where_it_cannot_say() {
+    let Applying {
+        world,
+        target,
+        second,
+        ..
+    } = applying();
+    // The policy answers until the target applied, and no more after.
+    let mut seams = world.fakes.seams();
+    seams.targets.insert(
+        fake(),
+        Box::new(PolicyLost {
+            inner: target,
+            policy: world.fakes.policy.clone(),
+        }),
+    );
+    let answer = applied_over(&world, &seams, &ask()).unwrap();
+    assert_eq!(
+        answer.report,
+        Ok(reports_on(&world, &second)[0].digest()),
+        "the report was not attached"
+    );
+    let Some(Err(SeamError::Unreadable(u))) = &answer.uncounted else {
+        panic!("answered {:?}, not the policy's words", answer.uncounted)
+    };
+    assert_eq!(u.source.seam, Seam::Policy);
+    assert_eq!(u.said.as_deref(), Some(WORDS));
+}
+
+/// The fake target, after whose apply the policy cannot be read.
+struct PolicyLost {
+    inner: FakeTarget,
+    policy: timber_fakes::FakePolicy,
+}
+
+impl Target for PolicyLost {
+    fn desired(&self, installation: &Installation, head: Head<'_>) -> SeamResult<Digest> {
+        self.inner.desired(installation, head)
+    }
+
+    fn current(&self, installation: &Installation, given: &Given) -> SeamResult<Digest> {
+        self.inner.current(installation, given)
+    }
+
+    fn apply(
+        &self,
+        installation: &Installation,
+        version: &Verified,
+        given: &Given,
+    ) -> SeamResult<()> {
+        self.policy.fault(
+            timber_fakes::PolicyOp::PolicyFor,
+            Fault::Unreadable(WORDS.into()),
+            Times::UntilHealed,
+        );
+        self.inner.apply(installation, version, given)
+    }
+
+    fn report(&self, installation: &Installation, given: &Given) -> SeamResult<Running> {
+        self.inner.report(installation, given)
+    }
+
+    fn credentials(&self, _installation: &Installation) -> SeamResult<Vec<CredentialName>> {
+        Ok(vec![])
+    }
+
+    fn settings_handed(
+        &self,
+        written: &serde_json::Value,
+        runs: Option<&AppliedBy>,
+    ) -> SeamResult<serde_json::Value> {
+        self.inner.settings_handed(written, runs)
+    }
+
+    fn run_gives_credentials(&self, runs: &AppliedBy) -> SeamResult<bool> {
+        self.inner.run_gives_credentials(runs)
+    }
+
+    fn outputs(&self, installation: &Installation) -> SeamResult<Vec<OutputSetting>> {
+        Target::outputs(&self.inner, installation)
+    }
+}
+
 // Requirement: Apply moves no name and makes no store
 
 #[test]
@@ -694,7 +1016,11 @@ fn an_apply_moves_no_name_appends_nothing_and_writes_only_its_report_beside_the_
         .filter(|c| {
             matches!(
                 c.op,
-                StoreOp::PutBytes | StoreOp::PutArtifact | StoreOp::Attach | StoreOp::Name
+                StoreOp::PutBytes
+                    | StoreOp::PutArtifact
+                    | StoreOp::PutCopy
+                    | StoreOp::Attach
+                    | StoreOp::Name
             )
         })
         .map(|c| (c.op, c.given["subject"].clone()))
@@ -785,6 +1111,7 @@ fn an_installation_running_the_head_whose_newest_report_names_another_index_is_r
         runs: first.clone(),
         converged_at: "2026-01-01T00:00:00Z".into(),
         at: AT - 1,
+        credentials: Default::default(),
     };
     // Signed as the host signed it at an earlier apply.
     let earlier = timber_fakes::FakeSigner::new();
@@ -801,6 +1128,7 @@ fn an_installation_running_the_head_whose_newest_report_names_another_index_is_r
         Running {
             digest: second.clone(),
             converged_at: CONVERGED.into(),
+            note: None,
         },
     );
     let answer = applied(&world).unwrap();
@@ -918,9 +1246,26 @@ fn head_moved_in(
     from: (&str, &Digest),
     to: (&str, &Digest),
 ) {
+    let policy = world.head.clone();
+    head_moved_under(world, &policy, signer, Some(run), (asker, cause), from, to);
+}
+
+/// [`head_moved_in`], the move naming `policy` as the revision of the
+/// policy it satisfied, made in `run`, or in none as a key signs.
+fn head_moved_under(
+    world: &World,
+    policy: &Revision,
+    signer: &str,
+    run: Option<&Branch>,
+    (asker, cause): (Option<timber_seams::Asker>, Option<timber_seams::Cause>),
+    from: (&str, &Digest),
+    to: (&str, &Digest),
+) {
     let theirs = timber_fakes::FakeSigner::new();
     theirs.hold(&SignerId::new(signer));
-    theirs.in_run(&SignerId::new(signer), Some(run));
+    if let Some(run) = run {
+        theirs.in_run(&SignerId::new(signer), Some(run));
+    }
     let chain = world.fakes.drive_store.chain(&stable()).unwrap().claims;
     let predecessor = chain.last().map(Envelope::digest);
     let moved = |(version, index): (&str, &Digest)| timber_seams::Moved {
@@ -936,8 +1281,9 @@ fn head_moved_in(
         asked_by: Some(SignerId::new(signer)),
         asker,
         cause,
+        executor: None,
         policy: timber_seams::Satisfied {
-            revision: world.head.clone(),
+            revision: policy.clone(),
             claims: vec![],
         },
         at: AT + 60,
@@ -1003,6 +1349,280 @@ fn a_head_mains_workflow_signed_for_a_version_it_built_is_handed_the_target() {
     );
     let applied = applied(&world).expect("the apply answered");
     assert_eq!(applied.index, first);
+}
+
+// Requirement: An apply counts a claim its move counted through the entry at
+// the move's revision
+
+/// [`applying`], each version requiring its provenance by the host, which
+/// `stable`'s move to 0.2.0 counted.
+fn applying_what_the_host_published() -> Applying {
+    applying_after(|world, _| {
+        world.fakes.policy.require_at(
+            &world.head,
+            Audience::Acceptance,
+            Required::Acceptance {
+                claims: vec![wanted(ClaimKind::Provenance, vec![builder()])],
+            },
+        );
+    })
+}
+
+/// A policy landed after `stable`'s move that lists `signers` alone and
+/// declares `cache` as before; its revision.
+fn landed_after(world: &World, signers: &[NamedSigner]) -> Revision {
+    let later = world.next("chore: change the policy");
+    world.fakes.policy.signers_at(&later, signers);
+    world
+        .fakes
+        .policy
+        .declares_at(&later, cache_on(stable(), Some("fake")));
+    later
+}
+
+/// `signer` under another key.
+fn rekeyed(signer: NamedSigner) -> NamedSigner {
+    NamedSigner {
+        verified_by: format!("{}'s new key", signer.id),
+        ..signer
+    }
+}
+
+fn rebuilder() -> NamedSigner {
+    named(REBUILD, &[ClaimKind::Rebuild])
+}
+
+/// The apply answered, the target handed 0.2.0.
+fn handed_the_second(answer: SeamResult<Applied>, at: &Applying) {
+    let applied = answer.expect("the apply answered");
+    assert_eq!(applied.index, at.second);
+    assert!(applied.applied, "{applied:?}");
+    assert!(ops(&at.target).contains(&TargetOp::Apply));
+}
+
+/// The head lists the publisher no more, and `stable`'s move counted its
+/// provenance while it did: the apply counts it still.
+#[test]
+fn an_apply_counts_a_dropped_signers_claim_its_move_counted() {
+    let at = applying_what_the_host_published();
+    landed_after(&at.world, &[rebuilder()]);
+    handed_the_second(applied(&at.world), &at);
+}
+
+/// The policy that `stable`'s move names, which is the one that `0.2.0` is
+/// judged by, holds a key that timber does not know: the apply counts the
+/// provenance through its entry there, and names the key once.
+#[test]
+fn unknown_key_at_the_moves_revision_is_named_once_by_the_apply() {
+    let at = applying_what_the_host_published();
+    landed_after(&at.world, &[rebuilder()]);
+    let keys = crate::world::misspelled(&at.world.fakes.policy, &at.world.head);
+    let answer = applied(&at.world);
+    assert_eq!(answer.as_ref().unwrap().unknown_keys, keys);
+    handed_the_second(answer, &at);
+}
+
+/// The head lists the publisher under a new key: the apply counts the
+/// provenance its move counted through the older one.
+#[test]
+fn an_apply_reads_the_key_its_move_counted_by() {
+    let at = applying_what_the_host_published();
+    landed_after(&at.world, &[rebuilder(), rekeyed(builder())]);
+    let store = &at.world.fakes.store;
+    let Ok(timber_seams::Held::Manifest(timber_seams::Manifest::Index(meta))) =
+        store.read(&at.second)
+    else {
+        panic!("no index under {}", at.second)
+    };
+    let older: Vec<(Digest, &str)> = meta
+        .artifacts()
+        .iter()
+        .flat_map(|artifact| store.claims_of(&artifact.digest).unwrap())
+        .map(|envelope| (envelope.digest(), "host's key"))
+        .collect();
+    assert_eq!(older.len(), 3, "two outputs' provenances and the notes'");
+    let seams = seams_keyed(&at.world, &older);
+    handed_the_second(applied_over(&at.world, &seams, &ask()), &at);
+}
+
+/// `stable`'s policy at the head adds a review by `box`, attached after the
+/// move, so no move counted it: it counts through `box`'s entry at the
+/// head, and not through another key.
+#[test]
+fn an_apply_counts_a_later_claim_by_the_head() {
+    let at = applying_what_the_host_published();
+    let boxed = named("box", &[ClaimKind::Review]);
+    let later = landed_after(&at.world, &[rebuilder(), builder(), boxed.clone()]);
+    let Required::Channel {
+        mut claims,
+        bound_to,
+        promoted_by,
+        approvers,
+    } = stable_policy(REBUILD)
+    else {
+        unreachable!("stable's policy is a channel's")
+    };
+    claims.push(wanted(ClaimKind::Review, vec![boxed]));
+    at.world.fakes.policy.require_at(
+        &later,
+        Audience::Channel(stable()),
+        Required::Channel {
+            claims,
+            bound_to,
+            promoted_by,
+            approvers,
+        },
+    );
+    attach(&at.world, &at.second, "box", ClaimKind::Review, json!({}));
+    let on_index = at.world.fakes.store.claims_of(&at.second).unwrap();
+    let review = on_index.last().unwrap().digest();
+    let under = |key: &str| {
+        let seams = seams_keyed(&at.world, &[(review.clone(), key)]);
+        applied_over(&at.world, &seams, &ask())
+    };
+    assert!(
+        matches!(
+            refused(under("another key")),
+            Why::Wanting {
+                kind: ClaimKind::Review,
+                ..
+            }
+        ),
+        "a review under another key counted"
+    );
+    handed_the_second(under("box's key"), &at);
+}
+
+/// `stable`'s move counted the deployer's report for its soak, and the head
+/// lists the deployer under a new key: the report counts still, and the
+/// soak holds.
+#[test]
+fn an_apply_holds_a_soak_its_move_counted() {
+    let deployer = named("deployer", &[ClaimKind::Report]);
+    let staging = || DeclaredInstallation {
+        name: InstallationName::new("staging"),
+        ..cache_on(of("lib", "beta"), None)
+    };
+    let soaked = |by: &NamedSigner| Required::Channel {
+        claims: vec![RequiredClaim {
+            installation: Some(InstallationName::new("staging")),
+            soak_time: Some(timber_seams::SoakTime::parse("1h").unwrap()),
+            ..wanted(ClaimKind::Report, vec![by.clone()])
+        }],
+        bound_to: None,
+        promoted_by: vec![gate(), builder()],
+        approvers: Approvers::NoneNamed(vec![chuck()]),
+    };
+    let mut report = None;
+    let at = applying_after(|world, index| {
+        world.fakes.policy.declares_at(&world.head, staging());
+        world
+            .fakes
+            .policy
+            .require(Audience::Channel(stable()), soaked(&deployer));
+        let converged = AT - 2 * 3_600;
+        let claim = Reported {
+            installation: InstallationName::new("staging"),
+            component: ComponentName::new("lib"),
+            channel: ChannelName::new("beta"),
+            version: Version::new("0.2.0"),
+            index: index.clone(),
+            runs: index.clone(),
+            converged_at: jiff::Timestamp::from_second(converged as i64)
+                .unwrap()
+                .to_string(),
+            at: converged,
+            credentials: Default::default(),
+        }
+        .claim(world.head.clone());
+        let theirs = timber_fakes::FakeSigner::new();
+        theirs.hold(&deployer.id);
+        let envelope = theirs.sign(&claim, &deployer.id).unwrap();
+        report = Some(envelope.digest());
+        world
+            .fakes
+            .drive_store
+            .record(&timber_seams::Record::Report(
+                timber_seams::InstallationReport {
+                    installation: InstallationName::new("staging"),
+                    component: ComponentName::new("lib"),
+                    channel: ChannelName::new("beta"),
+                    index: index.clone(),
+                    envelope,
+                },
+            ))
+            .unwrap();
+    });
+    let anew = rekeyed(deployer.clone());
+    let later = landed_after(&at.world, std::slice::from_ref(&anew));
+    at.world.fakes.policy.declares_at(&later, staging());
+    at.world
+        .fakes
+        .policy
+        .require_at(&later, Audience::Channel(stable()), soaked(&anew));
+    let seams = seams_keyed(&at.world, &[(report.unwrap(), "deployer's key")]);
+    handed_the_second(applied_over(&at.world, &seams, &ask()), &at);
+}
+
+/// The head's promotion names as its policy's a revision that `main` has
+/// not landed and the clone does not hold: the apply is refused naming both,
+/// as the clone's being behind with the landing's no beside it, and the target
+/// is asked nothing.
+#[test]
+fn a_move_naming_a_revision_not_landed_refuses_the_apply() {
+    let at = applying();
+    stable_follows_publishes(&at.world);
+    let elsewhere = Revision::new("0".repeat(40));
+    let cause = timber_seams::Cause::Publish {
+        revision: at.world.start.clone(),
+        index: at.first.clone(),
+    };
+    head_moved_under(
+        &at.world,
+        &elsewhere,
+        crate::world::HOST,
+        Some(&at.world.main),
+        (Some(timber_seams::Asker::Ci), Some(cause)),
+        ("0.2.0", &at.second),
+        ("0.1.0", &at.first),
+    );
+    let Err(SeamError::Refused(refusal)) = applied(&at.world) else {
+        panic!("the apply was not refused")
+    };
+    let not_landed = Why::NotLanded {
+        branch: at.world.main.clone(),
+        revision: elsewhere.clone(),
+    };
+    let said = refusal.said.unwrap();
+    assert!(said.contains(&not_landed.to_string()), "{said}");
+    assert_eq!(
+        refusal.why,
+        Why::CloneBehind {
+            named: elsewhere,
+            branch: at.world.main.clone(),
+            remote: Some("origin".into()),
+        }
+    );
+    assert_eq!(ops(&at.target), [], "the target was asked");
+}
+
+// Requirement: An acceptance landed after a move stops no apply
+
+/// `[acceptance]` at the head requires a review 0.2.0 does not carry,
+/// landed after `stable`'s move: the apply hands the target the version.
+#[test]
+fn an_acceptance_landed_after_the_move_stops_no_apply() {
+    let at = applying_what_the_host_published();
+    let boxed = named("box", &[ClaimKind::Review]);
+    let later = landed_after(&at.world, &[rebuilder(), builder(), boxed.clone()]);
+    at.world.fakes.policy.require_at(
+        &later,
+        Audience::Acceptance,
+        Required::Acceptance {
+            claims: vec![wanted(ClaimKind::Review, vec![boxed])],
+        },
+    );
+    handed_the_second(applied(&at.world), &at);
 }
 
 // Requirement: Apply verifies a person's head under the root at the
@@ -1088,6 +1708,7 @@ fn person_head(world: &World, signer: &str, first: &Digest, second: &Digest) {
         asked_by: None,
         asker: Some(timber_seams::Asker::Person),
         cause: None,
+        executor: None,
         policy: timber_seams::Satisfied {
             revision: world.head.clone(),
             claims: vec![],
@@ -1252,6 +1873,14 @@ impl DriveStore for SignedKept {
     fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
         self.0.sync()
     }
+    fn tree(&self) -> SeamResult<timber_seams::domain::Tree> {
+        self.0.tree()
+    }
+
+    fn roots(&self, sizes: &[u64]) -> SeamResult<Vec<Option<timber_seams::domain::Root>>> {
+        self.0.roots(sizes)
+    }
+
     fn place(&self, envelope: &Digest) -> SeamResult<timber_seams::Placed> {
         self.0.place(envelope)
     }
@@ -1427,6 +2056,14 @@ impl DriveStore for LettingGo {
     fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
         self.store.sync()
     }
+    fn tree(&self) -> SeamResult<timber_seams::domain::Tree> {
+        self.store.tree()
+    }
+
+    fn roots(&self, sizes: &[u64]) -> SeamResult<Vec<Option<timber_seams::domain::Root>>> {
+        self.store.roots(sizes)
+    }
+
     fn place(&self, envelope: &Digest) -> SeamResult<timber_seams::Placed> {
         self.store.place(envelope)
     }
@@ -1482,6 +2119,2483 @@ fn the_drive_store_is_let_go_while_the_target_applies_and_the_report_recorded_af
         "an apply that applied nothing let its store go: {:?}",
         seen.lock().unwrap()
     );
+}
+
+// Requirement: A move that was made keeps the results it names
+
+/// `stable`'s policy requiring each of `checks` from `forge`.
+fn stable_requires(world: &World, checks: &[&str]) {
+    world.fakes.policy.require(
+        Audience::Channel(stable()),
+        Required::Channel {
+            claims: checks.iter().map(|c| required_check(c)).collect(),
+            bound_to: None,
+            promoted_by: vec![gate(), builder()],
+            approvers: Approvers::NoneNamed(vec![chuck()]),
+        },
+    );
+}
+
+/// [`applying`], `stable` requiring [`TOOLS`], which `forge` passed at
+/// both versions' revisions, and moved back to 0.1.0 and on to 0.2.0 under
+/// it, so its head names the pass at 0.2.0's revision.
+fn moved_on_a_check() -> Applying {
+    let applying = applying();
+    let world = &applying.world;
+    stable_requires(world, &[TOOLS]);
+    world.checked(&world.start, TOOLS, Outcome::Pass, FORGE);
+    let pass = world.checked(&world.head, TOOLS, Outcome::Pass, FORGE);
+    promote_to(world, To::Version(Version::new("0.1.0")), AT + 60);
+    promote_to(world, To::Version(Version::new("0.2.0")), AT + 120);
+    let chain = world.fakes.drive_store.chain(&stable()).unwrap().claims;
+    let head = chain
+        .last()
+        .and_then(Claim::from_envelope)
+        .and_then(|claim| timber_seams::Promotion::of(&claim))
+        .expect("stable's head is a promotion");
+    assert_eq!(head.policy.claims, [pass]);
+    applying
+}
+
+/// That the apply counted `stable`'s head and handed 0.2.0 to the target.
+fn handed_over(applying: &Applying) {
+    let applied = applied(&applying.world).expect("the apply answered");
+    assert_eq!(applied.index, applying.second);
+    assert!(ops(&applying.target).contains(&TargetOp::Apply));
+}
+
+#[test]
+fn an_apply_keeps_a_check_that_failed_since_the_move() {
+    let applying = moved_on_a_check();
+    let world = &applying.world;
+    world.checked(&world.head, TOOLS, Outcome::Fail, FORGE);
+    handed_over(&applying);
+}
+
+#[test]
+fn an_apply_keeps_a_check_whose_signer_has_expired_since_the_move() {
+    let applying = moved_on_a_check();
+    applying.world.fakes.signer.expire(&SignerId::new(FORGE));
+    handed_over(&applying);
+}
+
+#[test]
+fn an_apply_keeps_a_check_the_landing_answers_as_last_fetched() {
+    let applying = moved_on_a_check();
+    applying.world.fakes.landing.unreachable("no route");
+    handed_over(&applying);
+}
+
+/// A check the landed policy came to require since the move is asked of
+/// the version as any claim is: the apply is refused naming it missing,
+/// the check the move counted not among those wanting, and the target is
+/// asked nothing.
+#[test]
+fn an_apply_keeps_a_check_and_is_refused_for_one_required_since_the_move() {
+    let applying = moved_on_a_check();
+    let world = &applying.world;
+    stable_requires(world, &[TOOLS, "cli:test-e2e"]);
+    let why = refused(applied(world));
+    let Why::ChecksWanting {
+        channel,
+        version,
+        checks,
+        ..
+    } = why
+    else {
+        panic!("{why:?}")
+    };
+    assert_eq!((channel, version), (stable(), Version::new("0.2.0")));
+    let words: Vec<String> = checks.iter().map(ToString::to_string).collect();
+    assert_eq!(words, ["check cli:test-e2e missing (counted from forge)"]);
+    assert_eq!(ops(&applying.target), Vec::<TargetOp>::new());
+}
+
+/// The address of the installation's place, held to the one kept where the
+/// apply runs, after desired answered the head and before current.
+mod place {
+    use timber_fakes::{Fake, KeptOp, PolicyOp, CI_WORDS};
+    use timber_seams::Place;
+
+    use super::*;
+
+    const ADDRESS: &str = "vault://b.acme.dev/lib-cache";
+    const OLD: &str = "vault://a.acme.dev/lib-cache";
+
+    /// `cache` on a target of `profile`, run by `applied_by`, whose target
+    /// names `keys`, and a policy that names no store. `github-actions`
+    /// gives the credentials of the target `github_release` alone.
+    fn with_no_store(profile: &str, applied_by: Option<AppliedBy>, keys: &[&str]) -> Applying {
+        let mut it = applying();
+        let declared = DeclaredInstallation {
+            applied_by,
+            ..cache_on(stable(), Some(profile))
+        };
+        it.world.fakes.policy.declares_at(&it.world.head, declared);
+        it.target = it.world.fakes.target(&TargetProfile::new(profile));
+        it.target.runs(
+            &cache(),
+            Running {
+                digest: it.first.clone(),
+                converged_at: "2026-01-01T00:00:00Z".into(),
+                note: None,
+            },
+        );
+        it.target.at(CONVERGED);
+        if profile == "github_release" {
+            it.target
+                .credentials_given_by(AppliedBy::Ci("github-actions".into()));
+        }
+        credentialed(&it.world, &it.target, keys, keys);
+        it
+    }
+
+    /// [`with_no_store`], and a policy that names [`STORE`], which no setup
+    /// kept.
+    fn on(profile: &str, applied_by: Option<AppliedBy>, keys: &[&str]) -> Applying {
+        let it = with_no_store(profile, applied_by, keys);
+        names_store(&it.world);
+        it
+    }
+
+    fn by_github() -> Option<AppliedBy> {
+        Some(AppliedBy::Ci("github-actions".into()))
+    }
+
+    /// Run by the CI service whose words the fakes give.
+    fn by_builds() -> Option<AppliedBy> {
+        Some(AppliedBy::Ci(CI_WORDS.service.into()))
+    }
+
+    fn by_a_kind() -> Option<AppliedBy> {
+        Some(AppliedBy::Kind("timber/apply".into()))
+    }
+
+    /// How often the fake `of` was asked `op`.
+    fn asked<S, O: Copy + PartialEq>(of: &Fake<S, O>, op: O) -> usize {
+        of.calls().iter().filter(|c| c.op == op).count()
+    }
+
+    /// `it` applied, its answer one that stopped it after desired: no
+    /// credential read, current, apply and report unasked, and no report
+    /// signed.
+    fn stopped(it: &Applying) -> SeamError {
+        let answer = unapplied(it);
+        let ops = ops(&it.target);
+        assert!(ops.contains(&TargetOp::Desired), "{ops:?}");
+        answer
+    }
+
+    /// What an apply was refused, with the target asked no current, apply
+    /// or report, no key read and no report signed.
+    fn unapplied(it: &Applying) -> SeamError {
+        let answer = applied(&it.world).expect_err("it was applied");
+        let after =
+            |op: &TargetOp| matches!(op, TargetOp::Current | TargetOp::Apply | TargetOp::Report);
+        let ops = ops(&it.target);
+        assert!(!ops.iter().any(after), "{ops:?}");
+        let reads = it.world.fakes.credentials.reads();
+        assert!(reads.is_empty(), "{reads:?}");
+        assert!(signed(&it.world).is_empty());
+        answer
+    }
+
+    /// The words of a refusal, which name GitHub nowhere.
+    fn said(answer: SeamError) -> String {
+        match answer {
+            SeamError::Refused(r) => {
+                assert_eq!(r.why, Why::Said);
+                let said = r.said.expect("the words");
+                assert!(!said.contains("GitHub"), "{said}");
+                said
+            }
+            other => panic!("answered {other:?}, not a refusal"),
+        }
+    }
+
+    #[test]
+    fn the_kept_address_goes_on() {
+        for applied_by in [by_github(), by_a_kind(), None] {
+            let it = on("fake", applied_by, &["CACHIX"]);
+            it.world.fakes.kept.keep("lib/cache", ADDRESS);
+            assert!(applied(&it.world).unwrap().applied);
+            let calls = it.world.fakes.kept.calls();
+            assert_eq!(calls.len(), 1);
+            assert_eq!(calls[0].given, json!({ "installation": "lib/cache" }));
+            let reads = it.world.fakes.credentials.reads();
+            assert_eq!(reads.len(), 1);
+            let place = Place {
+                address: ADDRESS.into(),
+                sign_in: vec!["access_token".into()],
+            };
+            assert_eq!(reads[0].place, Some(place));
+        }
+    }
+
+    #[test]
+    fn another_address_is_refused_naming_both_and_the_setup() {
+        let it = on("fake", by_builds(), &["CACHIX"]);
+        it.world.fakes.kept.keep("lib/cache", OLD);
+        let said = said(stopped(&it));
+        for named in ["lib/cache", ADDRESS, OLD, "timber init", CI_WORDS.setup_on] {
+            assert!(said.contains(named), "{said} does not name {named}");
+        }
+    }
+
+    #[test]
+    fn none_kept_is_refused_naming_where_to_run_the_setup() {
+        let it = on("fake", by_a_kind(), &["CACHIX"]);
+        let on_a_host = said(stopped(&it));
+        for named in [
+            "lib/cache",
+            ADDRESS,
+            "this machine keeps none",
+            "timber init on this machine",
+        ] {
+            assert!(
+                on_a_host.contains(named),
+                "{on_a_host} does not name {named}"
+            );
+        }
+        let it = on("fake", by_builds(), &["CACHIX"]);
+        let in_a_job = said(stopped(&it));
+        assert!(in_a_job.contains(CI_WORDS.keeps_none), "{in_a_job}");
+        assert!(in_a_job.contains(CI_WORDS.setup_on), "{in_a_job}");
+    }
+
+    // Requirement: A CI service's words are said of what it runs alone
+
+    #[test]
+    fn another_ci_service_is_refused_in_a_hosts_words() {
+        let other = || Some(AppliedBy::Ci("other".into()));
+        let no_store = said(unapplied(&with_no_store("fake", other(), &["CACHIX"])));
+        assert!(
+            no_store.ends_with("run timber init on the machine that applies it"),
+            "{no_store}"
+        );
+        let none_kept = said(stopped(&on("fake", other(), &["CACHIX"])));
+        for named in [
+            "this machine keeps none for it",
+            "timber init on this machine",
+        ] {
+            assert!(
+                none_kept.contains(named),
+                "{none_kept} does not name {named}"
+            );
+        }
+        for said in [no_store, none_kept] {
+            assert!(!said.to_lowercase().contains("builds"), "{said}");
+        }
+    }
+
+    #[test]
+    fn a_kept_address_that_cannot_be_read_is_the_answer_in_its_words() {
+        let it = on("fake", None, &["CACHIX"]);
+        it.world.fakes.kept.fault(
+            KeptOp::Address,
+            Fault::Unreadable(WORDS.into()),
+            Times::Once,
+        );
+        let SeamError::Unreadable(u) = stopped(&it) else {
+            panic!("it was not unreadable")
+        };
+        assert_eq!(u.said.as_deref(), Some(WORDS));
+    }
+
+    #[test]
+    fn a_target_of_no_credential_asks_for_no_store_and_no_kept_address() {
+        let it = on("fake", by_a_kind(), &[]);
+        assert!(applied(&it.world).unwrap().applied);
+        assert!(it.world.fakes.credentials.reads().is_empty());
+        assert_eq!(asked(&it.world.fakes.kept, KeptOp::Address), 0);
+    }
+
+    // Requirement: A GitHub release's credential in a job is the job's own
+    // token
+
+    #[test]
+    fn a_release_in_a_job_takes_the_jobs_own_token_and_reports_no_credential() {
+        let it = with_no_store("github_release", by_github(), &["GITHUB_TOKEN"]);
+        let applied = applied(&it.world).unwrap();
+        assert!(applied.applied && applied.report.is_ok(), "{applied:?}");
+        assert_eq!(asked(&it.world.fakes.kept, KeptOp::Address), 0);
+        let reads = it.world.fakes.credentials.reads();
+        assert_eq!(reads.len(), 1, "{reads:?}");
+        assert_eq!(reads[0].place, None);
+        let body = &signed(&it.world)[0]["body"];
+        assert!(body.get("credentials").is_none(), "{body}");
+    }
+
+    #[test]
+    fn a_job_that_holds_no_token_applies_nothing() {
+        let it = with_no_store("github_release", by_github(), &["GITHUB_TOKEN"]);
+        it.target.credentials(&cache(), ["ANOTHER"]);
+        let Err(SeamError::Unreadable(u)) = applied(&it.world) else {
+            panic!("it was not unreadable")
+        };
+        assert!(u.what.contains("ANOTHER"), "{u:?}");
+        assert_eq!(ops(&it.target), [TargetOp::Desired]);
+        assert!(signed(&it.world).is_empty());
+    }
+
+    #[test]
+    fn a_release_that_a_kind_runs_needs_the_kept_address() {
+        let it = on("github_release", by_a_kind(), &["GITHUB_TOKEN"]);
+        assert!(said(stopped(&it)).contains("this machine keeps none"));
+    }
+
+    // Requirement: An apply that reads a key needs `[secrets]`
+
+    #[test]
+    fn a_policy_that_names_no_store_is_refused_naming_the_table_and_the_setup() {
+        let on_a_host = "the machine that applies it";
+        for (applied_by, setup_on) in [
+            (by_a_kind(), on_a_host),
+            (by_builds(), CI_WORDS.setup_on),
+            (None, on_a_host),
+        ] {
+            let it = with_no_store("fake", applied_by, &["CACHIX"]);
+            let [records, stored, signs] = asked_elsewhere(&it.world);
+            applied(&it.world).expect_err("it was applied");
+            assert_eq!(
+                asked_elsewhere(&it.world),
+                [records + 1, stored, signs],
+                "more was asked than the record of the refusal"
+            );
+            let said = said(unapplied(&it));
+            assert!(!ops(&it.target).contains(&TargetOp::Desired));
+            for named in [
+                "lib/cache",
+                "[secrets]",
+                "store",
+                "sign_in",
+                "timber init",
+                setup_on,
+            ] {
+                assert!(said.contains(named), "{said} does not name {named}");
+            }
+            assert_eq!(asked(&it.world.fakes.kept, KeptOp::Address), 0);
+        }
+    }
+
+    #[test]
+    fn a_release_that_a_host_runs_is_refused_where_the_policy_names_no_store() {
+        let it = with_no_store("github_release", by_a_kind(), &["GITHUB_TOKEN"]);
+        assert!(said(unapplied(&it)).contains("[secrets]"));
+    }
+
+    /// `site` reads a key that the policy says no place of, and `cache` is a
+    /// release that takes its job's token: each apply is judged by the
+    /// installation it was asked for.
+    #[test]
+    fn another_installation_that_reads_a_key_stops_no_apply_where_no_store_is_named() {
+        let mut it = with_no_store("github_release", by_github(), &["GITHUB_TOKEN"]);
+        let world = &mut it.world;
+        let site = world.fakes.target(&TargetProfile::new("sites"));
+        site.credentials(&InstallationName::new("site"), ["CF_PRODUCTION"]);
+        let declared = beside("site", "sites", json!({}));
+        world.fakes.policy.declares_at(&world.head, declared);
+        assert!(applied(world).unwrap().applied);
+    }
+
+    // Requirement: Apply reads `[secrets]` at the landed head alone
+
+    /// The landing of the version names a judging revision whose policy
+    /// names [`OLD`]'s store, and the head's names [`STORE`].
+    #[test]
+    fn the_store_is_the_landed_heads_and_not_the_judging_revisions() {
+        let it = on("fake", by_a_kind(), &["CACHIX"]);
+        let world = &it.world;
+        let judging = Revision::new(JUDGING);
+        world
+            .fakes
+            .landing
+            .land_judged(&world.main, &world.head, &judging);
+        it.target.names_outputs("files", false);
+        world
+            .fakes
+            .policy
+            .declares_at(&judging, cache_of(json!({})));
+        let olds = Secrets::new("vault://a.acme.dev/{installation}", vec![]).unwrap();
+        world.fakes.policy.names_secrets_at(&judging, olds);
+        world.fakes.kept.keep("lib/cache", ADDRESS);
+        assert!(applied(world).unwrap().applied);
+        let reads = world.fakes.credentials.reads();
+        assert_eq!(reads.len(), 1, "{reads:?}");
+        assert_eq!(reads[0].place.as_ref().unwrap().address, ADDRESS);
+        let calls = world.fakes.policy.calls();
+        let asked: Vec<&Value> = calls
+            .iter()
+            .filter(|c| c.op == PolicyOp::Secrets)
+            .map(|c| &c.given["revision"])
+            .collect();
+        assert!(!asked.is_empty());
+        assert!(asked.iter().all(|r| **r == json!(world.head)), "{asked:?}");
+        let judged = calls.iter().any(|c| c.given["revision"] == json!(judging));
+        assert!(judged, "the judging revision was never read");
+    }
+
+    #[test]
+    fn a_policy_that_names_no_store_applies_a_target_of_no_credential() {
+        let it = with_no_store("fake", by_a_kind(), &[]);
+        assert!(applied(&it.world).unwrap().applied);
+        assert!(it.world.fakes.credentials.reads().is_empty());
+    }
+}
+
+/// The policy's store in the tests of an apply that reads a key.
+const STORE: &str = "vault://b.acme.dev/{installation}";
+
+/// `world`'s policy names [`STORE`], opened by one sign-in.
+fn names_store(world: &World) {
+    let secrets = Secrets::new(STORE, vec!["access_token".into()]).unwrap();
+    world.fakes.policy.names_secrets(secrets);
+}
+
+// Requirement: Apply reads every credential before the target's tool starts
+
+/// The value and the fingerprint the fake store gives `name`.
+fn credential(name: &str) -> (String, String) {
+    (
+        format!("{}-token-9a8b7c", name.to_lowercase()),
+        Digest::of(name.as_bytes())
+            .as_str()
+            .replace("sha256:", "hmac-sha256:"),
+    )
+}
+
+/// [`credentialed`], in a policy that names a store whose address the setup
+/// kept for `cache`.
+fn keyed(world: &World, target: &FakeTarget, names: &[&str], held: &[&str]) {
+    names_store(world);
+    world
+        .fakes
+        .kept
+        .keep("lib/cache", "vault://b.acme.dev/lib-cache");
+    credentialed(world, target, names, held);
+}
+
+/// `target` names `names` for `cache`, and `world`'s store holds each of
+/// `held`.
+fn credentialed(world: &World, target: &FakeTarget, names: &[&str], held: &[&str]) {
+    target.credentials(&cache(), names.iter().copied());
+    for name in held {
+        let (value, fingerprint) = credential(name);
+        let name = CredentialName::of(*name).unwrap();
+        world.fakes.credentials.holds(&name, &value, &fingerprint);
+    }
+}
+
+#[test]
+fn apply_credentials_the_second_of_two_unreadable_asks_the_target_nothing_after() {
+    let Applying { world, target, .. } = applying();
+    let names = ["AWS_STAGING", "CF_PRODUCTION"];
+    keyed(&world, &target, &names, &["AWS_STAGING"]);
+    let answer = applied(&world);
+    let Err(SeamError::Unreadable(u)) = &answer else {
+        panic!("answered {answer:?}, not unreadable")
+    };
+    assert_eq!(u.source.seam, Seam::Host);
+    assert!(u.what.contains("CF_PRODUCTION"), "{u:?}");
+    assert_eq!(ops(&target), [TargetOp::Desired]);
+    assert!(signed(&world).is_empty(), "a report was signed");
+    assert_eq!(world.fakes.credentials.reads().len(), 1);
+}
+
+#[test]
+fn apply_credentials_are_not_read_for_a_head_that_does_not_count() {
+    let Applying { world, target, .. } = applying();
+    keyed(&world, &target, &["CF_PRODUCTION"], &["CF_PRODUCTION"]);
+    world
+        .fakes
+        .policy
+        .require(Audience::Channel(stable()), stable_policy("another"));
+    refused(applied(&world));
+    assert!(
+        world.fakes.credentials.reads().is_empty(),
+        "a credential was read"
+    );
+    assert!(ops(&target).is_empty(), "the target was asked");
+    assert!(signed(&world).is_empty(), "a report was signed");
+}
+
+#[test]
+fn apply_credentials_of_a_target_that_names_none_read_no_store() {
+    let Applying { world, .. } = applying();
+    assert!(applied(&world).unwrap().applied);
+    assert!(
+        world.fakes.credentials.reads().is_empty(),
+        "a store was read"
+    );
+}
+
+#[test]
+fn apply_credentials_are_read_once_and_handed_to_every_operation() {
+    let Applying { world, target, .. } = applying();
+    let names = ["AWS_STAGING", "CF_PRODUCTION"];
+    keyed(&world, &target, &names, &names);
+    assert!(applied(&world).unwrap().applied);
+    let reads = world.fakes.credentials.reads();
+    assert_eq!(reads.len(), 1, "{reads:?}");
+    assert_eq!(reads[0].installation, cache());
+    let named = |op| {
+        let call = target.calls().into_iter().find(|c| c.op == op).unwrap();
+        call.given.get("credentials").cloned()
+    };
+    for op in [TargetOp::Current, TargetOp::Apply, TargetOp::Report] {
+        assert_eq!(named(op), Some(json!(names)), "{op:?}");
+    }
+    for op in [TargetOp::Desired, TargetOp::Credentials] {
+        assert_eq!(named(op), None, "{op:?}");
+    }
+}
+
+// Requirement: A report names a fingerprint of each credential, never the
+// credential
+
+#[test]
+fn report_credentials_names_the_fingerprint_and_no_value() {
+    let Applying {
+        world,
+        target,
+        second,
+        ..
+    } = applying();
+    keyed(
+        &world,
+        &target,
+        &["CLOUDFLARE_SITES"],
+        &["CLOUDFLARE_SITES"],
+    );
+    let answer = applied(&world);
+    let (value, fingerprint) = credential("CLOUDFLARE_SITES");
+    let body = &signed(&world)[0]["body"];
+    assert_eq!(
+        body["credentials"],
+        json!({ "CLOUDFLARE_SITES": fingerprint })
+    );
+    let envelope = &reports_on(&world, &second)[0];
+    let claim = Claim::from_envelope(envelope).unwrap();
+    for held in [
+        serde_json::to_string(envelope).unwrap(),
+        serde_json::to_string(&claim).unwrap(),
+        answer_json(&answer).to_string(),
+        format!("{:?}", world.fakes.drive_store.calls()),
+        format!("{:?}", target.calls()),
+    ] {
+        assert!(!held.contains(&value), "{held}");
+    }
+}
+
+#[test]
+fn report_credentials_are_left_out_where_the_target_names_none() {
+    let Applying { world, .. } = applying();
+    assert!(applied(&world).is_ok());
+    let body = &signed(&world)[0]["body"];
+    assert!(body.get("credentials").is_none(), "{body}");
+}
+
+#[test]
+fn report_credentials_absent_from_a_report_of_before_leave_it_counted() {
+    let Applying { world, target, .. } = applying();
+    let before = applied(&world).unwrap().report.unwrap();
+    assert_eq!(signed(&world).len(), 1);
+    keyed(&world, &target, &["CF_PRODUCTION"], &["CF_PRODUCTION"]);
+    let again = applied(&world).unwrap();
+    assert!(!again.applied, "{again:?}");
+    assert_eq!(
+        again.report,
+        Ok(before),
+        "the report of before did not count"
+    );
+    assert_eq!(signed(&world).len(), 1, "a report was signed again");
+}
+
+// Requirement: Apply reads each setting that names an output at the
+// judging revision
+
+/// The revision whose gate judged the landing of `lib`'s 0.2.0, which the
+/// branch need not have landed.
+const JUDGING: &str = "7b0e3d9";
+
+/// [`applying`], each output of `lib` packed as a file, and the fake
+/// target's `files`, which each table must give, and `archive` naming
+/// outputs.
+fn naming_outputs() -> Applying {
+    let mut declared = crate::world::two_components();
+    let packed = declared
+        .projections
+        .get_mut(&ComponentName::new("lib"))
+        .expect("the world declares lib");
+    for ecosystem in packed.values_mut() {
+        *ecosystem = crate::world::eco(timber_seams::FILE);
+    }
+    let mut world = World::with_declared(crate::world::POLICY, declared);
+    world
+        .fakes
+        .projection(&crate::world::eco(timber_seams::FILE));
+    let applying = applying_in(world, &crate::world::store().profile);
+    applying.target.names_outputs("files", true);
+    applying.target.names_outputs("archive", false);
+    applying
+}
+
+/// [`naming_outputs`], the landing of 0.2.0 naming [`JUDGING`], `cache`
+/// declared at the head with the settings `head`, and at [`JUDGING`] with
+/// `judged` where it is given.
+fn judged_with(head: Value, judged: Option<Value>) -> Applying {
+    let applying = naming_outputs();
+    let world = &applying.world;
+    let judging = Revision::new(JUDGING);
+    world
+        .fakes
+        .landing
+        .land_judged(&world.main, &world.head, &judging);
+    world.fakes.policy.declares_at(&world.head, cache_of(head));
+    if let Some(judged) = judged {
+        world.fakes.policy.declares_at(&judging, cache_of(judged));
+    }
+    applying
+}
+
+/// `cache` following `stable` on the fake target, its settings `settings`.
+fn cache_of(settings: Value) -> DeclaredInstallation {
+    DeclaredInstallation {
+        target: Some(TargetTable {
+            profile: fake(),
+            settings,
+            definition: None,
+        }),
+        ..cache_on(stable(), None)
+    }
+}
+
+/// The settings each asking of `cache` after its table was made was
+/// handed, which are one: desired's, current's, the apply's and the
+/// report's.
+fn handed_settings(target: &FakeTarget) -> Value {
+    let calls = asked(target);
+    let ops: Vec<TargetOp> = calls.iter().map(|c| c.op).collect();
+    assert_eq!(
+        ops,
+        [
+            TargetOp::Desired,
+            TargetOp::Current,
+            TargetOp::Apply,
+            TargetOp::Report
+        ]
+    );
+    let settings: Vec<&Value> = calls
+        .iter()
+        .map(|c| &c.given["installation"]["settings"])
+        .collect();
+    assert!(
+        settings.iter().all(|s| *s == settings[0]),
+        "the target was handed two tables: {settings:?}"
+    );
+    settings[0].clone()
+}
+
+/// The revisions the policy's installations were asked at, in order.
+fn installations_asked(world: &World, since: usize) -> Vec<Value> {
+    world.fakes.policy.calls()[since..]
+        .iter()
+        .filter(|c| c.op == PolicyOp::Installations)
+        .map(|c| c.given["revision"].clone())
+        .collect()
+}
+
+#[test]
+fn output_settings_are_read_at_the_judging_revision() {
+    let Applying { world, target, .. } = judged_with(
+        json!({ "files": ["lib-new", "lib-pack"] }),
+        Some(json!({ "files": ["lib-pack"] })),
+    );
+    let before = world.fakes.landing.calls().len();
+    assert!(applied(&world).unwrap().applied);
+    assert_eq!(handed_settings(&target), json!({ "files": ["lib-pack"] }));
+    let landed = world.fakes.landing.calls()[before..]
+        .iter()
+        .filter(|c| c.op == LandingOp::Landed)
+        .count();
+    assert_eq!(landed, 2, "the version's landing was asked again");
+}
+
+#[test]
+fn output_settings_of_one_name_are_read_at_the_judging_revision() {
+    let Applying { world, target, .. } = judged_with(
+        json!({ "files": [], "archive": "lib-new" }),
+        Some(json!({ "files": [], "archive": "lib-pack" })),
+    );
+    assert!(applied(&world).unwrap().applied);
+    assert_eq!(
+        handed_settings(&target),
+        json!({ "files": [], "archive": "lib-pack" })
+    );
+}
+
+#[test]
+fn output_settings_left_out_at_the_judging_revision_take_their_default() {
+    let Applying { world, target, .. } = judged_with(
+        json!({ "files": [], "archive": "lib-new" }),
+        Some(json!({ "files": [] })),
+    );
+    assert!(applied(&world).unwrap().applied);
+    assert_eq!(handed_settings(&target), json!({ "files": [] }));
+}
+
+#[test]
+fn output_settings_alone_leave_the_head() {
+    let Applying { world, target, .. } = judged_with(
+        json!({ "dataset": "new", "files": ["lib-docs", "lib-pack"] }),
+        Some(json!({ "dataset": "old", "folder": "gone", "files": ["lib-pack"] })),
+    );
+    assert!(applied(&world).unwrap().applied);
+    assert_eq!(
+        handed_settings(&target),
+        json!({ "dataset": "new", "files": ["lib-pack"] })
+    );
+}
+
+#[test]
+fn output_settings_of_a_landing_that_names_no_judging_revision_are_its_own() {
+    let Applying { world, target, .. } = naming_outputs();
+    let files = |files: &[&str]| cache_of(json!({ "files": files }));
+    world
+        .fakes
+        .policy
+        .declares_at(&world.head, files(&["lib-pack"]));
+    let head = world.next("feat: lib lists more");
+    world
+        .fakes
+        .policy
+        .declares_at(&head, files(&["lib-docs", "lib-pack"]));
+    let before = world.fakes.policy.calls().len();
+    assert!(applied(&world).unwrap().applied);
+    assert_eq!(handed_settings(&target), json!({ "files": ["lib-pack"] }));
+    assert_eq!(
+        installations_asked(&world, before),
+        [json!(head), json!(world.head)]
+    );
+}
+
+/// The judging revision's policy holds a key that timber does not know: its
+/// settings are read without the key, and the answer names it.
+#[test]
+fn unknown_key_at_the_judging_revision_is_named_by_the_apply() {
+    let Applying { world, target, .. } = judged_with(
+        json!({ "files": ["lib-new", "lib-pack"] }),
+        Some(json!({ "files": ["lib-pack"] })),
+    );
+    let keys = crate::world::misspelled(&world.fakes.policy, &Revision::new(JUDGING));
+    let answer = applied(&world).unwrap();
+    assert_eq!(answer.unknown_keys, keys);
+    assert_eq!(handed_settings(&target), json!({ "files": ["lib-pack"] }));
+}
+
+#[test]
+fn output_settings_of_none_ask_the_policy_at_the_head_alone() {
+    let Applying { world, target, .. } = applying();
+    let judging = Revision::new(JUDGING);
+    world
+        .fakes
+        .landing
+        .land_judged(&world.main, &world.head, &judging);
+    let judged = cache_of(json!({ "at": "elsewhere" }));
+    world.fakes.policy.declares_at(&judging, judged);
+    let before = world.fakes.policy.calls().len();
+    assert!(applied(&world).unwrap().applied);
+    assert_eq!(handed_settings(&target), settings());
+    assert_eq!(installations_asked(&world, before), [json!(world.head)]);
+}
+
+// Requirement: Apply reads the output settings at the head where the
+// judging revision has none
+
+/// The head's table, whose list no judging revision of these tests gives.
+fn at_the_head() -> Value {
+    json!({ "files": ["lib-docs", "lib-pack"] })
+}
+
+#[test]
+fn head_settings_for_an_installation_the_judging_revision_lacks() {
+    let Applying { world, target, .. } = judged_with(at_the_head(), None);
+    let judging = Revision::new(JUDGING);
+    // Another installation of `lib`, and `cache` of another component.
+    let other = beside("docs", "fake", json!({ "files": ["lib-pack"] }));
+    world.fakes.policy.declares_at(&judging, other);
+    let webs = DeclaredInstallation {
+        channel: of("web", "stable"),
+        ..cache_of(json!({ "files": ["lib-pack"] }))
+    };
+    world.fakes.policy.declares_at(&judging, webs);
+    assert!(applied(&world).unwrap().applied);
+    assert_eq!(handed_settings(&target), at_the_head());
+}
+
+#[test]
+fn head_settings_for_another_target_at_the_judging_revision() {
+    let Applying { world, target, .. } = judged_with(at_the_head(), None);
+    let mut other = cache_of(json!({ "files": ["lib-pack"] }));
+    other.target.as_mut().unwrap().profile = TargetProfile::new("alchemy");
+    world
+        .fakes
+        .policy
+        .declares_at(&Revision::new(JUDGING), other);
+    assert!(applied(&world).unwrap().applied);
+    assert_eq!(handed_settings(&target), at_the_head());
+}
+
+/// The policy answers a revision that holds no policy file with no
+/// installation.
+#[test]
+fn head_settings_where_the_judging_revision_holds_no_policy() {
+    let Applying { world, target, .. } = judged_with(at_the_head(), None);
+    let before = world.fakes.policy.calls().len();
+    assert!(applied(&world).unwrap().applied);
+    assert_eq!(handed_settings(&target), at_the_head());
+    assert_eq!(
+        installations_asked(&world, before),
+        [json!(world.head), json!(JUDGING)]
+    );
+}
+
+#[test]
+fn head_settings_for_a_required_key_the_judged_table_lacks() {
+    let Applying { world, target, .. } =
+        judged_with(at_the_head(), Some(json!({ "docs": ["lib-pack"] })));
+    assert!(applied(&world).unwrap().applied);
+    assert_eq!(handed_settings(&target), at_the_head());
+}
+
+// Requirement: A release in a job that names no credential takes the job's
+// token by timber's name
+
+/// The job's token by timber's name.
+const TOKEN: &str = "TIMBER_GITHUB_TOKEN";
+
+/// `cache` as a GitHub release that `by` runs and whose table names no
+/// credential, the policy naming no `[secrets]`, and `held` what a read of
+/// a credential finds.
+fn release_with_no_credential(by: AppliedBy, held: &[&str]) -> Applying {
+    let profile = TargetProfile::new("github_release");
+    let mut it = applying();
+    let mut declared = cache_of(json!({ "files": ["lib-pack"] }));
+    declared.target.as_mut().unwrap().profile = profile.clone();
+    declared.applied_by = Some(by);
+    it.world.fakes.policy.declares_at(&it.world.head, declared);
+    it.target = it.world.fakes.target(&profile);
+    let running = Running {
+        digest: it.first.clone(),
+        converged_at: "2026-01-01T00:00:00Z".into(),
+        note: None,
+    };
+    it.target.runs(&cache(), running);
+    it.target.at(CONVERGED);
+    credentialed(&it.world, &it.target, &[], held);
+    it.target.names_credential_in("credential");
+    it.target.fills(github_actions(), "credential", TOKEN);
+    it.target.credentials_given_by(github_actions());
+    it
+}
+
+fn github_actions() -> AppliedBy {
+    AppliedBy::Ci("github-actions".into())
+}
+
+/// In a job, with no `[secrets]`: each operation is handed the token, no
+/// place is asked, and the report names no credential.
+#[test]
+fn release_token_is_the_jobs_where_the_table_names_none() {
+    let it = release_with_no_credential(github_actions(), &[TOKEN]);
+    let answer = applied(&it.world).unwrap();
+    assert!(answer.applied);
+    assert!(!format!("{answer:?}").contains(TOKEN), "{answer:?}");
+    let written = json!({ "files": ["lib-pack"] });
+    let calls = it.target.calls();
+    let settings: Vec<&Value> = calls
+        .iter()
+        .filter(|c| c.op == TargetOp::SettingsHanded)
+        .map(|c| &c.given)
+        .collect();
+    let given = json!({ "written": written, "runs": github_actions() });
+    assert_eq!(settings, [&given]);
+    let handed: Vec<String> = it.target.handed().keys().map(ToString::to_string).collect();
+    assert_eq!(handed, [TOKEN]);
+    let reads = it.world.fakes.credentials.reads();
+    assert_eq!(reads.len(), 1, "{reads:?}");
+    assert_eq!(reads[0].place, None);
+    let body = &signed(&it.world)[0]["body"];
+    assert!(body.get("credentials").is_none(), "{body}");
+    assert!(!body.to_string().contains(TOKEN), "{body}");
+}
+
+/// By hand no job holds it: refused naming it, and nothing is applied.
+#[test]
+fn release_token_outside_a_job_is_unreadable_naming_it() {
+    let it = release_with_no_credential(github_actions(), &[]);
+    let Err(SeamError::Unreadable(u)) = applied(&it.world) else {
+        panic!("it was not unreadable")
+    };
+    assert!(u.what.contains(TOKEN), "{u:?}");
+    assert_eq!(ops(&it.target), [TargetOp::Desired]);
+    assert!(signed(&it.world).is_empty());
+}
+
+/// A kind's host has no such token, so the table names its own.
+#[test]
+fn release_token_is_none_where_a_kind_runs_the_release() {
+    let it = release_with_no_credential(AppliedBy::Kind("timber/apply".into()), &[TOKEN]);
+    let Err(SeamError::Unreadable(u)) = applied(&it.world) else {
+        panic!("it was not unreadable")
+    };
+    assert!(u.what.contains("credential of cache"), "{u:?}");
+    assert!(ops(&it.target).is_empty(), "{:?}", ops(&it.target));
+}
+
+// Requirement: Integrations are read at the landed head, and a release's
+// files at the judging revision
+
+/// `files` as `github_release` reads it, a setting that a table may leave
+/// out, at the head `head` and at the judging revision `judged`.
+fn release_files(head: Value, judged: Value) -> Value {
+    let Applying { world, target, .. } = judged_with(head, Some(judged));
+    target.names_outputs("files", false);
+    assert!(applied(&world).unwrap().applied);
+    handed_settings(&target)
+}
+
+#[test]
+fn release_files_are_the_judging_revisions() {
+    assert_eq!(
+        release_files(at_the_head(), json!({ "files": ["lib-pack"] })),
+        json!({ "files": ["lib-pack"] })
+    );
+}
+
+#[test]
+fn release_files_are_none_where_the_judging_revision_names_none() {
+    assert_eq!(release_files(at_the_head(), json!({})), json!({}));
+}
+
+// Requirement: Output settings that cannot be read stop the apply
+
+/// The fake target, at whose first answer of the settings that name
+/// outputs the policy's next read of the installations, the judging
+/// revision's, answers `fault`.
+struct JudgedPolicyLost {
+    inner: FakeTarget,
+    policy: timber_fakes::FakePolicy,
+    fault: Fault,
+}
+
+impl Target for JudgedPolicyLost {
+    fn desired(&self, installation: &Installation, head: Head<'_>) -> SeamResult<Digest> {
+        self.inner.desired(installation, head)
+    }
+
+    fn current(&self, installation: &Installation, given: &Given) -> SeamResult<Digest> {
+        self.inner.current(installation, given)
+    }
+
+    fn apply(
+        &self,
+        installation: &Installation,
+        version: &Verified,
+        given: &Given,
+    ) -> SeamResult<()> {
+        self.inner.apply(installation, version, given)
+    }
+
+    fn report(&self, installation: &Installation, given: &Given) -> SeamResult<Running> {
+        self.inner.report(installation, given)
+    }
+
+    fn credentials(&self, installation: &Installation) -> SeamResult<Vec<CredentialName>> {
+        Target::credentials(&self.inner, installation)
+    }
+
+    fn settings_handed(
+        &self,
+        written: &serde_json::Value,
+        runs: Option<&AppliedBy>,
+    ) -> SeamResult<serde_json::Value> {
+        self.inner.settings_handed(written, runs)
+    }
+
+    fn run_gives_credentials(&self, runs: &AppliedBy) -> SeamResult<bool> {
+        self.inner.run_gives_credentials(runs)
+    }
+
+    fn outputs(&self, installation: &Installation) -> SeamResult<Vec<OutputSetting>> {
+        self.policy
+            .fault(PolicyOp::Installations, self.fault.clone(), Times::Once);
+        Target::outputs(&self.inner, installation)
+    }
+}
+
+#[test]
+fn unread_settings_of_a_judging_policy_stop_the_apply() {
+    for fault in [
+        Fault::Unreadable(WORDS.into()),
+        Fault::Refused(WORDS.into()),
+    ] {
+        let Applying { world, target, .. } = judged_with(at_the_head(), Some(at_the_head()));
+        let mut seams = world.fakes.seams();
+        seams.targets.insert(
+            fake(),
+            Box::new(JudgedPolicyLost {
+                inner: target.clone(),
+                policy: world.fakes.policy.clone(),
+                fault,
+            }),
+        );
+        match applied_over(&world, &seams, &ask()) {
+            Err(SeamError::Unreadable(u)) => {
+                assert_eq!(u.source.seam, Seam::Policy);
+                assert!(u.what.contains(JUDGING), "{}", u.what);
+                assert!(u.said.as_deref().unwrap().contains(WORDS), "{u:?}");
+            }
+            other => panic!("answered {other:?}, not unreadable"),
+        }
+        assert_eq!(ops(&target), [], "the target was asked");
+    }
+}
+
+#[test]
+fn unread_settings_of_another_form_stop_the_apply() {
+    let Applying { world, target, .. } = judged_with(
+        json!({ "files": ["lib-pack"] }),
+        Some(json!({ "files": { "lib-pack": true } })),
+    );
+    match applied(&world) {
+        Err(SeamError::Unreadable(u)) => {
+            assert_eq!(u.source.seam, Seam::Target);
+            assert_eq!(u.what, format!("setting files of cache at {JUDGING}"));
+        }
+        other => panic!("answered {other:?}, not unreadable"),
+    }
+    assert_eq!(ops(&target), [], "the target was asked");
+}
+
+// Requirement: Apply answers absent where the version lacks an output its
+// settings name
+
+#[test]
+fn lacking_output_is_absent_naming_the_revision() {
+    let new = || json!({ "files": ["lib-pack", "lib-new"] });
+    for (judged, at) in [(None, None), (Some(new()), Some(JUDGING))] {
+        let Applying { world, target, .. } = judged_with(new(), judged);
+        let at = at.map_or(world.head.to_string(), str::to_string);
+        let a = absent(applied(&world));
+        assert_eq!(
+            a.what,
+            format!(
+                "output lib-new in version 0.2.0 of lib, which the installation cache names in \
+                 files at {at}"
+            )
+        );
+        assert_eq!(ops(&target), [TargetOp::Desired, TargetOp::Current]);
+        assert_eq!(world.fakes.drive_store.refusals_recorded(), []);
+    }
+}
+
+#[test]
+fn lacking_output_is_none_for_an_empty_list() {
+    let none = json!({ "files": [] });
+    let Applying { world, .. } = judged_with(none.clone(), Some(none));
+    assert!(applied(&world).unwrap().applied);
+}
+
+#[test]
+fn lacking_output_leaves_a_converged_installation_converged() {
+    let Applying {
+        world,
+        target,
+        second,
+        ..
+    } = judged_with(json!({ "files": ["lib-new"] }), None);
+    target.runs(
+        &cache(),
+        Running {
+            digest: second.clone(),
+            converged_at: CONVERGED.into(),
+            note: None,
+        },
+    );
+    let answer = applied(&world).unwrap();
+    assert!(!answer.applied, "{answer:?}");
+    assert_eq!(answer.current, Ok(second));
+}
+
+// Requirement: A claim counts alike in either form
+
+/// A version whose every claim is in `signed`, applied by a timber that
+/// signs in `applied_in`: the version counts, its report is signed once,
+/// and the next apply, of the other form, reads it as the newest.
+#[test]
+fn claim_form_applies_a_version_of_each_form_and_reports_it_once() {
+    for signed_as in Form::ALL {
+        for applied_as in Form::ALL {
+            let at = signed_in(signed_as, applying);
+            let answer = signed_in(applied_as, || applied(&at.world));
+            let report = answer.as_ref().unwrap().report.clone();
+            handed_the_second(answer, &at);
+            let [envelope] = <[Envelope; 1]>::try_from(reports_on(&at.world, &at.second)).unwrap();
+            assert_eq!(report, Ok(envelope.digest()));
+            assert_eq!(
+                Claim::from_envelope(&envelope)
+                    .and_then(|c| Reported::of(&c))
+                    .map(|r| r.at),
+                Some(APPLIED_AT)
+            );
+
+            for form in Form::ALL {
+                let again = signed_in(form, || applied(&at.world)).unwrap();
+                assert!(!again.applied, "{again:?}");
+                assert_eq!(again.report, report, "answered another report");
+            }
+            assert_eq!(reports_on(&at.world, &at.second).len(), 1);
+        }
+    }
+}
+
+/// `staging`'s report of 0.2.0 at `index`, converged and applied at
+/// `converged`, signed by the deployer and recorded; its envelope's digest.
+fn staging_ran(world: &World, index: &Digest, converged: u64) -> Digest {
+    let claim = Reported {
+        installation: InstallationName::new("staging"),
+        component: ComponentName::new("lib"),
+        channel: ChannelName::new("beta"),
+        version: Version::new("0.2.0"),
+        index: index.clone(),
+        runs: index.clone(),
+        converged_at: timber_seams::utc(converged),
+        at: converged,
+        credentials: Default::default(),
+    }
+    .claim(world.head.clone());
+    let deployer = SignerId::new("deployer");
+    let theirs = timber_fakes::FakeSigner::new();
+    theirs.hold(&deployer);
+    let envelope = theirs.sign(&claim, &deployer).unwrap();
+    let digest = envelope.digest();
+    world
+        .fakes
+        .drive_store
+        .record(&timber_seams::Record::Report(
+            timber_seams::InstallationReport {
+                installation: InstallationName::new("staging"),
+                component: ComponentName::new("lib"),
+                channel: ChannelName::new("beta"),
+                index: index.clone(),
+                envelope,
+            },
+        ))
+        .unwrap();
+    digest
+}
+
+/// `staging` ran 0.2.0 for two hours, reported in one form and again ten
+/// minutes ago in the other, recorded in the other order: the soak starts
+/// at the first by its moment, whichever form it is in, and the newest
+/// report is the second.
+#[test]
+fn claim_form_soaks_over_reports_of_both_forms() {
+    for (first_as, again_as) in [(Form::Before, Form::Stays), (Form::Stays, Form::Before)] {
+        let deployer = named("deployer", &[ClaimKind::Report]);
+        let mut reports = None;
+        let at = applying_after(|world, index| {
+            world.fakes.policy.declares_at(
+                &world.head,
+                DeclaredInstallation {
+                    name: InstallationName::new("staging"),
+                    ..cache_on(of("lib", "beta"), None)
+                },
+            );
+            world.fakes.policy.require(
+                Audience::Channel(stable()),
+                Required::Channel {
+                    claims: vec![RequiredClaim {
+                        installation: Some(InstallationName::new("staging")),
+                        soak_time: Some(timber_seams::SoakTime::parse("1h").unwrap()),
+                        ..wanted(ClaimKind::Report, vec![deployer.clone()])
+                    }],
+                    bound_to: None,
+                    promoted_by: vec![gate(), builder()],
+                    approvers: Approvers::NoneNamed(vec![chuck()]),
+                },
+            );
+            let again = signed_in(again_as, || staging_ran(world, index, AT - 600));
+            let first = signed_in(first_as, || staging_ran(world, index, AT - 2 * 3_600));
+            reports = Some((first, again));
+        });
+        let (first, again) = reports.unwrap();
+        let chain = at.world.fakes.drive_store.chain(&stable()).unwrap().claims;
+        let head = Claim::from_envelope(chain.last().unwrap()).unwrap();
+        let head = timber_seams::Promotion::of(&head).unwrap();
+        assert!(head.policy.claims.contains(&first), "{:?}", head.policy);
+        let newest = timber_core::newest(
+            &at.world.fakes.seams(),
+            &InstallationName::new("staging"),
+            &ComponentName::new("lib"),
+            std::slice::from_ref(&deployer),
+            None,
+        )
+        .unwrap();
+        assert_eq!(newest.newest.claim, again);
+        handed_the_second(applied(&at.world), &at);
+    }
+}
+
+// Requirement: The machine that makes a deploy tells each tool of it
+
+/// The address of `cache`, as its table names it.
+const CACHE_ADDRESS: &str = "https://cache.acme.example";
+
+/// An integration told of `cache`'s deploys by a program that takes no key.
+fn tool(name: &str) -> ToolTold {
+    ToolTold {
+        integration: IntegrationName::new(name),
+        adapter: TargetProfile::new(name),
+        credential: None,
+        definition: Some(json!({ "program": [name] })),
+        settings: Default::default(),
+        installations: vec![InstallationId {
+            component: Some(ComponentName::new("lib")),
+            name: cache(),
+        }],
+    }
+}
+
+/// `at`'s policy at the landed head telling `tools`, `cache` at its address.
+fn telling(at: &Applying, tools: Vec<ToolTold>) {
+    let policy = &at.world.fakes.policy;
+    policy.tells_at(&at.world.head, tools);
+    let declared = DeclaredInstallation {
+        address: Some(InstallationAddress::new(CACHE_ADDRESS)),
+        ..cache_on(stable(), Some("fake"))
+    };
+    policy.declares_at(&at.world.head, declared);
+}
+
+/// [`applying`], `tracker` told of `cache`'s deploys.
+fn applying_told() -> Applying {
+    let it = applying();
+    telling(&it, vec![tool("tracker")]);
+    it
+}
+
+/// The states that the tools were told, in order.
+fn told(world: &World) -> Vec<String> {
+    let told = world.fakes.tools.told();
+    told.into_iter().map(|(_, state)| state).collect()
+}
+
+/// `it`'s installation running the head, by no apply of timber's.
+fn runs_the_head(it: &Applying) {
+    let running = Running {
+        digest: it.second.clone(),
+        converged_at: "2026-01-01T00:00:00Z".into(),
+        note: None,
+    };
+    it.target.runs(&cache(), running);
+}
+
+/// Why each `failed` was told, in order.
+fn why(world: &World) -> Vec<String> {
+    let calls = world.fakes.tools.calls();
+    let whys = calls
+        .iter()
+        .filter_map(|c| c.given["state"]["why"].as_str());
+    whys.map(str::to_string).collect()
+}
+
+/// `started` before the target is asked to apply, and `succeeded` after the
+/// report is recorded, each with the deploy.
+#[test]
+fn tells_started_before_the_target_and_succeeded_after_the_report() {
+    let it = applying_told();
+    let applied = applied(&it.world).unwrap();
+    assert!(applied.report.is_ok(), "{applied:?}");
+    let fakes = &it.world.fakes;
+    let at = |all: Vec<u64>| *all.last().unwrap();
+    let apply = it.target.in_order().into_iter();
+    let apply = at(apply
+        .filter(|(_, c)| c.op == TargetOp::Apply)
+        .map(|(at, _)| at)
+        .collect());
+    let record = fakes.drive_store.in_order().into_iter();
+    let record = at(record
+        .filter(|(_, c)| c.op == DriveStoreOp::Record)
+        .map(|(at, _)| at)
+        .collect());
+    let tells: Vec<(u64, Value)> = fakes
+        .tools
+        .in_order()
+        .into_iter()
+        .filter(|(_, c)| c.op == ToolsOp::Tell)
+        .map(|(at, c)| (at, c.given))
+        .collect();
+    let [(started, first), (succeeded, last)] = tells.as_slice() else {
+        panic!("told {tells:?}")
+    };
+    assert_eq!(first["state"]["state"], "started");
+    assert_eq!(last["state"]["state"], "succeeded");
+    assert!(*started < apply && apply < record && record < *succeeded);
+    for given in [first, last] {
+        let deploy = &given["deploy"];
+        assert_eq!(
+            deploy["installation"],
+            json!({ "component": "lib", "name": "cache" })
+        );
+        assert_eq!(deploy["channel"], "stable");
+        assert_eq!(deploy["address"], CACHE_ADDRESS);
+        assert_eq!(deploy["version"]["version"], "0.2.0");
+        assert_eq!(deploy["version"]["index"], it.second.as_str());
+    }
+    assert_eq!(fakes.tools.untold_lines(), []);
+}
+
+/// Each tool that names the installation, each state to each in turn; one
+/// that leaves it out, or names one of that name in another component, is
+/// asked nothing.
+#[test]
+fn tells_each_tool_that_names_the_installation_and_no_other() {
+    let it = applying();
+    let of = |component: &str, name: &str| ToolTold {
+        installations: vec![InstallationId {
+            component: Some(ComponentName::new(component)),
+            name: InstallationName::new(name),
+        }],
+        ..tool("other")
+    };
+    telling(
+        &it,
+        vec![
+            tool("chat"),
+            of("lib", "docs"),
+            of("web", "cache"),
+            tool("tracker"),
+        ],
+    );
+    applied(&it.world).unwrap();
+    let told = it.world.fakes.tools.told();
+    let told: Vec<(&str, &str)> = told.iter().map(|(i, s)| (i.as_str(), s.as_str())).collect();
+    assert_eq!(
+        told,
+        [
+            ("chat", "started"),
+            ("tracker", "started"),
+            ("chat", "succeeded"),
+            ("tracker", "succeeded"),
+        ]
+    );
+}
+
+// Requirement: The landed head names the tools that a deploy tells
+
+/// The version's judging revision gives the same tool another program and
+/// another key, and turns on one more, as the checkout's own file does: each
+/// key is there to be read, and the landed head's alone is.
+#[test]
+fn tells_the_landed_heads_tool_and_not_the_judging_revisions_or_the_checkouts() {
+    let it = applying();
+    let world = &it.world;
+    let judging = Revision::new(JUDGING);
+    world
+        .fakes
+        .landing
+        .land_judged(&world.main, &world.head, &judging);
+    it.target.names_outputs("files", false);
+    let policy = &world.fakes.policy;
+    policy.declares_at(&judging, cache_on(stable(), Some("fake")));
+    let landed = keyed_tool("tracker", Some("TRACKER"));
+    let another = ToolTold {
+        definition: Some(json!({
+            "program": ["elsewhere"], "credentials": "value", "credential": "TOKEN",
+        })),
+        ..keyed_tool("tracker", Some("OTHER"))
+    };
+    let others = vec![another, keyed_tool("chat", Some("CHAT"))];
+    telling(&it, vec![landed.clone()]);
+    policy.tells_at(&judging, others.clone());
+    policy.in_checkout(|checkout| checkout.tools = others);
+    let held = ["CF_PRODUCTION", "CHAT", "OTHER", "TRACKER"];
+    keyed(world, &it.target, &["CF_PRODUCTION"], &held);
+
+    assert!(applied(world).unwrap().report.is_ok());
+
+    let judged = policy.calls();
+    let judged = judged.iter().any(|c| c.given["revision"] == json!(judging));
+    assert!(judged, "the judging revision was never read");
+    let calls = world.fakes.tools.calls();
+    let opened: Vec<&Value> = calls
+        .iter()
+        .filter(|c| c.op == ToolsOp::Open)
+        .map(|c| &c.given["tool"])
+        .collect();
+    assert_eq!(opened, [&json!(landed)]);
+    let states = [("tracker", "started"), ("tracker", "succeeded")];
+    assert_eq!(
+        world.fakes.tools.told(),
+        states.map(|(tool, state)| (tool.to_string(), state.to_string()))
+    );
+    assert_eq!(handed_to(world, "tracker"), ["TRACKER"]);
+    let reads = world.fakes.credentials.reads();
+    let names: Vec<String> = reads.iter().map(|r| r.names[0].to_string()).collect();
+    assert_eq!(names, ["CF_PRODUCTION", "TRACKER"]);
+}
+
+// Requirement: A deploy starts once its version is judged
+
+/// A head refused for its claims names no version that a tool may be told.
+#[test]
+fn tells_nothing_where_the_version_is_not_judged() {
+    let it = applying_told();
+    let another = stable_policy("another");
+    let policy = &it.world.fakes.policy;
+    policy.require(Audience::Channel(stable()), another);
+    refused(applied(&it.world));
+    assert_eq!(it.world.fakes.tools.calls(), []);
+}
+
+/// A required check that is missing refuses the move, and no tool hears of
+/// it; with that check no longer required, the same move is told.
+#[test]
+fn tells_nothing_where_a_required_check_is_missing() {
+    let it = moved_on_a_check();
+    telling(&it, vec![tool("tracker")]);
+    stable_requires(&it.world, &[TOOLS, "cli:test-e2e"]);
+    let why = refused(applied(&it.world));
+    assert!(matches!(why, Why::ChecksWanting { .. }), "{why:?}");
+    assert_eq!(it.world.fakes.tools.calls(), []);
+
+    stable_requires(&it.world, &[TOOLS]);
+    applied(&it.world).unwrap();
+    assert_eq!(told(&it.world), ["started", "succeeded"]);
+}
+
+// Requirement: A deploy succeeded once its report is recorded
+
+/// Applied again, with its report held, there was no deploy.
+#[test]
+fn tells_nothing_where_the_version_runs_with_its_report_held() {
+    let it = applying_told();
+    applied(&it.world).unwrap();
+    let before = it.world.fakes.tools.calls().len();
+    assert!(!applied(&it.world).unwrap().applied);
+    assert_eq!(it.world.fakes.tools.calls().len(), before);
+}
+
+/// The missing report made corrects a `failed` that an earlier apply told.
+#[test]
+fn tells_succeeded_alone_where_a_missing_report_is_made() {
+    let it = applying_told();
+    runs_the_head(&it);
+    let applied = applied(&it.world).unwrap();
+    assert!(!applied.applied && applied.report.is_ok(), "{applied:?}");
+    assert_eq!(told(&it.world), ["succeeded"]);
+}
+
+// Requirement: A deploy that is refused or fails is told as failed
+
+/// The target's own answer, the step and how it ended alone told.
+#[test]
+fn tells_failed_in_timbers_own_words_and_answers_the_targets() {
+    let it = applying_told();
+    let words = "401 for key-4f5a6b\r\u{1b}[31mred\nand a trace";
+    let fault = Fault::Unreadable(words.into());
+    it.target.fault(TargetOp::Apply, fault, Times::Once);
+    let not = applied(&it.world).unwrap_err();
+    assert!(not.to_string().contains(words), "{not}");
+    assert_eq!(told(&it.world), ["started", "failed"]);
+    let [why] = <[_; 1]>::try_from(why(&it.world)).unwrap();
+    assert_eq!(why, "the target's apply did not finish (lib/cache)");
+}
+
+/// Between the judging and the target, a refusal is told with no
+/// `started`.
+#[test]
+fn tells_failed_and_no_started_where_a_key_of_the_deploy_lacks() {
+    let it = applying_told();
+    keyed(&it.world, &it.target, &["CF_PRODUCTION"], &[]);
+    let not = applied(&it.world).unwrap_err();
+    assert!(not.to_string().contains("CF_PRODUCTION"), "{not}");
+    assert_eq!(told(&it.world), ["failed"]);
+    let keys = "the read of the deploy's keys did not finish (lib/cache)";
+    assert_eq!(why(&it.world), [keys]);
+}
+
+/// Deployed, and the report not signed: the answer is made, and the tool
+/// told why there is no report.
+#[test]
+fn tells_failed_where_the_deploy_signs_no_report() {
+    let it = applying_told();
+    let mut seams = it.world.fakes.seams();
+    seams.targets.insert(
+        fake(),
+        Box::new(ReportsOther {
+            inner: it.target.clone(),
+            reports: it.first.clone(),
+        }),
+    );
+    let answer = applied_over(&it.world, &seams, &ask()).unwrap();
+    assert!(answer.applied && answer.report.is_err(), "{answer:?}");
+    assert_eq!(told(&it.world), ["started", "failed"]);
+    let line = "the deploy ended with no recorded report (lib/cache)";
+    assert_eq!(why(&it.world), [line]);
+}
+
+/// The stores of the fakes, each open after the first refused.
+struct OpensOnce {
+    inner: timber_fakes::FakeStores,
+    opened: Cell<bool>,
+}
+
+impl Stores for OpensOnce {
+    fn open(&self, store: &Source) -> SeamResult<Box<dyn Store>> {
+        if self.opened.replace(true) {
+            return Err(SeamError::refused(store, Why::Said, Some(WORDS.into())));
+        }
+        self.inner.open(store)
+    }
+
+    fn open_for(&self, store: &Source, repository: &RepositoryName) -> SeamResult<Box<dyn Store>> {
+        self.inner.open_for(store, repository)
+    }
+}
+
+/// The version's store answered as the judging read it and not again after:
+/// the refusal is the apply's answer, and told as any other step's.
+#[test]
+fn tells_failed_where_the_versions_store_does_not_open_again() {
+    let it = applying_told();
+    let mut seams = it.world.fakes.seams();
+    let stores = OpensOnce {
+        inner: it.world.fakes.stores.clone(),
+        opened: Cell::new(false),
+    };
+    seams.stores = Box::new(stores);
+    let not = applied_over(&it.world, &seams, &ask()).unwrap_err();
+    assert!(not.to_string().contains(WORDS), "{not}");
+    assert_eq!(ops(&it.target), [], "the target was asked");
+    assert_eq!(told(&it.world), ["failed"]);
+    let line = "the read of the version's store was refused (lib/cache)";
+    assert_eq!(why(&it.world), [line]);
+}
+
+/// The version runs and its report counts once it is recorded, so a refused
+/// attach is told as no failure and is the apply's own answer; the apply
+/// that attaches the same report tells nothing.
+#[test]
+fn tells_succeeded_once_where_the_store_refuses_the_report() {
+    let it = applying_told();
+    refuses_the_attach(&it);
+    let lost = applied(&it.world).unwrap();
+    let not = lost.report.unwrap_err().to_string();
+    assert!(lost.applied && not.contains(WORDS), "{not}");
+    assert!(reports_on(&it.world, &it.second).is_empty());
+    assert_eq!(told(&it.world), ["started", "succeeded"]);
+
+    let again = applied(&it.world).unwrap();
+    let kept = it.world.fakes.drive_store.reports_recorded();
+    let [kept] = <[_; 1]>::try_from(kept).unwrap();
+    assert_eq!(again.report, Ok(kept.envelope.digest()));
+    assert_eq!(reports_on(&it.world, &it.second), [kept.envelope]);
+    assert_eq!(signed(&it.world).len(), 1, "a report was signed twice");
+    assert_eq!(told(&it.world), ["started", "succeeded"]);
+}
+
+/// The store of `it`'s version refusing its next attach.
+fn refuses_the_attach(it: &Applying) {
+    let fault = Fault::Refused(WORDS.into());
+    let store = &it.world.fakes.store;
+    store.fault(StoreOp::Attach, fault, Times::Once);
+}
+
+/// The step after `step` in the order of an apply, the first after none. It
+/// names each step, so one that is added has its place here, and with it
+/// its row in the table of ends.
+fn step_after(step: Option<Step>) -> Option<Step> {
+    match step {
+        None => Some(Step::Store),
+        Some(Step::Store) => Some(Step::Settings),
+        Some(Step::Settings) => Some(Step::Desired),
+        Some(Step::Desired) => Some(Step::Keys),
+        Some(Step::Keys) => Some(Step::Files),
+        Some(Step::Files) => Some(Step::Apply),
+        Some(Step::Apply) => None,
+    }
+}
+
+/// One end of an apply after its version is judged: what brings it about,
+/// over a world of its own, and each state told, with why it failed.
+struct End {
+    is: &'static str,
+    brought: fn(&Applying, &mut Seams),
+    told: &'static [&'static str],
+    why: Option<&'static str>,
+}
+
+/// `op` of `it`'s target not read, once.
+fn unread(it: &Applying, op: TargetOp) {
+    it.target
+        .fault(op, Fault::Unreadable(WORDS.into()), Times::Once);
+}
+
+/// Every end after the judging, each told as its row says: one for each step
+/// that can stop the apply, and one for each way that its report ends, for a
+/// version just deployed and for one that ran already.
+#[test]
+fn tells_each_end_after_the_judging_by_its_row() {
+    const NONE: &str = "the deploy ended with no recorded report (lib/cache)";
+    let ends = [
+        End {
+            is: "the version's store does not open again",
+            brought: |it, seams| {
+                let inner = it.world.fakes.stores.clone();
+                let opened = Cell::new(false);
+                seams.stores = Box::new(OpensOnce { inner, opened });
+            },
+            told: &["failed"],
+            why: Some("the read of the version's store was refused (lib/cache)"),
+        },
+        End {
+            is: "the settings are not read",
+            brought: |it, _| unread(it, TargetOp::Outputs),
+            told: &["failed"],
+            why: Some("the read of the target's settings did not finish (lib/cache)"),
+        },
+        End {
+            is: "the target does not say what should run",
+            brought: |it, _| unread(it, TargetOp::Desired),
+            told: &["failed"],
+            why: Some("the check of the channel's version did not finish (lib/cache)"),
+        },
+        End {
+            is: "a key lacks",
+            brought: |it, _| keyed(&it.world, &it.target, &["CF_PRODUCTION"], &[]),
+            told: &["failed"],
+            why: Some("the read of the deploy's keys did not finish (lib/cache)"),
+        },
+        End {
+            is: "the version lacks a file",
+            brought: |it, _| {
+                let lacking = cache_of(json!({ "files": ["lib-new"] }));
+                it.target.names_outputs("files", true);
+                let world = &it.world;
+                world.fakes.policy.declares_at(&world.head, lacking);
+            },
+            told: &["failed"],
+            why: Some("the check of the version's files found something missing (lib/cache)"),
+        },
+        End {
+            is: "the target's apply fails",
+            brought: |it, _| unread(it, TargetOp::Apply),
+            told: &["started", "failed"],
+            why: Some("the target's apply did not finish (lib/cache)"),
+        },
+        End {
+            is: "deployed, the target's report not read",
+            brought: |it, _| unread(it, TargetOp::Report),
+            told: &["started", "failed"],
+            why: Some(NONE),
+        },
+        End {
+            is: "deployed, the target's report naming another index",
+            brought: |it, seams| {
+                let inner = it.target.clone();
+                let reports = it.first.clone();
+                let other = ReportsOther { inner, reports };
+                seams.targets.insert(fake(), Box::new(other));
+            },
+            told: &["started", "failed"],
+            why: Some(NONE),
+        },
+        End {
+            is: "deployed, the signer refusing",
+            brought: |it, _| {
+                let fault = Fault::Refused(WORDS.into());
+                let signer = &it.world.fakes.signer;
+                signer.fault(SignerOp::Sign, fault, Times::Once);
+            },
+            told: &["started", "failed"],
+            why: Some(NONE),
+        },
+        End {
+            is: "deployed and signed, the drive store refusing the record",
+            brought: |it, _| {
+                let fault = Fault::Refused(WORDS.into());
+                let drive_store = &it.world.fakes.drive_store;
+                drive_store.fault_recording(Recording::Report, fault, Times::Once);
+            },
+            told: &["started", "failed"],
+            why: Some(NONE),
+        },
+        End {
+            is: "deployed and recorded, the attach refused",
+            brought: |it, _| refuses_the_attach(it),
+            told: &["started", "succeeded"],
+            why: None,
+        },
+        End {
+            is: "deployed, the report attached",
+            brought: |_, _| {},
+            told: &["started", "succeeded"],
+            why: None,
+        },
+        End {
+            is: "running already, a missing report signed",
+            brought: |it, _| runs_the_head(it),
+            told: &["succeeded"],
+            why: None,
+        },
+        End {
+            is: "running already, a missing report recorded and its attach refused",
+            brought: |it, _| {
+                runs_the_head(it);
+                refuses_the_attach(it);
+            },
+            told: &["succeeded"],
+            why: None,
+        },
+        End {
+            is: "running already, its report held",
+            brought: |it, _| drop(applied(&it.world).unwrap()),
+            told: &[],
+            why: None,
+        },
+        End {
+            is: "running already, a recorded report attached",
+            brought: |it, _| {
+                refuses_the_attach(it);
+                applied(&it.world).unwrap();
+            },
+            told: &[],
+            why: None,
+        },
+        End {
+            is: "running already, a recorded report's attach refused again",
+            brought: |it, _| {
+                refuses_the_attach(it);
+                applied(&it.world).unwrap();
+                refuses_the_attach(it);
+            },
+            told: &[],
+            why: None,
+        },
+        End {
+            is: "running already, no report made",
+            brought: |it, _| {
+                runs_the_head(it);
+                unread(it, TargetOp::Report);
+            },
+            told: &[],
+            why: None,
+        },
+    ];
+    let mut step = step_after(None);
+    while let Some(named) = step {
+        let line = format!("{named} ");
+        let has = |end: &End| end.why.is_some_and(|why| why.starts_with(&line));
+        assert!(ends.iter().any(has), "no end is of {named}");
+        step = step_after(step);
+    }
+    for end in ends {
+        let it = applying_told();
+        let mut seams = it.world.fakes.seams();
+        (end.brought)(&it, &mut seams);
+        let (states, whys) = (told(&it.world).len(), why(&it.world).len());
+        let answer = applied_over(&it.world, &seams, &ask());
+        let is = end.is;
+        assert_eq!(told(&it.world)[states..], *end.told, "{is}: {answer:?}");
+        assert_eq!(why(&it.world)[whys..], *end.why.as_slice(), "{is}");
+    }
+}
+
+/// Where the version runs already, a report that cannot be made is no
+/// deploy that failed.
+#[test]
+fn tells_no_failed_where_the_version_runs() {
+    let it = applying_told();
+    runs_the_head(&it);
+    let fault = Fault::Unreadable("no signer".into());
+    it.world
+        .fakes
+        .signer
+        .fault(SignerOp::Sign, fault, Times::Once);
+    assert!(applied(&it.world).unwrap().report.is_err());
+    assert_eq!(it.world.fakes.tools.calls(), []);
+}
+
+// Requirement: No tool decides anything
+// Requirement: The run names what a tool never took
+
+/// The answer and the report are those of an apply that tells no tool, and
+/// each state is tried and named.
+#[test]
+fn tells_a_tool_that_takes_nothing_and_answers_the_same() {
+    let answer = |it: &Applying| {
+        let answer = answer_json(&applied(&it.world));
+        (answer, signed(&it.world))
+    };
+    let quiet = answer(&applying());
+    let it = applying_told();
+    it.world.fakes.tools.takes_nothing("tracker", "503");
+    assert_eq!(answer(&it), quiet);
+    assert_eq!(told(&it.world), ["started", "succeeded"]);
+    let untold = it.world.fakes.tools.untold_lines();
+    let named: Vec<_> = untold
+        .iter()
+        .map(|u| {
+            (
+                u.integration.as_str(),
+                u.installation.to_string(),
+                u.version.as_str(),
+                u.state.as_ref().map(|s| s.as_str()),
+                u.why.as_str(),
+            )
+        })
+        .collect();
+    let of = |state| {
+        (
+            "tracker",
+            "lib/cache".to_string(),
+            "0.2.0",
+            Some(state),
+            "503",
+        )
+    };
+    assert_eq!(named, [of("started"), of("succeeded")]);
+}
+
+/// A tool that the binding tells nothing of the deploy is named once, and
+/// told no state.
+#[test]
+fn tells_nothing_to_a_tool_the_binding_leaves_out() {
+    let it = applying_told();
+    let why = "the installation names no address";
+    it.world.fakes.tools.leaves_out("tracker", why);
+    assert!(applied(&it.world).unwrap().applied);
+    assert!(told(&it.world).is_empty());
+    let [untold] = <[Untold; 1]>::try_from(it.world.fakes.tools.untold_lines()).unwrap();
+    assert_eq!((untold.state, untold.why.as_str()), (None, why));
+}
+
+/// The drive store is let go before each state is told, as before the
+/// target's apply.
+#[test]
+fn tells_with_the_drive_store_let_go() {
+    struct Told {
+        inner: timber_fakes::FakeTools,
+        seen: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    }
+    struct Telling<'a>(Box<dyn timber_seams::Telling + 'a>, &'a Told);
+    impl timber_seams::Tools for Told {
+        fn run_gives_credential(
+            &self,
+            tool: &ToolTold,
+            runs: Option<&AppliedBy>,
+        ) -> SeamResult<Option<CredentialName>> {
+            self.inner.run_gives_credential(tool, runs)
+        }
+        fn open(
+            &self,
+            tool: &ToolTold,
+            deploy: &timber_seams::Deploy,
+            key: &dyn Fn() -> Result<Given, String>,
+        ) -> Result<Box<dyn timber_seams::Telling + '_>, String> {
+            let telling = self.inner.open(tool, deploy, key)?;
+            Ok(Box::new(Telling(telling, self)))
+        }
+        fn untold(&self, _: &Untold) {}
+        fn before_unread(&self, _: &Untold) {}
+    }
+    impl timber_seams::Telling for Telling<'_> {
+        fn tell(&mut self, state: &timber_seams::DeployState) -> Result<(), String> {
+            self.1.seen.lock().unwrap().push(state.as_str().into());
+            self.0.tell(state)
+        }
+    }
+    let it = applying_told();
+    let seen: std::sync::Arc<std::sync::Mutex<Vec<String>>> = std::sync::Arc::default();
+    let mut seams = it.world.fakes.seams();
+    seams.drive_store = Box::new(LettingGo {
+        store: it.world.fakes.drive_store.clone(),
+        target: it.target.clone(),
+        seen: std::sync::Arc::clone(&seen),
+    });
+    seams.tools = Box::new(Told {
+        inner: it.world.fakes.tools.clone(),
+        seen: std::sync::Arc::clone(&seen),
+    });
+    applied_over(&it.world, &seams, &ask()).unwrap();
+    let seen = seen.lock().unwrap();
+    for state in ["started", "succeeded"] {
+        let at = seen.iter().position(|s| s == state).unwrap();
+        assert!(seen[at - 1].starts_with("let go"), "{seen:?}");
+    }
+}
+
+// Requirement: The key that tells a tool is no key of the deploy
+
+/// `tool` told with a key: `credential` where its table names one.
+fn keyed_tool(name: &str, credential: Option<&str>) -> ToolTold {
+    ToolTold {
+        credential: credential.map(|c| CredentialName::of(c).unwrap()),
+        definition: Some(json!({
+            "program": [name], "credentials": "value", "credential": "TOKEN",
+        })),
+        ..tool(name)
+    }
+}
+
+/// The names of the keys that `integration`'s tool was handed.
+fn handed_to(world: &World, integration: &str) -> Vec<String> {
+    let handed = world.fakes.tools.handed(integration);
+    handed.keys().map(ToString::to_string).collect()
+}
+
+/// The one line of what was not told, which names no state.
+fn untold(world: &World) -> String {
+    let lines = world.fakes.tools.untold_lines();
+    let [line] = <[Untold; 1]>::try_from(lines).unwrap();
+    assert_eq!(line.state, None);
+    assert_eq!(line.integration.as_str(), "tracker");
+    line.why
+}
+
+/// A reading of its own: the report names the deploy's key alone, and
+/// neither the target nor the other tool is handed the tool's.
+#[test]
+fn tells_key_that_reaches_neither_the_report_nor_the_target() {
+    let it = applying();
+    let tools = vec![
+        keyed_tool("chat", Some("CHAT")),
+        keyed_tool("tracker", Some("TRACKER")),
+    ];
+    telling(&it, tools);
+    let held = ["CF_PRODUCTION", "CHAT", "TRACKER"];
+    keyed(&it.world, &it.target, &["CF_PRODUCTION"], &held);
+    let answer = applied(&it.world);
+    assert!(answer.as_ref().unwrap().report.is_ok(), "{answer:?}");
+    let (_, fingerprint) = credential("CF_PRODUCTION");
+    let body = &signed(&it.world)[0]["body"];
+    assert_eq!(body["credentials"], json!({ "CF_PRODUCTION": fingerprint }));
+    let handed: Vec<String> = it.target.handed().keys().map(ToString::to_string).collect();
+    assert_eq!(handed, ["CF_PRODUCTION"]);
+    assert_eq!(handed_to(&it.world, "tracker"), ["TRACKER"]);
+    assert_eq!(handed_to(&it.world, "chat"), ["CHAT"]);
+    let reads = it.world.fakes.credentials.reads();
+    let names: Vec<String> = reads.iter().map(|r| r.names[0].to_string()).collect();
+    assert_eq!(names, held);
+    assert!(reads.iter().all(|r| r.place == reads[0].place), "{reads:?}");
+    assert_eq!(reads.len(), 3, "a key was read for each state");
+}
+
+/// A program that takes no key has none read, whatever the policy says of
+/// its keys.
+#[test]
+fn tells_key_less_program_with_no_read() {
+    let it = applying_told();
+    applied(&it.world).unwrap();
+    assert!(it.world.fakes.credentials.reads().is_empty());
+    assert_eq!(told(&it.world), ["started", "succeeded"]);
+}
+
+// Requirement: A missing key stops the telling alone
+
+#[test]
+fn tells_key_that_the_table_does_not_name() {
+    let it = applying();
+    telling(&it, vec![keyed_tool("tracker", None)]);
+    assert!(applied(&it.world).unwrap().report.is_ok());
+    assert!(told(&it.world).is_empty());
+    let why = untold(&it.world);
+    assert!(
+        why.contains("[integrations.tracker]") && why.contains("credential"),
+        "{why}"
+    );
+}
+
+/// A tool that the binding tells nothing of this deploy is named with that
+/// alone, whether or not its table names a key, and no key is read for it.
+#[test]
+fn tells_key_of_a_tool_left_out_is_neither_read_nor_named() {
+    let why = "the installation names no address";
+    for credential in [None, Some("TRACKER")] {
+        let it = applying();
+        telling(&it, vec![keyed_tool("tracker", credential)]);
+        keyed(&it.world, &it.target, &[], &["TRACKER"]);
+        it.world.fakes.tools.leaves_out("tracker", why);
+        assert!(applied(&it.world).unwrap().report.is_ok());
+        assert_eq!(untold(&it.world), why);
+        assert!(it.world.fakes.credentials.reads().is_empty());
+    }
+}
+
+/// With no `[secrets]`, with an address that is not the one kept, and with
+/// a place that does not hold the key: the deploy succeeds, and one line
+/// says which.
+#[test]
+fn tells_key_that_was_not_read_and_deploys() {
+    type Set = fn(&World, &FakeTarget);
+    let lacks: [(Set, &str); 3] = [
+        (|_, _| {}, "[secrets]"),
+        (
+            |world, _| {
+                names_store(world);
+                world
+                    .fakes
+                    .kept
+                    .keep("lib/cache", "vault://a.acme.dev/lib-cache");
+            },
+            "vault://a.acme.dev/lib-cache",
+        ),
+        (
+            |world, target| keyed(world, target, &[], &[]),
+            "holds no TRACKER",
+        ),
+    ];
+    for (set, word) in lacks {
+        let it = applying();
+        telling(&it, vec![keyed_tool("tracker", Some("TRACKER"))]);
+        set(&it.world, &it.target);
+        let answer = applied(&it.world).unwrap();
+        assert!(answer.applied && answer.report.is_ok(), "{answer:?}");
+        assert!(told(&it.world).is_empty());
+        let why = untold(&it.world);
+        assert!(why.contains("TRACKER") && why.contains(word), "{why}");
+    }
+}
+
+/// timber's own `github` told of a deploy that `applied_by` runs.
+fn told_by_github(applied_by: AppliedBy, definition: Option<Value>) -> Applying {
+    let it = applying();
+    if definition.is_none() {
+        let tools = &it.world.fakes.tools;
+        tools.credential_given_by("tracker", github_actions(), TOKEN);
+    }
+    let github = ToolTold {
+        adapter: TargetProfile::new("github"),
+        definition,
+        ..keyed_tool("tracker", Some("DEPLOYS"))
+    };
+    telling(&it, vec![github]);
+    let declared = DeclaredInstallation {
+        applied_by: Some(applied_by),
+        ..cache_on(stable(), Some("fake"))
+    };
+    it.world.fakes.policy.declares_at(&it.world.head, declared);
+    keyed(&it.world, &it.target, &[], &["DEPLOYS", TOKEN]);
+    it
+}
+
+/// In a job the token is the job's own, whatever the table names; on a
+/// host it is the table's, and so it is for a repository's own `github`.
+#[test]
+fn tells_key_of_githubs_is_the_jobs_own_token_in_a_job() {
+    let program = || Some(json!({ "program": ["ours"], "credentials": "path", "credential": "T" }));
+    let kind = || AppliedBy::Kind("timber/apply".into());
+    for (applied_by, definition, name) in [
+        (github_actions(), None, TOKEN),
+        (kind(), None, "DEPLOYS"),
+        (github_actions(), program(), "DEPLOYS"),
+    ] {
+        let it = told_by_github(applied_by, definition);
+        applied(&it.world).unwrap();
+        assert_eq!(handed_to(&it.world, "tracker"), [name]);
+        let reads = it.world.fakes.credentials.reads();
+        assert_eq!(reads.len(), 1);
+        assert_eq!(reads[0].place.is_none(), name == TOKEN);
+        assert_eq!(told(&it.world), ["started", "succeeded"]);
+    }
+}
+
+// Requirement: The version that an apply hands over carries its issues
+
+/// [`applying_told`] of a head whose commit's message is `message`.
+fn applying_message(message: &str) -> Applying {
+    let world = World::with_head(crate::world::POLICY, message);
+    let it = applying_in(world, &crate::world::store().profile);
+    telling(&it, vec![tool("tracker")]);
+    it
+}
+
+/// The issues with the version that the target was asked to apply, and with
+/// the one of each state that the tool was told, each as its JSON.
+fn issues_handed(it: &Applying) -> Vec<Value> {
+    let mut handed: Vec<Value> = it
+        .target
+        .calls()
+        .iter()
+        .filter(|c| c.op == TargetOp::Apply)
+        .map(|c| c.given["version"]["issues"].clone())
+        .collect();
+    assert_eq!(handed.len(), 1);
+    let tells = it.world.fakes.tools.calls();
+    let tells = tells.iter().filter(|c| c.op == ToolsOp::Tell);
+    handed.extend(tells.map(|c| c.given["deploy"]["version"]["issues"].clone()));
+    assert_eq!(handed.len(), 3);
+    handed
+}
+
+/// The commits that the publish of the head recorded.
+fn noted(it: &Applying) -> timber_seams::NotesFrom {
+    let publishes = it.world.fakes.drive_store.publishes_recorded();
+    let publish = publishes.into_iter().find(|p| p.index == it.second);
+    publish.unwrap().notes.unwrap()
+}
+
+#[test]
+fn issues_of_the_versions_commits_reach_the_target_and_each_tool() {
+    let it = applying_message("feat: pay by card (SHOP-142)\n\nRefs: SHOP-9, SHOP-142");
+    let answer = applied(&it.world).unwrap();
+    assert!(answer.applied && answer.report.is_ok(), "{answer:?}");
+    for handed in issues_handed(&it) {
+        assert_eq!(handed, json!({ "Ok": ["SHOP-9", "SHOP-142"] }));
+    }
+}
+
+/// The recorded commits are read and no other: the head's own message names
+/// an issue that the record leaves out.
+#[test]
+fn issues_are_those_of_the_commits_that_the_publish_recorded() {
+    let it = applying_message("feat: pay by card (SHOP-142)");
+    let earlier = timber_seams::NotesFrom {
+        commits: vec![it.world.start.clone()],
+        ..noted(&it)
+    };
+    it.world
+        .fakes
+        .drive_store
+        .noted_from(&it.second, Some(earlier));
+    applied(&it.world).unwrap();
+    for handed in issues_handed(&it) {
+        assert_eq!(handed, Value::Null);
+    }
+}
+
+#[test]
+fn issues_are_derived_again_where_no_record_names_the_commits() {
+    let it = applying_message("feat: pay by card (SHOP-142)");
+    it.world.fakes.drive_store.noted_from(&it.second, None);
+    applied(&it.world).unwrap();
+    for handed in issues_handed(&it) {
+        assert_eq!(handed, json!({ "Ok": ["SHOP-142"] }));
+    }
+}
+
+/// A commit that the history lacks is named in place of the issues, and the
+/// apply answers as it does with the whole history.
+#[test]
+fn issues_of_a_commit_that_the_history_lacks_are_unread_and_stop_nothing() {
+    let whole = applying_message("feat: pay by card (SHOP-142)");
+    let expected = applied(&whole.world).unwrap();
+    let it = applying_message("feat: pay by card (SHOP-142)");
+    let lacks = Revision::new("0123456789abcdef0123456789abcdef01234567");
+    let mut cut = noted(&it);
+    cut.commits.push(lacks.clone());
+    it.world.fakes.drive_store.noted_from(&it.second, Some(cut));
+    let answer = applied(&it.world).unwrap();
+    assert_eq!((answer.applied, &answer.report.is_ok()), (true, &true));
+    assert_eq!(answer.version, expected.version);
+    for handed in issues_handed(&it) {
+        let unread = &handed["Err"]["unreadable"];
+        assert_eq!(unread["what"], "the issues of lib 0.2.0");
+        let said = unread["said"].as_str().unwrap();
+        assert_eq!(said, format!("the history holds no commit {lacks}"));
+    }
+}
+
+// Requirement: A deploy carries its move's number
+
+/// The numbers of the moves that the tool was told of, one for each state.
+fn numbers(it: &Applying) -> Vec<u64> {
+    let tells = it.world.fakes.tools.calls().into_iter();
+    let tells = tells.filter(|c| c.op == ToolsOp::Tell);
+    tells
+        .map(|c| c.given["deploy"]["number"].as_u64().unwrap())
+        .collect()
+}
+
+/// A channel moved to a version, back and to it again: each move has its own
+/// number, and the third deployed twice has one.
+#[test]
+fn tells_number_of_the_move_in_its_channels_chain() {
+    let it = applying_told();
+    applied(&it.world).unwrap();
+    assert_eq!(numbers(&it), [1, 1]);
+    moved_and_applied(&it, "0.1.0", 60).unwrap();
+    assert_eq!(numbers(&it), [1, 1, 2, 2, 2]);
+    let fault = Fault::Unreadable("no such stage".into());
+    it.target.fault(TargetOp::Apply, fault, Times::Once);
+    assert!(moved_and_applied(&it, "0.2.0", 120).is_err());
+    applied_after(&it, 180).unwrap();
+    assert_eq!(numbers(&it), [1, 1, 2, 2, 2, 3, 3, 3, 3, 3]);
+}
+
+// Requirement: A tool's program is told that the version before is inactive
+
+/// Each state that the tools were told, with the version that it is of: the
+/// one before for `inactive`, and the deploy's for any other.
+fn told_of(world: &World) -> Vec<(String, String)> {
+    let calls = world.fakes.tools.calls().into_iter();
+    let tells = calls.filter(|c| c.op == ToolsOp::Tell).map(|c| c.given);
+    let text = |value: &Value| value.as_str().unwrap().to_string();
+    tells
+        .map(|given| {
+            let state = text(&given["state"]["state"]);
+            let version = match state.as_str() {
+                "inactive" => &given["state"]["before"]["version"],
+                _ => &given["deploy"]["version"]["version"],
+            };
+            (state, text(version))
+        })
+        .collect()
+}
+
+/// What [`told_of`] answers for `told`.
+fn states(told: &[(&str, &str)]) -> Vec<(String, String)> {
+    let owned = told.iter().map(|(s, v)| (s.to_string(), v.to_string()));
+    owned.collect()
+}
+
+/// `stable` moved to `version`, `after` seconds past its first move, and
+/// applied as long past the first apply.
+fn moved_and_applied(it: &Applying, version: &str, after: u64) -> SeamResult<Applied> {
+    let to = To::Version(Version::new(version));
+    promoted_by_chuck(&it.world, "lib", stable().name, to, AT + after);
+    applied_after(it, after)
+}
+
+/// The apply asked `after` seconds past the first.
+fn applied_after(it: &Applying, after: u64) -> SeamResult<Applied> {
+    let ask = ApplyAsk {
+        at: APPLIED_AT + after,
+        ..ask()
+    };
+    applied_over(&it.world, &it.world.fakes.seams(), &ask)
+}
+
+/// A report that `cache` ran 0.1.0 from `channel` before the first apply,
+/// signed as `signer` and recorded.
+fn ran_the_first(it: &Applying, channel: &str, signer: &str) {
+    let claim = Reported {
+        installation: cache(),
+        component: ComponentName::new("lib"),
+        channel: ChannelName::new(channel),
+        version: Version::new("0.1.0"),
+        index: it.first.clone(),
+        runs: it.first.clone(),
+        converged_at: timber_seams::utc(AT),
+        at: AT,
+        credentials: Default::default(),
+    }
+    .claim(it.world.start.clone());
+    let theirs = timber_fakes::FakeSigner::new();
+    theirs.hold(&SignerId::new(signer));
+    let envelope = theirs.sign(&claim, &SignerId::new(signer)).unwrap();
+    let report = timber_seams::Record::Report(timber_seams::InstallationReport {
+        installation: cache(),
+        component: ComponentName::new("lib"),
+        channel: ChannelName::new(channel),
+        index: it.first.clone(),
+        envelope,
+    });
+    it.world.fakes.drive_store.record(&report).unwrap();
+}
+
+/// None at the first deploy; then, back and forth, of the version that each
+/// deploy replaced, told last and with the deploy that replaced it.
+#[test]
+fn tells_inactive_of_the_version_before_and_none_at_a_first_deploy() {
+    let it = applying_told();
+    applied(&it.world).unwrap();
+    let mut all = states(&[("started", "0.2.0"), ("succeeded", "0.2.0")]);
+    assert_eq!(told_of(&it.world), all);
+    for (version, before, index, after) in [
+        ("0.1.0", "0.2.0", &it.second, 60),
+        ("0.2.0", "0.1.0", &it.first, 120),
+    ] {
+        assert!(moved_and_applied(&it, version, after).unwrap().applied);
+        all.extend(states(&[
+            ("started", version),
+            ("succeeded", version),
+            ("inactive", before),
+        ]));
+        assert_eq!(told_of(&it.world), all);
+        let last = it.world.fakes.tools.calls().pop().unwrap().given;
+        assert_eq!(last["deploy"]["version"]["version"], version);
+        let told = &last["state"]["before"];
+        assert_eq!(told["index"], index.as_str());
+        assert_eq!(told["tag"], format!("lib-v{before}"));
+    }
+    assert_eq!(it.world.fakes.tools.untold_lines(), []);
+}
+
+/// Applied again with its report held, and deployed again where something
+/// else had changed what runs.
+#[test]
+fn tells_inactive_never_for_the_same_version_again() {
+    let it = applying_told();
+    ran_the_first(&it, "stable", GATE);
+    applied(&it.world).unwrap();
+    let mut all = states(&[
+        ("started", "0.2.0"),
+        ("succeeded", "0.2.0"),
+        ("inactive", "0.1.0"),
+    ]);
+    assert_eq!(told_of(&it.world), all);
+    assert!(!applied_after(&it, 60).unwrap().applied);
+    assert_eq!(told_of(&it.world), all);
+    let running = Running {
+        digest: it.first.clone(),
+        converged_at: "2026-01-01T00:00:00Z".into(),
+        note: None,
+    };
+    it.target.runs(&cache(), running);
+    assert!(applied_after(&it, 120).unwrap().applied);
+    all.extend(states(&[("started", "0.2.0"), ("succeeded", "0.2.0")]));
+    assert_eq!(told_of(&it.world), all);
+}
+
+/// A deploy that fails tells none, and the next that succeeds tells of the
+/// version that ran, whether the target failed or no report was recorded.
+#[test]
+fn tells_inactive_after_succeeded_alone() {
+    let fails: [fn(&Applying); 2] = [
+        |it| unread(it, TargetOp::Apply),
+        |it| {
+            let fault = Fault::Refused(WORDS.into());
+            let drive_store = &it.world.fakes.drive_store;
+            drive_store.fault_recording(Recording::Report, fault, Times::Once);
+        },
+    ];
+    for fail in fails {
+        let it = applying_told();
+        ran_the_first(&it, "stable", GATE);
+        fail(&it);
+        drop(applied(&it.world));
+        let failed = states(&[("started", "0.2.0"), ("failed", "0.2.0")]);
+        assert_eq!(told_of(&it.world), failed);
+        applied_after(&it, 60).unwrap();
+        let told = told_of(&it.world);
+        let end = states(&[("succeeded", "0.2.0"), ("inactive", "0.1.0")]);
+        assert_eq!(told[told.len() - 2..], end);
+    }
+}
+
+/// A report from another channel, and one that no signer of the policy's
+/// made, name no version before.
+#[test]
+fn tells_inactive_by_a_counted_report_of_the_same_channel_alone() {
+    for (channel, signer, tells) in [
+        ("stable", GATE, true),
+        ("beta", GATE, false),
+        ("stable", REBUILD, false),
+    ] {
+        let it = applying_told();
+        ran_the_first(&it, channel, signer);
+        applied(&it.world).unwrap();
+        let inactive = told(&it.world).contains(&"inactive".to_string());
+        assert_eq!(inactive, tells, "{channel}, signed as {signer}");
+    }
+}
+
+/// The issues are the version's before, and not the new one's.
+#[test]
+fn tells_inactive_with_the_issues_of_the_version_before() {
+    let it = applying_message("feat: pay by card (SHOP-142)");
+    applied(&it.world).unwrap();
+    moved_and_applied(&it, "0.1.0", 60).unwrap();
+    let last = it.world.fakes.tools.calls().pop().unwrap().given;
+    assert_eq!(last["state"]["before"]["version"], "0.2.0");
+    let issues = &last["state"]["before"]["issues"];
+    assert_eq!(*issues, json!({ "Ok": ["SHOP-142"] }));
+}
+
+/// A tool that timber's own code tells is told none, and nothing is said.
+#[test]
+fn tells_inactive_to_a_repositorys_own_program_alone() {
+    let it = applying();
+    keyed(&it.world, &it.target, &[], &["GITHUB"]);
+    let github = ToolTold {
+        definition: None,
+        ..keyed_tool("github", Some("GITHUB"))
+    };
+    telling(&it, vec![github, tool("tracker")]);
+    ran_the_first(&it, "stable", GATE);
+    applied(&it.world).unwrap();
+    let told = it.world.fakes.tools.told();
+    let to = told.iter().filter(|(_, state)| state == "inactive");
+    let to: Vec<&str> = to.map(|(tool, _)| tool.as_str()).collect();
+    assert_eq!(to, ["tracker"]);
+    assert_eq!(it.world.fakes.tools.untold_lines(), []);
+}
+
+// Requirement: An inactive that was not told changes no deploy
+
+#[test]
+fn tells_inactive_to_a_tool_that_does_not_take_it_and_answers_the_same() {
+    let it = applying_told();
+    ran_the_first(&it, "stable", GATE);
+    it.world.fakes.tools.takes_nothing("tracker", "503");
+    let answer = applied(&it.world).unwrap();
+    assert!(answer.applied && answer.report.is_ok(), "{answer:?}");
+    let last = it.world.fakes.tools.untold_lines().pop().unwrap();
+    let Some(timber_seams::DeployState::Inactive { before }) = &last.state else {
+        panic!("{last:?}")
+    };
+    assert_eq!(before.version.as_str(), "0.1.0");
+    assert_eq!(last.why, "503");
+}
+
+/// The run is told that no one knows which version was replaced, with the
+/// drive store's words.
+#[test]
+fn tells_inactive_of_none_where_the_reports_cannot_be_read() {
+    let it = applying_told();
+    ran_the_first(&it, "stable", GATE);
+    let fault = Fault::Unreadable("the drive store is away".into());
+    let drive_store = &it.world.fakes.drive_store;
+    drive_store.fault(DriveStoreOp::Reports, fault, Times::Once);
+    let answer = applied(&it.world).unwrap();
+    assert!(answer.applied && answer.report.is_ok(), "{answer:?}");
+    assert_eq!(told(&it.world), ["started", "succeeded"]);
+    let [line] = <[Untold; 1]>::try_from(it.world.fakes.tools.befores_unread()).unwrap();
+    assert_eq!(line.version.as_str(), "0.2.0");
+    assert_eq!(it.world.fakes.tools.untold_lines(), []);
+    assert!(line.why.contains("the drive store is away"), "{}", line.why);
+}
+
+// Requirement: A target's report may hold a note
+
+/// The note is answered with what runs, and the report claim is the one of
+/// an apply with none, byte for byte.
+#[test]
+fn note_is_answered_with_what_runs_and_signed_by_no_claim() {
+    let answered = |note: Option<&str>| {
+        let it = applying();
+        if let Some(note) = note {
+            it.target.note(&cache(), note);
+        }
+        let answer = applied(&it.world).unwrap();
+        let running = answer.running.clone().unwrap();
+        assert_eq!(running.note.as_deref(), note);
+        let shown = answer_json(&Ok(answer.clone()));
+        let held = &shown["value"]["running"]["value"];
+        assert_eq!(held.get("note"), note.map(|note| json!(note)).as_ref());
+        let reports = it.world.fakes.drive_store.reports_recorded();
+        let [report] = reports.as_slice() else {
+            panic!("recorded {reports:?}")
+        };
+        Claim::from_envelope(&report.envelope).unwrap()
+    };
+    let with = answered(Some("not sent to Jira"));
+    assert!(!json!(with).to_string().contains("not sent"));
+    assert_eq!(with, answered(None));
 }
 
 // Requirement: Apply runs a person's move only once it counts for good;
@@ -1598,4 +4712,484 @@ fn the_policys_head_is_applied_where_no_ledger_can_be_read() {
     let applied = applied(&world).expect("the apply answered");
     assert_eq!((applied.index, applied.stands), (first, None));
     assert_eq!(asked(&world), before, "the policy's move asked a ledger");
+}
+
+/// [`applying`], `stable` following each publish and moved to 0.1.0 by the
+/// key of the computer `gate`, which the pinned domain's ledger holds for a
+/// principal of `kind` from its entry 12.
+fn moved_by_a_computers_key(kind: PrincipalKind) -> (Applying, timber_seams::Member) {
+    let applying = applying();
+    let (world, listed) = (&applying.world, gate().id);
+    let held = timber_fakes::person(MEMBER);
+    stable_follows_publishes(world);
+    world.fakes.signer.by_key(&listed);
+    world.fakes.signer.lists(&listed, held.key.as_str());
+    let domain = acme().domain;
+    world.fakes.policy.pins("acme", domain.clone());
+    world.fakes.keys.holds_as(&domain, &held, kind, 12);
+    let cause = timber_seams::Cause::Publish {
+        revision: world.start.clone(),
+        index: applying.first.clone(),
+    };
+    head_moved_under(
+        world,
+        &world.head.clone(),
+        listed.as_str(),
+        None,
+        (Some(timber_seams::Asker::Ci), Some(cause)),
+        ("0.2.0", &applying.second),
+        ("0.1.0", &applying.first),
+    );
+    (applying, held)
+}
+
+/// The command that a refusal of the policy's move to 0.1.0 names.
+const ANEW: &str = "`timber follow 0.1.0 --component lib`";
+
+/// A computer's key that an `ssh` line lists moved the channel, and the
+/// pinned domain's ledger holds that key: held for a person it is refused
+/// naming the person and how another signer moves the channel anew, and the
+/// target is asked nothing; held for a machine, the policy's word stands.
+#[test]
+fn a_key_that_the_ledger_holds_for_a_person_signs_no_move_of_the_policy() {
+    for kind in [PrincipalKind::Owner, PrincipalKind::Member] {
+        let (it, _) = moved_by_a_computers_key(kind);
+        match applied(&it.world) {
+            Err(SeamError::Refused(not)) => {
+                let said = not.said.unwrap_or_default();
+                assert!(said.contains(MEMBER), "{said}");
+                assert!(said.contains(&format!("the {kind}")), "{said}");
+                assert!(said.contains(ANEW), "{said}");
+            }
+            other => panic!("a person's key moved the channel as a computer's: {other:?}"),
+        }
+        assert_eq!(
+            ops(&it.target),
+            Vec::<TargetOp>::new(),
+            "the target was asked"
+        );
+    }
+    let (it, _) = moved_by_a_computers_key(PrincipalKind::Machine);
+    let answer = applied(&it.world);
+    assert!(answer.is_ok(), "{answer:?}");
+}
+
+/// A host that holds no ledger of the pinned domain takes the policy's word
+/// and warns that a revocation can't be seen; one whose ledger can't be read
+/// is unreadable, and the target is asked nothing.
+#[test]
+fn a_host_with_no_copy_of_the_ledger_says_that_a_revocation_cannot_be_seen() {
+    let (it, _) = moved_by_a_computers_key(PrincipalKind::Machine);
+    let another = Digest::of(b"another domain's first entry");
+    it.world.fakes.policy.pins("acme", another.clone());
+    let seams = it.world.fakes.seams();
+    let answer = apply(&seams, &it.world.history(), &ask());
+    assert!(answer.is_ok(), "{answer:?}");
+    let warned = seams.heads.warnings();
+    assert!(
+        warned
+            .iter()
+            .any(|w| w.contains("can't be seen") && w.contains(another.as_str())),
+        "{warned:?}"
+    );
+
+    let (it, _) = moved_by_a_computers_key(PrincipalKind::Machine);
+    it.world.fakes.keys.fault(
+        timber_fakes::KeysOp::Holder,
+        Fault::Unreadable("the ledger's head is refused".into()),
+        Times::UntilHealed,
+    );
+    let answer = applied(&it.world);
+    assert!(
+        matches!(answer, Err(SeamError::Unreadable(_))),
+        "{answer:?}"
+    );
+    assert_eq!(
+        ops(&it.target),
+        Vec::<TargetOp>::new(),
+        "the target was asked"
+    );
+}
+
+/// The computer's key was revoked after it moved the channel: the move is
+/// applied where a head of the store's own tree holds it before the
+/// revocation, and is refused where none does, naming the revocation and how
+/// another signer moves the channel anew.
+#[test]
+fn an_earlier_move_by_a_revoked_key_counts_only_by_a_head_before_the_revocation() {
+    for (entry, own, counts) in [
+        (Some(20), true, true),
+        (Some(20), false, false),
+        (Some(30), true, false),
+        (None, true, false),
+    ] {
+        let (it, held) = moved_by_a_computers_key(PrincipalKind::Machine);
+        let (world, domain) = (&it.world, acme().domain);
+        world.fakes.keys.revokes(&domain, &held.key, 28);
+        let tree = world.fakes.drive_store.tree().unwrap();
+        let root = if own {
+            tree.root
+        } else {
+            timber_seams::domain::Root::new("another tree's root")
+        };
+        let heads = entry.map(|entry| timber_seams::keys::HeldHead {
+            entry,
+            size: tree.size,
+            root,
+            unlisted: None,
+        });
+        world
+            .fakes
+            .keys
+            .holds_heads(&domain, heads.into_iter().collect());
+        let answer = applied(world);
+        if counts {
+            assert!(answer.is_ok(), "{answer:?}");
+            continue;
+        }
+        match answer {
+            Err(SeamError::Refused(not)) => {
+                assert!(
+                    matches!(not.why, Why::KeyRevoked { entry: 28, .. }),
+                    "{:?}",
+                    not.why
+                );
+                let said = not.said.unwrap_or_default();
+                assert!(said.contains(ANEW), "{said}");
+            }
+            other => panic!("a revoked key's move answered {other:?}"),
+        }
+        assert_eq!(
+            ops(&it.target),
+            Vec::<TargetOp>::new(),
+            "the target was asked"
+        );
+    }
+}
+
+// Requirement: Apply asks once every check passed
+
+/// `cache` applied, `question` asked with how many times it was before.
+fn asked_of(
+    world: &World,
+    question: impl FnMut(usize, &ApplyShown) -> Option<u64>,
+) -> (SeamResult<Answered>, usize) {
+    asked_over(world, &world.fakes.seams(), question)
+}
+
+/// [`asked_of`] over `seams`.
+fn asked_over(
+    world: &World,
+    seams: &timber_seams::Seams,
+    mut question: impl FnMut(usize, &ApplyShown) -> Option<u64>,
+) -> (SeamResult<Answered>, usize) {
+    let mut times = 0;
+    let answer = apply_asking(seams, &world.history(), &ask(), &mut |shown| {
+        times += 1;
+        question(times - 1, shown)
+    });
+    (answer, times)
+}
+
+/// The moment a person says yes at.
+const YES_AT: u64 = APPLIED_AT + 300;
+
+fn changed(shown: &ApplyShown) -> Vec<(bool, &str)> {
+    let PolicyShown::Changed(lines) = &shown.policy else {
+        panic!("no changed lines: {:?}", shown.policy)
+    };
+    lines.iter().map(|l| (l.added, l.text.as_str())).collect()
+}
+
+/// The target is handed nothing before the yes, the drive store is let go
+/// for the wait, and the report is of the moment of the yes.
+#[test]
+fn a_question_is_asked_after_every_check_and_before_the_target_is_handed_anything() {
+    let it = applying();
+    ran_the_first(&it, "stable", GATE);
+    let Applying {
+        world,
+        target,
+        second,
+        ..
+    } = it;
+    let (start, head) = (&world.start, &world.head);
+    let policy = &world.fakes.policy;
+    policy.writes_at(start, "[channels.lib.stable]\npolicy = \"manual\"\n", "");
+    policy.writes_at(head, "[signers.studio]\n[channels.lib.stable]\n", "");
+    let seen: std::sync::Arc<std::sync::Mutex<Vec<String>>> = std::sync::Arc::default();
+    let mut seams = world.fakes.seams();
+    seams.drive_store = Box::new(LettingGo {
+        store: world.fakes.drive_store.clone(),
+        target: target.clone(),
+        seen: std::sync::Arc::clone(&seen),
+    });
+    let (answer, times) = asked_over(&world, &seams, |_, shown| {
+        assert!(!ops(&target).contains(&TargetOp::Apply));
+        assert_eq!(
+            seen.lock().unwrap().len(),
+            1,
+            "the drive store is held while the person answers"
+        );
+        assert_eq!(shown.before, RunsBefore::Version(Version::new("0.1.0")));
+        assert_eq!(shown.version, Version::new("0.2.0"));
+        assert_eq!(
+            changed(shown),
+            [(true, "[signers.studio]"), (false, "policy = \"manual\""),]
+        );
+        let built: Vec<(&str, bool)> = shown
+            .built_by
+            .iter()
+            .map(|by| (by.signer.as_str(), by.sealed))
+            .collect();
+        assert_eq!(built, [(crate::world::HOST, false)]);
+        Some(YES_AT)
+    });
+    assert_eq!(times, 1);
+    let Ok(Answered::Applied(applied)) = answer else {
+        panic!("not applied: {answer:?}")
+    };
+    assert!(applied.applied);
+    let [report] = <[Envelope; 1]>::try_from(reports_on(&world, &second)).unwrap();
+    let report = Reported::of(&Claim::from_envelope(&report).unwrap()).unwrap();
+    assert_eq!(report.at, YES_AT);
+}
+
+#[test]
+fn a_policy_that_did_not_change_shows_no_line() {
+    let it = applying();
+    ran_the_first(&it, "stable", GATE);
+    let world = &it.world;
+    for at in [&world.start, &world.head] {
+        world
+            .fakes
+            .policy
+            .writes_at(at, "[channels.lib.stable]\n", "");
+    }
+    let (answer, times) = asked_of(world, |_, shown| {
+        assert_eq!(changed(shown), []);
+        Some(YES_AT)
+    });
+    assert_eq!(times, 1);
+    assert!(matches!(answer, Ok(Answered::Applied(_))), "{answer:?}");
+}
+
+/// With no report the whole tables are shown: a first release where the
+/// target says that nothing runs, and a version unreported where it says
+/// that something does.
+#[test]
+fn an_installation_with_no_report_shows_its_tables() {
+    for (runs, before) in [(false, RunsBefore::Nothing), (true, RunsBefore::Unreported)] {
+        let Applying { world, target, .. } = applying();
+        let tables = "[installations.lib.cache]\nchannel = \"stable\"\n";
+        world.fakes.policy.writes_at(&world.head, tables, tables);
+        if !runs {
+            target.runs_nothing(&cache());
+        }
+        let (answer, _) = asked_of(&world, |_, shown| {
+            assert_eq!(shown.before, before);
+            let lines = tables.lines().map(str::to_string).collect();
+            assert_eq!(shown.policy, PolicyShown::Tables(lines));
+            None
+        });
+        assert!(matches!(answer, Ok(Answered::Declined(_))), "{answer:?}");
+    }
+}
+
+/// A build that states a confined executor is shown as not sealed: the
+/// statement is the build's own, and the policy lets no signer claim it
+/// (a-channels-policy-says-which-executors-it-trusts).
+#[test]
+fn a_build_that_says_it_was_confined_is_shown_as_not_sealed() {
+    let Applying { world, second, .. } = applying();
+    let store = &world.fakes.store;
+    let Ok(timber_seams::Held::Manifest(timber_seams::Manifest::Index(meta))) = store.read(&second)
+    else {
+        panic!("no index at {second}")
+    };
+    let host = SignerId::new(crate::world::HOST);
+    let theirs = timber_fakes::FakeSigner::new();
+    theirs.hold(&host);
+    let mut stated = 0;
+    for artifact in meta.artifacts() {
+        for envelope in store.claims_of(&artifact.digest).unwrap() {
+            let mut claim = Claim::from_envelope(&envelope).unwrap();
+            if claim.kind != ClaimKind::Provenance {
+                continue;
+            }
+            claim.body["executor"] = json!({ "name": "studio", "confined": true });
+            let signed = theirs.sign(&claim, &host).unwrap();
+            store.attach(&artifact.digest, &signed).unwrap();
+            stated += 1;
+        }
+    }
+    assert!(stated > 0, "0.2.0 carries no provenance");
+    let (answer, times) = asked_of(&world, |_, shown| {
+        let built: Vec<(&SignerId, bool)> = shown
+            .built_by
+            .iter()
+            .map(|by| (&by.signer, by.sealed))
+            .collect();
+        assert_eq!(built, [(&host, false)]);
+        None
+    });
+    assert_eq!(times, 1);
+    assert!(matches!(answer, Ok(Answered::Declined(_))), "{answer:?}");
+}
+
+/// A no hands the target nothing, signs and records nothing, and tells no
+/// tool of a deploy.
+#[test]
+fn a_no_changes_nothing() {
+    let Applying {
+        world,
+        target,
+        second,
+        ..
+    } = applying();
+    let (answer, times) = asked_of(&world, |_, _| None);
+    assert_eq!(times, 1);
+    let Ok(Answered::Declined(shown)) = answer else {
+        panic!("not declined: {answer:?}")
+    };
+    assert_eq!(shown.version, Version::new("0.2.0"));
+    assert!(!ops(&target).contains(&TargetOp::Apply));
+    assert_eq!(reports_on(&world, &second), []);
+    assert_eq!(world.fakes.drive_store.refusals_recorded(), []);
+}
+
+/// The channel's head moves back to 0.1.0 while the person reads: the yes
+/// puts nothing live, and they are asked again of the version there now.
+#[test]
+fn a_head_that_moved_before_the_yes_is_shown_and_asked_again() {
+    let Applying {
+        world,
+        target,
+        second,
+        ..
+    } = applying();
+    target.runs(
+        &cache(),
+        Running {
+            digest: Digest::of(b"another"),
+            converged_at: "2026-01-01T00:00:00Z".into(),
+            note: None,
+        },
+    );
+    let mut shown_as = Vec::new();
+    let (answer, times) = asked_of(&world, |before, shown| {
+        shown_as.push(shown.version.clone());
+        assert!(!ops(&target).contains(&TargetOp::Apply));
+        if before == 0 {
+            promote_to(&world, To::Version(Version::new("0.1.0")), AT + 1);
+        }
+        Some(YES_AT)
+    });
+    assert_eq!(times, 2);
+    assert_eq!(shown_as, [Version::new("0.2.0"), Version::new("0.1.0")]);
+    let Ok(Answered::Applied(applied)) = answer else {
+        panic!("not applied: {answer:?}")
+    };
+    assert_eq!(applied.version, Version::new("0.1.0"));
+    assert_eq!(reports_on(&world, &second), []);
+}
+
+/// The change that takes `chuck` off `stable`'s approvers is signed while
+/// the person reads: the move at the head, which `chuck` signed, counts no
+/// more, so the yes puts nothing live and the apply is refused.
+#[test]
+fn a_head_whose_approver_was_taken_off_before_the_yes_is_refused() {
+    let Applying { world, target, .. } = applying();
+    alice_waits(&world);
+    world.fakes.policy.require_at(
+        &world.head,
+        Audience::Channel(stable()),
+        crate::world::naming(&stable_policy(REBUILD), vec![crate::world::alice()]),
+    );
+    let (answer, times) = asked_of(&world, |_, _| {
+        let signed = world.policy_signed(&world.head, CHUCK);
+        world
+            .fakes
+            .drive_store
+            .record(&timber_seams::Record::SignedPolicy(signed))
+            .unwrap();
+        Some(YES_AT)
+    });
+    assert_eq!(times, 1);
+    let Err(SeamError::Refused(not)) = answer else {
+        panic!("the apply answered {answer:?}")
+    };
+    match not.why {
+        Why::NotApprover {
+            asker, approvers, ..
+        } => {
+            assert_eq!(asker, SignerId::new(CHUCK));
+            assert_eq!(approvers, [SignerId::new(crate::world::ALICE)]);
+        }
+        other => panic!("refused for {other:?}"),
+    }
+    assert!(!ops(&target).contains(&TargetOp::Apply));
+}
+
+/// The ledger takes the revocation of the key that signed the policy's move
+/// while the person reads: the whole check of the head is made again after
+/// the yes, so nothing goes live and the refusal names how the channel is
+/// moved anew.
+#[test]
+fn a_head_whose_key_was_revoked_before_the_yes_is_refused() {
+    let (it, held) = moved_by_a_computers_key(PrincipalKind::Machine);
+    let keys = &it.world.fakes.keys;
+    let domain = acme().domain;
+    keys.holds_heads(&domain, vec![]);
+    let (answer, times) = asked_of(&it.world, |_, _| {
+        keys.revokes(&domain, &held.key, 28);
+        Some(YES_AT)
+    });
+    assert_eq!(times, 1);
+    let Err(SeamError::Refused(not)) = answer else {
+        panic!("the apply answered {answer:?}")
+    };
+    assert!(
+        matches!(not.why, Why::KeyRevoked { entry: 28, .. }),
+        "{:?}",
+        not.why
+    );
+    let said = not.said.unwrap_or_default();
+    assert!(said.contains(ANEW), "{said}");
+    assert!(!ops(&it.target).contains(&TargetOp::Apply));
+}
+
+/// What an apply refuses it refuses with no question, and one that has
+/// nothing to do asks nothing.
+#[test]
+fn a_refusal_and_a_version_that_runs_already_ask_nothing() {
+    let Applying { world, target, .. } = applying();
+    world
+        .fakes
+        .policy
+        .require(Audience::Channel(stable()), stable_policy("nobody"));
+    let (answer, times) = asked_of(&world, |_, _| Some(YES_AT));
+    assert!(matches!(answer, Err(SeamError::Refused(_))), "{answer:?}");
+    assert_eq!(times, 0);
+    assert!(!ops(&target).contains(&TargetOp::Apply));
+
+    let Applying {
+        world,
+        target,
+        second,
+        ..
+    } = applying();
+    target.runs(
+        &cache(),
+        Running {
+            digest: second,
+            converged_at: CONVERGED.into(),
+            note: None,
+        },
+    );
+    let (answer, times) = asked_of(&world, |_, _| Some(YES_AT));
+    let Ok(Answered::Applied(applied)) = answer else {
+        panic!("not applied: {answer:?}")
+    };
+    assert_eq!((applied.applied, times), (false, 0));
 }

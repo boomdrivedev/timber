@@ -280,6 +280,7 @@ fn applying_into(world: &FakeWorld, name: &str) -> Digest {
         Running {
             digest: first,
             converged_at: "2026-01-01T00:00:00Z".into(),
+            note: None,
         },
     );
     target.at("2026-11-05T09:00:00Z");

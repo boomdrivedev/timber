@@ -1,0 +1,4 @@
+# A channel whose key for its approvers is misspelled.
+[channels.stable]
+policy = "manual"
+aprovers = ["@release"]

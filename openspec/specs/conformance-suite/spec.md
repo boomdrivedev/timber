@@ -503,15 +503,15 @@ runs no landing gate publishes with no verdicts.
 ### Requirement: Verify's answers over the fakes
 
 The verify group SHALL hold verify to 9, 10, 58, 59, 65, 81, 116 and
-117: the policy read at the version's landed revision, an expired
-signer told and still counting, a signer beyond its reach not
-counting, a changed attestation from no named signer, and a store that
-cannot be read answered as unreadable.
+117: the policy read at the revision whose gate judged the version's
+landing, an expired signer told and still counting, a signer beyond its
+reach not counting, a changed attestation from no named signer, and a
+store that cannot be read answered as unreadable.
 
 #### Scenario: The policy read at the landed revision
 
-- **WHEN** a version is verified after the policy file was edited in the checkout and in a later commit
-- **THEN** the policy is asked once, at the version's revision, after the landing said it is landed
+- **WHEN** a version whose landing names no judging revision is verified after the policy file was edited in the checkout and in a later commit
+- **THEN** the policy for acceptance is asked once, at the version's revision, which judged its own landing, after the landing said it is landed, and each asking for the keys that the policy was read without is at that revision
 
 #### Scenario: An expired signer
 
@@ -1159,7 +1159,7 @@ rule core.38).
 
 #### Scenario: The scripted fleet
 
-- **WHEN** `moon run cli:test` runs
+- **WHEN** `moon run command:test` runs
 - **THEN** the target group passes over the clan push profile with the scripted fleet
 
 ### Requirement: The register after the clan push profile
@@ -1171,7 +1171,7 @@ stay named by the phase the Nix cache target's change names them by.
 
 #### Scenario: The coverage check after this change
 
-- **WHEN** `moon run conformance:coverage` runs
+- **WHEN** the coverage check runs
 - **THEN** 41 and 97 are cited by S16, appear in no register entry, and no entry names the clan push profile
 
 ### Requirement: S11 over the fakes
@@ -1197,7 +1197,7 @@ after this change (rule core.33, ADR 0012).
 
 #### Scenario: The coverage check after this change
 
-- **WHEN** `moon run conformance:coverage` runs
+- **WHEN** the coverage check runs
 - **THEN** 98 is cited and appears in no register entry, the register names no part of 132 or 134, and no entry names installations in status
 
 ### Requirement: Status's channels over the fakes, beside the installations
@@ -1543,16 +1543,16 @@ its part at an apply.
 
 The checks' group, `check`, SHALL hold over the fakes, below its marker,
 the one judgment that `timber follow`, `timber promote` and apply each
-call: the policy read at the landed head (107); the claims, the landing
-and the policy alone (29); a version counted or refused whole (28);
-each artifact judged by its making against the claims each version
-requires, then the channel's (28, 134); and a rebuild counted, never
-made (30).
+call: the channel's policy read at the landed head (107); the claims,
+the landing and the policy alone (29); a version counted or refused
+whole (28); each artifact judged by its making against the claims each
+version requires, then the channel's (28, 134); and a rebuild counted,
+never made (30).
 
 #### Scenario: The policy at the landed head
 
-- **WHEN** a version is published, the branch then lands a policy whose claims each version requires add a review the version lacks, and a move of `beta` to the version is checked
-- **THEN** it is refused naming the review and the later revision as the one it read, and every ask of the fake policy after the publish is at that revision
+- **WHEN** a version is published, the branch then lands a policy whose claims for `beta` add a review the version lacks, and a move of `beta` to the version is checked
+- **THEN** it is refused naming the review and the later revision as the one it read, and every ask of the fake policy after the publish is at that revision, but the ask for acceptance and the ask for the declarations beside it, which are at the version's own
 
 #### Scenario: Judged by the claims, the landing and the policy alone
 
@@ -1625,7 +1625,7 @@ in the commit that takes the gate's group away, and 28, 29, 30, 107 and
 
 #### Scenario: The coverage check after this change
 
-- **WHEN** `moon run conformance:coverage` runs
+- **WHEN** the coverage check runs
 - **THEN** 25, 26, 27, 94, 95, 96, 108 and 130 are cited by no scenario, the policy's group included, and are pending, each naming `a-channel-move-is-signed-by-whoever-makes-it` with its reason; 28, 29, 30, 107 and 134 are cited by the checks' group; no group is named `gate`; and the check passes
 
 ### Requirement: The suite's groups each end at a marker
@@ -1725,7 +1725,7 @@ of a person's key plays, and SHALL be in no register (rule core.33).
 
 #### Scenario: The coverage check after this change
 
-- **WHEN** `moon run conformance:coverage` runs
+- **WHEN** the coverage check runs
 - **THEN** 142 and 143 are cited by the signer's group and neither is in the register, and the check passes
 
 ### Requirement: A move that names no asker's kind over the fakes
@@ -1822,7 +1822,7 @@ their catalogued types.
 
 #### Scenario: The coverage check after this change
 
-- **WHEN** `moon run conformance:coverage` runs
+- **WHEN** the coverage check runs
 - **THEN** 144 is cited by the publish group and pending in no entry, 141 is cited by no scenario and pending naming the link among its kinds, and the check passes
 
 ### Requirement: A person's move asked and recorded over the fakes
@@ -2386,6 +2386,282 @@ fake policy and over the policy file; its scenario SHALL cite 136.
 - **WHEN** the rig declares `cache`, following `beta`, applied by the CI service `github-actions` with the setup `proto`; `stage`, following `beta`, applied by the CI service `github-actions` with the setup `mise` and then `proto`; and `prod`, manual and following `stable`, applied by the CI service `github-actions` and naming no setup, at a landed revision
 - **THEN** installations answers `cache` with the setup `proto`, `stage` with the setup `mise` and then `proto`, and `prod` naming no setup
 
+### Requirement: The landing's group holds the results at a revision
+
+The landing's group SHALL hold every landing to answering checks-at with
+an empty set at a revision where nothing is recorded, to unreadable where
+it was never read and cannot be reached, and to its copy as last fetched
+where it reads a remote. It SHALL hold a landing that records verdicts to
+answering each result recorded at a revision by its own signer, and none
+of the verdicts of the merge that landed it (58, 59, 78, 104).
+
+#### Scenario: A landing that records verdicts
+
+- **WHEN** the group runs over the fake landing and over sluice's landing
+- **THEN** each result recorded at a landed revision is answered once, with its check, build identity, outcome and signer, and the merge's verdicts are not among them
+
+#### Scenario: A landing that records none
+
+- **WHEN** the group runs over the plain branch's landing
+- **THEN** checks-at answers an empty set, and the recording scenario does not apply
+
+### Requirement: The checks over the fakes judge a required check
+
+The core's check group SHALL hold, over the fakes, that a required check
+is met by a pass recorded after the publish, unmet by a pass beside a
+failure, and kept by a move that counted it although a failure follows
+(9, 43, 91).
+
+#### Scenario: The group over the fakes
+
+- **WHEN** the core's check group runs over the fakes
+- **THEN** a channel moves on the later pass, is refused where a failure stands beside it, and an apply after a later failure still counts the version
+
+### Requirement: The policy's moves over the fakes wait on a required check
+
+The core's follow group SHALL hold, over the fakes, that an auto channel
+bound to another and requiring a check waits on a publish, naming the
+check with no refusal recorded, and moves to the newest version that
+meets every check once its result is recorded.
+
+#### Scenario: The group over the fakes
+
+- **WHEN** the core's follow group runs over the fakes
+- **THEN** `stable` waits as `beta` moves, then moves with no person's act once the pass is recorded and `timber follow` runs with no version
+
+### Requirement: The landing group holds a landing to its judging revision
+
+The landing's group SHALL hold a landing that names judging revisions to
+77 and C.5: a revision the rig lands naming a judging revision answers
+landed with that revision, read from the landing and as last fetched,
+and a revision not landed names none
+(`the-policy-is-read-from-a-landed-revision@8d7c35e05ae1`). For a rig
+whose landing names none, such as a plain branch, the scenario SHALL be
+not applicable.
+
+#### Scenario: The judging revision as the landing named it
+
+- **WHEN** the rig lands a revision whose landing names the revision before it as its judging revision, and landed is asked of it and of a revision not landed
+- **THEN** the first answers landed with the revision the rig named, and the second answers not landed with none
+
+#### Scenario: A landing that names no judging revision
+
+- **WHEN** the group runs over a rig that says its landing names no judging revision
+- **THEN** the report names the judging revision as the landing named it not applicable, with the rig's reason
+
+### Requirement: The publish group reads the declarations at the judging revision
+
+The publish group SHALL hold publish, over the fakes and below its
+marker, to reading the declarations and the layout policy at the judging
+revision that the landing names, and to recording the policy of the
+landing's own revision before them
+(`a-publish-records-its-landings-policy-after-its-root-and-before-its-components@379bced4f93b`).
+
+#### Scenario: A landing that adds a component
+
+- **WHEN** the landing's revision declares `lib` and `web`, its judging revision declares `lib` alone, and the landed revision is published
+- **THEN** the answer holds `lib`'s version alone, its declarations name the judging revision, and the fake drive store records the policy of the landing's own revision before `lib`'s publish
+
+#### Scenario: A judging revision with no policy file
+
+- **WHEN** the judging revision holds no policy file and the landed revision is published
+- **THEN** the answer holds no component, its declarations say that the judging revision declares no component, naming the revision and the file it lacks, and the fake drive store records the landing's own policy
+
+#### Scenario: A judging revision whose declarations cannot be read
+
+- **WHEN** the fake policy answers the judging revision's declarations unreadable with the words `bad file`, and the landed revision is published
+- **THEN** the answer holds no component, its declarations answer unreadable with `bad file`, and the fake drive store records the landing's own policy
+
+### Requirement: The policy's group holds the workflow's policy
+
+The policy's group SHALL hold a policy to answering what the checkout
+declares for timber's workflow, its rig declaring in the checkout, and at
+no revision, one channel pattern, one installation applied in CI and one
+commit of timber's action, over the fake policy and over the policy file;
+its scenario SHALL cite 136.
+
+#### Scenario: A checkout's policy at no revision
+
+- **WHEN** the rig's checkout declares the pattern `alpha/*` moved by `bolt/*`, the installation `cache`, following `beta` and applied by the CI service `github-actions`, and the action's commit `ac1f56638787cfcb935fb41984584ae95ca201f5`, and its landed revision declares none of them
+- **THEN** the workflow's policy answers the three, and installations at the landed revision answers none
+
+### Requirement: The policy's group holds a report signer to its installations
+
+The policy's group SHALL hold a policy to the installations its report
+signers name: a channel an `after` makes requires each report by the
+signers that name its installation and by those that name none, each
+answered with its list as written, over the fake and over the policy file
+(9, 116).
+
+#### Scenario: A canary's soak by the signers that count
+
+- **WHEN** the policy for `eu`, made by an `after` of `us` that names `soak_time = "1h"`, is asked, where of three report signers `any` names no installations, `job` names `us` and `mac` names `eu`
+- **THEN** it requires a soak of `us` for `1h` by `any` and `job`, and not by `mac`
+
+### Requirement: The target's group holds a target to the settings that name outputs
+
+The target's group SHALL ask a target which settings of an installation
+name outputs, and SHALL hold its answer to what the target's rig
+declares. A rig whose target names no output SHALL declare so, and the
+scenario SHALL then hold that the target answers none. A table holding a
+key the target does not read SHALL be unreadable naming that key.
+
+#### Scenario: A target whose settings name outputs
+
+- **WHEN** the group runs over a target whose rig declares an installation and its output settings
+- **THEN** the target answers those settings, each with whether it is required and the outputs it names, in order by key
+
+#### Scenario: A key the target does not read
+
+- **WHEN** the group asks it of an installation whose table holds a key the target does not read
+- **THEN** the target answers unreadable naming that key
+
+### Requirement: Output settings at an apply over the fakes
+
+The apply group SHALL hold the core, over the fakes, to reading each
+setting that names an output at the version's judging revision, to
+reading it at the landed head where that revision does not declare the
+installation with the head's target, and to answering absent where the
+version lacks an output so named (`installation-apply`).
+
+#### Scenario: A setting changed after the judging revision
+
+- **WHEN** the group applies a version whose judging revision declares the installation with one output, and the head declares it with two
+- **THEN** the fake target is handed the one output, and each other setting as the head gives it
+
+#### Scenario: An installation the judging revision lacks
+
+- **WHEN** the group applies an installation that the judging revision does not declare
+- **THEN** the fake target is handed the settings as the head gives them
+
+#### Scenario: An output the version lacks
+
+- **WHEN** the settings handed name an output of which the version's index holds no file
+- **THEN** apply answers absent naming the output, the installation and the revision, and the fake target records no apply
+
+### Requirement: The check group holds acceptance to the judging revision
+
+The checks' group SHALL hold each check of a move, over the fakes and
+below its marker, to the claims each version requires at the version's
+judging revision, with the declarations there, and to each signer's
+entry at the landed head for a new move and at the move's revision for
+an apply (`each-check-of-a-move-works-out-the-acceptance`).
+
+#### Scenario: An acceptance landed after the version
+
+- **WHEN** a version whose landing names a judging revision is published, the branch then lands an acceptance that adds a review the version lacks, and a move of `beta` to it is checked
+- **THEN** the version is counted, and the policy for acceptance and the declarations are asked at the judging revision
+
+#### Scenario: A signer the head drops
+
+- **WHEN** the signer of the version's provenance is dropped at the landed head, after `beta` moved to the version counting it
+- **THEN** a new move of `stable` is refused naming the provenance, and an apply of an installation on `beta` hands its target the version
+
+### Requirement: The verify group holds verify to the judging revision and the counting move
+
+The verify group SHALL hold verify, over the fakes and below its marker,
+to the policy for acceptance at the version's judging revision, and to
+each claim's signer at the revision of the move that counted it.
+
+#### Scenario: A landing that names its judging revision
+
+- **WHEN** a version whose landing names a judging revision is verified
+- **THEN** the policy for acceptance is asked once, at the judging revision, and the answer names it
+
+#### Scenario: A dropped signer's claim a move counted
+
+- **WHEN** `beta` moved to a version counting its provenance, and the landed head drops the provenance's signer
+- **THEN** verify counts the provenance
+
+#### Scenario: A dropped signer's claim no move counted
+
+- **WHEN** the landed head drops the signer of a version's provenance, and the one promotion of `beta` to it is by no promoter
+- **THEN** verify does not count the provenance
+
+### Requirement: The policy's group holds the signers a revision names
+
+The policy's group SHALL hold each policy to the signers its revision
+names, each as the claims that name it carry it, over the fake policy
+and over the policy file.
+
+#### Scenario: The signers of two revisions
+
+- **WHEN** a rig holds one revision that names two signers and a later one that names the second alone
+- **THEN** each revision answers its own signers, and a signer that a claim names is the entry that the claim carries
+
+### Requirement: The landing's group holds an ask for checks
+
+The landing's group SHALL hold every landing to answering an ask for
+checks either with each check once, in the order asked, or refused naming
+each. It SHALL hold one that runs checks when asked to unreadable where it
+cannot be reached, and an ask to change no answer of checks-at (58, 59).
+
+#### Scenario: A landing that runs checks
+
+- **WHEN** the group runs over the fake landing, and over sluice's with a stand-in for its command
+- **THEN** two checks asked for are answered in order, checks-at answers as before, and an ask that cannot be made is unreadable
+
+#### Scenario: A landing that runs none
+
+- **WHEN** the group runs over the plain branch's landing
+- **THEN** the ask is refused naming each check
+
+### Requirement: The policy's group holds the tools told of each deploy
+
+The policy's group SHALL hold a policy to answering, at a revision and for
+the checkout, each tool that is told of deploys with its adapter, its
+credential's name and the installations it is told of, and none where the
+policy names none, over the fake policy and over the policy file.
+
+#### Scenario: One tool told of one installation
+
+- **WHEN** the rig declares `site/production`, `site/staging` and a tool told of `site/production` alone, with a credential
+- **THEN** the policy answers that tool with its credential's name and `site/production` alone, and at a revision that declares no tool it answers none
+
+### Requirement: Telling of a deploy over the fakes
+
+The core's group for apply SHALL hold an apply to telling `started` before
+the target is asked and `succeeded` after the report is recorded, to
+`failed` where the target fails, and to one answer whether or not a tool
+takes anything.
+
+#### Scenario: A deploy told in order
+
+- **WHEN** an apply deploys to an installation that one tool is told of
+- **THEN** the fakes record `started`, the target's apply, the report's record and `succeeded`, in that order
+
+#### Scenario: A tool that takes nothing
+
+- **WHEN** the same apply runs with that tool made to fail
+- **THEN** the apply's answer and its report are the same, but for the moment of each
+
+### Requirement: An apply hands over the issues, over the fakes
+
+The core's group for apply SHALL hold an apply to handing its target and its
+tools the issues that the version's commits name, and to the same answer with
+the unread answer in their place.
+
+#### Scenario: One issue
+
+- **WHEN** a commit of the version names `SHOP-142`, and an apply deploys it to an installation that one tool is told of
+- **THEN** the fakes record the target's apply and both states with `SHOP-142`
+
+#### Scenario: A commit that the history lacks
+
+- **WHEN** the version's record names a commit that the history lacks
+- **THEN** the version is applied, and the fakes record the unread answer in place of the issues
+
+### Requirement: The version before told as inactive, over the fakes
+
+The core's group for apply SHALL hold an apply to telling a tool `inactive` of
+the version that the installation ran before, after `succeeded`, and to telling
+none at a first deploy.
+
+#### Scenario: A move back
+
+- **WHEN** an apply deploys `0.2.0`, the channel moves to `0.1.0`, and an apply deploys that to an installation that one tool is told of
+- **THEN** the fakes record `started` and `succeeded` for the first, and `started`, `succeeded` and `inactive` of `0.2.0` for the second
+
 ### Requirement: The trust domain ledger's group
 
 The trust domain ledger's group, `domain`, SHALL hold a ledger to its
@@ -2403,7 +2679,7 @@ the rig makes unreachable answering unreadable with its words
 
 #### Scenario: The group over the store ledger_local
 
-- **WHEN** the group runs over a rig binding the profile of the store `ledger_local` in a state folder of the test's own
+- **WHEN** the group runs over a rig binding the profile of the store `ledger_local` in a folder of the test's own
 - **THEN** every scenario passes, the unreachable one by a store that another opening holds past the wait
 
 #### Scenario: A stale head

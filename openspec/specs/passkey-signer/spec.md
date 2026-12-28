@@ -112,6 +112,16 @@ fingerprint.
 - **WHEN** `chuck`'s envelope is changed to name `desk`, a host key's signer, and is verified against both
 - **THEN** verify names `chuck`
 
+### Requirement: Only an owner's or a member's key makes a person's act
+
+Only a key that the domain holds for its owner or for an account's member
+SHALL make a person's act (`who-signed-is-read-from-the-key`).
+
+#### Scenario: A machine's key
+
+- **WHEN** a person's move is verified whose key the domain holds for the machine `desk`
+- **THEN** verify is refused naming the signers checked, its words saying that the domain holds the key for a machine
+
 ### Requirement: A person's signature is never told expired by a time
 
 verify SHALL answer a person's signature not expired, and SHALL name the
@@ -127,11 +137,10 @@ never by a time.
 ### Requirement: The signer group passes over software keys
 
 The profile SHALL pass the conformance suite's signer group in its own
-tests in `check-fast`, its signatures made by a security key, a passkey
-and a plain key in software, held by a fake of the keys' seam (93,
-core.38).
+tests in `check-fast`, its signatures made by a plain key in software,
+held by a fake of the keys' seam (93, core.38).
 
 #### Scenario: The signer group over software keys
 
-- **WHEN** the profile's tests run the signer group over a rig that signs with a security key in software
+- **WHEN** the profile's tests run the signer group over a rig that signs with a plain key in software
 - **THEN** every scenario passes but `an expired identity` and `a signer that cannot be reached`, each reported not applicable with its reason

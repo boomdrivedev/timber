@@ -3,7 +3,7 @@
 ## Purpose
 How a landing of `main` becomes a release of timber: the repository keeps
 the pool's workflows and `timber.yml` alone, main's gate builds each
-archive on timber's Actions pool and the flake on deneb, the pool pushes
+archive on timber's Actions pool, the pool pushes
 each build's cache entry to timber's store, timber's policy names the
 components and what accepts a version, `timber.yml`'s job publishes and
 follows each landing, and timber's GitHub release follows `beta`.
@@ -27,7 +27,7 @@ task is missing or reads outside its component's paths.
 #### Scenario: timber reads its own policy
 
 - **WHEN** the policy file profile's test `timbers_own_policy_reads` reads the tree's `.config/timber.toml`
-- **THEN** nothing of it is unreadable, and it declares `timber` with its three outputs and their tasks, `site` with `timber-site.tar.gz` and `site:release`, the installations `github` of `timber` and `live` of `site`, `beta` and `stable` as given, and no `[workflow]`
+- **THEN** nothing of it is unreadable, and it declares `timber` with its three outputs and their tasks, `site` with `timber-site.tar.gz` and `site:release`, the installations `github` of `timber` and `live` of `site`, `beta` and `stable` as given, and no `[workflow] action`, since `timber.yml` names timber's action at `v1`
 
 #### Scenario: A task that moon lacks
 
@@ -56,7 +56,7 @@ task is missing or reads outside its component's paths.
 --locked` for its system's target in a target folder of its own, and
 pack it alone into `timber-<system>.tar.gz`. Each SHALL refuse another
 system, naming both, and pack nothing. Each SHALL fail unless the binary
-prints its revision line and, on Linux, asks for no program interpreter,
+prints its tree line and, on Linux, asks for no program interpreter,
 or, on macOS, links no library outside `/usr/lib` and `/System`.
 
 #### Scenario: Another system
@@ -67,32 +67,36 @@ or, on macOS, links no library outside `/usr/lib` and `/System`.
 #### Scenario: A Linux archive
 
 - **WHEN** `cli:dist-x86_64-linux` runs on an `x86_64` Linux runner that proto alone set up from `.prototools`
-- **THEN** `timber-x86_64-linux.tar.gz` holds `timber` alone, which asks for no program interpreter and whose `timber --version` begins `timber revision ` and the checkout's HEAD
+- **THEN** `timber-x86_64-linux.tar.gz` holds `timber` alone, which asks for no program interpreter and whose `timber --version` begins `timber tree ` and the tree id of the checkout's files
 
 #### Scenario: The macOS archive
 
 - **WHEN** `cli:dist-aarch64-darwin` runs on an Apple-silicon Mac
-- **THEN** `timber-aarch64-darwin.tar.gz` holds `timber` alone, whose `otool -L` names only libraries under `/usr/lib` and `/System`, and whose `timber --version` begins `timber revision ` and the checkout's HEAD
+- **THEN** `timber-aarch64-darwin.tar.gz` holds `timber` alone, whose `otool -L` names only libraries under `/usr/lib` and `/System`, and whose `timber --version` begins `timber tree ` and the tree id of the checkout's files
+
+#### Scenario: Two commits of the same files
+
+- **WHEN** `cli:dist-<system>` builds one checkout at a commit, and builds it again from nothing at a later commit of the same files
+- **THEN** the two binaries are the same, byte for byte
 
 #### Scenario: A macOS binary that links a library of Nix
 
 - **WHEN** the `timber` that `cli:dist-aarch64-darwin` built links a library under `/nix/store`
 - **THEN** it exits non-zero, naming the library, and packs nothing
 
-### Requirement: Every gate requires the archives, built on the pool
+### Requirement: Main's gate requires the archives, built on the pool
 
-`main` and `bolt/*` SHALL each require `#check-static` on `macos-arm64`,
-each `cli:dist-<system>` on its own system, `linux-x64`, `linux-arm64`
-or the pool's Mac `pool-macos-arm64`, and `site:release` on
-`linux-x64`, which only the pool `forge` has runners for, so a bolt's
-merge builds the same files as a merge into main. deneb's signer SHALL
-claim `macos-arm64` alone, so no archive is built on deneb
-(`a-bolts-merge-builds-the-same-files-as-a-merge-into-main@5ae057099787`).
+`main` and `bolt/*` SHALL each require `#check-static` on `macos-arm64`.
+`main` alone SHALL require each `cli:dist-<system>` and `site:release`,
+each on a system that only the pool `forge` has runners for, and `bolt/*`
+SHALL name the same systems. deneb's signer SHALL claim `macos-arm64`
+alone, so no archive is built on deneb. A bolt's gate departs from
+`a-bolts-merge-builds-the-same-files-as-a-merge-into-main@5ae057099787`.
 
 #### Scenario: The policy
 
 - **WHEN** `root:release` reads `.config/sluice.toml`
-- **THEN** `main` and `bolt/*` each require each output's task, `site:release` among them, on the same system, one that `[pools.forge]` has a runner for and that `[signers.sessions]` does not claim
+- **THEN** `main` requires each output's task, `site:release` among them, `bolt/*` requires none of them, and both name the same system for each, one that `[pools.forge]` has a runner for and that `[signers.sessions]` does not claim
 
 #### Scenario: A dist task deneb could take
 
@@ -104,10 +108,10 @@ claim `macos-arm64` alone, so no archive is built on deneb
 - **WHEN** `[branches.main.systems_for]` runs `cli:dist-aarch64-darwin` on `macos-arm64`
 - **THEN** `root:release` fails, naming `cli:dist-aarch64-darwin`, `macos-arm64` and `pool-macos-arm64`
 
-#### Scenario: A bolt's gate that builds no macOS archive
+#### Scenario: Main's gate that builds no macOS archive
 
-- **WHEN** `[branches."bolt/*"]` does not require `cli:dist-aarch64-darwin`
-- **THEN** `root:release` fails, naming `bolt/*`, `cli:dist-aarch64-darwin` and `timber-aarch64-darwin.tar.gz`
+- **WHEN** `[branches.main]` does not require `cli:dist-aarch64-darwin`
+- **THEN** `root:release` fails, naming `main`, `cli:dist-aarch64-darwin` and `timber-aarch64-darwin.tar.gz`
 
 #### Scenario: A bolt's archive on another system than main's
 
@@ -168,7 +172,7 @@ in progress cancelled.
 
 `.config/timber.toml` SHALL declare the installation `github` of
 `timber`: it follows `beta`, GitHub Actions applies it, and its target
-is `github_release`, with the credential `timber-releases` and the three
+is `github_release`, with the credential `TIMBER_RELEASES` and the three
 archives as its assets. So each version that `beta` takes has its
 GitHub release: the tag of the landed commit, with the archives that
 main's gate built. `stable` SHALL stay as timber gives it.
@@ -176,7 +180,7 @@ main's gate built. `stable` SHALL stay as timber gives it.
 #### Scenario: The installation
 
 - **WHEN** `root:release` reads `.config/timber.toml`
-- **THEN** `github` names `channel = "beta"`, `runs = { ci = "github-actions" }`, and `target.github_release` with `credential = "timber-releases"` and each output as an asset
+- **THEN** `github` names `channel = "beta"`, `runs = { ci = "github-actions" }`, and `target.github_release` with `credential = "TIMBER_RELEASES"` and each output as an asset
 
 #### Scenario: A release that follows beta
 
@@ -193,9 +197,9 @@ main's gate built. `stable` SHALL stay as timber gives it.
 - **WHEN** `target.github_release` names `assets = ["timber-x86_64-linux.tar.gz"]`
 - **THEN** `root:release` fails, naming `timber-aarch64-linux.tar.gz`
 
-### Requirement: The pool's run job pushes each archive's cache entry by timber's action
+### Requirement: The pool's checks job pushes each archive's cache entry by timber's action
 
-Among the repository's own steps, the pool's run job SHALL run
+Among the repository's own steps, the pool's checks job SHALL run
 `boomdrivedev/timber-action/push` at any ref. Its `checkout` SHALL be
 the output `checkout` of the job's step of `boomdrivedev/sluice-action`.
 The step pushes each archive's cache entry from the checkout the checks
@@ -203,10 +207,10 @@ ran in (`timbers-action-pushes-a-checks-jobs-cache-entries@d03bba119e99`).
 A step that runs timber by hand is no such push
 (`a-tool-runs-in-a-workflow-only-as-one-step-of-its-own-action@f003ba29d660`).
 
-#### Scenario: The run job's own steps
+#### Scenario: The checks job's own steps
 
 - **WHEN** `root:release` reads `.github/workflows/sluice.yml`
-- **THEN** its run job's own steps run `boomdrivedev/timber-action/push` with `checkout: ${{ steps.sluice.outputs.checkout }}`, where `sluice` is the id of the job's step of `boomdrivedev/sluice-action`
+- **THEN** its checks job's own steps run `boomdrivedev/timber-action/push` with `checkout: ${{ steps.sluice.outputs.checkout }}`, where `sluice` is the id of the job's step of `boomdrivedev/sluice-action`
 
 #### Scenario: A push at another ref
 
@@ -225,12 +229,12 @@ A step that runs timber by hand is no such push
 
 #### Scenario: No push
 
-- **WHEN** the run job's own steps hold no step of `boomdrivedev/timber-action/push`
+- **WHEN** the checks job's own steps hold no step of `boomdrivedev/timber-action/push`
 - **THEN** `root:release` fails, naming `boomdrivedev/timber-action/push`
 
 #### Scenario: A push that runs timber by hand
 
-- **WHEN** the run job's own step runs `nix run "$TIMBER" -- push --left` in the sluice step's checkout
+- **WHEN** the checks job's own step runs `nix run "$TIMBER" -- push --left` in the sluice step's checkout
 - **THEN** `root:release` fails, naming `boomdrivedev/timber-action/push`
 
 #### Scenario: A cache entry the publish's timber cannot render
@@ -252,11 +256,6 @@ archives
 
 - **WHEN** the zig that `dist.sh` runs answers a release other than the one `.prototools` pins
 - **THEN** it exits non-zero, naming both releases, and builds nothing
-
-#### Scenario: The shell's tools
-
-- **WHEN** `moon run root:toolchain` runs in the devenv shell
-- **THEN** it names zig and cargo-zigbuild at their `.prototools` pins, and fails naming the tool where either is another release
 
 ### Requirement: timber.yml's job is one step of timber's action
 
@@ -324,20 +323,3 @@ naming it, and one for each of the three that is missing.
 
 - **WHEN** `.github/workflows/` holds no `timber.yml`
 - **THEN** `root:release` fails, naming `.github/workflows/timber.yml` as missing
-
-### Requirement: Main's gate builds the flake on deneb
-
-`main` SHALL require `nix:build` on `macos-arm64`, which deneb's signer
-claims and the pool `forge` has no runner for, so deneb builds the
-flake's `default` package and holds its binary to the commit; no
-workflow builds it.
-
-#### Scenario: The flake in main's gate
-
-- **WHEN** `root:release` reads `.config/sluice.toml`
-- **THEN** `main` requires `nix:build`, names it no system of its own beside `macos-arm64`, and `[pools.forge]` has no runner for `macos-arm64`
-
-#### Scenario: No build of the flake
-
-- **WHEN** `main` requires no `nix:build`
-- **THEN** `root:release` fails, naming `main` and `nix:build`

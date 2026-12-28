@@ -1,0 +1,11 @@
+---
+source: crates/timber/src/commands/init/setup/answer.rs
+expression: printed
+---
+from the policy at main's landed head, aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+control-plane/staging runs in github-actions: its place holds 2 of 2 keys, and its sign-in is in the GitHub environment control-plane-staging
+control-plane/production runs in github-actions: its place holds 1 of 2 keys, and its sign-in is in the GitHub environment control-plane-production
+docs/live is run by the kind timber/apply: its place holds 1 of 1 key, and its sign-in is in this host's weir store
+WORKOS_API_KEY for control-plane/production is missing
+the GitHub environment site-preview, made for site/preview, is removed: no installation needs it
+the repository's TIMBER_DRIVE is set to d1

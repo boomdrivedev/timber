@@ -19,14 +19,17 @@ the chain (106).
 
 A move is signed by whoever makes it, and there is no gate:
 
-- **The policy's move**, `timber follow`, which main's CI job runs as a
-  step of its own after its publish, is signed by main's workflow, which
-  the channel's policy names among its promoters by its workflow
-  identity. It counts only where main's workflow signed it in a run on
-  the governed branch, and built each artifact of the version there: each
-  artifact carries a provenance of the version's revision that one of the
-  channel's promoters made in a run on that branch at that revision. Its
-  claim names its asker's kind, `ci`, and its cause: the publish it
+- **The policy's move**, `timber follow`, which a host runs as a
+  step of its own after a publish, is signed by one of the promoters that
+  the channel's policy names: a computer by its key, or a workflow by its
+  identity. It counts only where one of them signed it, a workflow in a run
+  on the governed branch, and where each artifact carries a provenance of
+  the version's landed revision that one of them made, a workflow in a run
+  on that branch at that revision. A drive that follows the channel cannot
+  read the landing, so it counts a workflow's move and no computer's. Its
+  claim names its asker's kind, `ci`, its executor, which is the name of its
+  signer and that it was open, a record that no check counts by, and its
+  cause: the publish it
   follows, by the version's revision and the index its name resolved to,
   or the installations' reports it moved on, by their digests.
 - **A person's move** is asked by `timber promote`, which checks it but
@@ -60,7 +63,7 @@ A move is signed by whoever makes it, and there is no gate:
 
 Each claim names the channel and its component, the version and index
 it moves to and from, the move it follows, who signed it and its kind,
-the policy it was judged under with the claims that satisfied it, and
+for the policy's move its executor, the policy it was judged under with the claims that satisfied it, and
 when. Every apply checks the move at the head of its channel again: its
 signer for its kind, the run it was made in, that it moves from where
 the move before it left the channel, for a bound channel that the chain
@@ -72,7 +75,9 @@ then verifies its own signature through the list its kind names, with
 the run it was made in, and only then asks the drive store to append it.
 `timber promote --signed` tells the person's move it is given in the
 same way, through the channel's counted approvers, with its predecessor the
-chain's head, and judges the version at the landed head. A move no
+chain's head, and judges the version by `[acceptance]` at the revision
+whose gate judged its merge, and by the channel's claims and each signer
+at the merged head. A move no
 apply would count, such as one a host signs as a name whose key or
 identity it does not hold, one made in a run on another branch, one a
 host's key signed for a person, or a person's move asked before another move
@@ -110,7 +115,10 @@ gets its records back: `timber rebuild` records each publish and each
 report again from the bound store and git, and each channel's chain
 comes back from the promotion claims attached in the store at its next
 move (63). A refusal is kept in timber's store
-alone, so a deleted store's refusals are gone.
+alone, so a deleted store's refusals are gone. The heads that the domain's
+ledger holds of the deleted store hold no act of the new one: timber
+writes the new store's head after its first write, and a person's move
+counts for good by that one.
 
 The bindings file binds no store of timber's own. A `[ledger]` table is
 unreadable, naming it and saying that each chain is kept in timber's
@@ -154,10 +162,28 @@ own words, and unreadable where it was never read so (60, 61).
 The host's one serving process leads timber's store of each drive a
 command asks of it, on `drive-store.sock` in the state folder, and syncs it.
 A command asks the serving process where one answers. Where none does,
-it opens the store alone, with no backend, for its own length, and waits
-up to 30 seconds while another command holds it. A command that writes
+it opens the store alone, with no backend, and waits up to 30 seconds
+while another command holds it. The record of a publish waits up to two
+minutes, since its version is out by then; past that, the publish exits 3,
+says that the version is published and not recorded, and names the
+`timber publish` command that records it. Outside a job, a publish, a follow, a
+promote and a qualify hold the store for each act on it alone, so it is
+free while they build, sign, call the registry or ask for a check, and a
+second command is answered at once. Every other command holds it for its
+own length, but that an apply lets it go while its target applies and
+while it tells a tool of the deploy. A command that writes
 to a drive an account names starts the serving process, as the first
-asker does; a read starts none.
+asker does; a read starts none. The socket also answers
+[another tool's question about a drive's versions](/guides/integrations/surfaces/#for-another-tool-on-the-host).
+
+A command of a newer timber has an older serving process end, a read too.
+The process answers what it has begun, and then lets its stores go. Where
+[a service manager keeps the process](/guides/self-hosting/#keep-it-running-as-a-service),
+the command waits for the service manager's next one and starts none;
+otherwise it starts its own. An event that waited to sync stays in its
+store, and the next process leads that store and sends it. A command that
+was asking the old process asks the next one, and no record is written
+twice.
 
 A command in a GitHub Actions job neither asks nor starts the serving
 process, which the runner would end with the job before its events go.
@@ -174,6 +200,11 @@ commits one `Promoted` event.
 Two hosts that sync one drive can each append after one head between a
 pull and a push; every reader then refuses the chain as a fork, naming
 both, and never chooses between them.
+
+A recorded refusal's source and words hold `<path>` for a path of the
+computer, and `<secret>` for a secret, in every store: a drive that is
+local today sends its whole history once it joins a cloud. The command
+prints them whole.
 
 ## The events
 
@@ -256,7 +287,13 @@ holds a publish once by its component and version whatever link a later
 record of it carries. It writes a policy only where the repository's newest
 policy event, read from the source, declares other installations or
 channels; read as last read, it writes the policy whatever its copy
-holds. A channel is its
+holds. It refuses a policy a channel of which requires a check of a
+version, an entry of the kind `check`, naming the channel, its component
+and the check, since it cannot keep a required check yet: it writes
+nothing of that policy, and the policy it held stays its newest.
+`timber publish` of such a landing publishes each version, answers its
+policy as refused, and exits 1. Take the entry out of the policy until
+you run a timber that can keep it. A channel is its
 component and its name, so two components' `beta` are two chains (125).
 The drive store never removes or reorders a claim, and answers the same
 chain to every reader of one drive for as long as it holds it (122).

@@ -1,25 +1,30 @@
 # trust-domain Specification
 
 ## Purpose
-`timber init` and the local trust domain it makes with no cloud: the
-domain's first entry, which holds the owner's security key, its digest,
-the owner's second key, the warning while one key signs as an owner,
-and the check of each entry's proof.
+`timber init --key` and the local trust domain it makes with no cloud:
+the domain's first entry, which holds the owner's key, a security key or
+a plain SSH key, its digest, the owner's second key, the warning while
+one key signs as an owner, and the check of each entry's proof.
 
 ## Requirements
 
 ### Requirement: timber init writes the domain's first entry
 
 On a host whose ledger holds no entry, `timber init` SHALL write the
-domain's first entry, which registers the owner's security key that
-`--key` names, signed by that key, and SHALL answer the domain's digest
-and exit 0
+domain's first entry, which registers the owner's key that `--key`
+names, a security key or a plain SSH key, signed by that key, and SHALL
+answer the domain's digest and exit 0
 (`a-local-trust-domain-is-made-by-timber-init-and-joins-by-a-mapping-both-sign`).
 
 #### Scenario: A host with no domain
 
 - **WHEN** `timber init --key <file>` runs on a host whose ledger holds no entry, the file's public half an `sk-ssh-ed25519@openssh.com` key
 - **THEN** the ledger holds one entry, which registers that key for the owner and carries its signature, and the answer names the domain's digest and exits 0
+
+#### Scenario: An owner with a plain SSH key
+
+- **WHEN** `timber init --key <file>` runs on a host whose ledger holds no entry, the file's public half an `ssh-ed25519` key
+- **THEN** the ledger holds one entry, which registers that key for the owner and carries its signature, `timber keys` lists the key as the owner's, and an act that the key signs counts as the owner's
 
 ### Requirement: The domain's digest is the leaf of its first entry
 
@@ -47,45 +52,64 @@ the domain's digest, and SHALL write no file of any repository
 
 ### Requirement: timber init answers the domain a host already has
 
-On a host whose ledger holds entries, `timber init` SHALL answer the
+On a host whose ledger holds entries, `timber init --key` SHALL answer the
 domain as its entries give it, its digest, the owner's id and each
 standing owner key, SHALL write no first entry and ask no key to sign
 but for a second key, and SHALL exit 0.
 
 #### Scenario: init run twice
 
-- **WHEN** `timber init --key <file>` makes a domain, and `timber init` then runs again with no `--key`
+- **WHEN** `timber init --key <file>` makes a domain, and the same command runs again with standard input not a terminal
 - **THEN** the second answers the same digest and the owner's key, the ledger holds what it held, and no key is asked to sign
 
 ### Requirement: A host with no domain names the owner's key
 
-On a host whose ledger holds no entry, `timber init` with no `--key`
-SHALL be refused, saying that the host has no trust domain and naming
+On a host whose ledger holds no entry, `timber init --second-key` with no
+`--key` SHALL be refused, saying that the host has no trust domain and naming
 `--key`, and SHALL write nothing and exit 1.
 
 #### Scenario: No key named
 
-- **WHEN** `timber init` runs with no `--key` on a host whose ledger holds no entry
+- **WHEN** `timber init --second-key <file>` runs with no `--key` on a host whose ledger holds no entry
 - **THEN** it is refused naming `--key`, exits 1, and the ledger holds no entry
 
-### Requirement: An owner's key is a security key
+### Requirement: An owner's key is a security key or a plain SSH key
 
-`timber init` SHALL refuse a key of `--key` or `--second-key` whose
-public half is not of the two security key types,
-`sk-ecdsa-sha2-nistp256@openssh.com` and `sk-ssh-ed25519@openssh.com`,
-naming the key and its type before any key is asked to sign, and SHALL
-exit 1 (`every-tool-takes-a-passkey-and-both-security-key-types`,
+`timber init` SHALL take as the key of `--key` or `--second-key` a
+security key, `sk-ecdsa-sha2-nistp256@openssh.com` or
+`sk-ssh-ed25519@openssh.com`, or a plain SSH key, `ssh-ed25519`. It
+SHALL refuse a key of any other type, naming the key and its type before
+any key is asked to sign, and SHALL exit 1
+(`timbers-key-store-decides-which-key-signs`,
+`every-tool-takes-a-passkey-and-both-security-key-types`,
 `a-person-signs-each-act-with-the-key-itself`).
 
-#### Scenario: A plain SSH key
+#### Scenario: A key of another type
 
-- **WHEN** `timber init --key <file>` runs on a host with no domain, the file's public half an `ssh-ed25519` key
-- **THEN** it is refused naming the file and `ssh-ed25519`, exits 1, no key is asked to sign, and the ledger holds no entry
+- **WHEN** `timber init --key <file>` runs on a host with no domain, the file's public half an `ecdsa-sha2-nistp256` key
+- **THEN** it is refused naming the file and `ecdsa-sha2-nistp256`, exits 1, no key is asked to sign, and the ledger holds no entry
 
 #### Scenario: A key file with no public half
 
 - **WHEN** `timber init --key <file>` runs and no `<file>.pub` is beside the file
 - **THEN** it is refused naming `<file>.pub`, exits 1, and the ledger holds no entry
+
+### Requirement: A key says what it signs, and whether with a touch
+
+Before a person's key signs an entry, timber SHALL say what the key
+signs on standard error: a security key asks for its touch, and a plain
+SSH key says that it signs with no touch and that each act it signs says
+so (`timbers-key-store-decides-which-key-signs`).
+
+#### Scenario: A plain key asked to sign
+
+- **WHEN** `timber init --key <file>` makes a domain, the file's public half an `ssh-ed25519` key
+- **THEN** it says that the key is asked to sign the domain's first entry and that it signs with no touch, and asks for no touch
+
+#### Scenario: A security key asked to sign
+
+- **WHEN** `timber init --key <file>` runs on a host with no domain, the file's public half an `sk-ssh-ed25519@openssh.com` key
+- **THEN** it asks for the key's touch to sign the domain's first entry
 
 ### Requirement: timber init registers the owner's second key
 
@@ -108,13 +132,12 @@ signs, and that the new key signs too, each in the namespace
 
 ### Requirement: timber init asks for the second key on a terminal
 
-Where `--key` names the owner's one standing key, or the key whose
-first entry the run writes, `--second-key` is not given and standard
-input is a terminal, `timber init` SHALL ask for the file of the
-owner's second security key, register the key that the answer names as
-`--second-key` would, and add none for an empty answer. With no
-`--key`, no standing key can sign a second, so `timber init` SHALL ask
-nothing (`a-trust-domain-keeps-two-keys-that-sign-as-an-owner`).
+Where `--key` names the owner's one standing key, or the key whose first
+entry the run writes, `--second-key` is not given and standard input is
+a terminal, `timber init` SHALL ask for the file of the owner's second
+key, register the key that the answer names as `--second-key` would, and
+add none for an empty answer
+(`a-trust-domain-keeps-two-keys-that-sign-as-an-owner`).
 
 #### Scenario: The ask answered
 
@@ -130,11 +153,6 @@ nothing (`a-trust-domain-keeps-two-keys-that-sign-as-an-owner`).
 
 - **WHEN** `timber init --key <a>` makes a domain with standard input not a terminal
 - **THEN** it asks nothing, and its answer warns that one key signs as an owner
-
-#### Scenario: No key to sign the second
-
-- **WHEN** a domain holds one owner key, and `timber init` runs on a terminal with no `--key`
-- **THEN** it asks nothing, answers the domain and writes nothing, and its answer warns that one key signs as an owner
 
 ### Requirement: timber init warns while one key signs as an owner
 
@@ -210,29 +228,35 @@ so a cut or moved ledger shows
 
 timber SHALL read the ledger from its first entry, and count an entry
 only where each signature that its rule asks verifies in `timber-key`,
-with the user-presence flag, over the message rebuilt from its own
-fields, by a key that stands at its place: the first entry's by its own
-key, the second key's by a standing owner key and by the new key
+over the message rebuilt from its own fields, by a key that stands at
+its place: the first entry's by its own key, the second key's by a
+standing owner key and by the new key
 (`a-key-event-counts-only-with-its-domains-proof`).
 
 #### Scenario: A second key with no signature of its own
 
 - **WHEN** the ledger's store holds an entry that registers a key for the owner, signed by the owner's standing key and with no valid signature by the new key
-- **THEN** that entry counts for nothing, and `timber init` answers one owner key and warns
+- **THEN** `timber init` answers unreadable naming that entry, and exits 3
 
 #### Scenario: A signature in another namespace
 
 - **WHEN** the ledger's store holds an entry whose signature verifies over its message in the namespace `boom`
-- **THEN** that entry counts for nothing
+- **THEN** the ledger is unreadable naming that entry
+
+### Requirement: A security key's entry counts only with its touch
+
+A signature by a security key SHALL count only where it carries the
+user-presence flag. A plain SSH key's carries none, and counts as its
+owner's (`timbers-key-store-decides-which-key-signs`).
 
 #### Scenario: A signature made with no one present
 
-- **WHEN** the ledger's store holds an entry whose signature carries no user-presence flag
-- **THEN** that entry counts for nothing
+- **WHEN** the ledger's store holds an entry that a security key signed with no user-presence flag
+- **THEN** the ledger is unreadable naming that entry
 
 ### Requirement: A first entry that does not count leaves the ledger unreadable
 
-Where the ledger's first entry counts for nothing, `timber init` SHALL
+Where the ledger's first entry fails a check, `timber init` SHALL
 answer unreadable, naming the first entry and why it does not count,
 write nothing and exit 3, since no domain stands without it.
 
@@ -246,13 +270,12 @@ write nothing and exit 3, since no domain stands without it.
 `timber init --json` SHALL print one JSON document naming the domain's
 digest, the owner's id, each standing owner key with its line in
 OpenSSH's form, its fingerprint and the number of its entry, each entry
-the run wrote, each entry that counts for nothing with why, and whether
-it warns.
+the run wrote, and whether it warns.
 
 #### Scenario: The document of a new domain
 
 - **WHEN** `timber init --key <a> --second-key <b> --json` makes a domain
-- **THEN** the document names the digest, the owner's id, the two keys with their OpenSSH lines, fingerprints and entries 1 and 2, entries 1 and 2 as written by the run, no entry that counts for nothing, and no warning
+- **THEN** the document names the digest, the owner's id, the two keys with their OpenSSH lines, fingerprints and entries 1 and 2, entries 1 and 2 as written by the run, and no warning
 
 ### Requirement: The ledger holds no secret
 
@@ -265,3 +288,47 @@ signer that `ssh-keygen` is reads it
 
 - **WHEN** `timber init --key <a> --second-key <b>` makes a domain and the ledger's entries are read
 - **THEN** they hold the two keys' public halves and their signatures, and no byte of either key's file but its public half
+
+### Requirement: timber init keeps which key signs on this computer
+
+A run of `timber init --key <file>` that ends with the host's domain
+SHALL keep the file's absolute path, the key's name and its fingerprint
+in `ledger/host/signing-key.json`, as the key that signs on this computer
+(`a-person-names-their-key-once-and-timber-asks-for-it`). `--name` SHALL
+give the name. No entry of the ledger SHALL hold the path or the name.
+
+#### Scenario: No name given
+
+- **WHEN** `timber init --key <a>` runs with no `--name`
+- **THEN** the key keeps the name it was kept by for that file, or else takes the file's own name, and another key in that file takes the file's own name too
+
+#### Scenario: A domain that the host has already
+
+- **WHEN** `timber init --key <a>` runs on a host whose domain holds `a` as a standing owner key
+- **THEN** `a` is kept as the key that signs, and no key is asked to sign
+
+#### Scenario: A named key
+
+- **WHEN** `timber init --key <a> --name "the blue key"` makes a domain
+- **THEN** `a`'s absolute path is kept with the name `the blue key`, and no entry of the ledger holds either
+
+#### Scenario: A key that is no standing owner key
+
+- **WHEN** a domain holds one owner key `a`, and `timber init --key <x>` runs with `x` no key of the ledger
+- **THEN** it is refused, and the key kept before stays
+
+#### Scenario: A file that cannot be written
+
+- **WHEN** the domain is made and `signing-key.json` cannot be written
+- **THEN** the domain is answered with a warning that says why, and the run exits 3
+
+### Requirement: A key's name is one line that a person can read
+
+A key's name SHALL be one line of up to 64 characters with no mark that
+sets the text's direction. A name of another form, given with `--name`,
+taken from the file or read back, SHALL be neither kept nor answered.
+
+#### Scenario: A file whose name is no key's name
+
+- **WHEN** `timber init --key <a>` makes a domain with no `--name`, and `a`'s own name is longer than 64 characters
+- **THEN** the domain is answered with a warning that names `--name`, the run exits 1, and no key is kept

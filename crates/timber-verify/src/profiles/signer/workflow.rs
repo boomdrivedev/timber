@@ -28,7 +28,7 @@ use sigstore_types::{
 use sigstore_verify::{VerificationPolicy, VerificationResult, Verifier};
 use timber_seams::{
     Branch, Claim, Envelope, Made, NamedSigner, Ran, Revision, Seam, SeamError, SeamResult,
-    Signature, Signer, SignerId, Source, Why,
+    Signature, SignedAs, Signer, SignerId, Source, Why,
 };
 
 mod listing;
@@ -152,7 +152,12 @@ impl Signer for Workflow {
     /// carrying a certificate and a log entry, as a key's, and naming the
     /// signers checked and the identity the certificate names where none
     /// of them made it (80).
-    fn verify(&self, attestation: &Envelope, signers: &[NamedSigner]) -> SeamResult<Made> {
+    fn verify(
+        &self,
+        attestation: &Envelope,
+        signers: &[NamedSigner],
+        _signed_as: SignedAs,
+    ) -> SeamResult<Made> {
         let source = Workflow::source();
         let refused = |said: String| {
             SeamError::refused(
@@ -243,6 +248,29 @@ impl Signer for Workflow {
         Err(refused(said.join("; ")))
     }
 
+    /// The identity of the workflow whose good signature the envelope holds,
+    /// as a policy's `workflow` line lists it; none where the signature is
+    /// not good, and for a run on no branch, such as a pull request's, whose
+    /// workflow no policy should name.
+    fn listing_of(&self, attestation: &Envelope, signed_as: SignedAs) -> Option<String> {
+        let identity = named_identity(attestation)?;
+        let (_, reference) = identity.split_once('@')?;
+        if !means_workflow(&identity) || !reference.starts_with("refs/heads/") {
+            return None;
+        }
+        let listed = [NamedSigner {
+            id: SignerId::new("its maker"),
+            verified_by: identity.clone(),
+            kinds: Vec::new(),
+            checks: Vec::new(),
+            root: None,
+            installations: None,
+            machines: None,
+        }];
+        let good = self.verify(attestation, &listed, signed_as).is_ok();
+        good.then_some(identity)
+    }
+
     /// Whether `listing` is a workflow identity's: its verifier begins
     /// `https://github.com/` and holds `/.github/workflows/`, whether or
     /// not it parses, so verify answers a broken one unreadable naming its
@@ -329,6 +357,14 @@ fn certified(bundle: &Bundle) -> Option<String> {
     let certificate = bundle.signing_certificate()?;
     let info = sigstore_verify::crypto::parse_certificate_info(certificate).ok()?;
     info.identity.map(|identity| identity.as_str().to_string())
+}
+
+/// The identity that the certificate of `attestation`'s one signature
+/// names, none where it carries none: what the envelope says of its
+/// maker, which nothing has verified, and so a name to tell it by and
+/// never an answer.
+pub fn named_identity(attestation: &Envelope) -> Option<String> {
+    certified(&told(attestation, attestation.sole()?).ok()?)
 }
 
 /// The run the verified certificate names: its source ref, cut to a

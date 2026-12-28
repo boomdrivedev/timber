@@ -18,8 +18,8 @@ use p256::ecdsa::VerifyingKey;
 use ssh_key::public::{EcdsaPublicKey, KeyData};
 use timber_seams::domain::KeyLine;
 use timber_seams::{
-    Claim, Envelope, Made, NamedSigner, Seam, SeamError, SeamResult, Signature, Signer, SignerId,
-    Source, Why,
+    Claim, Envelope, Made, NamedSigner, Seam, SeamError, SeamResult, Signature, SignedAs, Signer,
+    SignerId, Source, Why,
 };
 
 use super::host_key::pae;
@@ -189,7 +189,12 @@ impl Signer for Kms {
     /// reaches no key service, where its public half would be read, or
     /// refused where every key listed carries its half and none made it
     /// (a-listed-signer-that-cannot-be-read-is-unreadable).
-    fn verify(&self, attestation: &Envelope, signers: &[NamedSigner]) -> SeamResult<Made> {
+    fn verify(
+        &self,
+        attestation: &Envelope,
+        signers: &[NamedSigner],
+        _signed_as: SignedAs,
+    ) -> SeamResult<Made> {
         let listed = listed(attestation, signers)?;
         if let Some(made) = told_by_carried(attestation, &listed)? {
             return Ok(made);
@@ -211,6 +216,24 @@ impl Signer for Kms {
     /// (`a-listed-signer-that-cannot-be-read-is-unreadable`).
     fn reads(&self, listing: &NamedSigner) -> bool {
         means_kms(&listing.verified_by)
+    }
+
+    /// Each listing of this form names a key, but one under a root, which
+    /// is a member's (`a-channels-policy-says-which-executors-it-trusts`).
+    fn lists_a_key(&self, listing: &NamedSigner) -> bool {
+        listing.root.is_none() && self.reads(listing)
+    }
+
+    /// The half that `listing` carries; unreadable naming the key where it
+    /// carries none, since this profile reaches no key service.
+    fn public_half(&self, listing: &NamedSigner) -> SeamResult<Option<KeyLine>> {
+        let Ok(key) = KeyArn::parse(&listing.verified_by) else {
+            return Ok(None);
+        };
+        match carried(listing) {
+            Some(line) => Ok(Some(line.clone())),
+            None => Err(unreadable(listing, &key, NO_SERVICE.into())),
+        }
     }
 }
 

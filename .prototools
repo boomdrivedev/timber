@@ -1,31 +1,10 @@
-# The application tools, installed by proto and activated by the devenv
-# shell: moon itself, the toolchain moon runs tasks with
-# (.moon/toolchains.yml reads the rust pin), the zig and cargo-zigbuild
-# that build the archives, and the bun that builds the site. A pool
-# set up by proto alone installs the same pins. The system tools, proto
-# among them, are devenv.nix's.
+# The application tools. A pool has these alone, installed by proto.
 moon = "2.6.1"
-# Rust 1.99.1, the least release that builds LiveStore's Rust client, which
-# timber's store for each drive takes. The targets are rust-toolchain.toml's:
-# proto's Rust plugin names none, and rustup adds each one the file lists
-# at the first cargo in the tree.
+# The least release that builds LiveStore's Rust client.
 rust = "1.99.1"
-# The one C compiler and linker of the archives, the Linux ones and the
-# macOS one, on a host and on a pool alike
-# (the-linux-archives-build-with-zig-from-the-trees-pins):
-# crates/timber/dist.sh builds each with `cargo zigbuild`, which compiles
-# the C code of its crates and links the binary with this zig.
-# proto's own Zig plugin takes the release from ziglang.org's index and
-# checks it against the index's SHA-256. cargo-zigbuild comes by proto's
-# cargo backend, `cargo install` of this release from crates.io. Both are
-# built into proto, so a pool's proto installs them from this file with no
-# trust given to it. dist.sh and check-toolchain.sh hold each to its pin.
+# The C compiler and linker of every archive (crates/timber/dist.sh).
 zig = "0.17.1"
 "cargo:cargo-zigbuild" = "0.24.1"
-# The site's bun: main's gate builds the site's archive with it on the
-# pool, and timber's apply installs the site's packages and runs wrangler
-# with it in timber.yml's job, each set up by proto alone
-# (a-site-is-a-component-that-timber-publishes-and-applies). It is the
-# release devenv.nix carries for the shell, and site:toolchain holds the
-# shell's bun to it.
+# devenv.nix carries the same release for the shell; site:toolchain compares
+# them.
 bun = "1.4.4"

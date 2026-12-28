@@ -1,0 +1,10 @@
+# A target in a release's table, where the adapter gives it.
+[[component]]
+name = "cli"
+outputs = []
+paths = ["cli/**"]
+prefix = "v"
+
+[integrations.github.releases.cli]
+channel = "stable"
+target.github_release = {}

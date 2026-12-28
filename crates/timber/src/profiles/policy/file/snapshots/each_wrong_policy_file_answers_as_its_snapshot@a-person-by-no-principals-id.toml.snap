@@ -1,6 +1,0 @@
----
-source: crates/timber/src/profiles/policy/file/tests.rs
-expression: "asked(&text, &givens, held.as_deref())"
-input_file: crates/timber/src/profiles/policy/file/wrong/a-person-by-no-principals-id.toml
----
-acceptance, layout, upstream packages, channels, the channel beta, installations, cache, declarations, domains: the policy (policy file) could not read .config/timber.toml at c0ffee0000000000000000000000000000000000; it said: [signers.chuck] names key = "mbr_7Q2@local", and a person is listed by their principal's id, `sha256:` and 64 lowercase hexadecimal digits: `mbr_7Q2` is not a digest: it names no `sha256:` algorithm

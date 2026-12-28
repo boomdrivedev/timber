@@ -1,0 +1,16 @@
+{
+  "answer": "refused",
+  "refused": {
+    "source": {
+      "seam": "policy",
+      "profile": "policy records"
+    },
+    "why": {
+      "other_bytes": {
+        "expected": "sha256:de0d52967e1263998c2dc05b1b8bbbe4e2aa44fe38d67eedb4222d2ce67a333f",
+        "answered": "sha256:eca27c899b6bf86bf19f359191f18b6258a8e113c4a03347bc3e61a40d418b97"
+      }
+    },
+    "said": "they are given as .config/timber.toml at 0000000000000000000000000000000000000001, sha256:de0d52967e1263998c2dc05b1b8bbbe4e2aa44fe38d67eedb4222d2ce67a333f"
+  }
+}

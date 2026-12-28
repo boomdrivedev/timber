@@ -11,7 +11,7 @@ leaf.
 
 ### Requirement: The ledger's schema is the cloud's published one
 
-The ledger SHALL take the `ledger` schema that boomdrive-cloud defines
+The ledger SHALL take the `ledger` schema that Boomdrive Cloud defines
 and publishes, `stores/ledger/` of the commit of `boomdrivedev/schemas`
 that the shell pins and names in `TIMBER_PUBLISHED_SCHEMAS`, and
 timber's repository SHALL hold no schema of the ledger

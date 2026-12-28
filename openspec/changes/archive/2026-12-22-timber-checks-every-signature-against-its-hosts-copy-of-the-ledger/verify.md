@@ -35,21 +35,6 @@ It names 36 files, `timber-core`'s `domain.rs`, `promotion.rs` and
 the specs `command-line` and `host-bindings` among them. The checks above
 are of the branch alone, not of the two together.
 
-Three points of that merge are of meaning and not of text:
-
-- Both sides read `v1.HeadWritten` of `ledger_local` into a `KeyEvent` of
-  their own: `StoreHead { store, drive, size }` here, `Head(StoreHead)`
-  with its checkpoint on the bolt. The bolt counts a head only by its
-  checkpoint and its signer; here each head is taken as written. An act
-  must count for good only by a head that the bolt's rule counts.
-- With the bolt's writer, a move in the drive `local` no longer waits for
-  want of a head on a host whose domain holds its machine's key. The end
-  to end tests `promote` and `policy_signed`, which write their own head
-  or rely on none, and the site's sentence that timber writes no head
-  there yet, rest on its absence.
-- The bolt still holds the signer profile `passkey`, which this change
-  removes.
-
 ## OpenSpec
 
 - `openspec instructions apply --change timber-checks-every-signature-against-its-hosts-copy-of-the-ledger --json`:

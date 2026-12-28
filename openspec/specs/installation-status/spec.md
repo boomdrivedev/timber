@@ -66,7 +66,7 @@ version, its index, the time the target says it converged, the apply's
 moment, the claim's digest and its signer (43, 91, 98). It SHALL never
 be asked of a target or of the store (60). Where no report counts, it
 SHALL be absent naming the installation, saying so where the policy lets
-no signer claim one (58).
+no signer claim one of it (58).
 
 #### Scenario: Two reports, the later counted
 
@@ -83,15 +83,21 @@ no signer claim one (58).
 - **WHEN** the policy lists no signer with `report` among its kinds
 - **THEN** what each installation runs is absent, saying the policy lets no signer claim a report
 
+#### Scenario: A later report by another installation's signer
+
+- **WHEN** `mac`, which names `production`, reported `production` at 0.3.0, and `job`, which names `staging` alone, later reported `production` at 0.4.0
+- **THEN** `production` runs 0.3.0, by `mac`
+
 ### Requirement: A report counts without reaching a signer
 
 A report SHALL count only through a signer the policy's answer for a
-layout lists with `report` among its kinds, told by the signer
-profiles bound verify-only, none of which reaches a key service (116,
-rule core.7, 60, C.7). Status SHALL tell the reports newest first and
-stop at the first that counts. A report whose signer cannot be told
-before one counts SHALL make what the installation runs unreadable
-naming what could not be told, never passed over (rule core.42).
+layout lists as one that may claim a report of its installation, told by
+the signer profiles bound verify-only, none of which reaches a key
+service (116, rule core.7, 60, C.7). Status SHALL tell the reports
+newest first and stop at the first that counts. A report whose signer
+cannot be told before one counts SHALL make what the installation runs
+unreadable naming what could not be told, never passed over (rule
+core.42).
 
 #### Scenario: A report only a key service could tell
 
@@ -102,6 +108,11 @@ naming what could not be told, never passed over (rule core.42).
 
 - **WHEN** `srv`'s newest report counts through a host key and an older one carries a signature only a key service could tell
 - **THEN** `srv` runs the newest report's version, and the older one is never told
+
+#### Scenario: A listing this host cannot read, for another installation
+
+- **WHEN** the policy lists a signer that no bound signer profile reads, naming `production` alone, `staging`'s newest report counts through a host key, and the drive store holds a report of `production`
+- **THEN** `staging` runs that report's version, and what `production` runs is unreadable naming the listing
 
 ### Requirement: Each installation's state
 

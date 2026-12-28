@@ -1,0 +1,2 @@
+# integrations written as a list, where it holds a table for each.
+integrations = ["github"]

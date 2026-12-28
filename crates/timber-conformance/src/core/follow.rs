@@ -1,5 +1,5 @@
-//! The policy's move's group: `timber follow`, which main's CI job runs
-//! as a step of its own after its publish, over the fakes
+//! The policy's move's group: `timber follow`, which a host that signs as
+//! one of a channel's promoters runs after a publish, over the fakes
 //! (a-channel-move-is-signed-by-whoever-makes-it): each auto channel of
 //! the version's component moved by the host's signer as one of its
 //! promoters, one bound to another after it and only to what it held, a
@@ -33,6 +33,12 @@ pub const GROUP: &str = "follow";
 pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
     vec![
         // Below this line a later unit adds its scenarios; nothing above it changes.
+        Scenario {
+            name: "a channel waits on its checks, then moves by itself",
+            plays: None,
+            cites: &[33, 37, 39, 43],
+            run: a_channel_waits_on_its_checks,
+        },
         Scenario {
             name: "beta of one component",
             plays: None,
@@ -837,12 +843,16 @@ fn stable_waits(world: &FakeWorld) {
     let follows = followed_at(world, moment + HOUR);
     assert_eq!(
         answer_of(&follows, &stable),
-        Ok(After::Waits(timber_seams::Waits {
-            version: timber_seams::Version::new(&held[2].0),
-            index: held[2].1.clone(),
-            wanting: crate::core::check::soak_of_staging("48h"),
-            ran: Some(HOUR),
-        })),
+        Ok(After::Waits {
+            waits: timber_seams::Waits {
+                version: timber_seams::Version::new(&held[2].0),
+                index: held[2].1.clone(),
+                wanting: crate::core::check::soak_of_staging("48h"),
+                ran: Some(HOUR),
+                checks: vec![],
+            },
+            unknown_keys: vec![]
+        }),
         "stable did not wait naming the newest version and the soak"
     );
     assert!(
@@ -916,6 +926,7 @@ fn eu_after_uss_soak(world: &FakeWorld) {
         runs: indexes[1].clone(),
         converged_at: timber_seams::utc(crate::world::WHEN),
         at: crate::world::WHEN - 300,
+        credentials: Default::default(),
     };
     let theirs = timber_fakes::FakeSigner::new();
     theirs.hold(&SignerId::new(HOST));
@@ -1000,6 +1011,7 @@ fn a_version_older_than_stables_head(world: &FakeWorld) {
         asked_by: Some(SignerId::new(HOST)),
         asker: Some(Asker::Ci),
         cause: None,
+        executor: None,
         policy: timber_seams::Satisfied {
             revision: world.head.clone(),
             claims: vec![],
@@ -1040,4 +1052,80 @@ fn a_version_older_than_stables_head(world: &FakeWorld) {
         "stable's answer appended or recorded"
     );
     assert_eq!(world.signs(), signed, "stable's answer signed");
+}
+
+/// `stable`, auto, bound to `beta` and requiring one check of a version
+/// alone, waits as `beta` moves on a publish, naming the check, with
+/// nothing signed for it and no refusal recorded; once the check passed at
+/// the version's revision, the policy's move with no version moves it to
+/// that version, naming `ci` and as its cause `beta`'s promotion and the
+/// signed pass
+/// (stable-moves-once-every-requirement-of-its-policy-holds,
+/// timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
+fn a_channel_waits_on_its_checks(world: &FakeWorld) {
+    const TOOLS: &str = "cli:test-tools";
+    let stable = ChannelId::new(None, ChannelName::new("stable"));
+    let revision = world.head.clone();
+    crate::core::publish::passing(world, &revision);
+    follows(world, &beta(), false, vec![]);
+    world.fakes.policy.require(
+        Audience::Channel(stable.clone()),
+        Required::Channel {
+            claims: vec![crate::core::check::required_check(TOOLS)],
+            bound_to: Some(ChannelName::new(BETA)),
+            promoted_by: vec![host()],
+            approvers: Approvers::NoneNamed(vec![host()]),
+        },
+    );
+    world.fakes.policy.auto(&stable, false);
+    let published = ok(
+        crate::core::publish::one(world.publish(&world.ask(&revision))),
+        "the publish",
+    );
+    let (version, index) = version_of(&published);
+    let followed = ok(
+        world.follow(&world.follow_ask(version.as_str(), None)),
+        "the policy's move on a publish",
+    );
+    let [(first, moved), (second, waits)] = followed.channels.as_slice() else {
+        panic!("beta and stable were not answered: {followed:?}")
+    };
+    assert_eq!((first, second), (&beta(), &stable));
+    assert!(
+        matches!(moved, Ok(After::Promoted(Promoted::Moved { .. }))),
+        "beta did not move: {moved:?}"
+    );
+    let Ok(After::Waits { waits, .. }) = waits else {
+        panic!("stable did not wait on its check: {waits:?}")
+    };
+    assert_eq!((&waits.version, &waits.index), (version, index));
+    let wanted: Vec<&str> = waits.checks.iter().map(|c| c.check.as_str()).collect();
+    assert_eq!(wanted, [TOOLS], "stable waits on another check");
+    assert!(
+        world.fakes.drive_store.refusals_recorded().is_empty(),
+        "a wait was recorded as a refusal"
+    );
+
+    let pass = crate::core::check::recorded_at(world, &revision, TOOLS, Outcome::Pass);
+    let follows = followed_at(world, crate::world::WHEN + DAY);
+    let Ok(After::Promoted(Promoted::Moved { to, .. })) = answer_of(&follows, &stable) else {
+        panic!("stable did not move once its check passed: {follows:?}")
+    };
+    assert_eq!((&to.version, &to.index), (version, index));
+    let chain = ok(world.fakes.drive_store.chain(&stable), "stable's chain");
+    let made = chain
+        .claims
+        .last()
+        .and_then(Claim::from_envelope)
+        .and_then(|c| Promotion::of(&c))
+        .expect("stable's move is its chain's");
+    assert_eq!(made.asker, Some(Asker::Ci), "a person moved stable");
+    assert_eq!(
+        made.cause,
+        Some(Cause::Requirements(vec![
+            promotion_to(world, &beta(), index),
+            pass
+        ])),
+        "stable's move names another cause than beta's promotion and the pass"
+    );
 }

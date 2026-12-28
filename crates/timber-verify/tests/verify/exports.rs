@@ -23,7 +23,7 @@ use timber_seams::{
     canonical, Claim, ClaimKind, Digest, Envelope, Revision, Signature, SignerId, IN_TOTO,
 };
 use timber_verify::events::{self as store, v1, v2};
-use timber_verify::export::{chain_of, Document, Event};
+use timber_verify::export::{chain_of, Document, Event, HEADS_DOMAIN};
 use timber_verify::profiles::signer::host_key::{pae, NAMESPACE};
 
 /// The moment of every case, the one the `timber` crate's unit tests read
@@ -60,7 +60,7 @@ pub fn export_of(case: &Path) -> String {
 
 /// The first line at which `text` and `written` differ, by its number and
 /// each side of it; none where they are the same text.
-fn first_difference(text: &str, written: &str) -> Option<String> {
+pub fn first_difference(text: &str, written: &str) -> Option<String> {
     if text == written {
         return None;
     }
@@ -259,7 +259,7 @@ fn document(
         included: Vec::new(),
     };
     let roots = chain_of(&document).roots;
-    let origin = document.origin();
+    let origin = document.origin(HEADS_DOMAIN);
     document.heads = heads
         .iter()
         .map(|(size, key)| {
@@ -331,7 +331,7 @@ impl Keys {
 
 /// The envelope a GitHub Actions job signed under Sigstore's public-good
 /// instance, as timber carries it, signed as `ci`:
-/// `crates/timber/tests/keyless/public_good_attestation.sigstore.json`,
+/// `crates/timber-command/tests/keyless/public_good_attestation.sigstore.json`,
 /// sigstore-verify 0.18's own test bundle
 /// `test_data/bundles/conda-attestation.sigstore.json`
 /// (sigstore/sigstore-rust, Apache-2.0), read as it is. It holds no

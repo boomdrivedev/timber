@@ -1,6 +1,0 @@
----
-source: crates/timber/src/profiles/policy/file/tests.rs
-expression: "asked(&text, &givens, held.as_deref())"
-input_file: crates/timber/src/profiles/policy/file/wrong/a-person-under-a-trusted-roots-file.toml
----
-acceptance, layout, upstream packages, channels, the channel beta, installations, cache, declarations, domains: the policy (policy file) could not read .config/timber.toml at c0ffee0000000000000000000000000000000000; it said: [signers.chuck] lists sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f under the root acme, which names a trusted root's file and pins no trust domain: a person is listed under a root that pins a trust domain, [roots.acme] domain

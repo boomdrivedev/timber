@@ -14,12 +14,13 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::domain::{Root, Tree};
 use crate::keys::Place;
 use crate::{
     AppliedBy, Approvers, Branch, BuildId, ChannelId, ChannelName, Check, Claim, ClaimKind,
-    ComponentName, DeclaredInstallation, Digest, Envelope, InstallationAddress, InstallationName,
-    Name, PolicyChannels, PromotionPolicy, Read, RepositoryName, Required, RequiredClaim, Revision,
-    SeamResult, SignerId, Source, Team, Version,
+    ComponentName, DeclaredInstallation, Digest, Envelope, Executor, InstallationAddress,
+    InstallationName, Name, PolicyChannels, PromotionPolicy, Read, RepositoryName, Required,
+    RequiredClaim, Revision, SeamResult, SignerId, Source, Team, Version,
 };
 
 /// A version and the index its name resolved to, which a promotion
@@ -49,8 +50,10 @@ pub struct Satisfied {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Asker {
-    /// The policy's move, which main's CI job makes, signed by one of the
-    /// channel's promoters.
+    /// The policy's move, signed by one of the channel's promoters, an
+    /// executor that the policy trusts by its signer. The name is the
+    /// kind's, which signed claims hold, and names no machine
+    /// (a-channels-policy-says-which-executors-it-trusts).
     Ci,
     /// A move a person asks for, signed by one of the channel's approvers.
     Person,
@@ -91,7 +94,7 @@ pub enum Cause {
 /// the version and index moved to, the version and index moved from or
 /// none for the channel's first, the digest of the promotion it follows
 /// or none, who asked and its kind, what the policy's move moved on, the
-/// policy it was judged under, and when, in seconds since the Unix epoch
+/// executor that made the policy's move, the policy it was judged under, and when, in seconds since the Unix epoch
 /// (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
 /// a-promotion-is-appended-only-after-its-predecessor-is-the-head,
 /// a-promotion-names-its-askers-kind-and-a-publishs-promotion-names-its-cause).
@@ -102,8 +105,9 @@ pub enum Cause {
 /// who asked: its asker is the member its signature's certificate names,
 /// and no field of the body is a name its asker fills
 /// (the-asker-of-a-promotion-is-a-signer-the-gate-verified); a body made
-/// before that names who asked reads and writes as it did. It is defined
-/// with the seam because a drive store's profile walks by it.
+/// before that names who asked reads and writes as it did. A person's move
+/// states no executor, and one that states none reads as an open executor's
+/// ([`Executor`]). It is defined with the seam because a drive store's profile walks by it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Promotion {
     pub channel: ChannelName,
@@ -117,7 +121,10 @@ pub struct Promotion {
     pub asker: Option<Asker>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cause: Option<Cause>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub executor: Option<Executor>,
     pub policy: Satisfied,
+    #[serde(deserialize_with = "crate::moment::seconds")]
     pub at: u64,
 }
 
@@ -173,6 +180,17 @@ pub const CACHE: &str = "cache/";
 /// (a-channels-store-name-is-made-by-the-seams-one-function).
 pub fn cache_name(build: &BuildId) -> Name {
     Name::new(format!("{CACHE}{build}"))
+}
+
+/// The store's name for the cache entry of `build` at `digest`: the name
+/// [`cache_name`] gives the build, then `-` and the first 32 characters
+/// of the digest, so two runs of one build that made different bytes keep
+/// an entry each
+/// (a-registry-keeps-names-artifacts-and-cache-entries-in-spaces-of-their-own).
+pub fn cache_name_at(build: &BuildId, digest: &Digest) -> Name {
+    let hex = digest.hex();
+    let digest = hex.get(..32).unwrap_or(hex);
+    Name::new(format!("{CACHE}{build}-{digest}"))
 }
 
 impl Name {
@@ -659,6 +677,23 @@ pub trait DriveStore {
     /// remote.
     fn sync(&self) -> SeamResult<StoreSync>;
 
+    /// The tree of the store the drive store keeps: the store's name, its
+    /// drive, the number of events in its log and the root of the tree
+    /// over their leaves in the family's one form, read from the store as
+    /// its source holds it; absent naming the store where its log holds no
+    /// event
+    /// (a-stores-tree-leaf-is-the-hash-of-its-events-number-parent-name-writer-and-arguments).
+    /// A store's head is written from it
+    /// (each-store-writes-its-signed-head-into-the-ledger).
+    fn tree(&self) -> SeamResult<Tree>;
+
+    /// The root of that store's own tree at each of `sizes`, in their
+    /// order: the root over its first events up to the size, and none for a
+    /// size past its log. A head of the ledger holds an act only where its
+    /// root is the store's own at its size
+    /// (an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation).
+    fn roots(&self, sizes: &[u64]) -> SeamResult<Vec<Option<Root>>>;
+
     /// How the drive store reads its store now, asked with no call to a
     /// remote: [`Read::Source`] where it reads from the source; else as
     /// last read, [`Read::Kept`] with the moment it last read from the
@@ -714,6 +749,7 @@ mod tests {
             asked_by: Some(SignerId::new("main")),
             asker: Some(Asker::Person),
             cause: None,
+            executor: None,
             policy: Satisfied {
                 revision: Revision::new("4f2a9c1"),
                 claims: vec![Digest::of(b"verdict"), Digest::of(b"rebuild")],
@@ -858,6 +894,50 @@ mod tests {
         assert_eq!(again.payload(), claim.payload());
     }
 
+    /// The policy's move states its executor in the one form, and reads back
+    /// with it (a-channels-policy-says-which-executors-it-trusts).
+    #[test]
+    fn a_ci_promotion_reads_back_with_its_executor() {
+        let made = Promotion {
+            asked_by: Some(SignerId::new("studio")),
+            asker: Some(Asker::Ci),
+            executor: Some(Executor::open(&SignerId::new("studio"))),
+            ..promotion()
+        };
+        let claim = made.claim(Revision::new("77b0e3d"));
+        assert_eq!(
+            claim.body["executor"],
+            json!({ "name": "studio", "confined": false })
+        );
+        let back = Promotion::of(&Claim::from_envelope(&sealed(&claim)).unwrap());
+        assert_eq!(back, Some(made));
+    }
+
+    /// One made before the statement reads as stating none and is written
+    /// again as it was, so its claim keeps its digest; and a member that
+    /// timber does not know beside the two is passed over.
+    #[test]
+    fn a_promotion_that_states_no_executor_keeps_its_bytes() {
+        let made = Promotion {
+            asker: Some(Asker::Ci),
+            ..promotion()
+        };
+        let claim = made.claim(Revision::new("77b0e3d"));
+        assert_eq!(claim.body.get("executor"), None, "{}", claim.body);
+        let read = Promotion::of(&Claim::from_envelope(&sealed(&claim)).unwrap()).unwrap();
+        assert_eq!(read.executor, None);
+        let again = read.claim(Revision::new("77b0e3d"));
+        assert_eq!(again.payload(), claim.payload());
+
+        let mut later = claim;
+        later.body["executor"] = json!({ "name": "studio", "confined": false, "later": 1 });
+        let read = Promotion::of(&later).expect("a member not known changes nothing");
+        assert_eq!(
+            read.executor,
+            Some(Executor::open(&SignerId::new("studio")))
+        );
+    }
+
     fn lib(name: &str) -> ChannelId {
         ChannelId::new(Some(ComponentName::new("lib")), ChannelName::new(name))
     }
@@ -890,6 +970,7 @@ mod tests {
                 name: name.into(),
                 domain: Digest::of(b"first entry"),
             }),
+            installations: None,
             machines: None,
         }
     }

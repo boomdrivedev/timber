@@ -46,7 +46,10 @@ const route = (id, calls) =>
   `<li data-route="${id}"><h3>${id}</h3><div class="calls">${calls}</div></li>`;
 const boomdrive = route("boomdrive", boomdriveSignUp);
 const timberCloud = route("timber-cloud", `${timberSignUp}${download}`);
-const openSource = route("open-source", `${download}<code>timber init</code>`);
+const openSource = route(
+  "open-source",
+  `${download}<code>timber init --key ~/.ssh/id_ed25519_sk</code>`,
+);
 const routesOf = ({
   questions = `${hosts}${family}${cloud}`,
   held = `${boomdrive}${timberCloud}${openSource}`,

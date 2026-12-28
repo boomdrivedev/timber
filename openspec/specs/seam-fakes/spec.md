@@ -668,8 +668,251 @@ record each call and let a test script its answer unreadable.
 
 #### Scenario: A commit set
 
-- **WHEN** a test sets `ac1f56638787cfcb935fb41984584ae95ca201f5` as timber's action's commit, and the core makes the workflow
+- **WHEN** a test sets `ac1f56638787cfcb935fb41984584ae95ca201f5` as timber's action's commit, and an apply reads the policy
 - **THEN** the fake policy answers that commit, and its calls name the revision
+
+### Requirement: The fake landing answers scripted results at a revision
+
+The fake landing SHALL answer checks-at with the results a test recorded
+at a revision, apart from the verdicts recorded for it, SHALL record each
+ask of it as a call of its own, and SHALL answer it as last fetched once
+made unreachable, as it answers its other operations.
+
+#### Scenario: Results beside verdicts
+
+- **WHEN** a test records a verdict of `lint` for a revision and a result of `cli:test-tools` at it
+- **THEN** verdicts-of answers `lint` alone, checks-at `cli:test-tools` alone, and the calls name each operation once
+
+#### Scenario: Made unreachable
+
+- **WHEN** checks-at answered once and the fake landing is then made unreachable with the words `no route`
+- **THEN** checks-at answers the same results as last fetched, with `no route`
+
+### Requirement: The fakes answer the store and the kept address a test sets
+
+The fake policy SHALL answer, at every revision or at one, the store and the
+sign-in names that a test sets, and none where it sets none. A fake SHALL answer
+the kept address that a test sets for an installation, and none where it
+sets none. Each SHALL record its calls and let a test script its answer
+unreadable.
+
+#### Scenario: A store and an address set
+
+- **WHEN** a test sets the store `awssm://eu-west-1` and the same address as kept for `site/live`, and the core applies `site/live`
+- **THEN** each fake answers what was set, and the calls name the revision and the installation
+
+### Requirement: The fake landing names the judging revision a test scripts
+
+The fake landing SHALL answer, for a revision a test lands on a branch
+naming a judging revision, landed with that judging revision, and for a
+revision landed naming none, landed with none, as last fetched as well
+as from itself (C.5). It SHALL check no history: the test chooses the
+revision it names.
+
+#### Scenario: A landing scripted with its judging revision
+
+- **WHEN** a test lands `7b0e3d9` on `main` naming `4f2a9c1` as its judging revision, and landed is asked of `7b0e3d9`
+- **THEN** the fake landing answers landed with the judging revision `4f2a9c1`
+
+#### Scenario: A landing scripted with none
+
+- **WHEN** a test lands `4f2a9c1` on `main` naming no judging revision, and landed is asked of it
+- **THEN** the fake landing answers landed with no judging revision
+
+#### Scenario: The judging revision as last fetched
+
+- **WHEN** the fake landing answers a revision landed with its judging revision, is made unreachable, and is asked again
+- **THEN** it answers landed with the same judging revision from the copy
+
+### Requirement: The fake policy answers the workflow's policy that a test sets
+
+The fake policy SHALL answer, for timber's workflow, the channel
+patterns, the installations, the commit of timber's action and the store
+that a test sets for the checkout, and none of each where the test sets none. It
+SHALL answer none of what a test sets at a revision there. It SHALL
+record each call and let a test script its answer unreadable.
+
+#### Scenario: A commit set
+
+- **WHEN** a test sets `ac1f56638787cfcb935fb41984584ae95ca201f5` as timber's action's commit, and the core makes the workflow
+- **THEN** the fake policy answers that commit, and its calls hold the one ask, which names no revision
+
+#### Scenario: An installation at a revision alone
+
+- **WHEN** a test declares an installation at a revision, and sets nothing for the checkout
+- **THEN** the workflow's policy names no installation
+
+### Requirement: The fake target answers the output settings a test sets
+
+The fake target SHALL answer, of an installation, each setting a test
+says names outputs, with the outputs the handed settings give it, a
+string one and a list each, and whether the test says it is required. It
+SHALL answer unreadable naming a required one that the settings do not
+give, none for another left out, and none where a test sets none. It
+SHALL record the asking as it records each other.
+
+#### Scenario: A list and a string
+
+- **WHEN** a test says `files` and `archive` name outputs, and the target is asked of settings naming `files = ["a", "b"]` and `archive = "c"`
+- **THEN** it answers `archive` with `c`, and `files` with `a` and `b`
+
+#### Scenario: A required one left out
+
+- **WHEN** a test says `files` names outputs and is required, and the target is asked of settings with no `files`
+- **THEN** it answers unreadable naming `files`
+
+#### Scenario: Nothing set
+
+- **WHEN** a test sets no output setting, and the target is asked
+- **THEN** it answers none
+
+### Requirement: The fake policy answers the signers a test sets
+
+The fake policy SHALL answer the signers a test sets at a revision, else
+those it sets at every revision, and else each signer that the policies
+it holds for that revision name, once each with all they let it claim.
+It SHALL record each call and let a test script its answer unreadable.
+
+#### Scenario: Signers set at a revision
+
+- **WHEN** a test sets `laptop` and `main` at every revision and `main` alone at `7b0e3d9`
+- **THEN** the fake policy answers `main` alone at `7b0e3d9`, and both at any other revision
+
+#### Scenario: No signers set
+
+- **WHEN** a test sets no signers, and requires provenance by `host` for acceptance and names `host` a promoter of `beta`
+- **THEN** the fake policy answers `host` once, as one that may claim a provenance and a promotion
+
+### Requirement: The fake policy answers the unknown keys a test sets
+
+The fake policy SHALL hold the unknown keys that a test sets at a revision.
+Asked of that revision in the plain way, each answer SHALL be unreadable
+naming the first of them. Asked as of an older revision, each answer SHALL
+be what the test set for the revision, and the unknown keys SHALL be those
+set.
+
+#### Scenario: A key set at one revision
+
+- **WHEN** a test sets one unknown key at a revision and none at another
+- **THEN** the channels of the first are unreadable naming the key, those of the first as of an older revision are answered, and the second is answered in both ways
+
+### Requirement: The fake landing answers scripted asks
+
+The fake landing SHALL answer an ask for checks with the state a test
+scripted for each check, and waiting for one it scripted none for. It
+SHALL record each ask as a call of its own, with its branch, its revision
+and its checks, SHALL refuse one as a test scripts it, and SHALL answer
+unreadable with its words once made unreachable, never from its copy.
+
+#### Scenario: One check scripted
+
+- **WHEN** a test scripts `shop:load-test` running, and it is asked for with `shop:accessibility`
+- **THEN** the answer gives the first running and the second waiting, and one call names both
+
+#### Scenario: Made unreachable
+
+- **WHEN** the fake landing is made unreachable with the words `no route`, and a check is asked for
+- **THEN** the ask is unreadable with `no route`
+
+### Requirement: The fake policy answers the tools a test sets
+
+The fake policy SHALL answer, at a revision and for the checkout, the tools
+told of each deploy that a test set, and none where it set none. The call
+SHALL be recorded and faultable as installations is.
+
+#### Scenario: A tool set at one revision
+
+- **WHEN** a test sets `tracker`, told of `site/production`, at one revision, and asks that revision and another
+- **THEN** the first answer is `tracker` as set, and the second is none
+
+### Requirement: The fake tools record what they are told
+
+The fake tools SHALL record each state that a tool is told, in order among
+the calls of the other seams, with the deploy and the names of the keys it
+was handed, and each untold line. A test SHALL be able to make a tool take
+nothing, with words of its own.
+
+#### Scenario: A tool made to fail
+
+- **WHEN** a test makes `tracker` take nothing, answering `503`, and an apply deploys
+- **THEN** the fake records `started` and `succeeded` as tried, and two untold lines that hold `503`
+
+### Requirement: The fake target reports a note that a test sets
+
+The fake target SHALL answer, in each report of an installation, the note that
+a test set for it, and none where it set none.
+
+#### Scenario: A note set for one installation
+
+- **WHEN** a test sets a note for `cli/jira`, and applies `cli/jira` and `site/production`
+- **THEN** the report of `cli/jira` holds the note, and that of `site/production` holds none
+
+### Requirement: The fake target says what a test sets of who gives its credentials
+
+The fake target SHALL answer that what runs an installation gives its
+credentials for each thing that a test names, a CI service, a kind or a
+schedule by its name, and for no other. It SHALL answer no where a test
+names none. It SHALL record the asking as it records each other.
+
+#### Scenario: One CI service set
+
+- **WHEN** a test says that the CI service `builds` gives the target's credentials, and the target is asked of `builds`, of the CI service `other` and of the kind `builds`
+- **THEN** it answers yes, no and no, and its record holds the three asks
+
+#### Scenario: Nothing set
+
+- **WHEN** a test names nothing, and the target is asked of the CI service `builds`
+- **THEN** it answers no
+
+### Requirement: The fake target fills in what a test sets
+
+The fake target SHALL give a table's settings as written, but for each key
+that a test says it fills in where one thing runs the installation. It SHALL
+record the asking as it records each other.
+
+#### Scenario: One key set
+
+- **WHEN** a test says that the target fills in `credential` where the CI service `builds` runs the installation, and it is asked of a table with none and of one that names `OWN`
+- **THEN** the first is given with the test's `credential`, and the second as written, and its record holds both asks
+
+### Requirement: The fake tools give the credential that a test sets
+
+The fake tools SHALL answer the credential that a test says one thing that
+runs a deploy gives a tool, and none for any other. They SHALL answer
+unreadable for a tool that a test says nothing defines.
+
+#### Scenario: One credential set
+
+- **WHEN** a test says that the CI service `builds` gives `tracker` the credential `BUILDS_TOKEN`, and it is asked of `builds` and of the kind `builds`
+- **THEN** the first answer is `BUILDS_TOKEN`, and the second is none
+
+### Requirement: The fakes give the words of a CI service that does not exist
+
+The fakes' binding SHALL give the words of the CI service `builds`, which
+no profile knows, so a test of the core tells the words that the core was
+given from words of its own.
+
+#### Scenario: The fakes bound
+
+- **WHEN** a test binds the fakes and sets no words
+- **THEN** the words are for the service `builds`, each names `Builds`, and none names `GitHub`
+
+### Requirement: The fake signer records what each envelope was told as
+
+The fake signer SHALL record with each verify whether it was asked of a
+claim of timber's or of a merge queue's result, and SHALL answer both by the
+same signatures. It SHALL answer the listing that a test scripts for an
+identity's signatures, and none otherwise.
+
+#### Scenario: Both recorded
+
+- **WHEN** one envelope is verified as a claim and then as a result
+- **THEN** both answer the same, and the calls name the one and then the other
+
+#### Scenario: A scripted listing
+
+- **WHEN** a test scripts a listing for `studio`, and the listing is asked of an envelope by `studio` and of one by `box`
+- **THEN** the first answers that listing and the second none
 
 ### Requirement: The fake ledger of a trust domain keeps its entries in memory
 
@@ -701,19 +944,20 @@ channels are (`a-policy-pins-its-trust-domain-by-its-first-entry`).
 - **WHEN** a test sets the domain `sha256:9be0…` under `local` at one revision, and the core asks domains at that revision and at another
 - **THEN** the first answer is `local` with `sha256:9be0…`, and the second an empty list, each call recorded
 
-### Requirement: The fakes make a security key in software
+### Requirement: The fakes make a person's key in software
 
-The fakes SHALL make, from a seed, a key of each of the two security key
-types that signs a message in the namespace it is given as a security
-key signs, with or without the user-presence flag as a test chooses,
-and a key that gives no signature, each through weir-sign's signer of a
-person's act, reaching no device and no tool
-(`every-tool-takes-a-passkey-and-both-security-key-types`).
+The fakes SHALL make, from a seed, a plain `ssh-ed25519` key that signs
+a message in the namespace it is given, a key of each of the two
+security key types whose signature always leaves the user-presence flag
+unset, since no person touched it, and a key that gives no signature,
+each through weir-sign's signer of a person's act, reaching no device
+and no tool (`no-gate-task-signs-with-a-persons-key`,
+`every-tool-takes-a-passkey-and-both-security-key-types`).
 
-#### Scenario: A key made present and one made absent
+#### Scenario: A plain key and a security key that no one touched
 
-- **WHEN** a test signs one message in `timber-key` with a software `sk-ssh-ed25519` key made present, and again with the same key made absent
-- **THEN** weir-sign's check takes the first signature and refuses the second for its user-presence flag
+- **WHEN** a test signs one message in `timber-key` with a software `ssh-ed25519` key, and again with a software `sk-ssh-ed25519` key
+- **THEN** weir-sign's check takes the first signature as one with no touch, and refuses the second for its user-presence flag
 
 #### Scenario: A key that gives no signature
 
@@ -736,7 +980,8 @@ it (`a-key-event-counts-only-with-its-domains-proof`).
 
 The fake of the keys' seam SHALL answer, for each domain a test sets,
 each key's principal, registration and revocation, and each act's
-standing as the test scripts it by the act's envelope or its place. It
+standing as the test scripts it by the act's envelope or its place, or by
+the heads that the test sets. It
 SHALL answer an act it is told nothing of as counting for good where its
 key is held and not revoked. It SHALL record each call and let a test
 script each answer unreadable.
@@ -754,7 +999,7 @@ script each answer unreadable.
 #### Scenario: A domain no test set
 
 - **WHEN** holder is asked in a domain that no test set
-- **THEN** the fake answers unreadable naming the domain
+- **THEN** the fake answers unreadable naming the domain, and unheld says that the host holds no ledger of it
 
 ### Requirement: The fake drive store places each envelope it holds
 
@@ -766,3 +1011,65 @@ SHALL let a test script an envelope as held with no place yet.
 
 - **WHEN** a test appends a promotion and then records a signed policy, and asks the place of each
 - **THEN** the numbers are 1 and 2
+
+### Requirement: The fake signer lists a scripted identity by a key
+
+A test SHALL be able to script an identity of the fake signer as listed by a
+key, and the fake SHALL then say that its listing names a key. An identity not
+so scripted SHALL be told as none, so a test that scripts neither a key nor a
+run still sees its policy's move refused as made in no run.
+
+#### Scenario: A computer scripted
+
+- **WHEN** a test scripts `studio` as listed by a key, and the fake signs a promotion as `studio`
+- **THEN** the fake says that `studio`'s listing names a key, and verify names `studio` and no run
+
+#### Scenario: An identity not scripted
+
+- **WHEN** the fake is asked of the listing of `desk`, which no test scripted
+- **THEN** it says that the listing names no key
+
+### Requirement: The fake landing names the signed results a test scripts
+
+A test SHALL be able to script the signed results that a landed revision's
+commit names, each by its check, its system and its digest. Landed SHALL
+answer them for that revision, as last fetched too, and none for any other.
+
+#### Scenario: A landing scripted with a result
+
+- **WHEN** a test lands `7b0e3d9` on `main` naming a result of `site:release`, and landed is asked of it, from the source and then as last fetched
+- **THEN** both answers name that result
+
+### Requirement: The fake drive store answers its tree
+
+The fake drive store SHALL answer tree with a size that counts each
+event it holds, and a root that is a function of that size alone, and absent where it
+held none, so the core's write of a head runs over it.
+
+#### Scenario: Two writes
+
+- **WHEN** a test records a publish and a refusal in the fake drive store and asks its tree
+- **THEN** it answers the size 2, and asked again after a third write, the size 3 and another root
+
+### Requirement: The fake signer signs a note with a key made in software
+
+The fake signer SHALL answer note key and sign a note with an Ed25519
+key made in software that a test sets, so a signed note it answers
+verifies under that key's public half; where the test sets none, it
+SHALL refuse a note, naming the identity.
+
+#### Scenario: A note the fake signs
+
+- **WHEN** a test sets a software key on the fake signer and asks it to sign a checkpoint's text
+- **THEN** the signed note verifies under the key's public half, which note key answers
+
+### Requirement: The fake ledger of a trust domain holds a store's head
+
+The fake ledger of a trust domain SHALL hold a store's head appended
+after the head its caller read, as it holds a key event, and answer it
+among the entries in order.
+
+#### Scenario: A head after a key event
+
+- **WHEN** a test appends a machine's key event and then a store's head to the fake ledger
+- **THEN** entries answers both in order, the head with its checkpoint as appended

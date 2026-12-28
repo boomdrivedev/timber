@@ -440,7 +440,7 @@ answered unreadable with git's words (58, 59).
 #### Scenario: A repository sluice gates
 
 - **WHEN** the repository's `HEAD` commit holds `.config/sluice.toml` and the file names no `[landing]`
-- **THEN** a revision is landed when sluice's log for the branch holds its landing, and publish carries sluice's verdicts
+- **THEN** a revision is landed when it is one of sluice's landing commits on the branch's first-parent line, and publish carries sluice's verdicts
 
 #### Scenario: A repository with no sluice
 
@@ -489,8 +489,8 @@ same remote (114).
 
 ### Requirement: A push before the landing binds with a store alone
 
-`timber push --left` SHALL bind from the host's file with `[store]`
-alone: a file naming no `[landing]` and no `[signing]` SHALL bind, the
+`timber push --left` and `timber push <folder>` SHALL bind from the
+host's file with `[store]` alone: a file naming no `[landing]` and no `[signing]` SHALL bind, the
 landing answering absent naming its binding for every operation, and a
 registry store bound for the repository the given landing remote
 names; it SHALL make the layout the file names as push does. Every
@@ -506,51 +506,6 @@ file names none.
 
 - **WHEN** the same file is read for `timber publish`
 - **THEN** publish answers absent naming `[signing]`, and nothing is read or written
-
-### Requirement: The file names the credentials a target's tool reads
-
-The file SHALL name each credential a target needs in `[credentials]`
-(118): each key a credential's name, as an installation's target table
-gives it, and each value the path of a file holding only that
-credential, absolute or beginning with `~/`, expanded as the file's
-other paths are. The file SHALL never hold a credential, and the binding
-SHALL open no file a path names: a target reaches it at use (45, 64,
-rule core.21; record 0043). A file with no `[credentials]` SHALL name
-none.
-
-#### Scenario: A credential named by its path
-
-- **WHEN** the file names `[credentials] dash0-dashboards = "~/.local/share/secrets/dash0-dashboards"`, and `timber apply` runs
-- **THEN** the targets are handed `dash0-dashboards` with that path expanded against the home directory, and the binding does not open the file at that path
-
-#### Scenario: No credentials table
-
-- **WHEN** the file names no `[credentials]`, and `timber publish` runs
-- **THEN** it is bound as before, and the targets are handed no credential
-
-### Requirement: A broken credentials table binds nothing
-
-A `[credentials]` value that is not a string, or a path neither
-absolute nor beginning with `~/`, SHALL make every command bound by the
-file unreadable, naming the file and the key, and SHALL bind nothing in
-its place (rule core.53).
-
-#### Scenario: A credential in place of its path
-
-- **WHEN** the file names `[credentials] dash0-dashboards = "auth_abc"`
-- **THEN** every command bound by the file answers unreadable naming the file and `[credentials] dash0-dashboards`, and nothing is read or written
-
-### Requirement: The binding hands the targets the host's credentials
-
-The binding SHALL hand every target profile the credentials
-`[credentials]` names and the bindings file's path. The bindings module
-SHALL read the table generically and name no tool or service (rule
-core.1).
-
-#### Scenario: An apply's targets
-
-- **WHEN** the file names `[credentials] dash0-dashboards`, and `timber apply` binds its targets
-- **THEN** the target family is handed that credential's path and the bindings file's path
 
 ### Requirement: `[signing]` names a host key, a key service's key or a workflow identity
 
@@ -827,7 +782,7 @@ publish-offers-only-what-the-verdicts-name-and-moves-nothing).
 #### Scenario: Verify after listing the made key
 
 - **WHEN** the built binary then runs `timber verify <that version> --json` on the same host
-- **THEN** every provenance is made by the host's name and counts under the acceptance policy, read at that version's revision
+- **THEN** every provenance is made by the host's name and counts under the acceptance policy, read at the revision whose gate judged that version's landing, a revision at which the policy lists the host's key
 
 ### Requirement: A `[signing]` table that names a workflow outside its form is unreadable
 
@@ -952,18 +907,19 @@ host signs as one, and nothing SHALL be read or written
 - **WHEN** the file's `[signing]` names `passkey = "mbr_7Q2@acme"`
 - **THEN** publish, promote and follow answer unreadable naming the file and `[signing]`, and nothing is read or written
 
-### Requirement: Promote binds no signer to sign
+### Requirement: Promote binds the host's signer to sign its store's head alone
 
-`timber promote`, asked or recording a signed move, SHALL bind no
-signer to sign: every signer profile verify-only, `[signing]` and the
-given host key neither read nor made for it, beside the landing, the
-policy, the store opened and never made, and the drive store of the drive's
-store (`only-the-gate-accepts-or-promotes`).
+`timber promote`, asked or recording a signed move, SHALL bind the
+host's signer, the one `[signing]` names or else the given host key, to
+sign its store's head alone, never a claim, and SHALL make no host key,
+beside the landing, the policy, the store opened and never made, and the
+drive store of the drive's store; every other signer profile verify-only
+(`only-the-gate-accepts-or-promotes`).
 
 #### Scenario: A host with no bindings file records a member's move
 
 - **WHEN** `timber promote --signed` runs on a host with no bindings file, given a move a member signed
-- **THEN** it is appended to the chain in the drive's store, no host key is read or made, and no layout is made
+- **THEN** it is appended to the chain in the drive's store, no claim is signed, no host key is made, and no layout is made
 
 ### Requirement: Apply binds the host's signer to sign an installation's report
 
@@ -1006,7 +962,7 @@ binding of its own, opened and never made.
 #### Scenario: timber's own definition bound
 
 - **WHEN** the file defines no `[adapters.alchemy]`, and an apply binds its targets
-- **THEN** `alchemy` is bound to timber's own definition, beside `clan`, `cloudflare_workers`, `dash0`, `github_release` and `nix_cache`
+- **THEN** `alchemy` is bound to timber's own definition, beside `clan`, `cloudflare_workers`, `dash0`, `github_release`, `jira_version` and `nix_cache`
 
 #### Scenario: The host's definition over timber's own
 
@@ -1212,6 +1168,43 @@ any other variable, SHALL change no binding.
 - **WHEN** a job of the drive `d1` sets `TIMBER_REGISTRY` to `localhost:5000/other`, and its trade answer names `localhost:5000/acme/shop`
 - **THEN** publish writes under `localhost:5000/acme/shop`, and nothing under `localhost:5000/other`
 
+### Requirement: A `[credentials]` table is unreadable
+
+A file that holds `[credentials]` SHALL make every command bound by the
+file unreadable, naming the file and `[credentials]` and saying that
+each credential comes through SecretSpec from the installation's own
+store, and SHALL bind nothing (rule core.53). No name or value of the
+table SHALL be in its words, and no file it names SHALL be opened
+(`timber-keeps-no-credential@9f1fbdd83602`).
+
+#### Scenario: A file of before
+
+- **WHEN** the file names `[credentials] dash0-dashboards = "~/.local/share/secrets/dash0-dashboards"`
+- **THEN** every command bound by the file answers unreadable naming the file, `[credentials]` and SecretSpec, and nothing is read or written
+
+#### Scenario: A credential's text in the table
+
+- **WHEN** the file names `[credentials] dash0 = "auth_abc"`
+- **THEN** the answer's words hold no `auth_abc`
+
+### Requirement: Qualify binds as status does, with a landing that can ask
+
+The binding for `timber qualify` SHALL hold what status' holds: the landing,
+the policy and the drive store, a store never made, and each signer to
+verify alone, reaching none. In a CI job, whatever drive it names, its
+landing SHALL answer each read as bound and refuse each ask for checks,
+saying that timber runs in a CI job.
+
+#### Scenario: A host
+
+- **WHEN** a host whose repository sluice gates is bound for `timber qualify`
+- **THEN** no layout is made, no signer is reached, and an ask for a check runs `sluice`
+
+#### Scenario: A CI job
+
+- **WHEN** `GITHUB_ACTIONS` is `true`, the binding is made for `timber qualify`, and a check is asked for
+- **THEN** the ask is refused saying that timber runs in a CI job, no `sluice` is run, and landed answers as on a host
+
 ### Requirement: Every host binds the profile of a person's key for verify
 
 The binding SHALL bind the profile of a person's key on every host and
@@ -1245,3 +1238,15 @@ CI job it SHALL hold no account's ledger.
 
 - **WHEN** a GitHub Actions job is bound for publish
 - **THEN** the keys' seam holds no account's ledger, and nothing is read for it
+
+### Requirement: Each command that writes the drive's store binds the host's signer for its head
+
+publish, apply, follow, promote, rebuild and a signed policy's record SHALL bind the host's
+signer, the one `[signing]` names or else the given host key, to sign
+their store's head, and the given host key SHALL never be made for a
+head (`each-store-writes-its-signed-head-into-the-ledger`).
+
+#### Scenario: A rebuild on a host with no bindings file
+
+- **WHEN** `timber rebuild` re-records a publish on a host with no bindings file whose given host key is there and stands for a machine of the domain
+- **THEN** the store's head is signed by the given host key, and no other key is read

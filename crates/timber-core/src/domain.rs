@@ -8,22 +8,29 @@
 //! [`read`] replays the ledger from its first entry, and counts an entry
 //! only where each signature that its rule asks verifies through
 //! weir-sign's check in the namespace [`NAMESPACE`], over the message
-//! rebuilt from the entry's own fields, with the user-presence flag, by a
-//! key that stands at its place, and where it names its principal's last
-//! key event and a head the ledger held
+//! rebuilt from the entry's own fields, by a key that stands at its place,
+//! a security key's with the user-presence flag, and where it names its
+//! principal's last key event and a head the ledger held. A person's key
+//! is a security key or a plain SSH key, `ssh-ed25519`, whose signature
+//! marks no touch, and each counts as its person's
 //! (a-key-event-counts-only-with-its-domains-proof,
+//! timbers-key-store-decides-which-key-signs,
 //! each-principals-key-events-form-their-own-chain,
 //! a-person-signs-each-act-with-the-key-itself,
 //! weir-sign-signs-and-checks-a-persons-act-in-its-callers-namespace).
-//! A first entry that counts for nothing leaves no domain, so the ledger
-//! reads as unreadable. [`check`] holds a signed entry to the same rules
+//! A key entry that fails a check, or an event that no owner's signature
+//! proves, leaves the state of the keys unknown, so the whole ledger is
+//! unreadable, naming that entry, as weir's reader refuses it
+//! (weir-gives-nothing-from-a-ledger-copy-whose-events-do-not-fold). A
+//! store's head that is not proved counts for nothing and refuses nothing.
+//! [`check`] holds a signed entry to the same rules
 //! before an append, and [`init`] answers `timber init`: it makes the
 //! domain's first entry and registers the owner's second key, or answers
 //! the domain the host has.
 //!
-//! Each message is the one that the published stable schema's event of
-//! the ledger's version 2 describes, over the event's fields and the
-//! head read
+//! Each message is the one that the published schema's event describes,
+//! an owner's key's of the ledger's version 4 and a machine's of its
+//! version 2, over the event's fields and the head read
 //! (a-local-trust-domain-is-made-by-timber-init-and-joins-by-a-mapping-both-sign,
 //! a-local-domain-and-each-machines-keys-are-version-2-of-the-ledger),
 //! its lines each ending in a newline: the first
@@ -42,20 +49,33 @@
 //! refuses a revocation for the owner keys it leaves
 //! (a-trust-domain-keeps-two-keys-that-sign-as-an-owner).
 //!
-//! The ledger holds each store's signed heads beside the key events, which
-//! change no key. [`Domain::standing`] orders an act, by the first head
-//! that holds it, against each registration and revocation of its key
-//! (each-account-has-one-ledger-of-its-keys-and-its-stores-heads,
+//! Beside the key events the ledger holds each store's head. [`read`]
+//! counts a head where its checkpoint reads, by the check of a drive's
+//! export, as a signed note of its store's [`origin`] whose size and root
+//! are the entry's, signed under an `ssh-ed25519` key that stands for a
+//! machine of the domain at the entry's place; each other head it keeps
+//! with why, apart from the key entries, and a head changes no principal's
+//! key events (each-store-writes-its-signed-head-into-the-ledger,
+//! only-an-owner-adds-or-revokes-a-machines-key). [`Domain::standing`]
+//! orders an act, by the first counted head that holds it, against each
+//! registration and revocation of its key (each-account-has-one-ledger-of-its-keys-and-its-stores-heads,
 //! an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation).
 
 use std::sync::LazyLock;
 
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine as _;
 use regex::Regex;
 use serde::Serialize;
-use timber_seams::domain::{Entry, Head, KeyEvent, KeyLine, Ledger, Principal, Sshsig};
-use timber_seams::keys::{Holder, Place, Standing};
+use timber_seams::domain::{
+    Entry, Head, KeyEvent, KeyLine, Ledger, Principal, Root, Sshsig, StoreHead, Tree,
+};
+use timber_seams::keys::{first_own, HeldHead, Holder, OwnTree, Place, PrincipalKind, Standing};
 use timber_seams::{Digest, Seam, SeamError, SeamResult, Source, BOUND};
+use timber_verify::export::{head_key, read_head};
 use weir_sign::{PublicKey, Touch};
+
+use crate::heads::host_id;
 
 /// The namespace every signature of a key event is made in.
 pub const NAMESPACE: &str = "timber-key";
@@ -187,7 +207,7 @@ pub struct OwnerKey {
     pub entry: u64,
 }
 
-/// An entry that counts for nothing, by its number, and why.
+/// A store's head that counts for nothing, by its entry's number, and why.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Uncounted {
     pub entry: u64,
@@ -202,9 +222,34 @@ pub enum Kind {
     Machine,
 }
 
+/// Which change of a key an entry made: its registration or its
+/// revocation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KeyChangeKind {
+    Registered,
+    Revoked,
+}
+
+/// A change of a key that counted: which, the number of its entry, the
+/// time its entry writes, as written, and the fingerprint of the standing
+/// key whose signature made the entry count, the first entry's own key
+/// for the first (every-member-sees-every-public-key-and-each-change,
+/// who-signed-is-read-from-the-key,
+/// a-key-changes-signer-is-the-standing-key-its-signature-counted-by).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct KeyChange {
+    pub change: KeyChangeKind,
+    pub entry: u64,
+    pub at: String,
+    pub signed_by: String,
+}
+
 /// A key a principal holds or held: its line, its fingerprint, its ARN in
 /// KMS where it is a KMS key, the number of the entry that registered it,
-/// and the number of the entry that revoked it, where one did.
+/// the number of the entry that revoked it, where one did, and each
+/// change of it in the order of their entries, its registration and any
+/// revocation.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct HeldKey {
     pub key: KeyLine,
@@ -213,6 +258,7 @@ pub struct HeldKey {
     pub kms: Option<String>,
     pub registered: u64,
     pub revoked: Option<u64>,
+    pub changes: Vec<KeyChange>,
 }
 
 impl HeldKey {
@@ -258,32 +304,57 @@ impl PrincipalKeys {
     }
 }
 
-/// A store's head that the ledger holds: the number of its entry, its
-/// store, its drive and the number of events that the store held then.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StoreHead {
-    pub entry: u64,
+/// A store's head that counts: its store, its drive, its tree's size and
+/// root, the number of the entry that holds it, when it was written, the
+/// host it names, and the machine whose standing key signed it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct CountedHead {
     pub store: String,
     pub drive: String,
     pub size: u64,
+    pub root: Root,
+    pub entry: u64,
+    pub at: String,
+    pub host: String,
+    pub machine: String,
 }
 
-impl StoreHead {
-    /// Whether the head holds the act at `place`: it is of the act's store
-    /// and drive, and its size is at least the act's number.
-    fn holds(&self, place: &Place) -> bool {
-        self.store == place.store && self.drive == place.drive && self.size >= place.number
+impl CountedHead {
+    /// Whether the head's size reaches the act at `place`: it is of the
+    /// act's store and drive, of its host for the drive `local` where the
+    /// place names the host by its id, and its size is at least the act's
+    /// number. It holds the act only where it is of the store's own tree
+    /// too, which the store answers.
+    fn reaches(&self, place: &Place) -> bool {
+        let of_its_host = self.drive != LOCAL || place.host == LOCAL || self.host == place.host;
+        self.store == place.store
+            && self.drive == place.drive
+            && of_its_host
+            && self.size >= place.number
+    }
+
+    /// The head as one that may hold an act.
+    fn held(&self) -> HeldHead {
+        HeldHead {
+            entry: self.entry,
+            size: self.size,
+            root: self.root.clone(),
+            unlisted: None,
+        }
     }
 }
 
 /// The domain as its ledger's entries give it: its digest, the owner's
 /// id, each standing owner key with its entry, the owner's last key
-/// event, the ledger's head, each entry that counts for nothing with why,
-/// and each principal with every key it holds or held, the owner first
-/// and each machine after it in the order of its first key event; and
-/// each store's head it holds, in order, which its JSON leaves out
+/// event, the ledger's head, and each principal with every key it holds or
+/// held, the owner first and each machine after it in the order of its
+/// first key event
 /// (timber-manages-every-key-of-every-principal,
-/// every-member-sees-every-public-key-and-each-change).
+/// every-member-sees-every-public-key-and-each-change); and apart from
+/// them, each store and drive's newest counted head, in the order of its
+/// first, every head that counts, in the ledger's order, by the first of
+/// which an act stands, and each head that counts for nothing with why;
+/// no answer of `timber keys` writes a head.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Domain {
     pub digest: Digest,
@@ -291,19 +362,26 @@ pub struct Domain {
     pub keys: Vec<OwnerKey>,
     pub last_key_event: Digest,
     pub head: Head,
-    pub uncounted: Vec<Uncounted>,
     pub principals: Vec<PrincipalKeys>,
     #[serde(skip)]
-    pub heads: Vec<StoreHead>,
+    pub heads: Vec<CountedHead>,
+    #[serde(skip)]
+    pub counted_heads: Vec<CountedHead>,
+    #[serde(skip)]
+    pub uncounted_heads: Vec<Uncounted>,
 }
 
 impl Domain {
-    /// Who holds `key`: its principal and the entries that registered and
+    /// Who holds `key`: its principal, that one's kind and the entries that registered and
     /// revoked it, or never held.
     pub fn holder(&self, key: &KeyLine) -> Holder {
         match self.held(key) {
             Some((principal, held)) => Holder::Held {
                 principal: principal.id.clone(),
+                kind: match principal.kind {
+                    Kind::Owner => PrincipalKind::Owner,
+                    Kind::Machine => PrincipalKind::Machine,
+                },
                 registered: held.registered,
                 revoked: held.revoked,
             },
@@ -313,6 +391,8 @@ impl Domain {
 
     /// How an act at `place` that `key` signed as the principal whose id is
     /// `principal` stands: ordered by the first head that holds the act,
+    /// one whose size reaches it and that `own` answers to be of the
+    /// store's own tree,
     /// for good at that head where the key was registered for the principal
     /// before it and not revoked before it, and revoked where it was; where
     /// no head holds the act, or it has no place, it waits while the key
@@ -320,20 +400,33 @@ impl Domain {
     /// registration of the key for the principal comes before
     /// (an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation).
     /// The ledger's order alone decides it.
-    pub fn standing(&self, key: &KeyLine, principal: &Digest, place: Option<&Place>) -> Standing {
-        let holding = place.and_then(|place| self.heads.iter().find(|head| head.holds(place)));
-        let before = |entry: u64| holding.is_none_or(|head| entry < head.entry);
+    pub fn standing(
+        &self,
+        key: &KeyLine,
+        principal: &Digest,
+        place: Option<&Place>,
+        own: &OwnTree,
+    ) -> SeamResult<Standing> {
+        let reaching: Vec<HeldHead> = place.map_or_else(Vec::new, |place| {
+            let counted = self.counted_heads.iter();
+            counted
+                .filter(|head| head.reaches(place))
+                .map(CountedHead::held)
+                .collect()
+        });
+        let holding = first_own(&reaching, own)?;
+        let before = |entry: u64| holding.as_ref().is_none_or(|head| entry < head.entry);
         let held = self
             .held(key)
             .filter(|(holder, held)| holder.id == *principal && before(held.registered));
-        match held {
+        Ok(match held {
             None => Standing::NeverHeld,
-            Some((_, held)) => match (held.revoked.filter(|at| before(*at)), holding) {
+            Some((_, held)) => match (held.revoked.filter(|at| before(*at)), &holding) {
                 (Some(entry), _) => Standing::Revoked { entry },
                 (None, Some(head)) => Standing::ForGood { entry: head.entry },
                 (None, None) => Standing::Waits,
             },
-        }
+        })
     }
 
     /// The standing owner key whose line is `key`, if one is.
@@ -357,6 +450,31 @@ impl Domain {
                 .iter()
                 .find(|held| held.fingerprint == fingerprint)
                 .map(|held| (principal, held))
+        })
+    }
+
+    /// Whether a counted head of the tree's store and drive has the tree's
+    /// own size and root.
+    pub fn holds_head_of(&self, tree: &Tree) -> bool {
+        self.counted_heads.iter().any(|head| {
+            head.store == tree.store
+                && head.drive == tree.drive
+                && head.size == tree.size
+                && head.root == tree.root
+        })
+    }
+
+    /// The newest counted head of `store` in `drive`, if one counts.
+    pub fn newest_head(&self, store: &str, drive: &str) -> Option<&CountedHead> {
+        self.heads
+            .iter()
+            .find(|head| head.store == store && head.drive == drive)
+    }
+
+    /// The machine whose standing key is `key`, if one is.
+    pub fn machine_standing(&self, key: &KeyLine) -> Option<&PrincipalKeys> {
+        self.principals.iter().find(|principal| {
+            principal.kind == Kind::Machine && principal.key(key).is_some_and(|held| held.stands())
         })
     }
 
@@ -390,17 +508,22 @@ fn public_key(line: &KeyLine) -> Result<PublicKey, String> {
         .map_err(|error| format!("its key {} is not an OpenSSH public key: {error}", line))
 }
 
-/// That `signature` verifies over `message` by `key`, in [`NAMESPACE`],
-/// with the user-presence flag; or the check's words why not.
+/// That `signature` verifies over `message` by `key`, in [`NAMESPACE`], a
+/// security key's with the user-presence flag; or the check's words why
+/// not. A plain key's marks no touch, and counts as its holder's
+/// (timbers-key-store-decides-which-key-signs).
 fn verifies(key: &KeyLine, message: &[u8], signature: &Sshsig) -> Result<(), String> {
     let public = public_key(key)?;
-    match weir_sign::verify(NAMESPACE, &public, message, signature.as_str()) {
-        Ok(Touch::Yes) => Ok(()),
-        Ok(Touch::No) => Err(format!(
-            "its key {key} is a plain key, which signs with no touch"
-        )),
-        Err(refused) => Err(refused.to_string()),
-    }
+    weir_sign::verify(NAMESPACE, &public, message, signature.as_str())
+        .map(drop)
+        .map_err(|refused| refused.to_string())
+}
+
+/// What a person's key is, as a refusal of a key of another type names it:
+/// one of weir-sign's three types.
+fn a_persons_key() -> String {
+    let [ed25519, ecdsa, plain] = weir_sign::TYPES;
+    format!("a security key, {ed25519} or {ecdsa}, or a plain SSH key, {plain}")
 }
 
 /// The fingerprint of `key`, as a person reads a key's name.
@@ -458,7 +581,7 @@ pub fn kms_arn(arn: &str) -> bool {
     KMS_ARN.is_match(arn)
 }
 
-/// Why the first entry, `event`, counts for nothing, where it does not:
+/// Why the first entry, `event`, fails its check, where it does not count:
 /// it is no domain's first entry, or its signature is not its own key's
 /// over its own fields.
 fn first_counts(event: &KeyEvent) -> Result<(), String> {
@@ -471,12 +594,129 @@ fn first_counts(event: &KeyEvent) -> Result<(), String> {
         | KeyEvent::MachineRevoked { .. } => {
             Err("it is a later key event, and a domain begins with its first entry".into())
         }
-        KeyEvent::StoreHead { .. } => {
-            Err("it is a store's head, and a domain begins with its first entry".into())
-        }
+        KeyEvent::Head(head) => Err(format!(
+            "it is the head of {}_{}, and a domain begins with its first entry",
+            head.store, head.drive
+        )),
         KeyEvent::Unmapped { name } => Err(format!(
             "it is the event {name}, and a domain begins with its first entry"
         )),
+    }
+}
+
+/// The origin of the head of `store` in `drive`, written by the host
+/// `host`: `boomdrive.dev/<store>/<drive>`, and
+/// `boomdrive.dev/<store>/local/<host>` for the drive `local`, which every
+/// host has; the key name its checkpoint is signed under.
+pub fn origin(store: &str, drive: &str, host: &str) -> String {
+    if drive == LOCAL {
+        format!("boomdrive.dev/{store}/{LOCAL}/{host}")
+    } else {
+        format!("boomdrive.dev/{store}/{drive}")
+    }
+}
+
+/// The drive every host has, whose store never syncs.
+pub const LOCAL: &str = "local";
+
+/// That `checkpoint` is a note of `origin` at `size` with `root`, whoever
+/// signed it; or the words why it is none, of another store, or of another
+/// size or root.
+pub fn states(checkpoint: &str, origin: &str, size: u64, root: &Root) -> Result<(), String> {
+    let read = read_head(checkpoint, origin, &[]);
+    let (Some(of_size), Some(of_root)) = (read.size, read.root) else {
+        return Err(format!(
+            "its checkpoint is no signed note of {origin}: {}",
+            read.signed.err().unwrap_or_default()
+        ));
+    };
+    let named = checkpoint.lines().next().unwrap_or_default();
+    if named != origin {
+        return Err(format!(
+            "its checkpoint's origin is {named}, and its store's is {origin}"
+        ));
+    }
+    if of_size != size {
+        return Err(format!(
+            "its checkpoint's size is {of_size}, and the entry's is {size}"
+        ));
+    }
+    let of_root = STANDARD.encode(of_root.0);
+    if of_root != root.as_str() {
+        return Err(format!(
+            "its checkpoint's root is {of_root}, and the entry's is {root}"
+        ));
+    }
+    Ok(())
+}
+
+/// The machine of `domain` whose standing `ssh-ed25519` key signed
+/// `head`'s checkpoint as a signed note of its store's origin, its size
+/// and root the entry's, and whose host's id is the one the head names;
+/// the words why the head counts for nothing
+/// otherwise: a checkpoint that is no signed note of the origin, one of
+/// another size or root, naming it, one signed by a machine's key revoked
+/// before it, naming the revocation's entry, one whose key is another
+/// host's than it names, or one no machine's standing key signed.
+fn head_counts(domain: &Domain, head: &StoreHead) -> Result<String, String> {
+    let origin = origin(&head.store, &head.drive, &head.host);
+    states(&head.checkpoint, &origin, head.size, &head.root)?;
+    let signed_by = |held: &HeldKey| {
+        head_key(held.key.as_str())
+            .is_ok_and(|key| read_head(&head.checkpoint, &origin, &[key]).signed.is_ok())
+    };
+    let machines = domain
+        .principals
+        .iter()
+        .filter(|principal| principal.kind == Kind::Machine);
+    let mut revoked = None;
+    for principal in machines {
+        for held in principal.keys.iter().filter(|held| signed_by(held)) {
+            let name = principal.name.clone().unwrap_or_default();
+            match held.revoked {
+                None => {
+                    let host = host_id(&held.key)?;
+                    if host != head.host {
+                        return Err(format!(
+                            "its checkpoint is signed by the key {} of the host {host}, and the entry names the host {}",
+                            held.fingerprint, head.host
+                        ));
+                    }
+                    return Ok(name);
+                }
+                Some(at) => revoked = Some((name, held.fingerprint.clone(), at)),
+            }
+        }
+    }
+    Err(match revoked {
+        Some((name, fingerprint, at)) => format!(
+            "its checkpoint is signed by the machine {name}'s key {fingerprint}, which entry {at} revoked"
+        ),
+        None => "its checkpoint is signed by no machine's standing key".into(),
+    })
+}
+
+/// `domain` once the head at `entry`, signed by the machine `machine`,
+/// counts: the newest of its store and drive.
+fn count_head(domain: &mut Domain, entry: &Entry, head: &StoreHead, machine: String) {
+    let counted = CountedHead {
+        store: head.store.clone(),
+        drive: head.drive.clone(),
+        size: head.size,
+        root: head.root.clone(),
+        entry: entry.number,
+        at: head.at.clone(),
+        host: head.host.clone(),
+        machine,
+    };
+    domain.counted_heads.push(counted.clone());
+    match domain
+        .heads
+        .iter_mut()
+        .find(|held| held.store == head.store && held.drive == head.drive)
+    {
+        Some(held) => *held = counted,
+        None => domain.heads.push(counted),
     }
 }
 
@@ -495,25 +735,20 @@ enum Change {
     },
     /// A machine's key revoked.
     MachineRevoked { machine: String, key: KeyLine },
-    /// A store's head, which changes no key.
-    StoreHead {
-        store: String,
-        drive: String,
-        size: u64,
-    },
 }
 
-/// Refused where `signature` is by no standing owner key of `domain` over
-/// `message`, naming each key's words.
-fn by_an_owner(domain: &Domain, message: &[u8], signature: &Sshsig) -> Result<(), String> {
+/// The fingerprint of the standing owner key of `domain` whose
+/// `signature` verifies over `message`; refused where it is by none,
+/// naming each key's words.
+fn by_an_owner(domain: &Domain, message: &[u8], signature: &Sshsig) -> Result<String, String> {
     let mut whys = Vec::new();
-    let signed = domain.keys.iter().any(|standing| {
+    let signer = domain.keys.iter().find(|standing| {
         verifies(&standing.key, message, signature)
             .map_err(|why| whys.push(format!("by {}: {why}", standing.fingerprint)))
             .is_ok()
     });
-    if signed {
-        return Ok(());
+    if let Some(signer) = signer {
+        return Ok(signer.fingerprint.clone());
     }
     if whys.is_empty() {
         return Err("its signature is by no standing owner key: no key signs as an owner".into());
@@ -577,14 +812,14 @@ fn owner_signs(domain: &Domain, by: &Digest) -> Result<(), String> {
     }
 }
 
-/// What `event` changes in `domain`, where it counts; the words why it
-/// counts for nothing otherwise. Each rule of the event's kind is held
-/// first, then each signature it asks:
+/// What `event` changes in `domain`, where it counts, with the
+/// fingerprint of the standing owner key whose signature counted; the
+/// words why it fails a check otherwise. Each rule of the event's
+/// kind is held first, then each signature it asks:
 ///
 /// - the owner's later key names the owner and the owner's last key
-///   event, a head `head_held` takes, a key no principal holds or held,
-///   while fewer than two keys sign as an owner; signed by a standing
-///   owner key and by the new key;
+///   event, a head `head_held` takes, a key no principal holds or held;
+///   signed by a standing owner key and by the new key;
 /// - the owner's key revoked names the owner and the owner's last key
 ///   event, a head `head_held` takes, and a standing owner key; signed by
 ///   a standing owner key, the revoked key among them;
@@ -602,7 +837,7 @@ fn counts(
     domain: &Domain,
     event: &KeyEvent,
     head_held: &dyn Fn(&Head) -> bool,
-) -> Result<Change, String> {
+) -> Result<(Change, String), String> {
     let digest = &domain.digest;
     match event {
         KeyEvent::Later {
@@ -617,17 +852,14 @@ fn counts(
             owners_next(domain, principal, previous)?;
             head_read(head, head_held)?;
             never_held(domain, key)?;
-            if domain.keys.len() >= OWNER_KEYS {
-                return Err(format!("{OWNER_KEYS} keys sign as an owner already"));
-            }
-            by_an_owner(
+            let signer = by_an_owner(
                 domain,
                 &owner_registered(digest, key, previous, head),
                 signature,
             )?;
             verifies(key, &holds(digest, key), possession)
                 .map_err(|why| format!("its new key's own signature does not count: {why}"))?;
-            Ok(Change::OwnerKey(key.clone()))
+            Ok((Change::OwnerKey(key.clone()), signer))
         }
         KeyEvent::Revoked {
             principal,
@@ -656,12 +888,12 @@ fn counts(
                     ))
                 }
             }
-            by_an_owner(
+            let signer = by_an_owner(
                 domain,
                 &owner_revoked(digest, key, previous, head),
                 signature,
             )?;
-            Ok(Change::OwnerRevoked(key.clone()))
+            Ok((Change::OwnerRevoked(key.clone()), signer))
         }
         KeyEvent::MachineRegistered {
             machine,
@@ -717,7 +949,7 @@ fn counts(
             }
             head_read(head, head_held)?;
             never_held(domain, key)?;
-            by_an_owner(
+            let signer = by_an_owner(
                 domain,
                 &machine_registered(
                     digest,
@@ -730,11 +962,12 @@ fn counts(
                 ),
                 signature,
             )?;
-            Ok(Change::MachineKey {
+            let change = Change::MachineKey {
                 machine: machine.clone(),
                 key: key.clone(),
                 kms: kms.clone(),
-            })
+            };
+            Ok((change, signer))
         }
         KeyEvent::MachineRevoked {
             machine,
@@ -775,43 +1008,78 @@ fn counts(
                     ))
                 }
             }
-            by_an_owner(
+            let signer = by_an_owner(
                 domain,
                 &machine_revoked(digest, machine, key, previous, head, by),
                 signature,
             )?;
-            Ok(Change::MachineRevoked {
+            let change = Change::MachineRevoked {
                 machine: machine.clone(),
                 key: key.clone(),
-            })
+            };
+            Ok((change, signer))
         }
         KeyEvent::First { .. } => {
             Err("it is a first entry, and the domain has its first already".into())
         }
-        KeyEvent::StoreHead { store, drive, size } => Ok(Change::StoreHead {
-            store: store.clone(),
-            drive: drive.clone(),
-            size: *size,
-        }),
+        KeyEvent::Head(head) => Err(format!(
+            "it is the head of {}_{}, and no key event",
+            head.store, head.drive
+        )),
         KeyEvent::Unmapped { name } => Err(format!(
-            "it is the event {name}, which the core counts for nothing"
+            "it is the event {name}, which no signature of the domain's owner proves"
         )),
     }
 }
 
-/// A key registered at `entry`, standing.
-fn registered(key: KeyLine, kms: Option<String>, entry: u64) -> HeldKey {
+/// The time `event` writes, as written; none for an event not mapped.
+fn written_at(event: &KeyEvent) -> Option<&str> {
+    match event {
+        KeyEvent::First { at, .. }
+        | KeyEvent::Later { at, .. }
+        | KeyEvent::Revoked { at, .. }
+        | KeyEvent::MachineRegistered { at, .. }
+        | KeyEvent::MachineRevoked { at, .. } => Some(at),
+        KeyEvent::Head(head) => Some(&head.at),
+        KeyEvent::Unmapped { .. } => None,
+    }
+}
+
+/// The change `change` that `entry` made, signed by the key whose
+/// fingerprint is `signed_by`, at the time its event writes.
+fn key_change(change: KeyChangeKind, entry: &Entry, signed_by: String) -> KeyChange {
+    KeyChange {
+        change,
+        entry: entry.number,
+        at: written_at(&entry.event).unwrap_or_default().to_string(),
+        signed_by,
+    }
+}
+
+/// A key registered at `entry`, signed by the key whose fingerprint is
+/// `signed_by`, standing.
+fn registered(key: KeyLine, kms: Option<String>, entry: &Entry, signed_by: String) -> HeldKey {
     HeldKey {
         fingerprint: fingerprint(&key),
         key,
         kms,
-        registered: entry,
+        registered: entry.number,
         revoked: None,
+        changes: vec![key_change(KeyChangeKind::Registered, entry, signed_by)],
     }
 }
 
-/// `domain` once `entry`, which counts, made `change`.
-fn apply(domain: &mut Domain, entry: &Entry, change: Change) {
+/// `held` revoked at `entry`, signed by the key whose fingerprint is
+/// `signed_by`.
+fn revoked(held: &mut HeldKey, entry: &Entry, signed_by: String) {
+    held.revoked = Some(entry.number);
+    held.changes
+        .push(key_change(KeyChangeKind::Revoked, entry, signed_by));
+}
+
+/// `domain` once `entry`, which counts, made `change`, signed by the
+/// standing owner key whose fingerprint is `signed_by`.
+fn apply(domain: &mut Domain, entry: &Entry, change: Change, signed_by: String) {
     let number = entry.number;
     let leaf = entry.leaf.clone();
     match change {
@@ -822,7 +1090,7 @@ fn apply(domain: &mut Domain, entry: &Entry, change: Change) {
                 entry: number,
             });
             let owner = domain.owner_mut();
-            owner.keys.push(registered(key, None, number));
+            owner.keys.push(registered(key, None, entry, signed_by));
             owner.last_key_event = leaf.clone();
             domain.last_key_event = leaf;
         }
@@ -830,13 +1098,13 @@ fn apply(domain: &mut Domain, entry: &Entry, change: Change) {
             domain.keys.retain(|standing| standing.key != key);
             let owner = domain.owner_mut();
             if let Some(held) = owner.key_mut(&key) {
-                held.revoked = Some(number);
+                revoked(held, entry, signed_by);
             }
             owner.last_key_event = leaf.clone();
             domain.last_key_event = leaf;
         }
         Change::MachineKey { machine, key, kms } => {
-            let held = registered(key, kms, number);
+            let held = registered(key, kms, entry, signed_by);
             match domain.machine_mut(&machine) {
                 Some(principal) => {
                     principal.keys.push(held);
@@ -854,36 +1122,41 @@ fn apply(domain: &mut Domain, entry: &Entry, change: Change) {
         Change::MachineRevoked { machine, key } => {
             if let Some(principal) = domain.machine_mut(&machine) {
                 if let Some(held) = principal.key_mut(&key) {
-                    held.revoked = Some(number);
+                    revoked(held, entry, signed_by);
                 }
                 principal.last_key_event = leaf;
             }
         }
-        Change::StoreHead { store, drive, size } => domain.heads.push(StoreHead {
-            entry: number,
-            store,
-            drive,
-            size,
-        }),
     }
 }
 
+/// The event of a store's hourly head, which a cloud writes.
+const HOURLY_HEAD: &str = "v1.HourlyHeadWritten";
+
+/// The whole ledger unreadable for its entry `number`, which fails a check
+/// for `why`.
+pub fn unreadable_at(number: u64, why: &str) -> SeamError {
+    SeamError::unreadable(
+        &source(),
+        format!("the trust domain's ledger, for its entry {number}"),
+        Some(format!(
+            "entry {number}: {why}; a backup of timber's data folder brings the ledger back"
+        )),
+    )
+}
+
 /// The domain the ledger's `entries`, in order from the first, give; none
-/// where they are none. An entry counts only with the domain's proof, and
-/// one that does not is named among the domain's uncounted with why. A
-/// first entry that counts for nothing answers unreadable naming entry 1
-/// and why, since no domain stands without it.
+/// where they are none. An entry counts only with the domain's proof. The
+/// first key entry that fails a check, and the first event that no owner's
+/// signature proves, answers unreadable for the whole ledger, naming the
+/// entry, why, and what brings the ledger back: a revocation passed over
+/// would leave a key that signs. A store's head that is not proved is named
+/// among the uncounted heads, and refuses nothing.
 pub fn read(entries: &[Entry]) -> SeamResult<Option<Domain>> {
     let Some(first) = entries.first() else {
         return Ok(None);
     };
-    first_counts(&first.event).map_err(|why| {
-        SeamError::unreadable(
-            &source(),
-            format!("entry {} of the trust domain's ledger", first.number),
-            Some(why),
-        )
-    })?;
+    first_counts(&first.event).map_err(|why| unreadable_at(first.number, &why))?;
     let key = first
         .event
         .key()
@@ -899,30 +1172,46 @@ pub fn read(entries: &[Entry]) -> SeamResult<Option<Domain>> {
         }],
         last_key_event: first.leaf.clone(),
         head: first.head(),
-        uncounted: Vec::new(),
         principals: vec![PrincipalKeys {
             kind: Kind::Owner,
             name: None,
             id: first.leaf.clone(),
             last_key_event: first.leaf.clone(),
-            keys: vec![registered(key, None, first.number)],
+            keys: vec![registered(key.clone(), None, first, fingerprint(&key))],
         }],
         heads: Vec::new(),
+        counted_heads: Vec::new(),
+        uncounted_heads: Vec::new(),
     };
     for (at, entry) in entries.iter().enumerate().skip(1) {
+        if let KeyEvent::Head(head) = &entry.event {
+            match head_counts(&domain, head) {
+                Ok(machine) => count_head(&mut domain, entry, head, machine),
+                Err(why) => domain.uncounted_heads.push(Uncounted {
+                    entry: entry.number,
+                    why,
+                }),
+            }
+            domain.head = entry.head();
+            continue;
+        }
+        if matches!(&entry.event, KeyEvent::Unmapped { name } if name == HOURLY_HEAD) {
+            domain.uncounted_heads.push(Uncounted {
+                entry: entry.number,
+                why: "it is an hourly head, which a cloud writes and no machine's key signs".into(),
+            });
+            domain.head = entry.head();
+            continue;
+        }
         let earlier = &entries[..at];
         let head_held = |head: &Head| {
             earlier
                 .iter()
                 .any(|e| e.number == head.number && e.leaf == head.leaf)
         };
-        match counts(&domain, &entry.event, &head_held) {
-            Ok(change) => apply(&mut domain, entry, change),
-            Err(why) => domain.uncounted.push(Uncounted {
-                entry: entry.number,
-                why,
-            }),
-        }
+        let (change, signed_by) = counts(&domain, &entry.event, &head_held)
+            .map_err(|why| unreadable_at(entry.number, &why))?;
+        apply(&mut domain, entry, change, signed_by);
         domain.head = entry.head();
     }
     Ok(Some(domain))
@@ -930,12 +1219,18 @@ pub fn read(entries: &[Entry]) -> SeamResult<Option<Domain>> {
 
 /// Holds `event`, signed and about to be appended after the head that
 /// `domain` was read at, or as the first entry where `domain` is none, to
-/// [`read`]'s rules; the words why it would count for nothing. A later
-/// key event's head must be the head the domain was read at.
+/// [`read`]'s rules; the words why it fails them. A later key event's head
+/// must be the head the domain was read at, and the owner's later key is
+/// refused while two keys sign as an owner, which [`read`] does not ask.
 pub fn check(domain: Option<&Domain>, event: &KeyEvent) -> Result<(), String> {
     match domain {
         None => first_counts(event),
-        Some(domain) => counts(domain, event, &|head| *head == domain.head).map(|_| ()),
+        Some(domain) => {
+            if matches!(event, KeyEvent::Later { .. }) && domain.keys.len() >= OWNER_KEYS {
+                return Err(format!("{OWNER_KEYS} keys sign as an owner already"));
+            }
+            counts(domain, event, &|head| *head == domain.head).map(|_| ())
+        }
     }
 }
 
@@ -980,7 +1275,7 @@ impl Ask {
             KeyEvent::First {
                 signature: signed, ..
             } => *signed = signature,
-            KeyEvent::StoreHead { .. } | KeyEvent::Unmapped { .. } => {}
+            KeyEvent::Head(_) | KeyEvent::Unmapped { .. } => {}
         }
         event
     }
@@ -1041,12 +1336,13 @@ fn not_held(domain: &Domain, key: &KeyLine) -> SeamResult<()> {
     )))
 }
 
-/// The entry that registers `key`, a security key, as the owner's next
-/// key, signed by `by`, a key that stands for the owner, and by `key`
-/// itself, at `at`; refused before any key signs where `by` stands for no
-/// person, `key` is no security key, the ledger holds or held `key`, or
-/// two keys sign as an owner already. A local domain holds one person, so
-/// the person whose key `by` stands for is the owner
+/// The entry that registers `key`, a security key or a plain SSH key, as
+/// the owner's next key, signed by `by`, a key that stands for the owner,
+/// and by `key` itself, at `at`; refused before any key signs where `by`
+/// stands for no person, `key` is of no type of a person's key, the ledger
+/// holds or held `key`, or two keys sign as an owner already. A local
+/// domain holds one person, so the person whose key `by` stands for is the
+/// owner
 /// (no-one-adds-a-key-for-another-person,
 /// a-local-trust-domain-holds-one-person-its-owner).
 pub fn ask_person_key(domain: &Domain, by: &KeyLine, key: &KeyLine, at: &str) -> SeamResult<Ask> {
@@ -1058,12 +1354,11 @@ pub fn ask_person_key(domain: &Domain, by: &KeyLine, key: &KeyLine, at: &str) ->
         )));
     }
     let found = key_type(key);
-    if !weir_sign::TYPES[..2].contains(&found) {
+    if !weir_sign::TYPES.contains(&found) {
         return Err(refused(format!(
-            "{} is a key of type {found}, and a person's key is a security key, {} or {}",
+            "{} is a key of type {found}, and a person's key is {}",
             fingerprint(key),
-            weir_sign::TYPES[0],
-            weir_sign::TYPES[1]
+            a_persons_key()
         )));
     }
     not_held(domain, key)?;
@@ -1274,15 +1569,15 @@ pub fn owner_keys_warning(domain: &Domain) -> Option<String> {
 }
 
 /// The warning of `timber keys` while one key signs as an owner.
-pub const ONE_KEY_SIGNS: &str = "one key signs as an owner; a lost key leaves no owner who can sign\nadd a second security key: timber keys add --security-key <file> --key <file>";
+pub const ONE_KEY_SIGNS: &str = "one key signs as an owner; a lost key leaves no owner who can sign\nadd a second key: timber keys add --me --ssh-key <file> --key <file>";
 
 /// The warning of `timber keys` while no key signs as an owner.
 pub const NO_OWNER_KEY: &str =
     "no key signs as an owner; no owner can sign a change of the domain's keys";
 
 /// What `timber keys` answers: the domain as its ledger gives it, every
-/// key of every principal and each entry that counts for nothing, and
-/// the warning while fewer than two standing keys sign as an owner.
+/// key of every principal, and the warning while fewer than two standing
+/// keys sign as an owner.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Listed {
     pub domain: Domain,
@@ -1303,6 +1598,34 @@ pub fn keys(ledger: &dyn Ledger) -> SeamResult<Listed> {
     })?;
     let warning = owner_keys_warning(&domain);
     Ok(Listed { domain, warning })
+}
+
+/// What `timber ledger stores` answers: the domain's digest, each store
+/// and drive's newest counted head, in the order of its first, and each
+/// head that counts for nothing with why
+/// (each-store-writes-its-signed-head-into-the-ledger).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Stores {
+    pub domain: Digest,
+    pub stores: Vec<CountedHead>,
+    pub uncounted: Vec<Uncounted>,
+}
+
+/// Each store's newest head the ledger holds and counts, and each head
+/// that counts for nothing; absent naming `timber init` where the ledger
+/// holds no domain.
+pub fn stores(ledger: &dyn Ledger) -> SeamResult<Stores> {
+    let domain = domain_now(ledger)?.ok_or_else(|| {
+        SeamError::absent(
+            &source(),
+            "a trust domain: the host has none; make one with timber init --key <file>",
+        )
+    })?;
+    Ok(Stores {
+        domain: domain.digest,
+        stores: domain.heads,
+        uncounted: domain.uncounted_heads,
+    })
 }
 
 /// What a change of a key answers: the entry it wrote, none for a key
@@ -1366,7 +1689,7 @@ fn changed(ledger: &dyn Ledger, written: Option<Entry>, key: &KeyLine) -> SeamRe
 }
 
 /// `ask` signed by `by` and, for a person's key, by `new`, each told
-/// first what its touch signs, held to [`check`] against `domain`, and
+/// first what it signs, held to [`check`] against `domain`, and
 /// appended after the head it was asked at, so a ledger that moved
 /// meanwhile refuses it naming its head
 /// (each-principals-key-events-form-their-own-chain).
@@ -1374,8 +1697,8 @@ fn signed_and_appended(
     ledger: &dyn Ledger,
     domain: &Domain,
     ask: &Ask,
-    by: (&Named, &str),
-    new: Option<(&Named, &str)>,
+    by: (&Named, &Told),
+    new: Option<(&Named, &Told)>,
 ) -> SeamResult<Entry> {
     let signature = by.0.sign(by.1, &ask.message)?;
     let possession = match (new, &ask.possession) {
@@ -1383,19 +1706,22 @@ fn signed_and_appended(
         _ => None,
     };
     let event = ask.signed(signature, possession);
-    check(Some(domain), &event)
-        .map_err(|why| refused(format!("the entry would count for nothing: {why}")))?;
+    check(Some(domain), &event).map_err(|why| {
+        refused(format!(
+            "the entry would leave the ledger unreadable: {why}"
+        ))
+    })?;
     ledger.append(Some(&ask.head), &event)
 }
 
-/// `timber keys add --security-key <new> --key <by>` over the trust
+/// `timber keys add --me --ssh-key <new> --key <by>` over the trust
 /// domain's ledger `ledger`, each key asked through `keys`, at `at`: the
-/// person's next security key, registered by an entry that `by`, a key
+/// person's next key, registered by an entry that `by`, a key
 /// that stands for the person, signs, and that `new` signs too
 /// (no-one-adds-a-key-for-another-person,
 /// a-later-keys-entry-is-signed-by-a-standing-key-and-by-the-new-key).
-/// Every refusal of [`ask_person_key`], and a key of no security key's
-/// type, comes before any key signs; absent naming `timber init` on a
+/// Every refusal of [`ask_person_key`], and a key of no type of a
+/// person's key, comes before any key signs; absent naming `timber init` on a
 /// host with no domain.
 pub fn add_person_key(
     ledger: &dyn Ledger,
@@ -1407,18 +1733,16 @@ pub fn add_person_key(
     let domain = domain_held(ledger)?;
     let by = signing(keys, "--key", by, &|found| {
         format!(
-            "the key that signs, --key {}, is a key of type {found}, and stands for no person: a person signs with a security key, {} or {}",
+            "the key that signs, --key {}, is a key of type {found}, and stands for no person: a person's key is {}",
             by.path.display(),
-            weir_sign::TYPES[0],
-            weir_sign::TYPES[1]
+            a_persons_key()
         )
     })?;
-    let new = signing(keys, "--security-key", new, &|found| {
+    let new = signing(keys, "--ssh-key", new, &|found| {
         format!(
-            "--security-key {} is a key of type {found}, and a person's key is a security key, {} or {}",
+            "--ssh-key {} is a key of type {found}, and a person's key is {}",
             new.path.display(),
-            weir_sign::TYPES[0],
-            weir_sign::TYPES[1]
+            a_persons_key()
         )
     })?;
     let ask = ask_person_key(&domain, &by.line, &new.line, at)?;
@@ -1426,14 +1750,8 @@ pub fn add_person_key(
         ledger,
         &domain,
         &ask,
-        (
-            &by,
-            "touch your security key to register the owner's new security key\n",
-        ),
-        Some((
-            &new,
-            "touch your new security key to sign that the owner holds it\n",
-        )),
+        (&by, &Told::your("register the owner's new key")),
+        Some((&new, &Told::your_nth("new", "sign that the owner holds it"))),
     )?;
     changed(ledger, Some(entry), &new.line)
 }
@@ -1476,7 +1794,7 @@ pub fn add_machine_key(
         &ask,
         (
             &by,
-            &format!("touch your security key to register the machine {machine}'s key\n"),
+            &Told::your(format!("register the machine {machine}'s key")),
         ),
         None,
     )?;
@@ -1528,10 +1846,7 @@ pub fn revoke(
         ledger,
         &domain,
         &ask,
-        (
-            &by,
-            &format!("touch your security key to revoke the key {fingerprint}\n"),
-        ),
+        (&by, &Told::your(format!("revoke the key {fingerprint}"))),
         None,
     )?;
     changed(ledger, Some(entry), &key)
@@ -1564,18 +1879,57 @@ pub struct Initialized {
 /// The warning while fewer than two keys sign as an owner, in two lines:
 /// what it means, and the command that adds the second key
 /// (a-trust-domain-keeps-two-keys-that-sign-as-an-owner).
-pub const ONE_OWNER_KEY: &str = "one key signs as an owner; a lost key leaves no owner who can sign\nadd a second security key: timber init --second-key <file> --key <file>";
+pub const ONE_OWNER_KEY: &str = "one key signs as an owner; a lost key leaves no owner who can sign\nadd a second key: timber init --second-key <file> --key <file>";
 
 /// A refusal of `timber init` or of a change of a key, in `said`'s words.
 fn refused(said: impl Into<String>) -> SeamError {
     SeamError::refused(&source(), timber_seams::Why::Said, Some(said.into()))
 }
 
-/// A key named by its file, its signer and its public half's line.
+/// What a key is told before it signs: which of the person's keys it is,
+/// and what it signs.
+struct Told {
+    which: &'static str,
+    signs: String,
+}
+
+impl Told {
+    /// The person's key, which signs to `signs`.
+    fn your(signs: impl Into<String>) -> Told {
+        Told::your_nth("", signs)
+    }
+
+    /// The person's `which` key, such as their second, which signs to
+    /// `signs`.
+    fn your_nth(which: &'static str, signs: impl Into<String>) -> Told {
+        Told {
+            which,
+            signs: signs.into(),
+        }
+    }
+
+    /// The words the person reads: a security key's ask for its touch, and
+    /// a plain key's say that it signs with none
+    /// (timbers-key-store-decides-which-key-signs).
+    fn words(&self, touch: Touch) -> String {
+        let Told { which, signs } = self;
+        let gap = if which.is_empty() { "" } else { " " };
+        match touch {
+            Touch::Yes => format!("touch your {which}{gap}security key to {signs}\n"),
+            Touch::No => format!(
+                "your {which}{gap}key is asked to {signs}; this key signs with no touch: each act it signs says so\n"
+            ),
+        }
+    }
+}
+
+/// A key named by its file, its signer, its public half's line and whether
+/// it signs with a touch.
 struct Named<'k> {
     key: weir_sign::Key,
     signer: Box<dyn weir_sign::Signer + 'k>,
     line: KeyLine,
+    touch: Touch,
 }
 
 impl Named<'_> {
@@ -1585,8 +1939,8 @@ impl Named<'_> {
 
     /// The key's signature over `message`, told first what it signs; a
     /// refusal naming the key and the signer's words where it gives none.
-    fn sign(&self, tell: &str, message: &[u8]) -> SeamResult<Sshsig> {
-        self.signer.tell(tell);
+    fn sign(&self, told: &Told, message: &[u8]) -> SeamResult<Sshsig> {
+        self.signer.tell(&told.words(self.touch));
         self.signer
             .sign(NAMESPACE, message)
             .map(Sshsig::new)
@@ -1595,7 +1949,8 @@ impl Named<'_> {
 }
 
 /// The signer of `key`, named by `flag`, refused before any key signs
-/// where its public half cannot be read or is of no security key's type.
+/// where its public half cannot be read or is of no type of a person's
+/// key.
 fn named<'k>(
     keys: &'k dyn weir_sign::Keys,
     flag: &str,
@@ -1604,16 +1959,15 @@ fn named<'k>(
     let file = key.path.display().to_string();
     signing(keys, flag, key, &|found| {
         format!(
-            "{flag} {file} is a key of type {found}, and an owner's key is a security key, {} or {}",
-            weir_sign::TYPES[0],
-            weir_sign::TYPES[1]
+            "{flag} {file} is a key of type {found}, and an owner's key is {}",
+            a_persons_key()
         )
     })
 }
 
 /// The signer of `key`, named by `flag`, refused before any key signs
 /// where its public half cannot be read, and in the words `of_type` gives
-/// a key's type where it is of no security key's type.
+/// a key's type where it is of no type of a person's key.
 fn signing<'k>(
     keys: &'k dyn weir_sign::Keys,
     flag: &str,
@@ -1626,13 +1980,13 @@ fn signing<'k>(
         _ => refused(format!("{flag} {file}: {error}")),
     })?;
     let line = KeyLine::new(weir_sign::key_line(signer.public_key()));
-    if !weir_sign::TYPES[..2].contains(&key_type(&line)) {
-        return Err(refused(of_type(key_type(&line))));
-    }
+    let touch = weir_sign::check_key_type(signer.public_key())
+        .map_err(|_| refused(of_type(key_type(&line))))?;
     Ok(Named {
         key: key.clone(),
         signer,
         line,
+        touch,
     })
 }
 
@@ -1689,11 +2043,11 @@ fn register(
     let head = domain.head.clone();
     let previous = domain.last_key_event.clone();
     let signature = by.sign(
-        "touch your security key to register the owner's second key\n",
+        &Told::your("register the owner's second key"),
         &owner_registered(&domain.digest, &second.line, &previous, &head),
     )?;
     let possession = second.sign(
-        "touch your second security key to sign that the owner holds it\n",
+        &Told::your_nth("second", "sign that the owner holds it"),
         &holds(&domain.digest, &second.line),
     )?;
     let event = KeyEvent::Later {
@@ -1707,7 +2061,7 @@ fn register(
     };
     check(Some(domain), &event).map_err(|why| {
         refused(format!(
-            "the second key's entry would count for nothing: {why}"
+            "the second key's entry would leave the ledger unreadable: {why}"
         ))
     })?;
     ledger.append(Some(&head), &event)
@@ -1723,7 +2077,7 @@ fn register(
 ///
 /// It reads the domain first, and refuses every case that needs no
 /// signature before any key signs: no `--key` on a host with no domain; a
-/// key whose public half cannot be read or is of no security key's type;
+/// key whose public half cannot be read or is of no type of a person's key;
 /// the same key twice; a third owner key; a second key with no `--key`,
 /// or a `--key` that is no standing owner key. Only then it asks for the
 /// second key, where a `--key` could sign it, and then asks each key to
@@ -1756,7 +2110,7 @@ pub fn init(
         None => {
             let Some(owner) = &key else {
                 return Err(refused(
-                    "the host has no trust domain: name the owner's security key with --key <file>",
+                    "the host has no trust domain: name the owner's key with --key <file>",
                 ));
             };
             if let Some(second) = second.as_ref().filter(|second| same(&key, second)) {
@@ -1779,7 +2133,7 @@ pub fn init(
                 }
             }
             let signature = owner.sign(
-                "touch your security key to sign the domain's first entry\n",
+                &Told::your("sign the domain's first entry"),
                 &domain_made(&owner.line, &request.at),
             )?;
             let event = KeyEvent::First {
@@ -1788,7 +2142,9 @@ pub fn init(
                 at: request.at.clone(),
             };
             check(None, &event).map_err(|why| {
-                refused(format!("the first entry would count for nothing: {why}"))
+                refused(format!(
+                    "the first entry would leave the ledger unreadable: {why}"
+                ))
             })?;
             let first = ledger.append(None, &event)?;
             let mut written = vec![first];

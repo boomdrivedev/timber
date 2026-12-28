@@ -1,0 +1,81 @@
+---
+source: crates/timber/src/commands/init/setup/answer.rs
+expression: document
+---
+{
+  "answer": "ok",
+  "value": {
+    "branch": "main",
+    "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "drive": "d1",
+    "installations": [
+      {
+        "installation": "control-plane/staging",
+        "runs": {
+          "ci": "github-actions"
+        },
+        "address": "vault://kv/control-plane-staging",
+        "keys": [
+          "CLOUDFLARE_API",
+          "WORKOS_API_KEY"
+        ],
+        "missing": [],
+        "sign_in": {
+          "at": {
+            "github": "control-plane-staging"
+          },
+          "missing": []
+        },
+        "changed": null,
+        "not": []
+      },
+      {
+        "installation": "control-plane/production",
+        "runs": {
+          "ci": "github-actions"
+        },
+        "address": "vault://kv/control-plane-production",
+        "keys": [
+          "CLOUDFLARE_API",
+          "WORKOS_API_KEY"
+        ],
+        "missing": [
+          "WORKOS_API_KEY"
+        ],
+        "sign_in": {
+          "at": {
+            "github": "control-plane-production"
+          },
+          "missing": []
+        },
+        "changed": null,
+        "not": []
+      },
+      {
+        "installation": "docs/live",
+        "runs": {
+          "kind": "timber/apply"
+        },
+        "address": "vault://kv/docs-live",
+        "keys": [
+          "DASH0"
+        ],
+        "missing": [],
+        "sign_in": {
+          "at": "host",
+          "missing": []
+        },
+        "changed": null,
+        "not": []
+      }
+    ],
+    "removed": [
+      {
+        "name": "site-preview",
+        "installation": "site/preview"
+      }
+    ],
+    "drive_variable": "made",
+    "not": []
+  }
+}

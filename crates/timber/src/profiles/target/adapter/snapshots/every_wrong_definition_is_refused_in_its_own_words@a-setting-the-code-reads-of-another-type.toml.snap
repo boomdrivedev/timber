@@ -1,6 +1,0 @@
----
-source: crates/timber/src/profiles/target/adapter/definition.rs
-expression: "crate::wrong::answers([(\"read\".to_string(), read)])"
-input_file: crates/timber/src/profiles/target/adapter/wrong/definitions/a-setting-the-code-reads-of-another-type.toml
----
-read: [adapters.fly] in the repository's .config/timber.toml names settings.draft of type string, and the github_release code reads draft as a boolean

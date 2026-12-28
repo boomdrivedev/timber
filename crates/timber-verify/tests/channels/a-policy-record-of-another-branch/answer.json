@@ -1,0 +1,20 @@
+{
+  "answer": "refused",
+  "refused": {
+    "source": {
+      "seam": "policy",
+      "profile": "policy records"
+    },
+    "why": {
+      "record_run": {
+        "record": "sha256:b02548f1489ecf069774170b3355d3d122b8525875027d94a0d6ccb23580e703",
+        "branch": "main",
+        "ran": {
+          "branch": "dev",
+          "revision": "0000000000000000000000000000000000000001"
+        }
+      }
+    },
+    "said": null
+  }
+}

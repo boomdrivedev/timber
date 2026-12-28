@@ -267,9 +267,8 @@ envelope.
 - [A host that was offline knows no newer revocation] → A gate reads its
   chain from the store's source, so it is online, and takes the ledger's
   head in the same command.
-- [A process on the host can write `ledger_local`] → So can it write
-  every other file of timber's state. The local domain rests on the
-  host's user, as its key events do.
+- [What `ledger_local` rests on] → The local domain rests on the host's
+  user, as its key events do.
 - [A mixed host, where an older serving process still runs] → The
   protocol's version stops the asks, naming both versions.
 - [A consumer's layout may refuse an older version once its approver's

@@ -116,11 +116,11 @@ job, it SHALL sync as the capability `ci-job-sync` says, and read no
 The host's one serving process SHALL lead timber's store for each drive
 that a command asks of it, and sync it. Outside a GitHub Actions job, a
 command SHALL ask the serving process for each act on a store, and SHALL
-open the store alone, with no backend, for its own length, only where no
-serving process answers
+open the store alone, with no backend, only where no serving process
+answers
 (`boom-host-leads-booms-store-and-a-command-opens-it-alone-where-none-answers`),
-less any wait on a person. In a job, a command SHALL hold the store as
-`ci-job-sync` says.
+and for its own length at most. In a job, a command SHALL hold the store
+as `ci-job-sync` says.
 
 #### Scenario: Two commands and the serving process
 
@@ -159,14 +159,21 @@ serving process where it answers then, else the store alone
 
 A command that opens a store alone SHALL wait up to 30 seconds for the
 store that another command holds, and then answer unreadable naming the
-store. Only a write to a drive that a `host.toml` names, with the store
+store. The record of a publish SHALL wait up to two minutes, since its
+version is out already. Only a write to a drive that a `host.toml` names, with the store
 `timber` among the drive's stores, SHALL start the serving process,
-which then leads the store; a read SHALL start none.
+which then leads the store; a read SHALL start none, but one that had an
+older process end, as `serving-process` says.
 
 #### Scenario: A store held past the wait
 
 - **WHEN** one command holds `timber_local` alone for longer than 30 seconds and a second command asks it
 - **THEN** the second answers unreadable naming `timber_local`
+
+#### Scenario: A publish's record waits longer
+
+- **WHEN** another command holds `timber_local` past an ordinary act's wait as a publish records its version, and then lets it go
+- **THEN** the publish's record is kept, where another act would have been answered unreadable
 
 #### Scenario: A write to a synced drive
 
@@ -307,14 +314,13 @@ Each refusal that a publish, a move, an apply or a signed policy's
 record answers SHALL be one `v3.Refused` event naming the repository,
 the act (`publish`, `promote`, `apply` or `policy`), and the branch, the
 revision, the component, version, channel, installation and index where
-the act names them, the refusing source, its words verbatim, and the
-moment. `accept` SHALL stay for events already written, and nothing
+the act names them, the refusing source, its words, and the moment. `accept` SHALL stay for events already written, and nothing
 SHALL write it. An answer absent or unreadable SHALL record none.
 
 #### Scenario: A publish refused
 
 - **WHEN** a publish is refused because an output no verdict names, with the landing's words
-- **THEN** the store holds one `v3.Refused` event of the act `publish` naming the revision, the source and its words verbatim
+- **THEN** the store holds one `v3.Refused` event of the act `publish` naming the revision, the source and its words
 
 #### Scenario: The policy's move refused
 
@@ -596,6 +602,143 @@ store (`timbers-records-are-events-of-its-store-for-each-drive`).
 
 - **WHEN** the first example of `v2.ApplyStarted` is committed with a publish, a policy and a refusal
 - **THEN** the commit is taken, and the tables hold the rows of the publish, the policy and the refusal alone
+
+### Requirement: timber's store refuses a policy that requires a check
+
+timber's store for a drive SHALL refuse the record of a policy a channel
+of which requires a check, naming the channel, its component and the
+check. Its words SHALL say that timber's store cannot keep a required
+check yet, and to take the entry out until a timber that can, and SHALL
+name no unit or plan of timber's. It SHALL write no event, and the policy
+it held before SHALL stay its newest.
+
+#### Scenario: A policy requiring a check
+
+- **WHEN** the store holds a policy of `acme/app`, and a policy whose `stable` requires `cli:test-tools` from `forge` is recorded
+- **THEN** the record is refused naming `stable`, its component and `cli:test-tools`, and saying to take the entry out, no `Declared` event is appended, and the store answers the policy it held before
+
+#### Scenario: A policy requiring none
+
+- **WHEN** a policy that requires no check is recorded after that refusal
+- **THEN** it is held as any policy is
+
+### Requirement: A command too old to start the serving process holds the store alone
+
+A write to a synced drive where no serving process answers, by a timber
+older than the newest that has run as that process, SHALL start none. It
+SHALL say why on standard error, naming the newer version, and SHALL
+open the store alone, so its events wait on the host for the next
+serving process.
+
+#### Scenario: A build with no version writes
+
+- **WHEN** a serving process of 0.51.0 has run and ended, and a timber with no version records a publish for the synced drive `d1`
+- **THEN** the publish is recorded in `timber_d1`, no process is started, and standard error names 0.51.0
+
+#### Scenario: A build with no version reads
+
+- **WHEN** in the same place, that timber reads the chain of `beta`
+- **THEN** it opens the store alone and says nothing of the process
+
+### Requirement: A command whose connection closed takes a way again
+
+A command whose serving process has ended SHALL take a way to the store
+again, as its first act did, and SHALL send again an ask that the
+process did not take: one whose line it could not write, or that the
+process answered by saying that it ends. Where a service manager started
+that process, the command SHALL wait up to 30 seconds for the next one
+and SHALL start none. Any other ask with no answer SHALL be unreadable,
+and SHALL NOT be sent again.
+
+#### Scenario: A hand-over between two acts
+
+- **WHEN** a command has recorded a publish, a newer command then has the process end and another answers, and the first command records a promotion
+- **THEN** the promotion is recorded through the new process
+
+#### Scenario: A service manager's process between two acts
+
+- **WHEN** in the same case the process was started with `--managed`, and the next answers three seconds after the command's ask
+- **THEN** the command waits, is answered by it, and started none
+
+#### Scenario: An ask that crosses with the end
+
+- **WHEN** a command writes the record of a publish as the process ends, and the process says that it ends in place of an answer
+- **THEN** the command sends the record to the next process, and the store holds the publish one time
+
+#### Scenario: A killed process
+
+- **WHEN** the process is killed after a command has written the record of a publish and before the answer
+- **THEN** the command is unreadable naming the process, and sends the record to no other
+
+### Requirement: Four commands hold the store for each act alone
+
+Outside a job, `timber publish`, `timber follow`, `timber promote` and
+`timber qualify` SHALL let go of the store, or of their socket to the
+serving process, at the end of each act on it, and SHALL take a way to it
+again at the next. So they SHALL hold no store while they build, sign,
+call the registry or ask the landing for a check
+(`a-call-that-can-wait-never-holds-a-queue`).
+
+#### Scenario: A second command while a publish builds
+
+- **WHEN** no serving process answers, `timber publish` has read `timber_local` and builds, signs or calls the registry, and a second command reads `timber_local`
+- **THEN** the second command is answered at once, and the publish then records its version
+
+#### Scenario: A second command while a qualify asks for a check
+
+- **WHEN** no serving process answers, `timber qualify` has read `timber_local` and asks the landing to run a check, and a second command reads `timber_local`
+- **THEN** the second command is answered at once
+
+#### Scenario: Another promotion recorded meanwhile
+
+- **WHEN** `timber promote` has read the head of `beta`, and another command appends a promotion to `beta` while the first signs its own
+- **THEN** the first command's append is refused as not after the head, and the chain holds the other's promotion alone
+
+#### Scenario: A job's publish
+
+- **WHEN** `timber publish` runs in a job
+- **THEN** it holds its store alone from its first act to its end
+
+### Requirement: A recorded refusal holds no path of the computer
+
+In every store, a `Refused` event SHALL hold a stand-in, such as
+`<path>`, for each path of the computer and each secret in the refusing
+source and in the words that the core hands the drive store verbatim,
+since a drive that is local today sends its whole history once it joins a
+cloud. The command SHALL print the words as they were said.
+
+#### Scenario: A path in a synced store
+
+- **WHEN** an act on the synced drive `d1` is refused with words that name `/Users/chuck/app`
+- **THEN** the event of `timber_d1` holds the words with `<path>` in its place, and the command prints them whole
+
+#### Scenario: A path in a store with no sync
+
+- **WHEN** the same act is refused on the drive `local`
+- **THEN** the event of `timber_local` holds the words with `<path>` in its place, and the command prints them whole
+
+### Requirement: A publish's record names its layout's folder
+
+In a store with no sync, a `Published` event SHALL name a layout by its
+folder as it is, with no stand-in, since each reader of the version opens
+the store that the event names.
+
+#### Scenario: A layout named with a tilde
+
+- **WHEN** a version is published on the drive `local` with `layout = "~/.local/share/timber/layout"`, and `timber status` and `timber apply` then run in another clone of the repository
+- **THEN** status names the version in that layout, and the apply reads the version from it
+
+### Requirement: A read of an event leaves out what its version lacks
+
+timber SHALL read an event of its store without each property that the
+event's version lacks, and SHALL hold the rest to the version, since a
+version may gain a property (`a-released-schema-version-only-grows`). It
+SHALL write no event with such a property.
+
+#### Scenario: A channel's gate at version 1
+
+- **WHEN** a `v1.Declared` event whose channel names a `policy` is written, and one is read
+- **THEN** the write is refused naming the property, and the read gives the event without it
 
 ### Requirement: A place is the event's number once its object took it
 

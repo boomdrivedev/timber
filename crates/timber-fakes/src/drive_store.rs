@@ -6,17 +6,24 @@
 //! policy and signed policy it is given, in memory, and the sync a test
 //! sets, no backend where it sets none
 //! (timbers-records-are-events-of-its-store-for-each-drive,
-//! a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+//! a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it);
+//! and its tree, whose size counts the events it holds and whose root is a
+//! function of that size alone, so the core's write of a store's head runs
+//! over it (each-store-writes-its-signed-head-into-the-ledger).
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine as _;
 use serde_json::json;
+use sha2::{Digest as _, Sha256};
+use timber_seams::domain::{Root, Tree};
 use timber_seams::keys::Place;
 use timber_seams::{
     ActRefused, Chain, ChannelId, ComponentName, DeclaredPolicy, Digest, DriveStore, Envelope,
-    HeldReport, HeldReports, HeldSignedPolicies, InstallationName, InstallationReport, Placed,
-    Publish, Read, Record, RepositoryName, Seam, SeamError, SeamResult, SignedPolicy, StoreSync,
-    Why,
+    HeldReport, HeldReports, HeldSignedPolicies, InstallationName, InstallationReport, NotesFrom,
+    Placed, Publish, Read, Record, RepositoryName, Seam, SeamError, SeamResult, SignedPolicy,
+    StoreSync, Why,
 };
 
 use crate::{Fake, Fault, Times, NOW};
@@ -25,6 +32,18 @@ use crate::{Fake, Fault, Times, NOW};
 const STORE: &str = "timber";
 const DRIVE: &str = "local";
 const HOST: &str = "fake";
+
+/// The root of the fake tree of `size` events: the SHA-256 of the words
+/// `fake tree` and the size, in base64 with its padding, as a checkpoint
+/// writes a root, a function of the size alone.
+pub fn fake_root(size: u64) -> Root {
+    words_root(&format!("fake tree {size}"))
+}
+
+/// The SHA-256 of `words` as a checkpoint writes a root.
+fn words_root(words: &str) -> Root {
+    Root::new(STANDARD.encode(Sha256::digest(words.as_bytes())))
+}
 
 /// The fake drive store's operations.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,6 +60,8 @@ pub enum DriveStoreOp {
     Sync,
     Read,
     Across,
+    Tree,
+    Roots,
 }
 
 /// The act of a record, which a test faults apart from the others: a
@@ -98,6 +119,7 @@ struct Interposed {
 pub struct DriveStoreState {
     chains: BTreeMap<ChannelId, Vec<Link>>,
     events: Vec<Option<Digest>>,
+    drive: String,
     unplaced: BTreeSet<Digest>,
     interposed: Vec<Interposed>,
     answered: BTreeMap<ChannelId, (Vec<Envelope>, u64)>,
@@ -109,12 +131,22 @@ pub struct DriveStoreState {
     reported: BTreeMap<(InstallationName, ComponentName), (Vec<HeldReport>, u64)>,
     signed_answered: Option<u64>,
     read: Option<u64>,
+    rebuilt: u64,
     sync: StoreSync,
     unreachable: Option<String>,
     recording: Vec<(Recording, Fault, Times)>,
 }
 
 impl DriveStoreState {
+    /// The root of the store's own tree at `size`: another at each size
+    /// once a test rebuilt the store.
+    fn root(&self, size: u64) -> Root {
+        match self.rebuilt {
+            0 => fake_root(size),
+            times => words_root(&format!("fake tree {size} rebuilt {times}")),
+        }
+    }
+
     /// The latest moment the drive store answered from the source: its read,
     /// a chain, reports or the signed policies.
     fn last_read(&self) -> Option<u64> {
@@ -141,6 +173,7 @@ impl Default for DriveStoreState {
         DriveStoreState {
             chains: BTreeMap::new(),
             events: Vec::new(),
+            drive: DRIVE.into(),
             unplaced: BTreeSet::new(),
             interposed: Vec::new(),
             answered: BTreeMap::new(),
@@ -152,6 +185,7 @@ impl Default for DriveStoreState {
             reported: BTreeMap::new(),
             signed_answered: None,
             read: None,
+            rebuilt: 0,
             sync: StoreSync::NoBackend,
             unreachable: None,
             recording: Vec::new(),
@@ -298,11 +332,40 @@ impl FakeDriveStore {
     /// refusal and policy gone, as a host's lost copy of the drive `local` leaves
     /// it.
     pub fn deleted(&self) {
-        let sync = self.state().sync.clone();
+        let (sync, drive) = {
+            let state = self.state();
+            (state.sync.clone(), state.drive.clone())
+        };
         *self.state() = DriveStoreState {
             sync,
+            drive,
             ..DriveStoreState::default()
         };
+    }
+
+    /// The store is of `drive` from now, as its tree and each place name it.
+    pub fn set_drive(&self, drive: impl Into<String>) {
+        self.state().drive = drive.into();
+    }
+
+    /// The store deleted and begun anew: it holds nothing, its numbers
+    /// begin at 1 again, and its tree has another root at each size than
+    /// the one it had.
+    pub fn rebuilt(&self) {
+        let mut state = self.state();
+        state.events.clear();
+        state.chains.clear();
+        state.answered.clear();
+        state.publishes.clear();
+        state.reports.clear();
+        state.refusals.clear();
+        state.policies.clear();
+        state.signed.clear();
+        state.reported.clear();
+        state.unplaced.clear();
+        state.signed_answered = None;
+        state.read = None;
+        state.rebuilt += 1;
     }
 
     /// Every refusal recorded, in the order recorded, read with no call.
@@ -318,6 +381,17 @@ impl FakeDriveStore {
     /// Every publish recorded, in the order recorded, read with no call.
     pub fn publishes_recorded(&self) -> Vec<Publish> {
         self.state().publishes.clone()
+    }
+
+    /// The recorded publish of `index` names from now that its notes were
+    /// rendered from `notes`, as one of another history does, or names
+    /// nothing, as one of before notes.
+    pub fn noted_from(&self, index: &Digest, notes: Option<NotesFrom>) {
+        for publish in &mut self.state().publishes {
+            if publish.index == *index {
+                publish.notes = notes.clone();
+            }
+        }
     }
 
     /// Every policy kept, in the order kept, read with no call.
@@ -671,7 +745,7 @@ impl DriveStore for FakeDriveStore {
                     .ok_or_else(|| {
                         SeamError::absent(source, format!("an event that holds {envelope}"))
                     })?;
-                let (store, drive) = (STORE.to_string(), DRIVE.to_string());
+                let (store, drive) = (STORE.to_string(), s.drive.clone());
                 if s.unplaced.contains(envelope) || s.unreachable.is_some() {
                     return Ok(Placed::NoneYet { store, drive });
                 }
@@ -689,6 +763,45 @@ impl DriveStore for FakeDriveStore {
         self.ask(DriveStoreOp::Sync, json!({}), "the sync", |s, _| {
             Ok(s.sync.clone())
         })
+    }
+
+    /// The store `timber` of the fake's drive, its size the events held and
+    /// its root [`fake_root`] of that size; absent naming the store where it
+    /// holds none.
+    fn tree(&self) -> SeamResult<Tree> {
+        self.ask(DriveStoreOp::Tree, json!({}), "the tree", |s, source| {
+            let size = s.events.len() as u64;
+            if size == 0 {
+                return Err(SeamError::absent(
+                    source,
+                    format!("events of the store {STORE}_{}", s.drive),
+                ));
+            }
+            Ok(Tree {
+                store: STORE.into(),
+                drive: s.drive.clone(),
+                size,
+                root: s.root(size),
+            })
+        })
+    }
+
+    /// The root at each size: [`fake_root`] of it up to the events held,
+    /// that of the tree that [`FakeDriveStore::rebuilt`] made once a test
+    /// did, and none past them.
+    fn roots(&self, sizes: &[u64]) -> SeamResult<Vec<Option<Root>>> {
+        self.ask(
+            DriveStoreOp::Roots,
+            json!({ "sizes": sizes }),
+            "the tree",
+            |s, _| {
+                let held = s.events.len() as u64;
+                Ok(sizes
+                    .iter()
+                    .map(|size| (*size <= held).then(|| s.root(*size)))
+                    .collect())
+            },
+        )
     }
 
     /// From the source where reachable, the moment kept; once

@@ -224,7 +224,10 @@ fn derived(world: &FakeWorld, path: &std::path::Path, revision: &Revision) -> Ve
         Landed::check(&world.fakes.landing, &world.main, revision),
         "the landing",
     );
-    let declared = ok(declared(&world.seams(), &landed), "the declarations");
+    let declared = ok(
+        declared(world.seams().policy.as_ref(), &landed),
+        "the declarations",
+    );
     ok(touched(&history, &landed, &declared), "the versions")
         .into_iter()
         .map(|derived| match derived {

@@ -1,0 +1,22 @@
+{
+  "answer": "ok",
+  "value": {
+    "record": "sha256:c3b3fd6dfa8257f28bd32e7203234bb3584eacae75f02db7d52c0acdf73cd367",
+    "revision": "0000000000000000000000000000000000000001",
+    "policy": "sha256:de0d52967e1263998c2dc05b1b8bbbe4e2aa44fe38d67eedb4222d2ce67a333f",
+    "moves": [
+      {
+        "answer": "ok",
+        "value": {
+          "claims": [
+            "sha256:513d2c6ac47e4caf0b51a9ab322970d8ea7e638e3fa5f104727a88c27547a2ec",
+            "sha256:71d925a41862fdf11515f6612f35c6df9301e419a4b3fdadbf1ba3414da22464"
+          ]
+        },
+        "claim": "sha256:222d17ba386f43bde1d0db7bd4ed88a4f494ef1612d485fedf857e16c79139b7",
+        "version": "0.1.0",
+        "index": "sha256:40eec86999ea80d21472d12d6c9b995401c48f79631044ab02c4d59286bc1e57"
+      }
+    ]
+  }
+}

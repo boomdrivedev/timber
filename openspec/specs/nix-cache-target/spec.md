@@ -25,7 +25,7 @@ not say (C.12, `timber-meets-each-system-through-an-adapter`).
 
 #### Scenario: A Cachix cache bound by the same profile
 
-- **WHEN** a repository's installation names `target.nix_cache = { cachix = "boomdrive", build = "packages", list = "set-aarch64-darwin", credentials = { CACHIX_AUTH_TOKEN = "cachix-boomdrive" } }`
+- **WHEN** a repository's installation names `target.nix_cache = { cachix = "boomdrive", build = "packages", list = "set-aarch64-darwin", credentials = { CACHIX_AUTH_TOKEN = "CACHIX_BOOMDRIVE" } }`
 - **THEN** apply of that installation runs the same definition, handed the installation with those settings
 
 #### Scenario: The shipped definition reads
@@ -70,7 +70,7 @@ Nix runs (45, 58, rule core.21).
 
 #### Scenario: A credential beside attic
 
-- **WHEN** the table names `attic = "fleet:swancloud"`, `build`, `list` and `credentials = { CACHIX_AUTH_TOKEN = "attic-fleet" }`
+- **WHEN** the table names `attic = "fleet:swancloud"`, `build`, `list` and `credentials = { CACHIX_AUTH_TOKEN = "ATTIC_FLEET" }`
 - **THEN** apply answers unreadable carrying words that say attic reads its token from its own configuration on the host, and neither nix nor attic is run
 
 #### Scenario: A build beside attic
@@ -128,20 +128,19 @@ channel where the core answers the channel empty (88, 31).
 The apply SHALL write each file the verified version's index holds,
 read through the store by digest, into the apply's folder of files, and
 the script SHALL read the list from that folder by the name `list`
-gives (42, rule core.4). A `list` that is empty, `.` or `..`, or holds a
-`/`, SHALL be refused by the script's words naming it, and an output the
-version holds no file of naming the output and the version, before Nix
-runs.
+gives (42, rule core.4). `list` SHALL be a setting of the type `output`:
+a value that is no output's name, and an output the version holds no file
+of, SHALL each stop the apply naming it, before the script runs.
 
 #### Scenario: A closure output the version lacks
 
 - **WHEN** `list` names `swancloud-srv`, and the version's index carries no file artifact of it
-- **THEN** apply answers unreadable carrying words that name `swancloud-srv` and the version, and neither nix nor attic is run
+- **THEN** apply is refused naming `swancloud-srv` and the version, and no program is run
 
 #### Scenario: A list outside the folder of files
 
 - **WHEN** the table names `list = "../swancloud-srv"`
-- **THEN** apply answers unreadable carrying words that name `../swancloud-srv` and say it is the name of one of the component's outputs, and nix is not run
+- **THEN** apply answers unreadable naming the installation, `list` and `../swancloud-srv`, and no program is run
 
 ### Requirement: Apply pushes each root with its closure through attic
 
@@ -180,19 +179,19 @@ nothing of what runs, never a digest and never converged (119, 89, 98).
 - **WHEN** a version is applied and current is asked
 - **THEN** current answers unreadable saying the `nix_cache` adapter reads nothing of what runs, so it holds no marker of what it applied, and no program is run
 
-### Requirement: A Cachix cache is named by its name, with the host's credential
+### Requirement: A Cachix cache is named by its name, with the installation's credential
 
 Where the table names `cachix`, it SHALL be the cache's name on Cachix,
 one or more lowercase letters, digits and `-`, beginning with no `-`,
-and `credentials` SHALL map `CACHIX_AUTH_TOKEN` to the host's credential
-holding a token that may push to that cache (118). Either otherwise
+and `credentials` SHALL map `CACHIX_AUTH_TOKEN` to the
+installation's credential, a token that may push to that cache. Either otherwise
 SHALL be refused by the script's words naming the key, before Nix runs,
 and nothing SHALL be pushed.
 
 #### Scenario: Boomdrive's cache
 
-- **WHEN** the table names `cachix = "boomdrive"`, `build = "packages"`, `list = "set-x86_64-linux"` and `credentials = { CACHIX_AUTH_TOKEN = "cachix-boomdrive" }`
-- **THEN** the table is read as the Cachix cache `boomdrive`, the credential `cachix-boomdrive`, the build `packages` and the list `set-x86_64-linux`
+- **WHEN** the table names `cachix = "boomdrive"`, `build = "packages"`, `list = "set-x86_64-linux"` and `credentials = { CACHIX_AUTH_TOKEN = "CACHIX_BOOMDRIVE" }`
+- **THEN** the table is read as the Cachix cache `boomdrive`, the credential `CACHIX_BOOMDRIVE`, the build `packages` and the list `set-x86_64-linux`
 
 #### Scenario: A cache's address in place of its name
 
@@ -202,7 +201,7 @@ and nothing SHALL be pushed.
 #### Scenario: Cachix with no credential
 
 - **WHEN** the table names `cachix = "boomdrive"`, `build` and `list`, and no `credentials`
-- **THEN** apply answers unreadable carrying words that name `CACHIX_AUTH_TOKEN` and say Cachix needs the host's credential, and neither nix nor cachix is run
+- **THEN** apply answers unreadable carrying words that name `CACHIX_AUTH_TOKEN` and say Cachix needs the installation's credential, and neither nix nor cachix is run
 
 ### Requirement: Apply pushes each root with its closure through cachix
 
@@ -223,35 +222,6 @@ verbatim (59).
 - **WHEN** cachix fails with the words `Binary cache boomdrive doesn't exist or you're not authorized to access it.`
 - **THEN** apply answers unreadable carrying those words verbatim
 
-### Requirement: The Cachix token is the host's, read at the moment of use
-
-The token SHALL be handed by value, as an adapter hands a credential:
-the file the host's `[credentials]` names read once the apply begins,
-trimmed of trailing whitespace. A name the host's file lacks, a file
-that cannot be read, or one of whitespace alone SHALL be unreadable
-naming the credential, and no program SHALL be run. current and report
-SHALL read no credential (45, 64).
-
-#### Scenario: A credential the host does not name
-
-- **WHEN** the table names `credentials = { CACHIX_AUTH_TOKEN = "cachix-boomdrive" }`, and the host's bindings file names no such credential
-- **THEN** apply answers unreadable naming `cachix-boomdrive` and the bindings file, and no program is run
-
-#### Scenario: A token file that cannot be read
-
-- **WHEN** the host's `[credentials]` names `cachix-boomdrive` at a path where no file is
-- **THEN** apply answers unreadable naming `cachix-boomdrive` and the path, with the operating system's words, and no program is run
-
-#### Scenario: A token file of whitespace alone
-
-- **WHEN** the file the credential names holds only a newline
-- **THEN** apply answers unreadable naming `cachix-boomdrive`, and no program is run
-
-#### Scenario: current reads no credential
-
-- **WHEN** the host's bindings file names no `cachix-boomdrive`, and current is asked of the installation
-- **THEN** current answers unreadable saying the `nix_cache` adapter reads nothing of what runs
-
 ### Requirement: The token reaches cachix alone
 
 The run SHALL see none of the host's `CACHIX_*` variables, and
@@ -264,7 +234,7 @@ signing key or configuration of the host's is read (rule core.21).
 #### Scenario: The host's own cachix settings
 
 - **WHEN** timber runs with `CACHIX_AUTH_TOKEN` and `CACHIX_SIGNING_KEY` of the host's set, and apply pushes to `boomdrive`
-- **THEN** cachix sees `CACHIX_AUTH_TOKEN` set to the token the credential's file holds and no `CACHIX_SIGNING_KEY`, no run of nix sees `CACHIX_AUTH_TOKEN`, cachix's `--config` names a file that does not exist in the operation's folder, and no argument holds the token
+- **THEN** cachix sees `CACHIX_AUTH_TOKEN` set to the installation's credential and no `CACHIX_SIGNING_KEY`, no run of nix sees `CACHIX_AUTH_TOKEN`, cachix's `--config` names a file that does not exist in the operation's folder, and no argument holds the token
 
 #### Scenario: The folder is removed
 
@@ -276,7 +246,7 @@ signing key or configuration of the host's is read (rule core.21).
 A test behind the `tools` feature, run by hand under `check-cachix`,
 SHALL apply through timber's own definition a flake's revision whose
 package is a root new to a throwaway public cache the operator names in
-`TIMBER_TOOLS_CACHIX`, its token in a file the host's credentials name;
+`TIMBER_TOOLS_CACHIX`, its token read from a file the operator names;
 then a fresh Nix store, trusting only the cache's key, SHALL realise the
 root and its leaf from that cache alone. It SHALL refuse to run without
 the setting, naming it (C.12; rule core.38).
@@ -288,7 +258,7 @@ the setting, naming it (C.12; rule core.38).
 
 #### Scenario: No cache named
 
-- **WHEN** `moon run cli:cachix` runs with `TIMBER_TOOLS_CACHIX` unset
+- **WHEN** `moon run command:cachix` runs with `TIMBER_TOOLS_CACHIX` unset
 - **THEN** it fails naming `TIMBER_TOOLS_CACHIX`, and nothing is built or pushed
 
 ### Requirement: The table's build is one attribute of the flake
@@ -302,8 +272,8 @@ before Nix runs, since the system is the applying machine's own
 
 #### Scenario: Boomdrive's cache for one system
 
-- **WHEN** the table names `cachix = "boomdrive"`, `credentials = { CACHIX_AUTH_TOKEN = "cachix-boomdrive" }`, `list = "set-aarch64-darwin"` and `build = "packages"`
-- **THEN** the table is read as the Cachix cache `boomdrive`, the credential `cachix-boomdrive`, the list `set-aarch64-darwin` and the build `packages`
+- **WHEN** the table names `cachix = "boomdrive"`, `credentials = { CACHIX_AUTH_TOKEN = "CACHIX_BOOMDRIVE" }`, `list = "set-aarch64-darwin"` and `build = "packages"`
+- **THEN** the table is read as the Cachix cache `boomdrive`, the credential `CACHIX_BOOMDRIVE`, the list `set-aarch64-darwin` and the build `packages`
 
 #### Scenario: A build naming a system
 
@@ -331,8 +301,8 @@ are never read as the script's.
 
 #### Scenario: A setting holding a shell's words
 
-- **WHEN** the table names `list = "set; touch owned"`
-- **THEN** apply answers unreadable carrying words that name the output `set; touch owned` and the version, and no file `owned` is made
+- **WHEN** the table names `build = "packages; touch owned"`
+- **THEN** apply answers unreadable carrying words that name the build `packages; touch owned`, and no file `owned` is made
 
 ### Requirement: Apply makes the flake in the checkout at the version's revision
 
@@ -421,3 +391,21 @@ and its leaf from that cache alone (C.12).
 
 - **WHEN** the version is applied with `build = "packages"` to the cache installation
 - **THEN** a fresh Nix store with the cache as its only source realises the root, and holds the leaf it refers to
+
+### Requirement: The Cachix token is the installation's, handed by value
+
+The token SHALL be handed by value, as an adapter hands a credential,
+from the installation's store (`installation-credentials`). A token that
+cannot be read SHALL be unreadable naming the credential, with no
+program run. current and report SHALL hand it to no program, since the
+definition reads nothing of what runs (45, 64).
+
+#### Scenario: The store lacks the Cachix token
+
+- **WHEN** the table names `credentials = { CACHIX_AUTH_TOKEN = "CACHIX_BOOMDRIVE" }`, and the installation's store holds none
+- **THEN** apply answers unreadable naming `CACHIX_BOOMDRIVE` and the store, and no program is run
+
+#### Scenario: current runs nothing
+
+- **WHEN** current is asked of the installation
+- **THEN** it answers unreadable saying the `nix_cache` adapter reads nothing of what runs, and no program is run

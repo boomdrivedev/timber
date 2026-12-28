@@ -1,6 +1,7 @@
 //! The keys' group: who holds a key, held, revoked and never held; how a
 //! person's act stands, for good, waiting, revoked and never held, and
-//! with no place; and a domain that the host holds no ledger of, which is
+//! with no place, and that a head of another tree than the store's holds no
+//! act; and a domain that the host holds no ledger of, which is
 //! unreadable naming it and never answered as one that holds no key
 //! (an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation,
 //! 57, 58, 59).
@@ -11,9 +12,9 @@
 
 use serde::de::DeserializeOwned;
 use serde::Serialize;
-use timber_fakes::{SoftKey, SoftType};
+use timber_fakes::{all_own, none_own, SoftKey, SoftType};
 use timber_seams::domain::KeyLine;
-use timber_seams::keys::{Holder, LedgerKeys, Place, Standing};
+use timber_seams::keys::{Holder, LedgerKeys, Place, PrincipalKind, Standing};
 use timber_seams::{Digest, Seam, SeamError, SeamResult};
 
 use crate::{ok, Rig, Scenario};
@@ -21,11 +22,12 @@ use crate::{ok, Rig, Scenario};
 pub const GROUP: &str = "keys";
 
 /// A key that the rig's ledger registered: its line, its principal's id
-/// and the number of the entry that registered it.
+/// and kind, and the number of the entry that registered it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Registered {
     pub key: KeyLine,
     pub principal: Digest,
+    pub kind: PrincipalKind,
     pub entry: u64,
 }
 
@@ -71,6 +73,12 @@ pub fn scenarios() -> Vec<Scenario<dyn KeysRig>> {
             run: an_act_for_good_waiting_revoked_and_never_held,
         },
         Scenario {
+            name: "a head of another tree holds no act",
+            plays: None,
+            cites: &[57, 58],
+            run: a_head_of_another_tree_holds_no_act,
+        },
+        Scenario {
             name: "an act with no place",
             plays: None,
             cites: &[58],
@@ -88,7 +96,7 @@ pub fn scenarios() -> Vec<Scenario<dyn KeysRig>> {
 
 /// The key that no ledger of a rig registers.
 fn stranger() -> KeyLine {
-    SoftKey::new(SoftType::EcdsaSk, 200).line()
+    SoftKey::new(SoftType::Plain, 200).line()
 }
 
 /// What `asked` answered, which reads back from its JSON as the same value.
@@ -108,6 +116,7 @@ fn a_key_held_revoked_and_never_held(rig: &dyn KeysRig) {
     let (keys, ledger) = (rig.keys(), rig.written());
     let held = |registered: &Registered, revoked| Holder::Held {
         principal: registered.principal.clone(),
+        kind: registered.kind,
         registered: registered.entry,
         revoked,
     };
@@ -130,7 +139,7 @@ fn an_act_for_good_waiting_revoked_and_never_held(rig: &dyn KeysRig) {
     let (keys, ledger) = (rig.keys(), rig.written());
     let standing = |key: &KeyLine, principal: &Digest, place: &Place, asked: &str| {
         read_back(
-            keys.standing(&ledger.domain, key, principal, Some(place)),
+            keys.standing(&ledger.domain, key, principal, Some(place), &all_own),
             asked,
         )
     };
@@ -194,10 +203,46 @@ fn an_act_for_good_waiting_revoked_and_never_held(rig: &dyn KeysRig) {
     );
 }
 
+fn a_head_of_another_tree_holds_no_act(rig: &dyn KeysRig) {
+    let (keys, ledger) = (rig.keys(), rig.written());
+    let standing = |registered: &Registered, asked: &str| {
+        let (key, principal) = (&registered.key, &registered.principal);
+        read_back(
+            keys.standing(
+                &ledger.domain,
+                key,
+                principal,
+                Some(&ledger.held),
+                &none_own,
+            ),
+            asked,
+        )
+    };
+    assert_eq!(
+        standing(
+            &ledger.stands,
+            "an act that a head of another tree reaches, whose key stands"
+        ),
+        Standing::Waits
+    );
+    assert_eq!(
+        standing(
+            &ledger.revoked,
+            "an act that a head of another tree reaches, whose key was revoked"
+        ),
+        Standing::Revoked {
+            entry: ledger.revocation
+        }
+    );
+}
+
 fn an_act_with_no_place(rig: &dyn KeysRig) {
     let (keys, ledger) = (rig.keys(), rig.written());
     let standing = |key: &KeyLine, principal: &Digest, asked: &str| {
-        read_back(keys.standing(&ledger.domain, key, principal, None), asked)
+        read_back(
+            keys.standing(&ledger.domain, key, principal, None, &all_own),
+            asked,
+        )
     };
     assert_eq!(
         standing(
@@ -246,7 +291,7 @@ fn a_domain_with_no_ledger_here(rig: &dyn KeysRig) {
         "the holder of a key in a domain with no ledger here",
     );
     unread(
-        keys.standing(&other, key, principal, Some(&ledger.held))
+        keys.standing(&other, key, principal, Some(&ledger.held), &all_own)
             .map(|standing| format!("{standing:?}")),
         "the standing of an act in a domain with no ledger here",
     );
