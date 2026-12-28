@@ -504,7 +504,7 @@ impl Signer for HostKey {
                 )),
             ));
         };
-        let secret = ed25519_dalek::SigningKey::from_bytes(&pair.private.to_bytes());
+        let secret = ed25519_dalek::SigningKey::from(&pair.private);
         let public = [&[1u8][..], secret.verifying_key().as_bytes()].concat();
         let signer = NoteSigner {
             name: name.to_string(),
