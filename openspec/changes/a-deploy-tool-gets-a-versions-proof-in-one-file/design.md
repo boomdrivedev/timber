@@ -17,6 +17,11 @@ What the code gives:
 - `Store::claims_of` answers each envelope beside a digest as attached, and
   `promotion::held` answers the channel's chain, oldest first.
 - `Store::read` answers an index parsed. No operation answers its bytes.
+- `check::head` is the one judgment of a move, which an apply and a follower
+  ask over `Checking`: a view of versions, chains, policy and signers.
+- The change `each-signed-record-names-its-repository-and-component` lands
+  first. It gives `Address`, and `names::ReadFor` with `tell_for`, by which
+  each claim is held to the repository and the component that it is read for.
 
 Rules that bind this work, beside
 `an-adapter-definitions-runs-run-in-the-checkout-and-its-read-knows-no-version@7ae9f7b3580e`:
@@ -34,6 +39,9 @@ Rules that bind this work, beside
 | `the-core-names-no-outside-system@1db04bfcca10`, `each-seam-is-reached-through-one-interface@6415200913b4` | the core gathers through the seams, and names neither a variable nor a file |
 | `timber-meets-each-system-through-an-adapter@bf91dc200fd8` | the variable is the adapter's, for every definition alike |
 | `timber-keeps-no-credential@9f1fbdd83602` | the file holds no credential |
+| `an-environment-that-waits-converges-only-by-a-promotion@7491cca5d7de` | the file has no list of approvals beside the moves |
+| `each-claim-that-timber-signs-names-its-repository-and-its-component@073e6f40211d` | verify asks whom the claims are for |
+| `a-follower-counts-a-move-only-under-a-head-that-proves-it-holds-every-record@8508690b9986` | what a file could leave out is never read as counted |
 | `public-design-names-no-client@9af78a449ba8` | the guide's example names no client |
 
 ## Goals / Non-Goals
@@ -48,33 +56,38 @@ Rules that bind this work, beside
 
 **Non-Goals:**
 
-- A check of the proof inside timber. The apply has judged the version already.
+- A check of the proof inside an apply. The apply has judged the version
+  already.
+- A proof that nothing was left out of the file. Only a signed head of the
+  publisher's store shows that.
 - A placeholder `{{proof}}`. The rule names the variable alone, and a new
   placeholder would make a definition unreadable whose installations have a
   setting of that name.
 
 ## Decisions
 
-### 1. The file is three members of the records that timber's check reads
+### 1. The file says its form, and its members are those timber reads already
 
-`timber-seams` gets a module `proof` with `Proof { indexes, claims, moves }`,
-and with `Bytes` and the reading and writing of envelopes, which move there
-from `timber-verify`'s `followed`. `followed::Records` uses them from there, so
-its JSON stays byte for byte as it is, and one form exists once. `Proof`
-refuses a member that it does not know, as `Records` does.
+`timber-seams` gets a module `proof` with `Proof { format, indexes, claims,
+moves }`, and with `Bytes` and the reading and writing of envelopes, which move
+there from `timber-verify`'s `followed`. `followed::Records` uses them from
+there, so its JSON stays byte for byte as it is, and one form exists once.
 
 ```json
 {
+  "format":  "timber-proof/1",
   "indexes": { "sha256:…": "<the index's bytes, base64>" },
   "claims":  ["<an envelope's canonical JSON, base64>"],
   "moves":   ["<an envelope's canonical JSON, base64>"]
 }
 ```
 
-`Records` also names the repository, the branch, the channel and the policy.
-These say whom to trust or whose records are read, so the proof has none of
-them.
+The reader looks at `format` first, so a later form is refused by its name and
+not by a member that it added. `Records` also names the repository, the
+channel and the policy. These say whom to trust or what is read, so the proof
+has none of them.
 
+- Not taken: a member `approvals`. A person's yes is the move that they signed.
 - Not taken: the whole of `Records`. It holds the policy, by which a careless
   reader would trust whom the file names.
 - Not taken: the documents of a drive's export. An export proves whole logs,
@@ -103,29 +116,27 @@ answers unreadable.
 ### 3. The moves are cut from the chain that the head was judged from
 
 `head_of` reads the chain once and keeps its envelopes beside the head's move.
-The proof takes those after the last move whose index is the one that `current`
-answered, and all of them where `current` answered no digest or one that no
-move names. Every envelope of the chain has to read as a promotion to find that
-last move; one that does not makes the proof unread.
+The proof takes them from the last move whose index is the one that `current`
+answered, that move included, and all of them where `current` answered no
+digest or one that no move names. Every envelope of the chain has to read as a
+promotion to find that move; one that does not makes the proof unread.
 
 A channel can come back to a version, so the last such move is the start. No
 second read of the chain is made, so no move after the judged one gets in. If
 the channel moves while a person decides, the apply starts a new round, which
-gathers a new proof.
+gathers a new proof. A channel that is bound to another gives its own moves
+alone, as the rule says "each move of the channel".
 
-A channel that is bound to another gives its own moves alone, as the rule says
-"each move of the channel".
+### 4. The claims are all that the store holds beside the version
 
-### 4. The build records are the provenances of the version's revision
+`claims_of` gives the envelopes beside the index, and then those beside each
+artifact in the index's order. All go in, each digest once, with no question of
+kind, revision or signer. They are beside the version in the registry already,
+so the file shows nothing that the store does not. A file whose build record is
+missing adds none, and the reader's check refuses.
 
-For each artifact in the index's order, `claims_of` gives the envelopes beside
-it. Those that read as a provenance of the version's revision go in, as
-`shown::built_by` picks them, but with no question of who signed, and with the
-notes' own provenance too. A file whose provenance is missing adds none: the
-deploy tool sees that and refuses.
-
-- Not taken: the claims that timber's check counted alone. The file would then
-  carry timber's judgment of whom to trust.
+- Not taken: the claims that the publisher's policy asked for. The deploy tool
+  judges by its own policy, which can ask for others.
 
 ### 5. The store answers bytes
 
@@ -155,13 +166,103 @@ no read of the store. An unread proof leaves the variable unset and is said
 once, as unread issues are: a tracker is told of a deploy whether or not it
 could check it.
 
+### 7. `timber verify --proof` asks the one judgment, over the file
+
+`timber-verify` gets a module `proof` with the check, beside `followed`. It
+takes the `Proof`, the reader's `Parsed` policy, the anchors, Sigstore's root,
+which is the public-good instance that the binary carries, and the moment. It
+reads nothing itself. `timber-command` reads the two files and each root file,
+whose path is taken from the policy file's own folder, and binds nothing, as
+`--export` does.
+
+1. The moves are ordered by their signed predecessors with `followed::order`,
+   which refuses a fork, a gap and another channel's move. The first move's
+   predecessor may lack. Its start is compared with `--from`.
+2. The last move goes to `check::signed` and `check::head`, with the signers
+   that `profiles::signer::following` gives and with `ReadFor` made of
+   `--repository` and `--component`.
+3. Each claim is told by `tell_for` against the signers of the policy.
+
+The move before the last gives the place that the last one moves from. Where
+the last move is also the proof's first, its predecessor is not in the file
+unless it names none. A head that runs already is not applied, so this is a
+file cut by hand, and it is refused naming the missing move.
+
+- Not taken: `followed::moves`. It takes the policy from the publisher's own
+  signed records and refuses every person's move. A deploy tool brings its own
+  policy, which is where it says whose move it takes.
+
+### 8. Only the last move is judged, and the earlier ones are told
+
+The file holds one version's index and claims, so no earlier move's version can
+be judged. An apply does not judge them either: it reads the one before the
+head to see where the head moves from. So the answer names each earlier move
+and its signer where the policy tells one, and they leave the exit alone. A
+start that is always "not checked" would make every proof exit 1, and a key
+that left the policy would stop each later deploy.
+
+What concerns their chain still refuses: a gap, a fork, another channel,
+repository or component. An earlier move that names no repository is told so and
+leaves the exit alone, since the first move of the first proof after the names
+came is such a one.
+
+### 9. What no file shows is taken out of the judgment by name
+
+The judgment stops at the first thing that fails, and a refusal must not hide
+behind a soak. So the check takes each soak and each required check out of the
+policy's `Required` before it asks `check::head`, and answers the bound
+channel's question with yes, and notes each of the three as not checked. What
+only the judgment itself meets, it answers as a refusal that the check knows:
+a landing that a key's record rests on, a key service's key, a person's key
+that the file does not hold, and a claim that names no repository. Those become
+"not checked" too, each with its words. A move with any note never counts.
+
+The JSON has `counts`, `refused` and `not_checked` as values of `answer`. A
+`SeamError` gains no fourth kind: the three values are this check's own type.
+
+- Not taken: "not checked" as a refusal with its own reason, as a follower has
+  it. The two then look alike to a script that reads `answer`.
+
+### 10. The words of the answer
+
+```text
+proof of 1.2.0, index sha256:4b1c…, for web of https://github.com/acme/shop
+  starts at the move to 1.1.0, as given
+  worker   provenance by ci          counts
+  worker   verdict cli:test by ci    counts
+  move to 1.1.0 by ci                before the last, not judged
+  move to 1.2.0 by ci                counts; no person's signature
+as of 2026-12-28T20:14:03Z
+```
+
+Without `--from` the second line ends `start not compared`. That is a word to
+the reader and changes no exit, since the reader left the question out.
+
+### 11. Two commits, on either base
+
+The first commit makes the file: sections 1 to 6. The second is `timber verify`
+on it: sections 7 to 10. It needs the names' change and nothing of the first
+but `Proof`. Neither touches `ledger.rs`, `keys.rs`, `domain.rs`, `person.rs`
+or another file that only a timber with the ledger has. The judgment's `Bound`
+is a view of its own on `main` and a part of `Chains` on this branch's base.
+The second commit is written on whichever the bolt then has, and that one
+implementation is its only line that differs.
+
 ## Risks / Trade-offs
 
 - [A deploy tool counts a move because timber handed it over] → The guide says
-  first that the file never says whom to trust, and shows the list that the
-  tool must bring.
-- [A provenance carries the signed results of its checks, so the file can be
-  large for a version of many files or a long channel] → It is a file and no
+  first that the file never says whom to trust, and `timber verify --proof`
+  starts only with the reader's own policy and address.
+- [A file with a move or a claim taken out] → A gap in the chain is refused. A
+  claim that lacks can only make a check fail. A newer move cannot be seen, so
+  the answer says `as of`, and never "the newest".
+- [A publisher's own policy, copied, asks for a soak, so each proof exits 1] →
+  The guide says to leave out of the copy what no file shows, and what the
+  reader then no longer asks.
+- [A version from before the names is not checked] → It is published again, or
+  the reader decides without this command.
+- [A provenance carries the signed results of its checks, and every claim goes
+  in, so the file can be large for a version of many files or a long channel] → It is a file and no
   variable's text. The moves are those since the version that runs.
 - [Each apply that deploys reads the index's bytes and the claims beside each
   file once more] → They are the reads that the judgment made, one for each
@@ -174,4 +275,5 @@ could check it.
 ## Migration Plan
 
 Nothing to migrate. No setting, no signed form and no stored byte changes. A
-definition that ignores `TIMBER_PROOF` runs as before.
+definition that ignores `TIMBER_PROOF` runs as before, and so does each other
+form of `timber verify`.

@@ -28,7 +28,7 @@ version's proof and carrying that answer's words, with no program run.
 
 #### Scenario: A proof that could not be read
 
-- **WHEN** the store could not answer the build records of one file of `1.2.0`
+- **WHEN** the store could not answer the claims of one file of `1.2.0`
 - **THEN** the apply answers unreadable naming the proof of `1.2.0`, with the store's words, and no program is run
 
 ## MODIFIED Requirements

@@ -22,7 +22,7 @@ of it cannot be read (`version-proof`).
 #### Scenario: A move since the version that runs
 
 - **WHEN** the fake target runs the version before, and an apply deploys the head to an installation that one tool is told of
-- **THEN** the fakes record the target's apply and each state with one proof, which holds the head's index, its build records and its one move
+- **THEN** the fakes record the target's apply and each state with one proof, which holds the head's index, its claims, the move to the version before and the head's own
 
 #### Scenario: Bytes that cannot be read
 

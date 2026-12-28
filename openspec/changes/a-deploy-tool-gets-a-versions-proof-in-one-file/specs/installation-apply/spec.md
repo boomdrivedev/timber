@@ -13,7 +13,7 @@ that proof. An apply that applies nothing SHALL gather none.
 #### Scenario: The proof handed over
 
 - **WHEN** `production` runs `1.1.0`, and an apply hands over `1.2.0`
-- **THEN** the target and each tool are handed the version with its index, its build records and the move to `1.2.0`
+- **THEN** the target and each tool are handed the version with its index, its claims, and the moves to `1.1.0` and `1.2.0`
 
 #### Scenario: The version runs already
 
