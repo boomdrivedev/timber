@@ -443,7 +443,7 @@ store that stays on this computer. From protocol 13 on, write one line on
 the socket:
 
 ```json
-{"store_head":{"store":"rollway","drive":"d1","size":15,"root":"8KC60f…","checkpoint":"boomdrive.dev/rollway/d1\n15\n8KC60f…\n\n— boomdrive.dev/rollway/d1 …\n","before":["0a4f…","77b1…"],"events":[{"number":13,"parent":12,"name":"v1.…","args":{},"client":"…","session":"…"},…]}}
+{"store_head":{"store":"rollway","drive":"d1","size":15,"root":"8KC60f…","before":["0a4f…","77b1…"],"events":[{"number":13,"parent":12,"name":"v1.…","args":{},"client":"…","session":"…"},…]}}
 ```
 
 Where nothing answers on the socket, or its `hello` names an earlier
@@ -456,20 +456,19 @@ timber ledger head --json < head.json
 
 - `size` is the number of events in your store's log, and `root` the RFC
   9162 root of its tree, in base64.
-- `checkpoint` is the C2SP signed note of the two, with one signature by
-  this computer's machine key. Its origin, which is also the name it is
-  signed under, is `boomdrive.dev/<store>/<drive>`. For the drive `local`
-  it is `boomdrive.dev/<store>/local/<host>`, where `<host>` is `hst-` and
-  the first 32 hexadecimal digits of the SHA-256 of the key's 32 bytes.
 - `before` and `events` show that your store goes on from its last head in
   the ledger, here at size 12: the root of each perfect subtree of the
   events up to that head, the largest first, in lowercase hexadecimal, and
   each event after it as your log holds it. Keep the edge of your tree as
   it was at the last head that timber took: it is what weir's `RightEdge`
-  gives. Leave both out of your first head.
+  gives. Leave both out of your first head, which timber takes as you give
+  it.
 
-timber signs nothing for you, and keeps none of the events. It checks all of this before it writes, and
-answers with the entry that holds the head:
+You sign nothing, and you never need this computer's machine key. timber
+checks the head, makes its checkpoint from these fields, signs it with that
+key and writes it. A request with a `checkpoint`, or with any other field, is
+`unreadable`. timber keeps none of the events. It answers with the entry that
+holds the head:
 
 ```json
 {"version":1,"answer":"ok","value":{"entry":9,"store":"rollway","drive":"d1","size":15,"root":"8KC60f…","written":true}}

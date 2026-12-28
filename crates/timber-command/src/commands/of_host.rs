@@ -1,6 +1,7 @@
 //! What another tool on this computer asks of timber about the host itself:
 //! the entries of its own ledger of keys, which key signs for the person on
-//! it, and that the ledger takes the signed head of the tool's store (a-tool-asks-timber-for-a-hosts-own-ledger-and-checks-each-entry-itself,
+//! it, and that the ledger takes the head of the tool's store, which
+//! timber signs (a-tool-asks-timber-for-a-hosts-own-ledger-and-checks-each-entry-itself,
 //! timbers-key-store-decides-which-key-signs). The serving process answers
 //! each on `drive-store.sock`, and `timber ledger entries --json` and
 //! `timber keys signing --json` give the same document where none runs, as
@@ -492,9 +493,9 @@ pub(crate) mod tests {
         host
     }
 
-    /// The head of a tool's store at `size`, as the host's key signs it.
+    /// The head of a tool's store at `size`, as the tool gives it.
     pub(crate) fn tools_head(store: &str, size: u64, from: Option<u64>) -> Value {
-        ToolTree::new(7).head(&plain(5), store, "d1", size, from)
+        ToolTree::new(7).head(store, "d1", size, from)
     }
 
     /// What a tool that gives `head` is answered.

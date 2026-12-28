@@ -664,7 +664,7 @@ pub fn states(checkpoint: &str, origin: &str, size: u64, root: &Root) -> Result<
 /// another size or root, naming it, one signed by a machine's key revoked
 /// before it, naming the revocation's entry, one whose key is another
 /// host's than it names, or one no machine's standing key signed.
-pub(crate) fn head_counts(domain: &Domain, head: &StoreHead) -> Result<String, String> {
+fn head_counts(domain: &Domain, head: &StoreHead) -> Result<String, String> {
     let origin = origin(&head.store, &head.drive, &head.host);
     states(&head.checkpoint, &origin, head.size, &head.root)?;
     let signed_by = |held: &HeldKey| {

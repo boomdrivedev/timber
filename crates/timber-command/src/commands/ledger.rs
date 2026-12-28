@@ -20,7 +20,7 @@
 //!
 //! `timber ledger entries [--json]` gives every entry of that ledger, whole,
 //! to a tool on the host ([`of_host`]), and `timber ledger head
-//! [--json]` takes the signed head of such a tool's store into it.
+//! [--json]` signs the head of such a tool's store and takes it into it.
 
 use std::io::{self, Write};
 
@@ -50,13 +50,13 @@ pub enum LedgerWhat {
     /// tool that checks each one itself. timber gives none where a key entry
     /// fails a check.
     Entries(EntriesArgs),
-    /// Take the signed head of another tool's store into the ledger, once
-    /// timber checked that this computer's machine key signed it and that it
-    /// goes on from the store's last head there. The serving process takes it
+    /// Take the head of another tool's store into the ledger, signed by
+    /// timber with this computer's machine key once it checked that the head
+    /// goes on from the store's last one there. The serving process takes it
     /// on its socket; a tool runs this where none answers. Standard input is
-    /// the head as one JSON object: `store`, `drive`, `size`, `root`,
-    /// `checkpoint`, and, where the ledger holds a head of the store, `before`
-    /// and `events`, the subtrees up to that head and each event after it.
+    /// the head as one JSON object: `store`, `drive`, `size`, `root`, and,
+    /// where the ledger holds a head of the store, `before` and `events`, the
+    /// subtrees up to that head and each event after it.
     Head(HeadArgs),
 }
 

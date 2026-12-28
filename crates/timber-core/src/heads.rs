@@ -211,22 +211,7 @@ fn once(
         why,
     };
     let key = standing_key(domain, signer, identity).map_err(warn)?;
-    let host = host_id(&key).map_err(|why| warn(format!("the host's key {key} is none: {why}")))?;
-    let origin = domain::origin(&tree.store, &tree.drive, &host);
-    let root = root(&tree.root).map_err(warn)?;
-    let text = checkpoint_text(&origin, tree.size, root);
-    let checkpoint = signer
-        .sign_note(identity, &text)
-        .map_err(|not| warn(format!("the host's signer signed no checkpoint: {not}")))?;
-    let event = KeyEvent::Head(StoreHead {
-        store: tree.store.clone(),
-        drive: tree.drive.clone(),
-        host,
-        size: tree.size,
-        root: tree.root.clone(),
-        checkpoint,
-        at: utc(at),
-    });
+    let event = KeyEvent::Head(signed(signer, identity, &key, &tree, at).map_err(warn)?);
     match seams.domain.append(head_of(entries).as_ref(), &event) {
         Ok(entry) => Ok(Written::Entry(entry)),
         Err(SeamError::Refused(refusal)) if matches!(refusal.why, Why::NotLedgersHead { .. }) => {
@@ -268,6 +253,33 @@ pub(crate) fn standing_key(
     Err(format!(
         "{why} with timber keys add --machine <name> --ssh-key <public half> --key <owner key>"
     ))
+}
+
+/// The head of `tree` as the ledger's event at `at`: its checkpoint, whose
+/// text is made here from the tree alone, signed by `signer` as `identity`,
+/// the host whose machine's key is `key`; or the words why it is not signed.
+pub(crate) fn signed(
+    signer: &dyn Signer,
+    identity: &SignerId,
+    key: &KeyLine,
+    tree: &Tree,
+    at: u64,
+) -> Result<StoreHead, String> {
+    let host = host_id(key).map_err(|why| format!("the host's key {key} is none: {why}"))?;
+    let origin = domain::origin(&tree.store, &tree.drive, &host);
+    let text = checkpoint_text(&origin, tree.size, root(&tree.root)?);
+    let checkpoint = signer
+        .sign_note(identity, &text)
+        .map_err(|not| format!("the host's signer signed no checkpoint: {not}"))?;
+    Ok(StoreHead {
+        store: tree.store.clone(),
+        drive: tree.drive.clone(),
+        host,
+        size: tree.size,
+        root: tree.root.clone(),
+        checkpoint,
+        at: utc(at),
+    })
 }
 
 /// `root`, a store's, as the 32 bytes its base64 writes; the words why it is

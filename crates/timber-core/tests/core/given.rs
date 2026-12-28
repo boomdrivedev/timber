@@ -7,8 +7,8 @@ use timber_core::domain::{
     Revocation, NAMESPACE,
 };
 use timber_core::given::{take, GivenHead, NotTaken, Taken};
-use timber_fakes::{Fakes, SoftKey, SoftType, ToolTree, NOW};
-use timber_seams::domain::{Entry, KeyEvent, Sshsig};
+use timber_fakes::{Fakes, SignerOp, SoftKey, SoftType, ToolTree, NOW};
+use timber_seams::domain::{Entry, KeyEvent, Root, Sshsig};
 use timber_seams::keys::{HeldHead, Place, Standing};
 use timber_seams::{Seam, SeamError, Signer, SignerId, Source};
 
@@ -84,14 +84,21 @@ fn owner_revoked(fakes: &Fakes) -> Entry {
     fakes.domain.holds(event)
 }
 
-/// The head of the made-up tool's store in `d1` at `size`, signed by `by`,
-/// with its events since the head at `from`.
-fn head_by(by: &SoftKey, store: &str, size: u64, from: Option<u64>) -> GivenHead {
-    serde_json::from_value(ToolTree::new(7).head(by, store, "d1", size, from)).unwrap()
+/// The head of the made-up tool's store in `d1` at `size`, with its events
+/// since the head at `from`.
+fn head_of(store: &str, size: u64, from: Option<u64>) -> GivenHead {
+    serde_json::from_value(ToolTree::new(7).head(store, "d1", size, from)).unwrap()
 }
 
 fn rollway(size: u64, from: Option<u64>) -> GivenHead {
-    head_by(&delta(), "rollway", size, from)
+    head_of("rollway", size, from)
+}
+
+/// How many texts the host's signer was asked to sign.
+fn notes_signed(fakes: &Fakes) -> usize {
+    let calls = fakes.signer.calls();
+    let notes = calls.iter().filter(|call| call.op == SignerOp::SignNote);
+    notes.count()
 }
 
 fn give(fakes: &Fakes, given: &GivenHead) -> Result<Option<Taken>, NotTaken> {
@@ -116,12 +123,13 @@ fn taken(fakes: &Fakes, given: &GivenHead) -> Taken {
     taken
 }
 
-/// The words by which `given` is refused, the ledger as it was, and the size
-/// of the last head that the refusal names.
+/// The words by which `given` is refused, nothing signed and the ledger as it
+/// was, and the size of the last head that the refusal names.
 fn refused(fakes: &Fakes, given: &GivenHead) -> (String, Option<u64>) {
-    let before = fakes.domain.held();
+    let (before, signed) = (fakes.domain.held(), notes_signed(fakes));
     let not = give(fakes, given).expect_err("the head was taken");
     assert_eq!(fakes.domain.held(), before, "the ledger took an entry");
+    assert_eq!(notes_signed(fakes), signed, "timber signed the head");
     match not.not {
         SeamError::Refused(refusal) => (
             refusal.said.unwrap_or_default(),
@@ -146,6 +154,23 @@ fn yes(fakes: &Fakes) -> Standing {
     domain
         .standing(&owner().line(), &domain.owner, Some(&place), &own)
         .unwrap()
+}
+
+// Requirement: timber signs the head of another tool's store
+
+/// The checkpoint is of the store, the size and the root that the tool gave,
+/// in timber's own text, signed by the machine's key.
+#[test]
+fn a_given_head_is_signed_by_timber_with_the_machines_key() {
+    let fakes = host();
+    let given = rollway(2, None);
+    taken(&fakes, &given);
+    let KeyEvent::Head(head) = fakes.domain.held().last().unwrap().event.clone() else {
+        panic!("the last entry is no head");
+    };
+    let text = format!("boomdrive.dev/rollway/d1\n2\n{}\n", given.root);
+    assert_eq!(head.checkpoint, delta().sign_note(&text).unwrap());
+    assert_eq!((head.size, head.root), (2, given.root));
 }
 
 // Requirement: A tool's act counts by the head that it gave
@@ -183,7 +208,7 @@ fn a_head_that_does_not_go_on_from_the_last_is_refused_naming_it() {
     let fakes = host();
     taken(&fakes, &rollway(2, None));
     let other = |size, from| {
-        let given = ToolTree::new(9).head(&delta(), "rollway", "d1", size, from);
+        let given = ToolTree::new(9).head("rollway", "d1", size, from);
         serde_json::from_value::<GivenHead>(given).unwrap()
     };
     let with = |before: &GivenHead, events: &GivenHead| GivenHead {
@@ -222,78 +247,64 @@ fn a_head_that_does_not_go_on_from_the_last_is_refused_naming_it() {
 // Requirement: A given head is checked before it is written
 
 #[test]
-fn a_head_of_another_store_than_it_names_is_refused() {
+fn a_name_of_no_stores_form_is_refused_and_nothing_is_signed() {
     let fakes = host();
-    let given = GivenHead {
-        store: "boom".into(),
-        ..rollway(2, None)
-    };
-    let (said, last) = refused(&fakes, &given);
-    assert!(said.contains("boomdrive.dev/rollway/d1"), "{said}");
-    assert!(said.contains("boomdrive.dev/boom/d1"), "{said}");
-    assert_eq!(last, None);
-    let given = GivenHead {
-        drive: "d2".into(),
-        ..rollway(2, None)
-    };
-    assert!(refused(&fakes, &given)
-        .0
-        .contains("boomdrive.dev/rollway/d2"));
+    let long = "a".repeat(33);
+    for store in ["", "Rollway", "7up", "a/b", "a\nb", "a b", &long] {
+        let given = GivenHead {
+            store: store.into(),
+            ..rollway(2, None)
+        };
+        assert!(refused(&fakes, &given).0.contains("names no store"));
+    }
+    for drive in ["", "local/hst-0", "d1\n12", "d 1"] {
+        let given = GivenHead {
+            drive: drive.into(),
+            ..rollway(2, None)
+        };
+        assert!(refused(&fakes, &given).0.contains("names no drive"));
+    }
 }
 
 #[test]
 fn a_head_of_timbers_own_store_is_refused() {
-    let given = head_by(&delta(), "timber", 2, None);
-    let (said, _) = refused(&host(), &given);
+    let (said, _) = refused(&host(), &head_of("timber", 2, None));
     assert!(said.contains("its own store"), "{said}");
 }
 
 #[test]
-fn a_head_of_another_size_or_root_than_its_checkpoint_or_of_none_is_refused() {
+fn a_head_of_no_event_or_of_no_root_is_refused() {
     let fakes = host();
-    let sized = GivenHead {
-        size: 3,
-        ..rollway(2, None)
-    };
-    assert!(refused(&fakes, &sized).0.contains("size is 2"));
-    let rooted = GivenHead {
-        root: rollway(3, None).root,
-        ..rollway(2, None)
-    };
-    assert!(refused(&fakes, &rooted).0.contains("root is"));
     let none = GivenHead {
         size: 0,
         ..rollway(2, None)
     };
     assert!(refused(&fakes, &none).0.contains("no event"));
+    for (root, words) in [("AA==", "not 32 bytes"), ("a\nb", "no base64")] {
+        let given = GivenHead {
+            root: Root::new(root),
+            ..rollway(2, None)
+        };
+        let (said, _) = refused(&fakes, &given);
+        assert!(said.contains(words), "{said}");
+    }
+}
+
+/// The host's signer holds the owner's key, or one that the ledger never held:
+/// neither signs a store's head.
+#[test]
+fn a_host_whose_key_is_no_machines_signs_no_head_and_is_told_its_key() {
+    for by in [owner(), key(6)] {
+        let fakes = host();
+        fakes.signer.note_with(by.clone());
+        let (said, _) = refused(&fakes, &rollway(2, None));
+        assert!(said.contains("stands for no machine"), "{said}");
+        assert!(said.contains(&domain::fingerprint(&by.line())), "{said}");
+    }
 }
 
 #[test]
-fn a_head_signed_by_a_persons_key_is_refused_naming_it() {
-    let (said, _) = refused(&host(), &head_by(&owner(), "rollway", 2, None));
-    assert!(said.contains("the owner's key"), "{said}");
-    assert!(
-        said.contains(&domain::fingerprint(&owner().line())),
-        "{said}"
-    );
-}
-
-#[test]
-fn a_head_signed_by_no_key_of_the_ledger_or_by_another_machines_is_refused() {
-    let fakes = host();
-    let (said, _) = refused(&fakes, &head_by(&key(6), "rollway", 2, None));
-    assert!(said.contains("no machine's standing key"), "{said}");
-    registered(&fakes, "sigma", &key(6));
-    let (said, _) = refused(&fakes, &head_by(&key(6), "rollway", 2, None));
-    assert!(
-        said.contains(&domain::fingerprint(&key(6).line())),
-        "{said}"
-    );
-    assert!(said.contains("of the host"), "{said}");
-}
-
-#[test]
-fn a_head_signed_by_a_revoked_machine_key_is_refused_naming_the_revocation() {
+fn a_host_whose_machine_key_was_revoked_signs_no_head() {
     let fakes = host();
     let held = fakes.domain.held();
     let (id, three) = (held[0].leaf.clone(), held[2].clone());
@@ -339,9 +350,7 @@ fn a_ledger_that_moved_since_it_was_read_is_read_again() {
         fakes.domain.held().last().unwrap().event.clone()
     };
     let fakes = host();
-    fakes
-        .domain
-        .cut_in(events(&head_by(&delta(), "boom", 2, None)));
+    fakes.domain.cut_in(events(&head_of("boom", 2, None)));
     assert_eq!(taken(&fakes, &rollway(2, None)).entry, 5);
     // The one that came between is of the same store, and at its size.
     let fakes = host();
@@ -360,10 +369,14 @@ fn a_host_with_no_ledger_takes_none_and_makes_none() {
     assert_eq!(fakes.domain.held(), []);
 }
 
-/// A field that the form does not know is refused, so none is dropped.
+/// A field that the form does not know is refused, a text or a signature to
+/// write in place of timber's own among them.
 #[test]
 fn a_given_head_takes_no_other_field() {
-    let mut given = ToolTree::new(7).head(&delta(), "rollway", "d1", 2, None);
+    let mut signed = ToolTree::new(7).head("rollway", "d1", 2, None);
+    signed["checkpoint"] = json!("boomdrive.dev/rollway/d1\n2\n");
+    assert!(serde_json::from_value::<GivenHead>(signed).is_err());
+    let mut given = ToolTree::new(7).head("rollway", "d1", 2, None);
     given["at"] = json!(AT);
     assert!(serde_json::from_value::<GivenHead>(given).is_err());
 }

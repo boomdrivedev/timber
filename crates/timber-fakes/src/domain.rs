@@ -230,25 +230,14 @@ impl ToolTree {
     }
 
     /// The head of the store `store` in `drive`, a drive that is not `local`,
-    /// at `size`, as its tool gives it to timber: signed by `key`, a plain
-    /// one, with its events since the head at `from`, 1 or 2.
-    pub fn head(
-        self,
-        key: &SoftKey,
-        store: &str,
-        drive: &str,
-        size: u64,
-        from: Option<u64>,
-    ) -> Value {
-        let root = self.root(size);
-        let text = format!("boomdrive.dev/{store}/{drive}\n{size}\n{root}\n");
-        let checkpoint = key.sign_note(&text).expect("a plain key signs a note");
+    /// at `size`, as its tool gives it to timber, with its events since the
+    /// head at `from`, 1 or 2.
+    pub fn head(self, store: &str, drive: &str, size: u64, from: Option<u64>) -> Value {
         json!({
             "store": store,
             "drive": drive,
             "size": size,
-            "root": root,
-            "checkpoint": checkpoint,
+            "root": self.root(size),
             "before": from.map_or_else(Vec::new, |from| vec![self.before(from)]),
             "events": from.map_or_else(Vec::new, |from| {
                 (from + 1..=size).map(|number| self.event(number)).collect()

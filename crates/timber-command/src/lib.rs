@@ -156,8 +156,8 @@ pub enum Command {
     /// The host's trust domain's ledger: `stores`, each store whose signed
     /// head it holds and counts, with its newest head, and each head that
     /// counts for nothing with why; `entries`, every entry of it, whole, for
-    /// a tool that checks them itself; `head`, the signed head of another
-    /// tool's store taken into it.
+    /// a tool that checks them itself; `head`, the head of another tool's
+    /// store signed and taken into it.
     Ledger(commands::ledger::LedgerArgs),
     /// The host's one serving process: every repository a checkout named,
     /// each as a page and as JSON, at the core's address, until idle or for

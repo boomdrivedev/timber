@@ -253,8 +253,8 @@ impl OfHost {
     }
 }
 
-/// One line another tool on the host writes that gives the signed head of its
-/// own store, to be written into the host's own ledger
+/// One line another tool on the host writes that gives the head of its own
+/// store, for timber to sign and write into the host's own ledger
 /// (a-tool-asks-timber-for-a-hosts-own-ledger-and-checks-each-entry-itself).
 /// A field it does not know is refused, as a [`Question`]'s is.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -476,7 +476,7 @@ mod tests {
     fn a_given_head_reads_whole_and_takes_no_other_field() {
         let line = |more: &str| {
             format!(
-                r#"{{"store_head":{{"store":"rollway","drive":"d1","size":12,"root":"AA==","checkpoint":"c"{more}}}}}"#
+                r#"{{"store_head":{{"store":"rollway","drive":"d1","size":12,"root":"AA=="{more}}}}}"#
             )
         };
         let given = OfStore::read(&line("")).unwrap();
@@ -488,7 +488,11 @@ mod tests {
         let more = format!(r#","before":["{hash}"],"events":[{event}]"#);
         let with = OfStore::read(&line(&more)).unwrap();
         assert_eq!((with.before.len(), with.events[0].number), (1, 12));
-        for wrong in [r#","host":"hst-0""#, r#","before":["0A"]"#] {
+        for wrong in [
+            r#","checkpoint":"c""#,
+            r#","host":"hst-0""#,
+            r#","before":["0A"]"#,
+        ] {
             assert!(OfStore::read(&line(wrong)).is_err(), "{wrong}");
         }
         assert!(OfStore::read("{}").is_err());

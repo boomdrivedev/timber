@@ -89,7 +89,7 @@ fn the_entries_the_signing_key_and_a_given_head_exit_4_on_a_host_with_no_ledger(
         scratch.path().join("elsewhere"),
     );
     fs::create_dir_all(&dir).unwrap();
-    let head = r#"{"store":"rollway","drive":"d1","size":1,"root":"AA==","checkpoint":""}"#;
+    let head = r#"{"store":"rollway","drive":"d1","size":1,"root":"AA=="}"#;
     fs::write(dir.join("head.json"), head).unwrap();
     for args in [
         ["ledger", "entries", "--json"],

@@ -5,31 +5,34 @@
 //! each-store-writes-its-signed-head-into-the-ledger,
 //! an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation).
 //!
-//! The tool signs the head with the machine's key, and timber signs nothing
-//! for it (timber-signs-only-what-its-own-party-observed). [`take`] checks
-//! each part before it writes: the store is not timber's own; the checkpoint
-//! is a signed note of that store at that size and root; the key that signed
-//! it is the host's own and stands for a machine of the domain; and the head
-//! goes on from the ledger's newest one of that store, by the store's events
-//! since, which weir's tree reads and of which timber keeps none. What it writes is what each reader of the ledger counts.
-//! A head that the ledger holds already is not written again. Each head that
-//! is not taken says why, and which head of the store the ledger holds, from
-//! which the tool gives its events.
+//! The tool gives the store, the size and the root, and no signature: timber
+//! signs the head with the computer's machine key, which no other tool holds
+//! or reads, as this computer's word that its store stands there
+//! (each-account-has-one-ledger-of-its-keys-and-its-stores-heads,
+//! timber-signs-only-what-its-own-party-observed). [`take`] checks each part
+//! before it signs: the store is not timber's own; its name and its drive's
+//! are of a store's form, so the checkpoint, whose text timber makes itself,
+//! says nothing else; the host's key stands for a machine of the domain; and
+//! the head goes on from the ledger's newest one of that store, by the
+//! store's events since, which weir's tree reads and of which timber keeps
+//! none. A store's first head is taken as given. A head that the ledger holds
+//! already is not written again. Each head that is not taken says why, and
+//! which head of the store the ledger holds, from which the tool gives its
+//! events.
 
 use serde::{Deserialize, Serialize};
-use timber_seams::domain::{head_of, Entry, KeyEvent, KeyLine, Ledger, Root, StoreHead, Tree};
-use timber_seams::{utc, SeamError, SeamResult, Signer, SignerId, Source, Why};
-use timber_verify::export::{chain_of, head_key, read_head, Answer, Document, Event, TreeHash};
+use timber_seams::domain::{head_of, Entry, KeyEvent, Ledger, Root, Tree};
+use timber_seams::{SeamError, SeamResult, Signer, SignerId, Source, Why};
+use timber_verify::export::{chain_of, Answer, Document, Event, TreeHash};
 
-use crate::domain::{self, Domain, Kind};
-use crate::heads::{self, host_id, HeadWarning};
+use crate::domain::{self, Domain};
+use crate::heads::{self, HeadWarning};
 
 /// The store that timber writes the heads of itself.
 const OWN: &str = "timber";
 
 /// The head of a store as its tool gives it: the store and its drive, the
-/// size and the root of its tree, the checkpoint as the machine's key signed
-/// it; and, where the ledger holds a head of the store, what shows that the
+/// size and the root of its tree; and, where the ledger holds a head of the store, what shows that the
 /// tree goes on from it, in the form of weir's document of a store: the root
 /// of each perfect subtree of the events up to that head, the largest first,
 /// and each event after it.
@@ -40,7 +43,6 @@ pub struct GivenHead {
     pub drive: String,
     pub size: u64,
     pub root: Root,
-    pub checkpoint: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub before: Vec<TreeHash>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -168,6 +170,7 @@ fn once(
             "timber writes the heads of its own store itself".into(),
         ));
     }
+    formed(given).map_err(refused)?;
     if let Some(held) = domain.head_of_tree(&given.tree()) {
         return Ok(taken(held.entry, false));
     }
@@ -176,53 +179,42 @@ fn once(
     }
     let (identity, signer) = signer().map_err(not)?;
     let key = heads::standing_key(domain, signer.as_ref(), &identity).map_err(refused)?;
-    let head = signed(domain, given, &key, at).map_err(refused)?;
     if let Some(last) = &last {
         follows(given, last).map_err(refused)?;
     }
+    let head =
+        heads::signed(signer.as_ref(), &identity, &key, &given.tree(), at).map_err(refused)?;
     let entry = ledger
         .append(head_of(entries).as_ref(), &KeyEvent::Head(head))
         .map_err(not)?;
     Ok(taken(entry.number, true))
 }
 
-/// `given` as the ledger's event, written by the host whose machine's key is
-/// `key`, where that key signed it; or the words why it counts for nothing.
-fn signed(domain: &Domain, given: &GivenHead, key: &KeyLine, at: u64) -> Result<StoreHead, String> {
-    let head = StoreHead {
-        store: given.store.clone(),
-        drive: given.drive.clone(),
-        host: host_id(key)?,
-        size: given.size,
-        root: given.root.clone(),
-        checkpoint: given.checkpoint.clone(),
-        at: utc(at),
-    };
-    match domain::head_counts(domain, &head) {
-        Ok(_) => Ok(head),
-        Err(why) => Err(match owner_that_signed(domain, &head) {
-            Some(owner) => format!(
-                "its checkpoint is signed by the owner's key {owner}, and only a machine's key signs a store's head"
-            ),
-            None => why,
-        }),
+/// That `given` names a store and a drive in the form that the ledger's entry
+/// takes, neither of which can hold a line or a part of an origin, and a root
+/// of 32 bytes; or the words why it does not.
+fn formed(given: &GivenHead) -> Result<(), String> {
+    let store = &given.store;
+    let lowercase = |c: char| c.is_ascii_lowercase();
+    if store.len() > 32
+        || !store.starts_with(lowercase)
+        || !store.chars().all(|c| lowercase(c) || c.is_ascii_digit())
+    {
+        return Err(format!(
+            "{store:?} names no store: a store's name is a lowercase letter, then up to 31 lowercase letters and digits"
+        ));
     }
-}
-
-/// The fingerprint of the owner's key that signed `head`'s checkpoint, if one
-/// did.
-fn owner_that_signed(domain: &Domain, head: &StoreHead) -> Option<String> {
-    let origin = domain::origin(&head.store, &head.drive, &head.host);
-    domain
-        .principals
-        .iter()
-        .filter(|principal| principal.kind == Kind::Owner)
-        .flat_map(|principal| &principal.keys)
-        .find(|held| {
-            head_key(held.key.as_str())
-                .is_ok_and(|key| read_head(&head.checkpoint, &origin, &[key]).signed.is_ok())
-        })
-        .map(|held| held.fingerprint.clone())
+    let drive = &given.drive;
+    if drive.is_empty()
+        || !drive
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return Err(format!(
+            "{drive:?} names no drive: a drive's id is letters, digits, hyphens and underscores"
+        ));
+    }
+    heads::root(&given.root).map(|_| ())
 }
 
 /// That `given`'s tree goes on from `last`'s, by its events since; or the
