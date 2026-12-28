@@ -1,62 +1,59 @@
 # Verify
 
-Outcome at 421ffe28f: the change goes back to apply, with the five findings
+Outcome at d6c34c8e0: the change goes back to apply, with the one finding
 below. It is not archived.
 
 ## Checks
 
 - `sluice exec bolt/timber-reaches-the-clouds-registry`: no outcome. It was
-  stopped while it waited for room on its host, before any check ran.
-- `openspec instructions apply` and `openspec validate --strict`: not run.
-  `tasks.md` has every task ticked, as read.
-- The specs, the code and the tests were compared by reading. Findings 1 to 4
-  were confirmed in the text and the code; no test was run for them.
+  stopped before its end and recorded nothing. Until then `root:format`,
+  `root:commits`, `root:lint-biome` and `nix:typecheck` ended with no failure,
+  and the lint of `core`, `command`, `conformance`, `fakes` and `seams` was
+  answered from an earlier pass. The lint of `verify` and `cli` did not end.
+- No test ran for this report. The whole of the gate's checks is owed on the
+  bolt's newest head, and with it, by hand, the binary tier's
+  `landing_sluice::`, `landing_branch::`, `the_landing_group_over` and
+  `signed_results::`, which no gate runs.
+- The live runs against GitHub's registry and ECR wait for a person's
+  credential.
+- `openspec instructions apply --json`: 27 of 27 tasks done.
+- `openspec validate --strict`: the change is valid.
 
-## Findings
+The specs were held against the code, the tests and the site's pages by
+reading.
 
-1. **Each good line of a landing counts, though another line of it cannot be
-   read**, on the newest landing of another branch too.
-   `crates/timber-core/src/named.rs`, near 188 to 192, takes no result from
-   such a landing, so what its good lines name goes once the landing is older
-   than the keeping time. `stores.mdx` says that it stays however old. The
-   good lines are to be taken as `recent` takes them
-   (`profiles/landing/sluice/commit.rs`, near 308).
-2. **A line that cannot be read is said**, on an older landing of the pruned
-   branch, with its commit and the line, as a lost result is. `recent` passes
-   over it with no word. Where the line has a form that this timber does not
-   know, as a newer one can, the prune removes no signed result and says why.
-   A line that is plainly broken names nothing, and is only said.
-3. **Another branch stops no prune.** `LandedResults::Silent` (`named.rs`,
-   near 197) refuses for any branch, and `commit.rs`, near 313, answers
-   unreadable for a commit of any branch with no readable date. Both are to
-   hold for the pruned branch alone, as the comment at `named.rs` 154 to 156
-   says, and what the other branch's landing could name is kept.
-4. **The design says one thing of a bad line.** `design.md` line 124 says
-   that one in a recent landing stops the prune; line 59 and the code say that
-   it names nothing and that the commit's other lines count.
-5. **`proposal.md`, lines 5 to 9, says the rule that holds**, in place of a
-   description of the behavior before the change.
+## Finding
 
-Findings 1 to 3 each need a test.
+**A line whose name and hash are both whole is not plainly broken.**
+`sluice-landing`, "Each line of a landing is read on its own", takes a name
+and a `sha256:` hash as plainly broken where one of the two is not whole, and
+any other line as in a form that is not known. `is_plainly_broken` in
+`crates/timber-command/src/profiles/landing/sluice/commit.rs` splits the line
+at any white space and answers broken for every second word that starts with
+`sha256:`, whole or not. `result_of` splits at one space. So
+`cli:build@linux-x64  sha256:<64 hex digits>`, with two spaces, names no
+result and is answered as plainly broken, and the prune removes the result
+that it gives once its time has passed. By the spec, and by design decision
+11, "Unsure is taken as unknown", such a line keeps each signed result. git
+gives the value with both spaces, as a scratch repository showed.
 
-## Specs that the findings touch
+To settle it: answer broken for two parts only where the name or the hash is
+not whole, and add the line with two spaces to the unknown forms of
+`a_broken_line_is_told_from_one_in_a_form_that_is_not_known`.
 
-- `cache-keeping`, "Another branch's words stop no prune", in the standing
-  spec: it says that another branch's landing with a line in another form
-  names no entry, which finding 1 changes, so the delta has to modify it.
-- `cache-keeping`, "A named result tells which entries a newest landing
-  names": it refuses a prune for any newest landing that says nothing of its
-  results where an earlier one does, which finding 3 holds to the pruned
-  branch.
-- `sluice-landing`, "A recent landing is read from every branch and tag", and
-  `command-line`, "The text of a prune says why each entry stays": finding 2
-  adds what is said of a line, and the form that is not known.
+## What holds, by reading
 
-## For the apply stage
+| spec | read in |
+|---|---|
+| `cache-keeping` | `named.rs`, `prune.rs`, `results.rs`, and `tests/core/{named,prune}.rs` |
+| `seam-contracts` | `timber-seams`: `landing.rs`, `store.rs`, `error.rs` |
+| `sluice-landing`, but for the finding | `landing/sluice/{mod,commit}.rs`, `landing/whole.rs`, and `landing_sluice.rs` |
+| `branch-landing` | `landing/branch/mod.rs`, and `landing_branch.rs` |
+| `registry-store`, `layout-store` | `store/registry/mod.rs`, `store/layout/mod.rs`, with their tests |
+| `seam-fakes`, `conformance-suite` | `timber-fakes`, `timber-conformance` |
+| `host-bindings` | `bindings/mod.rs`, and `bindings/tests.rs` |
+| `command-line` | `commands/prune.rs`, and `signed_results.rs` |
 
-- The repository is public. A commit message, a spec, a test and a document
-  say the rule that holds, never that something was wrong before, and name no
-  private repository, person, computer or agent.
-- Checks: format, lint and type check of each crate or project changed, and
-  the tests of what changed, one `sluice exec` at a time. A test that fails on
-  a busy computer runs once more alone. The whole gate is the merge queue's.
+Each scenario but those that turn on the finding has code that meets it, and
+the tests that `tasks.md` names are there. The site's pages `stores`,
+`landings` and `self-hosting` say the same as the specs.
