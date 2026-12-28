@@ -392,9 +392,9 @@ pub(crate) mod tests {
     use super::*;
     use crate::profiles::domain::signing::{keep, Said};
     use crate::profiles::drive_store::drive::open::folders;
-    use crate::profiles::setup::{host::OwnStore, TOOL};
-    use crate::profiles::signer::host_key::own::NAME;
-    use weir_attach::{Secret, SecretName, SecretStore as _};
+    use crate::profiles::setup::host::OwnStore;
+    use crate::profiles::signer::host_key::own::name_in;
+    use weir_attach::{Secret, SecretStore as _};
 
     const AT: &str = "2026-12-13T09:00:00Z";
 
@@ -467,7 +467,7 @@ pub(crate) mod tests {
     /// `key` kept in the tests' store as the given key whose public half lies
     /// beside `file`.
     pub(crate) fn keep_as_the_given_key(file: &Path, key: &SoftKey) {
-        let name = SecretName::of(file.parent().unwrap(), TOOL, NAME).unwrap();
+        let name = name_in(file.parent().unwrap()).unwrap();
         let secret = Secret::new(key.openssh_file("delta").into_bytes()).unwrap();
         OwnStore.keep_secret(&name, &secret).unwrap();
     }

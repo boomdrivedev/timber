@@ -332,7 +332,7 @@ fn the_first_sign_keeps_the_key_in_the_store_and_its_public_half_alone_in_a_file
     assert_eq!(made.algorithm(), Algorithm::Ed25519);
     assert_eq!(
         store.kept.lock().unwrap()[0].0.folder(),
-        dir.path().join("timber")
+        dir.path().canonicalize().unwrap().join("timber")
     );
     let public = dir.path().join("timber/signing.pub");
     assert_eq!(
@@ -384,6 +384,32 @@ fn a_key_kept_with_no_public_half_is_the_next_runs_key() {
         fs::read_to_string(&public).unwrap(),
         format!("{line} laptop\n")
     );
+}
+
+// Requirement: Each data folder has a given host key of its own
+
+/// Two data folders keep a key each in one store, and a link is the folder
+/// that it leads to: each run through it signs with that folder's key.
+#[test]
+fn each_data_folder_has_its_own_key_by_whatever_path_a_run_reaches_it() {
+    let (dir, store) = (TempDir::new().unwrap(), InMemory::new());
+    let (one, other) = (dir.path().join("one"), dir.path().join("other"));
+    let link = dir.path().join("link");
+    let made = |at: &Path| given_in(store.clone(), at).made().unwrap();
+    fs::create_dir(&one).unwrap();
+    fs::create_dir(&other).unwrap();
+
+    std::os::unix::fs::symlink(&one, &link).unwrap();
+    let first = made(&link);
+    assert_eq!(made(&one), first);
+
+    fs::remove_file(&link).unwrap();
+    std::os::unix::fs::symlink(&other, &link).unwrap();
+    let second = made(&link);
+    assert_ne!(second, first);
+    assert_eq!(made(&other), second);
+    assert_eq!(made(&one), first);
+    assert_eq!(store.kept.lock().unwrap().len(), 2);
 }
 
 // Requirement: The given host key is never replaced

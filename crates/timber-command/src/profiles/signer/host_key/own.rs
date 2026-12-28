@@ -6,6 +6,10 @@
 //! Its public half and its name lie in `signing.key.pub`, in timber's data
 //! folder, since a policy lists that line.
 //!
+//! The store names the key by the folder of its public half, its links
+//! resolved ([`name_in`]). So two data folders on one computer have a key each,
+//! and one folder has one key, by whatever path a run reaches it.
+//!
 //! The key is made once. It is kept and read back first, and its public half
 //! is written after it, both under one lock of their folder, so two setups at
 //! once end with one key, and a run that stopped between the two leaves a key
@@ -21,7 +25,7 @@ use std::fmt;
 use std::fs::{self, DirBuilder, File};
 use std::io;
 use std::os::unix::fs::DirBuilderExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ssh_key::rand_core::OsRng;
@@ -35,6 +39,33 @@ use crate::profiles::setup::TOOL;
 
 /// The secret's name in weir's store, among the tool `timber`'s.
 pub const NAME: &str = "signing-key";
+
+/// The name under which weir's store keeps the key whose public half lies in
+/// `folder`, an absolute path. weir names a secret by its tool's folder as it
+/// is given, so the folder is given here with its links resolved.
+pub(crate) fn name_in(folder: &Path) -> SeamResult<SecretName> {
+    let real = if folder.is_absolute() {
+        resolved(folder).map_err(|e| folder_unreadable(folder, e))?
+    } else {
+        folder.to_path_buf()
+    };
+    SecretName::of(&real, TOOL, NAME).map_err(not_kept)
+}
+
+/// `folder` with each link in it resolved; the part of it that is not there
+/// yet as it is given, which is its path once it is made.
+fn resolved(folder: &Path) -> io::Result<PathBuf> {
+    match (
+        fs::canonicalize(folder),
+        folder.parent(),
+        folder.file_name(),
+    ) {
+        (Err(e), Some(above), Some(name)) if e.kind() == io::ErrorKind::NotFound => {
+            Ok(resolved(above)?.join(name))
+        }
+        (answer, ..) => answer,
+    }
+}
 
 /// The store that keeps the key's private half. It is told by nothing, so two
 /// profiles of one signer and one place are equal whatever store each holds.
@@ -173,7 +204,7 @@ impl Own<'_> {
     }
 
     fn name(&self) -> SeamResult<SecretName> {
-        SecretName::of(self.folder(), TOOL, NAME).map_err(not_kept)
+        name_in(self.folder())
     }
 
     /// The private half that the store keeps, none where it keeps none.
@@ -214,13 +245,7 @@ impl Own<'_> {
             .create(folder)
             .and_then(|()| File::open(folder))
             .and_then(|held| held.lock().map(|()| held))
-            .map_err(|e| {
-                SeamError::unreadable(
-                    &HostKey::source(),
-                    format!("the folder of this computer's own key {}", folder.display()),
-                    Some(e.to_string()),
-                )
-            })
+            .map_err(|e| folder_unreadable(folder, e))
     }
 
     /// A new Ed25519 key with no passphrase, kept in the store and read back.
@@ -247,6 +272,14 @@ impl Own<'_> {
             .map(|_| ())
             .map_err(|e| public_unreadable(&path, e))
     }
+}
+
+fn folder_unreadable(folder: &Path, said: io::Error) -> SeamError {
+    SeamError::unreadable(
+        &HostKey::source(),
+        format!("the folder of this computer's own key {}", folder.display()),
+        Some(said.to_string()),
+    )
 }
 
 fn public_unreadable(path: &Path, said: impl ToString) -> SeamError {

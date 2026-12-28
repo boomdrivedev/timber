@@ -244,6 +244,23 @@ signature.
 - **WHEN** the host key bound verify-only verifies an envelope on a host with no given key
 - **THEN** no key and no file is made
 
+### Requirement: Each data folder has a given host key of its own
+
+The store SHALL keep the given host key under the folder that holds its
+public half, each link in that folder's path resolved. A run with another data
+folder SHALL neither read nor replace that key. A run that reaches the same
+folder by another path SHALL sign with the folder's key.
+
+#### Scenario: Two data folders
+
+- **WHEN** the given host key signs in two data folders of one user
+- **THEN** the store keeps two keys, and each folder's `signing.key.pub` is the public half of its own
+
+#### Scenario: A link to a data folder
+
+- **WHEN** a run reaches a data folder through a link, and the link then leads to another folder
+- **THEN** each run signs with the key of the folder that the link leads to
+
 ### Requirement: The given host key's public half is a file
 
 The given host key's public half and its name SHALL lie in
