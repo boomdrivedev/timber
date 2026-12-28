@@ -1,0 +1,506 @@
+s_digest ... ok
+               command:test | test profiles::store::registry::tests::named_one_claim_under_both_names_is_answered_once ... ok
+               command:test | test profiles::store::registry::tests::each_read_of_an_answer_that_repeats_the_credential_is_told_by_its_status ... ok
+               command:test | test profiles::store::registry::tests::named_version_whose_index_holds_an_unread_annotation_is_refused ... ok
+               command:test | test profiles::store::registry::tests::the_listing_reads_every_page_of_tags ... ok
+               command:test | test profiles::store::registry::tests::named_either_version_is_listed_read_and_claimed ... ok
+               command:test | test profiles::store::registry::tests::the_mark_written_is_a_tag_of_the_repositorys_own_through_a_cache_manifest ... ok
+               command:test | test profiles::store::registry::tests::nothing_outside_the_cache_repository_is_listed_or_deleted ... ok
+               command:test | test profiles::store::registry::tests::named_version_of_either_set_is_copied_at_its_digests ... ok
+               command:test | test profiles::store::tests::a_publish_that_finds_a_layout_half_made_by_another_finishes_it ... ok
+               command:test | test profiles::store::tests::the_given_layout_is_under_the_data_directory_or_the_home ... ok
+               command:test | test profiles::store::tests::with_neither_the_data_directory_nor_the_home_the_given_layout_is_absent ... ok
+               command:test | test profiles::target::adapter::alchemy::tests::a_program_in_a_folder_of_its_own_runs_there ... ok
+               command:test | test profiles::target::adapter::alchemy::tests::a_stage_alone_is_deployed_and_read_in_the_checkouts_root ... ok
+               command:test | test profiles::store::tests::a_publishs_layout_is_made_at_its_first_operation_and_never_at_its_binding ... ok
+               command:test | test profiles::target::adapter::alchemy::tests::no_run_reads_the_hosts_own_alchemy_or_cloudflare_settings ... ok
+               command:test | test profiles::target::adapter::alchemy::tests::the_shipped_definition_reads ... ok
+               command:test | test profiles::target::adapter::alchemy::tests::in_a_terminal_the_deploy_asks_the_person_there_and_in_a_job_is_given_yes ... ok
+               command:test | test profiles::target::adapter::cloudflare_workers::tests::a_checkout_at_another_revision_deploys_nothing ... ok
+               command:test | test profiles::target::adapter::cloudflare_workers::tests::a_deploy_that_fails_is_not_marked ... ok
+               command:test | test profiles::target::adapter::cloudflare_workers::tests::a_lockfile_that_does_not_match_stops_the_apply ... ok
+               command:test | test profiles::target::adapter::cloudflare_workers::tests::a_site_with_no_mark_is_unread_in_the_reads_words ... ok
+               command:test | test profiles::target::adapter::cloudflare_workers::tests::a_site_is_deployed_from_its_folder_at_the_versions_revision ... ok
+               command:test | test profiles::target::adapter::cloudflare_workers::tests::an_archive_that_is_a_path_runs_nothing ... ok
+               command:test | test profiles::target::adapter::cloudflare_workers::tests::a_version_without_the_archive_runs_nothing ... ok
+               command:test | test profiles::target::adapter::cloudflare_workers::tests::current_and_report_read_the_mark_a_finished_deploy_leaves ... ok
+               command:test | test profiles::target::adapter::cloudflare_workers::tests::no_run_reads_the_hosts_own_cloudflare_or_wrangler_settings ... ok
+               command:test | test profiles::target::adapter::definition::tests::a_code_definition_reads_its_runs_by_role ... ok
+               command:test | test profiles::target::adapter::definition::tests::a_definition_reads_in_full ... ok
+               command:test | test profiles::target::adapter::definition::tests::a_setting_that_fills_no_placeholder_may_bear_the_name_of_one ... ok
+               command:test | test profiles::target::adapter::cloudflare_workers::tests::the_shipped_definition_reads ... ok
+               command:test | test profiles::store::registry::tests::two_components_channels_of_one_name_are_tags_of_their_own_repositories ... ok
+               command:test | test profiles::target::adapter::definition::tests::tells_is_no_key_of_a_targets_definition ... ok
+               command:test | test profiles::target::adapter::github_release::tests::the_files_to_attach_are_the_one_output_setting ... ok
+               command:test | test profiles::target::adapter::definition::tests::a_text_is_filled_in_its_pieces ... ok
+               command:test | test profiles::target::adapter::github_release::tests::the_shipped_definition_reads ... ok
+               command:test | test profiles::target::adapter::nix_cache::tests::a_key_the_definition_does_not_read_runs_nothing ... ok
+               command:test | test profiles::target::adapter::nix_cache::tests::a_checkout_at_another_commit_runs_nothing ... ok
+               command:test | test profiles::target::adapter::nix_cache::tests::a_list_that_is_a_path_runs_nothing ... ok
+                   cli:test |    Compiling aws-config v1.13.0
+               command:test | test profiles::target::adapter::nix_cache::tests::a_version_without_the_list_runs_nothing ... ok
+               command:test | test profiles::target::adapter::nix_cache::tests::an_index_naming_no_revision_runs_nothing ... ok
+               command:test | test profiles::target::adapter::nix_cache::tests::current_and_report_are_unread_and_read_no_credential ... ok
+               command:test | test profiles::target::adapter::nix_cache::tests::the_credentials_asked_are_the_tables ... ok
+               command:test | test profiles::target::adapter::nix_cache::tests::an_apply_runs_sh_once_in_the_checkout_with_the_settings_as_its_arguments ... ok
+               command:test | test profiles::target::adapter::nix_cache::tests::the_shipped_definition_reads ... ok
+               command:test | test profiles::target::adapter::nix_cache::tests::the_run_sees_the_token_and_none_of_the_hosts_cachix_or_git_variables ... ok
+               command:test | test profiles::target::adapter::runs::tests::a_credential_by_its_value_is_trimmed_and_in_no_argument ... ok
+               command:test | test profiles::target::adapter::runs::tests::a_credential_by_its_path_is_a_file_in_memory_that_ends_with_the_operation ... ok
+               command:test | test profiles::target::adapter::runs::tests::a_host_with_no_memory_for_the_file_runs_no_program ... ok
+               command:test | test profiles::target::adapter::runs::tests::a_credential_of_the_jobs_own_variables_is_seen_in_the_tools_variable_alone ... ok
+               command:test | test profiles::target::adapter::runs::tests::an_apply_sees_the_version_and_a_read_does_not ... ok
+               command:test | test profiles::target::adapter::runs::tests::an_apply_in_a_terminal_has_it_and_asking_stands_for_each_case ... ok
+               command:test | test profiles::target::adapter::runs::tests::an_argument_holding_a_space_is_one_argument ... ok
+               command:test | test profiles::target::adapter::runs::tests::scratch_is_empty_at_the_first_run_and_gone_after_a_run_that_fails ... ok
+               command:test | test profiles::target::adapter::runs::tests::the_hosts_variables_are_seen_less_those_dropped_and_env_is_set_after ... ok
+               command:test | test profiles::target::adapter::table::tests::a_list_in_place_of_an_output_is_unreadable ... ok
+               command:test | test profiles::target::adapter::runs::tests::the_runs_run_in_the_folder_a_setting_fills_and_never_outside_the_checkout ... ok
+               command:test | test profiles::target::adapter::table::tests::an_output_fills_a_placeholder ... ok
+               command:test | test profiles::target::adapter::table::tests::an_output_left_out_is_its_default_filled ... ok
+               command:test | test profiles::target::adapter::table::tests::an_output_with_a_slash_is_unreadable_naming_it ... ok
+               command:test | test profiles::target::adapter::table::tests::every_wrong_table_is_refused_in_its_own_words ... ok
+               command:test | test profiles::target::adapter::tests::a_code_definitions_current_report_and_apply_are_its_codes ... ok
+               command:test | test profiles::target::adapter::tests::a_roles_run_fills_a_list_as_arguments_and_answers_any_exit ... ok
+               command:test | test profiles::target::adapter::tests::a_version_with_no_notes_is_refused_where_the_definition_names_them ... ok
+               command:test | test profiles::target::adapter::tests::an_output_the_version_holds_no_file_of_is_refused ... ok
+               command:test | test profiles::target::adapter::tests::an_unread_checkout_repository_stops_an_operation_that_names_it ... ok
+               command:test | test profiles::target::adapter::tests::applies::a_checkout_at_another_revision_is_refused_naming_both ... ok
+               command:test | test profiles::target::adapter::tests::applies::a_checkout_holding_a_change_is_refused_naming_it ... ok
+               command:test | test profiles::target::adapter::tests::applies::an_index_naming_no_revision_is_refused_naming_it ... ok
+               command:test | test profiles::target::adapter::tests::applies::the_runs_run_in_order_and_the_first_that_fails_stops_the_apply ... ok
+               command:test | test profiles::target::adapter::definition::tests::every_wrong_definition_is_refused_in_its_own_words ... ok
+               command:test | test profiles::target::adapter::tests::credentials_are_the_installations_map_in_order ... ok
+               command:test | test profiles::target::adapter::tests::applies::the_versions_files_are_handed_to_the_runs_and_removed_after ... ok
+               command:test | test profiles::target::adapter::table::tests::a_table_reads_each_setting_as_written_and_its_credential_in_the_variable ... ok
+               command:test | test profiles::target::adapter::tests::group::an_adapter_that_takes_credentials_keeps_the_targets_contract ... ok
+               command:test | test profiles::target::adapter::tests::group::the_maker_keeps_the_adapters_contract ... ok
+               command:test | test profiles::target::adapter::tests::one_output_the_version_holds_no_file_of_is_refused ... ok
+               command:test | test profiles::target::adapter::tests::reads::a_pointer_that_finds_nothing_is_unread_naming_it ... ok
+               command:test | test profiles::target::adapter::tests::reads::a_value_that_is_no_digest_is_unread ... ok
+               command:test | test profiles::target::adapter::tests::reads::an_answer_that_is_no_json_is_unread ... ok
+               command:test | test profiles::target::adapter::tests::reads::current_and_report_read_the_digest_and_the_time_at_the_pointers ... ok
+               command:test | test profiles::target::adapter::tests::the_checkouts_repository_is_given_to_every_run ... ok
+               command:test | test profiles::target::adapter::tests::the_settings_of_both_output_kinds_are_answered_in_order_by_key ... ok
+               command:test | test profiles::target::adapter::tests::the_versions_notes_are_handed_to_the_runs_and_removed_after ... ok
+               command:test | test profiles::target::dash0::cli::tests::a_dry_run_is_handed_the_files_and_no_token_address_or_dataset ... ok
+               command:test | test profiles::target::dash0::cli::tests::a_dry_run_naming_a_file_timber_did_not_write_is_unreadable ... ok
+               command:test | test profiles::target::dash0::cli::tests::a_marker_dash0_holds_none_of_is_no_marker ... ok
+               command:test | test profiles::target::dash0::cli::tests::a_token_and_a_key_in_timbers_variables_reach_no_run ... ok
+               command:test | test profiles::target::adapter::tests::group::an_adapter_that_reads_what_runs_keeps_the_targets_contract ... ok
+               command:test | test profiles::target::dash0::cli::tests::the_hosts_own_dash0_settings_reach_no_run ... ok
+               command:test | test profiles::target::dash0::cli::tests::the_marker_is_read_with_each_setting_as_a_flag_around_the_subcommand ... ok
+               command:test | test profiles::target::dash0::cli::tests::the_token_goes_by_its_path_and_its_contents_are_in_no_argument_or_variable ... ok
+               command:test | test profiles::target::dash0::cli::tests::the_marker_is_written_and_the_dashboards_applied_and_deleted_each_with_its_settings ... ok
+               command:test | test profiles::target::dash0::marker::tests::an_answer_of_another_form_or_naming_another_installation_is_never_read_as_a_record ... ok
+               command:test | test profiles::target::dash0::marker::tests::the_document_is_a_dashboard_in_the_timber_folder_named_for_whose_it_is ... ok
+               command:test | test profiles::target::dash0::marker::tests::the_identifier_is_the_hash_of_the_repository_the_component_and_the_installation ... ok
+               command:test | test profiles::target::adapter::tests::group::an_adapter_with_no_read_keeps_the_targets_contract ... ok
+               command:test | test profiles::target::dash0::table::tests::the_four_keys_are_read ... ok
+               command:test | test profiles::target::dash0::tests::applies::a_deleted_markers_dashboards_are_removed_and_the_marker_written_back ... ok
+               command:test | test profiles::target::dash0::table::tests::each_wrong_table_answers_as_its_snapshot ... ok
+               command:test | test profiles::target::dash0::tests::applies::a_first_apply_with_no_marker_removes_nothing_and_records_the_version ... ok
+               command:test | test profiles::target::dash0::tests::applies::a_failure_at_each_step_answers_dash0s_words_and_runs_nothing_after ... ok
+               command:test | test profiles::target::dash0::tests::applies::a_version_dropping_sluice_deletes_it_alone_and_never_one_made_by_hand ... ok
+               command:test | test profiles::target::dash0::tests::applies::an_apply_that_stopped_after_its_first_write_leaves_its_dashboards_for_the_next_to_remove ... ok
+               command:test | test profiles::target::dash0::tests::applies::the_next_apply_writes_a_marker_of_before_naming_installation ... ok
+               command:test | test profiles::target::dash0::tests::credentials_are_the_dashboards_credential ... ok
+               command:test | test profiles::target::dash0::tests::reads::a_dataset_timber_never_applied_to_is_unread_naming_the_dataset ... ok
+               command:test | test profiles::target::dash0::tests::reads::a_deleted_marker_is_unread_naming_when_it_was_deleted ... ok
+               command:test | test profiles::target::dash0::tests::reads::a_host_with_no_memory_for_the_file_runs_nothing ... ok
+               command:test | test profiles::target::dash0::tests::reads::a_marker_of_before_reads_as_made ... ok
+               command:test | test profiles::target::dash0::tests::reads::an_apply_in_progress_is_unread_naming_both_versions_or_none_before ... ok
+               command:test | test profiles::target::dash0::tests::reads::the_token_goes_by_a_file_in_memory_that_is_gone_once_the_operation_ends ... ok
+               command:test | test profiles::target::dash0::tests::refusals::a_check_rule_among_the_dashboards_is_refused_naming_the_output_and_its_kind ... ok
+               command:test | test profiles::target::dash0::tests::refusals::a_dashboard_with_no_identifier_is_refused_naming_the_output_and_the_dashboard ... ok
+               command:test | test profiles::target::dash0::tests::refusals::an_output_of_no_dashboard_is_refused_naming_it ... ok
+               command:test | test profiles::target::dash0::tests::refusals::another_repositorys_index_or_one_naming_none_is_refused_naming_both ... ok
+               command:test | test profiles::target::dash0::tests::refusals::one_identifier_in_two_outputs_is_refused_naming_it_and_both ... ok
+               command:test | test profiles::target::dash0::tests::refusals::the_markers_identifier_is_refused ... ok
+               command:test | test profiles::target::dash0::tests::the_dashboards_are_the_one_output_setting ... ok
+               command:test | test profiles::target::file_artifact::tests::a_digest_the_store_lacks_is_unreadable_naming_the_artifact_in_its_words ... ok
+               command:test | test profiles::target::file_artifact::tests::a_layer_whose_bytes_are_not_its_digest_is_refused_naming_both_digests ... ok
+               command:test | test profiles::target::file_artifact::tests::a_manifest_of_two_layers_is_refused_naming_the_artifact_in_its_words ... ok
+               command:test | test profiles::target::file_artifact::tests::an_index_naming_no_notes_of_its_component_is_refused_naming_the_version ... ok
+               command:test | test profiles::target::file_artifact::tests::an_index_of_another_version_is_refused_naming_both ... ok
+               command:test | test profiles::target::file_artifact::tests::an_output_the_index_lacks_is_refused_naming_what_its_file_carries ... ok
+               command:test | test profiles::target::github_release::gh::tests::a_draft_is_made_only_on_the_tag_titled_by_it_with_the_notes ... ok
+               command:test | test profiles::target::github_release::gh::tests::a_draft_is_written_on_the_tag_with_its_title_and_notes_alone ... ok
+               command:test | test profiles::target::github_release::gh::tests::a_lightweight_tag_is_read_by_its_ref_on_github_com ... ok
+               command:test | test profiles::target::github_release::gh::tests::a_release_is_published_on_the_tag_not_a_prerelease_and_marked_latest ... ok
+               command:test | test profiles::target::github_release::gh::tests::a_release_is_viewed_by_its_tag_with_each_assets_name_state_and_digest ... ok
+               command:test | test profiles::target::github_release::gh::tests::a_tag_github_does_not_hold_is_none ... ok
+               command:test | test profiles::target::github_release::gh::tests::a_tag_object_is_peeled_to_its_commit ... ok
+               command:test | test profiles::target::github_release::gh::tests::a_tag_with_no_release_is_none ... ok
+               command:test | test profiles::target::github_release::gh::tests::another_failure_is_unreadable_naming_the_command_and_carrying_ghs_words ... ok
+               command:test | test profiles::target::github_release::gh::tests::assets_are_uploaded_in_one_run_each_under_its_outputs_name ... ok
+               command:test | test profiles::target::dash0::tests::group::the_target_group_passes_over_the_scripted_dash0_holding_a_marker ... ok
+               command:test | test profiles::target::github_release::gh::tests::listed_releases_are_read_on_every_page_drafts_among_them ... ok
+               command:test | test profiles::target::github_release::gh::tests::listed_tags_are_read_on_every_page_each_peeled_to_its_commit ... ok
+               command:test | test profiles::target::github_release::gh::tests::major_tag_github_does_not_hold_is_none ... ok
+               command:test | test profiles::target::github_release::gh::tests::major_tag_answer_that_is_not_githubs_is_unreadable_naming_the_run ... ok
+               command:test | test profiles::target::github_release::gh::tests::major_tag_is_made_from_no_object ... ok
+               command:test | test profiles::target::github_release::gh::tests::major_tag_is_moved_from_the_object_read ... ok
+               command:test | test profiles::target::github_release::gh::tests::major_tag_is_read_with_the_repositorys_id ... ok
+               command:test | test profiles::target::github_release::gh::tests::major_tag_move_github_refuses_is_unreadable_in_its_words ... ok
+               command:test | test profiles::target::github_release::gh::tests::the_latest_release_is_read_with_its_tag_and_when_it_was_updated ... ok
+               command:test | test profiles::target::github_release::gh::tests::the_hosts_own_gh_settings_reach_no_run ... ok
+               command:test | test profiles::target::github_release::tests::a_table_with_no_files_reads_as_naming_none ... ok
+               command:test | test profiles::target::github_release::tests::applies::a_failure_at_each_step_is_the_answer_in_ghs_words_and_nothing_runs_after ... ok
+               command:test | test profiles::target::dash0::marker::tests::a_record_written_reads_back_from_dash0s_answer ... ok
+               command:test | test profiles::target::github_release::tests::applies::a_first_apply_makes_a_draft_uploads_its_assets_and_publishes_it_latest ... ok
+               command:test | test profiles::target::github_release::tests::applies::a_move_back_marks_the_earlier_release_latest_again_with_its_notes ... ok
+               command:test | test profiles::target::github_release::tests::attachments_of_their_own_names_are_compared_uploaded_and_left_when_held ... ok
+               command:test | test profiles::target::github_release::tests::attachments_with_no_file_are_unreadable_naming_it_with_nothing_asked ... ok
+               command:test | test profiles::target::github_release::tests::checksum_file_not_written_is_unreadable_naming_it ... ok
+               command:test | test profiles::target::github_release::tests::checksum_line_is_what_shasum_prints ... ok
+               command:test | test profiles::target::github_release::tests::checksums::a_checksum_file_of_other_bytes_is_uploaded_alone ... ok
+               command:test | test profiles::target::github_release::tests::checksums::a_draft_tables_release_holds_the_checksum_files ... ok
+               command:test | test profiles::target::github_release::tests::checksums::a_release_made_before_checksum_files_takes_them_and_no_other_asset ... ok
+               command:test | test profiles::target::github_release::tests::checksums::a_second_apply_uploads_nothing_and_leaves_the_release_as_it_was ... ok
+               command:test | test profiles::target::github_release::tests::checksums::a_table_with_no_files_attaches_none ... ok
+               command:test | test profiles::target::github_release::tests::checksums::an_output_named_as_a_checksum_file_that_files_does_not_name_changes_nothing ... ok
+               command:test | test profiles::target::github_release::tests::clashing_files_are_unreadable_naming_both_with_nothing_run ... ok
+               command:test | test profiles::target::github_release::tests::credential::the_token_is_handed_with_its_trailing_newline_trimmed ... ok
+               command:test | test profiles::target::github_release::tests::credential::the_token_is_in_no_answers_words ... ok
+               command:test | test profiles::target::github_release::tests::credentials_are_the_tables_credential ... ok
+               command:test | test profiles::target::github_release::tests::credentials_of_a_key_the_target_does_not_read ... ok
+               command:test | test profiles::store::registry::tests::the_stub_keeps_the_stores_contract ... ok
+               command:test | test profiles::target::github_release::tests::draft_applies::draft_apply_at_the_major_tags_commit_sets_nothing ... ok
+               command:test | test profiles::target::github_release::tests::draft_applies::draft_apply_leaves_a_release_a_person_published_as_they_left_it ... ok
+               command:test | test profiles::target::github_release::tests::draft_applies::draft_apply_makes_the_major_tag_where_github_holds_none ... ok
+               command:test | test profiles::target::github_release::tests::draft_applies::draft_apply_moves_the_major_tag_back_within_a_major ... ok
+               command:test | test profiles::target::github_release::tests::draft_applies::draft_apply_of_a_first_version_leaves_a_draft_with_its_assets_unmarked ... ok
+               command:test | test profiles::target::github_release::tests::draft_applies::draft_apply_failure_at_each_step_is_the_answer_and_nothing_runs_after ... ok
+               command:test | test profiles::target::github_release::tests::draft_applies::draft_apply_of_a_version_that_is_no_semantic_version_is_refused_with_nothing_run ... ok
+               command:test | test profiles::target::github_release::tests::draft_applies::draft_apply_of_a_table_that_does_not_write_draft_publishes_marked_latest ... ok
+               command:test | test profiles::target::github_release::tests::draft_applies::draft_apply_of_another_major_leaves_the_major_tag_where_it_is ... ok
+               command:test | test profiles::target::github_release::tests::draft_applies::draft_apply_runs_its_steps_in_order ... ok
+               command:test | test profiles::target::github_release::tests::draft_applies::draft_apply_whose_major_tag_moved_after_its_read_is_unreadable_and_tries_no_second_move ... ok
+               command:test | test profiles::target::github_release::tests::draft_reads::draft_current_of_a_major_tag_made_by_hand_is_unread_naming_it_and_the_commit ... ok
+               command:test | test profiles::target::github_release::tests::draft_reads::draft_current_after_a_converged_apply_answers_the_index ... ok
+               command:test | test profiles::target::github_release::tests::draft_reads::draft_current_of_a_version_of_another_major_at_the_commit_is_unread ... ok
+               command:test | test profiles::target::github_release::tests::draft_reads::draft_current_of_several_versions_at_the_commit_is_unread_naming_each ... ok
+               command:test | test profiles::target::github_release::tests::draft_reads::draft_current_with_no_major_tag_is_unread_naming_the_repository ... ok
+               command:test | test profiles::target::github_release::tests::draft_reads::draft_current_of_two_majors_answers_the_highest ... ok
+               command:test | test profiles::target::github_release::tests::draft_reads::draft_report_of_a_release_with_no_updated_at_is_unread_naming_its_tag ... ok
+               command:test | test profiles::target::github_release::tests::draft_reads::draft_report_of_a_version_with_no_release_is_unread_naming_its_tag ... ok
+               command:test | test profiles::target::github_release::tests::draft_reads::draft_report_answers_the_index_and_its_releases_updated_at ... ok
+               command:test | test profiles::target::github_release::tests::draft_reads::draft_report_where_current_is_unread_is_unread_with_its_reason ... ok
+               command:test | test profiles::target::github_release::tests::a_table_reads_as_its_credential_files_and_draft_were_written ... ok
+               command:test | test profiles::target::github_release::tests::each_wrong_table_answers_as_its_snapshot ... ok
+               command:test | test profiles::target::github_release::tests::reads::a_latest_release_whose_tag_github_holds_elsewhere_is_unread_naming_both_revisions ... ok
+               command:test | test profiles::target::github_release::tests::reads::a_tag_recorded_nowhere_and_named_in_no_store_is_unread_naming_it ... ok
+               command:test | test profiles::target::github_release::tests::reads::an_unread_checkout_repository_is_the_answer_with_nothing_asked ... ok
+               command:test | test profiles::target::github_release::tests::reads::another_components_version_under_the_same_tag_is_not_taken ... ok
+               command:test | test profiles::target::github_release::tests::reads::no_release_marked_latest_is_unread_naming_the_repository ... ok
+               command:test | test profiles::target::github_release::tests::reads::the_latest_releases_version_recorded_in_first_is_read_there ... ok
+               command:test | test profiles::target::github_release::tests::refusals::a_tag_at_another_revision_is_refused_naming_it_and_both_revisions ... ok
+               command:test | test profiles::target::github_release::tests::refusals::a_tag_github_does_not_hold_is_refused_naming_it_and_the_repository ... ok
+               command:test | test profiles::target::github_release::tests::refusals::an_index_naming_no_revision_is_refused ... ok
+               command:test | test profiles::target::github_release::tests::group::the_target_group_passes_over_the_scripted_github_holding_a_marker ... ok
+               command:test | test profiles::target::github_release::tests::group::the_target_group_passes_over_the_scripted_github_holding_a_marker_for_a_draft_table ... ok
+               command:test | test profiles::target::github_release::tests::refusals::notes_that_are_not_utf8_are_refused ... ok
+               command:test | test profiles::target::github_release::tests::refusals::another_repositorys_index_is_refused_naming_both ... ok
+               command:test | test profiles::target::jira_version::table::tests::the_three_keys_are_read ... ok
+               command:test | test profiles::target::github_release::tests::stores::apply_reads_the_version_in_the_store_it_is_handed_and_asks_the_bound_one_nothing ... ok
+               command:test | test profiles::target::jira_version::table::tests::each_wrong_table_answers_as_its_snapshot ... ok
+               command:test | test profiles::target::jira_version::tests::again_and_the_first_time_jira_is_read_before_it_is_written ... ok
+               command:test | test profiles::target::jira_version::tests::again_with_nothing_new_writes_nothing ... ok
+               command:test | test profiles::target::jira_version::tests::back_by_two_versions_and_forward_again ... ok
+               command:test | test profiles::target::jira_version::tests::back_leaves_the_versions_that_are_not_the_installations_own ... ok
+               command:test | test profiles::target::jira_version::tests::issues_of_another_project_alone_send_no_version ... ok
+               command:test | test profiles::target::jira_version::tests::group::the_target_group_passes_over_the_stand_in_holding_a_marker ... ok
+               command:test | test profiles::target::jira_version::tests::issues_that_cannot_be_read_stop_the_apply_with_nothing_asked ... ok
+               command:test | test profiles::target::jira_version::tests::issues_of_none_still_unrelease_a_newer_version ... ok
+               command:test | test profiles::target::jira_version::tests::issues_that_jira_does_not_know_are_passed_over_and_named ... ok
+               command:test | test profiles::target::jira_version::tests::issues_that_jira_does_not_hold_are_named_up_to_twenty ... ok
+               command:test | test profiles::target::jira_version::tests::marker_answers_a_version_that_was_not_sent ... ok
+               command:test | test profiles::target::jira_version::tests::issues_that_moved_are_not_changed_and_are_named ... ok
+               command:test | test profiles::target::jira_version::tests::marker_answers_what_was_applied_and_when ... ok
+               command:test | test profiles::target::jira_version::tests::marker_line_reads_back_from_a_persons_description ... ok
+               command:test | test profiles::target::jira_version::tests::marker_is_a_property_named_for_the_repository_and_the_installation ... ok
+               command:test | test profiles::target::jira_version::tests::marker_of_another_form_is_unread_and_stops_an_apply ... ok
+               command:test | test profiles::target::jira_version::tests::marker_that_is_not_there_says_that_nothing_was_applied ... ok
+               command:test | test profiles::target::jira_version::tests::marker_of_an_apply_not_finished_is_unread_naming_the_version ... ok
+               command:test | test profiles::target::jira_version::tests::release_keeps_a_persons_fix_version ... ok
+               command:test | test profiles::target::jira_version::tests::release_of_an_archived_version_is_refused_with_nothing_written ... ok
+               command:test | test profiles::target::jira_version::tests::release_of_another_repositorys_version_is_refused_with_nothing_written ... ok
+               command:test | test profiles::target::jira_version::tests::release_answer_that_repeats_the_key_shows_neither_side_of_it_whatever_its_status ... ok
+               command:test | test profiles::target::jira_version::tests::release_takes_over_a_version_made_by_hand ... ok
+               command:test | test profiles::target::jira_version::tests::release_that_jira_refuses_is_told_in_its_words ... ok
+               command:test | test profiles::target::jira_version::tests::release_that_is_refused_with_the_key_shows_neither_side_of_it ... ok
+               command:test | test profiles::target::jira_version::tests::scoped_or_not_a_key_follows_no_redirect ... ok
+               command:test | test profiles::target::jira_version::tests::scoped_or_not_a_token_alone_is_refused_with_nothing_asked ... ok
+               command:test | test profiles::target::jira_version::tests::scoped_or_not_a_token_that_both_refuse_is_named ... ok
+               command:test | test profiles::target::jira_version::tests::release_ties_the_version_to_its_issues_and_then_releases_it ... ok
+               command:test | test profiles::target::jira_version::tests::scoped_token_goes_on_at_atlassians_own_address ... ok
+               command:test | test profiles::target::nix_closure::tests::a_file_of_store_paths_reads_as_its_roots_in_their_order ... ok
+               command:test | test profiles::target::nix_closure::tests::an_empty_file_is_refused_as_holding_no_line ... ok
+               command:test | test profiles::target::nix_closure::tests::the_store_directory_is_nix_store_unless_nix_store_dir_names_another ... ok
+               command:test | test profiles::target::nix_closure::tests::two_lines_are_two_roots_in_their_order ... ok
+               command:test | test profiles::target::nix_fleet::push::fleet::tests::a_realise_builds_nothing_on_the_builders_the_hosts_nix_names ... ok
+               command:test | test profiles::target::nix_fleet::push::marker::tests::a_mark_is_finished_only_where_its_end_line_is_printed ... ok
+               command:test | test profiles::target::nix_fleet::push::marker::tests::a_part_that_is_no_one_part_of_a_path_is_unreadable_naming_it ... ok
+               command:test | test profiles::target::nix_fleet::push::marker::tests::a_read_is_parsed_with_or_without_a_marker_and_with_words_around_it ... ok
+               command:test | test profiles::target::nix_fleet::push::table::tests::each_wrong_table_answers_as_its_snapshot ... ok
+               command:test | test profiles::target::nix_fleet::push::tests::a_checkout_whose_repository_is_unread_answers_so_at_every_operation_and_nothing_runs ... ok
+               command:test | test profiles::target::nix_fleet::push::tests::a_closure_of_two_roots_is_refused_naming_the_artifact_and_both_and_clan_is_not_run ... ok
+               command:test | test profiles::target::nix_fleet::push::tests::a_converged_update_runs_once_from_the_revisions_worktree_and_reuses_it ... ok
+               command:test | test profiles::target::nix_fleet::push::tests::a_flake_evaluating_to_another_path_is_refused_naming_both_and_no_update_runs ... ok
+               command:test | test profiles::target::nix_fleet::push::tests::a_machine_deployed_by_hand_after_timber_is_unread_naming_both ... ok
+               command:test | test profiles::target::nix_fleet::push::tests::a_machine_timber_never_applied_is_unread_naming_what_it_runs_and_no_marker ... ok
+               command:test | test profiles::target::nix_fleet::push::tests::a_marker_that_cannot_be_written_is_unreadable_naming_it_and_saying_the_switch_was_made ... ok
+               command:test | test profiles::target::nix_fleet::push::tests::a_marker_timber_did_not_write_is_unreadable_naming_it ... ok
+               command:test | test profiles::target::nix_fleet::push::tests::a_path_no_substituter_holds_is_refused_in_nixs_words_and_clan_is_not_run ... ok
+               command:test | test profiles::target::nix_closure::tests::a_line_that_names_no_root_is_refused_naming_its_place_and_its_text ... ok
+               command:test | test profiles::target::nix_fleet::push::tests::a_read_back_naming_another_closure_is_unread_naming_what_runs ... ok
+               command:test | test profiles::target::nix_fleet::push::tests::a_revision_the_checkout_lacks_is_absent_naming_it_and_nothing_runs ... ok
+               command:test | test profiles::target::nix_fleet::push::tests::an_index_of_another_repository_or_of_no_revision_is_refused_and_nothing_runs ... ok
+               command:test | test profiles::target::nix_fleet::push::tests::credentials_of_a_clan_push_are_none ... ok
+               command:test | test profiles::target::nix_fleet::push::tests::no_artifact_of_the_output_is_absent_naming_it_and_the_index_and_nothing_runs ... ok
+               command:test | test profiles::target::nix_fleet::push::tests::an_update_clan_refuses_answers_its_words_verbatim ... ok
+               command:test | test profiles::target::nix_fleet::push::tests::the_closure_is_the_one_output_setting ... ok
+               command:test | test profiles::target::nix_fleet::push::tests::the_marker_names_the_index_the_version_the_root_and_the_time_of_the_switch ... ok
+               command:test | test profiles::target::tests::the_hosts_definition_stands_over_timbers_code ... ok
+               command:test | test profiles::target::tests::the_hosts_definition_stands_over_timbers_shipped_nix_cache ... ok
+               command:test | test profiles::target::tests::timbers_own_github_release_is_its_definition ... ok
+               command:test | test profiles::target::tests::who_fills_in_the_credential_of_a_release ... ok
+               command:test | test profiles::target::tests::who_gives_the_credentials_of_each_adapter ... ok
+               command:test | test profiles::tools::github::gh::tests::a_deployment_is_made_by_a_body_in_a_file ... ok
+               command:test | test profiles::tools::github::gh::tests::a_refusal_is_githubs_own_words ... ok
+               command:test | test profiles::tools::github::gh::tests::a_status_is_set_on_its_deployment_with_what_it_has ... ok
+               command:test | test profiles::tools::github::gh::tests::an_answer_that_is_no_deployment_is_said_to_be_none ... ok
+               command:test | test profiles::tools::github::gh::tests::records_are_read_newest_first_with_what_timber_wrote_in_each ... ok
+               command:test | test profiles::tools::github::tests::address_of_a_public_host_is_one_that_anyone_can_open ... ok
+               command:test | test profiles::tools::github::tests::address_of_one_host_or_one_network_is_not ... ok
+               command:test | test profiles::tools::github::tests::deployment_is_one_of_the_versions_tag_and_follows_the_deploy ... ok
+               command:test | test profiles::tools::github::tests::deployment_left_active_by_a_failed_try_is_made_inactive_at_the_next ... ok
+               command:test | test profiles::tools::github::tests::deployment_of_a_report_made_again_is_the_versions_newest ... ok
+               command:test | test profiles::tools::github::tests::deployment_of_an_installation_no_one_can_open_is_not_asked_for ... ok
+               command:test | test profiles::tools::github::tests::deployment_refused_before_it_started_is_one_of_its_own ... ok
+               command:test | test profiles::tools::github::tests::deployment_replaced_is_told_by_no_request_of_its_own ... ok
+               command:test | test profiles::tools::github::tests::deployment_that_failed_leaves_the_one_before_active ... ok
+               command:test | test profiles::tools::github::tests::deployment_that_failed_says_why_in_140_characters ... ok
+               command:test | test profiles::tools::github::tests::deployment_that_github_lacks_is_made_once_it_succeeded ... ok
+               command:test | test profiles::tools::github::tests::deployment_that_is_active_already_is_given_no_status ... ok
+               command:test | test profiles::tools::github::tests::deployment_that_succeeded_leaves_the_earlier_ones_inactive_and_others_as_they_are ... ok
+               command:test | test profiles::tools::github::tests::deployment_whose_answer_was_lost_is_used_and_no_second_is_made ... ok
+               command:test | test profiles::tools::github::tests::deployment_whose_status_was_refused_is_given_it_at_the_next_try ... ok
+               command:test | test profiles::tools::jira::tests::deployment_has_the_kind_that_the_installation_is_named_for ... ok
+               command:test | test profiles::tools::jira::tests::deployment_names_the_component_the_version_the_installation_and_the_issues ... ok
+               command:test | test profiles::tools::jira::tests::deployment_of_a_deploy_that_never_started_is_not_sent ... ok
+               command:test | test profiles::target::nix_fleet::push::tests::the_target_group_passes_over_the_scripted_fleet_holding_a_marker ... ok
+               command:test | test profiles::tools::jira::tests::deployment_of_a_move_back_is_later_than_the_one_it_left ... ok
+               command:test | test profiles::tools::jira::tests::deployment_of_one_move_deployed_twice_is_one ... ok
+               command:test | test profiles::tools::jira::tests::deployment_that_failed_holds_timbers_own_line_and_no_word_of_the_target ... ok
+               command:test | test profiles::tools::jira::tests::deployment_whose_end_is_not_taken_is_said_to_show_as_started ... ok
+               command:test | test profiles::tools::jira::tests::inactive_is_sent_nowhere_and_said_nowhere ... ok
+               command:test | test profiles::tools::jira::tests::key_is_traded_again_once_its_token_is_over ... ok
+               command:test | test profiles::tools::jira::tests::key_of_another_form_is_named_by_its_form_and_sent_nowhere ... ok
+               command:test | test profiles::tools::jira::tests::key_reaches_one_host_and_is_traded_once ... ok
+               command:test | test profiles::tools::jira::tests::left_out_is_no_deploy_whose_address_not_everyone_can_open ... ok
+               command:test | test profiles::tools::jira::tests::left_out_of_timbers_code_where_the_repository_defines_jira ... ok
+               command:test | test profiles::tools::jira::tests::left_out_where_no_commit_names_an_issue ... ok
+               command:test | test profiles::tools::jira::tests::left_out_where_the_commits_cannot_be_read_names_the_commit ... ok
+               command:test | test profiles::tools::jira::tests::left_out_where_the_installation_names_no_address ... ok
+               command:test | test profiles::tools::jira::tests::twice_is_no_number_of_two_states_though_the_clock_stands_still ... ok
+               command:test | test profiles::target::github_release::tests::applies::an_apply_uploads_each_named_asset_the_release_lacks_and_removes_none ... ok
+               command:test | test profiles::tools::jira::tests::twice_or_once_jira_is_read_for_its_clouds_id_alone ... ok
+               command:test | test profiles::tools::jira::tests::twice_sent_since_its_answer_was_lost_is_one_with_one_number ... ok
+               command:test | test profiles::target::jira_version::tests::again_after_each_write_that_was_cut_off_finishes_the_apply ... ok
+               command:test | test profiles::tools::jira::tests::unknown_issues_alone_are_said_once_and_end_the_telling ... ok
+               command:test | test profiles::tools::jira::tests::twice_told_that_it_succeeded_is_one_deployment ... ok
+               command:test | test profiles::tools::jira::tests::unknown_issues_beside_a_known_one_leave_the_deployment_on_that_one ... ok
+               command:test | test profiles::tools::tests::bound_github_is_told_by_timbers_code_unless_the_repository_defines_it ... ok
+               command:test | test profiles::tools::jira::tests::unknown_or_not_issues_above_five_hundred_are_left_out_and_said ... ok
+               command:test | test profiles::tools::tests::bound_maker_tells_no_adapter_that_nothing_defines ... ok
+               command:test | test profiles::tools::tests::files_not_read_in_a_minute_are_read_again_for_the_next_state ... ok
+               command:test | test profiles::tools::tests::files_that_are_refused_are_read_again_within_their_minute ... ok
+               command:test | test profiles::tools::tests::files_that_take_long_spend_none_of_the_tools_minute ... ok
+               command:test | test profiles::tools::tests::program_finds_the_versions_files_written_once_for_each_state ... ok
+               command:test | test profiles::tools::tests::program_inactive_reads_no_file ... ok
+               command:test | test profiles::tools::tests::program_inactive_names_the_version_before_and_nothing_of_the_new_one ... ok
+               command:test | test profiles::tools::tests::program_inactive_says_once_that_issues_were_not_read ... ok
+               command:test | test profiles::tools::tests::program_is_given_the_address_of_a_github_run_alone ... ok
+               command:test | test profiles::tools::tests::program_inactive_that_is_not_taken_is_said_with_the_version_before ... ok
+               command:test | test profiles::tools::tests::program_is_handed_its_key_as_text_or_as_a_file_and_in_no_argument ... ok
+               command:test | test profiles::tools::tests::program_is_run_as_written_in_the_checkout_with_no_terminal ... ok
+               command:test | test profiles::tools::tests::program_issues_are_in_order_with_one_space_between_them ... ok
+               command:test | test profiles::tools::tests::program_issues_of_a_version_with_none_are_not_set ... ok
+               command:test | test profiles::tools::tests::program_issues_that_cannot_be_read_are_not_set_and_said_once ... ok
+               command:test | test profiles::tools::tests::program_sees_no_variable_that_has_no_value ... ok
+               command:test | test profiles::tools::tests::program_sees_the_deploy_and_none_of_the_hosts_own_timber_variables ... ok
+               command:test | test profiles::tools::tests::program_that_is_not_there_answers_so ... ok
+               command:test | test profiles::tools::tests::run_gives_githubs_own_telling_the_jobs_token_and_no_other ... ok
+               command:test | test profiles::tools::tests::run_gives_no_answer_of_a_tool_that_nothing_defines ... ok
+               command:test | test profiles::tools::tests::tries_are_given_what_is_left_of_the_minute_and_none_starts_after_it ... ok
+               command:test | test profiles::tools::tests::tries_end_at_the_first_that_is_taken ... ok
+               command:test | test profiles::tools::tests::program_that_fails_answers_its_last_words_without_its_key ... ok
+               command:test | test profiles::tools::tests::tries_wait_longer_each_time_and_answer_the_last_words ... ok
+               command:test | test profiles::tools::tests::tries_of_one_state_not_taken_leave_the_next_its_own_minute ... ok
+               command:test | test profiles::tools::tests::untold_end_says_that_the_tool_still_shows_the_deploy_as_started ... ok
+               command:test | test profiles::workflow::github::tests::actions_a_fix_builds_commit ... ok
+               command:test | test profiles::workflow::github::tests::actions_a_github_releases_credential ... ok
+               command:test | test profiles::workflow::github::tests::actions_a_github_releases_credential_changes_the_file ... ok
+               command:test | test profiles::workflow::github::tests::actions_a_patterns_branches_deleted ... ok
+               command:test | test profiles::workflow::github::tests::actions_a_policy_of_no_installation_and_no_pattern ... ok
+               command:test | test profiles::workflow::github::tests::actions_a_policy_that_cannot_be_read ... ok
+               command:test | test profiles::workflow::github::tests::actions_a_release_and_a_deploy_told_to_github ... ok
+               command:test | test profiles::workflow::github::tests::actions_a_repositorys_own_release_of_no_credential_has_no_line ... ok
+               command:test | test profiles::workflow::github::tests::actions_an_empty_sign_in_and_no_secrets_name_none ... ok
+               command:test | test profiles::workflow::github::tests::actions_an_installation_a_host_applies ... ok
+               command:test | test profiles::workflow::github::tests::actions_another_ci_services_installation_stops_nothing ... ok
+               command:test | test profiles::tools::tests::untold_words_hold_no_line_of_a_key_of_three_lines ... ok
+               command:test | test profiles::workflow::github::tests::actions_credentials_leave_the_file_as_it_is ... ok
+               command:test | test profiles::workflow::github::tests::actions_no_pattern_no_deletion ... ok
+               command:test | test profiles::workflow::github::tests::actions_no_step_but_timbers_action ... ok
+               command:test | test profiles::tools::jira::tests::unknown_reasons_are_tried_for_the_minute ... ok
+               command:test | test profiles::workflow::github::tests::actions_the_commit_removed_after_the_next_version ... ok
+               command:test | test profiles::workflow::github::tests::actions_every_part_at_once ... ok
+               command:test | test profiles::workflow::github::tests::actions_the_dispatchs_inputs ... ok
+               command:test | test profiles::workflow::github::tests::actions_one_installations_credential ... ok
+               command:test | test profiles::workflow::github::tests::actions_the_jobs_concurrency ... ok
+               command:test | test profiles::workflow::github::tests::actions_the_headers_first_line ... ok
+               command:test | test profiles::workflow::github::tests::actions_the_jobs_runner ... ok
+               command:test | test profiles::workflow::github::tests::actions_the_jobs_secrets_set ... ok
+               command:test | test profiles::workflow::github::tests::actions_the_jobs_variable ... ok
+               command:test | test profiles::workflow::github::tests::actions_the_landing_is_asked_nothing ... ok
+               command:test | test profiles::workflow::github::tests::actions_two_patterns_one_branch_named_twice ... ok
+               command:test | test profiles::workflow::github::tests::actions_two_heads_of_one_policy ... ok
+               command:test | test profiles::workflow::github::tests::release_token_is_none_of_a_release_that_a_kind_runs ... ok
+               command:test | test profiles::workflow::github::tests::release_token_is_set_once_for_each_release_that_names_none ... ok
+               command:test | test profiles::workflow::github::tests::release_token_leaves_a_credential_that_the_table_names ... ok
+               command:test | test profiles::workflow::github::tests::release_token_leaves_the_repositorys_own_definition ... ok
+               command:test | test profiles::workflow::github::tests::tells_another_tool_with_a_key_of_the_installations_place ... ok
+               command:test | test profiles::workflow::github::tests::actions_two_sign_ins_in_the_policys_order ... ok
+               command:test | test profiles::workflow::github::tests::tells_github_and_releases_with_one_line_and_says_both ... ok
+               command:test | test profiles::workflow::github::tests::tells_github_of_a_hosts_deploy_with_no_line ... ok
+               command:test | test profiles::workflow::github::tests::tells_the_repositorys_own_github_with_its_key ... ok
+               command:test | test profiles::workflow::github::tests::tells_jira_with_a_key_of_each_place_and_no_token_of_the_job ... ok
+               command:test | test render::tests::a_name_that_breaks_a_line_is_told_on_one ... ok
+               command:test | test profiles::workflow::github::tests::tells_github_with_the_jobs_token_whatever_credential_its_table_names ... ok
+               command:test | test render::tests::a_report_is_one_line_naming_its_installation_and_its_signer ... ok
+               command:test | test render::tests::an_address_in_a_reason_is_printed_as_it_is ... ok
+               command:test | test render::tests::unknown_key_answer_is_a_line_for_each_key_and_none_for_none ... ok
+               command:test | test profiles::workflow::github::tests::written_from_the_policys_parts_is_what_workflow_writes ... ok
+               command:test | test version::tests::a_build_that_no_installer_placed_names_no_version ... ok
+               command:test | test version::tests::a_binary_with_no_file_beside_it_has_no_version ... ok
+               command:test | test version::tests::a_prerelease_is_a_version_below_its_release ... ok
+               command:test | test version::tests::the_line_names_the_version_the_tree_and_the_build ... ok
+               command:test | test visibility::tests::a_path_is_private_and_asked_nothing ... ok
+               command:test | test version::tests::a_linked_binary_has_the_version_beside_the_binary_it_links_to ... ok
+               command:test | test visibility::tests::a_remote_that_asks_for_a_sign_in_is_private ... ok
+               command:test | test visibility::tests::a_remote_that_gives_its_refs_is_public ... ok
+               command:test | test visibility::tests::an_ssh_address_is_asked_at_its_https_one ... ok
+               command:test | test version::tests::a_file_that_holds_anything_but_one_version_is_no_version ... ok
+               command:test | test visibility::tests::any_other_answer_is_unknown_with_its_words ... ok
+               command:test | test visibility::tests::no_user_or_token_of_the_address_is_sent ... ok
+               command:test | test visibility::tests::an_answer_that_is_no_list_of_refs_is_private ... ok
+               command:test | test profiles::tools::jira::tests::key_and_token_that_jira_repeats_are_in_no_line ... ok
+               command:test | 
+               command:test | failures:
+               command:test | 
+               command:test | ---- bindings::tests::an_attached_hosts_apply_binding_opens_no_ledger_and_starts_no_process stdout ----
+               command:test | 
+               command:test | thread 'bindings::tests::an_attached_hosts_apply_binding_opens_no_ledger_and_starts_no_process' (385857760) panicked at crates/timber-command/src/bindings/tests.rs:1086:40:
+               command:test | called `Result::unwrap()` on an `Err` value: Os { code: 2, kind: NotFound, message: "No such file or directory" }
+               command:test | note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+               command:test | 
+               command:test | ---- commands::status::page_asked::by_a_newer_timber_is_answered_by_a_process_of_its_own stdout ----
+               command:test | 
+               command:test | thread 'commands::status::page_asked::by_a_newer_timber_is_answered_by_a_process_of_its_own' (385863900) panicked at crates/timber-command/src/commands/status.rs:1057:9:
+               command:test | assertion `left == right` failed
+               command:test |   left: Err(Unreadable(Unreadable { source: Source { seam: DriveStore, profile: "serve" }, what: "the serving process on /var/folders/w3/xz7c6dtn6jddd5pmlm6wb4gc0000gn/T/.tmpCGeDcb/state/timber/drive-store.sock", said: Some("it speaks protocol 9, and this timber speaks 10. It is timber 0.51.0. Run timber 0.51.0 or newer."), ended: None }))
+               command:test |  right: Ok("http://127.0.0.1:58087/acme/app/status")
+               command:test | 
+               command:test | ---- commands::status::page_asked::by_an_older_timber_uses_the_process_as_it_is stdout ----
+               command:test | 
+               command:test | thread 'commands::status::page_asked::by_an_older_timber_uses_the_process_as_it_is' (385864029) panicked at crates/timber-command/src/commands/status.rs:1069:9:
+               command:test | assertion `left == right` failed
+               command:test |   left: Err(Unreadable(Unreadable { source: Source { seam: DriveStore, profile: "serve" }, what: "the serving process on /var/folders/w3/xz7c6dtn6jddd5pmlm6wb4gc0000gn/T/.tmp4Kptc1/state/timber/drive-store.sock", said: Some("it speaks protocol 9, and this timber speaks 10. It is timber 0.51.0. Run timber 0.51.0 or newer."), ended: None }))
+               command:test |  right: Ok("http://127.0.0.1:58093/acme/app/status")
+               command:test | 
+               command:test | ---- commands::sync::serving_reached::by_an_older_timber_is_the_process_as_it_is stdout ----
+               command:test | 
+               command:test | thread 'commands::sync::serving_reached::by_an_older_timber_is_the_process_as_it_is' (385864117) panicked at crates/timber-command/src/commands/sync.rs:884:34:
+               command:test | called `Result::unwrap()` on an `Err` value: Unreadable(Unreadable { source: Source { seam: DriveStore, profile: "serve" }, what: "the serving process on /var/folders/w3/xz7c6dtn6jddd5pmlm6wb4gc0000gn/T/.tmpZNe1Ie/state/timber/drive-store.sock", said: Some("it speaks protocol 9, and this timber speaks 10. It is timber 0.51.0. Run timber 0.51.0 or newer."), ended: None })
+               command:test | 
+               command:test | ---- commands::sync::serving_reached::by_a_newer_timber_is_a_process_of_its_own stdout ----
+               command:test | 
+               command:test | thread 'commands::sync::serving_reached::by_a_newer_timber_is_a_process_of_its_own' (385864071) panicked at crates/timber-command/src/commands/sync.rs:874:34:
+               command:test | called `Result::unwrap()` on an `Err` value: Unreadable(Unreadable { source: Source { seam: DriveStore, profile: "serve" }, what: "the serving process on /var/folders/w3/xz7c6dtn6jddd5pmlm6wb4gc0000gn/T/.tmp5bIfE7/state/timber/drive-store.sock", said: Some("it speaks protocol 9, and this timber speaks 10. It is timber 0.51.0. Run timber 0.51.0 or newer."), ended: None })
+               command:test | 
+               command:test | ---- profiles::domain::tests::the_generated_events_are_what_weir_writes stdout ----
+               command:test | 
+               command:test | thread 'profiles::domain::tests::the_generated_events_are_what_weir_writes' (385865449) panicked at crates/timber-command/src/profiles/domain/tests.rs:305:5:
+               command:test | assertion `left == right` failed
+               command:test |   left: ["/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-releases-from-your-own-computer+2F24/crates/timber-command/src/profiles/domain/events/mod.rs: differs from what weir schema gen writes"]
+               command:test |  right: []
+               command:test | 
+               command:test | ---- profiles::drive_store::drive::reach::table::a_later_protocol_is_unreadable_naming_both_and_the_version_to_run stdout ----
+               command:test | 
+               command:test | thread 'profiles::drive_store::drive::reach::table::a_later_protocol_is_unreadable_naming_both_and_the_version_to_run' (385872128) panicked at crates/timber-command/src/profiles/drive_store/drive/reach.rs:647:26:
+               command:test | the command was answered Ok(Some(Asking { reader: BufReader { reader: UnixStream { fd: FileDesc(OwnedFd { fd: 28 }), local: (unnamed), peer: "/var/folders/w3/xz7c6dtn6jddd5pmlm6wb4gc0000gn/T/.tmptphVRn/drive-store.sock" (pathname) }, buffer: 0/8192 }, writer: UnixStream { fd: FileDesc(OwnedFd { fd: 27 }), local: (unnamed), peer: "/var/folders/w3/xz7c6dtn6jddd5pmlm6wb4gc0000gn/T/.tmptphVRn/drive-store.sock" (pathname) }, hello: Hello { hello: "timber", protocol: 10, version: "0.60.0", managed: false, tree: "", built_by: "" } }))
+               command:test | 
+               command:test | ---- profiles::keys::account::tests::past_an_event_weir_does_not_know_only_a_settled_answer_stands stdout ----
+               command:test | 
+               command:test | thread 'profiles::keys::account::tests::past_an_event_weir_does_not_know_only_a_settled_answer_stands' (385872800) panicked at crates/timber-command/src/profiles/keys/account.rs:562:48:
+               command:test | called `Result::unwrap()` on an `Err` value: Unreadable(Unreadable { source: Source { seam: Domain, profile: "ledger_acct-1" }, what: "the ledger ledger_acct-1", said: Some("the ledger copy ledger_acct-1 is shut, so it takes and reads no head"), ended: None })
+               command:test | 
+               command:test | 
+               command:test | failures:
+               command:test |     bindings::tests::an_attached_hosts_apply_binding_opens_no_ledger_and_starts_no_process
+               command:test |     commands::status::page_asked::by_a_newer_timber_is_answered_by_a_process_of_its_own
+               command:test |     commands::status::page_asked::by_an_older_timber_uses_the_process_as_it_is
+               command:test |     commands::sync::serving_reached::by_a_newer_timber_is_a_process_of_its_own
+               command:test |     commands::sync::serving_reached::by_an_older_timber_is_the_process_as_it_is
+               command:test |     profiles::domain::tests::the_generated_events_are_what_weir_writes
+               command:test |     profiles::drive_store::drive::reach::table::a_later_protocol_is_unreadable_naming_both_and_the_version_to_run
+               command:test |     profiles::keys::account::tests::past_an_event_weir_does_not_know_only_a_settled_answer_stands
+               command:test | 
+               command:test | test result: FAILED. 1723 passed; 8 failed; 0 ignored; 0 measured; 0 filtered out; finished in 21.85s
+               command:test | 
+               command:test | error: test failed, to rerun pass `--lib`
+▮▮▮▮ command:test (3m 40s 34ms, 82c52aca)
+                   cli:test |    Compiling age v0.12.1
+                   cli:test |    Compiling git-cliff-core v2.14.2
+                   cli:test |    Compiling inquire v0.9.5
+                   cli:test |    Compiling weir-resident v0.0.0 (https://github.com/boomdrivedev/weir?rev=f107dcc803e152a323a99ec2b5c2397ef47299c4#f107dcc8)
+                   cli:test |    Compiling timber-verify v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-releases-from-your-own-computer+2F24/crates/timber-verify)
+                   cli:test |    Compiling weir-delivery v0.0.0 (https://github.com/boomdrivedev/weir?rev=f107dcc803e152a323a99ec2b5c2397ef47299c4#f107dcc8)
+                   cli:test |    Compiling google-cloud-secretmanager-v1 v1.14.0
+                   cli:test |    Compiling sluice-seams v0.0.0 (https://github.com/boomdrivedev/sluice?rev=76b5facd39538a5cb0f873d172210d3ea64b36f6#76b5facd)
+                   cli:test |    Compiling kube v4.2.1
+                   cli:test |    Compiling sigstore-fulcio v0.18.0
+                   cli:test |    Compiling azure_identity v1.0.0
+                   cli:test |    Compiling azure_security_keyvault_secrets v1.0.1
+                   cli:test |    Compiling aws-sdk-secretsmanager v1.123.0
+                   cli:test |    Compiling aws-sdk-ssm v1.131.0
+                   cli:test |    Compiling reqwest v0.12.28
+                   cli:test |    Compiling secretspec-ipc v0.22.0
+                   cli:test |    Compiling weir-git-tree v0.0.0 (https://github.com/boomdrivedev/weir?rev=f107dcc803e152a323a99ec2b5c2397ef47299c4#f107dcc8)
+                   cli:test |    Compiling timber v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-releases-from-your-own-computer+2F24/crates/timber)
+                   cli:test |    Compiling timber-core v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-releases-from-your-own-computer+2F24/crates/timber-core)
+                   cli:test |    Compiling sluice-core v0.0.0 (https://github.com/boomdrivedev/sluice?rev=76b5facd39538a5cb0f873d172210d3ea64b36f6#76b5facd)
+                   cli:test |    Compiling sigstore-sign v0.18.0
+                   cli:test |    Compiling weir-ledger v0.0.0 (https://github.com/boomdrivedev/weir?rev=f107dcc803e152a323a99ec2b5c2397ef47299c4#f107dcc8)
+                   cli:test |    Compiling nodejs-semver v4.2.0
+                   cli:test |    Compiling aws-sdk-kms v1.126.0
+▮▮▮▮ cli:test (running for 240s)
+                   cli:test |    Compiling secretspec v0.22.0
+                   cli:test |    Compiling timber-command v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-releases-from-your-own-computer+2F24/crates/timber-command)
+▮▮▮▮ cli:test (running for 270s)
+                   cli:test |     Finished `test` profile [unoptimized + debuginfo] target(s) in 4m 35s
+                   cli:test |      Running tests/version.rs (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-releases-from-your-own-computer+2F24/target/debug/deps/version-14d2f850d29bb96d)
+                   cli:test | 
+                   cli:test | running 1 test
+                   cli:test | test the_program_names_its_tree_and_its_build ... ok
+                   cli:test | 
+                   cli:test | test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.38s
+                   cli:test | 
+▮▮▮▮ cli:test (4m 38s 436ms, 7abdcdd0)
+
+Tasks: 40 completed (16 cached), 3 failed
+ Time: 5m 55s 788ms
+
