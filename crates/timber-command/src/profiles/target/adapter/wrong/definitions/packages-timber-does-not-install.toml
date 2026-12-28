@@ -1,0 +1,3 @@
+# Packages of an installer timber does not know.
+packages = "npm"
+apply = [["tool", "deploy"]]

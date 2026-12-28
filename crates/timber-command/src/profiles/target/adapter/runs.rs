@@ -126,7 +126,7 @@ impl Held {
 /// run of an apply starts, the moment it started, which every run of the
 /// apply is given.
 pub struct Operation<'a> {
-    runs: &'a Runs<'a>,
+    pub(super) runs: &'a Runs<'a>,
     scratch: TempDir,
     credentials: Vec<(String, Held)>,
     at: OnceCell<String>,
@@ -225,7 +225,10 @@ impl Operation<'_> {
     /// The value of each placeholder: the string settings, what timber
     /// gives every run, the checkout's repository among it where it was
     /// read, and, for an apply, the version's.
-    fn values(&self, applying: Option<(&Applying<'_>, &str)>) -> BTreeMap<String, String> {
+    pub(super) fn values(
+        &self,
+        applying: Option<(&Applying<'_>, &str)>,
+    ) -> BTreeMap<String, String> {
         let runs = self.runs;
         let mut values = runs.table.strings();
         let installation = runs.installation;
@@ -263,7 +266,7 @@ impl Operation<'_> {
     /// The folder every run runs in: the checkout, or `folder` filled
     /// inside it; unreadable naming `folder` where it is absolute or
     /// leaves the checkout.
-    fn folder(&self, values: &BTreeMap<String, String>) -> SeamResult<PathBuf> {
+    pub(super) fn folder(&self, values: &BTreeMap<String, String>) -> SeamResult<PathBuf> {
         let runs = self.runs;
         let Some(folder) = &runs.definition.folder else {
             return Ok(runs.checkout.to_path_buf());
@@ -300,7 +303,7 @@ impl Operation<'_> {
     /// The variables of the host's a run does not see, each credential's
     /// own name among them, and those it is set: `env`'s, filled from `values`, the credentials, and, for an
     /// apply, the version's in `TIMBER_*`.
-    fn environment(
+    pub(super) fn environment(
         &self,
         values: &BTreeMap<String, String>,
         applying: bool,

@@ -231,7 +231,7 @@ const WORKFLOW: Keys = Keys::of(&["action"]);
 const SECRETS: Keys = Keys::of(&["store", "sign_in"]);
 
 /// The keys that a target's definition holds, wherever it is written.
-pub const DEFINITION_KEYS: [&str; 12] = [
+pub const DEFINITION_KEYS: [&str; 13] = [
     "settings",
     "credentials",
     "credential",
@@ -239,6 +239,7 @@ pub const DEFINITION_KEYS: [&str; 12] = [
     "env",
     "at_revision",
     "folder",
+    "packages",
     "apply",
     "asking",
     "read",
@@ -267,8 +268,8 @@ pub(super) const TELL_KEYS: [&str; 3] = ["program", "credentials", "credential"]
 
 /// The keys a definition in the policy holds: a target's, and an
 /// integration's `release` and `tells`.
-const ADAPTER_KEYS: [&str; 14] = {
-    let mut all = [RELEASE; 14];
+const ADAPTER_KEYS: [&str; 15] = {
+    let mut all = [RELEASE; 15];
     all[DEFINITION_KEYS.len()] = TELLS;
     let mut at = 0;
     while at < DEFINITION_KEYS.len() {

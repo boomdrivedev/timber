@@ -2,7 +2,8 @@
 //! one reader as a host's or a repository's is, and bound on every host by
 //! its name: a stage of an Alchemy program, deployed with `alchemy deploy
 //! <program> --stage <stage>` in the program's folder of the checkout at
-//! the version's revision, which in a terminal shows its plan and asks the
+//! the version's revision, once the program's packages are installed from
+//! its own lockfile ([`super::packages`]), which in a terminal shows its plan and asks the
 //! person there, and with no terminal, as in a job, is given `--yes`; and
 //! read with `alchemy state read
 //! <stack>/<stage>/output`. The program returns `timber`, holding
@@ -30,11 +31,12 @@ mod tests {
     use timber_fakes::FakeStore;
     use timber_seams::{
         ChannelId, ChannelName, ComponentName, Given, Installation, InstallationName,
-        RepositoryName, Target,
+        RepositoryName, SeamError, Target,
     };
 
     use super::super::definition::Handed;
-    use super::super::tests::{git_at, publish};
+    use super::super::packages::Installer;
+    use super::super::tests::{git_at, locked, publish};
     use super::super::Adapter;
     use super::*;
     use crate::credentials::file::stand_in::given as handing;
@@ -42,7 +44,6 @@ mod tests {
     use crate::profiles::run::{under_env, Call, Ran};
     use crate::profiles::target::shipped;
 
-    const CHECKOUT: &str = "/work/control-plane";
     const TOKEN: &str = "cf-token-1a2b3c";
     const NEVER: &str = "Error: no state at control-plane/production/output\n";
 
@@ -59,6 +60,7 @@ mod tests {
         assert_eq!(alchemy.settings["stage"].default, None);
         assert_eq!(alchemy.credentials, Some(Handed::Value));
         assert!(alchemy.at_revision);
+        assert_eq!(alchemy.packages, Some(Installer::Bun));
     }
 
     /// What the core hands each operation: `CF_PRODUCTION`, the token and
@@ -108,8 +110,9 @@ mod tests {
         })
     }
 
-    /// The target over timber's own definition, through `store`.
-    fn target(store: &FakeStore) -> Adapter {
+    /// The target over timber's own definition in `checkout`, through
+    /// `store`.
+    fn target(store: &FakeStore, checkout: &Path) -> Adapter {
         let definition = shipped()
             .unwrap()
             .into_iter()
@@ -117,7 +120,7 @@ mod tests {
             .unwrap();
         Adapter::new(
             definition,
-            Path::new(CHECKOUT),
+            checkout,
             Ok(RepositoryName {
                 owner: "acme".into(),
                 name: "control-plane".into(),
@@ -131,7 +134,9 @@ mod tests {
         let store = FakeStore::new();
         let alchemy = alchemy();
         let _git = git_at("r2", "");
-        let target = target(&store);
+        let bun = StandIn::quiet("bun");
+        let checkout = locked(".");
+        let target = target(&store, checkout.path());
         let installation = production(json!({ "stage": "production" }));
         let version = publish(&store, Some("r2"), &[], &[]);
         target.apply(&installation, &version, &given()).unwrap();
@@ -155,7 +160,18 @@ mod tests {
             ]
         );
         for call in &calls {
-            assert_eq!(call.dir.as_deref(), Some(Path::new(CHECKOUT)));
+            assert_eq!(call.dir.as_deref(), Some(checkout.path()));
+        }
+        // Once before the deploy, and once before the read, which loads the
+        // program too.
+        let installs = bun.calls();
+        assert_eq!(installs.len(), 2);
+        for install in &installs {
+            assert_eq!(
+                install.args_text(),
+                ["install", "--frozen-lockfile", "--ignore-scripts"]
+            );
+            assert_eq!(install.dir.as_deref(), Some(checkout.path()));
         }
         let deploy = &calls[0];
         for variable in [
@@ -173,11 +189,34 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_install_deploys_nothing() {
+        let store = FakeStore::new();
+        let alchemy = alchemy();
+        let _bun = StandIn::new("bun", |_: &Call| {
+            Ok(Ran::exited(1, "", "error: ConnectionRefused\n"))
+        });
+        let _git = git_at("r2", "");
+        let checkout = locked(".");
+        let target = target(&store, checkout.path());
+        let installation = production(json!({ "stage": "production" }));
+        let version = publish(&store, Some("r2"), &[], &[]);
+        match target.apply(&installation, &version, &given()) {
+            Err(SeamError::Unreadable(u)) => {
+                assert_eq!(u.said.as_deref(), Some("error: ConnectionRefused"));
+            }
+            other => panic!("the apply answered {other:?}"),
+        }
+        assert!(alchemy.calls().is_empty());
+    }
+
+    #[test]
     fn in_a_terminal_the_deploy_asks_the_person_there_and_in_a_job_is_given_yes() {
         let store = FakeStore::new();
         let alchemy = alchemy();
         let _git = git_at("r2", "");
-        let target = target(&store);
+        let _bun = StandIn::quiet("bun");
+        let checkout = locked(".");
+        let target = target(&store, checkout.path());
         let installation = production(json!({ "stage": "production" }));
         let version = publish(&store, Some("r2"), &[], &[]);
         at_terminal(|| target.apply(&installation, &version, &given())).unwrap();
@@ -219,7 +258,9 @@ mod tests {
         let store = FakeStore::new();
         let alchemy = alchemy();
         let _git = git_at("r2", "");
-        let target = target(&store);
+        let _bun = StandIn::quiet("bun");
+        let checkout = locked("workers/control-plane");
+        let target = target(&store, checkout.path());
         let installation = production(json!({
             "stage": "staging",
             "folder": "workers/control-plane",
@@ -227,7 +268,7 @@ mod tests {
         let version = publish(&store, Some("r2"), &[], &[]);
         target.apply(&installation, &version, &given()).unwrap();
         target.report(&installation, &given()).unwrap();
-        let folder = Path::new(CHECKOUT).join("workers/control-plane");
+        let folder = checkout.path().join("workers/control-plane");
         for call in alchemy.calls() {
             assert_eq!(call.dir.as_deref(), Some(folder.as_path()));
             assert!(call.args_text().contains(&"alchemy.run.ts".to_string()));
@@ -248,7 +289,9 @@ mod tests {
             Ok(Ran::exited(1, "", NEVER))
         });
         let _git = git_at("r2", "");
-        let target = target(&store);
+        let _bun = StandIn::quiet("bun");
+        let checkout = locked(".");
+        let target = target(&store, checkout.path());
         let host = [
             ("ALCHEMY_PROFILE", "the host's"),
             ("ALCHEMY_STAGE", "the host's stage"),

@@ -193,6 +193,16 @@ fn reading(printed: impl Into<String>) -> StandIn {
     StandIn::new("tool", move |_| Ok(Ran::exited(0, printed.clone(), "")))
 }
 
+/// A checkout on disk whose `folder` holds a `bun.lock`, so the packages of
+/// the program there are installed, by the test's stand-in `bun`.
+pub(super) fn locked(folder: &str) -> tempfile::TempDir {
+    let checkout = tempfile::TempDir::new().unwrap();
+    let folder = checkout.path().join(folder);
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("bun.lock"), "{}").unwrap();
+    checkout
+}
+
 /// A stand-in for git, its checkout at `head`, its tracked files
 /// changed as `status` says.
 pub(super) fn git_at(head: &'static str, status: &'static str) -> StandIn {
