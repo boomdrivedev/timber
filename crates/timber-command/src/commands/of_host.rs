@@ -88,7 +88,8 @@ fn unplaced<T>(answer: SeamResult<T>) -> SeamResult<T> {
 }
 
 /// Every entry of `ledger` from the first, whole and unchecked; absent where
-/// the host has no ledger, which this does not make.
+/// the host has no ledger, which this does not make, and unreadable where the
+/// ledger's folder is there with no entry.
 pub fn entries(ledger: &LocalLedger) -> SeamResult<Entries> {
     let entries = unplaced(ledger.events_once())?.ok_or_else(no_ledger)?;
     Ok(Entries {
@@ -101,8 +102,8 @@ pub fn entries(ledger: &LocalLedger) -> SeamResult<Entries> {
 /// `ledger`, where its public half is a standing key of the ledger's owner;
 /// absent where the host has no ledger, or no such key.
 pub fn signing_key(ledger: &LocalLedger) -> SeamResult<SigningKey> {
-    let held = unplaced(ledger.entries_once())?.unwrap_or_default();
-    let domain = read(&held)?.ok_or_else(no_ledger)?;
+    let held = unplaced(ledger.entries_once())?.ok_or_else(no_ledger)?;
+    let domain = read(&held)?.ok_or_else(|| ledger.emptied())?;
     let kept = unplaced(kept(ledger))?.ok_or_else(|| {
         SeamError::absent(
             &LocalLedger::source(),
@@ -533,6 +534,37 @@ mod tests {
             assert!(what.contains("timber init --key"), "{what}");
         }
         assert!(!at.path().join("ledger").exists());
+    }
+
+    /// A store whose files are gone, or that holds no entry, may be a ledger
+    /// that was lost, and no answer says that the host never had one.
+    #[test]
+    fn a_ledger_emptied_of_its_entries_is_unreadable_and_never_absent() {
+        in_kit(|at| {
+            let of = ledger(&at);
+            of.append(None, &first(&plain(1))).unwrap();
+            let folder = of.folder().unwrap();
+            drop(of);
+            std::fs::remove_dir_all(&folder).unwrap();
+            std::fs::create_dir(&folder).unwrap();
+            // The first question opens the store, which makes its files again.
+            for about in [AboutHost::Ledger, AboutHost::SigningKey, AboutHost::Ledger] {
+                let answer = answered(Ok(about), &ledger(&at));
+                assert_eq!(answer["answer"], "unreadable", "{answer}");
+                assert!(answer.to_string().contains("holds no entry"), "{answer}");
+            }
+        });
+    }
+
+    /// A folder that cannot be looked in may hold a ledger.
+    #[test]
+    fn a_folder_that_cannot_be_looked_in_is_unreadable() {
+        let at = tempfile::TempDir::new().unwrap();
+        std::fs::write(at.path().join("ledger"), "a file in the folder's place").unwrap();
+        for about in [AboutHost::Ledger, AboutHost::SigningKey] {
+            let answer = answered(Ok(about), &ledger(at.path()));
+            assert_eq!(answer["answer"], "unreadable", "{answer}");
+        }
     }
 
     /// A host whose data folder no variable places may have a ledger, so it

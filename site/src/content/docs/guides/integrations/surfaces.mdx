@@ -413,7 +413,7 @@ two halves are of one key. After signing, check that the signature is by
 |---|---|---|
 | `ok` | the value is there | 0 |
 | `absent` | this computer has no ledger, or no key that signs; the words name `timber init --key <file>` | 4 |
-| `unreadable` | timber could not read it, so there may be one; ask again | 3 |
+| `unreadable` | timber could not read it, or the ledger's folder is there and holds no entry, so there may be one, or one was lost; ask again, and show the person the words | 3 |
 
 ## The herdr pane
 

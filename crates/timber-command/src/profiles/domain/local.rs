@@ -212,10 +212,29 @@ impl LocalLedger {
     }
 
     /// Whether the host has the store, in its folder or in the one it is
-    /// moved from.
+    /// moved from; unreadable where a folder on the way cannot be looked in.
     fn exists(&self) -> SeamResult<bool> {
         let at = self.at.as_ref().map_err(Clone::clone)?;
-        Ok(open::folder(&at.data).exists() || open::moved_from(&at.state).exists())
+        for folder in [open::folder(&at.data), open::moved_from(&at.state)] {
+            let there = folder.try_exists().map_err(|error| {
+                let what = format!("whether the ledger is at {}", folder.display());
+                Self::unreadable(&what, error.to_string())
+            })?;
+            if there {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Unreadable: the store's folder is there and holds no entry, which is
+    /// no host that never had a ledger.
+    pub fn emptied(&self) -> SeamError {
+        let at = self.folder().unwrap_or_default();
+        Self::unreadable(
+            &format!("the ledger at {}", at.display()),
+            "its folder is there and holds no entry, so a ledger may be lost: put the folder back from a backup, and run timber init --key <file> only where this computer never had a ledger",
+        )
     }
 
     fn unreadable(what: &str, said: impl Into<String>) -> SeamError {
@@ -295,9 +314,9 @@ impl LocalLedger {
     /// reads an event and as the store holds it, none of them checked: the
     /// tool that asks for them checks each. The store is let go again where
     /// no operation held it before. Unreadable where the log's events and
-    /// the store's head differ, so a part is never given as the whole. None
-    /// where the host has no such store, which it does not make, or one that
-    /// holds no event.
+    /// the store's head differ, so a part is never given as the whole, and
+    /// where the store holds no event. None where the host has no such store,
+    /// which it does not make.
     pub fn events_once(&self) -> SeamResult<Option<Vec<export::Event>>> {
         let what = "the ledger's entries";
         let read = |opened: &Opened| {
@@ -310,7 +329,10 @@ impl LocalLedger {
             let events = logged(store, u64::MAX)
                 .and_then(|events| whole(events, &head))
                 .map_err(|said| Self::unreadable(what, said))?;
-            Ok(Some(events).filter(|events| !events.is_empty()))
+            if events.is_empty() {
+                return Err(self.emptied());
+            }
+            Ok(Some(events))
         };
         if let Some(opened) = self.opened().as_ref() {
             return read(opened);

@@ -280,14 +280,20 @@ document SHALL name its `version`.
 
 Where the host has no ledger, the answers to `ledger` and `signing_key`
 SHALL be `absent`, naming `timber init`, with exit 4 from the commands,
-and SHALL make none. An answer that could not be read SHALL be
-`unreadable` and never `absent`
+and SHALL make none. An answer that could not be read, and one over a
+store whose folder is there and holds no entry, SHALL be `unreadable` and
+never `absent`
 (`absent-refused-and-unreadable-are-three-answers`).
 
 #### Scenario: No ledger
 
 - **WHEN** a tool asks either question, of the serving process or of the command, on a host where `timber init` never ran
 - **THEN** the document says `absent`, names `timber init --key`, and no `ledger/host/` is made
+
+#### Scenario: A ledger emptied of its entries
+
+- **WHEN** the folder of `ledger_local` is there and holds no entry, and either question is asked
+- **THEN** the document says `unreadable`, that the folder holds no entry and that a ledger may be lost
 
 #### Scenario: No data folder
 
