@@ -28,7 +28,7 @@ use std::time::Duration;
 use crate::keyless::member::Device;
 use crate::keyless::StandIn;
 use crate::scratch;
-use crate::scratch::{Repo, Scratch, MAIN, POLICY_FILE};
+use crate::scratch::{free, Repo, Scratch, MAIN, POLICY_FILE};
 use clap::Parser;
 use serde_json::Value;
 use ssh_key::rand_core::OsRng;
@@ -314,16 +314,6 @@ impl Two {
             data: None,
         }
     }
-}
-
-/// A port for one test's process, never the core's: below the range the
-/// system hands to connections, one of its own per test, and never
-/// bound to see it free (see `serve.rs`).
-fn free() -> SocketAddr {
-    use std::sync::atomic::{AtomicU16, Ordering};
-    static NEXT: AtomicU16 = AtomicU16::new(0);
-    let port = 29_000 + (std::process::id() % 300) as u16 * 3 + NEXT.fetch_add(1, Ordering::SeqCst);
-    SocketAddr::from(([127, 0, 0, 1], port))
 }
 
 /// `GET path` at `address`: the body.
