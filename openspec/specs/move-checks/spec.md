@@ -10,42 +10,41 @@ signer for its kind of move; and the index it moves from
 
 ## Requirements
 
-### Requirement: A check resolves the version's name to its index first
+### Requirement: A check finds the version's index by its record first
 
 The check of the policy's move on a publish, and of a person's move when
-it is asked, SHALL resolve the version's name in the store to its
-index's digest before it reads anything of the version, and SHALL name
-that digest in its answer (core.4); a name that names nothing SHALL be
-answered absent, naming it. A move on reports, a signed move recorded
-and an apply SHALL judge the index the reports, the move or the head
-names, resolving no name (core.50).
+it is asked, SHALL take the version's index and store from its record
+(`version-stores`) before it reads anything of the version, and SHALL
+name that index in its answer (core.4). A move on reports, a signed move
+recorded and an apply SHALL judge the index that the reports, the move
+or the head names, in the store its record names, resolving no name
+(core.50).
 
 #### Scenario: The policy's move resolves the name first
 
-- **WHEN** `timber follow 0.2.0` runs in a repository whose store names `v0.2.0` at an index
-- **THEN** its answer names that index's digest, and nothing of the version is read before the name is resolved
+- **WHEN** `timber follow 0.2.0` runs in a repository whose drive store records `0.2.0` at index `D` in the store `first`
+- **THEN** its answer names `D`, `D` is read in `first`, and nothing of the version is read before its record
 
 #### Scenario: A version never offered
 
-- **WHEN** `timber promote 0.9.0 --to stable` runs, and the store holds no name `v0.9.0`
+- **WHEN** `timber promote 0.9.0 --to stable` runs for the drive `local`, its drive store holds no record of `0.9.0`, and the bound store holds no name `v0.9.0`
 - **THEN** the answer is absent from the store, naming the version's tag, and nothing is asked to be signed or appended
 
 #### Scenario: An apply judges the head's index
 
-- **WHEN** the head of `stable`'s chain moved it to index `D`, and an installation on `stable` is applied
-- **THEN** the apply judges `D`, and the store is asked to resolve no name
+- **WHEN** the head of `stable`'s chain moved it to index `D`, whose record names the store `first`, and an installation on `stable` is applied
+- **THEN** the apply judges `D` in `first`, and no store is asked to resolve a name
 
 #### Scenario: A signed move judges the index it names
 
-- **WHEN** `timber promote --signed` is given a move of `stable` to `0.2.0`'s index `D`, which a member signed
-- **THEN** the record judges `D`, and the store is asked to resolve no name
+- **WHEN** `timber promote --signed` is given a move of `stable` to `0.2.0`'s index `D`, which a member signed, and `D`'s record names the store `first`
+- **THEN** the record judges `D` in `first`, and no store is asked to resolve a name
 
-### Requirement: A check reads the policy at the governed branch's landed head
+### Requirement: A check reads the channel's policy at the governed branch's landed head
 
-Each check SHALL read the claims each version requires, and the
-channel's policy, at the head of the governed branch as the landing
-seam lands it at the moment of the check, never at the version's own
-revision and never from a checkout (65, core.22,
+Each check SHALL read the channel's policy, its own claims among it, at
+the head of the governed branch as the landing seam lands it at the
+moment of the check, never from a checkout (65, core.22,
 `the-policy-is-read-from-a-landed-revision`). It SHALL name that
 revision in its answer. A branch head the landing has not landed SHALL
 refuse the check naming the branch and the revision, before anything of
@@ -53,8 +52,8 @@ the policy is read.
 
 #### Scenario: A policy landed after the publish binds the policy's move
 
-- **WHEN** `0.2.0` is published at one revision, the branch then lands a revision whose `[acceptance]` requires a verdict `0.2.0` does not carry, and `timber follow 0.2.0` runs
-- **THEN** `beta` is refused naming the required verdict, and the answer names the later revision as the one read
+- **WHEN** `0.2.0` is published at one revision, the branch then lands a revision whose policy for `beta` requires a review `0.2.0` does not carry, and `timber follow 0.2.0` runs
+- **THEN** `beta` is refused naming the review, and the answer names the later revision as the one the channel's policy was read at
 
 #### Scenario: A policy landed after the move binds each apply
 
@@ -141,18 +140,23 @@ required claim names, within its reach (9, 13, 80, 116, core.7).
 
 ### Requirement: An artifact's making is told by its publisher's provenance
 
-A check SHALL judge an artifact as rendered when a provenance attached
-to the artifact itself, naming the version's revision, counts through a
-signer the claims each version requires name for a required provenance
-(core.7), and no provenance that so counts names a build identity (13,
-134). Every other artifact SHALL be judged as built. A check SHALL tell
-each artifact's making once, before any claim is counted, from the
-claims attached and the policy alone (29).
+A check SHALL judge an artifact as rendered when provenance attached to
+it, naming the version's revision, counts through a signer the claims
+each version requires name for a provenance (core.7), and each that so
+counts is of timber's build type for notes or, in the form of before,
+names no build identity (13, 134). Every other artifact SHALL be judged
+as built. A check SHALL tell each artifact's making once, before any
+claim is counted, from the claims attached and the policy alone (29).
 
 #### Scenario: The notes judged as rendered
 
 - **WHEN** a version's notes carry `host`'s provenance naming no build, and the claims each version requires are provenance from `host`
 - **THEN** the notes are judged against the claims asked of every artifact alone
+
+#### Scenario: The notes in SLSA's layout
+
+- **WHEN** a version's notes carry `host`'s provenance of the build type `https://timber.dev/build/notes/v1`
+- **THEN** they are judged as rendered, as in the form of before
 
 #### Scenario: A build-less provenance from a signer the policy does not name
 
@@ -209,12 +213,12 @@ names among the claims that satisfied its policy.
 
 ### Requirement: A version is counted or refused whole
 
-A check SHALL answer one verdict for the whole version: counted, where
-every artifact satisfies every claim each version requires and every
-claim the channel requires; or refused, naming the first artifact found
-wanting in the index's order, the first required claim found wanting
-for it in the policy's order, and why (28, 58). A seam that cannot be
-read SHALL be answered unreadable naming what, with its own words,
+A check SHALL answer one verdict for the whole version: counted, where it
+meets every required check and every artifact satisfies every required
+claim; or refused, naming each required check not met or, where all are
+met, the first artifact found wanting in the index's order, its first
+wanting claim in the policy's order, and why (28, 58). A seam that cannot
+be read SHALL be answered unreadable naming what, with its own words,
 never as a refusal (58, 59).
 
 #### Scenario: One artifact wanting refuses the version
@@ -227,11 +231,17 @@ never as a refusal (58, 59).
 - **WHEN** the store cannot read the claims of an artifact
 - **THEN** the answer is unreadable from the store naming that digest, with the store's own words, and is no refusal
 
+#### Scenario: Two checks not met
+
+- **WHEN** a version meets neither of the two checks `stable` requires, and its second artifact carries no provenance
+- **THEN** the move is refused naming both checks and no artifact
+
 ### Requirement: An independent rebuild is counted, never made
 
 A required rebuild claim SHALL count only where its maker is a signer
 other than the one whose provenance the artifact carries and the claim
-says the digests matched; no check SHALL make a rebuild (30).
+says the digests matched, in either form; no check SHALL make a rebuild
+(30).
 
 #### Scenario: A rebuild by the offering host
 
@@ -281,13 +291,13 @@ for no claim and no check.
 ### Requirement: A move's signer is one the channel's policy names for its kind
 
 Each check SHALL count a move only where its signer is on the list the
-channel's policy names for its kind, else refuse it naming the signer
-and the list (9, `a-channel-move-is-signed-by-whoever-makes-it`): for
-`ci`, an auto channel's promoters, its cause a publish, or reports where
-an `after` makes the channel; for `person`, the approvers, or each
-member that may claim a promotion where none is named, never of a
-channel an `after` makes. A move naming no asker's kind counts through
-none.
+channel's policy names for its kind, else refuse it naming both (9,
+`a-channel-move-is-signed-by-whoever-makes-it`): for `ci`, an auto
+channel's promoters, its cause a publish, reports where an `after`
+makes it, or requirements where it moves on them; for `person`, the
+members that may claim a promotion, none where it names teams, never of
+a channel an `after` makes. A move naming no asker's kind counts
+through none.
 
 #### Scenario: The policy's move by a signer that is no promoter
 
@@ -306,17 +316,17 @@ none.
 
 #### Scenario: A person's move by an approver
 
-- **WHEN** `[channels.stable]` names `approvers = ["chuck"]`, a member under `acme`, and `timber promote --signed` is given a move of `stable` to a version `beta` has held, which `chuck` signed
-- **THEN** `stable` moves, its claim the one `chuck` signed, naming `person` as its asker's kind
+- **WHEN** `[channels.stable]` names `approvers = ["@release"]`, `chuck`, a member under `acme` that may claim a promotion, is a member of `@release` in the account, and `timber promote --signed` is given a move of `stable` to a version `beta` has held, which `chuck` signed
+- **THEN** the promotion is refused naming `stable` and the team `@release`, and nothing is appended
 
 #### Scenario: A person's move by a promoter who is no approver
 
-- **WHEN** `[channels.stable]` names `approvers = ["chuck"]`, and `timber promote --signed` is given a move of `stable` that `main`, one of `stable`'s promoters, signed
+- **WHEN** `stable` names no approvers, `chuck` is the one member that may claim a promotion, and `timber promote --signed` is given a move of `stable` that `main`, one of `stable`'s promoters, signed
 - **THEN** the promotion is refused naming `main` and `chuck`, and nothing is appended
 
 #### Scenario: A person's move by a member who is no approver
 
-- **WHEN** `[channels.stable]` names `approvers = ["chuck"]`, and `timber promote --signed` is given a move of `stable` that `dana`, another member under `acme`, signed
+- **WHEN** `stable` names no approvers, `chuck` is the one member that may claim a promotion, and `timber promote --signed` is given a move of `stable` that `dana`, another member under `acme` that may claim none, signed
 - **THEN** the promotion is refused naming `dana` and `chuck`, and nothing is appended
 
 #### Scenario: A person's move where the channel names no approvers
@@ -341,8 +351,18 @@ none.
 
 #### Scenario: A promoter's move that names no kind, of a channel that waits on a person
 
-- **WHEN** `stable` names `desk` as its one approver and `main` as its promoter, and the head of its chain names no asker's kind and is signed by `main` in a run on the governed branch
+- **WHEN** `stable` is manual, names no approvers, lets `desk` alone among members sign a person's move of it and `main` as its promoter, and the head of its chain names no asker's kind and is signed by `main` in a run on the governed branch
 - **THEN** an apply of an installation on `stable` is refused naming the head's claim, `main` and that it names no asker's kind, and the target is asked to apply nothing
+
+#### Scenario: The policy's move on requirements of an auto channel bound to another
+
+- **WHEN** `stable` is auto and bound to `beta`, and the head of its chain is a move naming `ci` with requirements as its cause, signed by one of `stable`'s promoters
+- **THEN** the check of the move's signer counts it, and the check goes on to where it moves from
+
+#### Scenario: A move on requirements of a channel bound to none
+
+- **WHEN** `beta` is auto and bound to no channel, and the head of its chain is a move naming `ci` with requirements as its cause
+- **THEN** an apply of an installation on `beta` is refused naming the cause and that `beta` moves on a publish, and the target is asked to apply nothing
 
 ### Requirement: A move's claim names its asker's kind
 
@@ -401,11 +421,10 @@ names.
 
 ### Requirement: S9, a stolen build credential moves no channel
 
-A move signed by a key the policy does not name for its kind, or a
-policy's move made outside a run of a workflow on the governed branch,
-SHALL never count, so a host holding only an offering credential, or a
-promoter's key away from main's workflow, can offer and attach claims,
-and no move it signs counts; what it offered stays unmoved and
+A move signed by a key that the policy does not name for its kind SHALL never
+count, and a workflow's move SHALL count only from a run on the governed
+branch. So a host that holds only an offering credential can offer and attach
+claims, and no move that it signs counts. What it offered stays unmoved and
 attributable to the signer that made its provenance (9, S9,
 `offering-is-never-trusting`).
 
@@ -429,15 +448,15 @@ attributable to the signer that made its provenance (9, S9,
 - **WHEN** the policy lists `main` among `beta`'s promoters by main's workflow, and a host holding a key signs a `ci` move of `beta` naming itself `main`, appended at the head of `beta`'s chain
 - **THEN** an apply of an installation on `beta` is refused naming the move's signer and `beta`'s promoters, and the target is asked to apply nothing
 
-### Requirement: A move the policy makes is made in a run on the governed branch
+### Requirement: A move the policy makes is signed by an executor that the channel's policy trusts
 
-Each check SHALL count a `ci` move only where the signer seam tells its
-signature as made in a CI job's run on the branch whose landed head
-holds the policy. A `ci` move made in no run, as a key's is, or in a
-run on another branch or on no branch, SHALL be refused naming its
-signer, the branch and where it was made
-(`a-channel-move-is-signed-by-whoever-makes-it`,
-`offering-is-never-trusting`).
+Each check SHALL count a `ci` move by one of the channel's promoters: by a key
+that the policy lists, with no run asked, or by a workflow, only where its
+signature was made in a run on the governed branch. No check SHALL ask where
+an executor runs
+(`a-policys-move-counts-only-for-a-version-that-landed-on-its-branch`,
+`a-channels-policy-says-which-executors-it-trusts`). A refusal SHALL name the
+signer, the branch and where the move was made.
 
 #### Scenario: main's workflow moves beta
 
@@ -446,8 +465,28 @@ signer, the branch and where it was made
 
 #### Scenario: A promoter's key moves beta
 
-- **WHEN** the head of `beta`'s chain is a `ci` move signed by `main`, listed by a host key among `beta`'s promoters
-- **THEN** an apply of an installation on `beta` is refused naming `main`, the branch `main` and that the move was made in no run, and the target is asked nothing
+- **WHEN** the policy lists `studio` by a host key with `kinds = ["provenance", "promotion"]`, the head of `beta`'s chain is a `ci` move that `studio` signed, `studio` made the version's build record, and every other check counts
+- **THEN** an apply of an installation on `beta` hands the target the head's version
+
+#### Scenario: A key in a key service
+
+- **WHEN** `beta`'s promoter `release` is listed by a key service's key, and `release` signed the head and made the version's build record
+- **THEN** an apply of an installation on `beta` hands the target the head's version
+
+#### Scenario: A computer that the policy does not name for promotion
+
+- **WHEN** the policy lists `studio` with `kinds = ["provenance"]` alone, and the head of `beta`'s chain is a `ci` move that `studio` signed
+- **THEN** an apply is refused naming `studio` and `beta`'s promoters, and the target is asked nothing
+
+#### Scenario: A key taken out of the policy
+
+- **WHEN** `studio` signed `beta`'s head, and the governed branch's landed head lists no `studio`
+- **THEN** an apply is refused naming `studio` and `beta`'s promoters, and the target is asked nothing
+
+#### Scenario: A workflow whose signature names no run
+
+- **WHEN** the head of `beta`'s chain is a `ci` move by `main`, listed by a workflow's identity, and the signer seam tells no run of its signature
+- **THEN** an apply is refused naming `main`, the branch `main` and that the move was made in no run, and the target is asked nothing
 
 #### Scenario: The same workflow on another branch
 
@@ -456,13 +495,12 @@ signer, the branch and where it was made
 
 ### Requirement: A move the policy makes counts only on the version's build record
 
-Each check of a `ci` move SHALL count the version only where each
-artifact its index names carries a provenance naming the version's
-revision, made by one of the channel's promoters and told as made in a
-run on the governed branch at that revision. It SHALL be checked once
-the index is read and the revision's landing checked, before the claims
-the policy requires are judged; the first artifact wanting refuses the
-move naming it and why (13, 28).
+Each check of a `ci` move SHALL count the version only where each artifact
+that its index names carries a provenance of the version's landed revision by
+one of the channel's promoters: by a key that the policy lists, or by a
+workflow in a run on the governed branch at that revision. It SHALL be checked
+once the revision's landing is checked, before the claims the policy requires.
+The first artifact wanting refuses the move, naming it and why (13, 28).
 
 #### Scenario: Built and moved by main's workflow
 
@@ -486,8 +524,28 @@ move naming it and why (13, 28).
 
 #### Scenario: A person's move asks no build record
 
-- **WHEN** `stable` is bound to `beta`, and a person's move of `stable` by its approver `chuck`, a member, names a version `beta` has held, whose artifacts carry `main`'s provenance
+- **WHEN** `stable` is bound to `beta`, and a person's move of `stable` by `chuck`, a member that may sign it, names a version `beta` has held, whose artifacts carry `main`'s provenance
 - **THEN** the check asks no run of the version's provenance, and judges the version against the claims the policy requires
+
+#### Scenario: Built and moved by one computer
+
+- **WHEN** the policy lists `studio` by a host key among `beta`'s promoters, each artifact of `0.2.0` and its notes carry `studio`'s provenance of `0.2.0`'s revision, which landed on `main`, and `timber follow 0.2.0` runs on a host that signs as `studio`
+- **THEN** `beta` moves to `0.2.0` once every claim the policy requires is found
+
+#### Scenario: Built by a computer and moved by a workflow
+
+- **WHEN** `studio` and `main`, a workflow, are both `beta`'s promoters, `studio` made the build record of `0.2.0`, and `main` signs the move in a run on `main`
+- **THEN** the move counts
+
+#### Scenario: A computer's provenance of another revision
+
+- **WHEN** `studio` is one of `beta`'s promoters, and the first artifact carries `studio`'s provenance of another revision alone
+- **THEN** the move is refused naming the first artifact and `0.2.0`'s revision, and saying that no promoter's provenance of it is found
+
+#### Scenario: A revision that never landed
+
+- **WHEN** `studio` built and signed a version of a revision that is not landed on `main`, and signed a move of `beta` to it
+- **THEN** an apply is refused naming the revision and `main` as not landed there, and the target is asked nothing
 
 ### Requirement: A person's move is made in no CI job's run
 
@@ -506,12 +564,12 @@ before its run is asked (`only-the-gate-accepts-or-promotes`).
 
 #### Scenario: A member's signature told as made in a run
 
-- **WHEN** the head of `stable`'s chain is a `person` move that `chuck`, `stable`'s approver and a member, signed, and the signer seam tells it as made in a run on `main`
+- **WHEN** the head of `stable`'s chain is a `person` move that `chuck`, a member that may sign a person's move of `stable`, signed, and the signer seam tells it as made in a run on `main`
 - **THEN** an apply of an installation on `stable` is refused naming `chuck` and the run, and the target is asked nothing
 
 #### Scenario: A person's key
 
-- **WHEN** a policy declared by hand names `desk`, listed by a host key, as `stable`'s approver, and the head of `stable`'s chain is a `person` move `desk` signed
+- **WHEN** a policy declared by hand lets `desk`, listed by a host key, sign a person's move of `stable`, which names no approvers, and the head of `stable`'s chain is a `person` move `desk` signed
 - **THEN** the check refuses it naming `desk` and `stable`, saying a person's move is signed by a member
 
 ### Requirement: A move is told before it is appended
@@ -519,7 +577,7 @@ before its run is asked (`only-the-gate-accepts-or-promotes`).
 `timber follow` SHALL tell each move it signs, and `timber promote
 --signed` the move a member signed that it is given, through the signer
 seam, through the list its kind names, with its run where its kind is
-`ci`, before the ledger is asked to append it. A move that would not
+`ci`, before the drive store is asked to append it. A move that would not
 count SHALL be refused as a check of it at an apply would be, and
 nothing SHALL be appended, attached or moved for it (35, core.6).
 
@@ -536,7 +594,7 @@ nothing SHALL be appended, attached or moved for it (35, core.6).
 #### Scenario: A member's move recorded
 
 - **WHEN** `timber promote --signed` is given a move of `stable` that `chuck`, `stable`'s approver and a member, signed
-- **THEN** the move is told through `stable`'s approvers before the ledger is asked to append it
+- **THEN** the move is told through `stable`'s approvers before the drive store is asked to append it
 
 ### Requirement: A bound channel's move is to a version its bound channel held
 
@@ -573,7 +631,7 @@ as last read SHALL serve, since a chain only grows.
 Each check of a move SHALL refuse a promotion whose body names no
 asker's kind, naming the claim, the signer its envelope names and that
 it names no kind, before it tells the signature: an apply of a
-channel's head, the walk of a chain the keeper lacks by `timber follow`
+channel's head, the walk of a chain the drive store lacks by `timber follow`
 or `timber promote`, and a layout's admission of a version by a
 promotion (`offering-is-never-trusting`,
 `a-channel-move-is-signed-by-whoever-makes-it`). No check SHALL read it
@@ -581,7 +639,7 @@ as a host's move.
 
 #### Scenario: One refusal for every check
 
-- **WHEN** a promotion of `stable` names no asker's kind, signed by `gate`, which the policy lets claim a promotion, and it is met in turn as the head of the keeper's chain of `stable` that an apply checks, as the claim attached in the store that `timber promote` walks where the keeper holds none of `stable`, and as the one promotion on the index by which a layout admits its version
+- **WHEN** a promotion of `stable` names no asker's kind, signed by `gate`, which the policy lets claim a promotion, and it is met in turn as the head of the drive store's chain of `stable` that an apply checks, as the claim attached in the store that `timber promote` walks where the drive store holds none of `stable`, and as the one promotion on the index by which a layout admits its version
 - **THEN** the apply and the move are each refused naming that claim, `gate` and that it names no asker's kind, the layout refuses the version naming the promotion as the claim found wanting with words naming that claim, and nothing is signed, appended, applied or held
 
 #### Scenario: A kindless move refused before its signature is told
@@ -592,16 +650,16 @@ as a host's move.
 ### Requirement: A person's move counts only through a member's signature
 
 Each check SHALL count a `person` move only where the signer seam tells
-its signature as made by a member under a root the policy names, and
-SHALL refuse one made by a host key, a key service's key or a workflow
-identity, naming its signer and the channel, whatever list the signer
-is on (`only-the-gate-accepts-or-promotes`,
+its signature as made by a member whose key the ledger of a domain that
+the policy pins holds, and SHALL refuse one made by a host key, a key
+service's key or a workflow identity, naming its signer and the channel,
+whatever list the signer is on (`only-the-gate-accepts-or-promotes`,
 `a-yes-that-moves-a-channel-is-the-members-signed-ask`).
 
 #### Scenario: A member's move of stable
 
-- **WHEN** the head of `stable`'s chain is a `person` move that `chuck`, `stable`'s approver listed as a member under `acme`, signed, and every other check counts
-- **THEN** an apply of an installation on `stable` hands the target the head's version, and names `chuck` and the member `mbr_7Q2` as who asked
+- **WHEN** the head of `stable`'s chain is a `person` move that `chuck`, a member under `acme` that may sign a person's move of `stable`, signed and which counts for good, and every other check counts
+- **THEN** an apply of an installation on `stable` hands the target the head's version, and names `chuck` and the member `sha256:7c2f…` as who asked
 
 #### Scenario: A person's move a host key signed before
 
@@ -610,12 +668,10 @@ is on (`only-the-gate-accepts-or-promotes`,
 
 ### Requirement: A person's move of a channel bound to no other asks the build record
 
-Each check of a `person` move of a channel bound to no other SHALL count
-the version only where each artifact its index names carries a
-provenance naming the version's revision, made by one of the channel's
-promoters and told as made in a run on the governed branch at that
-revision, as a move the policy makes does. A bound channel's SHALL ask
-none, since its bound channel's move asked it.
+Each check of a `person` move of a channel bound to no other SHALL ask the
+version's build record as a move the policy makes does, through the channel's
+promoters. A bound channel's SHALL ask none, since its bound channel's move
+asked it.
 
 #### Scenario: A version built on a laptop moved by a person
 
@@ -626,6 +682,11 @@ none, since its bound channel's move asked it.
 
 - **WHEN** `stable` is bound to `beta`, `beta` held `0.2.0`, and `chuck` signs a move of `stable` to `0.2.0`
 - **THEN** the check asks no run of `0.2.0`'s provenance, and judges it against the claims the policy requires
+
+#### Scenario: A version that a trusted computer built
+
+- **WHEN** `edge` is bound to no other, `studio` is one of its promoters by a host key and made the build record of `0.2.0`, and a member that may sign it signs a move of `edge` to `0.2.0`
+- **THEN** the build record counts, and the version is judged against the claims the policy requires
 
 ### Requirement: A signed move recorded is a person's
 
@@ -664,3 +725,950 @@ words, alike at an apply and at a layout
 
 - **WHEN** `0.2.0`'s notes carry `laptop`'s provenance alone, `timber follow 0.2.0` runs in a run of main's workflow on `main`, and a promotion of `beta` to `0.2.0` by `main`, made in a run on `main`, is the one by which a consumer's layout synced for `main` admits it
 - **THEN** `beta` is refused naming the notes, the branch `main` and `0.2.0`'s revision, and the layout refuses the version naming the promotion as the claim found wanting, its words naming the notes, the branch `main` and the same revision
+
+### Requirement: A person's move counts through the counted approvers
+
+Each check SHALL take the approvers of a person's move from the channel's
+counted policy. It SHALL take every other list of who signs a move, the
+promoters among them, and the channel's own claims from the policy at
+the landed head. So a change of the approvers that waits for a signature
+widens no list
+(`a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it`,
+`a-channels-line-narrows-who-asks-and-never-widens-who-signs`).
+
+#### Scenario: A person's move by an approver of the head alone
+
+- **WHEN** `stable`'s counted approver is `chuck`, the head adds `alice` with no signed policy over it, and the head of `stable`'s chain is a move `alice` signed
+- **THEN** an apply of an installation on `stable` is refused, naming `alice`, `chuck` as who may sign and the head's revision as the change that waits, and the target is asked nothing
+
+#### Scenario: A person's move by a counted approver while a change waits
+
+- **WHEN** `stable`'s counted approver is `chuck`, the head adds `alice` with no signed policy over it, and the head of `stable`'s chain is a move `chuck` signed that every other check counts
+- **THEN** an apply of an installation on `stable` hands the target the head's version, and its answer names the change that waits
+
+#### Scenario: The policy's move while a change waits
+
+- **WHEN** `stable`'s change of approvers waits, and `beta`'s head is the policy's move `main` signed, one of the promoters at the landed head
+- **THEN** `beta`'s move is counted through the promoters at the landed head, and no change that waits is named for it
+
+### Requirement: A required test counts only a passed test of its suite and installation
+
+A test claim SHALL count toward a required test only where its body
+says the test passed, and, where the requirement names a suite, names
+that suite, and, where it names an installation, names that
+installation; a test that failed, of another suite or on another
+installation, or whose body is not a test's, SHALL count for none
+(`stable-moves-once-every-requirement-of-its-policy-holds`).
+
+#### Scenario: e2e passed on staging
+
+- **WHEN** `stable` requires a test of `e2e` on `staging` by `qa`, and the version's index carries a test `qa` signed of `e2e` on `staging` that passed
+- **THEN** the check counts the requirement, naming that test among the claims that satisfied the policy
+
+#### Scenario: e2e failed on staging
+
+- **WHEN** the index carries only a test `qa` signed of `e2e` on `staging` that failed
+- **THEN** the move is refused naming the required test of `e2e` on `staging`
+
+#### Scenario: A suite passed on another installation
+
+- **WHEN** the index carries only a test `qa` signed of `e2e` on `qa-eu` that passed
+- **THEN** the move is refused naming the required test of `e2e` on `staging`
+
+#### Scenario: A test with no body of a test
+
+- **WHEN** `[acceptance]` requires a test by `qa`, and the index carries a test `qa` signed whose body says nothing of a result
+- **THEN** the move is refused naming the required test
+
+### Requirement: A soak holds once its installation ran the version, or a later one, for its soak time
+
+A required soak of an installation SHALL count for a version as of a
+moment where the installation's counted reports name the version or a
+later one, by its semantic version, and the first such report since the
+installation's last failed apply and last move back converged at least
+the soak time before that moment, as its target told it
+(`a-soak-counts-the-versions-after-it`). That report SHALL be the claim
+that met the soak.
+
+#### Scenario: A busy staging
+
+- **WHEN** `stable` requires a soak of `staging` for `48h`, and `staging` reported `1.4.1` converged Monday 09:00, `1.4.2` Tuesday 09:00 and `1.4.3` Wednesday 09:00
+- **THEN** as of Wednesday 09:00 the soak of `1.4.1` holds, met by the report of `1.4.1`, and the soak of `1.4.2` does not
+
+#### Scenario: A version staging never ran
+
+- **WHEN** `staging`'s counted reports name `1.4.1` alone, and a check judges `1.4.2` against a soak of `staging`
+- **THEN** the soak of `1.4.2` is wanting, naming `staging` and that it reported no `1.4.2` or later
+
+#### Scenario: A report its signer may not make
+
+- **WHEN** `staging`'s only report of `1.4.1` is signed by a signer whose kinds lack `report`
+- **THEN** the soak of `1.4.1` is wanting, as no report of `staging` counts
+
+### Requirement: A failed apply or a move back ends each soak on its installation
+
+A refusal of the act `apply` that its target gave, naming the
+installation and its component, SHALL be a failed apply, and a
+promotion in the chain of the channel the installation follows to a
+version older than the one it moves from SHALL be a move back. Each
+SHALL end every soak on that installation from its moment, and the
+next counted report SHALL start the soak of each version up to the one
+it names (`a-soak-counts-the-versions-after-it`).
+
+#### Scenario: A failed apply on staging
+
+- **WHEN** `staging` reported `1.4.1` converged Monday 09:00, its target refused the apply of `1.4.2` Tuesday 08:00, and it reported `1.4.2` converged Tuesday 10:00
+- **THEN** as of Wednesday 09:00 the soak of `1.4.1` for `48h` is wanting, having run from Tuesday 10:00
+
+#### Scenario: beta moved back
+
+- **WHEN** `staging` follows `beta`, reported `1.4.2` converged Monday 09:00, and `beta` is moved back from `1.4.2` to `1.4.1` Tuesday 09:00, which `staging` reports converged Tuesday 09:30
+- **THEN** as of Wednesday 09:00 the soak of `1.4.1` for `24h` is wanting, having run from Tuesday 09:30
+
+#### Scenario: A refusal the check gave
+
+- **WHEN** an apply of `staging` is refused because the head of `beta`'s chain names no asker's kind, and its target is asked nothing
+- **THEN** no soak on `staging` ends
+
+### Requirement: Each check judges a test and a soak as of the move's moment
+
+The check of the policy's move SHALL judge each required test and soak
+as of the moment it signs, and the check of a person's move or of an
+apply as of the moment the promotion names, reading only reports,
+refusals and promotions recorded by then, so a later failed apply never
+undoes a move that counted. The policy's move SHALL read them from the
+drive store's source; any other check MAY read them as last read.
+
+#### Scenario: An apply after a failed apply
+
+- **WHEN** `stable` moved to `1.4.1` on a soak of `staging` that held, `staging`'s target then refused an apply, and an installation on `stable` is applied
+- **THEN** the apply's check counts the soak as of the move's moment, and the target is asked to apply `1.4.1`
+
+#### Scenario: The policy's move on reports as last read
+
+- **WHEN** `timber follow` judges a soak of `staging` while the drive store answers `staging`'s reports as last read
+- **THEN** the soak is unreadable naming the drive store, and the channel does not move
+
+### Requirement: A soak found wanting says how long it ran
+
+A soak found wanting SHALL name its installation, its soak time, and
+the time the installation has run the version or a later one since its
+start, or that it reported none since its last failed apply and last
+move back, in its answer's words and its machine-readable form alike
+(57, 58).
+
+#### Scenario: Twenty hours of forty-eight
+
+- **WHEN** `staging` has run `1.4.1` or later for `20h`, and a check judges `1.4.1` against a soak of `staging` for `48h`
+- **THEN** the soak is wanting, naming `staging`, `48h` and `20h`
+
+#### Scenario: A soak refused at an apply
+
+- **WHEN** the head of `stable`'s chain is a move to `1.4.1`, `stable` requires a soak of `staging` for `48h`, `staging` had run `1.4.1` or later for `20h` at the moment the move names, and an installation on `stable` is applied
+- **THEN** the apply is refused, its refusal naming `staging`, `48h` and the 20 hours run in its words and in its machine-readable form, and the target is asked to apply nothing
+
+### Requirement: The policy's move judges a soak on what the drive store's source holds
+
+The policy's move SHALL answer a soak unreadable naming the drive store
+where the drive store answers the installation's reports, the chain of
+the channel the installation follows, or its own read, under which it
+answers the refusals, as last read, since a copy behind may lack a
+report, a move back or a failed apply another host recorded
+(nothing-acts-on-a-chain-read-as-last-read).
+
+#### Scenario: The policy's move on a chain as last read
+
+- **WHEN** `timber follow` judges a soak of `staging` while the drive store answers `staging`'s reports from its source and the chain of `beta`, which `staging` follows, as last read
+- **THEN** the soak is unreadable naming the drive store and the chain of `beta`, and the channel does not move
+
+#### Scenario: The policy's move on refusals as last read
+
+- **WHEN** `timber follow` judges a soak of `staging` while the drive store answers `staging`'s reports and `beta`'s chain from its source, but its own read as last read
+- **THEN** the soak is unreadable naming the drive store and the refusals, and the channel does not move
+
+### Requirement: A verdict of an output's task is asked of that output's artifact alone
+
+A check SHALL tell an artifact's output where each counted provenance
+of it naming a build names that one output (29). A required verdict
+whose check is the task the policy names for the version's outputs
+SHALL be asked of their artifacts and of each built artifact told as no
+output it declares; where one of them has no artifact told as it, of
+each built artifact. It SHALL count for a told artifact only in the
+provenances that told it
+(`the-policy-names-the-artifacts-each-claim-is-asked-of`).
+
+#### Scenario: Each output's own task
+
+- **WHEN** the claims each version requires are provenance from `host` and the landing's verdicts of `lib-pack:make` and `lib-docs:make`, and each output carries the verdict of its own task alone
+- **THEN** the version is counted
+
+#### Scenario: A policy that asks no provenance
+
+- **WHEN** the claims each version requires are the verdicts of both tasks alone
+- **THEN** the move is refused naming the first output and the verdict of `lib-docs:make`
+
+#### Scenario: A task whose output the version lacks
+
+- **WHEN** the declarations at the head name a third output of `lib`, `lib-extra`, made by `lib-extra:make`, and a channel requires that task's verdict
+- **THEN** the move is refused naming the first output and the verdict of `lib-extra:make`
+
+#### Scenario: A task of two outputs, one lacking
+
+- **WHEN** the declarations at the version's judging revision name a third output of `lib`, `lib-extra`, made by `lib-pack:make`, and the claims each version requires are provenance from `host` and the verdicts of both tasks
+- **THEN** the move is refused naming `lib-docs`'s artifact and the verdict of `lib-pack:make`
+
+#### Scenario: An output the policy does not declare
+
+- **WHEN** the declarations at the version's judging revision name `lib-pack` alone as `lib`'s output, and the claims each version requires are provenance from `host` and the verdict of `lib-pack:make`
+- **THEN** the move is refused naming `lib-docs`'s artifact and the verdict of `lib-pack:make`
+
+#### Scenario: Two provenances that name different outputs
+
+- **WHEN** `lib-pack`'s artifact carries a second provenance from `host` that names `lib-docs` and carries no verdict, and the claims each version requires are provenance from `host` and the verdicts of both tasks
+- **THEN** the move is refused naming `lib-pack`'s artifact and the verdict of `lib-docs:make`
+
+#### Scenario: A verdict carried in another provenance
+
+- **WHEN** `lib-pack`'s own provenance carries its task's verdict from a signer the policy does not name, and a provenance from `mallory` on each artifact carries the landing's verdict of `lib-pack:make` on another build
+- **THEN** the move is refused naming `lib-pack`'s artifact and the verdict of `lib-pack:make`
+
+#### Scenario: sluice 0.135.0 moves to beta
+
+- **WHEN** sluice 0.135.0's landing is published from its two pool records and followed, and the claims each version requires are main's provenance and the verdict of each Linux archive's task from `forge`
+- **THEN** `beta` moves to the version's index, both verdicts among the claims that satisfied the policy
+
+### Requirement: A verdict of another component's task is asked of no artifact
+
+A required verdict whose check is a task the policy names for outputs
+of other components alone SHALL be asked of no artifact of the version,
+none of which is such an output's artifact. A built artifact told as no
+output of its own component SHALL still be asked every verdict of its
+component's tasks
+(`the-policy-names-the-artifacts-each-claim-is-asked-of`).
+
+#### Scenario: A task of another component's output
+
+- **WHEN** one landing publishes a version of `lib` and of `web`, each output carrying its own task's verdict, and the claims each version requires are provenance from `host` and the verdicts of `lib-pack:make`, `lib-docs:make` and `site:make`
+- **THEN** each version is counted, `lib`'s asked no verdict of `site:make` and `web`'s none of `lib`'s tasks
+
+#### Scenario: An archive told as another component's output
+
+- **WHEN** `lib-pack`'s artifact of that version of `lib` carries a second provenance from `host` that names `web`'s `site` and carries no verdict
+- **THEN** the move is refused naming `lib-pack`'s artifact and the verdict of `lib-docs:make`
+
+#### Scenario: sluice's archives under its two components
+
+- **WHEN** sluice 0.135.0's landing is published from its two pool records and followed under sluice's policy at 4e7aaee, which declares `site` a component whose `site.tar.gz` `site:archive` makes, and the claims each version requires are main's provenance and the verdicts of both archives' tasks and of `site:archive` from `forge`
+- **THEN** `beta` moves to the version's index, no archive asked the verdict of `site:archive`
+
+#### Scenario: timber's own policy
+
+- **WHEN** a landing that grows timber and its site is published under timber's own `.config/timber.toml`, each output carrying `forge`'s verdict of its own task, and each version is followed
+- **THEN** each component's `beta` moves, `timber`'s version asked no verdict of `site:release` and the site's none of either archive's task
+
+### Requirement: The check of a move is one, whoever gathers its records
+
+Each check of a move SHALL run the same judgment over what it is given:
+the policy at the head, the channel's chain, the bound channel's, and the
+version's index and claims. timber's own checks gather these from the
+landed revision, the drive store and the version's store. A follower's
+check gathers them from signed records (`followed-moves`). No check SHALL
+judge a move by rules of its own
+(`a-follower-counts-a-followed-move-only-where-the-publishers-check-would`).
+
+#### Scenario: One move, two gatherings
+
+- **WHEN** the head of `beta`'s chain lacks a verdict that the policy requires, and it is checked by an apply and from its signed records alone
+- **THEN** each refuses it naming the same artifact and the same verdict
+
+### Requirement: A move names its version's revision
+
+Each check SHALL count a move only where the revision that the move's
+claim names is the version's: the one its tag names, where the check has
+the repository, and the one its index names, where it has not and the index
+names one. Otherwise it SHALL refuse the move naming both revisions
+(`every-claim-names-its-revision-and-its-build`).
+
+#### Scenario: A move naming another revision
+
+- **WHEN** `0.2.0`'s tag names `4f2a9c1`, and the head of `beta`'s chain is a move to `0.2.0` whose claim names `7b0e3d9`
+- **THEN** an apply of an installation on `beta` is refused naming `4f2a9c1` and `7b0e3d9`, and the target is asked to apply nothing
+
+#### Scenario: A move naming the version's revision
+
+- **WHEN** the same move's claim names `4f2a9c1`
+- **THEN** the check goes on to the version's claims
+
+#### Scenario: A layout's promotion naming another revision
+
+- **WHEN** a version's index names `4f2a9c1`, and the one promotion on it, `main`'s made in a run on `main` or the member `chuck`'s, has a claim that names `7b0e3d9`
+- **THEN** a layout refuses the version naming the promotion as the claim found wanting, its words naming `4f2a9c1` and `7b0e3d9`
+
+### Requirement: The claims each version requires are read at the version's judging revision
+
+Each check that has the repository SHALL read the claims each version
+requires at the version's judging revision: the one that the landing of its tag's revision names,
+or its tag's revision where the landing names none
+(`each-check-of-a-move-works-out-the-acceptance@815222236eb9`).
+A judging revision whose policy states none SHALL require none. One whose
+policy cannot be read SHALL answer the check unreadable naming that
+revision.
+
+#### Scenario: An acceptance landed after the version
+
+- **WHEN** `0.2.0` is published, the branch then lands a revision whose `[acceptance]` adds a verdict `0.2.0` does not carry, and `timber follow 0.2.0` runs
+- **THEN** `beta` moves to `0.2.0`, and the added verdict is not asked
+
+#### Scenario: A landing that adds a claim to acceptance
+
+- **WHEN** the landing of `0.2.0` itself adds a verdict to `[acceptance]`, it names the revision before it as its judging revision, and `0.2.0` lacks the verdict
+- **THEN** `0.2.0` is not asked the verdict, and the version of the next landing, whose judging revision holds it, is
+
+#### Scenario: A landing that names no judging revision
+
+- **WHEN** `0.2.0`'s landing names no judging revision, `[acceptance]` at its own revision requires a verdict it lacks, and the head's requires none
+- **THEN** the move is refused naming the verdict
+
+#### Scenario: A judging revision with no acceptance
+
+- **WHEN** `0.2.0`'s judging revision holds no `[acceptance]`
+- **THEN** the move is judged by the channel's own claims alone
+
+#### Scenario: A judging revision that cannot be read
+
+- **WHEN** the policy at `0.2.0`'s judging revision cannot be read, and the policy at the head can
+- **THEN** the check is unreadable naming the judging revision, and nothing is signed or appended
+
+### Requirement: Each claim is asked by the declarations read with it
+
+A check SHALL take the declarations that say which artifact a verdict is
+asked of from the revision it read the claim at: the version's judging
+revision for a claim each version requires, and the landed head for a
+channel's own claim (`each-check-of-a-move-works-out-the-acceptance`,
+`the-policy-names-the-artifacts-each-claim-is-asked-of`).
+
+#### Scenario: A task renamed after the version
+
+- **WHEN** `0.2.0`'s judging revision names `lib-pack:make` as the task of `lib-pack` and requires its verdict of each version, and the head names `lib-pack:build` in its place
+- **THEN** the verdict of `lib-pack:make` is asked of `lib-pack`'s artifact alone, and `0.2.0` is counted
+
+#### Scenario: A channel's verdict by the head's declarations
+
+- **WHEN** the policy for `beta` at the head requires the verdict of `lib-pack:make`, which the head's declarations alone name as the task of `lib-pack`
+- **THEN** the verdict is asked of `lib-pack`'s artifact alone
+
+### Requirement: A new move counts each claim through its signer's entry at the landed head
+
+A check of a new move SHALL count each claim, and tell each artifact's
+making, through the signers the claim's requirement names, each by its
+entry in the policy at the landed head: its verifier, its kinds and its
+checks. A signer that the landed head does not list SHALL count for no
+new move of any version
+(`each-check-of-a-move-works-out-the-acceptance`,
+`a-claim-counts-only-through-a-signer-the-policy-names`).
+
+#### Scenario: A signer dropped after the version
+
+- **WHEN** `0.2.0`'s judging revision requires provenance by `laptop`, `laptop` signed it, the head lists no `laptop`, and `timber follow 0.2.0` runs
+- **THEN** `beta` is refused naming the provenance and `laptop`
+
+#### Scenario: A signer listed under a new key
+
+- **WHEN** the head lists `laptop` under another key than `0.2.0`'s judging revision does, and `0.2.0`'s provenance is signed by the older key
+- **THEN** a new move of `0.2.0` is refused naming the provenance, and counts once a provenance by the newer key is attached
+
+#### Scenario: A signer that may claim less at the head
+
+- **WHEN** the head lets `forge` claim no verdict of `test`, and `0.2.0`'s judging revision requires that verdict by `forge`
+- **THEN** a new move of `0.2.0` is refused naming the verdict of `test`
+
+#### Scenario: A version another channel holds
+
+- **WHEN** `beta` moved to `0.2.0` counting `laptop`'s provenance, the head then lists no `laptop`, and `stable` is asked to move to `0.2.0`
+- **THEN** the move of `stable` is refused naming the provenance and `laptop`
+
+### Requirement: A refusal says that the landed head no longer lists a signer
+
+Where a required claim does not count, no claim came nearer, and the
+landed head lists no entry for a signer the requirement names, the
+refusal SHALL name that signer and the landed head, and say that the
+policy there does not list it.
+
+#### Scenario: A dropped signer named
+
+- **WHEN** a new move of `0.2.0` lacks only the provenance by `laptop`, which the policy at the head `7b0e3d9` does not list
+- **THEN** the refusal says the policy at `7b0e3d9` lists no signer `laptop`
+
+#### Scenario: An expired signer comes first
+
+- **WHEN** the requirement names `laptop`, which the head does not list, and `host`, whose claim is attached and whose identity has expired
+- **THEN** the refusal says `host`'s identity has expired
+
+### Requirement: A check holds a version to the policy its provenance names
+
+Where a provenance that counts names a policy, by an entry `policy` of
+its `resolvedDependencies`, each check that has the repository SHALL hold
+the entry's SHA-256 digest against the digest of the policy file it read
+the claims each version requires from. Where the two differ, or the entry
+gives no such digest, it SHALL refuse the version, whatever other claims
+it carries, naming both digests. Where no provenance that counts names a
+policy, the check SHALL ask nothing of it.
+
+#### Scenario: A provenance that names the judging revision's policy
+
+- **WHEN** `0.2.0`'s provenance names the digest of the policy file at `4f2a9c1`, its judging revision, and the head holds another policy file
+- **THEN** the version is counted
+
+#### Scenario: A provenance that names another policy
+
+- **WHEN** `0.2.0`'s provenance names the digest of the policy file at `7b0e3d9`, and its judging revision `4f2a9c1` holds another policy file
+- **THEN** the move is refused naming the provenance, and its words hold both digests
+
+#### Scenario: Another policy and a check not met
+
+- **WHEN** `0.2.0`'s provenance names another policy than its judging revision holds, and `0.2.0` lacks a check that `stable` requires
+- **THEN** the move is refused naming the provenance and both digests, and not the check
+
+#### Scenario: No provenance names a policy
+
+- **WHEN** no provenance of `0.2.0` that counts names a policy
+- **THEN** the version is judged by its claims alone, and the policy file's digest is not asked
+
+### Requirement: An apply counts a claim its move counted through the entry at the move's revision
+
+An apply SHALL count each claim that the head's promotion names among
+those that satisfied its policy through the signer's entry at the
+revision the promotion names as its policy's, once the landing says that
+revision is landed. It SHALL count every other claim, a soak's report
+among them, through the entry at the landed head
+(`each-check-of-a-move-works-out-the-acceptance`).
+
+#### Scenario: A signer dropped after the move
+
+- **WHEN** `stable` moved to `0.2.0` counting `laptop`'s provenance at `4f2a9c1`, and the head then lists no `laptop`
+- **THEN** an apply of an installation on `stable` counts the provenance, and the target is handed `0.2.0`
+
+#### Scenario: A signer listed under a new key after the move
+
+- **WHEN** `stable` moved to `0.2.0` counting `laptop`'s provenance, and the head then lists `laptop` under another key
+- **THEN** an apply of an installation on `stable` counts the provenance through the older key
+
+#### Scenario: A claim the move did not count
+
+- **WHEN** the policy for `stable` at the head adds a review by `box`, and a review by `box` was attached after the move
+- **THEN** an apply counts the review through `box`'s entry at the head
+
+#### Scenario: A soak's report the move counted
+
+- **WHEN** `stable` moved to `0.2.0` counting a report by `deployer` for its soak, and the head then lists `deployer` under another key
+- **THEN** an apply of an installation on `stable` counts that report, and the soak holds
+
+#### Scenario: A move's revision the branch does not hold
+
+- **WHEN** the head's promotion names as its policy's a revision the landing says the branch has not landed
+- **THEN** the apply is refused naming the branch and that revision, and the target is asked to apply nothing
+
+### Requirement: Another builder's provenance makes no artifact rendered
+
+A provenance in SLSA's layout whose build type is not timber's for notes
+SHALL leave its artifact judged as built, whether or not it names an
+invocation's id (29).
+
+#### Scenario: A provenance with no invocation's id
+
+- **WHEN** an artifact's only counted provenance names the build type `https://example.com/build/v1` and no invocation's id, and a verdict of `test` is asked of built artifacts
+- **THEN** the move is refused naming the artifact and the required verdict
+
+#### Scenario: A member added by the other builder
+
+- **WHEN** that provenance also holds a member `output` or `notes` at its top
+- **THEN** the move is refused naming the artifact and the required verdict
+
+### Requirement: A result that a listed computer signed counts as a workflow's does
+
+A required verdict SHALL be met by a carried result that a key signed in
+the merge queue's signing name, where the policy lists that key for a signer
+the requirement names, with the kind verdict and the check. Every check of a
+move, an apply's and a follower's among them, SHALL count it alike
+(`a-claim-counts-only-through-a-signer-the-policy-names`).
+
+#### Scenario: A version released on a computer's result
+
+- **WHEN** `[acceptance]` requires a verdict of `cli:dist` from `studio`, listed by its key with `kinds = ["verdict"]` and `checks = ["cli:dist"]`, and `studio` signed the pass that landed the revision
+- **THEN** `beta` moves to the version, and its promotion names the claims it counted
+
+#### Scenario: The key taken out
+
+- **WHEN** the policy lists no `studio`
+- **THEN** the move is refused, and `beta` stays
+
+#### Scenario: Another check's name
+
+- **WHEN** `studio`'s `checks` list `site:release` alone
+- **THEN** the move is refused, and `beta` stays
+
+#### Scenario: Signed in timber's own name
+
+- **WHEN** `studio`'s key signed the same result in timber's signing name
+- **THEN** the move is refused, and `beta` stays
+
+### Requirement: A key listed for results moves no channel
+
+A signature in the merge queue's signing name SHALL count for no
+promotion, provenance or other claim of timber's, whatever kinds its signer
+may claim.
+
+#### Scenario: A promotion signed as a result
+
+- **WHEN** a key listed with `kinds = ["verdict", "promotion"]` signed a promotion of `beta` in the merge queue's name
+- **THEN** an apply refuses the move, as made by no signer that may make it
+
+#### Scenario: A key listed for verdicts alone
+
+- **WHEN** a key listed with `kinds = ["verdict"]` signed a promotion of `beta` in timber's name
+- **THEN** an apply refuses the move
+
+### Requirement: A change cannot name the key that its own results count by
+
+A result that `[acceptance]` requires SHALL count only where the policy at
+the judging revision counts it too, through its own entry of the same signer.
+Every check of a move SHALL ask it, a new move's, an apply's and a
+follower's, whatever the move names as counted
+(`the-policy-is-read-from-a-landed-revision`). An expired signer's result
+that a move counted SHALL keep counting. A refusal SHALL name the version,
+the signer and the judging revision.
+
+#### Scenario: A landing that lists a computer
+
+- **WHEN** a landing adds `[signers.studio]` and names `studio` in `[acceptance]`, and its own result is signed by `studio`
+- **THEN** a move to its version is refused, and the next landing's version, on a result by `studio`, moves `beta`
+
+#### Scenario: A landing that swaps a listed key
+
+- **WHEN** the judging revision lists `studio` with one key, the landing lists it with another, and the other key signed the landing's result
+- **THEN** a move to its version is refused, naming `studio` and the judging revision
+
+#### Scenario: A move that names a result the judging policy does not count
+
+- **WHEN** a move of `beta` names as counted a result by a key that the judging revision does not list for `studio`
+- **THEN** an apply refuses the move, naming the version, `studio` and the judging revision, and what is installed stays
+
+#### Scenario: One identity written another way
+
+- **WHEN** the landing adds a comment after `studio`'s key, and the key signed the result
+- **THEN** the result counts
+
+#### Scenario: An apply after the key changed
+
+- **WHEN** `beta` moved to a version counting `studio`'s result, and the head then lists `studio` with another key
+- **THEN** an apply of that move counts the result
+
+### Requirement: What a result says is read from its signed statement alone
+
+A carried result SHALL count only where the merge queue's signed statement
+inside it says that the check ran on the build it is carried for, and
+passed. What is written around the statement SHALL decide nothing, and a
+result whose statement says otherwise SHALL not count
+(`a-claim-counts-only-through-a-signer-the-policy-names`).
+
+#### Scenario: A statement of another check
+
+- **WHEN** a provenance carries as `cli:dist` a result whose signed statement holds no pass of `cli:dist` on that build
+- **THEN** the result does not count, and the refusal says that its signed statement does not say so
+
+### Requirement: A carried result counts only in a provenance that counts
+
+A carried result SHALL count, for every check, only in a provenance that is
+about the artifact and the version's revision, and that a signer made who may
+vouch for it. Where `[acceptance]` requires no provenance, each signer that the
+policy lists for one may, and where it lists none, who made it SHALL decide
+nothing
+(`a-claim-counts-only-through-a-signer-the-policy-names`).
+
+#### Scenario: A provenance about another artifact
+
+- **WHEN** a listed signer's provenance that names another artifact hangs on the version's and carries a result
+- **THEN** the result does not count
+
+#### Scenario: A check that is no output's task
+
+- **WHEN** `[acceptance]` requires `cli:test`, which makes no output, and the only provenance that carries its result was made by no signer that may vouch for it
+- **THEN** the move is refused, and `beta` stays
+
+### Requirement: Only a signer that acceptance names vouches for a result
+
+Where `[acceptance]` requires a provenance, read at the judging revision, only
+a signer that this requirement names SHALL vouch for a carried result
+(`the-policy-is-read-from-a-landed-revision`). It SHALL be told by its entry at
+the landed head, or, for a claim that a move counted, at the revision that the
+move names, and one with no entry there SHALL vouch for nothing. A refusal
+SHALL name these signers and the judging revision.
+
+#### Scenario: A signer that the policy lists and acceptance does not name
+
+- **WHEN** the policy lists `press` for a provenance, `[acceptance]` names `host` alone for one, and `press` made the provenance that carries a result
+- **THEN** the result does not count, and the refusal names `host` and the judging revision
+
+#### Scenario: A landing that names a signer of its own
+
+- **WHEN** a landing adds `press` to the signers that `[acceptance]` names for a provenance, and `press` made the provenance of its version
+- **THEN** no result that it carries counts
+
+#### Scenario: A landing that renames its publishing workflow
+
+- **WHEN** a landing lists `press`, which `[acceptance]` named at the judging revision, by another workflow or key, and that one made the provenance
+- **THEN** the results that it carries count, and `beta` moves
+
+### Requirement: A move names no policy older than its version's landing
+
+The policy revision that a move names SHALL be its version's own landing, or a
+later commit on the branch's first-parent line. Each check of the move that
+has the repository SHALL refuse any other, naming it and the version's landing
+(`the-policy-is-read-from-a-landed-revision`), and status and verify SHALL take
+no claim as counted by such a move.
+
+#### Scenario: An older policy
+
+- **WHEN** a move to a version names the policy at a commit that landed before it
+- **THEN** an apply refuses the move, naming both revisions
+
+#### Scenario: The version's own landing, or a later one
+
+- **WHEN** the move names the policy at the version's landing, or at a commit that landed after it
+- **THEN** the apply runs the version
+
+### Requirement: A policy that the clone has not reached is refused as the clone's being behind
+
+Where this clone does not hold the policy revision that a move names, or its
+branch has not reached that revision, the check SHALL be refused naming the
+revision, saying that the clone is behind, and giving the command that brings
+the branch up to date from the remote that it follows. It SHALL NOT say that
+the move names an older policy.
+
+#### Scenario: A branch behind the move's policy
+
+- **WHEN** a move names the policy at a commit that landed after the one that the clone's `main` is at
+- **THEN** an apply refuses the move naming that commit, and says that the clone is behind and how to bring `main` up to date
+
+#### Scenario: A commit that the clone does not hold
+
+- **WHEN** a move names the policy at a commit that the clone does not hold
+- **THEN** an apply refuses the move in the same words, with the landing's own words beside them where it says that the branch has not landed the commit
+
+### Requirement: A claim counts only for the artifact its statement names
+
+Every claim of timber's SHALL count only on the digest that its signed
+statement names as its subject, whatever it is attached to: a provenance, a
+test, a rebuild, a report and a build record alike. How an artifact was made
+SHALL be told only from a provenance that is about it
+(`a-claim-counts-only-through-a-signer-the-policy-names`).
+
+#### Scenario: A test of another artifact
+
+- **WHEN** `beta` requires a test by `studio`, and `studio`'s passed test that names another artifact is attached to the version's
+- **THEN** the move is refused as lacking the test
+
+#### Scenario: A test of the version's artifact
+
+- **WHEN** the test's statement names the version's artifact
+- **THEN** `beta` moves
+
+### Requirement: An earlier pass counts only through a listed signer's replay
+
+A pass of another commit that the merge queue replayed SHALL count only
+where it counts itself, and a signer the policy lets claim a verdict of the
+check signed the replay: a passing result of the same check, build and
+system (`a-replay-counts-only-through-a-trusted-pass-for-its-key`). The two
+may be by two signers.
+
+#### Scenario: A replay by a listed signer
+
+- **WHEN** `forge` ran `cli:test`, and `studio`, listed for `cli:test`, signed the replay of it for the landing
+- **THEN** the pass counts as `forge`'s
+
+#### Scenario: A replay by no listed signer
+
+- **WHEN** no signer that the policy lists for `cli:test` signed a replay of the pass
+- **THEN** the pass does not count, and a refusal that read the landing's results says that no such signer signed a replay
+
+#### Scenario: A version published beside such a pass
+
+- **WHEN** `[acceptance]` requires `cli:dist` of `mini`, `studio` passed it for the landing, `mini` passed it on the same key and system for another commit, and a key that the policy does not list signed the replay
+- **THEN** the version's provenance does not carry `mini`'s pass, a move of `beta` is refused as lacking `cli:dist`, and `beta` stays
+
+#### Scenario: A landing that lists the first signers of results
+
+- **WHEN** the policy at the judging revision lists no signer of results, the landing lists `studio` and `mini` and has `beta` require `cli:dist` of `mini`, and `mini`'s pass of another commit was replayed by `studio` or by a key that nobody lists
+- **THEN** a move of `beta` is refused as lacking `cli:dist`, and `beta` stays
+
+#### Scenario: The required signer's pass, replayed by another
+
+- **WHEN** the same landing's replay was signed by `studio`, listed for `cli:dist`
+- **THEN** `beta` moves, and its promotion names `mini`'s pass among the claims it counted
+
+### Requirement: A key listed under two names counts by either
+
+Where the policy lists one key under several signers, a result by it SHALL
+count through any of them that the requirement names and that may claim a
+verdict of the check.
+
+#### Scenario: One name lists another check
+
+- **WHEN** `studio` and `studio-site` list one key, `studio-site` first and for `site:release` alone, and `cli:dist` is required of both
+- **THEN** its result of `cli:dist` counts as `studio`'s
+
+### Requirement: A refusal over a result that does not count names its signer and why
+
+Where a passing result of the required check and build is carried and does
+not count, the refusal SHALL name the name it was recorded under, never as
+who made it, the policy's revision, and what is lacking: the key, the kind,
+the check, its name in the requirement, a replay, its statement's words, or
+the merge queue's signing name. An expired signer SHALL be named before it.
+
+#### Scenario: A key not listed
+
+- **WHEN** no entry of the policy lists the key that signed `studio`'s pass of `cli:dist`
+- **THEN** the refusal says that a result recorded under the name `studio` does not count, names `cli:dist` and the revision, and says that no entry lists the key
+
+#### Scenario: Another key than the one listed
+
+- **WHEN** the policy lists `studio` with one key, and another key signed the result recorded under that name
+- **THEN** the refusal says that this is NOT the key listed for `studio`, gives both keys' fingerprints, and gives no line
+
+#### Scenario: Signed in timber's name
+
+- **WHEN** the result was signed in timber's signing name by a listed key
+- **THEN** the refusal names `studio` and says that a result counts only in the merge queue's signing name, and gives no line
+
+#### Scenario: No result at all
+
+- **WHEN** no pass of `cli:dist` is carried
+- **THEN** the refusal says that no claim attached counts, as before
+
+### Requirement: The refusal gives the line that would name the signer
+
+Such a refusal SHALL give, under its table, each line that would let the
+result count: `ssh`, `kinds` and `checks`, the one lacking, or the
+requirement with the signer among its `signers`. It SHALL say that a line
+counts for later landings alone. It SHALL give a key only from a good
+signature and for a name the policy does not list, with its fingerprint and
+the words to compare it on that computer first; and a workflow by its identity. Each name SHALL be written as
+TOML writes it.
+
+#### Scenario: A key to add
+
+- **WHEN** no entry lists `studio`'s key, and `[acceptance]` names `forge` alone
+- **THEN** the words give the key's fingerprint, say to compare it on that computer first, and give `[signers.studio]` with the key's `ssh` line, `kinds = ["verdict"]` and `checks = ["cli:dist"]`, and the requirement with `signers = ["forge", "studio"]`
+
+#### Scenario: A check to add
+
+- **WHEN** `studio` is listed with `checks = ["site:release"]`
+- **THEN** the words give, under `[signers.studio]`, `checks = ["site:release", "cli:dist"]`, and no key
+
+#### Scenario: The lines written
+
+- **WHEN** the lines that a refusal gave are written into the policy, and a later landing's result is by the same key
+- **THEN** `beta` moves to that landing's version
+
+#### Scenario: A signature that is not good
+
+- **WHEN** a carried result's signature does not verify under the key it holds
+- **THEN** the refusal names the signer and gives no key
+
+#### Scenario: A pool's workflow to add
+
+- **WHEN** no entry lists the workflow whose good signature is on `forge`'s result
+- **THEN** the words name the workflow, say to read it first, and give `[signers.forge]` with its `workflow` line, `kinds = ["verdict"]` and the check
+
+#### Scenario: A signer's name out of the bare form
+
+- **WHEN** the result was recorded under the signer `mac studio`
+- **THEN** its table is written `[signers."mac studio"]`
+
+### Requirement: A gate counts a person's move only once it counts for good
+
+A gate that moves a channel's name or applies an installation SHALL count
+a person's move only once the move counts for good (`act-standing`,
+`a-release-moves-only-on-a-yes-that-counts-for-good`). A move that waits
+SHALL be refused there, naming the store whose head it waits for, and one
+that counts for nothing SHALL be refused naming why. The policy's own
+move SHALL ask no ledger.
+
+#### Scenario: A move that waits
+
+- **WHEN** the head of `stable`'s chain is `chuck`'s move, which no head in the ledger holds, and an installation on `stable` is applied
+- **THEN** the apply is refused naming `chuck`'s move and the store's head it waits for, and the target is asked nothing
+
+#### Scenario: A move whose key was revoked first
+
+- **WHEN** the head of `stable`'s chain is `chuck`'s move, whose key's revocation is in the ledger before any head that holds it
+- **THEN** the apply is refused naming `chuck`, the key's fingerprint and the revocation's entry
+
+#### Scenario: The policy's move
+
+- **WHEN** the head of `beta`'s chain is the policy's move `main` signed in a run, on a host with no ledger
+- **THEN** the move is counted, and the keys' seam is asked nothing
+
+### Requirement: A file is the one that its landing's signed result names
+
+Where the landing commit of a version's revision names a signed result, a
+build record SHALL count for an output only where its provenance names the
+check that made it, carries the result that the commit names for that check,
+by its digest, and names as its file one that the result pushed for the
+output's build. A check for which the commit names none asks none, and so do
+the version's notes. The test SHALL be the same for each promoter.
+
+#### Scenario: The file of the named result
+
+- **WHEN** the landing commit names `sha256:4be1…` for `site:release`, and `studio`'s provenance of the site names the check `site:release`, carries the signed result at `sha256:4be1…`, and names a file of that result
+- **THEN** the build record counts
+
+#### Scenario: A result that the commit does not name
+
+- **WHEN** the same commit's version carries a provenance by `studio` that names another signed result of `site:release`
+- **THEN** the move is refused naming the artifact, the branch, the revision, `site:release` and `sha256:4be1…`, and nothing is appended
+
+#### Scenario: A file that the result does not name
+
+- **WHEN** the provenance carries the result at `sha256:4be1…` and names a file whose digest that result does not hold
+- **THEN** the move is refused naming the artifact, `site:release` and the file's digest
+
+#### Scenario: A provenance that names no result
+
+- **WHEN** the landing commit names a signed result, and an output's provenance names no check that made it
+- **THEN** the move is refused naming the artifact and saying that its provenance names no signed result
+
+#### Scenario: A workflow's build under the same test
+
+- **WHEN** `main`, a workflow, made the provenance in a run on `main` at the revision, and it names a result that the commit does not name
+- **THEN** the move is refused as `studio`'s is
+
+#### Scenario: A landing that names none
+
+- **WHEN** the landing commit names no signed result
+- **THEN** no provenance is asked for one, and the version is judged as before this requirement
+
+### Requirement: What a key signed counts only where the check reads the landing
+
+A key proves no branch. So a `ci` move or a provenance by a key SHALL count
+only where the check reads the landing of the version's revision itself. It
+SHALL be refused elsewhere, naming the signer, the branch and that the landing
+cannot be read there. A person's move SHALL be asked none of this
+(`a-layout-counts-a-move-on-the-branch-its-sync-runs-for`,
+`a-machine-that-the-policy-names-vouches-for-the-publishers-ledger`).
+
+#### Scenario: A check of the publisher's own repository
+
+- **WHEN** an apply runs in the repository where `0.2.0`'s revision landed, and `studio`, a host key, built and moved it
+- **THEN** the move and the build record count
+
+#### Scenario: A check that reads no landing
+
+- **WHEN** a check that reads no landing meets the same move
+- **THEN** it is refused naming `studio`, the branch `main` and that the landing cannot be read there
+
+### Requirement: A check with no landing to read holds a file to its provenance's own result
+
+A check that reads no landing of the version's revision, a follower's and that
+of a layout which read none, SHALL count no key's provenance, and SHALL hold a
+workflow's that names a signed result to it: the
+provenance carries the result at that digest, and the result pushed the file
+that the provenance names. A provenance that names none SHALL be asked for
+none there.
+
+#### Scenario: A result named and not carried
+
+- **WHEN** a layout or a follower reads the provenance of `main`, a workflow, which names a signed result that it does not carry
+- **THEN** the promotion counts for nothing, and the words name the artifact and the check
+
+#### Scenario: A provenance that names none
+
+- **WHEN** the provenance of `main`, a workflow, names no signed result
+- **THEN** the promotion counts by its signer and the build record alone
+
+### Requirement: A person's key signs no move of the policy
+
+Where an `ssh` line lists the signer of a policy's move, and a trust
+domain that the policy at the landed head pins holds that key for an owner
+or a member in a ledger that the host reads, every check of the move
+SHALL refuse it, naming the signer, the key's fingerprint and the person,
+before a target is asked anything and before the move is appended
+(`who-signed-is-read-from-the-key`).
+
+#### Scenario: A key that the ledger holds for a person
+
+- **WHEN** `[signers.laptop]` lists by `ssh` the key that `acme`'s domain holds for the member `chuck`, and `laptop` signed the move at `beta`'s head
+- **THEN** an apply is refused naming `laptop`, the key and `chuck`'s principal, and the target is asked nothing
+
+#### Scenario: A machine's key listed
+
+- **WHEN** the domain holds the listed key for a machine
+- **THEN** the move counts as the policy says
+
+### Requirement: The policy alone says who signs its moves where no ledger is read
+
+Where the host reads no ledger of a pinned domain, a check SHALL take the
+policy alone as saying who may sign its moves. A person's move, and a policy's move that a
+workflow signed, SHALL ask no ledger for this.
+
+#### Scenario: A CI job's apply
+
+- **WHEN** a CI job, which holds no copy of an account's ledger, applies a move of `beta` that a listed `ssh` key signed
+- **THEN** the move counts as the policy says
+
+### Requirement: A policy that lists no key to promote reads as before
+
+Where no promoter of a channel is listed by a key, each refusal of a move's
+run and of a build record SHALL hold the words that it held before a key could
+move a channel. Where one is, a build record that no promoter made SHALL be
+told as no promoter's provenance of the revision, with no word of a run.
+
+#### Scenario: Workflows alone
+
+- **WHEN** `beta`'s one promoter is `main`, a workflow, and the first artifact of `0.2.0` carries `laptop`'s provenance alone
+- **THEN** the refusal says that the artifact has no build record made in a run on `main` at the revision, and that no promoter's provenance made in a run is found
+
+#### Scenario: A key among the promoters
+
+- **WHEN** `beta`'s promoters are `main` and `studio`, a host key, and the first artifact carries `laptop`'s provenance alone
+- **THEN** the refusal says that the artifact has no build record of the revision, which landed on `main`, and that no promoter's provenance of it is found
+
+### Requirement: The record of a computer's move names its key's signer
+
+A move that a computer's key signed SHALL be recorded and told as the
+policy's move by that signer, by its name in the policy, and never as a
+person's or by a member. A `person` move that a key signed SHALL count for
+nothing.
+
+#### Scenario: An apply of a computer's move
+
+- **WHEN** an apply runs `beta`'s head, which `studio`'s key signed
+- **THEN** its answer says that it is the policy's move by `studio`, and names no member
+
+#### Scenario: A key that signs a person's move
+
+- **WHEN** `studio`, a host key that the policy lets claim a promotion, signs a move of `stable` that names `person`
+- **THEN** each check refuses it, saying that a person's move is signed by a member
+
+### Requirement: What a claim states of its executor counts for nothing by itself
+
+Each check SHALL tell who made a move or a provenance by its signature and the
+policy alone. The executor that a body states SHALL make no claim count, and
+none SHALL be refused for stating an open executor, for stating none, or for
+naming its signer by another name than the reader's policy does
+(`a-claim-counts-only-through-a-signer-the-policy-names`).
+
+#### Scenario: A claim that names a trusted executor
+
+- **WHEN** a `ci` move signed by `laptop`, which is no promoter of `beta`, states the executor `main`
+- **THEN** it is refused naming `laptop` and `beta`'s promoters
+
+#### Scenario: A claim that says it was confined
+
+- **WHEN** a promoter's `ci` move or provenance states a confined executor
+- **THEN** it counts just where the same claim stating an open executor counts
+
+#### Scenario: Claims made before the statement
+
+- **WHEN** a version and its move by a promoter state no executor
+- **THEN** they count as they did

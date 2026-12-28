@@ -1,0 +1,6 @@
+---
+source: crates/timber/src/bindings/tests.rs
+expression: bound_for_each_command(&text)
+input_file: crates/timber/src/bindings/wrong/an-npm-upstream-of-no-scheme.toml
+---
+publish, verify, sync, push, push --left, rebuild, promote, follow, status, policy, apply, prune: the host (<scratch>/config/timber/config.toml) could not read <scratch>/config/timber/config.toml, [cache.npm]; it said: [cache.npm] upstream registry.npmjs.org is not an npm registry's address, beginning https:// or http://, as https://registry.npmjs.org

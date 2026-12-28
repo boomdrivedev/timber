@@ -1,0 +1,3 @@
+# npm's upstream written as a host alone, with no https:// or http://.
+[cache.npm]
+upstream = "registry.npmjs.org"

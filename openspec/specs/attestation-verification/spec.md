@@ -8,35 +8,38 @@ nothing.
 
 ## Requirements
 
-### Requirement: Verify resolves the version to its index first
+### Requirement: Verify finds the version's index by its record first
 
-Verify SHALL resolve a version's name to the digest it names in the
-store, then read the index at that digest and the artifacts it names,
-and SHALL name that digest in its answer (3, core.4). A name that names
-nothing SHALL be answered absent naming it.
+Verify SHALL take a version's index's digest from its record, and read
+the index and the artifacts it names in the store that the record names,
+or where `version-stores` reads a version with no record, and SHALL name
+that digest in its answer (3, core.4). A version neither recorded nor
+named in the store SHALL be answered absent naming its name.
 
 #### Scenario: A published version
 
 - **WHEN** a published version is verified by its version
-- **THEN** the answer names the index's digest the version's name resolved to, and every artifact digest the index names
+- **THEN** the answer names the index's digest that the version's record names, and every artifact digest the index names
 
 #### Scenario: A version never published
 
-- **WHEN** a version whose name the store does not hold is verified
+- **WHEN** a version that the drive store does not record, and whose name the store does not hold, is verified
 - **THEN** the answer is absent naming the version's name, never refused
 
-### Requirement: Verify reads the policy at the version's landed revision
+### Requirement: Verify reads each audience's policy at the revision that judges the version
 
-Verify SHALL read the signers the policy names for the audience it is
-asked for, acceptance unless another is named, at the revision the
-version's tag names in the history, once the landing seam says the
-branch has landed it (65, 82). An audience with no policy declared
-SHALL be answered absent naming the audience and the revision.
+Verify SHALL read the policy for the audience it is asked for, acceptance
+unless another is named, once the landing seam says the branch has
+landed the version's revision (65, 82): a channel's at the branch's
+landed head, and every other at the version's judging revision, its own
+where its landing names none (`each-check-of-a-move-works-out-the-acceptance`).
+An audience with no policy declared SHALL be answered absent naming the
+audience and the revision.
 
 #### Scenario: The policy read at the tag's revision
 
-- **WHEN** a version is verified and its tag names a revision the branch has landed
-- **THEN** the fake policy records one ask, for acceptance at that revision, after the fake landing's yes
+- **WHEN** a version is verified, its tag names a revision the branch has landed, and the landing names no judging revision
+- **THEN** the fake policy records one ask of an audience's policy, for acceptance at that revision, after the fake landing's yes
 
 #### Scenario: No policy for the audience
 
@@ -147,3 +150,133 @@ removed (verify-answers-a-claim-signed-under-timbers-old-type, 9).
 
 - **WHEN** a version's index carries an acceptance claim by `gate`, a signer the policy asked names for nothing
 - **THEN** the answer lists that acceptance as made by no named signer, counted for no check, naming the signers checked
+
+### Requirement: Verify reads acceptance at the judging revision a landing names
+
+Where the version's landing names a judging revision, verify SHALL read
+the policy for acceptance, for a layout or for upstream packages at that
+revision, and nothing of it at the version's own.
+
+#### Scenario: A landing that changes acceptance
+
+- **WHEN** the landing of `0.2.0` adds a review to `[acceptance]` and names `4f2a9c1` as its judging revision, and `timber verify 0.2.0` runs
+- **THEN** the policy for acceptance is asked at `4f2a9c1` alone
+
+#### Scenario: A channel's policy
+
+- **WHEN** `timber verify 0.2.0 --policy channel:stable` runs, and the branch has landed a revision after `0.2.0`'s that changes the policy for `stable`
+- **THEN** the policy for `stable` is asked at the branch's landed head
+
+### Requirement: Verify counts a claim through the entry of the move that counted it
+
+Verify SHALL count a claim that a move of the version counted through its
+signer's entry at the revision that move names as its policy's, the
+newest such move where several did, and every other claim through the
+entry at the branch's landed head
+(`each-check-of-a-move-works-out-the-acceptance`). The move
+SHALL be one of a channel the landed head lists for the component.
+
+#### Scenario: A signer dropped after a move
+
+- **WHEN** `beta` moved to `0.2.0` counting `laptop`'s provenance, the head then lists no `laptop`, and `timber verify 0.2.0` runs
+- **THEN** the provenance is told as made by `laptop`, and counts
+
+#### Scenario: A signer dropped before any move
+
+- **WHEN** no channel moved to `0.2.0`, and the head lists no `laptop`
+- **THEN** `laptop`'s provenance is listed as made by no named signer, and does not count
+
+#### Scenario: Two moves that counted it
+
+- **WHEN** `beta` and then `stable` moved to `0.2.0`, each counting `laptop`'s provenance under its own revision's policy
+- **THEN** the provenance is told through `laptop`'s entry at the revision `stable`'s move names
+
+### Requirement: Verify takes a counting revision only from a move that counts
+
+Verify SHALL take the revision that counted a claim only from a promotion
+whose signature counts for its channel as an apply tells it. A promotion
+that does not count SHALL be passed over, and SHALL change nothing of
+what verify tells (`offering-is-never-trusting`).
+
+#### Scenario: A forged move
+
+- **WHEN** a promotion by a signer that is none of `beta`'s promoters names a revision that still listed `laptop`, and the head lists no `laptop`
+- **THEN** `laptop`'s provenance is told as made by no named signer, and does not count
+
+#### Scenario: A drive store that cannot be read
+
+- **WHEN** the drive store cannot be read for a chain of the version's component
+- **THEN** verify answers unreadable with the drive store's words
+
+### Requirement: A claim counts alike in either form
+
+verify, each check of a move, each apply and the check of an export
+SHALL count a claim under the type that stays and one under timber's type
+of before alike, where the kind, the signer and the facts are the same,
+and a policy SHALL name neither form
+(`verify-answers-a-claim-signed-under-timbers-old-type`).
+
+#### Scenario: One version, verified in each form
+
+- **WHEN** two versions carry the same claims by the same required signers, one version's in the form of before and the other's in the form that stays
+- **THEN** verify counts each claim of both
+
+#### Scenario: A channel moved back
+
+- **WHEN** a channel whose newest promotion is in the form that stays is moved back to a version whose every claim was signed before
+- **THEN** the move is counted, and an apply of that version is counted
+
+#### Scenario: An export of both forms
+
+- **WHEN** an export holds promotions, reports and links of both forms
+- **THEN** each is checked under its own signature, and the answer names the kind of each
+
+### Requirement: A carried verdict by a listed computer's key counts
+
+Verify SHALL tell a verdict that a provenance carries as the merge queue's
+result, and count it where a signer that the policy names by an `ssh` key
+made it and may claim a verdict of its check, as it counts a workflow
+signer's.
+
+#### Scenario: A result a computer signed
+
+- **WHEN** the policy lists `box` with its key, `kinds = ["verdict"]` and `checks = ["notes:build"]`, sluice landed a revision on `box`'s pass of `notes:build`, and the published version is verified
+- **THEN** the carried verdict is told as made by `box`, and counts
+
+#### Scenario: Another check
+
+- **WHEN** `box`'s `checks` list `image:build` alone
+- **THEN** the verdict of `notes:build` is told as made by `box`, and does not count
+
+### Requirement: Verify counts a result as a check of a move does
+
+Verify SHALL count a carried verdict only where a check of a move would
+count it: by its signer's entry at the landed head, and by the entry in the
+policy that verify read the requirement from. What the result says SHALL be
+read from the merge queue's signed statement alone.
+
+#### Scenario: A landing that changes a signer's key
+
+- **WHEN** a landing gives `box` another key, its version carries a result by that new key, and `timber verify` reads the acceptance at the judging revision, which lists the older key
+- **THEN** the verdict does not count
+
+#### Scenario: A provenance by no listed signer
+
+- **WHEN** an artifact's only provenance was made by no signer that the policy lists for a provenance, and it carries a result that `box` signed
+- **THEN** the verdict does not count, whatever its check
+
+### Requirement: Verify counts a computer's move as an apply does
+
+Verify SHALL count a promotion that a key signed where an apply counts it: the
+policy at the governed branch's landed head lists that key among the channel's
+promoters (`a-channels-policy-says-which-executors-it-trusts`).
+
+#### Scenario: A claim counted by a computer's move
+
+- **WHEN** `studio`, one of `beta`'s promoters by a host key, moved `beta` to `0.2.0` counting `laptop`'s provenance, the head then lists no `laptop`, and `timber verify 0.2.0` runs
+- **THEN** the provenance is told as made by `laptop`, and counts
+
+#### Scenario: A computer that is no promoter
+
+- **WHEN** the same promotion was signed by a key that the head lists for provenance alone
+- **THEN** the promotion is passed over, and changes nothing of what verify tells

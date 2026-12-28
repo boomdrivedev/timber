@@ -1,3 +1,0 @@
-# One closure named twice.
-attic = "fleet:swancloud"
-closures = ["swancloud-srv", "swancloud-srv"]

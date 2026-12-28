@@ -4,21 +4,25 @@
 //! build identity, its bytes kept
 //! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
 use serde_json::json;
 use timber_seams::{
     artifact_name, cache_name, canonical, BuildId, Digest, Ecosystem, EcosystemName, Envelope,
-    Held, Manifest, Name, Pushed, Put, Seam, SeamError, SeamResult, Store, Version, Why, CACHE,
+    Held, Manifest, Name, Pushed, Put, RepositoryName, Seam, SeamError, SeamResult, Source, Store,
+    Stores, Version, Why, BOUND, CACHE,
 };
 
-use crate::{Fake, NOW};
+use crate::{Fake, NOW, PROFILE};
 
 /// The fake store's operations, as its record and its faults name them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StoreOp {
     PutBytes,
     PutArtifact,
+    PutCopy,
     Attach,
     ClaimsOf,
     Name,
@@ -77,6 +81,12 @@ impl FakeStore {
         Fake::with(Seam::Store, StoreState::default())
     }
 
+    /// A store holding nothing that answers as `name` in place of
+    /// [`PROFILE`], as a second store a version's record names does.
+    pub fn named(name: &str) -> Self {
+        Fake::with_profile(Seam::Store, name, StoreState::default())
+    }
+
     /// `bytes`, not its own, held under `digest`, so read answers them
     /// and the core can refuse naming both
     /// (bytes-are-written-only-under-their-own-digest).
@@ -84,6 +94,12 @@ impl FakeStore {
         self.state()
             .held
             .insert(digest.clone(), Held::Bytes(bytes.to_vec()));
+    }
+
+    /// `what` held under `digest`, whatever its own digest is, so a test
+    /// that names an index before it is made gives it one.
+    pub fn hold_at(&self, digest: &Digest, what: Held) {
+        self.state().held.insert(digest.clone(), what);
     }
 
     /// `name` removed and what it named left held, standing in for a
@@ -141,6 +157,27 @@ impl Store for FakeStore {
             json!({ "manifest": manifest }),
             format!("the put of {digest}"),
             |s, _| Ok(s.hold(digest, Held::Manifest(manifest.clone()))),
+        )
+    }
+
+    /// The fake writes one form, so any digest but its own is refused.
+    fn put_copy(&self, manifest: &Manifest, digest: &Digest) -> SeamResult<Put> {
+        let answered = Digest::of(&canonical(manifest));
+        self.ask(
+            StoreOp::PutCopy,
+            json!({ "manifest": manifest, "digest": digest }),
+            format!("the put of {digest}"),
+            |s, source| {
+                if answered != *digest {
+                    let expected = digest.clone();
+                    return Err(SeamError::refused(
+                        source,
+                        Why::OtherBytes { expected, answered },
+                        None,
+                    ));
+                }
+                Ok(s.hold(answered, Held::Manifest(manifest.clone())))
+            },
         )
     }
 
@@ -301,5 +338,105 @@ impl Store for FakeStore {
                 }
             },
         )
+    }
+}
+
+/// The opener of the stores a version's record names, in memory: each
+/// store by the name a record keeps it under, the binding's own store as
+/// [`PROFILE`] and as [`BOUND`], the core's name of the bound store, and
+/// every other a test adds by its name, answering as that
+/// name; a name it holds no store of answered unreadable naming it
+/// (a-published-version-stays-where-it-was-published). Every clone is a
+/// view of the same stores.
+#[derive(Clone)]
+pub struct FakeStores {
+    stores: Rc<RefCell<BTreeMap<String, FakeStore>>>,
+}
+
+impl FakeStores {
+    /// The opener holding `own`, the binding's own store, as
+    /// [`PROFILE`] and [`BOUND`].
+    pub fn new(own: FakeStore) -> Self {
+        let stores = FakeStores {
+            stores: Rc::new(RefCell::new(BTreeMap::new())),
+        };
+        stores.bind(BOUND, own.clone());
+        stores.bind(PROFILE, own);
+        stores
+    }
+
+    /// A store holding nothing, answering as `name`, opened for a record
+    /// naming `name` from now on; the store already held where `name`
+    /// names one.
+    pub fn add(&self, name: &str) -> FakeStore {
+        self.stores
+            .borrow_mut()
+            .entry(name.to_string())
+            .or_insert_with(|| FakeStore::named(name))
+            .clone()
+    }
+
+    /// `store` opened for a record naming `name` from now on, as a host
+    /// whose bindings name one store by two names opens it.
+    pub fn bind(&self, name: &str, store: FakeStore) {
+        self.stores.borrow_mut().insert(name.to_string(), store);
+    }
+
+    /// `store` opened for `repository` in the store `name` from now on.
+    pub fn bind_for(&self, name: &str, repository: &RepositoryName, store: FakeStore) {
+        self.bind(&of_repository(name, repository), store);
+    }
+
+    /// The store a record naming `name` opens, where one is held.
+    pub fn get(&self, name: &str) -> Option<FakeStore> {
+        self.stores.borrow().get(name).cloned()
+    }
+}
+
+/// The key of `repository`'s store in the store `name`.
+fn of_repository(name: &str, repository: &RepositoryName) -> String {
+    format!("{name} for {repository}")
+}
+
+impl Stores for FakeStores {
+    fn open(&self, store: &Source) -> SeamResult<Box<dyn Store>> {
+        match self
+            .get(&store.profile)
+            .filter(|_| store.seam == Seam::Store)
+        {
+            Some(held) => Ok(Box::new(held)),
+            None => Err(SeamError::unreadable(
+                &Source::new(Seam::Store, "fake stores"),
+                format!("the store {}", store.profile),
+                Some(format!(
+                    "no fake store is held as {}, which the record names",
+                    store.profile
+                )),
+            )),
+        }
+    }
+
+    fn open_for(&self, store: &Source, repository: &RepositoryName) -> SeamResult<Box<dyn Store>> {
+        self.open(&Source::new(
+            store.seam,
+            of_repository(&store.profile, repository),
+        ))
+    }
+}
+
+/// An opener holding one store of any kind, opened for every record
+/// whatever store it names: a target's test's, whose versions all sit in
+/// that one store. A clone of the store is opened each time, every clone
+/// a view of the same store as a fake's is.
+#[derive(Clone)]
+pub struct OneStore<S>(pub S);
+
+impl<S: Store + Clone + 'static> Stores for OneStore<S> {
+    fn open(&self, _: &Source) -> SeamResult<Box<dyn Store>> {
+        Ok(Box::new(self.0.clone()))
+    }
+
+    fn open_for(&self, store: &Source, _: &RepositoryName) -> SeamResult<Box<dyn Store>> {
+        self.open(store)
     }
 }

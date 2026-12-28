@@ -1,0 +1,4 @@
+# A setup on an installation that names nothing that runs its apply.
+[installations.site]
+channel = "stable"
+setup = "proto"

@@ -9,7 +9,7 @@
 //! holds none of it to publish; and prune, which removes each entry once
 //! the keeping time the policy gives at a landed revision has passed
 //! since its push, and nothing accepted or released, no record of a
-//! claimed version and no ledger
+//! claimed version and no drive store
 //! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed,
 //! the-version-is-derived-and-claimed-before-anything-is-packed,
 //! a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved).
@@ -18,13 +18,13 @@ use timber_core::{
     cache_name, prune, push, push_left, sync, write, Fate, Filled, LeftAsk, PruneAsk, Pruned,
     Published, Push, PushAsk, PushedLeft, SyncAsk, Synced, Verified,
 };
-use timber_fakes::{LedgerOp, PolicyOp, ProjectionOp, SignerOp, StoreOp};
+use timber_fakes::{DriveStoreOp, PolicyOp, ProjectionOp, SignerOp, StoreOp};
 use timber_seams::{
     Approvers, Artifact, AskedOf, Audience, Branch, BuildId, CacheEntry, ClaimKind, ComponentName,
-    Contents, Digest, Ecosystem, Held, Layout, Left, Miss, Name, NamedSigner, Outcome, Output,
-    OutputName, PackAt, Packed, Pin, Projection, Range, Refusal, Rendered, Request, Required,
-    RequiredClaim, Requirement, Response, Revision, SeamError, SeamResult, SignerId, Store,
-    Verdict, Version, Why,
+    Contents, Digest, Ecosystem, Fetched, Held, Layout, Left, Miss, Name, NamedSigner, Outcome,
+    Output, OutputName, PackAt, Packed, Pin, Pinned, Projection, Range, Refusal, Rendered, Request,
+    Required, RequiredClaim, Requirement, Response, Revision, SeamError, SeamResult, SignerId,
+    Store, Upstream, Verdict, Version, Why,
 };
 
 use crate::core::publish::{landed, one, passing, version_of};
@@ -176,7 +176,7 @@ fn synced(world: &FakeWorld, revision: &Revision) -> Synced {
         revision: revision.clone(),
         at: world.repo().path.display().to_string(),
     };
-    ok(sync(&world.seams(), &ask), "the sync")
+    ok(sync(&world.seams(), &world.history(), &ask), "the sync")
 }
 
 fn filled<'a>(synced: &'a Synced, build: &BuildId) -> &'a SeamResult<Filled> {
@@ -318,6 +318,10 @@ impl Projection for Carrying {
     fn satisfying(&self, _: &Range, _: &[Version]) -> SeamResult<Vec<Version>> {
         Ok(Vec::new())
     }
+
+    fn fetch(&self, _: &Upstream, _: &Pinned) -> SeamResult<Fetched> {
+        unreachable!("a write fetches nothing")
+    }
 }
 
 /// Acceptance requires the host's provenance on each artifact.
@@ -327,12 +331,15 @@ fn acceptance() -> Required {
             kind: ClaimKind::Provenance,
             check: None,
             installation: None,
+            suite: None,
+            soak_time: None,
             signers: vec![NamedSigner {
                 id: SignerId::new(HOST),
                 verified_by: format!("{HOST}'s key"),
                 kinds: vec![ClaimKind::Provenance],
                 checks: vec![],
                 root: None,
+                installations: None,
                 machines: None,
             }],
             asked_of: AskedOf::Every,
@@ -685,8 +692,8 @@ fn an_archive_not_on_the_pushing_host(world: &FakeWorld) {
 fn a_push_offers_and_keeps_nothing(world: &FakeWorld) {
     landed(world, &world.start);
     ok(
-        timber_seams::Ledger::record(
-            &world.fakes.ledger,
+        timber_seams::DriveStore::record(
+            &world.fakes.drive_store,
             &timber_seams::Record::Publish(timber_seams::Publish {
                 component: ComponentName::new("repository"),
                 version: Version::new("0.1.0"),
@@ -891,7 +898,7 @@ fn pruned(world: &FakeWorld, revision: &Revision) -> Pruned {
         revision: revision.clone(),
         now: NOW,
     };
-    ok(prune(&world.seams(), &ask), "the prune")
+    ok(prune(&world.seams(), &world.history(), &ask), "the prune")
 }
 
 /// What became of the entry of `build`.
@@ -1027,7 +1034,7 @@ fn the_keeping_time_read_at_the_landed_revision(world: &FakeWorld) {
 /// removed those entries: every name outside `cache/` at the digest it
 /// was, every claim as it was, the chain as it was and the history's
 /// tags too; and prune asked the store only to list and remove cache
-/// entries, and nothing of the ledger or a signer
+/// entries, and nothing of the drive store or a signer
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed,
 /// the-version-is-derived-and-claimed-before-anything-is-packed,
 /// a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved).
@@ -1039,6 +1046,7 @@ fn a_released_version_read_back_whole_after_prune(world: &FakeWorld) {
         kinds: vec![ClaimKind::Provenance, ClaimKind::Promotion],
         checks: vec![],
         root: None,
+        installations: None,
         machines: None,
     };
     let (site, server) = pushed_at(world, Some(NOW - 40 * DAY), None);
@@ -1088,14 +1096,14 @@ fn a_released_version_read_back_whole_after_prune(world: &FakeWorld) {
         })
         .collect();
     let chain = ok(
-        timber_seams::Ledger::chain(&world.fakes.ledger, &beta),
+        timber_seams::DriveStore::chain(&world.fakes.drive_store, &beta),
         "beta's chain",
     )
     .claims;
     let tags = (world.repo().tags(), world.shared().tags());
     let counts = (
         world.fakes.store.calls().len(),
-        world.fakes.ledger.calls().len(),
+        world.fakes.drive_store.calls().len(),
         world.fakes.signer.calls().len(),
     );
 
@@ -1113,11 +1121,14 @@ fn a_released_version_read_back_whole_after_prune(world: &FakeWorld) {
         ],
         "prune asked the store otherwise than to list and remove cache entries"
     );
-    let ledger: Vec<LedgerOp> = world.fakes.ledger.calls()[counts.1..]
+    let drive_store: Vec<DriveStoreOp> = world.fakes.drive_store.calls()[counts.1..]
         .iter()
         .map(|c| c.op)
         .collect();
-    assert!(ledger.is_empty(), "prune asked the ledger {ledger:?}");
+    assert!(
+        drive_store.is_empty(),
+        "prune asked the drive store {drive_store:?}"
+    );
     let signer: Vec<SignerOp> = world.fakes.signer.calls()[counts.2..]
         .iter()
         .map(|c| c.op)
@@ -1148,7 +1159,7 @@ fn a_released_version_read_back_whole_after_prune(world: &FakeWorld) {
     }
     assert_eq!(
         ok(
-            timber_seams::Ledger::chain(&world.fakes.ledger, &beta),
+            timber_seams::DriveStore::chain(&world.fakes.drive_store, &beta),
             "beta's chain"
         )
         .claims,

@@ -4,9 +4,11 @@
 //! (a-local-trust-domain-is-made-by-timber-init-and-joins-by-a-mapping-both-sign,
 //! a-key-event-counts-only-with-its-domains-proof).
 
+use proptest::strategy::Strategy as _;
 use timber_core::domain::{self, check, holds, owner_registered, read, Domain, NAMESPACE};
 use timber_fakes::{FakeDomainLedger, SoftKey, SoftType};
 use timber_seams::domain::{Entry, Head, KeyEvent, KeyLine, Ledger, Principal, Sshsig};
+use timber_seams::keys::{Holder, Place, PrincipalKind, Standing};
 use timber_seams::{Digest, Seam, SeamError};
 
 const AT: &str = "2026-12-13T09:00:00Z";
@@ -449,7 +451,7 @@ fn a_machines_id_stays_the_leaf_of_its_first_key_event_across_its_keys() {
     let one = ledger.holds(first(&ed(1)));
     let two = ledger.holds(machine_by(
         &one,
-        "deneb",
+        "delta",
         &plain(5).line(),
         None,
         None,
@@ -458,7 +460,7 @@ fn a_machines_id_stays_the_leaf_of_its_first_key_event_across_its_keys() {
     ));
     let three = ledger.holds(machine_by(
         &one,
-        "deneb",
+        "delta",
         &plain(6).line(),
         None,
         Some(&two.leaf),
@@ -467,7 +469,7 @@ fn a_machines_id_stays_the_leaf_of_its_first_key_event_across_its_keys() {
     ));
     let four = ledger.holds(machine_gone(
         &one,
-        "deneb",
+        "delta",
         &plain(5).line(),
         &three.leaf,
         &three.head(),
@@ -493,15 +495,15 @@ fn a_machines_id_stays_the_leaf_of_its_first_key_event_across_its_keys() {
         kinds,
         [
             (Kind::Owner, None, one.leaf.clone()),
-            (Kind::Machine, Some("deneb".into()), two.leaf.clone()),
+            (Kind::Machine, Some("delta".into()), two.leaf.clone()),
             (Kind::Machine, Some("deploy".into()), five.leaf.clone()),
         ]
     );
-    let deneb = &domain.principals[1];
-    assert_eq!(deneb.principal(), Principal::Machine("deneb".into()));
-    assert_eq!(deneb.last_key_event, four.leaf);
+    let delta = &domain.principals[1];
+    assert_eq!(delta.principal(), Principal::Machine("delta".into()));
+    assert_eq!(delta.last_key_event, four.leaf);
     assert_eq!(
-        keys_of(deneb),
+        keys_of(delta),
         [(plain(5).line(), 2, Some(4)), (plain(6).line(), 3, None)]
     );
     let deploy = &domain.principals[2];
@@ -519,7 +521,7 @@ fn an_entry_signed_by_a_machines_key_that_registers_a_machines_key_counts_for_no
     let one = ledger.holds(first(&ed(1)));
     let two = ledger.holds(machine_by(
         &one,
-        "deneb",
+        "delta",
         &plain(5).line(),
         None,
         None,
@@ -548,14 +550,14 @@ fn an_entry_signed_by_a_machines_key_that_registers_a_machines_key_counts_for_no
 }
 
 /// `event`, the ledger's third entry after `first(ed(1))` and the
-/// machine `deneb`'s first key `plain(5)`, counts for nothing, the
+/// machine `delta`'s first key `plain(5)`, counts for nothing, the
 /// domain's keys standing as before it, naming words holding `why`.
 fn machine_counts_for_nothing(event: impl FnOnce(&Entry, &Entry) -> KeyEvent, why: &str) {
     let ledger = FakeDomainLedger::new();
     let one = ledger.holds(first(&ed(1)));
     let two = ledger.holds(machine_by(
         &one,
-        "deneb",
+        "delta",
         &plain(5).line(),
         None,
         None,
@@ -591,7 +593,7 @@ fn an_entry_whose_signature_is_over_other_fields_counts_for_nothing() {
                 ..
             } = machine_gone(
                 one,
-                "deneb",
+                "delta",
                 &plain(5).line(),
                 &two.leaf,
                 &two.head(),
@@ -659,7 +661,7 @@ fn an_entry_signed_in_another_namespace_or_with_no_one_present_counts_for_nothin
         |one, two| {
             machine_gone(
                 one,
-                "deneb",
+                "delta",
                 &plain(5).line(),
                 &two.leaf,
                 &two.head(),
@@ -703,7 +705,7 @@ fn an_entry_that_names_an_older_key_event_of_its_principal_counts_for_nothing() 
         |one, two| {
             machine_by(
                 one,
-                "deneb",
+                "delta",
                 &plain(6).line(),
                 None,
                 Some(&one.leaf),
@@ -814,7 +816,7 @@ fn the_published_examples_verify_over_the_cores_messages() {
         let key = weir_sign::signing_key(signature).expect("the example names its signer");
         assert_eq!(
             weir_sign::verify(NAMESPACE, &key, message, signature),
-            Ok(()),
+            Ok(weir_sign::Touch::Yes),
             "{}",
             String::from_utf8_lossy(message)
         );
@@ -899,14 +901,14 @@ fn refused_with<T: std::fmt::Debug>(answer: Result<T, SeamError>) -> String {
     }
 }
 
-/// A domain whose owner holds `ed(1)` and whose machine `deneb` holds
+/// A domain whose owner holds `ed(1)` and whose machine `delta` holds
 /// `plain(5)`, and the ledger that holds it.
-fn owner_and_deneb() -> (FakeDomainLedger, Entry, Entry) {
+fn owner_and_delta() -> (FakeDomainLedger, Entry, Entry) {
     let ledger = FakeDomainLedger::new();
     let one = ledger.holds(first(&ed(1)));
     let two = ledger.holds(machine_by(
         &one,
-        "deneb",
+        "delta",
         &plain(5).line(),
         None,
         None,
@@ -920,7 +922,7 @@ fn owner_and_deneb() -> (FakeDomainLedger, Entry, Entry) {
 
 #[test]
 fn the_owners_second_key_is_asked_after_the_head_and_registered_signed_by_both_keys() {
-    let (ledger, one, two) = owner_and_deneb();
+    let (ledger, one, two) = owner_and_delta();
     let domain = domain_of(&ledger);
     let ask = ask_person_key(&domain, &ed(1).line(), &ecdsa(2).line(), LATER_AT).unwrap();
     assert_eq!(ask.head, two.head());
@@ -962,7 +964,7 @@ fn keys_add_refuses_a_third_owner_key_saying_two_keys_sign_as_an_owner() {
 
 #[test]
 fn a_key_that_stands_for_no_person_adds_no_persons_key() {
-    let (ledger, one, _) = owner_and_deneb();
+    let (ledger, one, _) = owner_and_delta();
     ledger.holds(later(&one, &ecdsa(2), &ed(1)));
     let three = domain_of(&ledger);
     ledger.holds(owner_gone(
@@ -975,7 +977,7 @@ fn a_key_that_stands_for_no_person_adds_no_persons_key() {
     let domain = domain_of(&ledger);
     assert_eq!(domain.uncounted, []);
     for (by, whose) in [
-        (plain(5), "the machine deneb's key"),
+        (plain(5), "the machine delta's key"),
         (ecdsa(2), "revoked at entry 4"),
         (ed(9), "a key the ledger never held"),
     ] {
@@ -989,7 +991,7 @@ fn a_key_that_stands_for_no_person_adds_no_persons_key() {
 
 #[test]
 fn a_key_with_no_touch_is_refused_for_a_person_naming_its_type() {
-    let (ledger, ..) = owner_and_deneb();
+    let (ledger, ..) = owner_and_delta();
     let said = refused_with(ask_person_key(
         &domain_of(&ledger),
         &ed(1).line(),
@@ -1004,7 +1006,7 @@ fn a_key_with_no_touch_is_refused_for_a_person_naming_its_type() {
 
 #[test]
 fn a_key_the_ledger_has_held_is_refused_naming_its_principal_and_entries() {
-    let (ledger, one, _) = owner_and_deneb();
+    let (ledger, one, _) = owner_and_delta();
     let domain = domain_of(&ledger);
     let ask = ask_person_key(&domain, &ed(1).line(), &ecdsa(2).line(), LATER_AT).unwrap();
     appended(&ledger, &domain, &ask, &ed(1), Some(&ecdsa(2)));
@@ -1037,7 +1039,7 @@ fn a_key_the_ledger_has_held_is_refused_naming_its_principal_and_entries() {
         None,
         LATER_AT,
     ));
-    assert!(said.contains("the machine deneb's"), "{said}");
+    assert!(said.contains("the machine delta's"), "{said}");
     assert!(said.contains("registered at entry 2"), "{said}");
 }
 
@@ -1051,7 +1053,7 @@ fn an_owner_adds_a_new_machine_and_a_later_key_of_it() {
     let ask = ask_machine_key(
         &domain,
         &ed(1).line(),
-        "deneb",
+        "delta",
         &plain(5).line(),
         None,
         LATER_AT,
@@ -1067,7 +1069,7 @@ fn an_owner_adds_a_new_machine_and_a_later_key_of_it() {
     let ask = ask_machine_key(
         &domain,
         &ed(1).line(),
-        "deneb",
+        "delta",
         &plain(6).line(),
         None,
         LATER_AT,
@@ -1079,10 +1081,20 @@ fn an_owner_adds_a_new_machine_and_a_later_key_of_it() {
     assert_eq!(previous, &Some(two.leaf.clone()));
     appended(&ledger, &domain, &ask, &ed(1), None);
     let domain = domain_of(&ledger);
-    let deneb = domain.machine("deneb").unwrap();
-    assert_eq!(deneb.id, two.leaf, "the machine's id moved");
+    let delta = domain.machine("delta").unwrap();
+    assert_eq!(delta.id, two.leaf, "the machine's id moved");
     assert_eq!(
-        keys_of(deneb),
+        domain.holder(&plain(5).line()),
+        Holder::Held {
+            principal: delta.id.clone(),
+            kind: PrincipalKind::Machine,
+            registered: 2,
+            revoked: None,
+        },
+        "the machine's key reads as a person's"
+    );
+    assert_eq!(
+        keys_of(delta),
         [(plain(5).line(), 2, None), (plain(6).line(), 3, None)]
     );
 }
@@ -1091,7 +1103,7 @@ fn an_owner_adds_a_new_machine_and_a_later_key_of_it() {
 
 #[test]
 fn an_owner_adds_a_kms_key_with_its_arn_and_a_p256_key_needs_one() {
-    let (ledger, ..) = owner_and_deneb();
+    let (ledger, ..) = owner_and_delta();
     let domain = domain_of(&ledger);
     let kms = KeyLine::new(KMS_KEY);
     let ask = ask_machine_key(&domain, &ed(1).line(), "deploy", &kms, Some(ARN), LATER_AT).unwrap();
@@ -1142,11 +1154,11 @@ fn an_owner_adds_a_kms_key_with_its_arn_and_a_p256_key_needs_one() {
 
 #[test]
 fn a_security_key_is_refused_for_a_machine() {
-    let (ledger, ..) = owner_and_deneb();
+    let (ledger, ..) = owner_and_delta();
     let said = refused_with(ask_machine_key(
         &domain_of(&ledger),
         &ed(1).line(),
-        "deneb",
+        "delta",
         &ed(3).line(),
         None,
         LATER_AT,
@@ -1163,7 +1175,7 @@ fn a_security_key_is_refused_for_a_machine() {
 
 #[test]
 fn only_an_owner_adds_or_revokes_a_machines_key() {
-    let (ledger, ..) = owner_and_deneb();
+    let (ledger, ..) = owner_and_delta();
     let domain = domain_of(&ledger);
     let said = refused_with(ask_machine_key(
         &domain,
@@ -1177,7 +1189,7 @@ fn only_an_owner_adds_or_revokes_a_machines_key() {
         said.contains("only an owner adds or revokes a machine's key"),
         "{said}"
     );
-    assert!(said.contains("the machine deneb's key"), "{said}");
+    assert!(said.contains("the machine delta's key"), "{said}");
     let said = refused_with(ask_revoke(
         &domain,
         &plain(5).line(),
@@ -1194,7 +1206,7 @@ fn only_an_owner_adds_or_revokes_a_machines_key() {
 
 #[test]
 fn the_owner_revokes_a_lost_key_and_a_machines_key_by_their_fingerprints() {
-    let (ledger, one, two) = owner_and_deneb();
+    let (ledger, one, two) = owner_and_delta();
     let domain = domain_of(&ledger);
     let ask = ask_person_key(&domain, &ed(1).line(), &ecdsa(2).line(), LATER_AT).unwrap();
     appended(&ledger, &domain, &ask, &ed(1), Some(&ecdsa(2)));
@@ -1215,15 +1227,15 @@ fn the_owner_revokes_a_lost_key_and_a_machines_key_by_their_fingerprints() {
     let four = appended(&ledger, &domain, &ask, &ed(1), None);
     let domain = domain_of(&ledger);
     assert_eq!(domain.principals[0].keys[1].revoked, Some(four.number));
-    let deneb = weir_sign::fingerprint(&plain(5).public_key());
-    let Revocation::Ask(ask) = ask_revoke(&domain, &ed(1).line(), &deneb, LATER_AT).unwrap() else {
+    let delta = weir_sign::fingerprint(&plain(5).public_key());
+    let Revocation::Ask(ask) = ask_revoke(&domain, &ed(1).line(), &delta, LATER_AT).unwrap() else {
         panic!("the key was revoked already");
     };
     assert_eq!(
         ask.message,
         machine_revoked(
             &one.leaf,
-            "deneb",
+            "delta",
             &plain(5).line(),
             &two.leaf,
             &domain.head,
@@ -1234,14 +1246,14 @@ fn the_owner_revokes_a_lost_key_and_a_machines_key_by_their_fingerprints() {
     let domain = domain_of(&ledger);
     assert_eq!(domain.uncounted, []);
     assert_eq!(
-        domain.machine("deneb").unwrap().keys[0].revoked,
+        domain.machine("delta").unwrap().keys[0].revoked,
         Some(five.number)
     );
 }
 
 #[test]
 fn a_key_that_does_not_stand_for_the_owner_revokes_no_owners_key() {
-    let (ledger, ..) = owner_and_deneb();
+    let (ledger, ..) = owner_and_delta();
     let said = refused_with(ask_revoke(
         &domain_of(&ledger),
         &plain(5).line(),
@@ -1275,20 +1287,20 @@ fn the_last_owner_key_revoked_by_itself_is_taken_and_warns() {
 
 #[test]
 fn a_key_revoked_twice_answers_its_revocation_and_one_never_held_is_absent() {
-    let (ledger, one, two) = owner_and_deneb();
+    let (ledger, one, two) = owner_and_delta();
     ledger.holds(machine_gone(
         &one,
-        "deneb",
+        "delta",
         &plain(5).line(),
         &two.leaf,
         &two.head(),
         &ed(1),
     ));
     let domain = domain_of(&ledger);
-    let deneb = weir_sign::fingerprint(&plain(5).public_key());
-    match ask_revoke(&domain, &ed(1).line(), &deneb, LATER_AT).unwrap() {
+    let delta = weir_sign::fingerprint(&plain(5).public_key());
+    match ask_revoke(&domain, &ed(1).line(), &delta, LATER_AT).unwrap() {
         Revocation::Already { principal, key } => {
-            assert_eq!(principal, Principal::Machine("deneb".into()));
+            assert_eq!(principal, Principal::Machine("delta".into()));
             assert_eq!(key.revoked, Some(3));
         }
         other => panic!("a revoked key asked {other:?}"),
@@ -1302,7 +1314,7 @@ fn a_key_revoked_twice_answers_its_revocation_and_one_never_held_is_absent() {
 
 #[test]
 fn check_holds_a_revocation_and_a_machines_key_to_reads_rules() {
-    let (ledger, one, _) = owner_and_deneb();
+    let (ledger, one, _) = owner_and_delta();
     let domain = domain_of(&ledger);
     let ask = ask_machine_key(
         &domain,
@@ -1816,6 +1828,313 @@ fn the_entries_of_a_new_domain_hold_public_keys_and_signatures_alone() {
     );
 }
 
+// Requirement: The local ledger's heads of a store are read
+// (domain-ledger), and how an act stands (act-standing)
+
+/// A head of timber's store in the drive `local` at `size`, signed by the
+/// key [`plain`]'s 5, the one of the machine that [`host_in`] registers.
+fn store_head(size: u64) -> KeyEvent {
+    let root = TreeHash([3; 32]);
+    head_of("local", size, root, root, &plain(5))
+}
+
+/// The host's own machine registered in `ledger` after `head` by
+/// [`ed`]'s 1, the owner's key whose entry is `one`.
+fn host_in(ledger: &FakeDomainLedger, one: &Entry, head: &Head) -> Entry {
+    ledger.holds(machine_by(
+        one,
+        "host",
+        &plain(5).line(),
+        None,
+        None,
+        head,
+        &ed(1),
+    ))
+}
+
+/// The event `number` of timber's store in the drive `local`.
+fn act(number: u64) -> Place {
+    Place {
+        store: "timber".into(),
+        drive: "local".into(),
+        host: "local".into(),
+        number,
+    }
+}
+
+/// A ledger whose owner holds [`ed`]'s 1 at entry 1 and [`ecdsa`]'s 2 at
+/// entry 2, and whose host's key is at entry 3, with the heads of `sizes`
+/// before the first key's revocation, signed by the second.
+fn revoked_after(sizes: &[u64]) -> (FakeDomainLedger, Entry) {
+    let ledger = FakeDomainLedger::new();
+    let one = ledger.holds(first(&ed(1)));
+    let two = ledger.holds(later(&one, &ecdsa(2), &ed(1)));
+    let mut last = host_in(&ledger, &one, &two.head());
+    for size in sizes {
+        last = ledger.holds(store_head(*size));
+    }
+    ledger.holds(owner_gone(
+        &one,
+        &ed(1).line(),
+        &two.leaf,
+        &last.head(),
+        &ecdsa(2),
+    ));
+    (ledger, one)
+}
+
+/// How the act numbered `number` that `key` signed as the owner stands.
+fn stands(domain: &Domain, key: &SoftKey, number: u64) -> Standing {
+    domain.standing(&key.line(), &domain.owner, Some(&act(number)))
+}
+
+/// domain-ledger: A head beside key events; act-standing: The head entered
+/// before the revocation, The head entered after the revocation, and A
+/// claim that names an earlier time, since no time is asked at all.
+#[test]
+fn an_act_counts_for_good_where_a_head_that_holds_it_comes_before_its_keys_revocation() {
+    let (ledger, _) = revoked_after(&[5]);
+    ledger.holds(store_head(9));
+    let domain = domain_of(&ledger);
+    assert_eq!(stands(&domain, &ed(1), 5), Standing::ForGood { entry: 4 });
+    assert_eq!(stands(&domain, &ed(1), 6), Standing::Revoked { entry: 5 });
+    assert_eq!(
+        stands(&domain, &ecdsa(2), 6),
+        Standing::ForGood { entry: 6 }
+    );
+    assert_eq!(
+        stands(&domain, &ed(1), 10),
+        Standing::Revoked { entry: 5 },
+        "no head holds the act, and its key is revoked"
+    );
+}
+
+/// act-standing: A move just recorded, A key revoked while the act waits
+/// and A move that waits to sync, whose act has no place.
+#[test]
+fn an_act_no_head_holds_waits_while_its_key_stands() {
+    let ledger = FakeDomainLedger::new();
+    let one = ledger.holds(first(&ed(1)));
+    let two = ledger.holds(later(&one, &ecdsa(2), &ed(1)));
+    host_in(&ledger, &one, &two.head());
+    let four = ledger.holds(store_head(40));
+    let domain = domain_of(&ledger);
+    let no_place = |domain: &Domain| domain.standing(&ed(1).line(), &domain.owner, None);
+    assert_eq!(stands(&domain, &ed(1), 41), Standing::Waits);
+    assert_eq!(no_place(&domain), Standing::Waits);
+    ledger.holds(owner_gone(
+        &one,
+        &ed(1).line(),
+        &two.leaf,
+        &four.head(),
+        &ecdsa(2),
+    ));
+    ledger.holds(store_head(41));
+    let domain = domain_of(&ledger);
+    assert_eq!(stands(&domain, &ed(1), 41), Standing::Revoked { entry: 5 });
+    assert_eq!(no_place(&domain), Standing::Revoked { entry: 5 });
+}
+
+/// act-standing: A key registered after the act's head; and a key never
+/// registered, one held for another principal, and a head of another store
+/// or drive.
+#[test]
+fn an_act_whose_key_the_ledger_did_not_hold_there_counts_for_nothing() {
+    let ledger = FakeDomainLedger::new();
+    let one = ledger.holds(first(&ed(1)));
+    host_in(&ledger, &one, &one.head());
+    let head = ledger.holds(store_head(7));
+    ledger.holds(later_by(
+        &one,
+        &one.leaf,
+        &head.head(),
+        &ecdsa(2),
+        &ed(1),
+        &ecdsa(2),
+    ));
+    let domain = domain_of(&ledger);
+    assert_eq!(stands(&domain, &ecdsa(2), 7), Standing::NeverHeld);
+    assert_eq!(stands(&domain, &ecdsa(2), 8), Standing::Waits);
+    assert_eq!(stands(&domain, &ed(3), 7), Standing::NeverHeld);
+    let another = Digest::of(b"another principal");
+    assert_eq!(
+        domain.standing(&ed(1).line(), &another, Some(&act(7))),
+        Standing::NeverHeld
+    );
+    for other in [
+        Place {
+            store: "flume".into(),
+            ..act(7)
+        },
+        Place {
+            drive: "d1".into(),
+            ..act(7)
+        },
+    ] {
+        assert_eq!(
+            domain.standing(&ed(1).line(), &domain.owner, Some(&other)),
+            Standing::Waits,
+            "{other}"
+        );
+    }
+}
+
+/// act-standing: Only a head that counts holds an act: its checkpoint is of
+/// its own size and root, signed by a machine's standing key. Under any
+/// other the act waits, and its key's revocation comes first.
+#[test]
+fn only_a_head_that_a_machines_key_signed_makes_an_act_count_for_good() {
+    let root = TreeHash([3; 32]);
+    let KeyEvent::Head(mut unsigned) = store_head(5) else {
+        unreachable!("a store's head is a head")
+    };
+    let origin = domain::origin("timber", "local", HOST);
+    unsigned.checkpoint = format!("{}\nno key signed it\n", checkpoint_text(&origin, 5, root));
+    for uncounted in [
+        KeyEvent::Head(unsigned),
+        head_of("local", 5, root, root, &plain(6)),
+        head_of("local", 5, root, TreeHash([4; 32]), &plain(5)),
+    ] {
+        let ledger = FakeDomainLedger::new();
+        let one = ledger.holds(first(&ed(1)));
+        let two = ledger.holds(later(&one, &ecdsa(2), &ed(1)));
+        host_in(&ledger, &one, &two.head());
+        let head = ledger.holds(uncounted.clone());
+        let domain = domain_of(&ledger);
+        assert_eq!(stands(&domain, &ed(1), 5), Standing::Waits, "{uncounted:?}");
+        assert_eq!(domain.uncounted_heads.len(), 1, "{uncounted:?}");
+        ledger.holds(owner_gone(
+            &one,
+            &ed(1).line(),
+            &two.leaf,
+            &head.head(),
+            &ecdsa(2),
+        ));
+        ledger.holds(store_head(6));
+        assert_eq!(
+            stands(&domain_of(&ledger), &ed(1), 5),
+            Standing::Revoked { entry: 5 },
+            "{uncounted:?}"
+        );
+    }
+}
+
+/// An act stands by the first head that holds it, whatever newer head of
+/// its store the ledger took since.
+#[test]
+fn an_act_stands_by_the_first_head_that_holds_it() {
+    let (ledger, _) = revoked_after(&[5, 6]);
+    let domain = domain_of(&ledger);
+    assert_eq!(stands(&domain, &ed(1), 5), Standing::ForGood { entry: 4 });
+    assert_eq!(stands(&domain, &ed(1), 6), Standing::ForGood { entry: 5 });
+}
+
+/// domain-ledger: Keys unchanged; and who holds each key.
+#[test]
+fn a_stores_head_between_two_key_events_changes_no_key() {
+    let (with, one) = revoked_after(&[5]);
+    let (without, _) = revoked_after(&[]);
+    let (with, without) = (domain_of(&with), domain_of(&without));
+    assert_eq!(with.uncounted, []);
+    assert_eq!(with.keys.len(), without.keys.len());
+    let lines = |domain: &Domain| -> Vec<(KeyLine, bool)> {
+        domain.principals[0]
+            .keys
+            .iter()
+            .map(|held| (held.key.clone(), held.stands()))
+            .collect()
+    };
+    assert_eq!(lines(&with), lines(&without));
+    assert_eq!(
+        serde_json::to_value(&with).unwrap().get("heads"),
+        None,
+        "the domain's JSON names a store's head"
+    );
+    assert_eq!(
+        with.holder(&ed(1).line()),
+        Holder::Held {
+            principal: one.leaf.clone(),
+            kind: PrincipalKind::Owner,
+            registered: 1,
+            revoked: Some(5),
+        }
+    );
+    assert_eq!(with.holder(&ed(3).line()), Holder::Never);
+}
+
+/// What a random ledger takes next.
+#[derive(Clone, Copy, Debug)]
+enum Next {
+    Head(u64),
+    Machine(u8),
+    Gone(u8),
+}
+
+proptest::proptest! {
+    #![proptest_config(proptest::prelude::ProptestConfig::with_cases(48))]
+
+    /// An act that counts for good under a ledger counts for good, at the
+    /// same entry, under each longer one, whatever heads, registrations
+    /// and revocations follow.
+    #[test]
+    fn an_act_that_counts_for_good_does_under_each_longer_ledger(
+        nexts in proptest::collection::vec(
+            proptest::prop_oneof![
+                (1..8u64).prop_map(Next::Head),
+                (10..13u8).prop_map(Next::Machine),
+                (10..13u8).prop_map(Next::Gone),
+            ],
+            1..12,
+        ),
+    ) {
+        let ledger = FakeDomainLedger::new();
+        let one = ledger.holds(first(&ed(1)));
+        host_in(&ledger, &one, &one.head());
+        for next in nexts {
+            let held = domain_of(&ledger);
+            let machine = held.machine("delta").map(|m| m.last_key_event.clone());
+            match (next, &machine) {
+                (Next::Head(size), _) => {
+                    ledger.holds(store_head(size));
+                }
+                (Next::Machine(seed), previous) => {
+                    ledger.holds(machine_by(
+                        &one, "delta", &plain(seed).line(), None, previous.as_ref(), &held.head,
+                        &ed(1),
+                    ));
+                }
+                (Next::Gone(seed), Some(previous)) => {
+                    ledger.holds(machine_gone(
+                        &one, "delta", &plain(seed).line(), previous, &held.head, &ed(1),
+                    ));
+                }
+                (Next::Gone(_), None) => {}
+            }
+        }
+        let entries = ledger.held();
+        let domains: Vec<Domain> = (1..=entries.len())
+            .map(|n| read(&entries[..n]).unwrap().unwrap())
+            .collect();
+        let last = domains.last().unwrap();
+        let Some(machine) = last.machine("delta") else {
+            return Ok(());
+        };
+        for held in &machine.keys {
+            for number in 1..8 {
+                let mut settled = None;
+                for domain in &domains {
+                    let stands = domain.standing(&held.key, &machine.id, Some(&act(number)));
+                    if let Some(before) = settled {
+                        proptest::prop_assert_eq!(stands, before);
+                    } else if matches!(stands, Standing::ForGood { .. }) {
+                        settled = Some(stands);
+                    }
+                }
+            }
+        }
+    }
+}
+
 // Each store's head in the ledger, counted only by its checkpoint and its
 // signer (store-heads: A head counts only by its checkpoint and its
 // signer).
@@ -1850,13 +2169,13 @@ fn head_of(
     })
 }
 
-/// A ledger of the owner `ed(1)` and the machine `deneb` of `plain(5)`.
-fn with_deneb() -> (FakeDomainLedger, Entry, Entry) {
+/// A ledger of the owner `ed(1)` and the machine `delta` of `plain(5)`.
+fn with_delta() -> (FakeDomainLedger, Entry, Entry) {
     let ledger = FakeDomainLedger::new();
     let one = ledger.holds(first(&ed(1)));
     let two = ledger.holds(machine_by(
         &one,
-        "deneb",
+        "delta",
         &plain(5).line(),
         None,
         None,
@@ -1868,7 +2187,7 @@ fn with_deneb() -> (FakeDomainLedger, Entry, Entry) {
 
 #[test]
 fn a_head_signed_by_a_machines_standing_key_counts_and_changes_no_principal() {
-    let (ledger, _, _) = with_deneb();
+    let (ledger, _, _) = with_delta();
     let before = domain_of(&ledger);
     let root = TreeHash([3; 32]);
     let three = ledger.holds(head_of("local", 3, root, root, &plain(5)));
@@ -1891,7 +2210,7 @@ fn a_head_signed_by_a_machines_standing_key_counts_and_changes_no_principal() {
                 entry: four.number,
                 at: "2026-12-15T10:00:00Z".into(),
                 host: HOST.into(),
-                machine: "deneb".into(),
+                machine: "delta".into(),
             },
             CountedHead {
                 store: "timber".into(),
@@ -1901,7 +2220,7 @@ fn a_head_signed_by_a_machines_standing_key_counts_and_changes_no_principal() {
                 entry: five.number,
                 at: "2026-12-15T10:00:00Z".into(),
                 host: HOST.into(),
-                machine: "deneb".into(),
+                machine: "delta".into(),
             },
         ]
     );
@@ -1925,7 +2244,7 @@ fn a_head_signed_by_a_machines_standing_key_counts_and_changes_no_principal() {
         domain
             .machine_standing(&plain(5).line())
             .and_then(|m| m.name.clone()),
-        Some("deneb".into())
+        Some("delta".into())
     );
 }
 
@@ -1946,7 +2265,7 @@ fn head_for_nothing(ledger: &FakeDomainLedger) -> String {
 
 #[test]
 fn a_head_whose_checkpoint_is_of_another_root_counts_for_nothing_naming_it() {
-    let (ledger, _, _) = with_deneb();
+    let (ledger, _, _) = with_delta();
     let other = TreeHash([9; 32]);
     ledger.holds(head_of("local", 3, TreeHash([3; 32]), other, &plain(5)));
     let why = head_for_nothing(&ledger);
@@ -1957,10 +2276,10 @@ fn a_head_whose_checkpoint_is_of_another_root_counts_for_nothing_naming_it() {
 
 #[test]
 fn a_head_signed_by_a_key_revoked_before_it_counts_for_nothing_naming_the_revocation() {
-    let (ledger, one, two) = with_deneb();
+    let (ledger, one, two) = with_delta();
     let three = ledger.holds(machine_gone(
         &one,
-        "deneb",
+        "delta",
         &plain(5).line(),
         &two.leaf,
         &two.head(),
@@ -1977,7 +2296,7 @@ fn a_head_signed_by_a_key_revoked_before_it_counts_for_nothing_naming_the_revoca
 
 #[test]
 fn a_head_signed_by_no_machines_key_or_of_another_origin_counts_for_nothing() {
-    let (ledger, _, _) = with_deneb();
+    let (ledger, _, _) = with_delta();
     let root = TreeHash([3; 32]);
     ledger.holds(head_of("local", 3, root, root, &plain(7)));
     assert!(
@@ -1985,7 +2304,7 @@ fn a_head_signed_by_no_machines_key_or_of_another_origin_counts_for_nothing() {
         "a head signed by no machine counted"
     );
 
-    let (ledger, _, _) = with_deneb();
+    let (ledger, _, _) = with_delta();
     let KeyEvent::Head(mut head) = head_of("d1", 3, root, root, &plain(5)) else {
         unreachable!()
     };
@@ -2126,7 +2445,7 @@ fn a_machines_key_names_the_owner_key_that_signed_each_change() {
     let three = ledger.holds(written(
         machine_by(
             &one,
-            "deneb",
+            "delta",
             &plain(5).line(),
             None,
             None,
@@ -2138,7 +2457,7 @@ fn a_machines_key_names_the_owner_key_that_signed_each_change() {
     ledger.holds(written(
         machine_gone(
             &one,
-            "deneb",
+            "delta",
             &plain(5).line(),
             &three.leaf,
             &three.head(),
@@ -2173,7 +2492,7 @@ fn an_entry_signed_by_no_owner_key_leaves_no_key_with_a_change_at_its_number() {
     let one = ledger.holds(first(&ed(1)));
     let two = ledger.holds(machine_by(
         &one,
-        "deneb",
+        "delta",
         &plain(5).line(),
         None,
         None,
@@ -2204,7 +2523,7 @@ fn each_changes_at_is_its_entrys_byte_for_byte() {
     let three = ledger.holds(written(
         machine_by(
             &one,
-            "deneb",
+            "delta",
             &plain(5).line(),
             None,
             None,
@@ -2216,7 +2535,7 @@ fn each_changes_at_is_its_entrys_byte_for_byte() {
     ledger.holds(written(
         machine_gone(
             &one,
-            "deneb",
+            "delta",
             &plain(5).line(),
             &three.leaf,
             &three.head(),

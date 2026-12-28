@@ -88,6 +88,7 @@ pub fn listings(
                 .clone()
                 .unwrap_or_else(|| key.key.as_str().to_string()),
             kinds: every.kinds.clone(),
+            installations: every.installations.clone(),
             checks: Vec::new(),
             root: None,
             machines: Some(Machines {

@@ -19,7 +19,7 @@
 //! | the policy | [`seams::policy`] | a [`PolicyRig`](seams::policy::PolicyRig) |
 //! | a projection | [`seams::projection`] | a [`ProjectionRig`](seams::projection::ProjectionRig) |
 //! | a target | [`seams::target`] | a [`TargetRig`](seams::target::TargetRig) |
-//! | the ledger | [`seams::ledger`] | a [`LedgerRig`](seams::ledger::LedgerRig) |
+//! | the drive store | [`seams::drive_store`] | a [`DriveStoreRig`](seams::drive_store::DriveStoreRig) |
 //! | the binding | [`seams::binding`] | a [`BindingRig`](seams::binding::BindingRig) |
 //! | the host | [`seams::host`] | a [`HostRig`](seams::host::HostRig) |
 //! | version | [`core::version`] | the [`FakeWorld`](world::FakeWorld) |
@@ -39,6 +39,7 @@
 //! | after | [`core::after`] | the `FakeWorld` |
 //! | the adapters | [`seams::adapters`] | an [`AdaptersRig`](seams::adapters::AdaptersRig) |
 //! | the trust domain's ledger | [`seams::domain`] | a [`DomainRig`](seams::domain::DomainRig) |
+//! | the keys of the host's ledgers | [`seams::keys`] | a [`KeysRig`](seams::keys::KeysRig) |
 //!
 //! A seam's group runs over a rig: the seam's profile, what a scenario
 //! sets up through it, and how it makes the source unreachable. The core's
@@ -85,6 +86,7 @@ pub mod core;
 pub mod coverage;
 pub mod fakes;
 pub mod fixture;
+pub mod merge;
 pub mod register;
 pub mod scenario;
 pub mod seams;
@@ -138,11 +140,11 @@ fn group<R: ?Sized>(name: &'static str, scenarios: Vec<Scenario<R>>) -> Group {
 pub fn groups() -> Vec<Group> {
     use crate::core::{
         after, apply, cache, check, copy, follow, layouts, naming, promotion, publish, record,
-        status, surfaces, verify, version,
+        status, surfaces, verify, version, version_stores,
     };
     use crate::seams::{
-        adapters, binding, build, domain, host, landing, ledger, policy, projection, signer, store,
-        target,
+        adapters, binding, build, domain, drive_store, host, keys, landing, policy, projection,
+        signer, store, target,
     };
     vec![
         group(store::GROUP, store::scenarios()),
@@ -152,7 +154,7 @@ pub fn groups() -> Vec<Group> {
         group(policy::GROUP, policy::scenarios()),
         group(projection::GROUP, projection::scenarios()),
         group(target::GROUP, target::scenarios()),
-        group(ledger::GROUP, ledger::scenarios()),
+        group(drive_store::GROUP, drive_store::scenarios()),
         group(binding::GROUP, binding::scenarios()),
         group(host::GROUP, host::scenarios()),
         group(version::GROUP, version::scenarios()),
@@ -170,8 +172,10 @@ pub fn groups() -> Vec<Group> {
         group(naming::GROUP, naming::scenarios()),
         group(apply::GROUP, apply::scenarios()),
         group(after::GROUP, after::scenarios()),
+        group(version_stores::GROUP, version_stores::scenarios()),
         group(adapters::GROUP, adapters::scenarios()),
         group(domain::GROUP, domain::scenarios()),
+        group(keys::GROUP, keys::scenarios()),
     ]
 }
 

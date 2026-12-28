@@ -1,0 +1,4 @@
+# A key of the rules for agents' acts written on the installation's own table.
+[installations.site]
+channel = "stable"
+access = "1h"

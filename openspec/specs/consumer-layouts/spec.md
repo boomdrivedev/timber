@@ -46,14 +46,20 @@ artifact SHALL be unreadable, naming the name and the digest.
 - **THEN** that pin is answered unreadable naming the name and the digest, and nothing is rendered from it
 
 ### Requirement: A pin the store does not name is absent
-A pin whose name the store does not hold SHALL be answered absent,
-naming the name, never refused; every other pin SHALL be judged and
-rendered all the same, and an absence SHALL not count against the sync
-(51, 58).
+A pin whose name the store holds under neither the owner's name nor
+its upstream name, and which the pull-through cache does not fetch, as
+where the host binds no upstream for its ecosystem or the upstream holds
+none, SHALL be answered absent, naming the name, never refused; every
+other pin SHALL be judged and rendered all the same, and an absence SHALL
+not count against the sync (51, 58).
 
 #### Scenario: A third-party pin
-- **WHEN** a lockfile pins a family version the store names and a package timber never published
+- **WHEN** a lockfile pins a family version the store names and a package timber never published nor kept, on a host that binds no upstream for its ecosystem
 - **THEN** the family version is held, the other pin is answered absent naming its name, and the sync answers no refusal
+
+#### Scenario: A third-party pin through the pull-through cache
+- **WHEN** the same lockfile is synced on a host that binds an upstream for its ecosystem, which holds that package's version
+- **THEN** the package is fetched, kept and judged under the policy for upstream packages, and is held or refused, never absent
 
 ### Requirement: The consumer's own layout line at its landed revision
 Where the consuming repository's policy file at the landed revision sync
@@ -176,10 +182,11 @@ absent (51, 58, 59, S10).
 ### Requirement: The host keeps what each layout holds
 After each render, the host SHALL keep one file per layout under the
 checkout's own git directory naming the ecosystem, the place, when it
-was rendered, the policy it was rendered under, each version held with
-its index's and artifact's digests, and each refused with its claim
-found wanting; the file SHALL be readable with a file reader and no
-timber process, and hold no credential (61, 62, 64, core.20).
+was rendered, the policies it was rendered under, each version held
+with its index's and artifact's digests, or a public package's
+artifact's digest and upstream name, and each refused with its claim
+found wanting; it SHALL be readable with a file reader and no timber
+process, and hold no credential (61, 62, 64, core.20).
 
 #### Scenario: The record read with a file reader
 - **WHEN** a layout has been rendered
@@ -188,6 +195,10 @@ timber process, and hold no credential (61, 62, 64, core.20).
 #### Scenario: Two checkouts keep their own
 - **WHEN** two worktrees of one repository pin different versions and each is synced
 - **THEN** each worktree's record and layout hold its own pins alone
+
+#### Scenario: A public package in the record
+- **WHEN** a layout holding one family version and one public package fetched through the pull-through cache has been rendered
+- **THEN** the record names the family version with its index's and artifact's digests under the layout's policy, and the public package with its artifact's digest and its upstream name under the policy for upstream packages
 
 ### Requirement: The record is rebuilt by the next sync
 The record of rendered layouts SHALL be deletable, and the next sync
@@ -325,14 +336,22 @@ against the sync only where its range holds no version (99).
 
 ### Requirement: Every version is judged before anything is written, and no manifest is read by the core
 
-Every version SHALL be judged before anything is written, in a fixed
-order, so the same store under the same policy holds the same versions
-(48). The core SHALL never read a manifest itself (core.1).
+Every version SHALL be judged before anything is written into a layout
+or its record, in a fixed order, so the same store under the same policy
+holds the same versions (48); a fetch of the pull-through cache alone
+writes before its version is judged, into the registry, since the claim
+it keeps is what the judgment reads. The core SHALL never read a
+manifest itself (core.1).
 
 #### Scenario: The same store synced twice
 
 - **WHEN** one checkout is synced twice against the same store under the same policy
 - **THEN** both syncs hold the same versions, and each judged every version before it wrote anything
+
+#### Scenario: A fetch kept before its judgment
+
+- **WHEN** a pin is fetched through the pull-through cache and its policy then refuses it
+- **THEN** the registry keeps the package and its fetch claim, and the layout and its record are as the refusal leaves them, never holding it
 
 ### Requirement: The policy a version a served layout lacks is judged under
 
@@ -361,43 +380,6 @@ SHALL be read from the store.
 - **WHEN** a served layout is asked for a version the store names and the policy admits, which requires nothing of the family
 - **THEN** the answer is that version held, and the store was asked about that version alone
 
-### Requirement: The given where neither writes a layout policy requires a counted move
-Where the consumer writes no layout policy and no layout-policy claim on
-the version's index counts, the version SHALL be judged under the given
-policy for a layout: a promotion by the signers the consumer's file lets
-claim one (C.10, 116), else, where it names none or has no policy file,
-through the host's trusted signers (118), never by one the file lets
-claim provenance alone. A version SHALL thus be held only once a
-counted move reached it, and never with no policy (core.17).
-
-#### Scenario: A consumer with no layout line, and no publisher's
-- **WHEN** a consumer whose file names `ci` for promotion and holds no layout line syncs, among versions whose indexes carry no layout-policy claim, one whose index carries a promotion by `ci` that counts as its move and one whose index carries none
-- **THEN** the first is held under the given at the consumer's revision, and the other is refused naming the promotion as the claim found wanting
-
-#### Scenario: No policy file and no publisher's
-- **WHEN** a consumer with no policy file, on a host that trusts `ci`, syncs a version whose index carries no layout-policy claim and a promotion by `ci` that counts as its move
-- **THEN** the version is held under the given, and the answer and the record name the given with no revision
-
-#### Scenario: A host reads what it moved itself
-- **WHEN** a consumer with no policy file syncs for `main` in a CI job whose bindings file names `[signing]` for the signer `main` by main's workflow identity and no `[trust]`, a version whose index carries a promotion by `main` naming `ci`, made in a run on `main`, each artifact of whose index carries `main`'s provenance made in a run on `main` at the version's revision
-- **THEN** the version is held under the given, read through the host's own signer
-
-#### Scenario: A host's own key moves nothing a layout admits
-- **WHEN** a consumer with no policy file syncs on a host whose bindings file names `[signing]` for the signer `laptop` by a host key and no `[trust]`, a version whose index carries a promotion by `laptop` naming `ci`
-- **THEN** the version is refused naming the promotion as the claim found wanting, checked against `laptop`, its words saying `laptop`'s move was made in no run
-
-#### Scenario: One publisher in the file is no reader's promoter
-- **WHEN** a consumer whose file names one signer, `laptop`, for provenance, none for promotion and no layout line, on a host whose own signer is `box`, syncs a version whose index carries a promotion by `laptop` and one whose index carries a promotion by `box` that counts as its move
-- **THEN** the version `box` moved is held under the given at the consumer's revision, and the other is refused naming the promotion, checked against the host's trusted signers and not `laptop`
-
-#### Scenario: An acceptance and no promotion
-- **WHEN** a consumer with no policy file, on a host that trusts `gate`, syncs a version whose index carries no layout-policy claim, an acceptance by `gate` and no promotion
-- **THEN** the version is refused naming the promotion as the claim found wanting, and the acceptance stays attached and counts for nothing
-
-#### Scenario: A host that trusts no signer
-- **WHEN** a consumer with no policy file syncs on a host whose bindings file names no `[signing]` and no `[trust]`
-- **THEN** every version the store names is refused naming the promotion with no signer checked, and the layout holds none
-
 ### Requirement: A promotion that names no asker's kind admits no version
 
 A promotion attached to a version's index SHALL count toward a promotion
@@ -423,14 +405,13 @@ that names no kind.
 - **WHEN** a consumer whose file names `ci` for promotion and holds no layout line syncs a version whose index carries a claim of the promotion's kind by `ci` whose body is not a promotion's
 - **THEN** the version is refused naming the promotion as the claim found wanting, and the claim stays attached as it was
 
-### Requirement: A layout counts a `ci` promotion only from a run on its governed branch
+### Requirement: A layout counts a `ci` promotion by an executor that its policy names
 
-A promotion naming `ci` SHALL count toward a promotion that a layout's
-policy requires only where the signer seam tells its signature as made
-by a signer the required claim names, in a CI job's run on the layout's
-governed branch: the branch that landed the revision its sync, or its
-render on a miss, runs for. One made in no run, as a key's is, or in a
-run on another branch or on no branch, SHALL count for nothing (47,
+A promotion naming `ci` SHALL count toward a promotion that a layout's policy
+requires only where a signer that the required claim names made it: by a key
+that is listed, or by a workflow in a run on the layout's governed branch, the
+branch that its sync, or its render on a miss, runs for. A
+workflow's made in no run or on another branch SHALL count for nothing (47,
 `a-given-layout-admits-what-a-counted-move-reached`).
 
 #### Scenario: main's workflow moved the version
@@ -440,8 +421,13 @@ run on another branch or on no branch, SHALL count for nothing (47,
 
 #### Scenario: A host key's move
 
-- **WHEN** a consumer whose file names `laptop`, listed by a host key, for promotion and holds no layout line syncs a version whose index carries one promotion, by `laptop`, naming `ci` and made in no run
-- **THEN** the version is refused naming the promotion as the claim found wanting, checked against `laptop`, its words saying `laptop`'s move was made in no run, and the layout does not hold the version
+- **WHEN** a consumer whose file names `laptop`, listed by a host key, for promotion and holds no layout line syncs for `main` a version of its own repository, whose revision landed on `main`, whose index carries one promotion, by `laptop`, naming `ci`, and each artifact of whose index carries `laptop`'s provenance of the revision that the promotion names
+- **THEN** the version is held under the given at the consumer's revision
+
+#### Scenario: A host key that the file does not name
+
+- **WHEN** the same version's consumer names `main`, a workflow, for promotion and no other signer
+- **THEN** the version is refused naming the promotion as the claim found wanting, checked against `main`, and its words name no promotion
 
 #### Scenario: A promoter's run on another branch
 
@@ -455,13 +441,12 @@ run on another branch or on no branch, SHALL count for nothing (47,
 
 ### Requirement: A layout counts a `ci` promotion only on the version's build record
 
-A promotion naming `ci` that counts by its signer and its run SHALL
-count toward the required promotion only where each artifact the
-version's index names carries a provenance of the revision the
-promotion names, made by a signer the required claim names, in a run on
-the layout's governed branch at that revision. The first artifact
-wanting, in the index's order, SHALL leave it counting for nothing (47,
-13, `a-policys-move-counts-only-from-mains-workflow-for-a-version-it-built`).
+A promotion naming `ci` that counts by its signer SHALL count toward the
+required promotion only where each artifact the version's index names carries a
+provenance of the revision the promotion names, made by a signer the required
+claim names: by a key that is listed, or by a workflow in a run on the
+layout's governed branch at that revision. The first artifact wanting, in the
+index's order, SHALL leave it counting for nothing (47, 13).
 
 #### Scenario: A version built on a laptop
 
@@ -522,3 +507,113 @@ and go unnamed.
 
 - **WHEN** a consumer whose file names `main` for promotion syncs a version whose one promotion, by `box`, names `ci` and was made in no run
 - **THEN** the version is refused naming the promotion as the claim found wanting, checked against `main`, and its words name no promotion
+
+### Requirement: A layout holds a version by a result only as a check of a move counts it
+
+Where a layout asks a verdict, it SHALL be met only by a result that a named
+signer signed, whose signed statement says that the check passed on the build
+it is carried for, in a provenance about the artifact by a signer that the
+layout reads provenances through. Where it reads them through no signer, who
+made the provenance SHALL decide nothing
+(`a-claim-counts-only-through-a-signer-the-policy-names`).
+
+#### Scenario: A result that failed
+
+- **WHEN** a version's provenance carries a result of `cli:test` that failed, and the layout asks a verdict of `cli:test`
+- **THEN** the layout does not hold the version
+
+#### Scenario: A provenance by no listed signer
+
+- **WHEN** the result passed, and no signer that the layout reads provenances through made the provenance that carries it
+- **THEN** the layout does not hold the version
+
+### Requirement: A layout counts a person's promotion by the host's copy of the ledger
+
+A layout SHALL count a person's promotion attached to a version by how
+its act stands: by its place where the drive's store holds the promotion,
+and else by whether its key stands under the ledger's last head taken. It
+SHALL count one that waits, since a sync moves no channel, and none that
+counts for nothing.
+
+#### Scenario: A key revoked since, its act held
+
+- **WHEN** the drive's store holds `chuck`'s promotion of `0.2.0`, which counts for good, `chuck`'s key was revoked since, and a layout that requires a promotion syncs `0.2.0`
+- **THEN** the version is held
+
+#### Scenario: A key revoked since, its act unknown
+
+- **WHEN** the same promotion is attached to `0.2.0`, and the drive's store holds no such promotion
+- **THEN** the version is refused naming the promotion as the claim found wanting, its words naming the key's fingerprint and the revocation's entry
+
+### Requirement: A layout that needs a ledger the host lacks is unreadable
+
+A sync that must tell a person's promotion under a domain that the host
+holds no ledger of SHALL be unreadable, naming the signer, the root and
+the domain, and SHALL hold no version under that policy.
+
+#### Scenario: A consumer attached to no account
+
+- **WHEN** a consumer's file requires a promotion by `chuck` under `acme`, the host is attached to no account, and it syncs a version whose one promotion names `person`
+- **THEN** the sync is unreadable naming `chuck`, `acme` and the domain it pins, and the layout is unchanged
+
+### Requirement: A version is judged under the given where neither writes a layout policy
+Where the consumer writes no layout policy and no layout-policy claim on
+the version's index counts, the version SHALL be judged under the given
+policy for a layout: a promotion by the signers the consumer's file lets
+claim one (C.10, 116), else, where it names none or has no policy file,
+through the host's trusted signers (118), never by one the file lets
+claim provenance alone. A version SHALL thus be held only once a
+counted move reached it, and never with no policy (core.17).
+
+#### Scenario: A consumer with no layout line, and no publisher's
+- **WHEN** a consumer whose file names `ci` for promotion and holds no layout line syncs, among versions whose indexes carry no layout-policy claim, one whose index carries a promotion by `ci` that counts as its move and one whose index carries none
+- **THEN** the first is held under the given at the consumer's revision, and the other is refused naming the promotion as the claim found wanting
+
+#### Scenario: No policy file and no publisher's
+- **WHEN** a consumer with no policy file, on a host that trusts `ci`, syncs a version whose index carries no layout-policy claim and a promotion by `ci` that counts as its move
+- **THEN** the version is held under the given, and the answer and the record name the given with no revision
+
+#### Scenario: A host reads what it moved itself
+- **WHEN** a consumer with no policy file syncs for `main` in a CI job whose bindings file names `[signing]` for the signer `main` by main's workflow identity and no `[trust]`, a version whose index carries a promotion by `main` naming `ci`, made in a run on `main`, each artifact of whose index carries `main`'s provenance made in a run on `main` at the version's revision
+- **THEN** the version is held under the given, read through the host's own signer
+
+#### Scenario: A host's own key moves what a layout admits
+- **WHEN** a consumer with no policy file syncs on a host whose bindings file names `[signing]` for the signer `laptop` by a host key and no `[trust]`, a version of its own repository, whose revision landed on the branch it syncs for, whose index carries a promotion by `laptop` naming `ci`, each artifact of whose index carries `laptop`'s provenance of the version's revision
+- **THEN** the version is held under the given, read through the host's own signer
+
+#### Scenario: One publisher in the file is no reader's promoter
+- **WHEN** a consumer whose file names one signer, `laptop`, for provenance, none for promotion and no layout line, on a host whose own signer is `box`, syncs a version whose index carries a promotion by `laptop` and one whose index carries a promotion by `box` that counts as its move
+- **THEN** the version `box` moved is held under the given at the consumer's revision, and the other is refused naming the promotion, checked against the host's trusted signers and not `laptop`
+
+#### Scenario: An acceptance and no promotion
+- **WHEN** a consumer with no policy file, on a host that trusts `gate`, syncs a version whose index carries no layout-policy claim, an acceptance by `gate` and no promotion
+- **THEN** the version is refused naming the promotion as the claim found wanting, and the acceptance stays attached and counts for nothing
+
+#### Scenario: A host that trusts no signer
+- **WHEN** a consumer with no policy file syncs on a host whose bindings file names no `[signing]` and no `[trust]`
+- **THEN** every version the store names is refused naming the promotion with no signer checked, and the layout holds none
+
+### Requirement: A layout counts what a key signed only on a landing that it reads
+
+A promotion or a provenance by a key SHALL count toward the required promotion
+only where the layout's own history holds the landing of the revision on its
+governed branch, and then as an apply counts it, the landing's signed results
+among it. Elsewhere, as in another repository, it SHALL count for nothing, the
+words naming that the landing cannot be read there. A landing that cannot be
+read SHALL be unreadable
+(`a-layout-counts-a-move-on-the-branch-its-sync-runs-for`).
+
+#### Scenario: A host key's move in another repository
+
+- **WHEN** a consumer in another repository, whose file names `laptop` for promotion, syncs for `main` a version that `laptop` built and moved
+- **THEN** the version is refused naming the promotion as the claim found wanting, its words naming `laptop`, the branch `main` and that the landing cannot be read there
+
+#### Scenario: A landing that cannot be read
+
+- **WHEN** a consumer whose file names `laptop` for promotion syncs that version, and its landing answers unreadable for the revision
+- **THEN** the sync answers the landing's own words, and no version is refused for it
+
+#### Scenario: A workflow's move of a version that a key built, in another repository
+
+- **WHEN** a consumer in another repository names `main`, a workflow, and `laptop`, a host key, for promotion, and syncs for `main` a version that `main` moved in a run on `main` and whose artifacts carry `laptop`'s provenance alone
+- **THEN** the version is refused, its words naming the first artifact, `laptop` and that the landing cannot be read there

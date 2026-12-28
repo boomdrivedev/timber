@@ -1,0 +1,3 @@
+# A folder beside the version's notes, where a read also runs.
+folder = "{{notes}}/.."
+apply = [["tool", "deploy"]]

@@ -1,3 +1,0 @@
-# An attic cache naming no server before its colon.
-attic = ":swancloud"
-closures = ["swancloud-srv"]

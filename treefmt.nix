@@ -1,15 +1,13 @@
 { pkgs, ... }:
 {
-  # treefmt formats alone: the linters run in tasks of their own, the
-  # root's lint-shellcheck, lint-actionlint and lint-biome (one-task-per-check).
-  # A tracked file no formatter claims and no exclude names fails the check
-  # (each-tracked-file-has-a-formatter): a new file type is decided in the
-  # change that adds it.
+  # A tracked file that no formatter claims and no exclude names fails the
+  # check.
   settings.on-unmatched = "fatal";
 
-  # What no formatter owns, each with its reason
-  # (each-tracked-file-has-a-formatter).
   settings.excludes = [
+    # Written by devenv, from devenv.nix.
+    ".mcp.json"
+    ".claude/settings.json"
     # Prose: no formatter here rewraps it.
     "*.md"
     "*.mdx"
@@ -26,6 +24,8 @@
     # The site's mock pages, kept as drawn; Biome's HTML support is
     # experimental.
     "site/mock/**"
+    # Each elaboration's pages, kept as drawn, for the same reason.
+    "design/research/**/*.html"
     # timber's two licences, each licence's text as its steward gives it,
     # with MadSwan LLC's copyright line in LICENSE-MIT
     # (each-tool-is-licensed-mit-or-apache-2-0;
@@ -34,6 +34,12 @@
     "LICENSE-APACHE"
     # Empty markers that keep OpenSpec's directories in the tree.
     "*.gitkeep"
+    # The pool's two workflows, kept as `sluice init actions` writes them:
+    # yamlfmt moves the two comments that open and close the room for the
+    # repository's own steps to another indentation, and sluice then reads
+    # the workflow as one it does not write. actionlint still reads them.
+    ".github/workflows/sluice.yml"
+    ".github/workflows/sluice-pr.yml"
     # Build outputs and caches.
     "target/**"
     ".devenv/**"
@@ -53,20 +59,31 @@
     # (wrong-input-is-one-table-of-cases-for-each-input).
     "crates/*/src/**/wrong/**"
     "crates/*/src/**/snapshots/*.snap"
+    # The snapshots insta writes of an integration test's answers, such as
+    # the core's whole workflow text, compared byte for byte.
+    "crates/*/tests/**/snapshots/*.snap"
     # timber-verify's example exports, a document that does not read among
-    # them, which the crate's tests, bun's test of the module and the
-    # binary's test compare byte for byte with each answer.
+    # them, and its example channels, which the crate's tests, bun's test of
+    # the module and the binary's tests compare byte for byte with each
+    # answer.
     "crates/timber-verify/tests/exports/**"
-    # timber's events as `weir schema gen` writes them from schema/, laid
+    "crates/timber-verify/tests/channels/**"
+    # sluice's run records, a host's bare envelope and a pool's Sigstore
+    # bundle, kept as sluice's signers wrote them: the sluice landing's
+    # tests compare each with what it writes back, byte for byte
+    # (timber-signs-only-what-its-own-party-observed).
+    "crates/timber-command/src/profiles/landing/sluice/fixtures/**"
+    # timber's events as `weir schema gen` writes them from the published
+    # schema set the shell pins, laid
     # out by weir's own printer: rustfmt would lay them out again, and
-    # cli:schema-generated compares them byte for byte with what weir
+    # command:test compares them byte for byte with what weir
     # writes (each-stores-events-have-one-schema-and-one-generator).
-    "crates/timber/src/profiles/ledger/drive/events/**"
+    "crates/timber-verify/src/events/**"
     # The trust domain's ledger's events, as `weir schema gen` writes them
-    # from the published set's stores/ledger/, which cli:ledger-generated
+    # from the published set's stores/ledger/, which command:test
     # compares byte for byte with what weir writes
     # (each-stores-events-have-one-schema-and-one-generator).
-    "crates/timber/src/profiles/domain/events/**"
+    "crates/timber-command/src/profiles/domain/events/**"
   ];
 
   programs.rustfmt.enable = true;
@@ -84,12 +101,10 @@
   # The herdr plugin's stand-ins: #!/bin/sh scripts with no extension.
   settings.formatter.shfmt.includes = [ "plugins/herdr/tests/fake/*" ];
 
-  # .prototools is TOML and .versionrc convco's YAML, under names with no
-  # extension.
+  # .prototools is TOML, under a name with no extension.
   programs.taplo.enable = true;
   settings.formatter.taplo.includes = [ ".prototools" ];
   programs.yamlfmt.enable = true;
-  settings.formatter.yamlfmt.includes = [ ".versionrc" ];
   programs.yamlfmt.settings.formatter = {
     type = "basic";
     retain_line_breaks_single = true;

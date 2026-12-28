@@ -1,16 +1,18 @@
 [package]
 name = "timber-fakes"
-version.workspace = true
 edition.workspace = true
 license.workspace = true
 description = "In-memory profiles of every seam, scriptable per test."
 
 [dependencies]
 timber-seams = { path = "../timber-seams" }
+base64.workspace = true
 git2.workspace = true
 semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# Reads a wrong case of a target's table, for `wrong`.
+toml.workspace = true
 # The software keys sign through weir-sign's signer of a person's act, as
 # a security key signs, so the core's check of each entry's proof runs
 # over the same signatures `ssh-keygen` writes
@@ -24,7 +26,6 @@ ssh-key = { workspace = true, features = ["p256"] }
 ed25519-dalek.workspace = true
 p256.workspace = true
 sha2.workspace = true
-base64.workspace = true
 
 [lib]
 doctest = false

@@ -44,7 +44,7 @@ An answer that is not a value leads with its own word wherever it stands,
 `absent`, `refused` or `unreadable`, and the source's own words follow it
 unchanged. Digests and revisions are shown short; the JSON holds them
 whole. The pane renders what the process answers and works out nothing
-of its own: it counts nothing and reads no store, keeper, policy or git.
+of its own: it counts nothing and reads no store, drive store, policy or git.
 
 It asks again every five seconds while it is open. The keys:
 

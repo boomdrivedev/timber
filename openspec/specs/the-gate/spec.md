@@ -6,54 +6,6 @@ runs its tasks in one checkout.
 
 ## Requirements
 
-### Requirement: Each task that builds a binary builds it in its own folder
-
-Each task that builds a binary of the workspace SHALL build it in a
-target folder that no other such task uses. Thus no build of one task
-writes the binary that the tests of another task run. `root:targets`
-SHALL fail where two tasks build one binary in one folder, and SHALL
-name the tasks and the folder (core.25).
-
-#### Scenario: Two tasks build the timber binary in one folder
-
-- **WHEN** `root:targets` reads a tree where `cli:test` and `cli:tools` set no `CARGO_TARGET_DIR`
-- **THEN** it fails and names `cli:test`, `cli:tools` and the folder `target`
-
-#### Scenario: A script that a task runs builds the binary in a subshell
-
-- **WHEN** `root:targets` reads a tree where a task runs a script that runs `(cargo build -p timber)`, and that task and `cli:test` set no `CARGO_TARGET_DIR`
-- **THEN** it fails and names the two tasks
-
-#### Scenario: The tree as it is
-
-- **WHEN** `root:targets` reads the tree
-- **THEN** it passes, finds `cli:test` and `conformance:test` in `target`, and `cli:tools`, each by-hand task of `cli`, `plugin-herdr:host` and `conformance:coverage` each build in a folder of their own under `target/`
-
-### Requirement: Every branch's gate requires check-static alone
-
-timber's `.config/sluice.toml` SHALL require `#check-static` alone of
-every branch it names, for the projects a candidate affects, so no test,
-and no nix or site build, runs in any gate. The tasks tagged
-`check-static` SHALL be the tree's format, lint and typecheck tasks and
-the checks of generated events against weir's generator,
-`cli:schema-generated` and `cli:ledger-generated`, and no other, each
-keeping its layer's tag, so people run every layer by hand (core.25).
-
-#### Scenario: timber's policy
-
-- **WHEN** timber's `.config/sluice.toml` is read
-- **THEN** `[branches."bolt/*"]` and `[branches.main]` each require `#check-static` and nothing else
-
-#### Scenario: The static checks
-
-- **WHEN** moon lists every project's tasks tagged `check-static`
-- **THEN** they are `root:format`, `root:lint-shellcheck`, `root:lint-actionlint`, `root:lint-biome`, `root:lint-cargo-deny`, `nix:lint`, `nix:typecheck`, `typecheck` and `lint` of `seams`, `core`, `verify`, `fakes`, `conformance` and `cli`, `cli:schema-generated` and `cli:ledger-generated`, each tagged `check-fast` too, and no test among them
-
-#### Scenario: The flake's evaluation builds nothing
-
-- **WHEN** `nix:typecheck` runs
-- **THEN** it evaluates the flake's packages and modules offline and read-only against a dummy store, and builds nothing
-
 ### Requirement: Each crate's tests build into two programs
 
 Each crate's `tests` folder SHALL build at most two test programs:
@@ -64,13 +16,27 @@ one other, whose tests start no process
 
 #### Scenario: The command line's programs
 
-- **WHEN** `cargo test -p timber --features tools --no-run` builds the command line's tests
+- **WHEN** `cargo test -p timber-command --features tools --no-run` builds the command line's tests
 - **THEN** it builds the test programs `profiles` and `end_to_end`, and no other
 
 #### Scenario: The tests without the feature
 
-- **WHEN** `cargo test -p timber` runs
+- **WHEN** `cargo test -p timber-command` runs
 - **THEN** `end_to_end` runs no test, and `profiles` runs the profiles' seam suites over the KMS stand-in, the file and image projections, and the npm projection with no npm
+
+### Requirement: The command line's tests start an example of a fixed id
+
+`end_to_end` SHALL start timber as the example `timber` of
+`timber-command`, whose tree id is fixed, so a commit builds no test of
+the command line again
+(`a-build-names-its-revision-and-takes-nothing-from-outside-its-tree`).
+The program's own crate, `timber`, SHALL hold one test, which runs its
+binary once.
+
+#### Scenario: A run narrowed to the program
+
+- **WHEN** `moon run command:tools` runs with no example built
+- **THEN** it builds the example `timber` first, and each test that starts timber starts that example
 
 ### Requirement: A live run is a module of end_to_end, run by hand alone
 
@@ -81,7 +47,7 @@ own, by a task that runs that module alone
 
 #### Scenario: A live run by hand
 
-- **WHEN** `moon task cli:kms` is read
+- **WHEN** `moon task command:kms` is read
 - **THEN** it runs the `end_to_end` program's tests under `live::kms_account` alone, under the tag `check-kms`
 
 ### Requirement: A unit and seam test task reruns only when what its tests read changes
@@ -96,8 +62,8 @@ project's moon file SHALL list the paths of another project for it
 
 #### Scenario: A change to a binary test
 
-- **WHEN** a file under `crates/timber/tests/end_to_end` changes, and nothing else
-- **THEN** `cli:test` replays from moon's cache, and `cli:tools` runs
+- **WHEN** a file under `crates/timber-command/tests/end_to_end` changes, and nothing else
+- **THEN** `command:test` replays from moon's cache, and `command:tools` runs
 
 #### Scenario: A change to a seam
 
@@ -112,25 +78,7 @@ project's moon file SHALL list the paths of another project for it
 #### Scenario: The bindings files
 
 - **WHEN** a file under `nix/tests/files` changes, and nothing else
-- **THEN** `cli:test` runs again, and each other Rust project's `test` replays
-
-### Requirement: root:targets reads the tasks a project inherits
-
-`root:targets` SHALL read each project's own tasks and the tasks of
-`.moon/tasks/<language>.yml` for a project of that language, a task of
-the project's of the same name setting what it sets over them. It SHALL
-take a cargo build that names no package as a build of the package
-whose folder it runs from.
-
-#### Scenario: An inherited task builds the binary of its crate
-
-- **WHEN** `root:targets` reads a tree where `.moon/tasks/rust.yml` gives each Rust project a `test` that runs `cargo test`, and a task of the root runs `cargo test -p app` with no `CARGO_TARGET_DIR`, `app` being a Rust project with a binary
-- **THEN** it fails and names the root's task, `app:test` and the folder `target`
-
-#### Scenario: A project's task of an inherited name
-
-- **WHEN** `root:targets` reads that tree with `app`'s own `test` setting `CARGO_TARGET_DIR` to `target/own` and no command
-- **THEN** it passes, `app:test` building `app` in `app/target/own` with the inherited command
+- **THEN** `command:test` runs again, and each other Rust project's `test` replays
 
 ### Requirement: Each task that runs end_to_end extends one task that names what it builds
 
@@ -143,42 +91,59 @@ sources of each project it depends on, and the workspace's `Cargo.toml`,
 
 #### Scenario: The tasks that run end_to_end
 
-- **WHEN** `moon task cli:tools` and `moon task cli:kms` are read
-- **THEN** each extends `cli:end-to-end`, which runs nothing and carries no tag, and neither names a folder of another crate among its inputs
+- **WHEN** `moon task command:tools` and `moon task command:kms` are read
+- **THEN** each extends `command:end-to-end`, which runs nothing and carries no tag, and neither names a folder of another crate among its inputs
 
 #### Scenario: A change to the seam program's tests
 
-- **WHEN** a file under `crates/timber/tests/profiles` changes, and nothing else
-- **THEN** `cli:tools` replays from moon's cache, and `cli:test` runs again
+- **WHEN** a file under `crates/timber-command/tests/profiles` changes, and nothing else
+- **THEN** `command:tools` replays from moon's cache, and `command:test` runs again
 
-### Requirement: A binary or live test task's key names its programs' versions, not the shell's files
+### Requirement: A binary or live test task's key names the files that pin its programs
 
 Each task that runs `end_to_end` SHALL add what its own tests read: the
-files of another project through that project's group, the store path
-of each program of the tree they run, `.prototools` where they run moon,
-and the host's settings they read. Its key SHALL change with neither
-`devenv.nix` nor `devenv.lock` as files
+files of another project through that project's group, `devenv.nix` and
+`devenv.lock` where they run a program those files pin, `.prototools`
+where they run moon, and the host's settings they read
 (a-test-tasks-key-changes-only-with-what-its-tests-read).
 
-#### Scenario: A change to the shell that moves no program
+#### Scenario: A change to the shell
 
-- **WHEN** `devenv.nix` changes, and the store path of each program `cli:tools` runs stays as it was
-- **THEN** `cli:tools` replays from moon's cache
+- **WHEN** `devenv.nix` changes, and nothing else
+- **THEN** `command:tools` runs again, and `command:kms`'s key stays as it was
 
 #### Scenario: A program's version
 
-- **WHEN** the store path the shell names zot by, `TIMBER_TOOLS_ZOT`, changes, and nothing else
-- **THEN** `cli:tools` runs again, and each live task's key stays as it was
+- **WHEN** `devenv.lock` moves the nixpkgs that the shell's zot and git are built from, and nothing else
+- **THEN** `command:tools` runs again, and `command:kms`'s key stays as it was
 
 #### Scenario: The herdr plugin's documents
 
 - **WHEN** a file under `plugins/herdr/tests/docs` changes, and nothing else
-- **THEN** `cli:tools` runs again, and `cli:test` replays from moon's cache
+- **THEN** `command:tools` runs again, and `command:test` replays from moon's cache
 
 #### Scenario: A live run's setting
 
 - **WHEN** the host's `TIMBER_TOOLS_KMS_KEY` changes, and nothing else
-- **THEN** `cli:kms`'s key changes, and `cli:tools` replays from moon's cache
+- **THEN** `command:kms`'s key changes, and `command:tools` replays from moon's cache
+
+### Requirement: No task names a variable that the shell sets from its pins
+
+No task SHALL name among its inputs a variable that the devenv shell
+sets from a pin of `devenv.nix` or `devenv.lock`; it SHALL name those
+two files in its place. moon counts a task whose input is a variable
+that is set as affected by every change, and every task downstream of
+it (a-test-tasks-key-changes-only-with-what-its-tests-read).
+
+#### Scenario: A change to design text
+
+- **WHEN** a commit changes one file under `design/` and nothing else, and `moon query tasks --affected --downstream deep` is asked in the devenv shell with `MOON_BASE` and `MOON_HEAD` naming the commit's parent and the commit, as sluice asks it
+- **THEN** it lists `root:format`, `root:commits` and `root:lint-biome`, and no task of `cli`, `command` or `verify`
+
+#### Scenario: A change to the shell's lock
+
+- **WHEN** a commit changes `devenv.lock` and nothing else, asked the same way
+- **THEN** it lists `command:test`, `command:tools` and `verify:module` among the tasks
 
 ### Requirement: The gate holds each git crate's hash to its tree
 
@@ -221,25 +186,90 @@ allows SHALL leave timber free to be MIT OR Apache-2.0
 
 #### Scenario: A crate whose license is off the list
 
-- **WHEN** `root:lint-cargo-deny-cases` runs cargo-deny with the tree's `deny.toml` over a scratch workspace whose crate takes a crate under GPL-3.0
-- **THEN** cargo-deny fails naming the crate and GPL-3.0
+- **WHEN** timber's build takes a crate under GPL-3.0 alone
+- **THEN** `root:lint-cargo-deny` fails naming the crate and GPL-3.0
 
 #### Scenario: A crate with no license
 
-- **WHEN** `root:lint-cargo-deny-cases` runs cargo-deny with the tree's `deny.toml` over a scratch workspace whose crate takes a crate that names no license
-- **THEN** cargo-deny fails naming the crate
+- **WHEN** timber's build takes a crate that names no license
+- **THEN** `root:lint-cargo-deny` fails naming the crate
 
 #### Scenario: A crate that one side of an OR leaves free
 
-- **WHEN** `root:lint-cargo-deny-cases` runs cargo-deny with the tree's `deny.toml` over a scratch workspace whose crate takes a crate under MIT OR GPL-3.0
-- **THEN** cargo-deny passes
+- **WHEN** timber's build takes a crate under MIT OR GPL-3.0
+- **THEN** `root:lint-cargo-deny` passes
 
 #### Scenario: A crate that only a feature or another platform takes
 
-- **WHEN** `root:lint-cargo-deny-cases` runs cargo-deny with the tree's `deny.toml` over a scratch workspace whose crate takes a crate under LGPL-2.1 by a feature alone, and over one whose crate takes a crate under AGPL-3.0 for another platform alone
-- **THEN** cargo-deny fails each, naming the license
+- **WHEN** timber's build takes a crate under LGPL-2.1 by a feature alone, or one under AGPL-3.0 for another platform alone
+- **THEN** `root:lint-cargo-deny` fails, naming the license
 
 #### Scenario: A crate under MPL-2.0
 
-- **WHEN** `root:lint-cargo-deny-cases` runs cargo-deny with the tree's `deny.toml` over a scratch workspace whose crate takes a crate named `option-ext` under MPL-2.0, and over one whose crate takes a crate of another name under MPL-2.0
-- **THEN** cargo-deny passes the first, and fails the second naming MPL-2.0
+- **WHEN** timber's build takes `option-ext` under MPL-2.0, and then a crate of another name under MPL-2.0
+- **THEN** `root:lint-cargo-deny` passes the first, and fails the second naming MPL-2.0
+
+### Requirement: Every gate requires the static layer, and main's the fast layer and the archives
+
+timber's `.config/sluice.toml` SHALL require `#check-static` of `bolt/*`
+and of `main`, and of `main` alone `#check-fast` and each output's task: a
+bolt's slow tests run elsewhere, before it goes to main. No gate SHALL
+require `nix:build`, `#check-timber`, `#check-tools` or a live check's tag,
+which are run by hand. The tasks tagged `check-static` SHALL be the format,
+lint and typecheck tasks and `root:commits`, each tagged `check-fast` too
+(core.25).
+
+#### Scenario: timber's policy
+
+- **WHEN** timber's `.config/sluice.toml` is read
+- **THEN** `[branches."bolt/*"]` requires `#check-static` and nothing else, and `[branches.main]` requires `#check-static`, `#check-fast`, `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux`, `cli:dist-aarch64-darwin` and `site:release` and nothing else
+
+#### Scenario: The static checks
+
+- **WHEN** moon lists every project's tasks tagged `check-static`
+- **THEN** they are `root:format`, `root:commits`, `root:lint-shellcheck`, `root:lint-actionlint`, `root:lint-biome`, `root:lint-cargo-deny`, `nix:lint`, `nix:typecheck`, `lint` of `seams`, `core`, `verify`, `fakes`, `conformance`, `command` and `cli`, each tagged `check-fast` too, and no test among them
+
+#### Scenario: The flake's evaluation builds nothing
+
+- **WHEN** `nix:typecheck` runs
+- **THEN** it evaluates the flake's packages and modules offline and read-only against a dummy store, and builds nothing
+
+### Requirement: timber check reads timber's own checkout in a task of its own
+
+`cli:policy` SHALL run `timber check --strict-workflows`, built from the
+tree, over timber's own checkout. It SHALL be the one task with the tag
+`check-timber`, its only tag. Its key SHALL change with the policy,
+`.config/sluice.toml`, each workflow and the program's sources, its pin
+(`a-plugins-check-is-a-program-that-its-project-pins-and-runs`). No gate
+SHALL require it while `timber.yml` hands its credentials through the
+action's input, which `timber check` refuses.
+
+#### Scenario: The credentials of timber.yml
+
+- **WHEN** `cli:policy` runs while `timber.yml` gives timber's action the input `credentials`
+- **THEN** it fails with one refusal, naming `.github/workflows/timber.yml` and `jobs.timber.env`, and no gate required it
+
+#### Scenario: The task
+
+- **WHEN** moon lists the tasks tagged `check-timber`
+- **THEN** it lists `cli:policy` alone, whose one tag it is
+
+#### Scenario: A change to the policy
+
+- **WHEN** `.config/timber.toml` changes, and nothing else
+- **THEN** `cli:policy` runs again
+
+#### Scenario: A change to a gate or a workflow
+
+- **WHEN** `.config/sluice.toml` or a file of `.github/workflows/` changes, and nothing else
+- **THEN** `cli:policy` runs again
+
+#### Scenario: A change to the site
+
+- **WHEN** a page under `site/` changes, and nothing else
+- **THEN** `cli:policy` replays from moon's cache
+
+#### Scenario: A workflow that runs a check
+
+- **WHEN** a workflow `ci.yml` of timber's runs `cargo test`, and `cli:policy` runs
+- **THEN** one of its refusals names `.github/workflows/ci.yml` and `cargo test`

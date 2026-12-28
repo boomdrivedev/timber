@@ -2,8 +2,12 @@
 //! on the version its channel names.
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
-use crate::{ChannelId, Digest, SeamResult, TargetProfile, Version};
+use crate::{
+    AppliedBy, ChannelId, CredentialName, Digest, Given, IssueKey, OutputName, SeamResult, Source,
+    TargetProfile, Version,
+};
 
 text! {
     /// An installation, by name.
@@ -33,29 +37,69 @@ pub struct Installation {
 /// channel gives.
 pub type Head<'a> = &'a dyn Fn() -> SeamResult<Digest>;
 
-/// An index, its version, and the version's tag, which the core made
-/// once it verified the claims it was told to require
-/// (a-reconciler-verifies-before-every-apply); a profile is handed one
-/// and never makes one. The tag is the version's name in the shared
-/// history, the component's prefix followed by the version, as its
-/// publish claimed it
-/// (the-version-is-derived-and-claimed-before-anything-is-packed).
+/// An index, its version, the version's tag, and the store the index's
+/// record names, which the core made once it verified the claims it was
+/// told to require (a-reconciler-verifies-before-every-apply); a profile
+/// is handed one and never makes one. The tag is the version's name in
+/// the shared history, the component's prefix followed by the version, as
+/// its publish claimed it
+/// (the-version-is-derived-and-claimed-before-anything-is-packed). The
+/// store is the one the version is read in, as the record keeps it, which
+/// the target opens through the binding's opener
+/// (a-published-version-stays-where-it-was-published). Its issues are those
+/// that its commits name, or the answer given in their place where those
+/// commits cannot be read, which each reader of them judges
+/// (absent-refused-and-unreadable-are-three-answers).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Verified {
     index: Digest,
     version: Version,
     tag: String,
+    store: Source,
+    #[serde(default = "no_issue", skip_serializing_if = "is_no_issue")]
+    issues: SeamResult<Vec<IssueKey>>,
+}
+
+fn no_issue() -> SeamResult<Vec<IssueKey>> {
+    Ok(Vec::new())
+}
+
+fn is_no_issue(issues: &SeamResult<Vec<IssueKey>>) -> bool {
+    issues.as_ref().is_ok_and(Vec::is_empty)
 }
 
 impl Verified {
     /// Made by the core alone, after its verify
-    /// (a-reconciler-verifies-before-every-apply).
-    pub fn new(index: Digest, version: Version, tag: impl Into<String>) -> Self {
+    /// (a-reconciler-verifies-before-every-apply), with no issue.
+    pub fn new(index: Digest, version: Version, tag: impl Into<String>, store: Source) -> Self {
         Verified {
             index,
             version,
             tag: tag.into(),
+            store,
+            issues: no_issue(),
         }
+    }
+
+    /// It with `issues`, those that its commits name, in order, or the
+    /// answer given in their place.
+    pub fn with_issues(self, issues: SeamResult<Vec<IssueKey>>) -> Self {
+        Verified { issues, ..self }
+    }
+
+    /// The issues that the version's commits name, each once and in order,
+    /// or why those commits cannot be read, which is not that it has none.
+    pub fn issues(&self) -> SeamResult<&[IssueKey]> {
+        match &self.issues {
+            Ok(issues) => Ok(issues),
+            Err(not) => Err(not.clone()),
+        }
+    }
+
+    /// The store the index's record names, as the record keeps it, which
+    /// the version is read in.
+    pub fn store(&self) -> &Source {
+        &self.store
     }
 
     pub fn index(&self) -> &Digest {
@@ -75,11 +119,26 @@ impl Verified {
 }
 
 /// What an installation runs, by digest, and when it last converged, as
-/// an RFC 3339 time.
+/// an RFC 3339 time. `note` is one line in timber's words that says what the
+/// target did not do, none where it did all: the apply answers it, decides
+/// nothing by it and signs no claim that holds it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Running {
     pub digest: Digest,
     pub converged_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+/// A setting of an installation that names outputs of its component, as
+/// its target reads it: its key in the installation's table, whether the
+/// table must give it, and the outputs it names, its default's where the
+/// table gives none.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OutputSetting {
+    pub key: String,
+    pub required: bool,
+    pub names: Vec<OutputName>,
 }
 
 /// A target reads no setting but its own: a key of the installation's
@@ -88,6 +147,11 @@ pub struct Running {
 /// (timber-keeps-no-credential). A target that can hold no marker of the
 /// digest it applied answers current and report unreadable with the
 /// reason, never a digest and never converged.
+///
+/// current, apply and report are each handed the credentials that the
+/// target answered for the installation, and reach a credential in no
+/// other way. A target hands each to its tool's runs of that operation
+/// alone, and keeps none after it (timber-keeps-no-credential).
 pub trait Target {
     /// The digest `installation`'s channel names, given `head`, the head
     /// the core read from its chain; absent when the channel is empty.
@@ -96,17 +160,58 @@ pub trait Target {
     /// The digest `installation` runs; unreadable with the reason when its
     /// state cannot be read, or where the target holds no marker of what
     /// it applied, never a guess.
-    fn current(&self, installation: &Installation) -> SeamResult<Digest>;
+    fn current(&self, installation: &Installation, given: &Given) -> SeamResult<Digest>;
 
     /// `installation` converged on `version`, which the reconciler has
     /// verified (a-reconciler-verifies-before-every-apply), or what
     /// stopped it.
-    fn apply(&self, installation: &Installation, version: &Verified) -> SeamResult<()>;
+    fn apply(
+        &self,
+        installation: &Installation,
+        version: &Verified,
+        given: &Given,
+    ) -> SeamResult<()>;
 
     /// What `installation` runs and when it last converged, recorded
     /// where every asker reads it; unreadable with the reason where the
     /// target holds no marker of what it applied.
-    fn report(&self, installation: &Installation) -> SeamResult<Running>;
+    fn report(&self, installation: &Installation, given: &Given) -> SeamResult<Running>;
+
+    /// The SecretSpec name of each credential that `installation`'s
+    /// settings name, each once, in order by name; none for a target
+    /// that takes none. It is read from the target's own settings alone
+    /// and opens no credential; where the settings cannot be read it is
+    /// unreadable naming the key, as desired is
+    /// (timber-keeps-no-credential).
+    fn credentials(&self, installation: &Installation) -> SeamResult<Vec<CredentialName>>;
+
+    /// The settings that the target is handed for an installation whose
+    /// table holds `written` and which `runs` runs, none where nothing does:
+    /// `written`, and what the target fills in where its table leaves it out,
+    /// such as the name of the credential that `runs` gives. It changes
+    /// nothing that is written, says nothing of a setting that it cannot
+    /// read, and answers from its own code alone, as
+    /// [`run_gives_credentials`](Target::run_gives_credentials) does. The core
+    /// asks it before anything else and passes the answer on unread, to the
+    /// target alone: what is signed, recorded or shown is as written.
+    fn settings_handed(&self, written: &Value, runs: Option<&AppliedBy>) -> SeamResult<Value>;
+
+    /// Whether `runs`, what runs an installation, gives the credentials
+    /// that the target answers for it, so that none is a key of its place.
+    /// The target answers it from its own code alone, runs nothing and
+    /// opens no credential.
+    fn run_gives_credentials(&self, runs: &AppliedBy) -> SeamResult<bool>;
+
+    /// Each setting of `installation` whose value names an output or a
+    /// list of outputs, a list that names none among them, in order by
+    /// key; none for a target no setting of which names an output. It is
+    /// read from the target's own settings alone, runs nothing and opens
+    /// no credential; where the settings cannot be read it is unreadable
+    /// naming the key, as desired is. The core reads each at the revision
+    /// whose gate judged the version's landing
+    /// (the-policy-is-read-from-a-landed-revision), and so names no
+    /// target's key.
+    fn outputs(&self, installation: &Installation) -> SeamResult<Vec<OutputSetting>>;
 }
 
 /// The binding's one maker of targets from the repository's definitions
@@ -121,4 +226,44 @@ pub trait Adapters {
         name: &TargetProfile,
         definition: &serde_json::Value,
     ) -> SeamResult<Box<dyn Target>>;
+}
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+    use serde_json::json;
+
+    use super::*;
+    use crate::{arbitrary, round_trip};
+
+    proptest! {
+        #[test]
+        fn running_note_reads_back_from_its_json(
+            digest in arbitrary::digest(),
+            note in prop::option::of(arbitrary::words()),
+        ) {
+            let converged_at = "2026-01-01T00:00:00Z".into();
+            round_trip(Running { digest, converged_at, note });
+        }
+    }
+
+    #[test]
+    fn running_note_is_left_out_where_there_is_none() {
+        let running = |note: Option<&str>| Running {
+            digest: Digest::of(b"index"),
+            converged_at: "2026-01-01T00:00:00Z".into(),
+            note: note.map(str::to_string),
+        };
+        let mut before = json!({
+            "digest": Digest::of(b"index"),
+            "converged_at": "2026-01-01T00:00:00Z",
+        });
+        assert_eq!(json!(running(None)), before);
+        assert_eq!(
+            serde_json::from_value(before.clone()).ok(),
+            Some(running(None))
+        );
+        before["note"] = json!("not sent");
+        assert_eq!(json!(running(Some("not sent"))), before);
+    }
 }

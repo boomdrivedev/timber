@@ -1,0 +1,12 @@
+# A release that no table says what runs.
+[[component]]
+name = "cli"
+outputs = []
+paths = ["cli/**"]
+prefix = "v"
+
+[adapters.tracker]
+release = "tracker_version"
+
+[integrations.tracker.releases.cli]
+channel = "stable"

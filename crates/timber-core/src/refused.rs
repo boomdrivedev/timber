@@ -1,10 +1,10 @@
-//! A refusal the core answers, recorded through the keeper as a refusal
+//! A refusal the core answers, recorded through the drive store as a refusal
 //! of its act after the answer is made: the act, what it names, the
 //! refusing source and its words verbatim, and the moment
 //! (timbers-records-are-events-of-its-store-for-each-drive). An answer
 //! that is absent or unreadable records nothing
 //! (absent-refused-and-unreadable-are-three-answers). A record that fails
-//! leaves the answer and its exit as they are, with the keeper's words
+//! leaves the answer and its exit as they are, with the drive store's words
 //! beside the refusal. A refusal recorded writes the store's head after it
 //! (each-store-writes-its-signed-head-into-the-ledger).
 
@@ -48,9 +48,9 @@ impl Refusing {
     }
 }
 
-/// `answer` as it is, its refusal recorded through the binding's keeper as
+/// `answer` as it is, its refusal recorded through the binding's drive store as
 /// `refusing` names it, and the store's head written after it; where the
-/// keeper cannot record it, the keeper's words beside the refusal.
+/// drive store cannot record it, the drive store's words beside the refusal.
 pub fn recorded<T>(seams: &Seams, answer: SeamResult<T>, refusing: Refusing) -> SeamResult<T> {
     let Err(SeamError::Refused(mut refusal)) = answer else {
         return answer;
@@ -69,7 +69,7 @@ pub fn recorded<T>(seams: &Seams, answer: SeamResult<T>, refusing: Refusing) -> 
         words,
         at: refusing.at,
     });
-    match seams.ledger.record(&record) {
+    match seams.drive_store.record(&record) {
         Ok(()) => {
             heads::after(seams);
         }

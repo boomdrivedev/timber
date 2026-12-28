@@ -63,7 +63,7 @@ a machine (126).
 
 #### Scenario: A machine's report of srv
 
-- **WHEN** the policy's only signer that may report is `machines`, every machine of the pinned domain, and the standing key of the machine `deneb` signs a report of `srv`
+- **WHEN** the policy's only signer that may report is `machines`, every machine of the pinned domain, and the standing key of the machine `delta` signs a report of `srv`
 - **THEN** `srv`'s newest report is absent naming `srv`, saying no roster gives `srv` a machine, and the host's ledger is not read
 
 #### Scenario: Another reporter beside every machine

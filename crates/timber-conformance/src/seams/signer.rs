@@ -8,8 +8,8 @@
 
 use serde_json::json;
 use timber_seams::{
-    Claim, ClaimKind, Digest, Envelope, Made, MemberId, NamedSigner, Ran, Revision, Seam,
-    SeamError, Signer, SignerId, Why,
+    Claim, ClaimKind, Digest, Envelope, Made, Member, NamedSigner, Ran, Revision, Seam, SeamError,
+    SignedAs, Signer, SignerId, Why,
 };
 
 use crate::seams::{absent, unreadable};
@@ -40,7 +40,7 @@ pub trait SignerRig: Rig {
     /// The member the identity at hand signs as, which verify names, none
     /// where it is no member, as a key or a workflow identity is
     /// (a-yes-that-moves-a-channel-is-the-members-signed-ask).
-    fn member(&self) -> Option<MemberId> {
+    fn member(&self) -> Option<Member> {
         None
     }
 
@@ -69,12 +69,16 @@ pub trait SignerRig: Rig {
     /// profile reaches one to verify.
     fn offline(&self);
 
-    /// The root the identity at hand's signatures are told under rotated
-    /// from now: the certificate authority that issued them ended, and a
-    /// newer one named beside it, so [`SignerRig::named`] hands the root as
-    /// it now stands (143). Where the rig's profile verifies under no root
-    /// a policy names, the scenario named not applicable, saying why.
-    fn rotate(&self);
+    /// `claim` signed as the identity at hand by a key that only another
+    /// domain than its listing pins holds, for the same principal (143).
+    /// Where the rig's profile verifies under no domain a policy pins, the
+    /// scenario named not applicable, saying why.
+    fn signed_elsewhere(&self, claim: &Claim) -> Envelope;
+
+    /// The key of the identity at hand revoked from now in the domain its
+    /// listing pins (9). Where the rig's profile verifies under no domain a
+    /// policy pins, the scenario named not applicable, saying why.
+    fn revoke(&self);
 }
 
 pub fn scenarios() -> Vec<Scenario<dyn SignerRig>> {
@@ -141,10 +145,16 @@ pub fn scenarios() -> Vec<Scenario<dyn SignerRig>> {
             run: verified_with_no_service_reached,
         },
         Scenario {
-            name: "a root that rotated",
+            name: "a domain the policy does not pin",
             plays: None,
-            cites: &[81, 143],
-            run: a_root_that_rotated,
+            cites: &[143],
+            run: a_domain_the_policy_does_not_pin,
+        },
+        Scenario {
+            name: "a key revoked since it signed",
+            plays: None,
+            cites: &[9],
+            run: a_key_revoked_since_it_signed,
         },
         Scenario {
             name: "a note signed, or refused by its key's kind",
@@ -203,7 +213,8 @@ fn signed_and_verified(rig: &dyn SignerRig) {
     );
     assert_eq!(held, claim("published"), "the envelope holds another claim");
     let made = ok(
-        rig.signer().verify(&envelope, &[rig.named(&identity)]),
+        rig.signer()
+            .verify(&envelope, &[rig.named(&identity)], SignedAs::Claim),
         "verify",
     );
     assert_eq!(
@@ -238,13 +249,13 @@ fn an_envelope_changed_after_signing(rig: &dyn SignerRig) {
     };
     let named = [rig.named(&identity)];
     no_named_signer(
-        rig.signer().verify(&changed, &named),
+        rig.signer().verify(&changed, &named, SignedAs::Claim),
         std::slice::from_ref(&identity),
         "verify of a changed envelope",
     );
     assert_eq!(
         ok(
-            rig.signer().verify(&envelope, &named),
+            rig.signer().verify(&envelope, &named, SignedAs::Claim),
             "verify of the first"
         )
         .signer,
@@ -263,7 +274,7 @@ fn a_signer_the_policy_does_not_name(rig: &dyn SignerRig) {
     );
     no_named_signer(
         rig.signer()
-            .verify(&envelope, std::slice::from_ref(&stranger)),
+            .verify(&envelope, std::slice::from_ref(&stranger), SignedAs::Claim),
         std::slice::from_ref(&stranger.id),
         "verify against a signer that did not sign",
     );
@@ -274,7 +285,8 @@ fn an_expired_identity(rig: &dyn SignerRig) {
     let envelope = signed(rig);
     rig.expire(&identity);
     let made = ok(
-        rig.signer().verify(&envelope, &[rig.named(&identity)]),
+        rig.signer()
+            .verify(&envelope, &[rig.named(&identity)], SignedAs::Claim),
         "verify after the identity expired",
     );
     assert_eq!(
@@ -295,7 +307,7 @@ fn a_signer_that_cannot_be_reached(rig: &dyn SignerRig) {
     let words = rig.unreachable();
     let signer = rig.signer();
     unreadable(
-        signer.verify(&envelope, &[rig.named(&identity)]),
+        signer.verify(&envelope, &[rig.named(&identity)], SignedAs::Claim),
         Seam::Signer,
         &words,
         "verify",
@@ -347,7 +359,8 @@ fn verified_with_no_service_reached(rig: &dyn SignerRig) {
     let envelope = signed(rig);
     rig.offline();
     let made = ok(
-        rig.signer().verify(&envelope, &[rig.named(&identity)]),
+        rig.signer()
+            .verify(&envelope, &[rig.named(&identity)], SignedAs::Claim),
         "verify with every service the signer reaches taken away",
     );
     assert_eq!(
@@ -362,13 +375,25 @@ fn verified_with_no_service_reached(rig: &dyn SignerRig) {
     );
 }
 
-fn a_root_that_rotated(rig: &dyn SignerRig) {
+fn a_domain_the_policy_does_not_pin(rig: &dyn SignerRig) {
+    let identity = rig.identity();
+    let envelope = rig.signed_elsewhere(&claim("published"));
+    no_named_signer(
+        rig.signer()
+            .verify(&envelope, &[rig.named(&identity)], SignedAs::Claim),
+        std::slice::from_ref(&identity),
+        "verify of a signature by a key that only a domain the listing does not pin holds",
+    );
+}
+
+fn a_key_revoked_since_it_signed(rig: &dyn SignerRig) {
     let identity = rig.identity();
     let envelope = signed(rig);
-    rig.rotate();
+    rig.revoke();
     let made = ok(
-        rig.signer().verify(&envelope, &[rig.named(&identity)]),
-        "verify once the root ended the authority that issued the signature's certificate",
+        rig.signer()
+            .verify(&envelope, &[rig.named(&identity)], SignedAs::Claim),
+        "verify once the key that signed was revoked",
     );
     assert_eq!(
         made,
@@ -378,7 +403,7 @@ fn a_root_that_rotated(rig: &dyn SignerRig) {
             ran: rig.ran(),
             member: rig.member(),
         },
-        "a signature made while its authority stood was not told as made, or was told expired"
+        "a signature by a key revoked since was not told as made, or was told expired"
     );
 }
 
@@ -390,7 +415,7 @@ fn a_root_that_rotated(rig: &dyn SignerRig) {
 /// the key's kind (seam-contracts: The signer answers the key it signs a
 /// note with; The signer signs a note).
 fn a_note_signed_or_refused_by_its_keys_kind(rig: &dyn SignerRig) {
-    use timber_verify::export::{checkpoint_text, read_head, HeadKey, TreeHash};
+    use timber_verify::export::{checkpoint_text, head_key, read_head, TreeHash};
 
     let signer = rig.signer();
     let identity = rig.identity();
@@ -433,7 +458,7 @@ fn a_note_signed_or_refused_by_its_keys_kind(rig: &dyn SignerRig) {
         1,
         "the note holds other than one signature: {note}"
     );
-    let head = HeadKey::from_openssh(key.as_str()).unwrap_or_else(|why| panic!("{why}"));
+    let head = head_key(key.as_str()).unwrap_or_else(|why| panic!("{why}"));
     let read = read_head(&note, origin, &[head]);
     assert_eq!(
         read.signed,

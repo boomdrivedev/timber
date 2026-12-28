@@ -1,0 +1,7 @@
+# An empty list of approvers of agents' acts.
+[installations.prod]
+channel = "stable"
+
+[installations.prod.agents]
+policy = "manual"
+approvers = []

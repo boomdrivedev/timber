@@ -49,7 +49,7 @@ machine has no key in the ledger and a lost key cannot be revoked.
   (`weir-sign-signs-and-checks-a-persons-act-in-its-callers-namespace@558a3b620d99`,
   `a-person-signs-each-act-with-the-key-itself@e7f76c31c695`).
 - **The events are the cloud's.** Each key event is one that
-  boomdrive-cloud's published `ledger` schema defines; timber defines
+  Boomdrive Cloud's published `ledger` schema defines; timber defines
   none
   (`a-local-trust-domains-ledger-takes-the-clouds-one-ledger-schema@8a201d4123f0`,
   proposed, waiting on the person). The code is in the module `domain`
@@ -63,7 +63,7 @@ bolt first, with the pinned published set, the store `ledger_local`,
 the ledger's seam and the domain's first entry. And a stable set of
 `boomdrivedev/schemas` holds the events of a person's later key, a
 machine's key that an owner's key signs, and their revocations, which
-boomdrive-cloud adds. The apply stops short, naming what is missing,
+Boomdrive Cloud adds. The apply stops short, naming what is missing,
 where either is not there.
 
 Out of scope:
@@ -76,7 +76,7 @@ Out of scope:
 - An account's ledger: the host's synced copy of `ledger_<account>`, a
   member's passkeys, other members, and adds and revokes through the
   route where a host posts a signed key entry. It waits on
-  boomdrive-cloud's unit that adds that route, and is a later change of
+  Boomdrive Cloud's unit that adds that route, and is a later change of
   timber.
 - Each store's signed head in the ledger, which the change
   `timber-writes-its-stores-signed-head-into-the-ledger` builds into the
@@ -91,7 +91,7 @@ Out of scope:
   keeps two keys instead.
 - An export of each principal's key chain and its check by `timber
   verify`. It waits on the change that exports the ledger.
-- timber's Keys page at app.timber.dev, which is boomdrive-cloud's.
+- timber's Keys page at app.timber.dev, which is Boomdrive Cloud's.
 
 ## Capabilities
 

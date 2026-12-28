@@ -40,11 +40,44 @@ confidence-threshold = 0.93
 # dirs-sys, in the binary and in timber-verify's WebAssembly module. MPL-2.0
 # is copyleft for the files of that crate alone, and never binds the
 # licence of a binary that links it
-# (a-tools-dependencies-leave-its-license-free@ae171ea337fc). It is
+# (a-license-check-passes-a-license-off-its-list-only-for-a-dependency-it-names@71353cc748f5,
+# a-tools-dependencies-leave-its-license-free@2803a3e46579). It is
 # allowed for this crate alone, so a change that takes another crate
 # under MPL-2.0 names it here.
 [[licenses.exceptions]]
 crate = "option-ext"
+allow = ["MPL-2.0"]
+
+# The crates that SecretSpec's stores take under a licence off the list,
+# each allowed for that crate alone, by the same two claims. CC0-1.0 gives
+# up its author's rights and asks nothing of a binary; it is off the list
+# as it grants no patent.
+
+# tiny-keccak, which const-random-macro takes to build dlv-list, the lists
+# of rust-ini, SecretSpec's reader of INI.
+[[licenses.exceptions]]
+crate = "tiny-keccak"
+allow = ["CC0-1.0"]
+
+# bip39, SecretSpec's maker of a recovery mnemonic.
+[[licenses.exceptions]]
+crate = "bip39"
+allow = ["CC0-1.0"]
+
+# bitcoin_hashes, the hashes that bip39 takes.
+[[licenses.exceptions]]
+crate = "bitcoin_hashes"
+allow = ["CC0-1.0"]
+
+# hex-conservative, the hexadecimal that bitcoin_hashes takes.
+[[licenses.exceptions]]
+crate = "hex-conservative"
+allow = ["CC0-1.0"]
+
+# colored, the colours of SecretSpec's own words, under MPL-2.0 as
+# option-ext is.
+[[licenses.exceptions]]
+crate = "colored"
 allow = ["MPL-2.0"]
 
 # LiveStore's crates, from afterthought/livestore-contrib at the revision

@@ -23,18 +23,27 @@
 //! (a-host-pushes-only-the-cache-entries-of-its-own-tasks). Each build
 //! identity is answered on its own, as after a landing.
 //!
-//! Neither push offers anything: it puts no manifest, attaches no claim,
+//! `timber push <folder>` is the push that ends a run of the merge queue:
+//! it writes each file of the folder, the copy of one build's archive, to
+//! an entry named by the build's identity and the file's digest
+//! (a-run-ends-with-the-push-of-its-cache-entries). It asks the store
+//! alone: no landing, no build and no projection.
+//!
+//! No push offers anything: it puts no manifest, attaches no claim,
 //! signs nothing, asks no policy and moves no name but each entry's own
 //! (only-a-publish-makes-an-artifact-of-a-cache-entry). It keeps nothing
 //! either: which entries a landing became is what its verdicts and the store
 //! answer, so no file of the host's record is written and no other file is
 //! kept.
 
+use std::path::{Path, PathBuf};
+use std::{fs, io};
+
 use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
-    Branch, BuildId, Check, Outcome, Output, OutputName, Revision, Seam, SeamError, SeamResult,
-    Seams, Source,
+    Branch, BuildId, Check, Digest, Held, Outcome, Output, OutputName, Revision, Seam, SeamError,
+    SeamResult, Seams, Source, Store, Why,
 };
 
 use crate::{answer_json, cache, Landed, BOUND};
@@ -62,7 +71,7 @@ pub struct Push {
 
 /// Each build identity's answer as a program reads it, the build
 /// identity beside it.
-fn entries_json(entries: &[(BuildId, SeamResult<cache::Written>)]) -> Vec<Value> {
+fn entries_json<T: Serialize>(entries: &[(BuildId, SeamResult<T>)]) -> Vec<Value> {
     entries
         .iter()
         .map(|(build, answer)| {
@@ -109,6 +118,124 @@ impl Serialize for PushedLeft {
             "entries": entries_json(&self.entries),
         })
         .serialize(serializer)
+    }
+}
+
+/// What a push of a run's folder answers, per file of the folder.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PushedFolder {
+    pub folder: String,
+    /// The build identity of each file, in the order of the files' names,
+    /// with what its write answered.
+    pub entries: Vec<(BuildId, SeamResult<Stored>)>,
+}
+
+/// An entry that the store holds, and whether it did before the push.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Stored {
+    pub digest: Digest,
+    pub held_already: bool,
+}
+
+impl Serialize for PushedFolder {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        json!({
+            "folder": self.folder,
+            "entries": entries_json(&self.entries),
+        })
+        .serialize(serializer)
+    }
+}
+
+/// Each file of `folder` written to `store` as the cache entry of the
+/// build that `identity` reads in the file's name. A link, a folder or a
+/// name that is no build identity is refused, naming it, before anything
+/// is written; one file's answer never stops the next.
+pub fn push_folder(
+    store: &dyn Store,
+    folder: &Path,
+    identity: impl Fn(&str) -> Option<BuildId>,
+) -> SeamResult<PushedFolder> {
+    let entries = files(folder, identity)?
+        .into_iter()
+        .map(|(build, file)| {
+            let stored = fs::read(&file)
+                .map_err(|e| unreadable(&file, &e))
+                .and_then(|bytes| keep(store, &build, &bytes));
+            (build, stored)
+        })
+        .collect();
+    Ok(PushedFolder {
+        folder: folder.display().to_string(),
+        entries,
+    })
+}
+
+/// The files of `folder` in the order of their names, each with the build
+/// identity its name bears; refused naming the first that is no regular
+/// file or bears none.
+fn files(
+    folder: &Path,
+    identity: impl Fn(&str) -> Option<BuildId>,
+) -> SeamResult<Vec<(BuildId, PathBuf)>> {
+    let mut entries = fs::read_dir(folder)
+        .and_then(|entries| entries.collect::<io::Result<Vec<_>>>())
+        .map_err(|e| unreadable(folder, &e))?;
+    entries.sort_by_key(fs::DirEntry::file_name);
+    let mut files = Vec::new();
+    for entry in entries {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        // The entry's own type: a link is not followed.
+        let kind = entry
+            .file_type()
+            .map_err(|e| unreadable(&entry.path(), &e))?;
+        let refused = |why: &str| {
+            let said = format!("{name} {why}, so nothing of the folder was pushed");
+            SeamError::refused(&Source::host(folder), Why::Said, Some(said))
+        };
+        if !kind.is_file() {
+            return Err(refused("is no regular file"));
+        }
+        let build = identity(&name).ok_or_else(|| refused("is named by no build identity"))?;
+        files.push((build, entry.path()));
+    }
+    Ok(files)
+}
+
+fn unreadable(path: &Path, e: &io::Error) -> SeamError {
+    let what = path.display().to_string();
+    SeamError::unreadable(&Source::host(path), what, Some(e.to_string()))
+}
+
+/// `bytes` held as the cache entry of `build` at their digest, an entry
+/// there already left as it is, and answered only once the entry's name
+/// gives those bytes back.
+fn keep(store: &dyn Store, build: &BuildId, bytes: &[u8]) -> SeamResult<Stored> {
+    let digest = Digest::of(bytes);
+    let name = cache::cache_name_at(build, &digest);
+    store.put_bytes(bytes)?;
+    let held_already = match store.name(&name, &digest, None) {
+        Ok(()) => false,
+        Err(SeamError::Refused(r))
+            if r.why
+                == (Why::NameAt {
+                    at: Some(digest.clone()),
+                }) =>
+        {
+            true
+        }
+        Err(not) => return Err(not),
+    };
+    match store.read(&store.resolve(&name)?)? {
+        Held::Bytes(held) if held == bytes => Ok(Stored {
+            digest,
+            held_already,
+        }),
+        _ => Err(SeamError::refused(
+            &Source::new(Seam::Store, BOUND),
+            Why::Said,
+            Some(format!("{name} gives other bytes than those pushed")),
+        )),
     }
 }
 

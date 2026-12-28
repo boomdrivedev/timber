@@ -1,0 +1,8 @@
+# [upstream] naming bound_to, a channel's key: only a channel is bound to another.
+[signers.ci]
+ssh = "ssh-ed25519 CCCC"
+kinds = ["fetch"]
+
+[upstream]
+require = [{ kind = "fetch", signers = ["ci"] }]
+bound_to = "beta"

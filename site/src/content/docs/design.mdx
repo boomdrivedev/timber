@@ -52,14 +52,16 @@ otherwise:
   artifacts, releases and config; attestations hang off their subjects as
   referrers rather than living in a namespace of their own.
 - A thin center of identity, policy and a signed ledger; an edge machine
-  writes only the cache and quarantine and never promotes.
+  writes only the cache and quarantine, and promotes only where the policy
+  names its key for that.
 - Keyless signing bound to an identity from the user's own provider:
-  main's CI job signs each claim and move by its own workflow identity
+  a workflow's job signs each claim and move by its own workflow identity
   through Sigstore, told offline under a trusted root timber is given;
   on a developer's machine the agent signs as the developer, delegated.
-- No gate: each channel move is signed by whoever makes it, main's CI job
-  for the policy's move (`timber follow` after its publish), counted only
-  in a run of main's workflow for a version it built there, and a
+- No gate: each channel move is signed by whoever makes it, one of
+  the channel's promoters for the policy's move (`timber follow` after a
+  publish), a computer by its key or a workflow in a run on the governed
+  branch, counted only for a landed version that a promoter built, and a
   person's key for a person's move, never a CI job's; every apply checks
   the move, its signer for its kind, the run it was made in, where it
   moves from, for a bound channel that the channel it is bound to held
@@ -81,7 +83,7 @@ otherwise:
 | I3 | Every attestation is a signed statement attached to its subject's digest, and travels with it. |
 | I4 | A channel moves only by a signed promotion, recorded append-only. |
 | I5 | A consumer is served a version only when its attestations satisfy the policy. |
-| I6 | The artifacts and the ledger stay in the user's account; timber keeps no copy. |
+| I6 | The artifacts and the promotion chains stay in the user's account; timber keeps no copy. |
 
 ## What it leaves to others
 

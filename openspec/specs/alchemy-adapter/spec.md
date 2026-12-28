@@ -29,19 +29,48 @@ the installation names.
 ### Requirement: The alchemy adapter deploys the program at the version's revision
 
 The adapter's apply SHALL run `alchemy deploy <program> --stage
-<stage> --yes`, once, in the checkout at the revision the verified index
-names (`at_revision = true`), and so SHALL be refused where the checkout
-is at another revision or holds a change to a tracked file.
+<stage>`, once, in the checkout at the revision the verified index names
+(`at_revision = true`), and so SHALL be refused where the checkout is at
+another revision or holds a change to a tracked file.
 
 #### Scenario: A stage deployed
 
-- **WHEN** the version `1.2.0` of `control-plane` is applied to an installation naming `stage = "production"`, with the checkout at the index's revision
+- **WHEN** the version `1.2.0` of `control-plane` is applied to an installation naming `stage = "production"`, with the checkout at the index's revision, and timber runs with no terminal
 - **THEN** `alchemy` is run once with `deploy`, `alchemy.run.ts`, `--stage`, `production` and `--yes`, seeing `TIMBER_INDEX`, `TIMBER_VERSION`, `TIMBER_TAG`, `TIMBER_FILES` and `TIMBER_AT`
 
 #### Scenario: A checkout at another revision
 
 - **WHEN** the checkout's head is not the revision the index names
 - **THEN** the apply is refused naming both revisions, and `alchemy` is not run
+
+### Requirement: The alchemy adapter installs the program's packages
+
+The definition SHALL name `packages = "bun"`, so the program's packages
+are installed from its own lockfile before the deploy and before the
+read, which loads the program too (`adapter-definitions`).
+
+#### Scenario: A fresh checkout
+
+- **WHEN** a stage is applied in a checkout whose program has a `bun.lock` and no `node_modules`
+- **THEN** `bun install --frozen-lockfile --ignore-scripts` is run in the program's folder, and then `alchemy deploy`
+
+#### Scenario: An install that fails
+
+- **WHEN** the install exits 1
+- **THEN** the apply answers unreadable in bun's last lines, and `alchemy deploy` is not run
+
+### Requirement: The alchemy adapter's deploy asks in a terminal and is given yes in a job
+
+Where timber runs in a terminal, the deploy SHALL have it and SHALL be
+given no `--yes`, so Alchemy shows its plan and asks the person there,
+and their answer decides. Where timber runs with no terminal, as in a
+job, the deploy SHALL be given `--yes`, since no one is there to ask:
+the definition names `asking = { job = ["--yes"] }`.
+
+#### Scenario: A stage deployed from a terminal
+
+- **WHEN** the version `1.2.0` of `control-plane` is applied to an installation naming `stage = "production"`, and timber runs in a terminal
+- **THEN** `alchemy` is run once with `deploy`, `alchemy.run.ts`, `--stage` and `production`, with the terminal as its standard input and output, so Alchemy shows its plan and asks the person there
 
 ### Requirement: No run of alchemy reads the host's own Alchemy or Cloudflare settings
 
@@ -53,8 +82,8 @@ set after (118, `timber-keeps-no-credential`).
 
 #### Scenario: A host signed in to Alchemy
 
-- **WHEN** timber runs with `ALCHEMY_PROFILE`, `ALCHEMY_STAGE` and `CLOUDFLARE_API_TOKEN` set, and the installation names `credentials = { CLOUDFLARE_API_TOKEN = "cf-production" }`
-- **THEN** each run sees no `ALCHEMY_PROFILE` and no `ALCHEMY_STAGE`, sees `ALCHEMY_HOME` a folder of its own, empty, and sees `CLOUDFLARE_API_TOKEN` set to the text of the file `cf-production` names
+- **WHEN** timber runs with `ALCHEMY_PROFILE`, `ALCHEMY_STAGE` and `CLOUDFLARE_API_TOKEN` set, and the installation names `credentials = { CLOUDFLARE_API_TOKEN = "CF_PRODUCTION" }`
+- **THEN** each run sees no `ALCHEMY_PROFILE` and no `ALCHEMY_STAGE`, sees `ALCHEMY_HOME` a folder of its own, empty, and sees `CLOUDFLARE_API_TOKEN` set to the installation's credential `CF_PRODUCTION`
 
 ### Requirement: The alchemy adapter reads the stack's output
 

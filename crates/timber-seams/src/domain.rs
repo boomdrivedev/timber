@@ -417,19 +417,19 @@ mod tests {
             at: "2026-12-13T10:00:00Z".into(),
         };
         let ssh = KeyEvent::MachineRegistered {
-            machine: "deneb".into(),
+            machine: "delta".into(),
             key: KeyLine::new("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5"),
             kms: None,
-            previous: Some(Digest::of(b"deneb's first key")),
+            previous: Some(Digest::of(b"delta's first key")),
             head: head.clone(),
             by: domain.clone(),
             signature: Sshsig::new(SIGNATURE),
             at: "2026-12-13T10:30:00Z".into(),
         };
         let machine_revoked = KeyEvent::MachineRevoked {
-            machine: "deneb".into(),
+            machine: "delta".into(),
             key: KeyLine::new("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5"),
-            previous: Digest::of(b"deneb's later key"),
+            previous: Digest::of(b"delta's later key"),
             head,
             by: domain.clone(),
             signature: Sshsig::new(SIGNATURE),
@@ -457,12 +457,12 @@ mod tests {
         );
         assert_eq!(serde_json::to_value(&ssh).unwrap()["kms"], Value::Null);
         assert_eq!(
-            serde_json::to_value(Principal::Machine("deneb".into())).unwrap(),
-            json!({ "machine": "deneb" })
+            serde_json::to_value(Principal::Machine("delta".into())).unwrap(),
+            json!({ "machine": "delta" })
         );
         assert_eq!(
-            Principal::Machine("deneb".into()).to_string(),
-            "the machine deneb"
+            Principal::Machine("delta".into()).to_string(),
+            "the machine delta"
         );
     }
 

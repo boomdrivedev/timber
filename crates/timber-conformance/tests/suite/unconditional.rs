@@ -3,8 +3,8 @@
 //! behind, so a move from the place a name was at before its last move
 //! goes through. Declaring its names conditional it fails the group's
 //! refusal of a move from where the name is not, as ECR did; declaring
-//! them not, the group repairs the name from the ledger in that refusal's
-//! stead, and it keeps the group
+//! them not, the group repairs the name from the promotion chain in that
+//! refusal's stead, and it keeps the group
 //! (a-store-profile-declares-whether-its-names-take-a-condition).
 
 use std::cell::RefCell;
@@ -35,6 +35,9 @@ impl Store for Unconditional {
     }
     fn put_artifact(&self, manifest: &Manifest) -> SeamResult<Put> {
         self.inner.put_artifact(manifest)
+    }
+    fn put_copy(&self, manifest: &Manifest, digest: &Digest) -> SeamResult<Put> {
+        self.inner.put_copy(manifest, digest)
     }
     fn attach(&self, subject: &Digest, attestation: &Envelope) -> SeamResult<Put> {
         self.inner.attach(subject, attestation)
@@ -99,9 +102,22 @@ impl StoreRig for UnconditionalRig {
         &self.store
     }
 
+    fn another(&self) -> Box<dyn Store> {
+        Box::new(FakeStore::new())
+    }
+
     fn unreachable(&self) -> String {
         use StoreOp::*;
-        for op in [PutBytes, PutArtifact, Attach, ClaimsOf, Name, Resolve, Read] {
+        for op in [
+            PutBytes,
+            PutArtifact,
+            PutCopy,
+            Attach,
+            ClaimsOf,
+            Name,
+            Resolve,
+            Read,
+        ] {
             self.store
                 .inner
                 .fault(op, Fault::Unreadable(WORDS.into()), Times::UntilHealed);
@@ -147,7 +163,7 @@ fn declaring_its_names_conditional_it_fails_the_refusal_of_a_move_from_a_place_l
     assert_eq!(failed, ["a name moved from where it is not"], "{report}");
     assert_eq!(
         not_applicable(&report),
-        ["a name moved from a stale place, repaired from the ledger"],
+        ["a name moved from a stale place, repaired from the promotion chain"],
         "{report}"
     );
     let text = report.to_string();
@@ -158,7 +174,7 @@ fn declaring_its_names_conditional_it_fails_the_refusal_of_a_move_from_a_place_l
 }
 
 #[test]
-fn declaring_them_not_conditional_the_group_repairs_from_the_ledger_in_its_stead() {
+fn declaring_them_not_conditional_the_group_repairs_from_the_promotion_chain_in_its_stead() {
     let report = report(false);
     report.assert();
     assert_eq!(

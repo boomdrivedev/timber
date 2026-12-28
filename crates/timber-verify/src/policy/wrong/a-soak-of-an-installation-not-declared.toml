@@ -1,0 +1,18 @@
+# A soak of qa, an installation the file does not declare.
+[signers.ci]
+ssh = "ssh-ed25519 CCCC"
+kinds = ["promotion"]
+
+[signers.qa]
+ssh = "ssh-ed25519 QQQQ"
+kinds = ["test", "review"]
+
+[signers.deployer]
+ssh = "ssh-ed25519 DDDD"
+kinds = ["report"]
+
+[installations.staging]
+channel = "beta"
+
+[channels.stable]
+require = [{ kind = "report", installation = "qa", soak_time = "48h", signers = ["deployer"] }]

@@ -34,7 +34,7 @@ place.
 Where apply was not asked because the installation already runs the
 head, the core SHALL ask the target's report, and sign one only where
 the installation's newest report names another index or none. A report
-the keeper holds that the store lacks beside its index SHALL be attached
+the drive store holds that the store lacks beside its index SHALL be attached
 again, and none SHALL be made twice.
 
 #### Scenario: Already running the head, reported
@@ -45,16 +45,16 @@ again, and none SHALL be made twice.
 #### Scenario: Already running the head, its report lost
 
 - **WHEN** current already answers the channel's head, and the attach of the report of the apply that converged it was refused
-- **THEN** no report is signed, and the report the keeper holds is attached beside the head's index, byte for byte
+- **THEN** no report is signed, and the report the drive store holds is attached beside the head's index, byte for byte
 
 ### Requirement: A report claim says what runs where, and when
 
 A report claim SHALL be about the index digest applied, and name the
 revision the index names (13, rule core.9). Its body SHALL name the
 installation and its component, the channel it follows, the version, the
-digest the target reported, the time the target says it converged, and
+digest the target reported, the time the target says it converged,
 the moment of the apply that made it, read from the asker as a
-promotion's is.
+promotion's is, and the fingerprint of each credential the apply used.
 
 #### Scenario: The report's body
 
@@ -74,10 +74,10 @@ in-toto catalogue carries no claim that an installation runs a digest
 
 ### Requirement: A report is attached beside its index
 
-The report claim SHALL be recorded through the keeper, then attached to
+The report claim SHALL be recorded through the drive store, then attached to
 the index digest it is about, through the store, and kept by no other
-store (91, rule core.27). A keeper that cannot record it SHALL leave it
-unattached, with apply's answer for the report carrying the keeper's
+store (91, rule core.27). A drive store that cannot record it SHALL leave it
+unattached, with apply's answer for the report carrying the drive store's
 words. A store that refuses the attach SHALL make apply's answer for the
 report carry the store's refusal verbatim, with the convergence reported
 as made (59).
@@ -90,30 +90,49 @@ as made (59).
 #### Scenario: Recorded before it is attached
 
 - **WHEN** apply converges `srv` and signs its report
-- **THEN** the keeper records the report before the store is asked to attach it
+- **THEN** the drive store records the report before the store is asked to attach it
 
 ### Requirement: A report counts only through a signer the policy lets claim one
 
 A report SHALL count toward a verdict only where its signer is listed
 in the policy with `report` among the kinds it may claim (116, rule
-core.7). A report signed by any other signer SHALL be kept attached and
-never counted.
+core.7), and, where that signer names installations, only where the
+installation and the component that the report's body names are among
+them (`a-report-signer-that-names-installations-counts-only-for-them`).
+A report signed by any other signer SHALL be kept attached and never
+counted.
 
 #### Scenario: A host the policy does not let report
 
 - **WHEN** the host `desk`, whose `kinds` lack `report`, signs a report of `srv`
 - **THEN** the report stays attached, and no policy counts it
 
+#### Scenario: A report of an installation its signer does not name
+
+- **WHEN** `job` names `staging` alone, and signs a report of `production`
+- **THEN** the report stays attached beside its index, `production`'s newest report is read without it, and `timber verify` lists it as made by `job` and not counted
+
+#### Scenario: The same installation of another component
+
+- **WHEN** `job` names `web.staging` alone, and signs a report of `staging` of `api`
+- **THEN** the report does not count
+
 ### Requirement: No newest report is absent or unreadable, never a guess
 
 Where no report of the installation counts, its newest report SHALL be
-absent naming the installation. Reports that cannot be read SHALL make
-it unreadable naming what could not be read (58).
+absent naming the installation, saying so where the policy lets no
+signer claim a report of it. Reports that cannot be read SHALL make it
+unreadable naming what could not be read (58).
 
 #### Scenario: No report yet
 
-- **WHEN** the keeper holds no counted report of `srv`
+- **WHEN** the drive store holds no counted report of `srv`
 - **THEN** its newest report is absent naming `srv`
+
+#### Scenario: No signer counts for the installation
+
+- **WHEN** the policy's one report signer names `staging` alone, and `production`'s newest report is read
+- **THEN** it is absent naming `production`, saying the policy lets no signer claim a report of it
 
 ### Requirement: Verify lists reports as it lists every claim
 
@@ -129,25 +148,25 @@ as it lists every attestation (69, 80).
 ### Requirement: Each reader reads the newest report from the chain it reads
 
 The policy's move and apply SHALL read an installation's newest report
-from the keeper read from its source, and reports answered as last read
-SHALL make it unreadable naming the keeper (rule core.45). Status SHALL
-read it from the keeper as last read included, saying when (60, 61,
+from the drive store read from its source, and reports answered as last read
+SHALL make it unreadable naming the drive store (rule core.45). Status SHALL
+read it from the drive store as last read included, saying when (60, 61,
 98).
 
 #### Scenario: Apply on a chain as last read
 
-- **WHEN** apply reads `srv`'s newest report while the keeper answers `srv`'s reports as last read
-- **THEN** `srv`'s newest report is unreadable naming the keeper, with its words
+- **WHEN** apply reads `srv`'s newest report while the drive store answers `srv`'s reports as last read
+- **THEN** `srv`'s newest report is unreadable naming the drive store, with its words
 
 #### Scenario: Status with the reports fetched
 
-- **WHEN** status is asked while the keeper holds two reports of `srv` on two indexes
-- **THEN** status reads `srv`'s newest report from the keeper, and the store is asked no claim
+- **WHEN** status is asked while the drive store holds two reports of `srv` on two indexes
+- **THEN** status reads `srv`'s newest report from the drive store, and the store is asked no claim
 
 ### Requirement: An installation's newest report is its last counted apply's
 
 The core SHALL read an installation's newest report from the reports the
-keeper holds of that installation and its component: those that count
+drive store holds of that installation and its component: those that count
 under the policy, and of those the one whose apply came last by the
 moment each names, the later recorded where two name one moment. The
 target's convergence time SHALL order nothing (40, rule core.50). The
@@ -161,12 +180,12 @@ counts SHALL be told.
 
 #### Scenario: The policy's move on a chain as last read
 
-- **WHEN** the policy's move, `timber follow`, reads `srv`'s newest report while the keeper answers `srv`'s reports as last read
-- **THEN** `srv`'s newest report is unreadable naming the keeper, with its words, and the channel after `srv` is held
+- **WHEN** the policy's move, `timber follow`, reads `srv`'s newest report while the drive store answers `srv`'s reports as last read
+- **THEN** `srv`'s newest report is unreadable naming the drive store, with its words, and the channel after `srv` is held
 
 #### Scenario: Status on a chain as last read
 
-- **WHEN** status is asked while the keeper answers `srv`'s reports as last read
+- **WHEN** status is asked while the drive store answers `srv`'s reports as last read
 - **THEN** status answers `srv`'s newest report from them, saying when they were read
 
 ### Requirement: A report signed under the key of before reads as made
@@ -187,6 +206,58 @@ from this change on SHALL name `installation`.
 
 - **WHEN** apply converges `srv` and signs its report
 - **THEN** the report's body names `srv` under `installation`
+
+### Requirement: Each reader counts an installation's reports through its own signers
+
+Status, apply, the policy's move and a soak SHALL each count the reports
+of one installation through one set of signers: the report signers that
+name it, and the report signers that name none. A signer that names only
+other installations SHALL not be asked of those reports.
+
+#### Scenario: Staging by the job, production by the Mac
+
+- **WHEN** `job` names `staging`, `mac` names `production`, and each has signed a later report of the other's installation
+- **THEN** status and apply read `staging`'s newest report from `job`'s and `production`'s from `mac`'s
+
+#### Scenario: A channel after an installation nobody may report
+
+- **WHEN** `eu` comes after `us`, and the one report signer names `eu` alone
+- **THEN** `timber follow` holds `eu`'s channel, saying the policy lets no signer claim a report of `us`
+
+#### Scenario: A soak started by a counted report
+
+- **WHEN** `stable` requires a soak of `staging` by `job`, which names `staging`, and `mac`, which names `production`, signed an earlier report of `staging`
+- **THEN** the soak starts at `job`'s report
+
+### Requirement: A report names a fingerprint of each credential, never the credential
+
+A report's body SHALL name, under `credentials`, each key that the apply
+used by its SecretSpec name, with its keyed fingerprint
+(`installation-credentials`), and no `credentials` where it used none. The
+job's own token SHALL not be among them. No report, answer or event SHALL
+hold a credential, a sign-in or the fingerprint's key. A report of before,
+with no `credentials`, SHALL read as made
+(`each-report-names-a-fingerprint-of-each-credential-it-used@d7b5525be1e4`).
+
+#### Scenario: The site's report
+
+- **WHEN** apply converges `live` of `site` with the credential `CLOUDFLARE_SITES`
+- **THEN** the signed body's `credentials` maps `CLOUDFLARE_SITES` to `hmac-sha256:` and 64 hexadecimal digits, and neither the body nor the answer holds the credential
+
+#### Scenario: A target of no credential
+
+- **WHEN** apply converges `srv`, whose target names no credential
+- **THEN** the body holds no `credentials`
+
+#### Scenario: A report of before
+
+- **WHEN** the installation's newest report was signed with no `credentials`
+- **THEN** it is counted as any report is
+
+#### Scenario: A GitHub release in a job
+
+- **WHEN** a job converges `github` with the job's own token as `TIMBER_RELEASES`
+- **THEN** the body holds no `credentials`
 
 ### Requirement: A machine's report counts by its standing key for its instance
 
@@ -251,7 +322,7 @@ a machine (126).
 
 #### Scenario: A machine's report of srv
 
-- **WHEN** the policy's only signer that may report is `machines`, every machine of the pinned domain, and the standing key of the machine `deneb` signs a report of `srv`
+- **WHEN** the policy's only signer that may report is `machines`, every machine of the pinned domain, and the standing key of the machine `delta` signs a report of `srv`
 - **THEN** `srv`'s newest report is absent naming `srv`, saying no roster gives `srv` a machine, and the host's ledger is not read
 
 #### Scenario: Another reporter beside every machine

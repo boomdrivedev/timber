@@ -129,14 +129,14 @@ The order of its steps puts each cheap check before a key is read:
 ```console
 $ timber ledger stores
 domain local sha256:9be0c2…
-timber  local  size 12  root bQwYhLVQM2np+Hnphq8LrWkFlWAEJFblSyfJk0GNEw8=  entry 7  2026-12-15T10:00:00Z  deneb
-timber  d1     size 3   root 8KC60fL2sp05/U+C5fErQgdgMwvlNyE+O/SIP4pd1lY=  entry 9  2026-12-15T10:05:00Z  deneb
+timber  local  size 12  root bQwYhLVQM2np+Hnphq8LrWkFlWAEJFblSyfJk0GNEw8=  entry 7  2026-12-15T10:00:00Z  delta
+timber  d1     size 3   root 8KC60fL2sp05/U+C5fErQgdgMwvlNyE+O/SIP4pd1lY=  entry 9  2026-12-15T10:05:00Z  delta
 entry 8 counts for nothing: its checkpoint is signed by no machine's standing key
 ```
 
 ```json
 {"domain": "sha256:9be0c2…",
- "stores": [{"store": "timber", "drive": "local", "size": 12, "root": "bQwY…=", "entry": 7, "at": "2026-12-15T10:00:00Z", "machine": "deneb"}],
+ "stores": [{"store": "timber", "drive": "local", "size": 12, "root": "bQwY…=", "entry": 7, "at": "2026-12-15T10:00:00Z", "machine": "delta"}],
  "uncounted": [{"entry": 8, "why": "its checkpoint is signed by no machine's standing key"}]}
 ```
 

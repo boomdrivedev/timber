@@ -9,50 +9,77 @@
 //! a-channels-head-is-read-from-its-chain;
 //! a-pushed-machines-report-is-a-claim-beside-its-version).
 //!
-//! Each report an apply signs is recorded through the keeper before it is
+//! Each report an apply signs is recorded through the drive store before it is
 //! attached beside its index (timber-records-a-report-before-it-attaches-it),
-//! so the keeper holds every report of an installation. Reading them
+//! so the drive store holds every report of an installation. Reading them
 //! ([`kept_reports`]) and counting them ([`newest_of`]) are apart, so the
-//! policy's move and apply read them from the keeper's source alone ([`newest`],
+//! policy's move and apply read them from the drive store's source alone ([`newest`],
 //! [`acted_reports`]) and status reads them as last read included, each
 //! counting alike. A report counts only through a signer the policy lets
-//! claim one ([`reporters`],
-//! a-claim-counts-only-through-a-signer-the-policy-names), and the newest
+//! claim one of that installation ([`reporters`],
+//! a-claim-counts-only-through-a-signer-the-policy-names,
+//! a-report-signer-that-names-installations-counts-only-for-them), and the newest
 //! is the one whose apply came last by the moment it names, never by the
 //! time the target says it converged, which is the machine's clock.
 //! Reports are told newest first and none older than the first that
 //! counts is told. Reading writes nothing.
 //!
-//! A channel an `after` makes moves only where every installation it
-//! comes after last reported one index, and then by the policy's move,
-//! `timber follow` with no version, the one move every move makes: the
-//! host's signer one of its promoters, its policy judged as every check
-//! judges, the claim naming `ci` and the reports it moved on, the ledger
-//! appended before the store is written
-//! (a-channel-move-is-signed-by-whoever-makes-it,
+//! A channel an `after` makes whose installation names no soak time moves
+//! only where every installation it comes after last reported one index,
+//! and then by the policy's move, `timber follow` with no version, the one
+//! move every move makes: the host's signer one of its promoters, its
+//! policy judged as every check judges, each soak its policy requires as a
+//! soak on a move forward, on which it waits, and as a report of its
+//! installation on a move back ([`check::for_cause`]), the claim naming
+//! `ci` and the reports it moved on, the drive store appended before the
+//! store is written (a-channel-move-is-signed-by-whoever-makes-it,
 //! an-after-channel-moves-only-to-what-every-environment-last-reported,
 //! a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
 //! a-promotion-is-appended-only-after-its-predecessor-is-the-head).
+//!
+//! The same run moves each auto channel bound to another that comes after
+//! no installation, or that an `after` makes whose installation names a
+//! soak time, on its requirements, after the channel it is bound to where
+//! that one moves too
+//! (stable-moves-once-every-requirement-of-its-policy-holds,
+//! a-soak-counts-the-versions-after-it). An `after`'s channel first
+//! follows its installations back at once, where every one last reported
+//! one index older than its head, on their reports, judged with no soak,
+//! since a soak gates only a move forward ([`check::for_cause`]).
+//! Otherwise the versions its bound channel's chain moved to that are
+//! newer, by semantic version, than its head are judged newest first, as
+//! of the act's moment, and it moves to the first whose every requirement
+//! holds, naming as its cause the bound channel's promotion to it and each
+//! claim that met a requirement of its own, in the policy's order, a soak
+//! by the report that started it and a check by its signed result, so a
+//! channel that requires checks alone moves with no person's act. A
+//! check's results the landing answers as last fetched make the channel
+//! unreadable, since a copy proves no absence. Where none holds it waits on the
+//! newest, naming the first requirement that version wants, recording
+//! nothing; where none is newer it is there already; and where it holds
+//! none and its bound channel's chain holds none it is not answered.
 //! Which channels an `after` makes is learned through the policy seam
 //! alone, its channels answer (a-channel-is-its-component-and-its-name).
-//! Nothing here starts on its own, and an apply moves no channel: main's
-//! CI job runs the move as a step of its own
+//! Nothing here starts on its own, and an apply moves no channel: a
+//! host that signs as one of a channel's promoters runs the move as a step of
+//! its own
 //! (the-core-starts-nothing-after-an-offer-or-a-landing).
 
 use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
-    utc, Act, Audience, Branch, Cause, ChannelId, Claim, ClaimKind, ComponentName, DeclaredChannel,
-    DeclaredInstallation, Digest, Envelope, HeldReport, HeldReports, InstallationName, Ledger,
-    Moved, NamedSigner, Read, Required, Seam, SeamError, SeamResult, Seams, SignerId, Source, Why,
+    Act, Asker, Audience, Branch, Cause, ChannelId, Claim, ClaimKind, ComponentName,
+    DeclaredChannel, DeclaredInstallation, Digest, DriveStore, Envelope, InstallationName, Moved,
+    NamedSigner, Promotion, Required, Seam, SeamError, SeamResult, Seams, SignerId, Source,
+    UnknownKey, Why,
 };
 
-use crate::ledger::{moved, Asking, Move};
+use crate::check::{self, Asked, Chained, Gathered, Subject};
 use crate::machines;
-use crate::verify::every_machine;
+use crate::promotion::{moved, Asking, Move, Moving, Wants};
 use crate::{
-    answer_json, channels_at, chosen, declared, policy_at, recorded, tell, History, Landed,
-    Promoted, Refusing, Reported, BOUND,
+    acted_reports, answer_json, channels_at, chosen, declared, policy_at, recorded, tell, History,
+    Landed, Promoted, Refusing, ReportClaim, Reported, Reports, BOUND,
 };
 
 /// An installation's newest report: the digest of the claim's envelope
@@ -84,25 +111,6 @@ pub struct Counted {
 pub struct CountedMachine {
     pub name: String,
     pub id: Digest,
-}
-
-/// One report claim as read, not yet counted: the index it is attached
-/// to, its envelope, and what it reports.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct ReportClaim {
-    pub index: Digest,
-    pub envelope: Envelope,
-    pub report: Reported,
-}
-
-/// The report claims of `installation` of `component` attached to the
-/// indexes its channel's chain moved to, in chain order, none yet
-/// counted.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct Reports {
-    pub installation: InstallationName,
-    pub component: ComponentName,
-    pub attached: Vec<ReportClaim>,
 }
 
 /// The report claims of `installation` of `component` attached to each
@@ -147,16 +155,20 @@ pub fn reports(
     })
 }
 
-/// Of `reports`, the newest that counts through `reporters`: taken
+/// Of `reports`, the newest that counts through those of `reporters` that
+/// may claim a report of their installation, the others never asked, so a
+/// listing this host cannot read for another installation leaves this one's
+/// answer readable
+/// (a-report-signer-that-names-installations-counts-only-for-them): taken
 /// latest `at` first, the later in chain order where two name one
 /// moment, each told until one counts, and none older than it told
 /// (a-claim-counts-only-through-a-signer-the-policy-names,
 /// a-listed-signer-that-cannot-be-read-is-unreadable). A report whose
 /// signer cannot be told before one counts makes the answer unreadable
 /// naming it, with what could not be read, since it may be the newest.
-/// Absent naming the installation where none counts, saying so where
-/// `reporters` is empty, the policy letting no signer claim a report
-/// (absent-refused-and-unreadable-are-three-answers).
+/// Absent naming the installation where none counts, saying so where the
+/// policy lets no signer claim a report, or none claim one of that
+/// installation (absent-refused-and-unreadable-are-three-answers).
 ///
 /// `machine` is the machine the roster gives the installation, none
 /// where no roster gives it one. Where it is some, each signer of every
@@ -176,11 +188,16 @@ pub fn newest_of(
 ) -> SeamResult<Counted> {
     let (installation, component) = (&reports.installation, &reports.component);
     let what = format!("a counted report of installation {installation} of {component}");
+    let counting: Vec<NamedSigner> = reporters
+        .iter()
+        .filter(|s| s.may_report(component, installation))
+        .cloned()
+        .collect();
     let listed = match machine {
         Some(machine) => {
             let mut listed = Vec::new();
-            for reporter in reporters {
-                if every_machine(reporter) {
+            for reporter in &counting {
+                if reporter.names_every_machine() {
                     listed.extend(machines::listings(seams, reporter, machine)?);
                 } else {
                     listed.push(reporter.clone());
@@ -188,7 +205,7 @@ pub fn newest_of(
             }
             listed
         }
-        None if !reporters.is_empty() && reporters.iter().all(every_machine) => {
+        None if !counting.is_empty() && counting.iter().all(NamedSigner::names_every_machine) => {
             return Err(SeamError::absent(
                 &Source::new(Seam::Store, BOUND),
                 format!(
@@ -196,20 +213,18 @@ pub fn newest_of(
                 ),
             ));
         }
-        None => reporters.to_vec(),
+        None => counting.clone(),
     };
     let mut newest_first: Vec<(usize, &ReportClaim)> =
         reports.attached.iter().enumerate().collect();
     newest_first.sort_by(|(i, a), (j, b)| (b.report.at, j).cmp(&(a.report.at, i)));
     for (_, attached) in newest_first {
         let told = tell(
-            seams,
+            &seams.signers,
             &listed,
             &attached.index,
             &attached.envelope,
             Some(ClaimKind::Report),
-            None,
-            None,
         )
         .map_err(|not| untold(reports, attached, not))?;
         if told.counts {
@@ -234,10 +249,15 @@ pub fn newest_of(
     }
     Err(SeamError::absent(
         &Source::new(Seam::Store, BOUND),
-        if reporters.is_empty() {
-            format!("{what}: the policy lets no signer claim a report")
-        } else {
+        if !counting.is_empty() {
             what
+        } else if reporters
+            .iter()
+            .any(|s| s.kinds.contains(&ClaimKind::Report))
+        {
+            format!("{what}: the policy lets no signer claim a report of it")
+        } else {
+            format!("{what}: the policy lets no signer claim a report")
         },
     ))
 }
@@ -267,7 +287,7 @@ fn untold(reports: &Reports, attached: &ReportClaim, not: SeamError) -> SeamErro
 /// declares no policy for a layout
 /// (a-claim-counts-only-through-a-signer-the-policy-names). Apply, the
 /// policy's move on reports and status count an installation's reports
-/// through them alike
+/// through those of them that count for it alike ([`newest_of`])
 /// (a-pushed-machines-report-is-a-claim-beside-its-version).
 pub fn reporters(seams: &Seams, landed: &Landed) -> SeamResult<Vec<NamedSigner>> {
     let signers = match policy_at(seams.policy.as_ref(), landed, &Audience::Layout) {
@@ -281,77 +301,8 @@ pub fn reporters(seams: &Seams, landed: &Landed) -> SeamResult<Vec<NamedSigner>>
         .collect())
 }
 
-/// The reports the keeper holds of `installation` of `component`, read by
-/// body, none yet counted, in the order recorded, and how the keeper read
-/// them: none where it holds none, read from its source; its own answer
-/// where it cannot read them
-/// (timbers-records-are-events-of-its-store-for-each-drive,
-/// status-reads-what-an-environment-runs-from-its-reports). A report
-/// whose envelope holds no report of that installation and component is
-/// passed over.
-pub fn kept_reports(
-    ledger: &dyn Ledger,
-    installation: &InstallationName,
-    component: &ComponentName,
-) -> SeamResult<(Reports, Read)> {
-    let held = match ledger.reports(installation, component) {
-        Ok(held) => held,
-        Err(SeamError::Absent(_)) => HeldReports {
-            reports: Vec::new(),
-            read: Read::Source,
-        },
-        Err(not) => return Err(not),
-    };
-    let attached = held
-        .reports
-        .into_iter()
-        .filter_map(|HeldReport { index, envelope }| {
-            let report = Claim::from_envelope(&envelope)
-                .as_ref()
-                .and_then(Reported::of)
-                .filter(|r| r.installation == *installation && r.component == *component)?;
-            Some(ReportClaim {
-                index,
-                envelope,
-                report,
-            })
-        })
-        .collect();
-    Ok((
-        Reports {
-            installation: installation.clone(),
-            component: component.clone(),
-            attached,
-        },
-        held.read,
-    ))
-}
-
-/// The reports the policy's move and apply count: the keeper's, read from its
-/// source alone, and unreadable naming the keeper with its words where it
-/// answers them as last read
-/// (nothing-acts-on-a-chain-read-as-last-read).
-pub fn acted_reports(
-    ledger: &dyn Ledger,
-    installation: &InstallationName,
-    component: &ComponentName,
-) -> SeamResult<Reports> {
-    match kept_reports(ledger, installation, component)? {
-        (reports, Read::Source) => Ok(reports),
-        (_, Read::Kept { at, said }) => Err(SeamError::unreadable(
-            &Source::new(Seam::Ledger, BOUND),
-            format!(
-                "the reports of installation {installation} of {component}, which the keeper \
-                 answers as last read at {}",
-                utc(at)
-            ),
-            Some(said),
-        )),
-    }
-}
-
 /// The policy's move's and apply's newest report of `installation` of `component`:
-/// of the reports the keeper holds of it, read from its source
+/// of the reports the drive store holds of it, read from its source
 /// ([`acted_reports`]), the newest that counts through `reporters`
 /// ([`newest_of`]), `machine` the machine the roster gives the
 /// installation, none where none does
@@ -364,7 +315,11 @@ pub fn newest(
     reporters: &[NamedSigner],
     machine: Option<&Digest>,
 ) -> SeamResult<Counted> {
-    let reports = acted_reports(seams.ledger.as_ref(), installation, component)?;
+    let reports = acted_reports(
+        &Chained(seams.drive_store.as_ref()),
+        installation,
+        component,
+    )?;
     newest_of(seams, reporters, &reports, machine)
 }
 
@@ -373,7 +328,7 @@ pub fn newest(
 /// (a-version-belongs-to-a-declared-component,
 /// a-channel-is-its-component-and-its-name), the branch whose landed
 /// head holds the policy, the identity of the host running it, which
-/// signs each move as main's CI job and is recorded as who asked
+/// signs each move as one of its channel's promoters and is recorded as who asked
 /// (a-channel-move-is-signed-by-whoever-makes-it), and the moment of the
 /// act, in seconds since the Unix epoch, so the core reads no clock.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -384,9 +339,8 @@ pub struct FollowAsk {
     pub at: u64,
 }
 
-/// What a channel an `after` makes came to on the newest reports of the
-/// installations it comes after
-/// (absent-refused-and-unreadable-are-three-answers).
+/// What a channel an `after` makes, or one the policy's move moves on its
+/// requirements, came to (absent-refused-and-unreadable-are-three-answers).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "after", rename_all = "snake_case")]
 pub enum After {
@@ -402,6 +356,16 @@ pub enum After {
     Held {
         #[serde(serialize_with = "each_report")]
         reports: Vec<(InstallationName, SeamResult<Newest>)>,
+    },
+    /// The version judged wants a requirement that may yet hold: named,
+    /// with the version, for a soak the time it ran, and for checks each
+    /// one not met; nothing was signed, appended or recorded (57).
+    Waits {
+        #[serde(flatten)]
+        waits: timber_seams::Waits,
+        /// Each key that a policy below the head was read without.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        unknown_keys: Vec<UnknownKey>,
     },
 }
 
@@ -495,21 +459,28 @@ fn reports_followed(
     // (a-channel-is-its-component-and-its-name).
     let head = history.head(&ask.branch)?;
     let at_head = Landed::check(seams.landing.as_ref(), &ask.branch, &head)?;
-    let declared = declared(seams, &at_head)?;
+    let declared = declared(seams.policy.as_ref(), &at_head)?;
     let component = chosen(&declared, ask.component.as_ref(), &head)?;
     refusing.component = Some(component.name.clone());
-    let after: Vec<(DeclaredChannel, Vec<InstallationName>)> =
-        channels_at(seams.policy.as_ref(), &at_head)?
-            .into_iter()
-            .filter(|c| c.channel.component_name() == component.name)
-            .filter(|c| c.moves_on_reports())
-            .map(|c| {
-                let after = c.after.clone();
-                (c, after)
-            })
-            .collect();
-    if after.is_empty() {
+    let mut left: Vec<DeclaredChannel> = channels_at(seams.policy.as_ref(), &at_head)?
+        .into_iter()
+        .filter(|c| c.channel.component_name() == component.name)
+        .filter(|c| c.moves_on_reports() || c.moves_on_requirements())
+        .collect();
+    if left.is_empty() {
         return Ok(Follows { channels: vec![] });
+    }
+    // Each after the channel it is bound to where that one moves too, in
+    // the channels answer's order otherwise; a cycle, which the profile
+    // refuses and a fake may script, in the answer's order.
+    let mut after = Vec::with_capacity(left.len());
+    while !left.is_empty() {
+        let waits = |c: &DeclaredChannel| {
+            c.bound_channel()
+                .is_some_and(|to| left.iter().any(|other| other.channel == to))
+        };
+        let next = left.iter().position(|c| !waits(c)).unwrap_or(0);
+        after.push(left.remove(next));
     }
 
     // The installations the policy declares at the head, each one's channel
@@ -523,12 +494,19 @@ fn reports_followed(
 
     // 2 to 4: each channel on its own
     // (a-channel-moves-only-from-the-version-it-is-at).
-    // A refused move is recorded through the keeper as a refusal of the
+    // A refused move is recorded through the drive store as a refusal of the
     // act `promote`, naming the revision the policy was read at
     // (timbers-records-are-events-of-its-store-for-each-drive).
+    let following = Following {
+        ask,
+        at_head: &at_head,
+        component,
+        installations: &installations,
+        reporters: &reporters,
+    };
     let channels = after
         .iter()
-        .map(|(listed, after)| {
+        .filter_map(|listed| {
             let mut refusing = Refusing {
                 branch: Some(ask.branch.clone()),
                 revision: Some(at_head.revision().clone()),
@@ -536,25 +514,219 @@ fn reports_followed(
                 channel: Some(listed.channel.name.clone()),
                 ..Refusing::of(Act::Promote, ask.at)
             };
-            let moved = one(
-                seams,
-                history,
-                &Following {
-                    ask,
-                    at_head: &at_head,
-                    component,
-                    installations: &installations,
-                    reporters: &reporters,
-                },
-                listed,
-                after,
-                &mut refusing,
-            );
+            let moved = if listed.moves_on_requirements() {
+                match on_requirements(seams, history, &following, listed, &mut refusing) {
+                    Ok(None) => return None,
+                    Ok(Some(after)) => Ok(after),
+                    Err(not) => Err(not),
+                }
+            } else {
+                one(
+                    seams,
+                    history,
+                    &following,
+                    listed,
+                    &listed.after,
+                    &mut refusing,
+                )
+            };
             let moved = recorded(seams, moved, refusing);
-            (listed.channel.clone(), moved)
+            Some((listed.channel.clone(), moved))
         })
         .collect();
     Ok(Follows { channels })
+}
+
+/// The policy of `channel` at the landed head, absent naming the head
+/// where it declares none (the-policy-is-read-from-a-landed-revision).
+fn channel_policy(seams: &Seams, at_head: &Landed, channel: &ChannelId) -> SeamResult<Required> {
+    let head = at_head.revision();
+    policy_at(
+        seams.policy.as_ref(),
+        at_head,
+        &Audience::Channel(channel.clone()),
+    )
+    .map_err(|not| match not {
+        SeamError::Absent(a) => SeamError::absent(&a.source, format!("{} at {head}", a.what)),
+        other => other,
+    })
+}
+
+/// Each promotion of `channel`'s chain, in order, with its envelope's
+/// digest; none where the drive store holds none of it. A chain read as
+/// last read serves, since a chain only grows (a-channels-head-is-read-from-its-chain).
+fn promotions(
+    drive_store: &dyn DriveStore,
+    channel: &ChannelId,
+) -> SeamResult<Vec<(Digest, Promotion)>> {
+    let claims = match drive_store.chain(channel) {
+        Ok(chain) => chain.claims,
+        Err(SeamError::Absent(_)) => Vec::new(),
+        Err(not) => return Err(not),
+    };
+    Ok(claims
+        .iter()
+        .filter_map(|envelope| {
+            let claim = Claim::from_envelope(envelope)?;
+            Some((envelope.digest(), Promotion::of(&claim)?))
+        })
+        .collect())
+}
+
+/// One auto channel bound to another moved on its requirements, as this
+/// module says: the host's signer one of its promoters for a move on
+/// requirements ([`check::may_sign`]); an `after`'s channel followed back
+/// on its installations' reports where each last reported one index older
+/// than its head; otherwise the newest version its bound channel held,
+/// newer than its head, whose every requirement holds as of the act's
+/// moment, moved to by the one move every move makes; waiting on the
+/// newest where none holds, there already where none is newer, and not
+/// answered, `None`, where it and its bound channel hold none.
+fn on_requirements(
+    seams: &Seams,
+    history: &History,
+    f: &Following<'_>,
+    listed: &DeclaredChannel,
+    refusing: &mut Refusing,
+) -> SeamResult<Option<After>> {
+    let channel = &listed.channel;
+    let required = channel_policy(seams, f.at_head, channel)?;
+    check::may_sign(
+        listed,
+        &required,
+        &f.ask.signer,
+        Asker::Ci,
+        Some(&Cause::Requirements(vec![])),
+    )?;
+    let drive_store = seams.drive_store.as_ref();
+    let head = promotions(drive_store, channel)?
+        .pop()
+        .map(|(_, promotion)| promotion.to);
+    let policys_move = |to: &Moved, cause: &Cause, refusing: &mut Refusing| {
+        refusing.version = Some(to.version.clone());
+        refusing.index = Some(to.index.clone());
+        Ok(
+            match moved(
+                seams,
+                history,
+                &Move {
+                    branch: &f.ask.branch,
+                    at_head: f.at_head,
+                    component: f.component,
+                    listed,
+                    required: &required,
+                    asked: Asking::Policy {
+                        to,
+                        cause,
+                        signer: &f.ask.signer,
+                    },
+                    at: f.ask.at,
+                },
+                refusing,
+            )? {
+                Moving::Promoted(promoted) => Some(After::Promoted(promoted)),
+                Moving::Wants(wants) => Some(wants.answered(channel, true)?),
+            },
+        )
+    };
+
+    // 1: an `after`'s channel follows its installations back at once, on
+    // their reports, where each last reported one index older than its
+    // head (a-soak-counts-the-versions-after-it).
+    if let (false, Some(at)) = (listed.after.is_empty(), head.as_ref()) {
+        let reports: Vec<SeamResult<Newest>> = listed
+            .after
+            .iter()
+            .map(|installation| reported(seams, f, installation))
+            .collect();
+        if let Some(Ok(first)) = reports.first() {
+            let one = reports.iter().all(|r| {
+                r.as_ref()
+                    .is_ok_and(|n| n.report.index == first.report.index)
+            });
+            let older =
+                check::by_version(&first.report.version, &at.version) == std::cmp::Ordering::Less;
+            if one && older {
+                let back = Moved {
+                    version: first.report.version.clone(),
+                    index: first.report.index.clone(),
+                };
+                let cause = Cause::Reports(
+                    reports
+                        .iter()
+                        .filter_map(|r| r.as_ref().ok().map(|n| n.claim.clone()))
+                        .collect(),
+                );
+                return policys_move(&back, &cause, refusing);
+            }
+        }
+    }
+
+    // 2: the versions its bound channel's chain moved to, newer than its
+    // head, each once by its newest promotion to it, newest first.
+    let Some(bound) = listed.bound_channel() else {
+        return Ok(None);
+    };
+    let mut candidates: Vec<(Digest, Moved)> = Vec::new();
+    for (digest, promotion) in promotions(drive_store, &bound)?.into_iter().rev() {
+        let newer = head.as_ref().is_none_or(|at| {
+            check::by_version(&promotion.to.version, &at.version) == std::cmp::Ordering::Greater
+        });
+        if newer
+            && !candidates
+                .iter()
+                .any(|(_, c)| c.index == promotion.to.index)
+        {
+            candidates.push((digest, promotion.to));
+        }
+    }
+    candidates.sort_by(|(_, a), (_, b)| check::by_version(&b.version, &a.version));
+
+    // 3: there already where none is newer, and not answered where it and
+    // its bound channel hold none.
+    if candidates.is_empty() {
+        return match &head {
+            Some(at) => policys_move(at, &Cause::Requirements(vec![]), refusing),
+            None => Ok(None),
+        };
+    }
+
+    // 4: each judged as of the act's moment, the first counted moved to.
+    let mut newest: Option<Wants> = None;
+    for (promotion, to) in candidates {
+        check::held_by(&Chained(drive_store), listed, &to.index)?;
+        let subject = Subject::At(to.clone());
+        let gathered = Gathered::of(
+            seams,
+            history,
+            &Asked {
+                branch: &f.ask.branch,
+                at_head: f.at_head,
+                component: f.component,
+                subject: &subject,
+                counted: None,
+                at: f.ask.at,
+                acted: true,
+            },
+        );
+        let judging = gathered.read()?;
+        let (count, met) = judging.judge_own(&gathered.checking(), (channel, &required))?;
+        match count.claims() {
+            Ok(_) => {
+                let cause = Cause::Requirements(std::iter::once(promotion).chain(met).collect());
+                return policys_move(&to, &cause, refusing);
+            }
+            Err(lacks) => {
+                newest.get_or_insert(Wants {
+                    to,
+                    lacks,
+                    unknown_keys: judging.unknown_keys.clone(),
+                });
+            }
+        }
+    }
+    let wants = newest.expect("a version was judged");
+    Ok(Some(wants.answered(channel, true)?))
 }
 
 /// What every channel that comes after the installation is followed with.
@@ -583,16 +755,7 @@ fn one(
     refusing: &mut Refusing,
 ) -> SeamResult<After> {
     let channel = &listed.channel;
-    let head = f.at_head.revision();
-    let required = policy_at(
-        seams.policy.as_ref(),
-        f.at_head,
-        &Audience::Channel(channel.clone()),
-    )
-    .map_err(|not| match not {
-        SeamError::Absent(a) => SeamError::absent(&a.source, format!("{} at {head}", a.what)),
-        other => other,
-    })?;
+    let required = channel_policy(seams, f.at_head, channel)?;
 
     // The host's signer one of the channel's promoters, or nothing of its
     // reports is read (offering-is-never-trusting).
@@ -644,7 +807,7 @@ fn one(
     // reports it moved on
     // (a-channel-move-is-signed-by-whoever-makes-it,
     // a-promotion-names-its-askers-kind-and-a-publishs-promotion-names-its-cause).
-    moved(
+    match moved(
         seams,
         history,
         &Move {
@@ -661,11 +824,13 @@ fn one(
             at: f.ask.at,
         },
         refusing,
-    )
-    .map(After::Promoted)
+    )? {
+        Moving::Promoted(promoted) => Ok(After::Promoted(promoted)),
+        Moving::Wants(wants) => wants.answered(channel, false),
+    }
 }
 
-/// The newest report of `installation`, as the keeper holds its reports,
+/// The newest report of `installation`, as the drive store holds its reports,
 /// and counted through the signers the policy lets claim a report
 /// (a-claim-counts-only-through-a-signer-the-policy-names); absent
 /// naming the installation where the policy declares none of that name in

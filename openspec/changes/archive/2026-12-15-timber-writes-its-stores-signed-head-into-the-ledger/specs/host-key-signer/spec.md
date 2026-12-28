@@ -13,12 +13,12 @@ naming it.
 
 #### Scenario: A note signed as the host
 
-- **WHEN** the profile bound as `deneb` signs a checkpoint's text as `deneb`
+- **WHEN** the profile bound as `delta` signs a checkpoint's text as `delta`
 - **THEN** the signed note verifies under the key's public half by a C2SP verifier of the note's first line
 
 #### Scenario: A note asked as another
 
-- **WHEN** the profile bound as `deneb` is asked to sign a note as `gate`
+- **WHEN** the profile bound as `delta` is asked to sign a note as `gate`
 - **THEN** it answers absent naming `gate`, and no key file is read
 
 ### Requirement: The host key answers its note key from the key file

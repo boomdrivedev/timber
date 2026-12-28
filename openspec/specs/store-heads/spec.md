@@ -11,7 +11,8 @@ stores`.
 ### Requirement: A head is written after each write to timber's store
 
 After each write to timber's store for a drive, a publish, a report, a
-promotion, a member's signed move, a refusal or a declared policy,
+promotion, a member's signed move, a refusal, a declared policy or a
+signed one,
 timber SHALL write the store's head into the host's trust domain's
 ledger, unless the ledger holds a head of that store and drive at that
 size or larger, so no hour passes in which the head moved and the
@@ -20,7 +21,7 @@ ledger did not take it
 
 #### Scenario: A publish
 
-- **WHEN** a host whose signer is a standing key of the machine `deneb` publishes `0.2.0` of `lib` in the drive `local`
+- **WHEN** a host whose signer is a standing key of the machine `delta` publishes `0.2.0` of `lib` in the drive `local`
 - **THEN** the ledger's last entry is the head of `timber_local` at the size of its log after the publish
 
 #### Scenario: A member's signed move
@@ -93,7 +94,7 @@ fingerprint and `timber keys add --machine`
 
 #### Scenario: A host whose key is a machine's
 
-- **WHEN** the host's signer's public half is the standing key of the machine `deneb`, and a publish is recorded
+- **WHEN** the host's signer's public half is the standing key of the machine `delta`, and a publish is recorded
 - **THEN** the head's checkpoint verifies under that key
 
 #### Scenario: A host whose key no machine holds
@@ -103,7 +104,7 @@ fingerprint and `timber keys add --machine`
 
 #### Scenario: A revoked machine key
 
-- **WHEN** the machine `deneb`'s key was revoked, and the host signing with it records a publish
+- **WHEN** the machine `delta`'s key was revoked, and the host signing with it records a publish
 - **THEN** the ledger takes no entry, and the answer warns naming the key
 
 ### Requirement: A head names its host by its signing key
@@ -125,8 +126,8 @@ store `ledger_local`.
 
 #### Scenario: A host where timber init never ran
 
-- **WHEN** a host whose state folder holds no `stores/ledger_local/` publishes a version
-- **THEN** the publish answers as it would with no warning, and no `stores/ledger_local/` is made
+- **WHEN** a host whose data folder holds no `ledger/host/` publishes a version
+- **THEN** the publish answers as it would with no warning, and no `ledger/host/` is made
 
 ### Requirement: A host that attached writes no head into its ledger
 
@@ -180,6 +181,17 @@ SHALL count for nothing, with why.
 - **WHEN** the ledger holds a head signed by a machine key that an earlier entry revoked
 - **THEN** the head counts for nothing, naming the revocation's entry
 
+### Requirement: Only a head that counts holds an act
+
+An act SHALL count for good by a head that counts alone, and any other
+head SHALL leave each act under it as it stood
+(`an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation`).
+
+#### Scenario: A move under a head that does not count
+
+- **WHEN** the owner's signed move waits in the drive `local`, and the ledger then takes a head over it whose checkpoint no key signed
+- **THEN** the move still waits, and the channel's name does not move
+
 ### Requirement: timber ledger stores lists each store's newest head
 
 `timber ledger stores` SHALL list each store and drive whose head the
@@ -190,8 +202,8 @@ nothing and write nothing.
 
 #### Scenario: Two drives
 
-- **WHEN** the ledger holds two heads of `timber_local` and one of `timber_d1`, each signed by `deneb`, and `timber ledger stores` runs
-- **THEN** it prints the domain's digest, then one line for `timber` in `local` at the newer head's size, root, entry and time, signed by `deneb`, and one for `timber` in `d1`, and exits 0
+- **WHEN** the ledger holds two heads of `timber_local` and one of `timber_d1`, each signed by `delta`, and `timber ledger stores` runs
+- **THEN** it prints the domain's digest, then one line for `timber` in `local` at the newer head's size, root, entry and time, signed by `delta`, and one for `timber` in `d1`, and exits 0
 
 #### Scenario: A head that counts for nothing
 
@@ -218,4 +230,4 @@ answer absent, naming `timber init`, and exit 4.
 #### Scenario: No domain
 
 - **WHEN** `timber ledger stores` runs on a host where `timber init` never ran
-- **THEN** it exits 4 naming `timber init`, and no `stores/ledger_local/` is made
+- **THEN** it exits 4 naming `timber init`, and no `ledger/host/` is made

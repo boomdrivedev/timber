@@ -1,0 +1,11 @@
+# An approver named as a signer, not as a team of the account.
+[signers.ci]
+ssh = "ssh-ed25519 CCCC"
+kinds = ["promotion"]
+
+[signers.desk]
+ssh = "ssh-ed25519 DDDD"
+kinds = ["promotion"]
+
+[channels.stable]
+approvers = ["desk"]

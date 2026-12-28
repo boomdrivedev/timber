@@ -32,12 +32,15 @@ fn provenance(world: &FakeWorld) -> RequiredClaim {
         kind: ClaimKind::Provenance,
         check: None,
         installation: None,
+        suite: None,
+        soak_time: None,
         signers: vec![NamedSigner {
             id: world.host.clone(),
             verified_by: "the host's key".into(),
             kinds: vec![ClaimKind::Provenance],
             checks: vec![],
             root: None,
+            installations: None,
             machines: None,
         }],
         asked_of: AskedOf::Every,
@@ -77,6 +80,7 @@ fn a_pin_found_through_what_a_publish_wrote(world: &FakeWorld) {
         kinds: vec![],
         checks: vec![],
         root: None,
+        installations: None,
         machines: None,
     }];
     let synced = ok(
@@ -95,8 +99,8 @@ fn a_pin_found_through_what_a_publish_wrote(world: &FakeWorld) {
         .as_ref()
         .unwrap_or_else(|not| panic!("the pin answered {not:?}"));
     assert_eq!(
-        (&held.index, &held.artifact),
-        (index, &site.digest),
+        (held.index.as_ref(), &held.artifact),
+        (Some(index), &site.digest),
         "the pin was held from another index than the publish answered"
     );
     assert_eq!(

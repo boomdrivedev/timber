@@ -28,9 +28,9 @@
 //! (a-claim-counts-only-through-a-signer-the-policy-names,
 //! a-channel-move-is-signed-by-whoever-makes-it). A promotion counts
 //! under any policy only as each apply counts its move, by the check's own
-//! tests: a `ci` move made in a run on the layout's governed branch, the
-//! branch its sync runs for, with the version's build record on that
-//! branch, and a `person` move signed by a member in no run
+//! tests: a `ci` move by a key that is listed, or by a workflow in a run on
+//! the layout's governed branch, the branch its sync runs for, with the
+//! version's build record, and a `person` move signed by a member in no run
 //! (a-given-layout-admits-what-a-counted-move-reached,
 //! offering-is-never-trusting). An acceptance a store
 //! still holds counts for nothing. Every version
@@ -87,28 +87,45 @@
 //! renders the layout holding what its record holds and it, and records it
 //! (a-layout-holds-only-versions-its-policy-satisfies). A version refused,
 //! absent or unreadable leaves the layout and its record as they were.
+//!
+//! A pin the owner's names do not hold is read through the host's
+//! pull-through cache, in one order for a sync and a miss alike
+//! ([`found`]): the owner's name first, so a public package never shadows
+//! an owner's of the same name; then its upstream name,
+//! `upstream/<ecosystem>/<name>@<version>`, at the package another sync
+//! kept; then, where the host binds an upstream for the ecosystem, a fetch
+//! through the projection, its bytes checked against the upstream's
+//! checksum before anything is kept, kept as one artifact, its `fetch`
+//! claim signed by the host's own signer and attached, and its upstream
+//! name made last, so no reader finds a kept package without its claim;
+//! else absent as before. A fetch alone writes before its version is
+//! judged, into the registry, since the claim it keeps is what the
+//! judgment reads
+//! (timber-reads-public-packages-through-a-pull-through-cache).
 
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
 
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
-    no_serving, Artifact, ArtifactMeta, AskedOf, Asker, Audience, Branch, BuildId, Check, Claim,
-    ClaimKind, Contents, Digest, Ecosystem, EcosystemName, Envelope, Held, Layout, Manifest,
-    NamedSigner, Pin, Pinned, Policy, Projection, Promotion, Request, Required, RequiredClaim,
-    Requirement, Revision, Seam, SeamError, SeamResult, Seams, SignerId, Source, Store, Version,
-    Why,
+    no_serving, upstream_name, Artifact, ArtifactMeta, AskedOf, Asker, Audience, Branch, BuildId,
+    Check, Claim, ClaimKind, Contents, Digest, Ecosystem, EcosystemName, Envelope, FetchBody, Held,
+    Layout, Manifest, Name, NamedResult, NamedSigner, Outcome, Pin, Pinned, Policy, Projection,
+    Promotion, Request, Required, RequiredClaim, Requirement, Revision, Seam, SeamError,
+    SeamResult, Seams, SignerId, Source, Store, UnknownKey, Upstream, Version, Why,
 };
 
 use crate::check::{self, channel_of};
-use crate::verify::{tell, tell_run, Told};
+use crate::standing::stands;
 use crate::{
-    answer_json, layout_address, origin, policy_at, sync, Filled, History, Landed, Provenance,
-    RepositoryName, SyncAsk, BOUND,
+    also, answer_json, layout_address, origin, policy_at, sync, AskedPolicy, Filled, History,
+    Landed, Provenance, RepositoryName, SyncAsk, BOUND,
 };
+use crate::{result_by, tell, tell_run, Carried, Carrier, Recorded, Told};
 
 /// The artifact space, spelled once in the seams and read back there
 /// (an-artifacts-name-points-at-its-versions-index).
@@ -124,14 +141,17 @@ pub type Pinning<T> = SeamResult<SeamResult<T>>;
 
 /// A pin found: the index its name resolved to, the one artifact of the
 /// pin's ecosystem, name and version the index names
-/// (an-artifacts-name-points-at-its-versions-index), and every artifact
+/// (an-artifacts-name-points-at-its-versions-index), every artifact
 /// the index names, in its order, whose build record a `ci` move counts
-/// on (a-given-layout-admits-what-a-counted-move-reached).
+/// on (a-given-layout-admits-what-a-counted-move-reached), and the
+/// revision the index names, none where it names none, which a move's
+/// claim names too (every-claim-names-its-revision-and-its-build).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Located {
     pub index: Digest,
     pub artifact: Artifact,
     pub artifacts: Vec<Artifact>,
+    pub revision: Option<Revision>,
 }
 
 /// `pin` of `ecosystem` resolved to its index and the artifact in it
@@ -177,6 +197,7 @@ pub fn locate(store: &dyn Store, ecosystem: &Ecosystem, pin: &Pinned) -> Pinning
             index,
             artifact: (*artifact).clone(),
             artifacts: meta.artifacts().to_vec(),
+            revision: meta.revision().cloned(),
         })),
         none_or_several => Ok(Err(not_found(format!(
             "{index} names {} artifacts of {ecosystem} {} {}, and a pin takes one",
@@ -184,6 +205,235 @@ pub fn locate(store: &dyn Store, ecosystem: &Ecosystem, pin: &Pinned) -> Pinning
             pin.name,
             pin.version
         )))),
+    }
+}
+
+/// A public package read through the pull-through cache: the upstream
+/// name it was read through, the kept artifact the name is at, and the
+/// upstream it was fetched from on this read, none where the registry held
+/// it already, kept by an earlier sync, another host or a fetch that won a
+/// race (timber-reads-public-packages-through-a-pull-through-cache).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Public {
+    pub name: Name,
+    pub artifact: Artifact,
+    pub fetched: Option<Upstream>,
+}
+
+/// Where a pin was read: the owner's package, through its index, or a
+/// public package, through its upstream name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PinRead {
+    Owner(Located),
+    Public(Public),
+}
+
+/// `pin` of `ask`'s ecosystem read through the core's one resolution, a
+/// sync's and a miss's alike
+/// (timber-reads-public-packages-through-a-pull-through-cache): the
+/// owner's name, `artifact/<ecosystem>/<name>@<version>`, located as
+/// [`locate`] locates it, the upstream asked nothing; else the upstream
+/// name, the kept artifact it is at, whether or not the host binds an
+/// upstream; else, where `ask` binds an upstream for the ecosystem, the
+/// version fetched from it ([`fetched`]); else the owner's name's absence,
+/// naming it, as before.
+pub fn found(seams: &Seams, ask: &RenderAsk, pin: &Pinned) -> Pinning<PinRead> {
+    let store = seams.store.as_ref();
+    let absent = match locate(store, &ask.ecosystem, pin)? {
+        Ok(located) => return Ok(Ok(PinRead::Owner(located))),
+        Err(absent @ SeamError::Absent(_)) => absent,
+        Err(not) => return Ok(Err(not)),
+    };
+    let name = upstream_name(&ask.ecosystem, &pin.name, &pin.version);
+    match kept_package(store, &ask.ecosystem, pin, &name)? {
+        Some(Ok(public)) => return Ok(Ok(PinRead::Public(public))),
+        Some(Err(not)) => return Ok(Err(not)),
+        None => {}
+    }
+    let Some(upstream) = ask.upstreams.get(&ask.ecosystem) else {
+        return Ok(Err(absent));
+    };
+    Ok(fetched(seams, ask, pin, &name, upstream)?.map(PinRead::Public))
+}
+
+/// The package kept under `name`, `pin`'s upstream name: none where the
+/// store holds no such name; the kept artifact where the name's digest
+/// holds an artifact of `ecosystem`, `pin`'s name and its version, and
+/// unreadable naming the name and the digest where it holds anything
+/// else, an index among it. A resolve or read its source answers
+/// unreadable or refused is the outer answer.
+fn kept_package(
+    store: &dyn Store,
+    ecosystem: &Ecosystem,
+    pin: &Pinned,
+    name: &Name,
+) -> SeamResult<Option<SeamResult<Public>>> {
+    let at = match store.resolve(name) {
+        Ok(at) => at,
+        Err(SeamError::Absent(_)) => return Ok(None),
+        Err(not) => return Err(not),
+    };
+    let not_kept = |said: String| {
+        SeamError::unreadable(
+            &Source::new(Seam::Store, BOUND),
+            format!("{name} at {at}"),
+            Some(said),
+        )
+    };
+    let meta = match store.read(&at) {
+        Ok(Held::Manifest(Manifest::Artifact { meta, .. })) => meta,
+        Ok(Held::Manifest(Manifest::Index(_))) => {
+            return Ok(Some(Err(not_kept(format!(
+                "{at} holds an index, and a kept package is one artifact"
+            )))))
+        }
+        Ok(Held::Bytes(_)) => return Ok(Some(Err(not_kept(format!("{at} holds no artifact"))))),
+        Err(SeamError::Absent(_)) => return Ok(Some(Err(not_kept(format!("{at} is not held"))))),
+        Err(not) => return Err(not),
+    };
+    if meta.ecosystem() != ecosystem || meta.name() != &pin.name || meta.version() != &pin.version {
+        return Ok(Some(Err(not_kept(format!(
+            "{at} holds {} {} {}, not {ecosystem} {} {}",
+            meta.ecosystem(),
+            meta.name(),
+            meta.version(),
+            pin.name,
+            pin.version
+        )))));
+    }
+    Ok(Some(Ok(Public {
+        name: name.clone(),
+        artifact: Artifact { digest: at, meta },
+        fetched: None,
+    })))
+}
+
+/// `pin` fetched once from `upstream` through `ask`'s projection, by its
+/// name and its version alone, and kept under `name`, its upstream name
+/// (timber-reads-public-packages-through-a-pull-through-cache): with no
+/// signer to sign the fetch, the host's file naming no `[signing]`,
+/// unreadable naming `[signing]`, the upstream asked nothing; a version
+/// the upstream lacks, the projection's absence; an upstream that cannot
+/// be read, the outer answer, nothing kept. Fetched, the bytes are
+/// checked against the upstream's checksum before anything is written,
+/// bytes of another checksum unreadable naming the upstream, the package
+/// and both checksums; then put, their artifact put, the `fetch` claim
+/// signed by the host's signer and attached, and the name made from
+/// nothing at the artifact last, so no reader finds a kept package
+/// without its claim. A write the store, or a signature the signer, does
+/// not make is the pin's answer, with its words, and no name is made. A
+/// make refused because the name is at another artifact is a race another
+/// fetch won: that package is read and answered, and this one left
+/// unnamed.
+fn fetched(
+    seams: &Seams,
+    ask: &RenderAsk,
+    pin: &Pinned,
+    name: &Name,
+    upstream: &Upstream,
+) -> Pinning<Public> {
+    let what = format!("the fetch of {} {} from {upstream}", pin.name, pin.version);
+    let Some(fetcher) = &ask.fetcher else {
+        return Ok(Err(SeamError::unreadable(
+            &Source::new(Seam::Host, BOUND),
+            what,
+            Some(
+                "the host's file names no [signing], and a kept package carries the claim of \
+                 the host that fetched it: name the host's signer under [signing]"
+                    .into(),
+            ),
+        )));
+    };
+    let projection = seams.projection(&ask.ecosystem).ok_or_else(|| {
+        SeamError::absent(
+            &Source::new(Seam::Host, BOUND),
+            format!("projection for {}", ask.ecosystem),
+        )
+    })?;
+    let got = match projection.fetch(upstream, pin) {
+        Ok(got) => got,
+        Err(absent @ SeamError::Absent(_)) => return Ok(Err(absent)),
+        Err(not) => return Err(not),
+    };
+    let wrong = |said: String| {
+        Ok(Err(SeamError::unreadable(
+            &Source::new(Seam::Projection, BOUND),
+            what.clone(),
+            Some(said),
+        )))
+    };
+    if got.meta.ecosystem() != &ask.ecosystem
+        || got.meta.name() != &pin.name
+        || got.meta.version() != &pin.version
+    {
+        return wrong(format!(
+            "the upstream answered {} {} {}",
+            got.meta.ecosystem(),
+            got.meta.name(),
+            got.meta.version()
+        ));
+    }
+    if !got.checksum.matches(&got.bytes) {
+        return wrong(format!(
+            "the upstream gives the checksum {} for {} {}, and the bytes read from {} are {}",
+            got.checksum,
+            pin.name,
+            pin.version,
+            got.address,
+            got.checksum.of_same_kind(&got.bytes)
+        ));
+    }
+    let store = seams.store.as_ref();
+    let bytes = match store.put_bytes(&got.bytes) {
+        Ok(put) => put.digest,
+        Err(not) => return Ok(Err(not)),
+    };
+    let artifact = match store.put_artifact(&Manifest::Artifact {
+        meta: got.meta.clone(),
+        layers: vec![bytes],
+    }) {
+        Ok(put) => put.digest,
+        Err(not) => return Ok(Err(not)),
+    };
+    let claim = FetchBody {
+        ecosystem: ask.ecosystem.clone(),
+        name: pin.name.clone(),
+        version: pin.version.clone(),
+        upstream: upstream.clone(),
+        address: got.address.clone(),
+        checksum: got.checksum.clone(),
+        fetched_at: ask.when,
+    }
+    .claim(artifact.clone());
+    let Some(signer) = seams.signers.first() else {
+        return Ok(Err(SeamError::absent(
+            &Source::new(Seam::Signer, BOUND),
+            "signer bound",
+        )));
+    };
+    let envelope = match signer.sign(&claim, fetcher) {
+        Ok(envelope) => envelope,
+        Err(not) => return Ok(Err(not)),
+    };
+    if let Err(not) = store.attach(&artifact, &envelope) {
+        return Ok(Err(not));
+    }
+    match store.name(name, &artifact, None) {
+        Ok(()) => Ok(Ok(Public {
+            name: name.clone(),
+            artifact: Artifact {
+                digest: artifact,
+                meta: got.meta,
+            },
+            fetched: Some(upstream.clone()),
+        })),
+        Err(SeamError::Refused(r)) if matches!(r.why, Why::NameAt { at: Some(_) }) => {
+            match kept_package(store, &ask.ecosystem, pin, name)? {
+                Some(read) => Ok(read),
+                None => Ok(Err(SeamError::Refused(r))),
+            }
+        }
+        Err(not) => Ok(Err(not)),
     }
 }
 
@@ -207,13 +457,31 @@ pub struct Own {
 /// publisher's at the revision the publisher's claim names, or the
 /// given, at the consumer's landed revision where its file gave it and
 /// at none where it has no policy file
-/// (a-consumers-layout-policy-comes-from-its-landed-file-or-the-publishers-claim).
+/// (a-consumers-layout-policy-comes-from-its-landed-file-or-the-publishers-claim);
+/// and for a public package read through the pull-through cache, the
+/// consumer's `[upstream]` line at the landed revision, or the given for
+/// upstream packages, at the landed revision where its file gave it and
+/// at none where it has no policy file
+/// (timber-reads-public-packages-through-a-pull-through-cache).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PolicyOf {
     Own { revision: Revision },
     Publisher { revision: Revision },
     Given { revision: Option<Revision> },
+    UpstreamOwn { revision: Revision },
+    UpstreamGiven { revision: Option<Revision> },
+}
+
+impl PolicyOf {
+    /// Whether this is the policy for upstream packages, under which a
+    /// public package alone is judged.
+    pub fn is_upstream(&self) -> bool {
+        matches!(
+            self,
+            PolicyOf::UpstreamOwn { .. } | PolicyOf::UpstreamGiven { .. }
+        )
+    }
 }
 
 /// The consuming repository's policy for layouts at `landed`, its
@@ -245,6 +513,80 @@ pub fn own_policy(policy: &dyn Policy, landed: &Landed) -> SeamResult<Option<Own
     }
 }
 
+/// The consuming repository's policy for upstream packages at `landed`,
+/// its `[upstream]` line or its file's given, marked so, in [`Own`]'s
+/// form; none where the policy answers absent, a repository with no policy
+/// file; the policy's own answer where it cannot say
+/// (timber-reads-public-packages-through-a-pull-through-cache).
+pub fn upstream_policy(policy: &dyn Policy, landed: &Landed) -> SeamResult<Option<Own>> {
+    match policy_at(policy, landed, &Audience::Upstream) {
+        Ok(Required::Upstream {
+            claims,
+            given,
+            signers,
+        }) => Ok(Some(Own {
+            revision: landed.revision().clone(),
+            claims,
+            given,
+            signers,
+        })),
+        Ok(required) => Ok(Some(Own {
+            revision: landed.revision().clone(),
+            claims: required.claims().to_vec(),
+            given: false,
+            signers: Vec::new(),
+        })),
+        Err(SeamError::Absent(_)) => Ok(None),
+        Err(not) => Err(not),
+    }
+}
+
+/// The consumer's policy for upstream packages as a sync, or a render on
+/// a miss, judges under it: read at its landed revision the first time a
+/// public package is judged, and once for every layout that shares it,
+/// so a sync that reads no public package asks the policy nothing more
+/// (timber-reads-public-packages-through-a-pull-through-cache); or as
+/// already read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PublicPolicy {
+    landed: Option<Landed>,
+    older: bool,
+    read: Arc<OnceLock<SeamResult<Option<Own>>>>,
+}
+
+impl PublicPolicy {
+    /// The policy read at `landed`, as `asked` reads it, when a public
+    /// package is first judged.
+    pub fn at(landed: &Landed, asked: &AskedPolicy<'_>) -> PublicPolicy {
+        PublicPolicy {
+            landed: Some(landed.clone()),
+            older: asked.is_older(),
+            read: Arc::new(OnceLock::new()),
+        }
+    }
+
+    /// The policy as read already: `own`, or none for a consumer with no
+    /// policy file.
+    pub fn read(own: Option<Own>) -> PublicPolicy {
+        PublicPolicy {
+            landed: None,
+            older: false,
+            read: Arc::new(OnceLock::from(Ok(own))),
+        }
+    }
+
+    /// The policy, read through `policy` where it was not read yet.
+    fn get(&self, policy: &dyn Policy) -> SeamResult<Option<Own>> {
+        self.read
+            .get_or_init(|| match &self.landed {
+                Some(landed) if self.older => upstream_policy(policy.older().as_ref(), landed),
+                Some(landed) => upstream_policy(policy, landed),
+                None => Ok(None),
+            })
+            .clone()
+    }
+}
+
 /// The body of the publisher's layout-policy claim: the claims a layout
 /// must require, in the policy's order
 /// (a-consumers-layout-policy-comes-from-its-landed-file-or-the-publishers-claim).
@@ -252,9 +594,29 @@ pub fn layout_policy_body(claims: &[RequiredClaim]) -> Value {
     json!({ "claims": claims })
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, PartialEq, Eq, Deserialize)]
 struct LayoutPolicyBody {
     claims: Vec<RequiredClaim>,
+}
+
+/// The claims that the layout policy `claim` requires, whatever form it is
+/// in and passing over a member that timber does not know; none for a
+/// claim of another kind, and one whose body is no layout policy's.
+pub(crate) fn layout_policy_claims(claim: &Claim) -> Option<Vec<RequiredClaim>> {
+    if claim.kind != ClaimKind::LayoutPolicy {
+        return None;
+    }
+    let body: LayoutPolicyBody = serde_json::from_value(claim.body.clone()).ok()?;
+    Some(body.claims)
+}
+
+/// Whether two layout policies require the same claims, two that cannot be
+/// read being the same only where their bodies are.
+fn same_layout_policy(a: &Claim, b: &Claim) -> bool {
+    match (layout_policy_claims(a), layout_policy_claims(b)) {
+        (Some(a), Some(b)) => a == b,
+        _ => a.body == b.body,
+    }
 }
 
 /// The signers a consumer reads a claim of `kind`, for `check` where it
@@ -373,6 +735,8 @@ fn given(own: Option<&Own>, trusted: &[NamedSigner]) -> (PolicyOf, Vec<RequiredC
                 kind: ClaimKind::Promotion,
                 check: None,
                 installation: None,
+                suite: None,
+                soak_time: None,
                 signers: Vec::new(),
                 asked_of: AskedOf::Every,
             }],
@@ -425,18 +789,19 @@ pub fn policy_for(
             continue;
         }
         let told = tell(
-            seams,
+            &seams.signers,
             &counted_by,
             index,
             envelope,
             Some(claim.kind),
-            None,
-            None,
         )?;
         if !told.counts {
             continue;
         }
-        if !found.iter().any(|(_, held)| held.body == claim.body) {
+        if !found
+            .iter()
+            .any(|(_, held)| same_layout_policy(held, &claim))
+        {
             found.push((envelope.digest(), claim));
         }
     }
@@ -490,7 +855,10 @@ fn satisfies(told: &Told, wanted: &RequiredClaim) -> bool {
 /// a-claim-counts-only-through-a-signer-the-policy-names). Each required
 /// claim, in the policy's order, is satisfied by an attestation, or a
 /// verdict carried in a provenance among them, that verify's telling
-/// says a signer the claim names made and may make.
+/// says a signer the claim names made and may make. A verdict is one that
+/// passed, by its own signed statement, in a provenance of the artifact's
+/// that one of `publishers`, the signers a provenance is read through, made
+/// ([`Carrier`]).
 ///
 /// A claim of the promotion's kind counts only as each apply counts its
 /// move (a-given-layout-admits-what-a-counted-move-reached): its body is a
@@ -498,8 +866,15 @@ fn satisfies(told: &Told, wanted: &RequiredClaim) -> bool {
 /// ([`check::kind`]), read before it is told, so the signer seam is asked
 /// nothing of one that names none (offering-is-never-trusting); then,
 /// told as made by a signer the required claim names, the check's own
-/// tests of its member ([`check::member`]) and its run on `branch`, the
-/// layout's governed branch ([`check::ran`]); and for a `ci` move the
+/// tests of its member ([`check::member`]), its run on `branch`, the
+/// layout's governed branch, or, for a key's, the landing there
+/// ([`check::ran`], [`LandingRead`]), and, where the index names
+/// its revision, that the promotion's claim names the same one
+/// ([`check::names_revision`]); for a person's move, how it stands in the
+/// ledger that the member's root pins, by its place where the drive's store
+/// holds it and else by its key at the ledger's last head, one that waits
+/// counted, since a sync moves no channel
+/// ([`Stands::counts`](crate::standing::Stands::counts)); and for a `ci` move the
 /// version's build record ([`check::build_record`]) through the same
 /// signers, at the revision the promotion's claim names, over the claims
 /// of each artifact of the index, read from the store only then, so a
@@ -509,17 +884,17 @@ fn satisfies(told: &Told, wanted: &RequiredClaim) -> bool {
 /// The first required claim that none satisfies is refused
 /// [`Why::VersionWanting`], naming it and the signers checked, its words
 /// naming each promotion that counted for nothing for its kind, its
-/// member, its run or its build record, in the words the check of a move
-/// refuses it with. A claim by an expired signer counts, and the answer
-/// names the expired signers whose claims counted
-/// (a-lapsed-signers-signature-is-made-and-expired). A signer that
-/// cannot say, or a store that cannot answer, is the outer answer; a
+/// member, its run, its key, its revision or its build record, in the words
+/// the check of a move refuses it with. A claim by an expired signer counts,
+/// and the answer names the expired signers whose claims counted
+/// (a-lapsed-signers-signature-is-made-and-expired). A signer or a ledger
+/// that cannot say, or a store that cannot answer, is the outer answer; a
 /// claim list the store does not hold is the pin's own, unreadable naming
 /// its digest.
 pub fn judge(
     seams: &Seams,
     branch: &Branch,
-    required: &[RequiredClaim],
+    (required, publishers): (&[RequiredClaim], &[NamedSigner]),
     located: &Located,
     on_index: &[Envelope],
     on_artifact: &[Envelope],
@@ -532,6 +907,7 @@ pub fn judge(
     let mut built: Option<Vec<(Digest, Vec<Envelope>)>> = None;
     for wanted in required {
         let mut counted: Option<Told> = None;
+        let mut vouched: Vec<SignerId> = Vec::new();
         let mut uncounted: Vec<String> = Vec::new();
         'attached: for (on, envelopes) in attached {
             for envelope in envelopes {
@@ -553,15 +929,35 @@ pub fn judge(
                         }
                     };
                     let (told, made) =
-                        tell_run(seams, &wanted.signers, on, envelope, kind, None, None)?;
+                        tell_run(&seams.signers, &wanted.signers, on, envelope, kind)?;
                     let (true, Some(made)) = (satisfies(&told, wanted), made) else {
                         continue;
                     };
-                    let moved = check::member(&channel_of(&promotion), asker, &made)
-                        .and_then(|()| check::ran(branch, asker, &made));
-                    if let Err(not) = moved {
-                        uncounted.push(words(not));
+                    let mut landing = LandingRead {
+                        seams,
+                        branch,
+                        revision: &claim.revision,
+                        results: None,
+                    };
+                    let moved = landing.judged(|results| {
+                        let governed = (branch, check::Reads::of(results));
+                        check::member(&channel_of(&promotion), asker, &made)?;
+                        check::ran(&seams.signers, &wanted.signers, governed, asker, &made)?;
+                        match &located.revision {
+                            Some(revision) => check::names_revision(&claim.revision, revision),
+                            None => Ok(()),
+                        }
+                    })?;
+                    if let Err(words) = moved {
+                        uncounted.push(words);
                         continue;
+                    }
+                    if asker == Asker::Person {
+                        let stands = stands(seams, &wanted.signers, &made, &envelope.digest())?;
+                        if let Err(not) = stands.counts() {
+                            uncounted.push(words(not));
+                            continue;
+                        }
                     }
                     if asker == Asker::Ci {
                         if built.is_none() {
@@ -577,19 +973,22 @@ pub fn judge(
                             .iter()
                             .map(|(artifact, own)| (artifact, own.as_slice()))
                             .collect();
-                        match check::build_record(
-                            seams,
-                            branch,
-                            &claim.revision,
-                            &wanted.signers,
-                            &artifacts,
-                        ) {
-                            Ok(()) => {}
-                            Err(not @ SeamError::Refused(_)) => {
-                                uncounted.push(words(not));
-                                continue;
-                            }
-                            Err(not) => return Err(not),
+                        let built = landing.judged(|results| {
+                            let landed = check::Landing {
+                                branch,
+                                revision: &claim.revision,
+                                results,
+                            };
+                            check::build_record(
+                                &seams.signers,
+                                &landed,
+                                &wanted.signers,
+                                &artifacts,
+                            )
+                        })?;
+                        if let Err(words) = built {
+                            uncounted.push(words);
+                            continue;
                         }
                     }
                     counted = Some(told);
@@ -598,7 +997,7 @@ pub fn judge(
                 // A verdict counts only carried with its check, as verify
                 // tells it.
                 if kind == Some(wanted.kind) && wanted.kind != ClaimKind::Verdict {
-                    let told = tell(seams, &wanted.signers, on, envelope, kind, None, None)?;
+                    let told = tell(&seams.signers, &wanted.signers, on, envelope, kind)?;
                     if satisfies(&told, wanted) {
                         counted = Some(told);
                         break 'attached;
@@ -610,20 +1009,33 @@ pub fn judge(
                 let Some(provenance) = claim.as_ref().and_then(Provenance::of) else {
                     continue;
                 };
-                for carried in &provenance.carried {
-                    if wanted.check.as_ref() != Some(&carried.check) {
+                let of_it: Vec<&Carried> = provenance
+                    .carried
+                    .iter()
+                    .filter(|carried| wanted.check.as_ref() == Some(&carried.check))
+                    .filter(|carried| carried.outcome == Outcome::Pass)
+                    .collect();
+                let Some(claim) = claim.as_ref().filter(|_| !of_it.is_empty()) else {
+                    continue;
+                };
+                let carrier = Carrier::told(
+                    &seams.signers,
+                    Some(publishers).filter(|listed| !listed.is_empty()),
+                    (on, located.revision.as_ref()),
+                    (envelope, claim),
+                )?;
+                for carried in of_it {
+                    if !carrier.vouches(carried) {
                         continue;
                     }
-                    let told = tell(
-                        seams,
-                        &wanted.signers,
-                        on,
-                        &carried.envelope,
-                        Some(ClaimKind::Verdict),
-                        Some(carried.check.clone()),
-                        Some(envelope.digest()),
-                    )?;
+                    let told = Told {
+                        on: on.clone(),
+                        carried_in: Some(envelope.digest()),
+                        ..result_by(&seams.signers, &wanted.signers, Recorded::from(carried))?
+                    };
                     if satisfies(&told, wanted) {
+                        let lapsed = carrier.expired.iter();
+                        vouched = lapsed.cloned().collect();
                         counted = Some(told);
                         break 'attached;
                     }
@@ -632,7 +1044,12 @@ pub fn judge(
         }
         match counted {
             Some(told) => {
-                if let Some(signer) = told.made_by.filter(|_| told.expired) {
+                for signer in told
+                    .made_by
+                    .filter(|_| told.expired)
+                    .into_iter()
+                    .chain(vouched)
+                {
                     if !expired.contains(&signer) {
                         expired.push(signer);
                     }
@@ -653,6 +1070,52 @@ pub fn judge(
         }
     }
     Ok(Ok(expired))
+}
+
+/// The landing of `revision`, the one that a promotion names, on `branch`, the
+/// layout's governed branch, as a layout reads it: `results`, the signed
+/// results that it names, none until it is read. A layout holds the history of
+/// its own repository alone. A workflow's signature proves the branch of its
+/// run, so a layout asks its landing only where what a key signed stands in
+/// the way, since asking can be a fetch for each version
+/// (a-layout-counts-a-move-on-the-branch-its-sync-runs-for).
+struct LandingRead<'a> {
+    seams: &'a Seams,
+    branch: &'a Branch,
+    revision: &'a Revision,
+    results: Option<Vec<NamedResult>>,
+}
+
+impl LandingRead<'_> {
+    /// What `test` answers with the landing as read so far, or, where it wants
+    /// one that was not read ([`check::wants_the_landing`]), once it is read:
+    /// a refusal in its words, with the landing's beside them where the branch
+    /// has not landed the revision, as one of another repository. A landing
+    /// that cannot be read is the outer answer, and no refusal
+    /// (absent-refused-and-unreadable-are-three-answers).
+    fn judged(
+        &mut self,
+        test: impl Fn(Option<&[NamedResult]>) -> SeamResult<()>,
+    ) -> SeamResult<Result<(), String>> {
+        let mut answer = test(self.results.as_deref());
+        if self.results.is_none() && answer.as_ref().is_err_and(check::wants_the_landing) {
+            match Landed::check(self.seams.landing.as_ref(), self.branch, self.revision) {
+                Ok(landed) => {
+                    self.results = Some(landed.results().unwrap_or_default().to_vec());
+                    answer = test(self.results.as_deref());
+                }
+                Err(no @ SeamError::Unreadable(_)) => return Err(no),
+                Err(no) => {
+                    return Ok(answer.map_err(|not| format!("{}: {}", words(not), words(no))))
+                }
+            }
+        }
+        match answer {
+            Ok(()) => Ok(Ok(())),
+            Err(not @ SeamError::Refused(_)) => Ok(Err(words(not))),
+            Err(not) => Err(not),
+        }
+    }
 }
 
 /// Why a promotion counted for nothing, in the words its refusal's
@@ -744,9 +1207,13 @@ impl Under {
 /// the signers the host trusts, its own and those its bindings name,
 /// through whom the consumer reads every claim its file names no signer for,
 /// and every claim where it has no policy file
-/// (the-host-binds-its-seams-in-one-file); the checkout's working tree; and
+/// (the-host-binds-its-seams-in-one-file); the checkout's working tree;
 /// when, in seconds since the Unix epoch by the asker's clock, since the core
-/// reads none.
+/// reads none; and the upstream of each ecosystem the host's pull-through
+/// cache fetches from, with the signer that signs a fetch's claim, none
+/// where the host names no `[signing]`, and the consumer's policy for
+/// upstream packages, which judges each public package alone
+/// (timber-reads-public-packages-through-a-pull-through-cache).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RenderAsk {
     pub ecosystem: Ecosystem,
@@ -756,28 +1223,40 @@ pub struct RenderAsk {
     pub trusted: Vec<NamedSigner>,
     pub tree: PathBuf,
     pub when: u64,
+    pub upstreams: BTreeMap<Ecosystem, Upstream>,
+    pub fetcher: Option<SignerId>,
+    pub public: PublicPolicy,
 }
 
 /// A pin held: the digests of the index and the artifact the layout
-/// holds (every-act-resolves-a-name-to-a-digest-first), and the expired
-/// signers whose claims counted
+/// holds (every-act-resolves-a-name-to-a-digest-first), no index for a
+/// public package, which has none, and its upstream name where it was
+/// read through the pull-through cache
+/// (timber-reads-public-packages-through-a-pull-through-cache); and the
+/// expired signers whose claims counted
 /// (a-lapsed-signers-signature-is-made-and-expired).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HeldPin {
-    pub index: Digest,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub index: Option<Digest>,
     pub artifact: Digest,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upstream: Option<Name>,
     pub expired: Vec<SignerId>,
 }
 
 /// One pin's answer, held, absent, refused naming the claim found
-/// wanting, or unreadable, and the policy that judged it, none where it
+/// wanting, or unreadable, the policy that judged it, none where it
 /// was not judged (absent-refused-and-unreadable-are-three-answers,
-/// a-layout-holds-only-versions-its-policy-satisfies).
+/// a-layout-holds-only-versions-its-policy-satisfies), and the upstream
+/// it was fetched from on this answer, none where it was read from the
+/// store (timber-reads-public-packages-through-a-pull-through-cache).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PinAnswer {
     pub pin: Pinned,
     pub policy: Option<PolicyOf>,
     pub answer: SeamResult<HeldPin>,
+    pub fetched: Option<Upstream>,
 }
 
 impl Serialize for PinAnswer {
@@ -786,6 +1265,9 @@ impl Serialize for PinAnswer {
         value["name"] = json!(self.pin.name);
         value["version"] = json!(self.pin.version);
         value["policy"] = json!(self.policy);
+        if let Some(fetched) = &self.fetched {
+            value["fetched"] = json!(fetched);
+        }
         value.serialize(serializer)
     }
 }
@@ -852,26 +1334,38 @@ pub enum Refresh {
 }
 
 /// One version a layout holds, as the record keeps it: its name and
-/// version, its index's and its artifact's digests, and the policy that
-/// judged it.
+/// version, its index's and its artifact's digests, or a public
+/// package's artifact's digest and the upstream name it was read
+/// through, with no index
+/// (timber-reads-public-packages-through-a-pull-through-cache), and the
+/// policy that judged it. A record written before names every index and
+/// no upstream name, and reads as it was.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HeldEntry {
     pub name: EcosystemName,
     pub version: Version,
-    pub index: Digest,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub index: Option<Digest>,
     pub artifact: Digest,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upstream: Option<Name>,
     pub policy: PolicyOf,
 }
 
 /// One version a layout's policy refused, as the record keeps it: its
-/// name and version, its index's digest, the claim found wanting, and the
-/// policy that refused it, none where none was found
-/// (a-layout-holds-only-versions-its-policy-satisfies).
+/// name and version, its index's digest, or a public package's upstream
+/// name with no index, the claim found wanting, and the policy that
+/// refused it, none where none was found
+/// (a-layout-holds-only-versions-its-policy-satisfies,
+/// timber-reads-public-packages-through-a-pull-through-cache).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RefusedEntry {
     pub name: EcosystemName,
     pub version: Version,
-    pub index: Digest,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub index: Option<Digest>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upstream: Option<Name>,
     pub wanting: RequiredClaim,
     pub policy: Option<PolicyOf>,
 }
@@ -1033,12 +1527,14 @@ fn judged(
             pin: pin.clone(),
             policy,
             answer: Err(not),
+            fetched: None,
         };
         Ok((answer, None))
     };
     let store = seams.store.as_ref();
-    let located = match locate(store, &ask.ecosystem, pin)? {
-        Ok(located) => located,
+    let located = match found(seams, ask, pin)? {
+        Ok(PinRead::Owner(located)) => located,
+        Ok(PinRead::Public(public)) => return judged_public(seams, ask, pin, public),
         Err(not) => return answered(None, not),
     };
     let on_index = match claims_of(store, &located.index)? {
@@ -1055,26 +1551,125 @@ fn judged(
         Ok(found) => found,
         Err(not) => return answered(None, not),
     };
+    let publishers = readers(own, &ask.trusted, ClaimKind::Provenance, None);
     match judge(
         seams,
         &ask.branch,
-        &required,
+        (&required, &publishers),
         &located,
         &on_index,
         &on_artifact,
     )? {
         Ok(expired) => {
             let held = HeldPin {
-                index: located.index.clone(),
+                index: Some(located.index.clone()),
                 artifact: located.artifact.digest.clone(),
+                upstream: None,
                 expired,
             };
             let answer = PinAnswer {
                 pin: pin.clone(),
                 policy: Some(policy),
                 answer: Ok(held),
+                fetched: None,
             };
             Ok((answer, Some(located.artifact)))
+        }
+        Err(not) => answered(Some(policy), not),
+    }
+}
+
+/// `public`, a package read through the pull-through cache, judged under
+/// the consumer's policy for upstream packages alone, never its layout
+/// line, a publisher's or the layout's given, with its artifact's claims
+/// alone and itself as the one artifact
+/// (timber-reads-public-packages-through-a-pull-through-cache): its
+/// `[upstream]` line where its file writes one; else its file's given, a
+/// fetch by each signer it lets claim one; else, and for a claim naming
+/// no signer, through the signers the host trusts, so a host consumes
+/// what it fetched itself. A policy that cannot be read is the outer
+/// answer.
+fn judged_public(
+    seams: &Seams,
+    ask: &RenderAsk,
+    pin: &Pinned,
+    public: Public,
+) -> SeamResult<(PinAnswer, Option<Artifact>)> {
+    let Public {
+        name,
+        artifact,
+        fetched,
+    } = public;
+    let answered = |policy: Option<PolicyOf>, not: SeamError| {
+        let answer = PinAnswer {
+            pin: pin.clone(),
+            policy,
+            answer: Err(not),
+            fetched: fetched.clone(),
+        };
+        Ok((answer, None))
+    };
+    let on_artifact = match claims_of(seams.store.as_ref(), &artifact.digest)? {
+        Ok(envelopes) => envelopes,
+        Err(not) => return answered(None, not),
+    };
+    let own = ask.public.get(seams.policy.as_ref())?;
+    let (policy, claims) = match &own {
+        Some(own) if !own.given => (
+            PolicyOf::UpstreamOwn {
+                revision: own.revision.clone(),
+            },
+            own.claims.clone(),
+        ),
+        Some(own) => (
+            PolicyOf::UpstreamGiven {
+                revision: Some(own.revision.clone()),
+            },
+            own.claims.clone(),
+        ),
+        None => (
+            PolicyOf::UpstreamGiven { revision: None },
+            vec![RequiredClaim {
+                kind: ClaimKind::Fetch,
+                check: None,
+                installation: None,
+                suite: None,
+                soak_time: None,
+                signers: Vec::new(),
+                asked_of: AskedOf::Every,
+            }],
+        ),
+    };
+    let required = read_through(own.as_ref(), &ask.trusted, claims);
+    let publishers = readers(own.as_ref(), &ask.trusted, ClaimKind::Provenance, None);
+    let located = Located {
+        index: artifact.digest.clone(),
+        artifact: artifact.clone(),
+        artifacts: vec![artifact.clone()],
+        revision: None,
+    };
+    match judge(
+        seams,
+        &ask.branch,
+        (&required, &publishers),
+        &located,
+        &[],
+        &on_artifact,
+    )? {
+        Ok(expired) => {
+            let held = HeldPin {
+                index: None,
+                artifact: artifact.digest.clone(),
+                upstream: Some(name),
+                expired,
+            };
+            let answer = PinAnswer {
+                pin: pin.clone(),
+                policy: Some(policy),
+                answer: Ok(held),
+                fetched: fetched.clone(),
+            };
+            Ok((answer, Some(artifact)))
         }
         Err(not) => answered(Some(policy), not),
     }
@@ -1180,7 +1775,9 @@ pub fn render(seams: &Seams, layouts: &Layouts, ask: &RenderAsk) -> SeamResult<R
         rendered_at: ask.when,
         policy: policy.clone(),
         held: judged().filter_map(held_entry).collect(),
-        refused: judged().filter_map(refused_entry).collect(),
+        refused: judged()
+            .filter_map(|pin| refused_entry(&ask.ecosystem, pin))
+            .collect(),
     })?;
     Ok(Refreshed {
         at,
@@ -1325,21 +1922,26 @@ fn held_entry(pin: &PinAnswer) -> Option<HeldEntry> {
         version: pin.pin.version.clone(),
         index: held.index.clone(),
         artifact: held.artifact.clone(),
+        upstream: held.upstream.clone(),
         policy: pin.policy.clone()?,
     })
 }
 
-fn refused_entry(pin: &PinAnswer) -> Option<RefusedEntry> {
+/// `pin`'s refusal as the record keeps it, a public package's by its
+/// upstream name in `ecosystem` and no index.
+fn refused_entry(ecosystem: &Ecosystem, pin: &PinAnswer) -> Option<RefusedEntry> {
     let Err(SeamError::Refused(refusal)) = &pin.answer else {
         return None;
     };
     let Why::VersionWanting { index, wanting, .. } = &refusal.why else {
         return None;
     };
+    let public = pin.policy.as_ref().is_some_and(PolicyOf::is_upstream);
     Some(RefusedEntry {
         name: pin.pin.name.clone(),
         version: pin.pin.version.clone(),
-        index: index.clone(),
+        index: (!public).then(|| index.clone()),
+        upstream: public.then(|| upstream_name(ecosystem, &pin.pin.name, &pin.pin.version)),
         wanting: wanting.clone(),
         policy: pin.policy.clone(),
     })
@@ -1387,8 +1989,9 @@ pub fn refresh(seams: &Seams, layouts: &Layouts, ask: &RenderAsk) -> SeamResult<
 /// with no argument takes in the checkout, the layout's ecosystem, the
 /// checkout's working tree, the one version its client asked for and the
 /// layout lacks, the signers the host trusts, its own and those its
-/// bindings name, and when, in seconds since the Unix epoch by the
-/// asker's clock, since the core reads none.
+/// bindings name, when, in seconds since the Unix epoch by the
+/// asker's clock, since the core reads none, and the upstreams and the
+/// signer of a fetch, as [`RenderAsk`] carries them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MissAsk {
     pub branch: Branch,
@@ -1398,6 +2001,8 @@ pub struct MissAsk {
     pub pin: Pinned,
     pub trusted: Vec<NamedSigner>,
     pub when: u64,
+    pub upstreams: BTreeMap<Ecosystem, Upstream>,
+    pub fetcher: Option<SignerId>,
 }
 
 /// The artifact a record's entry names, rebuilt from its name, version
@@ -1426,7 +2031,10 @@ fn rebuilt(layouts: &Layouts, ecosystem: &Ecosystem, entry: &HeldEntry) -> SeamR
 /// revision is checked landed, the consumer's own policy read at it, and
 /// the one pin resolved and judged exactly as [`render`] judges a pin, so
 /// it is judged under the consumer's layout line, else its publisher's,
-/// else the given. Held, the layout is closed over it by the loop
+/// else the given; and a public package read or fetched through the
+/// pull-through cache and judged under the consumer's policy for upstream
+/// packages, as a sync in the checkout would
+/// (timber-reads-public-packages-through-a-pull-through-cache). Held, the layout is closed over it by the loop
 /// [`render`] runs: what it requires, level by level, met by a version the
 /// layout holds or held at the newest admitted version within it, a name
 /// none of whose versions is admitted leaving the pin held and its refused
@@ -1437,7 +2045,12 @@ fn rebuilt(layouts: &Layouts, ecosystem: &Ecosystem, entry: &HeldEntry) -> SeamR
 /// Absent, refused naming the claim found wanting, or unreadable with the
 /// source's own words, nothing is written. Only the one version, and the
 /// names it requires that the layout lacks, are read from the store.
-pub fn miss(seams: &Seams, layouts: &Layouts, ask: &MissAsk) -> SeamResult<HeldPin> {
+pub fn miss(
+    seams: &Seams,
+    history: &History,
+    layouts: &Layouts,
+    ask: &MissAsk,
+) -> SeamResult<HeldPin> {
     let projection = seams.projection(&ask.ecosystem).ok_or_else(|| {
         SeamError::absent(
             &Source::new(Seam::Host, BOUND),
@@ -1458,12 +2071,14 @@ pub fn miss(seams: &Seams, layouts: &Layouts, ask: &MissAsk) -> SeamResult<HeldP
         return Ok(HeldPin {
             index: entry.index.clone(),
             artifact: entry.artifact.clone(),
+            upstream: entry.upstream.clone(),
             expired: Vec::new(),
         });
     }
 
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &ask.revision)?;
-    let own = own_policy(seams.policy.as_ref(), &landed)?;
+    let asked = AskedPolicy::of(seams, history, &landed);
+    let own = own_policy(asked.policy(), &landed)?;
     let render_ask = RenderAsk {
         ecosystem: ask.ecosystem.clone(),
         pins: vec![Pin::Version(ask.pin.clone())],
@@ -1472,6 +2087,9 @@ pub fn miss(seams: &Seams, layouts: &Layouts, ask: &MissAsk) -> SeamResult<HeldP
         trusted: ask.trusted.clone(),
         tree: ask.tree.clone(),
         when: ask.when,
+        upstreams: ask.upstreams.clone(),
+        fetcher: ask.fetcher.clone(),
+        public: PublicPolicy::at(&landed, &asked),
     };
     let (answer, artifact) = judged(seams, &render_ask, &ask.pin)?;
     let held = answer.answer.clone()?;
@@ -1524,7 +2142,7 @@ pub fn miss(seams: &Seams, layouts: &Layouts, ask: &MissAsk) -> SeamResult<HeldP
         .into_iter()
         .filter(|r| !judged().any(|j| j.pin.name == r.name && j.pin.version == r.version))
         .collect();
-    refused.extend(judged().filter_map(refused_entry));
+    refused.extend(judged().filter_map(|pin| refused_entry(&ask.ecosystem, pin)));
     layouts.write(&LayoutRecord {
         ecosystem: ask.ecosystem.clone(),
         at,
@@ -1541,9 +2159,11 @@ pub fn miss(seams: &Seams, layouts: &Layouts, ask: &MissAsk) -> SeamResult<HeldP
 /// landed it, the checkout's working tree, when, in seconds since the Unix
 /// epoch by the asker's clock, since the core reads none, the signers the
 /// host trusts, its own and those its bindings name
-/// (the-host-binds-its-seams-in-one-file), and the repository the checkout
+/// (the-host-binds-its-seams-in-one-file), the repository the checkout
 /// is of, by its landing's remote, or why the remote names none
-/// (one-serving-process-answers-a-host).
+/// (one-serving-process-answers-a-host), and the upstreams and the signer
+/// of a fetch, as [`RenderAsk`] carries them
+/// (timber-reads-public-packages-through-a-pull-through-cache).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CheckoutAsk {
     pub branch: Branch,
@@ -1552,6 +2172,8 @@ pub struct CheckoutAsk {
     pub when: u64,
     pub trusted: Vec<NamedSigner>,
     pub repository: SeamResult<RepositoryName>,
+    pub upstreams: BTreeMap<Ecosystem, Upstream>,
+    pub fetcher: Option<SignerId>,
 }
 
 /// What sync answers of a checkout: the cache's entries as the cache
@@ -1567,6 +2189,10 @@ pub struct CheckoutSynced {
     pub entries: Vec<(BuildId, SeamResult<Filled>)>,
     pub layouts: Vec<(Ecosystem, SeamResult<Refresh>)>,
     pub served: BTreeMap<Ecosystem, SeamResult<String>>,
+    /// Each key that timber does not know and that the policy of an
+    /// older revision was read without, where a layout rests on it
+    /// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+    pub unknown_keys: Vec<UnknownKey>,
 }
 
 impl CheckoutSynced {
@@ -1599,13 +2225,16 @@ impl Serialize for CheckoutSynced {
                 value
             })
             .collect();
-        json!({
+        let mut value = json!({
             "branch": self.branch,
             "revision": self.revision,
             "entries": entries,
             "layouts": layouts,
-        })
-        .serialize(serializer)
+        });
+        if !self.unknown_keys.is_empty() {
+            value["unknown_keys"] = json!(self.unknown_keys);
+        }
+        value.serialize(serializer)
     }
 }
 
@@ -1621,13 +2250,15 @@ impl Serialize for CheckoutSynced {
 /// is pinned, and judges every layout
 /// (the-policy-is-read-from-a-landed-revision). A layout whose pins or
 /// policy cannot be read is left as it was and answered from the
-/// record; every other is rendered.
+/// record; every other is rendered. Beside them, each key that `asked`,
+/// the policy at `landed`, was read without for them.
 pub fn layouts(
     seams: &Seams,
     record: &Layouts,
     landed: &Landed,
+    asked: &AskedPolicy<'_>,
     ask: &CheckoutAsk,
-) -> Vec<(Ecosystem, SeamResult<Refresh>)> {
+) -> (Vec<(Ecosystem, SeamResult<Refresh>)>, Vec<UnknownKey>) {
     let tree = ask.tree.display().to_string();
     let mut pinned: Vec<(Ecosystem, SeamResult<Vec<Pin>>)> = Vec::new();
     for (ecosystem, projection) in &seams.projections {
@@ -1640,11 +2271,18 @@ pub fn layouts(
         .iter()
         .any(|(_, pins)| pins.as_ref().is_ok_and(|p| !p.is_empty()));
     let own = if any {
-        own_policy(seams.policy.as_ref(), landed)
+        own_policy(asked.policy(), landed)
     } else {
         Ok(None)
     };
-    pinned
+    // The policy once read answers its keys from the same file, and where
+    // it was not read no layout rests on it.
+    let unknown_keys = match &own {
+        Ok(Some(_)) => asked.unknown_keys().unwrap_or_default(),
+        _ => Vec::new(),
+    };
+    let public = PublicPolicy::at(landed, asked);
+    let layouts = pinned
         .into_iter()
         .map(|(ecosystem, pins)| {
             let answer = match (pins.as_ref(), &own) {
@@ -1663,12 +2301,16 @@ pub fn layouts(
                         trusted: ask.trusted.clone(),
                         tree: ask.tree.clone(),
                         when: ask.when,
+                        upstreams: ask.upstreams.clone(),
+                        fetcher: ask.fetcher.clone(),
+                        public: public.clone(),
                     },
                 ),
             };
             (ecosystem, answer)
         })
-        .collect()
+        .collect();
+    (layouts, unknown_keys)
 }
 
 /// Where the layout of `ecosystem` at `at` is served: its projection
@@ -1727,8 +2369,7 @@ pub fn serves(projection: &dyn Projection, at: &str, base: &str) -> bool {
 }
 
 /// The one question sync asks of a checkout: the cache filled as the
-/// cache fills it, reading no policy
-/// (only-a-publish-makes-an-artifact-of-a-cache-entry), then the
+/// cache fills it ([`sync`]), then the
 /// checkout's layouts rendered under the policy at the same landed
 /// revision, and each layout rendered or kept whose projection serves
 /// it answered with its address
@@ -1739,11 +2380,13 @@ pub fn serves(projection: &dyn Projection, at: &str, base: &str) -> bool {
 /// (publish-refuses-a-revision-that-has-not-landed).
 pub fn sync_checkout(
     seams: &Seams,
+    history: &History,
     record: &Layouts,
     ask: &CheckoutAsk,
 ) -> SeamResult<CheckoutSynced> {
     let synced = sync(
         seams,
+        history,
         &SyncAsk {
             branch: ask.branch.clone(),
             revision: ask.revision.clone(),
@@ -1751,7 +2394,10 @@ pub fn sync_checkout(
         },
     )?;
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &ask.revision)?;
-    let layouts = layouts(seams, record, &landed, ask);
+    let asked = AskedPolicy::of(seams, history, &landed);
+    let (layouts, unread) = layouts(seams, record, &landed, &asked, ask);
+    let mut unknown_keys = synced.unknown_keys;
+    also(&mut unknown_keys, unread);
     let served = layouts
         .iter()
         .filter_map(|(ecosystem, answer)| {
@@ -1770,5 +2416,6 @@ pub fn sync_checkout(
         entries: synced.entries,
         layouts,
         served,
+        unknown_keys,
     })
 }

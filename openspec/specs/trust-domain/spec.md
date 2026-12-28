@@ -1,7 +1,7 @@
 # trust-domain Specification
 
 ## Purpose
-`timber init` and the local trust domain it makes with no cloud: the
+`timber init --key` and the local trust domain it makes with no cloud: the
 domain's first entry, which holds the owner's security key, its digest,
 the owner's second key, the warning while one key signs as an owner,
 and the check of each entry's proof.
@@ -47,25 +47,25 @@ the domain's digest, and SHALL write no file of any repository
 
 ### Requirement: timber init answers the domain a host already has
 
-On a host whose ledger holds entries, `timber init` SHALL answer the
+On a host whose ledger holds entries, `timber init --key` SHALL answer the
 domain as its entries give it, its digest, the owner's id and each
 standing owner key, SHALL write no first entry and ask no key to sign
 but for a second key, and SHALL exit 0.
 
 #### Scenario: init run twice
 
-- **WHEN** `timber init --key <file>` makes a domain, and `timber init` then runs again with no `--key`
+- **WHEN** `timber init --key <file>` makes a domain, and the same command runs again with standard input not a terminal
 - **THEN** the second answers the same digest and the owner's key, the ledger holds what it held, and no key is asked to sign
 
 ### Requirement: A host with no domain names the owner's key
 
-On a host whose ledger holds no entry, `timber init` with no `--key`
-SHALL be refused, saying that the host has no trust domain and naming
+On a host whose ledger holds no entry, `timber init --second-key` with no
+`--key` SHALL be refused, saying that the host has no trust domain and naming
 `--key`, and SHALL write nothing and exit 1.
 
 #### Scenario: No key named
 
-- **WHEN** `timber init` runs with no `--key` on a host whose ledger holds no entry
+- **WHEN** `timber init --second-key <file>` runs with no `--key` on a host whose ledger holds no entry
 - **THEN** it is refused naming `--key`, exits 1, and the ledger holds no entry
 
 ### Requirement: An owner's key is a security key
@@ -112,9 +112,7 @@ Where `--key` names the owner's one standing key, or the key whose
 first entry the run writes, `--second-key` is not given and standard
 input is a terminal, `timber init` SHALL ask for the file of the
 owner's second security key, register the key that the answer names as
-`--second-key` would, and add none for an empty answer. With no
-`--key`, no standing key can sign a second, so `timber init` SHALL ask
-nothing (`a-trust-domain-keeps-two-keys-that-sign-as-an-owner`).
+`--second-key` would, and add none for an empty answer (`a-trust-domain-keeps-two-keys-that-sign-as-an-owner`).
 
 #### Scenario: The ask answered
 
@@ -130,11 +128,6 @@ nothing (`a-trust-domain-keeps-two-keys-that-sign-as-an-owner`).
 
 - **WHEN** `timber init --key <a>` makes a domain with standard input not a terminal
 - **THEN** it asks nothing, and its answer warns that one key signs as an owner
-
-#### Scenario: No key to sign the second
-
-- **WHEN** a domain holds one owner key, and `timber init` runs on a terminal with no `--key`
-- **THEN** it asks nothing, answers the domain and writes nothing, and its answer warns that one key signs as an owner
 
 ### Requirement: timber init warns while one key signs as an owner
 

@@ -10,12 +10,12 @@ names an adapter and its settings and never a command line.
 
 ### Requirement: A definition holds its keys and no other
 
-A definition SHALL be a table whose keys are `settings`, `credentials`,
-`drop`, `env`, `at_revision`, `folder`, `apply` and `read`, of which
-only `apply` is required. Any other key, or a key of another form, SHALL
-make the definition unreadable, naming the definition's table, where it
-is written, and the key (C.12,
-`timber-meets-each-system-through-an-adapter`).
+A target's definition SHALL be a table whose keys are `settings`, `credentials`,
+`credential`, `drop`, `env`, `at_revision`, `folder`, `packages`,
+`apply`, `asking`, `read`, `code` and `runs`. It SHALL name `apply` where it names no `code`. Any
+other key, or a key of another form, SHALL make the definition
+unreadable, naming the definition's table, where it is written, and the
+key (C.12, `timber-meets-each-system-through-an-adapter`).
 
 #### Scenario: A command line in a definition
 
@@ -24,7 +24,7 @@ is written, and the key (C.12,
 
 #### Scenario: A definition with no apply
 
-- **WHEN** the host's bindings file defines `[adapters.fly]` with `settings` and no `apply`
+- **WHEN** the host's bindings file defines `[adapters.fly]` with `settings` and no `apply` or `code`
 - **THEN** every command bound by the file is unreadable naming the file, `[adapters.fly]` and `apply`
 
 ### Requirement: The apply is a list of runs
@@ -47,10 +47,11 @@ through a shell.
 ### Requirement: A definition's settings are named, each required or given a default
 
 `settings` SHALL map each setting's name to a table holding at most
-`default`, a string. A setting with no default SHALL be required. A
-default MAY name `{{component}}` and `{{installation}}`. A setting named
-`credentials`, or one whose table holds any key but `default`, SHALL
-make the definition unreadable naming it.
+`type` and `default`, a value of the setting's type. A setting with no
+default SHALL be required. A default of a string or an output MAY name
+`{{component}}` and `{{installation}}`. A setting named `credentials` or `credential`, one
+whose table holds any other key, or a default of another type SHALL make
+the definition unreadable naming it.
 
 #### Scenario: A default from the component
 
@@ -62,13 +63,24 @@ make the definition unreadable naming it.
 - **WHEN** a definition names `settings.credentials = {}`
 - **THEN** the definition is unreadable naming `settings.credentials`
 
+#### Scenario: A default of another type
+
+- **WHEN** a definition names `settings.draft = { type = "boolean", default = "no" }`
+- **THEN** the definition is unreadable naming `settings.draft`
+
+#### Scenario: An output's default from the component
+
+- **WHEN** a definition names `settings.archive = { type = "output", default = "{{component}}.tar.gz" }`, and an installation of the component `site` gives no `archive`
+- **THEN** the setting `archive` names the output `site.tar.gz`
+
 ### Requirement: An installation's target table gives the definition's settings and no other
 
 An installation's table under `target.<adapter>` SHALL hold the
-definition's settings, each a string, and `credentials`. A key the
-definition does not name, a setting that is no string, or a required
-setting left out SHALL answer desired, current and apply unreadable,
-naming the installation and the key, and no program SHALL be run (45).
+definition's settings, each of its type, and `credentials`, or
+`credential` where the definition names one. A key the definition does
+not name, a setting of another type, or a required setting left out
+SHALL answer desired, current and apply unreadable, naming the
+installation and the key, and no program SHALL be run (45).
 
 #### Scenario: A key the adapter does not read
 
@@ -83,10 +95,12 @@ naming the installation and the key, and no program SHALL be run (45).
 ### Requirement: Placeholders name the settings and what timber gives
 
 A string of a run, of `env` or of `folder` SHALL name `{{<setting>}}`,
-`{{component}}`, `{{installation}}` and `{{scratch}}`, an empty folder of
-the operation's own; an apply's run and `env` SHALL also name
-`{{index}}`, `{{version}}`, `{{tag}}`, `{{files}}` and `{{at}}`. Any
-other placeholder SHALL make the definition unreadable naming it.
+`{{component}}`, `{{installation}}`, `{{scratch}}`, an empty folder of
+the operation's own, and `{{repository}}`, `{{repository_owner}}` and
+`{{repository_name}}`; an apply's run and `env` SHALL also name
+`{{index}}`, `{{version}}`, `{{tag}}`, `{{files}}`, `{{notes}}` and
+`{{at}}`, and a role of `runs` those its code fills in it. Any other
+placeholder SHALL make the definition unreadable naming it.
 
 #### Scenario: A placeholder that names nothing
 
@@ -113,16 +127,22 @@ run of the apply (90).
 
 ### Requirement: A read knows no version
 
-A read's runs, and `folder`, SHALL name no placeholder of the version,
-`{{index}}`, `{{version}}`, `{{tag}}`, `{{files}}` or `{{at}}`, since the
-core asks current before it judges the head's claims; one that names
-one SHALL make the definition unreadable naming the placeholder and
-`read` or `folder` (42, `a-reconciler-verifies-before-every-apply`).
+A read's runs, a role its code runs outside an apply, and `folder` SHALL
+name no placeholder of the version, `{{index}}`, `{{version}}`,
+`{{tag}}`, `{{files}}`, `{{notes}}` or `{{at}}`, since the core asks
+current before it judges the head's claims; one that names one SHALL
+make the definition unreadable naming the placeholder and `read`, the
+role or `folder` (42, `a-reconciler-verifies-before-every-apply`).
 
 #### Scenario: A read that names the files
 
 - **WHEN** a definition's `read.run` names `{{files}}`
 - **THEN** the definition is unreadable naming `{{files}}` and `read`
+
+#### Scenario: A role run outside an apply that names the tag
+
+- **WHEN** a definition names `code = "github_release"`, and its role `latest` names `{{tag}}`
+- **THEN** the definition is unreadable naming `{{tag}}` and `latest`
 
 ### Requirement: The read names its runs and where its answer holds what runs
 
@@ -140,44 +160,27 @@ text (89, 91).
 ### Requirement: The definition says how its credentials are handed
 
 `credentials` SHALL be `path` or `value`. With it, an installation's
-`credentials` SHALL map variables to credential names of the host's
-`[credentials]`. `path` hands each file's path in its variable, which
-timber never opens. `value` hands the file's text, with trailing
-whitespace trimmed, read at the moment of use (118,
-`timber-keeps-no-credential`).
+`credentials` SHALL map variables to SecretSpec names, or, where the
+definition names `credential`, the installation's `credential` SHALL
+name one (`installation-credentials`). `path` hands the path of a file
+in memory that holds the credential alone, gone when the operation ends.
+`value` hands the text, its trailing whitespace trimmed. Each SHALL
+reach the operation's own runs alone (`timber-keeps-no-credential`).
 
 #### Scenario: A credential by its path
 
-- **WHEN** a definition names `credentials = "path"`, an installation names `credentials = { AWS_SHARED_CREDENTIALS_FILE = "network-staging" }`, and the host's `[credentials]` maps `network-staging` to a file
-- **THEN** each run is given `AWS_SHARED_CREDENTIALS_FILE` set to that file's path, and timber does not open the file
+- **WHEN** a definition names `credentials = "path"`, an installation names `credentials = { AWS_SHARED_CREDENTIALS_FILE = "NETWORK_STAGING" }`, and the installation's store holds `NETWORK_STAGING`
+- **THEN** each run is given `AWS_SHARED_CREDENTIALS_FILE` set to the path of a file that holds the credential byte for byte and is on no disk, and no file is at that path once the operation ends
 
 #### Scenario: A credential by its value
 
-- **WHEN** a definition names `credentials = "value"`, an installation names `credentials = { CLOUDFLARE_API_TOKEN = "cf-production" }`, and the file `cf-production` names holds the token and a newline
+- **WHEN** a definition names `credentials = "value"`, an installation names `credentials = { CLOUDFLARE_API_TOKEN = "CF_PRODUCTION" }`, and the store holds the token and a newline
 - **THEN** each run of the operation is given `CLOUDFLARE_API_TOKEN` set to the token without the newline, and the token is in no argument and no answer
 
 #### Scenario: Credentials an adapter does not take
 
 - **WHEN** a definition names no `credentials`, and an installation's table names `credentials`
 - **THEN** desired, current and apply answer unreadable naming the installation and `credentials`
-
-### Requirement: A credential the host cannot give stops the operation
-
-A credential name the host's `[credentials]` lacks SHALL answer the
-operation unreadable naming it and the bindings file. Under `value`, a
-file that cannot be read SHALL answer unreadable naming the credential
-and the path with the system's words, and a file of whitespace alone
-SHALL answer unreadable naming the credential. No program SHALL be run.
-
-#### Scenario: A credential the host does not name
-
-- **WHEN** an installation names `credentials = { CLOUDFLARE_API_TOKEN = "cf-production" }`, and the host's `[credentials]` names no `cf-production`
-- **THEN** apply answers unreadable naming `cf-production` and the bindings file, and no program is run
-
-#### Scenario: An empty credential
-
-- **WHEN** a definition hands credentials by value, and the file a credential names holds only a newline
-- **THEN** apply answers unreadable naming the credential, and no program is run
 
 ### Requirement: A credential's variable is the installation's own
 
@@ -188,13 +191,14 @@ unreadable, naming the installation and the variable.
 
 #### Scenario: A credential in PATH
 
-- **WHEN** an installation names `credentials = { PATH = "cf-production" }`
+- **WHEN** an installation names `credentials = { PATH = "CF_PRODUCTION" }`
 - **THEN** apply answers unreadable naming the installation and `PATH`, and no program is run
 
 ### Requirement: A run sees the host's variables less those the definition drops
 
 Each run SHALL see the host's variables but those `drop` names, each a
-variable's name or a prefix ending `*`; then the definition's `env`; then
+variable's name or a prefix ending `*`, and those named as a credential
+of the installation; then the definition's `env`; then
 the credentials; then, for an apply's run, `TIMBER_INDEX`,
 `TIMBER_VERSION`, `TIMBER_TAG`, `TIMBER_FILES` and `TIMBER_AT`, set to
 the values of their placeholders (118, `timber-keeps-no-credential`).
@@ -208,6 +212,11 @@ the values of their placeholders (118, `timber-keeps-no-credential`).
 
 - **WHEN** the version `1.2.0` of the component `web`, at index `i2`, is applied
 - **THEN** each run of the apply sees `TIMBER_INDEX` `i2`, `TIMBER_VERSION` `1.2.0` and `TIMBER_TAG` `web-v1.2.0`, and no run of the read sees any of them
+
+#### Scenario: A credential of the job's own variables
+
+- **WHEN** a job's own variables hold `CF_PRODUCTION`, and the installation names `credentials = { CLOUDFLARE_API_TOKEN = "CF_PRODUCTION" }`
+- **THEN** each run sees `CLOUDFLARE_API_TOKEN` and no `CF_PRODUCTION`
 
 ### Requirement: A run's folder is the checkout's
 
@@ -225,6 +234,64 @@ operation unreadable naming `folder`, and no program SHALL be run.
 
 - **WHEN** an installation gives `folder = "../elsewhere"` to that definition
 - **THEN** apply answers unreadable naming `folder`, and no program is run
+
+### Requirement: A definition's packages are installed from the program's lockfile
+
+A definition MAY name `packages = "bun"`. Before the first run of its
+read and of its apply, timber SHALL then run `bun install
+--frozen-lockfile --ignore-scripts` where the program's lockfile is: in
+the folder the runs run in, or in the nearest folder above it in the
+checkout whose `bun.lock` holds that folder as a workspace. So each
+package is as it is locked, and no install script runs. Any other
+`packages`, or one beside `code`, SHALL make the definition unreadable
+naming it.
+
+#### Scenario: Packages before the runs
+
+- **WHEN** a definition names `packages = "bun"`, and its program's folder holds `package.json` and `bun.lock` and no `node_modules`
+- **THEN** an apply runs `bun` with `install`, `--frozen-lockfile` and `--ignore-scripts` in that folder, and then its own runs
+
+#### Scenario: A program of a workspace
+
+- **WHEN** the program's folder `workers/app` holds no lockfile, and the `bun.lock` of the checkout's root holds the workspace `workers/app`
+- **THEN** the install runs in the checkout's root
+
+### Requirement: Packages with no lockfile that fits are refused
+
+Where no lockfile fixes the program's packages, or the lockfile does not
+fit the packages that `package.json` names, the operation SHALL be
+refused, naming the folder and saying to run `bun install` there and
+commit the lockfile. No run of the definition SHALL be run.
+
+#### Scenario: No lockfile
+
+- **WHEN** a version is applied whose program's folder holds `package.json`, with no `bun.lock` there or above that holds it
+- **THEN** the apply is refused saying to run `bun install` and commit `bun.lock`, and no program is run, `bun` among them
+
+#### Scenario: A lockfile that does not fit
+
+- **WHEN** `package.json` names a package that `bun.lock` does not hold
+- **THEN** the apply is refused saying to run `bun install` and commit the lockfile, and no run of the apply is run
+
+### Requirement: An install is handed no key and says why it failed
+
+The install SHALL see what a read's run sees, less every credential of
+the installation, by its variable and by its name, and SHALL have no
+terminal. One that fails SHALL answer unreadable in the last 20 lines of
+its standard error, and no run of the definition SHALL be run. In them
+each credential, the value of each of the host's variables whose name
+says it holds a secret, and the user and password of an address SHALL be
+hidden (`an-agent-never-holds-a-key-and-a-tool-holds-one-for-one-run`).
+
+#### Scenario: The installer's variables
+
+- **WHEN** an installation names `credentials = { CLOUDFLARE_API_TOKEN = "CF_PRODUCTION" }`, and the host sets both variables
+- **THEN** the install sees neither, and each run of the apply sees `CLOUDFLARE_API_TOKEN`
+
+#### Scenario: A registry that refuses
+
+- **WHEN** the install exits 1 saying `GET https://ci:pa55@npm.example.com/a - 401`
+- **THEN** the apply answers unreadable carrying `GET https://[hidden]@npm.example.com/a - 401`, and no run of the apply is run
 
 ### Requirement: An apply at the version's revision needs the checkout there
 
@@ -259,15 +326,61 @@ program run (42, 90).
 
 ### Requirement: An apply runs its runs in order and stops at the first that fails
 
-An apply SHALL run each run in order. The first run that exits other
-than zero SHALL answer the apply unreadable, naming the program and
-carrying its standard error verbatim, and no later run SHALL be run
-(59, 90). The apply SHALL answer converged once every run exits zero.
+An apply of a definition that names `apply` SHALL run each run in order.
+The first run that exits other than zero SHALL answer the apply
+unreadable, naming the program and carrying its standard error verbatim,
+and no later run SHALL be run (59, 90). The apply SHALL answer converged
+once every run exits zero.
 
 #### Scenario: A run that fails
 
 - **WHEN** a definition names two runs, and the first exits 1 printing `no such stage` on its standard error
 - **THEN** apply answers unreadable naming the first run's program and carrying `no such stage`, and the second run is not run
+
+### Requirement: An apply's runs have timber's terminal where it runs in one
+
+Where timber runs in a terminal, its standard input one, each run of an
+apply SHALL have it: the run's standard input and output SHALL be
+timber's own, so the person there sees what it shows and answers what
+it asks, and its standard error SHALL be shown there as it is kept. With
+no terminal, as in a job, each run's standard input SHALL be
+`/dev/null` and its output SHALL be kept. A read's runs and a code's
+roles SHALL never have the terminal, since timber reads what they print.
+
+#### Scenario: An apply in a terminal
+
+- **WHEN** a definition names `apply = [["tool", "deploy"]]`, and `timber apply` runs in a terminal
+- **THEN** the standard input and output of `tool` are the terminal, so it shows its plan and reads the person's answer there, and the apply answers as `tool` exits
+
+#### Scenario: The same apply with no terminal
+
+- **WHEN** the same apply runs with no terminal, as in a job
+- **THEN** the standard input of `tool` is `/dev/null`, and its output is kept
+
+#### Scenario: A read in a terminal
+
+- **WHEN** `timber apply` runs in a terminal, and the definition's read runs
+- **THEN** no run of the read has the terminal, and timber reads the last run's standard output
+
+### Requirement: A definition says what an apply's run is given in a terminal and in a job
+
+A definition MAY name `asking`, a table of at most `terminal` and `job`,
+each a list of strings. An apply's run MAY name `{{asking}}` as a whole
+argument but its program: one argument for each item of
+`asking.terminal` where timber runs in a terminal, and of `asking.job`
+where it runs with none. So one apply runs the same runs in both places,
+and only the asking differs. Any other `{{asking}}` or `asking`, or
+`asking` beside `code`, SHALL make the definition unreadable naming it.
+
+#### Scenario: Yes in a job alone
+
+- **WHEN** a definition names `apply = [["tool", "deploy", "{{asking}}"]]` and `asking = { job = ["--yes"] }`
+- **THEN** `tool` is given `deploy` alone where `timber apply` runs in a terminal, and `deploy` and `--yes` where it runs with none
+
+#### Scenario: Asking inside an argument
+
+- **WHEN** a run of the apply names `"--approve={{asking}}"`
+- **THEN** the definition is unreadable naming `{{asking}}`
 
 ### Requirement: A push adapter answers the head it is handed
 
@@ -282,11 +395,11 @@ program (88).
 
 ### Requirement: Current and report run the read
 
-Current SHALL run the read and answer the digest at `index`; report
-SHALL answer it with the text at `at`. A run that fails, an answer that
-is no JSON, or a pointer that finds nothing, no digest or no text SHALL
-answer unreadable with the reason and the program's words where it gave
-some, never a guess (89, 91).
+Where a definition names `read`, current SHALL run the read and answer
+the digest at `index`; report SHALL answer it with the text at `at`. A
+run that fails, an answer that is no JSON, or a pointer that finds
+nothing, no digest or no text SHALL answer unreadable with the reason
+and the program's words where it gave some, never a guess (89, 91).
 
 #### Scenario: A stage that runs a version
 
@@ -300,9 +413,9 @@ some, never a guess (89, 91).
 
 ### Requirement: A definition with no read holds no marker
 
-Where a definition names no `read`, current and report SHALL answer
-unreadable, saying the adapter reads nothing of what runs, and never a
-digest (119).
+Where a definition names no `read` and no `code`, current and report
+SHALL answer unreadable, saying the adapter reads nothing of what runs,
+and never a digest (119).
 
 #### Scenario: An adapter that reads nothing
 
@@ -335,10 +448,359 @@ stands SHALL be taken whole; no key SHALL be taken from another
 
 #### Scenario: The host's definition over timber's code
 
-- **WHEN** the host's bindings file defines `[adapters.nix_cache]`
-- **THEN** an apply of an installation naming `nix_cache` runs the host's definition, and not timber's Nix cache target
+- **WHEN** the host's bindings file defines `[adapters.dash0]`
+- **THEN** an apply of an installation naming `dash0` runs the host's definition, and not timber's Dash0 target
 
 #### Scenario: A name no source defines
 
 - **WHEN** an installation names `target.fly`, and neither the repository, nor the host, nor timber defines `fly`
 - **THEN** apply is absent naming `fly`, and no program is run
+
+#### Scenario: The host's definition over timber's shipped definition
+
+- **WHEN** timber ships `nix_cache`, and the host's bindings file defines `[adapters.nix_cache]` with an apply of its own
+- **THEN** an apply of an installation naming `nix_cache` runs the host's apply alone
+
+### Requirement: A setting's type is a string, a boolean, an output or a list of outputs
+
+A setting's `type` SHALL be `string`, where it is not written,
+`boolean`, `output` or `outputs`; any other SHALL make the definition
+unreadable naming the setting. A placeholder SHALL name a string setting
+or an output setting, and one that names a setting of another type SHALL
+make the definition unreadable naming the placeholder.
+
+#### Scenario: A type the reader does not know
+
+- **WHEN** a definition names `settings.replicas = { type = "number" }`
+- **THEN** the definition is unreadable naming `settings.replicas`
+
+#### Scenario: A placeholder of a boolean
+
+- **WHEN** a definition names `settings.draft = { type = "boolean", default = false }` and an apply naming `{{draft}}`
+- **THEN** the definition is unreadable naming `{{draft}}`
+
+#### Scenario: A placeholder of an output
+
+- **WHEN** a definition names `settings.archive = { type = "output" }` and an apply `["tar", "-xzf", "{{files}}/{{archive}}"]`, and an installation gives `archive = "site.tar.gz"`
+- **THEN** `tar` is given `-xzf` and the path of `site.tar.gz` in the folder of the version's files
+
+### Requirement: A boolean setting is true or false
+
+An installation SHALL give a `boolean` setting as `true` or `false`.
+Any other value SHALL answer desired, current and apply unreadable,
+naming the installation and the setting, with the value in no words, and
+no program SHALL be run. One left out SHALL be its default.
+
+#### Scenario: A boolean given as text
+
+- **WHEN** a definition names `settings.draft = { type = "boolean", default = false }`, and an installation gives `draft = "yes"`
+- **THEN** apply answers unreadable naming the installation and `draft`, and no program is run
+
+#### Scenario: A boolean left out
+
+- **WHEN** that installation gives no `draft`
+- **THEN** its table reads `draft` as false
+
+### Requirement: An outputs setting names outputs every system keeps by their names
+
+An installation SHALL give an `outputs` setting as a list of output
+names, possibly empty, each once, each letters, digits, `.`, `-` and
+`_`, neither beginning nor ending with `.`. Any other SHALL answer
+desired, current and apply unreadable, naming the installation, the
+setting and the name at fault, and no program SHALL be run.
+
+#### Scenario: A name with a space
+
+- **WHEN** a definition names `settings.assets = { type = "outputs" }`, and an installation gives `assets = ["flume linux"]`
+- **THEN** apply answers unreadable naming `assets` and `flume linux`, and no program is run
+
+#### Scenario: A name given twice
+
+- **WHEN** an installation gives `assets = ["flume.tar.gz", "flume.tar.gz"]`
+- **THEN** apply answers unreadable naming `assets`, and no program is run
+
+#### Scenario: No output
+
+- **WHEN** an installation gives `assets = []`
+- **THEN** its table reads, naming no output
+
+### Requirement: An apply refuses an output the version holds no file of
+
+Before its first run, an apply SHALL be refused, naming the output and
+the version, where an `output` or an `outputs` setting names an output of
+which the version's index holds no file artifact, and no program SHALL be
+run (42).
+
+#### Scenario: An output the version does not carry
+
+- **WHEN** an installation gives `assets = ["flume-x86_64-linux.tar.gz"]`, and the index of the version applied holds no file artifact of that output
+- **THEN** apply is refused naming `flume-x86_64-linux.tar.gz` and the version, and no program is run
+
+#### Scenario: One output the version does not carry
+
+- **WHEN** a setting `archive` of the type `output` is `site.tar.gz`, and the index of the version applied holds no file artifact of that output
+- **THEN** apply is refused naming `site.tar.gz` and the version, and no program is run
+
+### Requirement: A definition may name its one credential's variable
+
+A definition that names `credentials` MAY name `credential`, the
+variable its one credential is handed in. Its installations SHALL then
+name
+`credential`, a SecretSpec name, and no `credentials`. A `credential` that is `PATH`, `HOME`
+or `TMPDIR`, one `env` sets, or one beginning `TIMBER_` SHALL make the
+definition unreadable naming it.
+
+#### Scenario: A token in the definition's variable
+
+- **WHEN** a definition names `credentials = "value"` and `credential = "GH_TOKEN"`, an installation names `credential = "FLUME_RELEASES"`, and the store holds `ghp_abc` for it
+- **THEN** each run is given `GH_TOKEN` set to `ghp_abc`, and no argument holds `ghp_abc`
+
+#### Scenario: Credentials where the definition names the variable
+
+- **WHEN** that definition's installation names `credentials = { GH_TOKEN = "FLUME_RELEASES" }`
+- **THEN** desired, current and apply answer unreadable naming the installation and `credentials`
+
+#### Scenario: A credential's name with whitespace
+
+- **WHEN** that definition's installation names `credential = "flume releases"`
+- **THEN** apply answers unreadable naming the installation and `credential`, and no program is run
+
+#### Scenario: A credential in PATH
+
+- **WHEN** a definition names `credentials = "value"` and `credential = "PATH"`
+- **THEN** the definition is unreadable naming `credential` and `PATH`
+
+### Requirement: The checkout's repository is given to every run
+
+`{{repository}}` SHALL be the checkout's repository as the binding reads
+it from its remote, `<owner>/<name>`, `{{repository_owner}}` its owner
+and `{{repository_name}}` its name. Where it is unread, current, report
+and apply of a definition that names one SHALL answer unreadable with
+the reason, and no program SHALL be run.
+
+#### Scenario: The repository in a run
+
+- **WHEN** the checkout's remote is `git@github.com:acme/web.git`, and a definition's apply names `["tool", "--repo", "{{repository}}", "--owner", "{{repository_owner}}"]`
+- **THEN** `tool` is given `--repo`, `acme/web`, `--owner` and `acme`
+
+#### Scenario: A checkout whose repository is unread
+
+- **WHEN** the checkout has no remote, and a definition's read names `{{repository}}`
+- **THEN** current answers unreadable with the reason, and no program is run
+
+### Requirement: An apply hands its runs the version's notes
+
+Before its first run, an apply of a definition that names `{{notes}}`
+SHALL write the version's notes, read through the store by digest, to a
+file of the apply's own, which `{{notes}}` names and which is removed
+after the apply. An index that names no notes, or notes that are not
+UTF-8, SHALL refuse the apply naming the version and its notes, and no
+program SHALL be run (134).
+
+#### Scenario: The notes in an apply's run
+
+- **WHEN** a definition's apply names `["tool", "--notes-file", "{{notes}}"]`, and the version applied holds its notes
+- **THEN** `tool` is given `--notes-file` and a file holding the notes' bytes, which is gone once the apply ends
+
+#### Scenario: A version published before notes
+
+- **WHEN** the version's index names no artifact of the ecosystem `notes`
+- **THEN** apply is refused naming the version and its notes, and no program is run
+
+### Requirement: A definition may name timber's code and its runs by role
+
+A definition MAY name `code`, a code of timber's own, today
+`github_release` alone, and SHALL then name `runs`, a table of each run
+that code asks for by its role, and no `apply` or `read`. A `code`
+timber holds none of, a role missing or one the code does not ask for,
+or settings lacking one the code reads or of another type SHALL make the
+definition unreadable naming it
+(`timber-meets-each-system-through-an-adapter`).
+
+#### Scenario: A code timber does not hold
+
+- **WHEN** the host's `[adapters.fly]` names `code = "fly"` and `runs`
+- **THEN** every command bound by the file is unreadable naming `[adapters.fly]` and `fly`
+
+#### Scenario: A role left out
+
+- **WHEN** a definition names `code = "github_release"`, and its `runs` names no `latest`
+- **THEN** the definition is unreadable naming `runs` and `latest`
+
+#### Scenario: A code and an apply
+
+- **WHEN** a definition names `code = "github_release"` and `apply`
+- **THEN** the definition is unreadable naming `apply`
+
+#### Scenario: A setting the code reads, of another type
+
+- **WHEN** a definition names `code = "github_release"` and `settings.draft = {}`
+- **THEN** the definition is unreadable naming `settings.draft`
+
+### Requirement: A code fills its own placeholders, a list as whole arguments
+
+A role's run MAY name the placeholders its code fills in that role. A
+placeholder that the code fills with a list SHALL stand as a whole
+argument, filling one argument for each item and none for an empty list;
+one inside a longer argument SHALL make the definition unreadable naming
+it and the role.
+
+#### Scenario: A list of files
+
+- **WHEN** the role `upload` is `["gh", "release", "upload", "{{tag}}", "--clobber", "{{lacking}}"]`, and the code fills `{{lacking}}` with two files
+- **THEN** `gh` is given `release`, `upload`, the tag, `--clobber` and each file as an argument of its own
+
+#### Scenario: A list inside an argument
+
+- **WHEN** the role `upload` names `"--files={{lacking}}"`
+- **THEN** the definition is unreadable naming `{{lacking}}` and `upload`
+
+### Requirement: A code answers current, report and apply through the definition's runs
+
+Current, report and apply of a definition that names `code` SHALL be
+answered by that code, which runs each role it picks as every run of a
+definition is run, through `drop`, `env`, the credentials and the
+folder, and reads what each printed and how it exited. desired SHALL
+answer the head, once the table is read, and no program SHALL be run
+(88, 89, 91).
+
+#### Scenario: A host's run for a role
+
+- **WHEN** the host's `[adapters.github_release]` is timber's own definition with the role `latest` running `/opt/gh/bin/gh` in place of `gh`, and current is asked
+- **THEN** `/opt/gh/bin/gh` is run with the role's arguments, seeing the variables the definition sets and none it drops
+
+#### Scenario: The head of a code definition
+
+- **WHEN** desired is asked of an installation naming `github_release`, with a head that answers `i2`
+- **THEN** it answers `i2`, and no program is run
+
+### Requirement: A file in memory that cannot be made stops the operation
+
+Under `path`, where the host cannot hold the credential's file in
+memory, the operation SHALL answer unreadable naming the credential,
+with the system's words. No program SHALL be run, and the credential
+SHALL be written to no disk in its place.
+
+#### Scenario: No memory for the file
+
+- **WHEN** a definition hands credentials by path, and the host refuses the file in memory
+- **THEN** apply answers unreadable naming the credential with the host's words, no program is run, and no file on a disk holds the credential
+
+### Requirement: An output setting names one output every system keeps by its name
+
+An installation SHALL give an `output` setting as the name of one output,
+letters, digits, `.`, `-` and `_`, neither beginning nor ending with `.`,
+the form an `outputs` setting gives each of its names. Any other value,
+or a default that fills to one, SHALL answer desired, current and apply
+unreadable, naming the installation, the setting and the name at fault,
+and no program SHALL be run.
+
+#### Scenario: A name with a slash
+
+- **WHEN** a definition names `settings.archive = { type = "output" }`, and an installation gives `archive = "dist/site.tar.gz"`
+- **THEN** apply answers unreadable naming the installation, `archive` and `dist/site.tar.gz`, and no program is run
+
+#### Scenario: A list in place of a name
+
+- **WHEN** an installation gives `archive = ["site.tar.gz"]`
+- **THEN** apply answers unreadable naming the installation and `archive`, and no program is run
+
+### Requirement: An integration's definition holds `release`, `runs` and `tells` alone
+
+A definition that names `release`, the adapter that an integration's
+releases install, or `tells` SHALL be an integration's. It SHALL hold those
+two and, beside `release`, `runs`, in the form of an installation's. `tells`
+SHALL hold `deployment` alone. Any other key, a `release` that is no name of
+an adapter, or a `runs` outside its form SHALL make the policy unreadable
+naming the table and the key
+(`timber-meets-each-system-through-an-adapter`).
+
+#### Scenario: A release beside an apply
+
+- **WHEN** the policy's `[adapters.tracker]` names `release = "tracker_version"` and `apply`
+- **THEN** the policy is unreadable naming `[adapters.tracker]` and `apply`
+
+#### Scenario: What runs its releases
+
+- **WHEN** the policy's `[adapters.tracker]` names `release = "tracker_version"` and `runs = { ci = "github-actions" }`
+- **THEN** a release of an integration of `tracker` that names no `runs` is run by `github-actions`
+
+#### Scenario: A tell beside an apply
+
+- **WHEN** the policy's `[adapters.tracker]` holds `tells.deployment` and `apply`
+- **THEN** the policy is unreadable naming `[adapters.tracker]` and `apply`
+
+### Requirement: An integration's definition is no target's and no host's
+
+A definition that names `release` or `tells` in a host's bindings file SHALL
+be unreadable, naming the file, the definition's table and the key, and that
+the repository's policy defines an integration's adapter. An installation's
+`target` that names such a definition of the policy's SHALL be unreadable
+naming the definition's table and the key.
+
+#### Scenario: In a host's file
+
+- **WHEN** a host's bindings file defines `[adapters.tracker]` with `release = "tracker_version"`
+- **THEN** every command bound by the file is unreadable naming the file, `[adapters.tracker]`, `release` and `.config/timber.toml`
+
+#### Scenario: As an installation's target
+
+- **WHEN** the policy defines `[adapters.tracker]` with `release`, and `[installations.cli.live]` names `target.tracker = {}`
+- **THEN** an apply of `cli/live` is unreadable naming `[adapters.tracker]` and `release`, and no program is run
+
+#### Scenario: A tell in a host's file
+
+- **WHEN** a host's bindings file defines `[adapters.tracker.tells.deployment]`
+- **THEN** every command bound by the file is unreadable naming the file, `[adapters.tracker]` and `tells`
+
+### Requirement: A setting that fills a placeholder bears no name that timber gives
+
+A string setting or an output setting that bears the name of a placeholder
+that timber gives, such as `version` or `files`, SHALL make the definition
+unreadable naming the setting. A boolean or a list of outputs, which fills
+no placeholder, MAY bear one; a run of that definition that names the
+placeholder SHALL then make the definition unreadable naming it.
+
+#### Scenario: A list named files
+
+- **WHEN** a definition names `settings.files = { type = "outputs" }`, and no run of it names `{{files}}`
+- **THEN** the definition reads
+
+#### Scenario: A string named version
+
+- **WHEN** a definition names `settings.version = {}`
+- **THEN** the definition is unreadable naming `settings.version`
+
+#### Scenario: A run that names the list
+
+- **WHEN** a definition names `settings.files = { type = "outputs" }` and an apply naming `{{files}}`
+- **THEN** the definition is unreadable naming `{{files}}`
+
+### Requirement: A definition names the program that tells a tool of a deploy
+
+`[adapters.<name>.tells.deployment]` SHALL hold `program`, a non-empty list
+of strings, the program found on `PATH` and its arguments. Where the program
+takes a key, it SHALL hold `credentials`, `path` or `value`, and
+`credential`, the variable that the key is handed in, with the meaning and
+the refusals that an apply's definition gives them. Any other form SHALL make
+the policy unreadable naming the table and the key.
+
+#### Scenario: A program with a key
+
+- **WHEN** the table names `program = ["tracker", "deploys", "add"]`, `credentials = "value"` and `credential = "TRACKER_TOKEN"`, and the place holds `abc` for the integration's `credential`
+- **THEN** `tracker` is run with `deploys` and `add`, sees `TRACKER_TOKEN` set to `abc`, and no argument holds `abc`
+
+#### Scenario: A program that takes no key
+
+- **WHEN** the table names `program` alone
+- **THEN** the program is run with no credential, and no place is read for it
+
+#### Scenario: No program
+
+- **WHEN** the table names `program = []`, or no `program`
+- **THEN** the policy is unreadable naming `[adapters.tracker.tells.deployment]` and `program`
+
+#### Scenario: A key in timber's variables
+
+- **WHEN** the table names `credentials = "value"` and `credential = "TIMBER_TOKEN"`, or a `credential` and no `credentials`
+- **THEN** the policy is unreadable naming the table and `credential`

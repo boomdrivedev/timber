@@ -22,12 +22,12 @@ index, or that it is empty (31, 101).
 
 #### Scenario: Two channels, one promoted
 
-- **WHEN** the policy declares `beta` and `stable` of one component, and the ledger holds two promotions of `stable` and none of `beta`
+- **WHEN** the policy declares `beta` and `stable` of one component, and the drive store holds two promotions of `stable` and none of `beta`
 - **THEN** status names both, `beta` empty and `stable` at the version and index of its second promotion, each with its component and how it moves
 
 #### Scenario: A host that never published
 
-- **WHEN** status is asked on a host whose record holds nothing, of a repository whose ledger holds a promotion
+- **WHEN** status is asked on a host whose record holds nothing, of a repository whose promotion chain holds a promotion
 - **THEN** the channel is shown at its version, and the record's part of the answer is absent naming the record, apart from the channels
 
 #### Scenario: A policy that declares no channel
@@ -45,10 +45,10 @@ index, or that it is empty (31, 101).
 Beside a channel's version, status SHALL show every promotion of its
 chain, newest first, each with the version and index it moved to and
 from (none for the first), its claim's digest and its predecessor's,
-who asked, or for a person's move that names no one the member its
-signature names, the policy revision it was judged under with the claims
-that satisfied it, and when (33, 105). Status SHALL reach no signer to
-show it.
+who asked, or for a person's move that names no one the fingerprint of
+the key that its signature carries, the policy revision it was judged
+under with the claims that satisfied it, and when (33, 105). Status
+SHALL reach no signer and no ledger to show it.
 
 #### Scenario: A move and a move back
 
@@ -57,14 +57,14 @@ show it.
 
 #### Scenario: A member's move
 
-- **WHEN** the head of `stable`'s chain is a person's move whose body names no one who asked, and whose signature names the member `mbr_7Q2`
-- **THEN** status shows that promotion asked by `mbr_7Q2`, and no signer profile is asked to verify anything
+- **WHEN** the head of `stable`'s chain is a person's move whose body names no one who asked, and whose signature carries the key `SHA256:q1Zr…`
+- **THEN** status shows that promotion signed with `SHA256:q1Zr…`, and neither a signer profile nor the keys' seam is asked anything
 
 ### Requirement: Every reader gets one answer as of when it read
 
 Status SHALL say when it asked, in seconds since the Unix epoch and as
 a person reads a time in UTC, and every reader of one drive's store
-SHALL see one version per channel (36). Where the keeper answers a
+SHALL see one version per channel (36). Where the drive store answers a
 chain as last read, status SHALL show that chain, saying when it was
 read and carrying the store's own words verbatim, and SHALL never show
 it as refused or as empty (36, 60, 61).
@@ -76,7 +76,7 @@ it as refused or as empty (36, 60, 61).
 
 #### Scenario: The ledger's remote cannot be reached
 
-- **WHEN** the landing answers the branch's head landed, and the keeper answers a chain as last read at a moment with its sync's words
+- **WHEN** the landing answers the branch's head landed, and the drive store answers a chain as last read at a moment with its sync's words
 - **THEN** the channel is shown at the version of the chain as last read, with that moment and those words, and nothing is shown refused
 
 #### Scenario: The landing cannot be read
@@ -86,21 +86,21 @@ it as refused or as empty (36, 60, 61).
 
 ### Requirement: Each channel's answer is its own
 
-Status SHALL answer each channel apart: a chain the ledger cannot read
-SHALL be that channel's unreadable answer with the ledger's words, a
-fork the ledger refuses that channel's refusal naming the claims, and a
+Status SHALL answer each channel apart: a chain the drive store cannot read
+SHALL be that channel's unreadable answer with the drive store's words, a
+fork the drive store refuses that channel's refusal naming the claims, and a
 channel never promoted empty, and SHALL never answer one as another
 (58, 59, 105, core.19). One channel's answer SHALL leave every other
 channel shown as it is.
 
 #### Scenario: One chain cannot be read
 
-- **WHEN** the ledger answers `beta`'s chain unreadable with the words `fatal: unable to access` and `stable`'s chain as held
+- **WHEN** the drive store answers `beta`'s chain unreadable with the words `fatal: unable to access` and `stable`'s chain as held
 - **THEN** `beta` is shown unreadable carrying those words verbatim, `stable` is shown at its version, and status exits 0
 
 #### Scenario: A forked chain
 
-- **WHEN** the ledger refuses `stable`'s chain as a fork
+- **WHEN** the drive store refuses `stable`'s chain as a fork
 - **THEN** `stable` is shown refused naming both claims, and never empty
 
 ### Requirement: Everything kept deleted answers the same
@@ -171,7 +171,7 @@ the command line, in its JSON and on the host's page alike (36, 56, 57,
 
 #### Scenario: Cut off from both remotes
 
-- **WHEN** a machine that read the landing and the ledger from one remote is cut off from it, and asks status
+- **WHEN** a machine that read the landing from its remote and each chain from the drive's store is cut off from both, and asks status
 - **THEN** every channel is shown at the version of its chain as last read, the landing and each chain saying when they were fetched, and the page and `--json` give the same answer as the command line
 
 #### Scenario: The head not landed as last fetched
@@ -216,7 +216,8 @@ head reaches, its revision landed, the commits the version rule derives
 there under the policy file that revision holds, rendered by the rule's
 tool as a publish renders them (21, 63, 134). It SHALL ask no store,
 signer or target for them and write nothing (60, core.32), so every
-reader of one ledger and one history is shown the same notes (36).
+reader of one promotion chain and one history is shown the same notes
+(36).
 
 #### Scenario: A host that never published
 
@@ -249,9 +250,9 @@ every other version's notes SHALL be shown as they are.
 
 ### Requirement: Asking reaches no signer or target and writes nothing but the host's copy
 
-Status SHALL ask the landing, the policy and the keeper, and SHALL ask
+Status SHALL ask the landing, the policy and the drive store, and SHALL ask
 the bound store, no signer and no target anything (60, rule core.32).
-It SHALL record nothing through the keeper, and write nothing but what
+It SHALL record nothing through the drive store, and write nothing but what
 the drive's store keeps of its own copy on the host. With the bound
 store unreachable it SHALL answer the same channels, chains,
 installations and record (S10).
@@ -264,11 +265,11 @@ installations and record (S10).
 #### Scenario: Nothing written but the copy
 
 - **WHEN** status is asked
-- **THEN** the keeper records no append, publish, report or refusal, and the store records no call
+- **THEN** the drive store records no append, publish, report or refusal, and the store records no call
 
-### Requirement: Status reads each channel from the ledger, and one component's when asked
+### Requirement: Status reads each channel from the promotion chain, and one component's when asked
 
-A channel's version SHALL be read from the keeper alone, never from a
+A channel's version SHALL be read from the drive store alone, never from a
 name in the store (101, 106). Asked for one component, status SHALL
 show that component's channels alone.
 
@@ -313,8 +314,8 @@ answer in place of the heads. A surface SHALL compute no row of its own
 ### Requirement: Status answers the drive and its store's sync
 
 Status SHALL name the drive it read and its store, and answer the
-store's sync as the keeper gives it, beside the channels, on the command
-line, in its JSON and on the host's page alike. A sync the keeper
+store's sync as the drive store gives it, beside the channels, on the command
+line, in its JSON and on the host's page alike. A sync the drive store
 cannot answer SHALL be its own unreadable part, and the rest SHALL
 stand.
 
@@ -327,3 +328,182 @@ stand.
 
 - **WHEN** the host's bindings file cannot be read and status is asked with no drive named
 - **THEN** the channels' part is unreadable naming the file, and the answer still names the drive `local` and the store `timber_local`, as text and in its JSON
+
+### Requirement: Each channel shows the installations its followers see
+
+Status SHALL answer, with each channel it shows, the installations its
+followers see as the policy's channels answer them at the landed head,
+in that order, and none where it names none
+(`a-follow-carries-where-the-publisher-runs-each-version`). It SHALL
+show every installation the policy declares whether a channel's
+followers see it or not, since status is the publisher's own read.
+
+#### Scenario: Stable's followers see production
+
+- **WHEN** the policy at the landed head declares `production` and `staging`, and `stable` names `production` as the installation its followers see
+- **THEN** status answers `stable` with `production` as the installation its followers see, and both installations in its installations part
+
+### Requirement: The installations a channel's followers see on the command line
+
+`timber status` SHALL print the installations a channel's followers see
+on the channel's line, after its policy, binding and prereleases, as
+`followers see` then the names joined by `and`, and nothing of it for a
+channel whose followers see none; `--json` SHALL carry them with the
+channel as `followers_see`, as the policy's channels answer writes it,
+and no `followers_see` for a channel that names none (57).
+
+#### Scenario: Two channels, as text and JSON
+
+- **WHEN** `timber status` is asked as text and with `--json`, and the policy's `stable` names `production` and `staging` as the installations its followers see while `beta` names none
+- **THEN** the text prints `followers see production and staging` on `stable`'s line and nothing of it on `beta`'s, and the JSON carries `stable`'s `followers_see` as `["production", "staging"]` and no `followers_see` for `beta`
+
+### Requirement: Status shows each required check of the newest version
+
+Status SHALL answer, with each channel whose policy requires a check, the
+newest version that the channel can take, its revision and each required
+check, in the policy's order, as passed, failed or missing, a passed or
+failed one naming who made the result, as the check of a move judges it.
+A channel that requires no check SHALL carry no such part.
+
+#### Scenario: One of each
+
+- **WHEN** `stable` requires `cli:test-tools`, `cli:test-e2e` and `cli:test-perf` from `forge`, and at the revision of the newest version of `beta` `forge` passed the first, failed the third and recorded nothing of the second
+- **THEN** status answers `stable` with that version, `cli:test-tools` passed by `forge`, `cli:test-e2e` missing and `cli:test-perf` failed by `forge`
+
+#### Scenario: beta requires none
+
+- **WHEN** `beta`'s policy requires no check
+- **THEN** status answers `beta` with no checks, and asks the landing for no result on its account
+
+### Requirement: The newest version is of the channel followed
+
+The version whose checks status shows SHALL be the newest, by semantic
+version, that the chain of the channel it is bound to moved to; for a
+channel bound to none, the newest that its component's record holds as
+published. Its revision SHALL be the one its record names. Where there is
+none, the checks SHALL be answered absent naming the channel followed or
+the component.
+
+#### Scenario: beta moved back
+
+- **WHEN** `beta`'s chain moved to `1.4.2`, `1.4.3` and back to `1.4.2`, and `stable` is bound to `beta`
+- **THEN** status shows the checks of `1.4.3` for `stable`
+
+#### Scenario: beta holds no version
+
+- **WHEN** `stable` is bound to `beta`, whose chain is empty
+- **THEN** `stable`'s checks are absent naming `beta`
+
+### Requirement: A channel's checks are an answer of their own
+
+A part of a channel's checks that cannot be read SHALL be the checks'
+answer with its source's words, and the channel's chain, its notes and
+every other part SHALL answer as before, with exit 0. Results that the
+landing answers as last fetched SHALL be shown with the time they were
+fetched and the landing's words (58, 59).
+
+#### Scenario: The landing's results unreadable
+
+- **WHEN** the landing answers the results at the version's revision unreadable with the words `no route`
+- **THEN** `stable`'s checks are unreadable with `no route`, its chain is shown as before, and `timber status` exits 0
+
+#### Scenario: The landing as last fetched
+
+- **WHEN** the landing answers a pass of `cli:test-tools` as last fetched
+- **THEN** `stable` shows it passed, with the time of the fetch and the landing's words
+
+### Requirement: A channel's checks print under its line
+
+`timber status` SHALL print under the channel's line the version whose
+checks it shows and one line for each required check, with its standing
+and its signer, and at the end of a missing one's line the command that
+asks for it; `--json` SHALL carry them with the channel as `checks`, the
+command as `ask`, and no `checks` for a channel that requires none (57).
+
+#### Scenario: As text and as JSON
+
+- **WHEN** `timber status` is asked as text and with `--json`, and `live` of `shop` requires `shop:load-test`, passed by `ci`, and `shop:accessibility`, missing, of `2.4.0`
+- **THEN** the text prints under `live`'s line `2.4.0`, `shop:load-test` passed by `ci` and `shop:accessibility` missing with `timber qualify 2.4.0 --for live --component shop`, the JSON's `checks` carries the same, and `beta` prints and carries none
+
+### Requirement: Status gives the command for a missing check
+
+Where a required check is missing, status SHALL answer with the channel's
+checks the command that asks for it, `timber qualify <version> --for
+<channel>`, with `--component <name>` where the channel names a component.
+Where none is missing, it SHALL answer no command.
+
+#### Scenario: A declared component
+
+- **WHEN** `live` of `shop` requires `shop:accessibility`, which is missing of `2.4.0`
+- **THEN** its checks carry `timber qualify 2.4.0 --for live --component shop`
+
+#### Scenario: Failed alone
+
+- **WHEN** each check not passed has failed
+- **THEN** the checks carry no command
+
+### Requirement: Status shows a check as passed, failed or missing alone
+
+Status SHALL show a required check as passed, failed or missing. It SHALL
+not say that a check runs or waits, and SHALL ask the landing to run none.
+
+#### Scenario: A check that was asked for
+
+- **WHEN** `timber qualify` asked for `shop:accessibility`, which now runs, and status is asked
+- **THEN** it shows `shop:accessibility` missing with the command, says nothing of a run, and the landing is asked for its results alone
+
+### Requirement: Status counts a move's results only where the move counts
+
+Status SHALL count the results that a channel's newest move names only
+where that move counts by its signature, its run and its place in the
+chain, as an apply checks them by the same code. The results of any other
+move SHALL be judged as if no move had named them. Status SHALL ask no
+version's store for this (`offering-is-never-trusting`).
+
+#### Scenario: A forged move beside a failure
+
+- **WHEN** `ci` passed `shop:load-test` at the revision of `2.4.0` and then failed it there, and `live`'s newest move, to `2.4.0`, names that pass and is signed by one the policy names for no move
+- **THEN** status shows `shop:load-test` failed by `ci`, and an apply refuses the move
+
+#### Scenario: A forged move that names an expired signer's pass
+
+- **WHEN** `ci`'s identity has expired, and `live`'s newest move names its pass of `shop:load-test` and is signed by one the policy names for no move
+- **THEN** status shows `shop:load-test` missing
+
+#### Scenario: A move that counts
+
+- **WHEN** a member whom the policy lets sign it moved `live` to `2.4.0` naming the pass, and `ci` then failed the check there
+- **THEN** status shows `shop:load-test` passed by `ci`
+
+#### Scenario: A move whose signature cannot be told
+
+- **WHEN** the signer seam cannot read what it tells the move's signature by
+- **THEN** `live`'s checks are unreadable with its words, and the rest of status is answered
+
+### Requirement: Status prints each version of a move on one line
+
+As text, status SHALL print each version that it reads from a move or from an
+installation's report as a command prints a name from outside: the version a
+channel is at, the versions a promotion moved it to and from, the version an
+installation should run or waits for, and the version it runs. The page and
+the JSON document SHALL hold each as they write every string.
+
+#### Scenario: A channel at a version that holds a line's end
+
+- **WHEN** the version of a channel's newest move is `1.0.0`, a line's end and then `::error::x`
+- **THEN** status prints the channel's line and the promotion's line each as one line, with the line's end as `\n`, and no line begins with `::`
+
+#### Scenario: A move from such a version
+
+- **WHEN** a channel moved from that version to `1.0.1`
+- **THEN** the promotion's line names `1.0.1` and then that version on the same line, with the line's end as `\n`
+
+#### Scenario: An installation of such a version
+
+- **WHEN** an installation runs that version by its report, and follows a channel at it
+- **THEN** the installation's line is one line that names the version twice, each with the line's end as `\n`
+
+#### Scenario: A version that holds nothing to escape
+
+- **WHEN** the version is `0.61.0-rc.1+build.5`
+- **THEN** status prints it character for character

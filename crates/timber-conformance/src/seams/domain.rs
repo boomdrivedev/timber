@@ -253,17 +253,17 @@ fn a_ledger_that_cannot_be_reached(rig: &dyn DomainRig) {
     );
 }
 
-/// The machine `deneb`'s first key, a plain key made in software,
+/// The machine `delta`'s first key, a plain key made in software,
 /// registered by the owner whose first entry is `first` after `head`.
 fn machine(first: &Entry, head: &Head) -> KeyEvent {
     KeyEvent::MachineRegistered {
-        machine: "deneb".into(),
+        machine: "delta".into(),
         key: SoftKey::new(SoftType::Plain, 9).line(),
         kms: None,
         previous: None,
         head: head.clone(),
         by: first.leaf.clone(),
-        signature: signed(&key(1), &format!("deneb registered after {head}")),
+        signature: signed(&key(1), &format!("delta registered after {head}")),
         at: "2026-12-13T10:00:00Z".into(),
     }
 }
@@ -289,17 +289,17 @@ fn store_head() -> KeyEvent {
 fn a_stores_head_after_a_machines_key_event(rig: &dyn DomainRig) {
     let ledger = rig.ledger();
     let one = ok(ledger.append(None, &first(1)), "append of the first entry");
-    let deneb = ok(
+    let delta = ok(
         ledger.append(Some(&one.head()), &machine(&one, &one.head())),
-        "append of deneb's key",
+        "append of delta's key",
     );
     let head = ok(
-        ledger.append(Some(&deneb.head()), &store_head()),
-        "append of a store's head after deneb's key",
+        ledger.append(Some(&delta.head()), &store_head()),
+        "append of a store's head after delta's key",
     );
     assert_eq!(head.number, 3, "the head is not held at the next number");
     let read = ok(ledger.entries(), "entries");
-    assert_eq!(read, [one, deneb, head], "entries are not as appended");
+    assert_eq!(read, [one, delta, head], "entries are not as appended");
     let (KeyEvent::Head(read_head), KeyEvent::Head(appended)) = (&read[2].event, &store_head())
     else {
         panic!("the head read back as {:?}", read[2].event);

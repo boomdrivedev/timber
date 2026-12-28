@@ -10,5 +10,5 @@ principal's key events; each head is `timber ledger stores`' to show.
 
 #### Scenario: A ledger of keys and heads
 
-- **WHEN** the ledger holds the owner's key, the machine `deneb`'s key and three heads of `timber_local`, and `timber keys` runs
-- **THEN** it lists the owner and `deneb` with their keys as before, and no line names a head
+- **WHEN** the ledger holds the owner's key, the machine `delta`'s key and three heads of `timber_local`, and `timber keys` runs
+- **THEN** it lists the owner and `delta` with their keys as before, and no line names a head

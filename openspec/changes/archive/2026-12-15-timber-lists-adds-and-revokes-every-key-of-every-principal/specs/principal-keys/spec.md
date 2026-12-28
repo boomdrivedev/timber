@@ -22,13 +22,13 @@ that revoked it
 
 #### Scenario: The owner and two machines
 
-- **WHEN** the ledger holds the owner's two security keys, the machine `deneb`'s `ssh-ed25519` key and the machine `deploy`'s KMS key, and `timber keys` runs
-- **THEN** it names the domain's digest that `timber init` answered, then the owner's id with both keys, then `deneb` with its key, then `deploy` with its key and its key ARN, each key with its type, its fingerprint and its entry's number, and exits 0
+- **WHEN** the ledger holds the owner's two security keys, the machine `delta`'s `ssh-ed25519` key and the machine `deploy`'s KMS key, and `timber keys` runs
+- **THEN** it names the domain's digest that `timber init` answered, then the owner's id with both keys, then `delta` with its key, then `deploy` with its key and its key ARN, each key with its type, its fingerprint and its entry's number, and exits 0
 
 #### Scenario: A revoked key
 
-- **WHEN** the machine `deneb`'s key was registered at entry 3 and revoked at entry 5, and `timber keys` runs
-- **THEN** `deneb`'s key is listed with entry 3 and as revoked at entry 5
+- **WHEN** the machine `delta`'s key was registered at entry 3 and revoked at entry 5, and `timber keys` runs
+- **THEN** `delta`'s key is listed with entry 3 and as revoked at entry 5
 
 ### Requirement: timber keys answers every key as JSON on request
 
@@ -145,7 +145,7 @@ revoked key, or a key the ledger never held.
 
 #### Scenario: A machine's key signs for a person's key
 
-- **WHEN** `timber keys add --security-key spare --key deneb` runs with `deneb` a machine's standing key
+- **WHEN** `timber keys add --security-key spare --key delta` runs with `delta` a machine's standing key
 - **THEN** it exits 1 saying that the key that signs stands for no person, and the ledger holds what it held
 
 ### Requirement: A person's key is a security key
@@ -183,13 +183,13 @@ name it holds SHALL add a later key of that machine
 
 #### Scenario: A new machine
 
-- **WHEN** `timber keys add --machine deneb --ssh-key deneb.pub --key owner` runs and the ledger holds no machine `deneb`
-- **THEN** the ledger's next entry registers `deneb`'s key, signed by `owner`, and `timber keys` lists `deneb` with an id of its own
+- **WHEN** `timber keys add --machine delta --ssh-key delta.pub --key owner` runs and the ledger holds no machine `delta`
+- **THEN** the ledger's next entry registers `delta`'s key, signed by `owner`, and `timber keys` lists `delta` with an id of its own
 
 #### Scenario: A machine's later key
 
-- **WHEN** the ledger holds the machine `deneb` and `timber keys add --machine deneb --ssh-key next.pub --key owner` runs
-- **THEN** the entry registers `next.pub`'s key as a later key of `deneb`, naming `deneb`'s last key event, and `deneb`'s id stays the same
+- **WHEN** the ledger holds the machine `delta` and `timber keys add --machine delta --ssh-key next.pub --key owner` runs
+- **THEN** the entry registers `next.pub`'s key as a later key of `delta`, naming `delta`'s last key event, and `delta`'s id stays the same
 
 ### Requirement: An owner adds a machine's key in a cloud key service
 
@@ -222,7 +222,7 @@ person to touch it.
 
 #### Scenario: A security key for a machine
 
-- **WHEN** `timber keys add --machine deneb --ssh-key spare.pub --key owner` runs with `spare.pub` an `sk-ssh-ed25519@openssh.com` key
+- **WHEN** `timber keys add --machine delta --ssh-key spare.pub --key owner` runs with `spare.pub` an `sk-ssh-ed25519@openssh.com` key
 - **THEN** it exits 1 saying that a machine's key is an SSH key or a key in a cloud key service
 
 ### Requirement: Only an owner adds or revokes a machine's key
@@ -232,7 +232,7 @@ key whose `--key` is not a standing key of an owner.
 
 #### Scenario: A machine's key signs for a machine
 
-- **WHEN** `timber keys add --machine deploy --kms <key ARN> --key deneb` runs with `deneb` a machine's standing key
+- **WHEN** `timber keys add --machine deploy --kms <key ARN> --key delta` runs with `delta` a machine's standing key
 - **THEN** it exits 1 saying that only an owner adds a machine's key, and the ledger holds what it held
 
 ### Requirement: timber keys revoke revokes a key by its fingerprint
@@ -250,7 +250,7 @@ among them, or a machine's key where `--key` is an owner's
 
 #### Scenario: An owner revokes a machine's key
 
-- **WHEN** `timber keys revoke SHA256:deneb --key owner` runs with `deneb` a machine's standing key
+- **WHEN** `timber keys revoke SHA256:delta --key owner` runs with `delta` a machine's standing key
 - **THEN** the ledger's next entry revokes it, signed by `owner`
 
 ### Requirement: No revocation is refused for the owner keys it leaves

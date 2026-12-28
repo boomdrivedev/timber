@@ -1,0 +1,3 @@
+# A channel pattern whose branches name one branch, bolt, with no /*.
+[channels."alpha/*"]
+branches = "bolt"

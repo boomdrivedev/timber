@@ -6,7 +6,7 @@
 //! a-version-belongs-to-a-declared-component,
 //! a-version-is-derived-for-one-declared-component).
 
-use timber_core::{declared, touched, Landed, Publish, Published, Versioned};
+use timber_core::{declared, touched, Derived, Landed, Publish, Published, Versioned};
 use timber_seams::{
     ComponentName, Held, Manifest, Outcome, Revision, Seam, SeamError, SeamResult, Why,
 };
@@ -224,8 +224,17 @@ fn derived(world: &FakeWorld, path: &std::path::Path, revision: &Revision) -> Ve
         Landed::check(&world.fakes.landing, &world.main, revision),
         "the landing",
     );
-    let declared = ok(declared(&world.seams(), &landed), "the declarations");
+    let declared = ok(
+        declared(world.seams().policy.as_ref(), &landed),
+        "the declarations",
+    );
     ok(touched(&history, &landed, &declared), "the versions")
+        .into_iter()
+        .map(|derived| match derived {
+            Derived::Versioned(versioned) => versioned,
+            other => panic!("{revision} derived no version: {other:?}"),
+        })
+        .collect()
 }
 
 fn the_same_revision_two_publishers(world: &FakeWorld) {

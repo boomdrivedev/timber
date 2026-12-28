@@ -1,0 +1,7 @@
+# Rules for agents' acts naming a key they do not hold.
+[installations.prod]
+channel = "stable"
+
+[installations.prod.agents]
+policy = "manual"
+ttl = "1h"

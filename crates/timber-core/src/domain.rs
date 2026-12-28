@@ -46,11 +46,13 @@
 //! counts a head where its checkpoint reads, by the check of a drive's
 //! export, as a signed note of its store's [`origin`] whose size and root
 //! are the entry's, signed under an `ssh-ed25519` key that stands for a
-//! machine of the domain at the entry's place; it keeps each store and
-//! drive's newest counted head, and each other head with why, apart from
-//! the key entries, and a head changes no principal's key events
-//! (each-store-writes-its-signed-head-into-the-ledger,
-//! only-an-owner-adds-or-revokes-a-machines-key).
+//! machine of the domain at the entry's place; each other head it keeps
+//! with why, apart from the key entries, and a head changes no principal's
+//! key events (each-store-writes-its-signed-head-into-the-ledger,
+//! only-an-owner-adds-or-revokes-a-machines-key). [`Domain::standing`]
+//! orders an act, by the first counted head that holds it, against each
+//! registration and revocation of its key (each-account-has-one-ledger-of-its-keys-and-its-stores-heads,
+//! an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation).
 
 use std::sync::LazyLock;
 
@@ -61,9 +63,10 @@ use serde::Serialize;
 use timber_seams::domain::{
     Entry, Head, KeyEvent, KeyLine, Ledger, Principal, Root, Sshsig, StoreHead,
 };
+use timber_seams::keys::{Holder, Place, PrincipalKind, Standing};
 use timber_seams::{Digest, Seam, SeamError, SeamResult, Source, BOUND};
-use timber_verify::export::{read_head, HeadKey};
-use weir_sign::PublicKey;
+use timber_verify::export::{head_key, read_head};
+use weir_sign::{PublicKey, Touch};
 
 /// The namespace every signature of a key event is made in.
 pub const NAMESPACE: &str = "timber-key";
@@ -307,6 +310,14 @@ pub struct CountedHead {
     pub machine: String,
 }
 
+impl CountedHead {
+    /// Whether the head holds the act at `place`: it is of the act's store
+    /// and drive, and its size is at least the act's number.
+    fn holds(&self, place: &Place) -> bool {
+        self.store == place.store && self.drive == place.drive && self.size >= place.number
+    }
+}
+
 /// The domain as its ledger's entries give it: its digest, the owner's
 /// id, each standing owner key with its entry, the owner's last key
 /// event, the ledger's head, each key entry that counts for nothing with
@@ -315,8 +326,9 @@ pub struct CountedHead {
 /// (timber-manages-every-key-of-every-principal,
 /// every-member-sees-every-public-key-and-each-change); and apart from
 /// them, each store and drive's newest counted head, in the order of its
-/// first, and each head that counts for nothing with why, which no answer
-/// of `timber keys` writes.
+/// first, every head that counts, in the ledger's order, by the first of
+/// which an act stands, and each head that counts for nothing with why;
+/// no answer of `timber keys` writes a head.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Domain {
     pub digest: Digest,
@@ -329,10 +341,55 @@ pub struct Domain {
     #[serde(skip)]
     pub heads: Vec<CountedHead>,
     #[serde(skip)]
+    pub counted_heads: Vec<CountedHead>,
+    #[serde(skip)]
     pub uncounted_heads: Vec<Uncounted>,
 }
 
 impl Domain {
+    /// Who holds `key`: its principal, that one's kind and the entries that registered and
+    /// revoked it, or never held.
+    pub fn holder(&self, key: &KeyLine) -> Holder {
+        match self.held(key) {
+            Some((principal, held)) => Holder::Held {
+                principal: principal.id.clone(),
+                kind: match principal.kind {
+                    Kind::Owner => PrincipalKind::Owner,
+                    Kind::Machine => PrincipalKind::Machine,
+                },
+                registered: held.registered,
+                revoked: held.revoked,
+            },
+            None => Holder::Never,
+        }
+    }
+
+    /// How an act at `place` that `key` signed as the principal whose id is
+    /// `principal` stands: ordered by the first head that holds the act,
+    /// for good at that head where the key was registered for the principal
+    /// before it and not revoked before it, and revoked where it was; where
+    /// no head holds the act, or it has no place, it waits while the key
+    /// stands, and is revoked once it does not; and never held where no
+    /// registration of the key for the principal comes before
+    /// (an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation).
+    /// The ledger's order alone decides it.
+    pub fn standing(&self, key: &KeyLine, principal: &Digest, place: Option<&Place>) -> Standing {
+        let holding =
+            place.and_then(|place| self.counted_heads.iter().find(|head| head.holds(place)));
+        let before = |entry: u64| holding.is_none_or(|head| entry < head.entry);
+        let held = self
+            .held(key)
+            .filter(|(holder, held)| holder.id == *principal && before(held.registered));
+        match held {
+            None => Standing::NeverHeld,
+            Some((_, held)) => match (held.revoked.filter(|at| before(*at)), holding) {
+                (Some(entry), _) => Standing::Revoked { entry },
+                (None, Some(head)) => Standing::ForGood { entry: head.entry },
+                (None, None) => Standing::Waits,
+            },
+        }
+    }
+
     /// The standing owner key whose line is `key`, if one is.
     pub fn owner_key(&self, key: &KeyLine) -> Option<&OwnerKey> {
         self.keys.iter().find(|owner| owner.key == *key)
@@ -405,7 +462,13 @@ fn public_key(line: &KeyLine) -> Result<PublicKey, String> {
 /// with the user-presence flag; or the check's words why not.
 fn verifies(key: &KeyLine, message: &[u8], signature: &Sshsig) -> Result<(), String> {
     let public = public_key(key)?;
-    weir_sign::verify(NAMESPACE, &public, message, signature.as_str()).map_err(|r| r.to_string())
+    match weir_sign::verify(NAMESPACE, &public, message, signature.as_str()) {
+        Ok(Touch::Yes) => Ok(()),
+        Ok(Touch::No) => Err(format!(
+            "its key {key} is a plain key, which signs with no touch"
+        )),
+        Err(refused) => Err(refused.to_string()),
+    }
 }
 
 /// The fingerprint of `key`, as a person reads a key's name.
@@ -537,7 +600,7 @@ fn head_counts(domain: &Domain, head: &StoreHead) -> Result<String, String> {
         ));
     }
     let signed_by = |held: &HeldKey| {
-        HeadKey::from_openssh(held.key.as_str())
+        head_key(held.key.as_str())
             .is_ok_and(|key| read_head(&head.checkpoint, &origin, &[key]).signed.is_ok())
     };
     let machines = domain
@@ -575,6 +638,7 @@ fn count_head(domain: &mut Domain, entry: &Entry, head: &StoreHead, machine: Str
         host: head.host.clone(),
         machine,
     };
+    domain.counted_heads.push(counted.clone());
     match domain
         .heads
         .iter_mut()
@@ -697,7 +761,8 @@ fn owner_signs(domain: &Domain, by: &Digest) -> Result<(), String> {
 ///   key;
 /// - a machine's key revoked is signed for the owner, names a machine the
 ///   domain holds, its last key event, a head `head_held` takes and a
-///   standing key of the machine; signed by a standing owner key.
+///   standing key of the machine; signed by a standing owner key;
+/// - a store's head is kept as written, and changes no key.
 fn counts(
     domain: &Domain,
     event: &KeyEvent,
@@ -1038,6 +1103,7 @@ pub fn read(entries: &[Entry]) -> SeamResult<Option<Domain>> {
             keys: vec![registered(key.clone(), None, first, fingerprint(&key))],
         }],
         heads: Vec::new(),
+        counted_heads: Vec::new(),
         uncounted_heads: Vec::new(),
     };
     for (at, entry) in entries.iter().enumerate().skip(1) {
@@ -1200,7 +1266,7 @@ pub fn ask_person_key(domain: &Domain, by: &KeyLine, key: &KeyLine, at: &str) ->
         )));
     }
     let found = key_type(key);
-    if !weir_sign::TYPES.contains(&found) {
+    if !weir_sign::TYPES[..2].contains(&found) {
         return Err(refused(format!(
             "{} is a key of type {found}, and a person's key is a security key, {} or {}",
             fingerprint(key),
@@ -1796,6 +1862,9 @@ fn signing<'k>(
         _ => refused(format!("{flag} {file}: {error}")),
     })?;
     let line = KeyLine::new(weir_sign::key_line(signer.public_key()));
+    if !weir_sign::TYPES[..2].contains(&key_type(&line)) {
+        return Err(refused(of_type(key_type(&line))));
+    }
     Ok(Named {
         key: key.clone(),
         signer,

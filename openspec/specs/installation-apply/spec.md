@@ -29,7 +29,8 @@ installation's `target`. Where the policy at the landed head carries the
 repository's definition of the adapter the target names, the core SHALL
 ask the binding's maker for a target from it; otherwise it SHALL find
 the target bound by that name, and absent naming the adapter where none
-is (92). In each case no target SHALL be asked anything before.
+is (92). In each case no target SHALL be asked before what it runs, or
+to apply.
 
 #### Scenario: A target profile no binding holds
 
@@ -55,7 +56,7 @@ is (92). In each case no target SHALL be asked anything before.
 
 The core SHALL hand the target, as the head `desired` is given, the
 digest of the index the head promotion of the installation's channel
-moved to, read from the ledger's chain, never from resolving the
+moved to, read from its promotion chain, never from resolving the
 channel's store name (88, rules core.4, core.50). An empty chain SHALL
 answer absent naming the channel, and no target SHALL be asked to apply
 (31).
@@ -77,14 +78,13 @@ refused naming both, and nothing SHALL be applied (40, rule core.16).
 
 ### Requirement: Apply judges the head's claims before it hands over the version
 
-The core SHALL judge (`move-checks`) the claims each version requires
-and then those the policy for the installation's channel requires, at
-the landed head, of the head's index, once every other check of its
-move is made and before the target is handed anything; a claim found
-wanting SHALL refuse the apply naming that claim, the target asked to
-apply nothing (42, 58, rule core.29,
-`a-reconciler-verifies-before-every-apply`). No apply path SHALL skip
-the judgment.
+The core SHALL judge (`move-checks`) the head's index by the claims each
+version requires, and then by those the policy for the installation's
+channel requires at the landed head, once every other check of its move
+is made and before the target is handed anything. A claim found wanting
+SHALL refuse the apply naming it, the target asked to apply nothing
+(42, 58, rule core.29, `a-reconciler-verifies-before-every-apply`). No
+apply path SHALL skip the judgment.
 
 #### Scenario: A head whose claim is wanting
 
@@ -93,16 +93,16 @@ the judgment.
 
 #### Scenario: A head wanting a claim each version requires
 
-- **WHEN** `[acceptance]` requires provenance by `laptop` of each version, and the index `stable`'s head names carries an acceptance the gate signed before and no provenance by `laptop`
+- **WHEN** `[acceptance]` at the judging revision of the version `stable`'s head names requires provenance by `laptop`, and the index carries an acceptance the gate signed before and no provenance by `laptop`
 - **THEN** the apply is refused naming the provenance and `laptop`, and the target was asked to apply nothing
 
 ### Requirement: Apply hands the target the verified version
 
 Only once every claim is judged satisfied SHALL the core make the
-verified version, the head's index, the version its promotion names, and
-the version's tag, its name in the shared history, the component's
-prefix followed by the version, and hand it to the target's apply (22,
-90, 123).
+verified version, the head's index, the version its promotion names, the
+version's tag, its name in the shared history, the component's prefix
+followed by the version, and the store that the index's record names
+(`version-stores`), and hand it to the target's apply (22, 90, 123).
 
 #### Scenario: The channel's head applied
 
@@ -113,6 +113,91 @@ prefix followed by the version, and hand it to the target's apply (22,
 
 - **WHEN** the component `web` declares the prefix `web-v`, and the target is asked to apply the head `1.2.0`
 - **THEN** the verified version it is handed names the tag `web-v1.2.0`
+
+#### Scenario: The version's store handed over
+
+- **WHEN** the head `1.2.0`'s index is recorded in the store `registry localhost:5000/r1`, and the target is asked to apply it
+- **THEN** the verified version it is handed names the store `registry localhost:5000/r1`
+
+### Requirement: Apply lets the drive store go while the target applies
+
+The target's apply MAY wait on a person, who answers what its runs ask at
+the terminal. So once every check has read the drive store, the core
+SHALL let the drive store go before it hands the target the version, and
+SHALL write the report through the drive store opened again after
+(`a-tool-holds-no-store-or-connection-while-it-waits-on-a-person`). An
+apply that applies nothing SHALL let nothing go.
+
+#### Scenario: The store let go for the target's apply
+
+- **WHEN** the target is asked to apply `1.2.0`, and its apply waits on the person at the terminal
+- **THEN** the drive store is let go after the target's desired and current are asked and before its apply, and the report is recorded after through the drive store opened again
+
+#### Scenario: The serving process ends while the target applies
+
+- **WHEN** the serving process answers the apply's reads, and ends idle while the target's apply waits on the person
+- **THEN** the report is recorded through a way to the store taken after the wait, and the apply answers its report
+
+### Requirement: Apply asks once every check passed
+
+The core SHALL offer an apply that asks, once every check passed and before
+the target is handed the version, with the drive store let go while the
+person answers (`each-apply-checks-the-whole-move-it-runs`,
+`a-tool-holds-no-store-or-connection-while-it-waits-on-a-person`). A refusal,
+and a version that the installation runs already, SHALL ask nothing. A no
+SHALL put nothing live, record nothing and tell no tool.
+
+#### Scenario: A yes
+
+- **WHEN** every check of `0.2.0` passes, and the person says yes
+- **THEN** the target is handed `0.2.0` after the yes, and the report is of that moment
+
+#### Scenario: A no
+
+- **WHEN** the person says no
+- **THEN** the target is handed nothing, and nothing is signed, recorded or told
+
+#### Scenario: A refusal
+
+- **WHEN** the head lacks a claim that its channel requires
+- **THEN** the apply is refused, and no question is asked
+
+### Requirement: An apply's question shows what the apply changes
+
+The question SHALL show the version, the version that the newest counted
+report names, each signer that the policy names whose build record the
+version carries, and each line of the policy that changed between the
+revision of the version that runs and the landed head
+(`the-policy-is-read-from-a-landed-revision`). Where no report counts, it
+SHALL show the tables of the installation and of its channel. It SHALL show
+no build as sealed for what its provenance states of its executor.
+
+#### Scenario: A policy that did not change
+
+- **WHEN** the policy is the same at the revision of `0.1.0`, which runs, and at the landed head
+- **THEN** the question shows no changed line
+
+#### Scenario: A build that says it was confined
+
+- **WHEN** the provenance of `studio`, a signer that the policy names, states a confined executor
+- **THEN** the question shows `studio`, not sealed
+
+#### Scenario: No version before
+
+- **WHEN** nothing ran on the installation yet
+- **THEN** the question shows its tables and those of its channel
+
+### Requirement: An apply makes exactly what a yes was given to
+
+After a yes the core SHALL read the branch's head, the channel's chain and
+the newest report again. Where one moved, it SHALL make the whole apply
+again, and SHALL ask again unless the move, the policy, the report and what
+is shown are the same.
+
+#### Scenario: A head that moved before the yes
+
+- **WHEN** the head of `stable` moves from `0.2.0` to `0.1.0` between the question and the yes
+- **THEN** nothing is put live by that yes, and the person is asked of `0.1.0`
 
 ### Requirement: Apply does not apply what the installation already runs
 
@@ -161,27 +246,27 @@ store, reading through a store binding that is opened and never made.
 
 ### Requirement: A refused apply is recorded
 
-An apply the core answers refused SHALL be recorded through the keeper
+An apply the core answers refused SHALL be recorded through the drive store
 as a refusal of the act `apply`, naming the installation, its component,
 the channel it follows, the version and index it was to apply, the
 refusing source and its words verbatim. An apply answered unreadable
-SHALL record none. A keeper that cannot record it SHALL leave apply's
-answer as it is, with the keeper's words beside it.
+SHALL record none. A drive store that cannot record it SHALL leave apply's
+answer as it is, with the drive store's words beside it.
 
 #### Scenario: A head whose claims are wanting
 
 - **WHEN** apply judges the head of `srv`'s channel and a claim its policy requires is wanting
-- **THEN** apply answers refused naming the claim, nothing is handed to the target, and the fake keeper records one refusal of the act `apply` naming `srv`, the version and the claim's words
+- **THEN** apply answers refused naming the claim, nothing is handed to the target, and the fake drive store records one refusal of the act `apply` naming `srv`, the version and the claim's words
 
 #### Scenario: A head whose signer may not sign its kind
 
 - **WHEN** apply checks the head of `srv`'s channel and its signer is not one the channel's policy names for its kind of move
-- **THEN** apply answers refused naming the signer and who may sign, nothing is handed to the target, and the fake keeper records one refusal of the act `apply` naming `srv`, the version and the signer
+- **THEN** apply answers refused naming the signer and who may sign, nothing is handed to the target, and the fake drive store records one refusal of the act `apply` naming `srv`, the version and the signer
 
 #### Scenario: A head that moves from elsewhere, recorded
 
 - **WHEN** the head of `srv`'s channel names an index it moved from other than the one the claim before it moved to
-- **THEN** apply answers refused naming both indexes, nothing is handed to the target, and the fake keeper records one refusal of the act `apply` naming `srv`, the version and both indexes
+- **THEN** apply answers refused naming both indexes, nothing is handed to the target, and the fake drive store records one refusal of the act `apply` naming `srv`, the version and both indexes
 
 ### Requirement: Apply checks the head's signer for its kind
 
@@ -189,10 +274,10 @@ Before the target is asked anything, the core SHALL check the head's
 signer against those the channel's policy names for its kind of move
 (`move-checks`, `a-channel-move-is-signed-by-whoever-makes-it`): the
 promoters for the policy's move, whose cause fits how the channel
-moves; for a person's move the approvers, or with none named the
-members the policy lets claim a promotion. Any other SHALL refuse the
-apply naming the signer and who may sign; a head naming no kind, naming
-the head.
+moves; for a person's move the members the policy lets claim a
+promotion, none where the channel names teams. Any other SHALL refuse
+the apply naming the signer and who may sign; a head naming no kind,
+naming the head.
 
 #### Scenario: A policy's move by no promoter
 
@@ -201,7 +286,7 @@ the head.
 
 #### Scenario: A person's move by no approver
 
-- **WHEN** `stable` names `chuck` as its one approver, and the head of its chain is a person's move that `dana`, another member under `acme`, signed
+- **WHEN** `stable` names no approvers and lets `chuck` alone among members sign a person's move of it, and the head of its chain is a person's move that `dana`, another member under `acme`, signed
 - **THEN** the apply is refused naming `dana` and `chuck`, and the target is asked nothing
 
 #### Scenario: A policy's move whose cause does not fit
@@ -212,7 +297,7 @@ the head.
 #### Scenario: A move made before the asker's kind
 
 - **WHEN** the head of `stable`'s chain names no asker's kind and is signed by `gate`, which `[signers]` still lets claim a promotion, and every claim the policy requires is held
-- **THEN** the apply is refused naming the head's claim, `gate` and that it names no asker's kind, the target is asked nothing, and the keeper records one refusal of the act `apply` naming the installation and the version
+- **THEN** the apply is refused naming the head's claim, `gate` and that it names no asker's kind, the target is asked nothing, and the drive store records one refusal of the act `apply` naming the installation and the version
 
 ### Requirement: Apply checks the head moves from where its predecessor moved to
 
@@ -238,19 +323,20 @@ to apply nothing.
 - **WHEN** `beta`'s chain holds one claim, moving it from nothing to `i1`, its signer counts and every claim the policy requires is held
 - **THEN** the target is handed `i1`
 
-### Requirement: Apply moves no channel and tells nothing after its report
+### Requirement: Apply moves no channel and starts nothing after its report
 
-Apply SHALL move no channel, and SHALL tell nothing and start nothing
-after it signs its report: a channel an `after` makes SHALL move only
-at the policy's move, `timber follow`
-(`an-after-channel-moves-only-to-what-every-environment-last-reported`,
-`the-core-starts-nothing-after-an-offer-or-a-landing`). Apply's answer
-SHALL carry no `after` member.
+Apply SHALL move no channel. After it signs its report it SHALL start
+nothing and tell no channel: it tells the tools that are on that the deploy
+succeeded (`deploy-telling`), and ends. A channel an `after` makes SHALL move
+only at the policy's move, `timber follow`
+(`an-after-channel-moves-only-to-what-every-environment-last-reported`, <!-- boom: allow environment -->
+`the-core-starts-nothing-after-an-offer-or-a-landing`). Its answer SHALL
+carry no `after` member.
 
 #### Scenario: A report that a channel comes after
 
 - **WHEN** `second` comes after `first`, and apply converges `first` and signs its report
-- **THEN** the keeper holds no new promotion of any channel, `second` stays where it was, and apply's answer carries no `after` member
+- **THEN** the drive store holds no new promotion of any channel, `second` stays where it was, and apply's answer carries no `after` member
 
 ### Requirement: Apply checks a policy's move's run and the version's build record
 
@@ -269,7 +355,7 @@ the act `apply`.
 #### Scenario: A head signed with a promoter's key
 
 - **WHEN** `beta`'s head is a `ci` move signed by a promoter listed by a host key
-- **THEN** the apply is refused naming the signer and that the move was made in no run, the target is asked nothing, and the keeper records a refusal of the act `apply`
+- **THEN** the apply is refused naming the signer and that the move was made in no run, the target is asked nothing, and the drive store records a refusal of the act `apply`
 
 #### Scenario: A head whose version was built elsewhere
 
@@ -309,7 +395,7 @@ channel it is bound to, recorded as a refusal of the act `apply`.
 #### Scenario: A head stable's bound channel never held
 
 - **WHEN** `stable` is bound to `beta`, and the head of `stable`'s chain, signed by a signer the policy names for its kind and moving from where its predecessor moved to, moves it to an index no promotion in `beta`'s chain moved to
-- **THEN** the apply is refused naming `stable` and `beta`, the target is asked nothing, and the fake keeper records one refusal of the act `apply` naming the installation, the version and the refusal's words
+- **THEN** the apply is refused naming `stable` and `beta`, the target is asked nothing, and the fake drive store records one refusal of the act `apply` naming the installation, the version and the refusal's words
 
 #### Scenario: A head beta held and has since left
 
@@ -359,22 +445,22 @@ or a timer that applies one: what runs an installation's apply runs
 
 ### Requirement: Apply verifies a person's head under the root at the landed head
 
-Where the head of the installation's channel is a person's move, the
-core SHALL tell its signature through the channel's approvers as the
-policy at the governed branch's landed head names them, each member
-under the root that revision holds, before the target is asked
-anything, and SHALL refuse the apply where it is no member's, naming
-the signer (143, `a-reconciler-verifies-before-every-apply`).
+Where the head of the installation's channel is a person's move, the core
+SHALL tell its signature through the members who may sign a person's move
+of the channel, each under the domain that their root pins, before the
+target is asked anything, and SHALL refuse the apply where it is no
+member's, naming the signer (143,
+`a-reconciler-verifies-before-every-apply`).
 
 #### Scenario: A member's move applied
 
-- **WHEN** the head of `stable`'s chain is a move `chuck` signed under `acme`, and the landed head's policy lists `chuck` under `acme` as `stable`'s approver
+- **WHEN** the head of `stable`'s chain is a move `chuck` signed with a key of `acme`'s domain, which counts for good, and the landed head's policy lists `chuck` under `acme` as a member that may claim a promotion, `stable` naming no approvers
 - **THEN** the target is handed the head's version
 
 #### Scenario: A root that no longer names the authority
 
-- **WHEN** the landed head's `acme` root names none of the authorities that issued the certificate of `chuck`'s move at the head of `stable`
-- **THEN** the apply is refused naming `chuck` and `stable`'s approvers, and the target is asked nothing
+- **WHEN** the ledger of the domain that `acme` pins never held the key of `chuck`'s move at the head of `stable`
+- **THEN** the apply is refused naming the key's fingerprint and who may sign a person's move of `stable`, and the target is asked nothing
 
 #### Scenario: A person's move by a key at the head
 
@@ -390,10 +476,449 @@ signer is, in the one form every surface renders
 
 #### Scenario: A member's move applied names who asked
 
-- **WHEN** the head of `stable`'s chain is a person's move that `chuck`, listed as the member `mbr_7Q2` under `acme`, signed, and the apply hands the target its version
-- **THEN** the answer names `person` as the head's asker's kind, `chuck` as its signer and `mbr_7Q2` as its member, in its text and its JSON
+- **WHEN** the head of `stable`'s chain is a person's move that `chuck`, listed as the member `sha256:7c2f…` under `acme`, signed and which counts for good, and the apply hands the target its version
+- **THEN** the answer names `person` as the head's asker's kind, `chuck` as its signer and `sha256:7c2f…` as its member, in its text and its JSON
 
 #### Scenario: The policy's move applied names its signer
 
 - **WHEN** the head of `beta`'s chain is the policy's move `main` signed, and the apply hands the target its version
 - **THEN** the answer names `ci` as the head's asker's kind and `main` as its signer, and no member
+
+### Requirement: Apply counts a person's head through the counted approvers
+
+Apply SHALL count the person's move at its channel's head through the
+counted approvers, read from the policy seam and the drive store with no
+service. Its answer SHALL name a change that waits, in its text beneath
+its first line and in its JSON
+(`a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it`,
+`a-reconciler-verifies-before-every-apply`).
+
+#### Scenario: A counted approver's head applied while a change waits
+
+- **WHEN** `stable`'s counted approver is `chuck`, the head adds `alice` with no signed policy over it, and the head of `stable`'s chain is a move `chuck` signed
+- **THEN** the apply hands the target the head's version, and its answer names the head's revision, `alice` added and `chuck` as who may sign the change that waits
+
+#### Scenario: A head an approver of the head alone signed
+
+- **WHEN** the same change waits, and the head of `stable`'s chain is a move `alice` signed
+- **THEN** the apply is refused naming `alice`, `chuck` and the change that waits, and the target is asked nothing
+
+### Requirement: Apply refuses an address that is not the kept one
+
+Where the policy at the landed head names a store, and the target names a
+credential that is a key, the core SHALL compare the address of the
+installation's place with the one kept where the apply runs, once desired
+answered the head and before a credential is read or current is asked.
+Where they differ, or none is kept, it SHALL refuse, with nothing applied
+and no report signed
+(`a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42`).
+
+#### Scenario: The kept address
+
+- **WHEN** the policy's store gives `site/live` the address that the setup kept
+- **THEN** the apply goes on as before
+
+#### Scenario: Another address in the file
+
+- **WHEN** the setup kept `vault://a.acme.dev/kv` for `site/live`, and the landed policy's store is `vault://b.acme.dev/kv`
+- **THEN** the apply is refused, no credential is read, the target is asked neither current, apply nor report, and no report is signed
+
+#### Scenario: None kept
+
+- **WHEN** no address is kept for `site/live` where the apply runs
+- **THEN** the apply is refused, and no credential is read
+
+#### Scenario: A kept address that cannot be read
+
+- **WHEN** weir's store answers that it cannot be read
+- **THEN** the apply is unreadable in its words, and no credential is read
+
+### Requirement: The refusal of an address says what to run
+
+The refusal SHALL name the installation, the file's address, the kept one
+or that none is kept, and `timber init` as what to run, and where: at a
+sign-in to GitHub for an installation that `github-actions` runs, and
+otherwise on the machine that applies it.
+
+#### Scenario: A deploy on GitHub
+
+- **WHEN** the address of `site/live`, run by `ci = "github-actions"`, differs from the kept one
+- **THEN** the refusal names `site/live`, both addresses and `timber init`
+
+#### Scenario: A deploy on a host
+
+- **WHEN** `docs/live` is run by a kind, and this host keeps no address for it
+- **THEN** the refusal names `docs/live`, the file's address, that this machine keeps none, and `timber init` on this machine
+
+### Requirement: An apply that reads no key needs no kept address
+
+An apply whose target names no credential, or only the job's own token,
+SHALL need no store and SHALL ask for no kept address. A `github_release` target's
+credential SHALL be the job's own token where `github-actions` runs the
+installation, and a key elsewhere.
+
+#### Scenario: A target of no credential
+
+- **WHEN** the policy names a store, no address is kept, and the target names no credential
+- **THEN** the apply goes on as before
+
+#### Scenario: A GitHub release in a job
+
+- **WHEN** `github`, run by `ci = "github-actions"`, names a `github_release` target with a credential, and no address is kept
+- **THEN** the apply goes on as before
+
+#### Scenario: A GitHub release on a host
+
+- **WHEN** `github`, run by a kind, names a `github_release` target with a credential, the policy names a store, and no address is kept
+- **THEN** the apply is refused
+
+### Requirement: The kept address is read where the apply runs
+
+In a GitHub Actions job the kept address SHALL be the job's variable
+`SECRETSPEC_PROVIDER`, an empty one being none. On any other host it SHALL
+be the one in weir's store that `timber init` kept on that host for the
+installation. A job SHALL not read weir's store, and a host SHALL not read
+the variable.
+
+#### Scenario: A job
+
+- **WHEN** a job applies `site/live` with `SECRETSPEC_PROVIDER` empty
+- **THEN** no address is kept, and weir's store is not asked
+
+#### Scenario: A host with the variable set
+
+- **WHEN** a host applies `docs/live` with `SECRETSPEC_PROVIDER` set in its shell, and weir's store holds no address for it
+- **THEN** no address is kept
+
+### Requirement: Apply reads the whole policy first, as timber check does
+
+Once the branch's head is landed, the core's apply SHALL run the reading
+of `policy-check` over the policy at that head, before it looks for the
+installation, reads a chain, opens a credential or asks a target what it
+runs. Where the reading refuses, apply SHALL answer its first refusal, in
+the words `timber check` gives of the same file.
+
+#### Scenario: The same policy, the same words
+
+- **WHEN** `[installations.web.live]` of a policy names `runs = { ci = "jenkins" }`, `timber check` reads it in the checkout, and an apply of `live` reads it landed
+- **THEN** each refuses naming `[installations.web.live]`, the words of one are the words of the other, and the apply asked the drive store, the store, the signer and the target nothing
+
+#### Scenario: Another installation's settings
+
+- **WHEN** an apply of `live` of `web` is asked, and the installation `docs` of `web` gives `cloudflare_workers` a setting it does not read
+- **THEN** apply answers unreadable naming `docs` and the setting, and nothing is applied
+
+#### Scenario: A workflow table that cannot be read
+
+- **WHEN** an apply of `live` is asked, and `[workflow]` names `action = "v1"`
+- **THEN** apply answers unreadable naming `[workflow]`, and no chain is read
+
+### Requirement: Apply passes over another installation's adapter that its host lacks
+
+Where an installation other than the one asked for names an adapter that
+neither the repository nor the binding gives, apply SHALL read no settings
+of it and go on, since the host that applies it may define the adapter.
+The host's own definition of a name SHALL be what reads the settings of an
+installation that names it.
+
+#### Scenario: Another host's adapter
+
+- **WHEN** an apply of `live` is asked, and `lab` names `target.fly`, which the repository does not define and this host does not bind
+- **THEN** `live` is applied
+
+#### Scenario: The host's definition reads its settings
+
+- **WHEN** the host defines `[adapters.nix_cache]` with a setting `bucket`, and the installation asked for gives it
+- **THEN** the reading refuses nothing
+
+### Requirement: Reading a target's settings asks it nothing of what it runs
+
+The reading SHALL judge an installation's settings by asking its target
+the credentials they name, which opens none. That question alone SHALL be
+no ask of a target where a spec says a target is asked nothing, or is
+asked something first: such words are of its desired, its current, its
+report and its apply.
+
+#### Scenario: A chain that cannot be read
+
+- **WHEN** the policy reads, and the drive store answers the chain of `live`'s channel as last read
+- **THEN** apply answers unreadable, and the target was asked for no desired, current, report or apply
+
+### Requirement: Apply's answer says where its report does not count
+
+Where an apply signed a report and the policy at the landed head does not
+let the host's signer claim a report of that installation, apply's answer
+SHALL name the signer as one whose report is not counted, beside the
+report's digest. The report SHALL be signed, recorded and attached as any
+is (`a-report-is-signed-only-by-the-applying-host-beside-its-index`), and
+the exit SHALL not change. Where the policy cannot say, the answer SHALL
+carry its words (58).
+
+#### Scenario: Production applied by staging's signer
+
+- **WHEN** the host signs as `job`, which names `staging` alone, and applies `production`
+- **THEN** `production` converges, its report is attached beside its index, and the text and the JSON name `job` as a signer whose report of `production` is not counted, with exit 0
+
+#### Scenario: A report that counts
+
+- **WHEN** the host signs as `mac`, which names `production`, and applies `production`
+- **THEN** the answer names the report's digest and nothing uncounted
+
+#### Scenario: Applied again
+
+- **WHEN** `job` applies `production` a second time, and no counted report names the head's index
+- **THEN** the target is asked no apply, a report is signed again, and the answer names `job` as before
+
+### Requirement: Apply reads every credential before the target's tool starts
+
+Once the head's claims are judged and desired answered the head, the
+core SHALL read every credential that the target names, once for the
+apply, before it asks current, apply or report. One that cannot be read
+SHALL be the apply's answer, unreadable, with current, apply and report
+not asked and no report signed. A target that names none SHALL read no
+store (`an-apply-that-cannot-read-its-credential-changes-nothing@3d131708456e`).
+
+#### Scenario: The second of two credentials unreadable
+
+- **WHEN** a target names `AWS_STAGING` and `CF_PRODUCTION`, and the store holds `AWS_STAGING` alone
+- **THEN** apply answers unreadable naming `CF_PRODUCTION`, the target is asked neither current, apply nor report, and no report is signed
+
+#### Scenario: A head that does not count
+
+- **WHEN** a claim the policy requires is not held
+- **THEN** the apply is refused as before, and no credential is read
+
+#### Scenario: A target of no credential
+
+- **WHEN** the target names no credential
+- **THEN** the apply runs with no store read and no fingerprint key made
+
+### Requirement: An apply that reads a key needs `[secrets]`
+
+Where the target names a credential that is a key, and the policy at the
+landed head holds no `[secrets]`, apply SHALL be refused naming the
+installation, `[secrets]`, its `store` and its `sign_in`, and `timber init`
+as what to run once they are landed. The reading of the whole policy SHALL
+refuse it for the installation asked for alone, in the words `timber check`
+gives, before a chain is read
+(`a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42`).
+
+#### Scenario: No table
+
+- **WHEN** `site/live` names the credential `CLOUDFLARE_SITES`, and the landed policy holds no `[secrets]`
+- **THEN** the apply is refused naming `site/live`, `[secrets]` and `timber init`, the target is asked no desired, current, apply or report, and the kept address is not asked for
+
+#### Scenario: Another installation reads a key
+
+- **WHEN** the landed policy holds no `[secrets]`, `github`, a GitHub release run by `github-actions`, is applied, and `live` beside it names a key
+- **THEN** `github` is applied, and an apply of `live` is refused
+
+#### Scenario: No table and no key
+
+- **WHEN** the landed policy holds no `[secrets]`, and the target names no credential
+- **THEN** the apply goes on, and nothing is refused
+
+### Requirement: Apply reads `[secrets]` at the landed head alone
+
+Apply SHALL take the address of an installation's place and its sign-in
+from the policy at the branch's landed head, whatever the judging revision
+of the version applied says
+(`a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42`).
+
+#### Scenario: Another store at the judging revision
+
+- **WHEN** the version's judging revision names the store `vault://a.acme.dev/kv`, and the landed head names `vault://b.acme.dev/kv`, the kept address
+- **THEN** the credentials are read from `vault://b.acme.dev/kv`
+
+#### Scenario: A misspelled key of an older table
+
+- **WHEN** the judging revision's `[secrets]` holds `stroe`, and the landed head's reads
+- **THEN** the version is applied, and the answer names `stroe` among the keys left out
+
+### Requirement: Apply reads each setting that names an output at the judging revision
+
+Where the judging revision of the version applied declares the
+installation with the target the landed head gives it, the core SHALL
+hand the target each setting that names an output as that revision gives
+it, and each other setting as the head gives it. The judging revision is
+the one the version's landing names, or the version's own where it names
+none (`the-policy-is-read-from-a-landed-revision@8dc9c8ac3849`).
+
+#### Scenario: A landing that adds a file to a GitHub release
+
+- **WHEN** a landing adds the output `app-arm64.tar.gz` and names it among the files that `github` of `app` attaches, beside `app-x64.tar.gz`, the landing's judging revision names `app-x64.tar.gz` alone, and the landing's version is applied to `github`
+- **THEN** the target is handed `app-x64.tar.gz` alone, and the release is made
+
+#### Scenario: One output's name
+
+- **WHEN** `live` of `site` names `archive = "site.tar.gz"` at the judging revision and `archive = "pages.tar.gz"` at the head, both with `cloudflare_workers`
+- **THEN** the target is handed the archive `site.tar.gz`
+
+#### Scenario: A setting the judging revision leaves to its default
+
+- **WHEN** `live` of `site` names no `archive` at the judging revision and `archive = "pages.tar.gz"` at the head
+- **THEN** the target is handed no `archive`, and reads its default, `site.tar.gz`
+
+#### Scenario: Each other setting at the head
+
+- **WHEN** `deneb` of `dashboards` names the dataset `old` and the dashboards `overview` at the judging revision, and the dataset `new` and the dashboards `overview` and `queue` at the head
+- **THEN** the target is handed the dataset `new` and the dashboards `overview`
+
+#### Scenario: A landing that names no judging revision
+
+- **WHEN** the version's landing names no judging revision, and the head changes the list of `cache` of `flake` after that version's revision
+- **THEN** the target is handed the list as the version's own revision gives it
+
+#### Scenario: A target whose settings name no output
+
+- **WHEN** the installation's target answers that no setting of it names an output
+- **THEN** the policy's installations are asked at the landed head alone
+
+### Requirement: Apply reads the output settings at the head where the judging revision has none
+
+Where the judging revision declares no such installation of the
+component, or declares it with another target, the core SHALL hand the
+target the settings that name outputs as the landed head gives them. A
+setting that the target requires, and that the judging revision's table
+does not give, SHALL be read at the head too.
+
+#### Scenario: An installation that a landing adds
+
+- **WHEN** a landing adds the installation `docs` of `site`, whose judging revision does not declare it, and `docs` is applied
+- **THEN** the target is handed the archive as the head gives it
+
+#### Scenario: Another target at the judging revision
+
+- **WHEN** the judging revision declares `live` of `site` with `alchemy`, and the head declares it with `cloudflare_workers`
+- **THEN** every setting is handed as the head gives it
+
+#### Scenario: No policy file at the judging revision
+
+- **WHEN** the judging revision holds no policy file
+- **THEN** every setting is handed as the head gives it
+
+#### Scenario: A required setting that is renamed
+
+- **WHEN** the head's target requires `files`, the head names `files = ["app.tar.gz"]`, and the judging revision's table names `assets = ["app.tar.gz"]` and no `files`
+- **THEN** the target is handed `files = ["app.tar.gz"]` and no `assets`
+
+### Requirement: Output settings that cannot be read stop the apply
+
+Where the policy at the judging revision cannot be read, or gives an
+output setting that the head's target cannot read, apply SHALL answer
+unreadable, naming that revision, with the policy's or the target's words
+(58, 59). It SHALL not read the setting at the head in its place, and the
+target SHALL be asked for no desired, current, report or apply.
+
+#### Scenario: A judging revision whose policy cannot be read
+
+- **WHEN** the policy answers the installations at the judging revision unreadable
+- **THEN** apply answers unreadable with those words, and the target is asked to apply nothing
+
+#### Scenario: A value of another form
+
+- **WHEN** the judging revision's table gives an output setting a value that the head's target cannot read
+- **THEN** apply answers unreadable naming the installation, the setting and the judging revision, and the target is asked to apply nothing
+
+### Requirement: Apply answers absent where the version lacks an output its settings name
+
+Before the target is handed the version, the core SHALL find in the
+version's index the file of each output that the settings name. Where the
+index holds none, apply SHALL answer absent, naming the output, the
+version, the installation, the setting and the revision the setting was
+read at, and the target SHALL be asked to apply nothing (42,
+`a-github-release-target-runs-gh-with-a-token-read-at-use@c4eaa2fadd46`).
+
+#### Scenario: An added installation ahead of its output
+
+- **WHEN** a landing adds the output `docs.tar.gz` and the installation `docs` that names it, and `docs` is applied while its channel's head is a version without that output
+- **THEN** apply answers absent naming `docs.tar.gz`, the version, `docs` and the landed head, and the target is asked to apply nothing
+
+#### Scenario: A release that attaches no file
+
+- **WHEN** a GitHub release's list of files is empty
+- **THEN** apply answers no absence for it, and the target is asked to apply
+
+#### Scenario: An installation that runs the version already
+
+- **WHEN** the target's current answers the version's index, and the settings, read at the head, name an output the version lacks
+- **THEN** apply answers that the installation runs that version, as before, and not absent
+
+### Requirement: An acceptance landed after a move stops no apply
+
+An apply SHALL ask the version at its channel's head no claim that
+`[acceptance]` adds in a landing after the version's own
+(`each-check-of-a-move-works-out-the-acceptance`).
+
+#### Scenario: A check added after the move
+
+- **WHEN** `stable` moved to `0.2.0`, and the branch then lands a revision whose `[acceptance]` adds a verdict `0.2.0` lacks
+- **THEN** an apply of an installation on `stable` hands the target `0.2.0`
+
+### Requirement: The version that an apply hands over carries its issues
+
+The verified version that an apply hands its target and each tool SHALL carry
+the version's issues (`version-issues`), or the answer given in their place
+where its commits cannot be read. That answer SHALL stop no apply by itself. A
+publish, a promotion and a follow SHALL read no issue.
+
+#### Scenario: Issues handed over
+
+- **WHEN** an apply hands over `1.2.0`, whose commits name `SHOP-142`
+- **THEN** the target and each tool are handed the version with `SHOP-142`
+
+#### Scenario: A commit that the history lacks
+
+- **WHEN** the history lacks a commit of `1.2.0`
+- **THEN** the target is handed the version with that unread answer, and is asked to apply it
+
+### Requirement: The refusal of a key's place is held word for word
+
+A test SHALL hold the whole sentence of each refusal that an apply gives
+where it cannot tell the place of a key: the policy holds no `[secrets]`, no
+address is kept, or the kept one is another. It SHALL hold each for an
+installation that `github-actions` runs and for one that a host applies, as
+the command line prints it.
+
+#### Scenario: No store, in a job
+
+- **WHEN** `web/live`, run by `ci = "github-actions"`, reads a key, and the policy holds no `[secrets]`
+- **THEN** `timber apply` and `timber check` each say "web/live reads a key, and the policy holds no [secrets], which says where its keys are: write [secrets] with store, their address, and sign_in, the names of what opens it, land it, and run timber init on a machine that is signed in to GitHub"
+
+#### Scenario: No store, on a host
+
+- **WHEN** `web/live`, run by a kind, reads a key, and the policy holds no `[secrets]`
+- **THEN** `timber apply` and `timber check` each say the same sentence, ending "and run timber init on the machine that applies it"
+
+#### Scenario: None kept, in a job
+
+- **WHEN** the policy gives `web/live`, run by `ci = "github-actions"`, the address `vault://b/web-live`, and none is kept
+- **THEN** the apply says "the policy says that the keys of web/live are at vault://b/web-live, and GitHub keeps none for it: check that address, and run timber init on a machine that is signed in to GitHub, which keeps it"
+
+#### Scenario: Another kept, in a job
+
+- **WHEN** the same installation has `vault://a/web-live` kept for it
+- **THEN** the apply says "the policy says that the keys of web/live are at vault://b/web-live, and the one kept where it runs is vault://a/web-live: check that address, and run timber init on a machine that is signed in to GitHub, which keeps it"
+
+#### Scenario: None kept, on a host
+
+- **WHEN** a kind runs `web/live`, the policy gives it `vault://b/web-live`, and none is kept
+- **THEN** the apply says "the policy says that the keys of web/live are at vault://b/web-live, and this machine keeps none for it: check that address, and run timber init on this machine, which keeps it"
+
+### Requirement: Apply runs a person's move only once it counts for good
+
+Where the head of the installation's channel is a person's move, apply
+SHALL hand its target the version only once the move counts for good, and
+SHALL otherwise refuse naming the move and why, before the target is
+asked anything, and record the refusal
+(`a-release-moves-only-on-a-yes-that-counts-for-good`).
+
+#### Scenario: Applied once the head is in the ledger
+
+- **WHEN** `stable`'s head is `chuck`'s move, an apply was refused while it waited, a head that holds it then enters the ledger, and the installation is applied again
+- **THEN** the target is handed the head's version, and the answer names the ledger's entry
+
+#### Scenario: Refused while it waits
+
+- **WHEN** the same apply runs before that head is in the ledger
+- **THEN** it is refused naming the move and the store's head it waits for, the target is asked nothing, and the drive store holds the refusal

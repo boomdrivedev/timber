@@ -1,0 +1,9 @@
+# A member whose kinds name policy_change, which no kind lets a signer
+# sign: a member signs a change of the policy as an approver of the
+# counted policy.
+[roots.acme]
+domain = "sha256:9be0c1a4e1f0b7d6c5a4938271605f4e3d2c1b0a99887766554433221100ffee"
+
+[signers.chuck]
+key = "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f@acme"
+kinds = ["promotion", "policy_change"]

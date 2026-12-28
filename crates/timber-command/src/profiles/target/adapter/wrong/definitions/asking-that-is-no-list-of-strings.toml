@@ -1,0 +1,3 @@
+# asking giving a job a string in place of a list of arguments.
+apply = [["tool", "deploy", "{{asking}}"]]
+asking = { job = "--yes" }

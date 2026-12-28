@@ -1,0 +1,10 @@
+{
+  "answer": "absent",
+  "absent": {
+    "source": {
+      "seam": "policy",
+      "profile": "policy records"
+    },
+    "what": ".config/timber.toml at 0000000000000000000000000000000000000001, sha256:de0d52967e1263998c2dc05b1b8bbbe4e2aa44fe38d67eedb4222d2ce67a333f"
+  }
+}

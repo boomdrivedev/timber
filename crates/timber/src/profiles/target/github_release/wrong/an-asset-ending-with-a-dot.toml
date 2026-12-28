@@ -1,3 +1,0 @@
-# An asset whose name ends with a dot.
-credential = "flume-releases"
-assets = ["flume.tar.gz", "flume.tar.gz."]

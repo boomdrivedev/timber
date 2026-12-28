@@ -1,5 +1,5 @@
 //! `timber rebuild`: the drive's record of the versions published and of
-//! the installations' reports, rebuilt into the keeper from what the store
+//! the installations' reports, rebuilt into the drive store from what the store
 //! and git hold, so a host's copy of the drive's store that was lost is
 //! given back to the same state
 //! (every-record-is-readable-with-no-timber-process-running,
@@ -10,7 +10,7 @@
 //! that component's index at that version is one publish, the same a
 //! publish of it records. Where that index names notes, its commits are
 //! those the version rule derives the version from again at the tag's
-//! revision, under the policy there
+//! revision, under the declarations its publish read
 //! (the-version-is-derived-from-history-after-the-landing,
 //! a-versions-notes-are-rendered-by-the-version-rules-tool). Its link is
 //! the first envelope the store holds beside that index, in the store's
@@ -22,10 +22,10 @@
 //! name the store does not hold gets no publish, as a publish that
 //! stopped before its index records none. Each report attached in the
 //! store beside such an index, of an installation the policy declares for
-//! the component, that the keeper lacks is recorded as signed.
+//! the component, that the drive store lacks is recorded as signed.
 //!
 //! Every read comes before any record: the landing first, then the
-//! policy file, the tags, the store and the keeper, read from its source
+//! policy file, the tags, the store and the drive store, read from its source
 //! alone, and an answer that cannot be read, a name at anything but its
 //! index among them, is the whole answer, with the source's own words and
 //! nothing recorded (absent-refused-and-unreadable-are-three-answers,
@@ -34,7 +34,7 @@
 //! resolve and read; nothing is signed, no promotion is appended, since
 //! only a move appends
 //! (the-ledger-is-a-signed-chain-held-behind-a-seam), and a refusal is
-//! kept in the store alone. A record the keeper holds already is left as
+//! kept in the store alone. A record the drive store holds already is left as
 //! it is, held or refused, a publish compared on every part but its link,
 //! since one recorded before links holds none, and nothing is removed.
 
@@ -43,12 +43,14 @@ use serde_json::{json, Value};
 use timber_seams::{
     utc, version_name, Branch, Claim, ComponentName, Digest, Held, IndexMeta, InstallationReport,
     Link, Manifest, Publish, Read, Record, Revision, Seam, SeamError, SeamResult, Seams, Source,
-    Version, Why,
+    UnknownKey, Version, Why,
 };
 
 use crate::heads;
 use crate::notes::noted;
-use crate::{acted_reports, answer_json, declared, History, Landed, Reported, Tag, NOTES};
+use crate::{
+    acted_reports, answer_json, declared, AskedPolicy, History, Landed, Reported, Tag, NOTES,
+};
 
 /// What a rebuild's record of one publish or report did: recorded it, or
 /// found it held already and left it as it is.
@@ -78,6 +80,10 @@ pub struct RebuildAsk {
 pub struct Rebuilt {
     pub entries: Vec<(Publish, SeamResult<RecordedAs>)>,
     pub reports: Vec<(InstallationReport, SeamResult<RecordedAs>)>,
+    /// Each key that timber does not know and that the policy of an
+    /// older revision was read without, the one asked for or a version's
+    /// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+    pub unknown_keys: Vec<UnknownKey>,
 }
 
 impl Serialize for Rebuilt {
@@ -106,24 +112,30 @@ impl Serialize for Rebuilt {
                 value
             })
             .collect();
-        json!({ "entries": entries, "reports": reports }).serialize(serializer)
+        let mut value = json!({ "entries": entries, "reports": reports });
+        if !self.unknown_keys.is_empty() {
+            value["unknown_keys"] = json!(self.unknown_keys);
+        }
+        value.serialize(serializer)
     }
 }
 
-/// The drive's record rebuilt into the keeper from the store and the
+/// The drive's record rebuilt into the drive store from the store and the
 /// history at `ask.revision`
 /// (every-record-is-readable-with-no-timber-process-running). The
 /// landing is asked first, and a revision its branch has not landed is
 /// refused before anything else is read. A tag whose revision the branch
 /// did not land, or whose name the store does not hold, or whose index
 /// it does not hold, is passed over; every other answer that is not a
-/// record is the whole answer, and nothing is recorded. The keeper read
+/// record is the whole answer, and nothing is recorded. The drive store read
 /// as last read is unreadable with its words, whatever installations the
 /// policy declares.
 pub fn rebuild(seams: &Seams, history: &History, ask: &RebuildAsk) -> SeamResult<Rebuilt> {
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &ask.revision)?;
-    let declared = declared(seams, &landed)?;
-    let installations = seams.policy.installations(landed.revision())?;
+    let asked = AskedPolicy::of(seams, history, &landed);
+    let declared = declared(asked.policy(), &landed)?;
+    let installations = asked.policy().installations(landed.revision())?;
+    let mut unknown_keys = asked.unknown_keys()?;
     let mut entries = Vec::new();
     let mut reports = Vec::new();
     for component in &declared.components {
@@ -168,7 +180,14 @@ pub fn rebuild(seams: &Seams, history: &History, ask: &RebuildAsk) -> SeamResult
                 .iter()
                 .any(|a| a.meta.ecosystem().as_str() == NOTES)
             {
-                Some(noted(seams, history, &at, &component.name, &tag)?)
+                Some(noted(
+                    seams,
+                    history,
+                    &at,
+                    &component.name,
+                    &tag.name,
+                    &mut unknown_keys,
+                )?)
             } else {
                 None
             };
@@ -195,13 +214,17 @@ pub fn rebuild(seams: &Seams, history: &History, ask: &RebuildAsk) -> SeamResult
         }
 
         // Each report attached beside those indexes, of an installation the
-        // policy declares for the component, that the keeper, read from
+        // policy declares for the component, that the drive store, read from
         // its source, lacks (timber-records-a-report-before-it-attaches-it).
         for installation in installations
             .iter()
             .filter(|e| e.channel.component_name() == component.name)
         {
-            let kept = acted_reports(seams.ledger.as_ref(), &installation.name, &component.name)?;
+            let kept = acted_reports(
+                &crate::check::Chained(seams.drive_store.as_ref()),
+                &installation.name,
+                &component.name,
+            )?;
             for index in &indexes {
                 for envelope in seams.store.claims_of(index)? {
                     let Some(report) = Claim::from_envelope(&envelope)
@@ -229,15 +252,15 @@ pub fn rebuild(seams: &Seams, history: &History, ask: &RebuildAsk) -> SeamResult
         }
     }
 
-    // The keeper read from its source alone, the last read before any
+    // The drive store read from its source alone, the last read before any
     // record: one answering as last read is unreadable with its words,
     // whether or not the policy declares an installation whose reports
     // said so (nothing-acts-on-a-chain-read-as-last-read).
-    if let Read::Kept { at, said } = seams.ledger.read()? {
+    if let Read::Kept { at, said } = seams.drive_store.read()? {
         return Err(SeamError::unreadable(
-            &Source::new(Seam::Ledger, crate::BOUND),
+            &Source::new(Seam::DriveStore, crate::BOUND),
             format!(
-                "the keeper's record, which it answers as last read at {}",
+                "the drive store's record, which it answers as last read at {}",
                 utc(at)
             ),
             Some(said),
@@ -247,7 +270,7 @@ pub fn rebuild(seams: &Seams, history: &History, ask: &RebuildAsk) -> SeamResult
     // The records, each recorded once every read has answered: a publish
     // held already left as it is, held with the same content but its link
     // and refused naming it with other.
-    let held = match seams.ledger.published(None) {
+    let held = match seams.drive_store.published(None) {
         Ok(held) => held,
         Err(SeamError::Absent(_)) => Vec::new(),
         Err(not) => return Err(not),
@@ -266,7 +289,7 @@ pub fn rebuild(seams: &Seams, history: &History, ask: &RebuildAsk) -> SeamResult
                 Ok(RecordedAs::Held)
             } else {
                 seams
-                    .ledger
+                    .drive_store
                     .record(&Record::Report(report.clone()))
                     .map(|()| {
                         heads::after(seams);
@@ -276,10 +299,14 @@ pub fn rebuild(seams: &Seams, history: &History, ask: &RebuildAsk) -> SeamResult
             (report, written)
         })
         .collect();
-    Ok(Rebuilt { entries, reports })
+    Ok(Rebuilt {
+        entries,
+        reports,
+        unknown_keys,
+    })
 }
 
-/// `entry` recorded through the keeper where the keeper holds no publish
+/// `entry` recorded through the drive store where the drive store holds no publish
 /// of its component and version among `held`; held where it holds one of
 /// the same content on every part but its link, and refused naming its
 /// component and version where it holds one of other, which is left as
@@ -291,10 +318,10 @@ fn recorded_publish(seams: &Seams, held: &[Publish], entry: &Publish) -> SeamRes
     {
         Some(same) if unlinked(same) == unlinked(entry) => Ok(RecordedAs::Held),
         Some(other) => Err(SeamError::refused(
-            &Source::new(Seam::Ledger, crate::BOUND),
+            &Source::new(Seam::DriveStore, crate::BOUND),
             Why::Said,
             Some(format!(
-                "the keeper holds {} {} published from {} at {}, not {} at {}",
+                "the drive store holds {} {} published from {} at {}, not {} at {}",
                 other.component,
                 other.version,
                 other.revision,
@@ -304,7 +331,7 @@ fn recorded_publish(seams: &Seams, held: &[Publish], entry: &Publish) -> SeamRes
             )),
         )),
         None => seams
-            .ledger
+            .drive_store
             .record(&Record::Publish(entry.clone()))
             .map(|()| {
                 heads::after(seams);
