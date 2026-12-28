@@ -43,9 +43,9 @@ by value, each in the variable the installation names, such as
 
 ### Requirement: The cloudflare_workers adapter deploys the archive at the version's revision
 
-The adapter's apply SHALL run, in order, in the checkout at the index's
-revision: `bun install --frozen-lockfile`, for the wrangler the lockfile
-fixes; `mkdir <scratch>/site`; `tar -xzf <files>/<archive> -C
+The definition SHALL name `packages = "bun"`, for the wrangler the
+lockfile fixes. Its apply SHALL then run, in order, at the index's
+revision: `mkdir <scratch>/site`; `tar -xzf <files>/<archive> -C
 <scratch>/site`; `bun x --bun wrangler deploy --assets <scratch>/site
 --tag <version> --message <index>`; and the run that marks the deploy
 finished. The site's Wrangler configuration names the Worker and its
@@ -54,12 +54,12 @@ domains. The apply SHALL stop at the first run that fails.
 #### Scenario: A site deployed
 
 - **WHEN** the version `0.2.0` of `site`, at index `sha256:<i2>`, whose file artifact `site.tar.gz` holds the built site, is applied with the checkout at the index's revision
-- **THEN** `bun` is run with `install` and `--frozen-lockfile`, `tar` unpacks `site.tar.gz` into a folder of the operation's own, and `bun` runs `x`, `--bun`, `wrangler`, `deploy`, `--assets` that folder, `--tag`, `0.2.0`, `--message` and `sha256:<i2>`, and then runs the script that marks the deploy finished, handed `sha256:<i2>`
+- **THEN** `bun` is run with `install`, `--frozen-lockfile` and `--ignore-scripts`, `tar` unpacks `site.tar.gz` into a folder of the operation's own, and `bun` runs `x`, `--bun`, `wrangler`, `deploy`, `--assets` that folder, `--tag`, `0.2.0`, `--message` and `sha256:<i2>`, and then runs the script that marks the deploy finished, handed `sha256:<i2>`
 
 #### Scenario: A lockfile that does not match
 
-- **WHEN** `bun install --frozen-lockfile` exits 1
-- **THEN** the apply answers unreadable carrying bun's words, and neither `tar` nor wrangler is run
+- **WHEN** the site's `bun.lock` does not fit its `package.json`
+- **THEN** the apply is refused saying to run `bun install` and commit the lockfile, and neither `tar` nor wrangler is run
 
 #### Scenario: A checkout at another revision
 
@@ -77,7 +77,7 @@ names is set after (`timber-keeps-no-credential`).
 #### Scenario: A host signed in to Cloudflare
 
 - **WHEN** timber runs with `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` set, and the installation names `credentials = { CLOUDFLARE_API_TOKEN = "CLOUDFLARE_SITES" }`
-- **THEN** each run sees no `CLOUDFLARE_ACCOUNT_ID`, sees `CLOUDFLARE_API_TOKEN` set to the installation's credential `CLOUDFLARE_SITES`, and sees `WRANGLER_SEND_METRICS` set to `false`
+- **THEN** each run but the install, which sees no token, sees no `CLOUDFLARE_ACCOUNT_ID`, sees `CLOUDFLARE_API_TOKEN` set to the installation's credential `CLOUDFLARE_SITES`, and sees `WRANGLER_SEND_METRICS` set to `false`
 
 ### Requirement: The cloudflare_workers adapter marks a deploy that finished
 
@@ -106,9 +106,9 @@ version's own message is not the index.
 
 ### Requirement: The cloudflare_workers adapter reads the mark of the latest deployment
 
-The read SHALL run `bun install --frozen-lockfile --ignore-scripts`, so
-it runs the wrangler the site's lockfile fixes where nothing is
-installed, and then one script of `bun`, which asks `wrangler
+The site's packages are installed before the read too, so it runs the
+wrangler the site's lockfile fixes where nothing was installed. The read
+SHALL run one script of `bun`, which asks `wrangler
 deployments status --json` once. It SHALL answer the index from a latest
 deployment whose message is `converged <index>` and whose one version
 takes 100% of the traffic, and that deployment's `created_on` as the

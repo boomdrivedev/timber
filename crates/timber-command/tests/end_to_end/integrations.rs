@@ -254,10 +254,16 @@ exit 3
 const ENCODED: &str = "dG9rXzFmMmUzZA==";
 
 /// The programs of timber's own targets, each saying the key that it is
-/// handed, and GitHub's deployments, whose statuses are kept.
-const PROGRAMS: [(&str, &str); 5] = [
+/// handed, but an install of packages, whose variables are kept, and `tar`, and GitHub's deployments, whose statuses are kept.
+const PROGRAMS: [(&str, &str); 6] = [
     ("alchemy", "leak \"$CLOUDFLARE_API_TOKEN\"\n"),
-    ("bun", "leak \"$CLOUDFLARE_API_TOKEN\"\n"),
+    (
+        "bun",
+        "[ \"$1\" != install ] || { env >> 'SCRATCH/installer'; exit 0; }
+leak \"$CLOUDFLARE_API_TOKEN\"
+",
+    ),
+    ("tar", "exit 0\n"),
     (
         "sh",
         "[ \"$3\" != nix_cache ] || leak \"$CACHIX_AUTH_TOKEN\"\nexec /bin/sh \"$@\"\n",
@@ -297,7 +303,11 @@ fn tells_no_word_of_a_target_of_any_kind_that_is_handed_a_key() {
         ));
     }
     let deploy = "exec /bin/sh 'SCRATCH/leak.sh' \"$DEPLOY_TOKEN\"\n";
-    let files = [("tracker.sh", TELL), ("deploy.sh", deploy)];
+    let files = [
+        ("tracker.sh", TELL),
+        ("deploy.sh", deploy),
+        ("bun.lock", "{}\n"),
+    ];
     let world = World::with(Some(FILES), &[], &tables, &files);
     let scratch = world.at.display().to_string();
     world.program("leak.sh", LEAK);
@@ -333,6 +343,9 @@ fn tells_no_word_of_a_target_of_any_kind_that_is_handed_a_key() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    let installer = world.read("installer");
+    assert!(!installer.is_empty(), "no packages were installed");
+    assert!(!installer.contains(VALUE), "the installer was handed a key");
 }
 
 #[test]

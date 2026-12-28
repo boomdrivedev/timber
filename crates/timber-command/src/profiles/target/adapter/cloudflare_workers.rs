@@ -2,7 +2,8 @@
 //! with no code, read by the one reader as a host's or a repository's is,
 //! and bound on every host by its name: a site deployed to a Worker with
 //! static files, in the site's folder of the checkout at the version's
-//! revision. Its apply runs `bun install --frozen-lockfile`, unpacks the
+//! revision, once the site's packages are installed from its own lockfile
+//! ([`super::packages`]). Its apply unpacks the
 //! version's archive into a folder of the operation's own, and runs
 //! `bun x --bun wrangler deploy --assets <folder> --tag <version>
 //! --message <index>`; the site's Wrangler configuration names the Worker
@@ -40,7 +41,8 @@ mod tests {
     };
 
     use super::super::definition::{Handed, Kind, Typed};
-    use super::super::tests::{git_at, publish, refused};
+    use super::super::packages::Installer;
+    use super::super::tests::{git_at, locked, publish, refused};
     use super::super::Adapter;
     use super::*;
     use crate::credentials::file::stand_in::given as handing;
@@ -48,7 +50,6 @@ mod tests {
     use crate::profiles::run::{under_env, Call, Ran};
     use crate::profiles::target::shipped;
 
-    const CHECKOUT: &str = "/work/timber";
     const TOKEN: &str = "cf-token-1a2b3c";
 
     #[test]
@@ -72,9 +73,10 @@ mod tests {
         );
         assert_eq!(definition.credentials, Some(Handed::Value));
         assert!(definition.at_revision);
+        assert_eq!(definition.packages, Some(Installer::Bun));
         assert!(definition.code.is_none());
         let read = definition.read.expect("the definition names a read");
-        assert_eq!(read.run.len(), 2);
+        assert_eq!(read.run.len(), 1);
         assert_eq!((read.index.as_str(), read.at.as_str()), ("/index", "/at"));
     }
 
@@ -102,8 +104,9 @@ mod tests {
         })
     }
 
-    /// The target over timber's own definition, through `store`.
-    fn target(store: &FakeStore) -> Adapter {
+    /// The target over timber's own definition in `checkout`, through
+    /// `store`.
+    fn target(store: &FakeStore, checkout: &Path) -> Adapter {
         let definition = shipped()
             .unwrap()
             .into_iter()
@@ -111,7 +114,7 @@ mod tests {
             .unwrap();
         Adapter::new(
             definition,
-            Path::new(CHECKOUT),
+            checkout,
             Ok(RepositoryName {
                 owner: "boomdrivedev".into(),
                 name: "timber".into(),
@@ -165,13 +168,14 @@ mod tests {
         let mkdir = quiet("mkdir");
         let tar = quiet("tar");
         let _git = git_at("r2", "");
-        let target = target(&store);
+        let checkout = locked("site");
+        let target = target(&store, checkout.path());
         let version = publish(&store, Some("r2"), &[("site.tar.gz", "the site")], &[]);
         target
             .apply(&live(site_table()), &version, &given())
             .unwrap();
 
-        let folder = Path::new(CHECKOUT).join("site");
+        let folder = checkout.path().join("site");
         let made = mkdir.calls();
         let [made] = made.as_slice() else {
             panic!("mkdir ran {} times", made.len())
@@ -194,7 +198,7 @@ mod tests {
         assert_eq!(
             buns,
             [
-                vec!["install", "--frozen-lockfile"],
+                vec!["install", "--frozen-lockfile", "--ignore-scripts"],
                 vec![
                     "x",
                     "--bun",
@@ -222,7 +226,8 @@ mod tests {
         let store = FakeStore::new();
         let bun = quiet("bun");
         let git = git_at("r2", "");
-        let target = target(&store);
+        let checkout = locked("site");
+        let target = target(&store, checkout.path());
         let version = publish(&store, Some("r2"), &[("site.tar.gz", "the site")], &[]);
         let mut table = site_table();
         table["archive"] = json!("../site.tar.gz");
@@ -242,7 +247,8 @@ mod tests {
         let store = FakeStore::new();
         let bun = quiet("bun");
         let _git = git_at("r2", "");
-        let target = target(&store);
+        let checkout = locked("site");
+        let target = target(&store, checkout.path());
         let version = publish(&store, Some("r2"), &[("docs.tar.gz", "the docs")], &[]);
         let said = refused(target.apply(&live(site_table()), &version, &given()));
         assert!(
@@ -273,15 +279,11 @@ mod tests {
         let tar = quiet("tar");
         let mkdir = quiet("mkdir");
         let _git = git_at("r2", "");
-        let target = target(&store);
+        let checkout = locked("site");
+        let target = target(&store, checkout.path());
         let version = publish(&store, Some("r2"), &[("site.tar.gz", "the site")], &[]);
-        match target.apply(&live(site_table()), &version, &given()) {
-            Err(SeamError::Unreadable(u)) => {
-                let said = u.said.unwrap_or_default();
-                assert!(said.contains("lockfile is frozen"), "{said}");
-            }
-            other => panic!("the apply answered {other:?}"),
-        }
+        let said = refused(target.apply(&live(site_table()), &version, &given()));
+        assert!(said.contains("lockfile is frozen"), "{said}");
         assert_eq!(bun.calls().len(), 1);
         assert!(tar.calls().is_empty());
         assert!(mkdir.calls().is_empty());
@@ -299,7 +301,8 @@ mod tests {
         let _mkdir = quiet("mkdir");
         let _tar = quiet("tar");
         let _git = git_at("r2", "");
-        let target = target(&store);
+        let checkout = locked("site");
+        let target = target(&store, checkout.path());
         let version = publish(&store, Some("r2"), &[("site.tar.gz", "the site")], &[]);
         match target.apply(&live(site_table()), &version, &given()) {
             Err(SeamError::Unreadable(u)) => {
@@ -320,7 +323,8 @@ mod tests {
         let store = FakeStore::new();
         let bun = quiet("bun");
         let _git = git_at("r3", "");
-        let target = target(&store);
+        let checkout = locked("site");
+        let target = target(&store, checkout.path());
         let version = publish(&store, Some("r2"), &[("site.tar.gz", "the site")], &[]);
         match target.apply(&live(site_table()), &version, &given()) {
             Err(SeamError::Refused(r)) => {
@@ -339,7 +343,8 @@ mod tests {
         let _mkdir = quiet("mkdir");
         let _tar = quiet("tar");
         let _git = git_at("r2", "");
-        let target = target(&store);
+        let checkout = locked("site");
+        let target = target(&store, checkout.path());
         let version = publish(&store, Some("r2"), &[("site.tar.gz", "the site")], &[]);
         let host = [
             ("CLOUDFLARE_ACCOUNT_ID", "the host's account"),
@@ -358,7 +363,11 @@ mod tests {
             assert_eq!(call.var("CLOUDFLARE_ACCOUNT_ID"), None);
             assert_eq!(call.var("CF_API_TOKEN"), None);
             assert_eq!(call.var("WRANGLER_LOG"), None);
-            assert_eq!(call.var("CLOUDFLARE_API_TOKEN"), Some(OsStr::new(TOKEN)));
+            let installs = call.args_text()[0] == "install";
+            assert_eq!(
+                call.var("CLOUDFLARE_API_TOKEN"),
+                (!installs).then_some(OsStr::new(TOKEN))
+            );
             assert_eq!(call.var("WRANGLER_SEND_METRICS"), Some(OsStr::new("false")));
             let config = call.var("XDG_CONFIG_HOME").map(PathBuf::from);
             assert!(
@@ -375,7 +384,8 @@ mod tests {
         let _mkdir = quiet("mkdir");
         let _tar = quiet("tar");
         let _git = git_at("r2", "");
-        let target = target(&store);
+        let checkout = locked("site");
+        let target = target(&store, checkout.path());
         let version = publish(&store, Some("r2"), &[("site.tar.gz", "the site")], &[]);
         target
             .apply(&live(site_table()), &version, &given())
@@ -397,7 +407,7 @@ mod tests {
         let read = target.definition().read.as_ref().unwrap();
         let asked = [
             vec!["install", "--frozen-lockfile", "--ignore-scripts"],
-            vec!["-e", script(&read.run[1])],
+            vec!["-e", script(&read.run[0])],
         ];
         let calls = bun.calls();
         let reads: Vec<Vec<String>> = calls[applied..].iter().map(Call::args_text).collect();
@@ -405,7 +415,7 @@ mod tests {
         for call in &calls[applied..] {
             assert_eq!(
                 call.dir.as_deref(),
-                Some(Path::new(CHECKOUT).join("site").as_path())
+                Some(checkout.path().join("site").as_path())
             );
         }
     }
@@ -413,7 +423,8 @@ mod tests {
     #[test]
     fn a_site_with_no_mark_is_unread_in_the_reads_words() {
         let _bun = site();
-        let target = target(&FakeStore::new());
+        let checkout = locked("site");
+        let target = target(&FakeStore::new(), checkout.path());
         for answer in [
             target.current(&live(site_table()), &given()).map(drop),
             target.report(&live(site_table()), &given()).map(drop),

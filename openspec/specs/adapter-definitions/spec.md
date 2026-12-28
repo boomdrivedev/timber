@@ -11,8 +11,8 @@ names an adapter and its settings and never a command line.
 ### Requirement: A definition holds its keys and no other
 
 A target's definition SHALL be a table whose keys are `settings`, `credentials`,
-`credential`, `drop`, `env`, `at_revision`, `folder`, `apply`, `asking`,
-`read`, `code` and `runs`. It SHALL name `apply` where it names no `code`. Any
+`credential`, `drop`, `env`, `at_revision`, `folder`, `packages`,
+`apply`, `asking`, `read`, `code` and `runs`. It SHALL name `apply` where it names no `code`. Any
 other key, or a key of another form, SHALL make the definition
 unreadable, naming the definition's table, where it is written, and the
 key (C.12, `timber-meets-each-system-through-an-adapter`).
@@ -234,6 +234,64 @@ operation unreadable naming `folder`, and no program SHALL be run.
 
 - **WHEN** an installation gives `folder = "../elsewhere"` to that definition
 - **THEN** apply answers unreadable naming `folder`, and no program is run
+
+### Requirement: A definition's packages are installed from the program's lockfile
+
+A definition MAY name `packages = "bun"`. Before the first run of its
+read and of its apply, timber SHALL then run `bun install
+--frozen-lockfile --ignore-scripts` where the program's lockfile is: in
+the folder the runs run in, or in the nearest folder above it in the
+checkout whose `bun.lock` holds that folder as a workspace. So each
+package is as it is locked, and no install script runs. Any other
+`packages`, or one beside `code`, SHALL make the definition unreadable
+naming it.
+
+#### Scenario: Packages before the runs
+
+- **WHEN** a definition names `packages = "bun"`, and its program's folder holds `package.json` and `bun.lock` and no `node_modules`
+- **THEN** an apply runs `bun` with `install`, `--frozen-lockfile` and `--ignore-scripts` in that folder, and then its own runs
+
+#### Scenario: A program of a workspace
+
+- **WHEN** the program's folder `workers/app` holds no lockfile, and the `bun.lock` of the checkout's root holds the workspace `workers/app`
+- **THEN** the install runs in the checkout's root
+
+### Requirement: Packages with no lockfile that fits are refused
+
+Where no lockfile fixes the program's packages, or the lockfile does not
+fit the packages that `package.json` names, the operation SHALL be
+refused, naming the folder and saying to run `bun install` there and
+commit the lockfile. No run of the definition SHALL be run.
+
+#### Scenario: No lockfile
+
+- **WHEN** a version is applied whose program's folder holds `package.json`, with no `bun.lock` there or above that holds it
+- **THEN** the apply is refused saying to run `bun install` and commit `bun.lock`, and no program is run, `bun` among them
+
+#### Scenario: A lockfile that does not fit
+
+- **WHEN** `package.json` names a package that `bun.lock` does not hold
+- **THEN** the apply is refused saying to run `bun install` and commit the lockfile, and no run of the apply is run
+
+### Requirement: An install is handed no key and says why it failed
+
+The install SHALL see what a read's run sees, less every credential of
+the installation, by its variable and by its name, and SHALL have no
+terminal. One that fails SHALL answer unreadable in the last 20 lines of
+its standard error, and no run of the definition SHALL be run. In them
+each credential, the value of each of the host's variables whose name
+says it holds a secret, and the user and password of an address SHALL be
+hidden (`an-agent-never-holds-a-key-and-a-tool-holds-one-for-one-run`).
+
+#### Scenario: The installer's variables
+
+- **WHEN** an installation names `credentials = { CLOUDFLARE_API_TOKEN = "CF_PRODUCTION" }`, and the host sets both variables
+- **THEN** the install sees neither, and each run of the apply sees `CLOUDFLARE_API_TOKEN`
+
+#### Scenario: A registry that refuses
+
+- **WHEN** the install exits 1 saying `GET https://ci:pa55@npm.example.com/a - 401`
+- **THEN** the apply answers unreadable carrying `GET https://[hidden]@npm.example.com/a - 401`, and no run of the apply is run
 
 ### Requirement: An apply at the version's revision needs the checkout there
 

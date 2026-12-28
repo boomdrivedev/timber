@@ -6,6 +6,9 @@
 //! against it, and [`runs`] runs its runs. [`Adapter`] is the target over
 //! a definition.
 //!
+//! A definition that names `packages` has its program's packages installed
+//! before the runs of its read and of its apply ([`packages`]).
+//!
 //! A definition that names `code` hands current, report and apply to
 //! timber's code of that name ([`code`]), which reaches its system only
 //! through the definition's runs by role.
@@ -30,6 +33,7 @@ pub mod code;
 pub mod definition;
 pub mod github_release;
 pub mod nix_cache;
+pub mod packages;
 pub mod runs;
 pub mod table;
 
@@ -195,7 +199,9 @@ impl Adapter {
             )));
         };
         let runs = self.runs(&table, installation, given);
-        let printed = runs.begin()?.run(&read.run, None)?;
+        let operation = runs.begin()?;
+        operation.install()?;
+        let printed = operation.run(&read.run, None)?;
         let answer: Value = serde_json::from_slice(&printed).map_err(|e| {
             unread(format!(
                 "the read's last run printed no JSON document ({e}): {}",
@@ -416,7 +422,8 @@ impl Target for Adapter {
     /// held, the checkout checked at the version's revision where the
     /// definition says so, the version's files written, its notes where
     /// the definition names them, and each output a setting
-    /// names found among its files, each before any program runs; the
+    /// names found among its files, each before any program runs, and then
+    /// its program's packages installed where it names `packages`; the
     /// files and the notes are removed once the apply ends. Then its code,
     /// where it names one, applies the version through its runs by role.
     fn apply(
@@ -451,6 +458,7 @@ impl Target for Adapter {
             notes: notes.as_ref().map(|(_, file)| file.as_path()),
         };
         let Some(code) = &self.code else {
+            operation.install()?;
             operation.run(&self.definition.apply, Some(&applying))?;
             return Ok(());
         };

@@ -325,6 +325,7 @@ at = "/timber/at"
 | `drop` | the host's variables the runs never see, each by its name or by a prefix ending `*` |
 | `env` | variables the runs see, each set to its text |
 | `folder` | the folder inside the checkout the runs run in; the checkout's root where it is left out |
+| `packages` | `"bun"` where the runs need the program's own packages, which timber installs from its `bun.lock` first; see [a program's packages](#a-programs-packages) |
 | `at_revision` | `true` where the apply runs only in a checkout at the version's revision |
 | `read` | how to read what runs: its `run`, a list of runs, and `index` and `at`, JSON pointers into the last run's answer |
 | `code` | a code of timber's own that applies and reads through `runs`, in place of `apply` and `read`; see [timber's code](#timbers-code) |
@@ -452,6 +453,24 @@ revision the verified version's index names and no tracked file is
 changed, naming both revisions or the checkout. The apply's runs then
 read the repository's own files at the version's revision, as a program
 such as an Alchemy stack's must.
+
+### A program's packages
+
+Where a definition names `packages = "bun"`, as `alchemy` and
+`cloudflare_workers` do, timber installs the program's packages before
+the read and before the apply, so a fresh checkout needs nothing
+prepared by hand. It runs `bun install --frozen-lockfile
+--ignore-scripts` where the program's lockfile is: in the folder the runs
+run in, or in the nearest folder above it in the checkout whose
+`bun.lock` holds that folder as a workspace. Each package is as it is
+locked, and no install script of any package runs.
+
+With no `bun.lock`, or with one that does not fit `package.json`, the
+apply is refused: run `bun install` in the folder that the answer names,
+commit the lockfile, and publish a version of that commit. An install
+that fails applies nothing, and the answer is bun's own last lines, with
+each secret that timber knows of hidden. The installer sees none of the
+installation's credentials.
 
 ### What a run sees
 
@@ -743,7 +762,9 @@ the version's index names, with no change to a tracked file, and is
 refused otherwise, naming both revisions or the checkout. What runs the
 apply checks the version's revision out first.
 
-`alchemy` is found on `PATH`, as `gh` and `clan` are: `timber apply`
+The program's own packages are installed from its `bun.lock` first; see
+[a program's packages](#a-programs-packages). `alchemy` is found on
+`PATH`, as `gh` and `clan` are: `timber apply`
 runs in the repository's shell, which pins the Alchemy the program is
 tested with. Each credential is read from the installation's store and
 handed by value, in the variable the installation names, to that
