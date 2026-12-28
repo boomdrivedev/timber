@@ -1,8 +1,9 @@
 # policy-moves Specification
 
 ## Purpose
-`timber follow`, the move the policy makes, which main's CI job runs as
-a step of its own after its publish: each channel that follows each
+`timber follow`, the move the policy makes, which a host that signs as one
+of the channel's promoters runs as a step of its own after a publish: each
+channel that follows each
 publish, on a publish, and each channel an `after` makes, on its
 installations' reports, each checked as every move is and signed by one
 of the channel's promoters (`a-channel-move-is-signed-by-whoever-makes-it`).
