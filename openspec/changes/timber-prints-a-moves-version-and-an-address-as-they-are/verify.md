@@ -1,15 +1,14 @@
 # Verification
 
-Verified at `85d77aea4` against `bolt/timber-releases-from-your-own-computer`
-at `d0c3a8a`. The work holds by reading. No test ran in this stage.
+Verified at `f670ef726` against `bolt/timber-releases-from-your-own-computer`
+at `d0c3a8a3`. The work holds by reading. No test ran in this stage.
 
 ## Checks
 
-`sluice exec bolt/timber-releases-from-your-own-computer` was started once and
-ended by its own process while it waited for room on the host, before any
-check began (exit 143). boomdrive-ops directed that no test runs on this
-computer: the bolt's tests run on the Mac Studio. So the checks have neither
-passed nor failed here.
+`sluice exec bolt/timber-releases-from-your-own-computer` was not run.
+boomdrive-ops directed that no test and no whole gate runs on this computer:
+the bolt's tests run on the Mac Studio. So the checks have neither passed nor
+failed here.
 
 Owed on the Mac Studio, on the bolt's newest head:
 
@@ -24,15 +23,14 @@ The forge alone runs `cli:dist-*` and `site:release`, at the merge.
 Task 4.1 records the format and the four crates' Clippy as passed in the apply
 stage; this stage did not run Clippy again.
 
-sluice warned that `crates/timber-core/src/publish.rs` would conflict with
-submission #630, `change/beta-moves-by-the-computers-own-key`.
-
 ## OpenSpec
 
-- `openspec instructions apply --json`: 7 of 7 tasks done, state `all_done`.
+- `openspec instructions apply --json`: 8 of 8 tasks done, state `all_done`.
 - `openspec validate --strict`: the change is valid.
-- The search that each of tasks 1.1 to 3.3 gives as its check was run, and
-  each finds what the task says.
+- The searches of tasks 1.2, 3.1 and 3.3 were run, and the tests and code that
+  tasks 1.1, 2.1 and 3.2 name were read in place. Each is as its task says.
+- Task 5.1: the branch holds `d0c3a8a3`, merges with the bolt with no conflict,
+  and had each main spec as the base has it before the archive.
 
 ## Requirements, by reading the code and its tests
 
