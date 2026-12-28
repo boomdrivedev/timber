@@ -581,6 +581,13 @@ pub enum Why {
         branch: Branch,
         ran: Option<Ran>,
     },
+    /// `signer`, which the policy lists by a key, signed the policy's move.
+    /// A key proves no branch, and the check reads no landing on `branch`
+    /// that the move could be held to, as in another repository and on a
+    /// drive that follows
+    /// (a-layout-counts-a-move-on-the-branch-its-sync-runs-for,
+    /// a-machine-that-the-policy-names-vouches-for-the-publishers-ledger).
+    LandingUnread { signer: SignerId, branch: Branch },
     /// `artifact`, the first of a version's index found wanting, carries
     /// no provenance of the version's `revision`, which landed on
     /// `branch`, that counts as its build record: made by one of the
@@ -762,6 +769,9 @@ pub enum Unbuilt {
     /// No provenance of the version's revision attached to it counts
     /// through a promoter, and a promoter is listed by a key.
     NoPromotersProvenance,
+    /// `signer`'s provenance was made by a key, which proves no branch, and
+    /// the check reads no landing of the version's revision.
+    LandingUnread { signer: SignerId },
     /// The landing commit names a signed result, and `signer`'s provenance
     /// names no check that made the file, so it names no result either.
     NoResult { signer: SignerId },
@@ -813,6 +823,12 @@ impl fmt::Display for Unbuilt {
             }
             Unbuilt::NoPromotersProvenance => {
                 write!(f, "no promoter's provenance of it is found")
+            }
+            Unbuilt::LandingUnread { signer } => {
+                write!(
+                    f,
+                    "{signer} made its provenance by a key, which proves no branch"
+                )
             }
             Unbuilt::NoResult { signer } => {
                 write!(f, "{signer}'s provenance names no signed result")
@@ -1285,6 +1301,21 @@ impl fmt::Display for Why {
             } if why.names_a_run() => write!(
                 f,
                 "the artifact {artifact} has no build record made in a run on {branch} at {revision}: {why}"
+            ),
+            Why::LandingUnread { signer, branch } => write!(
+                f,
+                "{signer}'s move was made by a key, which proves no branch, and the landing on \
+                 {branch} cannot be read here"
+            ),
+            Why::BuildRecord {
+                artifact,
+                branch,
+                revision,
+                why: why @ Unbuilt::LandingUnread { .. },
+            } => write!(
+                f,
+                "the artifact {artifact} has no build record of {revision} that counts here: \
+                 {why}, and the landing on {branch} cannot be read here"
             ),
             Why::BuildRecord {
                 artifact,
@@ -2158,6 +2189,14 @@ mod tests {
         }
 
         let studio = || SignerId::new("studio");
+        assert_eq!(
+            words(Unbuilt::LandingUnread { signer: studio() }),
+            format!(
+                "the artifact {artifact} has no build record of 7b0e3d9 that counts here: studio \
+                 made its provenance by a key, which proves no branch, and the landing on main \
+                 cannot be read here"
+            )
+        );
         let release = || Check::new("site:release");
         let of = |named: &[&Digest], result: Option<&Digest>| Unbuilt::OtherResult {
             signer: studio(),

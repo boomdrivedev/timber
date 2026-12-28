@@ -34,9 +34,9 @@ use timber_fakes::{
 use timber_seams::{
     Artifact, ArtifactMeta, AskedOf, Asker, Audience, Branch, BuildId, Cause, Check, Claim,
     ClaimKind, ComponentName, Digest, Ecosystem, EcosystemName, Envelope, IndexMeta, Manifest,
-    Moved, NamedSigner, Outcome, OutputName, Pin, Pinned, Promotion, Ran, Range, Required,
-    RequiredClaim, Requirement, Revision, Satisfied, Seam, SeamError, Signer, SignerId, Store,
-    Verdict, Version, Why,
+    Moved, NamedResult, NamedSigner, Outcome, OutputName, Pin, Pinned, Promotion, Ran, Range,
+    Required, RequiredClaim, Requirement, Revision, Satisfied, Seam, SeamError, Signer, SignerId,
+    Store, Verdict, Version, Why,
 };
 
 const ECO: &str = "eco";
@@ -523,7 +523,7 @@ fn provenance_of(located: &Located, checks: &[&str]) -> Envelope {
         version: meta.version().clone(),
         outcome: Outcome::Pass,
         made_by: None,
-executor: None,
+        executor: None,
         carried,
     };
     let claim = body.claim(
@@ -802,8 +802,19 @@ fn a_ci_promotion_made_in_a_run_on_main_with_the_build_record_holds_the_version(
     assert_eq!(judged_for(&fakes, "main", &required, &located), Ok(vec![]));
 }
 
+/// The revision of each version published here.
+fn released() -> Revision {
+    Revision::new("p1b11s4")
+}
+
+/// How often the landing was asked.
+fn landings_asked(fakes: &Fakes) -> usize {
+    fakes.landing.calls().len()
+}
+
 /// `located`'s version built and moved by `laptop`, which every profile bound
-/// is told lists by a key, so what it signs is made in no run.
+/// is told lists by a key, so what it signs is made in no run. Whether its
+/// revision landed in the layout's repository is the caller's to say.
 fn moved_by_laptop(fakes: &Fakes, located: &Located) {
     fakes.signer.by_key(&SignerId::new("laptop"));
     moved_in(fakes, located, Asker::Ci, "laptop", None);
@@ -817,10 +828,112 @@ fn a_listed_keys_ci_promotion_admits_its_version() {
     let fakes = Fakes::new();
     let located = published(&fakes.store, "pkg", "1.1.0");
     moved_by_laptop(&fakes, &located);
+    fakes.landing.land(&governed(), &released());
     let required = files_given(&fakes, &located, vec![laptop_key()]);
     assert_eq!(judged_for(&fakes, "main", &required, &located), Ok(vec![]));
-    // The branch that the sync runs for asks nothing of a key.
-    assert_eq!(judged_for(&fakes, "trunk", &required, &located), Ok(vec![]));
+}
+
+/// A layout in another repository holds no landing of the version's revision,
+/// and one that runs for another branch holds none there.
+#[test]
+fn a_keys_ci_promotion_is_refused_where_the_landing_is_not_read() {
+    for landed in [None, Some("dev")] {
+        let fakes = Fakes::new();
+        let located = published(&fakes.store, "pkg", "1.1.0");
+        moved_by_laptop(&fakes, &located);
+        if let Some(branch) = landed {
+            fakes.landing.land(&Branch::new(branch), &released());
+        }
+        let required = files_given(&fakes, &located, vec![laptop_key()]);
+        let words = uncounted(judged_for(&fakes, "main", &required, &located), &["laptop"]);
+        let unread = Why::LandingUnread {
+            signer: SignerId::new("laptop"),
+            branch: governed(),
+        };
+        assert!(words.starts_with(&unread.to_string()), "{words}");
+        assert!(words.contains("p1b11s4"), "{words}");
+    }
+}
+
+/// A workflow moved what a key built: the landing is asked for the build
+/// record, and the words name the artifact where it is not there.
+#[test]
+fn a_keys_build_that_a_workflow_moved_wants_the_landing() {
+    let fakes = Fakes::new();
+    let located = published(&fakes.store, "pkg", "1.1.0");
+    fakes.signer.by_key(&SignerId::new("laptop"));
+    moved_in(&fakes, &located, Asker::Ci, "main", Some(&on_main()));
+    for artifact in &located.artifacts {
+        built_in(&fakes, artifact, "laptop", None);
+    }
+    let required = files_given(&fakes, &located, vec![main_workflow(), laptop_key()]);
+    let answer = judged_for(&fakes, "main", &required, &located);
+    let words = uncounted(answer, &["main", "laptop"]);
+    assert!(
+        words.contains(located.artifacts[0].digest.as_str())
+            && words.contains("the landing on main cannot be read here"),
+        "{words}"
+    );
+    fakes.landing.land(&governed(), &released());
+    assert_eq!(judged_for(&fakes, "main", &required, &located), Ok(vec![]));
+}
+
+#[test]
+fn a_landing_that_cannot_be_read_is_no_refusal() {
+    let fakes = Fakes::new();
+    let located = published(&fakes.store, "pkg", "1.1.0");
+    moved_by_laptop(&fakes, &located);
+    fakes.landing.unreachable("the remote hung up");
+    let required = files_given(&fakes, &located, vec![laptop_key()]);
+    let answer = judge(
+        &fakes.seams(),
+        &governed(),
+        (&required, &provenance().signers),
+        &located,
+        &fakes.store.claims_of(&located.index).unwrap(),
+        &own_claims(&fakes, &located),
+    );
+    match answer {
+        Err(SeamError::Unreadable(not)) => {
+            let said = not.said.unwrap_or_default();
+            assert!(said.contains("the remote hung up"), "{said}");
+        }
+        other => panic!("judged {other:?}"),
+    }
+}
+
+/// A workflow's signature proves the branch of its run, so a layout of its
+/// moves asks no landing, which can be a fetch for each version.
+#[test]
+fn a_workflows_ci_promotion_asks_no_landing() {
+    let fakes = Fakes::new();
+    let located = published(&fakes.store, "pkg", "1.1.0");
+    counted(&fakes.store, &located, "main");
+    let required = files_given(&fakes, &located, vec![main_workflow()]);
+    assert_eq!(judged_for(&fakes, "main", &required, &located), Ok(vec![]));
+    assert_eq!(landings_asked(&fakes), 0);
+}
+
+/// Where a layout reads the landing, it holds a file to the signed result that
+/// the landing commit names, as an apply does.
+#[test]
+fn a_layout_that_reads_the_landing_holds_a_file_to_its_named_result() {
+    let fakes = Fakes::new();
+    let located = published(&fakes.store, "pkg", "1.1.0");
+    moved_by_laptop(&fakes, &located);
+    fakes.landing.land(&governed(), &released());
+    let result = NamedResult {
+        check: Check::new("site:release"),
+        system: "linux-x64".into(),
+        digest: Digest::of(b"the signed result"),
+    };
+    fakes.landing.names_result(&governed(), &released(), result);
+    let required = files_given(&fakes, &located, vec![laptop_key()]);
+    let words = uncounted(judged_for(&fakes, "main", &required, &located), &["laptop"]);
+    assert!(
+        words.contains("laptop's provenance names no signed result"),
+        "{words}"
+    );
 }
 
 #[test]
@@ -1188,6 +1301,7 @@ fn under_the_hosts_trust_its_own_workflows_move_is_held_and_so_is_its_keys() {
     let fakes = Fakes::new();
     let located = published(&fakes.store, "pkg", "1.1.0");
     moved_by_laptop(&fakes, &located);
+    fakes.landing.land(&governed(), &released());
     let (_, required) = policy_for(
         &fakes.seams(),
         None,

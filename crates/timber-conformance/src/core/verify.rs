@@ -637,7 +637,10 @@ fn verify_counts_a_claim_by_a_computers_move(world: &FakeWorld) {
     let told = dropped_after_a_move_by(world, "studio", "studio");
     assert!(!told.is_empty());
     for told in told {
-        assert!(told.counts, "a provenance a computer's move counted: {told:?}");
+        assert!(
+            told.counts,
+            "a provenance a computer's move counted: {told:?}"
+        );
         assert_eq!(told.made_by, Some(SignerId::new(HOST)));
     }
 }

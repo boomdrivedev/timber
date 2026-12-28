@@ -11,8 +11,8 @@
 
 use timber_seams::{
     Audience, Branch, ChannelName, Component, ComponentName, Declarations, DeclaredChannel,
-    IsLanded, Landing, NamedResult, Policy, PolicyChannels, Read, Required, Revision, Seam, SeamError,
-    SeamResult, Source, UnknownKey, Why, BOUND,
+    IsLanded, Landing, NamedResult, Policy, PolicyChannels, Read, Required, Revision, Seam,
+    SeamError, SeamResult, Source, UnknownKey, Why, BOUND,
 };
 
 /// A revision the repository may be read at, on its branch: one the

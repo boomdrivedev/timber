@@ -48,10 +48,10 @@ use serde::Serialize;
 use timber_seams::catalogue;
 use timber_seams::{
     Approvers, Asker, Audience, Branch, Cause, ChannelId, CheckStanding, CheckWanting, Claim,
-    ClaimKind, ComponentName, DeclaredChannel, Digest, Envelope, Moved, NamedResult, NamedSigner, Outcome,
-    OutputName, Policy, Promotion, Required, RequiredClaim, Revision, Satisfied, Seam, SeamError,
-    SeamResult, Signer, SignerId, Source, Standing, TestResult, Unbuilt, UnknownKey, Version, Why,
-    BOUND, REPOSITORY_COMPONENT,
+    ClaimKind, ComponentName, DeclaredChannel, Digest, Envelope, Moved, NamedResult, NamedSigner,
+    Outcome, OutputName, Policy, Promotion, Required, RequiredClaim, Revision, Satisfied, Seam,
+    SeamError, SeamResult, Signer, SignerId, Source, Standing, TestResult, Unbuilt, UnknownKey,
+    Version, Why, BOUND, REPOSITORY_COMPONENT,
 };
 
 use crate::checking::{Chains, Checking};
@@ -714,11 +714,53 @@ pub fn by_key(bound: &[Box<dyn Signer>], listings: &[NamedSigner], signer: &Sign
         && own.all(|listing| bound.iter().any(|profile| profile.lists_a_key(listing)))
 }
 
+/// What a check holds a version's landing to: the landing itself, read from
+/// history that the check holds, or a signature that proves the branch of its
+/// run, which is all that a drive that follows and a layout in another
+/// repository have. A key proves no branch, so what it signs counts only by
+/// the first
+/// (a-layout-counts-a-move-on-the-branch-its-sync-runs-for,
+/// a-machine-that-the-policy-names-vouches-for-the-publishers-ledger).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reads {
+    Landings,
+    SignaturesAlone,
+}
+
+impl Reads {
+    /// What a check reads whose landing names `results`, none where it read
+    /// no landing ([`Landed::results`]).
+    pub fn of(results: Option<&[NamedResult]>) -> Reads {
+        match results {
+            Some(_) => Reads::Landings,
+            None => Reads::SignaturesAlone,
+        }
+    }
+}
+
+/// Whether `not` refuses what a key signed only because the check read no
+/// landing, so a check that can read one asks it and judges again.
+pub fn wants_the_landing(not: &SeamError) -> bool {
+    matches!(
+        not,
+        SeamError::Refused(refused) if matches!(
+            refused.why,
+            Why::LandingUnread { .. }
+                | Why::BuildRecord {
+                    why: Unbuilt::LandingUnread { .. },
+                    ..
+                }
+        )
+    )
+}
+
 /// `made`, a move of `asker`'s kind as the signer seam told it through
 /// `listings` ([`signed`]), was made as that kind is. The policy's move,
 /// `ci`, is made by an executor that the policy lists, and each proves
 /// itself its own way: one listed by a key by its signature alone
-/// ([`by_key`]), and a workflow by a run on `branch`, the branch whose
+/// ([`by_key`]), where the check `reads` landings, refused
+/// [`Why::LandingUnread`] naming it and the branch otherwise; and a workflow
+/// by a run on `branch`, the branch whose
 /// landed head holds the policy; refused [`Why::MoveRun`] naming its signer,
 /// the branch and where it was made otherwise. A person's move is made in no
 /// run, refused [`Why::PersonInRun`] naming its signer and the run
@@ -730,13 +772,19 @@ pub fn by_key(bound: &[Box<dyn Signer>], listings: &[NamedSigner], signer: &Sign
 pub fn ran(
     bound: &[Box<dyn Signer>],
     listings: &[NamedSigner],
-    branch: &Branch,
+    (branch, reads): (&Branch, Reads),
     asker: Asker,
     made: &timber_seams::Made,
 ) -> SeamResult<()> {
     let why = match (asker, &made.ran) {
         (Asker::Person, None) => return Ok(()),
-        (Asker::Ci, None) if by_key(bound, listings, &made.signer) => return Ok(()),
+        (Asker::Ci, None) if by_key(bound, listings, &made.signer) => match reads {
+            Reads::Landings => return Ok(()),
+            Reads::SignaturesAlone => Why::LandingUnread {
+                signer: made.signer.clone(),
+                branch: branch.clone(),
+            },
+        },
         (Asker::Ci, Some(ran)) if ran.branch.as_ref() == Some(branch) => return Ok(()),
         (Asker::Ci, ran) => Why::MoveRun {
             signer: made.signer.clone(),
@@ -1011,7 +1059,8 @@ pub fn placed(
 pub fn head(checking: &Checking<'_>, head: &Head<'_>) -> SeamResult<Counted> {
     let (branch, promotion) = (head.at_head.branch(), head.promotion);
     let promoters = head.required.promoted_by();
-    ran(checking.signers, promoters, branch, head.asker, head.made)?;
+    let governed = (branch, Reads::of(head.at_head.results()));
+    ran(checking.signers, promoters, governed, head.asker, head.made)?;
     let moved = Placing {
         listed: head.listed,
         promotion,
@@ -1993,11 +2042,13 @@ impl Judging {
 /// makes counts on: each of `artifacts`, an artifact's digest with its
 /// own claims in the index's order, carries a provenance naming
 /// `revision` told through `promoters`, each given the kind of a
-/// provenance: by one listed by a key ([`by_key`]), or by a workflow in a
+/// provenance: by one listed by a key ([`by_key`]), where the check read the
+/// landing, or by a workflow in a
 /// run on `branch`, the governed branch, at that revision. The first
 /// artifact with none refuses the move [`Why::BuildRecord`], naming it, the
 /// branch, the revision and why, from the first provenance by a promoter
-/// that came nearest: a workflow's made in no run, on another branch, or at
+/// that came nearest: a key's where the check read no landing
+/// ([`Unbuilt::LandingUnread`]) before any other, a workflow's made in no run, on another branch, or at
 /// another revision, or one whose file is not of the signed result that the
 /// landing commit names ([`off_the_result`]); or no promoter's provenance at
 /// all (a-policys-move-counts-only-for-a-version-that-landed-on-its-branch,
@@ -2043,8 +2094,8 @@ pub fn build_record(
 
 /// The landing that a version's build record is held to ([`build_record`]):
 /// the governed branch, the version's revision there, and the signed results
-/// that its landing commit names, none where they are not known, as for a
-/// check that has no history of the branch.
+/// that its landing commit names, none where the check read no landing
+/// ([`Reads`]).
 #[derive(Clone, Copy, Debug)]
 pub struct Landing<'a> {
     pub branch: &'a Branch,
@@ -2078,12 +2129,16 @@ fn unbuilt(
         let ran = made.and_then(|m| m.ran);
         let why = match ran {
             None if !by_key(bound, promoters, &signer) => Unbuilt::NoRun { signer },
+            // Told before a nearer one, since a check that can read the
+            // landing asks it and judges again ([`wants_the_landing`]).
+            None if Reads::of(landed.results) == Reads::SignaturesAlone => {
+                near = Some(Unbuilt::LandingUnread { signer });
+                continue;
+            }
             Some(ran) if ran.branch.as_ref() != Some(landed.branch) => {
                 Unbuilt::OtherBranch { signer, ran }
             }
-            Some(ran) if ran.revision != *landed.revision => {
-                Unbuilt::OtherRevision { signer, ran }
-            }
+            Some(ran) if ran.revision != *landed.revision => Unbuilt::OtherRevision { signer, ran },
             _ => match off_the_result(&claim, signer, landed.results) {
                 None => return Ok(None),
                 Some(why) => why,
@@ -2141,7 +2196,10 @@ fn off_the_result(
         return None;
     };
     let check = made_by.check.clone();
-    let from = made_by.from.as_ref().filter(|from| named.contains(&from.result));
+    let from = made_by
+        .from
+        .as_ref()
+        .filter(|from| named.contains(&from.result));
     let carried = from.and_then(|from| {
         let mut carried = provenance.carried.iter().map(|c| &c.envelope);
         Some((from, carried.find(|c| run::digest(c) == from.result)?))

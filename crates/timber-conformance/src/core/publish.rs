@@ -55,8 +55,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use timber_core::{
-    answer_json, layout_policy_body, publish, run, Declares, FromResult, MadeBy, Provenance, Publish, Published, CACHE,
-    NOTES,
+    answer_json, layout_policy_body, publish, run, Declares, FromResult, MadeBy, Provenance,
+    Publish, Published, CACHE, NOTES,
 };
 use timber_fakes::{FakeBuild, FakeStore, Fault, PolicyOp, Recording, Times, PROFILE};
 use timber_seams::{
@@ -67,9 +67,9 @@ use timber_seams::{
 use timber_seams::{
     Approvers, Artifact, AskedOf, Audience, BuildId, ChannelId, ChannelName, Claim, ClaimKind,
     Contents, Digest, Ecosystem, EcosystemName, Envelope, Fetched, Held, Layout, Manifest, Miss,
-    Name, NamedResult, NamedSigner, Outcome, Output, OutputName, PackAt, Packed, Pin, Pinned, Projection, Put,
-    Range, Rendered, Request, Required, RequiredClaim, Requirement, Response, Revision, Seam,
-    SeamError, SeamResult, Source, Store, Upstream, Verdict, Version, Why,
+    Name, NamedResult, NamedSigner, Outcome, Output, OutputName, PackAt, Packed, Pin, Pinned,
+    Projection, Put, Range, Rendered, Request, Required, RequiredClaim, Requirement, Response,
+    Revision, Seam, SeamError, SeamResult, Source, Store, Upstream, Verdict, Version, Why,
 };
 
 use crate::fixture::{DATE, POLICY_FILE};
@@ -2471,7 +2471,10 @@ fn site_refused(world: &FakeWorld, revision: &Revision, named: &Digest, why: &[&
         "a publish of a named result",
     );
     let said = r.said.expect("the refusal says why");
-    for part in ["site is made by site:make", named.as_str()].iter().chain(why) {
+    for part in ["site is made by site:make", named.as_str()]
+        .iter()
+        .chain(why)
+    {
         assert!(said.contains(part), "{said:?} does not say {part:?}");
     }
     assert_eq!(world.writes(), [], "the store was offered something");

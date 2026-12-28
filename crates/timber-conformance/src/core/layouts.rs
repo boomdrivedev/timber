@@ -944,6 +944,8 @@ fn a_claim_the_file_names_no_signer_for_read_through_the_hosts_trust(world: &Fak
     world.attach_promotion(&by_laptop, "1.0.0", Some(Asker::Ci), "laptop");
     let (by_host, _) = site(world, "1.1.0", false);
     world.attach_counted_promotion(&by_host, "1.1.0", HOST);
+    // The computer's version is of this repository, which landed its revision.
+    world.fakes.landing.land(&world.main, &world.start);
     world.by_key("studio");
     let (by_key, artifact) = site(world, "1.2.0", false);
     world.attach_promotion_made_in(&by_key, "1.2.0", Some(Asker::Ci), "studio", None);

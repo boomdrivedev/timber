@@ -345,9 +345,10 @@ Under any policy, a promotion counts only as each apply counts its move
 (47, 9). A `ci` move counts only where a signer the policy names for the
 promotion made it, and each artifact of the version carries the version's
 build record: a provenance of the promotion's revision by such a signer. A
-key that the policy lists makes both on any host. A workflow makes them in a
-run on the branch the sync runs for, `--branch`, `main` by default, the
-provenance at that revision. A provenance that names a signed result must
+workflow makes them in a run on the branch the sync runs for, `--branch`,
+`main` by default, the provenance at that revision. A key proves no branch, so
+what it signed counts only where this repository's own history shows that the
+revision landed on that branch: in a layout of the version's own repository. A provenance that names a signed result must
 carry it, and name a file that it pushed. A
 `person` move counts only where a member signed it, in no run, and asks
 no build record. A member is read only through a file that lists them
@@ -362,10 +363,11 @@ passkey = "mbr_7Q2@acme"
 kinds = ["promotion"]
 ```
 
-So a layout holds a version that a computer moved with its own key where
-the policy, or the host's trusted signers, name that key for a promotion,
-and refuses it where neither does. A version that a named workflow moved, or
-that a member's yes moved, is held in the same way.
+So a layout holds a version of its own repository that a computer moved with
+its own key, where the policy, or the host's trusted signers, name that key for
+a promotion. A layout in another repository refuses it, and says that the
+landing cannot be read there. A version that a named workflow moved, or that a
+member's yes moved, is held in both.
 
 A version is held only when each claim its policy requires, in its
 order, is attached to its index or its artifact by a signer the policy

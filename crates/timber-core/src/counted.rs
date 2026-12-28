@@ -584,7 +584,8 @@ pub(crate) fn move_counts(
         (asker, made, Vec::new())
     };
     let promoters = required.promoted_by();
-    check::ran(&seams.signers, promoters, at_head.branch(), asker, &made)?;
+    let governed = (at_head.branch(), check::Reads::of(at_head.results()));
+    check::ran(&seams.signers, promoters, governed, asker, &made)?;
     Ok(unknown_keys)
 }
 

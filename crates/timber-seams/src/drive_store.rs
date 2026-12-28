@@ -17,9 +17,8 @@ use serde::{Deserialize, Serialize};
 use crate::{
     AppliedBy, Approvers, Branch, BuildId, ChannelId, ChannelName, Check, Claim, ClaimKind,
     ComponentName, DeclaredInstallation, Digest, Envelope, Executor, InstallationAddress,
-    InstallationName,
-    Name, PolicyChannels, PromotionPolicy, Read, RepositoryName, Required, RequiredClaim, Revision,
-    SeamResult, SignerId, Source, Team, Version,
+    InstallationName, Name, PolicyChannels, PromotionPolicy, Read, RepositoryName, Required,
+    RequiredClaim, Revision, SeamResult, SignerId, Source, Team, Version,
 };
 
 /// A version and the index its name resolved to, which a promotion

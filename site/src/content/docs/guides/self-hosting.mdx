@@ -1602,8 +1602,9 @@ timber apply production
 ```
 
 `publish` offers the version, `follow` moves `beta` to it, and `apply` runs
-it. Any other host's apply counts the same move, by the same line of the
-policy. Whatever runs as that computer's user can make these moves. So give
+it. An apply of this repository on any other host counts the same move, by the
+same line of the policy. A layout in another repository, and a drive that
+follows `beta`, count only a workflow's moves. Whatever runs as that computer's user can make these moves. So give
 `promotion` only to a computer whose every process you trust, and put a
 manual channel, which a person moves, before what must wait for one.
 

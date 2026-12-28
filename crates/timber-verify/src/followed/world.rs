@@ -215,7 +215,7 @@ impl World {
             version: of.to.version.clone(),
             outcome: Outcome::Pass,
             made_by: None,
-executor: None,
+            executor: None,
             carried,
         };
         self.signed(

@@ -98,8 +98,8 @@ use std::ffi::OsStr;
 use std::path::PathBuf;
 
 use timber_seams::{
-    AsksAnswered, Branch, Check, Envelope, IsLanded, Landing, NamedResult, NoAsk, Read, Revision, Seam,
-    SeamError, SeamResult, Source, UnreadRecord, Verdict, Verdicts,
+    AsksAnswered, Branch, Check, Envelope, IsLanded, Landing, NamedResult, NoAsk, Read, Revision,
+    Seam, SeamError, SeamResult, Source, UnreadRecord, Verdict, Verdicts,
 };
 
 use super::copy::{Refs, HEADS};

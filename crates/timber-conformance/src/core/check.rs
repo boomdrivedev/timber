@@ -1518,7 +1518,10 @@ fn a_policys_move_by_a_key_or_on_another_branch(world: &FakeWorld) {
         },
         "a policy's move made in no run was refused for another reason"
     );
-    assert!(!asked, "the target was asked of a workflow's head made in no run");
+    assert!(
+        !asked,
+        "the target was asked of a workflow's head made in no run"
+    );
 
     let dev = timber_seams::Branch::new("dev");
     world.fakes.signer.in_run(&ci, Some(&dev));
@@ -1625,7 +1628,10 @@ fn moved_and_applied(world: &FakeWorld, id: &str, published: &Published) -> Prom
         Some(SignerId::new(id))
     );
     let (answer, asked) = applied_on(world, &beta());
-    assert!(answer.is_ok(), "the apply of {id}'s move answered {answer:?}");
+    assert!(
+        answer.is_ok(),
+        "the apply of {id}'s move answered {answer:?}"
+    );
     assert!(asked, "the target was asked nothing");
     let claim = Claim::from_envelope(head).expect("the head reads as a claim");
     Promotion::of(&claim).expect("the head is a promotion")
@@ -1721,7 +1727,10 @@ fn a_computers_version_that_never_landed_moves_nothing(world: &FakeWorld) {
             revision: revision_of(&published),
         }
     );
-    assert!(!asked, "the target was asked of a version that never landed");
+    assert!(
+        !asked,
+        "the target was asked of a version that never landed"
+    );
 }
 
 /// `studio` and `ci`, a workflow, are both `beta`'s promoters: the version
@@ -1761,7 +1770,10 @@ fn a_key_that_signs_a_persons_move_is_refused(world: &FakeWorld) {
         }
     );
     assert!(words.contains("member"), "{words}");
-    assert!(!asked, "the target was asked of a person's move a key signed");
+    assert!(
+        !asked,
+        "the target was asked of a person's move a key signed"
+    );
 }
 
 /// `published`'s outputs each carrying `ci`'s provenance of the version
@@ -2331,7 +2343,10 @@ fn one_move_answered_alike_by_an_apply_and_a_layout(world: &FakeWorld) {
     let published = offered_to(&computers, STUDIO, &[STUDIO]);
     let (head, _) = head_signed_as(&computers, STUDIO, &beta(), &published, Asker::Ci, None);
     let (applied, asked) = applied_on(&computers, &beta());
-    assert!(applied.is_ok() && asked, "studio's move answered {applied:?}");
+    assert!(
+        applied.is_ok() && asked,
+        "studio's move answered {applied:?}"
+    );
     let laid = laid_out(&computers, &published, &head, STUDIO);
     assert!(
         laid.answer.is_ok(),

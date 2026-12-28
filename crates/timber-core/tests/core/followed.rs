@@ -474,12 +474,22 @@ fn a_move_with_every_claim_counts_by_both() {
 }
 
 /// A computer that the policy lists by its key builds the version and moves
-/// `beta` to it: a follower, which holds no history of the branch, counts the
-/// move as the publisher's own apply does.
+/// `beta` to it: the publisher's own apply reads the landing and counts the
+/// move, and a follower, which holds no history of the branch, refuses it, since
+/// a key proves none.
 #[test]
-fn a_computers_move_counts_for_a_follower_as_for_its_publisher() {
+fn a_computers_move_is_refused_by_a_follower_that_reads_no_landing() {
     let publisher = Publisher::moved_by(Fails::Nothing, true);
-    assert_eq!(publisher.followed(), Ok(()));
+    match publisher.followed() {
+        Err(timber_seams::SeamError::Refused(refused)) => assert_eq!(
+            refused.why,
+            Why::LandingUnread {
+                signer: SignerId::new(HOST),
+                branch: Branch::new("main"),
+            }
+        ),
+        other => panic!("the follower answered {other:?}"),
+    }
     let (applied, asked) = publisher.applied();
     assert_eq!(applied, Ok(()));
     assert!(asked, "the target was asked nothing");

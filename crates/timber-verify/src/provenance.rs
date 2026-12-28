@@ -175,13 +175,22 @@ struct Internal {
     name: EcosystemName,
     version: Version,
     made_by: Option<MadeBy>,
-    executor: Option<Executor>,
 }
 
 #[derive(Deserialize)]
 struct Details {
     #[serde(default)]
+    builder: Builder,
+    #[serde(default)]
     byproducts: Vec<Byproduct>,
+}
+
+/// Who ran the build. SLSA asks that a member of a vendor's own be named
+/// `<vendor>_<fieldname>`, so the executor has timber's name before its own
+/// here (timbers-claims-move-to-the-catalogued-kinds).
+#[derive(Default, Deserialize)]
+struct Builder {
+    timber_executor: Option<Executor>,
 }
 
 /// A carried verdict: its check, its envelope's digest and canonical JSON
@@ -221,7 +230,6 @@ impl Slsa {
                     name,
                     version,
                     made_by,
-                    executor,
                 },
         } = self.build_definition;
         Some(Provenance {
@@ -231,7 +239,7 @@ impl Slsa {
             version,
             outcome: Outcome::Pass,
             made_by,
-            executor,
+            executor: self.run_details.builder.timber_executor,
             carried: self
                 .run_details
                 .byproducts
@@ -648,7 +656,11 @@ mod tests {
             for form in Form::ALL {
                 let (claim, read) = signed_in(&provenance, form);
                 assert_eq!(claim.body["made_by"], written);
-                assert_eq!(Provenance::of(&read).as_ref(), Some(&provenance), "{form:?}");
+                assert_eq!(
+                    Provenance::of(&read).as_ref(),
+                    Some(&provenance),
+                    "{form:?}"
+                );
             }
         }
     }
@@ -683,16 +695,35 @@ mod tests {
                     claim.body["executor"],
                     serde_json::json!({ "name": "studio", "confined": confined })
                 );
-                assert_eq!(Provenance::of(&read).as_ref(), Some(&provenance), "{form:?}");
+                assert_eq!(
+                    Provenance::of(&read).as_ref(),
+                    Some(&provenance),
+                    "{form:?}"
+                );
                 let stated = match form {
                     Form::Before => &mut read.body["executor"],
-                    Form::Stays => {
-                        &mut read.body["buildDefinition"]["internalParameters"]["executor"]
-                    }
+                    Form::Stays => &mut read.body["runDetails"]["builder"]["timber_executor"],
                 };
                 stated["later"] = serde_json::json!(1);
-                assert_eq!(Provenance::of(&read).as_ref(), Some(&provenance), "{form:?}");
+                assert_eq!(
+                    Provenance::of(&read).as_ref(),
+                    Some(&provenance),
+                    "{form:?}"
+                );
             }
+        }
+    }
+
+    /// SLSA's layout has the statement in one place and by one name: a member
+    /// `executor`, in the builder or among the internal parameters, states
+    /// none.
+    #[test]
+    fn slsas_layout_states_the_executor_by_timbers_name_alone() {
+        let stated = serde_json::json!({ "name": "studio", "confined": false });
+        for at in ["/runDetails/builder", "/buildDefinition/internalParameters"] {
+            let (_, mut read) = signed_in(&made(None), Form::Stays);
+            read.body.pointer_mut(at).unwrap()["executor"] = stated.clone();
+            assert_eq!(Provenance::of(&read), Some(made(None)), "{at}");
         }
     }
 

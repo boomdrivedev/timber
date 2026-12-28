@@ -25,7 +25,8 @@ A move is signed by whoever makes it, and there is no gate:
   identity. It counts only where one of them signed it, a workflow in a run
   on the governed branch, and where each artifact carries a provenance of
   the version's landed revision that one of them made, a workflow in a run
-  on that branch at that revision. Its
+  on that branch at that revision. A drive that follows the channel cannot
+  read the landing, so it counts a workflow's move and no computer's. Its
   claim names its asker's kind, `ci`, its executor, which is the name of its
   signer and that it was open, a record that no check counts by, and its
   cause: the publish it

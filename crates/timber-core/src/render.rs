@@ -114,9 +114,9 @@ use serde_json::{json, Value};
 use timber_seams::{
     no_serving, upstream_name, Artifact, ArtifactMeta, AskedOf, Asker, Audience, Branch, BuildId,
     Check, Claim, ClaimKind, Contents, Digest, Ecosystem, EcosystemName, Envelope, FetchBody, Held,
-    Layout, Manifest, Name, NamedSigner, Outcome, Pin, Pinned, Policy, Projection, Promotion,
-    Request, Required, RequiredClaim, Requirement, Revision, Seam, SeamError, SeamResult, Seams,
-    SignerId, Source, Store, UnknownKey, Upstream, Version, Why,
+    Layout, Manifest, Name, NamedResult, NamedSigner, Outcome, Pin, Pinned, Policy, Projection,
+    Promotion, Request, Required, RequiredClaim, Requirement, Revision, Seam, SeamError,
+    SeamResult, Seams, SignerId, Source, Store, UnknownKey, Upstream, Version, Why,
 };
 
 use crate::check::{self, channel_of};
@@ -866,7 +866,8 @@ fn satisfies(told: &Told, wanted: &RequiredClaim) -> bool {
 /// nothing of one that names none (offering-is-never-trusting); then,
 /// told as made by a signer the required claim names, the check's own
 /// tests of its member ([`check::member`]), its run on `branch`, the
-/// layout's governed branch ([`check::ran`]), and, where the index names
+/// layout's governed branch, or, for a key's, the landing there
+/// ([`check::ran`], [`LandingRead`]), and, where the index names
 /// its revision, that the promotion's claim names the same one
 /// ([`check::names_revision`]); and for a `ci` move the
 /// version's build record ([`check::build_record`]) through the same
@@ -927,16 +928,23 @@ pub fn judge(
                     let (true, Some(made)) = (satisfies(&told, wanted), made) else {
                         continue;
                     };
-                    let moved = check::member(&channel_of(&promotion), asker, &made)
-                        .and_then(|()| {
-                            check::ran(&seams.signers, &wanted.signers, branch, asker, &made)
-                        })
-                        .and_then(|()| match &located.revision {
+                    let mut landing = LandingRead {
+                        seams,
+                        branch,
+                        revision: &claim.revision,
+                        results: None,
+                    };
+                    let moved = landing.judged(|results| {
+                        let governed = (branch, check::Reads::of(results));
+                        check::member(&channel_of(&promotion), asker, &made)?;
+                        check::ran(&seams.signers, &wanted.signers, governed, asker, &made)?;
+                        match &located.revision {
                             Some(revision) => check::names_revision(&claim.revision, revision),
                             None => Ok(()),
-                        });
-                    if let Err(not) = moved {
-                        uncounted.push(words(not));
+                        }
+                    })?;
+                    if let Err(words) = moved {
+                        uncounted.push(words);
                         continue;
                     }
                     if asker == Asker::Ci {
@@ -953,25 +961,22 @@ pub fn judge(
                             .iter()
                             .map(|(artifact, own)| (artifact, own.as_slice()))
                             .collect();
-                        // A checkout has no history of the publisher's
-                        // branch, so no landing to read a result from.
-                        let landed = check::Landing {
-                            branch,
-                            revision: &claim.revision,
-                            results: None,
-                        };
-                        match check::build_record(
-                            &seams.signers,
-                            &landed,
-                            &wanted.signers,
-                            &artifacts,
-                        ) {
-                            Ok(()) => {}
-                            Err(not @ SeamError::Refused(_)) => {
-                                uncounted.push(words(not));
-                                continue;
-                            }
-                            Err(not) => return Err(not),
+                        let built = landing.judged(|results| {
+                            let landed = check::Landing {
+                                branch,
+                                revision: &claim.revision,
+                                results,
+                            };
+                            check::build_record(
+                                &seams.signers,
+                                &landed,
+                                &wanted.signers,
+                                &artifacts,
+                            )
+                        })?;
+                        if let Err(words) = built {
+                            uncounted.push(words);
+                            continue;
                         }
                     }
                     counted = Some(told);
@@ -1053,6 +1058,52 @@ pub fn judge(
         }
     }
     Ok(Ok(expired))
+}
+
+/// The landing of `revision`, the one that a promotion names, on `branch`, the
+/// layout's governed branch, as a layout reads it: `results`, the signed
+/// results that it names, none until it is read. A layout holds the history of
+/// its own repository alone. A workflow's signature proves the branch of its
+/// run, so a layout asks its landing only where what a key signed stands in
+/// the way, since asking can be a fetch for each version
+/// (a-layout-counts-a-move-on-the-branch-its-sync-runs-for).
+struct LandingRead<'a> {
+    seams: &'a Seams,
+    branch: &'a Branch,
+    revision: &'a Revision,
+    results: Option<Vec<NamedResult>>,
+}
+
+impl LandingRead<'_> {
+    /// What `test` answers with the landing as read so far, or, where it wants
+    /// one that was not read ([`check::wants_the_landing`]), once it is read:
+    /// a refusal in its words, with the landing's beside them where the branch
+    /// has not landed the revision, as one of another repository. A landing
+    /// that cannot be read is the outer answer, and no refusal
+    /// (absent-refused-and-unreadable-are-three-answers).
+    fn judged(
+        &mut self,
+        test: impl Fn(Option<&[NamedResult]>) -> SeamResult<()>,
+    ) -> SeamResult<Result<(), String>> {
+        let mut answer = test(self.results.as_deref());
+        if self.results.is_none() && answer.as_ref().is_err_and(check::wants_the_landing) {
+            match Landed::check(self.seams.landing.as_ref(), self.branch, self.revision) {
+                Ok(landed) => {
+                    self.results = Some(landed.results().unwrap_or_default().to_vec());
+                    answer = test(self.results.as_deref());
+                }
+                Err(no @ SeamError::Unreadable(_)) => return Err(no),
+                Err(no) => {
+                    return Ok(answer.map_err(|not| format!("{}: {}", words(not), words(no))))
+                }
+            }
+        }
+        match answer {
+            Ok(()) => Ok(Ok(())),
+            Err(not @ SeamError::Refused(_)) => Ok(Err(words(not))),
+            Err(not) => Err(not),
+        }
+    }
 }
 
 /// Why a promotion counted for nothing, in the words its refusal's

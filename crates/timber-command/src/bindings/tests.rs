@@ -2533,7 +2533,10 @@ struct Silent;
 
 impl timber_seams::Signer for Silent {
     fn sign(&self, _: &timber_seams::Claim, _: &SignerId) -> SeamResult<timber_seams::Envelope> {
-        Err(SeamError::absent(&Source::new(Seam::Signer, "silent"), "a key"))
+        Err(SeamError::absent(
+            &Source::new(Seam::Signer, "silent"),
+            "a key",
+        ))
     }
 
     fn verify(
@@ -2542,7 +2545,10 @@ impl timber_seams::Signer for Silent {
         _: &[NamedSigner],
         _: SignedAs,
     ) -> SeamResult<timber_seams::Made> {
-        Err(SeamError::absent(&Source::new(Seam::Signer, "silent"), "a key"))
+        Err(SeamError::absent(
+            &Source::new(Seam::Signer, "silent"),
+            "a key",
+        ))
     }
 
     fn reads(&self, _: &NamedSigner) -> bool {

@@ -27,11 +27,11 @@
 //! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
 
 use serde::{Serialize, Serializer};
-use timber_seams::{Executor, 
+use timber_seams::{
     channel_name, Act, Asker, Audience, Branch, Cause, Chain, ChannelId, ChannelName, Claim,
-    ClaimKind, Component, ComponentName, DeclaredChannel, Digest, DriveStore, Envelope, Moved,
-    Read, Required, Revision, Satisfied, Seam, SeamError, SeamResult, Seams, SignerId, Source,
-    UnknownKey, Version, Why, IN_TOTO,
+    ClaimKind, Component, ComponentName, DeclaredChannel, Digest, DriveStore, Envelope, Executor,
+    Moved, Read, Required, Revision, Satisfied, Seam, SeamError, SeamResult, Seams, SignerId,
+    Source, UnknownKey, Version, Why, IN_TOTO,
 };
 
 pub use timber_seams::Promotion;
@@ -519,7 +519,8 @@ fn recording(
         None,
     )?;
     let promoters = found.required.promoted_by();
-    check::ran(&seams.signers, promoters, &ask.branch, asker, &made)?;
+    let governed = (&ask.branch, check::Reads::Landings);
+    check::ran(&seams.signers, promoters, governed, asker, &made)?;
 
     // The predecessor it names the chain's head, and the move from where
     // the head moved the channel.
@@ -1047,7 +1048,8 @@ pub(crate) fn moved(
         None,
     )?;
     let promoters = m.required.promoted_by();
-    check::ran(&seams.signers, promoters, m.branch, asker, &made)?;
+    let governed = (m.branch, check::Reads::Landings);
+    check::ran(&seams.signers, promoters, governed, asker, &made)?;
 
     // Held by the drive store before the store is written, after the chain
     // the store's claims project where the drive store held none of it, never
@@ -1197,7 +1199,8 @@ pub(crate) fn kept(
             )?
         };
         let promoters = required.promoted_by();
-        check::ran(&seams.signers, promoters, branch, asker, &made)?;
+        let governed = (branch, check::Reads::Landings);
+        check::ran(&seams.signers, promoters, governed, asker, &made)?;
     }
     Ok(Kept {
         chain: attached.iter().map(|link| link.envelope.clone()).collect(),

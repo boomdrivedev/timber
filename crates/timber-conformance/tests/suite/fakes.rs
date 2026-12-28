@@ -632,13 +632,13 @@ fn a_landing_scripted_with_a_result_names_it() {
     landing.land(&main, &second);
     landing.names_result(&main, &second, result.clone());
     let answer = |revision: &Revision| landing.landed(&main, revision).unwrap();
-    assert_eq!(answer(&second).results, [result.clone()]);
+    assert_eq!(answer(&second).results, std::slice::from_ref(&result));
     assert_eq!(answer(&first).results, []);
 
     landing.unreachable("connection refused");
     let kept = answer(&second);
     assert!(matches!(kept.read, Read::Kept { .. }), "{kept:?}");
-    assert_eq!(kept.results, [result.clone()]);
+    assert_eq!(kept.results, std::slice::from_ref(&result));
 
     // A revision that the branch has not landed names none.
     let unlanded = FakeLanding::new();

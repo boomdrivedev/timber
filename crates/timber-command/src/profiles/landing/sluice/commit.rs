@@ -187,10 +187,7 @@ fn named_result(value: &str) -> Option<NamedResult> {
     let (of, digest) = value.split_once(' ')?;
     let (check, system) = of.rsplit_once('@')?;
     let hex = digest.strip_prefix("sha256:")?;
-    let is_sha256 = hex.len() == 64
-        && hex
-            .bytes()
-            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+    let is_sha256 = hex.len() == 64 && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
     if check.is_empty() || system.is_empty() || !is_sha256 {
         return None;
     }
@@ -302,10 +299,7 @@ mod tests {
                 ..landing()
             }
         );
-        assert_eq!(
-            Commit::of("1a2d", "ba5e e47a\x0012\n\x00\x00\n"),
-            landing()
-        );
+        assert_eq!(Commit::of("1a2d", "ba5e e47a\x0012\n\x00\x00\n"), landing());
         // A trailer with no value names nothing, and is there.
         assert_eq!(
             Commit::of("1a2d", "ba5e e47a\x0012\n\x00\n\x00\n").judged_at,

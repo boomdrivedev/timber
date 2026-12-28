@@ -457,19 +457,16 @@ fn unbuilt() -> impl Strategy<Value = Unbuilt> {
         (signer(), ran()).prop_map(|(signer, ran)| Unbuilt::OtherBranch { signer, ran }),
         (signer(), ran()).prop_map(|(signer, ran)| Unbuilt::OtherRevision { signer, ran }),
         Just(Unbuilt::NoPromotersProvenance),
+        signer().prop_map(|signer| Unbuilt::LandingUnread { signer }),
         signer().prop_map(|signer| Unbuilt::NoResult { signer }),
-        (
-            signer(),
-            check(),
-            digests(),
-            proptest::option::of(digest())
-        )
-            .prop_map(|(signer, check, named, result)| Unbuilt::OtherResult {
+        (signer(), check(), digests(), proptest::option::of(digest())).prop_map(
+            |(signer, check, named, result)| Unbuilt::OtherResult {
                 signer,
                 check,
                 named,
                 result,
-            }),
+            }
+        ),
         (signer(), check(), digest()).prop_map(|(signer, check, file)| Unbuilt::OtherFile {
             signer,
             check,
@@ -709,6 +706,7 @@ pub(crate) fn why() -> impl Strategy<Value = Why> {
                 checked,
             }
         ),
+        (signer(), branch()).prop_map(|(signer, branch)| Why::LandingUnread { signer, branch }),
         (signer(), branch(), of(ran())).prop_map(|(signer, branch, ran)| Why::MoveRun {
             signer,
             branch,

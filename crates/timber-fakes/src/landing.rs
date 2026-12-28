@@ -9,8 +9,8 @@ use std::collections::BTreeMap;
 
 use serde_json::json;
 use timber_seams::{
-    AskState, AskedCheck, AsksAnswered, Branch, Check, IsLanded, Landing, NamedResult, NoAsk, Read, Revision,
-    Seam, SeamError, SeamResult, Source, UnreadRecord, Verdict, Verdicts, Why,
+    AskState, AskedCheck, AsksAnswered, Branch, Check, IsLanded, Landing, NamedResult, NoAsk, Read,
+    Revision, Seam, SeamError, SeamResult, Source, UnreadRecord, Verdict, Verdicts, Why,
 };
 
 use crate::{Fake, NOW};

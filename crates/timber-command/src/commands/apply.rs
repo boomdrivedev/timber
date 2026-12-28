@@ -735,15 +735,15 @@ mod tests {
             },
             at: 1_793_000_000,
         };
-        let envelope = key
-            .sign(&promotion.claim(s.head.clone()), &studio)
-            .unwrap();
+        let envelope = key.sign(&promotion.claim(s.head.clone()), &studio).unwrap();
         s.fakes.drive_store.append(&edge, &envelope, None).unwrap();
 
         let (code, printed) = s.run(&["apply", "cache", "--component", COMPONENT]);
         assert_eq!(code, render::OK, "{printed}");
         assert!(
-            printed.lines().any(|l| l == "  the policy's move by studio"),
+            printed
+                .lines()
+                .any(|l| l == "  the policy's move by studio"),
             "{printed}"
         );
         for word in ["person", "member"] {

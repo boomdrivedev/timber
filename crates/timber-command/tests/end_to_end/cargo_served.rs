@@ -3,8 +3,8 @@
 //! at four versions and put in a layout store as a publish writes them,
 //! each index but one carrying the promotion a member's move of `beta`
 //! attached, signed on the member's device beside a keyless stand-in, and
-//! the one carrying only the promotion the promoter's host key signed, of a
-//! version with no build record; the consumer's policy requires a promotion by either,
+//! the one carrying only the promotion the promoter's host key signed, of
+//! another repository, whose landing the consumer can't read; the consumer's policy requires a promotion by either,
 //! and counts each only as each apply counts its move
 //! (a-given-layout-admits-what-a-counted-move-reached); the host's one serving process
 //! run in the test at an address of the test's own over the test's host
@@ -69,7 +69,8 @@ const HELD: &str = "1.1.0";
 
 /// A signer the consumer's policy file lists for a promotion by a host
 /// key, as a laptop that moves a channel with its own key is: the versions
-/// here carry no provenance of its, so a `ci` move it signs counts for
+/// here are of another repository than the consumer's, whose landing it can't
+/// read, and a key proves no branch, so a `ci` move it signs counts for
 /// nothing.
 const PROMOTER: &str = "ci";
 
@@ -660,8 +661,8 @@ fn a_consumer_with_no_lockfile_builds_from_the_hosts_process_holding_the_newest_
             "the refusal names no claim found wanting: {said}"
         );
         assert!(
-            said.contains("no promoter's provenance of it is found"),
-            "the refusal does not say that the version has no build record: {said}"
+            said.contains("the landing on main cannot be read here"),
+            "the refusal does not say that the landing is not read: {said}"
         );
     }
 

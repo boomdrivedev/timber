@@ -21,7 +21,8 @@ use timber_command::profiles::landing::sluice::{as_written, Sluice};
 use timber_conformance::seams::landing::{self, LandingRig, Recorded};
 use timber_conformance::{run, Rig};
 use timber_seams::{
-    AskedCheck, Branch, Check, Digest, IsLanded, Landing, NamedResult, Outcome, Read, Revision, SeamError, Verdict,
+    AskedCheck, Branch, Check, Digest, IsLanded, Landing, NamedResult, Outcome, Read, Revision,
+    SeamError, Verdict,
 };
 
 const SYSTEM: &str = "linux-x64";

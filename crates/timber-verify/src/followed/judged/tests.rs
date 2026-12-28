@@ -8,7 +8,7 @@ use p256::ecdsa::signature::Signer as _;
 use serde_json::json;
 use timber_seams::{
     Branch, BuildId, Cause, ChannelName, Check, ClaimKind, Outcome, PromotionPolicy, Ran,
-    Signature, SignerId, IN_TOTO,
+    Signature, SignerId, Unbuilt, IN_TOTO,
 };
 
 use super::super::world::{absent, revision, why, World, POLICY};
@@ -533,13 +533,43 @@ fn moved_by_studio(policy: &str) -> (World, Digest, super::super::world::Publish
     (world, claim, one)
 }
 
+/// A key proves no branch, and the records given hold no landing.
 #[test]
-fn a_computers_move_counts_for_a_follower_as_for_its_publisher() {
+fn a_computers_move_is_refused_by_a_follower_that_reads_no_landing() {
     let (world, claim, _) = moved_by_studio(&of_studio());
-    let met = world.answer(&claim).unwrap();
-    assert!(
-        met.contains(&world.records.claims[0].digest()),
-        "the computer's provenance is not among what met the policy: {met:?}"
+    assert_eq!(
+        why(world.answer(&claim)),
+        Why::LandingUnread {
+            signer: SignerId::new("studio"),
+            branch: Branch::new("main"),
+        }
+    );
+}
+
+/// A workflow's move proves the branch of its own run, and nothing of a build
+/// that a computer signed.
+#[test]
+fn a_version_that_a_computer_built_is_refused_by_a_follower() {
+    let policy = format!(
+        "{POLICY}\n[signers.studio]\nssh = \"ssh-ed25519 AAAA\"\n\
+         kinds = [\"provenance\", \"promotion\"]\n"
+    );
+    let mut world = World::under(&policy);
+    world.signer.by_key(&SignerId::new("studio"));
+    let one = world.publishes("0.1.0", 1);
+    let provenance = world.provenance(&one, "studio", Some("forge"));
+    world.records.claims.push(provenance);
+    let claim = world.moved("beta", &one, None);
+    assert_eq!(
+        why(world.answer(&claim)),
+        Why::BuildRecord {
+            artifact: one.artifact.clone(),
+            branch: Branch::new("main"),
+            revision: one.revision.clone(),
+            why: Unbuilt::LandingUnread {
+                signer: SignerId::new("studio"),
+            },
+        }
     );
 }
 

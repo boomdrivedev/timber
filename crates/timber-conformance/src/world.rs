@@ -12,8 +12,8 @@ use std::time::SystemTime;
 
 use serde_json::{json, Value};
 use timber_core::{
-    artifact_name, cache_name, cache_name_at, publish, run, sync_checkout, verify, Ask, CheckoutAsk, CheckoutSynced,
-    History, Layouts, Publish, RepositoryName, Verified, VerifyAsk,
+    artifact_name, cache_name, cache_name_at, publish, run, sync_checkout, verify, Ask,
+    CheckoutAsk, CheckoutSynced, History, Layouts, Publish, RepositoryName, Verified, VerifyAsk,
 };
 use timber_fakes::form::{made_file, ran, signed_by};
 use timber_fakes::{
@@ -24,9 +24,10 @@ use timber_seams::{
     Approvers, Artifact, ArtifactMeta, Audience, Branch, BuildId, BuildTask, ChannelId,
     ChannelName, Check, Claim, ClaimKind, Component, ComponentName, Contents, Declarations, Digest,
     Ecosystem, EcosystemName, Envelope, Fetched, Held, IndexMeta, Installation, InstallationName,
-    Layout, Manifest, Miss, Name, NamedResult, NamedSigner, Outcome, Output, OutputName, PackAt, Packed, Pin,
-    Pinned, Projection, Range, Rendered, Report, Request, Requirement, Response, Revision, Seam,
-    SeamResult, Seams, Signer, SignerId, Source, Store, TargetProfile, Upstream, Verdict, Version,
+    Layout, Manifest, Miss, Name, NamedResult, NamedSigner, Outcome, Output, OutputName, PackAt,
+    Packed, Pin, Pinned, Projection, Range, Rendered, Report, Request, Requirement, Response,
+    Revision, Seam, SeamResult, Seams, Signer, SignerId, Source, Store, TargetProfile, Upstream,
+    Verdict, Version,
 };
 
 use crate::fixture::{Fixture, Repo, Snapshot, MAIN};
