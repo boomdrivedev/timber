@@ -153,6 +153,7 @@ fn moved(
         asked_by: None,
         asker: Some(Asker::Ci),
         cause: None,
+        executor: None,
         policy: Satisfied {
             revision: Revision::new("4f2a9c1"),
             claims: vec![],

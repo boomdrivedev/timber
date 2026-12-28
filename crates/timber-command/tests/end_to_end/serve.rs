@@ -405,6 +405,7 @@ fn publish(store: &FakeStore) {
         asked_by: Some(promoter.clone()),
         asker: Some(Asker::Ci),
         cause: None,
+        executor: None,
         policy: Satisfied {
             revision: Revision::new("p1b11s4"),
             claims: vec![],

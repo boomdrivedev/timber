@@ -456,6 +456,22 @@ fn unbuilt() -> impl Strategy<Value = Unbuilt> {
         signer().prop_map(|signer| Unbuilt::NoRun { signer }),
         (signer(), ran()).prop_map(|(signer, ran)| Unbuilt::OtherBranch { signer, ran }),
         (signer(), ran()).prop_map(|(signer, ran)| Unbuilt::OtherRevision { signer, ran }),
+        Just(Unbuilt::NoPromotersProvenance),
+        signer().prop_map(|signer| Unbuilt::LandingUnread { signer }),
+        signer().prop_map(|signer| Unbuilt::NoResult { signer }),
+        (signer(), check(), digests(), proptest::option::of(digest())).prop_map(
+            |(signer, check, named, result)| Unbuilt::OtherResult {
+                signer,
+                check,
+                named,
+                result,
+            }
+        ),
+        (signer(), check(), digest()).prop_map(|(signer, check, file)| Unbuilt::OtherFile {
+            signer,
+            check,
+            file,
+        }),
     ]
 }
 
@@ -690,6 +706,7 @@ pub(crate) fn why() -> impl Strategy<Value = Why> {
                 checked,
             }
         ),
+        (signer(), branch()).prop_map(|(signer, branch)| Why::LandingUnread { signer, branch }),
         (signer(), branch(), of(ran())).prop_map(|(signer, branch, ran)| Why::MoveRun {
             signer,
             branch,
@@ -822,6 +839,10 @@ pub(crate) fn not() -> impl Strategy<Value = SeamError> {
 
 /// A promotion of every kind of move: a person's, the policy's on a
 /// publish or on reports, or one that names no asker's kind.
+pub(crate) fn executor() -> impl Strategy<Value = Executor> {
+    (signer(), any::<bool>()).prop_map(|(name, confined)| Executor { name, confined })
+}
+
 pub(crate) fn promotion() -> impl Strategy<Value = Promotion> {
     use proptest::option::of;
     let asker = of(prop_oneof![Just(Asker::Ci), Just(Asker::Person)]);
@@ -835,12 +856,23 @@ pub(crate) fn promotion() -> impl Strategy<Value = Promotion> {
         of(digest()),
         of(signer()),
         asker,
-        of(cause()),
+        (of(cause()), of(executor())),
         satisfied,
         moment(),
     )
         .prop_map(
-            |(channel, component, to, from, predecessor, asked_by, asker, cause, policy, at)| {
+            |(
+                channel,
+                component,
+                to,
+                from,
+                predecessor,
+                asked_by,
+                asker,
+                (cause, executor),
+                policy,
+                at,
+            )| {
                 Promotion {
                     channel,
                     component,
@@ -850,6 +882,7 @@ pub(crate) fn promotion() -> impl Strategy<Value = Promotion> {
                     asked_by,
                     asker,
                     cause,
+                    executor,
                     policy,
                     at,
                 }

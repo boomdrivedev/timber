@@ -60,8 +60,9 @@
 //! none and its bound channel's chain holds none it is not answered.
 //! Which channels an `after` makes is learned through the policy seam
 //! alone, its channels answer (a-channel-is-its-component-and-its-name).
-//! Nothing here starts on its own, and an apply moves no channel: main's
-//! CI job runs the move as a step of its own
+//! Nothing here starts on its own, and an apply moves no channel: a
+//! host that signs as one of a channel's promoters runs the move as a step of
+//! its own
 //! (the-core-starts-nothing-after-an-offer-or-a-landing).
 
 use serde::{Serialize, Serializer};
@@ -266,7 +267,7 @@ pub fn newest(
 /// (a-version-belongs-to-a-declared-component,
 /// a-channel-is-its-component-and-its-name), the branch whose landed
 /// head holds the policy, the identity of the host running it, which
-/// signs each move as main's CI job and is recorded as who asked
+/// signs each move as one of its channel's promoters and is recorded as who asked
 /// (a-channel-move-is-signed-by-whoever-makes-it), and the moment of the
 /// act, in seconds since the Unix epoch, so the core reads no clock.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

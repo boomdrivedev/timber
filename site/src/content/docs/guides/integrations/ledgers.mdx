@@ -19,14 +19,17 @@ the chain (106).
 
 A move is signed by whoever makes it, and there is no gate:
 
-- **The policy's move**, `timber follow`, which main's CI job runs as a
-  step of its own after its publish, is signed by main's workflow, which
-  the channel's policy names among its promoters by its workflow
-  identity. It counts only where main's workflow signed it in a run on
-  the governed branch, and built each artifact of the version there: each
-  artifact carries a provenance of the version's revision that one of the
-  channel's promoters made in a run on that branch at that revision. Its
-  claim names its asker's kind, `ci`, and its cause: the publish it
+- **The policy's move**, `timber follow`, which a host runs as a
+  step of its own after a publish, is signed by one of the promoters that
+  the channel's policy names: a computer by its key, or a workflow by its
+  identity. It counts only where one of them signed it, a workflow in a run
+  on the governed branch, and where each artifact carries a provenance of
+  the version's landed revision that one of them made, a workflow in a run
+  on that branch at that revision. A drive that follows the channel cannot
+  read the landing, so it counts a workflow's move and no computer's. Its
+  claim names its asker's kind, `ci`, its executor, which is the name of its
+  signer and that it was open, a record that no check counts by, and its
+  cause: the publish it
   follows, by the version's revision and the index its name resolved to,
   or the installations' reports it moved on, by their digests.
 - **A person's move** is asked by `timber promote`, which checks it but
@@ -56,7 +59,7 @@ A move is signed by whoever makes it, and there is no gate:
 
 Each claim names the channel and its component, the version and index
 it moves to and from, the move it follows, who signed it and its kind,
-the policy it was judged under with the claims that satisfied it, and
+for the policy's move its executor, the policy it was judged under with the claims that satisfied it, and
 when. Every apply checks the move at the head of its channel again: its
 signer for its kind, the run it was made in, that it moves from where
 the move before it left the channel, for a bound channel that the chain

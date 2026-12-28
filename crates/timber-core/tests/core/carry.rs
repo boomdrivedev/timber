@@ -145,6 +145,7 @@ fn promoted(
         asked_by: Some(SignerId::new("gate")),
         asker: None,
         cause: None,
+        executor: None,
         policy: Satisfied {
             revision: Revision::new("4f2a9c1"),
             claims: vec![],

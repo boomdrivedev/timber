@@ -214,6 +214,8 @@ impl World {
             name: EcosystemName::new("shop"),
             version: of.to.version.clone(),
             outcome: Outcome::Pass,
+            made_by: None,
+            executor: None,
             carried,
         };
         self.signed(
@@ -251,6 +253,7 @@ impl World {
                 revision: to.revision.clone(),
                 index: to.to.index.clone(),
             }),
+            executor: None,
             policy: Satisfied {
                 revision: to.revision.clone(),
                 claims: vec![],

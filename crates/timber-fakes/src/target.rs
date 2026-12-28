@@ -93,6 +93,11 @@ impl FakeTarget {
         self.state().running.insert(installation.clone(), running);
     }
 
+    /// `installation` runs nothing from now, as before its first apply.
+    pub fn runs_nothing(&self, installation: &InstallationName) {
+        self.state().running.remove(installation);
+    }
+
     /// `installation`'s state cannot be read, for the reason `words` give.
     pub fn unreadable(&self, installation: &InstallationName, words: impl Into<String>) {
         self.state()

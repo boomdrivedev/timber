@@ -859,6 +859,54 @@ core.31). Absent, refused and unreadable SHALL be three exits (58).
 - **WHEN** `timber apply` runs on a host with no bindings file and no given layout
 - **THEN** the given layout is not made
 
+### Requirement: Apply asks at a terminal before it puts a version live
+
+Where its stdin and its stdout are a terminal, and it runs in no CI job,
+`timber apply` SHALL print what the apply changes, each name and each line of
+the policy on one line, and ask before the version is put live. `y` and `yes`
+SHALL be a yes. Any other answer, or none, SHALL be a no, which exits as a
+refusal.
+
+#### Scenario: The question
+
+- **WHEN** `timber apply live` runs at a terminal, `web.live` runs `0.4.0`, and its channel is at `0.5.0`, built by `studio`
+- **THEN** it prints:
+
+```
+web.live   v0.4.0 -> v0.5.0
+built by   studio, not sealed, 27 December 10:41 PM
+timber.toml, 2 lines changed since v0.4.0
+  + [signers.studio]
+  - policy = "manual"
+Put v0.5.0 live? [y/N]
+```
+
+#### Scenario: An unchanged policy
+
+- **WHEN** the policy did not change since `0.4.0`
+- **THEN** it prints `timber.toml unchanged since v0.4.0`
+
+#### Scenario: A first release
+
+- **WHEN** nothing ran on `web.live` yet
+- **THEN** it prints `first release, v0.5.0`, and the whole tables of `web.live` and of its channel
+
+### Requirement: Apply asks nothing with yes or with no terminal
+
+`timber apply --yes` at a terminal SHALL print the lines of the question and
+ask nothing. With `--json`, in a job or with no terminal, with `--yes` or
+without, `timber apply` SHALL print and ask nothing before its answer.
+
+#### Scenario: No terminal
+
+- **WHEN** `timber apply live` runs with no terminal
+- **THEN** it puts the version live and prints its answer alone
+
+#### Scenario: Yes beside the command
+
+- **WHEN** `timber apply live --yes` runs at a terminal
+- **THEN** it prints the lines, asks nothing and puts the version live
+
 ### Requirement: Follow prints one line for each channel its answer names
 
 `timber follow` SHALL print one line for each channel the core's answer

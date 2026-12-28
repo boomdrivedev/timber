@@ -71,6 +71,7 @@ pub(crate) fn moved(
         asked_by: Some(SignerId::new(GATE)),
         asker: None,
         cause: None,
+        executor: None,
         policy: Satisfied {
             revision: Revision::new(format!("{to:040x}")),
             claims: vec![],

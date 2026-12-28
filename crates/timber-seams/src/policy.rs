@@ -961,6 +961,22 @@ pub trait Policy {
     /// (a-repository-turns-on-named-integrations-each-an-adapter-that-tells-a-tool-of-its-versions-and-deploys).
     fn tools_told(&self, revision: &Revision) -> SeamResult<Vec<ToolTold>>;
 
+    /// The policy at `revision`, a landed revision, as it is written, for a
+    /// person to read what changed of it; none, never absent, where the
+    /// revision holds no policy. Nothing is judged by it.
+    fn written(&self, revision: &Revision) -> SeamResult<Option<String>>;
+
+    /// What the policy at `revision`, a landed revision, writes of
+    /// `installation` and of `channel`, which it follows, a line for each
+    /// table and each key, for a person to read; empty where it writes
+    /// neither. Nothing is judged by it.
+    fn written_for(
+        &self,
+        revision: &Revision,
+        channel: &ChannelId,
+        installation: &InstallationName,
+    ) -> SeamResult<String>;
+
     /// This policy, its answers of a revision given as of an older one,
     /// one that is no longer its branch's head: each key that timber does
     /// not know is left out, and the rest answers as though it were not
@@ -1028,6 +1044,19 @@ impl<P: Policy + ?Sized> Policy for &P {
 
     fn tools_told(&self, revision: &Revision) -> SeamResult<Vec<ToolTold>> {
         (**self).tools_told(revision)
+    }
+
+    fn written(&self, revision: &Revision) -> SeamResult<Option<String>> {
+        (**self).written(revision)
+    }
+
+    fn written_for(
+        &self,
+        revision: &Revision,
+        channel: &ChannelId,
+        installation: &InstallationName,
+    ) -> SeamResult<String> {
+        (**self).written_for(revision, channel, installation)
     }
 
     fn older(&self) -> Box<dyn Policy + '_> {

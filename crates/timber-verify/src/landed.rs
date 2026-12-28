@@ -11,8 +11,8 @@
 
 use timber_seams::{
     Audience, Branch, ChannelName, Component, ComponentName, Declarations, DeclaredChannel,
-    IsLanded, Landing, Policy, PolicyChannels, Read, Required, Revision, Seam, SeamError,
-    SeamResult, Source, UnknownKey, Why, BOUND,
+    IsLanded, Landing, NamedResult, Policy, PolicyChannels, Read, Required, Revision, Seam,
+    SeamError, SeamResult, Source, UnknownKey, Why, BOUND,
 };
 
 /// A revision the repository may be read at, on its branch: one the
@@ -23,8 +23,8 @@ pub trait At {
     fn revision(&self) -> &Revision;
 }
 
-/// A revision `branch` has landed, with the judging revision its landing
-/// names. Only a yes makes one: the landing seam's, or, where a check has
+/// A revision `branch` has landed, with the judging revision and the signed
+/// results its landing names. Only a yes makes one: the landing seam's, or, where a check has
 /// no repository, the governed branch's own workflow's in a policy record
 /// that counted.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -32,6 +32,9 @@ pub struct Landed {
     branch: Branch,
     revision: Revision,
     judging: Option<Revision>,
+    /// The signed results that the landing commit names, none where no
+    /// landing was asked, so what the commit names is not known.
+    results: Option<Vec<NamedResult>>,
     read: Read,
 }
 
@@ -55,11 +58,13 @@ impl Landed {
             IsLanded {
                 landed: true,
                 judging,
+                results,
                 read,
             } => Ok(Landed {
                 branch: branch.clone(),
                 revision: revision.clone(),
                 judging,
+                results: Some(results),
                 read,
             }),
             IsLanded {
@@ -94,12 +99,14 @@ impl Landed {
     /// says it: signed by the timber workflow in a run on `branch`, which
     /// records a policy only once it landed
     /// (a-policys-landing-is-recorded-by-the-workflow-run-that-landed-it).
-    /// A record names no judging revision, so this names none.
+    /// A record names no judging revision and no signed result, so this
+    /// names none of the first and says that the second is not known.
     pub(crate) fn recorded(branch: &Branch, revision: &Revision) -> Landed {
         Landed {
             branch: branch.clone(),
             revision: revision.clone(),
             judging: None,
+            results: None,
             read: Read::Source,
         }
     }
@@ -110,6 +117,13 @@ impl Landed {
 
     pub fn revision(&self) -> &Revision {
         &self.revision
+    }
+
+    /// The signed results that the landing commit names, empty where it
+    /// names none; none where they are not known, as for a revision that a
+    /// policy record says landed.
+    pub fn results(&self) -> Option<&[NamedResult]> {
+        self.results.as_deref()
     }
 
     /// How the landing read the revision as landed: from itself, or from

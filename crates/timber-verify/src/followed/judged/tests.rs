@@ -8,7 +8,7 @@ use p256::ecdsa::signature::Signer as _;
 use serde_json::json;
 use timber_seams::{
     Branch, BuildId, Cause, ChannelName, Check, ClaimKind, Outcome, PromotionPolicy, Ran,
-    Signature, SignerId, IN_TOTO,
+    Signature, SignerId, Unbuilt, IN_TOTO,
 };
 
 use super::super::world::{absent, revision, why, World, POLICY};
@@ -506,4 +506,84 @@ fn claim_form_an_index_that_lacks_an_annotation_is_unreadable_naming_it() {
         }
         other => panic!("an index with no component answered {other:?}"),
     }
+}
+
+// Requirement: The policy's move counts as the publisher's check counts it
+
+/// [`POLICY`] in which `studio`, a computer, is listed by its host key in
+/// place of main's workflow.
+fn of_studio() -> String {
+    let main = "[signers.main]\nworkflow = \"https://github.com/acme/shop/.github/workflows/timber.yml@refs/heads/main\"";
+    assert!(POLICY.contains(main));
+    POLICY
+        .replace(main, "[signers.studio]\nssh = \"ssh-ed25519 AAAA\"")
+        .replace("signers = [\"main\"]", "signers = [\"studio\"]")
+}
+
+/// 0.1.0 built by `studio`, which signs by a key, and moved by it, its policy
+/// record naming `policy`: the world, the move and the version.
+fn moved_by_studio(policy: &str) -> (World, Digest, super::super::world::Published) {
+    let mut world = World::under(policy);
+    world.signer.by_key(&SignerId::new("studio"));
+    let one = world.publishes("0.1.0", 1);
+    let provenance = world.provenance(&one, "studio", Some("forge"));
+    world.records.claims.push(provenance);
+    let promotion = world.promotion("beta", &one, None);
+    let claim = world.moves(&promotion, &one.revision, "studio");
+    (world, claim, one)
+}
+
+/// A key proves no branch, and the records given hold no landing.
+#[test]
+fn a_computers_move_is_refused_by_a_follower_that_reads_no_landing() {
+    let (world, claim, _) = moved_by_studio(&of_studio());
+    assert_eq!(
+        why(world.answer(&claim)),
+        Why::LandingUnread {
+            signer: SignerId::new("studio"),
+            branch: Branch::new("main"),
+        }
+    );
+}
+
+/// A workflow's move proves the branch of its own run, and nothing of a build
+/// that a computer signed.
+#[test]
+fn a_version_that_a_computer_built_is_refused_by_a_follower() {
+    let policy = format!(
+        "{POLICY}\n[signers.studio]\nssh = \"ssh-ed25519 AAAA\"\n\
+         kinds = [\"provenance\", \"promotion\"]\n"
+    );
+    let mut world = World::under(&policy);
+    world.signer.by_key(&SignerId::new("studio"));
+    let one = world.publishes("0.1.0", 1);
+    let provenance = world.provenance(&one, "studio", Some("forge"));
+    world.records.claims.push(provenance);
+    let claim = world.moved("beta", &one, None);
+    assert_eq!(
+        why(world.answer(&claim)),
+        Why::BuildRecord {
+            artifact: one.artifact.clone(),
+            branch: Branch::new("main"),
+            revision: one.revision.clone(),
+            why: Unbuilt::LandingUnread {
+                signer: SignerId::new("studio"),
+            },
+        }
+    );
+}
+
+/// The move of a computer that the newest policy record lists no more is
+/// refused naming it and the channel's promoters.
+#[test]
+fn a_computer_that_the_policy_record_does_not_name_is_refused() {
+    let (world, claim, _) = moved_by_studio(POLICY);
+    assert_eq!(
+        why(world.answer(&claim)),
+        Why::NotPromoter {
+            channel: channel("beta"),
+            signer: SignerId::new("studio"),
+            promoters: vec![SignerId::new("main")],
+        }
+    );
 }

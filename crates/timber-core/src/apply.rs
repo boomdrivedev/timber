@@ -71,6 +71,14 @@
 //! of the repository's own tells that the version before is `inactive`
 //! ([`replaced`]). No tool changes the deploy, the answer or the report
 //! (a-forges-entry-of-a-deploy-decides-nothing).
+//!
+//! [`apply_asking`] is the same apply with a question before its version is
+//! put live. Every check above is made first, so what would be refused is
+//! refused with no question; then what changes is shown ([`crate::shown`])
+//! and the drive store let go while the person answers. After a yes the
+//! branch, the channel's chain and the newest report are read again. Where
+//! one moved, the whole apply starts again, and it asks again where what it
+//! would show, or the move or the policy under it, is another.
 
 use std::collections::BTreeMap;
 
@@ -90,6 +98,7 @@ use crate::counted::{self, Waits};
 use crate::issues;
 use crate::output_settings::{self, Revisions};
 use crate::promotion::{head_move, held, listed, HeadMove};
+use crate::shown::{Agreed, ApplyShown, Checked};
 use crate::telling::Told;
 use crate::{
     acted_reports, also, answer_json, chosen, newest_of, policy_at, reading, recorded, reporters,
@@ -240,15 +249,78 @@ fn head_of(seams: &Seams, channel_id: &ChannelId) -> SeamResult<HeadMove> {
 /// learned them, after the answer is made
 /// ([`recorded`]; timbers-records-are-events-of-its-store-for-each-drive).
 pub fn apply(seams: &Seams, history: &History, ask: &ApplyAsk) -> SeamResult<Applied> {
-    let mut refusing = Refusing {
-        branch: Some(ask.branch.clone()),
-        revision: history.head(&ask.branch).ok(),
-        component: ask.component.clone(),
-        installation: Some(ask.installation.clone()),
-        ..Refusing::of(Act::Apply, ask.at)
+    match rounds(seams, history, ask, None)? {
+        Answered::Applied(applied) => Ok(*applied),
+        Answered::Declined(_) => unreachable!("an apply that asks nothing is declined by no one"),
+    }
+}
+
+/// What an apply that asks came to: made, or declined at what it showed,
+/// with nothing changed, told or recorded.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Answered {
+    Applied(Box<Applied>),
+    Declined(Box<ApplyShown>),
+}
+
+/// The question of [`apply_asking`]: given what the apply would do, the
+/// moment of a yes, in seconds since the Unix epoch, or none for a no.
+pub type Question<'q> = dyn FnMut(&ApplyShown) -> Option<u64> + 'q;
+
+/// [`apply`], with `question` asked once every check passed and before the
+/// target is handed the version, and asked again where what it was shown
+/// moved while it waited, so an apply makes exactly what a yes was given to.
+/// An apply that is refused, and one whose installation runs the version
+/// already, asks nothing. The report is made as of the yes.
+pub fn apply_asking(
+    seams: &Seams,
+    history: &History,
+    ask: &ApplyAsk,
+    question: &mut Question<'_>,
+) -> SeamResult<Answered> {
+    let asking = Asking {
+        question,
+        agreed: None,
     };
-    let answer = applying(seams, history, ask, &mut refusing);
-    recorded(seams.drive_store.as_ref(), answer, refusing)
+    rounds(seams, history, ask, Some(asking))
+}
+
+/// A question, and what the last yes was given to.
+struct Asking<'a, 'q> {
+    question: &'a mut Question<'q>,
+    agreed: Option<Agreed>,
+}
+
+/// What one round of an apply came to: its end, or, where what was shown
+/// moved before a yes given at that moment, a new round.
+enum Round {
+    Ended(Answered),
+    Moved(u64),
+}
+
+/// `ask` applied, each round from the branch's head on, until one ends; a
+/// refusal of a round is the answer, recorded.
+fn rounds(
+    seams: &Seams,
+    history: &History,
+    ask: &ApplyAsk,
+    mut asking: Option<Asking<'_, '_>>,
+) -> SeamResult<Answered> {
+    let mut ask = ask.clone();
+    loop {
+        let mut refusing = Refusing {
+            branch: Some(ask.branch.clone()),
+            revision: history.head(&ask.branch).ok(),
+            component: ask.component.clone(),
+            installation: Some(ask.installation.clone()),
+            ..Refusing::of(Act::Apply, ask.at)
+        };
+        let answer = applying(seams, history, &ask, &mut refusing, asking.as_mut());
+        match recorded(seams.drive_store.as_ref(), answer, refusing)? {
+            Round::Ended(answered) => return Ok(answered),
+            Round::Moved(at) => ask.at = at,
+        }
+    }
 }
 
 /// The first of what the reading `refused` of the policy at `head`, as an
@@ -270,7 +342,8 @@ fn applying(
     history: &History,
     ask: &ApplyAsk,
     refusing: &mut Refusing,
-) -> SeamResult<Applied> {
+    asking: Option<&mut Asking<'_, '_>>,
+) -> SeamResult<Round> {
     // 1: the branch's head, landed
     // (the-policy-is-read-from-a-landed-revision).
     let head = history.head(&ask.branch)?;
@@ -436,10 +509,12 @@ fn applying(
     // The issues that the version's commits name, handed over with it. What
     // cannot be read stops no apply: each target and tool judges it.
     let issues = issues::of(seams, history, located, &component.name, &tag);
+    let head_claim = head_move.envelope.digest();
     let judged = Judged {
         seams,
         history,
         ask,
+        head: &head_claim,
         at_head: &at_head,
         component,
         table: &table,
@@ -467,9 +542,11 @@ fn applying(
             version: judged.verified.clone(),
         },
     );
-    let converged = converge(&judged, installation, &mut told);
+    let converged = converge(&judged, installation, &mut told, asking);
     match &converged {
-        Err(stopped) => told.failed(stopped.step, &stopped.not),
+        Err(Unmade::Stopped(stopped)) => told.failed(stopped.step, &stopped.not),
+        // No deploy started, so there is none to tell of.
+        Err(Unmade::Declined(_) | Unmade::Moved(_)) => {}
         Ok(Converged {
             recorded: Some(own),
             installation,
@@ -488,7 +565,12 @@ fn applying(
         running,
         recorded: _,
         reported,
-    } = converged.map_err(|stopped| stopped.not)?;
+    } = match converged {
+        Ok(converged) => converged,
+        Err(Unmade::Stopped(stopped)) => return Err(stopped.not),
+        Err(Unmade::Declined(shown)) => return Ok(Round::Ended(Answered::Declined(shown))),
+        Err(Unmade::Moved(at)) => return Ok(Round::Moved(at)),
+    };
 
     let uncounted = match &reported {
         Ok(Report { signed: true, .. }) => {
@@ -497,7 +579,7 @@ fn applying(
         _ => None,
     };
     let report = reported.map(|report| report.claim);
-    Ok(Applied {
+    Ok(Round::Ended(Answered::Applied(Box::new(Applied {
         installation: installation.name,
         component: component.name.clone(),
         channel: installation.channel.name,
@@ -513,7 +595,7 @@ fn applying(
         uncounted,
         waits,
         unknown_keys,
-    })
+    }))))
 }
 
 /// An apply whose head's move and version are judged: what the steps after
@@ -522,6 +604,8 @@ struct Judged<'a> {
     seams: &'a Seams,
     history: &'a History,
     ask: &'a ApplyAsk,
+    /// The claim of the move at the channel's head.
+    head: &'a Digest,
     at_head: &'a Landed,
     component: &'a Component,
     table: &'a TargetTable,
@@ -552,19 +636,36 @@ struct Stopped {
     not: SeamError,
 }
 
+/// Why an apply whose version was judged put nothing live, or did not end:
+/// a step stopped it, the person said no to what it showed, or what it
+/// showed moved before the yes given at that moment.
+enum Unmade {
+    Stopped(Stopped),
+    Declined(Box<ApplyShown>),
+    Moved(u64),
+}
+
+impl From<Stopped> for Unmade {
+    fn from(stopped: Stopped) -> Unmade {
+        Unmade::Stopped(stopped)
+    }
+}
+
 /// An answer that ends the apply at `step`.
 fn at(step: Step) -> impl Fn(SeamError) -> Stopped {
     move |not| Stopped { step, not }
 }
 
 /// The steps of an apply after its version is judged, `told` told that the
-/// deploy starts just before the target is handed the version. How they end
-/// is the caller's to tell.
+/// deploy starts just before the target is handed the version. Where the
+/// apply asks, the person is asked before that and after every check. How
+/// they end is the caller's to tell.
 fn converge(
     judged: &Judged<'_>,
     installation: Installation,
     told: &mut Told<'_>,
-) -> Result<Converged, Stopped> {
+    asking: Option<&mut Asking<'_, '_>>,
+) -> Result<Converged, Unmade> {
     let Judged {
         seams,
         target,
@@ -613,7 +714,8 @@ fn converge(
                 desired,
             },
             None,
-        )));
+        ))
+        .into());
     }
 
     // 7: the credentials the target names for the installation, each read
@@ -645,6 +747,8 @@ fn converge(
     let current = target.current(installation, &given);
     let already = current.as_ref() == Ok(index);
 
+    let mut acted_at = judged.ask.at;
+
     // 8: the version the move checked handed to the target, where it
     // runs it not already and holds the file of each output the settings
     // name, the drive store let go first, since the target's apply may
@@ -655,6 +759,10 @@ fn converge(
             .index(index)
             .and_then(|held| handed.held(&held, verified.store()))
             .map_err(at(Step::Files))?;
+        if let Some(asking) = asking {
+            let runs = !matches!(current, Err(SeamError::Absent(_)));
+            acted_at = agreed(judged, installation, runs, asking)?;
+        }
         told.started();
         seams.drive_store.let_go();
         target
@@ -673,6 +781,7 @@ fn converge(
             store: stored.store(),
             installation,
             already,
+            at: acted_at,
             credentials: given.fingerprints(),
         },
         &running,
@@ -688,6 +797,47 @@ fn converge(
     })
 }
 
+/// The moment of the person's yes to putting `judged`'s version live on
+/// `installation`, which `runs` nothing only where the target says so: the ask's
+/// own where they said yes to the same in an earlier round. The drive store
+/// is let go while they answer
+/// (a-tool-holds-no-store-or-connection-while-it-waits-on-a-person).
+fn agreed(
+    judged: &Judged<'_>,
+    installation: &Installation,
+    runs: bool,
+    asking: &mut Asking<'_, '_>,
+) -> Result<u64, Unmade> {
+    let checked = Checked {
+        seams: judged.seams,
+        history: judged.history,
+        branch: &judged.ask.branch,
+        at_head: judged.at_head,
+        component: judged.component,
+        channel: &installation.channel,
+        installation: &installation.name,
+        head: judged.head,
+        version: judged.verified.version(),
+        index: judged.verified.index(),
+        gathered: judged.gathered,
+        runs,
+    };
+    let now = checked.asked().map_err(at(Step::Desired))?;
+    if asking.agreed.as_ref() == Some(&now) {
+        return Ok(judged.ask.at);
+    }
+    judged.seams.drive_store.let_go();
+    let Some(yes) = (asking.question)(&now.shown) else {
+        return Err(Unmade::Declined(Box::new(now.shown)));
+    };
+    let moved = checked.moved(&now).map_err(at(Step::Desired))?;
+    asking.agreed = Some(now);
+    match moved {
+        true => Err(Unmade::Moved(yes)),
+        false => Ok(yes),
+    }
+}
+
 /// What an apply knew once the target converged, which its report
 /// claim is made of.
 struct Observed<'a, 'j> {
@@ -696,6 +846,8 @@ struct Observed<'a, 'j> {
     store: &'a dyn Store,
     installation: &'a Installation,
     already: bool,
+    /// The moment of the act: the ask's, or that of the person's yes.
+    at: u64,
     /// The fingerprint of each key the apply handed its target.
     credentials: BTreeMap<CredentialName, Fingerprint>,
 }
@@ -899,7 +1051,7 @@ fn reported(
         index: index.clone(),
         runs: running.digest.clone(),
         converged_at: running.converged_at.clone(),
-        at: ask.at,
+        at: c.at,
         credentials: c.credentials.clone(),
     }
     .claim(revision);

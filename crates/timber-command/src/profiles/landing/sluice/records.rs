@@ -332,6 +332,7 @@ pub(super) mod tests {
     use timber_seams::{Seam, IN_TOTO};
     use timber_verify::run::files::Files;
 
+    use super::super::as_written;
     use super::super::fixtures::{NAMED, NAMED_STATEMENT, POOL};
     use super::*;
 
@@ -426,7 +427,7 @@ pub(super) mod tests {
             ]
         );
         for verdict in &read {
-            assert_eq!(dsse::write(&verdict.envelope), bytes);
+            assert_eq!(as_written(&verdict.envelope), bytes);
             assert_eq!(verdict.envelope.signatures[0].keyid, "SHA256:b0x");
             assert_eq!(
                 verdict.found,
@@ -604,7 +605,7 @@ pub(super) mod tests {
         let host = record(&source(), REMOTE, "box", path, NAMED.as_bytes()).unwrap();
         let pool = record(&source(), REMOTE, "box", path, &bundle).unwrap();
         assert_eq!(pool.run, host.run);
-        assert_eq!(dsse::write(&pool.envelope), bundle);
+        assert_eq!(as_written(&pool.envelope), bundle);
         let mut unbundled = pool.envelope.clone();
         assert!(unbundled.signatures[0].material.take().is_some());
         assert_eq!(unbundled, host.envelope);

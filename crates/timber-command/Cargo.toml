@@ -20,6 +20,8 @@ file-lease.workspace = true
 flate2.workspace = true
 glob.workspace = true
 hmac.workspace = true
+# The time of day where the person is, as an apply's question shows it.
+jiff.workspace = true
 libc.workspace = true
 nodejs-semver.workspace = true
 # `timber init`'s hidden asks of what an installation's place lacks.

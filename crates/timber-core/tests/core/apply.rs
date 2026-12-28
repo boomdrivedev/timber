@@ -11,7 +11,10 @@ use crate::world::{
     TOOLS,
 };
 use serde_json::{json, Value};
-use timber_core::{answer_json, apply, Applied, ApplyAsk, PromoteAsk, Published, Reported, To};
+use timber_core::{
+    answer_json, apply, apply_asking, Answered, Applied, ApplyAsk, ApplyShown, PolicyShown,
+    PromoteAsk, Published, Reported, RunsBefore, To,
+};
 use timber_fakes::form::signed_in;
 use timber_fakes::{
     Call, DriveStoreOp, FakeTarget, Fault, Form, LandingOp, PolicyOp, Recording, SignerOp, StoreOp,
@@ -1271,6 +1274,7 @@ fn head_moved_under(
         asked_by: Some(SignerId::new(signer)),
         asker,
         cause,
+        executor: None,
         policy: timber_seams::Satisfied {
             revision: policy.clone(),
             claims: vec![],
@@ -1697,6 +1701,7 @@ fn person_head(world: &World, signer: &str, first: &Digest, second: &Digest) {
         asked_by: None,
         asker: Some(timber_seams::Asker::Person),
         cause: None,
+        executor: None,
         policy: timber_seams::Satisfied {
             revision: world.head.clone(),
             claims: vec![],
@@ -4561,4 +4566,266 @@ fn note_is_answered_with_what_runs_and_signed_by_no_claim() {
     let with = answered(Some("not sent to Jira"));
     assert!(!json!(with).to_string().contains("not sent"));
     assert_eq!(with, answered(None));
+}
+
+// Requirement: Apply asks once every check passed
+
+/// `cache` applied, `question` asked with how many times it was before.
+fn asked_of(
+    world: &World,
+    question: impl FnMut(usize, &ApplyShown) -> Option<u64>,
+) -> (SeamResult<Answered>, usize) {
+    asked_over(world, &world.fakes.seams(), question)
+}
+
+/// [`asked_of`] over `seams`.
+fn asked_over(
+    world: &World,
+    seams: &timber_seams::Seams,
+    mut question: impl FnMut(usize, &ApplyShown) -> Option<u64>,
+) -> (SeamResult<Answered>, usize) {
+    let mut times = 0;
+    let answer = apply_asking(seams, &world.history(), &ask(), &mut |shown| {
+        times += 1;
+        question(times - 1, shown)
+    });
+    (answer, times)
+}
+
+/// The moment a person says yes at.
+const YES_AT: u64 = APPLIED_AT + 300;
+
+fn changed(shown: &ApplyShown) -> Vec<(bool, &str)> {
+    let PolicyShown::Changed(lines) = &shown.policy else {
+        panic!("no changed lines: {:?}", shown.policy)
+    };
+    lines.iter().map(|l| (l.added, l.text.as_str())).collect()
+}
+
+/// The target is handed nothing before the yes, the drive store is let go
+/// for the wait, and the report is of the moment of the yes.
+#[test]
+fn a_question_is_asked_after_every_check_and_before_the_target_is_handed_anything() {
+    let it = applying();
+    ran_the_first(&it, "stable", GATE);
+    let Applying {
+        world,
+        target,
+        second,
+        ..
+    } = it;
+    let (start, head) = (&world.start, &world.head);
+    let policy = &world.fakes.policy;
+    policy.writes_at(start, "[channels.lib.stable]\npolicy = \"manual\"\n", "");
+    policy.writes_at(head, "[signers.studio]\n[channels.lib.stable]\n", "");
+    let seen: std::sync::Arc<std::sync::Mutex<Vec<String>>> = std::sync::Arc::default();
+    let mut seams = world.fakes.seams();
+    seams.drive_store = Box::new(LettingGo {
+        store: world.fakes.drive_store.clone(),
+        target: target.clone(),
+        seen: std::sync::Arc::clone(&seen),
+    });
+    let (answer, times) = asked_over(&world, &seams, |_, shown| {
+        assert!(!ops(&target).contains(&TargetOp::Apply));
+        assert_eq!(
+            seen.lock().unwrap().len(),
+            1,
+            "the drive store is held while the person answers"
+        );
+        assert_eq!(shown.before, RunsBefore::Version(Version::new("0.1.0")));
+        assert_eq!(shown.version, Version::new("0.2.0"));
+        assert_eq!(
+            changed(shown),
+            [(true, "[signers.studio]"), (false, "policy = \"manual\""),]
+        );
+        let built: Vec<(&str, bool)> = shown
+            .built_by
+            .iter()
+            .map(|by| (by.signer.as_str(), by.sealed))
+            .collect();
+        assert_eq!(built, [(crate::world::HOST, false)]);
+        Some(YES_AT)
+    });
+    assert_eq!(times, 1);
+    let Ok(Answered::Applied(applied)) = answer else {
+        panic!("not applied: {answer:?}")
+    };
+    assert!(applied.applied);
+    let [report] = <[Envelope; 1]>::try_from(reports_on(&world, &second)).unwrap();
+    let report = Reported::of(&Claim::from_envelope(&report).unwrap()).unwrap();
+    assert_eq!(report.at, YES_AT);
+}
+
+#[test]
+fn a_policy_that_did_not_change_shows_no_line() {
+    let it = applying();
+    ran_the_first(&it, "stable", GATE);
+    let world = &it.world;
+    for at in [&world.start, &world.head] {
+        world
+            .fakes
+            .policy
+            .writes_at(at, "[channels.lib.stable]\n", "");
+    }
+    let (answer, times) = asked_of(world, |_, shown| {
+        assert_eq!(changed(shown), []);
+        Some(YES_AT)
+    });
+    assert_eq!(times, 1);
+    assert!(matches!(answer, Ok(Answered::Applied(_))), "{answer:?}");
+}
+
+/// With no report the whole tables are shown: a first release where the
+/// target says that nothing runs, and a version unreported where it says
+/// that something does.
+#[test]
+fn an_installation_with_no_report_shows_its_tables() {
+    for (runs, before) in [(false, RunsBefore::Nothing), (true, RunsBefore::Unreported)] {
+        let Applying { world, target, .. } = applying();
+        let tables = "[installations.lib.cache]\nchannel = \"stable\"\n";
+        world.fakes.policy.writes_at(&world.head, tables, tables);
+        if !runs {
+            target.runs_nothing(&cache());
+        }
+        let (answer, _) = asked_of(&world, |_, shown| {
+            assert_eq!(shown.before, before);
+            let lines = tables.lines().map(str::to_string).collect();
+            assert_eq!(shown.policy, PolicyShown::Tables(lines));
+            None
+        });
+        assert!(matches!(answer, Ok(Answered::Declined(_))), "{answer:?}");
+    }
+}
+
+/// A build that states a confined executor is shown as not sealed: the
+/// statement is the build's own, and the policy lets no signer claim it
+/// (a-channels-policy-says-which-executors-it-trusts).
+#[test]
+fn a_build_that_says_it_was_confined_is_shown_as_not_sealed() {
+    let Applying { world, second, .. } = applying();
+    let store = &world.fakes.store;
+    let Ok(timber_seams::Held::Manifest(timber_seams::Manifest::Index(meta))) = store.read(&second)
+    else {
+        panic!("no index at {second}")
+    };
+    let host = SignerId::new(crate::world::HOST);
+    let theirs = timber_fakes::FakeSigner::new();
+    theirs.hold(&host);
+    let mut stated = 0;
+    for artifact in meta.artifacts() {
+        for envelope in store.claims_of(&artifact.digest).unwrap() {
+            let mut claim = Claim::from_envelope(&envelope).unwrap();
+            if claim.kind != ClaimKind::Provenance {
+                continue;
+            }
+            claim.body["executor"] = json!({ "name": "studio", "confined": true });
+            let signed = theirs.sign(&claim, &host).unwrap();
+            store.attach(&artifact.digest, &signed).unwrap();
+            stated += 1;
+        }
+    }
+    assert!(stated > 0, "0.2.0 carries no provenance");
+    let (answer, times) = asked_of(&world, |_, shown| {
+        let built: Vec<(&SignerId, bool)> = shown
+            .built_by
+            .iter()
+            .map(|by| (&by.signer, by.sealed))
+            .collect();
+        assert_eq!(built, [(&host, false)]);
+        None
+    });
+    assert_eq!(times, 1);
+    assert!(matches!(answer, Ok(Answered::Declined(_))), "{answer:?}");
+}
+
+/// A no hands the target nothing, signs and records nothing, and tells no
+/// tool of a deploy.
+#[test]
+fn a_no_changes_nothing() {
+    let Applying {
+        world,
+        target,
+        second,
+        ..
+    } = applying();
+    let (answer, times) = asked_of(&world, |_, _| None);
+    assert_eq!(times, 1);
+    let Ok(Answered::Declined(shown)) = answer else {
+        panic!("not declined: {answer:?}")
+    };
+    assert_eq!(shown.version, Version::new("0.2.0"));
+    assert!(!ops(&target).contains(&TargetOp::Apply));
+    assert_eq!(reports_on(&world, &second), []);
+    assert_eq!(world.fakes.drive_store.refusals_recorded(), []);
+}
+
+/// The channel's head moves back to 0.1.0 while the person reads: the yes
+/// puts nothing live, and they are asked again of the version there now.
+#[test]
+fn a_head_that_moved_before_the_yes_is_shown_and_asked_again() {
+    let Applying {
+        world,
+        target,
+        second,
+        ..
+    } = applying();
+    target.runs(
+        &cache(),
+        Running {
+            digest: Digest::of(b"another"),
+            converged_at: "2026-01-01T00:00:00Z".into(),
+            note: None,
+        },
+    );
+    let mut shown_as = Vec::new();
+    let (answer, times) = asked_of(&world, |before, shown| {
+        shown_as.push(shown.version.clone());
+        assert!(!ops(&target).contains(&TargetOp::Apply));
+        if before == 0 {
+            promote_to(&world, To::Version(Version::new("0.1.0")), AT + 1);
+        }
+        Some(YES_AT)
+    });
+    assert_eq!(times, 2);
+    assert_eq!(shown_as, [Version::new("0.2.0"), Version::new("0.1.0")]);
+    let Ok(Answered::Applied(applied)) = answer else {
+        panic!("not applied: {answer:?}")
+    };
+    assert_eq!(applied.version, Version::new("0.1.0"));
+    assert_eq!(reports_on(&world, &second), []);
+}
+
+/// What an apply refuses it refuses with no question, and one that has
+/// nothing to do asks nothing.
+#[test]
+fn a_refusal_and_a_version_that_runs_already_ask_nothing() {
+    let Applying { world, target, .. } = applying();
+    world
+        .fakes
+        .policy
+        .require(Audience::Channel(stable()), stable_policy("nobody"));
+    let (answer, times) = asked_of(&world, |_, _| Some(YES_AT));
+    assert!(matches!(answer, Err(SeamError::Refused(_))), "{answer:?}");
+    assert_eq!(times, 0);
+    assert!(!ops(&target).contains(&TargetOp::Apply));
+
+    let Applying {
+        world,
+        target,
+        second,
+        ..
+    } = applying();
+    target.runs(
+        &cache(),
+        Running {
+            digest: second,
+            converged_at: CONVERGED.into(),
+            note: None,
+        },
+    );
+    let (answer, times) = asked_of(&world, |_, _| Some(YES_AT));
+    let Ok(Answered::Applied(applied)) = answer else {
+        panic!("not applied: {answer:?}")
+    };
+    assert_eq!((applied.applied, times), (false, 0));
 }

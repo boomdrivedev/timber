@@ -1,5 +1,6 @@
-//! `timber follow [<version>]`: the policy's move, which main's CI job
-//! runs as a step of its own after its publish
+//! `timber follow [<version>]`: the policy's move, which a host that
+//! signs as one of a channel's promoters, a computer or a workflow, runs as
+//! a step of its own after a publish
 //! (a-channel-move-is-signed-by-whoever-makes-it,
 //! publish-offers-only-what-the-verdicts-name-and-moves-nothing). Given a
 //! version, each channel of its component that follows each publish moved

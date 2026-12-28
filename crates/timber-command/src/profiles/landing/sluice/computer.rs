@@ -9,6 +9,8 @@
 //! fake, and the world is [`super::followed`]'s.
 
 use std::collections::BTreeMap;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
@@ -16,13 +18,16 @@ use serde_json::json;
 use ssh_key::rand_core::OsRng;
 use ssh_key::{Algorithm, HashAlg, LineEnding, PrivateKey};
 use timber_conformance::world::{one_component_declared, FakeWorld, FILE, HOST, TARGET, WHEN};
-use timber_core::{apply, After, ApplyAsk, Promoted, Published};
+use timber_core::{
+    apply, cache_name_at, follow_publish, publish, After, ApplyAsk, Ask, FollowPublish, Promoted,
+    Published,
+};
 use timber_seams::{
-    AgentRules, Asker, Audience, BuildTask, Cause, ChannelName, ComponentName, Declarations,
-    DeclaredInstallation, Digest, DriveStore, Ecosystem, Envelope, InstallationName, Moved,
-    Outcome, OutputName, Promotion, Revision, Satisfied, Seam, SeamError, SeamResult, Seams,
-    Signature, SignerId, Source, TargetProfile, TargetTable, Verdict, Version, Why, IN_TOTO,
-    REPOSITORY_COMPONENT,
+    AgentRules, Asker, Audience, BuildId, BuildTask, Cause, ChannelName, ComponentName,
+    Declarations, DeclaredInstallation, Digest, DriveStore, Ecosystem, Envelope, Executor,
+    InstallationName, Moved, Outcome, OutputName, Promotion, Revision, Satisfied, Seam, SeamError,
+    SeamResult, Seams, Signature, SignerId, Source, Store, TargetProfile, TargetTable, Verdict,
+    Version, Why, IN_TOTO, REPOSITORY_COMPONENT,
 };
 use timber_verify::policy::{Givens, Parsed, ReadFrom};
 use timber_verify::profiles::signer::host_key::{pae, NAMESPACE, RESULT_NAMESPACE};
@@ -46,6 +51,15 @@ pub(super) struct Computer(PrivateKey);
 impl Computer {
     pub(super) fn new() -> Computer {
         Computer(PrivateKey::random(&mut OsRng, Algorithm::Ed25519).unwrap())
+    }
+
+    /// The key kept at a file of `dir`, as a host keeps its own; its path.
+    fn kept(&self, dir: &Path) -> PathBuf {
+        let path = dir.join("signing");
+        let text = self.0.to_openssh(LineEnding::LF).unwrap();
+        std::fs::write(&path, text.as_bytes()).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        path
     }
 
     /// The key as a policy's `ssh` line lists it.
@@ -428,6 +442,7 @@ fn first_move(world: &FakeWorld, version: Version, index: Digest) -> Vec<u8> {
             revision: world.head.clone(),
             index,
         }),
+        executor: None,
         policy: Satisfied {
             revision: world.head.clone(),
             claims: vec![],
@@ -450,4 +465,108 @@ fn moves_nothing_by_a_promotion_signed_as_a_result() {
 #[test]
 fn moves_nothing_by_a_key_listed_for_verdicts_alone() {
     moves_nothing(NAMESPACE, "[\"verdict\"]", &[HOST]);
+}
+
+// Requirement: A move the policy makes is signed by an executor that the
+// channel's policy trusts
+
+/// The policy of one computer that runs each check, builds each version,
+/// moves `beta` and applies, with no workflow in it.
+fn of_one_computer(studio: &Computer) -> String {
+    let kinds = "[\"verdict\", \"provenance\", \"promotion\", \"report\"]";
+    format!(
+        "{}\n\
+         [acceptance]\n\
+         require = [\n  \
+         {{ kind = \"provenance\", signers = [\"{STUDIO}\"] }},\n  \
+         {{ kind = \"verdict\", check = \"{}\", signers = [\"{STUDIO}\"] }},\n]\n",
+        studios(&studio.ssh(), kinds, ARCHIVE.1),
+        ARCHIVE.1,
+    )
+}
+
+/// One computer, and no forge: `studio`'s key signs the result that the
+/// landing commit names, the provenance of the file that this result pushed,
+/// and `beta`'s move to the version, and an apply that knows the key by the
+/// policy's text alone runs it
+/// (a-policys-move-counts-only-for-a-version-that-landed-on-its-branch,
+/// a-channels-policy-says-which-executors-it-trusts).
+#[test]
+fn one_computer_builds_moves_and_applies_a_version() {
+    let (studio, dir) = (Computer::new(), tempfile::tempdir().unwrap());
+    let world = under(&of_one_computer(&studio));
+    // The policy's text lists each signer, and the fake adds none to them.
+    world.fakes.policy.makers(&[]);
+    let head = &world.head;
+
+    // The check's run pushed the archive, and the landing names its result.
+    let key = Digest::of(b"the archive's inputs").hex().to_string();
+    let store = &world.fakes.store;
+    let archive = store.put_bytes(b"the archive").unwrap().digest;
+    let entry = cache_name_at(&BuildId::new(key.as_str()), &archive);
+    store.name(&entry, &archive, None).unwrap();
+    let result = json!({
+        "check": ARCHIVE.1,
+        "key": key,
+        "outcome": "pass",
+        "files": { format!("{key}.tar.gz"): archive.hex() },
+    });
+    let record = studio.record(STUDIO, RESULT_NAMESPACE, head.as_str(), &[result]);
+    let verdicts = records::verdicts("origin", head.as_str(), &[record], || {
+        panic!("no result was replayed")
+    })
+    .unwrap();
+    let [verdict] = <[Verdict; 1]>::try_from(verdicts).unwrap();
+    world.names_result(head, &verdict);
+    world.fakes.landing.verdict(head, verdict);
+    world.outputs(head, &[(ARCHIVE.0, Outcome::Pass)]);
+
+    // The one signer bound is the computer's own key.
+    let signer = SignerId::new(STUDIO);
+    let mut seams = world.seams();
+    seams.signers = vec![Box::new(HostKey::new(
+        signer.clone(),
+        studio.kept(dir.path()),
+    ))];
+    let ask = Ask {
+        signer: signer.clone(),
+        ..world.ask(head)
+    };
+    let mut answered = publish(&seams, &world.history(), &ask).unwrap().components;
+    let Published::Version { version, index, .. } = answered.remove(0).1.unwrap() else {
+        panic!("the head is a new version")
+    };
+
+    let ask = FollowPublish {
+        signer: signer.clone(),
+        ..world.follow_ask(version.as_str(), None)
+    };
+    let mut answered = follow_publish(&seams, &world.history(), &ask)
+        .unwrap()
+        .channels;
+    let (channel, moved) = answered.remove(0);
+    assert_eq!(channel, beta());
+    assert!(
+        matches!(&moved, Ok(After::Promoted(Promoted::Moved { .. }))),
+        "beta did not move: {moved:?}"
+    );
+    let chain = world.fakes.drive_store.chain(&beta()).unwrap().claims;
+    let claim = timber_seams::Claim::from_envelope(&chain[0]).unwrap();
+    let made = Promotion::of(&claim).unwrap();
+    assert_eq!(made.asker, Some(Asker::Ci));
+    assert_eq!(made.executor, Some(Executor::open(&signer)));
+
+    world.fakes.policy.declares_at(head, site());
+    let ask = ApplyAsk {
+        branch: world.main.clone(),
+        component: None,
+        installation: InstallationName::new("site"),
+        signer: signer.clone(),
+        at: WHEN,
+    };
+    let applied = apply(&seams, &world.history(), &ask).unwrap();
+    assert!(applied.applied, "the target was handed nothing");
+    assert_eq!((applied.version, applied.index), (version, index));
+    assert_eq!((applied.asker, applied.signer), (Asker::Ci, signer));
+    assert_eq!(applied.member, None);
 }

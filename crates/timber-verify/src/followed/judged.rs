@@ -145,6 +145,7 @@ impl<'a> Judge<'a> {
                             Some(named) => named.clone(),
                             None => revision.clone(),
                         },
+                        results: None,
                         store: Source::new(Seam::Store, BOUND),
                     })
                 },

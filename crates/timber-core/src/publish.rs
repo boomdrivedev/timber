@@ -51,29 +51,34 @@
 //! publish never offers what its own host built in their place
 //! (a-publish-runs-no-build-tool,
 //! a-publish-with-verdicts-asks-the-build-seam-for-nothing,
-//! a-host-pushes-only-the-cache-entries-of-its-own-tasks). A landing
-//! with no verdicts builds on the publishing host: the build ensures every
+//! a-host-pushes-only-the-cache-entries-of-its-own-tasks). Where the
+//! landing commit names signed results for an output's check, the output
+//! comes from one of them and from nothing else, and each provenance names
+//! the check that made its output
+//! (a-policys-move-counts-only-for-a-version-that-landed-on-its-branch). A
+//! landing with no verdicts builds on the publishing host: the build ensures every
 //! output and reports each. A component that declares no outputs asks the
 //! build nothing. The index names what caused the version and the way it
 //! came (each-version-carries-the-path-of-what-caused-it), read once the
 //! outputs are offered. A publish offers and does nothing more: it never
 //! accepts, promotes, moves a channel or reaches a target.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::cause::Cause;
 use timber_seams::{
     artifact_name, printable, version_name, Act, Artifact, ArtifactMeta, Audience, Branch, BuildId,
-    Bump, CacheEntry, Caused, Check, Claim, ClaimKind, Component, ComponentName, Declarations,
-    DeclaredPolicy, Digest, Ecosystem, EcosystemName, Envelope, Held, IndexMeta, Link, Manifest,
-    Mark, Name, Outcome, Output, OutputName, OutputTask, PackAt, Policy, Projection, Record,
-    Report, RepositoryName, Required, Revision, Seam, SeamError, SeamResult, Seams, SignerId,
-    Source, Takes, UnknownKey, UnreadRecord, Verdict, Verdicts, Version, Why,
+    BuildTask, Bump, CacheEntry, Caused, Check, Claim, ClaimKind, Component, ComponentName,
+    Declarations, DeclaredPolicy, Digest, Ecosystem, EcosystemName, Envelope, Executor, Held,
+    IndexMeta, Link, Manifest, Mark, Name, NamedResult, Outcome, Output, OutputName, OutputTask,
+    PackAt, Policy, Projection, Record, Report, RepositoryName, Required, Revision, Seam,
+    SeamError, SeamResult, Seams, SignerId, Source, Takes, UnknownKey, UnreadRecord, Verdict,
+    Verdicts, Version, Why,
 };
 
-use crate::cache::{fill, find, two_tasks, Listed};
+use crate::cache::{at_one_of, fill, find, two_tasks, Listed};
 use crate::carry::{self, Rooted};
 use crate::cause::{combine, last_version, Takers, Unsaid, Visibility};
 use crate::check;
@@ -81,9 +86,9 @@ use crate::notes::{self, Rendered};
 use crate::stored;
 use crate::{
     also, answer_json, claim, declared_judged, derive, layout_policy_body, layout_policy_claims,
-    noted_of, paths_hold, policy_at, recorded, touched, AskedPolicy, At, Carried, DeclaredAt,
-    Derived, History, Judging, Landed, Provenance, Refusing, Requirement, Tag, Versioned,
-    ACCEPTANCE_TABLE, BOUND, LOCAL, NOTES, REPOSITORY,
+    noted_of, paths_hold, policy_at, recorded, run, touched, AskedPolicy, At, Carried, DeclaredAt,
+    Derived, FromResult, History, Judging, Landed, MadeBy, Provenance, Refusing, Requirement, Tag,
+    Versioned, ACCEPTANCE_TABLE, BOUND, LOCAL, NOTES, REPOSITORY,
 };
 
 /// What a publish is asked: the revision, the branch that landed it, the
@@ -601,17 +606,26 @@ struct Run<'a> {
 }
 
 /// The build that an output came from, the task that made it, whose passes
-/// alone choose the build and its files, and every verdict naming the build.
-type Built = (BuildId, Check, Vec<Verdict>);
+/// alone choose the build and its files, every verdict naming the build, and
+/// the pass that the landing commit names, where it names one for the task,
+/// which alone chooses the file.
+struct Built {
+    build: BuildId,
+    check: Check,
+    naming: Vec<Verdict>,
+    named: Option<Verdict>,
+}
 
 /// An output with what the build reported or restored of it, the
 /// ecosystem and projection that pack it, and the verdicts naming its
-/// build that its provenance carries ([`Listed::carried`]).
+/// build that its provenance carries ([`Listed::carried`]), and what its
+/// provenance says that its file came from ([`Run::made_by`]).
 struct Judged<'a> {
     name: OutputName,
     report: Report,
     ecosystem: Ecosystem,
     projection: &'a dyn Projection,
+    made_by: Option<MadeBy>,
     verdicts: Vec<Verdict>,
 }
 
@@ -673,9 +687,35 @@ impl<'a> Run<'a> {
         })
     }
 
-    /// Which of `builds`, each with the task that made it and the verdicts
-    /// naming it, have cache
-    /// entries the store holds, as [`find`] finds them, and a bound
+    /// The signed results that the landing commit names for the check that
+    /// makes `output`.
+    fn named(&self, output: &OutputTask) -> Vec<&'a NamedResult> {
+        let Some(task) = &output.task else {
+            return Vec::new();
+        };
+        let results = self.landed.results().unwrap_or_default();
+        results
+            .iter()
+            .filter(|result| result.check.as_str() == task.as_str())
+            .collect()
+    }
+
+    /// What the provenance of an output that `task` makes says its file came
+    /// from: the check, and `from`, the result that the landing commit names
+    /// for it and the file taken from that. None where the commit names no
+    /// signed result of any check, so such a version is published as it was.
+    fn made_by(&self, task: Option<&BuildTask>, from: Option<FromResult>) -> Option<MadeBy> {
+        self.landed.results().filter(|named| !named.is_empty())?;
+        Some(MadeBy {
+            check: Check::new(task?.as_str()),
+            from,
+        })
+    }
+
+    /// The digest of the cache entry of each of `builds`, each with the task
+    /// that made it and the verdicts naming it, that the store holds, as
+    /// [`find`] finds it, or as the pass that the landing commit names gives
+    /// it, and a bound
     /// projection rendered at the ask's working tree, each resolved and
     /// rendered once per publish
     /// (a-host-pushes-only-the-cache-entries-of-its-own-tasks). An entry
@@ -684,16 +724,27 @@ impl<'a> Run<'a> {
     /// whole answer. A build that two tasks name is refused where their
     /// passes give it other bytes, since a build is one task's. The store is asked only to resolve and read
     /// (only-a-publish-makes-an-artifact-of-a-cache-entry).
-    fn filled(&mut self, builds: &[Built]) -> SeamResult<BTreeSet<BuildId>> {
+    fn filled(&mut self, builds: &[Built]) -> SeamResult<BTreeMap<BuildId, Digest>> {
         let (seams, listed, tree) = (self.seams, &self.listed, &self.ask.tree);
-        let mut filled = BTreeSet::new();
+        let mut filled = BTreeMap::new();
         let held = |answer: SeamResult<Digest>| match answer {
             Ok(digest) => Ok(Some(digest)),
             Err(SeamError::Absent(_)) => Ok(None),
             Err(not) => Err(not),
         };
-        for (build, check, naming) in builds {
-            let found = || held(find(seams, listed, (build, check), naming));
+        for Built {
+            build,
+            check,
+            naming,
+            named,
+        } in builds
+        {
+            let found = || {
+                held(match named {
+                    Some(pass) => at_one_of(seams, build, &pass.files),
+                    None => find(seams, listed, (build, check), naming),
+                })
+            };
             let (by, answer) = self.filled.entry(build.clone()).or_insert_with(|| {
                 let rendered = found().and_then(|digest| {
                     let Some(digest) = digest else {
@@ -711,8 +762,8 @@ impl<'a> Run<'a> {
             if by != check && found()? != answer {
                 return Err(two_tasks(build, by, check));
             }
-            if answer.is_some() {
-                filled.insert(build.clone());
+            if let Some(digest) = answer {
+                filled.insert(build.clone(), digest);
             }
         }
         Ok(filled)
@@ -733,6 +784,7 @@ impl<'a> Run<'a> {
         for (handed, ecosystem, projection) in outputs {
             let report = build.report(revision, &handed)?;
             judged.push(Judged {
+                made_by: self.made_by(handed.task.as_ref(), None),
                 name: handed.output,
                 report,
                 ecosystem,
@@ -769,31 +821,45 @@ impl<'a> Run<'a> {
             builds.push(self.by_task(handed, verdicts)?);
         }
         let filled = self.filled(&builds)?;
-        if let Some(((handed, _, _), (build, check, naming))) = outputs
-            .iter()
-            .zip(&builds)
-            .find(|(_, (build, _, _))| !filled.contains(build))
-        {
-            return Err(SeamError::refused(
-                &bound(Seam::Store),
-                Why::NotInStore {
-                    output: handed.output.clone(),
-                    build: build.clone(),
-                },
-                check::words_of(&self.listed.uncounted(self.seams, (build, check), naming)),
-            ));
-        }
         let revision = self.landed.revision();
+        let mut taken = Vec::new();
+        for ((handed, _, _), built) in outputs.iter().zip(&builds) {
+            let Some(file) = filled.get(&built.build) else {
+                let of = (&built.build, &built.check);
+                return Err(SeamError::refused(
+                    &bound(Seam::Store),
+                    Why::NotInStore {
+                        output: handed.output.clone(),
+                        build: built.build.clone(),
+                    },
+                    check::words_of(&self.listed.uncounted(self.seams, of, &built.naming)),
+                ));
+            };
+            taken.push(built.named.as_ref().map(|pass| FromResult {
+                result: run::digest(&pass.envelope),
+                file: file.clone(),
+            }));
+        }
         let mut judged = Vec::new();
-        for ((handed, ecosystem, projection), (build, _, naming)) in outputs.into_iter().zip(builds)
+        for (((handed, ecosystem, projection), built), from) in
+            outputs.into_iter().zip(builds).zip(taken)
         {
-            let report = self.seams.build.restore(revision, &handed, &build)?;
+            let report = self.seams.build.restore(revision, &handed, &built.build)?;
+            let mut verdicts = self.listed.carried(self.seams, built.naming)?;
+            // The result that the landing commit names is the landing's own,
+            // whatever commit it ran for.
+            if let Some(named) = built.named {
+                if !verdicts.contains(&named) {
+                    verdicts.push(named);
+                }
+            }
             judged.push(Judged {
+                made_by: self.made_by(handed.task.as_ref(), from),
                 name: handed.output,
                 report,
                 ecosystem,
                 projection,
-                verdicts: self.listed.carried(self.seams, naming)?,
+                verdicts,
             });
         }
         Ok(judged)
@@ -814,7 +880,9 @@ impl<'a> Run<'a> {
     /// refused saying why where no pass of its task counts, since a result that
     /// does not count chooses no build
     /// (a-claim-counts-only-through-a-signer-the-policy-names). Each refusal
-    /// names each record that the landing could not read.
+    /// names each record that the landing could not read. Where the landing
+    /// commit names signed results for its task, the passes are those alone
+    /// ([`Run::by_named`]).
     fn by_task(&self, output: &OutputTask, verdicts: &[Verdict]) -> SeamResult<Built> {
         let of_task: Vec<&Verdict> = match &output.task {
             Some(task) => verdicts
@@ -823,6 +891,10 @@ impl<'a> Run<'a> {
                 .collect(),
             None => Vec::new(),
         };
+        let named = self.named(output);
+        if let Some(first) = named.first() {
+            return self.by_named(output, &first.check, &named, (&of_task, verdicts));
+        }
         if verdicts.is_empty() {
             return Err(SeamError::refused(
                 &bound(Seam::Landing),
@@ -870,30 +942,83 @@ impl<'a> Run<'a> {
         let Some(passing) = self.listed.first_counted(self.seams, &passes)? else {
             return Err(self.none_counts(output, &first.check, &passes));
         };
-        let naming = verdicts
-            .iter()
-            .filter(|v| v.build == passing.build)
-            .cloned()
-            .collect();
-        Ok((passing.build.clone(), first.check.clone(), naming))
+        Ok(Built {
+            build: passing.build.clone(),
+            check: first.check.clone(),
+            naming: naming(verdicts, &passing.build),
+            named: None,
+        })
+    }
+
+    /// The build of `output`, made by `check`, for which the landing commit
+    /// names the results `named`: that of the first recorded pass of them, by
+    /// its digest, that counts by the policy at the judging revision and
+    /// pushed a file, among `of_task`, the verdicts of the check, and with
+    /// every one of `verdicts` that names its build. Where there is none the
+    /// version is refused, naming the output, the check and each digest, and
+    /// why each is not taken; no other pass stands in its place
+    /// (a-policys-move-counts-only-for-a-version-that-landed-on-its-branch).
+    fn by_named(
+        &self,
+        output: &OutputTask,
+        check: &Check,
+        named: &[&NamedResult],
+        (of_task, verdicts): (&[&Verdict], &[Verdict]),
+    ) -> SeamResult<Built> {
+        let mut passes = Vec::new();
+        let mut why = Vec::new();
+        for result in named {
+            let digest = &result.digest;
+            let recorded: Vec<&Verdict> = of_task
+                .iter()
+                .copied()
+                .filter(|v| run::digest(&v.envelope) == *digest)
+                .collect();
+            let passed: Vec<&Verdict> = recorded
+                .iter()
+                .copied()
+                .filter(|v| v.outcome == Outcome::Pass)
+                .collect();
+            let with_files = passed.iter().copied().filter(|v| !v.files.is_empty());
+            let before = passes.len();
+            passes.extend(with_files);
+            if recorded.is_empty() {
+                why.push(format!("no result at {digest} is recorded"));
+            } else if passed.is_empty() {
+                why.push(format!("the result at {digest} is no pass"));
+            } else if passes.len() == before {
+                why.push(format!("the result at {digest} names no file"));
+            }
+        }
+        if let Some(passing) = self.listed.first_counted(self.seams, &passes)? {
+            return Ok(Built {
+                build: passing.build.clone(),
+                check: check.clone(),
+                naming: naming(verdicts, &passing.build),
+                named: Some(passing.clone()),
+            });
+        }
+        why.extend(self.why_none_counts(check, &passes));
+        let digests: Vec<&str> = named.iter().map(|r| r.digest.as_str()).collect();
+        Err(SeamError::refused(
+            &bound(Seam::Landing),
+            Why::Said,
+            Some(format!(
+                "{} is made by {check}, for which the landing commit names the signed result {}, \
+                 and no recorded pass of it that names a file counts by the policy at {}: {}",
+                output.output,
+                digests.join(" and "),
+                self.judging.revision(),
+                why.join("; ")
+            )),
+        ))
     }
 
     /// The refusal of a version whose `output` is made by the task `check`,
-    /// none of whose `passes` counts: why each does not, with the lines that
-    /// would name its signer in what the policy requires of a version too.
+    /// none of whose `passes` counts: why each does not
+    /// ([`Run::why_none_counts`]).
     fn none_counts(&self, output: &OutputTask, check: &Check, passes: &[&Verdict]) -> SeamError {
-        let required = policy_at(self.policy, self.judging, &Audience::Acceptance);
-        let claims = required.map_or_else(|_| Vec::new(), |required| required.claims().to_vec());
-        let asked = claims
-            .iter()
-            .find(|claim| claim.kind == ClaimKind::Verdict && claim.check.as_ref() == Some(check));
-        let requirement = asked.map(|claim| Requirement {
-            claim,
-            table: ACCEPTANCE_TABLE,
-        });
-        let of_it = passes.iter().copied();
-        let why = check::words_of(&self.listed.why_not(self.seams, of_it, requirement));
-        let why: Vec<String> = why.into_iter().chain(self.unread()).collect();
+        let why = self.why_none_counts(check, passes);
         let none = format!(
             "{} is made by {check}, and no pass of it counts by the policy at {}",
             output.output,
@@ -908,6 +1033,24 @@ impl<'a> Run<'a> {
                 format!("{none}: {}", why.join("; "))
             }),
         )
+    }
+
+    /// Why each of `passes`, of the task `check`, does not count, with the
+    /// lines that would name its signer in what the policy requires of a
+    /// version too, then each record that the landing could not read.
+    fn why_none_counts(&self, check: &Check, passes: &[&Verdict]) -> Vec<String> {
+        let required = policy_at(self.policy, self.judging, &Audience::Acceptance);
+        let claims = required.map_or_else(|_| Vec::new(), |required| required.claims().to_vec());
+        let asked = claims
+            .iter()
+            .find(|claim| claim.kind == ClaimKind::Verdict && claim.check.as_ref() == Some(check));
+        let requirement = asked.map(|claim| Requirement {
+            claim,
+            table: ACCEPTANCE_TABLE,
+        });
+        let of_it = passes.iter().copied();
+        let why = check::words_of(&self.listed.why_not(self.seams, of_it, requirement));
+        why.into_iter().chain(self.unread()).collect()
     }
 
     /// The publishing repository, by the owner and name of its landed
@@ -1090,6 +1233,13 @@ impl<'a> Run<'a> {
             let recorded_none = verdicts.is_empty()
                 && (!self.may_hold_a_verdict() || !self.listed.asks_results()?);
             if recorded_none {
+                // A result that the landing commit names is taken or the
+                // version refused; no build of this host's stands for it.
+                for (output, _, _) in &handed {
+                    if !self.named(output).is_empty() {
+                        self.by_task(output, &verdicts)?;
+                    }
+                }
                 self.ensured(handed)?
             } else {
                 self.restored(handed, &verdicts)?
@@ -1545,6 +1695,8 @@ impl<'a> Run<'a> {
                 name: packed.meta.name().clone(),
                 version: versioned.version.clone(),
                 outcome: output.report.outcome,
+                made_by: output.made_by.clone(),
+                executor: Some(Executor::open(&self.ask.signer)),
                 carried: output
                     .verdicts
                     .iter()
@@ -1584,7 +1736,7 @@ impl<'a> Run<'a> {
             kind: ClaimKind::Provenance,
             revision: revision.clone(),
             build: None,
-            body: notes_body(versioned),
+            body: notes_body(versioned, &self.ask.signer),
         };
         let envelope = signer.sign(&claim, &self.ask.signer)?;
         let attached = store.attach(&notes, &envelope)?;
@@ -1725,6 +1877,15 @@ type Offered = (
     (Artifact, PublishedNotes),
 );
 
+/// Every one of `verdicts` that names `build`.
+fn naming(verdicts: &[Verdict], build: &BuildId) -> Vec<Verdict> {
+    verdicts
+        .iter()
+        .filter(|v| v.build == *build)
+        .cloned()
+        .collect()
+}
+
 /// The notes' metadata: the ecosystem reserved for them, named by the
 /// component, at the version.
 fn notes_meta(versioned: &Versioned) -> SeamResult<ArtifactMeta> {
@@ -1738,9 +1899,12 @@ fn notes_meta(versioned: &Versioned) -> SeamResult<ArtifactMeta> {
 
 /// The body of the notes' claim: the component, the version, the last
 /// release tag and every commit the notes were rendered from, by its full
-/// revision.
-fn notes_body(versioned: &Versioned) -> Value {
+/// revision; and the executor that made the claim, `signer`'s, as each
+/// output's provenance states it
+/// (a-channels-policy-says-which-executors-it-trusts).
+fn notes_body(versioned: &Versioned, signer: &SignerId) -> Value {
     json!({
+        "executor": Executor::open(signer),
         "notes": {
             "component": versioned.component,
             "version": versioned.version,
