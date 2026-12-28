@@ -122,18 +122,19 @@ pub fn run(args: &DomainArgs, json: bool, out: &mut dyn Write) -> i32 {
     let keys = SshKeygen::default();
     let mut ask = || on_terminal(home.as_deref());
     let keep = |file: &Path, said: Said| signing::keep(&ledger, file, said);
-    let mut computer = || computers_key(&ledger);
+    let mut computer = || computers_key(&Host::of_environment()?);
     answer(args, &ledger, &keys, &mut ask, &mut computer, &keep, out)
 }
 
-/// The key that timber signs with on this computer and the name it signs as,
+/// The key that timber signs with on `host`, this computer, and the name it signs as,
 /// the given key made where no file is there; none where the host attached to
 /// an account, which froze its ledger, or signs with no key of a file.
-fn computers_key(ledger: &LocalLedger) -> SeamResult<Option<ComputersKey>> {
+fn computers_key(host: &Host) -> SeamResult<Option<ComputersKey>> {
+    let ledger = host.ledger().attached_in(host.accounts().as_deref());
     if ledger.attachment().is_some() {
         return Ok(None);
     }
-    let own = Host::of_environment()?.own_key()?;
+    let own = host.own_key()?;
     Ok(own.map(|(signer, key)| ComputersKey {
         name: signer.to_string(),
         key,
@@ -412,10 +413,10 @@ mod tests {
     #[test]
     fn a_host_attached_to_an_account_registers_no_key() {
         let at = tempfile::TempDir::new().unwrap();
-        let accounts = at.path().join("accounts");
-        crate::profiles::domain::tests::attach(&accounts);
-        let ledger = LocalLedger::at(&folders(at.path())).attached_in(Some(&accounts));
-        assert_eq!(computers_key(&ledger).unwrap(), None);
+        let (host, file) = host(at.path());
+        crate::profiles::domain::tests::attach(&host.accounts().unwrap());
+        assert_eq!(computers_key(&host).unwrap(), None);
+        assert!(!file.exists(), "a key was made");
     }
 
     #[test]
