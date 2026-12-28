@@ -18,7 +18,7 @@ use super::*;
 use crate::profiles::run::stand_in::StandIn;
 
 /// The policy file `text` at `revision`, with the shipped fragment beneath
-/// it and a trusted root's file at [`ACME`].
+/// it and `acme`'s root at [`ACME`].
 fn read(text: &str, revision: &Revision) -> SeamResult<Parsed> {
     read_from(ReadFrom::Revision(revision.clone()), text)
 }
@@ -120,7 +120,7 @@ fn installation(
     }
 }
 
-/// The path of a trusted root's file in the tests' repository.
+/// The path of `acme`'s root in the tests' repository.
 const ACME: &str = ".config/timber/roots/acme.json";
 
 /// A trusted root naming a certificate authority and a log: Sigstore's
@@ -131,22 +131,12 @@ fn trusted_root() -> Vec<u8> {
         .to_vec()
 }
 
-/// `[roots.acme]` pinning a trust domain, and `[signers.chuck]` listing the
-/// person by their principal's id under it, who may claim a promotion.
+/// `[roots.acme]` naming [`ACME`], and `[signers.chuck]` listing the
+/// member `mbr_7Q2` under it, who may claim a promotion.
 fn chuck_under_acme() -> String {
-    let domain = "4c1f0e7a5b2d4c1f0e7a5b2d4c1f0e7a5b2d4c1f0e7a5b2d4c1f0e7a5b2d4c1f";
-    let person = "7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f";
     format!(
-        "[roots.acme]\ndomain = \"sha256:{domain}\"\n\n\
-         [signers.chuck]\nkey = \"sha256:{person}@acme\"\nkinds = [\"promotion\"]\n\n"
-    )
-}
-
-/// [`chuck_under_acme`], and `[roots.authority]` naming the file [`ACME`].
-fn chuck_beside_a_roots_file() -> String {
-    format!(
-        "{}[roots.authority]\ntrusted_root = \"{ACME}\"\n\n",
-        chuck_under_acme()
+        "[roots.acme]\ntrusted_root = \"{ACME}\"\n\n\
+         [signers.chuck]\npasskey = \"mbr_7Q2@acme\"\nkinds = [\"promotion\"]\n\n"
     )
 }
 
@@ -201,7 +191,7 @@ fn a_malformed_file_before_the_first_member_is_passed_over() {
     let (malformed, members) = (Revision::new("a1"), Revision::new("b2"));
     let at = |revision: &Revision| {
         if *revision == malformed {
-            return read("[signers.chuck\nkey = ", revision);
+            return read("[signers.chuck\npasskey = ", revision);
         }
         read(&chuck_under_acme(), revision)
     };
@@ -218,7 +208,7 @@ fn a_member_added_on_a_merged_branch_counts_from_the_merge_commit() {
     let first = "a".repeat(40);
     let side = "b".repeat(40);
     let merge = "e".repeat(40);
-    let with_chuck = format!("{}{}", ci_table(), chuck_beside_a_roots_file());
+    let with_chuck = format!("{}{}", ci_table(), chuck_under_acme());
     let mut files: BTreeMap<String, Vec<u8>> = BTreeMap::new();
     files.insert(format!("{first}:{POLICY_FILE}"), ci_table().into_bytes());
     for commit in [&side, &merge] {
@@ -332,7 +322,7 @@ fn a_revision_with_no_file_answers_no_signer() {
 }
 
 /// git over a line of two commits, `a…` and `b…`, oldest first, whose
-/// policy files are `first` and `second`, each beside the file [`ACME`].
+/// policy files are `first` and `second`, each with `acme`'s root.
 fn a_line(first: String, second: String) -> crate::profiles::run::stand_in::StandIn {
     let (a, b) = ("a".repeat(40), "b".repeat(40));
     let line = format!("{a}\n{b}\n");
@@ -371,7 +361,7 @@ fn unknown_key_in_the_first_policy_moves_it_to_no_later_revision() {
         "[channels.stable]\naprovers = [\"@release\"]\n",
         "[signers.main]\nwrokflow = \"acme\"\nkinds = [\"promotion\"]\n",
     ] {
-        let clean = chuck_beside_a_roots_file();
+        let clean = chuck_under_acme();
         let _git = a_line(format!("{clean}\n{unknown}"), clean);
         let profile = PolicyFile::new("/nowhere");
         assert_eq!(
@@ -560,13 +550,13 @@ fn stated_in_says_the_revisions_words_of_a_claim_by_a_signer_not_named() {
 #[test]
 fn stated_in_says_the_revisions_words_of_a_roots_file() {
     assert_eq!(
-        stated_alike(&chuck_beside_a_roots_file(), &[(ACME, &trusted_root())]),
+        stated_alike(&chuck_under_acme(), &[(ACME, &trusted_root())]),
         [""; 0]
     );
-    let said = stated_alike(&chuck_beside_a_roots_file(), &[(ACME, b"{}")]);
+    let said = stated_alike(&chuck_under_acme(), &[(ACME, b"{}")]);
     assert_eq!(said.len(), 1, "{said:?}");
     assert!(said[0].contains("no trusted root"), "{said:?}");
-    let elsewhere = chuck_beside_a_roots_file().replace(ACME, "roots/none.json");
+    let elsewhere = chuck_under_acme().replace(ACME, "roots/none.json");
     let said = stated_alike(&elsewhere, &[]);
     assert!(
         said[0].contains("holds no file roots/none.json"),
@@ -643,7 +633,7 @@ fn stated_in_reads_a_symbolic_link_by_its_text() {
         other => panic!("answered {other:?}, not unreadable"),
     }
 
-    let text = chuck_beside_a_roots_file().replace(ACME, "roots/acme.json");
+    let text = chuck_under_acme().replace(ACME, "roots/acme.json");
     let tree = working_tree(&[
         (POLICY_FILE, text.as_bytes()),
         ("elsewhere/acme.json", &trusted_root()),
@@ -792,13 +782,13 @@ fn the_workflows_policy_of_a_file_that_cannot_be_read_is_unreadable() {
 /// its table and its path.
 #[test]
 fn the_workflows_policy_reads_each_root_from_the_working_tree() {
-    let text = chuck_beside_a_roots_file();
+    let text = chuck_under_acme();
     let (_dir, policy) = checkout(&[(POLICY_FILE, text.as_bytes()), (ACME, &trusted_root())]);
     assert_eq!(policy.workflow(), Ok(WorkflowPolicy::default()));
 
     let (what, said) = unreadable_checkout(&[(POLICY_FILE, text.as_bytes())]);
     assert_eq!(what, format!("{POLICY_FILE} in the checkout"));
-    assert!(said.contains("[roots.authority]"), "{said}");
+    assert!(said.contains("[roots.acme]"), "{said}");
     assert!(
         said.contains(&format!("the checkout holds no file {ACME}")),
         "{said}"

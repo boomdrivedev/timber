@@ -794,7 +794,6 @@ mod timber_yml {
             checks: vec![],
             root: None,
             installations: None,
-            machines: None,
         }
     }
 
@@ -869,7 +868,6 @@ mod read_named {
             checks: vec![],
             root: None,
             installations: None,
-            machines: None,
         }
     }
 

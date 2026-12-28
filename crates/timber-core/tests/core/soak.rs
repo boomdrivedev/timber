@@ -50,7 +50,6 @@ fn named(id: &str, kinds: &[ClaimKind]) -> NamedSigner {
         checks: vec![],
         root: None,
         installations: None,
-        machines: None,
     }
 }
 
@@ -530,13 +529,6 @@ impl DriveStore for AsLastRead {
     }
     fn sync(&self) -> SeamResult<StoreSync> {
         self.inner.sync()
-    }
-    fn tree(&self) -> SeamResult<timber_seams::domain::Tree> {
-        self.inner.tree()
-    }
-
-    fn place(&self, envelope: &Digest) -> SeamResult<timber_seams::Placed> {
-        self.inner.place(envelope)
     }
     fn read(&self) -> SeamResult<Read> {
         match self.kept {

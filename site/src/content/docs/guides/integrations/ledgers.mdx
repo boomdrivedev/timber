@@ -33,24 +33,20 @@ A move is signed by whoever makes it, and there is no gate:
   follows, by the version's revision and the index its name resolved to,
   or the installations' reports it moved on, by their digests.
 - **A person's move** is asked by `timber promote`, which checks it but
-  for its signature and signs nothing, and is signed by a person with
-  their own passkey or security key: where the channel names no
-  approvers, a person the policy lets claim a promotion, listed under
-  the trust domain the policy pins. A channel whose approvers are teams
-  of the account counts no person's signature, since timber reads no
-  team's members, and a person's move of it is refused naming its teams.
-  `timber promote --signed` records the move as the person made it, and
-  nothing countersigns it. The chain holds it at once, and the channel's
-  name in the store moves once it counts for good: once a signed head of
-  the store that holds it is in the domain's ledger before any
-  revocation of the key
-  ([when a yes counts](/guides/integrations/signers/#when-a-yes-counts)).
-  It counts only through a person's
-  signature told by that ledger: a host key's, a key service's or a
+  for its signature and signs nothing, and is signed by a member of your
+  account with their passkey on their own device: where the channel
+  names no approvers, a member the policy lets claim a promotion, listed
+  under the trusted root the policy names. A channel whose approvers are
+  teams of the account counts no member's signature, since timber reads
+  no team's members, and a person's move of it is refused naming its
+  teams.
+  `timber promote --signed` records the member's move as they made it,
+  and nothing countersigns it. It counts only through a member's
+  signature told under that root: a host key's, a key service's or a
   workflow identity's person's move counts for no move, and so does one
   made in a CI job's run. Its claim names its asker's kind, `person`,
-  no cause and no one who asked: who asked is the person whose key signed
-  it. For a channel bound to no other, the version's build record is
+  no cause and no one who asked: who asked is the member its signature
+  names. For a channel bound to no other, the version's build record is
   asked as for the policy's move. A channel an `after` makes takes no
   person's move.
 - **A move whose claim names no asker's kind**, such as one made before
@@ -73,16 +69,16 @@ the version's build record, and the claims its version carries.
 Each move is told before it is appended. `timber follow` signs its move,
 then verifies its own signature through the list its kind names, with
 the run it was made in, and only then asks the drive store to append it.
-`timber promote --signed` tells the person's move it is given in the
+`timber promote --signed` tells the member's move it is given in the
 same way, through the channel's counted approvers, with its predecessor the
 chain's head, and judges the version by `[acceptance]` at the revision
 whose gate judged its merge, and by the channel's claims and each signer
 at the merged head. A move no
 apply would count, such as one a host signs as a name whose key or
 identity it does not hold, one made in a run on another branch, one a
-host's key signed for a person, or a person's move asked before another move
+key signed for a person, or a member's move asked before another move
 landed, is refused and recorded as a refusal of `promote`, and nothing
-is appended, attached or moved; the person signs a move asked again.
+is appended, attached or moved; the member signs a move asked again.
 
 ## The chain a move brings
 
@@ -221,7 +217,7 @@ reads each version it holds.
 | `Reported` | one apply's report of an installation, as its host signed it, with the index it is about |
 | `Refused` | one refusal of a publish, a move, the policy's or a person's, an apply, or the record of a signed policy, with the refusing source and its words, written at version 3; a `v1.Refused`, and a refusal the gate recorded, stay readable as they were |
 | `Declared` | the policy a landing declares: each installation with its component, the channel it follows, what runs its apply and its address where the policy gives one, and each channel in force with the channel it is bound to, the installations it comes after and its gate: its `policy`, `auto` or `manual`, its `require`, each claim a move into it requires, the claims each version requires first, by kind, check or installation and the names of its signers, and its `approvers`, the teams its policy names, each `@<name>`; written at version 3, and a `v1.Declared` holds no gate; the publish records it, held once where the repository's newest declares the same |
-| `PolicySigned` | one person's signed policy, at version 3: the branch, the landed revision and the digest of the policy file there, and the claim of the kind `policy_change` whole, its envelope as the person signed it, with its digest; held once by that digest |
+| `PolicySigned` | one member's signed policy, at version 3: the branch, the landed revision and the digest of the policy file there, and the claim of the kind `policy_change` whole, its envelope as the member signed it, with its digest; held once by that digest |
 | `ApplyStarted` | one start of an apply of an installation, at version 2, which the cloud writes: the index it converges the installation on, its try and when the try's wait ends; held in the store, with no row of timber's |
 
 The cloud reads a repository's installations, the channel each follows,
@@ -243,7 +239,7 @@ An apply still reads the policy from the landed revision, and a move
 still reads its gate there, so a `Declared` event moves nothing.
 
 A `PolicySigned` event takes the permission `timber.promote`, the
-permission of a `Promoted` event: both record what a person signed
+permission of a `Promoted` event: both record what a member signed
 about who moves a channel, so a host that may record a person's move
 may record the signed policy that decides who signs one. Its table is
 `signed_policies`, a row for each event by its sequence, naming the

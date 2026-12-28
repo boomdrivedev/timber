@@ -110,7 +110,6 @@ fn named(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
         checks: checks.iter().map(|c| Check::new(*c)).collect(),
         root: None,
         installations: None,
-        machines: None,
     }
 }
 
@@ -444,10 +443,6 @@ impl Policy for Watched<'_> {
 
     fn workflow(&self) -> SeamResult<timber_seams::WorkflowPolicy> {
         self.inner.workflow()
-    }
-
-    fn domains(&self, revision: &Revision) -> SeamResult<Vec<timber_seams::PinnedDomain>> {
-        self.inner.domains(revision)
     }
 }
 

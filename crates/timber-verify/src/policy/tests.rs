@@ -13,8 +13,8 @@ use std::cell::RefCell;
 use proptest::prelude::*;
 
 use super::*;
-use crate::trust::KEY;
-use timber_seams::{Approvers, BuildTask, Component, Ecosystem, Root, VersionRule};
+use crate::trust::PASSKEY;
+use timber_seams::{Approvers, BuildTask, Component, Ecosystem, VersionRule};
 
 /// A host key's listing, as a policy names one.
 const LAPTOP_KEY: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOv host@laptop";
@@ -160,10 +160,6 @@ impl Policy for Judged<'_> {
         Ok(self.at(revision)?.signers())
     }
 
-    fn domains(&self, revision: &Revision) -> SeamResult<Vec<timber_seams::PinnedDomain>> {
-        Ok(self.at(revision)?.domains())
-    }
-
     fn signed_over(&self, revision: &Revision) -> SeamResult<SignedOver> {
         Ok(self.at(revision)?.signed_over())
     }
@@ -233,7 +229,6 @@ fn laptop() -> NamedSigner {
         checks: vec![],
         root: None,
         installations: None,
-        machines: None,
     }
 }
 
@@ -254,7 +249,6 @@ fn the_box() -> NamedSigner {
         checks: vec![Check::new("cli:test"), Check::new("core:test")],
         root: None,
         installations: None,
-        machines: None,
     }
 }
 
@@ -289,7 +283,6 @@ fn ci() -> NamedSigner {
         checks: vec![],
         root: None,
         installations: None,
-        machines: None,
     }
 }
 
@@ -388,8 +381,8 @@ const REQUIRED: [ClaimKind; 4] = [
 ];
 
 /// A generated `[signers.<name>]`: its name, the one key that verifies
-/// it, and the kinds it may claim; a member where its key is `key`,
-/// listed under `acme`, which pins a trust domain.
+/// it, and the kinds it may claim; a member where its key is `passkey`,
+/// listed under `acme`, whose root the repository holds at [`ACME`].
 #[derive(Clone, Debug)]
 struct GeneratedSigner {
     name: String,
@@ -399,30 +392,32 @@ struct GeneratedSigner {
 
 impl GeneratedSigner {
     /// The text its key holds, which the policy hands on whole: a
-    /// member's `<principal id>@acme`.
+    /// member's `<member id>@acme`.
     fn verifier(&self) -> String {
         if self.member() {
-            format!("{}@acme", Digest::of(self.name.as_bytes()))
+            format!("mbr_{}@acme", self.name)
         } else {
             format!("{} of {}", self.key, self.name)
         }
     }
 
-    /// Whether it is a member, listed by `key`.
+    /// Whether it is a member, listed by `passkey`.
     fn member(&self) -> bool {
-        self.key == KEY
+        self.key == PASSKEY
     }
 
-    /// The signer as the policy answers it, a member with `acme`'s domain.
+    /// The signer as the policy answers it, a member with `acme`'s root.
     fn named(&self) -> NamedSigner {
         NamedSigner {
             id: SignerId::new(&self.name),
             verified_by: self.verifier(),
             kinds: self.kinds.clone(),
             checks: vec![],
-            root: self.member().then(acme),
+            root: self.member().then(|| Root {
+                name: "acme".into(),
+                bytes: trusted_root(),
+            }),
             installations: None,
-            machines: None,
         }
     }
 
@@ -444,12 +439,12 @@ fn quoted<'a>(items: impl IntoIterator<Item = &'a str>) -> String {
 }
 
 /// One to four signers, `s0` and on, each verified by a key of its own
-/// name, a member's `key` among them, and let claim any of [`KINDS`],
+/// name, a member's passkey among them, and let claim any of [`KINDS`],
 /// written in any order.
 fn generated_signers() -> impl Strategy<Value = Vec<GeneratedSigner>> {
     prop::collection::vec(
         (
-            prop::sample::select(vec!["ssh", "workflow", "kms", KEY]),
+            prop::sample::select(vec!["ssh", "workflow", "kms", PASSKEY]),
             prop::sample::subsequence(KINDS.to_vec(), 0..=KINDS.len()),
         ),
         1..=4,
@@ -623,7 +618,7 @@ impl Generated {
             text.push_str(&component("web"));
         }
         if self.signers.iter().any(GeneratedSigner::member) {
-            text.push_str(&acme_pinned());
+            text.push_str(&format!("[roots.acme]\ntrusted_root = \"{ACME}\"\n\n"));
         }
         for signer in &self.signers {
             text.push_str(&signer.table());
@@ -805,7 +800,7 @@ proptest! {
     #[test]
     fn the_given_layout_counts_a_promotion_by_each_signer_that_may_claim_one(signers in generated_signers()) {
         let repo = Repo::new();
-        let text: String = acme_pinned()
+        let text: String = format!("[roots.acme]\ntrusted_root = \"{ACME}\"\n\n")
             + &signers.iter().map(GeneratedSigner::table).collect::<String>();
         let at = repo.at(&text);
         let written: Vec<NamedSigner> = signers.iter().map(GeneratedSigner::named).collect();
@@ -1016,7 +1011,6 @@ fn no_upstream_line_gives_a_fetch_by_each_signer_that_may_claim_one() {
         checks: vec![],
         root: None,
         installations: None,
-        machines: None,
     };
     assert_eq!(
         repo.policy().policy_for(&at, &Audience::Upstream),
@@ -1354,7 +1348,7 @@ fn on_each_publish_is_unreadable_naming_policy() {
 /// `dana`, members under `acme` that may claim one.
 fn ci_chuck_and_dana() -> String {
     format!(
-        "{}{}[signers.dana]\nkey = \"sha256:9d1a0a2585dc7406589a3724f0027811506e0f133726303a15d6779d532a2573@acme\"\nkinds = [\"promotion\"]\n\n",
+        "{}{}[signers.dana]\npasskey = \"mbr_9D1@acme\"\nkinds = [\"promotion\"]\n\n",
         ci_table(),
         chuck_under_acme()
     )
@@ -1398,9 +1392,8 @@ fn an_auto_channels_person_move_is_signed_by_any_member() {
     let at = repo.at(&ci_chuck_and_dana());
     let dana = NamedSigner {
         id: SignerId::new("dana"),
-        verified_by: "sha256:9d1a0a2585dc7406589a3724f0027811506e0f133726303a15d6779d532a2573@acme"
-            .into(),
-        ..chuck()
+        verified_by: "mbr_9D1@acme".into(),
+        ..chuck(trusted_root())
     };
     assert_eq!(
         channel_policy(&repo.policy(), &at, &id(None, "beta")),
@@ -1408,7 +1401,7 @@ fn an_auto_channels_person_move_is_signed_by_any_member() {
             claims: vec![],
             bound_to: None,
             promoted_by: vec![ci()],
-            approvers: Approvers::NoneNamed(vec![chuck(), dana]),
+            approvers: Approvers::NoneNamed(vec![chuck(trusted_root()), dana]),
         })
     );
 }
@@ -1763,7 +1756,6 @@ fn a_channel_an_after_makes_requires_a_report_of_each_installation_in_order() {
         checks: vec![],
         root: None,
         installations: None,
-        machines: None,
     };
     let report = |installation: &str| RequiredClaim {
         kind: ClaimKind::Report,
@@ -1813,7 +1805,6 @@ fn the_policy_of_a_channel_an_after_makes_that_soaks() {
                 checks: vec![],
                 root: None,
                 installations: None,
-                machines: None,
             }],
             asked_of: AskedOf::Every,
         }]
@@ -2916,8 +2907,7 @@ const JUDGED_AT: &str = "c0ffee0000000000000000000000000000000000";
 /// given, as every other file the revision holds, and its answer:
 /// acceptance, a layout, the channels and the policy of each channel in
 /// force, or of the given beta where the channels cannot be read, the
-/// installations, the keeping time, the declarations and the pinned
-/// domains.
+/// installations, the keeping time and the declarations.
 fn asked(text: &[u8], givens: &str, held: Option<&[u8]>) -> String {
     let givens = Givens::read(givens);
     let revision = Revision::new(JUDGED_AT);
@@ -2964,7 +2954,6 @@ fn asked(text: &[u8], givens: &str, held: Option<&[u8]>) -> String {
     if String::from_utf8_lossy(text).contains("secrets") {
         asked.push(("secrets".into(), at().and_then(|at| at.secrets()).map(drop)));
     }
-    asked.push(("domains".into(), at().map(|at| at.domains()).map(drop)));
     timber_fakes::wrong::answers(asked)
 }
 
@@ -3097,11 +3086,12 @@ fn unknown_key_of_an_older_revision_is_left_out_and_answered() {
 /// the file without the key.
 #[test]
 fn unknown_key_of_each_table_held_as_written_is_left_out() {
-    let member = chuck_under_acme().replacen("\n\n", "\n%\n", 1);
+    let member = "[roots.acme]\ntrusted_root = \".config/timber/roots/acme.json\"\n%\n\
+                  [signers.chuck]\npasskey = \"mbr_7Q2@acme\"\nkinds = [\"promotion\"]\n";
     let live = "[installations.live]\nchannel = \"beta\"\n";
     let texts = [
         "%\n[cache]\nkeep_days = 3\n".to_string(),
-        member,
+        member.to_string(),
         format!("{}%\n", signers()),
         format!("{}[acceptance]\nrequire = []\n%\n", signers()),
         format!(
@@ -3325,439 +3315,73 @@ fn trusted_root() -> Vec<u8> {
         .to_vec()
 }
 
-/// `[roots.authority]` naming the file at [`ACME`].
-fn authority() -> String {
-    format!("[roots.authority]\ntrusted_root = \"{ACME}\"\n\n")
-}
-
-// Requirement: A person is listed by their principal's id under a pinned
-// domain
-
-/// The root `acme`, with the trust domain it pins.
-fn acme() -> Root {
-    Root {
-        name: "acme".into(),
-        domain: Digest::of(b"acme's first entry"),
-    }
-}
-
-/// `[roots.acme]` pinning its domain.
-fn acme_pinned() -> String {
-    format!("[roots.acme]\ndomain = \"{}\"\n\n", acme().domain)
-}
-
-/// `[roots.acme]` pinning its domain, and `[signers.chuck]` listing the
-/// principal `sha256:7c2f…` under it, who may claim a promotion.
+/// `[roots.acme]` naming [`ACME`], and `[signers.chuck]` listing the
+/// member `mbr_7Q2` under it, who may claim a promotion.
 fn chuck_under_acme() -> String {
     format!(
-        "{}[signers.chuck]\nkey = \"sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f@acme\"\nkinds = [\"promotion\"]\n\n",
-        acme_pinned()
+        "[roots.acme]\ntrusted_root = \"{ACME}\"\n\n\
+         [signers.chuck]\npasskey = \"mbr_7Q2@acme\"\nkinds = [\"promotion\"]\n\n"
     )
 }
 
-/// `chuck`, the principal `sha256:7c2f…` of the domain that `acme` pins,
-/// as the policy answers them.
-fn chuck() -> NamedSigner {
+/// `chuck`, the member `mbr_7Q2` under `acme`, whose root's bytes are
+/// `root`, as the policy answers him.
+fn chuck(root: Vec<u8>) -> NamedSigner {
     NamedSigner {
         id: SignerId::new("chuck"),
-        verified_by: "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f@acme"
-            .into(),
+        verified_by: "mbr_7Q2@acme".into(),
         kinds: vec![ClaimKind::Promotion],
         checks: vec![],
-        root: Some(acme()),
+        root: Some(Root {
+            name: "acme".into(),
+            bytes: root,
+        }),
         installations: None,
-        machines: None,
     }
 }
 
 #[test]
-fn a_person_is_named_with_the_domain_their_root_pins() {
+fn a_root_is_read_at_the_revision_the_policy_is_read_at() {
     let repo = Repo::new();
+    repo.put(ACME, &trusted_root());
     let at = repo.at(&chuck_under_acme());
     let read = repo.policy().at(&at).unwrap().read.unwrap();
-    assert_eq!(read.signers["chuck"], chuck());
+    assert_eq!(read.signers["chuck"], chuck(trusted_root()));
 }
 
 #[test]
 fn a_root_changed_in_the_checkout_alone_is_read_as_the_revision_holds_it() {
     let repo = Repo::new();
     repo.put(ACME, &trusted_root());
-    let at = repo.at(&authority().replace(ACME, &format!("./{ACME}")));
+    let at = repo.at(&chuck_under_acme().replace(ACME, &format!("./{ACME}")));
     repo.put(ACME, b"{ \"hello\": \"world\" }");
-    let over = repo.policy().signed_over(&at).unwrap();
-    assert_eq!(over.roots[0].digest, Digest::of(&trusted_root()));
-}
-
-// Requirement: A root may pin a trust domain by its first entry
-
-/// A digest of a domain's form: `sha256:` and 64 lowercase hex digits.
-const LOCAL: &str = "sha256:9be0c1a4e1f0b7d6c5a4938271605f4e3d2c1b0a99887766554433221100ffee";
-
-/// `[roots.local]` pinning `domain`.
-fn local_pinned(domain: &str) -> String {
-    format!("[roots.local]\ndomain = \"{domain}\"\n\n")
-}
-
-#[test]
-fn a_root_pins_a_local_domain_by_its_digest() {
-    let repo = Repo::new();
-    let at = repo.at(&local_pinned(LOCAL));
-    assert_eq!(
-        repo.policy().domains(&at),
-        Ok(vec![PinnedDomain {
-            root: "local".into(),
-            domain: Digest::parse(LOCAL).unwrap(),
-        }])
-    );
-}
-
-#[test]
-fn a_pin_changed_in_the_checkout_alone_is_read_as_the_revision_holds_it() {
-    let repo = Repo::new();
-    let at = repo.at(&local_pinned(LOCAL));
-    let other = Digest::of(b"another domain's first entry");
-    repo.write(&local_pinned(other.as_str()));
-    let pinned = repo.policy().domains(&at).unwrap();
-    assert_eq!(pinned.len(), 1);
-    assert_eq!(pinned[0].domain.as_str(), LOCAL);
-}
-
-/// The policy answers the domains its roots pin, in order by the root's
-/// name, and nothing of a root that names a trusted root's file; an
-/// empty list where it pins none, or where the revision holds no file
-/// (seam-contracts: The policy answers the trust domains it pins).
-#[test]
-fn the_policy_answers_each_domain_it_pins_and_no_trusted_root() {
-    let repo = Repo::new();
-    let home = Digest::of(b"home's first entry");
-    let at = repo.at(&format!(
-        "{}[roots.acme]\ntrusted_root = \"{ACME}\"\n\n[roots.home]\ndomain = \"{home}\"\n\n",
-        local_pinned(LOCAL)
-    ));
-    assert_eq!(
-        repo.policy().domains(&at),
-        Ok(vec![
-            PinnedDomain {
-                root: "home".into(),
-                domain: home,
-            },
-            PinnedDomain {
-                root: "local".into(),
-                domain: Digest::parse(LOCAL).unwrap(),
-            },
-        ])
-    );
-    let none = repo.at(&authority());
-    assert_eq!(repo.policy().domains(&none), Ok(vec![]));
-    *repo.written.borrow_mut() = None;
-    let no_file = repo.commit();
-    assert_eq!(repo.policy().domains(&no_file), Ok(vec![]));
-}
-
-// Requirement: A person's listing outside its form is unreadable,
-// Requirement: `passkey` is no key of a signer's table, and
-// Requirement: A root table that cannot be read is unreadable: the cases
-// of `wrong/` a-person-under-a-trusted-roots-file,
-// a-person-under-a-root-no-table-names, a-person-by-no-principals-id,
-// a-person-listed-by-a-passkey, a-root-naming-both,
-// a-root-naming-neither, a-domain-of-no-digests-form,
-// a-root-the-revision-lacks and a-root-outside-the-repository, and here
-// the words each says.
-
-/// What the policy at a revision whose file is `text` answers unreadable,
-/// the words it said.
-fn refused(text: &str) -> String {
-    let repo = Repo::new();
-    let at = repo.at(text);
-    let refused = repo.policy().domains(&at).unwrap_err();
-    let SeamError::Unreadable(unreadable) = &refused else {
-        panic!("the file is refused as unreadable: {refused:?}");
-    };
-    assert!(
-        unreadable.what.contains(POLICY_FILE) && unreadable.what.contains(at.as_str()),
-        "{unreadable:?}"
-    );
-    unreadable.said.clone().unwrap_or_default()
-}
-
-#[test]
-fn a_person_listed_outside_the_form_is_unreadable_naming_their_table_and_what_is_wrong() {
-    let id = "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f";
-    for (key, says) in [
-        (format!("{id}@authority"), "pins no trust domain"),
-        (format!("{id}@other"), "other"),
-        (
-            "mbr_7Q2@acme".to_string(),
-            "a person is listed by their principal's id",
-        ),
-        (
-            id.to_string(),
-            "a person is listed as <principal id>@<root>",
-        ),
-    ] {
-        let said = refused(&format!(
-            "{}{}[signers.chuck]\nkey = \"{key}\"\nkinds = [\"promotion\"]\n",
-            acme_pinned(),
-            authority()
-        ));
-        assert!(said.starts_with("[signers.chuck] "), "{said}");
-        assert!(said.contains(says), "{said}");
-    }
-}
-
-#[test]
-fn a_listing_by_passkey_is_unreadable_saying_how_a_person_is_listed() {
-    let said = refused(&format!(
-        "{}[signers.chuck]\npasskey = \"mbr_7Q2@acme\"\nkinds = [\"promotion\"]\n",
-        acme_pinned()
-    ));
-    assert!(said.starts_with("[signers.chuck] names passkey"), "{said}");
-    assert!(said.contains("<principal id>@<root>"), "{said}");
-}
-
-#[test]
-fn a_domain_of_no_digests_form_is_unreadable_naming_the_table_and_domain() {
-    for written in ["sha256:9BE0", "9be0", &LOCAL.to_uppercase()] {
-        let said = refused(&local_pinned(written));
-        assert!(said.starts_with("[roots.local] names domain = "), "{said}");
-        assert!(
-            said.ends_with("a domain is `sha256:` and 64 lowercase hexadecimal digits, the leaf of its first entry"),
-            "{said}"
-        );
-    }
-    let said = refused("[roots.local]\ndomain = 7\n");
-    assert!(
-        said.starts_with("[roots.local] domain is not a string"),
-        "{said}"
-    );
-}
-
-#[test]
-fn a_root_naming_both_or_neither_is_unreadable_saying_it_names_one_of_the_two() {
-    let both = refused(&format!(
-        "[roots.local]\ntrusted_root = \"{ACME}\"\ndomain = \"{LOCAL}\"\n"
-    ));
-    assert!(
-        both.starts_with("[roots.local] names both trusted_root and domain"),
-        "{both}"
-    );
-    assert!(both.contains("a root names one of the two"), "{both}");
-    let neither = refused("[roots.local]\n");
-    assert!(
-        neither.starts_with("[roots.local] names neither trusted_root nor domain"),
-        "{neither}"
-    );
-    assert!(neither.contains("a root names one of the two"), "{neither}");
-}
-
-#[test]
-fn a_root_file_the_revision_lacks_or_outside_the_repository_is_unreadable() {
-    let lacks = refused("[roots.acme]\ntrusted_root = \".config/timber/roots/none.json\"\n");
-    assert!(
-        lacks.starts_with("[roots.acme] names trusted_root = \".config/timber/roots/none.json\", and the revision holds no file .config/timber/roots/none.json"),
-        "{lacks}"
-    );
-    let outside = refused("[roots.acme]\ntrusted_root = \"../acme.json\"\n");
-    assert!(
-        outside.starts_with(
-            "[roots.acme] names trusted_root = \"../acme.json\", a path that leaves the repository"
-        ),
-        "{outside}"
-    );
-}
-
-// Requirement: A signer names every machine of a pinned domain, and
-// Requirement: A signer of every machine names a root that pins a domain,
-// Requirement: A signer of every machine claims a report alone, and
-// Requirement: No require names a signer of every machine
-
-/// `[roots.local]` pinning `domain`, and `[signers.machines]` naming
-/// every machine of it, its table's further lines `lines`.
-fn every_machine_of_local(domain: &str, lines: &str) -> String {
-    format!(
-        "{}[signers.machines]\nmachines = \"local\"\n{lines}\n",
-        local_pinned(domain)
-    )
-}
-
-/// The signer of every machine of `local`'s domain, `domain`, that may
-/// claim a report and nothing else.
-fn every_machine(domain: &str) -> NamedSigner {
-    NamedSigner {
-        id: SignerId::new("machines"),
-        verified_by: "local".into(),
-        kinds: vec![ClaimKind::Report],
-        checks: vec![],
-        root: None,
-        machines: Some(Machines {
-            root: "local".into(),
-            domain: Digest::parse(domain).unwrap(),
-            machine: None,
-        }),
-        installations: None,
-    }
-}
-
-/// The words the policy for `audience` at a revision whose file is
-/// `text` answers unreadable with, naming the file and the revision.
-fn refused_for(text: &str, audience: &Audience) -> String {
-    let repo = Repo::new();
-    let at = repo.at(text);
-    let refused = repo.policy().policy_for(&at, audience).unwrap_err();
-    let SeamError::Unreadable(unreadable) = &refused else {
-        panic!("the file is refused as unreadable: {refused:?}");
-    };
-    assert!(
-        unreadable.what.contains(POLICY_FILE) && unreadable.what.contains(at.as_str()),
-        "{unreadable:?}"
-    );
-    unreadable.said.clone().unwrap_or_default()
-}
-
-#[test]
-fn a_signer_of_every_machine_names_every_machine_of_the_local_domain_for_a_report_alone() {
-    let repo = Repo::new();
-    let at = repo.at(&format!(
-        "{}[signers.laptop]\nssh = \"{LAPTOP_KEY}\"\nkinds = [\"provenance\"]\n",
-        every_machine_of_local(LOCAL, "kinds = [\"report\"]")
-    ));
-    let Required::Layout { signers, .. } =
-        repo.policy().policy_for(&at, &Audience::Layout).unwrap()
-    else {
-        panic!("a layout's policy is a layout's");
-    };
-    assert_eq!(signers, vec![every_machine(LOCAL), laptop()]);
-}
-
-#[test]
-fn a_signer_of_every_machine_names_the_machines_of_the_landed_revisions_domain() {
-    let repo = Repo::new();
-    let at = repo.at(&every_machine_of_local(LOCAL, "kinds = [\"report\"]"));
-    let other = Digest::of(b"another domain's first entry");
-    repo.write(&every_machine_of_local(
-        other.as_str(),
-        "kinds = [\"report\"]",
-    ));
     let read = repo.policy().at(&at).unwrap().read.unwrap();
-    assert_eq!(read.signers["machines"], every_machine(LOCAL));
-}
-
-#[test]
-fn a_signer_of_every_machine_under_a_root_no_table_names_is_unreadable() {
-    let said = refused(&format!(
-        "{}[signers.machines]\nmachines = \"other\"\nkinds = [\"report\"]\n",
-        local_pinned(LOCAL)
-    ));
-    assert!(
-        said.starts_with(
-            "[signers.machines] names every machine of the root other, and no [roots] table holds it"
-        ),
-        "{said}"
-    );
-    assert!(
-        said.contains("a signer of every machine is named under a root that pins a trust domain"),
-        "{said}"
-    );
-}
-
-#[test]
-fn a_signer_of_every_machine_under_a_trusted_roots_file_is_unreadable() {
-    let said = refused(&format!(
-        "[roots.acme]\ntrusted_root = \"{ACME}\"\n\n[signers.machines]\nmachines = \"acme\"\nkinds = [\"report\"]\n"
-    ));
-    assert!(
-        said.starts_with("[signers.machines] names every machine of the root acme, and [roots.acme] names a trusted root's file and pins no trust domain"),
-        "{said}"
-    );
-}
-
-#[test]
-fn a_signer_of_every_machine_given_a_promotion_is_unreadable_naming_it() {
-    let said = refused(&every_machine_of_local(
-        LOCAL,
-        "kinds = [\"report\", \"promotion\"]",
-    ));
-    assert_eq!(
-        said,
-        "[signers.machines] names promotion among its kinds, and a signer of every machine claims a report alone: a machine's key signs only for its machine"
-    );
-}
-
-#[test]
-fn a_signer_of_every_machine_given_a_check_is_unreadable_naming_checks() {
-    let said = refused(&every_machine_of_local(
-        LOCAL,
-        "kinds = [\"report\"]\nchecks = [\"cli:test\"]",
-    ));
-    assert!(
-        said.starts_with(
-            "[signers.machines] names checks, and a signer of every machine claims a report alone"
-        ),
-        "{said}"
-    );
-}
-
-#[test]
-fn a_signer_of_every_machine_beside_a_key_is_unreadable_naming_both() {
-    let said = refused(&every_machine_of_local(
-        LOCAL,
-        &format!("ssh = \"{LAPTOP_KEY}\"\nkinds = [\"report\"]"),
-    ));
-    assert_eq!(
-        said,
-        "[signers.machines] names machines, ssh besides kinds, checks and installations, and a signer is verified by one key"
-    );
-}
-
-#[test]
-fn a_signer_of_every_machine_named_by_a_require_is_unreadable_naming_its_table() {
-    let entry = "require = [{ kind = \"provenance\", signers = [\"machines\"] }]";
-    let signers = every_machine_of_local(LOCAL, "kinds = [\"report\"]");
-    for (table, audience) in [
-        ("[acceptance]", Audience::Acceptance),
-        ("[layout]", Audience::Layout),
-        ("[channels.beta]", Audience::Channel(id(None, "beta"))),
-    ] {
-        let said = refused_for(&format!("{signers}{table}\n{entry}\n"), &audience);
-        assert!(
-            said.starts_with(&format!(
-                "{table} requires a claim of the signer machines, every machine of the root local, which claims a report alone"
-            )),
-            "{said}"
-        );
-    }
+    assert_eq!(read.signers["chuck"].root, chuck(trusted_root()).root);
 }
 
 // Requirement: The profile answers what a signature of the policy is over
 
-/// A file naming `authority`'s file and `acme`'s domain, and listing
-/// `chuck` as a member that may claim a promotion, is answered by its
-/// bytes' digest, which hold the pinned domain, `authority` alone among
-/// the roots with its path and its file's digest, and `chuck` among the
-/// members, the signers that are no members left out
+/// A file naming `acme`'s root and listing `chuck` as a member that may
+/// claim a promotion is answered by its bytes' digest, `acme` with its
+/// path and its file's digest, and `chuck` among the members, the
+/// signers that are no members left out
 /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
 #[test]
 fn a_file_with_one_root_is_signed_over_its_digests_and_its_members() {
     let repo = Repo::new();
-    let text = format!(
-        "{}{}{}{}",
-        signers(),
-        ci_table(),
-        authority(),
-        chuck_under_acme()
-    );
+    let text = format!("{}{}{}", signers(), ci_table(), chuck_under_acme());
     let at = repo.at(&text);
     let over = repo.policy().signed_over(&at).unwrap();
     assert_eq!(over.policy, Digest::of(text.as_bytes()));
     assert_eq!(
         over.roots,
         vec![RootFile {
-            name: "authority".into(),
+            name: "acme".into(),
             path: ACME.into(),
             digest: Digest::of(&trusted_root()),
         }]
     );
-    assert_eq!(over.members, vec![chuck()]);
+    assert_eq!(over.members, vec![chuck(trusted_root())]);
 }
 
 /// The digests are those of the files at the revision asked, whatever a
@@ -3765,7 +3389,7 @@ fn a_file_with_one_root_is_signed_over_its_digests_and_its_members() {
 #[test]
 fn a_checkouts_edit_is_not_what_a_signature_is_over() {
     let repo = Repo::new();
-    let text = authority();
+    let text = chuck_under_acme();
     let at = repo.at(&text);
     repo.write(&format!("{text}{}", ci_table()));
     repo.put(ACME, b"{ \"hello\": \"world\" }");
@@ -3780,7 +3404,7 @@ fn a_checkouts_edit_is_not_what_a_signature_is_over() {
 #[test]
 fn a_root_file_the_revision_lacks_is_unreadable() {
     let repo = Repo::new();
-    let at = repo.at(&authority().replace(ACME, ".config/timber/roots/gone.json"));
+    let at = repo.at(&chuck_under_acme().replace(ACME, ".config/timber/roots/gone.json"));
     let not = repo.policy().signed_over(&at).unwrap_err();
     let SeamError::Unreadable(u) = &not else {
         panic!("answered {not:?}, not unreadable")
@@ -3788,7 +3412,7 @@ fn a_root_file_the_revision_lacks_is_unreadable() {
     assert!(u.what.contains(POLICY_FILE), "{not}");
     assert!(u.what.contains(at.as_str()), "{not}");
     let said = u.said.as_deref().unwrap_or_default();
-    assert!(said.contains("[roots.authority]"), "{said}");
+    assert!(said.contains("[roots.acme]"), "{said}");
     assert!(said.contains(".config/timber/roots/gone.json"), "{said}");
     assert_eq!(
         repo.policy().channels(&at).unwrap_err().to_string(),
@@ -3831,7 +3455,6 @@ fn qa() -> NamedSigner {
         checks: vec![],
         root: None,
         installations: None,
-        machines: None,
     }
 }
 
@@ -3843,7 +3466,6 @@ fn deployer() -> NamedSigner {
         checks: vec![],
         root: None,
         installations: None,
-        machines: None,
     }
 }
 
@@ -4087,7 +3709,6 @@ fn forge(checks: &[&str]) -> NamedSigner {
         checks: checks.iter().copied().map(Check::new).collect(),
         root: None,
         installations: None,
-        machines: None,
     }
 }
 
@@ -4362,7 +3983,6 @@ fn a_reporter(name: &str, installations: Option<&[&str]>) -> NamedSigner {
         checks: vec![],
         root: None,
         installations: installations.map(|i| i.iter().map(ToString::to_string).collect()),
-        machines: None,
     }
 }
 
@@ -4420,7 +4040,7 @@ fn a_signers_installations_are_answered_as_written() {
 }
 
 /// A list is read on a signer listed by an SSH key, a workflow identity, a
-/// KMS key and a person's principal, each verified as written.
+/// KMS key and a member's passkey, each verified as written.
 #[test]
 fn a_signers_installations_on_each_form_of_signer() {
     let forms = [
@@ -4430,12 +4050,9 @@ fn a_signers_installations_on_each_form_of_signer() {
             "https://github.com/acme/shop/.github/workflows/ci.yml@refs/heads/main",
         ),
         ("kms", "arn:aws:kms:us-east-1:111122223333:key/k"),
-        (
-            KEY,
-            "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f@acme",
-        ),
+        (PASSKEY, "mbr_7Q2@acme"),
     ];
-    let mut text = acme_pinned();
+    let mut text = format!("[roots.acme]\ntrusted_root = \"{ACME}\"\n\n");
     for (key, verifier) in forms {
         text.push_str(&format!(
             "[signers.by-{key}]\n{key} = \"{verifier}\"\nkinds = [\"report\"]\ninstallations = [\"srv\"]\n\n"
@@ -4449,7 +4066,7 @@ fn a_signers_installations_on_each_form_of_signer() {
         let signer = &read.signers[&format!("by-{key}")];
         assert_eq!(signer.verified_by, verifier);
         assert_eq!(signer.installations, Some(vec!["srv".to_string()]));
-        assert_eq!(signer.root.is_some(), key == KEY);
+        assert_eq!(signer.root.is_some(), key == PASSKEY);
     }
     assert!(repo.policy().installations(&at).is_ok());
 }

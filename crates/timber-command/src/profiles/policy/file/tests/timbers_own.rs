@@ -71,10 +71,6 @@ impl Policy for TimbersOwn {
         Ok(self.0.signers())
     }
 
-    fn domains(&self, _: &Revision) -> SeamResult<Vec<timber_seams::PinnedDomain>> {
-        Ok(self.0.domains())
-    }
-
     fn signed_over(&self, _: &Revision) -> SeamResult<SignedOver> {
         Ok(self.0.signed_over())
     }

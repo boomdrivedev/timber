@@ -127,7 +127,6 @@ fn listing(workflow: &str) -> [NamedSigner; 1] {
         checks: vec![],
         root: None,
         installations: None,
-        machines: None,
     }]
 }
 

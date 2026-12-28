@@ -42,7 +42,6 @@ impl Computer {
             checks: checks.iter().map(|c| Check::new(*c)).collect(),
             root: None,
             installations: None,
-            machines: None,
         }
     }
 

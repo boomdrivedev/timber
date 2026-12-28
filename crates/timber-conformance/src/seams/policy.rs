@@ -27,20 +27,16 @@ use timber_seams::{
     AccessTime, ActionCommit, AgentRules, AppliedBy, Approvers, AskedOf, Audience, BranchPattern,
     BuildTask, ChannelId, ChannelName, ChannelPattern, Check, ClaimKind, Component, ComponentName,
     CredentialName, Declarations, DeclaredChannel, DeclaredInstallation, Ecosystem, HeldChannel,
-    InstallationAddress, InstallationId, InstallationName, IntegrationName, NamedSigner,
-    OutputName, Policy, PolicyDigests, PromotionPolicy, Required, RequiredClaim, Revision, Seam,
-    SeamError, SetupName, SignerId, SoakTime, Suite, TargetProfile, TargetTable, Team, ToolTold,
-    UnknownKey, WorkflowPolicy,
+    InstallationAddress, InstallationId, InstallationName, IntegrationName, MemberId, NamedSigner,
+    OutputName, Policy, PolicyDigests, PromotionPolicy, Required, RequiredClaim, Revision, Root,
+    Seam, SeamError, SetupName, SignerId, SoakTime, Suite, TargetProfile, TargetTable, Team,
+    ToolTold, UnknownKey, WorkflowPolicy,
 };
 
 use crate::seams::{absent, unreadable};
 use crate::{ok, Rig, Scenario};
 
 pub const GROUP: &str = "policy";
-
-/// The root of a trusted root's file that a rig names beside the domain a
-/// member is listed under.
-pub const AUTHORITY: &str = "authority";
 
 /// A policy, made new for each scenario.
 pub trait PolicyRig: Rig {
@@ -107,12 +103,15 @@ pub trait PolicyRig: Rig {
     /// and the words it answers with.
     fn unreachable(&self) -> String;
 
-    /// A landed revision at which the policy names `member`'s root, which
-    /// pins a trust domain, and beside it the root [`AUTHORITY`], a trusted
-    /// root's file, and lists `member` as a member that may claim a
-    /// promotion; beside it, what the rig wrote there: the policy's digest,
-    /// and [`AUTHORITY`] alone among the roots, with its path and its
-    /// file's digest
+    /// The trusted root named `name` as the rig's profile reads one, so a
+    /// member listed under it is read as a member
+    /// (another-systems-root-counts-only-where-the-policy-names-it).
+    fn root(&self, name: &str) -> Root;
+
+    /// A landed revision at which the policy names `member`'s root and
+    /// lists `member` as a member that may claim a promotion; beside it,
+    /// what the rig wrote there: the policy's digest, and the root with
+    /// its path and its file's digest
     /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
     fn signed_at(&self, member: &NamedSigner) -> (Revision, PolicyDigests);
 
@@ -575,7 +574,6 @@ fn named(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
         checks: checks.iter().map(|c| Check::new(*c)).collect(),
         root: None,
         installations: None,
-        machines: None,
     }
 }
 
@@ -1307,10 +1305,8 @@ fn a_channels_promoters_and_approvers(rig: &dyn PolicyRig) {
     let main = named("main", &[ClaimKind::Promotion], &[]);
     let desk = crate::fakes::member(
         &SignerId::new("desk"),
-        &timber_fakes::person(
-            "sha256:de5c417ad74080a0031b636b44cfc26fdd0065492d6cd3b033960c4414955cf7",
-        ),
-        &crate::fakes::root("acme"),
+        &MemberId::new("mbr_desk"),
+        &rig.root("acme"),
     );
     let promotion = RequiredClaim {
         kind: ClaimKind::Promotion,
@@ -1383,25 +1379,22 @@ fn a_channels_promoters_and_approvers(rig: &dyn PolicyRig) {
     );
 }
 
-/// `desk`, the member `sha256:de5c…` of the domain that the root `acme`
-/// pins, who may claim a promotion.
-fn desk() -> NamedSigner {
+/// `desk`, the member `mbr_desk` under the rig's root `acme`, who may
+/// claim a promotion.
+fn desk(rig: &dyn PolicyRig) -> NamedSigner {
     crate::fakes::member(
         &SignerId::new("desk"),
-        &timber_fakes::person(
-            "sha256:de5c417ad74080a0031b636b44cfc26fdd0065492d6cd3b033960c4414955cf7",
-        ),
-        &crate::fakes::root("acme"),
+        &MemberId::new("mbr_desk"),
+        &rig.root("acme"),
     )
 }
 
-/// What a signature over the policy at a revision listing `desk` under the
-/// domain that `acme` pins, and naming [`AUTHORITY`]'s file, is about: the
-/// policy's digest, which holds the pinned domain; [`AUTHORITY`] alone among
-/// the roots, with its path and its file's digest; and `desk` among the
-/// members that may claim a promotion (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+/// What a signature over the policy at a revision naming the root `acme`
+/// and listing `desk` is about: the policy's digest, `acme` with its path
+/// and its file's digest, and `desk` among the members that may claim a
+/// promotion (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
 fn what_a_signature_of_the_policy_is_over(rig: &dyn PolicyRig) {
-    let desk = desk();
+    let desk = desk(rig);
     let (at, written) = rig.signed_at(&desk);
     let over = ok(
         rig.policy().signed_over(&at),
@@ -1418,8 +1411,8 @@ fn what_a_signature_of_the_policy_is_over(rig: &dyn PolicyRig) {
             .iter()
             .map(|r| r.name.as_str())
             .collect::<Vec<_>>(),
-        [AUTHORITY],
-        "a signature is over another root than the one named by a file"
+        ["acme"],
+        "the rig wrote another root than acme"
     );
     assert_eq!(
         ids(&over.members),
@@ -1432,7 +1425,7 @@ fn what_a_signature_of_the_policy_is_over(rig: &dyn PolicyRig) {
 /// `desk`: the first policy reached from the head is the second, and
 /// from the first there is none, never absent.
 fn the_first_policy(rig: &dyn PolicyRig) {
-    let desk = desk();
+    let desk = desk(rig);
     let (first, second) = rig.line(&desk);
     assert_eq!(
         ok(

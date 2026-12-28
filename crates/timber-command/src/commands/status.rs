@@ -882,7 +882,6 @@ mod versions_printed {
                 at: 0,
                 claim: Digest::of(b"report"),
                 signer: SignerId::new("deployer"),
-                machine: None,
                 read: Read::Source,
             }),
             state: Ok(State::Converged),
@@ -960,7 +959,6 @@ mod page_asked {
     use super::*;
     use crate::profiles::drive_store::drive::client::Starter;
     use crate::profiles::drive_store::drive::open::local;
-    use crate::profiles::drive_store::drive::protocol::PROTOCOL;
     use crate::profiles::drive_store::drive::reach::cannot_end;
     use crate::profiles::drive_store::drive::stand_in::{
         hearing, hello, refusal, waiting, StandIn,
@@ -1023,7 +1021,7 @@ mod page_asked {
             let state = self.host.state.clone();
             let start: Starter = Arc::new(move || {
                 starts.fetch_add(1, Ordering::SeqCst);
-                let next = StandIn::start(&state, hello(PROTOCOL, version, false), None, |_| {
+                let next = StandIn::start(&state, hello(9, version, false), None, |_| {
                     refusal("it is asked nothing")
                 });
                 started.lock().unwrap().push(next);
@@ -1051,12 +1049,9 @@ mod page_asked {
     #[test]
     fn by_a_newer_timber_is_answered_by_a_process_of_its_own() {
         let mut asked = Asked::new();
-        let old = StandIn::start(
-            &asked.host.state,
-            hello(PROTOCOL, "0.50.0", false),
-            None,
-            |_| waiting(&[]),
-        );
+        let old = StandIn::start(&asked.host.state, hello(9, "0.50.0", false), None, |_| {
+            waiting(&[])
+        });
         let address = asked.address();
         assert_eq!(asked.page("0.51.0", address), asked.answers());
         assert!(old.is_gone());
@@ -1066,12 +1061,9 @@ mod page_asked {
     #[test]
     fn by_an_older_timber_uses_the_process_as_it_is() {
         let mut asked = Asked::new();
-        let newer = StandIn::start(
-            &asked.host.state,
-            hello(PROTOCOL, "0.51.0", false),
-            None,
-            |_| refusal("it runs on"),
-        );
+        let newer = StandIn::start(&asked.host.state, hello(9, "0.51.0", false), None, |_| {
+            refusal("it runs on")
+        });
         let address = asked.address();
         assert_eq!(asked.page("0.50.0", address), asked.answers());
         assert_eq!(newer.heard(), Vec::<String>::new());

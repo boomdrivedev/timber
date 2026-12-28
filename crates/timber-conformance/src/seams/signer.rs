@@ -1,15 +1,12 @@
 //! The signer's group: a claim signed and verified, a lapsed identity's
 //! signature answered made and expired
 //! (a-lapsed-signers-signature-is-made-and-expired), and a claim about one
-//! digest by one signer, never altered, as a signer keeps it; and a note
-//! signed as the identity at hand by an Ed25519 key, which the check of a
-//! drive's export reads as signed by its key, or refused naming the key's
-//! kind (each-store-writes-its-signed-head-into-the-ledger).
+//! digest by one signer, never altered, as a signer keeps it.
 
 use serde_json::json;
 use timber_seams::{
-    Claim, ClaimKind, Digest, Envelope, Made, Member, NamedSigner, Ran, Revision, Seam, SeamError,
-    SignedAs, Signer, SignerId, Why,
+    Claim, ClaimKind, Digest, Envelope, Made, MemberId, NamedSigner, Ran, Revision, Seam,
+    SeamError, SignedAs, Signer, SignerId, Why,
 };
 
 use crate::seams::{absent, unreadable};
@@ -40,19 +37,12 @@ pub trait SignerRig: Rig {
     /// The member the identity at hand signs as, which verify names, none
     /// where it is no member, as a key or a workflow identity is
     /// (a-yes-that-moves-a-channel-is-the-members-signed-ask).
-    fn member(&self) -> Option<Member> {
+    fn member(&self) -> Option<MemberId> {
         None
     }
 
     /// A signer a policy names that is not the identity at hand.
     fn stranger(&self) -> NamedSigner;
-
-    /// Whether the identity at hand's key is an Ed25519 key, which signs a
-    /// C2SP note; where it is not, a note is refused naming the key's
-    /// kind.
-    fn signs_notes(&self) -> bool {
-        false
-    }
 
     /// No identity at hand from now.
     fn no_identity(&self);
@@ -69,16 +59,12 @@ pub trait SignerRig: Rig {
     /// profile reaches one to verify.
     fn offline(&self);
 
-    /// `claim` signed as the identity at hand by a key that only another
-    /// domain than its listing pins holds, for the same principal (143).
-    /// Where the rig's profile verifies under no domain a policy pins, the
-    /// scenario named not applicable, saying why.
-    fn signed_elsewhere(&self, claim: &Claim) -> Envelope;
-
-    /// The key of the identity at hand revoked from now in the domain its
-    /// listing pins (9). Where the rig's profile verifies under no domain a
-    /// policy pins, the scenario named not applicable, saying why.
-    fn revoke(&self);
+    /// The root the identity at hand's signatures are told under rotated
+    /// from now: the certificate authority that issued them ended, and a
+    /// newer one named beside it, so [`SignerRig::named`] hands the root as
+    /// it now stands (143). Where the rig's profile verifies under no root
+    /// a policy names, the scenario named not applicable, saying why.
+    fn rotate(&self);
 }
 
 pub fn scenarios() -> Vec<Scenario<dyn SignerRig>> {
@@ -145,22 +131,10 @@ pub fn scenarios() -> Vec<Scenario<dyn SignerRig>> {
             run: verified_with_no_service_reached,
         },
         Scenario {
-            name: "a domain the policy does not pin",
+            name: "a root that rotated",
             plays: None,
-            cites: &[143],
-            run: a_domain_the_policy_does_not_pin,
-        },
-        Scenario {
-            name: "a key revoked since it signed",
-            plays: None,
-            cites: &[9],
-            run: a_key_revoked_since_it_signed,
-        },
-        Scenario {
-            name: "a note signed, or refused by its key's kind",
-            plays: None,
-            cites: &[79],
-            run: a_note_signed_or_refused_by_its_keys_kind,
+            cites: &[81, 143],
+            run: a_root_that_rotated,
         },
     ]
 }
@@ -375,25 +349,14 @@ fn verified_with_no_service_reached(rig: &dyn SignerRig) {
     );
 }
 
-fn a_domain_the_policy_does_not_pin(rig: &dyn SignerRig) {
-    let identity = rig.identity();
-    let envelope = rig.signed_elsewhere(&claim("published"));
-    no_named_signer(
-        rig.signer()
-            .verify(&envelope, &[rig.named(&identity)], SignedAs::Claim),
-        std::slice::from_ref(&identity),
-        "verify of a signature by a key that only a domain the listing does not pin holds",
-    );
-}
-
-fn a_key_revoked_since_it_signed(rig: &dyn SignerRig) {
+fn a_root_that_rotated(rig: &dyn SignerRig) {
     let identity = rig.identity();
     let envelope = signed(rig);
-    rig.revoke();
+    rig.rotate();
     let made = ok(
         rig.signer()
             .verify(&envelope, &[rig.named(&identity)], SignedAs::Claim),
-        "verify once the key that signed was revoked",
+        "verify once the root ended the authority that issued the signature's certificate",
     );
     assert_eq!(
         made,
@@ -403,76 +366,6 @@ fn a_key_revoked_since_it_signed(rig: &dyn SignerRig) {
             ran: rig.ran(),
             member: rig.member(),
         },
-        "a signature by a key revoked since was not told as made, or was told expired"
+        "a signature made while its authority stood was not told as made, or was told expired"
     );
-}
-
-/// A checkpoint's text signed as the identity at hand: where its key is
-/// an Ed25519 key, note key answers its `ssh-ed25519` public half and the
-/// signed note is the text and a signature under its first line that the
-/// check of a drive's export reads as signed by that key, and a note asked
-/// as another identity is absent; where it is not, each is refused naming
-/// the key's kind (seam-contracts: The signer answers the key it signs a
-/// note with; The signer signs a note).
-fn a_note_signed_or_refused_by_its_keys_kind(rig: &dyn SignerRig) {
-    use timber_verify::export::{checkpoint_text, head_key, read_head, TreeHash};
-
-    let signer = rig.signer();
-    let identity = rig.identity();
-    let origin = "boomdrive.dev/timber/d1";
-    let text = checkpoint_text(origin, 3, TreeHash([3; 32]));
-    if !rig.signs_notes() {
-        let kind = signer.key_kind();
-        let answers = [
-            ("the note key", signer.note_key(&identity).map(|_| ())),
-            ("the note", signer.sign_note(&identity, &text).map(|_| ())),
-        ];
-        for (asked, answer) in answers {
-            match answer {
-                Err(SeamError::Refused(refusal)) => {
-                    let said = refusal.said.unwrap_or_default();
-                    assert!(
-                        said.contains(&kind),
-                        "{asked} was refused naming {said:?}, not {kind}"
-                    );
-                }
-                other => panic!("{asked} of a key that signs no note answered {other:?}"),
-            }
-        }
-        return;
-    }
-    let key = ok(signer.note_key(&identity), "the note key");
-    assert!(
-        key.as_str().starts_with("ssh-ed25519 "),
-        "the note key is {key}, no ssh-ed25519 key"
-    );
-    let note = ok(signer.sign_note(&identity, &text), "the note");
-    assert!(
-        note.starts_with(&format!("{text}\n")),
-        "the note does not begin with its text: {note}"
-    );
-    assert_eq!(
-        note.lines()
-            .filter(|line| line.starts_with('\u{2014}'))
-            .count(),
-        1,
-        "the note holds other than one signature: {note}"
-    );
-    let head = head_key(key.as_str()).unwrap_or_else(|why| panic!("{why}"));
-    let read = read_head(&note, origin, &[head]);
-    assert_eq!(
-        read.signed,
-        Ok(()),
-        "the note does not read as signed by its key: {note}"
-    );
-    assert_eq!(read.size, Some(3));
-    let stranger = rig.stranger().id;
-    match signer.sign_note(&stranger, &text) {
-        Err(SeamError::Absent(absent)) => assert!(
-            absent.what.contains(stranger.as_str()),
-            "a note asked as {stranger} was absent naming {}",
-            absent.what
-        ),
-        other => panic!("a note asked as {stranger} answered {other:?}"),
-    }
 }

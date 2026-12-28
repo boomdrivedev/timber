@@ -1093,12 +1093,10 @@ pub enum MovesOn {
 /// What an installation runs, its newest counted report: the version and
 /// index it reports, the time the target says it converged, the moment of
 /// the apply that reported it, the report claim's digest, the signer that
-/// made it, and beside it the machine whose key made it where that
-/// signer is every machine of a pinned domain, and how its reports were
-/// read, from the store or from the host's copy as last fetched
+/// made it, and how its reports were read, from the store or from the
+/// host's copy as last fetched
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
-/// status-reads-what-an-environment-runs-from-its-reports,
-/// a-policy-signer-names-every-machine-of-its-domain-for-reports).
+/// status-reads-what-an-environment-runs-from-its-reports).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Runs {
     pub version: Version,
@@ -1107,8 +1105,6 @@ pub struct Runs {
     pub at: u64,
     pub claim: Digest,
     pub signer: SignerId,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub machine: Option<crate::CountedMachine>,
     pub read: Read,
 }
 
@@ -1406,9 +1402,7 @@ fn runs(
         &declared.name,
         &declared.channel.component_name(),
     )?;
-    // No target answers a roster, so the installation is no machine's
-    // instance (126).
-    let counted = newest_of(seams, reporters, &reports, None)?;
+    let counted = newest_of(seams, reporters, &reports)?;
     let report = counted.newest.report;
     Ok(Runs {
         version: report.version,
@@ -1417,7 +1411,6 @@ fn runs(
         at: report.at,
         claim: counted.newest.claim,
         signer: counted.signer,
-        machine: counted.machine,
         read,
     })
 }

@@ -55,7 +55,6 @@ fn from_ci(check: &str) -> RequiredClaim {
             checks: vec![Check::new(check)],
             root: None,
             installations: None,
-            machines: None,
         }],
         ..world::required_check(check)
     }

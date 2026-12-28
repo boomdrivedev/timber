@@ -155,7 +155,6 @@ pub(crate) fn source() -> impl Strategy<Value = Source> {
         Seam::Projection,
         Seam::Target,
         Seam::DriveStore,
-        Seam::Domain,
         Seam::History,
         Seam::Host,
     ]);
@@ -266,55 +265,15 @@ pub(crate) fn envelope() -> impl Strategy<Value = Envelope> {
         })
 }
 
-/// The root a member is listed under and the domain it pins.
+/// A trusted root a policy names, its bytes any bytes, since the seams
+/// read none of them.
 pub(crate) fn root() -> impl Strategy<Value = Root> {
-    (word(), digest()).prop_map(|(name, domain)| Root { name, domain })
+    (word(), prop::collection::vec(any::<u8>(), 0..16))
+        .prop_map(|(name, bytes)| Root { name, bytes })
 }
 
-/// A member a signature was made by.
-pub(crate) fn member() -> impl Strategy<Value = Member> {
-    (digest(), key_line(), any::<bool>()).prop_map(|(principal, key, touch)| Member {
-        principal,
-        key,
-        touch,
-    })
-}
-
-/// What verify answers of a signature: a member's, a run's or neither's.
-pub(crate) fn made() -> impl Strategy<Value = Made> {
-    (
-        signer(),
-        any::<bool>(),
-        proptest::option::of((proptest::option::of(branch()), revision())),
-        proptest::option::of(member()),
-    )
-        .prop_map(|(signer, expired, ran, member)| Made {
-            signer,
-            expired,
-            ran: ran.map(|(branch, revision)| Ran { branch, revision }),
-            member,
-        })
-}
-
-/// One machine of a domain and one of its keys.
-pub(crate) fn listed_machine() -> impl Strategy<Value = ListedMachine> {
-    (word(), digest(), key_line()).prop_map(|(name, id, key)| ListedMachine { name, id, key })
-}
-
-/// Every machine of a pinned domain, with or without one machine's key.
-pub(crate) fn machines() -> impl Strategy<Value = Machines> {
-    (word(), digest(), proptest::option::of(listed_machine())).prop_map(
-        |(root, domain, machine)| Machines {
-            root,
-            domain,
-            machine,
-        },
-    )
-}
-
-/// A listing of a key, a workflow identity, a member under a root, or
-/// every machine of a pinned domain or one machine's key, with or without
-/// the installations its reports count for.
+/// A listing of a key, a workflow identity or a member under a root, with
+/// or without the installations its reports count for.
 pub(crate) fn named_signer() -> impl Strategy<Value = NamedSigner> {
     (
         signer(),
@@ -323,17 +282,15 @@ pub(crate) fn named_signer() -> impl Strategy<Value = NamedSigner> {
         prop::collection::vec(check(), 0..2),
         proptest::option::of(root()),
         proptest::option::of(prop::collection::vec(words(), 0..3)),
-        proptest::option::of(machines()),
     )
         .prop_map(
-            |(id, verified_by, kinds, checks, root, installations, machines)| NamedSigner {
+            |(id, verified_by, kinds, checks, root, installations)| NamedSigner {
                 id,
                 verified_by,
                 kinds,
                 checks,
                 root,
                 installations,
-                machines,
             },
         )
 }
@@ -639,21 +596,6 @@ pub(crate) fn why() -> impl Strategy<Value = Why> {
         not_asked(),
         (output(), build()).prop_map(|(output, build)| Why::NotInStore { output, build }),
         (repository(), repository()).prop_map(|(from, to)| Why::RootMoved { from, to }),
-        proptest::option::of(domain_head()).prop_map(|head| Why::NotLedgersHead { head }),
-        (signer(), digest(), word(), word()).prop_map(|(signer, act, store, drive)| {
-            Why::ActWaits {
-                signer,
-                act,
-                store,
-                drive,
-            }
-        }),
-        (signer(), word(), 1..1_000u64).prop_map(|(signer, key, entry)| Why::KeyRevoked {
-            signer,
-            key,
-            entry,
-        }),
-        (signer(), word()).prop_map(|(signer, key)| Why::KeyNeverHeld { signer, key }),
         Just(Why::Said),
     ]
     .boxed();
@@ -1428,214 +1370,6 @@ pub(crate) fn policy_channels() -> impl Strategy<Value = PolicyChannels> {
             held,
             patterns,
         })
-}
-
-pub(crate) fn pinned_domain() -> impl Strategy<Value = PinnedDomain> {
-    (word(), digest()).prop_map(|(root, domain)| PinnedDomain { root, domain })
-}
-
-pub(crate) fn domain_head() -> impl Strategy<Value = domain::Head> {
-    (1..1_000u64, digest()).prop_map(|(number, leaf)| domain::Head { number, leaf })
-}
-
-pub(crate) fn principal() -> impl Strategy<Value = domain::Principal> {
-    prop_oneof![
-        digest().prop_map(domain::Principal::Owner),
-        word().prop_map(domain::Principal::Machine),
-    ]
-}
-
-pub(crate) fn place() -> impl Strategy<Value = keys::Place> {
-    (word(), word(), word(), 1..1_000u64).prop_map(|(store, drive, host, number)| keys::Place {
-        store,
-        drive,
-        host,
-        number,
-    })
-}
-
-pub(crate) fn placed() -> impl Strategy<Value = crate::Placed> {
-    prop_oneof![
-        place().prop_map(crate::Placed::At),
-        (word(), word()).prop_map(|(store, drive)| crate::Placed::NoneYet { store, drive }),
-    ]
-}
-
-fn principal_kind() -> impl Strategy<Value = keys::PrincipalKind> {
-    prop_oneof![
-        Just(keys::PrincipalKind::Owner),
-        Just(keys::PrincipalKind::Member),
-        Just(keys::PrincipalKind::Machine),
-        Just(keys::PrincipalKind::Host),
-    ]
-}
-
-pub(crate) fn holder() -> impl Strategy<Value = keys::Holder> {
-    prop_oneof![
-        (
-            digest(),
-            principal_kind(),
-            1..1_000u64,
-            proptest::option::of(1..1_000u64)
-        )
-            .prop_map(
-                |(principal, kind, registered, revoked)| keys::Holder::Held {
-                    principal,
-                    kind,
-                    registered,
-                    revoked,
-                }
-            ),
-        Just(keys::Holder::Never),
-    ]
-}
-
-pub(crate) fn standing() -> impl Strategy<Value = keys::Standing> {
-    prop_oneof![
-        (1..1_000u64).prop_map(|entry| keys::Standing::ForGood { entry }),
-        Just(keys::Standing::Waits),
-        (1..1_000u64).prop_map(|entry| keys::Standing::Revoked { entry }),
-        Just(keys::Standing::NeverHeld),
-    ]
-}
-
-/// A key line, a signature and a moment as the ledger holds them, of any
-/// text.
-fn key_line() -> impl Strategy<Value = domain::KeyLine> {
-    words().prop_map(domain::KeyLine::new)
-}
-
-fn sshsig() -> impl Strategy<Value = domain::Sshsig> {
-    words().prop_map(domain::Sshsig::new)
-}
-
-pub(crate) fn key_event() -> impl Strategy<Value = domain::KeyEvent> {
-    prop_oneof![
-        (key_line(), sshsig(), words()).prop_map(|(key, signature, at)| domain::KeyEvent::First {
-            key,
-            signature,
-            at
-        }),
-        (
-            principal(),
-            key_line(),
-            digest(),
-            domain_head(),
-            sshsig(),
-            sshsig(),
-            words()
-        )
-            .prop_map(
-                |(principal, key, previous, head, signature, possession, at)| {
-                    domain::KeyEvent::Later {
-                        principal,
-                        key,
-                        previous,
-                        head,
-                        signature,
-                        possession,
-                        at,
-                    }
-                }
-            ),
-        (
-            principal(),
-            key_line(),
-            digest(),
-            domain_head(),
-            sshsig(),
-            words()
-        )
-            .prop_map(|(principal, key, previous, head, signature, at)| {
-                domain::KeyEvent::Revoked {
-                    principal,
-                    key,
-                    previous,
-                    head,
-                    signature,
-                    at,
-                }
-            }),
-        (
-            (word(), key_line(), proptest::option::of(words())),
-            proptest::option::of(digest()),
-            domain_head(),
-            digest(),
-            sshsig(),
-            words()
-        )
-            .prop_map(|((machine, key, kms), previous, head, by, signature, at)| {
-                domain::KeyEvent::MachineRegistered {
-                    machine,
-                    key,
-                    kms,
-                    previous,
-                    head,
-                    by,
-                    signature,
-                    at,
-                }
-            }),
-        (
-            (word(), key_line()),
-            digest(),
-            domain_head(),
-            digest(),
-            sshsig(),
-            words()
-        )
-            .prop_map(|((machine, key), previous, head, by, signature, at)| {
-                domain::KeyEvent::MachineRevoked {
-                    machine,
-                    key,
-                    previous,
-                    head,
-                    by,
-                    signature,
-                    at,
-                }
-            }),
-        store_head().prop_map(domain::KeyEvent::Head),
-        word().prop_map(|name| domain::KeyEvent::Unmapped { name }),
-    ]
-}
-
-pub(crate) fn store_head() -> impl Strategy<Value = domain::StoreHead> {
-    (
-        (word(), word(), word()),
-        1..1_000_000u64,
-        words(),
-        words(),
-        words(),
-    )
-        .prop_map(
-            |((store, drive, host), size, root, checkpoint, at)| domain::StoreHead {
-                store,
-                drive,
-                host,
-                size,
-                root: domain::Root::new(root),
-                checkpoint,
-                at,
-            },
-        )
-}
-
-pub(crate) fn tree() -> impl Strategy<Value = domain::Tree> {
-    (word(), word(), 1..1_000_000u64, words()).prop_map(|(store, drive, size, root)| domain::Tree {
-        store,
-        drive,
-        size,
-        root: domain::Root::new(root),
-    })
-}
-
-pub(crate) fn domain_entry() -> impl Strategy<Value = domain::Entry> {
-    (1..1_000u64, digest(), key_event()).prop_map(|(number, leaf, event)| domain::Entry {
-        number,
-        leaf,
-        event,
-    })
 }
 
 pub(crate) fn keeping() -> impl Strategy<Value = Keeping> {

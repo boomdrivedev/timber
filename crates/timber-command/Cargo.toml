@@ -73,8 +73,6 @@ semver.workspace = true
 weir-resident.workspace = true
 weir-attach.workspace = true
 weir-bounded.workspace = true
-# The reader of the host's copy of an account's ledger.
-weir-ledger.workspace = true
 time.workspace = true
 tokio-util.workspace = true
 # The check of each event against its version, which the generated events
@@ -82,20 +80,10 @@ tokio-util.workspace = true
 weir-instance.workspace = true
 # The stand-ins of a refusal's words in the drive store.
 weir-words.workspace = true
-# `timber init`'s signer of each owner key, ssh-keygen with no passphrase
-# program, through weir-sign's Keys, which the core asks
-# (weir-sign-signs-and-checks-a-persons-act-in-its-callers-namespace).
-weir-sign.workspace = true
 zeroize.workspace = true
 livestore.workspace = true
 livestore-schema.workspace = true
 livestore-sync.workspace = true
-# The host key's signed note of a store's head, a C2SP signed note with one
-# Ed25519 signature, by which the tests of `verify --export` sign each head
-# of the exports they write too
-# (each-store-writes-its-signed-head-into-the-ledger).
-ed25519-dalek.workspace = true
-signed_note.workspace = true
 
 # The binary tier, the test program `end_to_end`: the tests that run the
 # binary or a real tool, `check-tools`, and the live runs, each under a
@@ -105,21 +93,14 @@ signed_note.workspace = true
 tools = []
 
 [dev-dependencies]
-# The query of a store's log, by which the tests hold each event's leaf and
-# the store's root to the log as it is written.
-livestore-sqlite.workspace = true
 # weir's check, which holds the generated events to what weir's generator
 # writes from the schema, so the gate needs no `weir` binary and no Node: the
-# drive profile's unit test runs it, and the trust domain's ledger's over the
-# pinned published set's stores/ledger/.
+# drive profile's unit test runs it.
 weir-schema.workspace = true
 # The resident's test kit: the drive store's unit tests open it in the
 # kit's state folder on tokio's paused clock
 # (weir-residents-kit-makes-a-unit-test-the-easy-test).
 weir-resident = { workspace = true, features = ["kit"] }
-# weir's keys made in software, the passkey among them, sign as a person
-# signs in the tests of a person's key.
-weir-sign = { workspace = true, features = ["soft"] }
 timber-fakes = { path = "../timber-fakes" }
 git2.workspace = true
 timber-conformance = { path = "../timber-conformance" }
@@ -131,8 +112,18 @@ proptest.workspace = true
 tempfile.workspace = true
 # The stand-in of the cloud's object that two jobs of one drive sync with.
 tungstenite.workspace = true
+# The stand-in member's device: a passkey in software, on passkey-rs's
+# own cryptography.
+passkey-authenticator.workspace = true
+passkey-crypto.workspace = true
+passkey-types.workspace = true
+coset.workspace = true
 # The stand-in authorities write their certificates.
 x509-cert.workspace = true
+# The tests of `verify --export` sign each head of the exports they write
+# as the cloud's object signs one.
+ed25519-dalek.workspace = true
+signed_note.workspace = true
 
 [lib]
 doctest = false

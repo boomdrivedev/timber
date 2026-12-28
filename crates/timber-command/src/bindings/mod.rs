@@ -42,8 +42,8 @@
 //! landing's own `[signing]` shape, a key in a key service by the
 //! key's own name, or the host's signer and `workflow = "github-actions"`,
 //! a GitHub Actions job's workflow identity, which signs with no key. It
-//! never names a person's key: a person signs with their own key, and the
-//! policy file lists each person under a root.
+//! never names a member's passkey: a member signs on their own device,
+//! and the policy file lists each member under a root.
 //! `[sigstore]` names the Sigstore instance the workflow identity signs
 //! through and verifies under, by the paths of its trusted root and its
 //! signing configuration; with none, it is Sigstore's public-good
@@ -179,7 +179,8 @@
 //! reading through a store binding of its own, opened and never made, the
 //! repository's installations picking among them; no other command binds a
 //! target. An apply binds the host's signer to sign its report, as a
-//! follow binds it to sign its moves, and every other signer profile verify-only
+//! follow binds it to sign its moves, and every other signer profile verify-only,
+//! the passkey profile last
 //! (timber-signs-only-what-its-own-party-observed). Only a publish and
 //! the two pushes make the layout, the given one with its parents, at the
 //! first operation asked of the store and never in binding it, so a
@@ -236,10 +237,8 @@ use crate::credentials::sign_in::SignIns;
 use crate::profiles::drive_store::drive::client::{self, Client, Starter};
 use crate::profiles::drive_store::drive::job::{JobRegistry, JobSync};
 use crate::profiles::drive_store::drive::open::Accounts;
-use crate::profiles::keys::HostKeys;
 use crate::profiles::setup::host::{OwnStore, ThisHost};
 use crate::profiles::setup::kept::Kept;
-use crate::profiles::signer::person_key::PersonKey;
 use crate::profiles::signer::{Signing, Sigstore};
 use crate::profiles::target::adapter::definition::{self, Definition};
 use crate::profiles::target::Reaching;
@@ -685,7 +684,6 @@ fn trusted(file: &Path, id: &str, value: &toml::Value) -> SeamResult<NamedSigner
         checks: Vec::new(),
         root: None,
         installations: None,
-        machines: None,
     })
 }
 
@@ -1124,13 +1122,7 @@ impl DriveStore for NoDriveStore {
     fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
         Err(self.absent())
     }
-    fn place(&self, _: &Digest) -> SeamResult<timber_seams::Placed> {
-        Err(self.absent())
-    }
     fn read(&self) -> SeamResult<timber_seams::Read> {
-        Err(self.absent())
-    }
-    fn tree(&self) -> SeamResult<timber_seams::domain::Tree> {
         Err(self.absent())
     }
 }
@@ -1280,12 +1272,11 @@ pub fn bind_in(
         job.cloud()?;
     }
     let bindings = read(file, home)?;
-    // Promote binds no signer to sign a claim: it asks a person's move and
-    // records the one a member signed on their own device, so neither
-    // `[signing]` nor the given host key signs for it, and no host's key
-    // stands for the person (only-the-gate-accepts-or-promotes,
-    // a-member-signs-with-a-short-lived-key-on-their-device); the host's
-    // signer signs its store's head alone, through the binding's heads.
+    // Promote binds no signer to sign: it asks a person's move and records
+    // the one a member signed on their own device, so neither `[signing]`
+    // nor the given host key is bound for it, and no host's key stands for
+    // the person (only-the-gate-accepts-or-promotes,
+    // a-member-signs-with-a-short-lived-key-on-their-device).
     let given_signing;
     let signing = match (&bindings.signing, command) {
         (_, For::Status | For::Qualify | For::Policy | For::Prune | For::Promote | For::Init) => {
@@ -1308,25 +1299,6 @@ pub fn bind_in(
         }
         (None, _) => None,
     };
-    // The host's signer of each store's head: the one a publish, a follow
-    // or an apply signs its claims by; for a promote, a rebuild and a policy's
-    // signature, which sign no claim, `[signing]`'s or the given host key, held by the
-    // binding's heads alone and never made for a head; none where the
-    // given key's name cannot be read, so the act stands and writes no
-    // head (each-store-writes-its-signed-head-into-the-ledger).
-    let head_given;
-    let head_signing = match command {
-        For::Publish | For::Follow | For::Apply => signing,
-        For::Promote | For::Rebuild | For::Policy => match &bindings.signing {
-            Some(signing) => Some(signing),
-            None => {
-                head_given =
-                    data(xdg_data_home, home).and_then(|data| profiles::signer::given(&data).ok());
-                head_given.as_ref()
-            }
-        },
-        _ => None,
-    };
     // The Sigstore instance the workflow identity signs through and
     // verifies under: the one `[sigstore]` names, or the public-good
     // instance as the pinned crates carry it (118, 142, C.9).
@@ -1345,7 +1317,7 @@ pub fn bind_in(
     // bind the file's `[store]`, or the given layout.
     let in_job = place.job.is_some() && !crate::profiles::drive_store::drive::open::is_local(drive);
     let attached_by = match (&place.job, &place.accounts) {
-        (None, Some(folder)) => Accounts::at(folder).naming(drive),
+        (None, Some(folder)) => Accounts::at(folder, &place.state).naming(drive),
         _ => None,
     };
     let of_account = in_job || attached_by.is_some();
@@ -1420,32 +1392,6 @@ pub fn bind_in(
         command,
         For::Publish | For::Follow | For::Promote | For::Qualify
     ));
-    // The host's trust domain's ledger, `ledger_local` of the data folder,
-    // and the keys of it and of each account's ledger that the serving
-    // process holds, each opened at its first read and never here, so a
-    // command that reads no key opens no ledger and starts no process
-    // (each-account-has-one-ledger-of-its-keys-and-its-stores-heads). The
-    // reads go with the store, so an act after a wait on a person reads
-    // them again.
-    // The ledger is held for each read and each append alone, so a command
-    // that runs on after a head's write leaves it to others, and it refuses
-    // a head once an account's `host.toml` is in the accounts folder
-    // (each-store-writes-its-signed-head-into-the-ledger,
-    // a-hosts-ledger-joins-once-and-is-kept-whole-and-frozen).
-    let ledger =
-        profiles::domain::LocalLedger::under(data(xdg_data_home, home).as_deref(), &place.state)
-            .attached_in(place.accounts.as_deref())
-            .each_call();
-    let keys = HostKeys::new(
-        &place.state,
-        drive,
-        ledger.clone(),
-        place.accounts.as_deref(),
-        place.job.is_some(),
-        named_repository.clone(),
-        place.start.clone(),
-    );
-    let client = client.letting_go(keys.let_go());
     // A job's writing command holds its store and reads it from its
     // source before it acts on anything, so a store it cannot reach ends
     // the command before it pushes, tags or moves anything; its runner
@@ -1603,16 +1549,6 @@ pub fn bind_in(
             ))
         }
     };
-    // A person's key is told on every host, by the keys of its ledgers,
-    // after every other profile and signing nothing
-    // (a-person-signs-each-act-with-the-key-itself).
-    let mut signers = match command {
-        For::Status | For::Qualify | For::Policy | For::Prune | For::Init => {
-            profiles::signer::unreaching(&instance)
-        }
-        _ => profiles::signer::bind(signing, &instance),
-    };
-    signers.push(Box::new(PersonKey::new(Box::new(keys.clone()))));
     Ok(Binding {
         drive: drive.clone(),
         seams: Seams {
@@ -1621,20 +1557,12 @@ pub fn bind_in(
             landing,
             policy: profiles::policy::bind(repository),
             drive_store,
-            domain: Box::new(ledger),
-            keys: Box::new(keys),
-            signers,
-            // Each write's head signed by the host's signer, stamped by the
-            // system's clock (each-store-writes-its-signed-head-into-the-ledger).
-            heads: timber_seams::domain::Heads::new(
-                head_signing.map(|signing| {
-                    (
-                        signing.signer(),
-                        profiles::signer::head_signer(signing, &instance),
-                    )
-                }),
-                seconds_now,
-            ),
+            signers: match command {
+                For::Status | For::Qualify | For::Policy | For::Prune | For::Init => {
+                    profiles::signer::unreaching(&instance)
+                }
+                _ => profiles::signer::bind(signing, &instance),
+            },
             projections,
             targets,
             adapters,
@@ -1880,12 +1808,4 @@ pub fn load(repository: &Path, command: For, drive: Option<&str>) -> SeamResult<
         &crate::profiles::drive_store::drive::open::command_drive(drive)?,
         &DriveStorePlace::of(&file, home.as_deref())?,
     )
-}
-
-/// The moment now by the system's clock, in seconds since the Unix epoch,
-/// which stamps each store's head.
-fn seconds_now() -> u64 {
-    crate::clock::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |since| since.as_secs())
 }

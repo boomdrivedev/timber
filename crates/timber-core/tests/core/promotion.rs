@@ -23,13 +23,12 @@ use timber_core::{
 };
 use timber_fakes::form::signed_in;
 use timber_fakes::{DriveStoreOp, FakeDriveStore, FakeSigner, FakeStore, Form, SignerOp, StoreOp};
-use timber_seams::keys::Standing;
 use timber_seams::{
     channel_name, Act, Approvers, AskedOf, Asker, Audience, Branch, Cause, Chain, ChannelId,
     ChannelName, Claim, ClaimKind, ComponentName, Digest, DriveStore, Envelope, Held,
-    InstallationName, Moved, NamedSigner, Outcome, OutputName, Policy, Promotion, Read, Report,
-    Required, RequiredClaim, Revision, Satisfied, Seam, SeamError, SeamResult, Signature, Signer,
-    SignerId, Store, UnknownKey, Version, Why,
+    InstallationName, MemberId, Moved, NamedSigner, Outcome, OutputName, Policy, Promotion, Read,
+    Report, Required, RequiredClaim, Revision, Satisfied, Seam, SeamError, SeamResult, Signature,
+    Signer, SignerId, Store, UnknownKey, Version, Why,
 };
 use timber_verify::profiles::signer::host_key::RESULT_NAMESPACE;
 
@@ -51,7 +50,6 @@ fn named(id: &str, kinds: &[ClaimKind]) -> NamedSigner {
         checks: vec![],
         root: None,
         installations: None,
-        machines: None,
     }
 }
 
@@ -101,22 +99,22 @@ fn of(component: &str, name: &str) -> ChannelId {
     ChannelId::new(Some(ComponentName::new(component)), ChannelName::new(name))
 }
 
-pub(crate) fn stable() -> ChannelId {
+fn stable() -> ChannelId {
     of("lib", "stable")
 }
 
 /// Two published versions of `lib` and their indexes.
-pub(crate) struct Two {
-    pub(crate) world: World,
-    pub(crate) first: Digest,
-    pub(crate) second: Digest,
+struct Two {
+    world: World,
+    first: Digest,
+    second: Digest,
 }
 
 /// `lib` published at `start` as 0.1.0 and at the head as 0.2.0, each
 /// index carrying the gate's acceptance and the second signer's rebuild,
 /// the policy for `stable` requiring both, and the host's signer holding
 /// the gate's identity.
-pub(crate) fn two() -> Two {
+fn two() -> Two {
     two_recorded_as(&world::store().profile)
 }
 
@@ -248,7 +246,7 @@ fn copy_of(store: &FakeStore) -> FakeStore {
     copy
 }
 
-pub(crate) fn ask(to: To) -> PromoteAsk {
+fn ask(to: To) -> PromoteAsk {
     PromoteAsk {
         branch: Branch::new("main"),
         component: Some(ComponentName::new("lib")),
@@ -259,7 +257,7 @@ pub(crate) fn ask(to: To) -> PromoteAsk {
     }
 }
 
-pub(crate) fn to(version: &str) -> To {
+fn to(version: &str) -> To {
     To::Version(Version::new(version))
 }
 
@@ -404,7 +402,7 @@ fn a_channel_moves_only_from_its_head_and_its_chain_reads_back_each_move_after_t
     proptest!(Config::with_cases(32), |(steps in prop::collection::vec(step(), 1..7))| {
         let (store, drive_store, signer) = (copy_of(&world.fakes.store), FakeDriveStore::new(), FakeSigner::new());
         signer.hold(&SignerId::new(GATE));
-        signer.member(&SignerId::new(world::CHUCK), &timber_fakes::person(world::MEMBER), &world::acme());
+        signer.member(&SignerId::new(world::CHUCK), &MemberId::new(world::MEMBER), &world::acme());
         let mut seams = world.fakes.seams();
         seams.store = Box::new(store.clone());
         seams.drive_store = Box::new(drive_store.clone());
@@ -449,8 +447,8 @@ fn a_channel_moves_only_from_its_head_and_its_chain_reads_back_each_move_after_t
                         at: AT,
                     },
                 ),
-                Ok(Asked::There { channel, component, at, store, waits, stands, unknown_keys }) => {
-                    Ok(Promoted::There { channel, component, at, store, waits, stands, unknown_keys })
+                Ok(Asked::There { channel, component, at, store, waits, unknown_keys }) => {
+                    Ok(Promoted::There { channel, component, at, store, waits, unknown_keys })
                 }
                 Err(not) => Err(not),
             };
@@ -528,7 +526,7 @@ fn a_channel_moves_only_from_its_head_and_its_chain_reads_back_each_move_after_t
                         );
                         prop_assert_eq!(
                             mirrored,
-                            &Ok(Mirrored { attached: vec![claim.clone()], name: Some(Followed::Moved { to: index.clone() }), held_back: vec![] })
+                            &Ok(Mirrored { attached: vec![claim.clone()], name: Followed::Moved { to: index.clone() } })
                         );
                         prop_assert_eq!(store.resolve(&channel_name(&stable())), Ok(index.clone()));
                         moves.push((claim.clone(), to));
@@ -1094,13 +1092,7 @@ impl DriveStore for Raced {
     fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
         self.inner.sync()
     }
-    fn tree(&self) -> SeamResult<timber_seams::domain::Tree> {
-        self.inner.tree()
-    }
 
-    fn place(&self, envelope: &Digest) -> SeamResult<timber_seams::Placed> {
-        self.inner.place(envelope)
-    }
     fn read(&self) -> SeamResult<timber_seams::Read> {
         self.inner.read()
     }
@@ -2752,293 +2744,6 @@ fn claim_form_moves_follows_and_goes_back_over_a_chain_of_both_forms() {
             assert_eq!(pair[1].1.predecessor.as_ref(), Some(&pair[0].0));
         }
     }
-}
-
-// Requirement: A person's move is recorded where its key stands; The store
-// follows a person's move once it counts for good; A signed move given
-// again is answered, not refused; A move that counts for nothing is signed
-// again
-
-/// `chuck`'s move of `stable` to `version`, signed and not recorded, which
-/// stands as `standing` whenever a ledger is asked.
-fn signed_standing(world: &World, version: &str, standing: Standing) -> Envelope {
-    let envelope = world::signed_move(&asked(world, &ask(to(version))).unwrap(), world::CHUCK);
-    world.fakes.keys.stands(&envelope.digest(), standing);
-    envelope
-}
-
-/// The digests of `stable`'s chain, in order.
-fn chain_of(world: &World) -> Vec<Digest> {
-    let chain = world.fakes.drive_store.chain(&stable()).unwrap().claims;
-    chain.iter().map(Envelope::digest).collect()
-}
-
-/// Where `stable`'s name is in the store.
-fn stable_at(world: &World) -> SeamResult<Digest> {
-    world.fakes.store.resolve(&channel_name(&stable()))
-}
-
-/// A move whose key stands is recorded and waits: it is the chain's head,
-/// its claim is attached nowhere, `stable`'s name is not moved, and the
-/// answer says why. Once a head that holds it entered the ledger, the ask
-/// of the same version brings the store to it, nothing signed or appended.
-#[test]
-fn a_move_that_waits_is_recorded_and_the_store_follows_it_once_for_good() {
-    let Two { world, second, .. } = two();
-    let envelope = signed_standing(&world, "0.2.0", Standing::Waits);
-    let act = envelope.digest();
-    let Ok(Promoted::Moved { store, stands, .. }) = record(&world, &envelope) else {
-        panic!("the move was not recorded")
-    };
-    assert_eq!(chain_of(&world), std::slice::from_ref(&act));
-    assert_eq!(stands.map(|s| s.standing), Some(Standing::Waits));
-    let store = store.unwrap();
-    assert_eq!((&store.attached, &store.name), (&vec![], &None));
-    assert_eq!(store.held_back.len(), 1);
-    assert_eq!(store.held_back[0].claim, act);
-    assert!(
-        matches!(&store.held_back[0].why, SeamError::Refused(r)
-            if matches!(r.why, Why::ActWaits { .. })),
-        "{store:?}"
-    );
-    assert!(matches!(stable_at(&world), Err(SeamError::Absent(_))));
-    assert_eq!(
-        claims_of(&world.fakes.store, &second, ClaimKind::Promotion),
-        vec![]
-    );
-
-    world
-        .fakes
-        .keys
-        .stands(&act, Standing::ForGood { entry: 31 });
-    let before = counts(&world);
-    let Ok(Asked::There { store, stands, .. }) = asked(&world, &ask(to("0.2.0"))) else {
-        panic!("the ask of the version stable is at answered a move to sign")
-    };
-    assert_eq!(
-        stands.map(|s| s.standing),
-        Some(Standing::ForGood { entry: 31 })
-    );
-    assert_eq!(
-        store,
-        Ok(Mirrored {
-            attached: vec![act.clone()],
-            name: Some(Followed::Moved { to: second.clone() }),
-            held_back: vec![],
-        })
-    );
-    assert_eq!(
-        writes_since(&world, before),
-        ["store Attach", "store Name"],
-        "more than the store was written"
-    );
-    assert_eq!(stable_at(&world), Ok(second));
-    assert_eq!(chain_of(&world), [act]);
-}
-
-/// A move whose key was revoked at entry 35, and one whose key the ledger
-/// never held: refused naming the fingerprint and why, the chain unchanged.
-#[test]
-fn a_move_of_a_revoked_key_or_one_never_held_appends_nothing() {
-    let signer = SignerId::new(world::CHUCK);
-    let key = timber_core::domain::fingerprint(&timber_fakes::person(world::MEMBER).key);
-    for (standing, expected) in [
-        (
-            Standing::Revoked { entry: 35 },
-            Why::KeyRevoked {
-                signer: signer.clone(),
-                key: key.clone(),
-                entry: 35,
-            },
-        ),
-        (
-            Standing::NeverHeld,
-            Why::KeyNeverHeld {
-                signer: signer.clone(),
-                key: key.clone(),
-            },
-        ),
-    ] {
-        let Two { world, .. } = two();
-        let envelope = world::signed_move(&asked(&world, &ask(to("0.2.0"))).unwrap(), world::CHUCK);
-        // An act not yet recorded has no place, so its key answers for it.
-        let member = timber_fakes::person(world::MEMBER);
-        let domain = world::acme().domain;
-        match standing {
-            Standing::Revoked { entry } => world.fakes.keys.revokes(&domain, &member.key, entry),
-            _ => {
-                let mut another = member.clone();
-                another.principal = Digest::of(b"another principal");
-                world.fakes.keys.holds(&domain, &another, 12);
-            }
-        }
-        let (before, refusals) = (
-            counts(&world),
-            world.fakes.drive_store.refusals_recorded().len(),
-        );
-        assert_eq!(refused(record(&world, &envelope)), expected);
-        nothing_appended(&world, before, refusals);
-    }
-}
-
-/// The signed move given again while it is the chain's head: nothing is
-/// appended, how it stands is named, and the store follows it once it
-/// counts for good; and one further back is refused as a move whose
-/// predecessor is no longer the head.
-#[test]
-fn a_signed_move_given_again_is_answered_and_one_further_back_is_refused() {
-    let Two { world, second, .. } = two();
-    let envelope = signed_standing(&world, "0.2.0", Standing::Waits);
-    let act = envelope.digest();
-    record(&world, &envelope).unwrap();
-    for (standing, name) in [
-        (Standing::Waits, None),
-        (
-            Standing::ForGood { entry: 31 },
-            Some(Followed::Moved { to: second.clone() }),
-        ),
-    ] {
-        world.fakes.keys.stands(&act, standing);
-        let Ok(Promoted::There {
-            at, store, stands, ..
-        }) = record(&world, &envelope)
-        else {
-            panic!("the move given again was not answered as recorded")
-        };
-        assert_eq!(at.index, second);
-        assert_eq!(stands.map(|s| s.standing), Some(standing));
-        assert_eq!(store.unwrap().name, name);
-        assert_eq!(chain_of(&world), std::slice::from_ref(&act));
-    }
-    assert_eq!(stable_at(&world), Ok(second));
-
-    let next = claim_of(promoted(&world, &ask(to("0.1.0"))));
-    assert!(matches!(
-        refused(record(&world, &envelope)),
-        Why::NotHead { .. }
-    ));
-    assert_eq!(chain_of(&world), [act, next]);
-}
-
-/// `stable` at 0.1.0 by a move that counts, and its head `chuck`'s move to
-/// 0.2.0, which stands as `standing`.
-fn head_standing(world: &World, standing: Standing) -> (Digest, Digest) {
-    let first = claim_of(promoted(world, &ask(to("0.1.0"))));
-    let envelope = signed_standing(world, "0.2.0", Standing::Waits);
-    record(world, &envelope).unwrap();
-    world.fakes.keys.stands(&envelope.digest(), standing);
-    (first, envelope.digest())
-}
-
-/// The head a move whose key was revoked before any head held it: the ask of
-/// its own version answers a move to sign after it, `stable`'s name staying
-/// at the version before; and once that move, signed by another approver,
-/// counts for good, the name moves, the revoked one attached nowhere and the
-/// chain holding all three.
-#[test]
-fn a_head_that_counts_for_nothing_is_signed_again_to_its_own_version() {
-    let Two {
-        world,
-        first,
-        second,
-    } = two();
-    let dana = NamedSigner {
-        id: SignerId::new("dana"),
-        ..world::chuck()
-    };
-    let danas = timber_fakes::person(Digest::of(b"dana's first registration").as_str());
-    world.fakes.member(&dana.id, &danas, &world::acme());
-    world.fakes.policy.require(
-        Audience::Channel(stable()),
-        world::naming(&stable_policy(None), vec![world::chuck(), dana.clone()]),
-    );
-    let (before, revoked) = head_standing(&world, Standing::Revoked { entry: 28 });
-    let move_ = asked(&world, &ask(to("0.2.0")));
-    let promotion = the_move(&move_);
-    assert_eq!(promotion.predecessor, Some(revoked.clone()));
-    assert_eq!(promotion.to.index, second);
-    assert_eq!(stable_at(&world), Ok(first));
-
-    let danas_move = world::signed_move(&move_.unwrap(), "dana");
-    let (act, store) = moved(record(&world, &danas_move));
-    assert_eq!(
-        store,
-        Ok(Mirrored {
-            attached: vec![act.clone()],
-            name: Some(Followed::Moved { to: second.clone() }),
-            held_back: vec![],
-        })
-    );
-    assert_eq!(stable_at(&world), Ok(second.clone()));
-    assert_eq!(chain_of(&world), [before, revoked, act.clone()]);
-    assert_eq!(
-        claims_of(&world.fakes.store, &second, ClaimKind::Promotion),
-        [act]
-    );
-}
-
-/// A person's move that waits below a later head: the name moves to that
-/// head's version, the claim that waits is held back and said, and attached
-/// by the ask after it counts for good. So also where the later head is the
-/// policy's move, on a host that reads no ledger.
-#[test]
-fn a_move_that_waits_below_a_later_head_is_attached_only_once_for_good() {
-    let Two {
-        world,
-        first,
-        second,
-    } = two();
-    let (_, waits) = head_standing(&world, Standing::Waits);
-    let run = FakeSigner::new();
-    let host = SignerId::new(world::HOST);
-    run.hold(&host);
-    run.in_run(&host, Some(&world.main));
-    let head = attached_promotion(
-        &world,
-        &run,
-        (world::HOST, Some(Asker::Ci)),
-        ("0.1.0", &first),
-        Some(("0.2.0", &second)),
-        Some(waits.clone()),
-    );
-    world
-        .fakes
-        .drive_store
-        .append(&stable(), &head, Some(&waits))
-        .unwrap();
-    let mirrored = |world: &World| {
-        let history = world.history();
-        let seams = world.fakes.seams();
-        let at_head = history.head(&world.main).unwrap();
-        let at_head =
-            timber_core::Landed::check(seams.landing.as_ref(), &world.main, &at_head).unwrap();
-        let listed = crate::check::declared("stable", timber_seams::PromotionPolicy::Manual, None);
-        timber_core::promotion::mirror(&seams, &history, &at_head, &listed, &stable_policy(None))
-            .unwrap()
-    };
-    world.fakes.keys.fault(
-        timber_fakes::KeysOp::Standing,
-        timber_fakes::Fault::Unreadable("this host holds no ledger".into()),
-        timber_fakes::Times::Once,
-    );
-    for unread in [true, false] {
-        let store = mirrored(&world);
-        assert!(store.name.is_some(), "the policy's move moved no name");
-        assert_eq!(store.held_back.len(), 1, "{store:?}");
-        assert_eq!(store.held_back[0].claim, waits);
-        assert_eq!(
-            matches!(store.held_back[0].why, SeamError::Unreadable(_)),
-            unread
-        );
-        assert_eq!(stable_at(&world), Ok(first.clone()));
-    }
-    world
-        .fakes
-        .keys
-        .stands(&waits, Standing::ForGood { entry: 31 });
-    let store = mirrored(&world);
-    assert_eq!((store.attached, store.held_back), (vec![waits], vec![]));
-    assert_eq!(stable_at(&world), Ok(first));
 }
 
 /// The statement of a person's move states no executor: the person that

@@ -41,7 +41,6 @@ fn provenance(world: &FakeWorld) -> RequiredClaim {
             checks: vec![],
             root: None,
             installations: None,
-            machines: None,
         }],
         asked_of: AskedOf::Every,
     }
@@ -81,7 +80,6 @@ fn a_pin_found_through_what_a_publish_wrote(world: &FakeWorld) {
         checks: vec![],
         root: None,
         installations: None,
-        machines: None,
     }];
     let synced = ok(
         world.sync_checkout(&consumer, 1, &trusted),

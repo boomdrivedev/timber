@@ -1,7 +1,0 @@
-# A person listed by an id of no digest's form.
-[roots.local]
-domain = "sha256:9be0c1a4e1f0b7d6c5a4938271605f4e3d2c1b0a99887766554433221100ffee"
-
-[signers.chuck]
-key = "mbr_7Q2@local"
-kinds = ["promotion"]

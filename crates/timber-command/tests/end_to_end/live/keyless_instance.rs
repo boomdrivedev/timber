@@ -18,9 +18,7 @@ use std::sync::Arc;
 use timber_command::profiles::signer::workflow::{Instance, Job, Workflow, TOKEN_URL};
 use timber_conformance::seams::signer::{self, SignerRig};
 use timber_conformance::{not_applicable, run, Rig};
-use timber_seams::{
-    Branch, Claim, ClaimKind, Envelope, NamedSigner, Ran, Revision, Signer, SignerId,
-};
+use timber_seams::{Branch, ClaimKind, NamedSigner, Ran, Revision, Signer, SignerId};
 
 /// Why the scenario of an expired identity is not one a workflow
 /// identity plays.
@@ -32,10 +30,10 @@ const EXPIRED: &str = "a workflow identity has no standing that lapses: its cert
 const UNREACHABLE: &str = "a workflow identity's verify reaches no service; a service that \
                            cannot be reached at sign is the profile's own test";
 
-/// Why the scenarios of a pinned domain are not ones a workflow identity
-/// plays.
-const NO_DOMAIN: &str = "a workflow identity verifies under no domain: it is told under the root \
-                         of the Sigstore instance the host binds";
+/// Why the scenario of a root that rotated is not one a workflow
+/// identity plays.
+const NO_ROOT: &str = "a workflow identity verifies under the root of the Sigstore instance the \
+                       host binds, read once when it is bound, and under no root a policy names";
 
 /// A setting GitHub Actions gives the job; a panic naming it, and what
 /// the run needs, where the job gives none.
@@ -105,7 +103,6 @@ impl JobRig {
             checks: vec![],
             root: None,
             installations: None,
-            machines: None,
         }
     }
 }
@@ -157,12 +154,8 @@ impl SignerRig for JobRig {
     /// none of it.
     fn offline(&self) {}
 
-    fn signed_elsewhere(&self, _: &Claim) -> Envelope {
-        not_applicable(NO_DOMAIN)
-    }
-
-    fn revoke(&self) {
-        not_applicable(NO_DOMAIN)
+    fn rotate(&self) {
+        not_applicable(NO_ROOT)
     }
 }
 
@@ -185,8 +178,7 @@ fn the_workflow_identity_keeps_the_signers_contract_in_a_job() {
         [
             ("an expired identity", EXPIRED),
             ("a signer that cannot be reached", UNREACHABLE),
-            ("a domain the policy does not pin", NO_DOMAIN),
-            ("a key revoked since it signed", NO_DOMAIN),
+            ("a root that rotated", NO_ROOT),
         ],
         "{report}"
     );

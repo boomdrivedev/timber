@@ -97,7 +97,6 @@ fn named(id: &str, kinds: &[ClaimKind]) -> NamedSigner {
         checks: vec![],
         root: None,
         installations: None,
-        machines: None,
     }
 }
 
@@ -244,7 +243,6 @@ fn newest_of(world: &FakeWorld, name: &str, _channel: &ChannelId) -> SeamResult<
         &installation(name),
         &component(),
         &[reporter()],
-        None,
     )
     .map(|counted| counted.newest)
 }

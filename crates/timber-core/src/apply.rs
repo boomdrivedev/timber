@@ -86,21 +86,19 @@ use serde::{Serialize, Serializer};
 use timber_seams::{
     Act, AppliedBy, Asker, Audience, Before, Branch, ChannelId, ChannelName, Component,
     ComponentName, CredentialName, Deploy, Digest, Fingerprint, Given, Held, Installation,
-    InstallationId, InstallationName, InstallationReport, Manifest, Moved, Record, Revision,
-    Running, Seam, SeamError, SeamResult, Seams, Secrets, SignerId, Source, Step, Store, Target,
-    TargetTable, UnknownKey, Verified, Version, Why,
+    InstallationId, InstallationName, InstallationReport, Manifest, MemberId, Moved, Record,
+    Revision, Running, Seam, SeamError, SeamResult, Seams, Secrets, SignerId, Source, Step, Store,
+    Target, TargetTable, UnknownKey, Verified, Version, Why,
 };
 use timber_verify::checking::Versions;
 
 use crate::actions::given_by_its_run;
-use crate::check::{self, Chained, Signed, Subject};
+use crate::check::{self, Chained, Subject};
 use crate::counted::{self, Waits};
-use crate::heads;
 use crate::issues;
 use crate::output_settings::{self, Revisions};
 use crate::promotion::{head_move, held, listed, HeadMove};
 use crate::shown::{Agreed, ApplyShown, Checked};
-use crate::standing::Stands;
 use crate::telling::Told;
 use crate::{
     acted_reports, also, answer_json, chosen, newest_of, policy_at, reading, recorded, reporters,
@@ -130,7 +128,7 @@ pub struct ApplyAsk {
 /// follows, and the version and index its chain's head names; who moved
 /// the channel there, the head's asker's kind, the signer the signer seam
 /// told its signature by and, for a person's move, the member that signer
-/// is, by their principal's id (a-reconciler-verifies-before-every-apply); whether the
+/// is (a-reconciler-verifies-before-every-apply); whether the
 /// target was asked to apply it, which it is not where the installation
 /// ran it already; what `current` answered before, and what the target's
 /// report says it `running` after, each its digest or its own answer, an
@@ -140,8 +138,7 @@ pub struct ApplyAsk {
 /// claim no report of the installation, or the policy's own answer where it
 /// cannot say; and, for a person's move, the change of the
 /// channel's approvers that waits, where one does
-/// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it),
-/// and how the move stands, for good at the ledger's entry it names.
+/// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Applied {
     pub installation: InstallationName,
@@ -152,7 +149,7 @@ pub struct Applied {
     pub asker: Asker,
     pub signer: SignerId,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub member: Option<Digest>,
+    pub member: Option<MemberId>,
     pub applied: bool,
     #[serde(serialize_with = "one_answer")]
     pub current: SeamResult<Digest>,
@@ -167,8 +164,6 @@ pub struct Applied {
     pub uncounted: Option<SeamResult<SignerId>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub waits: Option<Waits>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub stands: Option<Stands>,
     /// Each key that a policy below the head was read without: the counted
     /// one of a person's move, the one at the version's judging revision,
     /// and the one at the revision the move names.
@@ -321,7 +316,7 @@ fn rounds(
             ..Refusing::of(Act::Apply, ask.at)
         };
         let answer = applying(seams, history, &ask, &mut refusing, asking.as_mut());
-        match recorded(seams, answer, refusing)? {
+        match recorded(seams.drive_store.as_ref(), answer, refusing)? {
             Round::Ended(answered) => return Ok(answered),
             Round::Moved(at) => ask.at = at,
         }
@@ -423,8 +418,8 @@ fn applying(
     // counted approvers, read from the policy seam and the drive store with no
     // service
     // (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it),
-    // counted only once it counts for good in the ledger, made in the run its
-    // kind asks, the policy's in a run on the governed branch and a person's in none, the
+    // made in the run its kind asks, the
+    // policy's in a run on the governed branch and a person's in none, the
     // move from where the claim before it moved the channel to, for a
     // bound channel the version one its bound channel's chain held, for
     // the policy's move and a person's of a channel bound to no other its
@@ -449,9 +444,10 @@ fn applying(
             SeamError::Absent(a) => SeamError::absent(&a.source, format!("{} at {head}", a.what)),
             other => other,
         })?;
-    let (signed, approved) = if head_move.promotion.asker == Some(Asker::Person) {
+    let (asker, made, waits, mut unknown_keys) = if head_move.promotion.asker == Some(Asker::Person)
+    {
         let counted = counted::counted(seams, history, &at_head, &installation.channel, &required)?;
-        let signed = counted::signed(
+        let (asker, made) = counted::signed(
             seams,
             &counted,
             &listed,
@@ -460,42 +456,18 @@ fn applying(
             &head_move.promotion,
             None,
         )?;
-        (signed, Some(counted))
+        (asker, made, counted.waits, counted.unknown_keys)
     } else {
-        let signed = check::signed(
-            seams,
+        let (asker, made) = check::signed(
+            &seams.signers,
             &listed,
             &required,
             &head_move.envelope,
             &head_move.promotion,
             None,
         )?;
-        (signed, None)
+        (asker, made, None, Vec::new())
     };
-    let promoters = required.promoted_by();
-    let governed = (&ask.branch, check::Reads::of(at_head.results()));
-    check::ran(
-        &seams.signers,
-        promoters,
-        governed,
-        signed.asker,
-        &signed.made,
-    )?;
-    check::by_no_persons_key(seams, &at_head, promoters, &head_move.envelope, &signed)?;
-    // A person's move applied only once it counts for good, the signed
-    // policy that brought its signer too
-    // (a-release-moves-only-on-a-yes-that-counts-for-good).
-    if let Some(approved) = &approved {
-        approved.for_good(&signed)?;
-    }
-    let Signed {
-        asker,
-        made,
-        stands,
-    } = signed;
-    let (waits, mut unknown_keys) = approved.map_or((None, Vec::new()), |approved| {
-        (approved.waits, approved.unknown_keys)
-    });
     let moved = Subject::At(Moved {
         version: version.clone(),
         index: index.clone(),
@@ -615,14 +587,13 @@ fn applying(
         index,
         asker,
         signer: made.signer,
-        member: made.member.map(|member| member.principal),
+        member: made.member,
         applied: !already,
         current,
         running,
         report,
         uncounted,
         waits,
-        stands,
         unknown_keys,
     }))))
 }
@@ -942,7 +913,7 @@ fn replaced(
         attached.truncate(at);
     }
     attached.retain(|r| r.report.channel == installation.channel.name);
-    let before = match newest_of(seams, &reporters, &reports, None) {
+    let before = match newest_of(seams, &reporters, &reports) {
         Ok(counted) => counted.newest.report,
         Err(SeamError::Absent(_)) => return Ok(None),
         Err(not) => return Err(not),
@@ -1033,9 +1004,7 @@ fn reported(
             installation,
             &component.name,
         )?;
-        // No target answers a roster, so the installation is no
-        // machine's instance (126).
-        match newest_of(seams, &reporters, &reports, None) {
+        match newest_of(seams, &reporters, &reports) {
             Ok(counted) if counted.newest.report.index == *index => {
                 let kept = reports
                     .attached
@@ -1103,7 +1072,6 @@ fn reported(
             index: index.clone(),
             envelope: envelope.clone(),
         }))?;
-    heads::after(seams);
     *recorded = Some(envelope.digest());
     store.attach(index, &envelope)?;
     Ok(Report {

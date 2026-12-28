@@ -96,7 +96,7 @@ state is one of four: running what it should; behind, where its newest
 report names another index than its channel's head; waiting, where it
 waits on a person's move and the channel its own is bound to is
 somewhere else, naming the teams it names as its approvers, or any
-person who may claim a promotion where it names none, and that
+member that may claim a promotion where it names none, and that
 channel's head (41, 97); or
 unreadable, with the reason. An installation no counted report names,
 one whose channel was never promoted among them, is unreadable saying
@@ -208,7 +208,7 @@ one JSON object on each line. Its first line, before anything is asked,
 names the protocol:
 
 ```json
-{"hello":"timber","protocol":10,"version":"0.51.0","managed":false}
+{"hello":"timber","protocol":9,"version":"0.51.0","managed":false}
 ```
 
 `version` is the timber that runs, empty where its installer named none,

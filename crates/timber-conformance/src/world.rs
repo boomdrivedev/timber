@@ -54,7 +54,6 @@ fn maker(declared: &Declarations) -> NamedSigner {
         checks: tasks.map(|task| Check::new(task.as_str())).collect(),
         root: None,
         installations: None,
-        machines: None,
     }
 }
 
@@ -367,9 +366,9 @@ impl FakeWorld {
         let host = SignerId::new(HOST);
         fakes.signer.hold(&host);
         fakes.signer.in_run(&host, Some(&Branch::new(MAIN)));
-        fakes.member(
+        fakes.signer.member(
             &SignerId::new(CHUCK),
-            &timber_fakes::person(MEMBER),
+            &timber_seams::MemberId::new(MEMBER),
             &crate::fakes::root(ACME),
         );
         fakes.projection(&Ecosystem::new(FILE));
@@ -1269,10 +1268,10 @@ pub const GATE: &str = "gate";
 /// as [`MEMBER`] (a-yes-that-moves-a-channel-is-the-members-signed-ask).
 pub const CHUCK: &str = "chuck";
 
-/// The id of [`CHUCK`]'s principal.
-pub const MEMBER: &str = "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f";
+/// The member id the account certifies [`CHUCK`] as.
+pub const MEMBER: &str = "mbr_7Q2";
 
-/// The root whose domain every member of the world is listed under.
+/// The root every member of the world is certified under.
 pub const ACME: &str = "acme";
 
 /// [`CHUCK`] as a policy lists it: [`MEMBER`] under [`ACME`], who may
@@ -1280,7 +1279,7 @@ pub const ACME: &str = "acme";
 pub fn chuck() -> timber_seams::NamedSigner {
     crate::fakes::member(
         &SignerId::new(CHUCK),
-        &timber_fakes::person(MEMBER),
+        &timber_seams::MemberId::new(MEMBER),
         &crate::fakes::root(ACME),
     )
 }
@@ -1296,7 +1295,6 @@ pub fn builder() -> timber_seams::NamedSigner {
         checks: vec![],
         root: None,
         installations: None,
-        machines: None,
     }
 }
 
@@ -1397,7 +1395,6 @@ impl FakeWorld {
             checks: vec![],
             root: None,
             installations: None,
-            machines: None,
         };
         let gate = named(GATE, &[ClaimKind::Promotion]);
         let mut claims = Vec::new();
@@ -1649,14 +1646,12 @@ impl FakeWorld {
 /// [`FakeWorld::approvers_change`] makes her one.
 pub const ALICE: &str = "alice";
 
-/// [`ALICE`] as a policy lists her: `sha256:a11c…` under [`ACME`], who may
+/// [`ALICE`] as a policy lists her: `mbr_alice` under [`ACME`], who may
 /// claim a promotion.
 pub fn alice() -> timber_seams::NamedSigner {
     crate::fakes::member(
         &SignerId::new(ALICE),
-        &timber_fakes::person(
-            "sha256:a11c06c97f0e00af1a1fc3328fa763a9269723c8db8fac4f93af71db186d6e90",
-        ),
+        &timber_seams::MemberId::new("mbr_alice"),
         &crate::fakes::root(ACME),
     )
 }
@@ -1668,7 +1663,7 @@ impl FakeWorld {
     /// person; and at the head the same policy naming no approvers and
     /// letting [`CHUCK`] and [`ALICE`], a member the fake signer tells,
     /// claim a promotion. A signature over the
-    /// head is about its own digest, which holds [`ACME`]'s domain
+    /// head is about its own digest and [`ACME`]'s file
     /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
     pub fn approvers_change(&self, channel: &str) {
         let channel = ChannelId::new(None, ChannelName::new(channel));
@@ -1684,11 +1679,9 @@ impl FakeWorld {
         else {
             panic!("a channel's policy is a channel's")
         };
-        self.fakes.member(
+        self.fakes.signer.member(
             &SignerId::new(ALICE),
-            &timber_fakes::person(
-                "sha256:a11c06c97f0e00af1a1fc3328fa763a9269723c8db8fac4f93af71db186d6e90",
-            ),
+            &timber_seams::MemberId::new("mbr_alice"),
             &crate::fakes::root(ACME),
         );
         self.fakes.policy.first_policy(&self.start);
@@ -1702,11 +1695,16 @@ impl FakeWorld {
                 approvers: Approvers::NoneNamed(vec![chuck(), alice()]),
             },
         );
+        let root = crate::fakes::root(ACME);
         self.fakes.policy.signs_over(
             &self.head,
             timber_seams::SignedOver {
                 policy: Digest::of(format!("the policy at {}", self.head).as_bytes()),
-                roots: vec![],
+                roots: vec![timber_seams::RootFile {
+                    name: root.name.clone(),
+                    path: format!(".config/timber/roots/{ACME}.json"),
+                    digest: Digest::of(&root.bytes),
+                }],
                 members: vec![chuck(), alice()],
             },
         );

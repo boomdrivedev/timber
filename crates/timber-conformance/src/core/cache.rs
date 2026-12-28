@@ -340,7 +340,6 @@ fn acceptance() -> Required {
                 checks: vec![],
                 root: None,
                 installations: None,
-                machines: None,
             }],
             asked_of: AskedOf::Every,
         }],
@@ -1047,7 +1046,6 @@ fn a_released_version_read_back_whole_after_prune(world: &FakeWorld) {
         checks: vec![],
         root: None,
         installations: None,
-        machines: None,
     };
     let (site, server) = pushed_at(world, Some(NOW - 40 * DAY), None);
     let policy = &world.fakes.policy;

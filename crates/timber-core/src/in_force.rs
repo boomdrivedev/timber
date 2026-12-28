@@ -2,9 +2,7 @@
 //! head, as the policy seam answers it: what acceptance, as a move to the
 //! head's own version is judged by it, and a layout
 //! require, how long cache entries are kept
-//! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed), each
-//! trust domain it pins
-//! (a-policy-pins-its-trust-domain-by-its-first-entry), and
+//! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed), and
 //! every channel the channels answer lists, the givens beside the
 //! repository's own, each with how it moves and its own policy, and apart
 //! from them the givens held off, each with the line that switches it on,
@@ -26,8 +24,8 @@
 
 use serde::{Deserialize, Serialize, Serializer};
 use timber_seams::{
-    Audience, Branch, DeclaredChannel, HeldChannel, Keeping, PinnedDomain, Policy, Read, Required,
-    RequiredClaim, Revision, SeamError, SeamResult, Seams, UnknownKey,
+    Audience, Branch, DeclaredChannel, HeldChannel, Keeping, Policy, Read, Required, RequiredClaim,
+    Revision, SeamError, SeamResult, Seams, UnknownKey,
 };
 
 use crate::counted::{self, Counted};
@@ -65,11 +63,6 @@ pub struct InForce {
     /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     #[serde(serialize_with = "one_answer")]
     pub cache: SeamResult<Keeping>,
-    /// Each trust domain the policy pins, by the root that pins it, in
-    /// order by the root's name
-    /// (a-policy-pins-its-trust-domain-by-its-first-entry).
-    #[serde(serialize_with = "one_answer")]
-    pub domains: SeamResult<Vec<PinnedDomain>>,
     #[serde(serialize_with = "one_answer")]
     pub channels: SeamResult<ChannelsInForce>,
     /// How the drive store's signed policies were read, which each channel's
@@ -133,12 +126,11 @@ fn one_answer<T: Serialize, S: Serializer>(
 /// (the-policy-is-read-from-a-landed-revision,
 /// a-channel-is-its-component-and-its-name). Acceptance is asked at the
 /// head's judging revision ([`accepted`]). A layout, the
-/// keeping time of cache entries, the trust domains pinned, the channels
-/// with the givens held off, and each channel's policy are each asked of
-/// the policy seam at the landed revision and answered as it answers
-/// them; each channel's counted policy is worked out from them and the
-/// drive store's signed policies, read once and as last read where the
-/// drive store answers them so.
+/// keeping time of cache entries, the channels with the givens held off,
+/// and each channel's policy are each asked of the policy seam at the
+/// landed revision and answered as it answers them; each channel's counted
+/// policy is worked out from them and the drive store's signed policies, read
+/// once and as last read where the drive store answers them so.
 pub fn in_force(seams: &Seams, history: &History, ask: &InForceAsk) -> SeamResult<InForce> {
     let head = history.head(&ask.branch)?;
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &head)?;
@@ -182,7 +174,6 @@ pub fn in_force(seams: &Seams, history: &History, ask: &InForceAsk) -> SeamResul
         acceptance,
         layout: policy_at(policy, &landed, &Audience::Layout),
         cache: policy.cache_kept(landed.revision()),
-        domains: policy.domains(landed.revision()),
         channels,
         signed_policies: signed.map(|held| held.read),
         unknown_keys,

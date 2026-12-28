@@ -76,10 +76,10 @@ export const routes: Route[] = [
     id: "open-source",
     name: "timber open source",
     gives:
-      "timber on your own hosts with no cloud: `timber init --key` makes your trust domain, its first key your own security key.",
-    step: "Download timber and run `timber init --key` with your security key's file.",
+      "timber on your own hosts with no cloud: `timber init` makes your trust domain, its first key your own security key.",
+    step: "Download timber and run `timber init`.",
     calls: [{ words: "Download timber", href: download }],
-    command: "timber init --key ~/.ssh/id_ed25519_sk",
+    command: "timber init",
   },
 ];
 
@@ -139,6 +139,6 @@ export function routeFor({ hosts, family, cloud }: Answers): Fit | undefined {
   }
   return {
     route: "open-source",
-    why: "Start on one machine with `timber init --key`, and add the team's cloud when you're ready.",
+    why: "Start on one machine with `timber init`, and add the team's cloud when you're ready.",
   };
 }

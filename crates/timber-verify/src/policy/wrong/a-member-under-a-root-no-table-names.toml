@@ -1,0 +1,4 @@
+# A member listed under a root that no [roots] table holds.
+[signers.chuck]
+passkey = "mbr_7Q2@other"
+kinds = ["promotion"]

@@ -791,7 +791,6 @@ fn srv_behind(world: &World) -> Revision {
                 checks: vec![],
                 root: None,
                 installations: None,
-                machines: None,
             }],
         },
     );
@@ -1039,7 +1038,6 @@ fn promoted_by_ci() -> RequiredClaim {
             checks: vec![],
             root: None,
             installations: None,
-            machines: None,
         }],
         asked_of: AskedOf::Every,
     }
@@ -1318,7 +1316,6 @@ fn a_public_package_missed_through_the_process_is_fetched_and_served() {
             checks: vec![],
             root: None,
             installations: None,
-            machines: None,
         }],
         upstreams: [(eco(), upstream.clone())].into(),
         ..consumer.world.binding()

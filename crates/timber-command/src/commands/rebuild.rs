@@ -40,13 +40,10 @@ pub fn run(
 ) -> i32 {
     let answer = ask(args, binding, at);
     let drive = binding.as_ref().ok().map(|b| &b.drive);
-    let warnings = render::warnings_of(binding);
     let _ = if args.json {
-        render::json_warned(out, &answer, drive, &warnings)
+        render::json_in(out, &answer, drive)
     } else {
-        text(out, &answer)
-            .and_then(|()| render::warning_lines(out, &warnings))
-            .and_then(|()| render::drive_line(out, drive))
+        text(out, &answer).and_then(|()| render::drive_line(out, drive))
     };
     match &answer {
         Ok(rebuilt) => render::worst(
