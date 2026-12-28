@@ -55,6 +55,7 @@ mod nix_cache;
 mod nix_cache_script;
 mod npm_projection;
 mod npm_served;
+mod own_computer;
 mod policy_check;
 mod policy_file;
 mod policy_signed;
