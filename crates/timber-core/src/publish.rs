@@ -1527,6 +1527,7 @@ impl<'a> Run<'a> {
                 name: packed.meta.name().clone(),
                 version: versioned.version.clone(),
                 outcome: output.report.outcome,
+                made_by: None,
                 carried: output
                     .verdicts
                     .iter()

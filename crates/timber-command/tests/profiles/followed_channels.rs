@@ -337,6 +337,7 @@ impl Shop {
             name: EcosystemName::new("shop"),
             version: Version::new(version),
             outcome: Outcome::Pass,
+            made_by: None,
             carried: verdict.into_iter().collect(),
         };
         let provenance = provenance.claim(artifact.clone(), revision(n), build);

@@ -123,6 +123,7 @@ mod tests {
             name: EcosystemName::new("site"),
             version: Version::new("0.2.0"),
             outcome: Outcome::Pass,
+            made_by: None,
             carried: vec![Carried::from_landing(&verdict, &revision)],
         };
         let claim = provenance.claim(Digest::of(b"the site"), revision, BuildId::new("b7e1"));

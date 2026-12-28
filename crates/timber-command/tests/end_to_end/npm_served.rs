@@ -193,6 +193,7 @@ impl Publisher {
                 name: meta.name().clone(),
                 version: meta.version().clone(),
                 outcome: Outcome::Pass,
+                made_by: None,
                 carried: vec![],
             };
             let claim = provenance.claim(digest.clone(), Revision::new(self.repo().head()), build);

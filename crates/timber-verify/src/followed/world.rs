@@ -214,6 +214,7 @@ impl World {
             name: EcosystemName::new("shop"),
             version: of.to.version.clone(),
             outcome: Outcome::Pass,
+            made_by: None,
             carried,
         };
         self.signed(

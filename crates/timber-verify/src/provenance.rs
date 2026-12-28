@@ -13,10 +13,11 @@ use timber_seams::{
 };
 
 /// The body of a provenance claim: the output, what its projection made
-/// of it, the build's outcome, and every verdict of the landing naming
-/// the output's build identity
+/// of it, the build's outcome, what the output's file came from, and every
+/// verdict of the landing naming the output's build identity
 /// (timber-signs-only-what-its-own-party-observed,
-/// every-claim-names-its-revision-and-its-build).
+/// every-claim-names-its-revision-and-its-build). `made_by` is left out
+/// where there is none, so a provenance that names none keeps its bytes.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Provenance {
     pub output: OutputName,
@@ -24,7 +25,28 @@ pub struct Provenance {
     pub name: EcosystemName,
     pub version: Version,
     pub outcome: Outcome,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub made_by: Option<MadeBy>,
     pub carried: Vec<Carried>,
+}
+
+/// What an output's file came from: the check that made it, and, where the
+/// landing commit names a signed result for that check, that result and the
+/// file taken from it
+/// (a-policys-move-counts-only-for-a-version-that-landed-on-its-branch).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MadeBy {
+    pub check: Check,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<Taken>,
+}
+
+/// The signed result that a file was taken from, by the digest that a
+/// landing commit names it by ([`crate::run::digest`]), and the file's own.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Taken {
+    pub result: Digest,
+    pub file: Digest,
 }
 
 /// Another party's verdict, carried inside this host's claim: where it
@@ -148,6 +170,7 @@ struct Internal {
     ecosystem: Ecosystem,
     name: EcosystemName,
     version: Version,
+    made_by: Option<MadeBy>,
 }
 
 #[derive(Deserialize)]
@@ -192,6 +215,7 @@ impl Slsa {
                     ecosystem,
                     name,
                     version,
+                    made_by,
                 },
         } = self.build_definition;
         Some(Provenance {
@@ -200,6 +224,7 @@ impl Slsa {
             name,
             version,
             outcome: Outcome::Pass,
+            made_by,
             carried: self
                 .run_details
                 .byproducts
@@ -262,6 +287,7 @@ pub fn policies(claim: &Claim) -> Vec<Option<Digest>> {
 #[cfg(test)]
 mod tests {
     use proptest::prelude::*;
+    use timber_fakes::form::{sealed, Form};
     use timber_seams::{canonical, Signature, IN_TOTO};
 
     use super::*;
@@ -404,6 +430,7 @@ mod tests {
                 name: EcosystemName::new("@acme/web"),
                 version: Version::new("1.4.0"),
                 outcome: Outcome::Pass,
+                made_by: None,
                 carried: vec![
                     carried("test", true, theirs("ok")),
                     carried("e2e", false, theirs("no")),
@@ -560,6 +587,74 @@ mod tests {
         }));
     }
 
+    /// A provenance that carries no verdict, its file made by `made_by`.
+    fn made(made_by: Option<MadeBy>) -> Provenance {
+        Provenance {
+            output: OutputName::new("site"),
+            ecosystem: Ecosystem::new("generic"),
+            name: EcosystemName::new("site"),
+            version: Version::new("0.2.0"),
+            outcome: Outcome::Pass,
+            made_by,
+            carried: vec![],
+        }
+    }
+
+    /// `provenance`'s claim, and the same read back from its envelope signed
+    /// in `form`.
+    fn signed_in(provenance: &Provenance, form: Form) -> (Claim, Claim) {
+        let claim = provenance.claim(
+            Digest::of(b"the site"),
+            Revision::new(COMMIT),
+            BuildId::new("b7e1"),
+        );
+        let read = Claim::from_envelope(&sealed(&claim, form, "studio")).expect("a claim");
+        (claim, read)
+    }
+
+    /// The check that made an output, and the result and the file that a
+    /// landing names for it, read alike from timber's layout and from
+    /// SLSA's; a check with no result named is the check alone.
+    #[test]
+    fn a_provenance_reads_what_its_file_came_from_in_both_layouts() {
+        let (result, file) = (Digest::of(b"a signed result"), Digest::of(b"the archive"));
+        let check = Check::new("site:release");
+        for (from, written) in [
+            (
+                Some(Taken {
+                    result: result.clone(),
+                    file: file.clone(),
+                }),
+                serde_json::json!({
+                    "check": "site:release",
+                    "from": { "result": result, "file": file },
+                }),
+            ),
+            (None, serde_json::json!({ "check": "site:release" })),
+        ] {
+            let provenance = made(Some(MadeBy {
+                check: check.clone(),
+                from,
+            }));
+            for form in Form::ALL {
+                let (claim, read) = signed_in(&provenance, form);
+                assert_eq!(claim.body["made_by"], written);
+                assert_eq!(Provenance::of(&read).as_ref(), Some(&provenance), "{form:?}");
+            }
+        }
+    }
+
+    /// A provenance that names none is written with no word of it, so one
+    /// made before the member keeps its bytes.
+    #[test]
+    fn a_provenance_with_no_made_by_is_written_without_it() {
+        for form in Form::ALL {
+            let (claim, read) = signed_in(&made(None), form);
+            assert_eq!(claim.body.get("made_by"), None, "{}", claim.body);
+            assert_eq!(Provenance::of(&read), Some(made(None)), "{form:?}");
+        }
+    }
+
     fn outcome(pass: bool) -> Outcome {
         if pass {
             Outcome::Pass
@@ -640,6 +735,7 @@ mod tests {
                 name: EcosystemName::new(output.as_str()),
                 version: Version::new("1.3.0"),
                 outcome: outcome(pass),
+                made_by: None,
                 carried: verdicts
                     .iter()
                     .map(|v| Carried::from_landing(v, &revision))

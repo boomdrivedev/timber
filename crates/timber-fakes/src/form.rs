@@ -209,7 +209,7 @@ fn provenance(claim: &Claim) -> Value {
         Some(_) => (
             catalogue::OUTPUT_BUILD,
             picked(body, &["output"]),
-            picked(body, &["ecosystem", "name", "version"]),
+            picked(body, &["ecosystem", "name", "version", "made_by"]),
         ),
         None => (
             catalogue::NOTES_BUILD,
