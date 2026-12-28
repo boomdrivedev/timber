@@ -396,7 +396,8 @@ fn channel(out: &mut dyn Write, channel: &ChannelStatus, width: usize) -> io::Re
             checks(out, &indent, channel)
         }
         Ok(Channel::At { head, chain, read }) => {
-            write!(out, "{} ({}){bound}", head.to.version, head.to.index)?;
+            let version = printable(head.to.version.as_str());
+            write!(out, "{version} ({}){bound}", head.to.index)?;
             if let Read::Kept { at, .. } = read {
                 write!(out, ", as last read {}", render::utc(*at))?;
             }
@@ -469,7 +470,7 @@ fn promoted(
 ) -> io::Result<()> {
     let from = promotion.from.as_ref().map_or_else(
         || ", the first".to_string(),
-        |f| format!(" from {}", f.version),
+        |f| format!(" from {}", printable(f.version.as_str())),
     );
     let after = promotion
         .predecessor
@@ -604,7 +605,9 @@ fn installation(
     match &installation.runs {
         Ok(runs) => parts.push(format!(
             "runs {} ({}) since {}",
-            runs.version, runs.index, runs.converged_at
+            printable(runs.version.as_str()),
+            runs.index,
+            runs.converged_at
         )),
         Err(not) => reasons.push(not),
     }
@@ -698,7 +701,9 @@ fn installation(
 /// or nothing where `channel` is empty.
 fn head(at: &HeadAt, channel: &ChannelName) -> String {
     match at {
-        HeadAt::At { version, index } => format!("{version} ({index})"),
+        HeadAt::At { version, index } => {
+            format!("{} ({index})", printable(version.as_str()))
+        }
         HeadAt::Empty => format!("nothing, {channel} is empty"),
     }
 }
@@ -782,6 +787,161 @@ fn published(out: &mut dyn Write, answer: &SeamResult<Status>) -> io::Result<()>
         }
     }
     Ok(())
+}
+
+/// Each version that a move or a report names, which is from outside, on the
+/// one line that names it.
+#[cfg(test)]
+mod versions_printed {
+    use timber_core::Runs;
+    use timber_seams::{
+        ChannelId, DeclaredChannel, Moved, PromotionPolicy, Revision, Satisfied, SignerId, Version,
+    };
+
+    use super::*;
+
+    /// A version that would end its line and begin a CI job's command.
+    const BREAKS: &str = "1.0.0\n::error::x";
+    /// It as status prints it.
+    const PRINTED: &str = "1.0.0\\n::error::x";
+
+    fn moved(version: &str) -> Moved {
+        Moved {
+            version: Version::new(version),
+            index: Digest::of(version.as_bytes()),
+        }
+    }
+
+    /// What `write` writes, as its lines.
+    fn lines(write: impl FnOnce(&mut Vec<u8>) -> io::Result<()>) -> Vec<String> {
+        let mut out = Vec::new();
+        write(&mut out).unwrap();
+        let said = String::from_utf8(out).unwrap();
+        said.lines().map(str::to_string).collect()
+    }
+
+    /// `beta`'s lines, whose one promotion moved it to `to` from `from`.
+    fn of_channel(to: &str, from: Option<&str>) -> Vec<String> {
+        let head = Promotion {
+            channel: ChannelName::new("beta"),
+            component: ComponentName::new("cli"),
+            to: moved(to),
+            from: from.map(moved),
+            predecessor: None,
+            asked_by: None,
+            asker: None,
+            cause: None,
+            policy: Satisfied {
+                revision: Revision::new("c0ffee"),
+                claims: vec![],
+            },
+            at: 0,
+        };
+        let status = ChannelStatus {
+            declared: DeclaredChannel {
+                channel: ChannelId::new(None, ChannelName::new("beta")),
+                policy: PromotionPolicy::Auto,
+                bound_to: None,
+                after: vec![],
+                soak_time: None,
+                prereleases: false,
+                followers_see: vec![],
+            },
+            at: Ok(Channel::At {
+                chain: vec![(Digest::of(b"claim"), head.clone())],
+                head,
+                read: Read::Source,
+            }),
+            checks: None,
+            notes: vec![],
+        };
+        lines(|out| channel(out, &status, 4))
+    }
+
+    /// The lines of `srv`, which runs `version` and should run it.
+    fn of_installation(version: &str) -> Vec<String> {
+        let at = moved(version);
+        let status = InstallationStatus {
+            installation: InstallationName::new("srv"),
+            component: ComponentName::new("cli"),
+            channel: ChannelName::new("beta"),
+            waits: false,
+            approvers: vec![],
+            moves_on: None,
+            applied_by: None,
+            setup: vec![],
+            should: Ok(HeadAt::At {
+                version: at.version.clone(),
+                index: at.index.clone(),
+            }),
+            runs: Ok(Runs {
+                version: at.version,
+                index: at.index,
+                converged_at: "2026-12-01T00:00:00Z".into(),
+                at: 0,
+                claim: Digest::of(b"report"),
+                signer: SignerId::new("deployer"),
+                read: Read::Source,
+            }),
+            state: Ok(State::Converged),
+            between: None,
+        };
+        lines(|out| installation(out, &status, 3))
+    }
+
+    /// No one of `lines` begins as a CI job's command.
+    fn begins_no_command(lines: &[String]) {
+        let begins = |line: &String| line.trim_start().starts_with("::");
+        assert!(!lines.iter().any(begins), "{lines:?}");
+    }
+
+    #[test]
+    fn a_channels_version_that_breaks_a_line_is_on_one() {
+        let lines = of_channel(BREAKS, None);
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!(
+            lines[0].contains(&format!("beta  {PRINTED} (")),
+            "{lines:?}"
+        );
+        assert!(
+            lines[1].contains(&format!("{PRINTED}, the first")),
+            "{lines:?}"
+        );
+        begins_no_command(&lines);
+    }
+
+    #[test]
+    fn a_version_moved_from_that_breaks_a_line_is_on_one() {
+        let lines = of_channel("1.0.1", Some(BREAKS));
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        let moved = format!("1.0.1 from {PRINTED}, asked by");
+        assert!(lines[1].contains(&moved), "{lines:?}");
+        begins_no_command(&lines);
+    }
+
+    #[test]
+    fn an_installations_versions_that_break_a_line_are_on_one() {
+        let lines = of_installation(BREAKS);
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        for named in ["runs", "should run"] {
+            let named = format!(" {named} {PRINTED} (");
+            assert!(lines[0].contains(&named), "{lines:?}");
+        }
+        begins_no_command(&lines);
+    }
+
+    #[test]
+    fn a_version_with_nothing_to_escape_is_printed_as_it_is() {
+        let version = "0.61.0-rc.1+build.5";
+        let of_channel = of_channel(version, Some(version));
+        assert!(of_channel[0].contains(&format!("beta  {version} (")));
+        assert!(of_channel[1].contains(&format!("{version} from {version}, asked by")));
+        let of_installation = of_installation(version);
+        for named in ["runs", "should run"] {
+            let named = format!(" {named} {version} (");
+            assert!(of_installation[0].contains(&named), "{of_installation:?}");
+        }
+    }
 }
 
 /// `--page` with the process that answers, of another version.

@@ -11,6 +11,7 @@ use timber_core::{
     apply, cache_name, cache_name_at, judge, publish, sync, After, Applied, ApplyAsk, Carried,
     Located, Promoted, Provenance, Published, SyncAsk,
 };
+use timber_fakes::BuildOp;
 use timber_seams::{
     AskedOf, Asker, BuildId, Cause, ChannelName, Check, Claim, ClaimKind, ComponentName, Digest,
     DriveStore, Envelope, Held, InstallationName, Manifest, Moved, NamedSigner, Outcome, Promotion,
@@ -201,7 +202,19 @@ fn unread(world: &FakeWorld, name: &str) -> UnreadRecord {
     let path = format!("{}/x/broken.json", world.head);
     UnreadRecord {
         signer: SignerId::new(name),
+        of_revision: true,
         why: records::record(&source, "origin", name, &path, b"no record").unwrap_err(),
+    }
+}
+
+/// The ref of `name`, which points at no commit and so holds nothing of any
+/// revision.
+fn stray(name: &str) -> UnreadRecord {
+    let source = Source::new(Seam::Landing, "sluice");
+    UnreadRecord {
+        signer: SignerId::new(name),
+        of_revision: false,
+        why: records::no_commit(&source, "origin", name),
     }
 }
 
@@ -235,7 +248,8 @@ fn a_record_that_cannot_be_read_stops_no_publish_beside_a_pass_that_counts() {
 }
 
 /// Where no pass counts, the publish is refused, and the refusal names each
-/// record of the landing's own that could not be read: beside a failure, a pass
+/// record of the landing's own that could not be read, and a ref that points
+/// at no commit: beside a failure, a pass
 /// by a signer that the policy does not list, a pass of another task, and
 /// nothing.
 #[test]
@@ -267,6 +281,7 @@ fn a_refusal_with_no_pass_that_counts_names_each_record_that_cannot_be_read() {
                 .landing
                 .unread(&world.head, unread(&world, name));
         }
+        world.fakes.landing.unread(&world.head, stray("c"));
         let ask = world.ask(&world.head);
         let mut answered = publish(&seams, &world.history(), &ask).unwrap();
         let said = refusal(answered.components.remove(0).1).said.unwrap();
@@ -274,7 +289,47 @@ fn a_refusal_with_no_pass_that_counts_names_each_record_that_cannot_be_read() {
             let record = format!("refs/sluice/runs/{name}:{head}/x/broken.json");
             assert!(said.contains(&record), "{beside}: {said}");
         }
+        let named = "refs/sluice/runs/c; it said: it points at no commit";
+        assert!(said.contains(named), "{beside}: {said}");
     }
+}
+
+/// A landing with no result, where a ref under a listed signer's name or any
+/// other points at no commit, is built and published as one with nothing
+/// beside it.
+#[test]
+fn a_ref_that_points_at_no_commit_stops_no_build_of_a_landing_with_no_result() {
+    for name in [STUDIO, "b"] {
+        let world = listing(&Computer::new());
+        let seams = landed(&world, &[]);
+        world.fakes.landing.unread(&world.head, stray(name));
+        let version = published(&world, &seams);
+        let (_, _, provenance) = provenance(&world, &version);
+        assert_eq!(provenance.carried, [], "{name}");
+        let calls = world.build_calls();
+        let ensures = calls.iter().filter(|call| call.op == BuildOp::Ensure);
+        assert_eq!(ensures.count(), 1, "{name}: {calls:?}");
+    }
+}
+
+/// A file under the tested commit that is no record could be the pass that is
+/// sought, so it stops the build whatever ref is beside it.
+#[test]
+fn a_stray_ref_beside_a_file_that_is_no_record_is_refused_naming_both() {
+    let world = listing(&Computer::new());
+    let seams = landed(&world, &[]);
+    let landing = &world.fakes.landing;
+    landing.unread(&world.head, unread(&world, STUDIO));
+    landing.unread(&world.head, stray("b"));
+    let ask = world.ask(&world.head);
+    let mut answered = publish(&seams, &world.history(), &ask).unwrap();
+    let said = refusal(answered.components.remove(0).1).said.unwrap();
+    let file = format!("refs/sluice/runs/{STUDIO}:{}/x/broken.json", world.head);
+    let stray = "refs/sluice/runs/b; it said: it points at no commit";
+    for named in [file.as_str(), stray] {
+        assert!(said.contains(named), "{named}: {said}");
+    }
+    assert!(world.build_calls().is_empty(), "{:?}", world.build_calls());
 }
 
 /// A record at the version's revision that cannot be read leaves a required

@@ -73,9 +73,12 @@ pub struct IsLanded {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Verdicts {
     pub verdicts: Vec<Verdict>,
-    /// Each record of that revision that could not be read, which is none of
-    /// the verdicts. A publish and a sync go on without it where a pass
-    /// counts, and a publish names it where none does; a check that a channel
+    /// Each record that could not be read, which is none of the verdicts. A
+    /// publish and a sync go on without it where a pass counts, and a publish
+    /// names it where none does. Where there is no verdict, one found under
+    /// that revision ([`UnreadRecord::of_revision`]) stops a publish whose
+    /// policy lists a signer of results, and one found under no revision
+    /// stops no build of the publish's own; a check that a channel
     /// requires is unreadable where it names the record's signer
     /// (absent-refused-and-unreadable-are-three-answers).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -88,6 +91,10 @@ pub struct Verdicts {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UnreadRecord {
     pub signer: SignerId,
+    /// Whether the landing found it under the revision asked for, so that it
+    /// could be one of that revision's verdicts; false where what was found
+    /// holds nothing under any revision.
+    pub of_revision: bool,
     pub why: SeamError,
 }
 
