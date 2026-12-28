@@ -87,10 +87,10 @@ use std::collections::BTreeMap;
 use serde::{Serialize, Serializer};
 use timber_seams::{
     Act, AppliedBy, Asker, Audience, Before, Branch, ChannelId, ChannelName, Component,
-    ComponentName, CredentialName, Deploy, Digest, Fingerprint, Given, Held, Installation,
-    InstallationId, InstallationName, InstallationReport, Manifest, MemberId, Moved, Record,
-    Revision, Running, Seam, SeamError, SeamResult, Seams, Secrets, SignerId, Source, Step, Store,
-    Target, TargetTable, UnknownKey, Verified, Version, Why,
+    ComponentName, CredentialName, DeclaredChannel, Deploy, Digest, Fingerprint, Given, Held,
+    Installation, InstallationId, InstallationName, InstallationReport, Manifest, MemberId, Moved,
+    Record, Required, Revision, Running, Seam, SeamError, SeamResult, Seams, Secrets, SignerId,
+    Source, Step, Store, Target, TargetTable, UnknownKey, Verified, Version, Why,
 };
 use timber_verify::checking::Versions;
 
@@ -440,13 +440,20 @@ fn applying(
     // a-channel-moves-only-from-the-version-it-is-at,
     // a-channel-is-its-component-and-its-name,
     // a-lapsed-signers-signature-is-made-and-expired).
-    let listed = listed(seams, &at_head, &installation.channel.name, &component.name)?;
-    let audience = Audience::Channel(installation.channel.clone());
-    let required =
-        policy_at(seams.policy.as_ref(), &at_head, &audience).map_err(|not| match not {
-            SeamError::Absent(a) => SeamError::absent(&a.source, format!("{} at {head}", a.what)),
-            other => other,
-        })?;
+    let channel = installation.channel.clone();
+    let policy_read = || -> SeamResult<(DeclaredChannel, Required)> {
+        let listed = listed(seams, &at_head, &channel.name, &component.name)?;
+        let audience = Audience::Channel(channel.clone());
+        let required =
+            policy_at(seams.policy.as_ref(), &at_head, &audience).map_err(|not| match not {
+                SeamError::Absent(a) => {
+                    SeamError::absent(&a.source, format!("{} at {head}", a.what))
+                }
+                other => other,
+            })?;
+        Ok((listed, required))
+    };
+    let (listed, required) = policy_read()?;
     let moves = Moves::of(seams, history, &at_head, &listed, &required);
     let (asker, made) = moves.told(&head_move.envelope, &head_move.promotion, None)?;
     let (waits, mut unknown_keys) = match asker {
@@ -467,13 +474,16 @@ fn applying(
         acted: false,
     };
     let gathered = check::Gathered::of(seams, history, &of_the_head);
-    let judged_by = |gathered: &check::Gathered<'_>, asker: Asker, made: &timber_seams::Made| {
+    let judged_by = |gathered: &check::Gathered<'_>,
+                     (listed, required): (&DeclaredChannel, &Required),
+                     asker: Asker,
+                     made: &timber_seams::Made| {
         check::head(
             &gathered.checking(),
             &check::Head {
                 at_head: &at_head,
-                listed: &listed,
-                required: &required,
+                listed,
+                required,
                 asker,
                 made,
                 promotion: &head_move.promotion,
@@ -483,14 +493,16 @@ fn applying(
             },
         )
     };
-    let counted = judged_by(&gathered, asker, &made)?;
-    // The same check of the head, each thing it rests on read again: what a
-    // person's yes waited beside may have changed any of it.
+    let counted = judged_by(&gathered, (&listed, &required), asker, &made)?;
+    // The same check of the head, each thing it rests on read again, the
+    // channel's policy among it: what a person's yes waited beside may have
+    // changed any of it.
     let again = || {
+        let (listed, required) = policy_read()?;
         let moves = Moves::of(seams, history, &at_head, &listed, &required);
         let (asker, made) = moves.told(&head_move.envelope, &head_move.promotion, None)?;
         let gathered = check::Gathered::of(seams, history, &of_the_head);
-        judged_by(&gathered, asker, &made).map(drop)
+        judged_by(&gathered, (&listed, &required), asker, &made).map(drop)
     };
     also(&mut unknown_keys, counted.judging.unknown_keys);
     // The store the head's record names, which the version was judged in,
