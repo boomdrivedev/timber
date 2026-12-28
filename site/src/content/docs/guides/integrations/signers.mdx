@@ -981,6 +981,15 @@ timber  d1     size 3   root 8KC60fL2sp05/U+C5fErQgdgMwvlNyE+O/SIP4pd1lY=  entry
 entry 8 counts for nothing: its checkpoint is signed by no machine's standing key
 ```
 
+Another tool's store gets its heads the same way: the tool gives timber
+the size and the root, and timber checks them against the store's last head
+and signs. The first head of a store has none before it. Where the tool sends
+no events with it, timber writes it as the tool gave it, and any program that
+runs as you can give one. It makes no act count that is not in the
+store: a head holds an act only by the root of the store's own tree. But a
+wrong first head stays, and timber then refuses the store's true ones. So
+after a tool's first signed act, look at its line in `timber ledger stores`.
+
 ### Every machine of a trust domain
 
 One signer can name every machine of a domain the policy pins, so a

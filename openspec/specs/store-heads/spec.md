@@ -277,8 +277,15 @@ Where the ledger holds a head of the store in its drive, a given head
 SHALL be larger, and SHALL carry the subtrees up to a size of the newest
 one or before and each event after it, from which weir's tree gives both
 roots. timber SHALL keep none of the events. A refusal SHALL name the
-newest head's entry, size and root. A store's first head SHALL be taken as
-it is given.
+newest head's entry, size and root. A store's first head SHALL be held to
+the subtrees and events that come with it, and one that comes with none SHALL
+be taken as it is given: timber then writes what the tool says, and an act
+counts by it only where the store's own tree has its root at its size.
+
+#### Scenario: A first head whose events give another root
+
+- **WHEN** the ledger holds no head of Rollway's, and a tool gives one at size 3 with events that give another root there
+- **THEN** it is refused, and nothing is signed
 
 #### Scenario: A head with its events
 

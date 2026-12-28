@@ -15,7 +15,9 @@
 //! says nothing else; the host's key stands for a machine of the domain; and
 //! the head goes on from the ledger's newest one of that store, by the
 //! store's events since, which weir's tree reads and of which timber keeps
-//! none. A store's first head is taken as given. A head that the ledger holds
+//! none. A store's first head has no earlier one to go on from: the events and
+//! subtrees that come with it give its root, and one that comes with none is
+//! taken as the tool gives it. A head that the ledger holds
 //! already is not written again. Each head that is not taken says why, and
 //! which head of the store the ledger holds, from which the tool gives its
 //! events.
@@ -30,6 +32,9 @@ use crate::heads::{self, HeadWarning};
 
 /// The store that timber writes the heads of itself.
 const OWN: &str = "timber";
+
+/// The largest size of a store that the ledger's entry takes.
+const LARGEST: u64 = 9_007_199_254_740_991;
 
 /// The head of a store as its tool gives it: the store and its drive, the
 /// size and the root of its tree; and, where the ledger holds a head of the store, what shows that the
@@ -177,10 +182,22 @@ fn once(
     if given.size == 0 {
         return Err(refused("a store with no event has no head".into()));
     }
+    if given.size > LARGEST {
+        return Err(refused(format!(
+            "its size {} is past {LARGEST}, the largest that the ledger takes",
+            given.size
+        )));
+    }
     let (identity, signer) = signer().map_err(not)?;
     let key = heads::standing_key(domain, signer.as_ref(), &identity).map_err(refused)?;
-    if let Some(last) = &last {
-        follows(given, last).map_err(refused)?;
+    match &last {
+        Some(last) => follows(given, last).map_err(refused)?,
+        None if given.events.is_empty() && given.before.is_empty() => {}
+        None => gives(given, &[(given.size, &given.root)]).map_err(|why| {
+            refused(format!(
+                "the events that came with it do not give it: {why}"
+            ))
+        })?,
     }
     let head =
         heads::signed(signer.as_ref(), &identity, &key, &given.tree(), at).map_err(refused)?;
@@ -237,6 +254,12 @@ fn follows(given: &GivenHead, last: &LastHead) -> Result<(), String> {
             "it carries no event after the store's last head in the ledger, {at}; give it again with the subtrees before that size and each event after it"
         ));
     }
+    gives(given, &[(last.size, &last.root), (given.size, &given.root)]).map_err(not)
+}
+
+/// That the subtrees and the events of `given` give each root of `heads` at
+/// its size; or the words why they do not.
+fn gives(given: &GivenHead, heads: &[(u64, &Root)]) -> Result<(), String> {
     let chained = chain_of(&Document {
         store: given.drive.clone(),
         class: given.store.clone(),
@@ -247,17 +270,17 @@ fn follows(given: &GivenHead, last: &LastHead) -> Result<(), String> {
         included: Vec::new(),
     });
     if let Answer::Fails(why) | Answer::Unproved(why) = chained.chain.answer {
-        return Err(not(why));
+        return Err(why);
     }
-    for (size, root) in [(last.size, &last.root), (given.size, &given.root)] {
+    for &(size, root) in heads {
         match chained.roots.get(&size) {
             Some(found) if *found == heads::root(root)? => {}
             Some(_) => {
-                return Err(not(format!(
+                return Err(format!(
                     "its events give another root at size {size} than {root}"
-                )))
+                ))
             }
-            None => return Err(not(format!("its events give no root at size {size}"))),
+            None => return Err(format!("its events give no root at size {size}")),
         }
     }
     Ok(())

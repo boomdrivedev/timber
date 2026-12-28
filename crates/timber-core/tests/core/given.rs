@@ -244,6 +244,31 @@ fn a_head_that_does_not_go_on_from_the_last_is_refused_naming_it() {
     taken(&fakes, &one);
 }
 
+/// The first head of a store is held to the events that come with it, and one
+/// that comes with none is taken as given.
+#[test]
+fn a_first_head_is_held_to_the_events_that_come_with_it() {
+    let with = |from: &GivenHead| GivenHead {
+        before: from.before.clone(),
+        events: from.events.clone(),
+        ..rollway(3, None)
+    };
+    let other: GivenHead =
+        serde_json::from_value(ToolTree::new(9).head("rollway", "d1", 3, Some(1))).unwrap();
+    let fakes = host();
+    let alone = GivenHead {
+        events: vec![],
+        ..rollway(3, Some(2))
+    };
+    for given in [with(&other), alone] {
+        let (said, last) = refused(&fakes, &given);
+        assert!(said.contains("do not give it"), "{said}");
+        assert_eq!(last, None);
+    }
+    taken(&fakes, &rollway(3, Some(1)));
+    taken(&host(), &rollway(3, None));
+}
+
 // Requirement: A given head is checked before it is written
 
 #[test]
@@ -280,6 +305,11 @@ fn a_head_of_no_event_or_of_no_root_is_refused() {
         ..rollway(2, None)
     };
     assert!(refused(&fakes, &none).0.contains("no event"));
+    let past = GivenHead {
+        size: 9_007_199_254_740_992,
+        ..rollway(2, None)
+    };
+    assert!(refused(&fakes, &past).0.contains("the largest"));
     for (root, words) in [("AA==", "not 32 bytes"), ("a\nb", "no base64")] {
         let given = GivenHead {
             root: Root::new(root),
