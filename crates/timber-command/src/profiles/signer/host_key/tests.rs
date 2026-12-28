@@ -17,7 +17,7 @@ use timber_seams::{
 
 use super::*;
 use crate::profiles::setup::host::in_memory::{InMemory, Locked, NoStore};
-use weir_attach::Secret;
+use weir_attach::{KeyError, Secret, SecretName};
 
 /// An Ed25519 key under the passphrase `a passphrase`, as ssh-keygen
 /// wrote it.
@@ -463,6 +463,62 @@ fn a_store_that_is_locked_makes_no_key_and_is_said() {
         fs::read_to_string(public).unwrap(),
         format!("{line} laptop\n")
     );
+}
+
+/// A store whose first read waits, as at a window, until its `opened` is
+/// dropped, and that counts its reads.
+struct Waiting {
+    opened: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
+    reads: Arc<std::sync::atomic::AtomicUsize>,
+    store: InMemory,
+}
+
+impl SecretStore for Waiting {
+    fn keep_secret(&self, name: &SecretName, secret: &Secret) -> Result<(), KeyError> {
+        self.store.keep_secret(name, secret)
+    }
+
+    fn read_secret(&self, name: &SecretName) -> Result<Option<Secret>, KeyError> {
+        self.reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let _ = self.opened.lock().unwrap().recv();
+        self.store.read_secret(name)
+    }
+}
+
+/// A head's sign ends at the limit where the store waits on a person, the next
+/// one asks the store nothing while the first read goes on, and once the store
+/// is unlocked the key signs.
+#[test]
+fn a_store_that_waits_on_a_person_holds_no_sign_and_is_asked_once() {
+    let (dir, store) = (TempDir::new().unwrap(), InMemory::new());
+    given_in(store.clone(), dir.path()).made().unwrap();
+    let (window, opened) = std::sync::mpsc::channel();
+    let reads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let waiting = Waiting {
+        opened: std::sync::Mutex::new(opened),
+        reads: Arc::clone(&reads),
+        store,
+    };
+    let limit = std::time::Duration::from_millis(100);
+    let host = given_in(soon::Soon::of(Arc::new(waiting), limit), dir.path());
+    let laptop = SignerId::new("laptop");
+    let sign = || host.sign_note(&laptop, &checkpoint("boomdrive.dev/timber/d1"));
+    let said = || match sign() {
+        Err(SeamError::Unreadable(not)) => not.said.unwrap(),
+        other => panic!("a store that waits answered {other:?}"),
+    };
+
+    let first = said();
+    assert!(first.contains("gave no answer within"), "{first}");
+    assert!(first.contains("unlock-keychain"), "{first}");
+    let second = said();
+    assert!(second.contains("an earlier one"), "{second}");
+    assert!(reads.load(std::sync::atomic::Ordering::SeqCst) <= 1);
+
+    drop(window);
+    while sign().is_err() {
+        std::thread::yield_now();
+    }
 }
 
 #[test]

@@ -191,7 +191,8 @@ impl Own<'_> {
             ))),
             (None, Some(_)) => Err(unreadable(format!(
                 "the key store keeps no key for the public half {shown}, and timber makes no \
-                 second one: to begin with a new key, move {shown} away"
+                 second one: the store keeps it for the user, the HOME and the folder that it was \
+                 made with; go back to those, or, to begin with a new key, move {shown} away"
             ))),
         }
     }
@@ -317,7 +318,7 @@ fn not_kept(error: KeyError) -> SeamError {
         )),
         error => unreadable(format!(
             "{error}; timber makes no other key in its place: where the key store is locked, unlock \
-             it and run the command again"
+             it, on macOS with security unlock-keychain, and run the command again"
         )),
     }
 }

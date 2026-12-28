@@ -296,12 +296,31 @@ be made (core.54).
 #### Scenario: A store that is locked
 
 - **WHEN** the store cannot be read, whether or not `signing.key.pub` is there
-- **THEN** sign answers unreadable in weir's words, saying that no other key is made, and nothing is kept or written
+- **THEN** sign answers unreadable in weir's words, saying that no other key is made and how a person unlocks the store, and nothing is kept or written
 
 #### Scenario: A key that is gone from the store
 
 - **WHEN** `signing.key.pub` is there and the store keeps no key
 - **THEN** sign answers unreadable naming that file, and no key is made
+
+### Requirement: A read of the given host key ends within a limit
+
+A read of the given host key from the store SHALL end at `KEY_READ_FOR`, the
+10 seconds that weir gives a read of a host's key, and a sign then SHALL
+answer unreadable, saying so
+(`no-wait-on-another-tool-holds-a-resident-past-its-bounds`). While a read
+that passed its limit goes on, no other read of the process SHALL ask the
+store, and each SHALL answer at once.
+
+#### Scenario: A store that waits on a person
+
+- **WHEN** the store asks a person to unlock it, nobody answers, and a store's head is to be signed
+- **THEN** the sign answers unreadable at the limit, and the next one at once, with the store asked once
+
+#### Scenario: The store unlocked
+
+- **WHEN** a person then unlocks the store, and a head is to be signed
+- **THEN** the key signs it
 
 ### Requirement: A computer with no key store makes no given key
 

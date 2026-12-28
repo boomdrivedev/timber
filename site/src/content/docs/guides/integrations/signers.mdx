@@ -655,7 +655,10 @@ that name is fixed in `signing.key.pub` when the key is made, so a host
 renamed later still signs as it. Two first signs at once end with one
 key, and a key that is there is never replaced: where the key store is locked
 or has lost the key, timber says so and makes no second one. macOS may ask for
-your login password where the login keychain is locked. Every other command, verify, sync,
+your login password where the login keychain is locked. timber waits 10 seconds
+for the store to give the key, then says so and ends the act; unlock the
+keychain with `security unlock-keychain`, over ssh too, and run the command
+again. Every other command, verify, sync,
 push, rebuild and status, binds the host key verify-only: it tells every
 claim by the keys the policy lists, and answers every sign absent,
 saying no identity is at hand, reading and making no file.

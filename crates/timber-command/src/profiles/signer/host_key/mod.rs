@@ -30,7 +30,7 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::UNIX_EPOCH;
 
 use ssh_key::rand_core::{OsRng, RngCore};
@@ -41,18 +41,25 @@ use timber_seams::{
     SignerId, Source, Why, IN_TOTO,
 };
 use timber_verify::profiles::signer::host_key as half;
-use weir_attach::SecretStore;
+use weir_attach::{SecretStore, KEY_READ_FOR};
 
 use crate::profiles::setup::host::OwnStore;
 use own::{Own, Store};
+use soon::Soon;
 
 #[cfg(test)]
 mod conformance;
 pub mod own;
+mod soon;
 #[cfg(test)]
 mod tests;
 
 pub use half::{pae, NAMESPACE};
+
+/// This host's store as each given key of the process reads it, each read to
+/// the limit that weir gives a read of a host's key.
+static OWN_STORE: LazyLock<Arc<dyn SecretStore>> =
+    LazyLock::new(|| Arc::new(Soon::of(Arc::new(OwnStore), KEY_READ_FOR)));
 
 /// A signer bound to the key file at a path, signing as one identity, or
 /// bound to no key on a host that only verifies; and the moment a
@@ -103,7 +110,7 @@ impl HostKey {
     /// earlier timber kept the key, is refused. Nothing is read or made until
     /// a claim is signed.
     pub fn given(signer: SignerId, key: impl Into<PathBuf>) -> HostKey {
-        HostKey::given_in(Arc::new(OwnStore), signer, key)
+        HostKey::given_in(Arc::clone(&OWN_STORE), signer, key)
     }
 
     /// [`HostKey::given`] kept in `store`.
