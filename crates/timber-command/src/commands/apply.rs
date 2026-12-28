@@ -21,16 +21,25 @@
 //! exit are those of an apply that no tool is told of
 //! (a-forges-entry-of-a-deploy-decides-nothing): the exit is the worst of the
 //! apply's and the report's (absent-refused-and-unreadable-are-three-answers).
+//!
+//! At a terminal a person sees what the apply changes before it puts the
+//! version live, and is asked ([`question`]). `--yes` skips the question
+//! alone. With `--json`, in a job or with no terminal it asks and shows
+//! nothing.
 
 use std::io::{self, Write};
 use std::path::Path;
 
 use clap::Args;
-use timber_core::{answer_json, apply, Applied, ApplyAsk};
+use timber_core::{answer_json, apply, apply_asking, Answered, Applied, ApplyAsk};
 use timber_seams::{Asker, Branch, ComponentName, InstallationName, SeamError, SeamResult};
 
 use crate::commands::now;
 use crate::{render, unsigned, Binding};
+
+mod question;
+
+use question::Typed;
 
 #[derive(Debug, Args)]
 pub struct ApplyArgs {
@@ -48,14 +57,45 @@ pub struct ApplyArgs {
     /// default the drive `TIMBER_DRIVE` names, else `local`.
     #[arg(long)]
     pub drive: Option<String>,
+    /// Put the version live without the question that a terminal is asked,
+    /// after the same lines.
+    #[arg(long)]
+    pub yes: bool,
     /// Print the answer as one JSON document.
     #[arg(long)]
     pub json: bool,
 }
 
 pub fn run(args: &ApplyArgs, binding: &SeamResult<Binding>, at: &Path, out: &mut dyn Write) -> i32 {
-    let answer = ask(args, binding, at);
+    let mut typed = question::typed;
+    let person = question::person_there().then_some(&mut typed as &mut Typed<'_>);
+    run_before(args, binding, at, out, person)
+}
+
+/// [`run`] before the `person` at the terminal, where one is there, who
+/// types there. An answer in JSON is for a program, so it shows and asks
+/// nothing.
+fn run_before(
+    args: &ApplyArgs,
+    binding: &SeamResult<Binding>,
+    at: &Path,
+    out: &mut dyn Write,
+    person: Option<&mut Typed<'_>>,
+) -> i32 {
     let drive = binding.as_ref().ok().map(|b| &b.drive);
+    let answer = match person.filter(|_| !args.json) {
+        None => ask(args, binding, at),
+        Some(typed) => match ask_person(args, binding, at, out, typed) {
+            Ok(Answered::Applied(applied)) => Ok(*applied),
+            Ok(Answered::Declined(shown)) => {
+                let version = question::name(&shown.version);
+                let _ = writeln!(out, "{version} was not put live, and nothing changed")
+                    .and_then(|()| render::drive_line(out, drive));
+                return render::REFUSED;
+            }
+            Err(not) => Err(not),
+        },
+    };
     let _ = if args.json {
         json(out, &answer, drive)
     } else {
@@ -69,16 +109,39 @@ pub fn run(args: &ApplyArgs, binding: &SeamResult<Binding>, at: &Path, out: &mut
 
 fn ask(args: &ApplyArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResult<Applied> {
     let binding = binding.as_ref().map_err(SeamError::clone)?;
+    let ask = asked(args, binding)?;
+    apply(&binding.seams, &binding.history(at)?, &ask)
+}
+
+/// [`ask`], the person at the terminal shown what it changes and asked, or
+/// shown alone where `--yes` gave their yes.
+fn ask_person(
+    args: &ApplyArgs,
+    binding: &SeamResult<Binding>,
+    at: &Path,
+    out: &mut dyn Write,
+    typed: &mut Typed<'_>,
+) -> SeamResult<Answered> {
+    let binding = binding.as_ref().map_err(SeamError::clone)?;
+    let ask = asked(args, binding)?;
+    let mut again = false;
+    apply_asking(&binding.seams, &binding.history(at)?, &ask, &mut |shown| {
+        let yes = question::asked(out, shown, again, args.yes, typed);
+        again = true;
+        yes
+    })
+}
+
+/// What `args` ask of the core, as the host that `binding` names.
+fn asked(args: &ApplyArgs, binding: &Binding) -> SeamResult<ApplyAsk> {
     let signer = binding.signer.clone().ok_or_else(unsigned)?;
-    let history = binding.history(at)?;
-    let ask = ApplyAsk {
+    Ok(ApplyAsk {
         branch: Branch::new(&args.branch),
         component: args.component.as_ref().map(ComponentName::new),
         installation: InstallationName::new(&args.installation),
         signer,
         at: now(),
-    };
-    apply(&binding.seams, &history, &ask)
+    })
 }
 
 /// The answer as one JSON document: the apply's, in the core's one form.
@@ -1466,5 +1529,124 @@ mod tests {
         let back = json!([2, "0.3.0", "successful", ["SHOP-142"]]);
         assert_eq!(deployments(), [taken, back]);
         assert_eq!(lines.take(), [""; 0]);
+    }
+
+    // Requirement: Apply asks at a terminal before it puts a version live
+
+    impl Scratch {
+        /// `args` asked before a person at a terminal who types `answers`,
+        /// one to each question: the exit code, what it printed, and how
+        /// many questions were answered.
+        fn run_before(&self, args: &[&str], answers: &[&str]) -> (i32, String, usize) {
+            let cli = Cli::try_parse_from(std::iter::once("timber").chain(args.iter().copied()))
+                .expect("the arguments parse");
+            let crate::Command::Apply(args) = &cli.command else {
+                panic!("no apply: {args:?}")
+            };
+            let _git = crate::profiles::landing::checkout::git();
+            let mut answered = 0;
+            let mut typed = || {
+                let answer = answers.get(answered).map(|a| format!("{a}\n"));
+                answered += 1;
+                answer
+            };
+            let mut out = Vec::new();
+            let binding = Ok(self.binding());
+            let code = run_before(args, &binding, &self.repo, &mut out, Some(&mut typed));
+            (code, String::from_utf8(out).unwrap(), answered)
+        }
+
+        /// Whether the target was asked to apply.
+        fn handed(&self) -> bool {
+            self.ops().contains(&TargetOp::Apply)
+        }
+    }
+
+    const QUESTION: &str = "Put v0.4.0 live? [y/N] ";
+
+    #[test]
+    fn a_yes_at_the_terminal_puts_the_version_live_after_what_it_changes() {
+        let s = Scratch::new();
+        s.declares("cache", "beta", "fake", json!({}));
+        let tables = "[installations.swancloud-srv.cache]\nchannel = \"beta\"\n";
+        s.fakes.policy.writes_at(&s.head, tables, tables);
+        let (code, printed, answered) = s.run_before(&["apply", "cache"], &["y"]);
+        assert_eq!((code, answered), (render::OK, 1), "{printed}");
+        let (shown, after) = printed.split_once(QUESTION).expect("the question");
+        assert!(shown.starts_with("swancloud-srv.cache   "), "{printed}");
+        assert!(shown.contains("built by"), "{printed}");
+        assert!(
+            shown.ends_with(
+                "timber.toml\n  [installations.swancloud-srv.cache]\n  channel = \"beta\"\n"
+            ),
+            "{printed}"
+        );
+        assert!(after.contains(") applied\n"), "{printed}");
+        assert!(s.handed());
+    }
+
+    #[test]
+    fn a_no_at_the_terminal_changes_nothing_and_exits_as_a_refusal() {
+        for answers in [&["n"][..], &[""], &[]] {
+            let s = Scratch::new();
+            s.declares("cache", "beta", "fake", json!({}));
+            let (code, printed, _) = s.run_before(&["apply", "cache"], answers);
+            assert_eq!(code, render::REFUSED, "{printed}");
+            assert!(
+                printed.ends_with("v0.4.0 was not put live, and nothing changed\ndrive local\n"),
+                "{printed}"
+            );
+            assert!(!s.handed(), "{printed}");
+            assert_eq!(s.reports_on(&s.second), []);
+        }
+    }
+
+    #[test]
+    fn yes_shows_the_same_lines_and_asks_nothing() {
+        let s = Scratch::new();
+        s.declares("cache", "beta", "fake", json!({}));
+        let (code, printed, answered) = s.run_before(&["apply", "cache", "--yes"], &[]);
+        assert_eq!((code, answered), (render::OK, 0), "{printed}");
+        assert!(printed.starts_with("swancloud-srv.cache   "), "{printed}");
+        assert!(!printed.contains("[y/N]"), "{printed}");
+        assert!(s.handed());
+    }
+
+    /// With `--json` at a terminal, and with no terminal, an apply prints
+    /// what it did before it could ask, with `--yes` and without.
+    #[test]
+    fn json_or_no_terminal_shows_and_asks_nothing() {
+        for yes in [&[][..], &["--yes"]] {
+            let s = Scratch::new();
+            s.declares("cache", "beta", "fake", json!({}));
+            let args = [&["apply", "cache", "--json"][..], yes].concat();
+            let (code, printed, answered) = s.run_before(&args, &[]);
+            assert_eq!((code, answered), (render::OK, 0), "{printed}");
+            let printed: Value = serde_json::from_str(&printed).expect("one JSON document");
+            assert_eq!(printed["value"]["applied"], true);
+
+            let s = Scratch::new();
+            s.declares("cache", "beta", "fake", json!({}));
+            let (code, printed) = s.run(&[&["apply", "cache"][..], yes].concat());
+            assert_eq!(code, render::OK, "{printed}");
+            assert!(
+                printed.starts_with("cache of swancloud-srv follows beta"),
+                "{printed}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_refusal_at_the_terminal_asks_nothing() {
+        let s = Scratch::new();
+        s.declares("cache", "beta", "fake", json!({}));
+        s.fakes.policy.require(
+            Audience::Channel(of("beta")),
+            requiring(&[(ClaimKind::Rebuild, "box")]),
+        );
+        let (code, printed, answered) = s.run_before(&["apply", "cache"], &["y"]);
+        assert_eq!((code, answered), (render::REFUSED, 0), "{printed}");
+        assert!(!printed.contains("[y/N]"), "{printed}");
+        assert!(!s.handed());
     }
 }

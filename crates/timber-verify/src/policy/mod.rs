@@ -449,6 +449,7 @@ pub use tell::{no_variable_of_a_credential, HOST_VARIABLES, TIMBER_VARIABLES};
 mod declarations;
 mod integrations;
 mod keys;
+mod shown;
 mod site;
 mod tell;
 #[cfg(test)]
@@ -848,6 +849,8 @@ pub struct Parsed {
     from: ReadFrom,
     givens: Givens,
     policy: Digest,
+    /// The file as written, none where there is no file.
+    text: Option<String>,
     read: Option<Read>,
     unknown: Vec<Unknown>,
 }
@@ -932,6 +935,7 @@ impl Parsed {
             from,
             givens,
             policy: Digest::of(text.as_deref().unwrap_or_default()),
+            text: None,
             read: None,
             unknown: Vec::new(),
         };
@@ -949,6 +953,7 @@ impl Parsed {
         let mut file: File = toml::from_str(&text).map_err(|e| unreadable(e.to_string()))?;
         file.walked(top);
         at.unknown = unknown;
+        at.text = Some(text);
         let signed = at.signers_of(&file, blob);
         let (written, roots) = signed.clone().unwrap_or_default();
         at.read = Some(Read {
@@ -3537,6 +3542,19 @@ impl Policy for Parsed {
 
     fn tools_told(&self, revision: &Revision) -> SeamResult<Vec<ToolTold>> {
         self.held(revision)?.tools_told()
+    }
+
+    fn written(&self, revision: &Revision) -> SeamResult<Option<String>> {
+        Ok(self.held(revision)?.written().map(str::to_string))
+    }
+
+    fn written_for(
+        &self,
+        revision: &Revision,
+        channel: &ChannelId,
+        installation: &InstallationName,
+    ) -> SeamResult<String> {
+        self.held(revision)?.written_for(channel, installation)
     }
 
     /// This policy, which leaves its unknown keys out already where it was

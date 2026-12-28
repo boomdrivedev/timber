@@ -76,6 +76,8 @@ pub enum PolicyOp {
     WorkflowAction,
     Secrets,
     ToolsTold,
+    Written,
+    WrittenFor,
     UnknownKeys,
     Workflow,
 }
@@ -125,6 +127,10 @@ pub struct PolicyState {
     secrets: Option<Secrets>,
     secrets_at: BTreeMap<Revision, Secrets>,
     tools: BTreeMap<Revision, Vec<ToolTold>>,
+    /// The policy as written at each revision, and its tables of one
+    /// installation and its channel.
+    written: BTreeMap<Revision, String>,
+    written_for: BTreeMap<Revision, String>,
     unknown: BTreeMap<Revision, Vec<UnknownKey>>,
     workflow: WorkflowPolicy,
 }
@@ -313,6 +319,14 @@ impl FakePolicy {
         self.state()
             .followers_see
             .insert((revision.clone(), channel.clone()), installations.to_vec());
+    }
+
+    /// The policy at `revision` is written as `text`, and `tables` are those
+    /// of each installation asked for with its channel's.
+    pub fn writes_at(&self, revision: &Revision, text: &str, tables: &str) {
+        let mut state = self.state();
+        state.written.insert(revision.clone(), text.into());
+        state.written_for.insert(revision.clone(), tables.into());
     }
 
     /// `held` held off at every revision, moving as it says once
@@ -610,6 +624,19 @@ impl Policy for FakePolicy {
         self.plain().tools_told(revision)
     }
 
+    fn written(&self, revision: &Revision) -> SeamResult<Option<String>> {
+        self.plain().written(revision)
+    }
+
+    fn written_for(
+        &self,
+        revision: &Revision,
+        channel: &ChannelId,
+        installation: &InstallationName,
+    ) -> SeamResult<String> {
+        self.plain().written_for(revision, channel, installation)
+    }
+
     fn older(&self) -> Box<dyn Policy + '_> {
         Box::new(Asked {
             fake: self,
@@ -897,6 +924,40 @@ impl Policy for Asked<'_> {
         )
     }
 
+    /// The text the test set at `revision`; none where it set none.
+    fn written(&self, revision: &Revision) -> SeamResult<Option<String>> {
+        let given = self.given(json!({ "revision": revision }));
+        self.of(
+            revision,
+            PolicyOp::Written,
+            given,
+            format!("the policy as written at {revision}"),
+            |s, _| Ok(s.written.get(revision).cloned()),
+        )
+    }
+
+    /// The tables the test set at `revision`, whichever installation is
+    /// asked for; empty where it set none.
+    fn written_for(
+        &self,
+        revision: &Revision,
+        channel: &ChannelId,
+        installation: &InstallationName,
+    ) -> SeamResult<String> {
+        let given = self.given(json!({
+            "revision": revision,
+            "channel": channel,
+            "installation": installation,
+        }));
+        self.of(
+            revision,
+            PolicyOp::WrittenFor,
+            given,
+            format!("the tables of {installation} at {revision}"),
+            |s, _| Ok(s.written_for.get(revision).cloned().unwrap_or_default()),
+        )
+    }
+
     fn older(&self) -> Box<dyn Policy + '_> {
         self.fake.older()
     }
@@ -986,6 +1047,24 @@ mod tests {
         let calls = policy.calls();
         assert_eq!(calls[0].op, PolicyOp::SignedOver);
         assert_eq!(calls[0].given, json!({ "revision": "b" }));
+    }
+
+    /// What a revision is written as is answered there as set, and another
+    /// revision holds no policy.
+    #[test]
+    fn a_policy_is_written_as_set_at_a_revision() {
+        let policy = FakePolicy::new();
+        let (a, b) = (Revision::new("a"), Revision::new("b"));
+        let channel = ChannelId::new(None, ChannelName::new("beta"));
+        let live = InstallationName::new("live");
+        policy.writes_at(&b, "text", "tables");
+        assert_eq!(policy.written(&b).unwrap().as_deref(), Some("text"));
+        assert_eq!(policy.written_for(&b, &channel, &live).unwrap(), "tables");
+        assert_eq!(policy.written(&a).unwrap(), None);
+        assert_eq!(policy.written_for(&a, &channel, &live).unwrap(), "");
+        let ops: Vec<PolicyOp> = policy.calls().iter().map(|c| c.op).collect();
+        use PolicyOp::{Written, WrittenFor};
+        assert_eq!(ops, [Written, WrittenFor, Written, WrittenFor]);
     }
 
     /// The tools set at a revision are answered there as set, the call

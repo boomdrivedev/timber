@@ -138,6 +138,67 @@ apply that applies nothing SHALL let nothing go.
 - **WHEN** the serving process answers the apply's reads, and ends idle while the target's apply waits on the person
 - **THEN** the report is recorded through a way to the store taken after the wait, and the apply answers its report
 
+### Requirement: Apply asks once every check passed
+
+The core SHALL offer an apply that asks, once every check passed and before
+the target is handed the version, with the drive store let go while the
+person answers (`each-apply-checks-the-whole-move-it-runs`,
+`a-tool-holds-no-store-or-connection-while-it-waits-on-a-person`). A refusal,
+and a version that the installation runs already, SHALL ask nothing. A no
+SHALL put nothing live, record nothing and tell no tool.
+
+#### Scenario: A yes
+
+- **WHEN** every check of `0.2.0` passes, and the person says yes
+- **THEN** the target is handed `0.2.0` after the yes, and the report is of that moment
+
+#### Scenario: A no
+
+- **WHEN** the person says no
+- **THEN** the target is handed nothing, and nothing is signed, recorded or told
+
+#### Scenario: A refusal
+
+- **WHEN** the head lacks a claim that its channel requires
+- **THEN** the apply is refused, and no question is asked
+
+### Requirement: An apply's question shows what the apply changes
+
+The question SHALL show the version, the version that the newest counted
+report names, each signer that the policy names whose build record the
+version carries, and each line of the policy that changed between the
+revision of the version that runs and the landed head
+(`the-policy-is-read-from-a-landed-revision`). Where no report counts, it
+SHALL show the tables of the installation and of its channel. It SHALL show
+no build as sealed for what its provenance states of its executor.
+
+#### Scenario: A policy that did not change
+
+- **WHEN** the policy is the same at the revision of `0.1.0`, which runs, and at the landed head
+- **THEN** the question shows no changed line
+
+#### Scenario: A build that says it was confined
+
+- **WHEN** the provenance of `studio`, a signer that the policy names, states a confined executor
+- **THEN** the question shows `studio`, not sealed
+
+#### Scenario: No version before
+
+- **WHEN** nothing ran on the installation yet
+- **THEN** the question shows its tables and those of its channel
+
+### Requirement: An apply makes exactly what a yes was given to
+
+After a yes the core SHALL read the branch's head, the channel's chain and
+the newest report again. Where one moved, it SHALL make the whole apply
+again, and SHALL ask again unless the move, the policy, the report and what
+is shown are the same.
+
+#### Scenario: A head that moved before the yes
+
+- **WHEN** the head of `stable` moves from `0.2.0` to `0.1.0` between the question and the yes
+- **THEN** nothing is put live by that yes, and the person is asked of `0.1.0`
+
 ### Requirement: Apply does not apply what the installation already runs
 
 Where the target's `current` answers the digest the chain's head names,

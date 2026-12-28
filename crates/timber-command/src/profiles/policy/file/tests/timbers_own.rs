@@ -84,6 +84,19 @@ impl Policy for TimbersOwn {
         self.0.workflow_action()
     }
 
+    fn written(&self, _: &Revision) -> SeamResult<Option<String>> {
+        Ok(self.0.written().map(str::to_string))
+    }
+
+    fn written_for(
+        &self,
+        _: &Revision,
+        channel: &ChannelId,
+        installation: &InstallationName,
+    ) -> SeamResult<String> {
+        self.0.written_for(channel, installation)
+    }
+
     /// timber's own policy holds no key that timber does not know.
     fn older(&self) -> Box<dyn Policy + '_> {
         Box::new(self)

@@ -10,8 +10,8 @@ use timber_core::{
 use timber_fakes::{FakePolicy, Fault, PolicyOp, Times, PROFILE};
 use timber_seams::{
     ActionCommit, Approvers, AskedOf, Audience, ChannelId, ChannelName, ClaimKind, ComponentName,
-    DeclaredChannel, DeclaredInstallation, HeldChannel, Keeping, NamedSigner, Policy,
-    PolicyChannels, PromotionPolicy, Required, RequiredClaim, Revision, Seam, SeamError,
+    DeclaredChannel, DeclaredInstallation, HeldChannel, InstallationName, Keeping, NamedSigner,
+    Policy, PolicyChannels, PromotionPolicy, Required, RequiredClaim, Revision, Seam, SeamError,
     SeamResult, Seams, SignerId, Source, Why,
 };
 
@@ -277,6 +277,19 @@ impl Policy for OneUnreadable<'_> {
 
     fn tools_told(&self, revision: &Revision) -> SeamResult<Vec<timber_seams::ToolTold>> {
         self.inner.tools_told(revision)
+    }
+
+    fn written(&self, revision: &Revision) -> SeamResult<Option<String>> {
+        self.inner.written(revision)
+    }
+
+    fn written_for(
+        &self,
+        revision: &Revision,
+        channel: &ChannelId,
+        installation: &InstallationName,
+    ) -> SeamResult<String> {
+        self.inner.written_for(revision, channel, installation)
     }
 
     fn older(&self) -> Box<dyn Policy + '_> {

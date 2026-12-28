@@ -12,9 +12,9 @@ use timber_core::{verify, Published, Told, Verified};
 use timber_fakes::{FakeLanding, FakeSigner, Fault, LandingOp, PolicyOp, StoreOp, Times};
 use timber_seams::{
     ActionCommit, Approvers, AskedOf, Asker, Audience, Cause, ChannelId, ChannelName, Check, Claim,
-    ClaimKind, DeclaredInstallation, Envelope, Held, Manifest, Moved, NamedSigner, Outcome, Policy,
-    PolicyChannels, Promotion, Required, RequiredClaim, Revision, Satisfied, Seam, SeamError,
-    SeamResult, Signer, SignerId, Store, Verdict,
+    ClaimKind, DeclaredInstallation, Envelope, Held, InstallationName, Manifest, Moved,
+    NamedSigner, Outcome, Policy, PolicyChannels, Promotion, Required, RequiredClaim, Revision,
+    Satisfied, Seam, SeamError, SeamResult, Signer, SignerId, Store, Verdict,
 };
 
 use crate::core::publish::{one, passing_with, tasks_passed, version_of, VERSION};
@@ -414,6 +414,19 @@ impl Policy for Watched<'_> {
 
     fn tools_told(&self, revision: &Revision) -> SeamResult<Vec<timber_seams::ToolTold>> {
         self.inner.tools_told(revision)
+    }
+
+    fn written(&self, revision: &Revision) -> SeamResult<Option<String>> {
+        self.inner.written(revision)
+    }
+
+    fn written_for(
+        &self,
+        revision: &Revision,
+        channel: &ChannelId,
+        installation: &InstallationName,
+    ) -> SeamResult<String> {
+        self.inner.written_for(revision, channel, installation)
     }
 
     fn older(&self) -> Box<dyn Policy + '_> {
